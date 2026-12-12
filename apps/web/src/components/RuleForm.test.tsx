@@ -144,7 +144,7 @@ describe('RuleForm agent selector', () => {
     expect(agentSelect()).toHaveAccessibleDescription('You can’t see the agent list. This rule keeps its agent.');
   });
 
-  it('shows a deleted agent as unavailable with the spec text', () => {
+  it('shows a deleted agent as unavailable with its fixed text', () => {
     render(<Stateful value={{ ...draft, agentId: 'gone', agentLabel: 'Claude - Old', model: null }} />);
     expect(agentSelect()).toHaveDisplayValue('Claude - Old (unavailable)');
     expect(agentSelect()).toHaveAccessibleDescription(

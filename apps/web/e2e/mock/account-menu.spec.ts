@@ -79,10 +79,10 @@ test('the top bar brand is the horizontal logo lockup, with the name drawn insid
   await expect(brand.locator('svg text')).toHaveText(['Agent Desk']);
 });
 
-test.describe('sidebar Task 11: the popover fits a phone', () => {
+test.describe('sidebar shell: the popover fits a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('sidebar Task 11: the account menu stays inside a 390px viewport with gutters of at least 16px', async ({
+  test('sidebar shell: the account menu stays inside a 390px viewport with gutters of at least 16px', async ({
     page,
   }) => {
     await page.goto(`/o/${ORG}/projects`);

@@ -162,7 +162,7 @@ export function webhookReasonCopy(
   }
 }
 
-/** The per-side copy of the Repository and board tab (spec "Copy"). */
+/** The per-side copy of the Repository and board tab. */
 export const triggerSideCopy = {
   repositoryLabel: 'Repository trigger mode',
   boardLabel: 'Board trigger mode',
@@ -278,7 +278,7 @@ export function usedForLabel(usedBy: { code: boolean; board: boolean }): string 
   return 'Not used';
 }
 
-/** The copy of the Disconnect and Clear confirm dialogs (spec "Copy"). */
+/** The copy of the Disconnect and Clear confirm dialogs. */
 export const disconnectCopy = {
   disconnectTitle: (provider: string) => `Disconnect ${provider}?`,
   clearTitle: { code: 'Clear the repository?', board: 'Clear the board?' },
@@ -298,7 +298,7 @@ export const disconnectCopy = {
   viewRuns: 'View runs in progress',
 } as const;
 
-/** Notices on a project's runs about its repository and board (spec "Copy"). */
+/** Notices on a project's runs about its repository and board. */
 export const projectNoticeCopy = {
   askAdmin: 'Ask an admin of this project to fix it.',
   no_repository: { title: 'No repository connected', body: 'No repository set. Runs cannot start.' },
@@ -309,7 +309,7 @@ export const projectNoticeCopy = {
   },
 } as const;
 
-/** The empty picker of a side (spec "Copy"). */
+/** The empty picker of a side. */
 export const sidePickerCopy = {
   code: { noun: 'repository', plural: 'repositories', label: 'Repository', empty: 'No repositories found' },
   board: { noun: 'board', plural: 'boards', label: 'Board', empty: 'No boards found' },

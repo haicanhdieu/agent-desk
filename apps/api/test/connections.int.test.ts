@@ -14,7 +14,7 @@ import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installCallbackPath } from './helpers/fixtures';
 
-// Project connections (ADR-0036, project level): list, connect, connection requests, credential, disconnect and the
+// Project connections (ADR-0104, project level): list, connect, connection requests, credential, disconnect and the
 // install callback. A connection belongs to one project; a project admin manages its own, an org admin any.
 
 let t: TestApp;

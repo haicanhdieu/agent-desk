@@ -3,7 +3,7 @@ import { RuleDto, RunDto, pageOf } from '@agentdesk/contracts';
 import { API, commentOnNewTicket, ok, podLogLines, signInAndCreateProject } from './helpers';
 
 /*
- * Local end-to-end for the effort a run starts with (spec 2026-11-29-rule-effort-design.md): the rule's effort is frozen
+ * Local end-to-end for the effort a run starts with (ADR-0111): the rule's effort is frozen
  * on the run at intake, shown in run details, and passed to the pod, whose first log line is the launch line
  * `agentdesk: agent <kind> model <m> effort <e|default> endpoint <origin>`. Every test signs in as a new dev-login user
  * and creates its own project, so the tests do not depend on each other.

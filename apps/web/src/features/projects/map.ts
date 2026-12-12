@@ -235,7 +235,7 @@ export function connectionPanelOf(
   triggers?: PanelTriggerInput,
   removed: Partial<Pick<ProjectDto, 'boardConnectionMissing' | 'codeConnectionMissing'>> = {},
 ): Pick<ConnectionPanelProps, 'repository' | 'board' | 'sameConnection'> {
-  // Placeholder until Task 18 reads the project's own connections: each side is `set` while the project row names a
+  // Placeholder until this reads the project's own connections: each side is `set` while the project row names a
   // connection, and `not_set` otherwise. The pickers are inert and nobody is flagged as unmapped.
   const sameConnection = triggers
     ? triggers.project.codeConnectionId === triggers.project.boardConnectionId
@@ -385,7 +385,7 @@ export interface PanelTriggerInput {
 
 const SIDE_NOUN = { board: 'board', code: 'repository' } as const satisfies Record<TriggerSide, SideNoun>;
 
-/** The Trigger mode view of one side, worded for the panel (spec: Repository and board tab). */
+/** The Trigger mode view of one side, worded for the panel (Repository and board tab). */
 function sideTriggerOf(
   side: TriggerSide,
   dto: ProjectSides,
@@ -448,7 +448,7 @@ export function refusedReasonOf(e: ApiError, pointer: string): unknown {
 }
 
 /**
- * What a failed save of one side shows (spec §6): a 400 whose problem pointer names this side and whose reason is a
+ * What a failed save of one side shows: a 400 whose problem pointer names this side and whose reason is a
  * webhook reason becomes the reason block ("Could not set up the webhook: …"); anything else shows the problem title.
  */
 export function triggerSaveFailureOf(e: unknown, side: TriggerSide): Pick<SideUiState, 'error'> {

@@ -16,7 +16,7 @@ import {
 import { REPO_P1, buildCast, disposeCast, type Actor, type Cast } from './rbac-cast';
 
 /*
- * Local end-to-end for managing provider user mappings (provider user mapping spec "E2E requirements": BR-6 TC-6.3,
+ * Local end-to-end for managing provider user mappings (ADR-0105: BR-6 TC-6.3,
  * BR-8 (API half), BR-9 TC-9.1 and TC-9.2, BR-25 TC-25.1 and TC-25.2).
  *
  * Mapping cases build a fresh org per case (`buildCast`): O owns the org, A is admin of project P1 only (no org grant),

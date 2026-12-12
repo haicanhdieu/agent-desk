@@ -4,7 +4,7 @@ import { RuleDto, pageOf } from '@agentdesk/contracts';
 import { API, continueAgentStep, ok, readAgent, signInAndCreateProject, signInAndStartProject } from './helpers';
 
 /*
- * Local end-to-end for the rule form's Model field (Desk → Routing rules) and the setup wizard's Agent step (spec BR-19,
+ * Local end-to-end for the rule form's Model field (Desk → Routing rules) and the setup wizard's Agent step (BR-19,
  * 21, 24, 25, 26, 27, 29). The stack runs with AGENT_MODELS_SOURCE=builtin (.env.example), so every model list is the
  * fallback opus, sonnet, haiku with the reason "disabled". Every test signs in as a new dev-login user and creates its
  * own project, so the tests do not depend on each other and leave nothing shared behind. A token typed here is never
@@ -23,7 +23,7 @@ const OTHER = 'Other model…';
 const DEFAULT = 'Default model';
 const BUILTIN = ['opus', 'sonnet', 'haiku'];
 const LIVE_OFF_NOTE = /Live model lists are turned off/;
-/** The contract's wording for a badly formed model name (packages/contracts AgentModelId; plan "Agent calls"). */
+/** The contract's wording for a badly formed model name (packages/contracts AgentModelId). */
 const MODEL_FORMAT = /Use 1 to 200 letters, digits or \. _ : \/ @ \[ \] \+ -, starting with a letter or digit\./;
 /** The credential's "Set … by …" line on Desk → Agent: shown only while a credential is set. */
 const SET_LINE = /Set .+ by .+\. Hidden for good after saving\./;

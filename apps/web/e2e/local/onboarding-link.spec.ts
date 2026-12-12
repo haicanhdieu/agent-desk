@@ -6,7 +6,7 @@ import { REPO_NEW, REPO_P1, REPO_P2, createFakeProject } from './rbac-cast';
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
- * Local end-to-end for the invitation link page (spec "E2E requirements": BR-5, BR-21, BR-22, BR-23, BR-24, BR-25,
+ * Local end-to-end for the invitation link page (ADR-0103: BR-5, BR-21, BR-22, BR-23, BR-24, BR-25,
  * BR-26, BR-42, BR-52). A dev-login handle `h` signs in as the verified email `h@dev.local`, which is the address an
  * invitation names.
  *

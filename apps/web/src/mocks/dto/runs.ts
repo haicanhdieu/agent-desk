@@ -186,7 +186,7 @@ const issue = (number: number, title: string): Ticket => ({ kind: 'issue', numbe
 const inMs = (ms: number) => new Date(Date.now() + ms).toISOString();
 const HOUR_MS = 3_600_000;
 
-/** A run of invoicer-api (project 1) in a kept or expired state (ADR 0022), built on an ended run. */
+/** A run of invoicer-api (project 1) in a kept or expired state (ADR 0108), built on an ended run. */
 const parked = (number: number, ticket: Ticket, over: Partial<RunDto>): RunDto => ({
   ...ended(1, ids.project.invoicerApi, repoPath, number, '2026-11-12T13:30:00.000Z', ticket),
   ...over,

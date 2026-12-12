@@ -76,7 +76,7 @@ function manageUrlOf(config: ConnectionRow['config']): string | null {
   return configString(config, 'manageUrl');
 }
 
-/** Health from the stored status alone. Kept for the project reads that Task 17 moves onto the plugin host. */
+/** Health from the stored status alone. Kept for the project reads not yet moved onto the plugin host. */
 export function healthOfStatus(status: string): ConnectionHealth {
   if (status === 'revoked') return 'needs_reconnect';
   if (status === 'suspended') return 'unavailable';
@@ -707,7 +707,7 @@ export class ConnectionsService {
   /**
    * Saves a completed connect: the row (created, refreshed, or kept and re-activated on a reconnect), its credential
    * in the SecretStore, and polling sides that were paused for a revoked token. A connect creates no webhook and no
-   * webhook secret of its own (ADR-0053): the person configures one later, by hand or, for a managed provider (ADR-0054),
+   * webhook secret of its own (ADR-0106): the person configures one later, by hand or, for a managed provider (ADR-0106),
    * with Configure webhook. A reconnect keeps that configuration, except that a managed provider's webhooks made with an
    * old credential are removed first (below).
    */

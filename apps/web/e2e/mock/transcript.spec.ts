@@ -31,7 +31,7 @@ import {
 } from './mock';
 
 /*
- * The read-only Transcript view (spec 2026-11-19 "E2E requirements", BR-28 to BR-49 and BR-56). Runs 72 to 97 are
+ * The read-only Transcript view (ADR-0110, BR-28 to BR-49 and BR-56). Runs 72 to 97 are
  * seeded into the browser mock only (src/mocks/dto/sessionRuns.ts). Every test installs the fixed clock before its
  * first goto, and the browser timezone is UTC so a time like "14:13" is the same everywhere.
  */
@@ -87,7 +87,7 @@ test.describe('BR-28: a live session shows the live terminal only', () => {
     test(`${id} a ${label} run shows the live terminal, Find and Copy all, and no Transcript tab`, async ({ page }) => {
       await open(page, run);
       await expect(page.getByRole('tab', { name: 'Terminal', selected: true })).toBeVisible();
-      // Today's live label. "{user}" in BR-28 and TC-28.x ("Live, attached as {user}") is read as an example, as spec §7.1 says.
+      // Today's live label. "{user}" in BR-28 and TC-28.x ("Live, attached as {user}") is read as an example.
       await expect(area(page).getByText(/^Live\b/)).toBeVisible();
       await expect(area(page).getByRole('button', { name: 'Find in scrollback' })).toBeVisible();
       await expect(area(page).getByRole('button', { name: 'Copy all' })).toBeVisible();

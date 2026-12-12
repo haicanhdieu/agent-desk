@@ -4,13 +4,13 @@ import type { OnboardingScenario } from '../../src/mocks/msw/onboardingScenarios
 import { nameProjectAndResumeSetup, seedOnboarding } from './mock';
 
 /*
- * The first-run checklist and the Projects page controls (spec 2026-11-21-org-onboarding-design.md "E2E requirements":
+ * The first-run checklist and the Projects page controls (ADR-0103:
  * TC-15.1 to TC-15.5, TC-17.1 to TC-17.3, TC-20.1, TC-20.2; org-tenant-admin TC-43.1, TC-43.3, TC-49.1 to TC-49.6;
  * a bare TC-20.x here is the org-onboarding id, not the org-tenant-admin Audit log case).
  *
  * Every test seeds the case's mock scenario before its first goto; the mock store reseeds on every page load, so each
  * test stays in the app after it (a click, no second goto). The org is Acme (`acme`); its projects are invoicer-api
- * (P1) and invoicer-web (P2). The spec names no URL or heading for the setup screens (open question Q2), so "the setup
+ * (P1) and invoicer-web (P2). No URL or heading is fixed for the setup screens, so "the setup
  * step opens" is read as: the URL of that step, its page heading, and the project the top bar names.
  */
 test.describe.configure({ timeout: 60_000 });
@@ -129,7 +129,7 @@ test.describe('BR-17: no checklist for project admin, member, viewer', () => {
 
 test.describe('BR-20: member or viewer has no invite controls', () => {
   // The org's Invitations page lives in Settings: the org menu's Settings group is its entry, never a button in the
-  // Projects header (org-tenant-admin spec BR-43, BR-49).
+  // Projects header (org-tenant-admin BR-43, BR-49).
   const mainNav = (page: Page): Locator => page.getByRole('navigation', { name: 'Organization menu' });
   const noInviteControls = async (page: Page): Promise<void> => {
     for (const role of ['link', 'button'] as const) {
@@ -204,7 +204,7 @@ test.describe('BR-20: member or viewer has no invite controls', () => {
 });
 
 /*
- * BR-64 and BR-68 on the checklist (spec 2026-11-24-multi-agent-configs-design.md): "Add an agent" follows the
+ * BR-64 and BR-68 on the checklist (ADR-0103): "Add an agent" follows the
  * project's default agent. The wizard creates the project with a credential-less Claude Code agent; the checklist reads
  * it on the Projects page. Client-side navigation only (Back through the wizard): a second goto would reseed the store.
  */

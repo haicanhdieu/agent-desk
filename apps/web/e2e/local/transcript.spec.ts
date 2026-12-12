@@ -16,8 +16,8 @@ import {
 } from './helpers';
 
 /*
- * The saved Transcript on the real localhost stack (the fake pod runs the real Claude transcript adapter). Cases: spec
- * 2026-11-19 "E2E requirements", BR-37, BR-40, BR-42, BR-44, BR-48, BR-50 to BR-56. Each test is named by its TC id.
+ * The saved Transcript on the real localhost stack (the fake pod runs the real Claude transcript adapter). Cases: ADR-0110,
+ * BR-37, BR-40, BR-42, BR-44, BR-48, BR-50 to BR-56. Each test is named by its TC id.
  *
  * One dev-login user and project are made once per worker and reused: each test starts its own run on a new fake ticket
  * and cancels it at the end, so the project's run slots are free for the next test.

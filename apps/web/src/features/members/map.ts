@@ -1,7 +1,7 @@
 import { can, type Access, type MemberDto } from '@agentdesk/contracts';
 import type { MemberRowView, OrgRoleKey } from '@/mocks/types';
 
-/** What the signed-in user may do to members; only shows or hides UI, the API is the authority (ADR-0036). */
+/** What the signed-in user may do to members; only shows or hides UI, the API is the authority (ADR-0104). */
 export interface CallerRights {
   userId: string;
   owner: boolean;

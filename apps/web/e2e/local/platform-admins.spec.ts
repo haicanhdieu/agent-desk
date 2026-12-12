@@ -14,7 +14,7 @@ import {
 } from './helpers';
 
 /*
- * Local end-to-end for the platform admin role kept in the database (spec "E2E requirements": BR-1, BR-4, BR-5, BR-6,
+ * Local end-to-end for the platform admin role kept in the database (ADR-0103: BR-1, BR-4, BR-5, BR-6,
  * BR-7, BR-9, BR-10, BR-11, BR-13, BR-28). "admin" is `admin@dev.local`, seeded by the local stack start; its own entry
  * is never touched. A fresh user is an `e2e-<rand>` user invited (viewer) into the org this file creates in `beforeAll`
  * and signed in through dev login without accepting, so it has an account and a verified email but no org. Every grant
@@ -88,7 +88,7 @@ test('TC-1.1: the list holds the seeded admin@dev.local entry with its account a
   const body: unknown = await ok(await pa.get('/api/platform/admins?pageSize=100'), 200, 'list admins');
   pageOf(PlatformAdminDto).parse(body);
   for (const raw of RawPage.parse(body).items) {
-    // The platform admin dashboard spec (2026-11-23, R14) added `lastWorkingAdmin` to the entry.
+    // The platform admin dashboard added `lastWorkingAdmin` to the entry.
     expect(Object.keys(raw).sort()).toEqual([
       'email',
       'grantedAt',

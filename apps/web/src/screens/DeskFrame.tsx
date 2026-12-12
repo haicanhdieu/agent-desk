@@ -4,7 +4,7 @@ import { Banner, Button, Icon } from '@/ds';
 import type { ConnectionStatus } from '@/mocks/types';
 import styles from './Screens.module.css';
 
-/** A warning above the Desk boards (workspace setup, spec §5.5). It never blocks anything. */
+/** A warning above the Desk boards (workspace setup). It never blocks anything. */
 export interface FrameWarning {
   title: string;
   detail: string;

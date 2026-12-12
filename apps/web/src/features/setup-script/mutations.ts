@@ -6,7 +6,7 @@ import { api } from '../api';
 import { fieldErrorsFromProblem, GENERIC_FORM_ERROR } from '../desk/problem';
 import { envKey, setupQueries, versionsKey } from './queries';
 
-// Setup script saves and test workspaces (spec §5.5). No optimistic updates: the cache takes what the server answers.
+// Setup script saves and test workspaces. No optimistic updates: the cache takes what the server answers.
 
 export const STALE_SETUP_SCRIPT = 'Changed since you opened it. Reload to see the new version.';
 
@@ -57,7 +57,7 @@ export function useEndSetupTest(org: string, projectId: string) {
   });
 }
 
-// Project environment entries (spec: Data on screen, Error handling). One entry per call, no optimistic update: a
+// Project environment entries. One entry per call, no optimistic update: a
 // failed save keeps the typed value, and a secret cannot be shown before the server has it.
 
 const TOO_MANY = 'Too many entries';
@@ -70,7 +70,7 @@ const SERVER_ERROR = 500;
 const POINTERS = { '/name': 'name', '/value': 'value' };
 
 /**
- * What a failed write shows (spec Copy): a field error by problem pointer, "gone" for a 404, the cap and size banners
+ * What a failed write shows: a field error by problem pointer, "gone" for a 404, the cap and size banners
  * for a 409, the problem title and request id for a 5xx, the generic text for anything else. `typedName` composes the
  * "already exists" text of a create (the API's own detail may differ).
  */

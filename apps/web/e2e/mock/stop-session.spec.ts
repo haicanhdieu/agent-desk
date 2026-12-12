@@ -23,7 +23,7 @@ import {
 } from './mock';
 
 /*
- * Stop session control and stopped notices (spec 2026-11-19 "E2E requirements", BR-1 to BR-5, BR-17 to BR-20, BR-25
+ * Stop session control and stopped notices (ADR-0108, BR-1 to BR-5, BR-17 to BR-20, BR-25
  * to BR-27). Runs 72 to 97 are seeded into the browser mock only (src/mocks/dto/sessionRuns.ts). Every test installs
  * the fixed clock before its first goto, so relative times ("Stopped by you 2 min ago.") hold.
  */

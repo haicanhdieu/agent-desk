@@ -24,7 +24,7 @@ import {
 } from './helpers';
 
 /*
- * Local end-to-end for Desk → Agent & settings: default model, API address and credential replacement (spec BR-2, 6, 7,
+ * Local end-to-end for Desk → Agent & settings: default model, API address and credential replacement (BR-2, 6, 7,
  * 8, 11, 12, 14, 15, 16). The stack runs with AGENT_MODELS_SOURCE=builtin (.env.example), so the model list is always the
  * fallback opus, sonnet, haiku with the reason "disabled". Every test signs in as a new dev-login user and creates its
  * own project, so the tests do not depend on each other. A token typed here is never printed or asserted on.
@@ -93,7 +93,7 @@ async function credentialFile(agentId: string): Promise<string> {
  * The failure injection for BR-16: the agent's secret file becomes a directory holding one file. The API's first
  * Secret call of an address change is the delete of the old Secret (`rm` without `recursive` fails on a directory),
  * so the change stops there: new address, credential metadata cleared, HTTP 500. The write of the new Secret (the
- * other BR-16 failure point) is proved at the API integration layer (apps/api/test/agents.int.test.ts). The spec adds
+ * other BR-16 failure point) is proved at the API integration layer (apps/api/test/agents.int.test.ts). This file adds
  * no failure hook.
  */
 async function breakCredentialWrites(agentId: string) {
@@ -387,7 +387,7 @@ test('TC-15.2 Save and test needs a token: with an empty token nothing is replac
   await openPane(page, handle, projectId);
   await addressInput(page).fill(GATEWAY_2);
   await expect(newToken(page)).toHaveValue('');
-  // The case allows a message or a disabled control (Q4); the screen disables the button.
+  // The case allows a message or a disabled control; the screen disables the button.
   await expect(page.getByRole('button', { name: 'Save and test' })).toBeDisabled();
   await openPane(page, handle, projectId);
   await expect(addressInput(page)).toHaveValue(GATEWAY);

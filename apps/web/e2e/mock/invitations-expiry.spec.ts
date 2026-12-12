@@ -3,7 +3,7 @@ import { INVITATIONS_MOCK_NOW } from '../../src/mocks/dto/invitations';
 import { seedOnboarding } from './mock';
 
 /*
- * Expiry and resend of expired invitations (spec 2026-11-21-org-onboarding-design.md "E2E requirements": TC-48.1 to
+ * Expiry and resend of expired invitations (ADR-0103: TC-48.1 to
  * TC-48.4, TC-49.1, TC-49.2, TC-50.1, TC-52.4), scenario `invitationsExpiry`.
  *
  * The clock is fixed with `setFixedTime` at INVITATIONS_MOCK_NOW (23 Nov 2026, 14:05 UTC) before the first goto, so it
@@ -181,7 +181,7 @@ test.describe('BR-50: resend is refused while the email has another pending invi
 
     const error = page.getByRole('alert');
     await expect(error).toBeVisible();
-    // The spec names an "already invited" error without fixing its words.
+    // The words of the "already invited" error are not fixed.
     await expect(error).toContainText(/already invited|already has a pending invitation/i);
     await expect(page.getByRole('status').filter({ hasText: 'Invitation renewed' })).toHaveCount(0);
     // The expired row stays Expired, with its own expiry.

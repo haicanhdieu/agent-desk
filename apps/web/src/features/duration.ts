@@ -1,4 +1,4 @@
-// Run time limit display and entry (ADR 0021): limits run from a minute to 7 days, so plain minutes stop being readable.
+// Run time limit display and entry (ADR 0108): limits run from a minute to 7 days, so plain minutes stop being readable.
 
 const pad = (n: number) => String(n).padStart(2, '0');
 

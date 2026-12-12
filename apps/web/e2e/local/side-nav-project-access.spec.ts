@@ -19,9 +19,9 @@ import {
 import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type Cast } from './rbac-cast';
 
 /*
- * Local end-to-end for the project menu, the project switcher and the run page header by role, on the real API (spec
- * "E2E requirements": BR-22 to BR-25, BR-29, BR-39, BR-41, BR-42, BR-48, BR-49, BR-51, BR-68, BR-82; the mock halves
- * are in e2e/mock/side-nav.spec.ts). The cast is the spec's: O owner, D admin on the org, A admin on P1, B member on P1
+ * Local end-to-end for the project menu, the project switcher and the run page header by role, on the real API (ADR-0101:
+ * BR-22 to BR-25, BR-29, BR-39, BR-41, BR-42, BR-48, BR-49, BR-51, BR-68, BR-82; the mock halves
+ * are in e2e/mock/side-nav.spec.ts). The cast is: O owner, D admin on the org, A admin on P1, B member on P1
  * and P2, C member on P1, V viewer on the org, runs RB (B, P1), RC (C, P1) and RP2 (O, P2), all idle (they need a
  * person). Two more people are made for the cross-project and cross-org cases: M (admin of P1, member of P2) and X
  * (admin of the org, member of org Y). One cast, one second org Y and these people serve every case of a worker, built

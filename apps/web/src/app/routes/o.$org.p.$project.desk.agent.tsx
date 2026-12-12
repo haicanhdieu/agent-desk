@@ -51,7 +51,7 @@ import type { SectionView } from '@/screens/DeskAgentPanels';
 type SideChoice = { connectionId: string | null; path: string | null };
 
 // `tab` is left out of the URL for Agents. `agent` (the add or edit pane) and `page` belong to Agents only; any bad value
-// falls back to its default (spec: tab navigation and URL).
+// falls back to its default (tab navigation and URL).
 const AgentSearch = PageSearch.extend({
   tab: z.enum(['github', 'limits', 'danger']).optional().catch(undefined),
   agent: z

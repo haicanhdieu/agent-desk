@@ -41,8 +41,8 @@ import {
 /*
  * Connection health against the stack's fake plugins: a connection whose access is revoked at the provider shows "Needs
  * reconnect" (BR-4, BR-41), its projects start no runs, a reconnect makes it work again (BR-5), and a saved secret never
- * reaches a run's log or transcript (BR-11, TC-11.2; TC-11.1 is in connections.spec.ts). Cases are in the spec's
- * `## E2E requirements`. The tests run in order on one org.
+ * reaches a run's log or transcript (BR-11, TC-11.2; TC-11.1 is in connections.spec.ts). Cases follow ADR-0105.
+ * The tests run in order on one org.
  *
  * Project P1: code on `fake` (app install), board on `fake-board` (saved with a known secret). Project P2: a second `fake`
  * app-install connection, for code and board. The fake provider's revoke marker is deployment-wide, so every
@@ -329,7 +329,7 @@ const sectionOf = (page: Page, side: Side): Locator =>
     .last();
 const modeGroup = (page: Page, side: Side): Locator =>
   sectionOf(page, side).getByRole('radiogroup', { name: `${side} trigger mode`, exact: true });
-// The Desk warning of a Webhook side whose hook is gone (project-scoped connections spec BR-41).
+// The Desk warning of a Webhook side whose hook is gone (project-scoped connections BR-41).
 const WARNING = (provider: string): string => `${provider}: hook is not working`;
 const CHECKING = 'Checking the webhook…';
 
@@ -468,7 +468,7 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
   // TC-29.1 and TC-29.3 also expect "Checking the webhook…" while the check runs. The webhook-check workflow answers
   // within a few hundred milliseconds and the fake provider has no way to hold it open (a rate limit writes a failed
   // row, which is no longer "checking"), so a page load never catches it (tried: eight reconnect and reload rounds).
-  // That state is proved at the lower layer: the mock e2e of the Desk (`e2e/mock/agent-tabs.spec.ts`, task 21) and
+  // That state is proved at the lower layer: the mock e2e of the Desk (`e2e/mock/agent-tabs.spec.ts`) and
   // `TriggerModeSetting`'s stories. These local cases prove what the reconnect leaves behind.
   test('TC-29.1: after a reconnect the Board side shows the warning with the new reason and Switch to polling', async () => {
     const p = await sideProject('polling', 'webhook');
@@ -631,7 +631,7 @@ test('TC-11.2: a saved secret appears nowhere in the run log or the transcript o
 test('TC-4.2: a command comment on a project whose connection is revoked starts no run and posts no reply', async () => {
   const { admin, p1 } = w();
   // The provider revokes the board connection; the project's connection list reads Needs reconnect (TC-4.1 and TC-5.3
-  // drove the retired org page; the project Connections page is covered by the mock specs of tasks 20 to 22).
+  // drove the retired org page; the project Connections page is covered by the mock specs).
   await revokeConnection(admin.page, p1.externalId);
   await noticeRevocation(admin.page, p1.projectId, p1.connection.id, 'boards');
   await waitForHealth(admin.page, p1.projectId, p1.connection.id, 'needs_reconnect');

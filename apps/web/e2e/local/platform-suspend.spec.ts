@@ -37,7 +37,7 @@ import {
 } from './helpers';
 
 /*
- * Local end-to-end for suspending an organization (spec 2026-11-23-platform-admin-dashboard-design.md "E2E requirements":
+ * Local end-to-end for suspending an organization (ADR-0103:
  * TC-32.2, TC-34.2, TC-37.4, TC-38.1 to TC-38.4, TC-42.1, TC-43.2, TC-51.2). "admin" is `admin@dev.local`, seeded by the
  * local stack start; its own org is never suspended. Every case makes fresh `e2e-<rand>` orgs (orgs cannot be deleted),
  * finds its rows by searching the fresh slug, and registers every org it suspends so `afterEach` reactivates it, errors

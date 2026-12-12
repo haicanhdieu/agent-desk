@@ -24,7 +24,7 @@ import {
 import { REPO_NEW, buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type Cast } from './rbac-cast';
 
 /*
- * Local end-to-end for the project admin's Desk (spec "E2E requirements": BR-21, BR-22). A is the admin of P1 only
+ * Local end-to-end for the project admin's Desk (ADR-0104: BR-21, BR-22). A is the admin of P1 only
  * (`buildCast`); every case runs in a fresh org. A signs in through their own browser context, makes each change
  * through the Desk screens, and the case reloads the page to see it persisted. What a case adds to the shared fake
  * board (a skill) or switches (P1's trigger mode) the owner restores in a `finally`.
@@ -254,7 +254,7 @@ test('TC-22.7 A changes the agent of P1, saves it, and the change shows after a 
   await expect(a.page.getByRole('combobox', { name: 'Default model' })).toHaveValue(next);
 });
 
-// ---- Trigger mode per side: who may change it, and where (spec BR-12, BR-14) ----
+// ---- Trigger mode per side: who may change it, and where (BR-12, BR-14) ----
 
 const HookList = z.object({ hooks: z.array(z.object({ path: z.string(), url: z.string() })) });
 const WEBHOOK = { triggerMode: 'webhook', codeTriggerMode: 'webhook' } as const;
@@ -379,13 +379,13 @@ test('TC-14.2 a user of another org sends the same PATCH with the id of a projec
 test('TC-14.3 the same admin of P1 sends PATCH triggerMode webhook for their own project and gets 200 with its hook only', async () => {
   const own = await pollingProject(cast);
   await grant(cast.pa, cast.orgId, cast.a.userId, 'admin', { type: 'project', projectId: own.id });
-  // Webhook is accepted only on a connection whose webhook is configured (BR-11, ADR-0053).
+  // Webhook is accepted only on a connection whose webhook is configured (BR-11, ADR-0106).
   await configureFakeWebhook(cast.o.api, own.id, { id: own.connectionId });
 
   const res = await cast.a.api.patch(`/api/projects/${own.id}`, { data: WEBHOOK });
   expect(res.status(), await res.text()).toBe(200);
 
-  // The change is this project's own and no hook is created for it or for any other path (ADR-0053: a Webhook save
+  // The change is this project's own and no hook is created for it or for any other path (ADR-0106: a Webhook save
   // calls no provider; the hook is made with Configure webhook).
   expect(ProjectDto.parse(await res.json()).triggerMode).toBe('webhook');
   expect(await hookPaths(cast.o, own.externalId), 'a Webhook save creates no hook').toEqual([]);

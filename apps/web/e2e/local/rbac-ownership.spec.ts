@@ -17,7 +17,7 @@ import { API, mapProviderUser, newProviderUser, ok, postFakeComment, runOf, wait
 import { REPO_P1, buildCast, disposeCast, openTerminal, type Actor, type Cast } from './rbac-cast';
 
 /*
- * Local end-to-end for RBAC foundation, a member's own runs and what a member is refused (spec "E2E requirements":
+ * Local end-to-end for RBAC foundation, a member's own runs and what a member is refused (ADR-0104:
  * BR-13, BR-14, BR-16, BR-17, BR-18, BR-33, BR-48, BR-49, BR-68). B is the member of P1 and P2; RB is B's run, RC is
  * C's. BR-66 (ownerless runs) is not an e2e rule. Every case runs in a fresh org (`buildCast`).
  */

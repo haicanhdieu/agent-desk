@@ -101,7 +101,7 @@ describe('project switcher with many projects', () => {
     ];
   }
 
-  // The menu's footer holds "All projects" and "New project" (shell spec BR-48); the count is of the projects.
+  // The menu's footer holds "All projects" and "New project" (shell BR-48); the count is of the projects.
   const projectLinks = (menu: HTMLElement) =>
     within(menu)
       .getAllByRole('link')
@@ -130,7 +130,7 @@ describe('project switcher with many projects', () => {
   });
 });
 
-// --- BR-68: nothing typed or opened for the old project outlives the switch (Task 32, Step 1) -------------------
+// --- BR-68: nothing typed or opened for the old project outlives the switch -------------------
 const P1 = ids.project.invoicerApi;
 const P2 = ids.project.invoicerWeb;
 const at = (id: string, page: string) => `/o/alice/p/${id}/desk/${page}`;

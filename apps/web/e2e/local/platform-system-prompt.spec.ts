@@ -19,7 +19,7 @@ import {
  * BR-1 (non-platform-admins are refused), BR-4 (save persists), BR-10 (preview saves nothing and creates no run),
  * BR-14 (a run uses the saved template), BR-15 (earlier runs keep their prompt) and BR-16 (user args stay literal).
  * The template is one global setting, so the file runs serially and restores the default when it ends.
- * A run's final prompt is read from the run (`GET /api/runs/:id`, finalPrompt): no source names a screen for it (Q1).
+ * A run's final prompt is read from the run (`GET /api/runs/:id`, finalPrompt): no source names a screen for it.
  */
 
 test.describe.configure({ mode: 'serial', timeout: 180_000 });

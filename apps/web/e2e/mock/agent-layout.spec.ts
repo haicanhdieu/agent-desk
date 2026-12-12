@@ -326,7 +326,7 @@ async function menuScroller(page: Page) {
   return found;
 }
 
-// TC-6.4 (sidebar spec, page fit with the shell): at 1280x420 and at the 240 px window the page does not scroll,
+// TC-6.4 (ADR-0101, page fit with the shell): at 1280x420 and at the 240 px window the page does not scroll,
 // scrolling the side menu moves no heading, pager or footer, and the 120 px scroll area holds. The menu's own links
 // do move with it, as they are inside the scroller.
 for (const height of [420, 240]) {

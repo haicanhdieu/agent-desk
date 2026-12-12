@@ -149,7 +149,7 @@ function repoOf(
 /**
  * Everything the shell around a page needs: the top bar's switchers and crumbs, the side menu and the document title
  * scope. It uses `useQuery` only (never suspends, never throws) and sends a tenant query only when it is safe: the
- * org is a loaded, active-for-the-session, non-suspended membership and the latest URL names it (spec "Shell data rules").
+ * org is a loaded, active-for-the-session, non-suspended membership and the latest URL names it.
  */
 export function useShellData(input: ShellInput): ShellData {
   const { chrome, pathname, params, pageState } = input;

@@ -12,8 +12,8 @@ import {
 } from './helpers';
 
 /*
- * Automatic resume after an unexpected pod end, on the real localhost stack (the fake pod). Spec:
- * docs/superpowers/specs/2026-11-20-pod-crash-auto-resume-design.md. A `hardkill` file makes the fake pod exit 137 at
+ * Automatic resume after an unexpected pod end, on the real localhost stack (the fake pod). See ADR-0108.
+ * A `hardkill` file makes the fake pod exit 137 at
  * once. Each test uses its own project and cancels its run at the end (best effort).
  *
  * Not proved here: the 1 to 10 minute retry wait after a try whose pod could not start. A fake Job cannot be held in

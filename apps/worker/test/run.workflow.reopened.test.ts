@@ -20,7 +20,7 @@ beforeAll(startHarness, 240_000);
 
 afterAll(stopHarness);
 
-// Spec 2026-11-21 (reopened session keeps the result): once a run succeeds its result is fixed; a reopened session is a
+// ADR-0108 (reopened session keeps the result): once a run succeeds its result is fixed; a reopened session is a
 // flag on top of Succeeded, so nothing done in it may change the result or delete the kept disk.
 describe('RunWorkflow reopened session', () => {
   /** A succeeded run parked after 1 s idle with its session kept; resolves once parked. */

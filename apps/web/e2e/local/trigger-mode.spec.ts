@@ -43,17 +43,17 @@ import {
 } from './helpers';
 
 /*
- * Local end-to-end for the trigger mode of each side (spec "E2E requirements": BR-7, BR-15 to BR-18, BR-20, BR-21,
+ * Local end-to-end for the trigger mode of each side (ADR-0106: BR-7, BR-15 to BR-18, BR-20, BR-21,
  * BR-25 to BR-28, BR-30, BR-31). Every case builds its own project, which connects its own fake connection (a random
  * fake account, so its hooks are counted on their own), and talks to the fake provider through the dev routes: a
  * scripted webhook outcome (`POST /dev/fake/connections/:externalId/webhook-outcome`) and the hooks it recorded
  * (`GET /dev/fake/hooks`). A webhook delivery is a signed POST to `/webhooks/fake`, as a provider sends it.
  *
- * Connections belong to a project (ADR-0052), so the cases that drove the retired org Connections page, the retired
- * wizard repository step, or two projects on one connection are not here; the mock specs of tasks 20 to 22 cover the
+ * Connections belong to a project (ADR-0105), so the cases that drove the retired org Connections page, the retired
+ * wizard repository step, or two projects on one connection are not here; the mock specs cover the
  * Connections page, the Repository and board sections and the wizard.
  *
- * Open questions of the spec (E2E Q1 to Q6): the audit log's row labels are not fixed, so TC-21.x assert the changed
+ * Open points: the audit log's row labels are not fixed, so TC-21.x assert the changed
  * field, its old value and its new value through the project audit API; `failed:unavailable` stands for an unreachable
  * provider (TC-27.3); TC-20.2 asserts that the Check now control is absent.
  */
@@ -390,7 +390,7 @@ test.describe('BR-5: Webhook stays offered after a refusal', () => {
       board: { path: BOARD_PATH },
     });
     projectIds.push(projectId);
-    // No webhook is configured on the connection (ADR-0053), so the save is refused.
+    // No webhook is configured on the connection (ADR-0106), so the save is refused.
     const refused = await page.request.patch(`/api/projects/${projectId}`, { data: { codeTriggerMode: 'webhook' } });
     const refusedBody = await refused.text();
     expect(refused.status(), refusedBody).toBe(400);
@@ -432,7 +432,7 @@ test.describe('BR-7: 400 when Webhook cannot be carried', () => {
     expect(body.errors[0]?.pointer).toBe('/triggerMode');
     expect(body.errors[0]?.reason, 'the reason is named').toBe('webhook_not_configured');
 
-    // The connection is not ready for Webhook (ADR-0053): Polling stays checked and Webhook cannot be picked.
+    // The connection is not ready for Webhook (ADR-0106): Polling stays checked and Webhook cannot be picked.
     const page = await openDesk(p.id);
     await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
     await expect(modeRadio(page, 'Webhook')).toBeDisabled();
@@ -562,7 +562,7 @@ test.describe('BR-18: saving Webhook adds the hook', () => {
     await modeRadio(page, 'Webhook').click();
     // Repository and Board share the one connection, so the save shows the pending text on both rows.
     await expect(page.getByText('Setting up the webhook…')).toHaveCount(2);
-    // (ADR-0053: no hook is added at the provider, so "one hook" below is none and the app delivers.)
+    // (ADR-0106: no hook is added at the provider, so "one hook" below is none and the app delivers.)
     await expect(modeRadio(page, 'Polling')).toBeDisabled();
     expect((await answered).status()).toBe(200);
     await page.unroute((url) => /\/api\/projects\/[^/]+$/.test(url.pathname));
@@ -687,7 +687,7 @@ test.describe('BR-26: one hook per path and one run per comment', () => {
     expect((await saveMode(p.id, 'webhook')).status()).toBe(200);
     await waitForSideRegistration(w().page, p.id, 'board', 'registered');
 
-    // ADR-0053: saving Webhook makes no provider call, so saving it again never adds a second hook.
+    // ADR-0106: saving Webhook makes no provider call, so saving it again never adds a second hook.
     expect(await hooksOf(conn), 'no second hook for the path').toEqual([]);
     const { ticketNumber, res } = await webhookComment(conn);
     expect(res.status(), await res.text()).toBeLessThan(300);
@@ -699,7 +699,7 @@ test.describe('BR-26: one hook per path and one run per comment', () => {
     const conn = earlier.conn;
     expect((await deleteProject(earlier.id)).status()).toBeLessThan(300);
 
-    // The same fake account, connected again on a new project (ADR-0053: the earlier project made no hook and left none).
+    // The same fake account, connected again on a new project (ADR-0106: the earlier project made no hook and left none).
     const p = await projectOn({ account: conn.account, configured: true });
     const res = await saveMode(p.id, 'webhook');
     expect(res.status(), await res.text()).toBe(200);
@@ -710,7 +710,7 @@ test.describe('BR-26: one hook per path and one run per comment', () => {
 // ---- BR-27 and BR-28: a refusal keeps the previous mode; fix and save again ----
 
 test.describe('BR-27: a provider refusal keeps the previous mode', () => {
-  // ADR-0053: Agent Desk makes no provider call when a side is saved as Webhook, so a provider can no longer refuse the
+  // ADR-0106: Agent Desk makes no provider call when a side is saved as Webhook, so a provider can no longer refuse the
   // pick. The refusal that remains is BR-11: Webhook is not offered until the connection's webhook is configured.
   test('TC-27.1: a Webhook pick that cannot be carried shows the reason beside the row and the side stays Polling with no hook', async () => {
     const p = await projectOn();
@@ -766,7 +766,7 @@ test.describe('BR-27: a provider refusal keeps the previous mode', () => {
 });
 
 test.describe('BR-28: fixing the cause and saving Webhook again', () => {
-  // ADR-0053: the cause to fix is the missing webhook configuration (BR-11); there is no provider failure to retry.
+  // ADR-0106: the cause to fix is the missing webhook configuration (BR-11); there is no provider failure to retry.
   test('TC-28.2: Webhook still cannot be picked without a fix, also after a reload, and Polling stays', async () => {
     const p = await projectOn();
     const page = await openDesk(p.id);
@@ -824,7 +824,7 @@ test.describe('BR-30: connecting adds no hook until a Webhook is saved', () => {
     expect(await hooksOf(s.conn)).toEqual([]);
   });
 
-  test('TC-30.3: saving Webhook on its board adds no hook: the configured webhook is what delivers (ADR-0053)', async () => {
+  test('TC-30.3: saving Webhook on its board adds no hook: the configured webhook is what delivers (ADR-0106)', async () => {
     const s = await connected();
     await withSides(s);
     await configureFakeWebhook(w().page.request, s.projectId, s.connection);

@@ -25,8 +25,8 @@ import { createFakeProject } from './rbac-cast';
 exclusivePlatform();
 
 /*
- * Local end-to-end for the runner size a project admin saves (spec 2026-12-01-hierarchical-resource-allocation-design.md
- * "E2E requirements": TC-3.2, TC-3.3).
+ * Local end-to-end for the runner size a project admin saves (ADR-0109:
+ * TC-3.2, TC-3.3).
  *
  * One `e2e-rsz-<rand>` org (orgs cannot be deleted) with a project P1 whose Maximum is CPU 4 cores and RAM 8 GB and whose
  * runner size is CPU 1 and RAM 2 GB. A run that reaches `idle` holds its reservation until it is cancelled, so the fake pod

@@ -12,8 +12,8 @@ import {
 } from './mock';
 
 /*
- * BR-53, keyboard in the project switcher while its list loads (spec 2026-11-25-sidebar-navigation-shell-design.md
- * "E2E requirements": TC-53.1, TC-53.3). The page needs the project list for its crumb, so the list is held with `setRead` after the page
+ * BR-53, keyboard in the project switcher while its list loads (ADR-0101:
+ * TC-53.1, TC-53.3). The page needs the project list for its crumb, so the list is held with `setRead` after the page
  * has loaded (the switcher fetches it when it opens); the test releases it after the popover is open. Keyboard only. The org switcher cases (TC-53.2, TC-53.4) come with the org switcher states.
  */
 test.use({ timezoneId: 'UTC', locale: 'en-US' });

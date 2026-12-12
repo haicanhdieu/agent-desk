@@ -3,7 +3,7 @@ import { INVOICER_API, ORG, SCRIPTED_RUN, seedOnboarding, seedTenantAdmin } from
 import type { TenantAdminScenario } from '../../src/mocks/msw/tenantAdminScenarios';
 
 /**
- * The app top bar (spec 2026-11-22-org-tenant-admin-design.md "E2E requirements": TC-43.1 to TC-43.8, TC-46.1 to
+ * The app top bar (ADR-0103: TC-43.1 to TC-43.8, TC-46.1 to
  * TC-46.3, TC-47.1 to TC-47.4, TC-48.1, TC-48.2). The caller's role is the tenant-admin mock scenario, seeded before
  * the first goto.
  */
@@ -107,7 +107,7 @@ test.describe('BR-46: run page crumbs', () => {
     await open(page, 'twoOwners', RUN);
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
     await expect(crumbs).toBeVisible();
-    // One org: the org crumb is its plain name (BR-47 of the shell spec); the run page's menu starts collapsed.
+    // One org: the org crumb is its plain name (shell BR-47); the run page's menu starts collapsed.
     await expect(crumbs.getByText('Alice', { exact: true })).toBeVisible();
     await expect(crumbs.getByRole('button', { name: 'Switch project, currently invoicer-api' })).toBeVisible();
     await expect(crumbs.getByRole('link', { name: 'Runs', exact: true })).toBeVisible();

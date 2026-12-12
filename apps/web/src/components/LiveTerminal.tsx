@@ -9,7 +9,7 @@ import styles from './LiveTerminal.module.css';
 import { terminalKeyBytes } from './terminalKeyBytes';
 import { terminalFont, terminalTheme } from './terminalTheme';
 
-// The live terminal (spec §5.3): xterm with the fit addon and the token theme, screen reader mode on. It knows
+// The live terminal: xterm with the fit addon and the token theme, screen reader mode on. It knows
 // nothing about sockets: output comes in through the `write` handle, keystrokes go out through `onData` and the size
 // in cells through `onResize`. Loaded with React.lazy (default export) so xterm only downloads on run detail.
 

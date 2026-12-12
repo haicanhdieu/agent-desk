@@ -26,7 +26,7 @@ import {
 } from './mock';
 
 /*
- * Agent & settings destinations (spec 2026-11-24-multi-agent-configs-design.md, BR-55 to BR-60). The four destinations
+ * Agent & settings destinations (ADR-0111, BR-55 to BR-60). The four destinations
  * are links in the project sidebar, not a tab strip, and the one showing is chosen by `?tab=`. The mock store reseeds on
  * every page load, so a test opens the page once and moves between destinations by click; only the cases about the
  * address itself open an address.
@@ -384,7 +384,7 @@ test.describe('BR-60: links land on the right destination', () => {
 });
 
 /*
- * Trigger mode per side (spec 2026-12-07-trigger-mode-per-side-design.md): what the Repository and board tab offers per
+ * Trigger mode per side (ADR-0106): what the Repository and board tab offers per
  * side, from what the project connection and the provider catalog say. The stock mock serves one mode per side, so each
  * case states the answers it needs.
  */

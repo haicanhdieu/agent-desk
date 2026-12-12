@@ -20,7 +20,7 @@ const projectKey = (org: string, projectId: string) => ['org', org, 'projects', 
 /** Prefix of every cached page of the projects list (invalidate with it, not with one page's key). */
 export const projectsListKey = (org: string) => ['org', org, 'projects', 'list'] as const;
 
-// Keys per spec §4.2; every key starts with ['org', org].
+// Every key starts with ['org', org].
 export const projectsQueries = {
   list: (org: string, q: PageQuery) =>
     queryOptions({

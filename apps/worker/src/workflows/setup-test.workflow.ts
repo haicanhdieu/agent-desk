@@ -51,7 +51,7 @@ const fin = proxyActivities<Pick<SetupTestActivities, 'finalizeSetupTest'>>({
 });
 
 /**
- * Spec §5.3, ADR 0025. One setup test: create the Job, follow its logs until the setup result is recorded, then always
+ * ADR 0108. One setup test: create the Job, follow its logs until the setup result is recorded, then always
  * `finalize` (non-cancellable), which deletes the Job and Secret, clears the script and marks the test ended. The pod
  * is not kept after the result (pass or fail): the stored result and log are what the UI shows.
  *

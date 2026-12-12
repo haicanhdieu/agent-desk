@@ -16,7 +16,7 @@ const dto = (projectId: string | null, done: [boolean, boolean, boolean, boolean
 });
 
 describe('toChecklistSteps', () => {
-  it('BR-13: labels the four steps with the spec copy, in order', () => {
+  it('BR-13: labels the four steps with their fixed copy, in order', () => {
     const steps = toChecklistSteps(dto(null, [false, false, false, false]), 'acme');
     expect(steps.map((s) => s.label)).toEqual([
       'Connect a code host',

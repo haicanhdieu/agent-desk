@@ -50,7 +50,7 @@ describe('validateGeneral', () => {
     });
   });
 
-  it('uses the spec copy', () => {
+  it('uses the fixed copy', () => {
     expect(GENERAL_ERRORS).toEqual({
       nameEmpty: 'Enter a name.',
       nameLong: 'Use 100 characters or fewer.',

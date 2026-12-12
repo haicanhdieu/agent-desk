@@ -84,7 +84,7 @@ export const RunDto = z.object({
   sessionEndingAt: Timestamp.nullable(),
   /** Why the run is paused; null when it is not paused (or paused before this was recorded). */
   pauseReason: PauseReason.nullable(),
-  /** While a person has the session of a succeeded run reopened; null otherwise. The result stays succeeded (ADR 0032). */
+  /** While a person has the session of a succeeded run reopened; null otherwise. The result stays succeeded (ADR 0108). */
   reopenedAt: Timestamp.nullable(),
   /** Token usage and estimated cost; null when the run recorded none. */
   usage: RunUsageDetail.nullable(),
@@ -110,7 +110,7 @@ export const RunDto = z.object({
 });
 export type RunDto = z.infer<typeof RunDto>;
 
-/** Another ticket of a run's merged group (spec 2026-11-21): the lead issue, or a PR led by that issue. */
+/** Another ticket of a run's merged group (ADR-0106): the lead issue, or a PR led by that issue. */
 export const LinkedTicketDto = z.object({
   ref: z.string(),
   kind: TicketKind,

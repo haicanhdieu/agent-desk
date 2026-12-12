@@ -4,7 +4,7 @@ import { API, inviteAndSignIn, ok } from './helpers';
 import { REPO_P1, REPO_P2, buildCast, disposeCast, type Actor, type Cast } from './rbac-cast';
 
 /*
- * Local end-to-end for RBAC foundation, who may grant and revoke and who may list assignments (spec "E2E requirements":
+ * Local end-to-end for RBAC foundation, who may grant and revoke and who may list assignments (ADR-0104:
  * BR-45, BR-46, BR-61, BR-64). O is the org owner, D the org admin, A the admin of P1 only, B the member of P1 and P2,
  * C the member of P1, V the org viewer; RB is B's run on P1 and RP2 O's run on P2. Every case runs in a fresh org
  * (`buildCast`), so the assignments it adds or removes live and die with that org; what a case creates outside the

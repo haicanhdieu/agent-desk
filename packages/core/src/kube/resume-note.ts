@@ -33,7 +33,7 @@ function usableCount(n: unknown): n is number {
   return typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 10;
 }
 
-/** The bracket of the spec's §4 table; `memoryLimit` is RUN_POD_MEMORY_LIMIT. Re-checks podReason and exitCode. */
+/** The bracket of the pod-end reason table (ADR-0108); `memoryLimit` is RUN_POD_MEMORY_LIMIT. Re-checks podReason and exitCode. */
 export function resumeBracket(end: UnexpectedEnd, memoryLimit: string): string {
   const exit = usableExitCode(end.exitCode);
   switch (end.kind) {

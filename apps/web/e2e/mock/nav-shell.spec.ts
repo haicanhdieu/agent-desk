@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { INVOICER_API, SCRIPTED_RUN, seedOnboarding, seedPlatform } from './mock';
 
 /**
- * Navigation shell accessibility (spec 2026-11-24-admin-navigation-consistency): the skip link, one banner and one
+ * Navigation shell accessibility (ADR-0101): the skip link, one banner and one
  * main, distinct nav names, and the title of an unknown route.
  */
 test.describe('accessibility', () => {

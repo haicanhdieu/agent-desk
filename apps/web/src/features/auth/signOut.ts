@@ -3,7 +3,7 @@ import type { AnyRouter } from '@tanstack/react-router';
 import { authClient } from './client';
 import { safeRedirect } from './redirect';
 
-// The sign-out path for an expired session (spec §4.4, §6): any 401 lands here. It runs once until the next
+// The sign-out path for an expired session: any 401 lands here. It runs once until the next
 // successful session fetch, so a burst of 401s from parallel queries signs out and navigates exactly once.
 
 interface SignOutTarget {

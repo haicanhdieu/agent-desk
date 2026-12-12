@@ -60,7 +60,7 @@ export class WebhooksController {
   }
 
   /**
-   * Trello calls the callback with HEAD before it accepts a webhook (ADR-0045 G4). Public like the POST routes; it reads
+   * Trello calls the callback with HEAD before it accepts a webhook (ADR-0105). Public like the POST routes; it reads
    * nothing and answers the same for any id, so it reveals no connection.
    */
   @Head(':provider')
@@ -164,7 +164,7 @@ export class WebhooksController {
       onlyProjectId,
     );
     if (result.outcome === 'run_created') void reply.status(202);
-    // A suspension is not revealed to the sender: same body as an event with no command (ADR-0038).
+    // A suspension is not revealed to the sender: same body as an event with no command (ADR-0103).
     if (result.outcome === 'ignored_org_suspended') return { outcome: 'ignored' };
     return { outcome: result.outcome };
   }

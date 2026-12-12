@@ -11,7 +11,7 @@ export const envKey = (org: string, projectId: string, kind: EnvKind) =>
 /** Prefix of every cached page of the version history. */
 export const versionsKey = (org: string, projectId: string) => [...setupKey(org, projectId), 'versions'] as const;
 
-// Workspace setup reads (spec §5.5): the saved script and its history, the plugins panel and the latest setup test.
+// Workspace setup reads: the saved script and its history, the plugins panel and the latest setup test.
 export const setupQueries = {
   script: (org: string, projectId: string) =>
     queryOptions({

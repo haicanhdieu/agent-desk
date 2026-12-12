@@ -4,8 +4,8 @@ import type { OnboardingScenario } from '../../src/mocks/msw/onboardingScenarios
 import { seedOnboarding } from './mock';
 
 /*
- * The "Invite people" dialog: field validation and the options per inviter (spec 2026-11-21-org-onboarding-design.md
- * "E2E requirements": TC-28.1 to TC-28.6, TC-29.1 to TC-29.3).
+ * The "Invite people" dialog: field validation and the options per inviter (ADR-0103:
+ * TC-28.1 to TC-28.6, TC-29.1 to TC-29.3).
  *
  * Every test seeds the case's mock scenario and fixes the date before its first goto (the mock store reseeds on every
  * page load, so each test stays in the app after it). "Nothing is created" is read through the Pending list: the rows
@@ -91,7 +91,7 @@ test.describe('BR-28: invite dialog validation', () => {
     await openDialog(page);
     await emailInput(page).fill('not-an-email');
     await submit(page);
-    // Agent call: the spec leaves the wording open (Q1); the text is the one the dialog shows.
+    // Agent call: the wording is open; the text is the one the dialog shows.
     await expect(dialog(page).getByText('Enter a valid email address.')).toBeVisible();
     await expect(emailInput(page)).toHaveAttribute('aria-invalid', 'true');
     await expect(dialog(page).getByText('Invitation created')).toHaveCount(0);
@@ -106,7 +106,7 @@ test.describe('BR-28: invite dialog validation', () => {
     await emailInput(page).fill(email);
     await expect(emailInput(page)).toHaveValue(email);
     await submit(page);
-    // Agent call: wording left open by the spec (Q1); the text is the one the dialog shows.
+    // Agent call: the wording is open; the text is the one the dialog shows.
     await expect(dialog(page).getByText('Use 254 characters or fewer.')).toBeVisible();
     await expect(emailInput(page)).toHaveAttribute('aria-invalid', 'true');
     await expect(page.getByRole('dialog', { name: 'Invitation created' })).toHaveCount(0);
@@ -148,7 +148,7 @@ test.describe('BR-28: invite dialog validation', () => {
     await expect(dialog(page).getByRole('checkbox').first()).toBeVisible();
     await expect(dialog(page).getByRole('checkbox', { checked: true })).toHaveCount(0);
     await submit(page);
-    // Agent call: wording left open by the spec (Q1); the text is the one the dialog shows.
+    // Agent call: the wording is open; the text is the one the dialog shows.
     const access = dialog(page).getByRole('group', { name: 'Access' });
     await expect(access).toHaveAccessibleDescription('Choose at least one project.');
     await expect(dialog(page).getByText('Choose at least one project.')).toBeVisible();
@@ -168,7 +168,7 @@ test.describe('BR-28: invite dialog validation', () => {
     await chooseRole(page, 'Member');
     await chooseWholeOrg(page);
     await submit(page);
-    // Agent call: wording left open by the spec (Q1); the text is the one the dialog shows.
+    // Agent call: the wording is open; the text is the one the dialog shows.
     await expect(dialog(page).getByText('This email is already a member.')).toBeVisible();
     await expect(emailInput(page)).toHaveAttribute('aria-invalid', 'true');
     await expect(page.getByRole('dialog', { name: 'Invitation created' })).toHaveCount(0);
@@ -236,10 +236,10 @@ test.describe('BR-29: role and scope options per inviter', () => {
   });
 });
 
-test.describe('sidebar Task 11: the dialog fits a phone', () => {
+test.describe('sidebar shell: the dialog fits a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('sidebar Task 11: the Invite people dialog stays inside a 390px viewport at full width after the page is scrolled', async ({
+  test('sidebar shell: the Invite people dialog stays inside a 390px viewport at full width after the page is scrolled', async ({
     page,
   }) => {
     await open(page, 'owner');

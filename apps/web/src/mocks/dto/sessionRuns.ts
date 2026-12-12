@@ -3,7 +3,7 @@ import { TRANSCRIPT_LIMIT_NOTICE } from '@agentdesk/contracts';
 import { ids } from './ids';
 import { runFixtures } from './runs';
 
-// Runs of invoicer-api for stop session and the saved Transcript (spec 2026-11-19): stopped runs, runs with a
+// Runs of invoicer-api for stop session and the saved Transcript (ADR-0110): stopped runs, runs with a
 // transcript in each state, and runs with only scrollback. They are seeded into the browser mock only
 // (startMockWorker), like lifecycleRuns.ts, so the unit tests' run lists and counts stay as they were; the mocked e2e
 // specs open them by number under a clock fixed at SESSION_MOCK_NOW (e2e/mock/mock.ts declares the same constants).

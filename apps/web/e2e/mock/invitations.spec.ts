@@ -5,8 +5,8 @@ import { FOREIGN } from '../../src/mocks/msw/shellScenarios';
 import { holdReads, seedOnboarding, seedShell } from './mock';
 
 /*
- * The Invitations page: row actions, paging, copy link, the Expires column and the Invited by column (spec
- * 2026-11-21-org-onboarding-design.md "E2E requirements": TC-19.1 to TC-19.4, TC-20.3, TC-20.4, TC-30.2 to TC-30.4,
+ * The Invitations page: row actions, paging, copy link, the Expires column and the Invited by column (ADR-0103:
+ * TC-19.1 to TC-19.4, TC-20.3, TC-20.4, TC-30.2 to TC-30.4,
  * TC-33.1, TC-33.2, TC-51.1 to TC-51.5, TC-52.2).
  *
  * Every test seeds the case's mock scenario and fixes the date before its first goto. The date is always

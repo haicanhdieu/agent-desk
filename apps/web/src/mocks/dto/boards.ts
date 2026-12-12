@@ -13,7 +13,7 @@ const base = {
 } as const;
 
 /**
- * The connections of the setup, project menu and desk boards, one per case the spec names. Kept apart from
+ * The connections of the setup, project menu and desk boards, one per case. Kept apart from
  * `connectionFixtures` so the seeded store (and the projects that pick from it) stays as it was.
  */
 export const setupConnections = {

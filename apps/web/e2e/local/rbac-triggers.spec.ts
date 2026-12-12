@@ -23,11 +23,11 @@ import {
 import { REPO_P1, REPO_P2, buildCast, disposeCast, type Actor, type Cast } from './rbac-cast';
 
 /*
- * Local end-to-end for trigger comments and the owners of the runs they start (provider user mapping spec "E2E
- * requirements": BR-12, BR-13, BR-15, BR-18; the bot follow-up cases BR-53, BR-71, BR-72 and BO come from the RBAC
+ * Local end-to-end for trigger comments and the owners of the runs they start (ADR-0106:
+ * BR-12, BR-13, BR-15, BR-18; the bot follow-up cases BR-53, BR-71, BR-72 and BO come from the RBAC
  * spec). A run starts for a trigger comment only when its author's provider user id is mapped, on the event's
  * connection, to a user who holds run:create on the project, and shows that user as its owner; a bot comment takes the
- * owner of the single run that wrote it. BR-71's ownerless-origin part is not e2e (spec: no product path makes an
+ * owner of the single run that wrote it. BR-71's ownerless-origin part is not e2e (no product path makes an
  * ownerless run). Every case runs in a fresh org (`buildCast`); comments come in through the fake provider with an
  * explicit author login and provider user id.
  *
@@ -142,7 +142,7 @@ interface Commenter {
   kind?: 'user' | 'bot';
 }
 
-/** The provider users the spec mapped, by person (each case builds a new cast, so a person is mapped once per case). */
+/** The mapped provider users, by person (each case builds a new cast, so a person is mapped once per case). */
 const mappedAs = new WeakMap<Actor, Commenter>();
 
 /** The person's own provider user on P1's fake connection: mapped by O the first time it is asked for. */

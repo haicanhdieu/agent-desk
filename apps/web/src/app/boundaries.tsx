@@ -18,7 +18,7 @@ import { signOutAndRedirect } from '@/features/auth/signOut';
 import { OrgSuspended } from '@/screens';
 import styles from './boundaries.module.css';
 
-// Error, not-found and pending UI for routes (spec §6). Route `errorComponent`s go through `RouteError`, which
+// Error, not-found and pending UI for routes. Route `errorComponent`s go through `RouteError`, which
 // picks the state from the error: 401 → the sign-out path, 404 → NotFound, 403 → Forbidden, 5xx / network →
 // LoaderErrorBanner, anything else → RootErrorBoundary.
 

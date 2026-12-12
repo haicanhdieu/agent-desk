@@ -21,7 +21,7 @@ import {
  * Settings > Connections against the stack's fake plugins (`fake`: code and board, three ways to connect; `fake-board`:
  * board only, one form): the Available tools, the connect dialog (BR-1, BR-2, BR-37, BR-38), who may open the page
  * (BR-3, the lower-role cases) and that a saved secret is never shown again (BR-11, TC-11.1; TC-11.2 is in
- * connection-health.spec.ts). Cases are in the spec's `## E2E requirements`. The tests run in order on one org.
+ * connection-health.spec.ts). See ADR-0105. The tests run in order on one org.
  */
 
 test.describe.configure({ mode: 'serial', timeout: 300_000 });
@@ -264,13 +264,13 @@ test('TC-2.4: details the provider refuses show the banner, keep the fields and 
   await expect(rows(page, 'Fake Board')).toHaveCount(before);
 });
 
-/** The project's own side menu (Connections is a project page, ADR-0052). */
+/** The project's own side menu (Connections is a project page, ADR-0105). */
 const projectRunsUrl = (projectId: string): string => `/o/${w().slug}/p/${projectId}/runs`;
 
 /**
  * The people who may not open the project's Connections: no tab in the project side menu, "You don't have access",
  * and 403 from the project connection routes, a made-up connection id included (the permission is checked before any
- * id lookup, ADR-0036).
+ * id lookup, ADR-0104).
  */
 async function expectNoConnectionsAccess(actor: Actor): Promise<void> {
   const { page } = actor;
@@ -325,7 +325,7 @@ test('TC-3.3: an admin of one project has the Connections tab and the API on tha
 
 test("TC-3.3: an admin of one project gets 404 for another project's connections and sees nothing of them", async () => {
   const { page } = w().projectAdmin;
-  // Out of scope: the permission is project level, so project scope answers (404), never 403 (ADR-0036).
+  // Out of scope: the permission is project level, so project scope answers (404), never 403 (ADR-0104).
   await expectProjectConnectionApi(page, w().otherProjectId, w().otherConnectionId, 404);
   const list = await page.request.get(`/api/projects/${w().otherProjectId}/connections`);
   expect(await list.text()).not.toContain(w().otherConnectionId);
@@ -396,7 +396,7 @@ test('TC-37.1: a pasted token connects as the app and the row names the way, wit
 });
 
 test('TC-37.2: connecting as a person is gone: the choice does not offer it and the API refuses it', async () => {
-  // Provider user mapping spec: the person connect method and OAuth code are removed from every provider.
+  // Provider user mapping (ADR-0105): the person connect method and OAuth code are removed from every provider.
   const { page } = w().admin;
   await openConnections(page);
   await card(page, 'Fake').getByRole('button', { name: 'Connect', exact: true }).click();

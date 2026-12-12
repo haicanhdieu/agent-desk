@@ -26,7 +26,7 @@ export const STABLE_OPEN_MS = 5_000;
 export const RESIZE_DEBOUNCE_MS = 100;
 
 /**
- * Close codes the server uses (spec §5.3). 1000: the exec session ended (the pod's tmux exited, e.g. the run finished).
+ * Close codes the server uses. 1000: the exec session ended (the pod's tmux exited, e.g. the run finished).
  * 4410: the session is over or ending (the run is pausing or paused): never retried.
  */
 const CLOSE_NORMAL = 1000;
@@ -71,7 +71,7 @@ const resizeFrame = ({ cols, rows }: TerminalSize) => JSON.stringify({ type: 're
 export type OnSessionEnd = () => void | Promise<boolean>;
 
 /**
- * A terminal socket at `path` (spec §5.3) while `enabled` (the owner is active and the terminal is mounted). Binary
+ * A terminal socket at `path` while `enabled` (the owner is active and the terminal is mounted). Binary
  * frames both ways: output is written to `term`, keystrokes are sent as UTF-8. Text frames from the server are
  * ignored (never acted on). Close codes: 4401 → the sign-out path; 4412 (the org changed in another tab) → resync the
  * org, then reconnect with the back-off; 4403 → `forbidden`, no retry; 4409 → the owner is
@@ -247,7 +247,7 @@ export function useTerminalSocket(
 }
 
 /**
- * The run's terminal socket (spec §5.3) while `enabled` (the run is running or idle and the terminal is mounted).
+ * The run's terminal socket while `enabled` (the run is running or idle and the terminal is mounted).
  * See `useTerminalSocket` for the protocol. When the session ends the run's detail refetches (the route then shows
  * the final scrollback, "Pausing" or "Paused"); a run still live after that retries (1000) or offers a manual
  * reconnect (4409).

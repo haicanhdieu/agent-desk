@@ -571,7 +571,7 @@ describe('bootstrap and migrations', () => {
     expect(dbs.map((d) => d.datname)).toEqual(['agentdesk', 'temporal', 'temporal_visibility']);
   });
 
-  it('agents.timeout_seconds allows 60 s to 7 days and defaults to 24 h (ADR 0021)', async () => {
+  it('agents.timeout_seconds allows 60 s to 7 days and defaults to 24 h (ADR 0108)', async () => {
     const [check] = await query<{ def: string }>(
       env.ownerUrl,
       "select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'agents_timeout_check'",

@@ -13,7 +13,7 @@ import { invitationUrl } from '../orgInvitations/link';
 import { platformKeys } from '../platform/keys';
 import { refreshAudit } from '../platform/mutations';
 
-// The platform admin's create-org form (spec BR-35, BR-36, BR-39): TanStack Form validated with the contract's
+// The platform admin's create-org form (BR-35, BR-36, BR-39): TanStack Form validated with the contract's
 // CreateOrgRequest and invitation email, then two calls in sequence (org create, owner invitation create). The org
 // id from the first is kept, so Retry sends only the invitation.
 

@@ -113,7 +113,7 @@ describe('RunWorkflow', () => {
       });
       expect(statuses(s).at(-1)).toBe('done');
       expect((await state(h)).phase).toBe('agent_done');
-      // The result is fixed: a cancel in the reopened session changes nothing (reopened session spec).
+      // The result is fixed: a cancel in the reopened session changes nothing (ADR-0108).
       await h.signal(signals.cancel);
       await sleepReal(300);
       expect((await state(h)).phase).toBe('agent_done');

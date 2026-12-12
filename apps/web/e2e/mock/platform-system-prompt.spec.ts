@@ -11,7 +11,7 @@ import {
 } from './mock';
 
 /*
- * The System prompt page (spec 2026-12-05-admin-ticket-prompt-design.md "E2E requirements", mock cases: TC-2.1, TC-2.2,
+ * The System prompt page (ADR-0111, mock cases: TC-2.1, TC-2.2,
  * TC-3.1, TC-3.2, TC-5.1 to TC-5.6, TC-6.1 to TC-6.5, TC-7.1, TC-7.2, TC-8.1 to TC-8.3, TC-9.1 to TC-9.3, TC-10.1 to
  * TC-10.3, TC-10.5, TC-11.1, TC-11.2, TC-12.1 to TC-12.7).
  *

@@ -1,7 +1,7 @@
 import type { RoleDto } from '@agentdesk/contracts';
 import type { RoleCardOption } from '@/mocks/types';
 
-// Card copy is fixed by the spec ("UI and Storybook › Copy"); the API only supplies the role ids.
+// Card copy is fixed here; the API only supplies the role ids.
 const PROJECT_ROLES = [
   { key: 'admin', description: "Manage this project's members, agent, rules, skills and setup." },
   { key: 'member', description: 'See runs, start runs and act on their own runs.' },

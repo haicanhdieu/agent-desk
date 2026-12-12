@@ -2,8 +2,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ADMIN_AGENT_DESTINATIONS, INVOICER_API, ORG, OTHER_PROJECT, seedProjectSpace } from './mock';
 
 /*
- * Project admin space: the project Settings → Members page (access, list and states). Cases come from the spec
- * docs/superpowers/specs/2026-11-23-rbac-project-admin-space-design.md (E2E requirements, BR-1 to BR-4, BR-11, BR-15).
+ * Project admin space: the project Settings → Members page (access, list and states). Cases come from ADR-0104
+ * (BR-1 to BR-4, BR-11, BR-15).
  *
  * Every test seeds its role and scenario before the first goto (the mock store reseeds on each page load). The org is
  * Alice; P is invoicer-api, and OTHER_PROJECT (invoicer-web) is a project a project admin of P does not administer.

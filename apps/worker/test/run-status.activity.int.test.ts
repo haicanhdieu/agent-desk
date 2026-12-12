@@ -450,7 +450,7 @@ describe('setRunStatus kept sessions', () => {
     expect((await setRunStatusTxForTest(none, { status: 'queued', reopen: true, at: T1 })).changed).toBe(false);
   });
 
-  describe('a reopened session of a succeeded run keeps its result (ADR 0032)', () => {
+  describe('a reopened session of a succeeded run keeps its result (ADR 0108)', () => {
     async function reopenedRun(): Promise<string> {
       const runId = await seedRun();
       await setRunStatus(db, { orgId: ORG, runId, status: 'succeeded', session: { expiresAt: EXP }, at: T0 });

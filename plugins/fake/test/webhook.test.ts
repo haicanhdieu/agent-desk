@@ -81,7 +81,7 @@ describe('fake webhook', () => {
   });
 });
 
-describe('fake webhook optional connection inputs (ADR 0045 G1)', () => {
+describe('fake webhook optional connection inputs (ADR 0105)', () => {
   it('verify judges the signature only, whatever callback URL and credential come with it', async () => {
     const extra = { callbackUrl: 'https://desk.test/hooks/c1', credential: { token: 't' } };
     expect(await part.verifyWebhook({ headers: signed(body), rawBody: body, secret: null, ...extra })).toBe('ok');

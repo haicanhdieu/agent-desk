@@ -2,7 +2,7 @@ import type { ModelUsageDto, RunDto, RunUsageDetail } from '@agentdesk/contracts
 import { ids } from './ids';
 import { runFixtures } from './runs';
 
-// Runs of invoicer-api with recorded token usage and estimated cost (spec 2026-11-24-run-token-usage-cost, ## Testing).
+// Runs of invoicer-api with recorded token usage and estimated cost (ADR-0111).
 // Seeded into the browser mock only (startMockWorker), like lifecycleRuns.ts, so the unit tests' run lists and counts
 // stay as they were; the mocked e2e specs open them by number (e2e/mock/mock.ts: USAGE_RUNS). Models are neutral names.
 

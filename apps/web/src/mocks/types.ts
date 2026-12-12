@@ -185,7 +185,7 @@ export type RunDetailData = {
   /** The setup script version the run used, and how it ended. */
   setup?: { version: number; note?: string };
   /**
-   * A kept or expired session (ADR 0022). `headline` shows above the agent note, `detail` below it;
+   * A kept or expired session (ADR 0108). `headline` shows above the agent note, `detail` below it;
    * `resumeFailure` is the error banner above the buttons after a resume that fell back.
    */
   session?: {

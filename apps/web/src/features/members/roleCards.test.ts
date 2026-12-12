@@ -3,7 +3,7 @@ import { roleFixtures } from '@/mocks/dto/access';
 import { roleCards } from './roleCards';
 
 describe('roleCards (BR-4, TC-4.1, TC-4.3)', () => {
-  it('TC-4.3 an owner caller gets Owner, Admin, Member, Viewer and No role with the spec descriptions', () => {
+  it('TC-4.3 an owner caller gets Owner, Admin, Member, Viewer and No role with their fixed descriptions', () => {
     const cards = roleCards(roleFixtures, true);
     expect(cards.map((c) => [c.key, c.name, c.description])).toEqual([
       ['owner', 'Owner', 'Everything an admin can do, and manage owners.'],

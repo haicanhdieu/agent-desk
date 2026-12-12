@@ -28,7 +28,7 @@ import {
 } from './mock';
 
 /*
- * Phone and narrow-window layout (spec 2026-11-25-sidebar-navigation-shell-design.md "E2E requirements": TC-63.1,
+ * Phone and narrow-window layout (ADR-0101: TC-63.1,
  * TC-63.2, TC-64.1 to TC-64.3, TC-65.1, TC-65.23 to TC-65.27). Layout only: sizes and boxes, never the content of a page.
  *
  * `phoneLongNames` (shellScenarios.ts) is a platform admin with a long email, two orgs with long names and many

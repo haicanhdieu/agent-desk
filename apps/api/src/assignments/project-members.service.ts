@@ -122,7 +122,7 @@ export class ProjectMembersService {
   /**
    * Everyone with access to `projectId`, name then id: the people holding a project-scope role on it and the people
    * holding an org-scope role (which applies to every project of the org), each with both kinds of role (access adds up,
-   * ADR-0036). Org-scope roles are listed read-only (`source` 'org' when there is no project role). The guard has
+   * ADR-0104). Org-scope roles are listed read-only (`source` 'org' when there is no project role). The guard has
    * already decided 403 (`assignment:read`) and 404 (project out of scope or gone); the query filters by org and project.
    */
   async list(orgId: string, projectId: string, q: PageQuery): Promise<Page<ProjectMemberDto>> {

@@ -16,8 +16,8 @@ import {
 import { buildCast, disposeCast, providerUserOf, REPO_P1 } from './rbac-cast';
 
 /*
- * Local end-to-end for answering an agent's question from the ticket (spec 2026-11-30-agent-question-reply-design.md,
- * ## E2E requirements). The fake pod's agent goes to Needs you with the note "Fake agent is waiting". A `/reply <text>`
+ * Local end-to-end for answering an agent's question from the ticket (ADR-0106).
+ * The fake pod's agent goes to Needs you with the note "Fake agent is waiting". A `/reply <text>`
  * comment on the ticket resumes the run; the delivered answer is the resumed pod's RESUME_NOTE, which the fake pod writes to
  * its pane. Not covered here: TC-1.2 (the idle time cannot be shortened on the local stack), TC-8.4 and TC-8.5 (need an
  * own-only member; they are proved by `packages/core/test/intake.int.test.ts`). TC-8.3 (a viewer) uses the RBAC cast.

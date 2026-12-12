@@ -3,8 +3,8 @@ import type { TenantAdminScenario } from '../../src/mocks/msw/tenantAdminScenari
 import { ORG, seedTenantAdmin } from './mock';
 
 /*
- * Reaching Settings, the no-access state and the General form (spec 2026-11-22-org-tenant-admin-design.md "E2E
- * requirements": TC-2.1 to TC-2.3, TC-13.1 to TC-13.8, TC-15.1 to TC-15.4, TC-16.1, TC-16.2, TC-17.1 to TC-17.6).
+ * Reaching Settings, the no-access state and the General form (ADR-0103:
+ * TC-2.1 to TC-2.3, TC-13.1 to TC-13.8, TC-15.1 to TC-15.4, TC-16.1, TC-16.2, TC-17.1 to TC-17.6).
  *
  * Every test seeds the case's mock scenario (mock.ts `seedTenantAdmin`) before its first goto. A later `page.goto`
  * reloads the page and reseeds the mock store, but the scenario stays in sessionStorage, so the same caller returns.
@@ -30,7 +30,7 @@ const menuLink = (page: Page, name: string): Locator => orgMenu(page).getByRole(
 /** The org's name in the top bar (one org has no switch button, so the name is plain text). */
 const crumb = (page: Page, name: string): Locator => page.getByRole('banner').first().getByText(name, { exact: true });
 const h1 = (page: Page, name: string): Locator => page.getByRole('heading', { name, level: 1 });
-/** A heading of any level: the no-access state of a route error is not an h1 (the spec gives the text only). */
+/** A heading of any level: the no-access state of a route error is not an h1 (only the text matters). */
 const anyHeading = (page: Page, name: string): Locator => page.getByRole('heading', { name });
 
 const FULL_MENU = ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources'];

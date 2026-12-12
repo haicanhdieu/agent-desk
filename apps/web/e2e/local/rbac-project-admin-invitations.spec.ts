@@ -6,7 +6,7 @@ import { buildCast, disposeCast, type Actor, type Cast } from './rbac-cast';
 import { auditUrl, membersUrl, projectAuditApi } from './project-admin';
 
 /*
- * Local end-to-end for the invitation entries of P1's Audit log (spec "E2E requirements": BR-27, TC-27.9 to TC-27.11; BR-30, TC-30.1; BR-33, TC-33.2 and TC-33.3).
+ * Local end-to-end for the invitation entries of P1's Audit log (ADR-0104: BR-27, TC-27.9 to TC-27.11; BR-30, TC-30.1; BR-33, TC-33.2 and TC-33.3).
  * A is the admin of P1 only, O the owner (`buildCast`); every case runs in a fresh org. O's invitations are made over
  * the org's own invitation route as O (the signed-in owner's cookie, through the real guard), so O is the actor of each
  * entry; what a case reads is the Audit log page in the browser, and the audit API for what a page cannot show (the

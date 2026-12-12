@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { INVOICER_API, ORG, expectAgentDestination, seedShell } from './mock';
 
 /*
- * Wizard rule links, the Ignored filter and "Resume setup" of the sidebar navigation shell (spec
- * 2026-11-25-sidebar-navigation-shell-design.md "E2E requirements": TC-72.1, TC-72.2, TC-73.1, TC-73.2, TC-77.1 to
+ * Wizard rule links, the Ignored filter and "Resume setup" of the sidebar navigation shell (ADR-0101:
+ * TC-72.1, TC-72.2, TC-73.1, TC-73.2, TC-77.1 to
  * TC-77.4, TC-78.1 to TC-78.4). TC-72.3 (a creator who may not read agent settings sees no "Change") is not here: the
  * rules step cannot load for that person (its agent read answers 403), so the case's Given cannot be built.
  *

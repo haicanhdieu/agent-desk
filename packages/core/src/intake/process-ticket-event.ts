@@ -231,7 +231,7 @@ function commandColumn(body: string): string | null {
  * app role (never updatable, never readable), so an unresolvable delivery is inserted once with its final outcome and
  * a resolvable one is inserted as `received` and finalised inside the same org transaction that routes it.
  *
- * Orgs may share one installation (ADR-0039), so an event can match a project in several orgs. It is then handled once
+ * Orgs may share one installation (ADR-0106), so an event can match a project in several orgs. It is then handled once
  * per match, each in its own `withOrg` transaction, and the delivery is deduped per org on `(org_id, provider,
  * delivery_id)`: a replay is `duplicate` in every org that already recorded it. A project that fails does not stop the
  * others; its error is rethrown after all of them ran, so the sender retries and only the failed org does the work.
@@ -248,8 +248,8 @@ export async function processTicketEvent(
 ): Promise<IntakeResult> {
   let event = received;
   // `onlyOrgId` is the per-connection webhook route: its secret proves one org's connection, so only that org's projects
-  // may start runs even when other orgs share the installation (ADR-0039). `onlyProjectId` narrows it to the project
-  // that owns the connection: a project uses only the connections it owns (ADR-0052).
+  // may start runs even when other orgs share the installation (ADR-0106). `onlyProjectId` narrows it to the project
+  // that owns the connection: a project uses only the connections it owns (ADR-0105).
   const resolveOn = async (side: TicketSide): Promise<{ orgId: string; projectId: string }[]> =>
     (await resolveProjects(deps.db, event.provider, event.externalId, event.path, side)).filter(
       (t) =>
@@ -564,7 +564,7 @@ async function decideInTx(
     return { outcome };
   };
 
-  // A suspended org starts nothing (ADR-0038, BR-39). Read by the resolved org id in this transaction; the event is
+  // A suspended org starts nothing (ADR-0103, BR-39). Read by the resolved org id in this transaction; the event is
   // recorded and the poll cursor moves past it, so nothing replays after reactivation. A missing row is not suspended.
   if (await isOrgSuspended(tx, orgId)) return finish('ignored_org_suspended', 'organization suspended');
 

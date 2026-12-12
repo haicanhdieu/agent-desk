@@ -3,7 +3,7 @@ import { ApiError } from '@agentdesk/contracts/client';
 import type { QueryClient } from '@tanstack/react-query';
 import type { AnyRouter } from '@tanstack/react-router';
 
-// A member of a suspended org is refused 403 `org-suspended` on every org route (spec BR-37, BR-38). A page that is
+// A member of a suspended org is refused 403 `org-suspended` on every org route (BR-37, BR-38). A page that is
 // already open learns it from any failing query or mutation: the org's cached data is dropped (nothing of it may stay
 // on screen) and the router reloads, which lands on the suspended message.
 

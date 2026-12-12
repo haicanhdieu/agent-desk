@@ -12,7 +12,7 @@ import { useState } from 'react';
 import { fieldErrorsFromProblem } from './problem';
 import { useSaveRule } from './mutations';
 
-// The rule form (spec §4.3): TanStack Form validated with the contract's CreateRuleRequest (Standard Schema), first on
+// The rule form: TanStack Form validated with the contract's CreateRuleRequest (Standard Schema), first on
 // submit and then on every change. Server problems land on the field their JSON Pointer names, else in a form banner.
 
 /**

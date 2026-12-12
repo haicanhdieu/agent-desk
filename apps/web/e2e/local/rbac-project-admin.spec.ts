@@ -35,7 +35,7 @@ import { auditUrl, freshOrgMember, membersUrl, projectAuditApi, projectMembersAp
 
 /*
  * Local end-to-end for RBAC foundation, a project admin, a member of two projects, mixed roles and a member left with
- * no assignment (spec "E2E requirements": BR-29, BR-30, BR-31, BR-32). A is the admin of P1 only, B the member of P1 and
+ * no assignment (ADR-0104: BR-29, BR-30, BR-31, BR-32). A is the admin of P1 only, B the member of P1 and
  * P2, C the member of P1, V the org viewer; RC is C's run, RP2 the run in P2. Every case runs in a fresh org
  * (`buildCast`); what a case adds to the shared fake board (skills) or starts (setup tests, P3) it removes in a `finally`.
  */
@@ -457,7 +457,7 @@ test.describe('BR-32: a member with no assignment is locked out until granted', 
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Project admin space (spec 2026-11-23-rbac-project-admin-space-design.md, E2E requirements: BR-2, BR-3, BR-11, BR-23,
+// Project admin space (ADR-0104: BR-2, BR-3, BR-11, BR-23,
 // BR-24, BR-26). Every extra person a case makes is closed in a `finally`.
 // ---------------------------------------------------------------------------------------------------------------------
 

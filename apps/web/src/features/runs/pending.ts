@@ -2,10 +2,10 @@ import type { QueryClient } from '@tanstack/react-query';
 import { isFinal } from './map';
 import type { RunCore } from './queries';
 
-// Pending cancel / finish actions (spec §4.3). From the click until the run is final, the run carries the note
+// Pending cancel / finish actions. From the click until the run is final, the run carries the note
 // ("Cancelling…") in every cached copy, even across refetches: the run queries' queryFns re-apply it to fresh data.
 // An entry ends when a loaded run is final, on rollback after an error, through `clearPendingAction` (the run event
-// stream, Task 13, calls it on a final status) or after PENDING_ACTION_TIMEOUT_MS, so a note never sticks.
+// stream calls it on a final status) or after PENDING_ACTION_TIMEOUT_MS, so a note never sticks.
 
 export type RunAction = 'cancel' | 'finish';
 export const RUN_ACTION_NOTE: Record<RunAction, string> = { cancel: 'Cancelling…', finish: 'Finishing…' };

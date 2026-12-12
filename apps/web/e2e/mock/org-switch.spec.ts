@@ -4,9 +4,9 @@ import type { TenantAdminScenario } from '../../src/mocks/msw/tenantAdminScenari
 import { seedOnboarding, seedPlatform, seedTenantAdmin } from './mock';
 
 /*
- * The org switcher in the top bar (spec 2026-11-21-org-onboarding-design.md "E2E requirements": TC-6.1, TC-6.2,
- * TC-9.1, TC-10.1, TC-12.1, TC-12.2, TC-44.1, TC-44.2, TC-46.1; those ids are that spec's: titles say org-onboarding; the
- * org-tenant-admin spec's BR-44 org menu cases TC-44.1 to TC-44.7 are in the last describe).
+ * The org switcher in the top bar (ADR-0103: TC-6.1, TC-6.2,
+ * TC-9.1, TC-10.1, TC-12.1, TC-12.2, TC-44.1, TC-44.2, TC-46.1; those ids are the onboarding ones: titles say org-onboarding; the
+ * tenant-admin BR-44 org menu cases TC-44.1 to TC-44.7 are in the last describe).
  *
  * Every test seeds the case's mock scenario before its first goto; the mock store reseeds on every page load, so each
  * test stays in the app after it (clicks and keys, no second goto). The user's orgs are Alice (org 1, the first and the
@@ -217,9 +217,9 @@ test.describe('BR-46: org creation is for platform admins', () => {
 });
 
 /*
- * The org menu per role (spec 2026-11-22-org-tenant-admin-design.md "E2E requirements" BR-44, TC-44.1 to TC-44.7), now
+ * The org menu per role (ADR-0103 BR-44, TC-44.1 to TC-44.7), now
  * read where the shell puts it: Projects and the Settings group in the "Organization menu" side menu, the organizations
- * to switch to in the scope menu of the top bar (spec 2026-11-25-sidebar-navigation-shell-design.md, BR-17 to BR-19).
+ * to switch to in the scope menu of the top bar (ADR-0103, BR-17 to BR-19).
  */
 async function openScopeMenu(page: Page, label: string, landing = 'Projects'): Promise<Locator> {
   await expect(page.getByRole('heading', { name: landing })).toBeVisible();

@@ -66,7 +66,7 @@ test('a paused run is resumed: Queued, then Running with the terminal', async ({
 });
 
 /*
- * The run terminal lifecycle states (spec 2026-11-16 §5). Runs 67 to 70 are seeded into the browser mock only
+ * The run terminal lifecycle states (ADR-0108). Runs 67 to 70 are seeded into the browser mock only
  * (src/mocks/dto/lifecycleRuns.ts). The mock has no real socket, so "no terminal socket" is checked by counting the
  * WebSocket objects the page makes (a positive control, the idle run, makes one).
  */
@@ -473,7 +473,7 @@ test('OpenCode paints its own background: its cells show the terminal background
   await expect.poll(() => pixelAt(page, box.x + 6, box.y + 46)).toBe('rgb(255, 255, 255)');
 });
 
-/** The run detail Usage section (spec 2026-11-24-run-token-usage-cost, BR-2 to BR-6, BR-11, BR-15, BR-17). */
+/** The run detail Usage section (ADR-0111, BR-2 to BR-6, BR-11, BR-15, BR-17). */
 const panel = (page: Page) => page.getByRole('complementary', { name: 'Run context' });
 
 const openDetail = async (page: Page, run: number): Promise<void> => {

@@ -874,7 +874,7 @@ export const DeskAgentGitHubError: Story = githubBoard('GitHub connection, could
   githubError: { requestId: 'req_01JDE7Q3M9KT' },
 });
 
-// Repository and board: a Repository section and a Board section, each its own state (spec "UI and Storybook").
+// Repository and board: a Repository section and a Board section, each its own state.
 const sectionsHref = '/o/harbor-labs/p/invoicer-api/desk/connections';
 const inProgress = { runsInProgress: 2, runsHref: '/o/harbor-labs/p/invoicer-api/runs' };
 const { githubBoth, githubNeedsReconnect, jiraBoardOnly } = projectConnectionItems;
@@ -1072,7 +1072,7 @@ export const DeskAgentConnectionClearRefused: Story = sectionsBoard(
 );
 
 // Trigger mode per side (#434): one row for a same-connection project, a row per side for a mixed one, and every
-// state of the hook (spec "UI and Storybook"). Reasons and fixes come from `webhookReasonCopy`.
+// state of the hook. Reasons and fixes come from `webhookReasonCopy`.
 const sideTrigger = (over: Partial<SideTriggerView> = {}): SideTriggerView => ({
   mode: 'webhook',
   interval: '5 min',

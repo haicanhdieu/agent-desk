@@ -21,7 +21,7 @@ const refusal = async (qc: QueryClient, project: string, permission: Permission 
   );
 
 describe('requireProjectPermission', () => {
-  it('a project grant without project:read is still in scope: Forbidden, not not-found (ADR-0036 guard order)', async () => {
+  it('a project grant without project:read is still in scope: Forbidden, not not-found (ADR-0104 guard order)', async () => {
     const qc = clientWith({
       userId: 'u',
       platformAdmin: false,

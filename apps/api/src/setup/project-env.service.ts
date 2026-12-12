@@ -157,7 +157,7 @@ export class ProjectEnvService {
   }
 
   /**
-   * Secret value write flow (spec: no transaction and no project lock across the store call). The Secret is put first,
+   * Secret value write flow (no transaction and no project lock across the store call). The Secret is put first,
    * then the row is written; a crash between the two leaves an inert Secret that nothing reads.
    */
   async createSecret(

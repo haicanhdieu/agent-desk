@@ -12,7 +12,7 @@ import {
 } from './mock';
 
 /*
- * The side menu below 1024px (spec 2026-11-25-sidebar-navigation-shell-design.md "E2E requirements": BR-59 the menu
+ * The side menu below 1024px (ADR-0101: BR-59 the menu
  * button, BR-61 drawer content and picking, BR-62 dismissal).
  * Every case runs at 390 wide with touch, except where it sets another width. The end state of each transition is
  * awaited with web assertions, never a sleep.

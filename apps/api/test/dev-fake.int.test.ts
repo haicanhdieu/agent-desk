@@ -463,7 +463,7 @@ describe('dev fake routes on the fake plugin package', () => {
   });
 
   it("a dev comment reaches only the session org's projects, not another org's project on the same repository", async () => {
-    // Orgs may share one installation and one repository path (ADR-0039): the dev route stands for one org's connection,
+    // Orgs may share one installation and one repository path (ADR-0106): the dev route stands for one org's connection,
     // as the per-connection webhook route does, so it must not run (or start a run in) another org's project.
     const bobOrg = (await createOrg(t, 'Bob', 'bob-shared')).id;
     const bob = await inviteAndLogin(t, bobOrg, 'bob-shared', 'owner', { type: 'org' });

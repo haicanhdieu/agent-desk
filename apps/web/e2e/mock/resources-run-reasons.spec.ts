@@ -3,8 +3,8 @@ import { orgResourceFixtures, projectResourceFixtures } from '../../src/mocks/dt
 import { answerJson, INVOICER_API, ORG, queuedRun, queuedRunsOf, seedTenantAdmin } from './mock';
 
 /*
- * Why a queued run waits, on the Run List and the run detail (spec 2026-12-01-hierarchical-resource-allocation-design.md
- * "E2E requirements": TC-11.3, TC-11.4, TC-28.1).
+ * Why a queued run waits, on the Run List and the run detail (ADR-0109:
+ * TC-11.3, TC-11.4, TC-28.1).
  *
  * The browser mock has no queued run, so each test serves its runs with `answerJson` (mock.ts `queuedRun`: the fixtures of
  * src/mocks/dto/runs.ts, one per wait reason, with a ticket of their own). A page load reseeds the mock store, so each

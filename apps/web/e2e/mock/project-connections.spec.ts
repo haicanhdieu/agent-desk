@@ -19,7 +19,7 @@ import {
  * src/mocks/msw/connections.ts: `repository-only` (GitHub on the repository), `github-and-jira` (GitHub repository,
  * Jira board), `same-connection` (GitHub on both), `plugin-without-repositories` (GitHub, used by neither),
  * `repository-needs-reconnect`, `platform-app-needs-reconnect`, `webhook-ready` and `webhook-not-ready` (GitHub on both, both sides on Webhook; the second connection's webhook is not
- * configured) and `no-plugin`. Configure webhook (BR-2 to BR-5, BR-19 of the webhook configuration spec) is at the end. The GitHub App fields are those of the mock catalog (src/mocks/dto/providers.ts).
+ * configured) and `no-plugin`. Configure webhook (BR-2 to BR-5, BR-19 of webhook configuration) is at the end. The GitHub App fields are those of the mock catalog (src/mocks/dto/providers.ts).
  */
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
@@ -584,7 +584,7 @@ test.describe('BR-48: Clear keeps the connection', () => {
 });
 
 /*
- * trello-connect-flow, mocked: the Trello-like managed provider (src/mocks/dto/providers.ts `trelloManaged`) and what
+ * Managed webhooks (ADR-0106), mocked: the Trello-like managed provider (src/mocks/dto/providers.ts `trelloManaged`) and what
  * Trello answers (src/mocks/msw/connections.ts `ManagedWebhookScenario`). The scenario is chosen before the page loads;
  * the project scenarios `managed-board*` put its connection on the board "Roadmap".
  */
@@ -858,7 +858,7 @@ test.describe('BR-49: the Connections page contents', () => {
 });
 
 /*
- * Configure webhook (BR-2 to BR-5, BR-19 of the webhook configuration spec): the connection's menu, the dialog with the
+ * Configure webhook (BR-2 to BR-5, BR-19 of webhook configuration): the connection's menu, the dialog with the
  * values to put in the provider and the secret field, the save and its refusals, and the steps for Trello.
  */
 const SECRET = 'a-secret-of-24-chars-ok!';

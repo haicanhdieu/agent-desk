@@ -12,7 +12,7 @@ export const authAccountsKey = ['session', 'authAccounts'] as const;
 
 /**
  * The methods the deployment offers (GitHub and the configured OIDC providers). The route is public and sits outside the
- * route table (spec: allow-listed like `/auth`), so it is read here and parsed with the contracts schema.
+ * route table (allow-listed like `/auth`), so it is read here and parsed with the contracts schema.
  */
 export const offeredSignInMethodsQuery = queryOptions({
   queryKey: signInMethodsKey,

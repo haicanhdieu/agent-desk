@@ -134,7 +134,7 @@ test.describe('BR-20 changing the address needs the token again', () => {
 });
 
 /*
- * The wizard Agent step for any provider (spec 2026-11-24-multi-agent-configs-design.md, BR-53, BR-63 to BR-65, BR-68,
+ * The wizard Agent step for any provider (ADR-0111, BR-53, BR-63 to BR-65, BR-68,
  * BR-69). The mock store reseeds on every page load, so a test walks by clicks after its first goto; Back and the
  * browser history go between the steps and the projects list.
  */

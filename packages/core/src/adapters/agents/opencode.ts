@@ -9,7 +9,7 @@ const defaultHttp: AgentHttpGet = (url, headers, opts) => guardedGetJson(url, { 
 const PROVIDER_ID = 'agentdesk';
 const KEY_ENV = 'AGENTDESK_LLM_API_KEY';
 
-// Built-in names from the Task 5 spike (packages/core/test/fixtures/agents/opencode/spike.json); each is provider-prefixed.
+// Built-in names from the agent spike (packages/core/test/fixtures/agents/opencode/spike.json); each is provider-prefixed.
 const BUILTIN = [
   { id: 'opencode/big-pickle', label: 'Big Pickle (free)' },
   { id: 'opencode/deepseek-v4.1-flash-free', label: 'DeepSeek V4.1 Flash (free)' },

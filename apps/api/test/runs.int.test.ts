@@ -663,7 +663,7 @@ describe('resume, paused and kept sessions', () => {
     expect(t.temporal.callsOfKind('update')).toHaveLength(1);
   });
 
-  describe('a reopened session of a succeeded run (ADR 0032)', () => {
+  describe('a reopened session of a succeeded run (ADR 0108)', () => {
     const reopened = (over: Partial<typeof runs.$inferInsert> = {}) =>
       insertRun({ status: 'done', workflowId: 'run-x', reopenedAt: new Date(), ...over });
 

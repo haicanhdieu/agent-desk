@@ -747,7 +747,7 @@ describe('resume', () => {
     expect(h.outcome).toBeUndefined();
   });
 
-  it('a run that started before reopen-keeps-result existed keeps the original deadline on Finish after a done Reopen (ADR 0030)', async () => {
+  it('a run that started before reopen-keeps-result existed keeps the original deadline on Finish after a done Reopen (ADR 0108)', async () => {
     runtime.unpatched.add('reopen-keeps-result');
     const h = start();
     await toParked(h, 'done');

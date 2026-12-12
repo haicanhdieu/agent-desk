@@ -91,7 +91,7 @@ test('TC-61.7: the Routing rules header, New rule and the pager stay in view; th
   await expect(pager).toBeInViewport();
 });
 
-// TC-6.4 (sidebar spec, page fit with the shell): at 1280x420 and at the 240 px window the page does not scroll,
+// TC-6.4 (ADR-0101, page fit with the shell): at 1280x420 and at the 240 px window the page does not scroll,
 // scrolling the side menu moves no header, "New rule" or pager, and the 120 px scroll area holds.
 for (const height of [420, 240]) {
   test(`sidebar TC-6.4: scrolling the Project menu at 1280x${height} moves no Routing rules header, New rule or pager`, async ({

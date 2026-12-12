@@ -44,7 +44,7 @@ export const connections = pgTable(
     config: jsonb('config').$type<Record<string, unknown>>().notNull().default({}),
     status: text('status').notNull().default('active'),
     linkedByUserId: text('linked_by_user_id'),
-    /** Unused since ADR-0053: the not-ready reason is computed from `webhook_configured_at` and the plugin, not stored. */
+    /** Unused since ADR-0106: the not-ready reason is computed from `webhook_configured_at` and the plugin, not stored. */
     webhookReason: text('webhook_reason'),
     /** When the user confirmed the webhook is configured at the provider (the ready flag); null until then. */
     webhookConfiguredAt: ts('webhook_configured_at'),
@@ -216,7 +216,7 @@ export const agents = pgTable(
     maxTurns: integer('max_turns'),
     // Legacy per-agent limits: unread and unwritten by the new code (the limits live on projects now); kept for the
     // rolling release, dropped in a later contract migration (follow-up issue 287).
-    // Run time limit: 60 s to 7 days, default 24 h (ADR 0021). Mirrors AGENT_TIMEOUT_SECONDS_* in contracts.
+    // Run time limit: 60 s to 7 days, default 24 h (ADR 0108). Mirrors AGENT_TIMEOUT_SECONDS_* in contracts.
     timeoutSeconds: integer('timeout_seconds').notNull().default(86400),
     // Kept-session settings. The literals mirror AGENT_PAUSED_KEEP_SECONDS_* and AGENT_DONE_KEEP_SECONDS_* in
     // @agentdesk/contracts (db cannot import contracts): paused 1 h to 30 days, default 7 days; done 0 to 7 days, default 24 h.
@@ -325,7 +325,7 @@ export const inboundEvents = pgTable(
   },
   (t) => [
     // Per org and project, so every org that shares an installation, and every project of an org on one board, records
-    // the same delivery (ADR-0039, amended). Deliveries with no project have a null org, which a plain unique key
+    // the same delivery (ADR-0106). Deliveries with no project have a null org, which a plain unique key
     // treats as distinct, so a second key covers those replays.
     unique('inbound_events_org_provider_delivery_project_key').on(t.orgId, t.provider, t.deliveryId, t.projectId),
     uniqueIndex('inbound_events_null_org_delivery_key')

@@ -5,7 +5,7 @@ import { REPO_P1, REPO_P2, createFakeProject } from './rbac-cast';
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
- * Local end-to-end for switching orgs, the landing org and the stale tab (spec "E2E requirements": BR-7, BR-8, BR-11,
+ * Local end-to-end for switching orgs, the landing org and the stale tab (ADR-0103: BR-7, BR-8, BR-11,
  * BR-43). Every case makes its own handle and two orgs with a random tag, one browser context for the person (two pages
  * of it where a case says two tabs), and closes every context it opened.
  *

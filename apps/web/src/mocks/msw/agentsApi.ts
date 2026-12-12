@@ -14,7 +14,7 @@ import { projectFixtures } from '../dto/projects';
 import { mockDb } from './db';
 import { Problem, conflict } from './http';
 
-// The agent configuration routes on the mock store (the API's rules, spec 2026-11-24 multi-agent configs). The
+// The agent configuration routes on the mock store (the API's rules, ADR-0111). The
 // handlers in handlers.ts do the session and tenant scoping, then call these with a project or agent already in scope.
 
 const now = () => new Date().toISOString();

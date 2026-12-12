@@ -5,7 +5,7 @@ import { REPO_P1, createFakeProject, roleIdsOf, type Actor } from './rbac-cast';
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
- * Local end-to-end for owners on the org Members page (spec 2026-11-22-org-tenant-admin-design.md "E2E requirements":
+ * Local end-to-end for owners on the org Members page (ADR-0103:
  * TC-5.3, TC-8.4, TC-36.1, TC-40.1, TC-40.2, TC-41.1 to TC-41.3, TC-42.1, TC-42.2): the real API's last-owner answer,
  * a concurrent removal, a demoted admin, giving the owner role, and an owner changing or removing another owner.
  *

@@ -209,8 +209,8 @@ test('the Ticket column shows the ticket or PR title under the number when group
 });
 
 /*
- * Issue and PR runs in one group (spec docs/superpowers/specs/2026-11-21-group-issue-pr-runs-design.md, E2E
- * requirements). `seedLists({ ticketRuns })` makes the explicit runs, oldest first, numbered 1..n; the default
+ * Issue and PR runs in one group (ADR-0106).
+ * `seedLists({ ticketRuns })` makes the explicit runs, oldest first, numbered 1..n; the default
  * fixtures hold issue #142 + PR #148 (linked) and issue #131 + PR #133 (linked).
  */
 
@@ -458,7 +458,7 @@ test.describe('BR-18 an issue with no linked PR runs', () => {
   });
 });
 
-/** The Usage column of the Runs list (spec 2026-11-24-run-token-usage-cost, BR-1, BR-4, BR-5, BR-12, BR-15). */
+/** The Usage column of the Runs list (ADR-0111, BR-1, BR-4, BR-5, BR-12, BR-15). */
 async function openUsageRuns(page: Page): Promise<void> {
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
   await expect(page.getByRole('link', { name: new RegExp(`^Run ${USAGE_RUNS.oneModel}\\b`) })).toBeVisible();

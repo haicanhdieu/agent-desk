@@ -30,8 +30,8 @@ import {
 } from './rbac-cast';
 
 /*
- * Local end-to-end for RBAC foundation, invitation-only sign-in and invitation rights (spec "E2E requirements": BR-54,
- * BR-55, BR-56, BR-58, BR-60). PA is the seeded platform admin; the cast is the spec's: O owner, D admin on the org,
+ * Local end-to-end for RBAC foundation, invitation-only sign-in and invitation rights (ADR-0104: BR-54,
+ * BR-55, BR-56, BR-58, BR-60). PA is the seeded platform admin; the cast is: O owner, D admin on the org,
  * A admin on P1, B member on P1 and P2, C member on P1, V viewer on the org. A dev-login handle `h` signs in as the
  * verified email `h@dev.local`, which is the address an invitation names.
  *
@@ -51,7 +51,7 @@ test.beforeAll(async ({ request }) => {
 
 const tagOf = (): string => randomBytes(4).toString('hex');
 
-/** The "not allowed" phrase of a 403 problem (spec Q4: the phrase appears in the problem body). */
+/** The "not allowed" phrase of a 403 problem (the phrase appears in the problem body). */
 const NOT_ALLOWED = 'Not allowed for your role here';
 
 const MemberPage = pageOf(PlatformMemberDto);

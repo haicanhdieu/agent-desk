@@ -6,8 +6,8 @@ import { REPO_P1, REPO_P2, createFakeProject } from './rbac-cast';
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
- * Local end-to-end for org onboarding: the refused sign-in, the welcome page and the invitations notice (spec "E2E
- * requirements": BR-1, BR-2, BR-3, BR-41, BR-45). A dev-login handle `h` signs in as the verified email `h@dev.local`,
+ * Local end-to-end for org onboarding: the refused sign-in, the welcome page and the invitations notice (ADR-0103:
+ * BR-1, BR-2, BR-3, BR-41, BR-45). A dev-login handle `h` signs in as the verified email `h@dev.local`,
  * which is the address an invitation names.
  *
  * Every case makes its own handles and orgs with a random tag (users and orgs cannot be deleted, so nothing is reused),

@@ -51,7 +51,7 @@ const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
 
 const lines = async () => (existsSync(out) ? (await readFile(out, 'utf8')).split('\n').filter(Boolean) : []);
 
-describe('spike scenarios (spec section 3)', () => {
+describe('spike scenarios', () => {
   it('background shell: waiting background', async () => {
     const r = await send('stop-background-shell');
     expect(r.status).toBe(0);
@@ -246,7 +246,7 @@ describe('claude hook transcript step', () => {
   });
 });
 
-describe('claude hook pushed branches (ADR-0020 amendment)', () => {
+describe('claude hook pushed branches (ADR-0108)', () => {
   const declareWith = async (pushedBranches: unknown) => {
     await mkdir(stateDir, { recursive: true });
     await writeFile(

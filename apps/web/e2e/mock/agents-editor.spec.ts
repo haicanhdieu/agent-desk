@@ -3,7 +3,7 @@ import { AGENT_KIND_CAPABILITIES, AGENT_KINDS_COMING_SOON, type AgentKind } from
 import { INVOICER_API, ORG, OTHER, options, seedAgents } from './mock';
 
 /*
- * The Add agent pane (spec 2026-11-24-multi-agent-configs-design.md, BR-4 to BR-6, BR-8, BR-9, BR-44, BR-68, BR-69).
+ * The Add agent pane (ADR-0111, BR-4 to BR-6, BR-8, BR-9, BR-44, BR-68, BR-69).
  * Cases without a scenario run on the project as seeded (one agent, "Claude"); cases that need several agents use
  * `perAgentModels`, which seeds the seven fixture agents ("Claude - Personal" is the default). The mock store reseeds
  * on every page load, so a test opens the page once and walks by clicks.
@@ -56,7 +56,7 @@ const apiCalls = (seen: Request[], method: string, path: RegExp) =>
   seen.filter((r) => r.method() === method && path.test(new URL(r.url()).pathname));
 
 /**
- * Providers that show a letter monogram instead of a logo on purpose, one reason each (spec line 625). Keep in sync
+ * Providers that show a letter monogram instead of a logo on purpose, one reason each. Keep in sync
  * with MONOGRAM_ONLY in src/ds/providerLogos.test.ts: the checks below fail when a listed provider shows an svg or an
  * unlisted one shows none.
  */

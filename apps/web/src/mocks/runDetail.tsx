@@ -4,7 +4,7 @@ import { runRunningUsage, runSucceededUsage, usageBoardDetails } from './usageBo
 import type { RunDetailData, RunDetailKey } from './types';
 
 // Prototype boards: RunStarting, RunRunning, RunIdle, RunReconnect, RunSucceeded, RunFailed, RunTimedOut, RunCancelled.
-// RunPaused and RunExpired are the pause and resume states (ADR 0022); they have no prototype board.
+// RunPaused and RunExpired are the pause and resume states (ADR 0108); they have no prototype board.
 const GH = 'https://github.com/';
 const RULE_BUILD = '/code-build on issues labelled user-story';
 const RULE_REVIEW = '/code-review on pull requests';

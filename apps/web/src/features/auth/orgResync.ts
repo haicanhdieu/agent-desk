@@ -3,7 +3,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { AnyRouter } from '@tanstack/react-router';
 import { orgsQuery, sessionQuery, setActiveOrganization } from './session';
 
-// Per-request org pinning (spec §Two tabs, BR-11): every request names the org in the URL. When the session's active
+// Per-request org pinning: every request names the org in the URL. When the session's active
 // org was switched in another tab the API answers 409 `org-mismatch`; the tab then makes its URL org active again,
 // drops the org cache and reloads. Like the 401 handler in signOut.ts, the target is registered by the router factory
 // and only one resync runs at a time.

@@ -186,7 +186,7 @@ function SideStatus({ health }: { health: ConnectionHealth }) {
   );
 }
 
-/** One side's trigger as the Repository and board tab shows it (mapped from `ProjectConnectionDto`, spec "Data on screen"). */
+/** One side's trigger as the Repository and board tab shows it (mapped from `ProjectConnectionDto`). */
 export interface SideTriggerView {
   mode: TriggerMode;
   interval: PollInterval;
@@ -220,7 +220,7 @@ type TriggerSide = 'board' | 'code';
 
 const NOUN = { board: 'board', code: 'repository' } as const;
 
-/** The words of the Repository and Board sections (spec "Copy"). */
+/** The words of the Repository and Board sections. */
 const s = {
   code: {
     title: 'Repository',

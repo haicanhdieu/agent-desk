@@ -28,7 +28,7 @@ import {
 import { createFakeProject } from './rbac-cast';
 
 /*
- * Local end-to-end for runs that come back (spec 2026-12-01-hierarchical-resource-allocation-design.md "E2E requirements":
+ * Local end-to-end for runs that come back (ADR-0109:
  * TC-18.1 to TC-18.5): a paused run that is resumed waits when the org is full and starts when it has room, while a pod
  * crash restart and the reopen of a finished run never wait.
  *
@@ -331,7 +331,7 @@ test.describe('BR-18: a finished run reopens while the org is full', () => {
     await waitQueued(org, queued, 'org_full');
     await ok(await org.owner.api.post(`/api/runs/${done}/resume`), 204, 'reopen');
     const seen: (WaitReason | null)[] = [];
-    // The reopened run is `done` with its session open (ADR 0032); it shows no wait reason on the way.
+    // The reopened run is `done` with its session open (ADR 0108); it shows no wait reason on the way.
     await expect
       .poll(
         async () => {

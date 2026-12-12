@@ -2,7 +2,7 @@ import type { V1Job } from '@kubernetes/client-node';
 
 export type { V1Job };
 
-/** Labels every run Job, its pod and its Secret carry (spec §8). */
+/** Labels every run Job, its pod and its Secret carry. */
 export const RUN_LABELS = {
   runId: 'agentdesk/run-id',
   projectId: 'agentdesk/project-id',

@@ -13,7 +13,7 @@ import { parseMessage, STREAM_MAX_ATTEMPTS, streamRetryDelay } from './sse';
 export const FINAL_LOG_RECHECK_MS = 3_000;
 
 /**
- * The run's event stream (spec §5.1), while `enabled` (the run is not final). `event` messages go into the run's
+ * The run's event stream, while `enabled` (the run is not final). `event` messages go into the run's
  * events list by `seq` (a replayed backlog after a reconnect is applied once); `status` messages patch the run
  * everywhere it is cached. The browser reconnects by itself and sends `Last-Event-ID` (each message's id is its
  * seq); only when it gives up (CLOSED: 401, 404, …) does the hook open a new stream, with `after=` the last seq seen,

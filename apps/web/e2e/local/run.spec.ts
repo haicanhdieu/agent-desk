@@ -220,7 +220,7 @@ test('a --fake-fail run pauses with "agent crashed (exit code 3)" and offers Res
 });
 
 /*
- * Pause and resume (ADR 0022). Needs a stack whose worker has a short idle time, which would break the tests above (a
+ * Pause and resume (ADR 0108). Needs a stack whose worker has a short idle time, which would break the tests above (a
  * pod would be stopped between idle and attach), so it only runs when asked:
  *
  *   RUN_IDLE_END_SECONDS=5 devbox run dev-bg   # then
@@ -418,7 +418,7 @@ test.describe('run identity', () => {
 });
 
 /*
- * Cluster outage (ADR 0024). The fake cluster refuses every call while `<state dir>/kube/.outage` exists. Start the
+ * Cluster outage (ADR 0108). The fake cluster refuses every call while `<state dir>/kube/.outage` exists. Start the
  * stack with a short reconnect window, then run with the same value:
  *
  *   RUN_RECONNECT_WINDOW_SECONDS=20 devbox run dev-bg   # then

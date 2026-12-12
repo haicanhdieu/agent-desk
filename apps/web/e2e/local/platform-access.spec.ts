@@ -26,7 +26,7 @@ import {
 } from './helpers';
 
 /*
- * Local end-to-end for "a platform admin who is not a member gets no tenant data" (spec "E2E requirements": TC-23.1,
+ * Local end-to-end for "a platform admin who is not a member gets no tenant data" (ADR-0103: TC-23.1,
  * TC-23.2; BR-36 below: TC-36.1 to TC-36.4). The org is a fresh `e2e-<rand>` org made by `signInAndCreateProject` (an owner and one project); the
  * signed-in platform admin (`admin@dev.local`, never changed) is not a member of it. Orgs cannot be deleted.
  */
@@ -101,7 +101,7 @@ test.describe('BR-23: a non-member platform admin gets no org data', () => {
 });
 
 /*
- * BR-36 (spec "E2E requirements": TC-36.1 to TC-36.4): only a platform admin suspends or reactivates. Every org is a
+ * BR-36 (ADR-0103: TC-36.1 to TC-36.4): only a platform admin suspends or reactivates. Every org is a
  * fresh `e2e-<rand>` org; the one case that suspends (TC-36.2) reactivates it in `afterEach`, errors swallowed.
  */
 const toReactivate: string[] = [];
@@ -187,7 +187,7 @@ test.describe('BR-36: who can suspend or reactivate', () => {
 });
 
 /*
- * BR-52 (spec "E2E requirements": TC-52.1, TC-52.2): only a platform admin edits an org. A fresh `e2e-<rand>` org, its
+ * BR-52 (ADR-0103: TC-52.1, TC-52.2): only a platform admin edits an org. A fresh `e2e-<rand>` org, its
  * owner and a member; the name is read back from the platform route after each refusal.
  */
 async function nameOf(orgId: string): Promise<string> {
@@ -325,7 +325,7 @@ test.describe('BR-46: a non-admin cannot read the platform audit', () => {
 });
 
 /*
- * "Open organization" on the platform org page (spec 2026-11-24-admin-navigation-consistency): shown only for an org the
+ * "Open organization" on the platform org page (ADR-0103): shown only for an org the
  * person belongs to; a platform admin who is not a member gets no link and no tenant page. The user is granted the platform
  * role for the test and loses it in `afterEach`.
  */

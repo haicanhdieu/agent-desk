@@ -20,7 +20,7 @@ const LABELS: Record<ChecklistStepKey, string> = {
   add_rule: 'Add a rule',
 };
 
-/** DTO to the card's rows: labels from the spec, "Start" opens the focus project's step or the wizard when none. */
+/** DTO to the card's rows: fixed labels, "Start" opens the focus project's step or the wizard when none. */
 export function toChecklistSteps(dto: OrgChecklistDto, org: string): ChecklistStep[] {
   const orgPath = `/o/${encodeURIComponent(org)}`;
   const wizard = `${orgPath}/projects/new/repo`;

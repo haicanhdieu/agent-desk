@@ -145,12 +145,12 @@ export interface RunJobInput {
   runnerSize?: ResourceVector | null;
   /** The project's env vars and secret names; absent means none. */
   projectEnv?: ProjectEnvInput;
-  /** CLI tools the connection plugins declare; installed at pod start (ADR 0046). Default none. */
+  /** CLI tools the connection plugins declare; installed at pod start (ADR 0107). Default none. */
   runnerTools?: readonly RunnerTool[];
 }
 
 // Re-validated here, not trusted from the plugin: a name or version reaches the pod as a path component and a
-// tokenEnv as an env var name (ADR 0046). Only https downloads with a pinned sha256.
+// tokenEnv as an env var name (ADR 0107). Only https downloads with a pinned sha256.
 const runnerToolsSchema = z.array(
   z.object({
     name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
@@ -170,7 +170,7 @@ const runnerToolsSchema = z.array(
 export const REPO_URL_KEY = 'REPO_CLONE_URL';
 /**
  * Key in the run Secret that holds the workspace token. It is mounted as a file, never an env var, so the worker can
- * rotate it in the running pod (ADR 0021). The kubelet refreshes the mounted file; a container's env never changes.
+ * rotate it in the running pod (ADR 0107). The kubelet refreshes the mounted file; a container's env never changes.
  */
 export const WORKSPACE_TOKEN_KEY = 'workspace-token';
 /** In-memory dir for the runner's terminal pid files (`agentdesk-attach` / `agentdesk-detach`). */
@@ -383,12 +383,12 @@ function podJob(o: {
 }
 
 /**
- * The run Job (spec §8, Architecture §5). The image's entrypoint runs the agent; nothing here builds a command line,
+ * The run Job. The image's entrypoint runs the agent; nothing here builds a command line,
  * so untrusted values (the prompt, refs) are only ever env values. The repo URL and the agent credential come from
  * Secret `run-{runId}` through `secretKeyRef`s; the workspace token is a mounted file (see `podJob`).
  */
 export function buildRunJob(input: RunJobInput): V1Job {
-  // No cap here: the contract bounds the limit (7 days) and the workspace token is refreshed in the pod (ADR 0021).
+  // No cap here: the contract bounds the limit (7 days) and the workspace token is refreshed in the pod (ADR 0107).
   const deadline = Math.max(1, Math.floor(input.deadlineSeconds));
   // Invalid tools throw before any spec is built.
   const runnerTools = runnerToolsSchema.parse(input.runnerTools ?? []);

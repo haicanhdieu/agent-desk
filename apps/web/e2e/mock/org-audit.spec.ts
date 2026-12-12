@@ -5,8 +5,8 @@ import { answerJson, ORG, seedTenantAdmin } from './mock';
 
 /*
  * The org Audit log page: paging, deleted and platform-admin actors, text-only rendering, the raw key of a generic
- * entry with its relative and exact time, and the loading, error and empty states (spec
- * 2026-11-22-org-tenant-admin-design.md "E2E requirements": TC-20.3 to TC-20.7, TC-24.3 to TC-24.5, TC-43.1).
+ * entry with its relative and exact time, and the loading, error and empty states (ADR-0103:
+ * TC-20.3 to TC-20.7, TC-24.3 to TC-24.5, TC-43.1).
  *
  * Every test seeds the case's mock scenario (mock.ts `seedTenantAdmin`) and fixes the clock at AUDIT_MOCK_NOW before its
  * first goto, so relative times hold. The default audit entries come from src/mocks/dto/audit.ts; `twoOwners` seeds them

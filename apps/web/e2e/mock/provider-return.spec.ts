@@ -4,7 +4,7 @@ import { INVOICER_API, ORG, answerJson, setProjectConnectionsScenario } from './
 
 /*
  * The landing page for a provider that hands its result back in the address fragment (Trello's token), on the mocked
- * API (issue 401, ADR-0045 G2). Provider user mapping (issue 440) removed the fragment-return callback: the page
+ * API (issue 401, ADR-0105). Provider user mapping (issue 440) removed the fragment-return callback: the page
  * removes the fragment from the address, sends no request and says there is nothing to finish. A link return address
  * is not found either (BR-23).
  */

@@ -19,7 +19,7 @@ interface State extends SetupTestStream {
 const empty = (id: string | undefined): State => ({ id, test: null, events: [] });
 
 /**
- * The setup test's event stream (spec §5.5): `status` frames (the test) and `event` frames (its log) from
+ * The setup test's event stream: `status` frames (the test) and `event` frames (its log) from
  * `setupTests.events`, while `testId` is set and the test has not ended. The browser reconnects by itself and sends
  * `Last-Event-ID`; only when it gives up (CLOSED) does the hook open a new stream with `after=` the last `seq` seen,
  * backing off and stopping after STREAM_MAX_ATTEMPTS failures in a row. A test that has ended ends the stream once its backlog has been read. A new

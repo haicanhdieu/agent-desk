@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // OpenCode transcript adapter: turns the CLI's session export (`opencode session export <id>`; the sessions live in the
 // CLI's SQLite store, there is no log file to tail) into `agentdesk: transcript <base64>` lines
-// (docs/adr/0027-agent-neutral-transcript-protocol.md). Plain ESM, no imports outside `node:*`. The export text is
+// (docs/adr/0110-live-view-terminal-sse-transcript.md). Plain ESM, no imports outside `node:*`. The export text is
 // untrusted: it is only parsed as JSON and forwarded as data, never a shell or a path. Session ids reach argv only when
 // they are plain ids. Writes go only under AGENTDESK_STATE_DIR and to the status output.
 import { execFileSync } from 'node:child_process';

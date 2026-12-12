@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Codex adapter: maps hook events to `agentdesk: state ...` protocol lines
-// (docs/superpowers/specs/2026-11-14-agent-run-status-design.md section 6.2).
+// (docs/adr/0108-run-lifecycle.md).
 // Hook input is untrusted text and is only ever used as data (never a shell).
 import {
   appendFileSync,

@@ -32,7 +32,7 @@ import type { CachedRunDetail, RunCore } from './queries';
 import { toRunUsage } from './usage.map';
 import type { TerminalState } from './useTerminal';
 
-// Run detail view model (spec §3.2): one RunDetailData per run, for the eight RunDetail boards.
+// Run detail view model: one RunDetailData per run, for the eight RunDetail boards.
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -180,7 +180,7 @@ export function plainText(text: string): string {
 
 /**
  * The stored final scrollback as plain text lines for the static terminal (rendered as text, never as markup), the
- * newest SCROLLBACK_MAX_LINES only. Escape sequences and controls are dropped; the live terminal (Task 14) renders
+ * newest SCROLLBACK_MAX_LINES only. Escape sequences and controls are dropped; the live terminal renders
  * them.
  */
 export function scrollbackLines(events: RunEventDto[]): TermLine[] | undefined {
@@ -546,7 +546,7 @@ function resumeFailure(events: RunEventDto[]): string | undefined {
   return failed.data.reason ? `Resume failed: ${failed.data.reason}` : 'Resume failed';
 }
 
-/** The kept (paused, or succeeded with a session that is still kept) or expired session of a run (ADR 0022). */
+/** The kept (paused, or succeeded with a session that is still kept) or expired session of a run (ADR 0108). */
 function sessionOf(run: RunCore, events: RunEventDto[], now: Date): RunDetailData['session'] {
   if (run.status === 'expired') {
     const days =

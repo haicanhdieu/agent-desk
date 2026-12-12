@@ -39,17 +39,17 @@ export const AgentDto = z.object({
 });
 export type AgentDto = z.infer<typeof AgentDto>;
 
-/** Run time limit bounds, seconds (ADR 0021): at least a minute, at most 7 days; new agents get 24 h. */
+/** Run time limit bounds, seconds (ADR 0108): at least a minute, at most 7 days; new agents get 24 h. */
 export const AGENT_TIMEOUT_SECONDS_MIN = 60;
 export const AGENT_TIMEOUT_SECONDS_MAX = 604800;
 export const AGENT_TIMEOUT_SECONDS_DEFAULT = 86400;
 
-/** How long a paused run can be resumed, seconds (ADR 0022): 1 hour to 30 days, default 7 days. */
+/** How long a paused run can be resumed, seconds (ADR 0108): 1 hour to 30 days, default 7 days. */
 export const AGENT_PAUSED_KEEP_SECONDS_MIN = 3600;
 export const AGENT_PAUSED_KEEP_SECONDS_MAX = 2592000;
 export const AGENT_PAUSED_KEEP_SECONDS_DEFAULT = 604800;
 
-/** How long a succeeded run's session can be re-opened, seconds (ADR 0022): 0 (not kept) to 7 days, default 1 day. */
+/** How long a succeeded run's session can be re-opened, seconds (ADR 0108): 0 (not kept) to 7 days, default 1 day. */
 export const AGENT_DONE_KEEP_SECONDS_MIN = 0;
 export const AGENT_DONE_KEEP_SECONDS_MAX = 604800;
 export const AGENT_DONE_KEEP_SECONDS_DEFAULT = 86400;
@@ -58,7 +58,7 @@ export const AGENT_DONE_KEEP_SECONDS_DEFAULT = 86400;
 export const AGENT_IDLE_END_SECONDS_MIN = 300;
 export const AGENT_IDLE_END_SECONDS_MAX = 604800;
 export const AGENT_IDLE_END_SECONDS_DEFAULT = 1800;
-/** Automatic resumes after an unexpected pod end, in a row (spec 2026-11-20): 0 (off) to 10, default 5. */
+/** Automatic resumes after an unexpected pod end, in a row (ADR-0108): 0 (off) to 10, default 5. */
 export const AGENT_AUTO_RESUME_MAX_MIN = 0;
 export const AGENT_AUTO_RESUME_MAX_MAX = 10;
 export const AGENT_AUTO_RESUME_MAX_DEFAULT = 5;

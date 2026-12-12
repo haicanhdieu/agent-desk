@@ -18,7 +18,7 @@ import { REPO_P1, createFakeProject, roleIdsOf, watchTerminal, type Actor } from
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
- * Local end-to-end for the org Members page (spec 2026-11-22-org-tenant-admin-design.md "E2E requirements": TC-1.1 to
+ * Local end-to-end for the org Members page (ADR-0103: TC-1.1 to
  * TC-1.3, TC-3.1 to TC-3.4, TC-6.1 to TC-6.4, TC-7.1, TC-7.2, TC-10.1): the list, changing a role, removing a member,
  * the removed member's terminal and runs, and re-inviting.
  *
@@ -229,7 +229,7 @@ interface Cast {
 }
 
 /**
- * The spec's cast: O (Owner, signed in), A (Admin), B (Member, plus the project role "Admin" on P1), V (Viewer) and N
+ * The cast: O (Owner, signed in), A (Admin), B (Member, plus the project role "Admin" on P1), V (Viewer) and N
  * (no org role: a Viewer whose role O then removed through the role route). Only O, A and B keep their context open.
  */
 async function givenCast(w: World): Promise<Cast> {
@@ -355,7 +355,7 @@ test('TC-3.2: O changes B from Member to Viewer; B reloads the project page and 
     const name = await nameOf(w, b.userId);
     const run = await startRun(w, b);
     const runUrl = `${runsUrl(w)}/${run.number}`;
-    // No UI control starts a run (runs start from a ticket comment, spec Q1), so "cannot start a run" is proved by the
+    // No UI control starts a run (runs start from a ticket comment), so "cannot start a run" is proved by the
     // run:create permission below plus the Finish run / Cancel run controls, not by a guessed button name.
     const runLink = b.page.locator(`a[href="${runUrl}"]`);
 

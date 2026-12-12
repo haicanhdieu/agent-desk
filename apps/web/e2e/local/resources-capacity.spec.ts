@@ -20,8 +20,8 @@ import {
 exclusivePlatform();
 
 /*
- * Local end-to-end for the platform Capacity save (spec 2026-12-01-hierarchical-resource-allocation-design.md
- * "E2E requirements": TC-1.2, TC-7.5, TC-7.6, TC-23.6, TC-23.7). Every case makes fresh `e2e-<rand>` orgs at 0 and 0
+ * Local end-to-end for the platform Capacity save (ADR-0109:
+ * TC-1.2, TC-7.5, TC-7.6, TC-23.6, TC-23.7). Every case makes fresh `e2e-<rand>` orgs at 0 and 0
  * (orgs cannot be deleted) and asserts their limits through the allocation route, never by position in the table.
  * The cases take the platform total from the running stack and size their numbers from it (a guarantee of one core
  * above what is free is over the total on any stack that has one).

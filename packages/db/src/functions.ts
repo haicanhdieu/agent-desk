@@ -2,7 +2,7 @@ import type { Db } from './client';
 
 /**
  * Webhook intake: map (provider, account, repo) to every project that uses it, across tenants (SECURITY DEFINER
- * function). Orgs may share one installation (ADR-0039), so there can be one match per org; [] when none match.
+ * function). Orgs may share one installation (ADR-0106), so there can be one match per org; [] when none match.
  */
 export async function resolveProjects(
   db: Db,

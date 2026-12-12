@@ -14,7 +14,7 @@ import { API, ok, runOf, waitForStatus } from './helpers';
 import { REPO_P2, buildCast, disposeCast, openTerminal, streamStatus, type Actor, type Cast } from './rbac-cast';
 
 /*
- * Local end-to-end for RBAC foundation, project scope in lists and lookups (spec "E2E requirements": BR-27, BR-28,
+ * Local end-to-end for RBAC foundation, project scope in lists and lookups (ADR-0104: BR-27, BR-28,
  * BR-42, BR-44). A is the admin of P1 only, B the member of P1 and P2, V the org viewer; RP2 is the run in P2. Every
  * case runs in a fresh org (`buildCast`).
  */

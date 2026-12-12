@@ -33,8 +33,8 @@ import {
 import { createFakeProject } from './rbac-cast';
 
 /*
- * Local end-to-end for orgs that start with no limits and a platform total that is not set (spec
- * 2026-12-01-hierarchical-resource-allocation-design.md "E2E requirements": TC-21.1 to TC-21.3, TC-24.1, TC-24.2, TC-28.4).
+ * Local end-to-end for orgs that start with no limits and a platform total that is not set (ADR-0109:
+ * TC-21.1 to TC-21.3, TC-24.1, TC-24.2, TC-28.4).
  *
  * The pre-existing 0/0 org (BR-21) is made the way a deploy makes it: an org that already has a run running and a run
  * paused has its limits taken back to 0 and 0. The new org (BR-24) is created with no allocation row at all. Each describe

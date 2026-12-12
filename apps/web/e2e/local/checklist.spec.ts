@@ -16,7 +16,7 @@ import { REPO_P1, REPO_P2, createFakeProject, installFake } from './rbac-cast';
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
- * Local end-to-end for the first-run checklist on the Projects page (spec "E2E requirements": BR-13, BR-14, BR-16).
+ * Local end-to-end for the first-run checklist on the Projects page (ADR-0103: BR-13, BR-14, BR-16).
  * Every case makes its own org with a random tag and one browser context per person. The owner is invited over the
  * whole org and signed in; the setup steps (connection, project, agent credential, rule) are done over the API with
  * the owner's own session, so the card is what the Given says. The checklist's four rows are "Connect a code host",
@@ -194,7 +194,7 @@ test('TC-13.3: with a project on a connection, the first two rows are done and t
   });
 });
 
-// A connection is owned by a project (ADR-0052), so none exists before the first project: connecting a code host is
+// A connection is owned by a project (ADR-0105), so none exists before the first project: connecting a code host is
 // shown with the project that owns the connection.
 test('TC-14.1: connecting a code host to a project shows "Connect a code host" done after a reload, the agent and rule not done', async ({
   browser,
@@ -303,7 +303,7 @@ test('TC-16.3: no single project has all four steps, so the Get started card sti
   });
 });
 
-// ---- Add an agent for each provider (spec BR-64): the placeholder, a credential, and OpenCode with none ----
+// ---- Add an agent for each provider (BR-64): the placeholder, a credential, and OpenCode with none ----
 
 const PROVIDERS: { id: string; provider: AgentKind; radio: string }[] = [
   { id: 'TC-64.3', provider: 'claude', radio: 'Claude Code' },

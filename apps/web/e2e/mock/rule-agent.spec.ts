@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { INVOICER_API, ORG, OTHER_PROJECT, options, seedAgents } from './mock';
 
 /*
- * The rule form's "With agent" selector and the rule row's credential warning (spec
- * 2026-11-24-multi-agent-configs-design.md, BR-32, BR-33, BR-40 to BR-42). `perAgentModels` seeds the seven fixture
+ * The rule form's "With agent" selector and the rule row's credential warning (ADR-0111,
+ * BR-32, BR-33, BR-40 to BR-42). `perAgentModels` seeds the seven fixture
  * agents of invoicer-api (the first, "Claude - Personal", is the default; "Claude - Personal" and "Codex" have their own
  * live model lists). Rules and extra agents a case needs as its Given go through the mock API route, as the forms do:
  * the store lives in the page, so a test never reloads after it.

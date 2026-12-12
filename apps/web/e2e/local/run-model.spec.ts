@@ -26,13 +26,13 @@ import {
 } from './helpers';
 
 /*
- * Local end-to-end for the model and API address a run starts with (spec BR-31 to BR-37): the rule's model, the default
+ * Local end-to-end for the model and API address a run starts with (BR-31 to BR-37): the rule's model, the default
  * at that moment, a changed default, resume, the pod's first log line and runs queued before models existed. The stack
  * runs with AGENT_MODELS_SOURCE=builtin (.env.example), so the model list is the fallback opus, sonnet, haiku. Every
  * test signs in as a new dev-login user and creates its own project, so the tests do not depend on each other. A token
  * typed here is never printed or asserted on.
  *
- * How the cases that the sources leave open are driven (spec Q7): a run pauses through a `--fake-fail` comment (the
+ * How the cases that the sources leave open are driven (no source settles them): a run pauses through a `--fake-fail` comment (the
  * fake agent exits 3 after its first turn: paused, "agent crashed") and is resumed with the Resume button on its page.
  * BR-37 needs a run "queued before this change": no API creates a run without a model, so the test clears
  * `runs.model` (and `runs.agent_id`) through the stack's psql, as `devbox run db-psql` does.
@@ -128,7 +128,7 @@ async function changeAddress(page: Page, handle: string, projectId: string, addr
 
 /**
  * The first line of the pod's log, once the pod has written it. The line is read from the fake pod's log file (the
- * plan's technique), not from the terminal widget on Run detail: whether the terminal relay shows it is not proven here.
+ * chosen technique), not from the terminal widget on Run detail: whether the terminal relay shows it is not proven here.
  */
 async function firstLogLine(runId: string): Promise<string> {
   let line = '';
@@ -279,7 +279,7 @@ test('TC-33.1 after the default changes to opus, rule A starts a run on opus and
   await withChangedDefault(page, async ({ handle, projectId, ruleB }) => {
     const runA = await commentOnNewTicket(page, handle, projectId, `/${FOLLOW_UP}`);
     // Run B may still be queued (the first run holds a slot): the assertion is on the model frozen at intake, which a
-    // queued run already has (proved at the API layer in Task 4).
+    // queued run already has (proved at the API layer).
     const runB = await commentOnNewTicket(page, handle, projectId, `/${ruleB}`);
     try {
       await expectRunDetailModel(page, handle, projectId, runA, 'opus');
@@ -437,7 +437,7 @@ test('TC-37.2 a run with no model recorded shows the current default opus after 
   }
 });
 
-// Plan-prescribed stand-in: agents.model is NOT NULL, so "the agent has no default model" cannot be built. A run with
+// Stand-in: agents.model is NOT NULL, so "the agent has no default model" cannot be built. A run with
 // no agent (runs.agent_id cleared) reaches the same 'unknown' fallback; Run detail also shows (deleted agent).
 test('TC-37.3 a run with no model recorded and no agent shows unknown', async ({ page }) => {
   const { handle, projectId } = await signInAndCreateProject(page);

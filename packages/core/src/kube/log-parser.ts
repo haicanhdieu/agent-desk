@@ -47,12 +47,12 @@ export interface ParsedLogLine {
   transcript?: TranscriptWireEntry;
   /** Only for kind `usage`; `text` is then empty, like `transcript`. */
   usage?: UsageWireEntry;
-  /** Only for kind `pushed_branches` (ADR-0020 amendment); `text` is then empty. Plain ref names, at most 20. */
+  /** Only for kind `pushed_branches` (ADR-0108); `text` is then empty. Plain ref names, at most 20. */
   pushedBranches?: string[];
   agent?: { state: AgentState; source?: AgentStateSource; waitingOn?: 'background'; note?: string };
 }
 
-/** The runner's stdout protocol (spec §8). A marker must be the whole line (surrounding whitespace ignored). */
+/** The runner's stdout protocol. A marker must be the whole line (surrounding whitespace ignored). */
 const MARKERS: Record<string, Exclude<LogLineKind, 'text'>> = {
   'agentdesk: session started': 'session_started',
   'agentdesk: final scrollback begin': 'scrollback_begin',

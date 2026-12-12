@@ -16,7 +16,7 @@ export function webhookAvailableOf(provider: WebhookAvailabilitySource | null | 
 }
 
 /**
- * Pure "ready" rule for a connection's webhook (ADR-0053). No I/O.
+ * Pure "ready" rule for a connection's webhook (ADR-0106). No I/O.
  * A connection is ready when its webhook configuration was saved (`configuredAt` is set) and the deployment can
  * take webhooks at all (`available`). Agent Desk registers nothing at any provider, so nothing else counts.
  */

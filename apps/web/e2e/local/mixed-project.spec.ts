@@ -42,13 +42,13 @@ import {
 import { REPO_P1 } from './rbac-cast';
 
 /*
- * Local end-to-end for a mixed project, one whose code is on `fake` and whose board is on `fake-board` (provider user
- * mapping spec "E2E requirements": BR-19 TC-19.1 and TC-19.2, plus the mixed-project cases kept from the multi-provider
- * spec: BR-12 mixed, BR-17, BR-34, BR-35). A comment starts a run only when its author's provider user id is mapped, on
+ * Local end-to-end for a mixed project, one whose code is on `fake` and whose board is on `fake-board` (ADR-0106:
+ * BR-19 TC-19.1 and TC-19.2, plus the mixed-project cases kept from the multi-provider
+ * set: BR-12 mixed, BR-17, BR-34, BR-35). A comment starts a run only when its author's provider user id is mapped, on
  * the connection the event came from, to a user who holds run:create on the project. The board and the code host are two
  * connections, so a person is mapped on each separately (an admin maps; the owner does it here). Comments come in
  * through the dev fake endpoints with an explicit author login and provider user id. The Profile "link your account"
- * notice (old BR-36) no longer exists (spec BR-23): its absence is a mock case.
+ * notice (old BR-36) no longer exists (BR-23): its absence is a mock case.
  *
  * Not proved here: that the agent opens a change request and posts its result comment (TC-12.1, TC-34.1). The local
  * fake pod (packages/core/src/kube/fake-pod.mjs) runs the agent but opens no change request and posts no result

@@ -10,7 +10,7 @@ import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 // Provider user mappings under the project: a project admin maps a stable provider user id to an org member, per
-// connection. Access (ADR-0036): `connection-user-mapping:read|create|delete`, project level, admin and above.
+// connection. Access (ADR-0104): `connection-user-mapping:read|create|delete`, project level, admin and above.
 
 let t: TestApp;
 let store: FakeStore;

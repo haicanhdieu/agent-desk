@@ -25,7 +25,7 @@ import { setupQueries as scriptQueries, versionsKey } from '../setup-script/quer
 import { stepIndex } from './steps';
 import { SKILL_TEMPLATES } from './templates';
 
-// Step saves (spec §4.5). Each resolves with the project as the server has it after the step, which the route uses
+// Step saves. Each resolves with the project as the server has it after the step, which the route uses
 // to move on. The server's `setupStep` only moves forward: saving an earlier step again does not send it back.
 
 export interface StepErrors<F extends string> {
@@ -138,7 +138,7 @@ const STEP_AGENT = stepIndex('agent');
 const PLACEHOLDER_NAME = 'Claude';
 
 /**
- * Step `agent` (spec multi-agent configs, BR-53, BR-63 to BR-65): the agent of the picked kind, its credential, its
+ * Step `agent` (ADR-0111, BR-53, BR-63 to BR-65): the agent of the picked kind, its credential, its
  * connection test, then the project. A kind the project already has is reused (the placeholder for Claude Code, or the
  * agent an earlier attempt created); otherwise one is created, made the default, and the credential-less placeholder
  * it replaces is deleted (best effort). The project keeps at least one agent and exactly one default after every call.

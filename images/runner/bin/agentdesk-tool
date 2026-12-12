@@ -1,5 +1,5 @@
 #!/bin/sh
-# Wrapper for a runner tool installed at pod start (install-tools.mjs; ADR 0046). It is linked on PATH under the tool's
+# Wrapper for a runner tool installed at pod start (install-tools.mjs; ADR 0107). It is linked on PATH under the tool's
 # name ($HOME/.agentdesk/bin/<name>). Like the `gh` wrapper, when $AGENTDESK_TOKEN_FILE is set it exports the tool's
 # token variable (its name was recorded at install time in tools/<name>/token-env) from the file on every call, so a
 # rotated token is used at once, then runs the installed binary. An invalid variable name fails the call.

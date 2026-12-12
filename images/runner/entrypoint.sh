@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runner entrypoint (control-plane spec §8). Env: REPO_CLONE_URL (holds a token), GH_TOKEN (same token, set by the
+# Runner entrypoint (ADR-0107). Env: REPO_CLONE_URL (holds a token), GH_TOKEN (same token, set by the
 # provider adapter so `gh` works), CHECKOUT_REF, PROMPT, BOT_NAME, BOT_EMAIL, PLUGIN_MARKETPLACES (JSON
 # {store: source}, optional), SETUP_SCRIPT (optional), SETUP_TIMEOUT_SECONDS (digits, else 600), RUN_MODE (`setup_test`
 # opens an idle shell instead of the agent; `resume` continues a saved session on the run volume), AGENT (fixed list,
@@ -165,7 +165,7 @@ else
 fi
 
 # Skip Claude Code's first-run onboarding and folder-trust prompts. (`claude plugin ...` with stdin closed needs no
-# further pre-accept keys on the pinned version; see ADR 0019.)
+# further pre-accept keys on the pinned version; see ADR 0107.)
 # A custom ANTHROPIC_API_KEY makes the TUI ask "use this API key?" on every new pod (it blocks the run, and no hook
 # fires for it). Claude remembers its answer as the key's last 20 characters in customApiKeyResponses.approved, so that
 # suffix is pre-approved here. Only a key made of the characters real keys use is accepted, so nothing odd reaches the JSON.
@@ -179,7 +179,7 @@ cat > "$HOME/.claude.json" <<JSON
 {"hasCompletedOnboarding": true, "projects": {"$REPO_DIR": {"hasTrustDialogAccepted": true}}$api_key_approved}
 JSON
 
-# Plugins phase (workspace-setup spec 5.1). The repo's enabledPlugins is untrusted: select-plugins.mjs validates it
+# Plugins phase (ADR-0107). The repo's enabledPlugins is untrusted: select-plugins.mjs validates it
 # and prints strict tab-separated lines. Values reach the claude CLI only as separate argv elements, and a failure
 # only warns. Plugin output is prefixed with "plugin| " (read line by line, so a partial last line cannot join a
 # marker line).
@@ -235,7 +235,7 @@ while IFS=$'\t' read -r kind plugin store source extra; do
 done <<< "$selection"
 echo 'agentdesk: plugins end'
 
-# Runner tools phase (ADR 0046): CLI tools the connection plugins declare, installed into $HOME/.agentdesk/tools before
+# Runner tools phase (ADR 0107): CLI tools the connection plugins declare, installed into $HOME/.agentdesk/tools before
 # the agent runs. The installer prints only `agentdesk: tool <name> failed` (no URL, no tool output) and exits 86, which
 # ends the pod here, at the setup stage, like any setup failure.
 if [ -n "${AGENTDESK_RUNNER_TOOLS:-}" ] && [ "$AGENTDESK_RUNNER_TOOLS" != '[]' ]; then
@@ -246,7 +246,7 @@ if [ -n "${AGENTDESK_RUNNER_TOOLS:-}" ] && [ "$AGENTDESK_RUNNER_TOOLS" != '[]' ]
   fi
 fi
 
-# Setup phase (workspace-setup spec 5.1). SETUP_SCRIPT is untrusted text: it is only written to a file with printf '%s'
+# Setup phase (ADR-0107). SETUP_SCRIPT is untrusted text: it is only written to a file with printf '%s'
 # and run as `bash <file>`; the entrypoint never evals, sources or interpolates it. Output is prefixed "setup| ".
 setup_failed=0
 case "${SETUP_TIMEOUT_SECONDS:-}" in
@@ -344,7 +344,7 @@ tmux start-server \; set-option -g remain-on-exit on \; \
   set-option -g allow-passthrough on \; set-option -g mouse on \; \
   new-session -d -s agent -x 200 -y 50 -c "$REPO_DIR" "$LIB_DIR/bin/agentdesk-session" "$session_cmd"
 # Sends the agent's saved conversation (agentdesk: transcript lines) that no hook has sent yet. Best effort: a hang,
-# a failure or an agent without a transcript.mjs adapter never blocks the session (docs/adr/0027). The final flush (end_session)
+# a failure or an agent without a transcript.mjs adapter never blocks the session (docs/adr/0110-live-view-terminal-sse-transcript.md). The final flush (end_session)
 # gets 15 s and a 10 s adapter budget: with many subagent sessions the 3 s default could leave the last child unexported.
 transcript_flush() {
   local limit="${1:-5}" budget_ms="${2:-}"
@@ -390,7 +390,7 @@ end_session() {
 # Check first, then sleep, so an already-finished session ends without a 1s delay. `sleep & wait` lets the TERM trap
 # wake the loop, which then sees the flag, so SIGTERM ends the loop within about 1s: a signal that lands between the flag
 # check and `wait` is only seen after the 1s sleep ends, which fits well inside the pod grace
-# period. Order (spec 3): stop file, agent-exit file, session gone, trap flag; then the pane-dead check stays as a
+# period. Order: stop file, agent-exit file, session gone, trap flag; then the pane-dead check stays as a
 # fallback for a wrapper that could not write its file.
 # The agent shares this container and can write under $RUN_DIR, so the agent-exit content is untrusted: only a regular
 # file (not a link, a pipe or a directory) is read, at most 16 bytes, within 2 seconds (a pipe renamed over the file

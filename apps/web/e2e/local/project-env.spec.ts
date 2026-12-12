@@ -4,8 +4,8 @@ import { EnvEntryDto, PlatformOrgDto, pageOf } from '@agentdesk/contracts';
 import { API, asPlatformAdmin, inviteAndSignIn, ok, signInAndStartProject } from './helpers';
 
 /*
- * Local end-to-end for the project environment (spec docs/superpowers/specs/2026-11-23-workspace-env-secrets-design.md,
- * "E2E requirements": BR-6, 7, 8, 9, 11, 14, 17, 26 and 28), real API and real stack with the fake Kubernetes pod.
+ * Local end-to-end for the project environment (ADR-0107:
+ * BR-6, 7, 8, 9, 11, 14, 17, 26 and 28), real API and real stack with the fake Kubernetes pod.
  * Every test signs in as a new owner and starts its own project; entries are filled and removed over the owner's
  * page.request, and names carry a random suffix.
  */

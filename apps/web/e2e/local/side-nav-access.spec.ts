@@ -17,9 +17,9 @@ import {
 import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type Cast } from './rbac-cast';
 
 /*
- * Local end-to-end for the organization and platform side menus by role, on the real API (spec "E2E requirements":
+ * Local end-to-end for the organization and platform side menus by role, on the real API (ADR-0101:
  * BR-12, BR-13, BR-16 to BR-21, BR-31, BR-32, BR-34; the mock halves are in e2e/mock/side-nav.spec.ts and
- * side-nav-states.spec.ts). The cast is the spec's: O owner, D admin on the org, A admin on P1, B member on P1 and P2,
+ * side-nav-states.spec.ts). The cast is: O owner, D admin on the org, A admin on P1, B member on P1 and P2,
  * C member on P1, V viewer on the org. Every case only reads (or is refused), so one cast, one second org Y and one
  * platform admin browser serve every case of a worker, built in `beforeAll` and disposed in `afterAll`. Orgs cannot be
  * deleted, so every org a case makes has a random slug.
@@ -28,8 +28,8 @@ import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type C
 test.describe.configure({ timeout: 300_000 });
 
 const FIRST = { timeout: 30_000 };
-// The settings group also holds Connections (multi-provider spec, BR-3) and Resources, "the last item" (resource
-// allocation spec), added after this spec's cases were written.
+// The settings group also holds Connections (ADR-0105, BR-3) and Resources, "the last item" (ADR-0109),
+// added after these cases were written.
 const FULL_ORG_MENU = ['Projects', 'Members', 'Invitations', 'Connections', 'Audit log', 'General', 'Resources'];
 
 let cast: Cast;
@@ -359,7 +359,7 @@ test.describe('BR-31: the platform menu', () => {
     await page.goto('/platform/orgs');
     const menu = platformMenu(page);
     const links = ['Organizations', 'Platform admins', 'Audit log'];
-    // The menu also holds Capacity (resource allocation spec) and System prompt (admin ticket prompt spec).
+    // The menu also holds Capacity (ADR-0109) and System prompt (ADR-0111).
     const items = ['Organizations', 'Capacity', 'Platform admins', 'System prompt', 'Audit log'];
     for (const [i, name] of links.entries()) {
       if (i > 0) {

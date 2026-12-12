@@ -9,8 +9,8 @@ import { API, ok, seedProjectLimits, setRunnerSize } from './helpers';
 import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Cast } from './rbac-cast';
 
 /*
- * Local end-to-end for the audit of resource changes (spec 2026-12-01-hierarchical-resource-allocation-design.md
- * "E2E requirements": TC-22.1 to TC-22.4). The entries are read from the audit routes the audit pages render, and each
+ * Local end-to-end for the audit of resource changes (ADR-0109:
+ * TC-22.1 to TC-22.4). The entries are read from the audit routes the audit pages render, and each
  * case opens the page and finds the entry by its sentence. The audit entry names the actor, the action and the project;
  * it carries no raw numbers (`AuditChange` has no limits field), so "before and after" is proved by the saved limits.
  */
