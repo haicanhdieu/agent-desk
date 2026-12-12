@@ -136,7 +136,10 @@ export function createWebhookAdmin(client: TrelloClient): WebhookAdminPart {
         // Trello answers 400 when it cannot reach the callback URL, and when a concurrent create made the same hook
         // first: look again and reuse that one before calling it unreachable.
         if (e instanceof PluginError && e.upstreamStatus === 400) {
-          const raced = (await hooksOf(ctx, url)).find((h) => h.path === board);
+          // A failed re-list must not hide the 400: fall through to unreachable.
+          const raced = await hooksOf(ctx, url)
+            .then((hooks) => hooks.find((h) => h.path === board))
+            .catch(() => undefined);
           if (raced) return { id: raced.id };
           throw new PluginError('conflict', { reason: 'webhook_unreachable', upstreamStatus: 400 });
         }

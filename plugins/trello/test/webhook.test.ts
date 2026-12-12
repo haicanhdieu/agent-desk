@@ -55,13 +55,22 @@ interface Hook {
 }
 
 /** A tiny stateful Trello: webhooks live in memory, every call is recorded. */
-function adminOf(opts: { postStatus?: number; listStatus?: number; deleteStatus?: number; racedHook?: boolean } = {}): {
+function adminOf(
+  opts: {
+    postStatus?: number;
+    listStatus?: number;
+    deleteStatus?: number;
+    racedHook?: boolean;
+    relistStatus?: number;
+  } = {},
+): {
   admin: WebhookAdminPart;
   calls: Call[];
   hooks: Hook[];
 } {
   const calls: Call[] = [];
   const hooks: Hook[] = [];
+  let listCalls = 0;
   const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status });
   const fetchImpl: typeof fetch = (input, init) => {
     const url = String(input);
@@ -69,6 +78,9 @@ function adminOf(opts: { postStatus?: number; listStatus?: number; deleteStatus?
     const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     calls.push({ method, url, body });
     if (method === 'GET' && url.includes('/tokens/')) {
+      listCalls += 1;
+      // The re-list after a refused create is the second list call.
+      if (opts.relistStatus && listCalls > 1) return Promise.resolve(json(opts.relistStatus, {}));
       return Promise.resolve(json(opts.listStatus ?? 200, opts.listStatus ? {} : hooks));
     }
     if (method === 'POST' && url.endsWith('/webhooks')) {
@@ -193,6 +205,14 @@ describe('webhookAdmin.create', () => {
       id: '6021c0ffee0123456789a999',
     });
     expect(hooks).toHaveLength(1);
+  });
+
+  it('a failed re-list after a 400 still reports webhook_unreachable', async () => {
+    const { admin } = adminOf({ postStatus: 400, relistStatus: 401 });
+    await expect(admin.create(ctx, { url: CALLBACK, path: BOARD })).rejects.toMatchObject({
+      code: 'conflict',
+      reason: 'webhook_unreachable',
+    });
   });
 
   it('surfaces a rate limit as the existing rate-limited reason', async () => {
