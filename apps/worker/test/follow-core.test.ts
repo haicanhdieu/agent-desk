@@ -12,6 +12,7 @@ import {
   createReconnector,
   createSecretAccumulator,
   followPodLog,
+  noteRefreshedSecret,
   outputBudget,
   waitForPod,
   type ContactEvents,
@@ -270,6 +271,21 @@ describe('followPodLog redaction refresh (rotated workspace token)', () => {
           current = NEW; // rotated mid-interval, before the next re-read
           adv(REDACTION_REFRESH_MS - 10_000);
         },
+        `setup| debug ${NEW}`,
+      ],
+    });
+    expect(stored).not.toContain(NEW);
+    expect(stored).not.toContain(OLD);
+    expect(stored).toContain('debug ');
+  });
+
+  it('redacts a token the refresh activity reports at once, without waiting for the next re-read', async () => {
+    const stored = await runFollow({
+      refreshMs: REDACTION_REFRESH_MS,
+      secrets: async () => [OLD],
+      steps: () => [
+        `setup| clone with ${OLD}`,
+        () => noteRefreshedSecret('job', NEW), // the refresh activity minted a token, no time has passed
         `setup| debug ${NEW}`,
       ],
     });

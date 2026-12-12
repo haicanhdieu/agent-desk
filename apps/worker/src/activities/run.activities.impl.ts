@@ -79,6 +79,7 @@ import { ERROR_MESSAGE_MAX, guarded, oneLine, safeError, secretValues, sleep } f
 import {
   clusterRefused,
   followPodLog,
+  noteRefreshedSecret,
   createSecretAccumulator,
   outputBudget,
   storeLineEvent as storeLineEventIn,
@@ -700,6 +701,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         throw ApplicationFailure.nonRetryable('the run Secret is gone, so there is nothing to refresh');
       }
       await kube.replaceSecretData(name, { [WORKSPACE_TOKEN_KEY]: token });
+      // The follower of this run's Job redacts the new token at once, not at its next Secret re-read.
+      noteRefreshedSecret(name, token);
       return { nextRefreshSeconds: nextRefreshDelaySeconds(new Date(expiresAt), clock.now()) };
     } catch (err) {
       throw pluginFailure(err, known, 'refresh workspace token');

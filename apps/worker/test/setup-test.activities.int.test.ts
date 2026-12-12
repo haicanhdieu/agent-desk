@@ -422,7 +422,7 @@ describe('createSetupTestJob project env', () => {
   it('a plain entry is a literal env and a secret entry is a Secret key behind a secretKeyRef', async () => {
     await setEntry('E2E_PLAIN', 'plain', PLAIN);
     await setEntry('E2E_SECRET', 'secret', SECRET_A);
-    const ref = await seedTest();
+    const ref = await seedTest('echo "$E2E_SECRET"');
     const acts = createSetupTestActivities(deps({ kube: capturing() }));
     await acts.createSetupTestJob(ref);
     const name = setupTestJobName(ref.setupTestId);
@@ -438,7 +438,7 @@ describe('createSetupTestJob project env', () => {
   it('a Secret left by an earlier attempt keeps an existing secret value, adds a missing key and leaves platform keys', async () => {
     await setEntry('E2E_SECRET', 'secret', SECRET_A);
     await setEntry('E2E_LATE', 'secret', 'late-secret-value');
-    const ref = await seedTest();
+    const ref = await seedTest('echo "$E2E_SECRET $E2E_LATE"');
     const name = setupTestJobName(ref.setupTestId);
     await kube.ensureSecret(name, { STALE_KEY: 'stale-value-1', E2E_SECRET: 'old-secret-value-9' }, {});
     const acts = createSetupTestActivities(deps({ kube: capturing() }));
@@ -452,6 +452,21 @@ describe('createSetupTestJob project env', () => {
     // Platform keys of the left Secret are untouched: the project step never writes them.
     expect(Object.keys(secret ?? {}).sort()).toEqual(['E2E_LATE', 'E2E_SECRET', 'STALE_KEY']);
     expect(await kube.podEnv(name)).toMatchObject({ E2E_SECRET: 'old-secret-value-9', E2E_LATE: 'late-secret-value' });
+    await acts.finalizeSetupTest(ref);
+  });
+
+  it('a project secret the script does not name is not given to the setup test', async () => {
+    await setEntry('E2E_SECRET', 'secret', SECRET_A);
+    await setEntry('E2E_OTHER', 'secret', 'other-secret-value');
+    const ref = await seedTest('echo "$E2E_SECRET"\nmake setup');
+    const acts = createSetupTestActivities(deps({ kube: capturing() }));
+    await acts.createSetupTestJob(ref);
+    const name = setupTestJobName(ref.setupTestId);
+    const secret = await kube.readSecret(name);
+    expect(secret).toMatchObject({ E2E_SECRET: SECRET_A });
+    expect(Object.keys(secret ?? {})).not.toContain('E2E_OTHER');
+    expect(Object.keys(await kube.podEnv(name))).not.toContain('E2E_OTHER');
+    expect(JSON.stringify(jobs)).not.toContain('E2E_OTHER');
     await acts.finalizeSetupTest(ref);
   });
 
@@ -470,7 +485,7 @@ describe('createSetupTestJob project env', () => {
 
   it('a printed secret value is *** in the stored setup log and events', async () => {
     await setEntry('E2E_SECRET', 'secret', SECRET_A);
-    const ref = await seedTest();
+    const ref = await seedTest('echo "$E2E_SECRET"');
     const acts = createSetupTestActivities(deps());
     await acts.createSetupTestJob(ref);
     const printing = wrapKube({
@@ -491,7 +506,7 @@ describe('createSetupTestJob project env', () => {
 
   it('a project secret named like a platform key fails non-retryably naming the variable only', async () => {
     await setEntry('REPO_CLONE_URL', 'secret', SECRET_A);
-    const ref = await seedTest();
+    const ref = await seedTest('echo "$REPO_CLONE_URL"');
     const err = await createSetupTestActivities(deps())
       .createSetupTestJob(ref)
       .catch((e: unknown) => e);
@@ -506,7 +521,7 @@ describe('createSetupTestJob project env', () => {
   it('secrets named __proto__ and toString reach the test Secret, not a platform clash', async () => {
     await setEntry('__proto__', 'secret', SECRET_A);
     await setEntry('toString', 'secret', 'other-secret-bbbb-2222');
-    const ref = await seedTest();
+    const ref = await seedTest('echo "$__proto__ $toString"');
     // Captured at the gateway call: the fake gateway's own Secret file schema is not what is under test.
     let data: Record<string, string> = {};
     const acts = createSetupTestActivities(

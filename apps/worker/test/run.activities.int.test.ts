@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm';
 import type { V1Job } from '@kubernetes/client-node';
 import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FakeKubeGateway,
   FileSecretStore,
@@ -41,6 +41,7 @@ import { makeProviderUserMapping, startPg, type TestPg } from '@agentdesk/db/tes
 import type { FollowPodLogsResult, RunActivities, RunContext } from '../src/activities/run.activities';
 import { createRunActivities, type RunActivityDeps, type RunSignaller } from '../src/activities/run.activities.impl';
 import { PostedComments, runPluginHost } from './helpers/activity-deps';
+import { noteRefreshedSecret } from '../src/activities/follow-core';
 import { appendRunEvent } from '../src/activities/run-events';
 import { setRunStatus } from '../src/activities/run-status.activity';
 import { reconcile, type ReconcileTemporal } from '../src/activities/reconcile.activity';
@@ -605,7 +606,24 @@ describe('run volume', () => {
   });
 });
 
+vi.mock('../src/activities/follow-core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/activities/follow-core')>();
+  return { ...actual, noteRefreshedSecret: vi.fn(actual.noteRefreshedSecret) };
+});
+
 describe('refreshWorkspaceToken', () => {
+  it('reports the new token to the follower of the run Job so its output is redacted at once', async () => {
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const { host } = rotatingHost();
+    const acts = createRunActivities(deps({ host }));
+    await acts.createRunSecretAndJob(ctx);
+    vi.mocked(noteRefreshedSecret).mockClear();
+    await acts.refreshWorkspaceToken(ctx);
+    expect(noteRefreshedSecret).toHaveBeenCalledWith(`run-${runId}`, 'ghs_rotated2ABCDEFGHIJKLMNOPQRST');
+    await acts.deleteJob(ctx);
+  });
+
   it('reports the next refresh as about 75% of the token life left, for the mint and for each refresh', async () => {
     const runId = await seedRun('x');
     const ctx = await ctxFor(runId);

@@ -55,6 +55,20 @@ export const REDACTION_REFRESH_MS = 30_000;
 /** Rotated values kept beyond the first read (one token per ~45 min, so about 6 h, far past a token's 1 h life). */
 export const REDACTION_EXTRA_KEEP = 8;
 
+/**
+ * Values a refresh activity just wrote into a Job's Secret, by Job name, for the follower of that Job in this worker
+ * to redact at once. The follower still re-reads the Secret (`REDACTION_REFRESH_MS`); this closes the gap before the
+ * next re-read. Kept bounded: the newest `REDACTION_EXTRA_KEEP` values per Job, dropped when its follower ends.
+ */
+const refreshedSecrets = new Map<string, string[]>();
+
+export function noteRefreshedSecret(jobName: string, value: string): void {
+  if (value === '') return;
+  const kept = (refreshedSecrets.get(jobName) ?? []).filter((v) => v !== value);
+  kept.push(value);
+  refreshedSecrets.set(jobName, kept.slice(Math.max(0, kept.length - REDACTION_EXTRA_KEEP)));
+}
+
 export interface SecretAccumulator {
   /** Folds in a fresh read and returns the bounded list: first-read values, then the most recent extras. */
   merge(next: readonly string[]): string[];
@@ -412,6 +426,8 @@ export async function followPodLog<R>(env: FollowEnv, hooks: FollowHooks<R>): Pr
   let refreshedAt = env.clock.now().getTime();
   /** Re-reads the list when due, accumulating. A failure keeps the last good list (the error may hold secrets). */
   const refreshSecrets = async (): Promise<void> => {
+    const noted = refreshedSecrets.get(hooks.jobName);
+    if (noted) secrets = accumulator.merge(noted);
     const at = env.clock.now().getTime();
     if (at - refreshedAt < refreshMs) return;
     refreshedAt = at;
@@ -551,6 +567,7 @@ export async function followPodLog<R>(env: FollowEnv, hooks: FollowHooks<R>): Pr
     }
     throw safeError(err, secrets, hooks.what);
   } finally {
+    refreshedSecrets.delete(hooks.jobName);
     clearInterval(timer);
     actx.cancellationSignal.removeEventListener('abort', onCancel);
     ac.abort();

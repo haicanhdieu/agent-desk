@@ -91,6 +91,21 @@ const MarkerPayload = z.object({
   sha: z.string().optional(),
 });
 
+/** A variable name used as a whole word in the script text (never a substring of a longer name). */
+const namedIn = (script: string, name: string): boolean => {
+  for (let at = script.indexOf(name); at !== -1; at = script.indexOf(name, at + 1)) {
+    const before = script[at - 1];
+    const after = script[at + name.length];
+    if (!(before !== undefined && /\w/.test(before)) && !(after !== undefined && /\w/.test(after))) return true;
+  }
+  return false;
+};
+
+/** The project secrets a setup script names (a setup test gets no others). */
+export function secretsNamedBy(script: string, secrets: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(secrets).filter(([name]) => namedIn(script, name)));
+}
+
 const isLive = (status: string): boolean => status === 'queued' || status === 'running';
 
 export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTestActivities {
@@ -143,8 +158,10 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         projectId: row.projectId,
       });
       // Plain values go into the Job env, secrets into the test Secret; none leaves this activity.
-      const projectEnv = await loadProjectEnv(db, deps.secrets, { orgId: ref.orgId, projectId: row.projectId });
-      known = [...known, ...secretValues(projectEnv.secrets)];
+      const loadedEnv = await loadProjectEnv(db, deps.secrets, { orgId: ref.orgId, projectId: row.projectId });
+      known = [...known, ...secretValues(loadedEnv.secrets)];
+      // Only the project secrets the script names reach the pod; the rest stay in the store.
+      const projectEnv = { ...loadedEnv, secrets: secretsNamedBy(script, loadedEnv.secrets) };
       const secretData: Record<string, string> = {
         [REPO_URL_KEY]: repoUrl,
         [WORKSPACE_TOKEN_KEY]: token,
