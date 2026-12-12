@@ -15,6 +15,7 @@ export * from './secrets/credential-secret';
 export { MemorySecretStore } from './secrets/memory-secret-store';
 export { FileSecretStore } from './secrets/file-secret-store';
 export { KubeSecretStore, type SecretsApi } from './secrets/kube-secret-store';
+export * from './router/desk-author';
 export * from './router/parse-command';
 export * from './router/parse-reply';
 export * from './router/route-event';

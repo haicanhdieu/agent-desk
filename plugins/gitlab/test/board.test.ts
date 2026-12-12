@@ -120,6 +120,28 @@ describe('pollEvents', () => {
     expect(byId.get('405')).toMatchObject({ authorId: '2' });
   });
 
+  it('marks a note as the desk only when its author is the connection user (by id), bots included', async () => {
+    const { part } = boardOf([
+      get(/\/issues\?/, [fixture('issue.json')]),
+      get(/\/issues\/5\/notes\?/, [
+        note(501, { author: { id: 2, username: 'agentdesk[bot]' } }),
+        note(502, { author: { id: 1, username: 'desk_user' } }),
+        note(503, { author: { id: 5, username: 'helper', bot: true } }),
+        note(504, { author: null }),
+      ]),
+      get(/\/members\/all\?/, fixture('project.members.json')),
+    ]);
+    // ctx.externalId is '1': only user 1 is the desk, whatever the usernames say.
+    const result = await part.pollEvents(ctx, { boardPath: 'acme/widgets', cursor });
+    if (result.kind !== 'events') throw new Error('expected events');
+    expect(result.events.map((e) => [e.commentId, e.authorIsDesk])).toEqual([
+      ['501', false],
+      ['502', true],
+      ['503', false],
+      ['504', false],
+    ]);
+  });
+
   it('pollEvents pages notes since the cursor', async () => {
     const { part, sent } = boardOf([
       get(/\/issues\?/, [fixture('issue.json')]),
@@ -144,6 +166,7 @@ describe('pollEvents', () => {
           body: '/agent run please fix the retry logic',
           author: 'john_smith',
           authorId: '1',
+          authorIsDesk: true,
           authorTrusted: true,
           createdAt: '2026-11-12T09:00:00.000Z',
         },
@@ -156,6 +179,7 @@ describe('pollEvents', () => {
           body: 'me too',
           author: 'passerby',
           authorId: '99',
+          authorIsDesk: false,
           authorTrusted: false,
           createdAt: '2026-11-12T09:10:00.000Z',
         },
@@ -168,6 +192,7 @@ describe('pollEvents', () => {
           body: 'note 307',
           author: 'raymond_smith',
           authorId: '2',
+          authorIsDesk: false,
           authorTrusted: false,
           createdAt: '2026-11-12T09:40:00.000Z',
         },

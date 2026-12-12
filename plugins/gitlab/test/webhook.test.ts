@@ -96,6 +96,7 @@ describe('parseWebhook', () => {
         body: '/agent run please fix the retry logic',
         author: 'john_smith',
         authorId: '1',
+        authorIsDesk: false,
         authorTrusted: false,
         createdAt: '2026-11-12T09:00:00.000Z',
       },
@@ -179,6 +180,19 @@ describe('parseWebhook with a connection and its credential (ADR 0105)', () => {
   it('takes externalId from the connection when one is given', async () => {
     const parsed = await webhookPart().parseWebhook({ headers: headers(), rawBody, connection: CONNECTION });
     expect(parsed?.event.externalId).toBe('conn-ext-9');
+  });
+
+  it('the connection account (by user id) is the desk, whatever its username; nobody is when no connection is given', async () => {
+    const as = (externalId?: string) =>
+      webhookPart().parseWebhook({
+        headers: headers(),
+        rawBody,
+        ...(externalId === undefined ? {} : { connection: { connectionId: 'c1', externalId } }),
+      });
+    // The note's author is user id 1.
+    expect((await as('1'))?.event.authorIsDesk).toBe(true);
+    expect((await as('2'))?.event.authorIsDesk).toBe(false);
+    expect((await as())?.event.authorIsDesk).toBe(false);
   });
 
   it('keeps the project id as externalId when no connection is given', async () => {
