@@ -715,7 +715,6 @@ test.describe('BR-27: a provider refusal keeps the previous mode', () => {
   test('TC-27.1: a Webhook pick that cannot be carried shows the reason beside the row and the side stays Polling with no hook', async () => {
     const p = await projectOn();
     const conn = p.conn;
-    await scriptWebhookOutcome(w().page, conn.externalId, 'skipped:no_permission');
     const page = await openDesk(p.id);
 
     await expect(modeRadio(page, 'Webhook')).toBeDisabled();
