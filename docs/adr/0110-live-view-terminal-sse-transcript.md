@@ -1,7 +1,7 @@
 # 0110. Live view: terminal, SSE and transcript
 
 - Status: Accepted
-- Last verified: 2026-12-12 against 94898edd
+- Last verified: 2026-12-12 against fafedb82
 - Replaces: ADR-0014, ADR-0015, ADR-0027 (old numbers, for search)
 
 ## Scope
@@ -24,10 +24,11 @@ All project level; `packages/contracts/src/route-access.ts`. Tenant data touched
 ### Terminal
 
 - The browser uses xterm.js with the fit and WebGL addons, loaded lazily on run detail, over a same-origin WebSocket. It never holds Kubernetes credentials. `apps/web/src/components/LiveTerminal.tsx`, `apps/web/src/features/runs/useTerminal.ts`
-- The socket is always upgraded first; refusals are close codes. The checks MUST run in this order, before any exec: an `Origin` other than `PUBLIC_ORIGIN` (4403); session (4401); the connect org must equal the session's active org (4412); no active org (4403); `checkTenantAccess` with the route's `routeAccess` entry, then the run lookup under `withOrg` (4403 for every refusal, never 404, so existence never leaks); session ending or run paused (4410); run not `running`, `idle` or `done` (4409); per-process cap reached (1013); pod not Running (4409). `apps/api/src/terminal/terminal.gateway.ts`, `apps/api/src/terminal/terminal-targets.ts`
+- The socket is always upgraded first; refusals are close codes. The checks MUST run in this order, before any exec: an `Origin` that is missing or other than `PUBLIC_ORIGIN` (4403); session (4401); the connect org must equal the session's active org (4412); no active org (4403); `checkTenantAccess` with the route's `routeAccess` entry, then the run lookup under `withOrg` (4403 for every refusal, never 404, so existence never leaks); session ending or run paused (4410); run not `running`, `idle` or `done` (4409); cap of 4 sockets per run reached (1013); pod not Running (4409). `apps/api/src/terminal/terminal.gateway.ts`, `apps/api/src/terminal/terminal-targets.ts`
 - The session is re-checked every 60 s (`TERMINAL_REAUTH_MS`) against the org pinned at connect; a refusal closes 4401 or 4403, and an outage never closes the socket. `apps/api/src/terminal/terminal.gateway.ts`
 - Each socket gets a server-made UUID. The api execs `agentdesk-attach <connId>` over `v5.channel.k8s.io` with a tty and relays bytes both ways; resize is the text frame `{"type":"resize","cols","rows"}`, written to channel 4. On close it execs `agentdesk-detach <connId>`. Exit 3 from attach closes 4410. `apps/api/src/terminal/terminal.gateway.ts`, `packages/core/src/kube/gateway.ts`, `packages/core/src/kube/real-gateway.ts`
-- Limits: ping every 30 s, 4 sockets per run per api process, 64 KiB per frame, 10 s to authorize, 4 KiB of input before authorization, and a 4 MiB unsent-output cap (1013). `apps/api/src/terminal/terminal.gateway.ts`
+- The cap of 4 sockets per run is counted in Postgres (`terminal_leases`, one row per open socket under `withOrg`, deleted on close, expiring after 90 s unless the 30 s heartbeat renews it), so it holds across api processes and a crashed process frees its slots by expiry. A failed count refuses the socket. `apps/api/src/terminal/terminal-slots.ts`, `apps/api/src/terminal/terminal.gateway.ts`, `packages/db/migrations/0071_terminal_leases.sql`
+- Limits: ping every 30 s, 64 KiB per frame, 10 s to authorize, 4 KiB of input before authorization, and a 4 MiB unsent-output cap (1013). `apps/api/src/terminal/terminal.gateway.ts`
 - Signals to the run workflow: `terminalAttached` and `terminalDetached` with the connection id, `terminalLease` with all live ids every 120 s, and `personInput` at most once per 60 s per run per process, only for input that still has bytes after terminal replies and escape sequences are stripped. `apps/api/src/terminal/terminal.gateway.ts`, `apps/api/src/terminal/typing.ts`
 - Run controls (Finish, Stop, Resume, Cancel, Close session) MUST stay REST routes, never socket frames. Terminal bytes MUST NOT be logged. `apps/api/src/terminal/terminal.gateway.ts`
 - The browser never retries after 4403, 4409 or 4410; 4401 goes to sign-in; 4412 resyncs the org and reconnects. `apps/web/src/features/runs/useTerminal.ts`
@@ -37,7 +38,7 @@ All project level; `packages/contracts/src/route-access.ts`. Tenant data touched
 - Two run streams: `GET /api/runs/:runId/events` (an `event: status` frame, then the `run_events` backlog and live `event: event` frames) and `GET /api/projects/:projectId/events` (`event: run` with `{ runId, number, status, seq }`). `apps/api/src/sse/sse.controller.ts`, `packages/contracts/src/schemas/events.ts`
 - Event frames carry `id` = the event's `seq`; status frames carry none. The `after` query parameter wins over `Last-Event-ID`. A comment heartbeat goes out every 15 s. `apps/api/src/sse/sse.controller.ts`, `apps/api/src/sse/sse.service.ts`, `packages/core/src/config.ts`
 - Writers MUST call `pg_notify('run_status', {orgId, runId, seq})` inside the transaction that changed the run; Postgres delivers it on commit. Today that is `setRunStatus`, `endSession` (session ending started) and `endKeptSession`. `packages/db/src/notify.ts`, `apps/worker/src/activities/run-status.activity.ts`
-- Each api replica holds one `LISTEN run_status` connection. The payload is only a hint: subscribers are keyed by (org, id) and re-read under `withOrg`, and nothing from the payload reaches a client. A 30 s tick (`SSE_SAFETY_TICK_MS`) and every reconnect resync all streams. `apps/api/src/sse/run-status-listener.ts`
+- Each api replica holds one `LISTEN run_status` connection. The payload is only a hint: subscribers are keyed by (org, id) and re-read under `withOrg`, and nothing from the payload reaches a client. A 30 s tick (`SSE_SAFETY_TICK_MS`) and every reconnect resync all streams. The same tick re-runs the route's access check for every open run and project stream, for the caller and target it was opened with; a stream that no longer passes is closed, and a check that errors closes it too (fail closed). `apps/api/src/sse/sse.service.ts` `apps/api/src/sse/run-status-listener.ts`
 - Setup-test streams poll the database every 1 s instead. `apps/api/src/setup/setup-test-stream.ts`
 - The web uses native `EventSource` and patches TanStack Query caches. `apps/web/src/features/runs/useRunEvents.ts`
 
@@ -58,6 +59,7 @@ The terminal shows the real CLI and tmux keeps the session across reconnects, wh
 - The setup-test terminal route still exists, though the test pod is deleted as soon as its result is stored.
 - One dedicated Postgres connection per api replica; notifications sent while it is down are covered only by the resync.
 - `text/event-stream` must not be buffered by any proxy in front of the api; this is not verified in the repo.
+- A shared terminal input rate limit is not built: the input limits (the unauthorized and pending byte caps, the `personInput` interval) are still held per api process; only the socket cap is shared. The setup-test event stream polls every 1 s and has no access recheck.
 - Entries written after the last hook and before a hard kill reach Postgres only on the next resume.
 - Transcript adapters depend on each CLI's undocumented session log format and a pinned CLI version.
 - Not in this repo and not verified: an ingress read timeout that keeps WebSockets open.

@@ -1,7 +1,7 @@
 # 0109. Capacity and admission
 
 - Status: Accepted
-- Last verified: 2026-12-12 against 94898edd
+- Last verified: 2026-12-12 against fafedb82
 - Replaces: ADR-0043, ADR-0044 (admission side), ADR-0016 (concurrency part) (old numbers, for search)
 
 ## Scope
@@ -53,6 +53,7 @@ CPU and RAM are what the cluster runs out of, and a per-project run count let ad
 ## Consequences and known gaps
 
 - If the gate cannot be reached, `requestSlot` gives up after 5 attempts and the run fails; a resume attempt is given up and the run stays parked.
+- An automatic crash restart and a reopen are admitted without waiting for capacity (rule above); this is under human review.
 - The singleton serializes every admission, a throughput hotspot at larger scale.
 - Runs that were only queued when a gate was reset or terminated are not restored, and nothing in the code makes their workflow ask again; such a run waits until it is cancelled.
 - The daily reconcile releases gate leases whose run workflow is closed, so a lease leaked by a terminated run holds capacity for up to a day.

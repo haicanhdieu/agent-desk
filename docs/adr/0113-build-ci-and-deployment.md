@@ -1,7 +1,7 @@
 # 0113. Build, CI and deployment
 
 - Status: Accepted
-- Last verified: 2026-12-12 against 94898edd
+- Last verified: 2026-12-12 against fafedb82
 - Replaces: ADR-0016, ADR-0017, ADR-0018 (old numbers, for search)
 
 ## Scope
@@ -13,7 +13,7 @@ Container images, the runtime contract, configuration, CI and the coverage gate,
 ### Images
 
 - There are four images: `api`, `worker`, `web`, `runner`. They are built for `linux/arm64` only, smoke-tested in CI and not pushed anywhere. `.github/workflows/ci.yml`, `scripts/smoke-app-images.sh`
-- `api`, `worker` and `web` base images MUST be pinned by digest. `scripts/app-images.test.ts`
+- The `api`, `worker`, `web` and `runner` base images MUST be pinned by digest. `scripts/app-images.test.ts`, `images/runner/Dockerfile`
 - The runner's agent CLIs and `gh` MUST be pinned to exact versions. `images/runner/Dockerfile`
 - `api` and `worker` run TypeScript source through `tsx`; there is no build output. `apps/api/Dockerfile`, `apps/worker/Dockerfile`
 - `web` is a Vite build served by unprivileged nginx on 8080, with SPA fallback and no API proxy. `apps/web/Dockerfile`, `apps/web/nginx.conf`
@@ -21,7 +21,7 @@ Container images, the runtime contract, configuration, CI and the coverage gate,
 ### Runtime contract
 
 - Every image MUST run as uid 10001. `scripts/smoke-app-images.sh`
-- `api`, `worker` and `web` MUST work with a read-only root file system and a writable `/tmp`. `scripts/smoke-app-images.sh`
+- `api`, `worker`, `web` and `runner` MUST work with a read-only root file system and a writable `/tmp`; the smoke script runs all four that way. The `api` and `worker` smoke runs set `NODE_ENV=development`, since production refuses the fake kube mode. `scripts/smoke-app-images.sh`
 - The API listens on 3000. `/healthz` MUST NOT need a database; `/readyz` checks Postgres and Temporal. `apps/api/src/health/health.controller.ts`
 - Database bootstrap and migration run from the `api` image with `node --import tsx src/migrate.ts`, given the admin URL and three role passwords. It is safe to repeat. `apps/api/src/migrate.ts`
 
@@ -30,7 +30,8 @@ Container images, the runtime contract, configuration, CI and the coverage gate,
 - Platform wiring MUST come from environment variables, parsed by `ConfigSchema` and the plugins' config schemas. An invalid value stops boot and values are not echoed. `packages/core/src/config.ts`
 - With `NODE_ENV=production` the config MUST refuse: dev login, fake plugins, the fake price source, `KUBE_MODE=fake`, and an unset `RUN_VOLUME_STORAGE_CLASS`. `packages/core/src/config.ts`
 - An `http` OIDC issuer is refused unless dev login is on. `packages/core/src/config.ts`
-- A deployment MUST set `NODE_ENV=production`. `packages/core/src/config.ts`
+- A deployment MUST set `NODE_ENV=production`; the `api` and `worker` images set it, so the refusals above apply to them by default. `apps/api/Dockerfile`, `apps/worker/Dockerfile`, `packages/core/src/config.ts`
+- `DATABASE_OWNER_URL` and `DATABASE_ADMIN_URL` are optional in the shared config; only the migrate entrypoint reads the admin URL, and it fails if it is missing. `packages/core/src/config.ts`, `apps/api/src/migrate.ts`
 
 ### CI
 

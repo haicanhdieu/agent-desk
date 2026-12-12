@@ -1,7 +1,7 @@
 # 0102. Tenancy and data access
 
 - Status: Accepted
-- Last verified: 2026-12-12 against 94898edd
+- Last verified: 2026-12-12 against fafedb82
 - Replaces: ADR-0006, ADR-0007, ADR-0044 (table side), ADR-0048 (table side), ADR-0037 (table side), ADR-0040 §7 (price tables)
 
 ## Scope
@@ -18,7 +18,8 @@ How tenant data is stored and reached in Postgres: database roles, row-level sec
 ### RLS on tenant tables
 
 - Every tenant table MUST have `org_id uuid not null`, `ENABLE` and `FORCE ROW LEVEL SECURITY`, and the policy `org_isolation` with `USING` and `WITH CHECK` set to `org_id = nullif(current_setting('app.org_id', true), '')::uuid`. `packages/db/src/schema/app.ts`, `packages/db/src/schema/access.ts`
-- The tenant tables today: `connections`, `webhook_targets`, `provider_user_mappings`, `projects`, `agents`, `rules`, `inbound_events`, `runs`, `run_events`, `run_transcript_entries`, `run_usage_entries`, `setup_tests`, `setup_test_events`, `poll_cursors`, `audit_log`, `setup_script_versions`, `project_env_vars`, `resource_allocations`, `roles`, `role_permissions`, `role_assignments`, `invitations`. `packages/db/src/schema/app.ts`, `packages/db/src/schema/access.ts`
+- A catalog test fails when any table with an `org_id` column lacks RLS, FORCE or an `org_isolation` policy for all commands. `packages/db/test/tenant-isolation-catalog.int.test.ts`
+- The tenant tables today: `connections`, `webhook_targets`, `provider_user_mappings`, `projects`, `agents`, `rules`, `inbound_events`, `runs`, `run_events`, `run_transcript_entries`, `run_usage_entries`, `setup_tests`, `setup_test_events`, `poll_cursors`, `audit_log`, `setup_script_versions`, `project_env_vars`, `resource_allocations`, `terminal_leases`, `roles`, `role_permissions`, `role_assignments`, `invitations`. `packages/db/src/schema/app.ts`, `packages/db/src/schema/access.ts`
 - `inbound_events.org_id` is nullable. A second policy, `intake_null_org_insert`, lets the app insert a row with a null org (an event for no known project). That row is then invisible to every tenant, and the insert may not use `RETURNING`. `packages/db/src/schema/app.ts`, `packages/core/src/intake/process-ticket-event.ts`
 - RLS covers the org only. Project data MUST also be filtered by `project_id` in the query, and the project must be checked against the caller's access ([0104](0104-access-control-rbac.md)). `apps/api/src/projects/project-access.ts`, `apps/api/src/access/target-resolver.ts`
 
@@ -59,7 +60,7 @@ These have no `org_id` and no RLS. Access rests on the grants and on the code th
 | `invitation_org_for_email(id, email)`                | the invitee's get, accept, decline | the org id, in any status, or null                                                                             |
 | `platform_org_stats(org_ids)`                        | platform org directory             | counts, last queue time, earliest org owner; at most 100 ids                                                   |
 
-- FORCE RLS binds the owner too, so the definer reads through `TO agentdesk_owner` SELECT policies: `definer_read` on `connections`, `projects` and `runs`; `definer_read` on `invitations` (pending and unexpired only); `definer_read_lookup` on `invitations` (only the id the function sets in `agentdesk.invitation_lookup`); `platform_stats_read` on `role_assignments` and `roles` (org-scope `owner` rows only). `packages/db/migrations/0001_roles_rls_functions.sql`, `packages/db/migrations/0025_rbac_rls_functions.sql`, `packages/db/migrations/0031_invitation_org_for_email.sql`, `packages/db/migrations/0042_platform_org_stats.sql`
+- FORCE RLS binds the owner too, so the definer reads through `TO agentdesk_owner` SELECT policies, each matching only while its function runs (the function sets the transaction-local `agentdesk.definer_fn` to its own name and clears it afterwards, so the owner role sees no tenant row otherwise): `definer_resolve_project` on `connections` and `projects`; `definer_platform_stats` on `projects` and `runs`; `definer_queued_sweep` on `runs` (queued rows with no workflow only); `definer_read` on `invitations` (pending and unexpired only); `definer_read_lookup` on `invitations` (only the id the function sets in `agentdesk.invitation_lookup`); `platform_stats_read` on `role_assignments` and `roles` (org-scope `owner` rows only). `packages/db/migrations/0001_roles_rls_functions.sql`, `packages/db/migrations/0025_rbac_rls_functions.sql`, `packages/db/migrations/0031_invitation_org_for_email.sql`, `packages/db/migrations/0042_platform_org_stats.sql`, `packages/db/migrations/0070_definer_read_narrow.sql`
 - A new cross-tenant read MUST be a new definer function with the same hardening, and needs an ADR update. For data that is not tenant data, a platform table filtered by org (as `platform_org_allocations` is) MAY be used, only with a cross-org security test for each reader and `review:sensitive`. `packages/db/migrations/0066_resolve_project_owner_guard.sql`
 
 ### Schema and migrations
@@ -79,6 +80,7 @@ These have no `org_id` and no RLS. Access rests on the grants and on the code th
 
 ## Consequences and known gaps
 
+- No lint rule stops code from using the plain handle on a tenant table; the catalog test and RLS cover the database side only. Not built.
 - The checksum test that stops edits to applied migrations covers `0000` to `0046` only. Later migrations rely on review.
 - The doc comment of `resolveProjects` in `packages/db/src/functions.ts` still describes orgs sharing one installation; the function now matches only projects that own the connection.
 

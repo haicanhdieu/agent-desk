@@ -1,7 +1,7 @@
 # 0100. System architecture and layering
 
 - Status: Accepted
-- Last verified: 2026-12-12 against 94898edd
+- Last verified: 2026-12-12 against fafedb82
 - Replaces: ADR-0001, ADR-0002, ADR-0004, ADR-0005 (naming rule), ADR-0028 (list API), ADR-0045 (package boundaries)
 
 ## Scope
@@ -45,7 +45,7 @@ The workspace, the dependency direction between packages, how the backend runs, 
 - A controller for a contract route takes its path with `routePath(routes.…)` and validates params, query and body with `ZodPipe` over the route's schema. `apps/api/src/common/route-path.ts`, `apps/api/src/common/zod-validation.ts`
 - Errors are `application/problem+json` with `type`, `title`, `status`, `requestId`, and optionally `detail` and `errors[]` of `{ pointer, detail }`. A 500 carries no detail; unexpected error text and provider messages never reach the client. `apps/api/src/common/problem.filter.ts`
 - Every response carries `x-request-id`. A caller's value is kept only when short and log-safe. `apps/api/src/bootstrap.ts`
-- Swagger UI is served at `/api/docs` (JSON at `/api/docs/json`), with no session required. `apps/api/src/bootstrap.ts`
+- Swagger UI is served at `/api/docs` (JSON at `/api/docs/json`), with no session required, only when `NODE_ENV` is not `production`; in production both answer 404. `apps/api/src/bootstrap.ts`
 - The client parses responses with the route schema outside production mode only. It sends the pinned org header and reports 401 and org mismatch to hooks. `packages/contracts/src/client/api.ts`
 
 ### Provider-neutral naming

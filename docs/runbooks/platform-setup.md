@@ -18,14 +18,14 @@ The api and worker read their config through `packages/core/src/config.ts`. Thes
 | ---------------------------------------- | -------------------------------------------------------------- |
 | `PUBLIC_ORIGIN`                          | The URL people open the web app at (a valid URL)               |
 | `DATABASE_APP_URL`                       | Runtime connection as `agentdesk_app` (RLS enforced)           |
-| `DATABASE_OWNER_URL`                     | Connection as `agentdesk_owner`                                |
-| `DATABASE_ADMIN_URL`                     | Connection as a Postgres superuser to the `postgres` database  |
 | `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE` | Where Temporal listens and the namespace to use                |
 | `BETTER_AUTH_SECRET`                     | At least 32 characters                                         |
 | `RUNNER_IMAGE`                           | The runner image the run pods use                              |
 | `KUBE_MODE`                              | `kubeconfig` or `incluster` in production (`fake` is dev only) |
 
 The migrate step (`apps/api/src/migrate.ts`) also needs `DATABASE_ADMIN_URL` and three passwords it sets on the database roles: `AGENTDESK_OWNER_PASSWORD`, `AGENTDESK_APP_PASSWORD` and `TEMPORAL_PASSWORD`. The URLs in `DATABASE_APP_URL` and `DATABASE_OWNER_URL` must use the same passwords.
+
+The `api` and `worker` images already set `NODE_ENV=production`, so these rules apply without a setting, and `/api/docs` (Swagger) is not served. `DATABASE_OWNER_URL` (connection as `agentdesk_owner`) and `DATABASE_ADMIN_URL` (a Postgres superuser on the `postgres` database) are optional for the api and worker; only the migrate step needs the admin URL and fails without it.
 
 Rules the config enforces when `NODE_ENV=production`:
 
@@ -90,7 +90,7 @@ INSERT INTO platform_admins (email) VALUES ('ops@example.com') ON CONFLICT (emai
 
 - **Role:** connect as `agentdesk_app` (`DATABASE_APP_URL`) or `agentdesk_owner` (`DATABASE_OWNER_URL`); both can insert. For example `psql "$DATABASE_OWNER_URL" -c "INSERT INTO platform_admins (email) VALUES ('ops@example.com') ON CONFLICT (email) DO NOTHING;"`.
 - **Lowercase email:** write the email in lowercase with no spaces. The table refuses anything else, and it must equal the verified email the person signs in with, or they will not be an admin.
-- **Not audited:** the product writes an audit entry only for grants and revokes made through `/api/platform/admins`. This manual step leaves none, so note it in your own change log.
+- **Audited at boot:** the insert itself writes no audit entry. At the next API start, each platform admin with no audit row gets a `platform_admin.granted` row in the platform audit log (no actor, payload source `boot-seed`), so the grant shows up after the API restarts. Grants and revokes made through `/api/platform/admins` are audited when they happen.
 - It is safe to run again (`ON CONFLICT DO NOTHING`).
 
 Check with `SELECT email, granted_at FROM platform_admins;`.

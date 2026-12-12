@@ -1,7 +1,7 @@
 # 0105. Provider plugins and connections
 
 - Status: Accepted
-- Last verified: 2026-12-12 against 94898edd
+- Last verified: 2026-12-12 against fafedb82
 - Replaces: ADR-0005 (adapter seams), ADR-0039 (connections part), ADR-0045, ADR-0047 (connections side), ADR-0051, ADR-0052, ADR-0054 (credentials)
 
 ## Scope
@@ -15,6 +15,7 @@ How a provider (GitHub, GitLab, Jira, Trello, the fake) is built as a plugin, ho
 - Each provider is its own workspace package `plugins/<provider>` (`@agentdesk/plugin-<provider>`). It MUST import only `@agentdesk/plugin-sdk`, `zod` and Node built-ins, never `contracts`, `core`, `db` or an app. Lint and a script enforce this. `eslint.config.mjs`, `scripts/check-plugin-boundaries.ts`
 - Plugins run in the api and worker processes. GitLab running `git` as a child process in the api is an existing exception, not a pattern to copy. `plugins/gitlab/src/git.ts`
 - A provider runtime has these parts: `connect` (required), `webhook`, `webhookAdmin`, `board`, `code` and `directory`. The manifest `offers` says which of `code`, `board` and `directory` it serves. `packages/plugin-sdk/src/plugins.ts`, `packages/plugin-sdk/src/manifest.ts`
+- `PluginDeps.fetch` is a guarded fetch: it refuses localhost, IP literals that are not public, a name that resolves to a non-public address when it connects, and a redirect to either (each hop is checked, at most 5). `packages/core/src/providers/registry.ts`
 - A plugin receives only `PluginDeps` (`config`, `fetch`, `now`, `publicOrigin`, `log`) and one `ConnectionContext` per call (connection id, external id, config, credential). It never sees the database, the SecretStore or another connection. `packages/core/src/providers/registry.ts`, `packages/core/src/providers/host.ts`
 - Every SDK input and output MUST be plain data described by Zod (no `Buffer`, class or function). Webhook bodies cross as strings. `packages/plugin-sdk/src/values.ts`
 - A plugin MUST throw only `PluginError`. Its message is always the code (`reauth`, `unavailable`, `rate_limited`, `not_found`, `conflict`, `bad_signature`), never provider text. `packages/plugin-sdk/src/errors.ts`
@@ -36,7 +37,7 @@ How a provider (GitHub, GitLab, Jira, Trello, the fake) is built as a plugin, ho
 - The redirect install callback `GET /api/connections/:provider/callback` has user scope in the guard. The service itself re-checks membership, suspension and project-level `connection:create` against the org and project in the signed state. `apps/api/src/access/route-entry.ts`, `apps/api/src/connections/connections.service.ts`
 - GitHub Apps are per project. The project admin enters the App id, slug and `.pem` key as plugin-declared setup fields. There are no deployment GitHub App keys. `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` serve sign-in only. `plugins/github/src/manifest.ts`, `plugins/github/src/config.ts`
 - Setup values typed before a redirect are kept only in the SecretStore as `org-{orgId}-connect-setup-{projectId}-{provider}`, and are deleted on completion. `packages/core/src/providers/credential.ts`
-- A reconnect keeps the row and is checked against the connection's existing account. A plugin with setup fields MUST return an account name that is unique at the provider. `apps/api/src/connections/connections.service.ts`
+- A reconnect keeps the row and is checked against the connection's existing account. With the project's own App, a reconnect through another installation reuses the row only when its immutable provider account id (`config.accountId`, set by the GitHub plugin) equals the stored one; the account name never decides, and a missing id on either side refuses. `apps/api/src/connections/connections.service.ts`, `plugins/github/src/connect.ts` `apps/api/src/connections/connections.service.ts`
 - If a side of the project uses the connection, disconnect is refused while any run of the project is in progress. Otherwise it clears those sides, removes managed webhooks (best effort), deletes the row and deletes both Secrets. `apps/api/src/connections/connections.service.ts`
 
 **Credentials**
@@ -67,6 +68,10 @@ Separate packages with a plain-data SDK keep core, db, contracts and the apps fr
 - The manifest field `returnsInFragment` and the web page `/provider-return/:kind/:provider` still exist. The API routes they post to (`POST /api/connections/:provider/callback`, `/api/me/linked-accounts/...`) do not, and no built-in plugin sets the field. The landing flow is dead code. `apps/web/src/app/routes/provider-return.$kind.$provider.tsx`
 - The owner's Agent Desk email appears in commits when the owner has no mapping on the code connection.
 - Built-in manifests declare different minor versions (GitHub 2.1.0, GitLab, Jira and the fake 2.0.0, Trello 2.3.0). All are major 2, so all load.
+- Plugins still run inside the api and worker processes; running them out of process is not built. Only `fetch` is guarded; a plugin can still use Node built-ins directly.
+- The guard blocks a self-hosted GitLab on a private or loopback address; there is no allow-list. `packages/core/src/providers/registry.ts`
+- A GitLab group access token (bot username `group_<id>_bot`) is refused for run pods, because it reaches every repo in the group. A personal or project token still reaches everything its user or project can see; a per-run, repo-scoped GitLab token is not built. `plugins/gitlab/src/code.ts`
+- Own-App connection rows made before `config.accountId` existed are refused on a new installation id until reconnected once on the same installation.
 - Sensitive paths: plugin, connection, credential and webhook code get `review:sensitive` and a high-effort security review.
 
 ## Related

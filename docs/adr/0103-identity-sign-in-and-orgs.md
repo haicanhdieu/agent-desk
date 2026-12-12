@@ -1,7 +1,7 @@
 # 0103. Identity, sign-in and orgs
 
 - Status: Accepted
-- Last verified: 2026-12-12 against 94898edd
+- Last verified: 2026-12-12 against fafedb82
 - Replaces: ADR-0008, ADR-0035, ADR-0037 (platform admins), ADR-0038 (suspended orgs), ADR-0047 (sign-in side), ADR-0031 (sign-up and invitations), ADR-0051 (sign-in side), ADR-0006 (orgs)
 
 ## Scope
@@ -22,6 +22,7 @@ Who a person is and which org a request acts on: better-auth, the sign-in method
 - Sign-in is GitHub (better-auth social provider, offered only when `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are set) plus operator OIDC providers from `AUTH_OIDC_PROVIDERS`. `apps/api/src/auth/auth.ts`
 - Each OIDC entry is `{ id, name, issuer, clientId, clientSecretName }`. The issuer MUST be https (http only with dev login on), the id is a slug and never `github`. The client secret is read by name from the SecretStore (key `value`) once at boot, never stored in Postgres; a provider whose secret is missing is not offered. Each becomes one generic OAuth entry with discovery and PKCE. `packages/core/src/config.ts`, `apps/api/src/auth/identity-provider-source.ts`
 - An OIDC profile is refused when the email is not verified (`OIDC_EMAIL_NOT_VERIFIED`), missing (`OIDC_EMAIL_MISSING`), or already owned by a user who never signed in with that provider account (`EMAIL_ALREADY_USED`), except for that same user's explicit link. The refusal redirects to the error page with `?error=<code>`. `apps/api/src/auth/identity-provider-source.ts`
+- The provider's access, refresh and id tokens are discarded at sign-in: the account create and update hooks null them, so the `account` table never holds one. `apps/api/src/auth/auth.ts`
 - Account linking is explicit only: `accountLinking: { enabled: true, disableImplicitLinking: true }`. Sign-in never attaches a method to an existing user by email match; the Profile links one with `/link-social`. `apps/api/src/auth/auth.ts`
 - `GET /api/auth-methods` is public and returns `{ github, oidc: [{ id, name }] }`, never a secret. `apps/api/src/auth/auth-methods.controller.ts`
 
@@ -41,26 +42,29 @@ Who a person is and which org a request acts on: better-auth, the sign-in method
 ### The per-request org check
 
 - The web names the org it shows on every request: header `x-org-id`, or query param `orgId` for SSE and terminal URLs. The header wins. `packages/contracts/src/org-context.ts`, `apps/api/src/common/org-mismatch.ts`
-- A named org that is not the session's active org, or any named org when there is none, is 409 with problem type `org-mismatch`, before membership, lookup or body validation, and with no side effect. No header means the session org. The `user` and `platform` route kinds ignore it. `apps/api/src/auth/session.guard.ts`
+- A named org that is not the session's active org, or any named org when there is none, is 409 with problem type `org-mismatch`, before membership, lookup or body validation, and with no side effect. No header means the session org. The `user` and `platform` route kinds ignore it; the dev routes get the same check as tenant routes. `apps/api/src/auth/session.guard.ts`
 - The terminal closes 4412 on a mismatch at connect. Its org is fixed at connect, and the timed reauth checks session, membership and `terminal:attach` in that org, never the session's current one. `apps/api/src/terminal/terminal.gateway.ts`
 
 ### Platform admins
 
 - A platform admin is a user whose verified session email equals a row of `platform_admins` (unique lowercase email). It is checked on every request, so deleting the row revokes the next call. `apps/api/src/access/platform-admin.ts`
 - Grants and revokes go through platform routes and write `platform_audit_log`. A revoke is 409 when no working admin (an entry whose email belongs to a verified user) other than the target would remain. `apps/api/src/platform-admins/platform-admins.service.ts`
-- The first admin is seeded by hand with one SQL insert from the runbook, which is also the recovery path. The local stack seeds `admin@dev.local` only when `AUTH_DEV_LOGIN` is on and the database host is loopback. `docs/runbooks/platform-setup.md`, `apps/api/src/seed-dev-admin.ts`
+- The first admin is seeded by hand with one SQL insert from the runbook, which is also the recovery path. At every API boot, after the connection ownership migration, each platform admin with no audit row gets a `platform_admin.granted` row (no actor, payload `source: boot-seed`), so a hand-seeded admin is audited after the next API start. `apps/api/src/bootstrap.ts`, `apps/api/src/platform/platform-admin-audit-seed.ts` The local stack seeds `admin@dev.local` only when `AUTH_DEV_LOGIN` is on and the database host is loopback. `docs/runbooks/platform-setup.md`, `apps/api/src/seed-dev-admin.ts`
 - Being a platform admin grants nothing on tenant routes. A platform admin who is not a member of an org never opens that org's pages; they act through `/api/platform/*`. `apps/api/src/access/check-access.ts`, `apps/api/test/authz.int.test.ts`
 
 ### Suspended orgs
 
 - `organization.status` is `active` or `suspended`, with `suspended_at`. Only the platform routes `suspendOrg` and `reactivateOrg` change it; better-auth exposes `status` read-only and never `suspended_at`. The reason is kept only in the platform audit payload. `apps/api/src/orgs/orgs.service.ts`, `apps/api/src/auth/auth.ts`
 - A suspended org is refused at four places: the tenant guard (a member of any role gets 403 `org-suspended`, "This organization is suspended."; a non-member gets the plain 403 and never learns the status), the install callback service, intake (a verified delivery is recorded `ignored_org_suspended`), and the first start of a run (non-retryable `OrgSuspended`). `apps/api/src/access/check-access.ts`, `apps/api/src/connections/connections.service.ts`, `packages/core/src/intake/process-ticket-event.ts`, `apps/worker/src/activities/run.activities.impl.ts`
+- A live run of a suspended org is stopped as a cancel when its next workspace-token refresh finds the org suspended (non-retryable `OrgSuspended`), and `postComment` posts nothing for a suspended org. `apps/worker/src/activities/run.activities.impl.ts`, `apps/worker/src/workflows/run.workflow.ts`
+- A resume of a suspended org's run is still allowed: only the first start is refused. This exemption is under human review. `apps/worker/src/activities/run.activities.impl.ts`
 - Still allowed in a suspended org: platform routes, `user` routes (own invitations, `GET /api/me/platform`), and the better-auth session, org list and set-active routes, so a member can switch away and an invitee can accept. `apps/api/src/auth/session.guard.ts`
 
 ### Owner rules
 
 - A member who demotes or removes the org's last org-scope `owner` gets 409 "The organization needs at least one owner". Owner rows are locked in id order first, so two concurrent changes cannot both pass. `apps/api/src/members/owner-lock.ts`, `apps/api/src/members/members.service.ts`, `apps/api/src/assignments/assignments.service.ts`
 - `members.updateRole`, `members.remove` and `projectMembers.remove` answer 403 for the caller's own user id. `apps/api/src/members/members.service.ts`, `apps/api/src/assignments/project-members.service.ts`
+- `assignments.revoke` applies the last-owner rule to every actor, a platform admin included (409), and answers 403 when a member revokes their own assignment. `apps/api/src/assignments/assignments.service.ts`
 
 ## Why
 

@@ -1,7 +1,7 @@
 # 0108. Run lifecycle
 
 - Status: Accepted
-- Last verified: 2026-12-12 against 94898edd
+- Last verified: 2026-12-12 against fafedb82
 - Replaces: ADR-0009, ADR-0020, ADR-0021 (time limit part), ADR-0022, ADR-0023, ADR-0024, ADR-0025, ADR-0029, ADR-0030, ADR-0032 (old numbers, for search)
 
 ## Scope
@@ -51,6 +51,7 @@ Project level, `run:update` and `run:cancel` are `own`-able (the run owner); `pa
 - A pod that ends after the agent started is never failed: a lost pod, a non-zero exit without an end line, or an end through `signal`/`session_gone` parks as `pod_lost`; an agent exit with a non-zero code parks as `agent_crashed`; exit 0 succeeds. The park kind follows the phase, so a pod lost while `done` parks as kept `succeeded`. `apps/worker/src/workflows/park.ts`
 - A pod that dies before the agent started fails the run (setup failure, or "run exited with code N before the agent started"). `apps/worker/src/workflows/run.workflow.ts`
 - Auto-resume: a `pod_lost` or `agent_crashed` park of a needs-input run resumes itself, up to `autoResumeMax` in a row (default 5, 0 to 10, 0 is off). Typing in the terminal or a person's Resume resets the count. A try whose pod cannot start waits 60, 120, 240, 480, then 600 s. At the limit the run stays paused with a `gave_up` event. `apps/worker/src/workflows/park.ts`
+- The token-refresh loop ends the run as a cancel when the refresh finds the org suspended (`OrgSuspended`, non-retryable); a resume of a suspended org's run is still allowed, which is under human review ([0103](0103-identity-sign-in-and-orgs.md)). `apps/worker/src/workflows/run.workflow.ts`, `apps/worker/src/activities/run.activities.impl.ts`
 - The resumed session gets a fixed `RESUME_NOTE` built from checked values (exit code, a one-word pod reason, the memory limit, the try count). `packages/core/src/kube/resume-note.ts`
 - The log follower and cluster calls (Job delete, session end) retry lost connections without a cap and record `contact_lost` / `contact_restored`. After 30 min (`RUN_RECONNECT_WINDOW_SECONDS`) a started run parks as `pod_lost`; a run whose agent had not started fails. Only network errors, HTTP 5xx and 429 count as a lost connection; any other 4xx is a real answer and is not retried (`packages/core/src/kube/transient.ts`). Other activities, including Job creation and `requestSlot`, have 5 attempts. `apps/worker/src/workflows/retry.ts`, `apps/worker/src/activities/run.activities.impl.ts`
 
@@ -63,7 +64,7 @@ Project level, `run:update` and `run:cancel` are `own`-able (the run owner); `pa
 - Reopening a kept `succeeded` session sets `runs.reopened_at`. The result is fixed: Close session (`POST /api/runs/:runId/close-session`), the idle end, a crash and the time limit all re-park it as `succeeded` with a fresh keep time and no comment. Cancel, Stop, Finish and Resume answer 409, and the status writer refuses any other final status. `apps/api/src/runs/runs.service.ts`, `apps/worker/src/activities/run-status.activity.ts`
 - Cancel: a parked `done` run ignores it; during a person's resume before the session is up it only gives up the resume; otherwise, including during an automatic resume, the run ends `cancelled`. A `queued` run without a workflow is started with the cancel signal. `apps/worker/src/workflows/park.ts`, `apps/api/src/runs/runs.service.ts`
 - The hard timer ends a run as `timed_out`, except a run at `done`, which ends `succeeded`. `apps/worker/src/workflows/agent-phase.ts`
-- A ticket answer to a waiting run (`replyRun`) parks an idle pod, then resumes it with the answer as `RESUME_NOTE`. `apps/worker/src/workflows/run.workflow.ts`, `packages/core/src/kube/resume-note.ts`
+- A ticket answer to a waiting run (`replyRun`) parks an idle pod, then resumes it with the answer as `RESUME_NOTE`; the runner hands it to the agent as a file on the run volume, framed as untrusted text ([0107](0107-run-sandbox-and-secrets.md)). `apps/worker/src/workflows/run.workflow.ts`, `packages/core/src/kube/resume-note.ts`
 - Ticket comments: `queued`, `start`, `question`, `paused`, `finish`, `reply_failed`; Stop, automatic tries and re-parks post none. `apps/worker/src/activities/run.activities.ts`
 
 ### Cleanup and setup tests

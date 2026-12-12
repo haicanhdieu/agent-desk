@@ -12,12 +12,12 @@ Set up GitLab so people can connect repositories and boards (issues) from GitLab
 | Receive comments by webhook or by polling                      | The token, plus a hook you create in GitLab (see [Webhooks and polling](#webhooks-and-polling))                                                |
 | **Start a run from a comment**                                 | The commenter's GitLab account mapped to an Agent Desk user by an admin (section 5). An unmapped comment is ignored (`ignored_owner_unlinked`) |
 
-Comments, branches and merge requests are made with the pasted token, so GitLab shows the token's own user: the bot user of a project or group access token, or the owner of a personal access token. Commits are authored by the run owner (their mapped GitLab account on this connection, else their Agent Desk name and email, else the bot).
+Comments, branches and merge requests are made with the pasted token, so GitLab shows the token's own user: the bot user of a project or group access token, or the owner of a personal access token. Agent Desk takes comments from that user id as its own, so with a personal token every comment its owner writes counts as the desk's own; use a dedicated bot account. Commits are authored by the run owner (their mapped GitLab account on this connection, else their Agent Desk name and email, else the bot).
 
 ## 1. What you need first
 
 - [ ] The public address of Agent Desk, with `https://` and no trailing slash, equal to the operator's `PUBLIC_ORIGIN`.
-- [ ] For a self-hosted GitLab: its address, which **must start with `https://`**. The plugin refuses any other scheme, and an address with a query, a `#` part, or a user name or password in it. A path prefix is allowed. Leave `GITLAB_BASE_URL` empty for gitlab.com.
+- [ ] For a self-hosted GitLab: its address, which **must start with `https://`**. The plugin refuses any other scheme, and an address with a query, a `#` part, or a user name or password in it. A path prefix is allowed. The host must resolve to a public address: the plugin's guarded requests refuse localhost, private, loopback and link-local addresses, so a GitLab on a private network cannot be connected (there is no allow-list). Leave `GITLAB_BASE_URL` empty for gitlab.com.
 
 ## 2. What the operator does
 
@@ -36,7 +36,7 @@ Comments, branches and merge requests are made with the pasted token, so GitLab 
 - **Scope:** tick **`api`**. Agent Desk reads and writes issues and merge requests, and commits files over the REST API (`plugins/gitlab/src/board.ts:158`, `code.ts:316-319`, `skills.ts:188-222`, `connect.ts:126`). For Git over HTTP, GitLab says: "The `api` scope also grants these permissions" ([personal access tokens](https://docs.gitlab.com/user/profile/personal_access_tokens/)).
 - **Role:** choose **Maintainer**. Agent Desk creates no webhook; you do, and GitLab says creating a project webhook needs the Maintainer or Owner role ([Webhooks](https://docs.gitlab.com/user/project/integrations/webhooks/)). Without that role you cannot add the hook, so use polling.
 - **Project token:** in the project, **Settings** > **Access tokens** > **Add new token**, then **Create project access token** ([project access tokens](https://docs.gitlab.com/user/project/settings/project_access_tokens/)).
-- **Group token:** in the group, **Settings** > **Access tokens** > **Add new token**, then **Create group access token** ([group access tokens](https://docs.gitlab.com/user/group/settings/group_access_tokens/)).
+- **Group token (not for runs):** a group access token reaches every repository in the group, so a run is refused one (its bot user is `group_<id>_bot`); use a project or personal token for a connection that starts runs. In the group, **Settings** > **Access tokens** > **Add new token**, then **Create group access token** ([group access tokens](https://docs.gitlab.com/user/group/settings/group_access_tokens/)).
 - **Plan:** on gitlab.com, project and group access tokens need a Premium or Ultimate subscription. On a self-managed GitLab any license works (same two pages).
 
 ## 4. Connect and check
@@ -79,6 +79,7 @@ A comment starts a run only when its author is mapped to an Agent Desk user.
 | No GitLab card on Connections                                        | `PROVIDER_PLUGINS` has neither `gitlab-code` nor `gitlab-board`, or the api was not restarted. Add the ids and restart.                                                                                               |
 | Api will not start, error about unknown plugins                      | A typo in `PROVIDER_PLUGINS`. Valid ids are `gitlab-code` and `gitlab-board`.                                                                                                                                         |
 | The whole GitLab plugin is unavailable                               | `GITLAB_BASE_URL` is not a valid `https://` address (http, a query, a `#`, or credentials in it). Fix the value.                                                                                                      |
+| A run fails to start on a group token                                | A group access token is refused for run pods. Connect with a project access token or a personal access token.                                                                                                         |
 | The connection later asks to reconnect                               | GitLab answered 401 or 403 (token expired or revoked, or missing scope or role). Create a new token and reconnect.                                                                                                    |
 | Repository or board list is empty                                    | The token reaches no project (for repositories, with at least Developer).                                                                                                                                             |
 | Webhook missing in GitLab > Settings > Webhooks                      | Agent Desk does not create it. Add it by hand with the values from **Configure webhook** (needs Maintainer or Owner in GitLab).                                                                                       |

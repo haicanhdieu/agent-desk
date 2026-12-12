@@ -1,7 +1,7 @@
 # 0112. Skills store and writes
 
 - Status: Accepted
-- Last verified: 2026-12-12 against 94898edd
+- Last verified: 2026-12-12 against fafedb82
 - Replaces: ADR-0049 (old number, for search)
 
 ## Scope
@@ -38,8 +38,8 @@ The tenant data touched is the project row, its agents and its code connection's
 - Deleting a shared skill removes the file and only the links that resolve to it, in one commit. `plugins/github/src/skills.ts`
 - Missing links are reported by `GET /api/projects/:projectId/skill-links` and created per agent by `POST`; conflicts are only reported. `apps/api/src/skills/skills.service.ts`
 - An edit MUST send the `sha` it read; a different current sha is a conflict (409). `plugins/github/src/skills.ts`
-- If the default branch is protected, the write goes to a new branch `agent-desk/skill-<action>-<name>-<suffix>` and opens a change request. Detection uses only the branch's `protected` flag; a failed direct write is never retried as a change request. `plugins/github/src/skills.ts`, `plugins/gitlab/src/skills.ts`
-- The response is a union: `commit` or `change_request`. The skill on the default branch is unchanged until a change request is merged. `packages/contracts/src/schemas/skills.ts`
+- Every skill write (create, update, delete, link) goes to a new branch `agent-desk/skill-<action>-<name>-<suffix>` and opens a change request, whether or not the default branch is protected, so a person reviews each change to the agent's instructions. Nothing is committed to the default branch; a failed write is never retried another way. `plugins/github/src/skills.ts`, `plugins/gitlab/src/skills.ts`
+- The response schema is a union of `commit` and `change_request`, but both plugins now return only `change_request`. The skill on the default branch is unchanged until a change request is merged. `packages/contracts/src/schemas/skills.ts`
 - Pushes and ref updates MUST NOT force. `plugins/github/src/skills.ts`, `plugins/gitlab/src/git.ts`
 - Provider error text MUST NOT reach the client. `apps/api/src/skills/skills.service.ts`
 

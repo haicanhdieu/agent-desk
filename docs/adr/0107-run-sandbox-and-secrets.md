@@ -1,7 +1,7 @@
 # 0107. Run sandbox and secrets
 
 - Status: Accepted
-- Last verified: 2026-12-12 against 94898edd
+- Last verified: 2026-12-12 against fafedb82
 - Replaces: ADR-0010, ADR-0011, ADR-0012, ADR-0019, ADR-0021 (token part), ADR-0022 (volume part), ADR-0038 (project env vars and secrets), ADR-0046 (old numbers, for search)
 
 ## Scope
@@ -43,13 +43,15 @@ All project level; `packages/contracts/src/route-access.ts`. Tenant data touched
 - Deleting a project, agent or env entry deletes its Secret(s) through the `SecretStore` (after the database delete; a failure is only logged). `apps/api/src/projects/projects.service.ts`, `apps/api/src/agents/agents.service.ts`, `apps/api/src/setup/project-env.service.ts`
 - Per pod the worker writes a Secret `run-{runId}` (setup tests: `setup-test-{id}`) in the run namespace holding `REPO_CLONE_URL` (no credential in it), `workspace-token`, the credential keys and the project secret values. `apps/worker/src/activities/run.activities.impl.ts`
 - The Job MUST NOT use `envFrom`. The repo URL, credential keys and project secrets become env only through `secretKeyRef`; the workspace token is mounted as a file (mode 0440, group-readable) and is never an env var. `packages/core/src/kube/job-spec.ts`
+- A setup test pod receives only the project secrets its setup script names as whole words, plus the workspace token and repo URL. `apps/worker/src/activities/setup-test.activities.impl.ts`
 - Project env rows are authoritative and are read at each pod creation, so a save reaches only pods created after it. Plain values go into the Job env in clear; secret values go into the Secret. `apps/worker/src/activities/project-env.ts`
 - A project env name that clashes with a platform name, a reserved name or another entry fails the run non-retryably, naming the variable only. `packages/contracts/src/schemas/env.ts`, `packages/core/src/kube/job-spec.ts`
 - Secret values, tokens and the setup script MUST NOT enter workflow history, logs, events, errors, the `audit_log`, ticket comments or API responses; they stay inside the activity that reads them. `apps/worker/src/activities/run.activities.impl.ts`
 
 ### Workspace token
 
-- The workspace token is minted inside the activity by the code plugin and written only to the Secret. The run workflow refreshes it with `replaceSecretData` at 75% of its remaining life (at least 60 s; 2700 s when the plugin gives no expiry). A failed refresh retries every 60 s, then every 300 s, and never ends the run. `apps/worker/src/workflows/token-refresh.ts`, `apps/worker/src/workflows/run.workflow.ts`
+- The workspace token is minted inside the activity by the code plugin and written only to the Secret. The run workflow refreshes it with `replaceSecretData` at 75% of its remaining life (at least 60 s; 2700 s when the plugin gives no expiry). A failed refresh retries every 60 s, then every 300 s, and does not end the run, except that a suspended org (`OrgSuspended`) ends it as a cancel ([0103](0103-identity-sign-in-and-orgs.md)). `apps/worker/src/workflows/token-refresh.ts`, `apps/worker/src/workflows/run.workflow.ts`
+- Only a provider that can mint a short-lived, repo-scoped token does so (a GitHub App). A connection holding a stored personal token passes that token itself to the pod; a GitLab group access token (bot username `group_<id>_bot`) is refused. `plugins/github/src/code.ts`, `plugins/gitlab/src/code.ts`
 - In the pod, a git credential helper (answering only for `AGENTDESK_GIT_HOST`) and the `gh` and `agentdesk-tool` wrappers read the token file on every call, so a rotated token is used at once. Setup-test tokens are not refreshed. `images/runner/git-credential-agentdesk`, `images/runner/bin/gh`, `images/runner/bin/agentdesk-tool`
 
 ### Runner
@@ -60,12 +62,14 @@ All project level; `packages/contracts/src/route-access.ts`. Tenant data touched
 - Fresh start phases, in order: clone and checkout, approved-store plugins, runner tools, setup script, then the agent. A resume skips all of them and needs a saved session on the volume (exit 79 otherwise). `images/runner/entrypoint.sh`
 - Plugins install only from stores named in `RUN_PLUGIN_MARKETPLACES`, from the configured source, never a repo-supplied one. `select-plugins.mjs` parses the repo settings as JSON with strict slugs; values reach `claude` as argv under `timeout 120`; a failure only warns. `images/runner/select-plugins.mjs`, `images/runner/entrypoint.sh`
 - Runner tools come only from the code connection's plugin, re-validated in `buildRunJob` (name, version, https URL, sha256, `tokenEnv`) and passed as `AGENTDESK_RUNNER_TOOLS`. Any install failure prints `agentdesk: tool <name> failed` and exits 86. Setup tests get no tools. `packages/core/src/kube/job-spec.ts`, `images/runner/install-tools.mjs`
+- A resume reply from a ticket reaches the agent as a file, not as prompt text: the entrypoint writes `RESUME_NOTE` to `$HOME/.agentdesk/resume-note.txt` (mode 0600, on the run volume), unsets the variable, and the agent's first resume prompt is a fixed frame that names the file and marks its content as untrusted ticket text. `RESUME_NOTE` itself is still an env value in the pod spec. `images/runner/entrypoint.sh`, `images/runner/agents/claude/commands.sh`, `packages/core/src/kube/job-spec.ts`
+- Before the agent starts (fresh or resume), the runner resolves the agent's custom API address again and exits 80 (`agentdesk: agent address refused`) when any answer is private, loopback, link-local or otherwise non-public; a name that does not resolve is allowed with a warning. The worker has no special handling of exit 80: it is a pod that ended before the agent started. `images/runner/agents/endpoint-guard.mjs`, `images/runner/entrypoint.sh`
 - The setup script is written to a file and run as `bash <file>` under the operator setting `RUN_SETUP_TIMEOUT_SECONDS` (max 3300, default 600; passed to the pod as `SETUP_TIMEOUT_SECONDS`), with its process group killed afterwards; output is prefixed `setup| `. A failure exits 78 in a run. `images/runner/entrypoint.sh`, `packages/core/src/config.ts`
 
 ### Redaction
 
 - Stored run output, notes, transcripts, the final prompt, comments and errors are redacted with: every value in the run Secret (except the credential version marker), the agent credential (and the values inside a pasted JSON credential), built-in token patterns, PEM private keys and the token shapes plugins declare. Values shorter than 6 characters are not used, so shorter project secrets are refused. `packages/core/src/redact.ts`, `apps/worker/src/activities/run.activities.impl.ts`
-- During a run the list is re-read every 30 s; first-read values plus the 8 most recent new ones are kept. `apps/worker/src/activities/follow-core.ts`
+- During a run the list is re-read every 30 s; first-read values plus the 8 most recent new ones are kept. A token the refresh activity has just written is also reported to the follower of that Job in the same worker, which redacts it at once; the re-read is the fallback when the follower is in another worker process. `apps/worker/src/activities/follow-core.ts`, `apps/worker/src/activities/run.activities.impl.ts`
 
 ## Why
 
@@ -73,6 +77,7 @@ A fresh pod per start bounds time, memory and disk, and cancel is a Job delete. 
 
 ## Consequences and known gaps
 
+- Not built: credentials stay readable by the agent inside the run pod (the agent credential and the workspace token file), as `docs/conventions/security.md` records; the pod manifests (a NetworkPolicy, a Pod Security label, RBAC and a ResourceQuota for the run namespace); an egress allow-list, so the pod-start address check in Runner can be outrun by a name that changes its answer afterwards; and a signed marker, so the agent can still print protocol lines.
 - Plain project values are stored and shown in clear and are not redacted.
 - The built-in redaction patterns name GitHub token prefixes in core, outside a plugin.
 - Plugin installs, tool downloads and clones need egress to GitHub and artifact hosts.

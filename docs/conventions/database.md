@@ -26,6 +26,7 @@ Temporal keeps its own databases (`temporal`, `temporal_visibility`); nothing in
 - **MUST NOT** use `db` (the pool) to reach tenant data in repositories or services; pass `tx: Tx`.
 - **MUST** still write `org_id` on inserts and **SHOULD** filter by `project_id` explicitly; RLS is the backstop, not the only filter. _Why: defence in depth, and the planner uses the index._
 - Cross-tenant reads are limited to five `SECURITY DEFINER` functions: `resolve_project(provider, external_id, repo_path, side)` (the projects whose connection on that side is owned by the project, [ADR-0106](../adr/0106-ticket-intake-and-triggers.md)), `queued_runs_without_workflow(older_than)`, `pending_invitations_for_email(p_email)` (ids only), `invitation_org_for_email(invitation_id, email)` (the org id only, any status, one id per call) and `platform_org_stats(org_ids)` (ids, counts and timestamps only, at most 100 ids) ([ADR-0102](../adr/0102-tenancy-and-data-access.md)). A new one **MUST** be reviewed against [security.md](security.md), `SET search_path` explicitly, return only ids, counts and timestamps, never row text, and get an RLS test.
+- A catalog test (`packages/db/test/tenant-isolation-catalog.int.test.ts`) fails when any table with an `org_id` column lacks RLS, `FORCE` or an `org_isolation` policy for all commands. A lint rule against plain-handle use on tenant tables is not built.
 - **MUST** ship a leak test for every new org table: org A cannot read, update or insert B's rows, and a query without `withOrg` sees nothing (`packages/db/test/rls.test.ts`).
 
 ```ts

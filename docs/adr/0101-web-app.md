@@ -1,7 +1,7 @@
 # 0101. Web app
 
 - Status: Accepted
-- Last verified: 2026-12-12 against 94898edd
+- Last verified: 2026-12-12 against fafedb82
 - Replaces: ADR-0003, ADR-0028 (UI side), ADR-0054 (web stays provider-agnostic)
 
 ## Scope
@@ -29,6 +29,7 @@ The SPA in `apps/web`: routing, org pinning, serving, the shell, layers, lists a
 ### Serving
 
 - The image serves the built files from unprivileged nginx on port 8080. Unknown paths fall back to `index.html`, hashed assets are cached for a year, `index.html` is revalidated. `apps/web/nginx.conf`, `apps/web/Dockerfile`
+- Every nginx location sends a strict `Content-Security-Policy` (same-origin scripts and connections, Google Fonts for styles and fonts, `frame-ancestors 'none'`) and `X-Frame-Options: DENY`, plus `X-Content-Type-Options: nosniff`. `apps/web/nginx.conf`, `apps/web/test/nginx-headers.test.ts`
 - The app calls `/api` and `/auth` on its own origin. nginx does not proxy them: whatever sits in front MUST route them to the api. That routing is not in this repo and is not verified. Vite proxies them in development. `apps/web/vite.config.ts`
 
 ### Shell
@@ -71,6 +72,7 @@ The SPA in `apps/web`: routing, org pinning, serving, the shell, layers, lists a
 - The web still names providers outside the guarded files: GitHub sign-in and profile, provider logos, the `?tab=github` address and related component names, and GitHub as the fallback ticket link label.
 - Repository and issue links are built as `https://github.com/…` whatever the provider, so they are wrong for other code hosts. `apps/web/src/features/runs/map.ts`, `apps/web/src/screens/SetupReady.tsx`
 - `docs/conventions/frontend.md` forbids contracts imports in presentational folders; the code has them and no lint rule checks the layers.
+- The CSP allows `'unsafe-inline'` styles and sets `connect-src 'self'`, which assumes the API is on the web origin; it is not checked against the real proxy setup. `apps/web/nginx.conf`
 - The provider-return page sends nothing: it removes the state and token from the address and says there is nothing to finish. `apps/web/src/features/providerReturn/useProviderReturn.ts`
 
 ## Related

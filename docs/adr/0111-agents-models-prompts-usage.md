@@ -1,7 +1,7 @@
 # 0111. Agents, models, prompts and usage
 
 - Status: Accepted
-- Last verified: 2026-12-12 against 94898edd
+- Last verified: 2026-12-12 against fafedb82
 - Replaces: ADR-0026, ADR-0040, ADR-0041, ADR-0048 (old numbers, for search)
 
 ## Scope
@@ -32,6 +32,7 @@ The source of truth is `packages/contracts/src/route-access.ts`.
 - The API's outbound calls for model lists and connection checks MUST go through `guardedGetJson`: https only, no localhost or blocked IPs (checked again at connect time), no redirects, 5 s, 1 MB. `packages/core/src/net/guarded-http.ts`
 - Upstream bodies and credentials MUST NOT reach errors or logs. `apps/api/src/agents/agents.service.ts`
 - A credential is used only while the address stored with it in the Secret equals the agent's address. Changing the address clears the credential first, and the same save carries the new one. `packages/core/src/secrets/credential-secret.ts`, `apps/api/src/agents/agents.service.ts`
+- A live model list is cached for 60 s in the api process, keyed by org, agent, credential version (`credential_updated_at`) and API address, at most 500 entries; fallback answers are never cached. A cache miss still reads the stored credential and needs `agent:read`. `apps/api/src/agents/models-cache.ts`, `apps/api/src/agents/agents.service.ts`
 - `AGENT_MODELS_SOURCE` is `live` (default) or `builtin`. `packages/core/src/config.ts`
 
 ### Configs

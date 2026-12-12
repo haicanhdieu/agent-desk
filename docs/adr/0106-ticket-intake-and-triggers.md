@@ -1,7 +1,7 @@
 # 0106. Ticket intake and triggers
 
 - Status: Accepted
-- Last verified: 2026-12-12 against 94898edd
+- Last verified: 2026-12-12 against fafedb82
 - Replaces: ADR-0013, ADR-0033, ADR-0034, ADR-0039, ADR-0042, ADR-0050, ADR-0053, ADR-0054 (webhook side)
 
 ## Scope
@@ -18,8 +18,8 @@ How a ticket or change-request comment becomes a run, or an answer to a waiting 
   - A missing secret or a bad signature answers 401. A plugin that declares `usesSecret: false` is instead given a null secret when none is stored.
   - After verifying, it loads the connection. An unknown connection or a provider mismatch answers 404. The event's `externalId` MUST equal the connection's (otherwise 401).
   - The event is routed only to the connection's owner project in that org.
-- `POST /webhooks/:provider` (the deployment-wide route) is legacy and for development only. It verifies with a null secret, which only the fake plugin accepts (with `FAKE_WEBHOOK_SECRET`). New plugins MUST reject a null secret; real deliveries use only the per-connection route. `plugins/fake/src/webhook.ts`
-- `HEAD` on both routes answers 200 for any installed provider with a webhook part, and reads nothing. Trello probes the callback this way. `apps/api/src/intake/webhooks.controller.ts`
+- `POST /webhooks/:provider` (the deployment-wide route) is legacy and for development only: it and its `HEAD` answer 404 unless dev routes are enabled (a fake plugin in `PROVIDER_PLUGINS` and `NODE_ENV` not production). It verifies with a null secret, which only the fake plugin accepts (with `FAKE_WEBHOOK_SECRET`). New plugins MUST reject a null secret; real deliveries use only the per-connection route. `plugins/fake/src/webhook.ts`
+- `HEAD` on the per-connection route answers 200 for any installed provider with a webhook part, and reads nothing. Trello probes the callback this way. `apps/api/src/intake/webhooks.controller.ts`
 - `resolve_project(provider, external_id, path, side)` is a `SECURITY DEFINER` function. It returns only projects whose connection on that side is owned by the project. `packages/db/migrations/0066_resolve_project_owner_guard.sql`
 - Board-to-code fallback: a board-side event with `ticketKind: 'pr'` that matches no project is retried on the code side. This happens because GitHub reports PR comments on the board side. `packages/core/src/intake/process-ticket-event.ts`
 - Each matched project is handled in its own `withOrg` transaction. A failure in one does not stop the others. The first error is rethrown afterwards, so the sender retries. The reply is the first `run_created` (202), else the first project's outcome. A suspended org answers `ignored`. `packages/core/src/intake/process-ticket-event.ts`, `apps/api/src/intake/webhooks.controller.ts`
@@ -51,7 +51,9 @@ How a ticket or change-request comment becomes a run, or an answer to a waiting 
 **Who may trigger**
 
 - The router order is: parse the command, then check the author, then resolve the owner, then match the rule, then guards (labels, max runs, active run). `packages/core/src/router/route-event.ts`
-- An author passes if it is the desk's bot (matched by login against `BOT_NAME`) or if `authorTrusted` is true. GitHub trusts an `author_association` of `OWNER`, `MEMBER` or `COLLABORATOR`. GitLab checks for the Developer role. Jira and Trello trust every commenter. A new plugin MUST report a unique, unchangeable author login for bot matching. `packages/core/src/router/route-event.ts`, `plugins/github/src/webhook.ts`
+- An author passes if it is the desk's own account or if `authorTrusted` is true. The desk's own account is what a plugin reports in `TicketEvent.authorIsDesk`, decided on the stable account id of the connection's account (Jira account id, Trello member id, GitLab user id); a `false` answer is final, an unknown connection account is never the desk, and the author text is never compared. Only a provider that sets nothing is matched by login against `BOT_NAME`. `packages/core/src/router/desk-author.ts`
+- GitHub trusts an `author_association` of `OWNER`, `MEMBER` or `COLLABORATOR`. GitLab checks for the Developer role. Jira and Trello trust every commenter. A new plugin MUST report a unique, unchangeable author login for bot matching. `packages/core/src/router/route-event.ts`, `plugins/github/src/webhook.ts`
+- If a Jira, Trello or GitLab connection's account is a real person, all of that person's comments count as the desk's own; use a dedicated bot account. `plugins/jira/src/directory.ts`, `plugins/trello/src/webhook.ts`, `plugins/gitlab/src/directory.ts`
 - For a human, the owner is the provider-user mapping of (the side's connection, `authorId`). If there is no `authorId` or no mapping, the outcome is `ignored_owner_unlinked`. `packages/core/src/access/run-owner.ts`
 - For a bot comment, the owner comes from the origin run, found in this order. `packages/core/src/access/run-owner.ts`
   1. The latest-started, owned issue run on the PR's linked issues (finished or not).
