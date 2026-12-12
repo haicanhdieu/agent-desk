@@ -43,7 +43,11 @@ D. Size. A task is one slice a reviewer can accept or reject on its own, with it
 
 E. E2E. When the spec has an "## E2E requirements" section, every case in it (TC-<n.m>) is covered by a task that writes it as an e2e spec, grouped by screen or flow, not one task per rule. Name the rules and cases each such task covers; a rule marked "Not e2e" is proved by the test its "## Testing" row names. It depends on the tasks that deliver the behaviour it tests. Without that section, AGENTS.md's e2e rule still applies: each user-visible or cross-component behaviour gets an e2e step. The spec's "## Testing" section says at which layer each behaviour is proved and which fakes and fixtures are needed: put each test in the task that delivers its behaviour, and each new fake or fixture in the earliest task that needs it.
 
-F. Storybook first. When the spec has a "## UI and Storybook" section, one task (or a few, cut by component group) adds or updates the stories it names, in apps/web/src/{ds,components,screens} with their @/mocks fixtures, matching the prototype boards it lists and registering new boards in canvas.json, screens/storyIds.ts and scripts/parity.mjs together. Every task that implements or wires that UI lists the Storybook task(s) under "**Depends on:**". Say in the plan that this is a blocker from the spec, not an ordering preference.
+F. Stories first. When the spec has a "## UI and Storybook" section:
+
+- It names a next-stories folder: Task 1 is "Promote next stories". Its "**Files:**" is, pasted as printed, the output of `node {MAIN}/.agent/skills/dev-plan/scripts/next-stories.mjs files <slug>` run in the worktree. Its steps: run `next-stories.mjs promote <slug>`; on `CONFLICT=` lines resolve the markers in those files only, then `promote <slug> --finish`; run the tests and stories of the touched files. Never copy or retype a next file. No task writes those stories again.
+- Its next stories were skipped: one task (or a few, cut by component group) adds or updates the stories it names, in apps/web/src/{ds,components,screens} with their @/mocks fixtures, listing new screen stories in screens/storyIds.ts screenStories.
+  Every task that implements or wires that UI lists that task under "**Depends on:**". Say in the plan that this is a blocker from the spec, not an ordering preference.
 
 G. Any new dependency goes under "## Needs approval", undecided. Every decision you made for the human is marked "Agent call:" with a one-line reason. Add no scope the spec does not state.
 

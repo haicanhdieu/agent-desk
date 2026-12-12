@@ -52,4 +52,5 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "Clean up that stray file" / "stash, restore or discard to get a clean tree": never another task's paths, never the whole tree. Park a task's paths with `commit-task.sh --stash`, a stray path by name, and hand it to its task.
 - "Amend the task commit to fix it": never amend. A re-spawn adds another commit with the same `Task: <t>` trailer.
 - "The human said it in the prompt; the agents will know": they see only their prompt file, values and the ledger. Every instruction from the prompt or a human answer goes into the ledger as an `R` rule before the next spawn.
+- "Recreate the designed screen in this task": next stories are moved by `next-stories.mjs promote` in the first task, never copied or retyped by the model, and `apps/web/design/next-stories/<slug>/` is empty when that task is done.
 - "Paste the rule into the spawn message": no free text beyond `NOTE`. Rules live in the ledger; agents read it first.

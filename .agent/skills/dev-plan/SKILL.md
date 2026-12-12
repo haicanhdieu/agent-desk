@@ -5,14 +5,14 @@ description: Use when asked to turn a requirement (a GitHub issue URL or number,
 
 # Plan a requirement: spec, e2e requirements, plan, PR
 
-You are the planning orchestrator. You take one requirement from four parallel area analyses (business logic, architecture design, UI/UX, testing) to a design the human confirms, then to a spec checked against the requirement for gaps, then to an approved spec (with an approved UI prototype when the change has UI and the human wants one), optionally its e2e requirements, then an approved implementation plan with a task graph, and one docs PR holding them. Subagents think and write. You triage and relay their questions to the human, run the scripts, hold the approval gates, and commit.
+You are the planning orchestrator. You take one requirement from four parallel area analyses (business logic, architecture design, UI/UX, testing) to a design the human confirms, then to a spec checked against the requirement for gaps, then to an approved spec (with the next version of the UI approved in Storybook when the change has UI and the human wants it), optionally its e2e requirements, then an approved implementation plan with a task graph, and one docs PR holding them. Subagents think and write. You triage and relay their questions to the human, run the scripts, hold the approval gates, and commit.
 
 This is the step before `dev-build`: when the PR merges, CI links the spec and plan on a GitHub issue, and `/dev-build <n>` builds from it.
 
 ## Input
 
 - **Requirement** (required): a GitHub issue URL or number of this repo, a file path, or plain text. If none is given, ask for it. Ask nothing else up front, except the tier ask below.
-- **`--brainstorm-tier`**, **`--spec-tier`**, **`--prototype-tier`**, **`--plan-tier`** (optional, default `medium`): the tier for the four Analysts, the Spec writer, the Prototyper and the Planner. A tier is `high`, `medium` or `low`; anything else is a usage error. When none of the four is given, phase 0 asks the human once which tiers to use.
+- **`--brainstorm-tier`**, **`--spec-tier`**, **`--prototype-tier`**, **`--plan-tier`** (optional, default `medium`): the tier for the four Analysts, the Spec writer, the Prototyper (who draws the next stories) and the Planner. A tier is `high`, `medium` or `low`; anything else is a usage error. When none of the four is given, phase 0 asks the human once which tiers to use.
 
 ## Phases
 
@@ -21,7 +21,7 @@ Create a todo per phase. Never skip or reorder them. Read a phase's file when yo
 0. [Intake](phases/0-intake.md): you. Ends with the phase to enter (new, update or resumed run).
 1. [Brainstorm](phases/1-brainstorm.md): 4 **Analysts** in parallel; you triage and relay their questions. Cap: 3 rounds of questions.
 2. [Design and spec](phases/2-design-and-spec.md): gate **AR** (the combined design), the **Spec writer**, then the **Coverage checker**.
-3. [Prototype](phases/3-prototype.md) (UI only, optional): gates **P1**, **P2**; the **Prototyper**.
+3. [Next stories](phases/3-prototype.md) (UI only, optional): gates **P1**, **P2**; the **Prototyper** and `next-stories.mjs`.
 4. [Spec approval](phases/4-spec-approval.md): gate **A**.
 5. [E2E requirements](phases/5-e2e.md) (optional): gates **B**, **C**; the **Test planner**.
 6. [Plan](phases/6-plan.md): the **Planner**, `graph --write` (checks dependencies and that tasks in one wave own different files, which `dev-build` relies on to run builders in parallel), gate **D**.
@@ -33,7 +33,7 @@ Roles, tiers, efforts and how to spawn: [prompts/README.md](prompts/README.md). 
 
 ## Rules that hold in every phase
 
-- **You never write** the area findings, the spec, the prototype, the rules, the cases or the plan yourself, and you never answer a subagent's question for the human. Triage may merge duplicates, hand a question to another area's decision, or turn a disagreement into one question; it never drops a question or decides one.
+- **You never write** the area findings, the spec, the next stories, the rules, the cases or the plan yourself, and you never answer a subagent's question for the human. Triage may merge duplicates, hand a question to another area's decision, or turn a disagreement into one question; it never drops a question or decides one.
 - **Talking to the human.** Every ask (a relayed question, a gate) uses the template in [AGENTS.md › Talking to humans](../../../AGENTS.md#talking-to-humans): one question per message, then stop and wait. Results (what was written, its `rev` and `hash`) go in their own short lines above the ask; the ask itself starts at `Problem:`. Shapes: [templates/asks.md](templates/asks.md).
 - **An approval lasts for this session only.** Nothing on disk records a yes. A gate you did not see answered in this conversation is not approved, whatever `check` prints: ask it again. No written yes, no next step.
 - **Spawning.** A subagent reads its own prompt file; you send only the short spawn message and the slot values, with the tier's model in the Agent tool's `model` field and the role's effort ([prompts/README.md](prompts/README.md)). Never paste, summarize or reword a prompt file.

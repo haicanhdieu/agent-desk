@@ -65,7 +65,7 @@ Create a todo per step.
    - **Behavior change:** one row per business, logic or app behavior that changes: Current (today; for a bug, the faulty behavior), Expected (after merge), and How it is supported (one or two sentences on the mechanism, derived from the diff and tests, not just commit messages). If nothing observable changes (refactor, docs, CI), replace the table with one line saying so.
    - **Linked spec / issue:** the issue lines of step 5, then spec, plan or ADR paths ("None" only for fixes, refactors, deps).
    - **Architecture changes, DB schema changes, API endpoints / contract changes:** include a section only when the diff changes that area; delete it otherwise. Each shows old, new and what changed, as Mermaid (architecture: one flowchart with before/after subgraphs; DB: `erDiagram`; API: diagram or before/after route and shape table). Mark added, removed and changed items distinctly (e.g. `classDef` colors). Derive them from the diff (`packages/db` schema and migrations, `packages/contracts` route table), not from commit messages.
-   - **Screenshots:** before / after, or Storybook story names. Delete the section if there's no UI change.
+   - **Screenshots:** before / after, or Storybook story names (a planning PR: the `Next/<slug>/…` story titles). Delete the section if there's no UI change.
 
 5. **Issue links.** Use `Closes #<n>` for every issue the PR delivers, one per line, deduplicated (`Closes owner/repo#<n>` across repos), so merging closes it. Never a bare `Refs`/`#<n>` for an issue the PR completes ([dev-workflow.md](../../../docs/runbooks/dev-workflow.md)). Use `Refs #<n>` only for an issue that is related but not finished by this PR.
 

@@ -191,7 +191,7 @@ Configuration: `Kind` is `env var`, `setting`, `feature flag` (only a mechanism 
 
 ## UI and Storybook section
 
-Written into every spec whose ui-ux area is active, whether or not a prototype was drawn.
+Written into every spec whose ui-ux area is active, whether or not next stories were drawn.
 
 ```markdown
 ## UI and Storybook
@@ -202,9 +202,9 @@ User flows: <each flow, step by step>
 
 Copy: <each label and message decided>
 
-Prototype: <each approved board, as `design/prototype/project/<Board>.dc.html` | "skipped by the human at planning time">
+Next stories: <"`apps/web/design/next-stories/<slug>/`: <title>#<export>, …" | "skipped by the human at planning time">
 
-**Blocker: Storybook first.** Before any task that implements this UI in `apps/web/src/{app,features}` or wires it to data starts, the related Storybook stories are added or updated and reviewed: every changed or new `ds/`, `components/` and `screens/` piece has a story for each state above (default, loading, empty, error, and the others the spec names), fed from `@/mocks` fixtures<, matching the approved prototype boards, with each new board registered in `canvas.json`, `screens/storyIds.ts` and `scripts/parity.mjs` together | >. No UI implementation work begins until that is done.
+**Blocker: stories first.** <With next stories: "The plan's first task promotes the next stories into `apps/web/src`; before it is done, no task that implements this UI in `apps/web/src/{app,features}` or wires it to data starts." | Without: "Before any task that implements this UI in `apps/web/src/{app,features}` or wires it to data starts, the related Storybook stories are added or updated and reviewed: every changed or new `ds/`, `components/` and `screens/` piece has a story for each state above (default, loading, empty, error, and the others the spec names), fed from `@/mocks` fixtures, with each new screen story listed in `screens/storyIds.ts` `screenStories`."> No UI implementation work begins until that is done.
 ```
 
 ## Testing section

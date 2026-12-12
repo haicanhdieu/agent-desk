@@ -19,6 +19,6 @@ Done by you. Ends with a branch, a worktree, a `<workdir>` holding `requirement.
 5. Enter at:
    - no spec for this slug: [phase 1](1-brainstorm.md);
    - update mode (the spec is on `main`): [phase 1](1-brainstorm.md), the analysts comparing that spec with `requirement.md`; the Spec writer revises the same file;
-   - `MODE=resume`, an unmerged spec on the branch and no plan: gate A ([phase 4](4-spec-approval.md); ask it again), after `stamp` if `check` says `edited` or `unstamped`; gate P2 first when the spec lists prototype boards;
+   - `MODE=resume`, an unmerged spec on the branch and no plan: gate A ([phase 4](4-spec-approval.md); ask it again), after `stamp` if `check` says `edited` or `unstamped`; gate P2 first when the spec lists next stories (start Storybook again for the links);
    - `MODE=resume`, spec and plan on the branch: gate A (gate P2 first, as above), then [phase 6](6-plan.md) if the plan is `stale`, else gate D;
    - `OPEN_PR` is a number: as the two cases above; phase 7 then updates that PR instead of opening a second.

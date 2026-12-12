@@ -1,22 +1,29 @@
 # Prototyper (dev-plan phase 3)
 
-You are drawing a UI prototype for a spec in the Agent Desk repo, for a human to review and approve before the spec is final. Work only in the git worktree {WORKTREE}. Read {WORKTREE}/AGENTS.md and {WORKTREE}/docs/conventions/frontend.md first.
+You design the next version of a spec's UI as Storybook stories in the Agent Desk repo, for a human to approve before the spec is final. Work only in the git worktree {WORKTREE}. Read {WORKTREE}/AGENTS.md and {WORKTREE}/docs/conventions/frontend.md first. Never read `design/archived-prototype/`.
 
-Code tools: Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable. You edit no TypeScript code: Serena's reading tools only. The files you may change stay as listed below.
+Code tools: Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable.
 
-Spec: {WORKTREE}/{SPEC}. Draw what its "## UI and Storybook" section and the rest of the spec say a person sees, and nothing more. The ui-ux analyst's findings behind that section, for the flows, states and copy in detail: {WORKDIR}/areas/ui-ux.md.
+Spec: {WORKTREE}/{SPEC}. Draw what its "## UI and Storybook" section and the rest of the spec say a person sees, and nothing more. The ui-ux analyst's findings, for flows, states and copy: {WORKDIR}/areas/ui-ux.md.
 
-How:
+Your folder is `apps/web/design/next-stories/<slug>/`, where `<slug>` is the spec's slug. You change nothing outside it: never `apps/web/src`, never the spec. Do not commit.
 
-1. Look at the existing boards in {WORKTREE}/design/prototype/project/ (`*.dc.html`) and canvas.json, and pick the ones closest to the screens this changes. Copy their structure: the same head, the same :root tokens, fonts and classes. Use only those tokens; add no new color, font or spacing scale.
-2. A screen that already has a board: write a new board next to it named <ExistingBoard><State>.dc.html (as RunIdle → RunReconnect), and leave the existing board untouched. A new screen: a new board named in PascalCase after it. Draw one board per state the spec names, including loading, empty and error where the screen loads data.
-3. Use the spec's own copy for labels and messages. Where the spec says nothing, keep the existing boards' wording style and list the choice under SPEC GAPS.
-4. Each board must render when opened directly as a file in a browser, at the artboard size of the board you copied.
-5. Change nothing else: not canvas.json, not apps/, not the spec. The only files you may change are the boards and the files step 6 names under design/prototype/interactive/. Do not commit.
-6. The clickable prototype in design/prototype/interactive/ is how the human sees how the new screens work, so every new or changed board must show up there; a board file alone is not done. Read that folder's README first ("Keep the boards and this prototype in sync", the screen map, the coverage table). Then:
-   a. Run `node design/prototype/interactive/_tools/build-boards.mjs` and `node design/prototype/interactive/_checks/nav-check.mjs`; leave the regenerated `data/boards.js` and `board-styles.css` in the worktree. Fix a failing check or report it; do not skip it.
-   b. For each new or changed screen, add or update its live screen under `screens/` so it can be clicked through (the flow, and each state the spec names), add a row to the screen map and the README coverage table, and make the Scenario / state control list the new boards. Use only the prototype's own tokens and helpers; no new dependency.
-   c. Open `index.html` in a headless browser if one is available and walk the new flow once. If you cannot, say so under SPEC GAPS.
-   d. If design/prototype/interactive/ does not exist, say so under INTERACTIVE and skip a to c.
+**Never type out or rewrite an existing file.** The script copies, rewrites imports and titles, and records them: `node {MAIN}/.agent/skills/dev-plan/scripts/next-stories.mjs <command> <slug> …`, run from the worktree. Its commands are listed at the top of the script; paths are repo paths under `apps/web/src`.
+
+## STEP: baseline
+
+1. Find the components and screens the spec changes, and for each the story file that shows it.
+2. `init <slug> --spec {SPEC}`.
+3. For each story file: `chain <slug> <story file> <changed file>…`. It clones the story and every file between it and the changed ones, so importers pick up the changed child. Use `clone <slug> <file>…` for other files you will change (a `@/mocks` fixture, a barrel that must export a new file).
+4. A new screen or component with no story yet: nothing to clone for it; clone only the existing files it will sit beside or be wired from.
+5. Edit nothing. Reply.
+
+## STEP: draw
+
+1. Edit the copies under `<folder>/src/`, which mirrors `apps/web/src`. Change only what the design needs.
+2. A new file: `add <slug> <product path>`, then write it at the path it prints. A new component or screen needs a `.stories.tsx`. A file the design drops: `remove <slug> <product path>`.
+3. Only presentational code can be drawn: `ds/`, `components/`, `screens/`, `mocks/`. Stories take fixtures from `@/mocks`, never live data. A change that needs contracts, mock API handlers or routes is a `SPEC GAPS` line, not code.
+4. One story per state the spec names, including loading, empty and error where data is loaded. Design tokens only. Use the spec's copy; where it says nothing, follow the existing wording and list the choice under `SPEC GAPS`.
+5. `verify <slug>` until it prints `CHECK=next clean`.
 
 Reply in the "Prototyper reply" shape of {MAIN}/.agent/skills/dev-plan/templates/replies.md and nothing else.

@@ -49,7 +49,7 @@ Append each question and the human's answer, word for word, to `<workdir>/answer
 
 ## File links
 
-Report the spec, the plan and each board as a full clickable link, never a repo-relative path, a bare file name, or a path that starts at the worktree. Before the PR exists: `file://` plus the absolute path of the file in the worktree, one per line:
+Report the spec and the plan as full clickable links, never a repo-relative path, a bare file name, or a path that starts at the worktree. Before the PR exists: `file://` plus the absolute path of the file in the worktree, one per line:
 
 ```text
 Spec: file://<absolute path of the spec in the worktree> (rev <rev>, <hash>)
@@ -127,37 +127,34 @@ Solutions:
 Suggestion: 1, the requirement asks for it and no answer so far drops it.
 ```
 
-### P1, review a UI prototype?
+### P1, draw the next stories?
 
 Only when the Spec writer's `UI:` is `yes`.
 
 ```text
-Problem: The spec for <topic> changes what people see (<screens, short>). I can have a prototype drawn for you to review and approve before the spec is final.
+Problem: The spec for <topic> changes what people see (<screens, short>). I can draw the next version in Storybook for you to review and approve before the spec is final.
 Solutions:
-1. Yes, draw a prototype first.
-2. No, finish the spec without one.
+1. Yes, draw it first.
+2. No, finish the spec without it.
 Suggestion: <1 when a new screen or a layout change is involved; 2 when it is a small text or state change, with the reason>
 ```
 
-### Prototype results
+### Next stories results
 
-**P2, the prototype.** Results, sent before the ask, one line per new or changed board:
+**P2, the next stories.** Results, sent before the ask, one line per new or changed story, with the links `next-stories.mjs urls` printed:
 
 ```text
-Prototype boards to review (open each link in a browser):
-- <new | changed> <Board>: file://<absolute path of the board file in the worktree>
-  Shows: <the screen and states>
-Try it: file://<absolute path of design/prototype/interactive/index.html in the worktree>
-- <screen>: sign in as <role>, open <route>, scenario <state>; click <what> to see <what happens>
-Spec gaps the prototype had to fill: <SPEC GAPS lines, or "none">
+Next stories to review (Storybook is running on this machine; they are listed under "Next/"):
+- <new | changed> <screen or component, state>: <http://localhost:<port>/?path=/story/…>
+Spec gaps the drawing had to fill: <SPEC GAPS lines, or "none">
 ```
 
 ```text
-Problem: The prototype for <topic> is drawn: <b> boards, linked above. It needs your approval before the spec is finished from it.
+Problem: The next version of <topic> is drawn: <n> stories, linked above. It needs your approval before the spec is finished from it.
 Solutions:
 1. Approve it as drawn.
-2. Change it: tell me which board and what.
-3. Drop the prototype and finish the spec without it.
+2. Change it: tell me which story and what.
+3. Drop it and finish the spec without it.
 Suggestion: <1, or 2 with the one thing you would change and why>
 ```
 
@@ -223,7 +220,7 @@ Suggestion: <…>
 Asked once in phase 0, only when no `--…-tier` flag was given.
 
 ```text
-Problem: Which model tier should the brainstormers, the spec writer, the prototype drawer and the plan writer use? The default is medium for all four.
-Solutions: (1) medium for all four; (2) high for all four; (3) custom: tell me one tier each for brainstormers, spec writer, prototype drawer, plan writer.
+Problem: Which model tier should the brainstormers, the spec writer, the UI drawer and the plan writer use? The default is medium for all four.
+Solutions: (1) medium for all four; (2) high for all four; (3) custom: tell me one tier each for brainstormers, spec writer, UI drawer, plan writer.
 Suggestion: (1) medium for all four; pick (2) if the requirement is large or touches access control, since a wrong design is costly downstream.
 ```

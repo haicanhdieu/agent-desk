@@ -18,6 +18,12 @@ If an earlier run stopped on this task, its work is here: see `GIT_OPTIONAL_LOCK
 
 If {FINDINGS_FILE} is not `none`: read {MAIN}/.agent/skills/dev-build/prompts/findings-block.md and that file, and handle them as it says, instead of building the task again.
 
+**A "Promote next stories" task** replaces steps 2 to 4 below (still load the skill; there is no new behavior to test). The next version is already written and approved: **never copy, retype or redraw a file**. From {CHECKOUT}:
+
+1. `node {MAIN}/.agent/skills/dev-plan/scripts/next-stories.mjs promote <slug>`. It writes the next version into `apps/web/src`, merging where the product changed since planning, and deletes the next-stories folder.
+2. On `CONFLICT=<path>` lines, resolve the markers in those files only, keeping both the product's change and the approved design, then run `promote <slug> --finish`. A conflict you cannot resolve without a design decision is `blocked`.
+3. Run the tests of the touched files and `src/test/coverage.test.ts`, and fix what the design change broke (step 4's command). Then commit (step 5).
+
 Do this, in order:
 
 1. Read {CHECKOUT}/AGENTS.md and the docs/conventions/ file for each area you touch. Contracts first: an API change starts in packages/contracts.
