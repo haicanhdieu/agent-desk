@@ -130,21 +130,16 @@ export class SessionGuard implements CanActivate {
     }
 
     const orgId = session.session.activeOrganizationId;
-    if (match.kind === 'route') {
-      // Every request is pinned to the org it names: a header or query org that is not the session's active org
-      // (or any named org when there is no active one) is refused before anything else is looked at.
-      const named = requestedOrgId(req);
-      if (named !== undefined && named !== orgId) {
-        this.logger.info(
-          { requestId: req.id, userId, sessionOrgId: orgId ?? null, headerOrgId: named },
-          'org mismatch',
-        );
-        throw new OrgMismatchException();
-      }
-      if (!orgId && match.entry.scope === 'self') {
-        req.authz = { access: { userId, grants: [] }, routeKey: match.key };
-        return true;
-      }
+    // Every request is pinned to the org it names: a header or query org that is not the session's active org
+    // (or any named org when there is no active one) is refused before anything else is looked at.
+    const named = requestedOrgId(req);
+    if (named !== undefined && named !== orgId) {
+      this.logger.info({ requestId: req.id, userId, sessionOrgId: orgId ?? null, headerOrgId: named }, 'org mismatch');
+      throw new OrgMismatchException();
+    }
+    if (match.kind === 'route' && !orgId && match.entry.scope === 'self') {
+      req.authz = { access: { userId, grants: [] }, routeKey: match.key };
+      return true;
     }
     if (!orgId) throw new ForbiddenException('No active organization');
 

@@ -494,3 +494,15 @@ describe('dev fake routes on the fake plugin package', () => {
     expect(await eventsOf(bobOrg), "Bob's project saw no event").toBe(before);
   });
 });
+
+describe('dev fake routes org header check', () => {
+  it('refuses a /dev request whose org header is not the session org with 409 org-mismatch', async () => {
+    const res = await t.app.inject({
+      method: 'GET',
+      url: '/dev/fake/posted?repoPath=dev/demo&ticketRef=FB-12',
+      headers: { cookie: alice, 'x-org-id': '00000000-0000-4000-8000-000000000000' },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.body).toContain('org-mismatch');
+  });
+});

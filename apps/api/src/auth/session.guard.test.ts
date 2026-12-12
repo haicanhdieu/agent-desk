@@ -282,6 +282,15 @@ describe('SessionGuard suspended org', () => {
       expect(err).not.toBeInstanceOf(OrgSuspendedException);
     });
 
+    it('refuses an org header that is not the active org with the org mismatch, before the membership check', async () => {
+      orgMembership.mockReset();
+      const { guard, context, req } = devSetup();
+      req.headers = { 'x-org-id': 'other-org' };
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(OrgMismatchException);
+      expect(orgMembership).not.toHaveBeenCalled();
+      expect(req).not.toHaveProperty('orgContext');
+    });
+
     it('lets an active member through', async () => {
       orgMembership.mockResolvedValue('active');
       const { guard, context, req } = devSetup();
