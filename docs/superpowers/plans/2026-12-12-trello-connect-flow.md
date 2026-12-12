@@ -588,10 +588,10 @@ Covers (mock only): BR-2 (TC-2.1 to 2.3), BR-5 (TC-5.1 to 5.5), BR-27 (TC-27.1 t
 
 Covers (mock only): BR-1 (TC-1.1 to 1.3, clipboard permission), BR-3 (TC-3.1, 3.2), BR-4 (TC-4.1 to 4.5), BR-6 (TC-6.1 to 6.4), BR-8 (TC-8.1 to 8.4), BR-9 (TC-9.1 to 9.3), BR-10 (TC-10.1 to 10.4), BR-12 (TC-12.1 to 12.4), BR-13 (TC-13.1 to 13.3), BR-15 (TC-15.1 to 15.5), BR-16 (TC-16.1, 16.2), BR-17 (TC-17.1), BR-19 (TC-19.1, 19.2), BR-20 (TC-20.1 to 20.4), BR-26 (TC-26.1, 26.2), BR-29 (TC-29.1, 29.2), BR-35 (TC-35.1 to 35.4), and one regression case that the manual dialog still opens with secret field, Generate and Save with no flash of managed content. For TC-35.x the status query must not refetch between the scripted MSW delete and the Remove click (no reload or focus change). Use `expect.poll` and unique fake accounts.
 
-- [ ] **Step 1:** Write the spec with literal titles starting `TC-<n.m>`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec vite build --mode mock`, then only this spec: `pnpm --filter @agentdesk/web exec playwright test e2e/mock/managed-webhook.spec.ts`. Expected: PASS. **Skip local e2e verification; run no `e2e/local` spec.**
-- [ ] **Step 3:** Run `pnpm typecheck` and `pnpm test` for the touched packages (`contracts`, `plugin-sdk`, `plugins/trello`, `plugins/fake`, `core`, `api`, `web`) and report real results. Do not run `devbox run e2e-local`.
-- [ ] **Step 4:** Commit `test(web): mock e2e for the managed webhook dialog`.
+- [x] **Step 1:** Write the spec with literal titles starting `TC-<n.m>`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec vite build --mode mock`, then only this spec: `pnpm --filter @agentdesk/web exec playwright test e2e/mock/managed-webhook.spec.ts`. Expected: PASS. **Skip local e2e verification; run no `e2e/local` spec.**
+- [x] **Step 3:** Run `pnpm typecheck` and `pnpm test` for the touched packages (`contracts`, `plugin-sdk`, `plugins/trello`, `plugins/fake`, `core`, `api`, `web`) and report real results. Do not run `devbox run e2e-local`.
+- [x] **Step 4:** Commit `test(web): mock e2e for the managed webhook dialog`.
 
 ## Agent calls
 
