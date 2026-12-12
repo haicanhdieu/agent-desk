@@ -17,6 +17,8 @@ export function projectPaths(org: string, projectId: string) {
     skills: `${projectPath}/desk/skills`,
     rules: `${projectPath}/desk/rules`,
     agent: `${projectPath}/desk/agent`,
+    /** The Repository and board tab of Agent & settings. */
+    repositoryAndBoard: `${projectPath}/desk/agent?tab=github`,
     connections: `${projectPath}/desk/connections`,
     setup: `${projectPath}/desk/setup`,
     members: `${projectPath}/desk/members`,

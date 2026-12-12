@@ -253,8 +253,8 @@ function ConnectDialogBody({
         )}
         {webhookConfigured && (
           <p className={styles.note}>
-            The webhook at {provider.displayName} stays in place when you reconnect. It keeps working with the new
-            details.
+            New credentials remove the webhook and set the board to Polling. Create it again with Configure webhook. If
+            the old credentials no longer work, delete the old webhook at {provider.displayName}.
           </p>
         )}
         {step === 'fields' && origin && (

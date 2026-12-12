@@ -3,7 +3,7 @@ import { ApiError } from '@agentdesk/contracts/client';
 import { describe, expect, it } from 'vitest';
 import { triggerSideCopy } from '@/mocks/connection';
 import { connectionFixtures } from '@/mocks/dto/connections';
-import { providerFixtures } from '@/mocks/dto/providers';
+import { providerFixtures, trelloManaged } from '@/mocks/dto/providers';
 import { projectFixtures } from '@/mocks/dto/projects';
 import {
   boardLineOf,
@@ -667,6 +667,34 @@ describe('the webhook of a Repository or board section', () => {
       mode: 'polling' as const,
     };
     expect(sectionViewOf(first, [], 'board', providerFixtures, {}, polling).webhook).toBeUndefined();
+  });
+});
+
+describe('the managed webhook of a section (BR-37)', () => {
+  const [first] = projectFixtures;
+  if (first === undefined) throw new Error('no project fixture');
+  const onTrello = { ...first, boardProvider: trelloManaged.id };
+  const trigger = (ready: boolean): ProjectConnectionDto => ({
+    mode: 'polling',
+    modes: ['webhook', 'polling'],
+    webhookReady: ready ? { ready: true, reason: null } : { ready: false, reason: 'not_configured' },
+    webhook: null,
+    polling: null,
+    code: null,
+  });
+  const view = (project: ProjectDto, ready: boolean, providers = [...providerFixtures, trelloManaged]) =>
+    sectionViewOf(project, [], 'board', providers, {}, trigger(ready));
+
+  it('a managed provider whose board has a webhook marks the section', () => {
+    expect(view(onTrello, true).managedWebhook).toBe(true);
+  });
+
+  it('a managed provider whose board has no webhook does not', () => {
+    expect(view(onTrello, false).managedWebhook).toBeUndefined();
+  });
+
+  it('a provider without a managed webhook does not, even when its webhook is ready', () => {
+    expect(view({ ...first, boardProvider: providerFixtures[0]?.id ?? null }, true).managedWebhook).toBeUndefined();
   });
 });
 

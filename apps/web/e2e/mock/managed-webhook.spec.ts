@@ -94,6 +94,11 @@ async function fillConnect(
 
 const toast = (page: Page, text: string): Locator => page.getByText(text, { exact: true });
 
+/** Lets the one request `answerRequest(…, { hold: true })` is holding go to the mock. */
+async function releaseHeldRequest(page: Page): Promise<void> {
+  await page.evaluate(() => (window as unknown as { __releaseHeldRequest: () => void }).__releaseHeldRequest());
+}
+
 test.describe('BR-1: allowed origin with Copy', () => {
   test('TC-1.1: Connect shows the allowed origin without a path, its help and a Copy button', async ({ page }) => {
     await seed(page, {}, 'no-plugin');
@@ -145,12 +150,19 @@ test.describe('BR-3: valid values connect and create no webhook', () => {
     await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
     await expect(toast(page, 'Connected Trello.')).toBeVisible();
 
+    await goToRepoBoard(page);
+    const picker = page
+      .getByRole('main')
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { level: 2, name: 'Board', exact: true }) });
+    await picker.getByLabel('Connected plugin').selectOption({ index: 1 });
+    const boards = picker.getByRole('radiogroup', { name: 'Board', exact: true });
+    await expect(boards.getByRole('radio', { name: 'Roadmap' })).toBeVisible();
+    await expect(boards.getByRole('radio', { name: 'Backlog' })).toBeVisible();
+
+    await page.getByRole('link', { name: 'Connections', exact: true }).first().click();
     const hook = await openWebhook(page);
     await expect(hook.getByText('Not created', { exact: true })).toBeVisible();
-    await hook.getByRole('button', { name: 'Cancel' }).click();
-
-    await goToRepoBoard(page);
-    await expect(page.getByRole('button', { name: /board/i }).first()).toBeVisible();
   });
 });
 
@@ -160,7 +172,9 @@ test.describe('BR-4: the refused value is named', () => {
     const dialog = await openConnect(page);
     await fillConnect(dialog);
     await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(dialog.getByText('Trello refused this API key.')).toBeVisible();
+    const key = dialog.getByLabel('API key', { exact: true });
+    await expect(key).toHaveAttribute('aria-invalid', 'true');
+    await expect(key).toHaveAccessibleDescription(/Trello refused this API key\./);
     await expect(dialog).toBeVisible();
     await expect(
       page.getByRole('region', { name: 'Connected' }).getByRole('listitem', { name: 'Trello connection' }),
@@ -172,11 +186,11 @@ test.describe('BR-4: the refused value is named', () => {
     const dialog = await openConnect(page);
     await fillConnect(dialog);
     await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(
-      dialog.getByText(
-        'Trello refused this token. Create it with Create token on Trello; the Secret is not the token.',
-      ),
-    ).toBeVisible();
+    const token = dialog.getByLabel('API token', { exact: true });
+    await expect(token).toHaveAttribute('aria-invalid', 'true');
+    await expect(token).toHaveAccessibleDescription(
+      /Trello refused this token\. Create it with Create token on Trello; the Secret is not the token\./,
+    );
     await expect(
       page.getByRole('region', { name: 'Connected' }).getByRole('listitem', { name: 'Trello connection' }),
     ).toHaveCount(0);
@@ -331,8 +345,11 @@ test.describe('BR-9: an active webhook is read-only', () => {
 
 test.describe('BR-10: Create keeps the mode', () => {
   test('TC-10.1: Create webhook toasts, keeps the dialog open and shows Active', async ({ page }) => {
+    await answerRequest(page, { method: 'POST', path: '/webhooks$', times: 1, hold: true });
     const dialog = await openDialog(page, {});
     await dialog.getByRole('button', { name: 'Create webhook' }).click();
+    await expect(dialog.getByRole('button', { name: 'Creating…' })).toBeVisible();
+    await releaseHeldRequest(page);
     await expect(toast(page, 'Webhook created.')).toBeVisible();
     await expect(dialog.getByText('Active on Trello', { exact: true })).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Remove from Trello' })).toBeVisible();
@@ -377,9 +394,12 @@ test.describe('BR-12: Remove with confirm and cancel', () => {
   });
 
   test('TC-12.2: confirming removes it, toasts, shows Not created and the board on Polling', async ({ page }) => {
+    await answerRequest(page, { method: 'DELETE', path: '/webhooks/[^/]+$', times: 1, hold: true });
     const dialog = await openDialog(page, { status: 'active' }, 'managed-board-webhook-mode');
     await dialog.getByRole('button', { name: 'Remove from Trello' }).click();
     await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Removing…' })).toBeVisible();
+    await releaseHeldRequest(page);
     await expect(toast(page, 'Webhook removed. The board is on Polling.')).toBeVisible();
     await expect(dialog.getByText('Not created', { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -701,6 +721,10 @@ test.describe('BR-35: Remove on a webhook already deleted in Trello', () => {
     await expect(dialog.getByText(NOTICE)).toBeVisible();
     await expect(dialog.getByText('A webhook is still on Backlog.')).toHaveCount(0);
     await expect(dialog.getByText('Not created', { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Webhook removed/)).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await goToRepoBoard(page);
+    await expect(boardMode(page, 'Polling')).toBeChecked();
   });
 });
 

@@ -386,6 +386,12 @@ describe('WebhookConfigDialog managed body', () => {
     expect(screen.getByText('Not created')).toBeInTheDocument();
   });
 
+  it('BR-35: the already-deleted notice is an info notice, not a warning', () => {
+    render(<WebhookConfigDialog {...mprops({ alreadyDeleted: true })} />);
+    expect(screen.getByRole('status').className).toMatch(/\boff\b/);
+    expect(screen.getByRole('status').className).not.toMatch(/\bwarn\b/);
+  });
+
   it('BR-15: an old-board webhook has its own Remove while Create stays enabled', async () => {
     const onRemove = vi.fn();
     render(<WebhookConfigDialog {...mprops({ config: managed({ webhooks: [OLD_ROW] }), onRemove })} />);

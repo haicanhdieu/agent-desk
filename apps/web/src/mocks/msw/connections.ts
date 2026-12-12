@@ -20,7 +20,14 @@ import {
 } from '@agentdesk/contracts';
 import type { RequestHandler } from 'msw';
 import { z } from 'zod';
-import { boardFixtures, projectBoardLists, projectRepoLists, setupConnections, setupRepoFixtures } from '../dto/boards';
+import {
+  boardFixtures,
+  projectBoardLists,
+  projectRepoLists,
+  setupBoards,
+  setupConnections,
+  setupRepoFixtures,
+} from '../dto/boards';
 import { connectionShowcase, projectConnectionItems } from '../dto/connections';
 import { ids } from '../dto/ids';
 import { managedProviderFixtures, providerFixtures } from '../dto/providers';
@@ -673,7 +680,10 @@ export function repoListOf(connectionId: string): RepoDto[] {
 export function boardListOf(connectionId: string): BoardDto[] {
   const list = projectBoardLists[connectionId] ?? boardFixtures[connectionId];
   if (list === null) throw new Problem({ status: 500, title: 'Internal server error', type: 'internal' });
-  return list ?? [];
+  if (list !== undefined) return list;
+  // A connection made in the mock on a managed-webhook provider lists that provider's boards.
+  const row = mockDb.state.connections.find((c) => c.id === connectionId);
+  return row !== undefined && managedProviderFixtures.some((p) => p.id === row.provider) ? setupBoards.managed : [];
 }
 
 /** Points one side of the project at a path of a connection (no checks: the callers made them). */

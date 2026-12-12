@@ -354,11 +354,15 @@ describe('ConnectDialog data-driven help', () => {
     expect(screen.getByRole('alert')).not.toHaveTextContent('refused');
   });
 
-  it('notes that the webhook stays when reconnecting a connection that has one', () => {
+  it('warns that new credentials remove the webhook when reconnecting a connection that has one', () => {
     const { rerender } = render(<ConnectDialog {...props({ provider: acme, webhookConfigured: true })} />);
-    expect(screen.getByText(/The webhook at Acme Board stays in place/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'New credentials remove the webhook and set the board to Polling. Create it again with Configure webhook. If the old credentials no longer work, delete the old webhook at Acme Board.',
+      ),
+    ).toBeInTheDocument();
     rerender(<ConnectDialog {...props({ provider: acme })} />);
-    expect(screen.queryByText(/webhook at Acme Board/)).toBeNull();
+    expect(screen.queryByText(/New credentials remove the webhook/)).toBeNull();
   });
 
   it('a failure clears the secret fields and keeps the key', async () => {

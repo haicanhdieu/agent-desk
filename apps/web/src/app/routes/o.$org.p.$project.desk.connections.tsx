@@ -355,6 +355,9 @@ function ConnectionsRoute() {
             onStart={redirect}
             onClose={close}
             {...(initialMethod !== undefined && { initialMethod })}
+            // New credentials remove a managed webhook: say so while this connection has one (BR-36).
+            {...(dialog.connection?.webhook.configured === true &&
+              dialog.provider.webhookSetup?.managed !== undefined && { webhookConfigured: true })}
           />
         )}
         {configuring !== null && (
@@ -379,7 +382,7 @@ function ConnectionsRoute() {
               alreadyDeleted,
               removeError: removeWebhook.isError && !alreadyDeleted,
               ...(createWebhook.isError && { createError: createWebhookFailureOf(createWebhook.error) }),
-              boardHref: `${projectPaths(org, projectId).agent}?tab=github`,
+              boardHref: projectPaths(org, projectId).repositoryAndBoard,
               ...(managedSetup.messages !== undefined && { messages: managedSetup.messages }),
             })}
           />
@@ -394,6 +397,7 @@ function ConnectionsRoute() {
               (leaving.usedBy.board && health.data?.mode === 'webhook') ||
               (leaving.usedBy.code && health.data?.code?.mode === 'webhook')
             }
+            {...(leavingProvider?.webhookSetup?.managed !== undefined && { managedWebhook: true })}
             {...(webhookCheck !== undefined && { webhookCheck })}
             busy={disconnect.isPending}
             {...(refusal !== null && {

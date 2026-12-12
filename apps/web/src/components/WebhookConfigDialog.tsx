@@ -275,7 +275,7 @@ function ManagedWebhookBody({
           </div>
         )}
         {alreadyDeleted && (
-          <Banner tone="warn" icon={<Icon name="warning" size={16} />} live="polite">
+          <Banner tone="off" icon={<Icon name="info" size={16} />} live="polite">
             {m.alreadyDeleted(provider)}
           </Banner>
         )}

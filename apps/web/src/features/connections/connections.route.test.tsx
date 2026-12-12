@@ -506,6 +506,38 @@ describe('managed webhook on the Connections page', () => {
     expect(screen.queryByText(/^Webhook removed/)).not.toBeInTheDocument();
   });
 
+  it('BR-36 Reconnect warns that new credentials remove the webhook while the connection has one', async () => {
+    const { user } = await open('owner', PATH, managedSeed({ status: 'active' }));
+    await heading();
+    await user.click(await screen.findByRole('button', { name: 'Actions for Trello connection' }));
+    await user.click(await screen.findByRole('button', { name: 'Reconnect' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Connect Trello' });
+    expect(within(dialog).getByText(/New credentials remove the webhook and set the board to Polling/)).toBeVisible();
+  });
+
+  it('BR-36 Reconnect shows no webhook warning while the connection has none', async () => {
+    const { user } = await open('owner', PATH, managedSeed({ status: 'none' }));
+    await heading();
+    await user.click(await screen.findByRole('button', { name: 'Actions for Trello connection' }));
+    await user.click(await screen.findByRole('button', { name: 'Reconnect' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Connect Trello' });
+    expect(within(dialog).queryByText(/New credentials remove the webhook/)).toBeNull();
+  });
+
+  it('BR-38 Disconnect says the webhook is removed too and waits for no webhook check', async () => {
+    const { user } = await open('owner', PATH, managedSeed({ status: 'active' }));
+    await heading();
+    await user.click(await screen.findByRole('button', { name: 'Actions for Trello connection' }));
+    await user.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    const dialog = await screen.findByRole('dialog', { name: /Disconnect Trello/ });
+    expect(
+      within(dialog).getByText(
+        'Agent Desk also removes its webhook from Trello. If Trello cannot be reached, delete it there.',
+      ),
+    ).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Disconnect' })).toBeEnabled();
+  });
+
   it('with no board the link goes to the Repository and board tab, not the Agents tab', async () => {
     const { user } = await open('owner', PATH, () => {
       applyManagedWebhookScenario({});
