@@ -113,3 +113,49 @@ export function setupFieldErrors(
   }
   return errors;
 }
+
+/** What the person sees under a field with a `link`: the link itself, or a hint while the field it needs is empty. */
+export type FieldLink = { kind: 'link'; label: string; href: string } | { kind: 'hint'; text: string };
+
+const LINK_PLACEHOLDER = /\{([^{}]+)\}/g;
+
+/**
+ * The link a field declares. `{fieldKey}` in its url takes the trimmed, URL-encoded value of a text field only: a
+ * secret, an unknown field or a url that does not end up https drops the link, so a secret never reaches a href.
+ * While a source field is empty the person gets a hint instead.
+ */
+export function fieldLink(
+  field: ConnectFieldDto,
+  fields: readonly ConnectFieldDto[],
+  values: Record<string, string>,
+): FieldLink | undefined {
+  if (field.link === undefined) return undefined;
+  const { label, url } = field.link;
+  let missing: ConnectFieldDto | undefined;
+  let unusable = false;
+  const href = url.replace(LINK_PLACEHOLDER, (_whole, key: string) => {
+    const source = fields.find((f) => f.key === key);
+    if (source === undefined || (source.type !== 'text' && source.type !== 'url')) {
+      unusable = true;
+      return '';
+    }
+    const value = (values[key] ?? '').trim();
+    if (value === '') missing ??= source;
+    return encodeURIComponent(value);
+  });
+  if (unusable || !href.startsWith('https://')) return undefined;
+  if (missing !== undefined) return { kind: 'hint', text: `Enter the ${missing.label} above to get this link.` };
+  return { kind: 'link', label, href };
+}
+
+/** A form method's required fields (not `optional`) that are empty or only spaces, in the plugin's own words. */
+export function requiredFieldErrors(method: ConnectMethodDto, values: Record<string, string>): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (method.kind !== 'form') return errors;
+  for (const field of method.fields) {
+    if (field.optional === true || field.type === 'secret-file') continue;
+    if ((values[field.key] ?? '').trim() === '')
+      errors[field.key] = field.messages?.required ?? `Enter the ${field.label}.`;
+  }
+  return errors;
+}

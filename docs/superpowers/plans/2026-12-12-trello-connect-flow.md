@@ -465,11 +465,11 @@ graph LR
 - Consumes: Task 5 props.
 - Produces: origin block with `CopyValue`; per-field `help` through `aria-describedby`; per-field `link` (static, or built from a text field value, URL-encoded, https only, new tab, `noopener noreferrer`, hint until its source is typed, key only); field errors from the server pointer show `messages.invalid`; refusal banner from `messages.refused`, else "{displayName} refused the details. Check them and try again."; unreachable banner; reconnect note when `webhookConfigured`; secret fields `type=password`, cleared on failure, text kept; required check from the manifest `required`, trimmed; dialog body scrolls with a fixed footer.
 
-- [ ] **Step 1: Write failing tests**: help and origin rendered from fixture data, none for a provider without them; link absent then present once the key is typed, `a&b c` encoded as `a%26b%20c`, token and secret never in it, cleared key removes it; empty and spaces-only fields give field errors with no submit; refusal field and banner cases; reconnect note on and off; failure clears secrets and keeps the key.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web test -- ConnectDialog connect.form Dialog`. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run the same command and `pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): data-driven help, origin and refusal in the connect dialog`.
+- [x] **Step 1: Write failing tests**: help and origin rendered from fixture data, none for a provider without them; link absent then present once the key is typed, `a&b c` encoded as `a%26b%20c`, token and secret never in it, cleared key removes it; empty and spaces-only fields give field errors with no submit; refusal field and banner cases; reconnect note on and off; failure clears secrets and keeps the key.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web test -- ConnectDialog connect.form Dialog`. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run the same command and `pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): data-driven help, origin and refusal in the connect dialog`.
 
 ### Task 16: DisconnectDialog notes and clear-board note
 
