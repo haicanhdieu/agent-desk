@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   AMPLE_LIMITS,
   asPlatformAdmin,
+  configureFakeWebhook,
   createOrg,
   inviteAndSignIn,
   mapProviderUser,
@@ -163,7 +164,8 @@ async function setUpProject(
   orgId: string,
   repoPath: string,
 ): Promise<{ projectId: string; connectionId: string }> {
-  const project = await createFakeProject(who, { repoPath, triggerMode: 'webhook' });
+  // A name per repository: two projects both named `New project` match one row locator twice (strict mode).
+  const project = await createFakeProject(who, { repoPath, name: `Cast ${repoPath}`, triggerMode: 'webhook' });
   const connectionId = project.codeConnectionId ?? '';
   await setRunnerSize(who.api, project.id, CAST_RUNNER_SIZE);
   await seedProjectLimits(who.api, orgId, project.id, AMPLE_LIMITS);
@@ -215,6 +217,10 @@ export async function createFakeProject(
     await ok(await who.api.post('/api/projects', { data: create, ...extra }), 201, `create project ${repoPath}`),
   );
   const connectionId = await installFake(who, made.id, headers);
+  // A side can be saved as Webhook only once the connection's webhook is configured (BR-11).
+  if (create.triggerMode === 'webhook' || create.codeTriggerMode === 'webhook') {
+    await configureFakeWebhook(who.api, made.id, { id: connectionId }, headers);
+  }
   const side = { connectionId, path: repoPath };
   return ProjectDto.parse(
     await ok(

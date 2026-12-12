@@ -16,6 +16,9 @@ import {
   asPlatformAdmin,
   createOrg,
   createProjectWith,
+  createManagedWebhook,
+  deleteFakeManagedHook,
+  readWebhookConfiguration,
   fakeBoardExternalId,
   finishFakeAuthorize,
   inviteAndSignIn,
@@ -29,7 +32,6 @@ import {
   restoreConnection,
   revokeConnection,
   saveCredential,
-  scriptWebhookOutcome,
   seedOrgLimits,
   transcriptOf,
   waitForSideRegistration,
@@ -258,6 +260,8 @@ interface SideProject {
   name: string;
   boardId: string;
   boardExternalId: string;
+  /** The board's managed webhook at the fake provider; null when the board is on Polling. */
+  boardHookId: string | null;
   email: string;
   apiKey: string;
 }
@@ -268,7 +272,11 @@ async function sideProject(code: Mode, board: Mode): Promise<SideProject> {
   const account = randomInt(100_000, 999_999);
   const email = `health-side-${randomBytes(3).toString('hex')}@board.test`;
   const apiKey = `fake-secret-${randomBytes(6).toString('hex')}`;
-  const { projectId, board: boardConn } = await createProjectWith(admin.page, {
+  const {
+    projectId,
+    board: boardConn,
+    boardHookId,
+  } = await createProjectWith(admin.page, {
     connect: { method: 'app', account },
     repo: SIDE_REPO,
     board: { path: SIDE_BOARD, fields: { email, apiKey } },
@@ -287,6 +295,7 @@ async function sideProject(code: Mode, board: Mode): Promise<SideProject> {
     name: project.name,
     boardId: boardConn.id,
     boardExternalId: fakeBoardExternalId(FAKE_BOARD_SITE, email),
+    boardHookId,
     email,
     apiKey,
   };
@@ -295,7 +304,7 @@ async function sideProject(code: Mode, board: Mode): Promise<SideProject> {
 /** Reconnects the board connection with its saved key: the webhook check runs again for its Webhook sides. */
 async function reconnectBoardByKey(p: SideProject): Promise<void> {
   const res = await w().admin.page.request.put(`/api/projects/${p.id}/connections/${p.boardId}/credential`, {
-    data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email: p.email, apiKey: p.apiKey } },
+    data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email: p.email, apiKey: p.apiKey, apiSecret: 'secret' } },
   });
   expect([200, 201], await res.text()).toContain(res.status());
 }
@@ -307,8 +316,9 @@ const projectRow = (page: Page, id: string): Locator =>
 
 async function failBoardHook(p: SideProject): Promise<void> {
   const { page } = w().admin;
-  await scriptWebhookOutcome(page, p.boardExternalId, 'skipped:no_permission');
-  await reconnectBoardByKey(p);
+  // The board stays on Webhook while its hook is gone at the provider (BR-13); the next open of the webhook settings finds it.
+  if (p.boardHookId) await deleteFakeManagedHook(page, p.boardExternalId, p.boardHookId);
+  await readWebhookConfiguration(page, p.id, { id: p.boardId });
   await waitForSideRegistration(page, p.id, 'board', 'skipped');
 }
 
@@ -319,19 +329,14 @@ const sectionOf = (page: Page, side: Side): Locator =>
     .last();
 const modeGroup = (page: Page, side: Side): Locator =>
   sectionOf(page, side).getByRole('radiogroup', { name: `${side} trigger mode`, exact: true });
-const WARNING = (provider: string): string => `No webhook on ${provider}`;
+// The Desk warning of a Webhook side whose hook is gone (project-scoped connections spec BR-41).
+const WARNING = (provider: string): string => `${provider}: hook is not working`;
 const CHECKING = 'Checking the webhook…';
 
 async function openSides(p: SideProject): Promise<Page> {
   const { admin, slug } = w();
   await openAgent(admin.page, slug, p.id, 'github');
   return admin.page;
-}
-
-async function boardHooks(externalId: string): Promise<string[]> {
-  const res = await w().admin.page.request.get(`/dev/fake/hooks?externalId=${encodeURIComponent(externalId)}`);
-  const body = z.object({ hooks: z.array(z.object({ path: z.string(), url: z.string() })) });
-  return body.parse(await ok(res, 200, 'fake hooks')).hooks.map((h) => h.path);
 }
 
 test.describe('trigger mode per side: webhook health and the switch to polling', () => {
@@ -346,9 +351,8 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
 
     await expect(board.getByText(WARNING(await providerNameOf(page, 'fake-board')))).toBeVisible();
     await expect(board.getByText('Comments on this board do not start runs.')).toBeVisible();
-    // The no_permission reason, worded for the board, sits in the Board section's warning.
-    await expect(board).toContainText('The account cannot add webhooks to this board.');
-    await expect(board).toContainText('Reconnect with an account that can, or use Polling.');
+    // The reason (the webhook is gone, so the connection is not configured), worded for the board, sits in its warning.
+    await expect(board).toContainText('the webhook is not configured for this connection');
     await expect(board.getByRole('button', { name: 'Switch to polling', exact: true })).toBeVisible();
     await expect(modeGroup(page, 'Board').getByRole('radio', { name: 'Webhook', exact: true })).toHaveAttribute(
       'aria-checked',
@@ -468,10 +472,7 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
   // `TriggerModeSetting`'s stories. These local cases prove what the reconnect leaves behind.
   test('TC-29.1: after a reconnect the Board side shows the warning with the new reason and Switch to polling', async () => {
     const p = await sideProject('polling', 'webhook');
-    const { admin } = w();
-    await scriptWebhookOutcome(admin.page, p.boardExternalId, 'skipped:no_permission');
-    await reconnectBoardByKey(p);
-    await waitForSideRegistration(admin.page, p.id, 'board', 'skipped');
+    await failBoardHook(p);
     const page = await openSides(p);
     const board = sectionOf(page, 'Board');
 
@@ -488,7 +489,8 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
     const provider = await providerNameOf(page, 'fake-board');
     await expect(sectionOf(page, 'Board').getByText(WARNING(provider))).toBeVisible();
 
-    await scriptWebhookOutcome(admin.page, p.boardExternalId, 'registered');
+    // The hook can be added again: the managed webhook is created anew (one hook, the board stays on Webhook).
+    await createManagedWebhook(admin.page, p.id, { id: p.boardId });
     await reconnectBoardByKey(p);
     await waitForSideRegistration(admin.page, p.id, 'board', 'registered');
 
@@ -500,7 +502,11 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
       'true',
     );
     await expect(board.getByText('none yet', { exact: true })).toBeVisible();
-    expect(await boardHooks(p.boardExternalId), 'one hook for the board').toEqual([SIDE_BOARD]);
+    const managed = (await readWebhookConfiguration(admin.page, p.id, { id: p.boardId })).managed?.webhooks ?? [];
+    expect(
+      managed.map((h) => h.board.path),
+      'one hook for the board',
+    ).toEqual([SIDE_BOARD]);
   });
 
   test('TC-29.3: reconnecting the Webhook side connection checks only that side, the Polling side shows nothing new', async () => {
@@ -652,7 +658,12 @@ test('TC-5.2: after the reconnect a command comment starts a run again', async (
   await restoreConnection(admin.page, p1.externalId);
   const reconnect = await admin.page.request.put(
     `/api/projects/${p1.projectId}/connections/${p1.connection.id}/credential`,
-    { data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email: p1.email, apiKey: p1.secret } } },
+    {
+      data: {
+        method: 'key',
+        fields: { site: FAKE_BOARD_SITE, email: p1.email, apiKey: p1.secret, apiSecret: 'secret' },
+      },
+    },
   );
   expect([200, 201], await reconnect.text()).toContain(reconnect.status());
   await waitForHealth(admin.page, p1.projectId, p1.connection.id, 'working');

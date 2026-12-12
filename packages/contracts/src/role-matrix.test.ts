@@ -200,6 +200,8 @@ const MATRIX: Record<RouteKey, Row> = {
   'projectConnections.remove': ADMINS,
   'projectConnections.webhookConfigurationGet': ADMINS,
   'projectConnections.webhookConfigurationReplace': ADMINS,
+  'projectConnections.webhookCreate': ADMINS,
+  'projectConnections.webhookRemove': ADMINS,
   'projectConnections.repos': ADMINS,
   'projectConnections.boards': ADMINS,
   'projectConnections.providerUsers': ADMINS,

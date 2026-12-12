@@ -61,12 +61,16 @@ const QUALIFIER_NOUN: Record<string, string> = {
 const KEY_NOUN: Record<string, string> = {
   'me.unlink': 'linked account',
   'projectConnections.webhookConfigurationReplace': 'connection webhook',
+  'projectConnections.webhookCreate': 'connection webhook',
+  'projectConnections.webhookRemove': 'connection webhook',
 };
 
 /** Route keys whose verb reads better than the generic past tense (removing a project's connection is disconnecting it). */
 const KEY_PAST: Record<string, string> = {
   'projectConnections.remove': 'disconnected',
   'projectConnections.webhookConfigurationReplace': 'configured',
+  'projectConnections.webhookCreate': 'created',
+  'projectConnections.webhookRemove': 'removed',
 };
 
 /** Words that only qualify the verb and name nothing (`pollNow`). */

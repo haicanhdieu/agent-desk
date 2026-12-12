@@ -4,6 +4,7 @@ import type { PluginDeps } from '@agentdesk/plugin-sdk';
 import { recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
 import { trelloProvider } from '../src/index';
+import { trelloManifest } from '../src/manifest';
 
 const API = 'https://api.trello.com/1';
 const text = (name: string): string => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -28,23 +29,9 @@ describe('Trello provider contract', () => {
         body: [{ id: '5e1a2b3c4d5e6f7a8b9c0001', username: 'jdoe', fullName: 'Jane Doe' }],
       },
     ]);
-    // Trello keeps the hooks: a POST adds one, a GET lists them, so "registering twice" can be counted.
-    const hooks: unknown[] = [];
-    const fetchWithHooks: typeof fetch = (input, init) => {
-      const url = String(input);
-      const method = (init?.method ?? 'GET').toUpperCase();
-      if (method === 'GET' && /\/tokens\/[^/]+\/webhooks/.test(url)) {
-        return Promise.resolve(new Response(JSON.stringify(hooks), { status: 200 }));
-      }
-      if (method === 'POST' && url === `${API}/webhooks`) {
-        hooks.push(JSON.parse(String(init?.body)));
-        return Promise.resolve(new Response('{"id":"w1"}', { status: 200 }));
-      }
-      return t.fetch(input, init);
-    };
     const deps: PluginDeps = {
-      config: { TRELLO_API_KEY: 'k'.repeat(32), TRELLO_API_SECRET: 'app-secret' },
-      fetch: fetchWithHooks,
+      config: {},
+      fetch: t.fetch,
       now: () => new Date('2026-11-12T10:00:00Z'),
       publicOrigin: 'https://desk.test',
       log: { warn: () => undefined },
@@ -74,22 +61,73 @@ describe('Trello provider contract', () => {
           expectSide: 'board',
           badHeaders: { 'x-trello-webhook': 'wrong' },
         },
-        webhookTarget: {
-          path: '5f1a2b3c4d5e6f7a8b9c0d1e',
-          url: 'https://desk.test/webhooks/trello/o1/c1',
-          secret: 'unused',
-          countHooks: () => Promise.resolve(hooks.length),
-        },
         boardPath: '5f1a2b3c4d5e6f7a8b9c0d1e',
         ticketRef: '12',
-        form: { methodId: 'key', fields: { apiKey: 'k'.repeat(32), token } },
+        form: { methodId: 'key', fields: { apiKey: 'k'.repeat(32), apiSecret: 's'.repeat(64), token } },
         directory: { scope: '5f1a2b3c4d5e6f7a8b9c0d1e' },
       },
     });
 
     expect(report.failures).toEqual([]);
-    expect(report.checks.map((c) => c.name)).toContain('registering twice creates one hook');
-    expect(hooks).toHaveLength(1);
     expect(report.checks.length).toBeGreaterThan(10);
+  });
+
+  it('the manifest carries the connect help, link, origin and refusal text as data', () => {
+    const method = trelloManifest.connect[0];
+    if (method?.kind !== 'form') throw new Error('the Trello method is a form');
+    expect(method.fields.map((f) => f.key)).toEqual(['apiKey', 'apiSecret', 'token']);
+    expect(method.fields.map((f) => f.type)).toEqual(['text', 'secret', 'secret']);
+    const [apiKey, apiSecret, token] = method.fields;
+    expect(apiKey?.help).toBe('In your Trello app, open Trello Auth and copy the API key.');
+    expect(apiKey?.link).toEqual({ label: "Open Trello's app page", url: 'https://trello.com/apps/admin' });
+    expect(apiKey?.messages?.invalid).toBe('Trello refused this API key.');
+    expect(apiSecret?.help).toBe("The Secret on the same page. Agent Desk uses it to check Trello's deliveries.");
+    expect(token?.help).toBe('Not the Secret. Create it for the API key above, select Allow, and paste it here.');
+    expect(token?.link?.label).toBe('Create token on Trello');
+    const url = new URL((token?.link?.url ?? '').replace('{apiKey}', 'KEY'));
+    expect(`${url.origin}${url.pathname}`).toBe('https://trello.com/1/authorize');
+    expect(token?.link?.url).toContain('key={apiKey}');
+    expect(url.searchParams.get('scope')).toBe('read,write');
+    expect(url.searchParams.get('expiration')).toBe('never');
+    expect(url.searchParams.get('response_type')).toBe('token');
+    expect(token?.messages?.invalid).toBe(
+      'Trello refused this token. Create it with Create token on Trello; the Secret is not the token.',
+    );
+    expect(method.origin).toEqual({
+      label: 'Allowed origin',
+      help: "Trello asks for it when you create the app. Add it to the app's allowed origins.",
+    });
+    expect(method.messages?.refused).toEqual({
+      title: 'Trello refused the key or token',
+      body: 'Check both values. The Secret is not the token.',
+    });
+  });
+
+  it('the manifest declares a managed webhook for card comments and no manual API steps', () => {
+    expect(trelloManifest.webhookSetup?.managed?.listensFor).toBe('card comments');
+    expect(trelloManifest.webhookSetup?.steps).toBeUndefined();
+    expect(trelloManifest.webhookTip).toBe(
+      'Webhooks need a public address Trello can reach. Create one with Configure webhook on Connections.',
+    );
+  });
+
+  it('a credential with no apiKey reads as needs reconnect, and polling still works with a key and token', async () => {
+    const t = recordedTransport([
+      { method: 'GET', url: /\/members\/me\?/, status: 200, body: json('members.me.json') },
+    ]);
+    const deps: PluginDeps = {
+      config: {},
+      fetch: t.fetch,
+      now: () => new Date('2026-11-12T10:00:00Z'),
+      publicOrigin: 'https://desk.test',
+      log: { warn: () => undefined },
+    };
+    const { connect } = trelloProvider.create(deps);
+    const base = { connectionId: 'c1', externalId: '5e1a2b3c4d5e6f7a8b9c0001', config: {} };
+    const token = `ATTA${'a'.repeat(64)}`;
+    await expect(connect.checkConnection({ ...base, credential: { token } })).resolves.toBe('reauth');
+    await expect(connect.checkConnection({ ...base, credential: { apiKey: 'k'.repeat(32), token } })).resolves.toBe(
+      'ok',
+    );
   });
 });

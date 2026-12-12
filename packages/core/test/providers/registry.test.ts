@@ -1,4 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { Db } from '@agentdesk/db';
+import type { ProviderPackage, WebhookAdminPart } from '@agentdesk/plugin-sdk';
+import { createPluginHost } from '../../src/providers/host';
+import { MemorySecretStore } from '../../src/secrets/memory-secret-store';
+import { toProviderDto } from '../../src/providers/to-dto';
 import {
   createConfiguredProviderRegistry,
   createProviderRegistry,
@@ -142,5 +147,138 @@ describe('provider registry', () => {
     expect(registry.list().map((p) => p.manifest.displayName)).toEqual(['Jira', 'Trello']);
     expect(registry.get('jira')?.capabilities).toEqual({ code: false, board: true, directory: true });
     expect(registry.get('trello')?.capabilities).toEqual({ code: false, board: true, directory: true });
+  });
+});
+
+describe('managed webhook binding and provider dto', () => {
+  const admin: WebhookAdminPart = {
+    list: async () => [],
+    create: async () => ({ id: 'w1' }),
+    remove: async () => undefined,
+  };
+
+  function managedPackage(): ProviderPackage {
+    const base = stubProviderPackage({ id: 'alpha', runtime: { webhookAdmin: admin } });
+    return {
+      ...base,
+      manifest: {
+        ...base.manifest,
+        connect: [
+          {
+            id: 'form',
+            label: 'Keys',
+            description: 'Paste keys',
+            kind: 'form',
+            actsAsPerson: false,
+            fields: [
+              {
+                key: 'apiKey',
+                label: 'API key',
+                type: 'text',
+                help: 'Find it on the provider.',
+                link: { label: 'Create token', url: 'https://example.test/token?key={apiKey}' },
+                messages: { invalid: 'The key is not valid.' },
+              },
+            ],
+            origin: { label: 'Allowed origin', help: 'Add it to the app.' },
+            messages: { refused: { title: 'Refused', body: 'The provider refused the values.' } },
+          },
+        ],
+        webhookSetup: {
+          values: [],
+          usesSecret: false,
+          managed: { listensFor: 'comments', messages: { webhook_unreachable: 'No public address.' } },
+        },
+      },
+    };
+  }
+
+  function hostFor(packages: ProviderPackage[], enabled: string[]) {
+    const registry = createProviderRegistry({ enabled, packages, deps, log: log() });
+    // The binding reads only the registry; the db is never touched by these two members.
+    const db = {} as Db;
+    return {
+      registry,
+      host: createPluginHost({
+        db,
+        secrets: new MemorySecretStore(),
+        registry,
+        clock: { now: () => new Date() },
+        log: { warn: () => undefined },
+      }),
+    };
+  }
+
+  it('host.webhookAdmin returns the runtime part of an installed provider and undefined otherwise', () => {
+    const { host } = hostFor([managedPackage(), stubProviderPackage({ id: 'beta' })], ['alpha-board', 'beta-board']);
+    expect(host.webhookAdmin('alpha')).toBe(admin);
+    expect(host.webhookAdmin('beta')).toBeUndefined();
+    expect(host.webhookAdmin('missing')).toBeUndefined();
+  });
+
+  it('host.isManagedWebhook is true only when the manifest declares webhookSetup.managed', () => {
+    const manual = stubProviderPackage({ id: 'beta' });
+    const manualWithSetup = {
+      ...manual,
+      manifest: { ...manual.manifest, webhookSetup: { values: [], usesSecret: true } },
+    };
+    const { host } = hostFor([managedPackage(), manual], ['alpha-board', 'beta-board']);
+    expect(host.isManagedWebhook('alpha')).toBe(true);
+    expect(host.isManagedWebhook('beta')).toBe(false);
+    expect(host.isManagedWebhook('missing')).toBe(false);
+    const other = hostFor([manualWithSetup], ['beta-board']);
+    expect(other.host.isManagedWebhook('beta')).toBe(false);
+  });
+
+  it('toProviderDto fills the form origin value with the origin of the public address, without a path', () => {
+    const { registry } = hostFor([managedPackage()], ['alpha-board']);
+    const p = registry.get('alpha');
+    if (!p) throw new Error('alpha not installed');
+    const dto = toProviderDto(p, { publicOrigin: 'https://desk.example.test/app' });
+    const method = dto.connect[0];
+    expect(method?.kind === 'form' ? method.origin : undefined).toEqual({
+      label: 'Allowed origin',
+      value: 'https://desk.example.test',
+      help: 'Add it to the app.',
+    });
+  });
+
+  it('toProviderDto keeps the port of the public address in the origin value', () => {
+    const { registry } = hostFor([managedPackage()], ['alpha-board']);
+    const p = registry.get('alpha');
+    if (!p) throw new Error('alpha not installed');
+    const dto = toProviderDto(p, { publicOrigin: 'http://localhost:5173/x?y=1' });
+    const method = dto.connect[0];
+    expect(method?.kind === 'form' ? method.origin?.value : undefined).toBe('http://localhost:5173');
+  });
+
+  it('toProviderDto carries field help, link, messages, form refusal text and managed webhook data through', () => {
+    const { registry } = hostFor([managedPackage()], ['alpha-board']);
+    const p = registry.get('alpha');
+    if (!p) throw new Error('alpha not installed');
+    const dto = toProviderDto(p, { publicOrigin: 'https://desk.example.test' });
+    const method = dto.connect[0];
+    if (method?.kind !== 'form') throw new Error('expected a form method');
+    expect(method.fields[0]).toMatchObject({
+      help: 'Find it on the provider.',
+      link: { label: 'Create token', url: 'https://example.test/token?key={apiKey}' },
+      messages: { invalid: 'The key is not valid.' },
+    });
+    expect(method.messages).toEqual({ refused: { title: 'Refused', body: 'The provider refused the values.' } });
+    expect(dto.webhookSetup?.managed).toEqual({
+      listensFor: 'comments',
+      messages: { webhook_unreachable: 'No public address.' },
+    });
+  });
+
+  it('toProviderDto gives a manual provider no managed webhook data', () => {
+    const base = stubProviderPackage({ id: 'beta' });
+    const manual = { ...base, manifest: { ...base.manifest, webhookSetup: { values: [], usesSecret: true } } };
+    const { registry } = hostFor([manual], ['beta-board']);
+    const p = registry.get('beta');
+    if (!p) throw new Error('beta not installed');
+    const dto = toProviderDto(p, { publicOrigin: 'https://desk.example.test' });
+    expect(dto.webhookSetup).not.toBeNull();
+    expect(dto.webhookSetup).not.toHaveProperty('managed');
   });
 });

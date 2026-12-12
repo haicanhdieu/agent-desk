@@ -57,5 +57,9 @@ export const fakeBoardManifest: ProviderManifest = {
   intake: ['webhook', 'polling'],
   offers: { code: false, board: true, directory: true },
   secretShapes: ['fake-secret-[A-Za-z0-9]+'],
-  webhookSetup: { values: [{ label: 'Events to subscribe to', value: 'Fake board comments' }], usesSecret: true },
+  webhookSetup: {
+    values: [{ label: 'Events to subscribe to', value: 'Fake board comments' }],
+    usesSecret: true,
+    managed: { listensFor: 'fake board comments' },
+  },
 };

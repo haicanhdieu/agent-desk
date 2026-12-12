@@ -5,7 +5,7 @@ import { TrelloConfigSchema, readTrelloConfig } from './config';
 import { createConnectPart } from './connect';
 import { createDirectoryPart } from './directory';
 import { trelloManifest } from './manifest';
-import { createWebhookPart } from './webhook';
+import { createWebhookAdmin, createWebhookPart } from './webhook';
 
 export { trelloManifest };
 
@@ -16,7 +16,8 @@ export const trelloProvider: ProviderPackage = {
     const client = new TrelloClient(deps, readTrelloConfig(deps.config));
     return {
       connect: createConnectPart(client),
-      webhook: createWebhookPart(client),
+      webhook: createWebhookPart(),
+      webhookAdmin: createWebhookAdmin(client),
       board: createBoardPart(client),
       directory: createDirectoryPart(client),
     };

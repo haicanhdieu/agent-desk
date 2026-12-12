@@ -1,7 +1,7 @@
 import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
 import { ProviderId } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Outlet, useChildMatches, useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
@@ -12,17 +12,21 @@ import { DisconnectDialog } from '@/components/DisconnectDialog';
 import { WebhookConfigDialog } from '@/components/WebhookConfigDialog';
 import { Banner, Button, Icon, useToast } from '@/ds';
 import { requireProjectPermission, useCan } from '@/features/access/guards';
-import { connectFieldErrors, fieldErrorsFromProblem } from '@/features/connections/connect.form';
+import { connectFailureOf, connectFieldErrors, fieldErrorsFromProblem } from '@/features/connections/connect.form';
 import {
+  createWebhookFailureOf,
   runsInProgressOf,
   useConnectForm,
+  useCreateWebhook,
   useDisconnect,
+  useRemoveWebhook,
   useSaveWebhookConfiguration,
   useStartConnect,
   useUpdateCredential,
 } from '@/features/connections/mutations';
 import { projectConnectionsQuery, providersQuery, useWebhookConfiguration } from '@/features/connections/queries';
 import { userMappingsQuery } from '@/features/connections/userMappings.queries';
+import { projectPaths } from '@/features/desk/frame';
 import { projectsQueries } from '@/features/projects/queries';
 import { ProjectConnections, type ProjectConnectionsProps } from '@/screens/ProjectConnections';
 
@@ -78,10 +82,24 @@ function ConnectionsRoute() {
   // Configure webhook: the connection whose dialog is open. Its values are read only while it is.
   const [configuring, setConfiguring] = useState<ProjectConnectionItemDto | null>(null);
   const webhookConfig = useWebhookConfiguration(org, projectId, configuring?.id ?? null);
+  const queryClient = useQueryClient();
+  // What the provider reports now decides whether Webhook is ready: Repository and board must not show an older answer.
+  const readAt = webhookConfig.dataUpdatedAt;
+  useEffect(() => {
+    if (readAt > 0)
+      void queryClient.invalidateQueries({ queryKey: projectsQueries.connection(org, projectId).queryKey });
+  }, [readAt, queryClient, org, projectId]);
   const saveWebhook = useSaveWebhookConfiguration(org, projectId);
+  const createWebhook = useCreateWebhook(org, projectId);
+  const removeWebhook = useRemoveWebhook(org, projectId);
+  // The webhook was already gone at the provider when it was removed: a notice, not an error.
+  const [alreadyDeleted, setAlreadyDeleted] = useState(false);
   const [refusal, setRefusal] = useState<{ runsInProgress: number } | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<{ requestId: string | null } | null>(null);
+  const [formError, setFormError] = useState<{
+    requestId: string | null;
+    kind: 'refused' | 'unavailable' | 'other';
+  } | null>(null);
 
   const failed = [providers, connections].find((q) => q.isError);
   const ready = providers.data !== undefined && connections.data !== undefined;
@@ -140,7 +158,7 @@ function ConnectionsRoute() {
   const failure = (e: unknown) => {
     const fields = fieldErrorsFromProblem(e);
     setFieldErrors(fields);
-    setFormError(Object.keys(fields).length > 0 ? null : { requestId: requestIdOf(e) });
+    setFormError(Object.keys(fields).length > 0 ? null : { requestId: requestIdOf(e), kind: connectFailureOf(e) });
   };
   const connected = (provider: ProviderDto) => {
     close();
@@ -208,13 +226,44 @@ function ConnectionsRoute() {
     );
   };
 
-  const closeWebhook = () => {
-    if (saveWebhook.isPending) return;
+  const writingWebhook = saveWebhook.isPending || createWebhook.isPending || removeWebhook.isPending;
+  const resetWebhook = () => {
     saveWebhook.reset();
+    createWebhook.reset();
+    removeWebhook.reset();
+    setAlreadyDeleted(false);
+  };
+  const closeWebhook = () => {
+    if (writingWebhook) return;
+    resetWebhook();
     setConfiguring(null);
   };
+  const createManagedWebhook = () => {
+    if (configuring === null || writingWebhook) return;
+    removeWebhook.reset();
+    setAlreadyDeleted(false);
+    createWebhook.mutate(
+      { connectionId: configuring.id },
+      { onSuccess: () => toast.show({ tone: 'ok', title: 'Webhook created.' }) },
+    );
+  };
+  const removeManagedWebhook = (webhookId: string) => {
+    if (writingWebhook) return;
+    const current = webhookConfig.data?.managed?.webhooks.find((w) => w.id === webhookId)?.current === true;
+    createWebhook.reset();
+    setAlreadyDeleted(false);
+    removeWebhook.mutate(
+      { webhookId },
+      {
+        onSuccess: () =>
+          toast.show({ tone: 'ok', title: current ? 'Webhook removed. The board is on Polling.' : 'Webhook removed.' }),
+        // Gone at the provider already: no error and no success toast; the status is read again on settle.
+        onError: (e) => setAlreadyDeleted(e instanceof ApiError && e.status === 404),
+      },
+    );
+  };
   const saveWebhookSecret = (secret: string) => {
-    if (configuring === null || saveWebhook.isPending) return;
+    if (configuring === null || writingWebhook) return;
     const row = configuring;
     const name = providers.data?.find((p) => p.id === row.provider)?.displayName ?? row.provider;
     saveWebhook.mutate(
@@ -230,6 +279,7 @@ function ConnectionsRoute() {
   };
   const configuringProvider =
     configuring === null ? undefined : providers.data?.find((p) => p.id === configuring.provider);
+  const managedSetup = configuringProvider?.webhookSetup?.managed;
 
   // A reconnect opens on the saved method's fields; with none saved (or one the plugin dropped) on the first method.
   const savedMethod = dialog?.connection?.method?.id;
@@ -278,7 +328,7 @@ function ConnectionsRoute() {
         onConfigureWebhook={(id) => {
           const connection = connections.data?.find((c) => c.id === id);
           if (!connection) return;
-          saveWebhook.reset();
+          resetWebhook();
           setConfiguring(connection);
         }}
         onDisconnect={(id) => {
@@ -300,10 +350,14 @@ function ConnectionsRoute() {
             saving={saving}
             fieldErrors={fieldErrors}
             formError={formError}
+            {...(formError !== null && { error: formError.kind })}
             onSubmit={submit}
             onStart={redirect}
             onClose={close}
             {...(initialMethod !== undefined && { initialMethod })}
+            // New credentials remove a managed webhook: say so while this connection has one (BR-36).
+            {...(dialog.connection?.webhook.configured === true &&
+              dialog.provider.webhookSetup?.managed !== undefined && { webhookConfigured: true })}
           />
         )}
         {configuring !== null && (
@@ -319,6 +373,18 @@ function ConnectionsRoute() {
             onClose={closeWebhook}
             onRetry={() => void webhookConfig.refetch()}
             now={now}
+            // The provider's own data picks the managed flow, never its id.
+            {...(managedSetup !== undefined && {
+              onCreate: createManagedWebhook,
+              onRemove: removeManagedWebhook,
+              creating: createWebhook.isPending,
+              removing: removeWebhook.isPending,
+              alreadyDeleted,
+              removeError: removeWebhook.isError && !alreadyDeleted,
+              ...(createWebhook.isError && { createError: createWebhookFailureOf(createWebhook.error) }),
+              boardHref: projectPaths(org, projectId).repositoryAndBoard,
+              ...(managedSetup.messages !== undefined && { messages: managedSetup.messages }),
+            })}
           />
         )}
         {leaving !== null && (
@@ -331,6 +397,7 @@ function ConnectionsRoute() {
               (leaving.usedBy.board && health.data?.mode === 'webhook') ||
               (leaving.usedBy.code && health.data?.code?.mode === 'webhook')
             }
+            {...(leavingProvider?.webhookSetup?.managed !== undefined && { managedWebhook: true })}
             {...(webhookCheck !== undefined && { webhookCheck })}
             busy={disconnect.isPending}
             {...(refusal !== null && {

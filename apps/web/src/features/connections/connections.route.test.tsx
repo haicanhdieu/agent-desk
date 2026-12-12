@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { roleFixtures } from '@/mocks/dto/access';
 import { connectionShowcase } from '@/mocks/dto/connections';
 import { ids } from '@/mocks/dto/ids';
+import { trelloManaged } from '@/mocks/dto/providers';
+import { applyManagedWebhookScenario, type ManagedWebhookScenario } from '@/mocks/msw/connections';
 import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
@@ -170,6 +172,27 @@ describe('project Connections page', () => {
     expect(within(dialog).getByLabelText('Site URL')).toHaveValue('https://harbor-labs.atlassian.net');
     expect(within(dialog).getByLabelText('Email')).toHaveValue('kim.hale@harborlabs.dev');
     expect(within(dialog).getByLabelText('API token')).toHaveValue('');
+    expect(screen.queryByRole('listitem', { name: 'Jira connection' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [503, 'provider-unavailable', 'Jira did not answer. Try again in a moment.'],
+    [409, 'provider-reauthorization-required', 'Jira refused the details. Check them and try again.'],
+  ])('a %s answer of type %s shows the banner "%s"', async (status, type, text) => {
+    server.use(
+      http.post('*/api/projects/:projectId/connections', () =>
+        HttpResponse.json({ title: 'Provider problem', status, type }, { status }),
+      ),
+    );
+    const { user } = await open('owner');
+    await heading();
+    await user.click(within(cardOf('Jira')).getByRole('button', { name: 'Connect' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
+    await user.type(within(dialog).getByLabelText('Site URL'), 'https://harbor-labs.atlassian.net');
+    await user.type(within(dialog).getByLabelText('Email'), 'kim.hale@harborlabs.dev');
+    await user.type(within(dialog).getByLabelText('API token'), 's3cret');
+    await user.click(within(dialog).getByRole('button', { name: 'Connect' }));
+    expect(await within(dialog).findByText(text)).toBeInTheDocument();
     expect(screen.queryByRole('listitem', { name: 'Jira connection' })).not.toBeInTheDocument();
   });
 
@@ -402,6 +425,205 @@ describe('project Connections page', () => {
     // The query client reads its focus signal from the page becoming visible again.
     window.dispatchEvent(new Event('visibilitychange'));
     await waitFor(() => expect(seen.filter((p) => p === list).length).toBeGreaterThan(before));
+  });
+});
+
+/** The managed-webhook mock on the project: the provider fixture joins the catalog and `s` picks what it answers. */
+const managedSeed =
+  (s: ManagedWebhookScenario = {}) =>
+  () => {
+    applyManagedWebhookScenario(s);
+    scenarios.projectConnections('managed-board', P);
+  };
+
+describe('managed webhook on the Connections page', () => {
+  const openDialog = async (s: ManagedWebhookScenario = {}) => {
+    const { user } = await open('owner', PATH, managedSeed(s));
+    await heading();
+    await user.click(await screen.findByRole('button', { name: 'Actions for Trello connection' }));
+    await user.click(await screen.findByRole('button', { name: 'Configure webhook' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Configure webhook' });
+    return { user, dialog };
+  };
+  const reads = () => seen.filter((p) => p.startsWith('GET') && p.endsWith('/webhook-configuration')).length;
+
+  it('Create webhook posts the connection, toasts, keeps the dialog open on Active and reads everything again', async () => {
+    const { user, dialog } = await openDialog();
+    expect(await within(dialog).findByText('Not created')).toBeInTheDocument();
+    const before = reads();
+    const list = `GET /api/projects/${P}/connections`;
+    const listBefore = seen.filter((p) => p === list).length;
+    await user.click(within(dialog).getByRole('button', { name: 'Create webhook' }));
+    expect(await screen.findByText('Webhook created.')).toBeInTheDocument();
+    expect(seen).toContain(`POST /api/projects/${P}/webhooks`);
+    expect(await within(dialog).findByText('Active on Trello')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Configure webhook' })).toBeInTheDocument();
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    await waitFor(() => expect(seen.filter((p) => p === list).length).toBeGreaterThan(listBefore));
+  });
+
+  it('Remove from Trello on the current board toasts that the board is on Polling and shows Not created', async () => {
+    const { user, dialog } = await openDialog({ status: 'active' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Remove from Trello' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    expect(await screen.findByText('Webhook removed. The board is on Polling.')).toBeInTheDocument();
+    expect(seen.some((p) => p.startsWith(`DELETE /api/projects/${P}/webhooks/`))).toBe(true);
+    expect(await within(dialog).findByText('Not created')).toBeInTheDocument();
+  });
+
+  it('removing an old-board webhook toasts plain "Webhook removed." and keeps the current one', async () => {
+    const { user, dialog } = await openDialog({ status: 'active-and-old-board' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Remove the webhook on Backlog' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    expect(await screen.findByText('Webhook removed.')).toBeInTheDocument();
+    expect(screen.queryByText('Webhook removed. The board is on Polling.')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(dialog).queryByRole('button', { name: 'Remove the webhook on Backlog' })).not.toBeInTheDocument(),
+    );
+    expect(within(dialog).getByText('Active on Trello')).toBeInTheDocument();
+  });
+
+  it('a 404 on remove shows the already-deleted notice, reads the status again and shows no success toast', async () => {
+    const { user, dialog } = await openDialog({ status: 'gone' });
+    await within(dialog).findByText('Active on Trello');
+    const before = reads();
+    await user.click(within(dialog).getByRole('button', { name: 'Remove from Trello' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    expect(await within(dialog).findByText('This webhook was already deleted in Trello')).toBeInTheDocument();
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    expect(await within(dialog).findByText('Not created')).toBeInTheDocument();
+    expect(screen.queryByText(/^Webhook removed/)).not.toBeInTheDocument();
+  });
+
+  it('a failed remove keeps the webhook Active and says nothing was changed', async () => {
+    const { user, dialog } = await openDialog({ status: 'active', remove: 'fails' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Remove from Trello' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    expect(
+      await within(dialog).findByText('Could not remove the webhook. Nothing was changed. Try again.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText('Active on Trello')).toBeInTheDocument();
+    expect(screen.queryByText(/^Webhook removed/)).not.toBeInTheDocument();
+  });
+
+  it('BR-36 Reconnect warns that new credentials remove the webhook while the connection has one', async () => {
+    const { user } = await open('owner', PATH, managedSeed({ status: 'active' }));
+    await heading();
+    await user.click(await screen.findByRole('button', { name: 'Actions for Trello connection' }));
+    await user.click(await screen.findByRole('button', { name: 'Reconnect' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Connect Trello' });
+    expect(within(dialog).getByText(/New credentials remove the webhook and set the board to Polling/)).toBeVisible();
+  });
+
+  it('BR-36 Reconnect shows no webhook warning while the connection has none', async () => {
+    const { user } = await open('owner', PATH, managedSeed({ status: 'none' }));
+    await heading();
+    await user.click(await screen.findByRole('button', { name: 'Actions for Trello connection' }));
+    await user.click(await screen.findByRole('button', { name: 'Reconnect' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Connect Trello' });
+    expect(within(dialog).queryByText(/New credentials remove the webhook/)).toBeNull();
+  });
+
+  it('BR-38 Disconnect says the webhook is removed too and waits for no webhook check', async () => {
+    const { user } = await open('owner', PATH, managedSeed({ status: 'active' }));
+    await heading();
+    await user.click(await screen.findByRole('button', { name: 'Actions for Trello connection' }));
+    await user.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    const dialog = await screen.findByRole('dialog', { name: /Disconnect Trello/ });
+    expect(
+      within(dialog).getByText(
+        'Agent Desk also removes its webhook from Trello. If Trello cannot be reached, delete it there.',
+      ),
+    ).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Disconnect' })).toBeEnabled();
+  });
+
+  it('with no board the link goes to the Repository and board tab, not the Agents tab', async () => {
+    const { user } = await open('owner', PATH, () => {
+      applyManagedWebhookScenario({});
+      scenarios.projectConnections('managed-board-no-board', P);
+    });
+    await heading();
+    await user.click(await screen.findByRole('button', { name: 'Actions for Trello connection' }));
+    await user.click(await screen.findByRole('button', { name: 'Configure webhook' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Configure webhook' });
+    const link = await within(dialog).findByRole('link', { name: /Repository and board/ });
+    expect(link.getAttribute('href')).toMatch(/\/desk\/agent\?tab=github$/);
+  });
+
+  it('a failed create shows the reason the provider gave and stays Not created', async () => {
+    const { user, dialog } = await openDialog({ create: 'unreachable' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Create webhook' }));
+    expect(
+      await within(dialog).findByText('Trello could not reach Agent Desk. It needs a public address.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText('Not created')).toBeInTheDocument();
+    expect(screen.queryByText('Webhook created.')).not.toBeInTheDocument();
+  });
+
+  it('a failed status read shows Try again, never Not created, and Try again reads it', async () => {
+    const { user, dialog } = await openDialog({ status: 'read-fails' });
+    expect(await within(dialog).findByText('Could not check the webhook at Trello.')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Not created')).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    // The managed body is a new dialog once the status is known.
+    const again = await screen.findByRole('dialog', { name: 'Configure webhook' });
+    expect(await within(again).findByText('Not created')).toBeInTheDocument();
+  });
+
+  it('reads the status only while the dialog is open', async () => {
+    const { user, dialog } = await openDialog();
+    await within(dialog).findByText('Not created');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const after = reads();
+    window.dispatchEvent(new Event('visibilitychange'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reads()).toBe(after);
+  });
+
+  it('a viewer without connection:create sees no Configure webhook menu', async () => {
+    await open('owner', PATH, () => {
+      managedSeed()();
+      asReader();
+    });
+    await heading();
+    await screen.findByRole('listitem', { name: 'Trello connection' });
+    expect(screen.queryByRole('button', { name: 'Actions for Trello connection' })).not.toBeInTheDocument();
+  });
+
+  it('chooses the mutations from the provider data, not its id', async () => {
+    const madeUp = { ...trelloManaged, id: 'acme-board', displayName: 'Acme Board' };
+    server.use(
+      http.get('*/api/providers', () => HttpResponse.json([madeUp])),
+      http.get('*/api/projects/:projectId/connections/:connectionId/webhook-configuration', () =>
+        HttpResponse.json({
+          url: 'https://desk.example.test/webhooks/acme-board/o/c',
+          values: [],
+          steps: [],
+          usesSecret: false,
+          configured: false,
+          configuredAt: null,
+          lastEventAt: null,
+          managed: {
+            board: { path: 'Roadmap', name: 'Roadmap' },
+            listensFor: 'card moves',
+            webhooks: [],
+            secretSet: true,
+          },
+        }),
+      ),
+    );
+    const { user } = await open('owner', PATH, () => {
+      managedSeed()();
+      for (const c of mockDb.state.connections) if (c.provider === 'trello-managed') c.provider = 'acme-board';
+    });
+    await heading();
+    await user.click(await screen.findByRole('button', { name: 'Actions for Acme Board connection' }));
+    await user.click(await screen.findByRole('button', { name: 'Configure webhook' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Configure webhook' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Create webhook' }));
+    await waitFor(() => expect(seen).toContain(`POST /api/projects/${P}/webhooks`));
   });
 });
 

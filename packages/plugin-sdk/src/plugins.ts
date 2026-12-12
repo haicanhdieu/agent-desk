@@ -154,9 +154,22 @@ export interface DirectoryPart {
   lookupUser(ctx: ConnectionContext, input: { ref: string }): Promise<ProviderUser | null>;
 }
 
+/**
+ * Lists, creates and removes the provider's own webhooks for a connection. Present when the manifest declares
+ * `webhookSetup.managed`. `url` is the callback URL the host listens on; only webhooks with that URL are listed.
+ * `remove` of an id the provider no longer has throws `PluginError('not_found')`; an unreachable callback URL on
+ * `create` throws `PluginError('conflict', { reason: 'webhook_unreachable' })`.
+ */
+export interface WebhookAdminPart {
+  list(ctx: ConnectionContext, input: { url: string }): Promise<{ id: string; path: string }[]>;
+  create(ctx: ConnectionContext, input: { url: string; path: string }): Promise<{ id: string }>;
+  remove(ctx: ConnectionContext, input: { id: string }): Promise<void>;
+}
+
 export interface ProviderRuntime {
   connect: ConnectPart;
   webhook?: WebhookPart;
+  webhookAdmin?: WebhookAdminPart;
   code?: CodePart;
   board?: BoardPart;
   directory?: DirectoryPart;

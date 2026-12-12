@@ -125,12 +125,16 @@
   box-shadow: var(--shadow-dialog);
   display: flex;
   flex-direction: column;
+  /* A tall body scrolls; the title stays with it and the footer stays in view. */
+  max-height: calc(100vh - 32px);
 }
 .dialog .d-b {
   padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
 }
 .dialog .d-b h2 {
   margin: 0;
@@ -139,6 +143,7 @@
   color: var(--text);
 }
 .dialog .d-f {
+  flex: 0 0 auto;
   padding: 14px 20px;
   border-top: 1px solid var(--line);
   display: flex;

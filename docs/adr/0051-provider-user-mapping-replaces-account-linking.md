@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-08
+- Amended by [0054](0054-managed-provider-webhooks.md) (`TRELLO_API_KEY` and `TRELLO_API_SECRET` are removed; each Trello connection holds its own key, token and secret)
 - Source: [Provider-user mapping design](../superpowers/specs/2026-12-08-provider-user-mapping-design.md); [plan](../superpowers/plans/2026-12-08-provider-user-mapping.md); issue #440
 - Amends: [0034](0034-bot-trigger-owner-from-linked-issue.md) (owner and commit author rules), [0045](0045-provider-plugin-sdk-and-independent-plugin-packages.md) (IdentityPart becomes DirectoryPart, contract 2.0.0), [0047](0047-sign-in-separate-from-linked-accounts-and-connections.md) (linked accounts and the `linked_accounts` exception)
 

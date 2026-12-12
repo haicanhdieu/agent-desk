@@ -16,7 +16,19 @@ const KeyForm = z.object({
   site: z.url(),
   email: z.string().min(1),
   apiKey: z.string().min(1),
+  apiSecret: z.string().min(1),
 });
+
+/**
+ * `fake-board` keys that stand for a refusal. `refuse` (no answer) is kept: it is unavailable. `refuse-key` and
+ * `refuse-token` name the `apiKey` and `apiSecret` fields (the board has no separate token, so the secret stands in
+ * for the second value); `refuse-unknown` is a refusal that cannot say which value.
+ */
+const BOARD_REFUSALS: Record<string, () => PluginError> = {
+  'refuse-key': () => new PluginError('conflict', { reason: 'setup_field_invalid', field: 'apiKey' }),
+  'refuse-token': () => new PluginError('conflict', { reason: 'setup_field_invalid', field: 'apiSecret' }),
+  'refuse-unknown': () => new PluginError('reauth'),
+};
 
 /** A connection is as good as its revoke marker in the store (the dev controls flip it). */
 function checkConnection(store: FakeStore): ConnectPart['checkConnection'] {
@@ -111,7 +123,9 @@ export function createBoardConnectPart(store: FakeStore, deps: Pick<PluginDeps, 
     completeConnect({ methodId, fields }): Promise<CompletedConnection> {
       const form = methodId === 'key' ? KeyForm.safeParse(fields) : null;
       if (!form?.success || form.data.apiKey === 'refuse') return Promise.reject(new PluginError('unavailable'));
-      const { site, email, apiKey } = form.data;
+      const { site, email, apiKey, apiSecret } = form.data;
+      const refusal = BOARD_REFUSALS[apiKey];
+      if (refusal) return Promise.reject(refusal());
       return Promise.resolve({
         externalId: `fake-board-${sha1(`${site}\n${email}`).slice(0, 8)}`,
         accountName: email,
@@ -120,6 +134,7 @@ export function createBoardConnectPart(store: FakeStore, deps: Pick<PluginDeps, 
         credential: { apiKey },
         actingAs: null,
         manageUrl: site,
+        webhookSecret: apiSecret,
       });
     },
     checkConnection: checkConnection(store),

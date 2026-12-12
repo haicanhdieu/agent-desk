@@ -57,6 +57,7 @@ import {
   ConnectionRequestBody,
   ConnectStartResponse,
   CredentialUpdateRequest,
+  CreateWebhookRequestSchema,
   UpdateWebhookConfigurationRequest,
   WebhookConfigurationDto,
   ProjectConnectFormRequest,
@@ -144,6 +145,8 @@ export interface RouteDef {
 
 const projectParams = z.object({ projectId: z.uuid() });
 const projectConnectionParams = z.object({ projectId: z.uuid(), connectionId: z.uuid() });
+/** The provider's webhook id; shape-checked so it can never carry a path or query into a provider URL. */
+const webhookParams = z.object({ projectId: z.uuid(), webhookId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
 const projectMemberParams = z.object({ projectId: z.uuid(), userId: MemberUserId });
 const runParams = z.object({ runId: z.uuid() });
 const ruleParams = z.object({ ruleId: z.uuid() });
@@ -218,6 +221,21 @@ export const routes = {
       params: projectConnectionParams,
       body: UpdateWebhookConfigurationRequest,
       response: WebhookConfigurationDto,
+    },
+    /** 201: creates the webhook on the project's board through the provider; one already there means no second one. */
+    webhookCreate: {
+      method: 'POST',
+      path: '/api/projects/:projectId/webhooks',
+      params: projectParams,
+      body: CreateWebhookRequestSchema,
+      response: WebhookConfigurationDto,
+    },
+    /** 204: removes one of this project's managed webhooks at the provider. */
+    webhookRemove: {
+      method: 'DELETE',
+      path: '/api/projects/:projectId/webhooks/:webhookId',
+      params: webhookParams,
+      response: empty,
     },
     repos: {
       method: 'GET',

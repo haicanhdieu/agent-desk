@@ -7,6 +7,7 @@ import { trelloProvider } from '../src/index';
 const API = 'https://api.trello.com/1';
 const TOKEN = `ATTA${'a'.repeat(64)}`;
 const KEY = 'k'.repeat(32);
+const SECRET = 's'.repeat(64);
 const me = JSON.parse(readFileSync(new URL('./fixtures/members.me.json', import.meta.url), 'utf8')) as unknown;
 
 const ctx: ConnectionContext = {
@@ -25,7 +26,8 @@ interface Sent {
 
 function connectOf(
   exchanges: RecordedExchange[],
-  config: Record<string, unknown> = { TRELLO_API_KEY: 'deploy-key', TRELLO_API_SECRET: 's' },
+  config: Record<string, unknown> = {},
+  noAnswer?: RegExp,
 ): { part: ConnectPart; sent: Sent[] } {
   const t = recordedTransport(exchanges);
   const sent: Sent[] = [];
@@ -38,6 +40,8 @@ function connectOf(
         headers: (init?.headers ?? {}) as Record<string, string>,
         body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
       });
+      // A request Trello never answers (the network fails), as opposed to an answer with an error status.
+      if (noAnswer?.test(String(input))) return Promise.reject(new TypeError('network down'));
       return t.fetch(input, init);
     },
     now: () => new Date('2026-11-12T10:00:00Z'),
@@ -58,13 +62,18 @@ describe('completeConnect', () => {
   it('completeConnect(key) reads members/me', async () => {
     const { part, sent } = connectOf([meExchange()]);
     await expect(
-      part.completeConnect({ methodId: 'key', fields: { apiKey: KEY, token: ` ${TOKEN} ` }, redirectUri: 'https://x' }),
+      part.completeConnect({
+        methodId: 'key',
+        fields: { apiKey: KEY, apiSecret: SECRET, token: ` ${TOKEN} ` },
+        redirectUri: 'https://x',
+      }),
     ).resolves.toEqual({
       externalId: '5e1a2b3c4d5e6f7a8b9c0001',
       accountName: 'jdoe',
       capabilities: { code: false, board: true },
       config: {},
       credential: { apiKey: KEY, token: TOKEN },
+      webhookSecret: SECRET,
       actingAs: null,
       manageUrl: 'https://trello.com/my/account',
     });
@@ -78,13 +87,6 @@ describe('completeConnect', () => {
       part.completeConnect({ methodId: 'key', fields: { apiKey: KEY }, redirectUri: 'https://x' }),
     ).rejects.toMatchObject({ code: 'reauth' });
     expect(sent).toEqual([]);
-  });
-
-  it('completeConnect(key) with a token Trello refuses is reauth', async () => {
-    const { part } = connectOf([meExchange(401, 'invalid token')]);
-    await expect(
-      part.completeConnect({ methodId: 'key', fields: { apiKey: KEY, token: TOKEN }, redirectUri: 'https://x' }),
-    ).rejects.toMatchObject({ code: 'reauth' });
   });
 
   it('completeConnect no longer has a sign-in method: person is not_found and sends nothing', async () => {
@@ -132,91 +134,99 @@ describe('checkConnection', () => {
   });
 });
 
-describe('registerWebhookTarget', () => {
-  // Trello signs deliveries with the deployment's app secret, so only a connection made with the deployment's key can verify.
-  const deployCtx: ConnectionContext = { ...ctx, credential: { apiKey: 'deploy-key', token: TOKEN } };
-  const url = 'https://desk.test/webhooks/trello/o1/c1';
-  const boardId = '5f1a2b3c4d5e6f7a8b9c0d1e';
-  const hooks = new RegExp(`^${API}/tokens/${TOKEN}/webhooks`);
-
-  it('trello: without the deployment secret returns skipped secret_missing', async () => {
-    const { part, sent } = connectOf([], { TRELLO_API_KEY: 'deploy-key' });
-    await expect(part.registerWebhookTarget?.(deployCtx, { url, secret: 'unused', path: boardId })).resolves.toEqual({
-      status: 'skipped',
-      reason: 'secret_missing',
-      scope: 'connection',
-    });
-    expect(sent).toEqual([]);
+describe('connect refusal', () => {
+  const PROBE = new RegExp(`^${API}/members/trello\\?`);
+  const form = (fields: Record<string, string>) => ({
+    methodId: 'key',
+    fields,
+    redirectUri: 'https://x',
   });
+  const members401 = JSON.parse(
+    readFileSync(new URL('./fixtures/members.me.401.json', import.meta.url), 'utf8'),
+  ) as unknown;
+  const probeExchange = (status: number, body: unknown = { id: 'public' }): RecordedExchange => ({
+    method: 'GET',
+    url: PROBE,
+    status,
+    body,
+  });
+  const values = { apiKey: KEY, apiSecret: SECRET, token: TOKEN };
 
-  it('trello: a pasted key that is not the deployment key returns skipped key_not_deployment with scope connection', async () => {
+  it('completeConnect: a token equal to the secret is refused on token, and nothing is sent', async () => {
     const { part, sent } = connectOf([]);
-    await expect(part.registerWebhookTarget?.(ctx, { url, secret: 'unused', path: boardId })).resolves.toEqual({
-      status: 'skipped',
-      reason: 'key_not_deployment',
-      scope: 'connection',
+    await expect(part.completeConnect(form({ ...values, token: SECRET }))).rejects.toMatchObject({
+      code: 'conflict',
+      reason: 'setup_field_invalid',
+      field: 'token',
     });
     expect(sent).toEqual([]);
   });
 
-  it('trello: existing webhook for url and board → registered, no POST', async () => {
-    const { part, sent } = connectOf([
-      { method: 'GET', url: hooks, status: 200, body: [{ callbackURL: url, idModel: boardId }] },
-    ]);
-    await expect(part.registerWebhookTarget?.(deployCtx, { url, secret: 'unused', path: boardId })).resolves.toEqual({
-      status: 'registered',
-      scope: 'target',
+  it('completeConnect: me 401 and the key alone accepted refuses the token', async () => {
+    const { part } = connectOf([meExchange(401, members401), probeExchange(200)]);
+    await expect(part.completeConnect(form(values))).rejects.toMatchObject({
+      code: 'conflict',
+      reason: 'setup_field_invalid',
+      field: 'token',
     });
-    expect(sent.map((s) => s.method)).toEqual(['GET']);
   });
 
-  it('trello: new board → one POST', async () => {
-    const { part, sent } = connectOf([
-      // A hook for this url on another board, and one for this board on another url, do not count.
-      {
-        method: 'GET',
-        url: hooks,
-        status: 200,
-        body: [
-          { callbackURL: url, idModel: 'other-board' },
-          { callbackURL: 'https://other.test/x', idModel: boardId },
-        ],
-      },
-      { method: 'POST', url: `${API}/webhooks`, status: 200, body: { id: 'w1' } },
-    ]);
-    await expect(part.registerWebhookTarget?.(deployCtx, { url, secret: 'unused', path: boardId })).resolves.toEqual({
-      status: 'registered',
-      scope: 'target',
+  it('completeConnect: me 401 and the key alone refused refuses the key', async () => {
+    const { part } = connectOf([meExchange(401, members401), probeExchange(401, 'invalid key')]);
+    await expect(part.completeConnect(form(values))).rejects.toMatchObject({
+      code: 'conflict',
+      reason: 'setup_field_invalid',
+      field: 'apiKey',
     });
-    expect(sent.filter((s) => s.method === 'POST').map((p) => p.body)).toEqual([
-      { callbackURL: url, idModel: boardId, description: 'Agent Desk' },
-    ]);
-    expect(sent.every((s) => !s.url.includes('callbackURL'))).toBe(true);
   });
 
-  it('trello: no cap (no listing of other boards)', async () => {
-    const { part, sent } = connectOf([
-      { method: 'GET', url: hooks, status: 200, body: [] },
-      { method: 'POST', url: `${API}/webhooks`, status: 200, body: { id: 'w1' } },
-    ]);
-    await part.registerWebhookTarget?.(deployCtx, { url, secret: 'unused', path: boardId });
-    expect(sent.some((s) => s.url.includes('/members/me/boards'))).toBe(false);
+  it('completeConnect: me 401 and an other probe answer is the generic reauth', async () => {
+    const { part } = connectOf([meExchange(401, members401), probeExchange(500, 'oops')]);
+    await expect(part.completeConnect(form(values))).rejects.toMatchObject({ code: 'reauth' });
   });
 
-  it('trello: a board id with odd characters is sent as data, never put in a path', async () => {
-    const odd = "o'brien/%41";
-    const { part, sent } = connectOf([
-      { method: 'GET', url: hooks, status: 200, body: [] },
-      { method: 'POST', url: `${API}/webhooks`, status: 200, body: { id: 'w1' } },
-    ]);
-    await part.registerWebhookTarget?.(deployCtx, { url, secret: 'unused', path: odd });
-    expect(sent.find((s) => s.method === 'POST')?.body).toMatchObject({ idModel: odd });
-    expect(sent.every((s) => !s.url.includes('brien'))).toBe(true);
+  it('completeConnect: me 401 and no probe answer is unavailable', async () => {
+    const { part } = connectOf([meExchange(401, members401)], {}, PROBE);
+    await expect(part.completeConnect(form(values))).rejects.toMatchObject({ code: 'unavailable' });
   });
 
-  it('trello: registerWebhook is gone, the host uses registerWebhookTarget', () => {
+  it('completeConnect: Trello not answering on me is unavailable, with no probe', async () => {
+    const { part, sent } = connectOf([meExchange(503, 'down')]);
+    await expect(part.completeConnect(form(values))).rejects.toMatchObject({ code: 'unavailable' });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('the probe carries the key only: no token, no secret, no authorization header', async () => {
+    const { part, sent } = connectOf([meExchange(401, members401), probeExchange(200)]);
+    await part.completeConnect(form(values)).catch(() => undefined);
+    const probe = sent[1];
+    expect(probe?.method).toBe('GET');
+    expect(probe?.url).toBe(`${API}/members/trello?fields=id&key=${KEY}`);
+    expect(probe?.url).not.toContain(TOKEN);
+    expect(probe?.url).not.toContain(SECRET);
+    expect(JSON.stringify(probe?.headers)).not.toContain(TOKEN);
+    expect(JSON.stringify(probe?.headers)).not.toContain(SECRET);
+    expect(probe?.headers.authorization).toBeUndefined();
+  });
+
+  it('completeConnect returns the secret as the webhook secret and keeps it out of the credential', async () => {
+    const { part } = connectOf([meExchange()]);
+    const done = await part.completeConnect(form(values));
+    expect(done.webhookSecret).toBe(SECRET);
+    expect(done.credential).toEqual({ apiKey: KEY, token: TOKEN });
+  });
+
+  it('completeConnect without the secret asks to reconnect and sends nothing', async () => {
+    const { part, sent } = connectOf([]);
+    await expect(part.completeConnect(form({ apiKey: KEY, token: TOKEN }))).rejects.toMatchObject({
+      code: 'reauth',
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it('there is no registerWebhookTarget: connecting creates no webhook', () => {
     const { part } = connectOf([]);
-    expect(part.registerWebhook).toBeUndefined();
+    expect(part.registerWebhookTarget).toBeUndefined();
   });
 });
 
@@ -226,27 +236,5 @@ describe('manifest', () => {
     expect(trelloManifest.offers).toEqual({ code: false, board: true, directory: true });
     expect(trelloManifest.connect.map((m) => m.id)).toEqual(['key']);
     expect(trelloManifest.returnsInFragment).toBeUndefined();
-  });
-
-  it('trello: tip and setup guide link', async () => {
-    const { trelloManifest } = await import('../src/manifest');
-    expect(trelloManifest.webhookTip).toBe(
-      "Webhooks need the deployment's own Trello API key and secret (TRELLO_API_KEY, TRELLO_API_SECRET). A pasted key from another app can only poll.",
-    );
-    expect(trelloManifest.docsUrl).toBe(
-      'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-trello.md',
-    );
-  });
-
-  it('trello: webhookSetup has no secret field and steps with only the key and token placeholders', async () => {
-    const { trelloManifest } = await import('../src/manifest');
-    const setup = trelloManifest.webhookSetup;
-    expect(setup?.usesSecret).toBe(false);
-    expect(setup?.values).toEqual([]);
-    expect(setup?.steps).toHaveLength(4);
-    const text = (setup?.steps ?? []).join('\n');
-    expect(text).toContain('https://api.trello.com/1/tokens/<your token>/webhooks/?key=<your key>');
-    const placeholders = new Set(text.match(/<[^>]+>/g));
-    expect([...placeholders].sort()).toEqual(['<your key>', '<your token>']);
   });
 });

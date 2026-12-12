@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { providerFixtures } from '@/mocks/dto/providers';
+import { managedProviderFixtures, MOCK_PUBLIC_ORIGIN, providerFixtures } from '@/mocks/dto/providers';
 import { ConnectDialog, type ConnectDialogProps } from './ConnectDialog';
 
 const provider = (id: string) => {
@@ -243,5 +243,134 @@ describe('ConnectDialog', () => {
     render(<ConnectDialog {...props({ onClose })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+});
+
+const managed = (id: string) => {
+  const found = managedProviderFixtures.find((p) => p.id === id);
+  if (!found) throw new Error(`no provider fixture ${id}`);
+  return found;
+};
+const trelloLike = managed('trello-managed');
+const acme = managed('acme-board');
+const linkNamed = (name: string) => screen.queryByRole('link', { name });
+
+describe('ConnectDialog data-driven help', () => {
+  it('shows each field help through aria-describedby, and the origin with a copy button', () => {
+    render(<ConnectDialog {...props({ provider: trelloLike })} />);
+    expect(field('API key')).toHaveAccessibleDescription(/open Trello Auth and copy the API key/);
+    expect(field('API token')).toHaveAccessibleDescription(/Not the Secret/);
+    expect(field('API token')).toHaveAccessibleDescription(/Stored encrypted/);
+    expect(screen.getByText('Allowed origin')).toBeInTheDocument();
+    expect(screen.getByText(MOCK_PUBLIC_ORIGIN)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy Allowed origin' })).toBeInTheDocument();
+    expect(screen.getByText(/Add it to the app's allowed origins/)).toBeInTheDocument();
+  });
+
+  it('a provider with no help and no origin shows none', () => {
+    render(<ConnectDialog {...props({ provider: acme })} />);
+    expect(screen.queryByRole('button', { name: /^Copy / })).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(field('API key')).not.toHaveAccessibleDescription();
+  });
+
+  it('a link built from the key is a hint until the key is typed, then encodes it, and never holds a secret', async () => {
+    render(<ConnectDialog {...props({ provider: trelloLike })} />);
+    expect(linkNamed("Open Trello's app page")).toHaveAttribute('href', 'https://trello.com/apps/admin');
+    expect(linkNamed('Create token on Trello')).toBeNull();
+    expect(field('API token')).toHaveAccessibleDescription(/Enter the API key to get the link\./);
+
+    await userEvent.type(field('API token'), 'T0KEN');
+    await userEvent.type(field('API secret'), 'S3CRET');
+    await userEvent.type(field('API key'), 'a&b c');
+    const link = linkNamed('Create token on Trello');
+    expect(link).toHaveAttribute('href', expect.stringContaining('key=a%26b%20c&name='));
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link?.getAttribute('href')).not.toMatch(/T0KEN|S3CRET/);
+    expect(field('API token')).not.toHaveAccessibleDescription(/get this link/);
+
+    await userEvent.clear(field('API key'));
+    expect(linkNamed('Create token on Trello')).toBeNull();
+    expect(field('API token')).toHaveAccessibleDescription(/Enter the API key to get the link\./);
+  });
+
+  it('empty and spaces-only fields give field errors and nothing is submitted', async () => {
+    const onSubmit = vi.fn();
+    render(<ConnectDialog {...props({ provider: trelloLike, onSubmit })} />);
+    await userEvent.type(field('API key'), '   ');
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText('Enter the API key.')).toBeInTheDocument();
+    expect(screen.getByText('Enter the API token.')).toBeInTheDocument();
+    expect(field('API key')).toHaveAttribute('aria-invalid', 'true');
+    await userEvent.type(field('API key'), 'k');
+    expect(screen.queryByText('Enter the API key.')).toBeNull();
+  });
+
+  it('a typed value that is not a full URL gets the URL error beside the empty fields, and nothing is submitted', async () => {
+    const onSubmit = vi.fn();
+    render(<ConnectDialog {...props({ onSubmit })} />);
+    await userEvent.type(field('Site URL'), 'your-team');
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText('Enter a full URL, like https://your-team.atlassian.net.')).toBeInTheDocument();
+    expect(field('Site URL')).toHaveAttribute('aria-invalid', 'true');
+    expect(field('API token')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('a server field error shows the manifest invalid message for that field', () => {
+    render(<ConnectDialog {...props({ provider: trelloLike, fieldErrors: { token: 'Bad value from the server' } })} />);
+    expect(screen.getByText(/Trello refused this token\. Create it with Create token on Trello/)).toBeInTheDocument();
+    expect(screen.queryByText('Bad value from the server')).toBeNull();
+  });
+
+  it('a field with no invalid message shows the server text', () => {
+    render(<ConnectDialog {...props({ provider: acme, fieldErrors: { token: 'Bad value from the server' } })} />);
+    expect(screen.getByText('Bad value from the server')).toBeInTheDocument();
+  });
+
+  it('a refusal shows the manifest banner and marks the refused field', () => {
+    render(
+      <ConnectDialog
+        {...props({ provider: trelloLike, formError: { requestId: 'req-1' }, error: 'refused', refusedField: 'token' })}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Trello refused the key or token');
+    expect(screen.getByRole('alert')).toHaveTextContent('Check both values. The Secret is not the token.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Request ID: req-1');
+    expect(field('API token')).toHaveAttribute('aria-invalid', 'true');
+    expect(field('API key')).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('a refusal without manifest text says the provider refused the details', () => {
+    render(<ConnectDialog {...props({ provider: acme, formError: { requestId: null }, error: 'refused' })} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Acme Board refused the details. Check them and try again.');
+  });
+
+  it('an unreachable provider shows its own banner', () => {
+    render(<ConnectDialog {...props({ provider: acme, formError: { requestId: null }, error: 'unavailable' })} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Acme Board did not answer. Try again in a moment.');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('refused');
+  });
+
+  it('warns that new credentials remove the webhook when reconnecting a connection that has one', () => {
+    const { rerender } = render(<ConnectDialog {...props({ provider: acme, webhookConfigured: true })} />);
+    expect(
+      screen.getByText(
+        'New credentials remove the webhook and set the board to Polling. Create it again with Configure webhook. If the old credentials no longer work, delete the old webhook at Acme Board.',
+      ),
+    ).toBeInTheDocument();
+    rerender(<ConnectDialog {...props({ provider: acme })} />);
+    expect(screen.queryByText(/New credentials remove the webhook/)).toBeNull();
+  });
+
+  it('a failure clears the secret fields and keeps the key', async () => {
+    const { rerender } = render(<ConnectDialog {...props({ provider: trelloLike })} />);
+    await userEvent.type(field('API key'), 'my-key');
+    await userEvent.type(field('API token'), 'T0KEN');
+    rerender(<ConnectDialog {...props({ provider: trelloLike, formError: { requestId: null }, error: 'refused' })} />);
+    expect(field('API token')).toHaveValue('');
+    expect(field('API key')).toHaveValue('my-key');
   });
 });

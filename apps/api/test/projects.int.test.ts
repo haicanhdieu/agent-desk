@@ -154,6 +154,7 @@ describe('project connection flags (BR-27)', () => {
           site: 'https://fake-board.example.test',
           email: `${slug}@example.test`,
           apiKey: 'fake-secret-board1',
+          apiSecret: 'fake-secret-s1',
         },
       },
     });
@@ -1198,7 +1199,12 @@ describe('polling status and Check now in a mixed project (two poll cursors)', (
       payload: {
         provider: 'fake-board',
         method: 'key',
-        fields: { site: 'https://fake-board.example.test', email: 'cursor@example.test', apiKey: 'fake-secret-board1' },
+        fields: {
+          site: 'https://fake-board.example.test',
+          email: 'cursor@example.test',
+          apiKey: 'fake-secret-board1',
+          apiSecret: 'fake-secret-s1',
+        },
       },
     });
     expect(board.statusCode, board.body).toBeLessThan(300);
@@ -1449,6 +1455,7 @@ describe('projects with a repository and a board (BR-7, BR-8, BR-9, BR-10, BR-28
     site: 'https://fake-board.example.test',
     email,
     apiKey: 'fake-secret-board1',
+    apiSecret: 'fake-secret-s1',
   });
   const getProject = (id: string, cookie = alice) =>
     t.app.inject({ method: 'GET', url: `/api/projects/${id}`, headers: { cookie } });
@@ -2429,6 +2436,98 @@ describe('Webhook needs a configured connection (ADR-0053)', () => {
     const member = await inviteAndLogin(t, aliceOrg, 'p11-member', 'member', { type: 'org' });
     expect((await patch(id, { triggerMode: 'webhook' }, member)).statusCode).toBe(403);
     expect(await savedModes(id)).toMatchObject({ trigger_mode: 'polling' });
+  });
+});
+
+describe('a board change on a managed webhook board (BR-11, BR-13, BR-32)', () => {
+  let seq = 0;
+  /** A project with a fake code connection and a fake-board (managed) board connection, saved in `mode`. */
+  async function managed(mode: 'webhook' | 'polling') {
+    const created = await createBareProject(`p12-managed-${(seq += 1)}`);
+    const res = await t.app.inject({
+      method: 'POST',
+      url: `/api/projects/${created.id}/connections`,
+      headers: { cookie: alice },
+      payload: {
+        provider: 'fake-board',
+        method: 'key',
+        fields: {
+          site: 'https://fake-board.example.test',
+          email: `p12-${seq}@example.test`,
+          apiKey: 'fake-secret-board1',
+          apiSecret: 'fake-secret-s1',
+        },
+      },
+    });
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    const boardId = (res.json() as { id: string }).id;
+    const saved = await projectWithSides(
+      {
+        codeConnectionId: connectionId,
+        boardConnectionId: boardId,
+        repoPath: `dev/demo-${seq}`,
+        boardPath: 'dev/demo',
+        triggerMode: mode,
+        codeTriggerMode: 'polling',
+      },
+      alice,
+      created.id,
+    );
+    expect(saved.statusCode, saved.body).toBe(200);
+    return { id: created.id, boardId };
+  }
+  const state = async (id: string, boardId: string) => ({
+    mode: (await asOrg(aliceOrg, 'select trigger_mode from projects where id = $1', [id])).rows[0]?.['trigger_mode'],
+    flag: (await asOrg(aliceOrg, 'select webhook_configured_at from connections where id = $1', [boardId])).rows[0]?.[
+      'webhook_configured_at'
+    ],
+  });
+
+  it('changing the board of a Webhook board gives Polling, clears the flag and updates the schedule', async () => {
+    const { id, boardId } = await managed('webhook');
+    expect(await state(id, boardId)).toMatchObject({ mode: 'webhook', flag: expect.any(Date) });
+    t.temporal.reset();
+    const res = await patch(id, { board: { connectionId: boardId, path: 'dev/demo-2' } });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ triggerMode: 'polling' });
+    expect(await state(id, boardId)).toEqual({ mode: 'polling', flag: null });
+    expect(t.temporal.calls.some((c) => c.scheduleId?.includes(id))).toBe(true);
+  });
+
+  it('clearing the board does the same', async () => {
+    const { id, boardId } = await managed('webhook');
+    const res = await patch(id, { board: null });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await state(id, boardId)).toEqual({ mode: 'polling', flag: null });
+  });
+
+  it('an update that leaves the board alone keeps the mode and the flag', async () => {
+    const { id, boardId } = await managed('webhook');
+    expect((await patch(id, { name: 'renamed by p12' })).statusCode).toBe(200);
+    expect((await patch(id, { board: { connectionId: boardId, path: 'dev/demo' } })).statusCode).toBe(200);
+    expect(await state(id, boardId)).toMatchObject({ mode: 'webhook', flag: expect.any(Date) });
+  });
+
+  it('Webhook is refused while no webhook exists for the board (BR-11), and a board change leaves Polling', async () => {
+    const { id, boardId } = await managed('webhook');
+    await patch(id, { board: { connectionId: boardId, path: 'dev/demo-2' } });
+    const res = await patch(id, { triggerMode: 'webhook' });
+    expect(res.statusCode, res.body).toBe(400);
+    expect(await state(id, boardId)).toEqual({ mode: 'polling', flag: null });
+  });
+
+  it('a webhook gone at the provider leaves the saved mode (BR-13)', async () => {
+    const { id, boardId } = await managed('webhook');
+    await setWebhookConfigured([boardId], null);
+    expect((await patch(id, { name: 'still webhook' })).statusCode).toBe(200);
+    expect(await state(id, boardId)).toEqual({ mode: 'webhook', flag: null });
+  });
+
+  it('another project on its own managed board is untouched', async () => {
+    const a = await managed('webhook');
+    const b = await managed('webhook');
+    expect((await patch(a.id, { board: null })).statusCode).toBe(200);
+    expect(await state(b.id, b.boardId)).toMatchObject({ mode: 'webhook', flag: expect.any(Date) });
   });
 });
 

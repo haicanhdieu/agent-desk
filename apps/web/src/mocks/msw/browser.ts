@@ -16,7 +16,10 @@ import { PROFILE_SCENARIO_KEY, parseProfileScenario } from './profile';
 import {
   BOARD_SETUP_SCENARIO_KEY,
   LEGACY_RECONNECT_SCENARIO_KEY,
+  MANAGED_WEBHOOK_SCENARIO_KEY,
   PROJECT_CONNECTIONS_SCENARIO_KEY,
+  applyManagedWebhookScenario,
+  parseManagedWebhookScenario,
   StoredBoardSetupScenario,
   StoredProjectConnectionsScenario,
   UNINSTALLED_PROVIDER_SCENARIO_KEY,
@@ -148,6 +151,17 @@ function loadUninstalledProvider(): void {
 }
 
 /** A stored project connections scenario (TC-12.1 and the Connections page specs) seeds the default project's connections and sides; anything else is ignored. */
+/** A stored managed webhook scenario (status, create, remove and connect answers) adds the managed providers to the catalog; anything unreadable leaves the defaults. */
+function loadManagedWebhook(): void {
+  try {
+    const raw = sessionStorage.getItem(MANAGED_WEBHOOK_SCENARIO_KEY);
+    if (raw === null) return;
+    applyManagedWebhookScenario(parseManagedWebhookScenario(raw));
+  } catch {
+    // Storage blocked: the mock serves the manual providers only.
+  }
+}
+
 function loadProjectConnections(): void {
   try {
     const raw = sessionStorage.getItem(PROJECT_CONNECTIONS_SCENARIO_KEY);
@@ -323,6 +337,7 @@ export function startMockWorker(opts: { quiet?: boolean } = {}): Promise<unknown
     loadBoardSetup();
     loadUninstalledProvider();
     loadLegacyReconnect();
+    loadManagedWebhook();
     loadProjectConnections();
     loadProjectConnectionMissing();
     loadAgentModels();

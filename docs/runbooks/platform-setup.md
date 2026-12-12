@@ -51,16 +51,15 @@ Both are boards only (no code host). Add `jira-board` and/or `trello-board` to `
 
 **Trello.**
 
-1. Create a Trello Power-Up to get an API key and secret, and set `TRELLO_API_KEY` and `TRELLO_API_SECRET`.
-2. Webhook deliveries are signed with that secret, so a webhook is registered only for a connection made with the deployment's own key. A connection made with a pasted key (the "API key and token" way) gets webhooks only when the pasted key is the same as `TRELLO_API_KEY`; with any other key it is polled.
-3. At connect, one webhook is registered for each of the first 20 open boards. Boards past the 20th have no webhook and are polled; the api logs the failed registration.
-4. Trello calls the callback with `HEAD` before it accepts a webhook, so the callback `<PUBLIC_ORIGIN>/webhooks/trello/<org>/<connection>` must be reachable from the internet.
+1. There is no deployment setting for Trello. Each connection holds its own API key, API token and API secret, entered by a project admin in the Connect dialog ([connect-trello.md](connect-trello.md), [ADR-0054](../adr/0054-managed-provider-webhooks.md)).
+2. Connecting creates no webhook. A project admin creates and removes the board's webhook from **Configure webhook**; deliveries are signed with that connection's own secret.
+3. Trello calls the callback with `HEAD` before it accepts a webhook, so the callback `<PUBLIC_ORIGIN>/webhooks/trello/<org>/<connection>` must be reachable from the internet.
 
 [`.env.example`](../../.env.example) is the reference list of every key with a development value. Keep secrets in your secret store, not in the repository.
 
 ### Map provider users (after a connection exists)
 
-A comment starts a run only when its author is mapped to an Agent Desk user. After connecting GitHub, GitLab, Jira or Trello, an org admin opens Settings > Connections, chooses **Provider users** in the connection's menu, and adds a mapping for each person (provider user, then Agent Desk org member). No OAuth application or per-person linking is needed ([ADR 0051](../adr/0051-provider-user-mapping-replaces-account-linking.md)). The env vars `GITLAB_CLIENT_ID/SECRET` and `JIRA_CLIENT_ID/SECRET` no longer exist; `TRELLO_API_KEY` and `TRELLO_API_SECRET` stay for webhook signing.
+A comment starts a run only when its author is mapped to an Agent Desk user. After connecting GitHub, GitLab, Jira or Trello, an org admin opens Settings > Connections, chooses **Provider users** in the connection's menu, and adds a mapping for each person (provider user, then Agent Desk org member). No OAuth application or per-person linking is needed ([ADR 0051](../adr/0051-provider-user-mapping-replaces-account-linking.md)). The env vars `GITLAB_CLIENT_ID/SECRET` and `JIRA_CLIENT_ID/SECRET` no longer exist. `TRELLO_API_KEY` and `TRELLO_API_SECRET` no longer exist either: each Trello connection holds its own ([ADR 0054](../adr/0054-managed-provider-webhooks.md)).
 
 ## 3. Create the database roles and migrate
 

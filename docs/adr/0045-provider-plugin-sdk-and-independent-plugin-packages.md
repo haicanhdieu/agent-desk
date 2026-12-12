@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Amended by [0051](0051-provider-user-mapping-replaces-account-linking.md) (`IdentityPart` becomes `DirectoryPart`; contract version 2.0.0)
+- Amended by [0054](0054-managed-provider-webhooks.md) (SDK 2.3.0: `webhookAdmin`, field help and link; web stays provider-agnostic)
 - Date: 2026-12-04
 - Source: [Multi-provider projects design](../superpowers/specs/2026-12-04-multi-provider-projects-design.md) (Architecture: Layer placement, Plugin SDK; Contract stability across phases); [plan](../superpowers/plans/2026-12-04-multi-provider-projects.md) Tasks 1, 2, 5 and 12; issue #399
 - Amends: [0001](0001-pnpm-turborepo-monorepo.md) (packages table), [0005](0005-provider-agnostic-naming-adapter-seams.md), [0013](0013-webhook-and-polling-intake.md), [0033](0033-live-pr-state-through-the-board-adapter.md), [0039](0039-per-org-connections-and-webhook-fan-out.md)

@@ -4,6 +4,7 @@ import {
   Body,
   CanActivate,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Inject,
@@ -119,6 +120,11 @@ const DevWebhookOutcomeBody = z.object({
   outcome: z.string().min(1).max(100),
 });
 const WebhookOutcomePipe = new ZodPipe(DevWebhookOutcomeBody);
+const DevManagedFailureBody = z.object({
+  op: z.enum(['create', 'remove', 'list']),
+  failure: z.enum(['reauth', 'unavailable', 'rate_limited', 'not_found', 'conflict', 'webhook_unreachable']).nullable(),
+});
+const ManagedFailurePipe = new ZodPipe(DevManagedFailureBody);
 const DevHooksQuery = z.object({ externalId: ExternalId });
 const HooksPipe = new ZodPipe(DevHooksQuery);
 const ExternalIdPipe = new ZodPipe(ExternalId);
@@ -282,6 +288,28 @@ export class FakeController {
       outcome: body.outcome,
       ...(body.path === undefined ? {} : { path: body.path }),
     });
+  }
+
+  /** Deletes a managed webhook at the fake provider, as if someone removed it there. */
+  @Delete('connections/:externalId/managed-hooks/:hookId')
+  @HttpCode(204)
+  async deleteManagedHook(
+    @Param('externalId', ExternalIdPipe) externalId: string,
+    @Param('hookId', ExternalIdPipe) hookId: string,
+  ): Promise<void> {
+    await this.requireConnection(externalId);
+    await this.controls.deleteManagedHook(externalId, hookId);
+  }
+
+  /** Makes every later managed-webhook `op` on this connection fail as `failure`; null clears it. */
+  @Post('connections/:externalId/managed-failure')
+  @HttpCode(204)
+  async failManagedWebhook(
+    @Param('externalId', ExternalIdPipe) externalId: string,
+    @Body(ManagedFailurePipe) body: z.output<typeof DevManagedFailureBody>,
+  ): Promise<void> {
+    await this.requireConnection(externalId);
+    await this.controls.failManagedWebhook(externalId, body.op, body.failure);
   }
 
   /** The hooks the fake host holds for a connection, oldest first. */

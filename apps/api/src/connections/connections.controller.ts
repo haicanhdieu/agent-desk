@@ -1,8 +1,22 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
+import {
+  Body,
+  ConflictException,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Put,
+  Query,
+  Res,
+} from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
   ConnectionRequestBody,
+  CreateWebhookRequestSchema,
   CredentialUpdateRequest,
   Provider,
   ProjectConnectFormRequest,
@@ -11,6 +25,7 @@ import {
   type BoardDto,
   type ConnectionDto,
   type ConnectStartResponse,
+  type CreateWebhookRequest,
   type ProjectConnectionItemDto,
   type RepoDto,
   type WebhookConfigurationDto,
@@ -20,6 +35,7 @@ import { CurrentOrg, type OrgContext } from '../auth/org-context';
 import { routePath } from '../common/route-path';
 import { ZodPipe } from '../common/zod-validation';
 import { ConnectionsService } from './connections.service';
+import { ManagedWebhooksService } from './managed-webhooks.service';
 
 const ProviderParam = new ZodPipe(Provider);
 const ProjectParams = new ZodPipe(routes.projectConnections.list.params);
@@ -29,13 +45,18 @@ const ConnectFormBody = new ZodPipe(ProjectConnectFormRequest);
 const RequestBody = new ZodPipe(ConnectionRequestBody);
 const CredentialBody = new ZodPipe(CredentialUpdateRequest);
 const WebhookConfigurationBody = new ZodPipe(UpdateWebhookConfigurationRequest);
+const CreateWebhookBody = new ZodPipe(CreateWebhookRequestSchema);
+const WebhookParams = new ZodPipe(routes.projectConnections.webhookRemove.params);
 
 /** Registered here (not in the route table): the provider redirects the browser to this path after install. */
 const CALLBACK_PATH = 'api/connections/:provider/callback';
 
 @Controller()
 export class ConnectionsController {
-  constructor(@Inject(ConnectionsService) private readonly service: ConnectionsService) {}
+  constructor(
+    @Inject(ConnectionsService) private readonly service: ConnectionsService,
+    @Inject(ManagedWebhooksService) private readonly managed: ManagedWebhooksService,
+  ) {}
 
   @Get(routePath(routes.projectConnections.list))
   projectList(
@@ -82,20 +103,46 @@ export class ConnectionsController {
   }
 
   @Get(routePath(routes.projectConnections.webhookConfigurationGet))
-  projectWebhookConfigurationGet(
+  async projectWebhookConfigurationGet(
     @CurrentOrg() org: OrgContext,
     @Param(ConnectionParams) params: { projectId: string; connectionId: string },
   ): Promise<WebhookConfigurationDto> {
+    // A provider whose webhook the desk manages is asked live; the others keep the manual setup.
+    if (await this.managed.isManaged(org.orgId, params.projectId, params.connectionId)) {
+      return this.managed.status(org.orgId, params.projectId, params.connectionId);
+    }
     return this.service.getWebhookConfiguration(org.orgId, params.projectId, params.connectionId);
   }
 
   @Put(routePath(routes.projectConnections.webhookConfigurationReplace))
-  projectWebhookConfigurationReplace(
+  async projectWebhookConfigurationReplace(
     @CurrentOrg() org: OrgContext,
     @Param(ConnectionParams) params: { projectId: string; connectionId: string },
     @Body(WebhookConfigurationBody) body: UpdateWebhookConfigurationRequest,
   ): Promise<WebhookConfigurationDto> {
+    // The desk creates the webhook of a managed provider itself: a saved secret would mark it ready with none.
+    if (await this.managed.isManaged(org.orgId, params.projectId, params.connectionId)) {
+      throw new ConflictException('The webhook of this provider is created and removed by Agent Desk');
+    }
     return this.service.putWebhookConfiguration(org.orgId, params.projectId, params.connectionId, body);
+  }
+
+  @Post(routePath(routes.projectConnections.webhookCreate))
+  projectWebhookCreate(
+    @CurrentOrg() org: OrgContext,
+    @Param(ProjectParams) params: { projectId: string },
+    @Body(CreateWebhookBody) body: CreateWebhookRequest,
+  ): Promise<WebhookConfigurationDto> {
+    return this.managed.create(org.orgId, params.projectId, body.connectionId);
+  }
+
+  @Delete(routePath(routes.projectConnections.webhookRemove))
+  @HttpCode(204)
+  projectWebhookRemove(
+    @CurrentOrg() org: OrgContext,
+    @Param(WebhookParams) params: { projectId: string; webhookId: string },
+  ): Promise<void> {
+    return this.managed.remove(org, params.projectId, params.webhookId);
   }
 
   @Get(routePath(routes.projectConnections.repos))

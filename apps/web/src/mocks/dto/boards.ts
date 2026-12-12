@@ -91,6 +91,8 @@ export const setupBoards = {
   ],
   gitlab: [board('harbor-labs/invoicer-api', 'invoicer-api issues', null)],
   trello: [board('sprint', 'Sprint board', 23), board('backlog', 'Backlog', null)],
+  /** What a managed-webhook provider lists for a connection made in the mock. */
+  managed: [board('roadmap', 'Roadmap', null), board('backlog', 'Backlog', null)],
 } satisfies Record<string, BoardDto[]>;
 
 /** What `GET /api/connections/:id/boards` answers, by connection id (the seeded GitHub installation included). */

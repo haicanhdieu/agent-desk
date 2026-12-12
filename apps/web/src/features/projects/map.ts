@@ -321,8 +321,14 @@ export function sectionViewOf(
     // One connection for both sides has one Trigger mode row, on the board: its webhook state shows once, there.
     const sharedHook = side === 'code' && project.codeConnectionId === project.boardConnectionId;
     const webhook = sharedHook ? undefined : sectionWebhookOf(side, trigger, providerName);
+    // The desk manages this provider's webhook and the side has one: Clear leaves it at the provider (BR-37).
+    const managedWebhook =
+      providers.find((p) => p.id === provider)?.webhookSetup?.managed !== undefined &&
+      trigger !== undefined &&
+      (side === 'code' && trigger.code ? trigger.code : trigger).webhookReady.ready;
     return {
       state: 'set',
+      ...(managedWebhook && { managedWebhook }),
       summary: {
         provider: providerName,
         account:

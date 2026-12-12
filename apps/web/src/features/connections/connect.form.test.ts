@@ -1,7 +1,15 @@
 import { ApiError } from '@agentdesk/contracts/client';
 import { describe, expect, it } from 'vitest';
-import { providerFixtures } from '@/mocks/dto/providers';
-import { connectFieldErrors, connectFormSchema, fieldErrorsFromProblem, setupFieldErrors } from './connect.form';
+import { managedProviderFixtures, providerFixtures } from '@/mocks/dto/providers';
+import {
+  connectFieldErrors,
+  connectFailureOf,
+  connectFormSchema,
+  fieldErrorsFromProblem,
+  fieldLink,
+  requiredFieldErrors,
+  setupFieldErrors,
+} from './connect.form';
 
 const provider = (id: string) => {
   const found = providerFixtures.find((p) => p.id === id);
@@ -140,5 +148,86 @@ describe('setup fields', () => {
       slug: 'This slug does not match the App ID.',
       token: 'Enter the token.',
     });
+  });
+});
+
+describe('connect failure', () => {
+  const problem = (status: number, type: string) => new ApiError({ status, type, title: 'Provider problem' });
+
+  it('a provider outage is unavailable, a provider refusal is refused, anything else is other', () => {
+    expect(connectFailureOf(problem(503, 'https://agentdesk.dev/problems/provider-unavailable'))).toBe('unavailable');
+    expect(connectFailureOf(problem(429, 'provider-unavailable'))).toBe('unavailable');
+    expect(connectFailureOf(problem(409, 'provider-reauthorization-required'))).toBe('refused');
+    expect(connectFailureOf(problem(500, 'about:blank'))).toBe('other');
+    expect(connectFailureOf(new Error('network'))).toBe('other');
+  });
+});
+
+const managed = (id: string) => {
+  const found = managedProviderFixtures.find((p) => p.id === id);
+  if (!found) throw new Error(`no provider fixture ${id}`);
+  return found;
+};
+const trelloMethod = managed('trello-managed').connect[0]!;
+const trelloFields = trelloMethod.kind === 'form' ? trelloMethod.fields : [];
+const keyField = trelloFields.find((f) => f.key === 'key')!;
+const tokenField = trelloFields.find((f) => f.key === 'token')!;
+
+describe('field links', () => {
+  it('a static link is always its href', () => {
+    expect(fieldLink(keyField, trelloFields, {})).toEqual({
+      kind: 'link',
+      label: "Open Trello's app page",
+      href: 'https://trello.com/apps/admin',
+    });
+  });
+
+  it('a link built from a text field is a hint until that field is typed, spaces included', () => {
+    const hint = { kind: 'hint', text: 'Enter the API key to get the link.' };
+    expect(fieldLink(tokenField, trelloFields, {})).toEqual(hint);
+    expect(fieldLink(tokenField, trelloFields, { key: '   ' })).toEqual(hint);
+  });
+
+  it('encodes the typed value and never carries a secret', () => {
+    const link = fieldLink(tokenField, trelloFields, { key: ' a&b c ', secret: 'S3CRET', token: 'T0KEN' });
+    expect(link).toMatchObject({ kind: 'link', label: 'Create token on Trello' });
+    const href = link?.kind === 'link' ? link.href : '';
+    expect(href).toContain('key=a%26b%20c&name=');
+    expect(href).not.toContain('S3CRET');
+    expect(href).not.toContain('T0KEN');
+  });
+
+  it('a link built from a secret field, or an unknown field, is dropped', () => {
+    const viaSecret = { ...tokenField, link: { label: 'L', url: 'https://x.test/?s={secret}' } };
+    const viaUnknown = { ...tokenField, link: { label: 'L', url: 'https://x.test/?s={nope}' } };
+    expect(fieldLink(viaSecret, trelloFields, { secret: 'S3CRET' })).toBeUndefined();
+    expect(fieldLink(viaUnknown, trelloFields, {})).toBeUndefined();
+  });
+
+  it('a link that is not https is dropped', () => {
+    const plain = { ...keyField, link: { label: 'L', url: 'http://x.test/' } };
+    expect(fieldLink(plain, trelloFields, {})).toBeUndefined();
+  });
+
+  it('a field with no link has none', () => {
+    expect(fieldLink({ key: 'a', label: 'A', type: 'text' }, [], {})).toBeUndefined();
+  });
+});
+
+describe('required form fields', () => {
+  it('empty and spaces-only required fields get the manifest message or the default', () => {
+    const method = {
+      ...trelloMethod,
+      fields: [
+        { key: 'a', label: 'API key', type: 'text' as const, messages: { required: 'Type the key.' } },
+        { key: 'b', label: 'API token', type: 'secret' as const },
+        { key: 'c', label: 'Nickname', type: 'text' as const, optional: true },
+      ],
+    };
+    expect(requiredFieldErrors(method, { a: '  ', b: '' })).toEqual({
+      a: 'Type the key.',
+      b: 'Enter the API token.',
+    });
+    expect(requiredFieldErrors(method, { a: 'x', b: 'y' })).toEqual({});
   });
 });

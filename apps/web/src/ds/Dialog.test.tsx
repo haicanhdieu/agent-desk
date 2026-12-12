@@ -133,3 +133,12 @@ describe('Dialog', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+describe('Dialog scrolling', () => {
+  it('a tall body scrolls inside the dialog while the footer stays in view', () => {
+    const css = readFileSync(resolve(__dirname, 'Overlay.module.css'), 'utf8');
+    expect(css).toMatch(/\.dialog\s*\{[^}]*max-height:\s*calc\(100vh - 32px\)/);
+    expect(css).toMatch(/\.dialog \.d-b\s*\{[^}]*overflow-y:\s*auto/);
+    expect(css).toMatch(/\.dialog \.d-f\s*\{[^}]*flex:\s*0 0 auto/);
+  });
+});

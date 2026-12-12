@@ -87,7 +87,12 @@ describe('fake plugins contract', () => {
         ticketRef: 'FB-6',
         form: {
           methodId: 'key',
-          fields: { site: 'https://fb.example.test', email: 'a@b.test', apiKey: 'fake-secret-k1' },
+          fields: {
+            site: 'https://fb.example.test',
+            email: 'a@b.test',
+            apiKey: 'fake-secret-k1',
+            apiSecret: 'fake-secret-s1',
+          },
         },
         directory: { scope: '' },
       },

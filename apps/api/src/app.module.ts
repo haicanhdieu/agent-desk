@@ -9,6 +9,7 @@ import { AuthModule } from './auth/auth.module';
 import { ConfigModule } from './config/config.module';
 import { ConnectionsController } from './connections/connections.controller';
 import { ConnectionsService } from './connections/connections.service';
+import { ManagedWebhooksService } from './connections/managed-webhooks.service';
 import { ProvidersController } from './connections/providers.controller';
 import { CLOCK } from './common/clock';
 import { DbModule } from './db/db.module';
@@ -79,6 +80,7 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
   ],
   providers: [
     ConnectionsService,
+    ManagedWebhooksService,
     { provide: CLOCK, useValue: systemClock },
     ProjectSchedules,
     ProjectsService,

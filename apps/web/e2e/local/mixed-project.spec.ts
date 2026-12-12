@@ -20,6 +20,7 @@ import {
   listConnections,
   createOrg,
   createProjectWith,
+  deleteFakeManagedHook,
   fakeBoardExternalId,
   inviteAndSignIn,
   mapProviderUser,
@@ -32,7 +33,7 @@ import {
   revokeConnection,
   runHeader,
   runOf,
-  scriptWebhookOutcome,
+  readWebhookConfiguration,
   seedOrgLimits,
   seedProjectLimits,
   setRunnerSize,
@@ -396,6 +397,8 @@ interface Mixed {
   codeExternalId: string;
   board: ConnectionDto;
   boardExternalId: string;
+  /** The board's managed webhook at the fake provider; null when the board is on Polling. */
+  boardHookId: string | null;
   email: string;
   apiKey: string;
 }
@@ -406,7 +409,7 @@ async function mixedProject(opts: { board: Mode; code: Mode; runnable?: boolean 
   const account = accountNo();
   const email = `mx-${TAG}-${randomBytes(3).toString('hex')}@board.test`;
   const apiKey = `fake-secret-${randomBytes(6).toString('hex')}`;
-  const { projectId, code, board } = await createProjectWith(owner.page, {
+  const { projectId, code, board, boardHookId } = await createProjectWith(owner.page, {
     connect: { method: 'app', account },
     repo: REPO_P1,
     board: { path: BOARD_PATH, fields: { email, apiKey } },
@@ -426,19 +429,17 @@ async function mixedProject(opts: { board: Mode; code: Mode; runnable?: boolean 
     codeExternalId: `fake-${account}`,
     board,
     boardExternalId: fakeBoardExternalId(FAKE_BOARD_SITE, email),
+    boardHookId,
     email,
     apiKey,
   };
 }
 
-/** The board's webhook was found failed by a reconnect re-check: the fake answers `skipped`, then the board is reconnected. */
+/** The board's hook is gone at the provider while the board stays on Webhook (BR-13); the next open of its webhook settings finds it. */
 async function failBoardHook(p: Mixed): Promise<void> {
   const { page } = world.owner;
-  await scriptWebhookOutcome(page, p.boardExternalId, 'skipped:no_permission');
-  const res = await page.request.put(`/api/projects/${p.id}/connections/${p.board.id}/credential`, {
-    data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email: p.email, apiKey: p.apiKey } },
-  });
-  expect([200, 201], await res.text()).toContain(res.status());
+  if (p.boardHookId) await deleteFakeManagedHook(page, p.boardExternalId, p.boardHookId);
+  await readWebhookConfiguration(page, p.id, p.board);
   await waitForSideRegistration(page, p.id, 'board', 'skipped');
 }
 
@@ -529,8 +530,8 @@ test.describe('BR-10: the warning of a saved Webhook side without a hook, per si
     const page = await openDesk(p);
     const boardName = await providerNameOf(page, 'fake-board');
 
-    await expect(sectionOf(page, 'Board').getByText(`No webhook on ${boardName}`)).toBeVisible();
-    await expect(sectionOf(page, 'Repository').getByText(/No webhook on/)).toHaveCount(0);
+    await expect(sectionOf(page, 'Board').getByText(`${boardName}: hook is not working`)).toBeVisible();
+    await expect(sectionOf(page, 'Repository').getByText(/hook is not working/)).toHaveCount(0);
   });
 });
 
@@ -575,8 +576,8 @@ test.describe('BR-19: the health of a mixed project, per side', () => {
     await expect(repository.getByText('Last checked', { exact: true })).toBeVisible({ timeout: 60_000 });
     // The poll found nothing to act on: no comment was posted, so it started no run.
     expect(await runsOf(p.id), 'no new comments, so no run').toEqual([]);
-    await expect(repository.getByText(/No webhook on|Needs reconnect|Polling failed/)).toHaveCount(0);
-    await expect(sectionOf(page, 'Board').getByText(`No webhook on ${boardName}`)).toBeVisible();
+    await expect(repository.getByText(/hook is not working|Needs reconnect|Polling failed/)).toHaveCount(0);
+    await expect(sectionOf(page, 'Board').getByText(`${boardName}: hook is not working`)).toBeVisible();
   });
 
   test('TC-19.2: a revoked repository connection shows in the Repository section and the Board shows Last event', async () => {
@@ -591,7 +592,7 @@ test.describe('BR-19: the health of a mixed project, per side', () => {
     const board = sectionOf(page, 'Board');
     await expect(board.getByText('Last event', { exact: true })).toBeVisible();
     await expect(board).not.toContainText('Needs reconnect');
-    await expect(board.getByText(/No webhook on/)).toHaveCount(0);
+    await expect(board.getByText(/hook is not working/)).toHaveCount(0);
   });
 
   test('TC-19.3: the Projects list names the failing side and the provider', async () => {

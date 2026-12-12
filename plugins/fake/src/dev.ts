@@ -2,10 +2,13 @@ import { PluginError } from '@agentdesk/plugin-sdk';
 import type {
   DirectoryFailure,
   FakeStore,
+  ManagedFailure,
+  ManagedOp,
   Member,
   NewComment,
   PostedComment,
   StoredComment,
+  StoredManagedHook,
   StoredTicket,
 } from './store';
 import { accountNumber } from './connect';
@@ -14,11 +17,14 @@ import { accountNumber } from './connect';
 export { FakeStore, parseTicketNumber, parseWebhookOutcome } from './store';
 export type {
   DirectoryFailure,
+  ManagedFailure,
+  ManagedOp,
   Member,
   NewComment,
   PostedComment,
   RefStyle,
   StoredComment,
+  StoredManagedHook,
   StoredTicket,
 } from './store';
 
@@ -41,6 +47,15 @@ export function fakeDevControls(store: FakeStore) {
       store.setWebhookOutcome(externalId, o),
     /** The hooks registered for a connection, oldest first. */
     hooks: (externalId: string): Promise<{ path: string; url: string }[]> => store.hooks(externalId),
+    /** Deletes a managed webhook at the provider, as if someone removed it there: it vanishes from lists and remove is not found. */
+    deleteManagedHook: async (externalId: string, id: string): Promise<void> => {
+      await store.removeManagedHook({ externalId, id });
+    },
+    /** Every later managed-webhook `create`, `remove` or `list` for the connection throws `failure`; null clears it. */
+    failManagedWebhook: (externalId: string, op: ManagedOp, failure: ManagedFailure | null): Promise<void> =>
+      store.setManagedFailure(externalId, op, failure),
+    /** The managed webhooks of a connection, oldest first (the creating token is a hash). */
+    managedHooks: (externalId: string): Promise<StoredManagedHook[]> => store.managedHooks(externalId),
     /** The provider's member list (people, bots, apps, ghosts) the directory reads. */
     setMembers: (members: Member[]): Promise<void> => store.setMembers(members),
     /** Every directory call now fails as a refused credential (`reauth`) or an outage (`unavailable`); null clears it. */

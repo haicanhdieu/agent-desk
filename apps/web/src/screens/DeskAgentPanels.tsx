@@ -324,6 +324,8 @@ export interface SectionView {
   refusal?: { runsInProgress: number; runsHref: string };
   /** The section's saved Webhook is not ready: the provider's reason, worded. */
   webhook?: { reason: string };
+  /** The provider's webhook is managed by Agent Desk and this section's board has one: Clear leaves it at the provider. */
+  managedWebhook?: boolean;
   /** How many people are mapped on the section's connection; 0 says "No people mapped yet". */
   mappingCount: number;
   /** The section's trigger mode rows; only drawn for a set section. */
@@ -635,6 +637,8 @@ export function ConnectionPanel({
           serves={{ code: clearing === 'code', board: clearing === 'board' }}
           side={clearing}
           webhookNote={(clearView.trigger ?? board.trigger)?.mode === 'webhook'}
+          variant="clear"
+          managedWebhook={clearView.managedWebhook === true}
           busy={clearView.clearing === true}
           refusal={clearView.refusal}
           onConfirm={() => onClear(clearing)}

@@ -152,11 +152,11 @@ graph LR
 - Produces (`schemas/connections.ts`): `ManagedWebhookReason = 'webhook_board_missing' | 'webhook_secret_missing' | 'webhook_unreachable' | 'reauth'` (use the existing reauth code name if one exists); `WebhookConfigurationDto.managed?: { board: { path: string; name: string } | null; listensFor: string; webhooks: { id: string; board: { path: string; name: string }; current: boolean }[]; secretSet: boolean } | null`; `CreateWebhookRequestSchema = z.object({ connectionId: z.string().uuid() })`.
 - Produces (`routes.ts`): `routes.projectConnections.webhookCreate` (POST, 201 `WebhookConfigurationDto`, body `CreateWebhookRequest`) and `routes.projectConnections.webhookRemove` (DELETE, 204), both `project('connection:create')` in `route-access.ts`.
 
-- [ ] **Step 1: Write failing tests** in the four test files: `providers.test.ts` parses a field with `help` and `link`, rejects an `http:` link, parses `origin` and `messages.refused`, parses `webhookSetup.managed`; `connections.test.ts` parses a managed `WebhookConfigurationDto` and one without `managed` (unchanged shape for the manual flow) and rejects a non-uuid `connectionId`; `routes.test.ts` flattened route count rises by 2 and both paths match the spec exactly; `route-access.test.ts` has both entries at `connection:create` project level.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/contracts test`. Expected: FAIL on the new cases.
-- [ ] **Step 3:** Add the schemas, the two routes and the two `routeAccess` entries with the signatures above.
-- [ ] **Step 4:** Run `pnpm --filter @agentdesk/contracts test && pnpm --filter @agentdesk/contracts typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(contracts): managed webhook routes and connect field help`.
+- [x] **Step 1: Write failing tests** in the four test files: `providers.test.ts` parses a field with `help` and `link`, rejects an `http:` link, parses `origin` and `messages.refused`, parses `webhookSetup.managed`; `connections.test.ts` parses a managed `WebhookConfigurationDto` and one without `managed` (unchanged shape for the manual flow) and rejects a non-uuid `connectionId`; `routes.test.ts` flattened route count rises by 2 and both paths match the spec exactly; `route-access.test.ts` has both entries at `connection:create` project level.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/contracts test`. Expected: FAIL on the new cases.
+- [x] **Step 3:** Add the schemas, the two routes and the two `routeAccess` entries with the signatures above.
+- [x] **Step 4:** Run `pnpm --filter @agentdesk/contracts test && pnpm --filter @agentdesk/contracts typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(contracts): managed webhook routes and connect field help`.
 
 ### Task 2: Plugin SDK 2.3.0 seam
 
@@ -179,11 +179,11 @@ graph LR
 - Produces (`errors.ts`): `PluginErrorReason` adds `webhook_unreachable`. `remove` of an id the provider no longer has throws the SDK's existing not-found reason (if none exists, add `not_found`).
 - Produces (`values.ts`): `CompletedConnectionSchema.webhookSecret` is `z.string().min(1).optional()`. `version.ts` is `2.3.0`.
 
-- [ ] **Step 1: Write failing tests**: manifest with field `help`/`link`, `origin`, `messages.refused` and `webhookSetup.managed` validates; a one-character `webhookSecret` validates, an empty one does not; the testkit contract check fails a plugin that declares `webhookSetup.managed` without `webhookAdmin` and passes one that has all three methods.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-sdk test`. Expected: FAIL.
-- [ ] **Step 3:** Implement the members above; extend `testkit/checks.ts` with the managed-webhook check.
-- [ ] **Step 4:** Run `pnpm --filter @agentdesk/plugin-sdk test && pnpm --filter @agentdesk/plugin-sdk typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugin-sdk): webhookAdmin and connect field help (2.3.0)`.
+- [x] **Step 1: Write failing tests**: manifest with field `help`/`link`, `origin`, `messages.refused` and `webhookSetup.managed` validates; a one-character `webhookSecret` validates, an empty one does not; the testkit contract check fails a plugin that declares `webhookSetup.managed` without `webhookAdmin` and passes one that has all three methods.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-sdk test`. Expected: FAIL.
+- [x] **Step 3:** Implement the members above; extend `testkit/checks.ts` with the managed-webhook check.
+- [x] **Step 4:** Run `pnpm --filter @agentdesk/plugin-sdk test && pnpm --filter @agentdesk/plugin-sdk typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugin-sdk): webhookAdmin and connect field help (2.3.0)`.
 
 ### Task 3: Web fixtures and mock scenarios
 
@@ -199,9 +199,9 @@ graph LR
 - Consumes: Task 1 DTO types.
 - Produces: provider fixtures as data: a Trello-like managed provider (the Trello manifest texts of the spec's "Copy from the Trello plugin manifest"), a generic managed provider "Example Board Provider", a made-up "Acme Board" with no help, and a manual provider; MSW scenario switches for status (none, active, old-board rows, gone, read fails), create (ok, key refused, secret missing, unreachable, no answer, already there), remove (ok, fails, not found), connect (accepts, refuses key, refuses token, refuses with no field, unavailable), and a Trello row with no own key (needs reconnect). Scenarios are selectable per test so the e2e tasks need no helper changes.
 
-- [ ] **Step 1:** Add fixtures and scenarios; keep existing exports and defaults unchanged so current specs stay valid.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web typecheck && pnpm --filter @agentdesk/web test`. Expected: PASS.
-- [ ] **Step 3:** Commit `test(web): managed webhook fixtures and mock scenarios`.
+- [x] **Step 1:** Add fixtures and scenarios; keep existing exports and defaults unchanged so current specs stay valid.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web typecheck && pnpm --filter @agentdesk/web test`. Expected: PASS.
+- [x] **Step 3:** Commit `test(web): managed webhook fixtures and mock scenarios`.
 
 ### Task 4: WebhookConfigDialog stories and props (Storybook first)
 
@@ -219,9 +219,9 @@ graph LR
 
 **Blocker from the spec ("Storybook first"):** Tasks 14, 17 and 18 do not start before this task is merged.
 
-- [ ] **Step 1:** Add managed stories fed from the generic "Example Board Provider" fixture: checking, check failed, not created, creating, active, confirm remove, removing, remove failed, already deleted, old-board row (alone and next to Active), no board, create failed (each reason). GitHub stories stay untouched.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web typecheck && pnpm --filter @agentdesk/web test`. Expected: PASS (existing manual cases unchanged).
-- [ ] **Step 3:** Commit `docs(web): managed webhook dialog stories`.
+- [x] **Step 1:** Add managed stories fed from the generic "Example Board Provider" fixture: checking, check failed, not created, creating, active, confirm remove, removing, remove failed, already deleted, old-board row (alone and next to Active), no board, create failed (each reason). GitHub stories stay untouched.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web typecheck && pnpm --filter @agentdesk/web test`. Expected: PASS (existing manual cases unchanged).
+- [x] **Step 3:** Commit `docs(web): managed webhook dialog stories`.
 
 ### Task 5: ConnectDialog, DisconnectDialog, Dialog and screen stories and props (Storybook first)
 
@@ -242,9 +242,9 @@ graph LR
 
 **Blocker from the spec ("Storybook first"):** Tasks 15, 16, 17 and 18 do not start before this task is merged.
 
-- [ ] **Step 1:** Add stories: ConnectDialog (origin, help, link absent with hint, link after key, refused field, refused banner, unreachable, reconnect note, saving, made-up "Acme Board" without help), DisconnectDialog (managed disconnect, clear), Dialog (tall, scrolling body with fixed footer), connections screen (needs reconnect row, managed provider).
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web typecheck && pnpm --filter @agentdesk/web test`. Expected: PASS.
-- [ ] **Step 3:** Commit `docs(web): connect and disconnect dialog stories`.
+- [x] **Step 1:** Add stories: ConnectDialog (origin, help, link absent with hint, link after key, refused field, refused banner, unreachable, reconnect note, saving, made-up "Acme Board" without help), DisconnectDialog (managed disconnect, clear), Dialog (tall, scrolling body with fixed footer), connections screen (needs reconnect row, managed provider).
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web typecheck && pnpm --filter @agentdesk/web test`. Expected: PASS.
+- [x] **Step 3:** Commit `docs(web): connect and disconnect dialog stories`.
 
 ### Task 6: Trello plugin, connect flow and per-project credentials
 
@@ -267,11 +267,11 @@ graph LR
 - Produces: manifest fields in order `apiKey` (text), `apiSecret` (secret), `token` (secret) with the spec's help, link, origin, `messages.invalid`, `messages.refused`, `webhookTip` and `webhookSetup.managed.listensFor = 'card comments'`; the Create token link `https://trello.com/1/authorize?...` with `{apiKey}` for the key, read and write, no expiry. `completeConnect` returns credential `{ apiKey, token }` and `webhookSecret = apiSecret`. `TrelloClient.request` supports `DELETE` (used by Task 7). `client.authFor` reads a credential without `apiKey` as needs reconnect. `config.ts` and `deploymentReady` no longer read `TRELLO_API_KEY` or `TRELLO_API_SECRET`.
 - Refusal rule: token equal to `apiSecret` gives field `token`, no call; `/members/me` 401 triggers the key-only probe `GET /members/trello?fields=id&key=<key>`: 2xx gives field `token`, 401 gives field `apiKey`, anything else gives the generic reauth; no answer gives unavailable. **The probe is NOT verified against live Trello** (it relies on key-only reads of public member data); record this in the PR and in `connect-trello.md` (Task 19).
 
-- [ ] **Step 1: Write failing tests** in `connect.test.ts` with `recordedTransport`: token equals secret gives `setup_field_invalid` on `token` and makes no request; me 401 plus probe 2xx gives field `token`; probe 401 gives `apiKey`; probe 500 gives generic reauth; no answer gives provider unavailable; the probe URL carries the key and no token or secret; `completeConnect` returns `webhookSecret` equal to the secret. `contract.test.ts`: manifest help, link, origin and messages exist; a credential with no `apiKey` reads as needs reconnect; polling still works with a key and token.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-trello test`. Expected: FAIL.
-- [ ] **Step 3:** Implement the manifest, `connect.ts` refusal logic, the `DELETE` method, `authFor` and the env removal.
-- [ ] **Step 4:** Run `pnpm --filter @agentdesk/plugin-trello test && pnpm --filter @agentdesk/plugin-trello typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(trello): per-project key, token and secret with named refusals`.
+- [x] **Step 1: Write failing tests** in `connect.test.ts` with `recordedTransport`: token equals secret gives `setup_field_invalid` on `token` and makes no request; me 401 plus probe 2xx gives field `token`; probe 401 gives `apiKey`; probe 500 gives generic reauth; no answer gives provider unavailable; the probe URL carries the key and no token or secret; `completeConnect` returns `webhookSecret` equal to the secret. `contract.test.ts`: manifest help, link, origin and messages exist; a credential with no `apiKey` reads as needs reconnect; polling still works with a key and token.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-trello test`. Expected: FAIL.
+- [x] **Step 3:** Implement the manifest, `connect.ts` refusal logic, the `DELETE` method, `authFor` and the env removal.
+- [x] **Step 4:** Run `pnpm --filter @agentdesk/plugin-trello test && pnpm --filter @agentdesk/plugin-trello typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(trello): per-project key, token and secret with named refusals`.
 
 ### Task 7: Trello webhook admin and signature
 
@@ -290,11 +290,11 @@ graph LR
 - Consumes: Task 2 `webhookAdmin` type; Task 6 `TrelloClient` `DELETE`.
 - Produces: `createWebhookAdmin(client): ProviderRuntime['webhookAdmin']` in `webhook.ts`, wired in `index.ts`. `list` returns only webhooks whose callback URL equals the given `url`; `create` of an existing url and board returns the existing id; Trello `POST /webhooks` 400 maps to `webhook_unreachable`; `remove` validates `id` as 24 hex characters before building a URL and maps Trello not found to the SDK not-found reason. Delivery verification uses the connection's own secret, constant-time compare.
 
-- [ ] **Step 1: Write failing tests**: list filters by callback URL; create then list shows one; create twice gives one; 400 gives `webhook_unreachable`; 429 is surfaced as the existing rate-limit reason; remove of an id with a path segment is refused with no call; remove not found maps to not-found; a delivery signed with the connection secret passes, a wrong one and a missing one fail; key and token never appear in thrown errors.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-trello test -- webhook`. Expected: FAIL.
-- [ ] **Step 3:** Implement `createWebhookAdmin` and the signature secret source; keep all webhook calls in `webhook.ts` (the "webhooks" coverage group).
-- [ ] **Step 4:** Run `pnpm --filter @agentdesk/plugin-trello test`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(trello): list, create and remove webhooks`.
+- [x] **Step 1: Write failing tests**: list filters by callback URL; create then list shows one; create twice gives one; 400 gives `webhook_unreachable`; 429 is surfaced as the existing rate-limit reason; remove of an id with a path segment is refused with no call; remove not found maps to not-found; a delivery signed with the connection secret passes, a wrong one and a missing one fail; key and token never appear in thrown errors.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-trello test -- webhook`. Expected: FAIL.
+- [x] **Step 3:** Implement `createWebhookAdmin` and the signature secret source; keep all webhook calls in `webhook.ts` (the "webhooks" coverage group).
+- [x] **Step 4:** Run `pnpm --filter @agentdesk/plugin-trello test`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(trello): list, create and remove webhooks`.
 
 ### Task 8: fake-board managed webhooks
 
@@ -318,11 +318,11 @@ graph LR
 - Consumes: Task 2 `webhookAdmin` type.
 - Produces: `fake-board` with a required secret field (its `webhookSecret` is the submitted value), `webhookAdmin` list, create and remove; hooks are tied to the creating token (list and remove only with it, as Trello does); connect values that refuse key, refuse token, answer unknown and give no answer (existing `refuse` kept); dev controls to delete a hook and to script create, remove and list failures (exported from `dev.ts` for `apps/api/src/dev/fake.controller.ts`, Task 10). `fake` keeps the manual webhook flow.
 
-- [ ] **Step 1: Write failing tests**: required secret; create, list, remove round trip; hook invisible to a different token; scripted failures; delete control makes `remove` throw not-found.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-fake test`. Expected: FAIL.
-- [ ] **Step 3:** Implement the above. Edit `connectFakeBoard` and `fillBoardForm` so they still compile and fill the "API secret" field. Do not run any local e2e.
-- [ ] **Step 4:** Run `pnpm --filter @agentdesk/plugin-fake test && pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `test(fake): fake-board managed webhooks and secret field`.
+- [x] **Step 1: Write failing tests**: required secret; create, list, remove round trip; hook invisible to a different token; scripted failures; delete control makes `remove` throw not-found.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-fake test`. Expected: FAIL.
+- [x] **Step 3:** Implement the above. Edit `connectFakeBoard` and `fillBoardForm` so they still compile and fill the "API secret" field. Do not run any local e2e.
+- [x] **Step 4:** Run `pnpm --filter @agentdesk/plugin-fake test && pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `test(fake): fake-board managed webhooks and secret field`.
 
 ### Task 9: Core host binding and provider DTO
 
@@ -339,11 +339,11 @@ graph LR
 - Consumes: Task 2 `webhookAdmin`, manifest `webhookSetup.managed`; Task 1 `ProviderDto`.
 - Produces: `host.webhookAdmin(providerId): ProviderRuntime['webhookAdmin'] | undefined`, `host.isManagedWebhook(providerId): boolean`; `toProviderDto(manifest, opts: { publicOrigin: string })` fills `method.origin.value` with the origin (scheme, host, port; no path) and carries `help`, `link`, `messages` and `webhookSetup.managed` through unchanged.
 
-- [ ] **Step 1: Write failing tests**: origin of `https://desk.example.test/app` is `https://desk.example.test`; manifest help and managed data reach the DTO; a manual provider has no `managed`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/core test -- providers`. Expected: FAIL.
-- [ ] **Step 3:** Implement the two members and the `to-dto.ts` change.
-- [ ] **Step 4:** Run `pnpm --filter @agentdesk/core test && pnpm --filter @agentdesk/core typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): bind webhookAdmin and supply the allowed origin`.
+- [x] **Step 1: Write failing tests**: origin of `https://desk.example.test/app` is `https://desk.example.test`; manifest help and managed data reach the DTO; a manual provider has no `managed`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/core test -- providers`. Expected: FAIL.
+- [x] **Step 3:** Implement the two members and the `to-dto.ts` change.
+- [x] **Step 4:** Run `pnpm --filter @agentdesk/core test && pnpm --filter @agentdesk/core typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): bind webhookAdmin and supply the allowed origin`.
 
 ### Task 10: Managed webhook service and routes
 
@@ -362,11 +362,11 @@ graph LR
 - Consumes: Task 9 host members; Task 8 dev controls.
 - Produces: `ManagedWebhooksService` with `status(orgId, projectId, connectionId): Promise<WebhookConfigurationDto>` (live provider read; reconciles `webhook_configured_at` both ways; never changes the mode), `create(orgId, projectId, connectionId): Promise<WebhookConfigurationDto>` (sets the flag, never switches the mode, no second webhook, old-board ones do not block; conflicts 409 for board missing, secret missing, unreachable, reauth; 503 and 429), `remove(orgId, projectId, webhookId): Promise<void>` (finds the id among this project's managed connections, each filtered by callback URL, else 404; removing the current board's clears the flag and sets Polling through `ProjectsService.update`; an old-board one changes nothing else; provider failure changes nothing; provider not-found gives 404; shape-checks `webhookId` first), and `removeAll(orgId, connectionId, credential): Promise<void>` (best effort, used by Task 11). Controller routes `webhookCreate` and `webhookRemove`; `GET .../webhook-configuration` returns `managed` for a managed provider; `PUT` answers 409 for a managed provider.
 
-- [ ] **Step 1: Write failing tests** (real guard and `withOrg`, `fake-board`): admin create then status shows Active and mode unchanged; create twice gives one; PUT is 409; remove current board gives Polling and flag cleared; remove old-board keeps current webhook and mode; already-deleted gives 404 and mode unchanged; member and viewer get 403 on create, remove and status including a made-up id, with no provider call; admin of P1 gets 404 for a P2 connection and webhook; org B gets 404; another project's `webhookId` is 404 and the webhook is still there; a `webhookId` with a path segment is refused; BR-11 (Webhook mode refused until created) and BR-18 (secret missing message code).
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/api test -- webhook-configuration`. Expected: FAIL.
-- [ ] **Step 3:** Implement the service, routes and module registration; extend `fake.controller.ts` with the delete and fail controls.
-- [ ] **Step 4:** Run the same command. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): create and remove managed webhooks`.
+- [x] **Step 1: Write failing tests** (real guard and `withOrg`, `fake-board`): admin create then status shows Active and mode unchanged; create twice gives one; PUT is 409; remove current board gives Polling and flag cleared; remove old-board keeps current webhook and mode; already-deleted gives 404 and mode unchanged; member and viewer get 403 on create, remove and status including a made-up id, with no provider call; admin of P1 gets 404 for a P2 connection and webhook; org B gets 404; another project's `webhookId` is 404 and the webhook is still there; a `webhookId` with a path segment is refused; BR-11 (Webhook mode refused until created) and BR-18 (secret missing message code).
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/api test -- webhook-configuration`. Expected: FAIL.
+- [x] **Step 3:** Implement the service, routes and module registration; extend `fake.controller.ts` with the delete and fail controls.
+- [x] **Step 4:** Run the same command. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): create and remove managed webhooks`.
 
 ### Task 11: Connect refusal, disconnect and reconnect cleanup
 
@@ -384,11 +384,11 @@ graph LR
 - Consumes: Task 10 `ManagedWebhooksService.removeAll`; Task 9 `toProviderDto` origin.
 - Produces: connect and credential answer 400 with pointer `/fields/<key>` and the field's `messages.invalid` for `setup_field_invalid` (as `startRequest` does), otherwise 409 reauth or 503; the API logs provider, method, code and upstream status only. `GET /api/providers` passes the `PUBLIC_ORIGIN` origin. Disconnect (managed provider): after the runs-in-progress 409 check and before secrets are deleted, `removeAll` best effort, failure logged by id. `save` (reconnect): after new values are accepted and before `saveCredential`, if key or token differ, `removeAll` with the old credential, clear the flag, set Polling; same key and token keeps both. `BOARD_FIELDS` in `providers.int.test.ts` includes the secret.
 
-- [ ] **Step 1: Write failing tests**: refused key and refused token answer 400 with the right pointer and the log has `upstreamStatus` and no secret; providers list carries the origin; `a` as secret connects, spaces-only is refused; connect creates no webhook; disconnect removes the webhook, still disconnects when the provider fails, and removes nothing when refused for runs in progress; reconnect with new token removes, with new key removes, with only a new secret keeps webhook and mode; order is accept, remove with old token, save; refused or different account removes nothing; removal failure still reconnects with Polling; 403 and 404 matrix as in Task 10.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/api test -- connections providers`. Expected: FAIL.
-- [ ] **Step 3:** Implement the service and controller changes.
-- [ ] **Step 4:** Run the same command. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): name the refused value and clean up webhooks on disconnect and reconnect`.
+- [x] **Step 1: Write failing tests**: refused key and refused token answer 400 with the right pointer and the log has `upstreamStatus` and no secret; providers list carries the origin; `a` as secret connects, spaces-only is refused; connect creates no webhook; disconnect removes the webhook, still disconnects when the provider fails, and removes nothing when refused for runs in progress; reconnect with new token removes, with new key removes, with only a new secret keeps webhook and mode; order is accept, remove with old token, save; refused or different account removes nothing; removal failure still reconnects with Polling; 403 and 404 matrix as in Task 10.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/api test -- connections providers`. Expected: FAIL.
+- [x] **Step 3:** Implement the service and controller changes.
+- [x] **Step 4:** Run the same command. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): name the refused value and clean up webhooks on disconnect and reconnect`.
 
 ### Task 12: Board change resets webhook flag and mode
 
@@ -403,11 +403,11 @@ graph LR
 
 - Produces: in `ProjectsService.update`, changing or clearing a managed board clears `webhook_configured_at` and sets Polling in the same update (schedule updates through the existing path); `BoardDto.webhookReason` is `not_configured` for other boards; a Webhook switch is refused until a webhook exists for the current board.
 
-- [ ] **Step 1: Write failing tests** (`FakeTemporalClient` for schedules): board change on a Webhook board gives Polling and clears the flag; clearing does the same; an unrelated update keeps both; Webhook refused with no webhook (BR-11); a gone webhook leaves the saved mode (BR-13); another project is untouched.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/api test -- projects.int`. Expected: FAIL.
-- [ ] **Step 3:** Implement in `projects.service.ts`.
-- [ ] **Step 4:** Run the same command. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): board change returns a managed board to polling`.
+- [x] **Step 1: Write failing tests** (`FakeTemporalClient` for schedules): board change on a Webhook board gives Polling and clears the flag; clearing does the same; an unrelated update keeps both; Webhook refused with no webhook (BR-11); a gone webhook leaves the saved mode (BR-13); another project is untouched.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/api test -- projects.int`. Expected: FAIL.
+- [x] **Step 3:** Implement in `projects.service.ts`.
+- [x] **Step 4:** Run the same command. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): board change returns a managed board to polling`.
 
 ### Task 13: Intake signature, polling run start and project delete proofs
 
@@ -421,9 +421,9 @@ graph LR
 
 - Consumes: the real Trello plugin on the intake route; Tasks 7 and 10.
 
-- [ ] **Step 1: Write the tests** (failing until Tasks 6 to 12 are in; if they pass at once, say so): on a Webhook board a `/command` comment signed with the connection secret starts a run (BR-22); wrong, missing, other-project or no-secret delivery answers 401 and writes nothing; `POST /webhooks/trello` is refused; a Polling board starts a run with no webhook (BR-25); project delete makes no provider removal call and a later delivery to the old URL is refused (T8).
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/api test -- webhooks.int`. Expected: PASS.
-- [ ] **Step 3:** Commit `test(api): intake signature and project delete for managed webhooks`.
+- [x] **Step 1: Write the tests** (failing until Tasks 6 to 12 are in; if they pass at once, say so): on a Webhook board a `/command` comment signed with the connection secret starts a run (BR-22); wrong, missing, other-project or no-secret delivery answers 401 and writes nothing; `POST /webhooks/trello` is refused; a Polling board starts a run with no webhook (BR-25); project delete makes no provider removal call and a later delivery to the old URL is refused (T8).
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/api test -- webhooks.int`. Expected: PASS.
+- [x] **Step 3:** Commit `test(api): intake signature and project delete for managed webhooks`.
 
 ### Task 14: WebhookConfigDialog managed body
 
@@ -440,11 +440,11 @@ graph LR
 - Consumes: Task 4 props and stories.
 - Produces: one dialog; absent `config.managed` renders today's manual body unchanged; present renders the managed body from data with the spec's generic copy (`{displayName}` only). Replaces the Task 4 placeholder. The doc comment naming GitHub is reworded to a neutral example.
 
-- [ ] **Step 1: Write failing component cases** (managed only; existing cases unchanged): checking, check failed with Try again, not created with Create, Active read-only with Remove and Close, confirm with Cancel focused, old-board row with its own Remove while Create stays enabled, already deleted notice, no board, create refused, secret missing, unreachable and no answer, per-row busy and disabled, a plugin message replaces the generic text, a made-up provider name renders from data.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web test -- WebhookConfigDialog`. Expected: FAIL.
-- [ ] **Step 3:** Implement the body; no provider id or name test anywhere.
-- [ ] **Step 4:** Run the same command plus `pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): managed webhook body in the Configure webhook dialog`.
+- [x] **Step 1: Write failing component cases** (managed only; existing cases unchanged): checking, check failed with Try again, not created with Create, Active read-only with Remove and Close, confirm with Cancel focused, old-board row with its own Remove while Create stays enabled, already deleted notice, no board, create refused, secret missing, unreachable and no answer, per-row busy and disabled, a plugin message replaces the generic text, a made-up provider name renders from data.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web test -- WebhookConfigDialog`. Expected: FAIL.
+- [x] **Step 3:** Implement the body; no provider id or name test anywhere.
+- [x] **Step 4:** Run the same command plus `pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): managed webhook body in the Configure webhook dialog`.
 
 ### Task 15: ConnectDialog data-driven help
 
@@ -465,11 +465,11 @@ graph LR
 - Consumes: Task 5 props.
 - Produces: origin block with `CopyValue`; per-field `help` through `aria-describedby`; per-field `link` (static, or built from a text field value, URL-encoded, https only, new tab, `noopener noreferrer`, hint until its source is typed, key only); field errors from the server pointer show `messages.invalid`; refusal banner from `messages.refused`, else "{displayName} refused the details. Check them and try again."; unreachable banner; reconnect note when `webhookConfigured`; secret fields `type=password`, cleared on failure, text kept; required check from the manifest `required`, trimmed; dialog body scrolls with a fixed footer.
 
-- [ ] **Step 1: Write failing tests**: help and origin rendered from fixture data, none for a provider without them; link absent then present once the key is typed, `a&b c` encoded as `a%26b%20c`, token and secret never in it, cleared key removes it; empty and spaces-only fields give field errors with no submit; refusal field and banner cases; reconnect note on and off; failure clears secrets and keeps the key.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web test -- ConnectDialog connect.form Dialog`. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run the same command and `pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): data-driven help, origin and refusal in the connect dialog`.
+- [x] **Step 1: Write failing tests**: help and origin rendered from fixture data, none for a provider without them; link absent then present once the key is typed, `a&b c` encoded as `a%26b%20c`, token and secret never in it, cleared key removes it; empty and spaces-only fields give field errors with no submit; refusal field and banner cases; reconnect note on and off; failure clears secrets and keeps the key.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web test -- ConnectDialog connect.form Dialog`. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run the same command and `pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): data-driven help, origin and refusal in the connect dialog`.
 
 ### Task 16: DisconnectDialog notes and clear-board note
 
@@ -486,11 +486,11 @@ graph LR
 - Consumes: Task 5 props.
 - Produces: the disconnect note ("Agent Desk also removes its webhook from {p}. If {p} cannot be reached, delete it there.") and the clear note ("The webhook stays at {p}. Remove it with Configure webhook on Connections.") shown only when `managedWebhook` is set; a managed provider shows no checking or failed state. `DeskAgentPanels.tsx` passes the clear variant when the current board has a webhook. Agent call: `DeskAgentPanels.tsx` holds the Clear-board confirmation but is not in the spec's folder tree (see OPEN).
 
-- [ ] **Step 1: Write failing tests**: both notes appear for a made-up "Acme Board" managed provider and not for a manual one; no checking state when managed; clear note only with a webhook.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web test -- DisconnectDialog`. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run the same command and typecheck. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): webhook notes in the disconnect and clear confirmations`.
+- [x] **Step 1: Write failing tests**: both notes appear for a made-up "Acme Board" managed provider and not for a manual one; no checking state when managed; clear note only with a webhook.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web test -- DisconnectDialog`. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run the same command and typecheck. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): webhook notes in the disconnect and clear confirmations`.
 
 ### Task 17: Connections route wiring
 
@@ -509,11 +509,11 @@ graph LR
 - Consumes: Task 4 and Task 5 props; Task 1 routes.
 - Produces: `useWebhookConfiguration` runs only while the dialog is open (`staleTime` 0, `gcTime` 0); `useCreateWebhook` and `useRemoveWebhook` call `routes.projectConnections.webhookCreate` and `webhookRemove`, are not optimistic, and invalidate status, the connections list, the project connection and the trigger view; a 404 on remove shows the already-deleted notice and re-reads status with no success toast; toasts "Webhook created.", "Webhook removed. The board is on Polling." (current board) and "Webhook removed." (old board); the route chooses mutations from `ProviderDto.webhookSetup.managed`, never a provider id; the dialog cannot be closed while writing.
 
-- [ ] **Step 1: Write failing route tests** (MSW): create then remove flows and their invalidations, 404 notice, remove failure keeps Active, status failure shows Try again, member sees no menu item, wiring uses `managed` data with a made-up provider.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web test -- connections.route`. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run the same command and typecheck. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): wire create and remove webhook mutations`.
+- [x] **Step 1: Write failing route tests** (MSW): create then remove flows and their invalidations, 404 notice, remove failure keeps Active, status failure shows Try again, member sees no menu item, wiring uses `managed` data with a made-up provider.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web test -- connections.route`. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run the same command and typecheck. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): wire create and remove webhook mutations`.
 
 ### Task 18: Provider-agnostic guard test
 
@@ -527,9 +527,9 @@ graph LR
 
 - Produces: a vitest test (no new dependency, plain file reads) that reads the non-test, non-story, non-mock source (`.tsx`, `.ts`, `.module.css`) of `components/{WebhookConfigDialog,ConnectDialog,DisconnectDialog,CopyValue}`, `features/connections/**` and `app/routes/o.$org.p.$project.desk.connections.tsx`, and fails on a case-insensitive word match of `trello`, `github`, `gitlab`, `jira`, `linear`, `slack`, `bitbucket`, comments included. It also tests the matcher itself (fails on a string with a provider name, passes on one without). Its scope is only those files, because sign-in, profile, `providerLogos`, icons and the SCM picker name providers today for logos and auth; widening it is a later change.
 
-- [ ] **Step 1:** Write the test and the matcher cases.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web test -- provider-agnostic`. Expected: PASS (Tasks 14 to 17 removed the names). If it fails, fix the named file's owner task output, never the name list.
-- [ ] **Step 3:** Commit `test(web): guard that connection and webhook UI names no provider`.
+- [x] **Step 1:** Write the test and the matcher cases.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web test -- provider-agnostic`. Expected: PASS (Tasks 14 to 17 removed the names). If it fails, fix the named file's owner task output, never the name list.
+- [x] **Step 3:** Commit `test(web): guard that connection and webhook UI names no provider`.
 
 ### Task 19: ADRs, conventions, runbooks, env example
 
@@ -554,9 +554,9 @@ graph LR
 
 - Produces: ADR-0054 (exception to ADR-0050 and ADR-0053, amends ADR-0051 and ADR-0053 BR-1, section "Web stays provider-agnostic"); amendment notes in 0045, 0050, 0051, 0053; `architecture.md` §3 and `frontend.md` rule text and the checklist line for the isolation rule; runbooks without a deployment key, with the bot-account recommendation and the note that the key-only refusal probe is unverified against live Trello; `.env.example` without `TRELLO_API_KEY` and `TRELLO_API_SECRET`. Docs only; no agent config files.
 
-- [ ] **Step 1:** Write the documents.
-- [ ] **Step 2:** Run `pnpm exec prettier --check` on the changed files, and `grep -rn "TRELLO_API_KEY\|TRELLO_API_SECRET" . --include=* -l` outside `node_modules`. Expected: formatted; no remaining references.
-- [ ] **Step 3:** Commit `docs: managed provider webhooks (ADR-0054) and Trello runbook`.
+- [x] **Step 1:** Write the documents.
+- [x] **Step 2:** Run `pnpm exec prettier --check` on the changed files, and `grep -rn "TRELLO_API_KEY\|TRELLO_API_SECRET" . --include=* -l` outside `node_modules`. Expected: formatted; no remaining references.
+- [x] **Step 3:** Commit `docs: managed provider webhooks (ADR-0054) and Trello runbook`.
 
 ### Task 20: Mock e2e, connect dialog and confirmations
 
@@ -574,9 +574,9 @@ graph LR
 
 Covers (mock only): BR-2 (TC-2.1 to 2.3), BR-5 (TC-5.1 to 5.5), BR-27 (TC-27.1 to 27.5), BR-30 (TC-30.1, 30.2), BR-36 (TC-36.1 to 36.3), BR-37 (TC-37.1 to 37.3), BR-38 (TC-38.1 to 38.3), tall dialog on a phone viewport (footer reachable), and in `project-connections.spec.ts` BR-23 (TC-23.1 to 23.3) plus changed fields. BR-11, BR-14, BR-18, BR-21, BR-22, BR-25, BR-31 to BR-34 are "Not e2e" and proved by Tasks 10 to 13. Q1 to Q3 of the spec: assert an error on the named field, a warning naming Switch to polling, and an unreachable Connections page, as the spec says.
 
-- [ ] **Step 1:** Write the specs with literal titles starting `TC-<n.m>` and a fixed viewport for the tall case.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec vite build --mode mock`, then only these specs: `pnpm --filter @agentdesk/web exec playwright test e2e/mock/connect-provider-help.spec.ts e2e/mock/connect-methods.spec.ts e2e/mock/project-connections.spec.ts`. Expected: PASS. **Skip local e2e verification; run no `e2e/local` spec.**
-- [ ] **Step 3:** Commit `test(web): mock e2e for the connect dialog help and confirmations`.
+- [x] **Step 1:** Write the specs with literal titles starting `TC-<n.m>` and a fixed viewport for the tall case.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec vite build --mode mock`, then only these specs: `pnpm --filter @agentdesk/web exec playwright test e2e/mock/connect-provider-help.spec.ts e2e/mock/connect-methods.spec.ts e2e/mock/project-connections.spec.ts`. Expected: PASS. **Skip local e2e verification; run no `e2e/local` spec.**
+- [x] **Step 3:** Commit `test(web): mock e2e for the connect dialog help and confirmations`.
 
 ### Task 21: Mock e2e, managed webhook dialog
 
@@ -588,10 +588,10 @@ Covers (mock only): BR-2 (TC-2.1 to 2.3), BR-5 (TC-5.1 to 5.5), BR-27 (TC-27.1 t
 
 Covers (mock only): BR-1 (TC-1.1 to 1.3, clipboard permission), BR-3 (TC-3.1, 3.2), BR-4 (TC-4.1 to 4.5), BR-6 (TC-6.1 to 6.4), BR-8 (TC-8.1 to 8.4), BR-9 (TC-9.1 to 9.3), BR-10 (TC-10.1 to 10.4), BR-12 (TC-12.1 to 12.4), BR-13 (TC-13.1 to 13.3), BR-15 (TC-15.1 to 15.5), BR-16 (TC-16.1, 16.2), BR-17 (TC-17.1), BR-19 (TC-19.1, 19.2), BR-20 (TC-20.1 to 20.4), BR-26 (TC-26.1, 26.2), BR-29 (TC-29.1, 29.2), BR-35 (TC-35.1 to 35.4), and one regression case that the manual dialog still opens with secret field, Generate and Save with no flash of managed content. For TC-35.x the status query must not refetch between the scripted MSW delete and the Remove click (no reload or focus change). Use `expect.poll` and unique fake accounts.
 
-- [ ] **Step 1:** Write the spec with literal titles starting `TC-<n.m>`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec vite build --mode mock`, then only this spec: `pnpm --filter @agentdesk/web exec playwright test e2e/mock/managed-webhook.spec.ts`. Expected: PASS. **Skip local e2e verification; run no `e2e/local` spec.**
-- [ ] **Step 3:** Run `pnpm typecheck` and `pnpm test` for the touched packages (`contracts`, `plugin-sdk`, `plugins/trello`, `plugins/fake`, `core`, `api`, `web`) and report real results. Do not run `devbox run e2e-local`.
-- [ ] **Step 4:** Commit `test(web): mock e2e for the managed webhook dialog`.
+- [x] **Step 1:** Write the spec with literal titles starting `TC-<n.m>`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec vite build --mode mock`, then only this spec: `pnpm --filter @agentdesk/web exec playwright test e2e/mock/managed-webhook.spec.ts`. Expected: PASS. **Skip local e2e verification; run no `e2e/local` spec.**
+- [x] **Step 3:** Run `pnpm typecheck` and `pnpm test` for the touched packages (`contracts`, `plugin-sdk`, `plugins/trello`, `plugins/fake`, `core`, `api`, `web`) and report real results. Do not run `devbox run e2e-local`.
+- [x] **Step 4:** Commit `test(web): mock e2e for the managed webhook dialog`.
 
 ## Agent calls
 

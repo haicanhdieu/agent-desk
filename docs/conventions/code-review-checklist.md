@@ -92,6 +92,7 @@ What a reviewer checks on every PR, how to label review comments, and how author
 ## Naming
 
 - [ ] **Provider-agnostic:** no `github_*` or other provider names in tables, columns, routes, contracts, modules, or UI concepts; use generic terms (`connections`, `repo_path`, `ticket_ref`, `inbound_events`).
+- [ ] **Web names no provider:** no provider name, flow or wording in `apps/web`; provider texts come from manifest data and the web branches on data, never on a provider id ([ADR-0054](../adr/0054-managed-provider-webhooks.md)).
 - [ ] **Adapters hold the specifics:** provider details (HMAC header names, installation tokens, PR refs, ETag polling) live only in that provider's `BoardAdapter` or `CodeHostAdapter`.
 - [ ] **Domain vocabulary:** names match the specs (run, rule, skill, agent, project, connection, ticket); no new synonyms.
 - [ ] **Clear names:** units in names, booleans read as predicates, no abbreviations a newcomer must guess. See [typescript.md](typescript.md).

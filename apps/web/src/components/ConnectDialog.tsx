@@ -1,7 +1,15 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ConnectFieldDto, ConnectMethodDto, ProviderDto } from '@agentdesk/contracts';
 import { Banner, Button, Dialog, Field, Icon, RadioCard, TextInput } from '@/ds';
-import { setupFieldErrors, type SetupFile } from '@/features/connections/connect.form';
+import {
+  fieldLink,
+  connectFieldErrors,
+  requiredFieldErrors,
+  setupFieldErrors,
+  type FieldLink,
+  type SetupFile,
+} from '@/features/connections/connect.form';
+import { CopyValue } from './CopyValue';
 import styles from './ConnectDialog.module.css';
 
 /** What starts a redirect connect: the plugin, the method and the setup fields (a `secret-file` as its text). */
@@ -25,6 +33,12 @@ export interface ConnectDialogProps {
   /** A redirect method: the person goes to the provider, with the setup fields the method declares (none: `{}`). */
   onStart: (start: ConnectStart) => void;
   onClose: () => void;
+  /** The connection being reconnected has a webhook at the provider: a note says it stays. */
+  webhookConfigured?: boolean;
+  /** The field key the provider refused, so its message sits on that field. */
+  refusedField?: string;
+  /** Why the request failed as a whole: the provider refused, could not be reached, or something else. */
+  error?: 'refused' | 'unavailable' | 'other';
   /** Stories only: text typed already. Secret fields never take a starting value. */
   initialFields?: Record<string, string>;
   /** Stories only: the method the dialog opens on (and, for a method with fields, the step with its fields). */
@@ -65,6 +79,9 @@ function ConnectDialogBody({
   onSubmit,
   onStart,
   onClose,
+  webhookConfigured,
+  refusedField,
+  error,
   initialFields,
   initialMethod,
 }: Omit<ConnectDialogProps, 'open'>) {
@@ -98,7 +115,9 @@ function ConnectDialogBody({
 
   // A failed request clears what is secret; the text stays so it need not be typed again.
   const attemptKey =
-    formError === null && Object.keys(fieldErrors).length === 0 ? null : JSON.stringify([formError, fieldErrors]);
+    formError === null && error === undefined && Object.keys(fieldErrors).length === 0
+      ? null
+      : JSON.stringify([formError, fieldErrors, error, refusedField]);
   const [seenAttemptKey, setSeenAttemptKey] = useState<string | null>(null);
   if (attemptKey !== seenAttemptKey) {
     setSeenAttemptKey(attemptKey);
@@ -155,8 +174,48 @@ function ConnectDialogBody({
       });
       return;
     }
+    // A typed value that is not valid (a URL without its scheme) is named beside the empty required fields; an empty
+    // field shows the message its manifest declares, else the field's own.
+    const required = requiredFieldErrors(method, values);
+    const declared = method.kind === 'form' ? method.fields : [];
+    const own = connectFieldErrors(provider, { method: method.id, fields: values });
+    const missing: Record<string, string> = {};
+    for (const [key, message] of Object.entries(own)) {
+      if ((values[key] ?? '').trim() !== '' || key in required) missing[key] = message;
+    }
+    for (const [key, message] of Object.entries(required)) {
+      if (declared.find((f) => f.key === key)?.messages?.required !== undefined) missing[key] = message;
+    }
+    if (Object.keys(missing).length > 0) {
+      setLocalErrors(missing);
+      return;
+    }
     onSubmit(method.id, Object.fromEntries(fields.map((f) => [f.key, values[f.key] ?? ''])));
   };
+
+  const origin = method?.kind === 'form' ? method.origin : undefined;
+  const refused = method?.kind === 'form' ? method.messages?.refused : undefined;
+  const banner =
+    error === 'unavailable'
+      ? {
+          title: `Could not connect to ${provider.displayName}`,
+          body: `${provider.displayName} did not answer. Try again in a moment.`,
+        }
+      : error === 'refused'
+        ? (refused ?? {
+            title: `Could not connect to ${provider.displayName}`,
+            body: `${provider.displayName} refused the details. Check them and try again.`,
+          })
+        : formError
+          ? { title: `Could not connect to ${provider.displayName}`, body: 'Check the details and try again.' }
+          : null;
+  // A field the server (or the provider) refused shows the manifest's words for it, else the server's.
+  const serverError = (f: ConnectFieldDto): string | undefined =>
+    fieldErrors[f.key] !== undefined
+      ? (f.messages?.invalid ?? fieldErrors[f.key])
+      : refusedField === f.key
+        ? (f.messages?.invalid ?? `Check ${f.label}.`)
+        : undefined;
 
   const primary = step === 'choose' ? 'Continue' : redirect ? `Continue to ${provider.displayName}` : 'Connect';
   const busy = redirect ? `Continuing to ${provider.displayName}…` : 'Connecting…';
@@ -186,16 +245,23 @@ function ConnectDialogBody({
           submit();
         }}
       >
-        {formError && (
-          <Banner
-            tone="err"
-            icon={<Icon name="warning" size={16} />}
-            live="assertive"
-            title={`Could not connect to ${provider.displayName}`}
-          >
-            Check the details and try again.
-            {formError.requestId !== null && <span className={styles.request}> Request ID: {formError.requestId}</span>}
+        {banner && (
+          <Banner tone="err" icon={<Icon name="warning" size={16} />} live="assertive" title={banner.title}>
+            {banner.body}
+            {formError?.requestId != null && <span className={styles.request}> Request ID: {formError.requestId}</span>}
           </Banner>
+        )}
+        {webhookConfigured && (
+          <p className={styles.note}>
+            New credentials remove the webhook and set the board to Polling. Create it again with Configure webhook. If
+            the old credentials no longer work, delete the old webhook at {provider.displayName}.
+          </p>
+        )}
+        {step === 'fields' && origin && (
+          <div className={styles.origin}>
+            <CopyValue label={origin.label} value={origin.value ?? window.location.origin} />
+            <p className={styles.note}>{origin.help}</p>
+          </div>
         )}
         {step === 'choose' ? (
           <Field label="How should Agent Desk connect?" labelAs="span">
@@ -222,7 +288,7 @@ function ConnectDialogBody({
                 key={`${f.key}-${fileEpoch}`}
                 field={f}
                 file={files[f.key]}
-                error={localErrors[f.key] ?? fieldErrors[f.key]}
+                error={localErrors[f.key] ?? serverError(f)}
                 readOnly={saving}
                 onPick={(file) => void pickFile(f.key, file)}
               />
@@ -231,7 +297,8 @@ function ConnectDialogBody({
                 key={f.key}
                 field={f}
                 value={values[f.key] ?? ''}
-                error={localErrors[f.key] ?? fieldErrors[f.key]}
+                link={fieldLink(f, fields, values)}
+                error={localErrors[f.key] ?? serverError(f)}
                 readOnly={saving}
                 onChange={(v) => setField(f.key, v)}
               />
@@ -246,19 +313,42 @@ function ConnectDialogBody({
 function ConnectField({
   field,
   value,
+  link,
   error,
   readOnly,
   onChange,
 }: {
   field: ConnectFieldDto;
   value: string;
+  link: FieldLink | undefined;
   error: string | undefined;
   readOnly: boolean;
   onChange: (v: string) => void;
 }) {
   const secret = field.type === 'secret';
+  const help = [field.help, secret ? SECRET_HELP : undefined].filter((t) => t !== undefined).join(' ');
+  const hasHelp = help !== '' || link !== undefined;
   return (
-    <Field label={field.label} {...(secret && { help: SECRET_HELP })} {...(error !== undefined && { error })}>
+    <Field
+      label={field.label}
+      {...(hasHelp && {
+        help: (
+          <>
+            {help}
+            {link?.kind === 'link' && (
+              <>
+                {help !== '' && ' '}
+                <a className={styles.link} href={link.href} target="_blank" rel="noopener noreferrer">
+                  {link.label}
+                </a>
+              </>
+            )}
+            {link?.kind === 'hint' && `${help !== '' ? ' ' : ''}${link.text}`}
+          </>
+        ),
+      })}
+      {...(error !== undefined && { error })}
+    >
       {({ id, describedBy, invalid }) => (
         <TextInput
           id={id}
@@ -294,7 +384,11 @@ function ConnectFileField({
 }) {
   const nameId = useId();
   return (
-    <Field label={field.label} help={SECRET_HELP} {...(error !== undefined && { error })}>
+    <Field
+      label={field.label}
+      help={field.help !== undefined ? `${field.help} ${SECRET_HELP}` : SECRET_HELP}
+      {...(error !== undefined && { error })}
+    >
       {({ id, describedBy, invalid }) => (
         <>
           <input

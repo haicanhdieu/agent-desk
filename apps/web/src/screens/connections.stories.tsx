@@ -6,7 +6,7 @@ import { AppShell } from '@/components';
 import { ConnectDialog, type ConnectDialogProps } from '@/components/ConnectDialog';
 import { DisconnectDialog, type DisconnectDialogProps } from '@/components/DisconnectDialog';
 import { connectionShowcase, projectConnectionItems } from '@/mocks/dto/connections';
-import { providerFixtures } from '@/mocks/dto/providers';
+import { providerFixtures, trelloManaged } from '@/mocks/dto/providers';
 import { ProjectConnections, type ProjectConnectionsProps } from './ProjectConnections';
 import { ProviderReturn } from './ProviderReturn';
 import { ProjectShellFrame } from './projectShellFrame';
@@ -120,6 +120,35 @@ export const ProjectConnectionsError: Story = {
 export const ProjectConnectionsNeedsReconnect: Story = {
   name: 'Connections, one needs reconnect',
   render: () => page({ connections: [githubRepositoryOnly, jiraNeedsReconnect] }),
+};
+
+const trelloManagedNeedsReconnect: ProjectConnectionItemDto = {
+  ...connectionShowcase.trelloUnavailable,
+  provider: trelloManaged.id,
+  health: 'needs_reconnect',
+  usedBy: { code: false, board: true },
+};
+
+export const ProjectConnectionsManagedNeedsReconnect: Story = {
+  name: 'Connections, a managed provider needs reconnect',
+  render: () =>
+    page({ providers: [...plugins, trelloManaged], connections: [githubRepositoryOnly, trelloManagedNeedsReconnect] }),
+};
+
+export const ProjectConnectionsManagedProvider: Story = {
+  name: 'Connections, a managed provider connected',
+  render: () =>
+    page({
+      providers: [...plugins, trelloManaged],
+      connections: [
+        githubRepositoryOnly,
+        {
+          ...trelloManagedNeedsReconnect,
+          health: 'working',
+          webhook: { available: true, configured: false, configuredAt: null },
+        },
+      ],
+    }),
 };
 export const ProjectConnectionsUnavailable: Story = {
   name: 'Connections, plugin removed: Unavailable, not under Available plugins',

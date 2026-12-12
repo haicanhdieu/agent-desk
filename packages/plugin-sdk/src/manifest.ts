@@ -2,6 +2,11 @@ import { z } from 'zod';
 import { ProviderIdSchema } from './ids';
 import { IntakeModeSchema } from './values';
 
+const HttpsUrlSchema = z
+  .string()
+  .url()
+  .refine((u) => u.startsWith('https://'), 'must be https');
+
 export const ConnectFieldSchema = z
   .object({
     key: z.string().min(1),
@@ -13,6 +18,10 @@ export const ConnectFieldSchema = z
     /** Largest accepted file in bytes; `secret-file` only. */
     maxBytes: z.number().int().positive().optional(),
     optional: z.boolean().optional(),
+    /** Plain text saying where the value comes from, shown under the field. */
+    help: z.string().min(1).optional(),
+    /** A link to where the value is created; https only. The url may hold `{fieldKey}` of a text field. */
+    link: z.object({ label: z.string().min(1), url: HttpsUrlSchema }).optional(),
     /** A regular expression source the value must match. */
     pattern: z.string().refine(isRegExpSource, 'not a valid regular expression').optional(),
     messages: z
@@ -43,6 +52,14 @@ export const ConnectMethodSchema = z.discriminatedUnion('kind', [
     kind: z.literal('form'),
     fields: z.array(ConnectFieldSchema).min(1),
     actsAsPerson: z.literal(false),
+    /** The origin the provider must allow for this host; `help` says where to enter it. */
+    origin: z.object({ label: z.string().min(1), help: z.string().min(1) }).optional(),
+    messages: z
+      .object({
+        /** Shown when the provider refuses the submitted values. */
+        refused: z.object({ title: z.string().min(1), body: z.string().min(1) }).optional(),
+      })
+      .optional(),
   }),
 ]);
 export type ConnectMethod = z.infer<typeof ConnectMethodSchema>;
@@ -101,6 +118,23 @@ export const ProviderManifestSchema = z.object({
       values: z.array(z.strictObject({ label: z.string().min(1).max(80), value: z.string().min(1).max(500) })),
       steps: z.array(z.string().min(1).max(300)).optional(),
       usesSecret: z.boolean(),
+      /**
+       * Present when the host creates and removes the provider's webhook itself (the runtime then has `webhookAdmin`).
+       * `listensFor` says what the webhook reacts to; `messages` is text per failure reason, shown instead of the
+       * host's generic text.
+       */
+      managed: z
+        .strictObject({
+          listensFor: z.string().min(1),
+          // The reasons the host shows text for (the contracts' ManagedWebhookReason); any other key is refused.
+          messages: z
+            .partialRecord(
+              z.enum(['webhook_board_missing', 'webhook_secret_missing', 'webhook_unreachable', 'reauth']),
+              z.string().min(1),
+            )
+            .optional(),
+        })
+        .optional(),
     })
     .optional(),
 });

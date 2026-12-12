@@ -62,10 +62,12 @@ import {
   applyProjectSide,
   boardListOf,
   connectProjectForm,
+  createManagedWebhook,
   listProjectConnections,
   listProviders,
   noRepository,
   projectConnectionOf,
+  removeManagedWebhook,
   removeProjectConnection,
   repoListOf,
   replaceProjectCredential,
@@ -878,6 +880,20 @@ const impl: Impl = {
     const { user, orgId } = projectInScope(params.projectId);
     if (!canOnProject(user, 'connection:create', params.projectId)) throw forbiddenProblem();
     return saveWebhookConfiguration(orgId, projectRow(params.projectId), params.connectionId, body);
+  },
+  'projectConnections.webhookCreate': ({ params, body }) => {
+    const { user, orgId } = projectInScope(params.projectId);
+    if (!canOnProject(user, 'connection:create', params.projectId)) throw forbiddenProblem();
+    return createManagedWebhook(orgId, projectRow(params.projectId), body.connectionId);
+  },
+  'projectConnections.webhookRemove': ({ params }) => {
+    const { user, orgId } = projectInScope(params.projectId);
+    if (!canOnProject(user, 'connection:create', params.projectId)) throw forbiddenProblem();
+    const project = projectRow(params.projectId);
+    const row = mockDb.state.connections.find((c) => c.orgId === orgId && c.id === project.boardConnectionId);
+    if (!row) throw notFound('Connection');
+    removeManagedWebhook(orgId, project, row.id, params.webhookId);
+    return null;
   },
   'projectConnections.remove': ({ params }) => {
     const { orgId } = session();
@@ -1748,6 +1764,8 @@ const STATUS: Partial<Record<RouteKey, number>> = {
   'projectConnections.requestsCreate': 201,
   'projectConnections.userMappingsCreate': 201,
   'projectConnections.remove': 204,
+  'projectConnections.webhookCreate': 201,
+  'projectConnections.webhookRemove': 204,
   'projectConnections.userMappingsRemove': 204,
   'projects.create': 201,
   'projectEnv.createVar': 201,

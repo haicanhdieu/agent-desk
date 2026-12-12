@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, within } from 'storybook/test';
-import { providerFixtures } from '@/mocks/dto/providers';
+import { acmeBoard, providerFixtures, trelloManaged } from '@/mocks/dto/providers';
 import { ConnectDialog } from './ConnectDialog';
 
 const [github, , jira] = providerFixtures;
@@ -53,6 +53,63 @@ export const FieldErrors: Story = {
   },
 };
 export const Saving: Story = { args: { saving: true, initialFields: typed } };
+
+/** The Trello-shaped manager: allowed origin and field help, from the provider DTO. */
+export const OriginAndHelp: Story = { args: { provider: trelloManaged, initialMethod: 'api-key' } };
+/** No API key yet: the Create token link is absent and a hint says why. */
+export const LinkAbsentWithHint: Story = { args: { provider: trelloManaged, initialMethod: 'api-key' } };
+/** The key is typed: the Create token link shows, with the key in its address. */
+export const LinkAfterKey: Story = {
+  args: { provider: trelloManaged, initialMethod: 'api-key', initialFields: { key: 'a1b2c3d4e5f60718' } },
+};
+/** The provider named the field it refused: the message sits on that field. */
+export const RefusedField: Story = {
+  args: {
+    provider: trelloManaged,
+    initialMethod: 'api-key',
+    initialFields: { key: 'a1b2c3d4e5f60718' },
+    refusedField: 'token',
+    fieldErrors: {
+      token: 'Trello refused this token. Create it with Create token on Trello; the Secret is not the token.',
+    },
+  },
+};
+/** The provider refused and named no field: the provider's own title and body show in the banner. */
+export const RefusedBanner: Story = {
+  args: {
+    provider: trelloManaged,
+    initialMethod: 'api-key',
+    initialFields: { key: 'a1b2c3d4e5f60718' },
+    error: 'refused',
+    formError: { requestId: null },
+  },
+};
+/** The provider could not be reached. */
+export const Unreachable: Story = {
+  args: {
+    provider: trelloManaged,
+    initialMethod: 'api-key',
+    initialFields: { key: 'a1b2c3d4e5f60718' },
+    error: 'unavailable',
+    formError: { requestId: 'req_01JD7Q3M8V2K' },
+  },
+};
+/** Reconnecting a connection that has a webhook: a note says the webhook stays. */
+export const ReconnectNote: Story = {
+  args: { provider: trelloManaged, initialMethod: 'api-key', webhookConfigured: true },
+};
+export const ManagedSaving: Story = {
+  args: {
+    provider: trelloManaged,
+    initialMethod: 'api-key',
+    initialFields: { key: 'a1b2c3d4e5f60718' },
+    saving: true,
+  },
+};
+/** A made-up provider with no help, link or refusal text: nothing of Trello shows. */
+export const MadeUpWithoutHelp: Story = {
+  args: { provider: acmeBoard, initialMethod: 'api-key', error: 'other', formError: { requestId: null } },
+};
 export const FormError: Story = { args: { formError: { requestId: 'req_01JD7Q3M8V2K' }, initialFields: typed } };
 export const FormErrorWithoutRequestId: Story = { args: { formError: { requestId: null }, initialFields: typed } };
 

@@ -4,6 +4,7 @@ import {
   ConnectFormRequest,
   ConnectionDto,
   ConnectionRequestBody,
+  CreateWebhookRequestSchema,
   CredentialUpdateRequest,
   ProjectConnectFormRequest,
   ProjectConnectionItemDto,
@@ -198,5 +199,35 @@ describe('WebhookConfigurationDto', () => {
     expect(Object.keys(WebhookConfigurationDto.parse({ ...doc, secret: 'leak-leak-leak-leak' }))).not.toContain(
       'secret',
     );
+  });
+
+  describe('managed', () => {
+    const managed = {
+      board: { path: 'b1', name: 'Board' },
+      listensFor: 'Card changes',
+      webhooks: [{ id: 'w1', board: { path: 'b1', name: 'Board' }, current: true }],
+      secretSet: true,
+    };
+
+    it('parses a managed document, a null managed and none (manual flow unchanged)', () => {
+      expect(WebhookConfigurationDto.safeParse({ ...doc, managed }).success).toBe(true);
+      expect(WebhookConfigurationDto.safeParse({ ...doc, managed: { ...managed, board: null } }).success).toBe(true);
+      expect(WebhookConfigurationDto.safeParse({ ...doc, managed: null }).success).toBe(true);
+      expect(WebhookConfigurationDto.parse(doc).managed).toBeUndefined();
+    });
+
+    it('refuses a managed document missing a field', () => {
+      const { secretSet: _s, ...rest } = managed;
+      expect(WebhookConfigurationDto.safeParse({ ...doc, managed: rest }).success).toBe(false);
+    });
+  });
+});
+
+describe('CreateWebhookRequestSchema', () => {
+  it('needs a uuid connectionId', () => {
+    const parse = (v: unknown) => CreateWebhookRequestSchema.safeParse(v).success;
+    expect(parse({ connectionId: '00000000-0000-4000-8000-000000000002' })).toBe(true);
+    expect(parse({ connectionId: 'nope' })).toBe(false);
+    expect(parse({})).toBe(false);
   });
 });

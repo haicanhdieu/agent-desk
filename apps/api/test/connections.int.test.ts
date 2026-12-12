@@ -4,6 +4,8 @@ import { eq } from 'drizzle-orm';
 import { auditLog, connections, withOrg } from '@agentdesk/db';
 import { connectionSecretName, type PluginHost } from '@agentdesk/core';
 import type { ConnectionDto, ProjectConnectionItemDto, ProjectDto } from '@agentdesk/contracts';
+import { FakeStore, fakeDevControls } from '@agentdesk/plugin-fake/dev';
+import { ManagedWebhooksService } from '../src/connections/managed-webhooks.service';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { signState } from '../src/connections/install-state';
 import { ProjectSchedules } from '../src/projects/project-schedules';
@@ -17,11 +19,14 @@ import { freshStateDir, installCallbackPath } from './helpers/fixtures';
 
 let t: TestApp;
 let host: PluginHost;
+let stateDir: string;
 
 beforeAll(async () => {
+  stateDir = freshStateDir();
+  process.env.FAKE_STATE_DIR = stateDir;
   t = await createTestApp({
     env: {
-      FAKE_STATE_DIR: freshStateDir(),
+      FAKE_STATE_DIR: stateDir,
       PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,fake-board-board',
     },
     wideFakeRepos: true,
@@ -38,6 +43,7 @@ const BOARD_FIELDS = {
   site: 'https://fake-board.example.test',
   email: 'kim@example.test',
   apiKey: 'fake-secret-board1',
+  apiSecret: 'fake-secret-bsecret1',
 };
 
 const api = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, cookie: string, payload?: object) =>
@@ -157,6 +163,7 @@ describe('audit of the connection routes drops what a plugin names (BR-11, BR-37
         site: 'https://audit-site.example.test',
         email: 'audit-kim@example.test',
         apiKey: 'fake-secret-board1',
+        apiSecret: 'fake-secret-bsecret1',
       },
     });
     expect(made.statusCode, made.body).toBe(201);
@@ -167,6 +174,7 @@ describe('audit of the connection routes drops what a plugin names (BR-11, BR-37
         site: 'https://audit-site.example.test',
         email: 'audit-kim@example.test',
         apiKey: 'fake-secret-board2',
+        apiSecret: 'fake-secret-bsecret1',
       },
     });
     expect(put.statusCode, put.body).toBe(200);
@@ -975,5 +983,257 @@ describe('connections: permission (BR-24, BR-54, connection:create re-check on t
     const cb = await api('GET', `/api/connections/fake/callback?state=${encodeURIComponent(state)}&account=1`, dan);
     expect(cb.statusCode).toBe(403);
     expect(await rowsOf(c.orgId)).toEqual([]);
+  });
+});
+
+describe('managed webhooks on connect, disconnect and reconnect', () => {
+  const controls = () => fakeDevControls(new FakeStore(stateDir, () => new Date()));
+
+  /** A project with a fake-board connection (an account of its own, so a scripted failure stays with it) that owns the board `dev/demo`. */
+  async function managed(c: Cast, projectId = c.p1) {
+    const fields = { ...BOARD_FIELDS, email: `${c.slug}@example.test` };
+    const made = await api('POST', `${base(projectId)}/connections`, c.owner, {
+      provider: 'fake-board',
+      method: 'key',
+      fields,
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const id = (made.json() as ConnectionDto).id;
+    const saved = await api('PATCH', base(projectId), c.owner, { board: { connectionId: id, path: 'dev/demo' } });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const [row] = await sql<{ external_id: string }>(c.orgId, 'select external_id from connections where id = $1', [
+      id,
+    ]);
+    return { id, project: projectId, external: row?.external_id ?? '', fields };
+  }
+  const withHook = async (c: Cast, m: { id: string; project: string }) => {
+    const created = await api('POST', `${base(m.project)}/webhooks`, c.owner, { connectionId: m.id });
+    expect(created.statusCode, created.body).toBe(201);
+    const mode = await api('PATCH', base(m.project), c.owner, { triggerMode: 'webhook' });
+    expect(mode.statusCode, mode.body).toBe(200);
+  };
+  const modeOf = async (c: Cast, project = c.p1) =>
+    (await sql<{ m: string }>(c.orgId, 'select trigger_mode as m from projects where id = $1', [project]))[0]?.m;
+  const flagOf = async (c: Cast, id: string) =>
+    (
+      await sql<{ at: Date | null }>(c.orgId, 'select webhook_configured_at as at from connections where id = $1', [id])
+    )[0]?.at ?? null;
+  const reconnect = (c: Cast, id: string, fields: Record<string, string>, cookie = c.owner, project = c.p1) =>
+    api('PUT', `${base(project)}/connections/${id}/credential`, cookie, { method: 'key', fields });
+  const script = (c: Cast, external: string, op: 'list' | 'remove', failure: string) =>
+    api('POST', `/dev/fake/connections/${external}/managed-failure`, c.owner, { op, failure });
+
+  it('connect creates no webhook at the provider', async () => {
+    const c = await buildCast('cn-mw-connect');
+    const m = await managed(c);
+    expect(await controls().managedHooks(m.external)).toEqual([]);
+    expect(await flagOf(c, m.id)).toBeNull();
+  });
+
+  describe('disconnect', () => {
+    it('removes the webhook at the provider, then the connection', async () => {
+      const c = await buildCast('cn-mw-disc');
+      const m = await managed(c);
+      await withHook(c, m);
+      expect(await controls().managedHooks(m.external)).toHaveLength(1);
+      expect((await api('DELETE', `${base(c.p1)}/connections/${m.id}`, c.owner)).statusCode).toBe(204);
+      expect(await controls().managedHooks(m.external)).toEqual([]);
+      expect(await listOf(c.owner, c.p1)).toEqual([]);
+    });
+
+    it('still disconnects when the provider fails to list or remove', async () => {
+      for (const op of ['list', 'remove'] as const) {
+        const c = await buildCast(`cn-mw-disc-${op}`);
+        const m = await managed(c);
+        await withHook(c, m);
+        expect((await script(c, m.external, op, 'unavailable')).statusCode).toBeLessThan(300);
+        expect((await api('DELETE', `${base(c.p1)}/connections/${m.id}`, c.owner)).statusCode).toBe(204);
+        expect(await listOf(c.owner, c.p1)).toEqual([]);
+        expect(t.secrets.names().some((n) => n.includes(m.id))).toBe(false);
+      }
+    });
+
+    it('still disconnects, and re-syncs the schedules, when the secret read throws', async () => {
+      const c = await buildCast('cn-mw-disc-secret');
+      const m = await managed(c);
+      await withHook(c, m);
+      const name = connectionSecretName(c.orgId, m.id);
+      const realGet = t.secrets.get.bind(t.secrets);
+      const get = vi.spyOn(t.secrets, 'get').mockImplementation((n: string) => {
+        if (n === name) return Promise.reject(new Error('kubernetes api unavailable'));
+        return realGet(n);
+      });
+      try {
+        expect((await api('DELETE', `${base(c.p1)}/connections/${m.id}`, c.owner)).statusCode).toBe(204);
+      } finally {
+        get.mockRestore();
+      }
+      expect(await listOf(c.owner, c.p1)).toEqual([]);
+      expect(await modeOf(c)).toBe('polling');
+    });
+
+    it('removes nothing when a run in progress refuses it', async () => {
+      const c = await buildCast('cn-mw-disc-run');
+      const m = await managed(c);
+      await withHook(c, m);
+      const [agent] = await sql<{ id: string }>(c.orgId, 'select id from agents where project_id = $1', [c.p1]);
+      await sql(
+        c.orgId,
+        `insert into runs (org_id, project_id, agent_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, status, trigger_source)
+         values ($1, $2, $3, 'fix', 'fix', '1', 'issue', 'main', 'running', 'manual')`,
+        [c.orgId, c.p1, agent?.id],
+      );
+      expect((await api('DELETE', `${base(c.p1)}/connections/${m.id}`, c.owner)).statusCode).toBe(409);
+      expect(await controls().managedHooks(m.external)).toHaveLength(1);
+      expect((await listOf(c.owner, c.p1)).map((i) => i.id)).toEqual([m.id]);
+    });
+
+    it('a member and a viewer get 403, another project 404, another org 404, and nothing is removed', async () => {
+      const c = await buildCast('cn-mw-disc-acl');
+      const m = await managed(c);
+      await withHook(c, m);
+      const url = `${base(c.p1)}/connections/${m.id}`;
+      expect((await api('DELETE', url, c.member)).statusCode).toBe(403);
+      expect((await api('DELETE', url, c.viewer)).statusCode).toBe(403);
+      expect((await api('DELETE', `${base(c.p2)}/connections/${m.id}`, c.owner)).statusCode).toBe(404);
+      expect((await api('DELETE', `${base(c.p2)}/connections/${m.id}`, c.adminP1)).statusCode).toBe(404);
+      expect((await api('DELETE', url, c.stranger)).statusCode).toBe(404);
+      expect(await controls().managedHooks(m.external)).toHaveLength(1);
+    });
+  });
+
+  describe('reconnect', () => {
+    it('a new key removes the webhook with the old credential, clears the flag and returns to Polling', async () => {
+      const c = await buildCast('cn-mw-key');
+      const m = await managed(c);
+      await withHook(c, m);
+      expect(await modeOf(c)).toBe('webhook');
+      const res = await reconnect(c, m.id, { ...m.fields, apiKey: 'fake-secret-board2' });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await controls().managedHooks(m.external)).toEqual([]);
+      expect(await flagOf(c, m.id)).toBeNull();
+      expect(await modeOf(c)).toBe('polling');
+      expect(await t.secrets.get(connectionSecretName(c.orgId, m.id))).toEqual({ apiKey: 'fake-secret-board2' });
+    });
+
+    it('connecting the same account again with a new key removes the old webhook and clears the flag', async () => {
+      const c = await buildCast('cn-mw-connect-again');
+      const m = await managed(c);
+      await withHook(c, m);
+      expect(await modeOf(c)).toBe('webhook');
+      const again = await api('POST', `${base(c.p1)}/connections`, c.owner, {
+        provider: 'fake-board',
+        method: 'key',
+        fields: { ...m.fields, apiKey: 'fake-secret-board6' },
+      });
+      expect(again.statusCode, again.body).toBe(201);
+      expect((again.json() as ConnectionDto).id).toBe(m.id);
+      expect(await controls().managedHooks(m.external)).toEqual([]);
+      expect(await flagOf(c, m.id)).toBeNull();
+      expect(await modeOf(c)).toBe('polling');
+      expect(await t.secrets.get(connectionSecretName(c.orgId, m.id))).toEqual({ apiKey: 'fake-secret-board6' });
+    });
+
+    it('only a new secret keeps the webhook, the flag and the mode', async () => {
+      const c = await buildCast('cn-mw-secret');
+      const m = await managed(c);
+      await withHook(c, m);
+      const res = await reconnect(c, m.id, { ...m.fields, apiSecret: 'fake-secret-bsecret2' });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await controls().managedHooks(m.external)).toHaveLength(1);
+      expect(await flagOf(c, m.id)).not.toBeNull();
+      expect(await modeOf(c)).toBe('webhook');
+      expect(await host.webhookSecret(c.orgId, m.id)).toBe('fake-secret-bsecret2');
+    });
+
+    it('the same key and secret again keeps everything', async () => {
+      const c = await buildCast('cn-mw-same');
+      const m = await managed(c);
+      await withHook(c, m);
+      expect((await reconnect(c, m.id, m.fields)).statusCode).toBe(200);
+      expect(await controls().managedHooks(m.external)).toHaveLength(1);
+      expect(await flagOf(c, m.id)).not.toBeNull();
+      expect(await modeOf(c)).toBe('webhook');
+    });
+
+    it('the order is: accept the new values, remove with the old credential, save the new one', async () => {
+      const c = await buildCast('cn-mw-order');
+      const m = await managed(c);
+      await withHook(c, m);
+      const order: string[] = [];
+      const connect = host.registry.get('fake-board')?.runtime().connect;
+      if (!connect) throw new Error('fake-board is not installed');
+      const completeConnect = connect.completeConnect.bind(connect);
+      const accept = vi.spyOn(connect, 'completeConnect').mockImplementation((arg) => {
+        order.push('accept');
+        return completeConnect(arg);
+      });
+      const seen: unknown[] = [];
+      const real = ManagedWebhooksService.prototype.removeAll;
+      const removeAll = vi.spyOn(t.app.get(ManagedWebhooksService), 'removeAll').mockImplementation(function (
+        this: ManagedWebhooksService,
+        ...a
+      ) {
+        order.push('remove');
+        seen.push(a[2]);
+        return real.apply(this, a);
+      });
+      const realSave = host.saveCredential.bind(host);
+      const save = vi.spyOn(host, 'saveCredential');
+      save.mockImplementation(async (...a) => {
+        order.push('save');
+        return realSave(...a);
+      });
+      try {
+        expect((await reconnect(c, m.id, { ...m.fields, apiKey: 'fake-secret-board3' })).statusCode).toBe(200);
+      } finally {
+        accept.mockRestore();
+        removeAll.mockRestore();
+        save.mockRestore();
+      }
+      expect(order).toEqual(['accept', 'remove', 'save']);
+      expect(seen).toEqual([{ apiKey: m.fields.apiKey }]);
+    });
+
+    it('a refused value, or another account, removes nothing and keeps the credential', async () => {
+      const c = await buildCast('cn-mw-refused');
+      const m = await managed(c);
+      await withHook(c, m);
+      expect((await reconnect(c, m.id, { ...m.fields, apiKey: 'refuse-key' })).statusCode).toBe(400);
+      expect(
+        (await reconnect(c, m.id, { ...m.fields, email: 'someone-else@example.test', apiKey: 'fake-secret-x1' }))
+          .statusCode,
+      ).toBe(409);
+      expect(await controls().managedHooks(m.external)).toHaveLength(1);
+      expect(await flagOf(c, m.id)).not.toBeNull();
+      expect(await modeOf(c)).toBe('webhook');
+      expect(await t.secrets.get(connectionSecretName(c.orgId, m.id))).toEqual({ apiKey: m.fields.apiKey });
+    });
+
+    it('a removal the provider fails still reconnects, on Polling', async () => {
+      const c = await buildCast('cn-mw-rmfail');
+      const m = await managed(c);
+      await withHook(c, m);
+      expect((await script(c, m.external, 'list', 'unavailable')).statusCode).toBeLessThan(300);
+      const res = await reconnect(c, m.id, { ...m.fields, apiKey: 'fake-secret-board4' });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await flagOf(c, m.id)).toBeNull();
+      expect(await modeOf(c)).toBe('polling');
+      expect(await t.secrets.get(connectionSecretName(c.orgId, m.id))).toEqual({ apiKey: 'fake-secret-board4' });
+    });
+
+    it('a member and a viewer get 403, another project 404, another org 404, and nothing changes', async () => {
+      const c = await buildCast('cn-mw-acl');
+      const m = await managed(c);
+      await withHook(c, m);
+      const next = { ...m.fields, apiKey: 'fake-secret-board5' };
+      expect((await reconnect(c, m.id, next, c.member)).statusCode).toBe(403);
+      expect((await reconnect(c, m.id, next, c.viewer)).statusCode).toBe(403);
+      expect((await reconnect(c, m.id, next, c.adminP1, c.p2)).statusCode).toBe(404);
+      expect((await reconnect(c, m.id, next, c.owner, c.p2)).statusCode).toBe(404);
+      expect((await reconnect(c, m.id, next, c.stranger)).statusCode).toBe(404);
+      expect(await controls().managedHooks(m.external)).toHaveLength(1);
+      expect(await modeOf(c)).toBe('webhook');
+    });
   });
 });

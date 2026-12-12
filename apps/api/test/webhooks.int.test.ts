@@ -1,11 +1,13 @@
+import { createHmac } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
 import { and, eq } from 'drizzle-orm';
-import { runs, withOrg } from '@agentdesk/db';
-import { connectionWebhookSecretName, type SecretStore } from '@agentdesk/core';
+import { connections, projects, providerUserMappings, runs, withOrg } from '@agentdesk/db';
+import { connectionWebhookSecretName, type PluginHost, type SecretStore } from '@agentdesk/core';
 import { FAKE_SIGNATURE_HEADER, fakeSignature } from '@agentdesk/plugin-fake';
 import { FakeStore } from '@agentdesk/plugin-fake/dev';
 import { IntakeService } from '../src/intake/intake.service';
+import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { SECRET_STORE } from '../src/secrets/secret-store.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
@@ -20,6 +22,52 @@ let externalId: string;
 let admin: pg.Pool;
 let stateDir: string;
 let connectionId: string;
+
+/** What the Trello stand-in saw and holds: no test reaches the network. */
+const trello = {
+  calls: [] as { method: string; path: string }[],
+  hooks: [] as { id: string; callbackURL: string; idModel: string }[],
+  nextHook: 0,
+};
+const realFetch = globalThis.fetch;
+const TRELLO_BOARD = '5f1a2b3c4d5e6f7a8b9c0d1e';
+
+const jsonResponse = (data: unknown, status = 200): Response =>
+  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+
+/** Answers the few api.trello.com calls the plugin makes here; every other address goes to the real fetch. */
+async function trelloStandIn(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  const url = new URL(input instanceof Request ? input.url : input.toString());
+  if (url.hostname !== 'api.trello.com') return realFetch(input, init);
+  const method = init?.method ?? 'GET';
+  const path = url.pathname.replace(/^\/1/, '');
+  trello.calls.push({ method, path });
+  if (method === 'GET' && /^\/tokens\/[^/]+\/webhooks$/.test(path)) return jsonResponse(trello.hooks);
+  if (method === 'POST' && path === '/webhooks') {
+    const body = JSON.parse(String(init?.body)) as { callbackURL: string; idModel: string };
+    trello.nextHook += 1;
+    const id = trello.nextHook.toString(16).padStart(24, '0');
+    trello.hooks.push({ id, callbackURL: body.callbackURL, idModel: body.idModel });
+    return jsonResponse({ id });
+  }
+  const removed = /^\/webhooks\/([0-9a-f]{24})$/.exec(path);
+  if (method === 'DELETE' && removed) {
+    trello.hooks = trello.hooks.filter((h) => h.id !== removed[1]);
+    return jsonResponse({});
+  }
+  const card = /^\/boards\/[^/]+\/cards\/(\d+)$/.exec(path);
+  if (method === 'GET' && card) {
+    return jsonResponse({
+      id: '5f1a2b3c4d5e6f7a8b9c0d77',
+      idShort: Number(card[1]),
+      idBoard: TRELLO_BOARD,
+      name: 'Fix login',
+      shortUrl: 'https://trello.com/c/x1y2z3Q9',
+      labels: [],
+    });
+  }
+  return jsonResponse({ message: 'not stubbed' }, 404);
+}
 
 /** A project that owns the connection with its repository set on it: a project is created with no repository. */
 async function sidedProject(cookie: string, connection: string): Promise<{ projectId: string; repoPath: string }> {
@@ -80,8 +128,10 @@ beforeAll(async () => {
   stateDir = freshStateDir();
   // The plugin host reads its plugin config from process.env (not the test config), so the fake plugin needs the dir there too.
   process.env.FAKE_STATE_DIR = stateDir;
+  // The Trello plugin reads `fetch` when its runtime is made, so the stand-in is in place before the app boots.
+  vi.stubGlobal('fetch', trelloStandIn);
   t = await createTestApp({
-    env: { FAKE_STATE_DIR: stateDir, PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board' },
+    env: { FAKE_STATE_DIR: stateDir, PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,trello-board' },
     wideFakeRepos: true,
   });
   const u = new URL(t.pg.adminUrl);
@@ -109,6 +159,7 @@ beforeAll(async () => {
   await new FakeStore(stateDir).addTicket({ repoPath, number: 7, kind: 'issue', title: 'Broken', labels: [] });
 });
 afterAll(async () => {
+  vi.unstubAllGlobals();
   await admin.end();
   await t.close();
 });
@@ -1274,5 +1325,282 @@ describe('run owner by webhook', () => {
     expect(res.json()).toEqual({ outcome: 'ignored_owner_unlinked' });
     expect(await runsOn(c.p2, ref)).toHaveLength(1);
     expect(t.temporal.callsOfKind('start')).toHaveLength(0);
+  });
+});
+
+describe('Trello board on the intake route (managed webhook)', () => {
+  const MEMBER = '5e1a2b3c4d5e6f7a8b9c0001';
+  let n = 0;
+  let cardSeq = 40;
+  let secrets: SecretStore;
+  let aliceUserId: string;
+
+  interface TrelloProject {
+    projectId: string;
+    connectionId: string;
+    secret: string;
+  }
+
+  beforeAll(async () => {
+    secrets = t.app.get<SecretStore>(SECRET_STORE);
+    aliceUserId = await userIdOf(t, 'alice');
+  });
+
+  /** A project on its own Trello connection (credential and API secret stored), the board picked, on Polling, with the `/fix` rule. */
+  async function trelloProject(): Promise<TrelloProject> {
+    n += 1;
+    // A run checks out code, so the project keeps a code connection and repository; only its board is Trello.
+    const codeConnection = await installFake(t, alice);
+    const { projectId, repoPath: repo } = await makeProject(t, alice, codeConnection, { sides: false });
+    const repository = await t.app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${projectId}`,
+      headers: { cookie: alice },
+      payload: { repository: { connectionId: codeConnection, path: repo } },
+    });
+    if (repository.statusCode !== 200) throw new Error(`setting the repository failed: ${repository.body}`);
+    const secret = `trello-api-secret-${n}`;
+    const connection = await withOrg(t.db, orgId, async (tx) => {
+      const [conn] = await tx
+        .insert(connections)
+        .values({
+          orgId,
+          provider: 'trello',
+          capabilities: { code: false, board: true },
+          externalId: `${MEMBER.slice(0, -2)}${String(n).padStart(2, '0')}`,
+          accountName: 'jdoe',
+          config: { method: 'key' },
+          linkedByUserId: aliceUserId,
+          ownerProjectId: projectId,
+        })
+        .returning({ id: connections.id, externalId: connections.externalId });
+      if (!conn) throw new Error('connection insert returned no row');
+      await tx
+        .update(projects)
+        .set({ boardConnectionId: conn.id, boardPath: TRELLO_BOARD })
+        .where(eq(projects.id, projectId));
+      await tx.insert(providerUserMappings).values({
+        orgId,
+        connectionId: conn.id,
+        providerUserId: MEMBER,
+        label: 'jdoe',
+        userId: aliceUserId,
+        createdBy: aliceUserId,
+      });
+      return conn;
+    });
+    await t.app
+      .get<PluginHost>(PLUGIN_HOST)
+      .saveCredential(orgId, connection.id, { apiKey: `key-${n}`, token: `token-${n}` }, secret);
+    await t.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${projectId}/skills/fix`,
+      headers: { cookie: alice },
+      payload: { body: 'x', message: 'm' },
+    });
+    const rule = await t.app.inject({
+      method: 'POST',
+      url: `/api/projects/${projectId}/rules`,
+      headers: { cookie: alice },
+      payload: { command: 'fix', labelFilter: [], target: 'any', kind: 'skill', skillName: 'fix', enabled: true },
+    });
+    if (rule.statusCode !== 201) throw new Error(`rule create failed: ${rule.body}`);
+    return { projectId, connectionId: connection.id, secret };
+  }
+
+  /** The webhook the desk creates at Trello, then Webhook mode on the board: the way a person turns it on. */
+  async function turnWebhookOn(p: TrelloProject): Promise<void> {
+    const made = await t.app.inject({
+      method: 'POST',
+      url: `/api/projects/${p.projectId}/webhooks`,
+      headers: { cookie: alice },
+      payload: { connectionId: p.connectionId },
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const mode = await t.app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${p.projectId}`,
+      headers: { cookie: alice },
+      payload: { triggerMode: 'webhook' },
+    });
+    expect(mode.statusCode, mode.body).toBe(200);
+  }
+
+  const callbackOf = (connection: string): string =>
+    new URL(`/webhooks/trello/${orgId}/${connection}`, t.config.PUBLIC_ORIGIN).toString();
+
+  /** Trello's signature: HMAC-SHA1 over the body and the callback URL, keyed by the app secret, as base64. */
+  const trelloSign = (raw: string, callback: string, secret: string): string =>
+    createHmac('sha1', secret)
+      .update(raw + callback)
+      .digest('base64');
+
+  /** A `commentCard` delivery for the project's board; `signWith` and `callback` say what the signature is made from. */
+  function trelloDelivery(
+    p: TrelloProject,
+    over: { signWith?: string; callback?: string; header?: string | null; url?: string } = {},
+  ) {
+    cardSeq += 1;
+    const raw = JSON.stringify({
+      model: { id: TRELLO_BOARD },
+      action: {
+        id: `act-${cardSeq}-${Date.now()}`,
+        idMemberCreator: MEMBER,
+        type: 'commentCard',
+        date: new Date().toISOString(),
+        data: { text: '/fix now', card: { idShort: cardSeq }, board: { id: TRELLO_BOARD } },
+        memberCreator: { username: 'jdoe' },
+      },
+    });
+    const signature = trelloSign(raw, over.callback ?? callbackOf(p.connectionId), over.signWith ?? p.secret);
+    return {
+      raw,
+      cardNumber: cardSeq,
+      send: () =>
+        t.app.inject({
+          method: 'POST',
+          url: over.url ?? `/webhooks/trello/${orgId}/${p.connectionId}`,
+          headers: {
+            'content-type': 'application/json',
+            ...(over.header === null ? {} : { 'x-trello-webhook': over.header ?? signature }),
+          },
+          payload: raw,
+        }),
+    };
+  }
+
+  const runsOf = (projectId: string) =>
+    withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.projectId, projectId)));
+
+  it('BR-22: on a Webhook board a /command comment signed with the connection secret starts a run', async () => {
+    const p = await trelloProject();
+    await turnWebhookOn(p);
+    t.temporal.reset();
+    const d = trelloDelivery(p);
+    const res = await d.send();
+    expect(res.statusCode, res.body).toBe(202);
+    expect(res.json()).toEqual({ outcome: 'run_created' });
+    const [run] = await runsOf(p.projectId);
+    expect(run).toMatchObject({ ticketRef: String(d.cardNumber), command: 'fix', ownerUserId: aliceUserId });
+    expect(t.temporal.callsOfKind('start')).toHaveLength(1);
+  });
+
+  describe('BR-22: a delivery that is not signed with this connection secret starts nothing and writes nothing', () => {
+    let p: TrelloProject;
+    let other: TrelloProject;
+
+    beforeAll(async () => {
+      p = await trelloProject();
+      await turnWebhookOn(p);
+      other = await trelloProject();
+    });
+
+    const expectRefused = async (send: () => Promise<{ statusCode: number }>): Promise<void> => {
+      t.temporal.reset();
+      const before = await inboundCount();
+      expect((await send()).statusCode).toBe(401);
+      expect(await inboundCount()).toBe(before);
+      expect(await runsOf(p.projectId)).toHaveLength(0);
+      expect(t.temporal.callsOfKind('start')).toHaveLength(0);
+    };
+
+    it('a wrong signature answers 401', async () => {
+      await expectRefused(() => trelloDelivery(p, { signWith: 'not-the-secret' }).send());
+    });
+
+    it('a missing signature answers 401', async () => {
+      await expectRefused(() => trelloDelivery(p, { header: null }).send());
+    });
+
+    it("another project's secret answers 401", async () => {
+      await expectRefused(() => trelloDelivery(p, { signWith: other.secret }).send());
+    });
+
+    it("a signature made for another project's callback URL answers 401", async () => {
+      await expectRefused(() => trelloDelivery(p, { callback: callbackOf(other.connectionId) }).send());
+    });
+
+    it("another project's route with this project's secret answers 401", async () => {
+      await expectRefused(() => trelloDelivery(p, { url: `/webhooks/trello/${orgId}/${other.connectionId}` }).send());
+    });
+
+    it('a connection with no stored secret answers 401', async () => {
+      await secrets.delete(connectionWebhookSecretName(orgId, p.connectionId));
+      try {
+        await expectRefused(() => trelloDelivery(p).send());
+      } finally {
+        await secrets.put(connectionWebhookSecretName(orgId, p.connectionId), { secret: p.secret });
+      }
+    });
+
+    it('POST /webhooks/trello is refused: the deployment route has no secret to verify with', async () => {
+      await expectRefused(() => trelloDelivery(p, { url: '/webhooks/trello' }).send());
+    });
+  });
+
+  it('BR-25: a Polling board starts a run from a polled comment, with no webhook at Trello', async () => {
+    const p = await trelloProject();
+    t.temporal.reset();
+    const callsBefore = trello.calls.length;
+    const [conn] = await withOrg(t.db, orgId, (tx) =>
+      tx.select({ externalId: connections.externalId }).from(connections).where(eq(connections.id, p.connectionId)),
+    );
+    cardSeq += 1;
+    const result = await t.app.get(IntakeService).process(
+      {
+        provider: 'trello',
+        side: 'board',
+        deliveryId: `poll-act-${cardSeq}`,
+        commentId: `act-${cardSeq}`,
+        externalId: conn?.externalId ?? '',
+        path: TRELLO_BOARD,
+        ticketRef: String(cardSeq),
+        ticketKind: 'issue',
+        body: '/fix now',
+        author: 'jdoe',
+        authorId: MEMBER,
+        authorTrusted: true,
+        createdAt: new Date().toISOString(),
+      },
+      'poll',
+      orgId,
+      p.projectId,
+    );
+    expect(result.outcome).toBe('run_created');
+    const [run] = await runsOf(p.projectId);
+    expect(run).toMatchObject({ ticketRef: String(cardSeq), command: 'fix', triggerSource: 'polling' });
+    expect(t.temporal.callsOfKind('start')).toHaveLength(1);
+    expect(trello.hooks.filter((h) => h.callbackURL === callbackOf(p.connectionId))).toEqual([]);
+    expect(trello.calls.slice(callsBefore).filter((c) => c.method !== 'GET')).toEqual([]);
+    const row = await admin.query(
+      'select c.webhook_configured_at as at, p.trigger_mode as mode from connections c, projects p where c.id = $1 and p.id = $2',
+      [p.connectionId, p.projectId],
+    );
+    expect(row.rows[0]).toEqual({ at: null, mode: 'polling' });
+  });
+
+  it('T8: deleting the project makes no call to Trello, and a later delivery to the old URL is refused', async () => {
+    const p = await trelloProject();
+    await turnWebhookOn(p);
+    expect(trello.hooks.map((h) => h.callbackURL)).toContain(callbackOf(p.connectionId));
+    const hooksBefore = trello.hooks.length;
+    const callsBefore = trello.calls.length;
+    t.temporal.reset();
+
+    const gone = await t.app.inject({
+      method: 'DELETE',
+      url: `/api/projects/${p.projectId}`,
+      headers: { cookie: alice },
+    });
+    expect(gone.statusCode, gone.body).toBe(204);
+
+    expect(trello.calls.slice(callsBefore)).toEqual([]);
+    expect(trello.hooks).toHaveLength(hooksBefore);
+    const before = await inboundCount();
+    const late = await trelloDelivery(p).send();
+    expect([401, 404]).toContain(late.statusCode);
+    expect(await inboundCount()).toBe(before);
+    expect(t.temporal.callsOfKind('start')).toHaveLength(0);
+    expect(await runsOf(p.projectId)).toHaveLength(0);
   });
 });

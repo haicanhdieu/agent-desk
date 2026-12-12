@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { INVOICER_API, ORG, seedLists, setLegacyReconnect } from './mock';
+import { MANAGED_WEBHOOK_SCENARIO_KEY } from '../../src/mocks/msw/connections';
+import { INVOICER_API, ORG, seedLists, setLegacyReconnect, setProjectConnectionsScenario } from './mock';
 
 /*
  * BR-28 (mocked), on the project's Connections page: the connect form of every provider offers only token-based
@@ -136,4 +137,115 @@ test('a legacy GitHub connection (no saved method) is reconnected in place: the 
   expect(body.provider).toBe('github');
   expect(body.connectionId).toBeTruthy();
   await expect(page).toHaveURL(/^https:\/\/github\.invalid\/install/);
+});
+
+/*
+ * BR-5 (trello-connect-flow): an empty key, secret or token is a field error and nothing is saved. The spec states no
+ * text for the error (open question Q1), so the cases assert an error on the named field and that nothing is sent.
+ * The provider is the Trello-like fixture of the managed-webhook mock catalog (src/mocks/dto/providers.ts).
+ */
+async function withManagedProviders(page: Page): Promise<void> {
+  await page.addInitScript(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [MANAGED_WEBHOOK_SCENARIO_KEY, '{}'] as const,
+  );
+}
+
+/** Connect on the last card named Trello: the managed fixture comes after the plain one in the catalog. */
+async function openManagedConnect(page: Page): Promise<Locator> {
+  await setProjectConnectionsScenario(page, 'no-plugin');
+  await withManagedProviders(page);
+  await seedLists(page, { runs: { total: 3 } });
+  await page.goto(CONNECTIONS);
+  await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
+  const card = page
+    .getByRole('region', { name: 'Available plugins' })
+    .getByRole('listitem')
+    .filter({ has: page.getByText('Trello', { exact: true }) })
+    .last();
+  await card.getByRole('button', { name: 'Connect' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Connect Trello' });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+const CONNECT_FIELDS = ['API key', 'API secret', 'API token'] as const;
+
+/** Counts what would save a connection: a POST to the project's connections or connection requests. */
+function countConnectRequests(page: Page): () => number {
+  let sent = 0;
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && /\/(connections|connection-requests)(\/|$)/.test(new URL(r.url()).pathname)) sent += 1;
+  });
+  return () => sent;
+}
+
+async function expectFieldError(dialog: Locator, label: (typeof CONNECT_FIELDS)[number]): Promise<void> {
+  const field = dialog.getByLabel(label, { exact: true });
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await expect(field).toHaveAccessibleDescription(/\S/);
+}
+
+async function fillConnect(dialog: Locator, values: Partial<Record<(typeof CONNECT_FIELDS)[number], string>>) {
+  for (const label of CONNECT_FIELDS) {
+    const value = values[label];
+    if (value !== undefined) await dialog.getByLabel(label, { exact: true }).fill(value);
+  }
+}
+
+test.describe('BR-5: an empty value is a field error and nothing is saved', () => {
+  const full = { 'API key': 'key-abc', 'API secret': 'secret-xyz', 'API token': 'token-123' };
+
+  const emptyFieldCase = async (page: Page, empty: (typeof CONNECT_FIELDS)[number]) => {
+    const sent = countConnectRequests(page);
+    const dialog = await openManagedConnect(page);
+    await fillConnect(dialog, { ...full, [empty]: '' });
+    await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+
+    await expectFieldError(dialog, empty);
+    expect(sent()).toBe(0);
+    await expect(page.getByRole('listitem', { name: 'Trello connection' })).toHaveCount(0);
+  };
+
+  test('TC-5.1: an empty API key shows an error on it and sends nothing', async ({ page }) => {
+    await emptyFieldCase(page, 'API key');
+  });
+
+  test('TC-5.2: an empty API secret shows an error on it and sends nothing', async ({ page }) => {
+    await emptyFieldCase(page, 'API secret');
+  });
+
+  test('TC-5.3: an empty API token shows an error on it and sends nothing', async ({ page }) => {
+    await emptyFieldCase(page, 'API token');
+  });
+
+  test('TC-5.4: spaces only in API secret are an error on it (values are trimmed)', async ({ page }) => {
+    const sent = countConnectRequests(page);
+    const dialog = await openManagedConnect(page);
+    await fillConnect(dialog, { ...full, 'API secret': '    ' });
+    await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+
+    await expectFieldError(dialog, 'API secret');
+    expect(sent()).toBe(0);
+    await expect(page.getByRole('listitem', { name: 'Trello connection' })).toHaveCount(0);
+  });
+
+  test('TC-5.5: Reconnect with all fields empty shows an error on each and keeps the connection', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'managed-board');
+    await withManagedProviders(page);
+    const sent = countConnectRequests(page);
+    await seedLists(page, { runs: { total: 3 } });
+    await page.goto(CONNECTIONS);
+    const row = page.getByRole('region', { name: 'Connected' }).getByRole('listitem', { name: 'Trello connection' });
+    await row.getByRole('button', { name: 'Actions for Trello connection' }).click();
+    await page.getByRole('button', { name: 'Reconnect' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Connect Trello' });
+    await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+
+    for (const label of CONNECT_FIELDS) await expectFieldError(dialog, label);
+    expect(sent()).toBe(0);
+    await expect(row).toContainText('Working');
+  });
 });

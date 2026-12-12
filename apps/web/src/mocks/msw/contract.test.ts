@@ -87,7 +87,7 @@ import { runEventFixtures } from '../dto/events';
 import { ids } from '../dto/ids';
 import { ignoredFixtures, projectConnectionFixtures, projectFixtures, triggerSideFixtures } from '../dto/projects';
 import { webhookReasonCopy } from '../connection';
-import { resetWebhookMock, webhookMock } from './connections';
+import { applyManagedWebhookScenario, resetWebhookMock, webhookMock, type ManagedWebhookScenario } from './connections';
 import { ruleFixtures } from '../dto/rules';
 import { runFixtures, type MockRun } from '../dto/runs';
 import { usageRunFixtures } from '../dto/usageRuns';
@@ -943,6 +943,151 @@ describe('MSW handler semantics', () => {
         api.projectConnections.webhookConfigurationGet({ params: { projectId: P, connectionId: ids.connection.acme } }),
       );
       expect(err.status).toBe(404);
+    });
+  });
+
+  describe('managed webhook scenarios', () => {
+    const open = (scenario: ManagedWebhookScenario = {}) => {
+      applyManagedWebhookScenario(scenario);
+      scenarios.projectConnections('managed-board');
+      const row = mockDb.state.connections.find((c) => c.provider === 'trello-managed');
+      if (!row) throw new Error('managed connection missing');
+      return { projectId: P, connectionId: row.id };
+    };
+    const hooksOf = async (params: { projectId: string; connectionId: string }) =>
+      (await api.projectConnections.webhookConfigurationGet({ params })).managed?.webhooks ?? [];
+
+    it('adds the managed providers to the catalog only when a managed scenario is on', async () => {
+      expect((await api.providers.list()).map((p) => p.id)).not.toContain('example-board');
+      open();
+      const listed = (await api.providers.list()).map((p) => p.id);
+      expect(listed).toEqual(expect.arrayContaining(['trello-managed', 'example-board', 'acme-board']));
+    });
+
+    it('creates the webhook for the board, then removes it and falls back to polling', async () => {
+      const params = open();
+      expect(await hooksOf(params)).toEqual([]);
+      const created = await api.projectConnections.webhookCreate({
+        params: { projectId: P },
+        body: { connectionId: params.connectionId },
+      });
+      expect(created.configured).toBe(true);
+      const [hook] = created.managed?.webhooks ?? [];
+      expect(hook).toMatchObject({ current: true, board: { path: 'Roadmap' } });
+      await api.projectConnections.webhookRemove({ params: { projectId: P, webhookId: hook?.id ?? '' } });
+      expect(await hooksOf(params)).toEqual([]);
+      expect((await api.projectConnections.webhookConfigurationGet({ params })).configured).toBe(false);
+    });
+
+    it('a managed board starts on Polling, Webhook is not ready until the webhook exists, and Create makes it ready', async () => {
+      const params = open();
+      expect(await api.projects.connection({ params: { projectId: P } })).toMatchObject({
+        mode: 'polling',
+        webhookReady: { ready: false, reason: 'not_configured' },
+      });
+      await api.projectConnections.webhookCreate({
+        params: { projectId: P },
+        body: { connectionId: params.connectionId },
+      });
+      expect(await api.projects.connection({ params: { projectId: P } })).toMatchObject({
+        mode: 'polling',
+        webhookReady: { ready: true, reason: null },
+      });
+    });
+
+    it('a webhook deleted in Trello makes Webhook not ready and leaves a saved Webhook mode alone', async () => {
+      const params = open({ status: 'gone' });
+      scenarios.projectConnections('managed-board-webhook-mode');
+      await hooksOf(params);
+      expect(await hooksOf(params)).toEqual([]);
+      expect(await api.projects.connection({ params: { projectId: P } })).toMatchObject({
+        mode: 'webhook',
+        webhookReady: { ready: false, reason: 'not_configured' },
+      });
+    });
+
+    it('a remove answered not found on the current board keeps the saved mode and makes Webhook not ready', async () => {
+      const params = open({ status: 'active', remove: 'not-found' });
+      scenarios.projectConnections('managed-board-webhook-mode');
+      const [hook] = await hooksOf(params);
+      await rejection(api.projectConnections.webhookRemove({ params: { projectId: P, webhookId: hook?.id ?? '' } }));
+      expect(await api.projects.connection({ params: { projectId: P } })).toMatchObject({
+        mode: 'webhook',
+        webhookReady: { ready: false, reason: 'not_configured' },
+      });
+    });
+
+    it('reads an old-board row as not current, next to the active one', async () => {
+      const params = open({ status: 'active-and-old-board' });
+      const hooks = await hooksOf(params);
+      expect(hooks.map((h) => [h.board.path, h.current])).toEqual([
+        ['Roadmap', true],
+        ['Backlog', false],
+      ]);
+    });
+
+    it('fails the status read once, then answers', async () => {
+      const params = open({ status: 'read-fails' });
+      expect((await rejection(api.projectConnections.webhookConfigurationGet({ params }))).status).toBe(503);
+      expect(await hooksOf(params)).toEqual([]);
+    });
+
+    it.each([
+      ['key-refused', 409],
+      ['secret-missing', 422],
+      ['unreachable', 422],
+      ['no-answer', 503],
+    ] as const)('answers a create that ends %s with %i', async (create, status) => {
+      const params = open({ create });
+      const err = await rejection(
+        api.projectConnections.webhookCreate({ params: { projectId: P }, body: { connectionId: params.connectionId } }),
+      );
+      expect(err.status).toBe(status);
+    });
+
+    it('a create that finds one already there still ends with exactly one', async () => {
+      const params = open({ create: 'already-there', status: 'active' });
+      const made = await api.projectConnections.webhookCreate({
+        params: { projectId: P },
+        body: { connectionId: params.connectionId },
+      });
+      expect(made.managed?.webhooks).toHaveLength(1);
+    });
+
+    it('a failed remove answers once and the next succeeds; a gone one answers 404', async () => {
+      const params = open({ status: 'active', remove: 'fails' });
+      const [hook] = await hooksOf(params);
+      const call = () => api.projectConnections.webhookRemove({ params: { projectId: P, webhookId: hook?.id ?? '' } });
+      expect((await rejection(call())).status).toBe(503);
+      await expect(call()).resolves.toBeNull();
+      expect((await rejection(call())).status).toBe(404);
+    });
+
+    it('refuses a connect with the key, the token or no field, once each', async () => {
+      const body = { provider: 'trello-managed', method: 'api-key', fields: { key: 'k', secret: 's', token: 't' } };
+      const run = async (connect: ManagedWebhookScenario['connect']) => {
+        open({ connect });
+        return rejection(api.projectConnections.connect({ params: { projectId: P }, body }));
+      };
+      const key = await run('refuses-key');
+      expect([key.status, key.errors?.map((e) => e.pointer)]).toEqual([400, ['/fields/key']]);
+      const token = await run('refuses-token');
+      expect(token.errors?.map((e) => e.pointer)).toEqual(['/fields/token']);
+      const none = await run('refuses-no-field');
+      expect([none.status, none.errors]).toEqual([409, undefined]);
+      expect((await run('unavailable')).status).toBe(503);
+      open({ connect: 'refuses-key' });
+      await rejection(api.projectConnections.connect({ params: { projectId: P }, body }));
+      await expect(api.projectConnections.connect({ params: { projectId: P }, body })).resolves.toMatchObject({
+        provider: 'trello-managed',
+      });
+    });
+
+    it('reads a connection saved without its own key as needing a reconnect', async () => {
+      applyManagedWebhookScenario({});
+      scenarios.projectConnections('managed-board-needs-reconnect');
+      const listed = await api.projectConnections.list({ params: { projectId: P } });
+      expect(listed.map((c) => [c.provider, c.health])).toEqual([['trello-managed', 'needs_reconnect']]);
     });
   });
 

@@ -10,6 +10,7 @@ import {
   type ProviderUser,
   type RunnerTool,
   type Ticket,
+  type WebhookAdminPart,
 } from '../src/index';
 import { CONTRACT_VERSION } from '../src/version';
 import { recordedTransport, runContractChecks, type ContractFixtures, type ContractReport } from '../src/testkit/index';
@@ -46,6 +47,7 @@ interface Overrides {
   verifyWebhook?: (i: { rawBody: string; headers: Record<string, string> }) => Promise<'ok' | 'bad_signature'>;
   runnerTools?: RunnerTool[];
   directory?: DirectoryPart;
+  webhookAdmin?: WebhookAdminPart;
 }
 
 function stubPackage(o: Overrides = {}): ProviderPackage {
@@ -134,6 +136,7 @@ function stubPackage(o: Overrides = {}): ProviderPackage {
           ],
         },
         ...(o.directory ? { directory: o.directory } : {}),
+        ...(o.webhookAdmin ? { webhookAdmin: o.webhookAdmin } : {}),
       };
     },
   };
@@ -443,7 +446,72 @@ describe('webhookSetup', () => {
     expect(failed(report)).toContain('manifest parses');
   });
 
-  it('the SDK contract version is 2.2.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.2.0');
+  it('the SDK contract version is 2.3.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.3.0');
+  });
+
+  describe('managed webhook', () => {
+    const managed = { ...manifest, webhookSetup: { ...setup, managed: { listensFor: 'card comments' } } };
+    const admin = {
+      list: () => Promise.resolve([{ id: 'w1', path: 'b' }]),
+      create: () => Promise.resolve({ id: 'w2' }),
+      remove: () => Promise.resolve(),
+    };
+
+    it('a manifest with webhookSetup.managed parses with messages', async () => {
+      const withMessages = {
+        ...manifest,
+        webhookSetup: { ...setup, managed: { listensFor: 'card comments', messages: { webhook_unreachable: 'No' } } },
+      };
+      const report = await runContractChecks({
+        pkg: stubPackage({ manifest: withMessages, webhookAdmin: admin }),
+        deps,
+        fixtures,
+      });
+      expect(failed(report)).toEqual([]);
+    });
+
+    it('a managed message keyed by an unknown reason fails the manifest', async () => {
+      const unknown = {
+        ...manifest,
+        webhookSetup: { ...setup, managed: { listensFor: 'card comments', messages: { not_a_reason: 'No' } } },
+      };
+      const report = await runContractChecks({
+        pkg: stubPackage({ manifest: unknown as unknown as ProviderManifest, webhookAdmin: admin }),
+        deps,
+        fixtures,
+      });
+      expect(failed(report)).toContain('manifest parses');
+    });
+
+    it('a plugin that declares managed without webhookAdmin fails', async () => {
+      const report = await runContractChecks({ pkg: stubPackage({ manifest: managed }), deps, fixtures });
+      expect(failed(report)).toContain('managed webhook has webhookAdmin');
+    });
+
+    it('a plugin that declares managed with a partial webhookAdmin fails', async () => {
+      const partial = { list: admin.list } as unknown as WebhookAdminPart;
+      const report = await runContractChecks({
+        pkg: stubPackage({ manifest: managed, webhookAdmin: partial }),
+        deps,
+        fixtures,
+      });
+      expect(failed(report)).toContain('managed webhook has webhookAdmin');
+    });
+
+    it('a plugin with all three webhookAdmin methods passes', async () => {
+      const report = await runContractChecks({
+        pkg: stubPackage({ manifest: managed, webhookAdmin: admin }),
+        deps,
+        fixtures,
+      });
+      expect(failed(report)).toEqual([]);
+      expect(report.checks.map((c) => c.name)).toContain('managed webhook has webhookAdmin');
+    });
+
+    it('a manifest without managed does not record the check', async () => {
+      const report = await runContractChecks({ pkg: stubPackage(), deps, fixtures });
+      expect(report.checks.map((c) => c.name)).not.toContain('managed webhook has webhookAdmin');
+    });
   });
 });
