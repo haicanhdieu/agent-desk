@@ -136,6 +136,14 @@ async function startRedirectConnect(page: Page, provider: string, way: string): 
   const dialog = dialogOf(page, provider);
   await dialog.getByRole('radio', { name: way }).check();
   await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+  // The App method asks for its setup fields (the plugin manifest's App ID and private key) before it starts.
+  await dialog.getByLabel('App ID', { exact: true }).fill('1');
+  await dialog.getByLabel('Private key', { exact: true }).setInputFiles({
+    name: 'fake-app.pem',
+    mimeType: 'application/x-pem-file',
+    buffer: Buffer.from('fake-private-key'),
+  });
+  await dialog.getByRole('button', { name: `Continue to ${provider}`, exact: true }).click();
 }
 
 /** The `fake-board` dialog on its form: the declared fields filled as given (the secret is `apiKey`). */
@@ -225,12 +233,12 @@ test('TC-2.4: details the provider refuses show the banner, keep the fields and 
   await card(page, 'Fake Board').getByRole('button', { name: 'Connect', exact: true }).click();
   const dialog = dialogOf(page, 'Fake Board');
   const email = `tc24-${tag}@board.test`;
-  // The fake provider refuses an API key of `refuse`.
-  await fillBoardForm(dialog, { site: BOARD_SITE, email, apiKey: 'refuse', apiSecret: 'secret' });
+  // The fake provider refuses an API key of `refuse-unknown` without naming a value (`refuse` is "no answer").
+  await fillBoardForm(dialog, { site: BOARD_SITE, email, apiKey: 'refuse-unknown', apiSecret: 'secret' });
   await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
 
   await expect(dialog.getByText('Could not connect to Fake Board')).toBeVisible();
-  await expect(dialog.getByText('Check the details and try again.')).toBeVisible();
+  await expect(dialog.getByText('Fake Board refused the details. Check them and try again.')).toBeVisible();
   await expect(dialog).toContainText(/Request ID: \S+/);
   await expect(dialog.getByLabel('Site', { exact: true })).toHaveValue(BOARD_SITE);
   await expect(dialog.getByLabel('Email', { exact: true })).toHaveValue(email);

@@ -979,6 +979,44 @@ describe('MSW handler semantics', () => {
       expect((await api.projectConnections.webhookConfigurationGet({ params })).configured).toBe(false);
     });
 
+    it('a managed board starts on Polling, Webhook is not ready until the webhook exists, and Create makes it ready', async () => {
+      const params = open();
+      expect(await api.projects.connection({ params: { projectId: P } })).toMatchObject({
+        mode: 'polling',
+        webhookReady: { ready: false, reason: 'not_configured' },
+      });
+      await api.projectConnections.webhookCreate({
+        params: { projectId: P },
+        body: { connectionId: params.connectionId },
+      });
+      expect(await api.projects.connection({ params: { projectId: P } })).toMatchObject({
+        mode: 'polling',
+        webhookReady: { ready: true, reason: null },
+      });
+    });
+
+    it('a webhook deleted in Trello makes Webhook not ready and leaves a saved Webhook mode alone', async () => {
+      const params = open({ status: 'gone' });
+      scenarios.projectConnections('managed-board-webhook-mode');
+      await hooksOf(params);
+      expect(await hooksOf(params)).toEqual([]);
+      expect(await api.projects.connection({ params: { projectId: P } })).toMatchObject({
+        mode: 'webhook',
+        webhookReady: { ready: false, reason: 'not_configured' },
+      });
+    });
+
+    it('a remove answered not found on the current board keeps the saved mode and makes Webhook not ready', async () => {
+      const params = open({ status: 'active', remove: 'not-found' });
+      scenarios.projectConnections('managed-board-webhook-mode');
+      const [hook] = await hooksOf(params);
+      await rejection(api.projectConnections.webhookRemove({ params: { projectId: P, webhookId: hook?.id ?? '' } }));
+      expect(await api.projects.connection({ params: { projectId: P } })).toMatchObject({
+        mode: 'webhook',
+        webhookReady: { ready: false, reason: 'not_configured' },
+      });
+    });
+
     it('reads an old-board row as not current, next to the active one', async () => {
       const params = open({ status: 'active-and-old-board' });
       const hooks = await hooksOf(params);

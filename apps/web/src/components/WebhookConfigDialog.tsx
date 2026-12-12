@@ -156,6 +156,12 @@ function ManagedWebhookBody({
     return messages?.[reason] ?? m.reasons[reason];
   };
   const noBoard = managed.board === null;
+  // A failed remove leaves the webhook Active: drop the confirmation so its actions (Remove from, Close) come back.
+  const [seenRemoveError, setSeenRemoveError] = useState(false);
+  if (Boolean(removeError) !== seenRemoveError) {
+    setSeenRemoveError(Boolean(removeError));
+    if (removeError) setConfirmId(null);
+  }
 
   return (
     <Dialog

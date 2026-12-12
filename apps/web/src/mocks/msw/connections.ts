@@ -212,6 +212,10 @@ export function removeManagedWebhook(
   managedWebhookMock.hooks = managedWebhookMock.hooks.filter((h) => h.id !== webhookId);
   if (remove === 'not-found' || hook === undefined) {
     managedWebhookMock.scenario = { ...managedWebhookMock.scenario, remove: 'ok' };
+    // Gone at the provider: Webhook is no longer ready, but the saved mode stays (the warning offers Switch to polling).
+    if (hook === undefined || hook.board.path === project.boardPath) {
+      row.webhook = { ...row.webhook, configured: false, configuredAt: null };
+    }
     throw notFound('Webhook');
   }
   if (hook.board.path === project.boardPath) {
@@ -274,7 +278,14 @@ export function webhookConfigurationOf(
   const setup = webhookSetupOf(row);
   if (!isManaged(row)) return setup;
   const managed = managedPartOf(row, project);
-  return { ...setup, configured: managed.webhooks.some((h) => h.current), managed };
+  const configured = managed.webhooks.some((h) => h.current);
+  // What the provider reports is the truth: Webhook is selectable only while the current board's webhook exists.
+  row.webhook = {
+    ...row.webhook,
+    configured,
+    configuredAt: configured ? (row.webhook.configuredAt ?? new Date().toISOString()) : null,
+  };
+  return { ...setup, configured, managed };
 }
 
 /** `PUT .../webhook-configuration`: the secret is dropped, the connection reads configured. */
@@ -897,7 +908,9 @@ export function applyProjectConnectionsScenario(
     // scenario a spec stored under MANAGED_WEBHOOK_SCENARIO_KEY (defaults: no webhook, everything accepted).
     const stored = managedWebhookMock.enabled ? managedWebhookMock.scenario : parseManagedWebhookScenario(null);
     applyManagedWebhookScenario(stored);
-    if (name === 'managed-board-webhook-mode') Object.assign(project, { triggerMode: 'webhook' });
+    // Webhook is ready only while the provider has the board's webhook; the board starts on Polling unless named.
+    webhookMock.notConfigured = true;
+    Object.assign(project, { triggerMode: name === 'managed-board-webhook-mode' ? 'webhook' : 'polling' });
     if (stored.status === 'active' || stored.status === 'active-and-old-board' || stored.status === 'gone') {
       const row = rows[0];
       if (row) row.webhook = { ...row.webhook, configured: true, configuredAt: new Date().toISOString() };

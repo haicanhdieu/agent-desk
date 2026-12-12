@@ -506,6 +506,19 @@ describe('managed webhook on the Connections page', () => {
     expect(screen.queryByText(/^Webhook removed/)).not.toBeInTheDocument();
   });
 
+  it('with no board the link goes to the Repository and board tab, not the Agents tab', async () => {
+    const { user } = await open('owner', PATH, () => {
+      applyManagedWebhookScenario({});
+      scenarios.projectConnections('managed-board-no-board', P);
+    });
+    await heading();
+    await user.click(await screen.findByRole('button', { name: 'Actions for Trello connection' }));
+    await user.click(await screen.findByRole('button', { name: 'Configure webhook' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Configure webhook' });
+    const link = await within(dialog).findByRole('link', { name: /Repository and board/ });
+    expect(link.getAttribute('href')).toMatch(/\/desk\/agent\?tab=github$/);
+  });
+
   it('a failed create shows the reason the provider gave and stays Not created', async () => {
     const { user, dialog } = await openDialog({ create: 'unreachable' });
     await user.click(await within(dialog).findByRole('button', { name: 'Create webhook' }));

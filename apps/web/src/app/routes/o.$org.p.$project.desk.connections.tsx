@@ -1,7 +1,7 @@
 import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
 import { ProviderId } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Outlet, useChildMatches, useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
@@ -82,6 +82,13 @@ function ConnectionsRoute() {
   // Configure webhook: the connection whose dialog is open. Its values are read only while it is.
   const [configuring, setConfiguring] = useState<ProjectConnectionItemDto | null>(null);
   const webhookConfig = useWebhookConfiguration(org, projectId, configuring?.id ?? null);
+  const queryClient = useQueryClient();
+  // What the provider reports now decides whether Webhook is ready: Repository and board must not show an older answer.
+  const readAt = webhookConfig.dataUpdatedAt;
+  useEffect(() => {
+    if (readAt > 0)
+      void queryClient.invalidateQueries({ queryKey: projectsQueries.connection(org, projectId).queryKey });
+  }, [readAt, queryClient, org, projectId]);
   const saveWebhook = useSaveWebhookConfiguration(org, projectId);
   const createWebhook = useCreateWebhook(org, projectId);
   const removeWebhook = useRemoveWebhook(org, projectId);
@@ -372,7 +379,7 @@ function ConnectionsRoute() {
               alreadyDeleted,
               removeError: removeWebhook.isError && !alreadyDeleted,
               ...(createWebhook.isError && { createError: createWebhookFailureOf(createWebhook.error) }),
-              boardHref: projectPaths(org, projectId).agent,
+              boardHref: `${projectPaths(org, projectId).agent}?tab=github`,
               ...(managedSetup.messages !== undefined && { messages: managedSetup.messages }),
             })}
           />

@@ -368,6 +368,17 @@ describe('WebhookConfigDialog managed body', () => {
     expect(screen.getByText('Active on Example Board Provider')).toBeInTheDocument();
   });
 
+  it('BR-29, BR-9: after a failed confirmed remove the Active actions (Remove from, Close) are back', async () => {
+    const config = managed({ webhooks: [ACTIVE] });
+    const { rerender } = render(<WebhookConfigDialog {...mprops({ config })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove from Example Board Provider' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    rerender(<WebhookConfigDialog {...mprops({ config, removeError: true })} />);
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove from Example Board Provider' }));
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument();
+  });
+
   it('BR-35: an already deleted webhook shows the notice, Not created and no error', () => {
     render(<WebhookConfigDialog {...mprops({ alreadyDeleted: true })} />);
     expect(screen.getByRole('status')).toHaveTextContent('This webhook was already deleted in Example Board Provider');
