@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   AMPLE_LIMITS,
   asPlatformAdmin,
+  configureFakeWebhook,
   createOrg,
   inviteAndSignIn,
   mapProviderUser,
@@ -215,6 +216,10 @@ export async function createFakeProject(
     await ok(await who.api.post('/api/projects', { data: create, ...extra }), 201, `create project ${repoPath}`),
   );
   const connectionId = await installFake(who, made.id, headers);
+  // A side can be saved as Webhook only once the connection's webhook is configured (BR-11).
+  if (create.triggerMode === 'webhook' || create.codeTriggerMode === 'webhook') {
+    await configureFakeWebhook(who.api, made.id, { id: connectionId }, headers);
+  }
   const side = { connectionId, path: repoPath };
   return ProjectDto.parse(
     await ok(

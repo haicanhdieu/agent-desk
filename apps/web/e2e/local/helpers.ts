@@ -43,6 +43,7 @@ import {
   RunDto,
   RunLogResponse,
   RunTranscriptResponse,
+  WebhookConfigurationDto,
   pageOf,
   type RunTranscriptEntryDto,
 } from '@agentdesk/contracts';
@@ -1363,17 +1364,97 @@ export async function createProjectWith(
     /** A `fake-board` connection for the board at `path` (one of the `dev/demo*` paths); its form fields default to made-up values. */
     board?: { path: string; fields?: Partial<Record<'site' | 'email' | 'apiKey', string>> };
   },
-): Promise<{ projectId: string; code: ConnectionDto; board: ConnectionDto }> {
+): Promise<{ projectId: string; code: ConnectionDto; board: ConnectionDto; boardHookId: string | null }> {
   // No default mode: a side left out is Polling (the API default). A webhook delivery needs its side saved Webhook here.
-  const { projectId } = await createBareProject(page, opts);
+  // A `fake-board` board cannot be saved as Webhook before its managed webhook exists (BR-11: the API answers
+  // webhook_not_configured), so that side is created on Polling, gets its hook, then moves to Webhook.
+  const hookFirst = opts.board !== undefined && opts.triggerMode === 'webhook';
+  const { triggerMode: wantedBoardMode, ...rest } = opts;
+  const { projectId } = await createBareProject(page, hookFirst ? rest : opts);
   const code = await connectFake(page, projectId, opts.connect?.method ?? 'app', opts.connect?.account ?? 1);
   // The connection that serves the board: the `fake-board` one when asked for, else the `fake` one serves both.
   const board = opts.board ? await connectFakeBoard(page, projectId, opts.board.fields) : code;
+  // A `fake` connection takes Webhook once its webhook is configured; do it when a side it serves is saved as Webhook.
+  if (opts.codeTriggerMode === 'webhook' || (!opts.board && opts.triggerMode === 'webhook')) {
+    await configureFakeWebhook(page.request, projectId, code);
+  }
   await setProjectSides(page, projectId, {
     repository: { connection: code, path: opts.repo },
     board: { connection: board, path: opts.board?.path ?? opts.repo },
   });
-  return { projectId, code, board };
+  let boardHookId: string | null = null;
+  if (hookFirst) {
+    boardHookId = await createManagedWebhook(page, projectId, board);
+    await ok(
+      await page.request.patch(`/api/projects/${projectId}`, { data: { triggerMode: wantedBoardMode } }),
+      200,
+      'set the board to Webhook',
+    );
+  }
+  return { projectId, code, board, boardHookId };
+}
+
+/**
+ * Configures the webhook of a project's `fake` connection (`PUT .../webhook-configuration` with a secret). A side can be
+ * saved as Webhook only on a connection whose webhook is configured (BR-11: the API answers webhook_not_configured).
+ */
+export async function configureFakeWebhook(
+  api: APIRequestContext,
+  projectId: string,
+  connection: { id: string },
+  headers?: Record<string, string>,
+): Promise<void> {
+  await ok(
+    await api.put(`/api/projects/${projectId}/connections/${connection.id}/webhook-configuration`, {
+      data: { secret: `e2e-webhook-secret-${randomBytes(8).toString('hex')}` },
+      ...(headers ? { headers } : {}),
+    }),
+    200,
+    'configure the webhook of the connection',
+  );
+}
+
+/** Creates the managed webhook of a project's board connection through the API (`POST /api/projects/:id/webhooks`); returns its id. */
+export async function createManagedWebhook(
+  page: Pick<Page, 'request'>,
+  projectId: string,
+  connection: { id: string },
+): Promise<string> {
+  const res = await page.request.post(`/api/projects/${projectId}/webhooks`, { data: { connectionId: connection.id } });
+  const dto = WebhookConfigurationDto.parse(await ok(res, 201, 'create the managed webhook'));
+  const id = dto.managed?.webhooks[0]?.id;
+  expect(id, 'the managed webhook was created').toBeTruthy();
+  return id ?? '';
+}
+
+/** Opens a connection's webhook settings through the API (`GET .../webhook-configuration`): the read finds a hook gone at the provider and corrects the flag. */
+export async function readWebhookConfiguration(
+  page: Pick<Page, 'request'>,
+  projectId: string,
+  connection: { id: string },
+): Promise<WebhookConfigurationDto> {
+  return WebhookConfigurationDto.parse(
+    await ok(
+      await page.request.get(`/api/projects/${projectId}/connections/${connection.id}/webhook-configuration`),
+      200,
+      'read the webhook configuration',
+    ),
+  );
+}
+
+/** Deletes a managed webhook at the fake provider, as if someone removed it there (the stack's dev route, exactly 204). */
+export async function deleteFakeManagedHook(
+  page: Pick<Page, 'request'>,
+  externalId: string,
+  hookId: string,
+): Promise<void> {
+  await ok(
+    await page.request.delete(
+      `/dev/fake/connections/${encodeURIComponent(externalId)}/managed-hooks/${encodeURIComponent(hookId)}`,
+    ),
+    204,
+    'delete the managed webhook at the fake provider',
+  );
 }
 
 /** The settings a project is created with: its name and the trigger modes of its two sections. */

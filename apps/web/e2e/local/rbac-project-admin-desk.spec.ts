@@ -7,6 +7,7 @@ import {
   FAKE_BOARD_SITE,
   createBareProject,
   createProjectWith,
+  deleteFakeManagedHook,
   deskAgentUrl,
   fakeBoardExternalId,
   grant,
@@ -15,7 +16,7 @@ import {
   openAgentPane,
   providerNameOf,
   readAgent,
-  scriptWebhookOutcome,
+  readWebhookConfiguration,
   setProjectSides,
   waitForSideRegistration,
 } from './helpers';
@@ -321,8 +322,8 @@ test('TC-12.3 a member opens the Desk agent tab of P1 and it is not reachable', 
 test('TC-12.4 a member sees the no-webhook warning on the Projects list and no Switch to polling link', async () => {
   const { o, b, pa, orgId, slug } = cast;
   const email = `rbac-board-${randomBytes(3).toString('hex')}@board.test`;
-  // Given: a project whose board is saved as Webhook and whose hook was found failed by a reconnect re-check.
-  const { projectId, board } = await createProjectWith(o.page, {
+  // Given: a project whose board is saved as Webhook and whose hook was deleted at the provider.
+  const { projectId, board, boardHookId } = await createProjectWith(o.page, {
     repo: REPO_NEW,
     board: {
       path: 'dev/demo-2',
@@ -331,19 +332,17 @@ test('TC-12.4 a member sees the no-webhook warning on the Projects list and no S
     triggerMode: 'webhook',
   });
   await waitForSideRegistration(o.page, projectId, 'board', 'registered');
-  await scriptWebhookOutcome(o.page, fakeBoardExternalId(FAKE_BOARD_SITE, email), 'skipped:no_permission');
-  const apiKey = `fake-secret-${randomBytes(6).toString('hex')}`;
-  const reconnected = await o.api.put(`/api/projects/${projectId}/connections/${board.id}/credential`, {
-    data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email, apiKey, apiSecret: 'secret' } },
-  });
-  expect([200, 201], await reconnected.text()).toContain(reconnected.status());
+  // The hook is gone at the provider while the board stays on Webhook (BR-13); the next open of the webhook settings finds it.
+  if (boardHookId) await deleteFakeManagedHook(o.page, fakeBoardExternalId(FAKE_BOARD_SITE, email), boardHookId);
+  await readWebhookConfiguration(o.page, projectId, board);
   await waitForSideRegistration(o.page, projectId, 'board', 'skipped');
   await grant(pa, orgId, b.userId, 'member', { type: 'project', projectId });
   const project = ProjectDto.parse(await ok(await o.api.get(`/api/projects/${projectId}`), 200, 'project'));
   const providerName = await providerNameOf(o.page, 'fake-board');
 
   await b.page.goto(`/o/${slug}/projects`);
-  const row = b.page.getByRole('row').filter({ hasText: project.name });
+  // Projects of this org share the name `New project`: the row is found by its link.
+  const row = b.page.getByRole('row').filter({ has: b.page.locator(`a[href$="/p/${project.id}/runs"]`) });
   await expect(row).toContainText(new RegExp(`Board: no webhook on ${providerName}`, 'i'));
   await expect(row.getByRole('link', { name: /Switch to polling/ })).toHaveCount(0);
   await expect(row.getByRole('button', { name: /Switch to polling/ })).toHaveCount(0);
