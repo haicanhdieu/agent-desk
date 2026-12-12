@@ -1,24 +1,89 @@
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import type { PluginDeps, WebhookPart } from '@agentdesk/plugin-sdk';
+import type { ConnectionContext, PluginDeps, WebhookAdminPart, WebhookPart } from '@agentdesk/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 import { trelloProvider } from '../src/index';
 
 const API_SECRET = 'app-secret-for-tests';
 const CALLBACK = 'https://desk.test/api/webhooks/trello/c1';
+const BOARD = '5f1a2b3c4d5e6f7a8b9c0d1e';
+const TOKEN = `ATTA${'a'.repeat(64)}`;
+const API_KEY = 'k'.repeat(32);
 const rawBody = readFileSync(new URL('./fixtures/action.commentCard.json', import.meta.url), 'utf8');
+const listFixture: unknown = JSON.parse(
+  readFileSync(new URL('./fixtures/webhooks.list.json', import.meta.url), 'utf8'),
+);
+const createdFixture: object = JSON.parse(
+  readFileSync(new URL('./fixtures/webhook.created.json', import.meta.url), 'utf8'),
+) as object;
 
-function webhookOf(config: Record<string, unknown> = { TRELLO_API_SECRET: API_SECRET }): WebhookPart {
-  const deps: PluginDeps = {
-    config,
-    fetch: () => Promise.reject(new Error('no network in tests')),
+const ctx: ConnectionContext = {
+  connectionId: 'c1',
+  externalId: '5e1a2b3c4d5e6f7a8b9c0001',
+  config: {},
+  credential: { apiKey: API_KEY, token: TOKEN },
+};
+
+function depsOf(fetchImpl: typeof fetch): PluginDeps {
+  return {
+    config: {},
+    fetch: fetchImpl,
     now: () => new Date('2026-11-12T10:00:00Z'),
     publicOrigin: 'https://desk.test',
     log: { warn: () => undefined },
   };
-  const part = trelloProvider.create(deps).webhook;
+}
+
+const noNetwork: typeof fetch = () => Promise.reject(new Error('no network in tests'));
+
+function webhookOf(): WebhookPart {
+  const part = trelloProvider.create(depsOf(noNetwork)).webhook;
   if (!part) throw new Error('trello has no webhook part');
   return part;
+}
+
+interface Call {
+  method: string;
+  url: string;
+  body?: unknown;
+}
+
+interface Hook {
+  id: string;
+  callbackURL: string;
+  idModel: string;
+}
+
+/** A tiny stateful Trello: webhooks live in memory, every call is recorded. */
+function adminOf(opts: { postStatus?: number; listStatus?: number; deleteStatus?: number } = {}): {
+  admin: WebhookAdminPart;
+  calls: Call[];
+  hooks: Hook[];
+} {
+  const calls: Call[] = [];
+  const hooks: Hook[] = [];
+  const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status });
+  const fetchImpl: typeof fetch = (input, init) => {
+    const url = String(input);
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    calls.push({ method, url, body });
+    if (method === 'GET' && url.includes('/tokens/')) {
+      return Promise.resolve(json(opts.listStatus ?? 200, opts.listStatus ? {} : hooks));
+    }
+    if (method === 'POST' && url.endsWith('/webhooks')) {
+      if (opts.postStatus) return Promise.resolve(json(opts.postStatus, 'invalid URL'));
+      const b = body as { callbackURL: string; idModel: string };
+      const hook: Hook = { id: `6021c0ffee0123456789a${String(hooks.length + 100)}`, ...b };
+      hooks.push(hook);
+      return Promise.resolve(json(200, { ...createdFixture, ...hook }));
+    }
+    if (method === 'DELETE') return Promise.resolve(json(opts.deleteStatus ?? 200, {}));
+    return Promise.resolve(json(404, {}));
+  };
+  const admin = trelloProvider.create(depsOf(fetchImpl)).webhookAdmin;
+  if (!admin) throw new Error('trello has no webhookAdmin');
+  return { admin, calls, hooks };
 }
 
 const sign = (body: string, url: string, key = API_SECRET): string =>
@@ -27,50 +92,138 @@ const sign = (body: string, url: string, key = API_SECRET): string =>
     .digest('base64');
 
 describe('verifyWebhook', () => {
-  it('accepts the HMAC-SHA1 of body and callback URL', async () => {
-    const headers = { 'X-Trello-Webhook': sign(rawBody, CALLBACK) };
-    await expect(webhookOf().verifyWebhook({ headers, rawBody, secret: null, callbackUrl: CALLBACK })).resolves.toBe(
-      'ok',
-    );
+  const verify = (
+    headers: Record<string, string>,
+    secret: string | null,
+    callbackUrl = CALLBACK,
+    body = rawBody,
+  ): Promise<'ok' | 'bad_signature'> =>
+    webhookOf().verifyWebhook({ headers, rawBody: body, secret, ...(callbackUrl ? { callbackUrl } : {}) });
+
+  it('accepts a delivery signed with the connection secret', async () => {
+    await expect(verify({ 'X-Trello-Webhook': sign(rawBody, CALLBACK) }, API_SECRET)).resolves.toBe('ok');
   });
 
-  it('a bad X-Trello-Webhook is refused', async () => {
-    const headers = { 'x-trello-webhook': sign(rawBody, CALLBACK, 'other-secret') };
-    await expect(webhookOf().verifyWebhook({ headers, rawBody, secret: null, callbackUrl: CALLBACK })).resolves.toBe(
+  it('refuses a delivery signed with another secret', async () => {
+    await expect(verify({ 'x-trello-webhook': sign(rawBody, CALLBACK, 'other-secret') }, API_SECRET)).resolves.toBe(
       'bad_signature',
     );
   });
 
   it('refuses a body that changed after signing', async () => {
-    const headers = { 'x-trello-webhook': sign(rawBody, CALLBACK) };
     await expect(
-      webhookOf().verifyWebhook({ headers, rawBody: `${rawBody} `, secret: null, callbackUrl: CALLBACK }),
+      verify({ 'x-trello-webhook': sign(rawBody, CALLBACK) }, API_SECRET, CALLBACK, `${rawBody} `),
     ).resolves.toBe('bad_signature');
   });
 
   it('refuses a delivery signed for another callback URL', async () => {
-    const headers = { 'x-trello-webhook': sign(rawBody, `${CALLBACK}x`) };
-    await expect(webhookOf().verifyWebhook({ headers, rawBody, secret: null, callbackUrl: CALLBACK })).resolves.toBe(
+    await expect(verify({ 'x-trello-webhook': sign(rawBody, `${CALLBACK}x`) }, API_SECRET)).resolves.toBe(
       'bad_signature',
     );
   });
 
-  it('refuses when the header, the callback URL or the app secret is missing', async () => {
+  it('refuses when the header, the callback URL or the connection secret is missing', async () => {
     const headers = { 'x-trello-webhook': sign(rawBody, CALLBACK) };
-    await expect(
-      webhookOf().verifyWebhook({ headers: {}, rawBody, secret: null, callbackUrl: CALLBACK }),
-    ).resolves.toBe('bad_signature');
-    await expect(webhookOf().verifyWebhook({ headers, rawBody, secret: null })).resolves.toBe('bad_signature');
-    await expect(webhookOf({}).verifyWebhook({ headers, rawBody, secret: null, callbackUrl: CALLBACK })).resolves.toBe(
-      'bad_signature',
-    );
+    await expect(verify({}, API_SECRET)).resolves.toBe('bad_signature');
+    await expect(verify(headers, API_SECRET, '')).resolves.toBe('bad_signature');
+    await expect(verify(headers, null)).resolves.toBe('bad_signature');
+    await expect(verify(headers, '')).resolves.toBe('bad_signature');
   });
 });
 
-describe('deploymentReady', () => {
-  it('is true only when the deployment has a Trello API secret', () => {
-    expect(webhookOf().deploymentReady?.()).toBe(true);
-    expect(webhookOf({}).deploymentReady?.()).toBe(false);
+describe('deployment readiness', () => {
+  it('the webhook part no longer depends on a deployment-wide secret', () => {
+    expect(webhookOf().deploymentReady).toBeUndefined();
+  });
+});
+
+describe('webhookAdmin.list', () => {
+  it('returns only the webhooks whose callback URL equals the given url', async () => {
+    const admin = trelloProvider.create(
+      depsOf(() => Promise.resolve(new Response(JSON.stringify(listFixture), { status: 200 }))),
+    ).webhookAdmin;
+    await expect(admin?.list(ctx, { url: CALLBACK })).resolves.toEqual([
+      { id: '6021c0ffee0123456789a001', path: BOARD },
+    ]);
+  });
+
+  it('lists nothing when no webhook has that url', async () => {
+    const { admin, calls } = adminOf();
+    await expect(admin.list(ctx, { url: CALLBACK })).resolves.toEqual([]);
+    expect(calls[0]?.url).toContain('/tokens/');
+  });
+
+  it('surfaces a rate limit as the existing rate-limited reason', async () => {
+    const { admin } = adminOf({ listStatus: 429 });
+    await expect(admin.list(ctx, { url: CALLBACK })).rejects.toMatchObject({ code: 'rate_limited' });
+  });
+});
+
+describe('webhookAdmin.create', () => {
+  it('creates a webhook for the board and lists it afterwards', async () => {
+    const { admin, calls } = adminOf();
+    const { id } = await admin.create(ctx, { url: CALLBACK, path: BOARD });
+    await expect(admin.list(ctx, { url: CALLBACK })).resolves.toEqual([{ id, path: BOARD }]);
+    const post = calls.find((c) => c.method === 'POST');
+    expect(post?.body).toMatchObject({ callbackURL: CALLBACK, idModel: BOARD });
+  });
+
+  it('creating twice leaves one webhook and returns the same id', async () => {
+    const { admin, hooks } = adminOf();
+    const first = await admin.create(ctx, { url: CALLBACK, path: BOARD });
+    const second = await admin.create(ctx, { url: CALLBACK, path: BOARD });
+    expect(second).toEqual(first);
+    expect(hooks).toHaveLength(1);
+  });
+
+  it('maps a Trello 400 to webhook_unreachable', async () => {
+    const { admin } = adminOf({ postStatus: 400 });
+    await expect(admin.create(ctx, { url: CALLBACK, path: BOARD })).rejects.toMatchObject({
+      code: 'conflict',
+      reason: 'webhook_unreachable',
+    });
+  });
+
+  it('surfaces a rate limit as the existing rate-limited reason', async () => {
+    const { admin } = adminOf({ postStatus: 429 });
+    await expect(admin.create(ctx, { url: CALLBACK, path: BOARD })).rejects.toMatchObject({ code: 'rate_limited' });
+  });
+
+  it('refuses a board path that is not an id, with no call', async () => {
+    const { admin, calls } = adminOf();
+    await expect(admin.create(ctx, { url: CALLBACK, path: '../x' })).rejects.toMatchObject({ code: 'not_found' });
+    expect(calls).toEqual([]);
+  });
+
+  it('never puts the key or token in a thrown error', async () => {
+    const { admin } = adminOf({ postStatus: 400 });
+    const err = (await admin.create(ctx, { url: CALLBACK, path: BOARD }).catch((e: unknown) => e)) as Error;
+    expect(err.message).not.toContain(TOKEN);
+    expect(err.message).not.toContain(API_KEY);
+    expect(JSON.stringify(err)).not.toContain(TOKEN);
+  });
+});
+
+describe('webhookAdmin.remove', () => {
+  it('deletes a webhook by its 24-hex id', async () => {
+    const { admin, calls } = adminOf();
+    await admin.remove(ctx, { id: '6021c0ffee0123456789a001' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ method: 'DELETE' });
+    expect(calls[0]?.url).toContain('/webhooks/6021c0ffee0123456789a001');
+  });
+
+  it('refuses an id with a path segment, with no call', async () => {
+    const { admin, calls } = adminOf();
+    for (const id of ['../tokens/x', '6021c0ffee0123456789a001/x', 'abc', '']) {
+      await expect(admin.remove(ctx, { id })).rejects.toMatchObject({ code: 'not_found' });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('maps a Trello not found to not_found', async () => {
+    const { admin } = adminOf({ deleteStatus: 404 });
+    await expect(admin.remove(ctx, { id: '6021c0ffee0123456789a001' })).rejects.toMatchObject({ code: 'not_found' });
   });
 });
 

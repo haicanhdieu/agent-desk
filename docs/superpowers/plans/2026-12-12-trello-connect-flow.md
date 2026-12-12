@@ -290,11 +290,11 @@ graph LR
 - Consumes: Task 2 `webhookAdmin` type; Task 6 `TrelloClient` `DELETE`.
 - Produces: `createWebhookAdmin(client): ProviderRuntime['webhookAdmin']` in `webhook.ts`, wired in `index.ts`. `list` returns only webhooks whose callback URL equals the given `url`; `create` of an existing url and board returns the existing id; Trello `POST /webhooks` 400 maps to `webhook_unreachable`; `remove` validates `id` as 24 hex characters before building a URL and maps Trello not found to the SDK not-found reason. Delivery verification uses the connection's own secret, constant-time compare.
 
-- [ ] **Step 1: Write failing tests**: list filters by callback URL; create then list shows one; create twice gives one; 400 gives `webhook_unreachable`; 429 is surfaced as the existing rate-limit reason; remove of an id with a path segment is refused with no call; remove not found maps to not-found; a delivery signed with the connection secret passes, a wrong one and a missing one fail; key and token never appear in thrown errors.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-trello test -- webhook`. Expected: FAIL.
-- [ ] **Step 3:** Implement `createWebhookAdmin` and the signature secret source; keep all webhook calls in `webhook.ts` (the "webhooks" coverage group).
-- [ ] **Step 4:** Run `pnpm --filter @agentdesk/plugin-trello test`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(trello): list, create and remove webhooks`.
+- [x] **Step 1: Write failing tests**: list filters by callback URL; create then list shows one; create twice gives one; 400 gives `webhook_unreachable`; 429 is surfaced as the existing rate-limit reason; remove of an id with a path segment is refused with no call; remove not found maps to not-found; a delivery signed with the connection secret passes, a wrong one and a missing one fail; key and token never appear in thrown errors.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-trello test -- webhook`. Expected: FAIL.
+- [x] **Step 3:** Implement `createWebhookAdmin` and the signature secret source; keep all webhook calls in `webhook.ts` (the "webhooks" coverage group).
+- [x] **Step 4:** Run `pnpm --filter @agentdesk/plugin-trello test`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(trello): list, create and remove webhooks`.
 
 ### Task 8: fake-board managed webhooks
 

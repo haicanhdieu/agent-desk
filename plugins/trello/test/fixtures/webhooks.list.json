@@ -1,0 +1,20 @@
+[
+  {
+    "id": "6021c0ffee0123456789a001",
+    "description": "Agent Desk",
+    "idModel": "5f1a2b3c4d5e6f7a8b9c0d1e",
+    "callbackURL": "https://desk.test/api/webhooks/trello/c1",
+    "active": true,
+    "consecutiveFailures": 0,
+    "firstConsecutiveFailDate": null
+  },
+  {
+    "id": "6021c0ffee0123456789a002",
+    "description": "Another tool",
+    "idModel": "5f1a2b3c4d5e6f7a8b9c0d1f",
+    "callbackURL": "https://other.test/hook",
+    "active": true,
+    "consecutiveFailures": 0,
+    "firstConsecutiveFailDate": null
+  }
+]
