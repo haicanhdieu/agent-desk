@@ -486,11 +486,11 @@ graph LR
 - Consumes: Task 5 props.
 - Produces: the disconnect note ("Agent Desk also removes its webhook from {p}. If {p} cannot be reached, delete it there.") and the clear note ("The webhook stays at {p}. Remove it with Configure webhook on Connections.") shown only when `managedWebhook` is set; a managed provider shows no checking or failed state. `DeskAgentPanels.tsx` passes the clear variant when the current board has a webhook. Agent call: `DeskAgentPanels.tsx` holds the Clear-board confirmation but is not in the spec's folder tree (see OPEN).
 
-- [ ] **Step 1: Write failing tests**: both notes appear for a made-up "Acme Board" managed provider and not for a manual one; no checking state when managed; clear note only with a webhook.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web test -- DisconnectDialog`. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run the same command and typecheck. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): webhook notes in the disconnect and clear confirmations`.
+- [x] **Step 1: Write failing tests**: both notes appear for a made-up "Acme Board" managed provider and not for a manual one; no checking state when managed; clear note only with a webhook.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web test -- DisconnectDialog`. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run the same command and typecheck. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): webhook notes in the disconnect and clear confirmations`.
 
 ### Task 17: Connections route wiring
 

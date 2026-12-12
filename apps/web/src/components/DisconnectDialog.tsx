@@ -30,6 +30,13 @@ export interface DisconnectDialogProps {
 
 const noop = () => undefined;
 
+/** Notes for a provider whose webhook Agent Desk manages (the provider is named by display name only). */
+const managedNotes = {
+  disconnect: (p: string) =>
+    `Agent Desk also removes its webhook from ${p}. If ${p} cannot be reached, delete it there.`,
+  clear: (p: string) => `The webhook stays at ${p}. Remove it with Configure webhook on Connections.`,
+} as const;
+
 /** The confirm of Disconnect (Connections) and of Clear (Repository and board). A refusal keeps it open. */
 export function DisconnectDialog({
   open,
@@ -39,12 +46,16 @@ export function DisconnectDialog({
   side,
   webhookNote,
   webhookCheck,
+  managedWebhook,
+  variant,
   busy,
   refusal,
   onConfirm,
   onCancel,
 }: DisconnectDialogProps) {
   const clear = mode === 'clear';
+  const noteClear = (variant ?? mode) === 'clear';
+  const check = managedWebhook ? undefined : webhookCheck;
   const title = clear ? disconnectCopy.clearTitle[side ?? 'code'] : disconnectCopy.disconnectTitle(provider);
   const confirm = clear ? 'Clear' : 'Disconnect';
   const busyLabel = clear ? 'Clearing…' : 'Disconnecting…';
@@ -60,7 +71,7 @@ export function DisconnectDialog({
           </Button>
           <Button
             variant="danger"
-            disabled={busy || webhookCheck !== undefined}
+            disabled={busy || check !== undefined}
             aria-busy={busy || undefined}
             onClick={onConfirm}
           >
@@ -85,13 +96,17 @@ export function DisconnectDialog({
           </Banner>
         )}
         <p className={styles.text}>{clear ? disconnectCopy.clearBody : disconnectCopy.body(serves)}</p>
-        {webhookCheck === 'checking' && <p className={styles.note}>{disconnectCopy.webhookChecking}</p>}
-        {webhookCheck === 'failed' && (
+        {check === 'checking' && <p className={styles.note}>{disconnectCopy.webhookChecking}</p>}
+        {check === 'failed' && (
           <Banner tone="err" icon={<Icon name="warning" size={16} />} live="assertive">
             {disconnectCopy.webhookCheckFailed}
           </Banner>
         )}
-        {webhookNote && <p className={styles.note}>{disconnectCopy.webhookNote}</p>}
+        {managedWebhook ? (
+          <p className={styles.note}>{noteClear ? managedNotes.clear(provider) : managedNotes.disconnect(provider)}</p>
+        ) : (
+          webhookNote && <p className={styles.note}>{disconnectCopy.webhookNote}</p>
+        )}
       </div>
     </Dialog>
   );

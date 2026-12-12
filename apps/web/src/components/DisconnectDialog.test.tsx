@@ -38,6 +38,35 @@ describe('DisconnectDialog', () => {
     expect(screen.queryByText(WEBHOOK_NOTE)).toBeNull();
   });
 
+  describe('managed webhook notes', () => {
+    const REMOVES =
+      'Agent Desk also removes its webhook from Acme Board. If Acme Board cannot be reached, delete it there.';
+    const STAYS = 'The webhook stays at Acme Board. Remove it with Configure webhook on Connections.';
+
+    it('disconnect names the removal for a managed provider and not for a manual one', () => {
+      const { rerender } = render(<DisconnectDialog {...props({ provider: 'Acme Board', managedWebhook: true })} />);
+      expect(screen.getByText(REMOVES)).toBeInTheDocument();
+      expect(screen.queryByText(STAYS)).toBeNull();
+      rerender(<DisconnectDialog {...props({ provider: 'Acme Board' })} />);
+      expect(screen.queryByText(REMOVES)).toBeNull();
+    });
+
+    it('clear says the webhook stays, only with a managed webhook', () => {
+      const clear = { mode: 'clear', side: 'board', variant: 'clear', provider: 'Acme Board' } as const;
+      const { rerender } = render(<DisconnectDialog {...props({ ...clear, managedWebhook: true })} />);
+      expect(screen.getByText(STAYS)).toBeInTheDocument();
+      expect(screen.queryByText(REMOVES)).toBeNull();
+      rerender(<DisconnectDialog {...props(clear)} />);
+      expect(screen.queryByText(STAYS)).toBeNull();
+    });
+
+    it('shows no checking or failed state for a managed provider and keeps Disconnect on', () => {
+      render(<DisconnectDialog {...props({ managedWebhook: true, webhookCheck: 'checking' })} />);
+      expect(screen.queryByText('Checking whether this connection uses a webhook…')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Disconnect' })).toBeEnabled();
+    });
+  });
+
   it('Clear the repository: its own title, body and button; the connection stays', () => {
     render(<DisconnectDialog {...props({ mode: 'clear', side: 'code' })} />);
     expect(screen.getByRole('dialog', { name: 'Clear the repository?' })).toBeInTheDocument();
