@@ -3,7 +3,7 @@
 # provider adapter so `gh` works), CHECKOUT_REF, PROMPT, BOT_NAME, BOT_EMAIL, PLUGIN_MARKETPLACES (JSON
 # {store: source}, optional), SETUP_SCRIPT (optional), SETUP_TIMEOUT_SECONDS (digits, else 600), RUN_MODE (`setup_test`
 # opens an idle shell instead of the agent; `resume` continues a saved session on the run volume), AGENT (fixed list,
-# default claude), RESUME_NOTE (optional, resume only: one message sent as the continued session's first prompt),
+# default claude), RESUME_NOTE (optional, resume only: untrusted ticket text; written to $HOME/.agentdesk/resume-note.txt and never put in a command line, the first prompt is a fixed frame that names the file),
 # AGENT_CREDENTIAL_FILE (optional secret, a pasted credentials file; only prepare.sh of the kind reads it, then it is unset),
 # AGENT_CREDENTIAL_VERSION (optional, non-secret), AGENT_MODEL (optional, passed to the agent as --model), ANTHROPIC_BASE_URL (optional custom API
 # address, only its origin is printed), and CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. AGENTDESK_REPO_DIR, AGENTDESK_LIB_DIR,
@@ -304,6 +304,20 @@ elif [ "${RUN_MODE:-}" = resume ]; then
 else
   session_cmd="$AGENT_START_CMD"
 fi
+
+# The resume note is untrusted ticket text: it goes to a file on the run volume (mode 0600) and the agent's first prompt is a
+# fixed frame naming that file. The text never enters a command line, and the variable is unset so the pane never sees it.
+unset AGENTDESK_RESUME_NOTE_FILE
+if [ "${RUN_MODE:-}" = resume ]; then
+  resume_note_file="$HOME/.agentdesk/resume-note.txt"
+  mkdir -p "$HOME/.agentdesk"
+  rm -f "$resume_note_file"
+  if [ -n "${RESUME_NOTE:-}" ]; then
+    (umask 077 && printf '%s' "$RESUME_NOTE" > "$resume_note_file")
+    export AGENTDESK_RESUME_NOTE_FILE="$resume_note_file"
+  fi
+fi
+unset RESUME_NOTE
 
 # Per-kind preparation (not setup_test, where no agent runs): the kind's optional prepare.sh writes credential files
 # from env (write_credential_file) and may end the pod with credential_import_failed. Its output is discarded, so no
