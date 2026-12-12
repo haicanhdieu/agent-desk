@@ -1,6 +1,7 @@
 # 0053. Manual webhook configuration; "ready" means configured
 
 - Status: Accepted
+- Exception and amendment in [0054](0054-managed-provider-webhooks.md): a provider with a managed webhook has Agent Desk create and remove it, and a Trello connect form takes a signing secret (BR-1 here)
 - Date: 2026-12-11
 - Source: [Webhook configuration and trigger mode switch design](../superpowers/specs/2026-12-11-webhook-config-and-mode-switch-design.md); [plan](../superpowers/plans/2026-12-11-webhook-config-and-mode-switch.md); issue #465
 - Amends: [0050](0050-trigger-mode-per-side-and-on-demand-webhooks.md) (webhooks are no longer registered on demand), [0052](0052-project-scoped-connections.md) (the GitHub App connect form no longer takes a webhook secret)

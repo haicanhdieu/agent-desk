@@ -43,6 +43,7 @@ return <Runs groups={runs.data} onFilter={setFilter} />;
 - **MUST** declare search params with a Zod `validateSearch` schema that falls back to defaults on bad input (`?filter=bogus` → `all`). Why: URLs are user input.
 - **MUST** accept only relative paths for `redirect` search params. Why: open-redirect prevention (see [security.md](security.md)).
 - **MUST** navigate via the `LinkProvider` link (`RouterLink` from `createLink`) inside screens; use plain `<a>` only for external links (GitHub). Why: client-side nav and intent preload without screens importing the router.
+- **MUST NOT** write a provider name, flow or wording in web code; show what the plugin manifest data (`ProviderDto`, `WebhookConfigurationDto`) carries and branch on that data, never on a provider id. Why: [ADR-0054](../adr/0054-managed-provider-webhooks.md); a guard test fails on a provider name.
 - **SHOULD** use `beforeLoad` for guards (session, org membership) and `loader` with `queryClient.ensureQueryData` for data.
 
 ## 3. Data fetching

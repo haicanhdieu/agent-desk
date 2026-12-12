@@ -554,9 +554,9 @@ graph LR
 
 - Produces: ADR-0054 (exception to ADR-0050 and ADR-0053, amends ADR-0051 and ADR-0053 BR-1, section "Web stays provider-agnostic"); amendment notes in 0045, 0050, 0051, 0053; `architecture.md` §3 and `frontend.md` rule text and the checklist line for the isolation rule; runbooks without a deployment key, with the bot-account recommendation and the note that the key-only refusal probe is unverified against live Trello; `.env.example` without `TRELLO_API_KEY` and `TRELLO_API_SECRET`. Docs only; no agent config files.
 
-- [ ] **Step 1:** Write the documents.
-- [ ] **Step 2:** Run `pnpm exec prettier --check` on the changed files, and `grep -rn "TRELLO_API_KEY\|TRELLO_API_SECRET" . --include=* -l` outside `node_modules`. Expected: formatted; no remaining references.
-- [ ] **Step 3:** Commit `docs: managed provider webhooks (ADR-0054) and Trello runbook`.
+- [x] **Step 1:** Write the documents.
+- [x] **Step 2:** Run `pnpm exec prettier --check` on the changed files, and `grep -rn "TRELLO_API_KEY\|TRELLO_API_SECRET" . --include=* -l` outside `node_modules`. Expected: formatted; no remaining references.
+- [x] **Step 3:** Commit `docs: managed provider webhooks (ADR-0054) and Trello runbook`.
 
 ### Task 20: Mock e2e, connect dialog and confirmations
 
