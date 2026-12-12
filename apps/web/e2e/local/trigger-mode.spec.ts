@@ -762,6 +762,7 @@ test.describe('BR-27: a provider refusal keeps the previous mode', () => {
     expect((await pickMode(page, 'Webhook')).status()).toBe(200);
     await expect(modeRadio(page, 'Webhook')).toHaveAttribute('aria-checked', 'true');
     await expect(page.getByRole('alert')).toHaveCount(0);
+    expect(await hooksOf(conn), 'no hook is added').toEqual([]);
   });
 });
 
