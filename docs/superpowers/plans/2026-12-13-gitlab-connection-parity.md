@@ -444,7 +444,7 @@ Expected: FAIL on the loading and load-error case.
 
 - Consumes: the signing scheme (Task 3), methods `bot`/`pat` (Task 4), `connectionWebhookSecretName`.
 
-- [ ] **Step 1: Write the tests** in `describe('GitLab signed deliveries')` (BR-27, BR-30, BR-33). Add `gitlab-code,gitlab-board` to this file's `PROVIDER_PLUGINS`, extend the fetch stand-in for gitlab.com (user, token self, project, `members/all`), and update the "unknown or unregistered provider" and "removed plugin" cases that use `gitlab` as the not-installed provider (use `jira`).
+- [x] **Step 1: Write the tests** in `describe('GitLab signed deliveries')` (BR-27, BR-30, BR-33). Add `gitlab-code,gitlab-board` to this file's `PROVIDER_PLUGINS`, extend the fetch stand-in for gitlab.com (user, token self, project, `members/all`), and update the "unknown or unregistered provider" and "removed plugin" cases that use `gitlab` as the not-installed provider (use `jira`).
 
 | Case | Assert |
 | ---- | ------ |
@@ -454,12 +454,12 @@ Expected: FAIL on the loading and load-error case.
 | the same `webhook-id` twice | one run |
 | signed with another connection's token | 401 |
 
-- [ ] **Step 2: Run**
+- [x] **Step 2: Run**
 
 Run: `pnpm --filter @agentdesk/api exec vitest run test/webhooks.int.test.ts -t "GitLab signed deliveries|unknown or unregistered|removed plugin"`
 Expected: PASS. A failure is a defect in Task 3 or 4: fix it there, never weaken the case.
 
-- [ ] **Step 3: Commit** `test(api): GitLab signed deliveries`
+- [x] **Step 3: Commit** `test(api): GitLab signed deliveries`
 
 ### Task 8: Prove GitLab webhook configuration and listener mode
 
