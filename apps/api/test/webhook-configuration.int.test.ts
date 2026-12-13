@@ -67,6 +67,34 @@ async function externalIdOf(id: string): Promise<string> {
   return r.rows[0]?.external_id ?? '';
 }
 
+// A gitlab.com stand-in answers the plugin's connect requests (user, token self, project); any other host is refused.
+let glSeq = 0;
+const glTokens = new Map<string, { user: object; self: object }>();
+function gitlabStandIn(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  const target = new URL(input instanceof Request ? input.url : input.toString());
+  if (target.hostname !== 'gitlab.com') return Promise.reject(new Error(`no network in tests: ${target.hostname}`));
+  const path = target.pathname.replace(/^\/api\/v4/, '');
+  const answer = (data: unknown, status = 200): Promise<Response> =>
+    Promise.resolve(new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } }));
+  const entry = glTokens.get((new Headers(init?.headers).get('authorization') ?? '').replace(/^Bearer /, ''));
+  if (!entry) return answer({ message: '401 Unauthorized' }, 401);
+  if (path === '/user') return answer(entry.user);
+  if (path === '/personal_access_tokens/self') return answer(entry.self);
+  const project = /^\/projects\/(\d+)$/.exec(path);
+  if (project?.[1]) return answer({ id: Number(project[1]), path_with_namespace: `acme/p${project[1]}` });
+  return answer({ message: '404 Not Found' }, 404);
+}
+/** A project access token the stand-in knows; every call gets a GitLab project of its own, so every call is a new connection. */
+function glProjectToken(): string {
+  glSeq += 1;
+  const token = `glpat-wc${String(glSeq).padStart(4, '0')}aaaaaaaaaaaaaa`;
+  glTokens.set(token, {
+    user: { id: 400 + glSeq, username: `project_${glSeq}_bot_x`, bot: true },
+    self: { scopes: ['api', 'write_repository'], active: true, revoked: false, expires_at: '2099-06-30' },
+  });
+  return token;
+}
+
 /** A delivery for the per-connection route, signed with `secret`. */
 function delivery(over: { secret: string; connection?: string; external?: string; repoPath?: string }) {
   const n = Math.floor(Math.random() * 1e9);
@@ -96,9 +124,10 @@ beforeAll(async () => {
   t = await createTestApp({
     env: {
       FAKE_STATE_DIR: stateDir,
-      PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,fake-board-board',
+      PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,fake-board-board,gitlab-code,gitlab-board',
     },
     wideFakeRepos: true,
+    pluginFetch: gitlabStandIn,
   });
   const u = new URL(t.pg.adminUrl);
   u.pathname = '/agentdesk';
@@ -463,6 +492,122 @@ describe('PUT webhook-configuration: providers with another setup', () => {
         expect(dto.issuedSecret).toEqual(issuedSecret);
         expect(await configuredAt(connection)).not.toBeNull();
       });
+    });
+  });
+});
+
+describe('GitLab webhook', () => {
+  const SIGNING = 'whsec_c2lnbmluZy1rZXktZm9yLXRlc3Rz';
+  let gp1: string;
+  let gp2: string;
+  let admin1: string;
+  let glConn: string;
+
+  async function connectGitLab(cookie: string, project: string): Promise<string> {
+    const res = await send('POST', `/api/projects/${project}/connections`, cookie, {
+      provider: 'gitlab',
+      method: 'bot',
+      fields: { token: glProjectToken() },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    return (res.json() as ConnectionDto).id;
+  }
+  const saved = async (connection: string) => t.secrets.get(connectionWebhookSecretName(orgId, connection));
+  const configuredAt = async (id: string) =>
+    (await admin.query<{ at: Date | null }>('select webhook_configured_at as at from connections where id = $1', [id]))
+      .rows[0]?.at ?? null;
+
+  beforeAll(async () => {
+    gp1 = (await makeProject(t, owner, await installFake(t, owner), { sides: false })).projectId;
+    gp2 = (await makeProject(t, owner, await installFake(t, owner), { sides: false })).projectId;
+    glConn = await connectGitLab(owner, gp1);
+    admin1 = await inviteAndLogin(t, orgId, 'wc-gl-adm', 'admin', { type: 'project', projectIds: [gp1] });
+  });
+
+  it('BR-28: GET shows the Webhook URL as the only value, the signing token field and six steps, never the secret', async () => {
+    expect((await put(owner, SIGNING, gp1, glConn)).statusCode).toBe(200);
+    const res = await get(owner, gp1, glConn);
+    expect(res.statusCode, res.body).toBe(200);
+    const dto = expectContract('projectConnections.webhookConfigurationGet', res) as WebhookConfigurationDto;
+    const hookUrl = `${t.config.PUBLIC_ORIGIN}/webhooks/gitlab/${orgId}/${glConn}`;
+    expect(dto.values).toEqual([{ label: 'Webhook URL', value: hookUrl }]);
+    expect(dto.url).toBe(hookUrl);
+    expect(dto.issuedSecret).toMatchObject({ label: expect.any(String), pattern: expect.any(String) });
+    expect(dto.steps).toHaveLength(6);
+    expect(dto.usesSecret).toBe(true);
+    expect(res.body).not.toContain(SIGNING);
+  });
+
+  it('BR-37: a value that is not a signing token is 400 at /secret and the stored value stays', async () => {
+    const connection = await connectGitLab(owner, gp1);
+    expect((await put(owner, SIGNING, gp1, connection)).statusCode).toBe(200);
+    const before = await saved(connection);
+    const stamp = await configuredAt(connection);
+    for (const bad of ['not-a-signing-token-at-all', 'whsec_%%%not-base64%%%', `whsec_${'A'.repeat(300)}`]) {
+      const res = await put(owner, bad, gp1, connection);
+      expect(res.statusCode, res.body).toBe(400);
+      expect(res.json<{ errors: { pointer: string }[] }>().errors).toEqual([
+        expect.objectContaining({ pointer: '/secret' }),
+      ]);
+      expect(res.body).not.toContain(bad);
+    }
+    expect(await saved(connection)).toEqual(before);
+    expect(before).toEqual({ secret: SIGNING });
+    expect(await configuredAt(connection)).toEqual(stamp);
+  });
+
+  it('BR-37: a non-token on a connection with nothing saved stores nothing and leaves it not ready', async () => {
+    const connection = await connectGitLab(owner, gp1);
+    const res = await put(owner, 'not-a-signing-token-at-all', gp1, connection);
+    expect(res.statusCode, res.body).toBe(400);
+    expect(await saved(connection)).toBeNull();
+    expect(await configuredAt(connection)).toBeNull();
+  });
+
+  describe('BR-32: who may read and save', () => {
+    it.each([
+      ['an owner', () => owner],
+      ['an admin of the project', () => admin1],
+    ])('%s reads and saves', async (_who, cookie) => {
+      const connection = await connectGitLab(owner, gp1);
+      expect((await get(cookie(), gp1, connection)).statusCode).toBe(200);
+      const res = await put(cookie(), SIGNING, gp1, connection);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await saved(connection)).toEqual({ secret: SIGNING });
+    });
+
+    it.each([
+      ['a member', () => member],
+      ['a viewer', () => viewer],
+    ])('%s gets 403 on GET and PUT and nothing is stored', async (_who, cookie) => {
+      const connection = await connectGitLab(owner, gp1);
+      for (const id of [connection, randomUUID()]) {
+        expect((await get(cookie(), gp1, id)).statusCode).toBe(403);
+        expect((await put(cookie(), SIGNING, gp1, id)).statusCode).toBe(403);
+      }
+      expect(await saved(connection)).toBeNull();
+      expect(await configuredAt(connection)).toBeNull();
+    });
+
+    it("an admin of another project gets 404 for this project's connection and stores nothing", async () => {
+      const connection = await connectGitLab(owner, gp2);
+      // projAdmin administers P1 only; gp2 is another project.
+      expect((await get(projAdmin, gp2, connection)).statusCode).toBe(404);
+      expect((await put(projAdmin, SIGNING, gp2, connection)).statusCode).toBe(404);
+      // The admin of gp1 asks for gp2's connection under gp1, and for gp1's under gp2.
+      expect((await get(admin1, gp1, connection)).statusCode).toBe(404);
+      expect((await put(admin1, SIGNING, gp1, connection)).statusCode).toBe(404);
+      expect((await put(admin1, SIGNING, gp2, glConn)).statusCode).toBe(404);
+      expect(await saved(connection)).toBeNull();
+      expect(await configuredAt(connection)).toBeNull();
+    });
+
+    it('another organization gets 404 and nothing is stored', async () => {
+      const connection = await connectGitLab(owner, gp1);
+      expect((await get(outsider, gp1, connection)).statusCode).toBe(404);
+      expect((await put(outsider, SIGNING, gp1, connection)).statusCode).toBe(404);
+      expect(await saved(connection)).toBeNull();
+      expect(await configuredAt(connection)).toBeNull();
     });
   });
 });

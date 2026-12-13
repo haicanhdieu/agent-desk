@@ -474,7 +474,7 @@ Expected: PASS. A failure is a defect in Task 3 or 4: fix it there, never weaken
 
 - Consumes: GitLab connect (Task 4), the 400 at `/secret` (Task 5).
 
-- [ ] **Step 1: Write the tests.** Each file adds `gitlab-code,gitlab-board` and a gitlab.com fetch stand-in, under `describe('GitLab webhook')` and `describe('GitLab listener mode')`.
+- [x] **Step 1: Write the tests.** Each file adds `gitlab-code,gitlab-board` and a gitlab.com fetch stand-in, under `describe('GitLab webhook')` and `describe('GitLab listener mode')`.
 
 | Case | Assert |
 | ---- | ------ |
@@ -484,13 +484,13 @@ Expected: PASS. A failure is a defect in Task 3 or 4: fix it there, never weaken
 | GET and PUT: owner, admin, member, viewer, admin of another project, other org (BR-32) | allowed; 403; 404 for another project's connection and another org; refused calls store nothing |
 | switching to Webhook and back (BR-35) | owner and admin 200; member and viewer 403 both ways |
 
-- [ ] **Step 2: Run**
+- [x] **Step 2: Run**
 
 Run: `pnpm --filter @agentdesk/api exec vitest run test/webhook-configuration.int.test.ts -t "GitLab webhook"`
 Run: `pnpm --filter @agentdesk/api exec vitest run test/projects.int.test.ts -t "GitLab listener mode"`
 Expected: PASS.
 
-- [ ] **Step 3: Commit** `test(api): GitLab webhook configuration and listener mode`
+- [x] **Step 3: Commit** `test(api): GitLab webhook configuration and listener mode`
 
 ### Task 9: Mock e2e for the GitLab connection
 

@@ -31,7 +31,10 @@ let aliceOrg: string;
 
 beforeAll(async () => {
   t = await createTestApp({
-    env: { PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,fake-board-board' },
+    env: {
+      PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,fake-board-board,gitlab-code,gitlab-board',
+    },
+    pluginFetch: gitlabStandIn,
   });
   widenFakeRepos(t.app.get<PluginHost>(PLUGIN_HOST));
   aliceOrg = (await createOrg(t, 'Alice', 'alice')).id;
@@ -292,6 +295,47 @@ async function setWebhookConfigured(ids: (string | undefined)[], at: Date | null
   } finally {
     await pool.end();
   }
+}
+
+// A gitlab.com stand-in answers the plugin's requests (user, token self, project, repositories); any other host is
+// refused, so nothing reaches the network.
+let glSeq = 0;
+const glTokens = new Map<string, { user: object; self: object }>();
+function gitlabStandIn(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  const target = new URL(input instanceof Request ? input.url : input.toString());
+  if (target.hostname !== 'gitlab.com') return Promise.reject(new Error(`no network in tests: ${target.hostname}`));
+  const path = target.pathname.replace(/^\/api\/v4/, '');
+  const answer = (data: unknown, status = 200): Promise<Response> =>
+    Promise.resolve(new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } }));
+  const entry = glTokens.get((new Headers(init?.headers).get('authorization') ?? '').replace(/^Bearer /, ''));
+  if (!entry) return answer({ message: '401 Unauthorized' }, 401);
+  if (path === '/user') return answer(entry.user);
+  if (path === '/personal_access_tokens/self') return answer(entry.self);
+  const project = /^\/projects\/(\d+)$/.exec(path);
+  if (project?.[1]) return answer({ id: Number(project[1]), path_with_namespace: `acme/p${project[1]}` });
+  if (path === '/projects') {
+    const repos = Array.from({ length: glSeq }, (_, i) => ({
+      id: i + 1,
+      path_with_namespace: `acme/p${i + 1}`,
+      visibility: 'private',
+      default_branch: 'main',
+      last_activity_at: '2026-11-10T09:30:00.000Z',
+      open_issues_count: 0,
+      namespace: { full_path: 'acme' },
+    }));
+    return answer(repos);
+  }
+  return answer({ message: '404 Not Found' }, 404);
+}
+/** A project access token the stand-in knows; each call is a GitLab project of its own. */
+function glProjectToken(): { token: string; path: string } {
+  glSeq += 1;
+  const token = `glpat-pj${String(glSeq).padStart(4, '0')}aaaaaaaaaaaaaa`;
+  glTokens.set(token, {
+    user: { id: 700 + glSeq, username: `project_${glSeq}_bot_x`, bot: true },
+    self: { scopes: ['api', 'write_repository'], active: true, revoked: false, expires_at: '2099-06-30' },
+  });
+  return { token, path: `acme/p${glSeq}` };
 }
 
 /** A project made by name only: no repository, no board and no connection. */
@@ -2436,6 +2480,104 @@ describe('Webhook needs a configured connection (ADR-0106)', () => {
     const member = await inviteAndLogin(t, aliceOrg, 'p11-member', 'member', { type: 'org' });
     expect((await patch(id, { triggerMode: 'webhook' }, member)).statusCode).toBe(403);
     expect(await savedModes(id)).toMatchObject({ trigger_mode: 'polling' });
+  });
+});
+
+describe('GitLab listener mode', () => {
+  const SIGNING = 'whsec_c2lnbmluZy1rZXktZm9yLXRlc3Rz';
+  type Problems = { errors?: { pointer: string; reason?: string }[] };
+  let roleSeq = 0;
+
+  /** A project with its code side on a new GitLab connection, saved as Polling, and who may act on it. */
+  async function gitlabProject() {
+    const created = await t.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie: alice },
+      payload: { name: `gitlab-listener-${(roleSeq += 1)}` },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const id = (created.json() as ProjectDto).id;
+    const { token, path } = glProjectToken();
+    const made = await t.app.inject({
+      method: 'POST',
+      url: `/api/projects/${id}/connections`,
+      headers: { cookie: alice },
+      payload: { provider: 'gitlab', method: 'bot', fields: { token } },
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const connection = (made.json() as { id: string }).id;
+    const side = await patch(id, { repository: { connectionId: connection, path }, codeTriggerMode: 'polling' });
+    expect(side.statusCode, side.body).toBe(200);
+    const who = async (name: string, role: 'admin' | 'member' | 'viewer', scoped: boolean) =>
+      inviteAndLogin(
+        t,
+        aliceOrg,
+        `gl-${roleSeq}-${name}`,
+        role,
+        scoped ? { type: 'project', projectIds: [id] } : { type: 'org' },
+      );
+    return { id, connection, who };
+  }
+  const saveToken = (project: string, connection: string, secret: string, cookie = alice) =>
+    t.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${project}/connections/${connection}/webhook-configuration`,
+      headers: { cookie },
+      payload: { secret },
+    });
+  const codeMode = async (id: string) =>
+    (await asOrg(aliceOrg, 'select code_trigger_mode from projects where id = $1', [id])).rows[0]?.code_trigger_mode;
+
+  it('BR-29: Webhook is refused before the signing token is saved and accepted after', async () => {
+    const { id, connection } = await gitlabProject();
+    const refused = await patch(id, { codeTriggerMode: 'webhook' });
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect((refused.json() as Problems).errors).toEqual([
+      expect.objectContaining({ pointer: '/codeTriggerMode', reason: WEBHOOK_NOT_CONFIGURED }),
+    ]);
+    expect(await codeMode(id)).toBe('polling');
+
+    expect((await saveToken(id, connection, SIGNING)).statusCode).toBe(200);
+    const accepted = await patch(id, { codeTriggerMode: 'webhook' });
+    expect(accepted.statusCode, accepted.body).toBe(200);
+    expect(await codeMode(id)).toBe('webhook');
+  });
+
+  it('BR-29: a value that is not a signing token leaves Webhook refused', async () => {
+    const { id, connection } = await gitlabProject();
+    expect((await saveToken(id, connection, 'not-a-signing-token-at-all')).statusCode).toBe(400);
+    expect((await patch(id, { codeTriggerMode: 'webhook' })).statusCode).toBe(400);
+    expect(await codeMode(id)).toBe('polling');
+  });
+
+  it('BR-35: an owner and an admin of the project switch to Webhook and back', async () => {
+    const { id, connection, who } = await gitlabProject();
+    expect((await saveToken(id, connection, SIGNING)).statusCode).toBe(200);
+    const admin = await who('adm', 'admin', true);
+    for (const cookie of [alice, admin]) {
+      const up = await patch(id, { codeTriggerMode: 'webhook' }, cookie);
+      expect(up.statusCode, up.body).toBe(200);
+      expect(await codeMode(id)).toBe('webhook');
+      const down = await patch(id, { codeTriggerMode: 'polling' }, cookie);
+      expect(down.statusCode, down.body).toBe(200);
+      expect(await codeMode(id)).toBe('polling');
+    }
+  });
+
+  it('BR-35: a member and a viewer get 403 switching to Webhook and back, and the mode stays', async () => {
+    const { id, connection, who } = await gitlabProject();
+    expect((await saveToken(id, connection, SIGNING)).statusCode).toBe(200);
+    const lower = [await who('mem', 'member', false), await who('vw', 'viewer', false)];
+    for (const cookie of lower) {
+      expect((await patch(id, { codeTriggerMode: 'webhook' }, cookie)).statusCode).toBe(403);
+    }
+    expect(await codeMode(id)).toBe('polling');
+    expect((await patch(id, { codeTriggerMode: 'webhook' })).statusCode).toBe(200);
+    for (const cookie of lower) {
+      expect((await patch(id, { codeTriggerMode: 'polling' }, cookie)).statusCode).toBe(403);
+    }
+    expect(await codeMode(id)).toBe('webhook');
   });
 });
 
