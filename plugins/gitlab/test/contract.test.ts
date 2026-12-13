@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { PluginDeps } from '@agentdesk/plugin-sdk';
 import { recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
@@ -6,7 +7,7 @@ import { z } from 'zod';
 import { gitlabManifest, gitlabProvider } from '../src/index';
 
 const API = 'https://gitlab.com/api/v4';
-const SECRET = 'hook-secret-contract';
+const SECRET = 'whsec_c2lnbmluZy1rZXktZm9yLXRlc3Rz';
 const text = (name: string): string => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 const json = (name: string): unknown => JSON.parse(text(name));
 
@@ -80,7 +81,15 @@ describe('GitLab provider contract', () => {
       log: { warn: () => undefined },
     };
     const rawBody = text('note.issue.json');
-    const headers = { 'x-gitlab-token': SECRET, 'x-gitlab-event': 'Note Hook', 'x-gitlab-event-uuid': 'u-1' };
+    const timestamp = String(Date.parse('2026-11-12T10:00:00Z') / 1000);
+    const key = Buffer.from(SECRET.slice('whsec_'.length), 'base64');
+    const signature = `v1,${createHmac('sha256', key).update(`msg_contract_1.${timestamp}.${rawBody}`).digest('base64')}`;
+    const headers = {
+      'webhook-id': 'msg_contract_1',
+      'webhook-timestamp': timestamp,
+      'webhook-signature': signature,
+      'x-gitlab-event': 'Note Hook',
+    };
     const report = await runContractChecks({
       pkg: gitlabProvider,
       deps,
@@ -101,7 +110,7 @@ describe('GitLab provider contract', () => {
           rawBody,
           secret: SECRET,
           expectSide: 'board',
-          badHeaders: { ...headers, 'x-gitlab-token': 'wrong' },
+          badHeaders: { ...headers, 'webhook-signature': 'v1,wrong' },
         },
         webhookTarget: {
           path: 'acme/widgets',

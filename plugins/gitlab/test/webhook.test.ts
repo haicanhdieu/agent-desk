@@ -1,9 +1,10 @@
+import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { PluginDeps, WebhookPart } from '@agentdesk/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 import { gitlabProvider } from '../src/index';
 
-const SECRET = 'hook-secret-1';
+const SECRET = 'whsec_c2lnbmluZy1rZXktZm9yLXRlc3Rz';
 const raw = (name: string): string => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 
 function webhookPart(
@@ -43,51 +44,145 @@ function membersFetch(reply: () => Response | Promise<Response>): { fetch: typeo
 const membersReply = (): Response =>
   new Response(raw('project.members.json'), { status: 200, headers: { 'content-type': 'application/json' } });
 
+const NOW_SECONDS = Date.parse('2026-11-12T10:00:00Z') / 1000;
+
+const sign = (id: string, timestamp: string, body: string | Buffer, secret = SECRET): string => {
+  const key = Buffer.from(secret.slice('whsec_'.length), 'base64');
+  const signed = Buffer.concat([Buffer.from(`${id}.${timestamp}.`), Buffer.from(body)]);
+  return `v1,${createHmac('sha256', key).update(signed).digest('base64')}`;
+};
+
+/** The three signing headers for `rawBody` (and the event header), each overridable. */
+const signed = (rawBody: string, over: Record<string, string> = {}): Record<string, string> => {
+  const id = over['webhook-id'] ?? 'msg_1';
+  const timestamp = over['webhook-timestamp'] ?? String(NOW_SECONDS);
+  return {
+    'webhook-id': id,
+    'webhook-timestamp': timestamp,
+    'webhook-signature': sign(id, timestamp, rawBody),
+    'x-gitlab-event': 'Note Hook',
+    ...over,
+  };
+};
+
 const headers = (over: Record<string, string> = {}): Record<string, string> => ({
-  'x-gitlab-token': SECRET,
+  'webhook-id': 'msg_1',
+  'webhook-timestamp': String(NOW_SECONDS),
+  'webhook-signature': 'v1,unchecked',
   'x-gitlab-event': 'Note Hook',
-  'x-gitlab-event-uuid': 'uuid-1',
   ...over,
 });
 
 describe('verifyWebhook', () => {
-  it('refuses a wrong token and a missing header', async () => {
-    const part = webhookPart();
-    const rawBody = raw('note.issue.json');
-    await expect(part.verifyWebhook({ headers: headers(), rawBody, secret: SECRET })).resolves.toBe('ok');
+  const rawBody = '{"object_kind":"note"}';
+
+  it('accepts the hard-coded signature vector', async () => {
     await expect(
-      part.verifyWebhook({ headers: headers({ 'x-gitlab-token': 'nope' }), rawBody, secret: SECRET }),
-    ).resolves.toBe('bad_signature');
-    await expect(
-      part.verifyWebhook({ headers: headers({ 'x-gitlab-token': `${SECRET}x` }), rawBody, secret: SECRET }),
-    ).resolves.toBe('bad_signature');
-    await expect(part.verifyWebhook({ headers: {}, rawBody, secret: SECRET })).resolves.toBe('bad_signature');
+      webhookPart().verifyWebhook({
+        headers: {
+          'webhook-id': 'msg_vector_1',
+          'webhook-timestamp': '1794477600',
+          'webhook-signature': 'v1,W47gHCYEv37NZXUBVOrKLF0/d9hv18V9PPHctLEKyPY=',
+        },
+        rawBody,
+        secret: SECRET,
+      }),
+    ).resolves.toBe('ok');
   });
 
-  it('refuses when the connection has no secret, and reads the header whatever its case', async () => {
+  it('accepts a valid signature, one valid entry among several, and headers in any case', async () => {
     const part = webhookPart();
-    const rawBody = '{}';
-    await expect(part.verifyWebhook({ headers: headers(), rawBody, secret: null })).resolves.toBe('bad_signature');
-    await expect(part.verifyWebhook({ headers: { 'X-Gitlab-Token': SECRET }, rawBody, secret: SECRET })).resolves.toBe(
-      'ok',
-    );
+    const h = signed(rawBody);
+    await expect(part.verifyWebhook({ headers: h, rawBody, secret: SECRET })).resolves.toBe('ok');
+    const several = { ...h, 'webhook-signature': `v1,AAAA ${h['webhook-signature']} v1,BBBB` };
+    await expect(part.verifyWebhook({ headers: several, rawBody, secret: SECRET })).resolves.toBe('ok');
+    const upper = {
+      'Webhook-Id': h['webhook-id'] ?? '',
+      'WEBHOOK-TIMESTAMP': h['webhook-timestamp'] ?? '',
+      'Webhook-Signature': h['webhook-signature'] ?? '',
+    };
+    await expect(part.verifyWebhook({ headers: upper, rawBody, secret: SECRET })).resolves.toBe('ok');
   });
 
-  it('refuses a body that is not a JSON object, since the token alone does not cover the body', async () => {
-    const part = webhookPart();
-    for (const rawBody of ['', 'nope', '[]', `${raw('note.issue.json')}x`]) {
-      await expect(part.verifyWebhook({ headers: headers(), rawBody, secret: SECRET })).resolves.toBe('bad_signature');
-    }
+  it.each([
+    ['exactly 300 s old', NOW_SECONDS - 300],
+    ['exactly 300 s ahead', NOW_SECONDS + 300],
+  ])('accepts a timestamp %s', async (_label, ts) => {
+    const h = signed(rawBody, { 'webhook-timestamp': String(ts) });
+    await expect(webhookPart().verifyWebhook({ headers: h, rawBody, secret: SECRET })).resolves.toBe('ok');
+  });
+
+  const good = (): Record<string, string> => signed(rawBody);
+  const without = (name: string): Record<string, string> => {
+    const { [name]: _drop, ...rest } = good();
+    return rest;
+  };
+  const invalidUtf8 = Buffer.from([0x7b, 0xff, 0xfe, 0x7d]);
+  it.each<[string, () => { headers: Record<string, string>; rawBody?: string; secret?: string | null }]>([
+    ['no webhook-signature', () => ({ headers: without('webhook-signature') })],
+    ['no webhook-id', () => ({ headers: without('webhook-id') })],
+    ['no webhook-timestamp', () => ({ headers: without('webhook-timestamp') })],
+    ['a non-numeric timestamp', () => ({ headers: signed(rawBody, { 'webhook-timestamp': 'soon' }) })],
+    ['another key', () => ({ headers: good(), secret: 'whsec_b3RoZXIta2V5' })],
+    ['an altered body', () => ({ headers: good(), rawBody: `${rawBody} ` })],
+    ['an altered id', () => ({ headers: { ...good(), 'webhook-id': 'msg_2' } })],
+    ['an altered timestamp', () => ({ headers: { ...good(), 'webhook-timestamp': String(NOW_SECONDS + 1) } })],
+    [
+      'the v2 prefix',
+      () => ({
+        headers: { ...good(), 'webhook-signature': (good()['webhook-signature'] ?? '').replace('v1,', 'v2,') },
+      }),
+    ],
+    ['an empty entry', () => ({ headers: { ...good(), 'webhook-signature': '' } })],
+    ['a short entry', () => ({ headers: { ...good(), 'webhook-signature': 'v1,AAAA' } })],
+    ['301 s old', () => ({ headers: signed(rawBody, { 'webhook-timestamp': String(NOW_SECONDS - 301) }) })],
+    ['301 s ahead', () => ({ headers: signed(rawBody, { 'webhook-timestamp': String(NOW_SECONDS + 301) }) })],
+    ['a stored secret that is not whsec_ base64', () => ({ headers: good(), secret: 'hook-secret-1' })],
+    ['no secret', () => ({ headers: good(), secret: null })],
+    [
+      'a correct X-Gitlab-Token alone',
+      () => ({ headers: { 'x-gitlab-token': 'whsec_c2lnbmluZy1rZXktZm9yLXRlc3Rz', 'x-gitlab-event': 'Note Hook' } }),
+    ],
+    [
+      'a signature over invalid UTF-8 bytes while rawBody is their decoded string',
+      () => ({
+        headers: {
+          'webhook-id': 'msg_1',
+          'webhook-timestamp': String(NOW_SECONDS),
+          'webhook-signature': sign('msg_1', String(NOW_SECONDS), invalidUtf8),
+        },
+        rawBody: invalidUtf8.toString('utf8'),
+      }),
+    ],
+  ])('refuses %s', async (_label, build) => {
+    const { fetch: f, sent } = membersFetch(membersReply);
+    const c = build();
+    await expect(
+      webhookPart(f).verifyWebhook({
+        headers: c.headers,
+        rawBody: c.rawBody ?? rawBody,
+        secret: c.secret === undefined ? SECRET : c.secret,
+      }),
+    ).resolves.toBe('bad_signature');
+    expect(sent).toHaveLength(0);
   });
 });
 
 describe('parseWebhook', () => {
+  it('uses the signed webhook-id as the delivery id, whatever x-gitlab-event-uuid says', async () => {
+    const parsed = await webhookPart().parseWebhook({
+      headers: headers({ 'webhook-id': 'msg_77', 'x-gitlab-event-uuid': 'other' }),
+      rawBody: raw('note.issue.json'),
+    });
+    expect(parsed?.event.deliveryId).toBe('msg_77');
+  });
+
   it('an issue note parses to side board with ref #N', async () => {
     const rawBody = raw('note.issue.json');
     await expect(webhookPart().parseWebhook({ headers: headers(), rawBody })).resolves.toEqual({
       side: 'board',
       event: {
-        deliveryId: 'uuid-1',
+        deliveryId: 'msg_1',
         commentId: '1241',
         externalId: '5',
         path: 'acme/widgets',
@@ -139,7 +234,7 @@ describe('parseWebhook', () => {
 
   it('falls back to the note id for the delivery id when GitLab sends none', async () => {
     const parsed = await webhookPart().parseWebhook({
-      headers: headers({ 'x-gitlab-event-uuid': '' }),
+      headers: headers({ 'webhook-id': '' }),
       rawBody: raw('note.issue.json'),
     });
     expect(parsed?.event.deliveryId).toBe('note-1241');
@@ -290,14 +385,21 @@ describe('parseWebhook with a connection and its credential (ADR 0105)', () => {
 });
 
 describe('verifyWebhook with a callback URL and credential (ADR 0105)', () => {
-  it('still checks the token, and makes no request, when the new inputs are given', async () => {
+  it('still checks the signature, and makes no request, when the new inputs are given', async () => {
     const { fetch: f, sent } = membersFetch(membersReply);
     const part = webhookPart(f);
     const rawBody = raw('note.issue.json');
     const extra = { callbackUrl: 'https://desk.test/hooks/c1', credential: CREDENTIAL };
-    await expect(part.verifyWebhook({ headers: headers(), rawBody, secret: SECRET, ...extra })).resolves.toBe('ok');
+    await expect(part.verifyWebhook({ headers: signed(rawBody), rawBody, secret: SECRET, ...extra })).resolves.toBe(
+      'ok',
+    );
     await expect(
-      part.verifyWebhook({ headers: headers({ 'x-gitlab-token': 'nope' }), rawBody, secret: SECRET, ...extra }),
+      part.verifyWebhook({
+        headers: signed(rawBody, { 'webhook-signature': 'v1,nope' }),
+        rawBody,
+        secret: SECRET,
+        ...extra,
+      }),
     ).resolves.toBe('bad_signature');
     expect(sent).toHaveLength(0);
   });

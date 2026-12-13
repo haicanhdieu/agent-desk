@@ -204,7 +204,7 @@ Expected: FAIL.
   - `event.deliveryId` = `webhook-id` (keeps the `note-<id>` fallback in `parseNote`).
   - `verifyGitlabToken` is removed.
 
-- [ ] **Step 1: Write the failing tests** - replace every `X-Gitlab-Token` case. A test helper `signed(rawBody, over?)` builds the three headers plus `x-gitlab-event`.
+- [x] **Step 1: Write the failing tests** - replace every `X-Gitlab-Token` case. A test helper `signed(rawBody, over?)` builds the three headers plus `x-gitlab-event`.
 
 ```ts
 const SECRET = 'whsec_c2lnbmluZy1rZXktZm9yLXRlc3Rz'; // NOW = 2026-11-12T10:00:00Z
@@ -230,16 +230,16 @@ Also: a refused delivery makes no request (`membersFetch` records nothing); `par
 
 In `contract.test.ts`: the webhook fixture uses the signed headers and the `whsec_` secret; `badHeaders` changes `webhook-signature`.
 
-- [ ] **Step 2: Run and see them fail**
+- [x] **Step 2: Run and see them fail**
 
 Run: `pnpm --filter @agentdesk/plugin-gitlab exec vitest run test/webhook.test.ts -t "verifyWebhook|parseWebhook"`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement** with `node:crypto` (`createHmac`, `timingSafeEqual` on equal-length buffers; unequal length is a mismatch). Refuse when `Math.abs(now/1000 - timestamp) > 300`.
+- [x] **Step 3: Implement** with `node:crypto` (`createHmac`, `timingSafeEqual` on equal-length buffers; unequal length is a mismatch). Refuse when `Math.abs(now/1000 - timestamp) > 300`.
 
-- [ ] **Step 4: Run** the command above, and `pnpm --filter @agentdesk/plugin-gitlab exec vitest run test/contract.test.ts -t "runContractChecks"` - PASS.
+- [x] **Step 4: Run** the command above, and `pnpm --filter @agentdesk/plugin-gitlab exec vitest run test/contract.test.ts -t "runContractChecks"` - PASS.
 
-- [ ] **Step 5: Commit** `feat(plugin-gitlab): verify the webhook signing token`
+- [x] **Step 5: Commit** `feat(plugin-gitlab): verify the webhook signing token`
 
 ### Task 4: GitLab connect methods, token checks, identity and manifest
 
