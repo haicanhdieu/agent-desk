@@ -30,16 +30,37 @@ describe.each(ALL)('apps/%s/Dockerfile', (app) => {
   });
 });
 
-describe.each(ALL)('apps/%s/Dockerfile pnpm download', (app) => {
-  const text = read(`apps/${app}/Dockerfile`);
+// The whole RUN block, so a dropped `exit 0` or `exit 1` (three failures passing the step) fails the case.
+const retried = (command: string, what: string): string =>
+  [
+    'RUN for attempt in 1 2 3; do \\',
+    `      ${command} && exit 0; \\`,
+    `      echo "${what} failed or timed out (attempt $attempt of 3)"; \\`,
+    '    done; \\',
+    '    exit 1\n',
+  ].join('\n');
 
-  // Corepack's download has no time limit of its own: a stalled one hung the image build until the CI job timeout.
+describe.each(ALL)('apps/%s/Dockerfile pnpm steps', (app) => {
+  const text = read(`apps/${app}/Dockerfile`);
+  const prod = app === 'web' ? '' : ' --prod';
+  const download = retried('timeout 120 corepack install', 'pnpm download');
+  const install = retried(
+    `timeout -k 10 300 pnpm install --frozen-lockfile${prod} --filter @agentdesk/${app}...`,
+    'pnpm install',
+  );
+
+  // Corepack gives up on a silent download only after 5 minutes, has no total limit and does not retry.
   it('downloads pnpm in its own step, with a time limit and retries, before the install', () => {
-    const download = text.indexOf('timeout 120 corepack install');
-    expect(download).toBeGreaterThan(-1);
-    expect(text).toMatch(/^RUN for attempt in 1 2 3; do \\$/m);
-    expect(text.indexOf('COPY package.json ./')).toBeLessThan(download);
-    expect(text.indexOf('RUN pnpm install')).toBeGreaterThan(download);
+    const copy = text.indexOf('COPY package.json ./\n');
+    expect(copy).toBeGreaterThan(-1);
+    expect(text.indexOf(download)).toBeGreaterThan(copy);
+    expect(text.indexOf(install)).toBeGreaterThan(text.indexOf(download));
+  });
+
+  // The image build once sat silent in this step until the CI job timeout.
+  it('installs dependencies with a time limit and retries', () => {
+    expect(text).toContain(install);
+    expect(text).not.toMatch(/^RUN pnpm install/m);
   });
 });
 

@@ -10,7 +10,8 @@ ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 WORKDIR /app
 
-# Download pnpm in its own step: corepack puts no time limit on the download, so a stalled one would hang the build.
+# Download pnpm in its own step: corepack gives up on a silent download only after 5 minutes, has no total limit and
+# does not retry.
 COPY package.json ./
 RUN for attempt in 1 2 3; do \
       timeout 120 corepack install && exit 0; \
@@ -34,7 +35,12 @@ COPY plugins/github/package.json plugins/github/
 COPY plugins/gitlab/package.json plugins/gitlab/
 COPY plugins/jira/package.json plugins/jira/
 COPY plugins/trello/package.json plugins/trello/
-RUN pnpm install --frozen-lockfile --prod --filter @agentdesk/api...
+# A time limit and retries, so an install that goes silent cannot hold the build until the CI job timeout.
+RUN for attempt in 1 2 3; do \
+      timeout -k 10 300 pnpm install --frozen-lockfile --prod --filter @agentdesk/api... && exit 0; \
+      echo "pnpm install failed or timed out (attempt $attempt of 3)"; \
+    done; \
+    exit 1
 
 COPY tsconfig.base.json ./
 COPY packages packages
