@@ -21,11 +21,12 @@ import { z } from 'zod';
 import {
   AccessDto,
   AgentDto,
-  ConnectionDto,
+  type AllocationLimits,
   CreateOrgResponse,
   FINAL_RUN_STATUSES,
   InstallResponse,
   PlatformInvitationDto,
+  PlatformResourceAllocationsResponse,
   PlatformRoleDto,
   ProjectDto,
   PutSkillResponse,
@@ -173,11 +174,69 @@ function addFakeRosterUser(providerUserId: string, login: string): void {
 }
 
 /** Maps the session's user to a new provider user on the connection, and checks the list route returns the mapping. */
-async function seedMapping(name: string, session: Session, connectionId: string): Promise<string> {
+/**
+ * Connects the fake board to a project: the install starts on the project, the fake consent page redirects to the
+ * callback, and the callback's location names the new connection. Connections are per project since #461
+ * (the same steps as `installFake` in apps/web/e2e/local/rbac-cast.ts).
+ */
+async function connectFake(session: Session, projectId: string): Promise<string> {
+  const start = await session.json(
+    'POST',
+    `/api/projects/${projectId}/connection-requests`,
+    InstallResponse,
+    {
+      provider: 'fake',
+      method: 'app',
+      setup: { appId: '1', privateKey: 'fake-private-key' },
+    },
+    [201],
+  );
+  const authorize = new URL(start.url);
+  authorize.searchParams.set('continue', '1');
+  const consent = await session.call('GET', `${authorize.pathname}${authorize.search}`, { expect: [302] });
+  const back = new URL(consent.res.headers.get('location') ?? '', BASE);
+  const callback = await session.call('GET', `${back.pathname}${back.search}`, { expect: [302] });
+  const connection = new URL(callback.res.headers.get('location') ?? '', BASE).searchParams.get('connection');
+  assert(connection, `the fake install callback names no connection: ${callback.text}`);
+  return connection;
+}
+
+/** Limits no e2e run reaches: guaranteed 0 and a maximum of the whole example pool (apps/web/e2e/local/helpers.ts AMPLE_LIMITS). */
+const AMPLE_LIMITS: AllocationLimits = {
+  cpu: { guaranteed: 0, maximum: 64_000 },
+  memory: { guaranteed: 0, maximum: 131_072 },
+};
+
+/**
+ * Gives an org its platform allocation as the platform admin: a run waits with `no_allocation_org` until its org has one
+ * (the same route as seedOrgLimits in apps/web/e2e/local/helpers.ts). A new org's row, if any, is found by walking the list.
+ */
+async function setOrgPlatformLimits(admin: Session, orgId: string, limits: AllocationLimits): Promise<void> {
+  let version = 0;
+  for (let page = 1; ; page++) {
+    const list = await admin.json(
+      'GET',
+      `/api/platform/resource-allocations?page=${page}&pageSize=100`,
+      PlatformResourceAllocationsResponse,
+    );
+    const row = list.items.find((r) => r.orgId === orgId);
+    if (row) {
+      version = row.version;
+      break;
+    }
+    if (list.items.length < 100) break;
+  }
+  await admin.call('PUT', '/api/platform/resource-allocations', {
+    body: { rows: [{ orgId, version, limits }] },
+    expect: [200],
+  });
+}
+
+async function seedMapping(name: string, session: Session, projectId: string, connectionId: string): Promise<string> {
   const access = await session.json('GET', '/api/me/access', AccessDto);
   const providerUserId = `fake-user-${rand()}`;
   addFakeRosterUser(providerUserId, `pu-${rand()}`);
-  const url = `/api/connections/${connectionId}/user-mappings`;
+  const url = `/api/projects/${projectId}/connections/${connectionId}/user-mappings`;
   await session.json('POST', url, UserMappingDto, { providerUserId, userId: access.userId }, [201]);
   const listed = await session.json('GET', url, UserMappingsPage);
   assert(
@@ -211,33 +270,48 @@ async function setup(name: string, mode: 'webhook' | 'polling'): Promise<Setup> 
     { email: `${handle}@dev.local`, roleId: owner.id, scope: { type: 'org' } },
     [201],
   );
+  await setOrgPlatformLimits(admin, org.id, AMPLE_LIMITS);
   let session = await Session.login(handle);
   await session.call('POST', `/api/me/invitations/${invitation.id}/accept`);
   // The session picks its active org when it is created: sign in again once the invitation is accepted.
   session = await Session.login(handle);
   logStep(name, `org ${org.slug}, owner invited, dev-login as ${session.handle}`);
 
-  const install = await session.json('POST', '/api/connections/fake/install', InstallResponse, undefined, [200, 201]);
-  const callback = new URL(install.url);
-  await session.call('GET', `${callback.pathname}${callback.search}`, { expect: [302] });
-  const connections = await session.json('GET', '/api/connections', z.array(ConnectionDto));
-  const connection = connections.find((c) => c.provider === 'fake');
-  assert(connection, 'fake connection missing after install');
-  logStep(name, `fake connection ${connection.id}`);
-  const providerUserId = await seedMapping(name, session, connection.id);
-
-  const project = await session.json(
+  // Connections belong to a project since #461: create the project, connect the fake board to it, then point both
+  // sides at the connection (the same order as createFakeProject in apps/web/e2e/local/rbac-cast.ts).
+  const created = await session.json(
     'POST',
     '/api/projects',
     ProjectDto,
     {
-      connectionId: connection.id,
-      repoPath: REPO,
       triggerMode: mode,
       ...(mode === 'polling' ? { pollIntervalSeconds: 300 } : {}),
     },
     [200, 201],
   );
+  const connectionId = await connectFake(session, created.id);
+  logStep(name, `fake connection ${connectionId} on project ${created.id}`);
+  // A side can be saved as Webhook only once the connection's webhook is configured (BR-11).
+  if (mode === 'webhook') {
+    await session.call('PUT', `/api/projects/${created.id}/connections/${connectionId}/webhook-configuration`, {
+      body: { secret: `e2e-webhook-secret-${randomBytes(8).toString('hex')}` },
+      expect: [200],
+    });
+  }
+  const providerUserId = await seedMapping(name, session, created.id, connectionId);
+  const side = { connectionId, path: REPO };
+  const project = await session.json(
+    'PATCH',
+    `/api/projects/${created.id}`,
+    ProjectDto,
+    { repository: side, board: side },
+    [200],
+  );
+  // The project's own limits, so its runs are admitted (as seedProjectLimits does in the Playwright helpers).
+  await session.call('PUT', `/api/orgs/${org.id}/resource-allocations`, {
+    body: { rows: [{ projectId: project.id, limits: AMPLE_LIMITS }] },
+    expect: [200],
+  });
   logStep(name, `project ${project.id} (${mode})`);
 
   const agent = await session.json('GET', `/api/projects/${project.id}/agent`, AgentDto);
@@ -326,7 +400,7 @@ async function waitForFirstRun(s: Setup, ms: number): Promise<RunListItem> {
   for (;;) {
     const list = await s.session.json(
       'GET',
-      `/api/projects/${s.project.id}/runs?filter=all&ticket=${s.ticketNumber}`,
+      `/api/projects/${s.project.id}/runs?filter=all&ticket=${encodeURIComponent(`#${s.ticketNumber}`)}`,
       RunListResponse,
     );
     const run = list.items[0];
@@ -378,6 +452,9 @@ async function readRunStream(s: Setup, runId: string, ms: number): Promise<RunSt
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), ms);
   const statuses: RunStatus[] = [];
+  // The server ends the stream only once the run is final and has no kept session (packages/contracts isSettled); a
+  // succeeded run keeps its session for a reopen, so its stream stays open. The reader stops at the first final status.
+  let finalSeen = false;
   try {
     const res = await fetch(`${BASE}/api/runs/${runId}/events`, {
       headers: { ...s.session.headers, accept: 'text/event-stream' },
@@ -388,12 +465,18 @@ async function readRunStream(s: Setup, runId: string, ms: number): Promise<RunSt
       onEvent: (msg: EventSourceMessage) => {
         assertNoCredential(msg.data, 'run SSE');
         if (msg.event !== 'status') return;
-        statuses.push(RunStatusEvent.parse(JSON.parse(msg.data)).status);
+        const status = RunStatusEvent.parse(JSON.parse(msg.data)).status;
+        statuses.push(status);
+        if (isFinal(status)) {
+          finalSeen = true;
+          ac.abort();
+        }
       },
     });
     const decoder = new TextDecoder();
     for await (const chunk of res.body) parser.feed(decoder.decode(chunk, { stream: true }));
   } catch (err) {
+    if (finalSeen) return statuses;
     if (ac.signal.aborted) throw new StepError(`SSE: stream did not end within ${ms} ms (saw ${statuses.join(',')})`);
     throw err;
   } finally {
@@ -419,7 +502,10 @@ async function assertComments(s: Setup, runId: string, lastKind: 'finish' | 'pau
       `/dev/fake/posted?repoPath=${encodeURIComponent(REPO)}`,
       z.array(z.object({ id: z.string(), ticketRef: z.string(), body: z.string() })),
     );
-    const onTicket = new Set(posted.filter((c) => c.ticketRef === String(s.ticketNumber)).map((c) => c.id));
+    // The fake board names a ticket `#<n>` (helpers.ts postedComments strips the `#`).
+    const onTicket = new Set(
+      posted.filter((c) => c.ticketRef.replace(/^#/, '') === String(s.ticketNumber)).map((c) => c.id),
+    );
     const start = ids.get('start');
     const last = ids.get(lastKind);
     if (start && last && onTicket.has(start) && onTicket.has(last)) return;
@@ -499,14 +585,14 @@ async function webhookScenario(name: string): Promise<void> {
 async function pollingScenario(name: string): Promise<void> {
   let s: Setup | undefined;
   let runId: string | undefined;
-  const connection = await Connection.connect({ address: TEMPORAL_ADDRESS });
   try {
     s = await setup(name, 'polling');
     const result = await comment(s, '/code-review please', 'poll');
     assert(result.outcome === 'queued_for_poll', `poll: unexpected outcome ${result.outcome}`);
-    const client = new Client({ connection, namespace: TEMPORAL_NAMESPACE });
-    await client.schedule.getHandle(`poll-${s.project.id}`).trigger();
-    logStep(name, `schedule poll-${s.project.id} triggered`);
+    // "Check now" starts one poll of the project through Temporal right away, skipping the interval gate. A schedule tick
+    // alone would wait out the interval: the project's first tick has just set the poll cursor (projects.service pollNow).
+    await s.session.call('POST', `/api/projects/${s.project.id}/connection/poll`, { expect: [200, 202, 204] });
+    logStep(name, `check now (poll) requested for project ${s.project.id}`);
     const run = await waitForFirstRun(s, IDLE_TIMEOUT_MS);
     runId = run.id;
     assert(run.triggerSource === 'polling', `poll: run trigger source is ${run.triggerSource}`);
@@ -514,7 +600,6 @@ async function pollingScenario(name: string): Promise<void> {
     await driveToSuccess(name, s, runId);
   } finally {
     await cleanup(name, s, runId);
-    await connection.close();
   }
 }
 
