@@ -5,6 +5,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { Logger } from 'pino';
 import {
   MemorySecretStore,
+  createConfiguredProviderRegistry,
   createPluginHost,
   systemClock,
   type ProviderRegistry,
@@ -62,6 +63,8 @@ export interface TestAppOptions {
   kube?: KubeGateway;
   /** Replaces the HTTP GET the agent model list uses (default: the guarded transport). */
   agentHttp?: AgentHttpGet;
+  /** Replaces the `fetch` provider plugins get (default: the guarded one, which a stub on the global fetch cannot reach). */
+  pluginFetch?: typeof fetch;
   /** Uses this database instead of the shared one (e.g. one migrated up from an older schema); the caller stops it. */
   pg?: TestPg;
   /** Overrides the PR state lookup options (clock, ttlMs, timeoutMs, maxEntries). */
@@ -142,6 +145,12 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       builder
         .overrideProvider(PR_STATE_LOOKUP)
         .useValue({ clock: systemClock, ...PR_STATE_LOOKUP_DEFAULTS, ...options.prStateLookup });
+    const pluginFetch = options.pluginFetch;
+    if (pluginFetch)
+      builder.overrideProvider(PROVIDER_REGISTRY).useFactory({
+        factory: () =>
+          createConfiguredProviderRegistry(config, process.env, systemClock, { warn: () => undefined }, pluginFetch),
+      });
     if (options.wideFakeRepos)
       builder.overrideProvider(PLUGIN_HOST).useFactory({
         inject: [DB, SECRET_STORE, PROVIDER_REGISTRY],

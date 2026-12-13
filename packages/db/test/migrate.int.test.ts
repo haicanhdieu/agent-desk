@@ -30,6 +30,7 @@ const APP_TABLES = [
   'resource_allocations',
   'webhook_targets',
   'provider_user_mappings',
+  'terminal_leases',
 ];
 
 let env: TestPg;
@@ -946,6 +947,15 @@ describe('bootstrap and migrations', () => {
       }
     }
 
+    /** Reads rows of the org as the app role: the owner role sees tenant rows only inside a definer function. */
+    async function readInOrg<T extends pg.QueryResultRow>(sql: string): Promise<T[]> {
+      let rows: T[] = [];
+      await inOrg(async (c) => {
+        rows = (await c.query<T>(sql)).rows;
+      });
+      return rows;
+    }
+
     it('duplicate (project_id, trigger_comment_id) fails with 23505', async () => {
       await seed();
       await inOrg((c) => insertRun(c, 'c-1'));
@@ -970,8 +980,7 @@ describe('bootstrap and migrations', () => {
           .query(`update runs set setup_script_version = 3, failure_stage = 'setup' where trigger_comment_id = 'c-2'`)
           .then(() => undefined),
       );
-      const rows = await query<{ setup_script_version: number | null; failure_stage: string | null }>(
-        env.ownerUrl.replace(/\/[^/]*$/, '/agentdesk'),
+      const rows = await readInOrg<{ setup_script_version: number | null; failure_stage: string | null }>(
         `select setup_script_version, failure_stage from runs order by number`,
       );
       expect(rows).toEqual([
@@ -986,21 +995,14 @@ describe('bootstrap and migrations', () => {
     });
 
     it('runs have a nullable failure_code; the app role updates it; the check rejects others', async () => {
-      const ownerDb = env.ownerUrl.replace(/\/[^/]*$/, '/agentdesk');
-      const before = await query<{ failure_code: string | null }>(
-        ownerDb,
-        `select failure_code from runs order by number`,
-      );
+      const before = await readInOrg<{ failure_code: string | null }>(`select failure_code from runs order by number`);
       expect(before.map((r) => r.failure_code)).toEqual([null, null]);
       await inOrg((c) =>
         c
           .query(`update runs set failure_code = 'no_credential' where trigger_comment_id = 'c-2'`)
           .then(() => undefined),
       );
-      const after = await query<{ failure_code: string | null }>(
-        ownerDb,
-        `select failure_code from runs order by number`,
-      );
+      const after = await readInOrg<{ failure_code: string | null }>(`select failure_code from runs order by number`);
       expect(after.map((r) => r.failure_code)).toEqual([null, 'no_credential']);
       await expect(
         inOrg((c) =>
@@ -1010,7 +1012,6 @@ describe('bootstrap and migrations', () => {
     });
 
     it('rules and runs have a nullable effort; the app role writes it; the check rejects an empty value', async () => {
-      const ownerDb = env.ownerUrl.replace(/\/[^/]*$/, '/agentdesk');
       let agentId = '';
       await inOrg(async (c) => {
         const a = await c.query<{ id: string }>(
@@ -1038,14 +1039,14 @@ describe('bootstrap and migrations', () => {
         constraint: 'rules_effort_check',
       });
 
-      const before = await query<{ effort: string | null }>(ownerDb, `select effort from runs order by number`);
+      const before = await readInOrg<{ effort: string | null }>(`select effort from runs order by number`);
       expect(before.map((r) => r.effort)).toEqual([null, null]);
       const setRunEffort = (effort: string) =>
         inOrg((c) =>
           c.query(`update runs set effort = ${effort} where trigger_comment_id = 'c-2'`).then(() => undefined),
         );
       await setRunEffort("'high'");
-      const after = await query<{ effort: string | null }>(ownerDb, `select effort from runs order by number`);
+      const after = await readInOrg<{ effort: string | null }>(`select effort from runs order by number`);
       expect(after.map((r) => r.effort)).toEqual([null, 'high']);
       await expect(setRunEffort("''")).rejects.toMatchObject({ code: '23514', constraint: 'runs_effort_check' });
       await setRunEffort('null');
@@ -1179,8 +1180,7 @@ describe('bootstrap and migrations', () => {
         { column_name: 'pause_reason', is_nullable: 'YES', data_type: 'text' },
         { column_name: 'session_ending_at', is_nullable: 'YES', data_type: 'timestamp with time zone' },
       ]);
-      const rows = await query<{ session_ending_at: Date | null; pause_reason: string | null }>(
-        env.ownerUrl.replace(/\/[^/]*$/, '/agentdesk'),
+      const rows = await readInOrg<{ session_ending_at: Date | null; pause_reason: string | null }>(
         `select session_ending_at, pause_reason from runs where trigger_comment_id in ('c-1', 'c-2') order by number`,
       );
       expect(rows).toEqual([
@@ -2551,10 +2551,24 @@ describe('migration 0044: project_env_vars on a database that already has projec
   let old: Awaited<ReturnType<typeof startPgAt>>;
   const owner = async <T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> =>
     query<T>(old.ownerUrl, sql, params);
+  const orgId = randomUUID();
+  /** Reads inside the org's context: the owner role sees tenant rows only so, or inside a definer function. */
+  async function ownerInOrg<T extends pg.QueryResultRow>(sql: string): Promise<T[]> {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const r = await client.query<T>(sql);
+      await client.query('commit');
+      return r.rows;
+    } finally {
+      await client.end();
+    }
+  }
 
   beforeAll(async () => {
     old = await startPgAt('0043_platform_audit_target_org');
-    const orgId = randomUUID();
     await owner(`insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [orgId]);
     const client = new pg.Client({ connectionString: old.ownerUrl });
     await client.connect();
@@ -2583,8 +2597,8 @@ describe('migration 0044: project_env_vars on a database that already has projec
   });
 
   it('applies, keeps the existing project and leaves it with no env rows', async () => {
-    expect(await owner('select name from projects')).toEqual([{ name: 'pre' }]);
-    expect(await owner('select * from project_env_vars')).toEqual([]);
+    expect(await ownerInOrg('select name from projects')).toEqual([{ name: 'pre' }]);
+    expect(await ownerInOrg('select * from project_env_vars')).toEqual([]);
   });
 
   it('gives the app role SELECT, INSERT, UPDATE and DELETE', async () => {

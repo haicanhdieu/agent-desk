@@ -160,9 +160,10 @@ export function createConfiguredProviderRegistry(
   env: Record<string, string | undefined>,
   clock: Clock,
   log: { warn(f: object, m: string): void },
+  /** Test seam: the `fetch` plugins get. Deployments never pass it and get the guarded one. */
+  pluginFetch: typeof fetch = createGuardedPluginFetch(),
 ): ProviderRegistry {
   const pluginConfig = resolvePluginConfig(config, env);
-  const pluginFetch = createGuardedPluginFetch();
   return createProviderRegistry({
     enabled: config.PROVIDER_PLUGINS,
     packages: BUILTIN_PROVIDER_PACKAGES,

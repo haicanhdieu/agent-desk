@@ -35,6 +35,9 @@ const app = {
 };
 const api: { seen: string[]; user: { id: number; login: string } } = { seen: [], user: { id: 7, login: 'tokenuser' } };
 
+/** A GitHub account id is immutable and never shared: each login gets its own (the same login always the same). */
+const accountIdOf = (login: string): number => [...login].reduce((sum, ch) => sum * 31 + ch.charCodeAt(0), 7);
+
 let t: TestApp;
 let counter = 0;
 
@@ -60,14 +63,22 @@ beforeAll(async () => {
         api.seen.push(url.pathname);
         const login = app.installations.get(installation[1] ?? '');
         return login
-          ? json({ id: Number(installation[1]), app_id: app.id, account: { login, type: 'User', id: 100 } })
+          ? json({
+              id: Number(installation[1]),
+              app_id: app.id,
+              account: { login, type: 'User', id: accountIdOf(login) },
+            })
           : json({ message: 'Not Found' }, 404);
       }
       if (url.pathname === '/user') return json({ id: api.user.id, login: api.user.login });
       return oauth(input as Request, init);
     }),
   );
-  t = await createTestApp({ env: { PROVIDER_PLUGINS: 'github-code,github-board' } });
+  // Plugins get the guarded fetch, which does not read the global one: hand them the stub.
+  t = await createTestApp({
+    env: { PROVIDER_PLUGINS: 'github-code,github-board' },
+    pluginFetch: (input, init) => globalThis.fetch(input, init),
+  });
 });
 afterAll(async () => {
   await t.close();

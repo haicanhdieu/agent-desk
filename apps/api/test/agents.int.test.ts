@@ -18,6 +18,8 @@ let t: TestApp;
 let alice: string;
 let bob: string;
 let projectId: string;
+/** Moves the app's clock forward, so a cached live model list (60 s) has expired. */
+let clockSkewMs = 0;
 const logged: string[] = [];
 const httpCalls: { url: string; headers: Record<string, string> }[] = [];
 let httpReply: () => Promise<{ status: number; json: unknown }> = () =>
@@ -39,6 +41,7 @@ beforeAll(async () => {
     wideFakeRepos: true,
     logger: pino({ level: 'debug' }, stream),
     agentHttp,
+    clock: { now: () => new Date(Date.now() + clockSkewMs) },
   });
   const aliceOrg = (await createOrg(t, 'Alice', 'alice')).id;
   const bobOrg = (await createOrg(t, 'Bob', 'bob')).id;
@@ -529,6 +532,8 @@ describe('credential with an address', () => {
     expect(await t.secrets.get(name)).toEqual({ type: 'api_key', value: 'sk-gw', baseUrl: 'https://gw.example.com' });
     expect(((await models(agent.id).then((r) => r.json())) as AgentModelsDto).source).toBe('live');
     await t.secrets.put(name, { type: 'api_key', value: 'sk-legacy' });
+    // The Secret was swapped behind the row's back: let the list read above (kept for 60 s) expire.
+    clockSkewMs += 61_000;
     httpCalls.length = 0;
     const dto = expectContract('agents.models', await models(agent.id)) as AgentModelsDto;
     expect(dto).toEqual({ source: 'builtin', reason: 'no_credential', models: BUILTIN });
