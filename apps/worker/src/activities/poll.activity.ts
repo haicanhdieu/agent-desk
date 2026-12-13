@@ -262,8 +262,12 @@ async function pollSide(
         deliverReply: makeDeliverReply(deps.starter, log),
       };
       try {
+        // One connection hosts both sides: its board poll also reads pull request comments, which belong to the code
+        // side, as a webhook delivery of the same comment reports them (a run is found by ticket ref and side).
+        const oneConnection = project.codeConnectionId === project.boardConnectionId;
         for (const event of result.events) {
-          await processTicketEvent(intake, { ...event, provider, side }, 'poll', input);
+          const eventSide: PollSide = side === 'board' && oneConnection && event.ticketKind === 'pr' ? 'code' : side;
+          await processTicketEvent(intake, { ...event, provider, side: eventSide }, 'poll', input);
         }
       } catch {
         return failBackoff();
