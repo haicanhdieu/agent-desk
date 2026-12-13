@@ -71,6 +71,15 @@ export interface WebhookConfigDialogProps {
 }
 
 /** A random secret made in the browser: 24 random bytes as 48 hex characters. */
+/** The provider's value pattern; a pattern that is not a valid expression matches nothing. */
+function matchesPattern(pattern: string, value: string): boolean {
+  try {
+    return new RegExp(pattern).test(value);
+  } catch {
+    return false;
+  }
+}
+
 function generateSecret(): string {
   const bytes = new Uint8Array(24);
   crypto.getRandomValues(bytes);
@@ -391,7 +400,7 @@ function WebhookConfigBody({
     }
     // A pasted value loses the spaces around it; a typed secret is taken as it is.
     const value = issued ? secret.trim() : secret;
-    const misshaped = issued?.pattern !== undefined && !new RegExp(issued.pattern).test(value);
+    const misshaped = issued?.pattern !== undefined && !matchesPattern(issued.pattern, value);
     if (value.length < SECRET_MIN || value.length > SECRET_MAX || misshaped) {
       setRefused(true);
       return;

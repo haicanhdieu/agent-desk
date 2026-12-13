@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { ConnectionContext, DirectoryPart, PluginDeps } from '@agentdesk/plugin-sdk';
 import { recordedTransport, type RecordedExchange } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
+import { isDeskUser } from '../src/directory';
 import { gitlabProvider } from '../src/index';
 
 const API = 'https://gitlab.com/api/v4';
@@ -159,5 +160,23 @@ describe('lookupUser', () => {
   it('is a provider fault when the body is not a user', async () => {
     const { part } = directoryOf([get(`${API}/users/1`, { nope: true })]);
     await expect(part.lookupUser(ctx, { ref: '1' })).rejects.toMatchObject({ code: 'unavailable' });
+  });
+});
+
+describe('isDeskUser', () => {
+  it('matches a personal or service account by user id', () => {
+    expect(isDeskUser({ id: 7, username: 'desk' }, '7')).toBe(true);
+    expect(isDeskUser({ id: 8, username: 'desk' }, '7')).toBe(false);
+  });
+
+  it('matches the bot of a project token or a group token, and no other bot or person', () => {
+    expect(isDeskUser({ id: 9, username: 'project_42_bot_abc', bot: true }, 'project:42')).toBe(true);
+    expect(isDeskUser({ id: 9, username: 'group_5_bot_abc', bot: true }, 'group:5')).toBe(true);
+    expect(isDeskUser({ id: 9, username: 'project_43_bot_abc', bot: true }, 'project:42')).toBe(false);
+    expect(isDeskUser({ id: 9, username: 'group_42_bot_abc', bot: true }, 'project:42')).toBe(false);
+    expect(isDeskUser({ id: 9, username: 'project_42_bot_abc' }, 'project:42')).toBe(false);
+    expect(isDeskUser({ id: 9, username: 'alice', bot: false }, 'project:42')).toBe(false);
+    expect(isDeskUser(null, 'project:42')).toBe(false);
+    expect(isDeskUser({ id: 9, username: 'project_42_bot_abc', bot: true }, undefined)).toBe(false);
   });
 });

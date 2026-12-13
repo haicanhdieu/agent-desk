@@ -290,6 +290,19 @@ describe('parseWebhook with a connection and its credential (ADR 0105)', () => {
     expect((await as())?.event.authorIsDesk).toBe(false);
   });
 
+  it('a project token connection (project:<id>) recognises its own bot as the desk', async () => {
+    const note = JSON.parse(rawBody) as { user: Record<string, unknown> };
+    note.user = { ...note.user, id: 99, username: 'project_42_bot_x', bot: true };
+    const as = (externalId: string) =>
+      webhookPart().parseWebhook({
+        headers: headers(),
+        rawBody: JSON.stringify(note),
+        connection: { connectionId: 'c1', externalId },
+      });
+    expect((await as('project:42'))?.event.authorIsDesk).toBe(true);
+    expect((await as('project:43'))?.event.authorIsDesk).toBe(false);
+  });
+
   it('keeps the project id as externalId when no connection is given', async () => {
     const parsed = await webhookPart().parseWebhook({ headers: headers(), rawBody });
     expect(parsed?.event.externalId).toBe('5');

@@ -39,8 +39,18 @@ export function humanAuthorId(
  * Whether a note author is the connection's own user, matched on the numeric user id (the connection's external id),
  * never on the username. Bots and any other account type count as the desk only when their id is the connection's.
  */
-export function isDeskUser(author: { id: number } | null | undefined, deskUserId: string | undefined): boolean {
-  return !!deskUserId && !!author && String(author.id) === deskUserId;
+export function isDeskUser(
+  author: { id: number; username?: string; bot?: boolean | undefined } | null | undefined,
+  deskUserId: string | undefined,
+): boolean {
+  if (!deskUserId || !author) return false;
+  // A project or group token has no user id of its own to store: its connection is `project:<id>` or `group:<id>`,
+  // and the token's bot user is the one named `project_<id>_bot…` / `group_<id>_bot…` (same rule as the connect step).
+  const scope = /^(project|group):(\d+)$/.exec(deskUserId);
+  if (scope) {
+    return author.bot === true && !!author.username && author.username.startsWith(`${scope[1]}_${scope[2]}_bot`);
+  }
+  return String(author.id) === deskUserId;
 }
 
 /** The `authorId` property of a ticket event, absent when the author cannot be mapped. */
