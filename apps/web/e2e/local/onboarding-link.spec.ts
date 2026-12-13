@@ -50,7 +50,10 @@ async function orgWithInvitation(
   for (const repoPath of [REPO_P1, REPO_P2, REPO_NEW]) {
     // A name per repository: projects all named `New project` match the same link locator more than once (strict mode).
     projects.push(
-      await createFakeProject({ api: context.request }, { repoPath, name: `Invited ${repoPath}`, triggerMode: 'webhook' }),
+      await createFakeProject(
+        { api: context.request },
+        { repoPath, name: `Invited ${repoPath}`, triggerMode: 'webhook' },
+      ),
     );
   }
   const inviteeEmail = scope.email('invitee');
