@@ -897,8 +897,8 @@
   gap: 14px;
   max-width: 620px;
 }
-/* Limits and Repository and board: no cap on the whole panel. Each section's content keeps its own 620px cap (the prototype caps the
-   content body, not the panel), so the 260px subject column does not squeeze the fields (#381). */
+/* Limits and Repository and board: no cap on the whole panel. The Repository and board panel fills the page width, so the segmented
+   trigger-mode labels stay on one line; do not re-add a cap (#381, #482). */
 .agentPanelBodyUncapped {
   max-width: none;
 }
