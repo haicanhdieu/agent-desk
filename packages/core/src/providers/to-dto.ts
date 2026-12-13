@@ -28,6 +28,7 @@ export function toProviderDto(p: InstalledProvider, opts?: { publicOrigin?: stri
           values: m.webhookSetup.values.map((v) => ({ ...v })),
           steps: [...(m.webhookSetup.steps ?? [])],
           usesSecret: m.webhookSetup.usesSecret,
+          ...(m.webhookSetup.issuedSecret ? { issuedSecret: { ...m.webhookSetup.issuedSecret } } : {}),
           ...(m.webhookSetup.managed
             ? {
                 managed: {

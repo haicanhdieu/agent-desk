@@ -264,6 +264,7 @@ export function createPluginHost(d: {
         values: [{ label: 'Webhook URL', value: url }, ...setup.values.map((v) => ({ ...v }))],
         steps: [...(setup.steps ?? [])],
         usesSecret: setup.usesSecret,
+        ...(setup.issuedSecret ? { issuedSecret: { ...setup.issuedSecret } } : {}),
       };
     },
     async putConnectSetup(orgId, projectId, provider, setup) {

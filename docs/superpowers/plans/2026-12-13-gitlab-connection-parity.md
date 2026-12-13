@@ -158,7 +158,7 @@ The GitLab cases in `e2e/mock/connect-methods.spec.ts` now fail because of the n
   - `host.webhookSetupOf(...)` and `toProviderDto(...)` copy it; the property is absent when the manifest has none.
   - `CONTRACT_VERSION = '2.4.0'`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 // schemas.test.ts
@@ -173,17 +173,17 @@ it('copies issuedSecret', ...); // webhookSetupOf(...).issuedSecret and toProvid
 it('has no issuedSecret property when the manifest declares none', ...); // not.toHaveProperty('issuedSecret')
 ```
 
-- [ ] **Step 2: Run and see them fail**
+- [x] **Step 2: Run and see them fail**
 
 Run: `pnpm --filter @agentdesk/plugin-sdk exec vitest run test/schemas.test.ts test/testkit.test.ts -t "issuedSecret|2\.4\.0|contract version"`
 Run: `pnpm --filter @agentdesk/core exec vitest run test/providers/host.test.ts -t "issuedSecret"`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement** the interfaces above. Bump the fake manifest `contractVersion` to `'2.4.0'`.
+- [x] **Step 3: Implement** the interfaces above. Bump the fake manifest `contractVersion` to `'2.4.0'`.
 
-- [ ] **Step 4: Run the same commands** - PASS. Then `pnpm typecheck` - clean.
+- [x] **Step 4: Run the same commands** - PASS. Then `pnpm typecheck` - clean.
 
-- [ ] **Step 5: Commit** `feat(plugin-sdk): add the provider-issued webhook secret field (2.4.0)`
+- [x] **Step 5: Commit** `feat(plugin-sdk): add the provider-issued webhook secret field (2.4.0)`
 
 ### Task 3: GitLab signing-token verification
 
