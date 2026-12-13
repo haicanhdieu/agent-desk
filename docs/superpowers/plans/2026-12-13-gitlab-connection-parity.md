@@ -364,7 +364,7 @@ Expected: FAIL.
 - Consumes: `WebhookSetupDto.issuedSecret` (Task 2).
 - Produces: GET and PUT `webhook-configuration` return `issuedSecret` when declared. PUT with a non-matching secret answers 400 with `errors: [{ pointer: '/secret', detail: issuedSecret.invalid }]` (fallback `This value is not accepted.`), before the secret is stored or the connection marked.
 
-- [ ] **Step 1: Write the failing tests** in the "providers with another setup" describe, mutating the fake manifest as its neighbours do, under `describe('issuedSecret')`:
+- [x] **Step 1: Write the failing tests** in the "providers with another setup" describe, mutating the fake manifest as its neighbours do, under `describe('issuedSecret')`:
 
 ```ts
 it('GET returns issuedSecret', ...); // toEqual the manifest's; expectContract passes
@@ -373,16 +373,16 @@ it('a secret outside the pattern is 400 at /secret and nothing changes', ...);
 it('a matching secret is saved', ...); // 200, configured true, issuedSecret in the reply
 ```
 
-- [ ] **Step 2: Run and see them fail**
+- [x] **Step 2: Run and see them fail**
 
 Run: `pnpm --filter @agentdesk/api exec vitest run test/webhook-configuration.int.test.ts -t "issuedSecret"`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement** in `putWebhookConfiguration` and `webhookConfigurationOf`, reusing `matchesPattern` (widen its parameter to `{ pattern?: string | undefined }`) and `ValidationProblemException`.
+- [x] **Step 3: Implement** in `putWebhookConfiguration` and `webhookConfigurationOf`, reusing `matchesPattern` (widen its parameter to `{ pattern?: string | undefined }`) and `ValidationProblemException`.
 
-- [ ] **Step 4: Run** the same command - PASS.
+- [x] **Step 4: Run** the same command - PASS.
 
-- [ ] **Step 5: Commit** `feat(api): return and check the provider-issued webhook secret`
+- [x] **Step 5: Commit** `feat(api): return and check the provider-issued webhook secret`
 
 ### Task 6: Web dialog, mocks and component tests
 

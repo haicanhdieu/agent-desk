@@ -61,7 +61,6 @@ type ConnectionRow = typeof connections.$inferSelect;
 type Method = ProviderDto['connect'][number];
 type FormMethod = Extract<Method, { kind: 'form' }>;
 type RedirectMethod = Extract<Method, { kind: 'redirect' }>;
-type SetupField = NonNullable<RedirectMethod['setup']>[number];
 type ConnectPart = ReturnType<InstalledProvider['runtime']>['connect'];
 type Completed = Awaited<ReturnType<ConnectPart['completeConnect']>>;
 
@@ -157,7 +156,7 @@ function setupFieldOf(e: unknown): string | null {
 }
 
 /** Whether the value matches the field's declared pattern; a field with none, or a pattern that does not compile, accepts any value. */
-function matchesPattern(field: SetupField, value: string): boolean {
+function matchesPattern(field: { pattern?: string | undefined }, value: string): boolean {
   if (field.pattern === undefined) return true;
   try {
     return new RegExp(field.pattern).test(value);
@@ -326,6 +325,12 @@ export class ConnectionsService {
   ): Promise<WebhookConfigurationDto> {
     const row = await this.rowOf(orgId, projectId, connectionId);
     const setup = this.webhookSetupOf(orgId, row);
+    if (setup.issuedSecret && !matchesPattern(setup.issuedSecret, req.secret)) {
+      // The message is the plugin's own, never the value.
+      throw new ValidationProblemException([
+        { pointer: '/secret', detail: setup.issuedSecret.invalid ?? 'This value is not accepted.' },
+      ]);
+    }
     if (setup.usesSecret) await this.host.setWebhookSecret(orgId, connectionId, req.secret);
     await this.markWebhookConfigured(orgId, projectId, connectionId);
     return this.webhookConfigurationOf(orgId, projectId, await this.rowOf(orgId, projectId, connectionId));
@@ -365,6 +370,7 @@ export class ConnectionsService {
       values: setup.values,
       steps: setup.steps,
       usesSecret: setup.usesSecret,
+      ...(setup.issuedSecret ? { issuedSecret: setup.issuedSecret } : {}),
       configured: row.webhookConfiguredAt !== null,
       configuredAt: row.webhookConfiguredAt?.toISOString() ?? null,
       lastEventAt: last?.at.toISOString() ?? null,

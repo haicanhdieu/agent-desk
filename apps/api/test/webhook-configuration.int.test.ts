@@ -398,6 +398,73 @@ describe('PUT webhook-configuration: providers with another setup', () => {
       manifest.webhookSetup = before;
     }
   });
+
+  describe('issuedSecret', () => {
+    const issuedSecret = {
+      label: 'Signing token',
+      help: 'Copy it from GitLab.',
+      pattern: '^tok-[a-z]+$',
+      invalid: 'Not a token.',
+    };
+    async function withIssuedSecret(
+      run: (ctx: { project: string; connection: string }) => Promise<void>,
+      declared: typeof issuedSecret | Omit<typeof issuedSecret, 'invalid'> = issuedSecret,
+    ): Promise<void> {
+      const ctx = await freshProject();
+      const manifest = fakeManifest();
+      const before = manifest.webhookSetup;
+      manifest.webhookSetup = { ...before, values: before?.values ?? [], usesSecret: true, issuedSecret: declared };
+      try {
+        await run(ctx);
+      } finally {
+        manifest.webhookSetup = before;
+      }
+    }
+
+    it('GET returns issuedSecret', async () => {
+      await withIssuedSecret(async ({ project, connection }) => {
+        const res = await get(owner, project, connection);
+        const dto = expectContract('projectConnections.webhookConfigurationGet', res) as WebhookConfigurationDto;
+        expect(dto.issuedSecret).toEqual(issuedSecret);
+      });
+    });
+
+    it('a secret outside the pattern is 400 at /secret and nothing changes', async () => {
+      await withIssuedSecret(async ({ project, connection }) => {
+        const stored = await t.secrets.get(connectionWebhookSecretName(orgId, connection));
+        const res = await put(owner, 'TOK-WRONG-VALUE-123', project, connection);
+        expect(res.statusCode, res.body).toBe(400);
+        expect(res.json<{ errors: unknown }>().errors).toEqual([{ pointer: '/secret', detail: 'Not a token.' }]);
+        expect(res.body).not.toContain('TOK-WRONG-VALUE-123');
+        expect(await t.secrets.get(connectionWebhookSecretName(orgId, connection))).toEqual(stored);
+        expect(await configuredAt(connection)).toBeNull();
+      });
+    });
+
+    it('a rejected secret without its own message says This value is not accepted.', async () => {
+      await withIssuedSecret(
+        async ({ project, connection }) => {
+          const res = await put(owner, 'TOK-WRONG-VALUE-123', project, connection);
+          expect(res.statusCode, res.body).toBe(400);
+          expect(res.json<{ errors: unknown }>().errors).toEqual([
+            { pointer: '/secret', detail: 'This value is not accepted.' },
+          ]);
+        },
+        { label: 'Signing token', help: 'Copy it from GitLab.', pattern: '^tok-[a-z]+$' },
+      );
+    });
+
+    it('a matching secret is saved', async () => {
+      await withIssuedSecret(async ({ project, connection }) => {
+        const res = await put(owner, 'tok-abcdefghijklmnop', project, connection);
+        expect(res.statusCode, res.body).toBe(200);
+        const dto = expectContract('projectConnections.webhookConfigurationReplace', res) as WebhookConfigurationDto;
+        expect(dto.configured).toBe(true);
+        expect(dto.issuedSecret).toEqual(issuedSecret);
+        expect(await configuredAt(connection)).not.toBeNull();
+      });
+    });
+  });
 });
 
 describe('managed webhooks: create, status and remove (fake-board)', () => {
