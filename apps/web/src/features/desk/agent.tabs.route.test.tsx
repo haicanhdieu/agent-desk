@@ -225,6 +225,16 @@ describe('Repository and board destination, trigger mode per side', () => {
     expect(group('Board trigger mode')).toBeInTheDocument();
   });
 
+  it('#482: the Repository and board content uses the page width, not the 620px cap', async () => {
+    serveConnection(() => ({ ...sideDto(), code: pollingSide() }));
+    await open(`${agentPage}?tab=github`, mixed, 'Repository and board');
+    await screen.findByRole('radiogroup', { name: /Repository trigger mode/ });
+    const body = screen
+      .getByRole('region', { name: 'Repository and board' })
+      .querySelector('[class*="agentPanelBody"]');
+    expect(body?.className).toMatch(/agentPanelBodyUncapped/);
+  });
+
   it('Switch to polling PATCHes only that side with 600', async () => {
     serveConnection(() => ({
       ...sideDto({ webhookReady: notReady }),
