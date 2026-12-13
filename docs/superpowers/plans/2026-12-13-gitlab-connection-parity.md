@@ -406,7 +406,7 @@ Expected: FAIL.
   - MSW `webhookSetupOf` passes `issuedSecret`.
   - `ProjectConnectionsScenario` gains `gitlab-bot` (`gitlabBotWorking` on repository and board, both Polling, webhook not configured, `webhookMock.notConfigured = true`) and `gitlab-webhook-saved` (the same, webhook configured).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `WebhookConfigDialog.test.tsx`, `describe('provider-issued secret')`, config with `issuedSecret`:
 
@@ -421,16 +421,16 @@ Expected: FAIL.
 
 `ConnectDialog.test.tsx`, `describe('GitLab methods')` with the GitLab fixture: two radios with their descriptions (BR-1); each leads to its one masked field with help; `initialMethod: 'pat'` opens on `Personal access token` with no radiogroup, `'bot'` on `Access token` (BR-24). These may already pass after Task 1.
 
-- [ ] **Step 2: Run and see the dialog cases fail**
+- [x] **Step 2: Run and see the dialog cases fail**
 
 Run: `pnpm --filter @agentdesk/web exec vitest run src/components/WebhookConfigDialog.test.tsx -t "provider-issued secret"`
 Expected: FAIL on the loading and load-error case.
 
-- [ ] **Step 3: Implement.** In the dialog, render the lead only when `config !== undefined`. Then the fixtures and the MSW changes above.
+- [x] **Step 3: Implement.** In the dialog, render the lead only when `config !== undefined`. Then the fixtures and the MSW changes above.
 
-- [ ] **Step 4: Run** the command above, `pnpm --filter @agentdesk/web exec vitest run src/components/ConnectDialog.test.tsx -t "GitLab methods"`, `pnpm --filter @agentdesk/web exec vitest run src/components/WebhookConfigDialog.test.tsx -t "BR-3"` and `pnpm --filter @agentdesk/web typecheck` - PASS.
+- [x] **Step 4: Run** the command above, `pnpm --filter @agentdesk/web exec vitest run src/components/ConnectDialog.test.tsx -t "GitLab methods"`, `pnpm --filter @agentdesk/web exec vitest run src/components/WebhookConfigDialog.test.tsx -t "BR-3"` and `pnpm --filter @agentdesk/web typecheck` - PASS.
 
-- [ ] **Step 5: Commit** `feat(web): provider-issued secret in Configure webhook`
+- [x] **Step 5: Commit** `feat(web): provider-issued secret in Configure webhook`
 
 ### Task 7: Prove GitLab deliveries through the intake route
 

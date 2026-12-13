@@ -68,6 +68,14 @@ const github: ProviderDto = {
   docsUrl: null,
 };
 
+/** GitLab makes the webhook secret itself and the person pastes it: the manifest's words for that field. */
+export const gitlabIssuedSecret = {
+  label: 'Signing token',
+  help: 'The token you generated in GitLab. It starts with whsec_.',
+  pattern: '^whsec_[A-Za-z0-9+/]+={0,2}$',
+  invalid: 'This is not a GitLab signing token. Paste the token GitLab generated; it starts with whsec_.',
+};
+
 const gitlab: ProviderDto = {
   id: 'gitlab',
   displayName: 'GitLab',
@@ -129,19 +137,9 @@ const gitlab: ProviderDto = {
       'Warning: with Confidential comments ticked, a command in an internal note gets a reply that everyone who can see the issue or merge request can read.',
     ],
     usesSecret: true,
+    issuedSecret: gitlabIssuedSecret,
   },
   docsUrl: 'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-gitlab.md',
-};
-
-/**
- * GitLab makes the webhook secret itself and the person pastes it: the manifest's words for that field. Part of the
- * GitLab `webhookSetup` once the contract carries `issuedSecret`.
- */
-export const gitlabIssuedSecret = {
-  label: 'Signing token',
-  help: 'The token you generated in GitLab. It starts with whsec_.',
-  pattern: '^whsec_[A-Za-z0-9+/]+={0,2}$',
-  invalid: 'This is not a GitLab signing token. Paste the token GitLab generated; it starts with whsec_.',
 };
 
 const jira: ProviderDto = {

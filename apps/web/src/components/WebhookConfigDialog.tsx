@@ -36,22 +36,12 @@ export const webhookDialogCopy = {
   issuedSaved: (label: string) => `A ${label.toLowerCase()} is saved. Paste a new one to replace it.`,
 } as const;
 
-/** A secret the provider generates and the person pastes: the plugin's own words for it, and the shape it has. */
-export interface IssuedSecret {
-  label: string;
-  help: string;
-  pattern?: string;
-  invalid?: string;
-}
-
-export type WebhookConfig = WebhookConfigurationDto & { issuedSecret?: IssuedSecret };
-
 export interface WebhookConfigDialogProps {
   open: boolean;
   /** The provider's display name ("Example Provider"). */
   provider: string;
   /** The values to put in the provider and whether a secret is saved; undefined while loading or when it failed. */
-  config: WebhookConfig | undefined;
+  config: WebhookConfigurationDto | undefined;
   loading: boolean;
   loadError: boolean;
   /** The save is in flight: the secret is read only and the dialog cannot be closed. */
@@ -438,7 +428,9 @@ function WebhookConfigBody({
           submit();
         }}
       >
-        <p className={styles.lead}>{issued ? t.issuedLead(provider, issued.label) : t.lead(provider)}</p>
+        {config !== undefined && (
+          <p className={styles.lead}>{issued ? t.issuedLead(provider, issued.label) : t.lead(provider)}</p>
+        )}
         {loading && (
           <div className={styles.busy} role="status" aria-busy="true" aria-label={t.loading}>
             <Skeleton variant="block" height={52} />

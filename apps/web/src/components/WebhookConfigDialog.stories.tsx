@@ -1,8 +1,8 @@
 import type { WebhookConfigurationDto } from '@agentdesk/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn, userEvent, within } from 'storybook/test';
-import { gitlabIssuedSecret, providerFixtures } from '@/mocks/dto/providers';
-import { WebhookConfigDialog, type WebhookConfig } from './WebhookConfigDialog';
+import { providerFixtures } from '@/mocks/dto/providers';
+import { WebhookConfigDialog } from './WebhookConfigDialog';
 
 const providerSetup = (id: string) => {
   const setup = providerFixtures.find((p) => p.id === id)?.webhookSetup;
@@ -18,6 +18,7 @@ const configFor = (id: string): WebhookConfigurationDto => {
     values: setup.values,
     steps: setup.steps,
     usesSecret: setup.usesSecret,
+    ...(setup.issuedSecret && { issuedSecret: setup.issuedSecret }),
     configured: false,
     configuredAt: null,
     lastEventAt: null,
@@ -171,7 +172,7 @@ export const ManagedCreateFailedReauth: Story = { args: { ...managedArgs, create
 /** Managed: create failed with no named reason. */
 export const ManagedCreateFailedUnavailable: Story = { args: { ...managedArgs, createError: 'unavailable' } };
 
-const issuedConfig: WebhookConfig = { ...configFor('gitlab'), issuedSecret: gitlabIssuedSecret };
+const issuedConfig = configFor('gitlab');
 const issuedArgs = { provider: 'GitLab', config: issuedConfig };
 const FAKE_SIGNING_TOKEN = 'whsec_fakeSigningTokenForStories00000000000000=';
 
