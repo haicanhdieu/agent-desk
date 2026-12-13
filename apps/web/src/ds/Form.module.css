@@ -180,6 +180,7 @@ select.input {
   background: transparent;
   padding: 0 12px;
   height: 32px;
+  white-space: nowrap;
   color: var(--muted);
   cursor: pointer;
   border-right: 1px solid var(--line2);

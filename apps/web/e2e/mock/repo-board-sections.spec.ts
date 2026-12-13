@@ -122,6 +122,31 @@ async function twoPlugins(page: Page): Promise<void> {
   await expect(section(page, 'Repository').getByText('No repository set. Runs cannot start.')).toBeVisible();
 }
 
+test.describe('#482: the panel uses the page width and the trigger mode options stay on one line', () => {
+  test('#482: Repository and Board sections are wider than the old 620 px cap and each trigger mode option is one line', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, 'same-connection');
+
+    for (const side of ['Repository', 'Board'] as const) {
+      const box = await section(page, side).boundingBox();
+      expect(box?.width ?? 0, `${side} section width`).toBeGreaterThan(700);
+
+      const options = triggerMode(page, side).getByRole('radio');
+      expect(await options.count()).toBeGreaterThanOrEqual(2);
+      for (const option of await options.all()) {
+        const lines = await option.evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top))).size;
+        });
+        expect(lines, `${side} option "${await option.innerText()}" line count`).toBe(1);
+      }
+    }
+  });
+});
+
 test.describe('BR-6: each section shows its own state', () => {
   test('TC-6.1: with no connected plugin both sections say to connect one first, with Open Connections', async ({
     page,

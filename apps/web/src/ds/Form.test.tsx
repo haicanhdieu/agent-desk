@@ -317,6 +317,14 @@ describe('LabelInput', () => {
   });
 });
 
+describe('SegmentedControl labels', () => {
+  it('#482: an option label never wraps onto a second line', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync('src/ds/Form.module.css', 'utf8');
+    expect(css).toMatch(/^\.seg button \{[^}]*white-space: nowrap;/m);
+  });
+});
+
 describe('Button variant hover specificity', () => {
   it('variant selectors are compounded with .btn so they outrank .btn:hover', async () => {
     const { readFileSync } = await import('node:fs');

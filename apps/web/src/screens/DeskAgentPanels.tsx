@@ -604,7 +604,7 @@ export function ConnectionPanel({
   const clearView = clearing === undefined ? undefined : views[clearing];
   return (
     <PanelScroll label="Repository and board" lead={lead}>
-      <div className={styles.agentPanelBody}>
+      <div className={`${styles.agentPanelBody} ${styles.agentPanelBodyUncapped}`}>
         {state === 'loading' && (
           <>
             {loading(t.loading.repository)}
