@@ -288,6 +288,20 @@ describe('WebhookConfigDialog provider-issued secret', () => {
     expect(onSave).toHaveBeenCalledWith(value);
   });
 
+  it('BR-37: a provider pattern that is not a valid expression refuses the token instead of throwing', async () => {
+    const onSave = vi.fn();
+    const config = {
+      ...issuedConfig,
+      issuedSecret: { label: 'Signing token', help: 'Paste the token.', pattern: '(', invalid: INVALID },
+    };
+    render(<WebhookConfigDialog {...iprops({ onSave, config })} />);
+    await userEvent.click(tokenField());
+    await userEvent.paste(GOOD_TOKEN);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText(INVALID)).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it('BR-37: a pasted token with spaces and a newline around it is saved trimmed', async () => {
     const onSave = vi.fn();
     render(<WebhookConfigDialog {...iprops({ onSave })} />);

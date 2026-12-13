@@ -292,7 +292,7 @@ describe('parseWebhook with a connection and its credential (ADR 0105)', () => {
 
   it('a project token connection (project:<id>) recognises its own bot as the desk', async () => {
     const note = JSON.parse(rawBody) as { user: Record<string, unknown> };
-    note.user = { ...note.user, id: 99, username: 'project_42_bot_x', bot: true };
+    note.user = { ...note.user, id: 99, username: 'project_42_bot_x' };
     const as = (externalId: string) =>
       webhookPart().parseWebhook({
         headers: headers(),

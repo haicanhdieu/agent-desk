@@ -70,7 +70,6 @@ export interface WebhookConfigDialogProps {
   now?: Date;
 }
 
-/** A random secret made in the browser: 24 random bytes as 48 hex characters. */
 /** The provider's value pattern; a pattern that is not a valid expression matches nothing. */
 function matchesPattern(pattern: string, value: string): boolean {
   try {
@@ -80,6 +79,7 @@ function matchesPattern(pattern: string, value: string): boolean {
   }
 }
 
+/** A random secret made in the browser: 24 random bytes as 48 hex characters. */
 function generateSecret(): string {
   const bytes = new Uint8Array(24);
   crypto.getRandomValues(bytes);

@@ -142,6 +142,25 @@ describe('pollEvents', () => {
     ]);
   });
 
+  it('a project token connection recognises its own bot in a notes list, which carries no bot field', async () => {
+    const { part } = boardOf([
+      get(/\/issues\?/, [fixture('issue.json')]),
+      get(/\/issues\/5\/notes\?/, [
+        note(601, { author: { id: 9, username: 'project_3_bot_abc123' } }),
+        note(602, { author: { id: 8, username: 'project_4_bot_abc123' } }),
+        note(603, { author: { id: 7, username: 'alice' } }),
+      ]),
+      get(/\/members\/all\?/, fixture('project.members.json')),
+    ]);
+    const result = await part.pollEvents({ ...ctx, externalId: 'project:3' }, { boardPath: 'acme/widgets', cursor });
+    if (result.kind !== 'events') throw new Error('expected events');
+    expect(result.events.map((e) => [e.commentId, e.authorIsDesk])).toEqual([
+      ['601', true],
+      ['602', false],
+      ['603', false],
+    ]);
+  });
+
   it('pollEvents pages notes since the cursor', async () => {
     const { part, sent } = boardOf([
       get(/\/issues\?/, [fixture('issue.json')]),

@@ -48,7 +48,9 @@ export function isDeskUser(
   // and the token's bot user is the one named `project_<id>_bot…` / `group_<id>_bot…` (same rule as the connect step).
   const scope = /^(project|group):(\d+)$/.exec(deskUserId);
   if (scope) {
-    return author.bot === true && !!author.username && author.username.startsWith(`${scope[1]}_${scope[2]}_bot`);
+    // GitLab's comment webhooks and notes lists send no `bot` field (only `GET /user` does), so a missing one is
+    // accepted; an explicit `false` is a person.
+    return author.bot !== false && !!author.username && author.username.startsWith(`${scope[1]}_${scope[2]}_bot`);
   }
   return String(author.id) === deskUserId;
 }

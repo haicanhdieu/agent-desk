@@ -292,6 +292,41 @@ describe('GitLab code part', () => {
     ]);
   });
 
+  it('pollChangeRequestEvents recognises a project token bot from a notes list with no bot field', async () => {
+    const note = (id: number, author: unknown): Record<string, unknown> => ({
+      id,
+      body: '@desk go',
+      author,
+      created_at: '2026-11-12T09:00:00Z',
+      updated_at: '2026-11-12T09:00:00Z',
+      system: false,
+    });
+    const { code } = setup([
+      {
+        method: 'GET',
+        url: /projects\/acme%2Fwidgets\/merge_requests\?.*updated_after=/,
+        status: 200,
+        body: [{ iid: 5, updated_at: '2026-11-12T09:00:00Z' }],
+      },
+      {
+        method: 'GET',
+        url: /merge_requests\/5\/notes\?/,
+        status: 200,
+        body: [note(1, { id: 9, username: 'project_3_bot_abc123' }), note(2, { id: 7, username: 'ada' })],
+      },
+      { method: 'GET', url: /members\/all\?/, status: 200, body: [{ id: 7, access_level: 30 }] },
+    ]);
+    const res = await code.pollChangeRequestEvents(
+      { ...ctx, externalId: 'project:3' },
+      { repoPath: 'acme/widgets', cursor: { since: '2026-11-12T00:00:00Z', etag: null } },
+    );
+    if (res.kind !== 'events') throw new Error('expected events');
+    expect(res.events.map((e) => [e.commentId, e.authorIsDesk])).toEqual([
+      ['1', true],
+      ['2', false],
+    ]);
+  });
+
   it('pollChangeRequestEvents turns merge request notes into events', async () => {
     const { code } = setup([
       {

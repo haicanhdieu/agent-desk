@@ -174,7 +174,11 @@ describe('isDeskUser', () => {
     expect(isDeskUser({ id: 9, username: 'group_5_bot_abc', bot: true }, 'group:5')).toBe(true);
     expect(isDeskUser({ id: 9, username: 'project_43_bot_abc', bot: true }, 'project:42')).toBe(false);
     expect(isDeskUser({ id: 9, username: 'group_42_bot_abc', bot: true }, 'project:42')).toBe(false);
-    expect(isDeskUser({ id: 9, username: 'project_42_bot_abc' }, 'project:42')).toBe(false);
+    // Real comment payloads carry no `bot` field.
+    expect(isDeskUser({ id: 9, username: 'project_42_bot_abc' }, 'project:42')).toBe(true);
+    expect(isDeskUser({ id: 9, username: 'group_5_bot_abc' }, 'group:5')).toBe(true);
+    expect(isDeskUser({ id: 9, username: 'project_42_bot_abc', bot: false }, 'project:42')).toBe(false);
+    expect(isDeskUser({ id: 9, username: 'alice' }, 'project:42')).toBe(false);
     expect(isDeskUser({ id: 9, username: 'alice', bot: false }, 'project:42')).toBe(false);
     expect(isDeskUser(null, 'project:42')).toBe(false);
     expect(isDeskUser({ id: 9, username: 'project_42_bot_abc', bot: true }, undefined)).toBe(false);
