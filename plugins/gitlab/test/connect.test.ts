@@ -203,11 +203,19 @@ describe('completeConnect(bot, pat)', () => {
     });
   });
 
-  it('connect: a service account token is named by its login and has no manage link', async () => {
+  it('connect: a service account with no display name is named by its login', async () => {
+    for (const name of [undefined, '', '   ']) {
+      const account = { ...fixture('user.service-account.json'), name };
+      const { part } = connectOf([at('https://gitlab.com', '/user', 200, account), selfOf()]);
+      expect((await connectWith(part, 'bot')).accountName).toBe('service_account_0f3a9c1b2d');
+    }
+  });
+
+  it('connect: a service account token is named by its display name and has no manage link', async () => {
     const { part, sent } = connectOf([userOf('user.service-account.json'), selfOf()]);
     expect(await connectWith(part, 'bot')).toEqual({
       externalId: '77',
-      accountName: 'service_account_0f3a9c1b2d',
+      accountName: 'Agent Desk service account',
       capabilities: { code: true, board: true },
       config: {},
       credential: { token: TOKEN },
