@@ -1,0 +1,12 @@
+{
+  "id": 5,
+  "name": "agent-desk",
+  "revoked": false,
+  "created_at": "2026-11-01T08:00:00.000Z",
+  "description": null,
+  "scopes": ["api", "write_repository"],
+  "user_id": 1,
+  "last_used_at": "2026-11-10T08:00:00.000Z",
+  "active": true,
+  "expires_at": "2027-12-12"
+}

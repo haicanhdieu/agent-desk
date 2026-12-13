@@ -274,7 +274,7 @@ Expected: FAIL.
   - Stored credential stays `{token}`, with no expiry.
   - Manifest: `contractVersion '2.4.0'`; `webhookSetup = { values: [], usesSecret: true, issuedSecret, steps }`; `webhookTip`, `intake`, `offers`, `secretShapes`, `docsUrl` unchanged.
 
-- [ ] **Step 1: Write the failing plugin tests** (fixtures first; obviously fake values; list each in the README). Delete the `registerWebhookTarget` describe and the old `token`-method cases.
+- [x] **Step 1: Write the failing plugin tests** (fixtures first; obviously fake values; list each in the README). Delete the `registerWebhookTarget` describe and the old `token`-method cases.
 
 ```ts
 it('webhookSetup', () => {
@@ -321,7 +321,7 @@ Further cases, each with its assertion:
 
 In `contract.test.ts`: `form: { methodId: 'bot', ... }` (or `pat` with the personal fixture), add the token-self exchange, remove `webhookTarget`, the hooks stand-in and the "registering twice" expectation.
 
-- [ ] **Step 2: Write the failing API tests** in `connections.int.test.ts`, a `describe('GitLab connections')` with `PROVIDER_PLUGINS` including `gitlab-code,gitlab-board` and a gitlab.com `fetch` stand-in set with `vi.stubGlobal` before `createTestApp` (see `trelloStandIn` in `webhooks.int.test.ts`; every other host goes to the real fetch).
+- [x] **Step 2: Write the failing API tests** in `connections.int.test.ts`, a `describe('GitLab connections')` with `PROVIDER_PLUGINS` including `gitlab-code,gitlab-board` and a gitlab.com `fetch` stand-in set with `vi.stubGlobal` before `createTestApp` (see `trelloStandIn` in `webhooks.int.test.ts`; every other host goes to the real fetch).
 
 ```ts
 it('a new project token for the same project replaces the credential', ...);
@@ -338,17 +338,17 @@ it('a new project token for the same project replaces the credential', ...);
 | reconnect after a signing token is saved (BR-31) | URL, signing secret, `webhook.configured` and mode unchanged; a delivery signed with it is still 202; the stand-in saw no `/hooks` request |
 | member, viewer, admin on P1 only, other org, on connect and credential (BR-9) | member/viewer 403; adminP1 on P1 allowed, on P2 refused; other org 404; nothing stored |
 
-- [ ] **Step 3: Run and see them fail**
+- [x] **Step 3: Run and see them fail**
 
 Run: `pnpm --filter @agentdesk/plugin-gitlab exec vitest run test/connect.test.ts -t "webhookSetup|write_repository|connect"`
 Run: `pnpm --filter @agentdesk/api exec vitest run test/connections.int.test.ts -t "GitLab connections"`
 Expected: FAIL.
 
-- [ ] **Step 4: Implement.** Order: `/user`, `/personal_access_tokens/self`, then the project or group. A `PluginError` with code `reauth`, and every check refusal, becomes `new PluginError('conflict', { reason: 'setup_field_invalid', field: 'token' })` (as the `github` and `trello` plugins do); other errors pass through. Parse each response with Zod through `client.parse`.
+- [x] **Step 4: Implement.** Order: `/user`, `/personal_access_tokens/self`, then the project or group. A `PluginError` with code `reauth`, and every check refusal, becomes `new PluginError('conflict', { reason: 'setup_field_invalid', field: 'token' })` (as the `github` and `trello` plugins do); other errors pass through. Parse each response with Zod through `client.parse`.
 
-- [ ] **Step 5: Run** the commands of Step 3 plus `pnpm --filter @agentdesk/plugin-gitlab exec vitest run test/contract.test.ts -t "GitLab provider contract"` - PASS.
+- [x] **Step 5: Run** the commands of Step 3 plus `pnpm --filter @agentdesk/plugin-gitlab exec vitest run test/contract.test.ts -t "GitLab provider contract"` - PASS.
 
-- [ ] **Step 6: Commit** `feat(plugin-gitlab): connect as a bot account or with a personal access token`
+- [x] **Step 6: Commit** `feat(plugin-gitlab): connect as a bot account or with a personal access token`
 
 ### Task 5: API returns `issuedSecret` and checks its pattern
 

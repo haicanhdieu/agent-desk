@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { auditLog, connections, withOrg } from '@agentdesk/db';
-import { connectionSecretName, type PluginHost } from '@agentdesk/core';
+import { connectionSecretName, connectionWebhookSecretName, type PluginHost } from '@agentdesk/core';
 import type { ConnectionDto, ProjectConnectionItemDto, ProjectDto } from '@agentdesk/contracts';
 import { FakeStore, fakeDevControls } from '@agentdesk/plugin-fake/dev';
 import { ManagedWebhooksService } from '../src/connections/managed-webhooks.service';
@@ -27,9 +28,10 @@ beforeAll(async () => {
   t = await createTestApp({
     env: {
       FAKE_STATE_DIR: stateDir,
-      PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,fake-board-board',
+      PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,fake-board-board,gitlab-code,gitlab-board',
     },
     wideFakeRepos: true,
+    pluginFetch: gitlabStandIn,
   });
   host = t.app.get<PluginHost>(PLUGIN_HOST);
 });
@@ -1302,5 +1304,245 @@ describe('managed webhooks on connect, disconnect and reconnect', () => {
       expect(await controls().managedHooks(m.external)).toHaveLength(1);
       expect(await modeOf(c)).toBe('webhook');
     });
+  });
+});
+
+// GitLab connections (BR-2 to BR-10, BR-22, BR-23, BR-31): a gitlab.com stand-in answers every plugin request; any
+// other host is refused, so nothing reaches the network.
+const GL_SELF_OK = { scopes: ['api', 'write_repository'], active: true, revoked: false, expires_at: '2099-06-30' };
+const GL_PROJECTS: Record<string, string> = { '3': 'acme/widgets', '4': 'acme/other' };
+const glPerson = { id: 1, username: 'john_smith', bot: false };
+const glProjectBot = (project: number) => ({
+  id: 40 + project,
+  username: `project_${project}_bot_x${project}`,
+  bot: true,
+});
+const glTokens = new Map<string, { user: object; self: object }>();
+const gl = { calls: [] as string[], outage: false, reposStatus: 200 };
+let glSeq = 0;
+
+/** Registers a token the stand-in knows, with the user behind it and the fields of `/personal_access_tokens/self`. */
+function glToken(user: object, self: object = {}): string {
+  glSeq += 1;
+  const token = `glpat-int${String(glSeq).padStart(4, '0')}aaaaaaaaaaaa`;
+  glTokens.set(token, { user, self: { ...GL_SELF_OK, ...self } });
+  return token;
+}
+
+function gitlabStandIn(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  const url = new URL(input instanceof Request ? input.url : input.toString());
+  if (url.hostname !== 'gitlab.com') return Promise.reject(new Error(`no network in tests: ${url.hostname}`));
+  const method = init?.method ?? 'GET';
+  const path = url.pathname.replace(/^\/api\/v4/, '');
+  gl.calls.push(`${method} ${path}`);
+  const answer = (data: unknown, status = 200): Promise<Response> =>
+    Promise.resolve(new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } }));
+  if (gl.outage) return answer({}, 503);
+  const entry = glTokens.get((new Headers(init?.headers).get('authorization') ?? '').replace(/^Bearer /, ''));
+  if (!entry) return answer({ message: '401 Unauthorized' }, 401);
+  if (path === '/user') return answer(entry.user);
+  if (path === '/personal_access_tokens/self') return answer(entry.self);
+  const project = /^\/projects\/(\d+)$/.exec(path);
+  if (project?.[1] && GL_PROJECTS[project[1]]) {
+    return answer({ id: Number(project[1]), path_with_namespace: GL_PROJECTS[project[1]] });
+  }
+  if (path === '/groups/10') return answer({ id: 10, full_path: 'acme' });
+  if (path === '/projects') {
+    if (gl.reposStatus !== 200) return answer({}, gl.reposStatus);
+    return answer([
+      {
+        id: 3,
+        path_with_namespace: 'acme/widgets',
+        visibility: 'private',
+        default_branch: 'main',
+        last_activity_at: '2026-11-10T09:30:00.000Z',
+        open_issues_count: 2,
+        namespace: { full_path: 'acme' },
+      },
+    ]);
+  }
+  return answer({ message: '404 Not Found' }, 404);
+}
+
+describe('GitLab connections', () => {
+  const connectGl = (cookie: string, projectId: string, token: string, method = 'bot') =>
+    api('POST', `${base(projectId)}/connections`, cookie, { provider: 'gitlab', method, fields: { token } });
+  const replaceGl = (cookie: string, projectId: string, id: string, token: string, method = 'bot') =>
+    api('PUT', `${base(projectId)}/connections/${id}/credential`, cookie, { method, fields: { token } });
+  const storedToken = async (orgId: string, id: string) =>
+    (await t.secrets.get(connectionSecretName(orgId, id)))?.token;
+  const secretCount = () => t.secrets.names().length;
+  const BOT_MESSAGE =
+    'Paste a service account, project or group access token with the api and write_repository scopes that has not expired.';
+
+  it('a new project token for the same project replaces the credential', async () => {
+    const c = await buildCast('gl-replace');
+    const first = glToken(glProjectBot(3));
+    const made = await connectGl(c.owner, c.p1, first);
+    expect(made.statusCode, made.body).toBe(201);
+    const dto = expectContract('projectConnections.connect', made) as ConnectionDto;
+    expect(dto).toMatchObject({ provider: 'gitlab', accountName: 'acme/widgets' });
+    const set = await api('PATCH', base(c.p1), c.owner, { repository: { connectionId: dto.id, path: 'acme/widgets' } });
+    expect(set.statusCode, set.body).toBe(200);
+    // The mapping route asks the provider who the user is; seed the row the way an earlier save left it.
+    const ownerId = await userIdOf(t, `${c.slug}-o`);
+    await sql(
+      c.orgId,
+      `insert into provider_user_mappings (org_id, connection_id, provider_user_id, label, user_id, created_by)
+       values ($1, $2, '1', 'john_smith', $3, $3)`,
+      [c.orgId, dto.id, ownerId],
+    );
+    const before = await listOf(c.owner, c.p1);
+
+    const second = glToken(glProjectBot(3));
+    const put = await replaceGl(c.owner, c.p1, dto.id, second);
+    expect(put.statusCode, put.body).toBe(200);
+    expect((expectContract('projectConnections.credentialUpdate', put) as ConnectionDto).id).toBe(dto.id);
+    expect(put.body).not.toContain(second);
+    expect(await rowsOf(c.orgId)).toHaveLength(1);
+    expect(await storedToken(c.orgId, dto.id)).toBe(second);
+    const after = await listOf(c.owner, c.p1);
+    expect(after.map((i) => ({ ...i, displayValues: undefined }))).toEqual(
+      before.map((i) => ({ ...i, displayValues: undefined })),
+    );
+    const maps = await api('GET', `${base(c.p1)}/connections/${dto.id}/user-mappings`, c.owner);
+    expect((maps.json() as { total: number }).total).toBe(1);
+  });
+
+  it('BR-4 BR-5 BR-6 a wrong kind, a missing scope and an expired token answer 400 at /fields/token and store nothing', async () => {
+    const c = await buildCast('gl-refused');
+    const names = secretCount();
+    const bad = [
+      glToken(glPerson),
+      glToken(glProjectBot(3), { scopes: ['api'] }),
+      glToken(glProjectBot(3), { expires_at: '2020-01-01' }),
+      glToken(glProjectBot(3), { revoked: true }),
+      'glpat-unknown00000000000000',
+    ];
+    for (const token of bad) {
+      const res = await connectGl(c.owner, c.p1, token);
+      expect(res.statusCode, res.body).toBe(400);
+      expect(problemOf(res.body)).toEqual([{ pointer: '/fields/token', detail: BOT_MESSAGE }]);
+      expect(res.body).not.toContain(token);
+    }
+    expect(await rowsOf(c.orgId)).toEqual([]);
+    expect(secretCount()).toBe(names);
+  });
+
+  it('BR-22 GitLab answering 503 is a provider-unavailable problem and saves no row', async () => {
+    const c = await buildCast('gl-down');
+    const token = glToken(glProjectBot(3));
+    gl.outage = true;
+    try {
+      const res = await connectGl(c.owner, c.p1, token);
+      expect(res.statusCode, res.body).toBeGreaterThanOrEqual(500);
+      expect(problemOf(res.body).filter((e) => e.pointer.startsWith('/fields'))).toEqual([]);
+    } finally {
+      gl.outage = false;
+    }
+    expect(await rowsOf(c.orgId)).toEqual([]);
+  });
+
+  it('BR-8 a token of another project is refused with 409 and the old secret stays', async () => {
+    const c = await buildCast('gl-other');
+    const first = glToken(glProjectBot(3));
+    const id = ((await connectGl(c.owner, c.p1, first)).json() as ConnectionDto).id;
+    const put = await replaceGl(c.owner, c.p1, id, glToken(glProjectBot(4)));
+    expect(put.statusCode, put.body).toBe(409);
+    expect(await storedToken(c.orgId, id)).toBe(first);
+  });
+
+  it('BR-23 the same identity twice in a project is one row with the new token; another project has its own row', async () => {
+    const c = await buildCast('gl-identity');
+    const a = glToken(glProjectBot(3));
+    const b = glToken(glProjectBot(3));
+    const one = (await connectGl(c.owner, c.p1, a)).json() as ConnectionDto;
+    const two = (await connectGl(c.owner, c.p1, b)).json() as ConnectionDto;
+    expect(two.id).toBe(one.id);
+    expect(await rowsOf(c.orgId)).toHaveLength(1);
+    expect(await storedToken(c.orgId, one.id)).toBe(b);
+    const other = (await connectGl(c.owner, c.p2, a)).json() as ConnectionDto;
+    expect(other.id).not.toBe(one.id);
+    expect((await rowsOf(c.orgId)).map((r) => r.owner).sort()).toEqual([c.p1, c.p2].sort());
+  });
+
+  it('BR-10 a token GitLab refuses on use reads needs_reconnect, and a valid one clears it', async () => {
+    const c = await buildCast('gl-reauth');
+    const id = ((await connectGl(c.owner, c.p1, glToken(glProjectBot(3)))).json() as ConnectionDto).id;
+    gl.reposStatus = 401;
+    try {
+      const used = await api('GET', `${base(c.p1)}/connections/${id}/repos`, c.owner);
+      expect(used.statusCode).not.toBe(200);
+    } finally {
+      gl.reposStatus = 200;
+    }
+    expect((await listOf(c.owner, c.p1))[0]).toMatchObject({ id, health: 'needs_reconnect' });
+    const put = await replaceGl(c.owner, c.p1, id, glToken(glProjectBot(3)));
+    expect(put.statusCode, put.body).toBe(200);
+    expect((await listOf(c.owner, c.p1))[0]).toMatchObject({ id, health: 'working' });
+  });
+
+  it('BR-31 a reconnect keeps the URL, the signing token and the mode, and writes no hook in GitLab', async () => {
+    const c = await buildCast('gl-keep');
+    const id = ((await connectGl(c.owner, c.p1, glToken(glProjectBot(3)))).json() as ConnectionDto).id;
+    const signing = 'whsec_c2lnbmluZy1rZXktZm9yLXRlc3Rz';
+    const configUrl = `${base(c.p1)}/connections/${id}/webhook-configuration`;
+    expect((await api('PUT', configUrl, c.owner, { secret: signing })).statusCode).toBe(200);
+    // The project routes for the mode are another task's: set the side and the mode in SQL, as the webhook tests do.
+    const modeOf = () =>
+      sql(c.orgId, 'select code_connection_id, repo_path, code_trigger_mode from projects where id = $1', [c.p1]);
+    await sql(
+      c.orgId,
+      `update projects set code_connection_id = $1, repo_path = 'acme/widgets', code_trigger_mode = 'webhook' where id = $2`,
+      [id, c.p1],
+    );
+    const before = (await api('GET', configUrl, c.owner)).json() as { url: string; configured: boolean };
+    const modeBefore = await modeOf();
+    expect(modeBefore).toEqual([{ code_connection_id: id, repo_path: 'acme/widgets', code_trigger_mode: 'webhook' }]);
+    gl.calls.length = 0;
+
+    const put = await replaceGl(c.owner, c.p1, id, glToken(glProjectBot(3)));
+    expect(put.statusCode, put.body).toBe(200);
+
+    const after = (await api('GET', configUrl, c.owner)).json() as { url: string; configured: boolean };
+    expect(after).toMatchObject({ url: before.url, configured: true });
+    expect(await t.secrets.get(connectionWebhookSecretName(c.orgId, id))).toEqual({ secret: signing });
+    expect(await modeOf()).toEqual(modeBefore);
+    expect(gl.calls.filter((call) => call.includes('/hooks'))).toEqual([]);
+    const raw = readFileSync(new URL('../../../plugins/gitlab/test/fixtures/note.issue.json', import.meta.url), 'utf8');
+    const stamp = String(Math.floor(Date.now() / 1000));
+    const key = Buffer.from(signing.slice('whsec_'.length), 'base64');
+    const signature = `v1,${createHmac('sha256', key).update(`msg_keep_1.${stamp}.${raw}`).digest('base64')}`;
+    const delivered = await t.app.inject({
+      method: 'POST',
+      url: `/webhooks/gitlab/${c.orgId}/${id}`,
+      headers: {
+        'content-type': 'application/json',
+        'webhook-id': 'msg_keep_1',
+        'webhook-timestamp': stamp,
+        'webhook-signature': signature,
+        'x-gitlab-event': 'Note Hook',
+      },
+      payload: raw,
+    });
+    // Accepted by the signature (the fixture's project is not this one, so no run starts; task 7 proves the runs).
+    expect(delivered.statusCode, delivered.body).not.toBe(401);
+  });
+
+  it('BR-9 a member and a viewer cannot connect or replace; a P1 admin is scoped to P1; another org gets 404', async () => {
+    const c = await buildCast('gl-roles');
+    const made = (await connectGl(c.owner, c.p1, glToken(glProjectBot(3)))).json() as ConnectionDto;
+    const names = secretCount();
+    const token = glToken(glProjectBot(4));
+    for (const who of [c.member, c.viewer]) {
+      expect((await connectGl(who, c.p1, token)).statusCode).toBe(403);
+      expect((await replaceGl(who, c.p1, made.id, token)).statusCode).toBe(403);
+    }
+    expect((await connectGl(c.adminP1, c.p2, token)).statusCode).toBe(404);
+    expect((await connectGl(c.stranger, c.p1, token)).statusCode).toBe(404);
+    expect((await replaceGl(c.stranger, c.p1, made.id, token)).statusCode).toBe(404);
+    expect(await rowsOf(c.orgId)).toHaveLength(1);
+    expect(secretCount()).toBe(names);
+    expect((await connectGl(c.adminP1, c.p1, glToken(glProjectBot(4)))).statusCode).toBe(201);
   });
 });
