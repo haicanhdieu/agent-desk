@@ -5,8 +5,9 @@ import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts
 import { AppShell } from '@/components';
 import { ConnectDialog, type ConnectDialogProps } from '@/components/ConnectDialog';
 import { DisconnectDialog, type DisconnectDialogProps } from '@/components/DisconnectDialog';
+import { WebhookConfigDialog, type WebhookConfigDialogProps } from '../components/WebhookConfigDialog';
 import { connectionShowcase, projectConnectionItems } from '../mocks/dto/connections';
-import { providerFixtures, trelloManaged } from '../mocks/dto/providers';
+import { gitlabIssuedSecret, providerFixtures, trelloManaged } from '../mocks/dto/providers';
 import { ProjectConnections, type ProjectConnectionsProps } from '@/screens/ProjectConnections';
 import { ProviderReturn } from '@/screens/ProviderReturn';
 import { ProjectShellFrame } from '@/screens/projectShellFrame';
@@ -281,4 +282,105 @@ export const ProjectConnectionsPhone: Story = {
       </ProjectShellFrame>
     </div>
   ),
+};
+
+const gitlab = pick('gitlab');
+const { gitlabBotWorking, gitlabPersonalWorking, gitlabNeedsReconnect } = projectConnectionItems;
+const gitlabDialog = (over: Partial<ConnectDialogProps> = {}) => connectDialog({ provider: gitlab, ...over });
+/** The one message a method shows under its token field, as the plugin declares it. */
+const tokenMessage = (methodId: 'bot' | 'pat'): string => {
+  const method = gitlab.connect.find((m) => m.id === methodId);
+  const message = method?.kind === 'form' ? method.fields[0]?.messages?.invalid : undefined;
+  if (message === undefined) throw new Error(`no token message for ${methodId}`);
+  return message;
+};
+
+export const ProjectConnectionsGitLabMethod: Story = {
+  name: 'Connect GitLab, choose how',
+  render: () => page({}, gitlabDialog()),
+};
+export const ProjectConnectionsGitLabBotFields: Story = {
+  name: 'Connect GitLab, bot account fields',
+  render: () => page({}, gitlabDialog({ initialMethod: 'bot' })),
+};
+export const ProjectConnectionsGitLabPersonalFields: Story = {
+  name: 'Connect GitLab, personal access token fields',
+  render: () => page({}, gitlabDialog({ initialMethod: 'pat' })),
+};
+export const ProjectConnectionsGitLabBotError: Story = {
+  name: 'Connect GitLab, bot token refused',
+  render: () => page({}, gitlabDialog({ initialMethod: 'bot', fieldErrors: { token: tokenMessage('bot') } })),
+};
+export const ProjectConnectionsGitLabPersonalError: Story = {
+  name: 'Connect GitLab, personal access token refused',
+  render: () => page({}, gitlabDialog({ initialMethod: 'pat', fieldErrors: { token: tokenMessage('pat') } })),
+};
+export const ProjectConnectionsGitLabSaving: Story = {
+  name: 'Connect GitLab, connecting',
+  render: () => page({}, gitlabDialog({ initialMethod: 'bot', saving: true })),
+};
+export const ProjectConnectionsGitLabUnavailable: Story = {
+  name: 'Connect GitLab, GitLab did not answer',
+  render: () => page({}, gitlabDialog({ initialMethod: 'bot', error: 'unavailable' })),
+};
+export const ProjectConnectionsGitLabOtherAccount: Story = {
+  name: 'Reconnect GitLab, the token is of another account',
+  render: () =>
+    page(
+      { connections: [gitlabNeedsReconnect] },
+      gitlabDialog({ initialMethod: 'bot', formError: { requestId: REQUEST_ID } }),
+    ),
+};
+export const ProjectConnectionsGitLabConnected: Story = {
+  name: 'Connections, GitLab bot and personal connected',
+  render: () => page({ connections: [gitlabBotWorking, gitlabPersonalWorking], onConfigureWebhook: noop }),
+};
+export const ProjectConnectionsGitLabNeedsReconnect: Story = {
+  name: 'Connections, GitLab needs reconnect',
+  render: () => page({ connections: [gitlabNeedsReconnect], onConfigureWebhook: noop }),
+};
+
+const gitlabWebhookUrl = `https://agentdesk.example.test/webhooks/gitlab/harbor-labs/${gitlabBotWorking.id}`;
+const gitlabWebhook = (over: Partial<WebhookConfigDialogProps> = {}) => {
+  const setup = gitlab.webhookSetup;
+  if (!setup) throw new Error('the GitLab fixture declares no webhook setup');
+  return (
+    <WebhookConfigDialog
+      open
+      provider={gitlab.displayName}
+      config={{
+        url: gitlabWebhookUrl,
+        values: [{ label: 'Webhook URL', value: gitlabWebhookUrl }, ...setup.values],
+        steps: setup.steps,
+        usesSecret: setup.usesSecret,
+        issuedSecret: gitlabIssuedSecret,
+        configured: false,
+        configuredAt: null,
+        lastEventAt: null,
+      }}
+      loading={false}
+      loadError={false}
+      saving={false}
+      saveError={false}
+      onSave={noop}
+      onClose={noop}
+      onRetry={noop}
+      {...over}
+    />
+  );
+};
+const webhookPage = (over: Partial<WebhookConfigDialogProps> = {}) =>
+  page({ connections: [gitlabBotWorking], onConfigureWebhook: noop }, gitlabWebhook(over));
+
+export const ProjectConnectionsGitLabWebhook: Story = {
+  name: 'Configure webhook, GitLab signing token and steps',
+  render: () => webhookPage(),
+};
+export const ProjectConnectionsGitLabWebhookLoading: Story = {
+  name: 'Configure webhook, GitLab, loading',
+  render: () => webhookPage({ config: undefined, loading: true }),
+};
+export const ProjectConnectionsGitLabWebhookError: Story = {
+  name: 'Configure webhook, GitLab, failed to load',
+  render: () => webhookPage({ config: undefined, loadError: true }),
 };

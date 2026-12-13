@@ -852,6 +852,19 @@ export const screenStories = {
     exportName: 'ProjectConnectionsManagedNeedsReconnect',
   },
   ProjectConnectionsManagedProvider: { title: connections, exportName: 'ProjectConnectionsManagedProvider' },
+  ProjectConnectionsGitLabMethod: { title: connections, exportName: 'ProjectConnectionsGitLabMethod' },
+  ProjectConnectionsGitLabBotFields: { title: connections, exportName: 'ProjectConnectionsGitLabBotFields' },
+  ProjectConnectionsGitLabPersonalFields: { title: connections, exportName: 'ProjectConnectionsGitLabPersonalFields' },
+  ProjectConnectionsGitLabBotError: { title: connections, exportName: 'ProjectConnectionsGitLabBotError' },
+  ProjectConnectionsGitLabPersonalError: { title: connections, exportName: 'ProjectConnectionsGitLabPersonalError' },
+  ProjectConnectionsGitLabSaving: { title: connections, exportName: 'ProjectConnectionsGitLabSaving' },
+  ProjectConnectionsGitLabUnavailable: { title: connections, exportName: 'ProjectConnectionsGitLabUnavailable' },
+  ProjectConnectionsGitLabOtherAccount: { title: connections, exportName: 'ProjectConnectionsGitLabOtherAccount' },
+  ProjectConnectionsGitLabConnected: { title: connections, exportName: 'ProjectConnectionsGitLabConnected' },
+  ProjectConnectionsGitLabNeedsReconnect: { title: connections, exportName: 'ProjectConnectionsGitLabNeedsReconnect' },
+  ProjectConnectionsGitLabWebhook: { title: connections, exportName: 'ProjectConnectionsGitLabWebhook' },
+  ProjectConnectionsGitLabWebhookLoading: { title: connections, exportName: 'ProjectConnectionsGitLabWebhookLoading' },
+  ProjectConnectionsGitLabWebhookError: { title: connections, exportName: 'ProjectConnectionsGitLabWebhookError' },
 } as const satisfies Record<string, BoardStory>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */
