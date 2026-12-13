@@ -10,6 +10,15 @@ ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 WORKDIR /app
 
+# Download pnpm in its own step: corepack gives up on a silent download only after 5 minutes, has no total limit and
+# does not retry.
+COPY package.json ./
+RUN for attempt in 1 2 3; do \
+      timeout 120 corepack install && exit 0; \
+      echo "pnpm download failed or timed out (attempt $attempt of 3)"; \
+    done; \
+    exit 1
+
 # Manifests first, so the install layer is reused until a dependency changes. pnpm reads the lockfile for every
 # workspace member, so all manifests are copied.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
@@ -26,7 +35,12 @@ COPY plugins/github/package.json plugins/github/
 COPY plugins/gitlab/package.json plugins/gitlab/
 COPY plugins/jira/package.json plugins/jira/
 COPY plugins/trello/package.json plugins/trello/
-RUN pnpm install --frozen-lockfile --prod --filter @agentdesk/worker...
+# A time limit and retries, so an install that goes silent cannot hold the build until the CI job timeout.
+RUN for attempt in 1 2 3; do \
+      timeout -k 10 300 pnpm install --frozen-lockfile --prod --filter @agentdesk/worker... && exit 0; \
+      echo "pnpm install failed or timed out (attempt $attempt of 3)"; \
+    done; \
+    exit 1
 
 # @swc/core 1.16 copies a package-provided native addon into a cache directory before loading it, and refuses
 # the world-writable /tmp that a Kubernetes emptyDir gives (no sticky bit). The loader first tries a file next to
