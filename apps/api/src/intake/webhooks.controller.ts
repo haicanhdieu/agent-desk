@@ -148,7 +148,7 @@ export class WebhooksController {
     const parsed = await part.parseWebhook({
       headers,
       rawBody,
-      connection: { connectionId: connectionId.data, externalId: bound.row.externalId },
+      connection: { connectionId: connectionId.data, externalId: bound.row.externalId, config: bound.row.config },
       ...(credential ? { credential } : {}),
     });
     if (parsed === null) return { outcome: 'ignored' };

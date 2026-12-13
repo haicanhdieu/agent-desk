@@ -36,22 +36,25 @@ export function humanAuthorId(
 }
 
 /**
- * Whether a note author is the connection's own user, matched on the numeric user id (the connection's external id),
- * never on the username. Bots and any other account type count as the desk only when their id is the connection's.
+ * The numeric id of the user a connection acts as. A personal or service token connection is named by that id
+ * (`externalId`). A project or group token connection is named `project:<id>` / `group:<id>`, so the token user's id is
+ * saved in its non-secret `config.userId` at connect; a connection saved without it has none, so no author is the desk.
+ */
+export function deskUserIdOf(connection: { externalId: string; config?: Record<string, unknown> }): string | undefined {
+  if (!/^(project|group):\d+$/.test(connection.externalId)) return connection.externalId;
+  const saved = connection.config?.userId;
+  return typeof saved === 'string' && saved !== '' ? saved : undefined;
+}
+
+/**
+ * Whether a note author is the connection's own user, matched on the numeric user id (see `deskUserIdOf`), never on
+ * the username or the bot flag: a person can hold a name that looks like the bot's.
  */
 export function isDeskUser(
   author: { id: number; username?: string; bot?: boolean | undefined } | null | undefined,
   deskUserId: string | undefined,
 ): boolean {
   if (!deskUserId || !author) return false;
-  // A project or group token has no user id of its own to store: its connection is `project:<id>` or `group:<id>`,
-  // and the token's bot user is the one named `project_<id>_bot…` / `group_<id>_bot…` (same rule as the connect step).
-  const scope = /^(project|group):(\d+)$/.exec(deskUserId);
-  if (scope) {
-    // GitLab's comment webhooks and notes lists send no `bot` field (only `GET /user` does), so a missing one is
-    // accepted; an explicit `false` is a person.
-    return author.bot !== false && !!author.username && author.username.startsWith(`${scope[1]}_${scope[2]}_bot`);
-  }
   return String(author.id) === deskUserId;
 }
 

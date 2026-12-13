@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { ConnectionContext, DirectoryPart, PluginDeps } from '@agentdesk/plugin-sdk';
 import { recordedTransport, type RecordedExchange } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
-import { isDeskUser } from '../src/directory';
+import { deskUserIdOf, isDeskUser } from '../src/directory';
 import { gitlabProvider } from '../src/index';
 
 const API = 'https://gitlab.com/api/v4';
@@ -164,23 +164,32 @@ describe('lookupUser', () => {
 });
 
 describe('isDeskUser', () => {
-  it('matches a personal or service account by user id', () => {
+  it('matches the connection account by user id', () => {
     expect(isDeskUser({ id: 7, username: 'desk' }, '7')).toBe(true);
     expect(isDeskUser({ id: 8, username: 'desk' }, '7')).toBe(false);
+    expect(isDeskUser(null, '7')).toBe(false);
+    expect(isDeskUser({ id: 7, username: 'desk' }, undefined)).toBe(false);
+  });
+});
+
+describe('deskUserIdOf', () => {
+  it('is the externalId for a personal or service account', () => {
+    expect(deskUserIdOf({ externalId: '7', config: {} })).toBe('7');
   });
 
-  it('matches the bot of a project token or a group token, and no other bot or person', () => {
-    expect(isDeskUser({ id: 9, username: 'project_42_bot_abc', bot: true }, 'project:42')).toBe(true);
-    expect(isDeskUser({ id: 9, username: 'group_5_bot_abc', bot: true }, 'group:5')).toBe(true);
-    expect(isDeskUser({ id: 9, username: 'project_43_bot_abc', bot: true }, 'project:42')).toBe(false);
-    expect(isDeskUser({ id: 9, username: 'group_42_bot_abc', bot: true }, 'project:42')).toBe(false);
-    // Real comment payloads carry no `bot` field.
-    expect(isDeskUser({ id: 9, username: 'project_42_bot_abc' }, 'project:42')).toBe(true);
-    expect(isDeskUser({ id: 9, username: 'group_5_bot_abc' }, 'group:5')).toBe(true);
-    expect(isDeskUser({ id: 9, username: 'project_42_bot_abc', bot: false }, 'project:42')).toBe(false);
-    expect(isDeskUser({ id: 9, username: 'alice' }, 'project:42')).toBe(false);
-    expect(isDeskUser({ id: 9, username: 'alice', bot: false }, 'project:42')).toBe(false);
-    expect(isDeskUser(null, 'project:42')).toBe(false);
-    expect(isDeskUser({ id: 9, username: 'project_42_bot_abc', bot: true }, undefined)).toBe(false);
+  it('is the saved user id for a project or group token, and none when absent', () => {
+    expect(deskUserIdOf({ externalId: 'project:42', config: { userId: '99' } })).toBe('99');
+    expect(deskUserIdOf({ externalId: 'group:5', config: { userId: '98' } })).toBe('98');
+    expect(deskUserIdOf({ externalId: 'project:42', config: {} })).toBeUndefined();
+    expect(deskUserIdOf({ externalId: 'project:42' })).toBeUndefined();
+    expect(deskUserIdOf({ externalId: 'project:42', config: { userId: 99 } })).toBeUndefined();
+  });
+
+  it('never matches a person named like the bot', () => {
+    const id = deskUserIdOf({ externalId: 'project:42', config: { userId: '99' } });
+    expect(isDeskUser({ id: 99, username: 'project_42_bot_abc' }, id)).toBe(true);
+    expect(isDeskUser({ id: 5, username: 'project_42_bot_abc' }, id)).toBe(false);
+    const missing = deskUserIdOf({ externalId: 'project:42', config: {} });
+    expect(isDeskUser({ id: 5, username: 'project_42_bot_abc', bot: true }, missing)).toBe(false);
   });
 });

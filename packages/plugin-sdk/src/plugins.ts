@@ -82,7 +82,7 @@ export interface WebhookPart {
     headers: Record<string, string>;
     rawBody: string;
     /** The connection the delivery arrived for (per-connection route only). */
-    connection?: { connectionId: string; externalId: string };
+    connection?: { connectionId: string; externalId: string; config?: Record<string, unknown> };
     /** The connection's credential (per-connection route only), for lookups such as author trust. */
     credential?: Credential;
   }): Promise<ParsedWebhook | null>;

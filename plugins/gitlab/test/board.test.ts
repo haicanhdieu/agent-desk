@@ -149,15 +149,21 @@ describe('pollEvents', () => {
         note(601, { author: { id: 9, username: 'project_3_bot_abc123' } }),
         note(602, { author: { id: 8, username: 'project_4_bot_abc123' } }),
         note(603, { author: { id: 7, username: 'alice' } }),
+        note(604, { author: { id: 6, username: 'project_3_bot_abc123' } }),
       ]),
       get(/\/members\/all\?/, fixture('project.members.json')),
     ]);
-    const result = await part.pollEvents({ ...ctx, externalId: 'project:3' }, { boardPath: 'acme/widgets', cursor });
+    const result = await part.pollEvents(
+      { ...ctx, externalId: 'project:3', config: { userId: '9' } },
+      { boardPath: 'acme/widgets', cursor },
+    );
     if (result.kind !== 'events') throw new Error('expected events');
+    // The desk is the saved user id; a person with the same bot-like name is not.
     expect(result.events.map((e) => [e.commentId, e.authorIsDesk])).toEqual([
       ['601', true],
       ['602', false],
       ['603', false],
+      ['604', false],
     ]);
   });
 

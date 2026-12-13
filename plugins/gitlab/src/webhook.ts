@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { ParsedWebhook, WebhookPart } from '@agentdesk/plugin-sdk';
 import type { GitlabClient } from './client';
-import { authorIdField, isDeskUser } from './directory';
+import { authorIdField, deskUserIdOf, isDeskUser } from './directory';
 import { formatIssueRef, formatMergeRequestRef } from './refs';
 
 /** GitLab's Developer role: the lowest one that may command the desk. */
@@ -158,7 +158,7 @@ export function createWebhookPart(client: GitlabClient, now: () => Date): Webhoo
       return Promise.resolve(ok ? 'ok' : 'bad_signature');
     },
     async parseWebhook({ headers, rawBody, connection, credential }) {
-      const parsed = parseNote(headers, rawBody, connection?.externalId);
+      const parsed = parseNote(headers, rawBody, connection ? deskUserIdOf(connection) : undefined);
       if (!parsed) return null;
       const { event } = parsed;
       // The project id is the signed payload's own; `externalId` is the connection's when the route knows it.

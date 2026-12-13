@@ -1,7 +1,7 @@
 # 0106. Ticket intake and triggers
 
 - Status: Accepted
-- Last verified: 2026-12-13 against c308e7f5 plus the R2-1 fix
+- Last verified: 2026-12-13 against the R3-1 fix commit
 - Replaces: ADR-0013, ADR-0033, ADR-0034, ADR-0039, ADR-0042, ADR-0050, ADR-0053, ADR-0054 (webhook side)
 
 ## Scope
@@ -53,7 +53,7 @@ How a ticket or change-request comment becomes a run, or an answer to a waiting 
 **Who may trigger**
 
 - The router order is: parse the command, then check the author, then resolve the owner, then match the rule, then guards (labels, max runs, active run). `packages/core/src/router/route-event.ts`
-- An author passes if it is the desk's own account or if `authorTrusted` is true. The desk's own account is what a plugin reports in `TicketEvent.authorIsDesk`, decided on the stable account id of the connection's account (Jira account id, Trello member id, GitLab user id; for a GitLab project or group token, whose connection is `project:<id>` or `group:<id>`, the token's bot user named `project_<id>_bot…` or `group_<id>_bot…`; GitLab's comment payloads carry no `bot` field, so only an explicit `bot: false` rules it out); a `false` answer is final, an unknown connection account is never the desk, and the author text is never compared. Only a provider that sets nothing is matched by login against `BOT_NAME`. `packages/core/src/router/desk-author.ts`
+- An author passes if it is the desk's own account or if `authorTrusted` is true. The desk's own account is what a plugin reports in `TicketEvent.authorIsDesk`, decided on the stable account id of the connection's account (Jira account id, Trello member id, GitLab user id; for a GitLab project or group token, whose connection is `project:<id>` or `group:<id>`, the token user's id saved in the connection's `config.userId` at connect, so a connection saved without it recognises no author as the desk until it is reconnected); a `false` answer is final, an unknown connection account is never the desk, and the author text is never compared. Only a provider that sets nothing is matched by login against `BOT_NAME`. `packages/core/src/router/desk-author.ts`
 - GitHub trusts an `author_association` of `OWNER`, `MEMBER` or `COLLABORATOR`. GitLab checks for the Developer role. Jira and Trello trust every commenter. A new plugin MUST report a unique, unchangeable author login for bot matching. `packages/core/src/router/route-event.ts`, `plugins/github/src/webhook.ts`
 - If a Jira, Trello or GitLab connection's account is a real person, all of that person's comments count as the desk's own; use a dedicated bot account. GitLab reads a token as a project or group token from its user named `project_<id>_bot…` or `group_<id>_bot…`; a service account renamed to that pattern would be taken as that project's token. `plugins/jira/src/directory.ts`, `plugins/trello/src/webhook.ts`, `plugins/gitlab/src/directory.ts`
 - For a human, the owner is the provider-user mapping of (the side's connection, `authorId`). If there is no `authorId` or no mapping, the outcome is `ignored_owner_unlinked`. `packages/core/src/access/run-owner.ts`

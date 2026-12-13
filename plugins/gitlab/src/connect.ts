@@ -79,16 +79,21 @@ export function createConnectPart(client: GitlabClient, now: () => Date): Connec
       }
 
       let externalId = String(user.id);
+      // A project or group token's connection is named by the project or group, so the token user's id (what its
+      // comments carry as author id) is kept here to tell the desk's own comments from a person's.
+      let config: Record<string, unknown> = {};
       let accountName = user.username;
       let manageUrl: string | null = `${base}/-/user_settings/personal_access_tokens`;
       if (kind === 'project' && id) {
         const name = client.parse(ProjectName, (await client.request(token, 'GET', `/projects/${id}`)).data);
         externalId = `project:${id}`;
+        config = { userId: String(user.id) };
         accountName = name.path_with_namespace;
         manageUrl = `${base}/${name.path_with_namespace}/-/settings/access_tokens`;
       } else if (kind === 'group' && id) {
         const name = client.parse(GroupName, (await client.request(token, 'GET', `/groups/${id}`)).data);
         externalId = `group:${id}`;
+        config = { userId: String(user.id) };
         accountName = name.full_path;
         manageUrl = `${base}/groups/${name.full_path}/-/settings/access_tokens`;
       } else if (kind === 'service') {
@@ -99,7 +104,7 @@ export function createConnectPart(client: GitlabClient, now: () => Date): Connec
         externalId,
         accountName,
         capabilities: both,
-        config: {},
+        config,
         credential: { token },
         actingAs: null,
         manageUrl,

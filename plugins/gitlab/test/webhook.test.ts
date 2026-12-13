@@ -290,17 +290,19 @@ describe('parseWebhook with a connection and its credential (ADR 0105)', () => {
     expect((await as())?.event.authorIsDesk).toBe(false);
   });
 
-  it('a project token connection (project:<id>) recognises its own bot as the desk', async () => {
+  it('a project token connection recognises its own bot by the saved user id, never by username', async () => {
     const note = JSON.parse(rawBody) as { user: Record<string, unknown> };
-    note.user = { ...note.user, id: 99, username: 'project_42_bot_x' };
-    const as = (externalId: string) =>
+    const as = (id: number, username: string, config: Record<string, unknown>) =>
       webhookPart().parseWebhook({
         headers: headers(),
-        rawBody: JSON.stringify(note),
-        connection: { connectionId: 'c1', externalId },
+        rawBody: JSON.stringify({ ...note, user: { ...note.user, id, username } }),
+        connection: { connectionId: 'c1', externalId: 'project:42', config },
       });
-    expect((await as('project:42'))?.event.authorIsDesk).toBe(true);
-    expect((await as('project:43'))?.event.authorIsDesk).toBe(false);
+    expect((await as(99, 'project_42_bot_x', { userId: '99' }))?.event.authorIsDesk).toBe(true);
+    // A person who took a bot-like name is not the desk.
+    expect((await as(5, 'project_42_bot_x', { userId: '99' }))?.event.authorIsDesk).toBe(false);
+    // A connection saved before the id was kept fails closed.
+    expect((await as(99, 'project_42_bot_x', {}))?.event.authorIsDesk).toBe(false);
   });
 
   it('keeps the project id as externalId when no connection is given', async () => {
