@@ -1,0 +1,95 @@
+{
+  "slug": "gitlab-connection-parity",
+  "spec": "docs/superpowers/specs/2026-12-12-gitlab-connection-parity-design.md",
+  "base": "5c15c93238c04e507f426f4978b8b6da4136119a",
+  "files": [
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/WebhookConfigDialog.module.css",
+      "baseBlob": "b4f7e0b6ba894fd9144134f1cf122eff92d74d19",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/WebhookConfigDialog.stories.tsx",
+      "baseBlob": "a59858d823375dbd19454bb3a7034932b3dc6b77",
+      "rewrites": [
+        {
+          "from": "@/mocks/dto/providers",
+          "to": "../mocks/dto/providers"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/WebhookConfigDialog.tsx",
+      "baseBlob": "ca4d9d6f4ada1e57c833f8e160cdcaf8f24848d3",
+      "rewrites": [
+        {
+          "from": "./CopyValue",
+          "to": "@/components/CopyValue"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/mocks/dto/connections.ts",
+      "baseBlob": "613f64452703d08716255099591fb37ed164efaa",
+      "rewrites": [
+        {
+          "from": "./ids",
+          "to": "@/mocks/dto/ids"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/mocks/dto/providers.ts",
+      "baseBlob": "02308ac8f1eb40a18efab5e2122bad62c5914b6f",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/connections.stories.tsx",
+      "baseBlob": "6258dd79373f08661658fa564a6992ee97278a27",
+      "rewrites": [
+        {
+          "from": "./viewports",
+          "to": "@/screens/viewports"
+        },
+        {
+          "from": "./projectShellFrame",
+          "to": "@/screens/projectShellFrame"
+        },
+        {
+          "from": "./ProviderReturn",
+          "to": "@/screens/ProviderReturn"
+        },
+        {
+          "from": "./ProjectConnections",
+          "to": "@/screens/ProjectConnections"
+        },
+        {
+          "from": "@/mocks/dto/providers",
+          "to": "../mocks/dto/providers"
+        },
+        {
+          "from": "@/mocks/dto/connections",
+          "to": "../mocks/dto/connections"
+        },
+        {
+          "from": "@/components/WebhookConfigDialog",
+          "to": "../components/WebhookConfigDialog"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/storyIds.ts",
+      "baseBlob": "c177790b1b7b356395864bc678127137065d2559",
+      "rewrites": []
+    }
+  ]
+}
