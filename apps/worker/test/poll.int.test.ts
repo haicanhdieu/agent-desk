@@ -67,6 +67,7 @@ interface BoardEvent {
   externalId: string;
   path: string;
   ticketRef: string;
+  ticketKind?: 'issue' | 'pr';
   body: string;
   author: string;
   authorId?: string;
@@ -600,6 +601,35 @@ describe('pollOnce', () => {
     ]);
     expect(await runsOf(s)).toHaveLength(1);
     expect(c.id).toBeDefined();
+  });
+
+  it('a /reply on a pull request that the board poll reads reaches the run the webhook put on the code side', async () => {
+    reset();
+    const s = await seed();
+    const [waiting] = await withOrg(db, s.orgId, (tx) =>
+      tx
+        .insert(runs)
+        .values({
+          orgId: s.orgId,
+          projectId: s.projectId,
+          command: 'code-review',
+          ticketRef: '7',
+          ticketSide: 'code',
+          ticketKind: 'pr',
+          checkoutRef: 'refs/pull/7/head',
+          triggerSource: 'polling',
+          status: 'idle',
+          idleSince: new Date(nowMs - 3_600_000),
+          ownerUserId: s.ownerId,
+        })
+        .returning({ id: runs.id }),
+    );
+    const c = await comment(s, '/reply Use Postgres');
+    c.ticketKind = 'pr';
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(updates).toEqual([
+      { workflowId: `run-${waiting!.id}`, name: 'replyRun', updateId: expect.stringMatching(/^reply-/) },
+    ]);
   });
 
   it('the run belongs to the linked commenter', async () => {
