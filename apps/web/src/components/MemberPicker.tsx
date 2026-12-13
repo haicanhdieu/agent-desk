@@ -300,7 +300,11 @@ export function MemberPicker(p: MemberPickerProps) {
                         <span className={styles.name} title={o.name}>
                           {o.name}
                         </span>
-                        {o.handle && <span className={styles.handle}>{o.handle}</span>}
+                        {o.handle && (
+                          <span className={styles.handle} title={o.handle}>
+                            {o.handle}
+                          </span>
+                        )}
                         {o.disabledReason && <span className={styles.reason}>{o.disabledReason}</span>}
                         {o.detail && <span className={styles.detail}>{o.detail}</span>}
                       </div>

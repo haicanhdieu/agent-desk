@@ -59,6 +59,30 @@ async function pickPerson(dialog: Locator, page: Page, name: string): Promise<vo
   await page.getByRole('option', { name: new RegExp(name) }).click();
 }
 
+test('a very long login never hides the display name or widens the list', async ({ page }) => {
+  const login = 'service_account_project_89972842_25ab35482512673287af8633faac3cd9';
+  await answerJson(page, [
+    {
+      path: '/api/projects/[^/]+/connections/[^/]+/provider-users$',
+      body: { items: [{ providerUserId: '2473749', login, displayName: 'Docs Robot' }] },
+    },
+  ]);
+  await page.goto(peopleOf(EMPTY));
+  const dialog = await openAdd(page);
+  await dialog.getByRole('combobox', { name: /GitHub user/ }).click();
+  const option = page.getByRole('option', { name: new RegExp(login) });
+
+  const nameShownWhole = await option
+    .getByText('Docs Robot', { exact: true })
+    .evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth);
+  expect(nameShownWhole).toBe(true);
+  await expect(option.getByText('id 2473749')).toBeInViewport({ ratio: 1 });
+  const overflow = await page
+    .getByRole('listbox')
+    .evaluate((el) => (el.parentElement ? el.parentElement.scrollWidth - el.parentElement.clientWidth : -1));
+  expect(overflow).toBe(0);
+});
+
 /**
  * How the connection's directory (GET .../provider-users) answers from now on: `ok`, `unavailable` (503) or `reauth`
  * (409). The mock handlers keep this switch inside the app, so the spec puts it in front of fetch, like `answerJson`.

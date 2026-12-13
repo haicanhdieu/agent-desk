@@ -100,6 +100,20 @@ export const LongName: Story = {
     total: 6,
   },
 };
+
+export const LongLogin: Story = {
+  args: {
+    options: [
+      {
+        userId: 'user-long-login',
+        name: 'Alexandria',
+        handle: `alexandria-${'montgomery-featherstonehaugh-'.repeat(3)}bot`,
+      },
+      ...memberPickerOptions,
+    ],
+    total: 6,
+  },
+};
 /** Another kind of person: an extra under the handle, and an option that cannot be chosen, with its reason as text. */
 export const DetailAndDisabled: Story = {
   args: {
