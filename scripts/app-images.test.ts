@@ -30,6 +30,19 @@ describe.each(ALL)('apps/%s/Dockerfile', (app) => {
   });
 });
 
+describe.each(ALL)('apps/%s/Dockerfile pnpm download', (app) => {
+  const text = read(`apps/${app}/Dockerfile`);
+
+  // Corepack's download has no time limit of its own: a stalled one hung the image build until the CI job timeout.
+  it('downloads pnpm in its own step, with a time limit and retries, before the install', () => {
+    const download = text.indexOf('timeout 120 corepack install');
+    expect(download).toBeGreaterThan(-1);
+    expect(text).toMatch(/^RUN for attempt in 1 2 3; do \\$/m);
+    expect(text.indexOf('COPY package.json ./')).toBeLessThan(download);
+    expect(text.indexOf('RUN pnpm install')).toBeGreaterThan(download);
+  });
+});
+
 describe.each(NODE_APPS)('apps/%s runtime', (app) => {
   const text = read(`apps/${app}/Dockerfile`);
 

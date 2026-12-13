@@ -8,6 +8,14 @@ ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 WORKDIR /app
 
+# Download pnpm in its own step: corepack puts no time limit on the download, so a stalled one would hang the build.
+COPY package.json ./
+RUN for attempt in 1 2 3; do \
+      timeout 120 corepack install && exit 0; \
+      echo "pnpm download failed or timed out (attempt $attempt of 3)"; \
+    done; \
+    exit 1
+
 # Manifests first, so the install layer is reused until a dependency changes. pnpm reads the lockfile for every
 # workspace member, so all manifests are copied. The build needs dev dependencies (Vite), so there is no --prod.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
