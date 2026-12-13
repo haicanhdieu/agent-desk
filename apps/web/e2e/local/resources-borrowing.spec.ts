@@ -109,7 +109,12 @@ async function newOrg(browser: Browser, limits: AllocationLimits): Promise<Org> 
 async function newProject(org: Org, size: RunnerSize, limits?: AllocationLimits): Promise<Project> {
   const repo = REPOS[org.projects.length];
   expect(repo, 'a repo is left on the fake board').toBeTruthy();
-  const dto = await createFakeProject(org.owner, { repoPath: repo ?? '', triggerMode: 'webhook' });
+  // A name per project: projects named `New project` match one row locator twice (strict mode).
+  const dto = await createFakeProject(org.owner, {
+    repoPath: repo ?? '',
+    name: `Borrow ${repo}`,
+    triggerMode: 'webhook',
+  });
   await setRunnerSize(org.owner.api, dto.id, size);
   if (limits) await seedProjectLimits(org.owner.api, org.id, dto.id, limits);
   const agent = AgentDto.parse(await ok(await org.owner.api.get(`/api/projects/${dto.id}/agent`), 200, 'agent'));

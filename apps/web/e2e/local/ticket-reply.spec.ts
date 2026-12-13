@@ -122,7 +122,9 @@ test('TC-2.1 and TC-13.3: the owner answers with /reply: the agent gets the text
   await expect.poll(() => podPane(r.runId), { timeout: 60_000 }).toContain('Use Postgres');
   await expect
     .poll(async () => lifecycleTexts(page, r.runId), { timeout: 30_000 })
-    .toContain(`Answered from the ticket by @${r.handle}`);
+    // The line names the ticket author's login (apps/worker session.activity recordTicketReply), which is the author
+    // the test posted the reply as.
+    .toContain(`Answered from the ticket by @${r.as.providerLogin}`);
   expect((await lifecycleTexts(page, r.runId)).join('\n')).not.toContain('Use Postgres');
   await expect
     .poll(async () => (await runOf(page, r.runId)).status, { timeout: 60_000, intervals: [100, 200] })

@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { ConnectionDto, ORG_SUSPENDED_PROBLEM_TYPE, RunListResponse } from '@agentdesk/contracts';
+import { ORG_SUSPENDED_PROBLEM_TYPE, ProjectConnectionItemDto, RunListResponse } from '@agentdesk/contracts';
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
 import { z } from 'zod';
 import {
@@ -101,9 +101,10 @@ async function newWorld(page: Page): Promise<World> {
   const { handle, projectId } = await signInAndCreateProject(page);
   const orgId = await platformOrgIdBySlug(pa, handle);
   const account = await mappedAuthorOn(page.request, projectId);
+  // Connections are per project since #461: the owner's project lists its own.
   const connections = z
-    .array(ConnectionDto)
-    .parse(await ok(await page.request.get('/api/connections'), 200, 'connections'));
+    .array(ProjectConnectionItemDto)
+    .parse(await ok(await page.request.get(`/api/projects/${projectId}/connections`), 200, 'project connections'));
   const accountName = connections.find((c) => c.provider === 'fake')?.accountName ?? '';
   const externalId = `fake-${/^Fake account (\d+)$/.exec(accountName)?.[1] ?? ''}`;
   return { handle, orgId, projectId, owner: page, reason: `Billing hold ${tagOf()}`, account, externalId };

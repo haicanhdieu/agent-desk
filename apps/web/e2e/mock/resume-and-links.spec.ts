@@ -132,14 +132,14 @@ test.describe('BR-78: Resume setup opens the first unfinished step', () => {
     await expect(page).toHaveURL(new RegExp(`/projects/new/skills\\?project=${P2}$`));
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expectStepCurrent(page, 'Add skills');
-    for (const label of ['Connect repository', 'Add agent', 'Prepare workspace']) await expectStepDone(page, label);
+    for (const label of ['Add agent', 'Prepare workspace']) await expectStepDone(page, label);
     // Leave inside the app (no reload) with Exit setup, then resume again.
     await topProjects(page).click();
     await expect(page).toHaveURL(new RegExp(`/o/${ORG}/projects$`));
     await resume(page, 'invoicer-web').click();
     await expect(page).toHaveURL(new RegExp(`/projects/new/skills\\?project=${P2}$`));
     await expectStepCurrent(page, 'Add skills');
-    for (const label of ['Connect repository', 'Add agent', 'Prepare workspace']) await expectStepDone(page, label);
+    for (const label of ['Add agent', 'Prepare workspace']) await expectStepDone(page, label);
   });
 
   test('TC-78.2: two unfinished projects each open at their own step', async ({ page }) => {

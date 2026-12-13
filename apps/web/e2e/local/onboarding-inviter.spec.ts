@@ -43,8 +43,14 @@ async function ownerOrg(scope: Scope, browser: Browser): Promise<Setup> {
   const page = await context.newPage();
   await inviteAndSignIn(page, scope.pa, org.id, scope.handle('owner'), 'owner', { type: 'org' });
   const projects: ProjectDto[] = [];
+  // A name per repository: projects named `New project` are indistinguishable in the invite dialog (strict mode).
   for (const repoPath of [REPO_P1, REPO_P2, REPO_NEW]) {
-    projects.push(await createFakeProject({ api: context.request }, { repoPath, triggerMode: 'webhook' }));
+    projects.push(
+      await createFakeProject(
+        { api: context.request },
+        { repoPath, name: `Inviter ${repoPath}`, triggerMode: 'webhook' },
+      ),
+    );
   }
   const roles = z
     .array(PlatformRoleDto)

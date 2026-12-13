@@ -63,8 +63,9 @@ test('TC-44.2: a webhook-mode project shows no "Send test ping", "Manage install
   await expect(page.getByRole('link', { name: 'Manage installation' })).toHaveCount(0);
   await expect(page.getByText('Manage installation')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Check now' })).toHaveCount(0);
-  // No empty action row is drawn where the buttons were: the only buttons are the sections' own Change and Clear.
-  await expect(connection.getByRole('button').filter({ hasNotText: /^(Change|Clear)$/ })).toHaveCount(0);
+  // No empty action row is drawn where the buttons were: the only buttons are the sections' own Change and Clear,
+  // plus the trigger mode (i) tips ("About trigger modes", #470), which are not action buttons.
+  await expect(connection.getByRole('button', { name: /^(?!(Change|Clear|About trigger modes)$)/ })).toHaveCount(0);
 });
 
 test('TC-44.4: a polling-mode project shows "Check now" but no "Send test ping" or "Manage installation"', async ({
