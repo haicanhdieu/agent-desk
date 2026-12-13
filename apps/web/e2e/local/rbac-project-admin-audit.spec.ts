@@ -485,6 +485,8 @@ test.describe('BR-19: P1 Audit never shows other projects or orgs', () => {
     // A newer entry of P1, so the log is read after the P2 change and its newest entry is P1's.
     await patchProject(a, p1, { maxRunsPerTicket: 4 }, 'P1 limit as A');
 
+    // The cast's provider user mappings add many newer entries; show 100 rows so O's older settings entry is on the page.
+    await a.page.addInitScript(() => localStorage.setItem('agentdesk.pageSize', '100'));
     await openLog(a.page, auditUrl(cast, p1));
     await expect(requestEntries(a.page, a.handle, 'PATCH projects.update')).toHaveCount(1);
     await expect(requestEntries(a.page, o.handle, 'PATCH projects.update')).toHaveCount(baseline);

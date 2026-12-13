@@ -157,6 +157,14 @@ async function commenterOf(c: Cast, who: Actor): Promise<Commenter> {
     login: providerLogin,
     userId: who.userId,
   });
+  // A project owns its connection: the same account is mapped on P2's connection, or a comment there is unlinked.
+  await mapProviderUser(c.o.api, {
+    projectId: c.p2,
+    connectionId: c.connectionIdP2,
+    providerUserId,
+    login: providerLogin,
+    userId: who.userId,
+  });
   const made: Commenter = { login: providerLogin, id: providerUserId };
   mappedAs.set(who, made);
   return made;

@@ -48,7 +48,10 @@ async function orgWithInvitation(
   await inviteAndSignIn(ownerPage, scope.pa, org.id, handle, 'owner', { type: 'org' });
   const projects: ProjectDto[] = [];
   for (const repoPath of [REPO_P1, REPO_P2, REPO_NEW]) {
-    projects.push(await createFakeProject({ api: context.request }, { repoPath, triggerMode: 'webhook' }));
+    // A name per repository: projects all named `New project` match the same link locator more than once (strict mode).
+    projects.push(
+      await createFakeProject({ api: context.request }, { repoPath, name: `Invited ${repoPath}`, triggerMode: 'webhook' }),
+    );
   }
   const inviteeEmail = scope.email('invitee');
   const invitation = await inviteViaApi(
