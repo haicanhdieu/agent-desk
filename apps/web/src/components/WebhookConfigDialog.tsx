@@ -31,14 +31,27 @@ export const webhookDialogCopy = {
   lastEvent: (when: string) => `Last event: ${when}`,
   noEvent: 'No event received yet',
   placeholders: 'Replace <your key> and <your token> with your own; never paste them into Agent Desk.',
+  issuedLead: (provider: string, label: string) =>
+    `Webhooks are set up by hand. Put these values in ${provider}, then paste the ${label.toLowerCase()} here.`,
+  issuedSaved: (label: string) => `A ${label.toLowerCase()} is saved. Paste a new one to replace it.`,
 } as const;
+
+/** A secret the provider generates and the person pastes: the plugin's own words for it, and the shape it has. */
+export interface IssuedSecret {
+  label: string;
+  help: string;
+  pattern?: string;
+  invalid?: string;
+}
+
+export type WebhookConfig = WebhookConfigurationDto & { issuedSecret?: IssuedSecret };
 
 export interface WebhookConfigDialogProps {
   open: boolean;
   /** The provider's display name ("Example Provider"). */
   provider: string;
   /** The values to put in the provider and whether a secret is saved; undefined while loading or when it failed. */
-  config: WebhookConfigurationDto | undefined;
+  config: WebhookConfig | undefined;
   loading: boolean;
   loadError: boolean;
   /** The save is in flight: the secret is read only and the dialog cannot be closed. */
@@ -369,13 +382,14 @@ function WebhookConfigBody({
 }: Omit<WebhookConfigDialogProps, 'open'>) {
   const t = webhookDialogCopy;
   const [secret, setSecret] = useState('');
-  const [tooShort, setTooShort] = useState(false);
+  const [refused, setRefused] = useState(false);
   const { state, copy } = useCopy(secret);
   const usesSecret = config?.usesSecret ?? true;
+  const issued = usesSecret ? config?.issuedSecret : undefined;
 
   const change = (next: string) => {
     setSecret(next);
-    setTooShort(false);
+    setRefused(false);
   };
   const submit = () => {
     if (saving || config === undefined) return;
@@ -385,11 +399,14 @@ function WebhookConfigBody({
       onSave(generateSecret().slice(0, 32));
       return;
     }
-    if (secret.length < SECRET_MIN || secret.length > SECRET_MAX) {
-      setTooShort(true);
+    // A pasted value loses the spaces around it; a typed secret is taken as it is.
+    const value = issued ? secret.trim() : secret;
+    const misshaped = issued?.pattern !== undefined && !new RegExp(issued.pattern).test(value);
+    if (value.length < SECRET_MIN || value.length > SECRET_MAX || misshaped) {
+      setRefused(true);
       return;
     }
-    onSave(secret);
+    onSave(value);
   };
 
   return (
@@ -421,7 +438,7 @@ function WebhookConfigBody({
           submit();
         }}
       >
-        <p className={styles.lead}>{t.lead(provider)}</p>
+        <p className={styles.lead}>{issued ? t.issuedLead(provider, issued.label) : t.lead(provider)}</p>
         {loading && (
           <div className={styles.busy} role="status" aria-busy="true" aria-label={t.loading}>
             <Skeleton variant="block" height={52} />
@@ -466,34 +483,47 @@ function WebhookConfigBody({
               </>
             )}
             {usesSecret && (
-              <Field label={t.secretLabel} help={t.secretHelp(provider)} {...(tooShort && { error: t.lengthError })}>
-                {({ id, describedBy, invalid }) => (
-                  <>
-                    <div className={styles.secretLine}>
-                      <TextInput
-                        id={id}
-                        type="text"
-                        autoComplete="off"
-                        spellCheck={false}
-                        value={secret}
-                        readOnly={saving}
-                        aria-describedby={describedBy}
-                        aria-invalid={invalid}
-                        onChange={(e) => change(e.target.value)}
-                      />
-                      <Button disabled={saving} onClick={() => change(generateSecret())}>
-                        {t.generate}
-                      </Button>
-                      <Button disabled={secret === ''} onClick={() => void copy()}>
-                        {t.copySecret}
-                      </Button>
-                    </div>
-                    <CopyStatus state={state} />
-                  </>
-                )}
+              <Field
+                label={issued?.label ?? t.secretLabel}
+                help={issued?.help ?? t.secretHelp(provider)}
+                {...(refused && { error: issued?.invalid ?? t.lengthError })}
+              >
+                {({ id, describedBy, invalid }) => {
+                  const input = (
+                    <TextInput
+                      id={id}
+                      type={issued ? 'password' : 'text'}
+                      autoComplete={issued ? 'new-password' : 'off'}
+                      spellCheck={false}
+                      value={secret}
+                      readOnly={saving}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      onChange={(e) => change(e.target.value)}
+                    />
+                  );
+                  // A provider-issued secret is pasted: there is nothing to generate or to copy out.
+                  if (issued) return input;
+                  return (
+                    <>
+                      <div className={styles.secretLine}>
+                        {input}
+                        <Button disabled={saving} onClick={() => change(generateSecret())}>
+                          {t.generate}
+                        </Button>
+                        <Button disabled={secret === ''} onClick={() => void copy()}>
+                          {t.copySecret}
+                        </Button>
+                      </div>
+                      <CopyStatus state={state} />
+                    </>
+                  );
+                }}
               </Field>
             )}
-            {usesSecret && config.configured && <p className={styles.note}>{t.saved}</p>}
+            {usesSecret && config.configured && (
+              <p className={styles.note}>{issued ? t.issuedSaved(issued.label) : t.saved}</p>
+            )}
             <p className={styles.event}>
               {config.lastEventAt ? t.lastEvent(relativeTime(config.lastEventAt, now ?? new Date())) : t.noEvent}
             </p>

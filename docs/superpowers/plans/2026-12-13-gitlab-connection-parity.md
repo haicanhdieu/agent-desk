@@ -116,12 +116,12 @@ graph LR
 
 This is a blocker from the spec (stories first), not an ordering preference.
 
-- [ ] **Step 1: Promote**
+- [x] **Step 1: Promote**
 
 Run: `node .agent/skills/dev-plan/scripts/next-stories.mjs promote gitlab-connection-parity`
 Expected: exit 0. On `CONFLICT=` lines resolve the markers in those files only, then run the same command with `--finish`. Never copy or retype a next file.
 
-- [ ] **Step 2: Verify**
+- [x] **Step 2: Verify**
 
 Run: `pnpm --filter @agentdesk/web typecheck`
 Expected: clean.
@@ -131,7 +131,7 @@ Expected: PASS (the non-issued dialog is unchanged).
 
 The GitLab cases in `e2e/mock/connect-methods.spec.ts` now fail because of the new method step; Task 9 rewrites them.
 
-- [ ] **Step 3: Commit** `feat(web): promote the GitLab connection stories`
+- [x] **Step 3: Commit** `feat(web): promote the GitLab connection stories`
 
 ### Task 2: Provider-issued secret in the SDK, contracts and core
 
