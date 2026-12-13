@@ -381,8 +381,9 @@ async function pendingInvitation(w: World, email: string, role: RoleKey): Promis
 
 /** Two projects of the world's org on the fake connection, made as O; `both` is their names sorted, as the log lists them. */
 async function twoProjects(w: World): Promise<{ ids: string[]; names: string[]; both: string }> {
+  // A name per project: projects named `New project` match one dialog checkbox twice (strict mode).
   const create = async (repoPath: string): Promise<{ id: string; name: string }> =>
-    createFakeProject(w.o, { repoPath, triggerMode: 'webhook' });
+    createFakeProject(w.o, { repoPath, name: `Audit ${repoPath}`, triggerMode: 'webhook' });
   const projects = [await create(REPO_P1), await create(REPO_P2)];
   const names = projects.map((p) => p.name).sort((x, y) => x.localeCompare(y));
   return { ids: projects.map((p) => p.id), names, both: names.join(', ') };

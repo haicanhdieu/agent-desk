@@ -30,7 +30,8 @@ test.describe.configure({ timeout: 300_000 });
 const FIRST = { timeout: 30_000 };
 // The settings group also holds Connections (ADR-0105, BR-3) and Resources, "the last item" (ADR-0109),
 // added after these cases were written.
-const FULL_ORG_MENU = ['Projects', 'Members', 'Invitations', 'Connections', 'Audit log', 'General', 'Resources'];
+// The org menu has no Connections: connections are per project since #461 (they sit in the project's Configure group).
+const FULL_ORG_MENU = ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources'];
 
 let cast: Cast;
 let castBuilt: Cast | undefined;

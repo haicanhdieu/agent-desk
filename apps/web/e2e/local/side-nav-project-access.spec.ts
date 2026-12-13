@@ -32,7 +32,16 @@ import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type C
 test.describe.configure({ timeout: 300_000 });
 
 const FIRST = { timeout: 30_000 };
-const CONFIGURE = ['Routing rules', 'Skills', 'Workspace setup', 'Agents', 'Repository and board', 'Limits'];
+// Connections is a project item since #461 (apps/web/src/features/chrome/nav.ts: rights.connections).
+const CONFIGURE = [
+  'Routing rules',
+  'Skills',
+  'Workspace setup',
+  'Agents',
+  'Connections',
+  'Repository and board',
+  'Limits',
+];
 const ACCESS = ['Members', 'Audit log'];
 /** A project admin has agent:read but no org-level project:delete, so the Danger zone group is absent for them. */
 const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Open repository'];
@@ -269,7 +278,7 @@ test.describe('BR-24: rights do not carry across projects or orgs', () => {
 
     await page.goto(orgUrl('projects'));
     await expect(orgMenu(page).getByRole('link')).toHaveText(
-      ['Projects', 'Members', 'Invitations', 'Connections', 'Audit log', 'General', 'Resources'],
+      ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources'],
       FIRST,
     );
 

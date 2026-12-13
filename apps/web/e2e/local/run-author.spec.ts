@@ -91,10 +91,14 @@ async function buildWorld(browser: Browser, opts: { mapCode: boolean }): Promise
     const a = await join(`author-a-${tag}`, 'member');
 
     const boardPath = 'dev/demo';
+    // Both sides are saved as Webhook: the steps below deliver webhooks to each (a side left out is Polling since #451,
+    // and a webhook delivery to a polling side is ignored).
     const { projectId, code, board } = await createProjectWith(owner.page, {
       connect: { method: 'app', account: randomInt(100_000, 999_999) },
       repo: REPO_P1,
       board: { path: boardPath },
+      triggerMode: 'webhook',
+      codeTriggerMode: 'webhook',
     });
     const api = owner.page.request;
     await setRunnerSize(api, projectId, RUNNER);

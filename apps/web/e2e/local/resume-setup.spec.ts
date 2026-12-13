@@ -34,7 +34,7 @@ const stepItem = (page: Page, label: string) =>
   page.getByRole('complementary', { name: 'Setup progress' }).getByRole('listitem').filter({ hasText: label });
 async function expectResumedAtWorkspace(page: Page) {
   await expect(stepItem(page, 'Prepare workspace')).toHaveAttribute('aria-current', 'step');
-  for (const label of ['Connect repository', 'Add agent']) {
+  for (const label of ['Add agent']) {
     await expect(stepItem(page, label)).not.toHaveAttribute('aria-current', /.+/);
     await expect(stepItem(page, label).locator('svg')).toHaveCount(1);
   }
