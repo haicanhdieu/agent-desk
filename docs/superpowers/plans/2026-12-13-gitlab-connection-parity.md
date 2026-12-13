@@ -536,13 +536,13 @@ Expected: PASS.
 - Modify: `docs/adr/0105-provider-plugins-and-connections.md`
 - Modify: `docs/adr/0106-ticket-intake-and-triggers.md`
 
-- [ ] **Step 1: Rewrite the runbook** per the spec's "Runbook" list: both methods and the scopes `api` and `write_repository`; token role Developer (Maintainer only for whoever adds the webhook); paths `https://<host>/o/<org-slug>/p/<project-id>/desk/connections` and `.../desk/setup`; signing-token walk-through, GitLab 19.1 or later, internal-note warning. Drop stale `X-Gitlab-Token` and `connect.ts` line references.
+- [x] **Step 1: Rewrite the runbook** per the spec's "Runbook" list: both methods and the scopes `api` and `write_repository`; token role Developer (Maintainer only for whoever adds the webhook); paths `https://<host>/o/<org-slug>/p/<project-id>/desk/connections` and `.../desk/setup`; signing-token walk-through, GitLab 19.1 or later, internal-note warning. Drop stale `X-Gitlab-Token` and `connect.ts` line references.
 
-- [ ] **Step 2: Rewrite in place** ADR-0105 (GitLab methods `bot`/`pat`, identity rule, SDK 2.4.0, the version list of built-in manifests) and ADR-0106 (GitLab signing token, 300 s window, `webhook-id` delivery id, provider-issued secret in the dialog). No amendment log; verify each claim against the code; update `Last verified`.
+- [x] **Step 2: Rewrite in place** ADR-0105 (GitLab methods `bot`/`pat`, identity rule, SDK 2.4.0, the version list of built-in manifests) and ADR-0106 (GitLab signing token, 300 s window, `webhook-id` delivery id, provider-issued secret in the dialog). No amendment log; verify each claim against the code; update `Last verified`.
 
-- [ ] **Step 3: Verify**
+- [x] **Step 3: Verify**
 
 Run: `rg -n "X-Gitlab-Token|2\.3\.0" docs/adr/0105-provider-plugins-and-connections.md docs/adr/0106-ticket-intake-and-triggers.md docs/runbooks/connect-gitlab.md`
 Expected: only lines that are still true (Trello's version).
 
-- [ ] **Step 4: Commit** `docs(adr): GitLab connect modes and signing token`
+- [x] **Step 4: Commit** `docs(adr): GitLab connect modes and signing token`
