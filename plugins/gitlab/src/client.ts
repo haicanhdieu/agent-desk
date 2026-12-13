@@ -19,6 +19,7 @@ export interface RequestOptions {
 export const GitlabUser = z.object({
   id: z.number().int(),
   username: z.string().min(1),
+  name: z.string().nullish(),
   bot: z.boolean().optional(),
 });
 

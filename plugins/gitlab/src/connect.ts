@@ -97,6 +97,8 @@ export function createConnectPart(client: GitlabClient, now: () => Date): Connec
         accountName = name.full_path;
         manageUrl = `${base}/groups/${name.full_path}/-/settings/access_tokens`;
       } else if (kind === 'service') {
+        // The login of a service account is an internal id; the display name is what a person recognises.
+        accountName = user.name?.trim() || user.username;
         manageUrl = null;
       }
 
