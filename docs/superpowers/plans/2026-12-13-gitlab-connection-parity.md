@@ -504,9 +504,9 @@ Expected: PASS.
 
 - Consumes: scenarios `gitlab-bot`, `gitlab-webhook-saved` (Task 6), fixtures `projectConnectionItems.gitlab*`, helpers `answerRequest`, `answerJson`, `setProjectConnectionsScenario`, `seedLists`, `seedProjectSpace` from `./mock` (not edited).
 
-- [ ] **Step 1: Rewrite the GitLab entries** of the two existing loops (TC-28.1 of the older spec and "asks for no webhook secret"): GitLab now has a method step. Add the case `GitLab offers Bot account and Personal access token`.
+- [x] **Step 1: Rewrite the GitLab entries** of the two existing loops (TC-28.1 of the older spec and "asks for no webhook secret"): GitLab now has a method step. Add the case `GitLab offers Bot account and Personal access token`.
 
-- [ ] **Step 2: Write the cases**, titles starting with their TC id. A local helper wraps `window.fetch` with a scripted queue for `POST .../connections` and `PUT .../credential` (success with the new row, 400 at `/fields/token` with the method's message, 409, 503 with `PROVIDER_UNAVAILABLE_PROBLEM_TYPE`) and serves the matching `GET .../connections` list.
+- [x] **Step 2: Write the cases**, titles starting with their TC id. A local helper wraps `window.fetch` with a scripted queue for `POST .../connections` and `PUT .../credential` (success with the new row, 400 at `/fields/token` with the method's message, 409, 503 with `PROVIDER_UNAVAILABLE_PROBLEM_TYPE`) and serves the matching `GET .../connections` list.
 
 | Describe | Rules and cases |
 | -------- | --------------- |
@@ -518,13 +518,13 @@ Expected: PASS.
 
 Given, steps and expected text are the spec's "Test cases". BR-23, 27, 30, 31, 33, 34 and 35 are not e2e (Tasks 4, 7, 8 and the existing `code.test.ts`, `board.test.ts`).
 
-- [ ] **Step 3: Run**
+- [x] **Step 3: Run**
 
 Run: `pnpm --filter @agentdesk/web exec vite build --mode mock`
 Run: `pnpm --filter @agentdesk/web exec playwright test e2e/mock/connect-methods.spec.ts -g "GitLab"`
 Expected: PASS.
 
-- [ ] **Step 4: Commit** `test(web): mock e2e for the GitLab connection`
+- [x] **Step 4: Commit** `test(web): mock e2e for the GitLab connection`
 
 ### Task 10: Runbook and ADRs
 
