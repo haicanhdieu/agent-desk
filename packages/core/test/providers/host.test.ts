@@ -462,6 +462,22 @@ describe('plugin host webhookSetupOf', () => {
     });
   });
 
+  it('copies issuedSecret', () => {
+    const issuedSecret = {
+      label: 'Signing token',
+      help: 'Copy it.',
+      pattern: '^whsec_',
+      invalid: 'Starts with whsec_.',
+    };
+    const host = withSetup({ values: [], usesSecret: true, issuedSecret });
+    expect(host.webhookSetupOf('alpha', ORIGIN, ORG, CONN)?.issuedSecret).toEqual(issuedSecret);
+  });
+
+  it('has no issuedSecret property when the manifest declares none', () => {
+    const host = withSetup({ values: [], usesSecret: true });
+    expect(host.webhookSetupOf('alpha', ORIGIN, ORG, CONN)).not.toHaveProperty('issuedSecret');
+  });
+
   it('is null for a plugin without webhookSetup and for a provider that is not installed', () => {
     const host = withSetup(undefined);
     expect(host.webhookSetupOf('alpha', ORIGIN, ORG, CONN)).toBeNull();
@@ -497,6 +513,22 @@ describe('toProviderDto webhookSetup', () => {
       steps: [],
       usesSecret: true,
     });
+  });
+
+  it('copies issuedSecret', () => {
+    const issuedSecret = {
+      label: 'Signing token',
+      help: 'Copy it.',
+      pattern: '^whsec_',
+      invalid: 'Starts with whsec_.',
+    };
+    const dto = toProviderDto(provider({ values: [], usesSecret: true, issuedSecret }));
+    expect(dto.webhookSetup?.issuedSecret).toEqual(issuedSecret);
+  });
+
+  it('has no issuedSecret property when the manifest declares none', () => {
+    const dto = toProviderDto(provider({ values: [], usesSecret: true }));
+    expect(dto.webhookSetup).not.toHaveProperty('issuedSecret');
   });
 
   it('is null when the manifest declares none', () => {

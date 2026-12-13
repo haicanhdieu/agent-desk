@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { ConnectionContext, ConnectPart, PluginDeps } from '@agentdesk/plugin-sdk';
+import type { CompletedConnection, ConnectionContext, ConnectPart, PluginDeps } from '@agentdesk/plugin-sdk';
 import { recordedTransport, type RecordedExchange } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
 import { gitlabProvider } from '../src/index';
@@ -7,15 +7,16 @@ import { gitlabProvider } from '../src/index';
 const API = 'https://gitlab.com/api/v4';
 const REDIRECT = 'https://desk.test/api/connections/gitlab/callback';
 const NOW = new Date('2026-11-12T10:00:00Z');
+const TOKEN = 'glpat-aaaaaaaaaaaaaaaaaaaa';
 
-const fixture = (name: string): unknown =>
-  JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
+const fixture = (name: string): Record<string, unknown> =>
+  JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')) as Record<string, unknown>;
 
 const ctx: ConnectionContext = {
   connectionId: 'c1',
   externalId: '1',
   config: {},
-  credential: { token: 'glpat-aaaaaaaaaaaaaaaaaaaa' },
+  credential: { token: TOKEN },
 };
 
 interface Sent {
@@ -50,56 +51,107 @@ function connectOf(
   return { part: gitlabProvider.create(deps).connect, sent };
 }
 
-const user: RecordedExchange = { method: 'GET', url: `${API}/user`, status: 200, body: fixture('user.json') };
-const projects = (body: unknown): RecordedExchange => ({
-  method: 'GET',
-  url: /^https:\/\/gitlab\.com\/api\/v4\/projects\?/,
-  status: 200,
-  body,
-});
+const at = (base: string, path: string, status: number, body: unknown, headers?: Record<string, string>) =>
+  ({ method: 'GET', url: `${base}/api/v4${path}`, status, body, ...(headers ? { headers } : {}) }) as RecordedExchange;
+
+const user: RecordedExchange = at('https://gitlab.com', '/user', 200, fixture('user.json'));
+const userOf = (name: string, base = 'https://gitlab.com'): RecordedExchange => at(base, '/user', 200, fixture(name));
+const selfOf = (over: Record<string, unknown> = {}, base = 'https://gitlab.com'): RecordedExchange =>
+  at(base, '/personal_access_tokens/self', 200, { ...fixture('token.self.json'), ...over });
+const projectOf = (over: Record<string, unknown> = {}, base = 'https://gitlab.com'): RecordedExchange =>
+  at(base, '/projects/3', 200, { ...fixture('project.json'), ...over });
+const groupOf = (over: Record<string, unknown> = {}, base = 'https://gitlab.com'): RecordedExchange =>
+  at(base, '/groups/10', 200, { ...fixture('group.json'), ...over });
+
+const connectWith = (part: ConnectPart, methodId: string, token: string = TOKEN): Promise<CompletedConnection> =>
+  part.completeConnect({ methodId, fields: { token }, redirectUri: REDIRECT });
+
+const refusal = { code: 'conflict', reason: 'setup_field_invalid', field: 'token' };
 
 describe('webhookSetup', () => {
-  it('gitlab: lists the comment events and a signing secret', async () => {
+  it('webhookSetup', async () => {
     const { gitlabManifest } = await import('../src/manifest');
     expect(gitlabManifest.webhookSetup).toEqual({
-      values: [{ label: 'Events to subscribe to', value: 'Comments' }],
+      values: [],
       usesSecret: true,
+      issuedSecret: {
+        label: 'Signing token',
+        help: 'The token you generated in GitLab. It starts with whsec_.',
+        pattern: '^whsec_[A-Za-z0-9+/]+={0,2}$',
+        invalid: 'This is not a GitLab signing token. Paste the token GitLab generated; it starts with whsec_.',
+      },
+      steps: [
+        "In GitLab 19.1 or later, open your project's Settings > Webhooks, add a webhook and paste the Webhook URL into URL. On an older GitLab, use Polling.",
+        'Select Generate signing token and copy the token. GitLab shows it only once.',
+        'Under Trigger, tick Comments and Confidential comments.',
+        'Under SSL verification, tick Enable SSL verification.',
+        'Save the webhook in GitLab, then paste the signing token below and select Save.',
+        'Warning: with Confidential comments ticked, a command in an internal note gets a reply that everyone who can see the issue or merge request can read.',
+      ],
     });
+    expect(gitlabManifest.contractVersion).toBe('2.4.0');
   });
 });
 
 describe('connect methods', () => {
-  it('offers only the token way: no redirect method, no OAuth', async () => {
-    expect(gitlabProvider.manifest.connect.map((m) => m.id)).toEqual(['token']);
-    expect(gitlabProvider.manifest.connect.some((m) => m.actsAsPerson)).toBe(false);
+  it('methods', () => {
+    const methods = gitlabProvider.manifest.connect;
+    expect(methods).toEqual([
+      {
+        id: 'bot',
+        label: 'Bot account',
+        description:
+          "Agent Desk acts as a bot. Comments and merge requests show the bot's name. Use a service account token, or a project or group access token.",
+        kind: 'form',
+        fields: [
+          {
+            key: 'token',
+            label: 'Access token',
+            type: 'secret',
+            help: 'Needs the api and write_repository scopes. Give a project or group token the Developer role.',
+            messages: {
+              invalid:
+                'Paste a service account, project or group access token with the api and write_repository scopes that has not expired.',
+            },
+          },
+        ],
+        actsAsPerson: false,
+      },
+      {
+        id: 'pat',
+        label: 'Personal access token',
+        description: 'Agent Desk acts as you. Comments and merge requests show your login.',
+        kind: 'form',
+        fields: [
+          {
+            key: 'token',
+            label: 'Personal access token',
+            type: 'secret',
+            help: 'Needs the api and write_repository scopes.',
+            messages: {
+              invalid:
+                'Paste your own personal access token with the api and write_repository scopes that has not expired.',
+            },
+          },
+        ],
+        actsAsPerson: false,
+      },
+    ]);
+  });
+
+  it('has no redirect way, no webhook registration and no OAuth', async () => {
     expect(Object.keys(gitlabProvider.config.shape)).toEqual(['GITLAB_BASE_URL']);
     const { part } = connectOf([]);
-    for (const methodId of ['token', 'person']) {
+    for (const methodId of ['bot', 'pat', 'token']) {
       await expect(part.startConnect({ methodId, state: 'S', redirectUri: REDIRECT })).rejects.toMatchObject({
         code: 'not_found',
       });
     }
-    expect(part.refreshCredential).toBeUndefined();
-  });
-
-  it('refuses the person way that was removed', async () => {
-    const { part } = connectOf([]);
     await expect(
-      part.completeConnect({ methodId: 'person', params: { code: 'abc' }, redirectUri: REDIRECT }),
+      part.completeConnect({ methodId: 'token', fields: { token: TOKEN }, redirectUri: REDIRECT }),
     ).rejects.toMatchObject({ code: 'not_found' });
-  });
-
-  it('uses the configured GitLab host', async () => {
-    const { part, sent } = connectOf(
-      [
-        { method: 'GET', url: 'https://git.example.com/api/v4/user', status: 200, body: fixture('user.json') },
-        { method: 'GET', url: /^https:\/\/git\.example\.com\/api\/v4\/projects\?/, status: 200, body: [] },
-      ],
-      { GITLAB_BASE_URL: 'https://git.example.com/' },
-    );
-    const done = await part.completeConnect({ methodId: 'token', fields: { token: 'glpat-x' }, redirectUri: REDIRECT });
-    expect(done.manageUrl).toBe('https://git.example.com/-/user_settings/personal_access_tokens');
-    expect(new URL(sent[0]?.url ?? '').origin).toBe('https://git.example.com');
+    expect(part.refreshCredential).toBeUndefined();
+    expect(part.registerWebhookTarget).toBeUndefined();
   });
 
   it('refuses a host that is not https when the plugin is built', () => {
@@ -109,152 +161,194 @@ describe('connect methods', () => {
   });
 });
 
-describe('completeConnect(token)', () => {
-  it("completeConnect(token) reads the token's user and project", async () => {
-    const { part, sent } = connectOf([
-      user,
-      projects([{ id: 3, path_with_namespace: 'acme/widgets', namespace: { full_path: 'acme' } }]),
-    ]);
-    const done = await part.completeConnect({
-      methodId: 'token',
-      fields: { token: ' glpat-aaaaaaaaaaaaaaaaaaaa ' },
-      redirectUri: REDIRECT,
-    });
+const scopesApiWrite = 'api, write_repository';
+
+describe('completeConnect(bot, pat)', () => {
+  it('connect: a project access token is named by its project', async () => {
+    const { part, sent } = connectOf([userOf('user.project-bot.json'), selfOf(), projectOf()]);
+    const done = await connectWith(part, 'bot', ` ${TOKEN} `);
     expect(done).toEqual({
+      externalId: 'project:3',
+      accountName: 'acme/widgets',
+      capabilities: { code: true, board: true },
+      config: { userId: '42' },
+      credential: { token: TOKEN },
+      actingAs: null,
+      manageUrl: 'https://gitlab.com/acme/widgets/-/settings/access_tokens',
+      displayValues: [
+        { label: 'Token', value: 'Project access token' },
+        { label: 'Scopes', value: scopesApiWrite },
+        { label: 'Expires', value: '12 Dec 2027' },
+      ],
+    });
+    expect(sent.map((s) => s.url.replace(API, ''))).toEqual(['/user', '/personal_access_tokens/self', '/projects/3']);
+    expect(sent[0]?.headers.authorization).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it('connect: a group access token is named by its group', async () => {
+    const { part } = connectOf([userOf('user.group-bot.json'), selfOf(), groupOf()]);
+    expect(await connectWith(part, 'bot')).toEqual({
+      externalId: 'group:10',
+      accountName: 'acme',
+      capabilities: { code: true, board: true },
+      config: { userId: '43' },
+      credential: { token: TOKEN },
+      actingAs: null,
+      manageUrl: 'https://gitlab.com/groups/acme/-/settings/access_tokens',
+      displayValues: [
+        { label: 'Token', value: 'Group access token' },
+        { label: 'Scopes', value: scopesApiWrite },
+        { label: 'Expires', value: '12 Dec 2027' },
+      ],
+    });
+  });
+
+  it('connect: a service account token is named by its login and has no manage link', async () => {
+    const { part, sent } = connectOf([userOf('user.service-account.json'), selfOf()]);
+    expect(await connectWith(part, 'bot')).toEqual({
+      externalId: '77',
+      accountName: 'service_account_0f3a9c1b2d',
+      capabilities: { code: true, board: true },
+      config: {},
+      credential: { token: TOKEN },
+      actingAs: null,
+      manageUrl: null,
+      displayValues: [
+        { label: 'Token', value: 'Service account token' },
+        { label: 'Scopes', value: scopesApiWrite },
+        { label: 'Expires', value: '12 Dec 2027' },
+      ],
+    });
+    expect(sent).toHaveLength(2);
+  });
+
+  it('connect: a personal access token is named by its login', async () => {
+    const { part, sent } = connectOf([user, selfOf()]);
+    expect(await connectWith(part, 'pat')).toEqual({
       externalId: '1',
       accountName: 'john_smith',
       capabilities: { code: true, board: true },
       config: {},
-      credential: { token: 'glpat-aaaaaaaaaaaaaaaaaaaa' },
+      credential: { token: TOKEN },
       actingAs: null,
       manageUrl: 'https://gitlab.com/-/user_settings/personal_access_tokens',
+      displayValues: [
+        { label: 'Token', value: 'Personal access token' },
+        { label: 'Scopes', value: scopesApiWrite },
+        { label: 'Expires', value: '12 Dec 2027' },
+      ],
     });
-    expect(sent.map((s) => s.url.replace(API, ''))).toEqual([
-      '/user',
-      expect.stringMatching(/^\/projects\?/) as string,
+    expect(sent).toHaveLength(2);
+  });
+
+  it('connect: a token with no expiry shows Never', async () => {
+    const { part } = connectOf([user, selfOf({ expires_at: null })]);
+    const done = await connectWith(part, 'pat');
+    expect(done.displayValues).toContainEqual({ label: 'Expires', value: 'Never' });
+  });
+
+  it('connect: a subgroup project and group keep their slashes', async () => {
+    const proj = connectOf([
+      userOf('user.project-bot.json'),
+      selfOf(),
+      projectOf({ path_with_namespace: 'acme/web/shop' }),
     ]);
-    expect(sent[0]?.headers.authorization).toBe('Bearer glpat-aaaaaaaaaaaaaaaaaaaa');
+    const p = await connectWith(proj.part, 'bot');
+    expect(p.accountName).toBe('acme/web/shop');
+    expect(p.manageUrl).toBe('https://gitlab.com/acme/web/shop/-/settings/access_tokens');
+    const grp = connectOf([userOf('user.group-bot.json'), selfOf(), groupOf({ full_path: 'acme/web' })]);
+    const g = await connectWith(grp.part, 'bot');
+    expect(g.accountName).toBe('acme/web');
+    expect(g.manageUrl).toBe('https://gitlab.com/groups/acme/web/-/settings/access_tokens');
   });
 
-  it('names a bot token by the namespace of the project it reaches', async () => {
-    const bot = { ...(fixture('user.json') as object), username: 'project_3_bot_x', bot: true };
-    const { part } = connectOf([
-      { method: 'GET', url: `${API}/user`, status: 200, body: bot },
-      projects([{ id: 3, path_with_namespace: 'acme/widgets', namespace: { full_path: 'acme' } }]),
-    ]);
-    const done = await part.completeConnect({
-      methodId: 'token',
-      fields: { token: 'glpat-aaaaaaaaaaaaaaaaaaaa' },
-      redirectUri: REDIRECT,
-    });
-    expect(done.accountName).toBe('acme');
+  it('connect: a personal token through bot, and each bot kind through pat, are refused on the token field', async () => {
+    await expect(connectWith(connectOf([user, selfOf()]).part, 'bot')).rejects.toMatchObject(refusal);
+    for (const name of ['user.project-bot.json', 'user.group-bot.json', 'user.service-account.json']) {
+      await expect(connectWith(connectOf([userOf(name), selfOf()]).part, 'pat')).rejects.toMatchObject(refusal);
+    }
   });
 
-  it('asks to reconnect on a missing token, a refused token, and an unknown way', async () => {
-    const { part } = connectOf([
-      { method: 'GET', url: `${API}/user`, status: 401, body: { message: '401 Unauthorized' } },
-    ]);
-    await expect(part.completeConnect({ methodId: 'token', fields: {}, redirectUri: REDIRECT })).rejects.toMatchObject({
-      code: 'reauth',
-    });
-    await expect(
-      part.completeConnect({ methodId: 'token', fields: { token: 'glpat-bad' }, redirectUri: REDIRECT }),
-    ).rejects.toMatchObject({ code: 'reauth' });
-    await expect(part.completeConnect({ methodId: 'zzz', redirectUri: REDIRECT })).rejects.toMatchObject({
-      code: 'not_found',
-    });
-  });
-});
-
-describe('registerWebhookTarget', () => {
-  const url = 'https://desk.test/webhooks/gitlab/o/c1';
-  const projectUrl = `${API}/projects/acme%2Fwidgets`;
-  const project = (level: number | null, group: number | null = null): RecordedExchange => ({
-    method: 'GET',
-    url: projectUrl,
-    status: 200,
-    body: {
-      id: 3,
-      permissions: {
-        project_access: level === null ? null : { access_level: level },
-        group_access: group === null ? null : { access_level: group },
-      },
-    },
-  });
-  const hooks = (body: unknown): RecordedExchange => ({
-    method: 'GET',
-    url: `${projectUrl}/hooks`,
-    status: 200,
-    body,
-  });
-  const create: RecordedExchange = { method: 'POST', url: `${projectUrl}/hooks`, status: 201, body: { id: 9 } };
-
-  it('gitlab: no hook -> one POST with the url and token, registered/target', async () => {
-    const { part, sent } = connectOf([project(40), hooks([{ id: 1, url: 'https://other.test/h' }]), create]);
-    const out = await part.registerWebhookTarget?.(ctx, { url, secret: 's3cret', path: 'acme/widgets' });
-    expect(out).toEqual({ status: 'registered', scope: 'target' });
-    expect(sent.filter((s) => s.method === 'POST').map((s) => s.body)).toEqual([
-      { url, token: 's3cret', note_events: true, enable_ssl_verification: true },
-    ]);
+  it('connect: a person named like a project bot is a personal token', async () => {
+    const lookalike = { ...fixture('user.json'), username: 'project_1_bot', bot: false };
+    const { part } = connectOf([at('https://gitlab.com', '/user', 200, lookalike), selfOf()]);
+    const done = await connectWith(part, 'pat');
+    expect(done.displayValues).toContainEqual({ label: 'Token', value: 'Personal access token' });
+    expect(done.externalId).toBe('1');
   });
 
-  it('gitlab: existing hook for the url is reused, no POST', async () => {
-    const { part, sent } = connectOf([project(50), hooks([{ id: 1, url }])]);
-    const out = await part.registerWebhookTarget?.(ctx, { url, secret: 's', path: 'acme/widgets' });
-    expect(out).toEqual({ status: 'registered', scope: 'target' });
-    expect(sent.filter((s) => s.method === 'POST')).toEqual([]);
+  it.each([
+    ['without api', { scopes: ['write_repository'] }],
+    ['inactive', { active: false }],
+    ['revoked', { revoked: true }],
+    ['expiring today', { expires_at: '2026-11-12' }],
+    ['expired', { expires_at: '2026-11-11' }],
+  ])('refuses a token %s', async (_name, over) => {
+    await expect(connectWith(connectOf([user, selfOf(over)]).part, 'pat')).rejects.toMatchObject(refusal);
   });
 
-  it('gitlab: access_level 30 -> skipped no_permission, nothing listed or created', async () => {
-    const { part, sent } = connectOf([project(30)]);
-    const out = await part.registerWebhookTarget?.(ctx, { url, secret: 's', path: 'acme/widgets' });
-    expect(out).toEqual({ status: 'skipped', reason: 'no_permission', scope: 'target' });
-    expect(sent.map((s) => s.url)).toEqual([projectUrl]);
+  it('refuses a token without write_repository', async () => {
+    const { part } = connectOf([user, selfOf({ scopes: ['api'] })]);
+    await expect(connectWith(part, 'pat')).rejects.toMatchObject(refusal);
   });
 
-  it('gitlab: the higher of project and group access counts', async () => {
-    const { part } = connectOf([project(30, 40), hooks([]), create]);
-    const out = await part.registerWebhookTarget?.(ctx, { url, secret: 's', path: 'acme/widgets' });
-    expect(out).toEqual({ status: 'registered', scope: 'target' });
-  });
-
-  it('gitlab: no access at all -> skipped no_permission', async () => {
-    const { part } = connectOf([project(null)]);
-    const out = await part.registerWebhookTarget?.(ctx, { url, secret: 's', path: 'acme/widgets' });
-    expect(out).toEqual({ status: 'skipped', reason: 'no_permission', scope: 'target' });
-  });
-
-  it('gitlab: 404 on the project -> skipped no_permission', async () => {
-    const { part } = connectOf([{ method: 'GET', url: projectUrl, status: 404, body: { message: '404 Not found' } }]);
-    const out = await part.registerWebhookTarget?.(ctx, { url, secret: 's', path: 'acme/widgets' });
-    expect(out).toEqual({ status: 'skipped', reason: 'no_permission', scope: 'target' });
-  });
-
-  it('gitlab: 429 -> throws PluginError rate_limited', async () => {
-    const { part } = connectOf([
-      { method: 'GET', url: projectUrl, status: 429, body: {}, headers: { 'retry-after': '30' } },
-    ]);
-    await expect(part.registerWebhookTarget?.(ctx, { url, secret: 's', path: 'acme/widgets' })).rejects.toMatchObject({
-      code: 'rate_limited',
-    });
-  });
-
-  it('gitlab: one call never lists other projects (no cap)', async () => {
-    const { part, sent } = connectOf([project(40), hooks([{ id: 1, url }])]);
-    await part.registerWebhookTarget?.(ctx, { url, secret: 's', path: 'acme/widgets' });
-    expect(sent.map((s) => s.url)).toEqual([projectUrl, `${projectUrl}/hooks`]);
-  });
-
-  it('gitlab: a malformed project path is not_found and sends nothing', async () => {
+  it('refuses an unknown token on 401 and 403 at every step, and an empty token', async () => {
+    for (const status of [401, 403]) {
+      const body = { message: 'no' };
+      const cases: [string, RecordedExchange[]][] = [
+        ['pat', [at('https://gitlab.com', '/user', status, body)]],
+        ['pat', [user, at('https://gitlab.com', '/personal_access_tokens/self', status, body)]],
+        ['bot', [userOf('user.project-bot.json'), selfOf(), at('https://gitlab.com', '/projects/3', status, body)]],
+        ['bot', [userOf('user.group-bot.json'), selfOf(), at('https://gitlab.com', '/groups/10', status, body)]],
+      ];
+      for (const [methodId, exchanges] of cases) {
+        await expect(connectWith(connectOf(exchanges).part, methodId)).rejects.toMatchObject(refusal);
+      }
+    }
     const { part, sent } = connectOf([]);
-    await expect(part.registerWebhookTarget?.(ctx, { url, secret: 's', path: '../x' })).rejects.toMatchObject({
-      code: 'not_found',
-    });
+    await expect(connectWith(part, 'bot', '  ')).rejects.toMatchObject(refusal);
+    await expect(part.completeConnect({ methodId: 'pat', redirectUri: REDIRECT })).rejects.toMatchObject(refusal);
     expect(sent).toEqual([]);
   });
 
-  it('gitlab: the bulk registerWebhook is gone', () => {
-    expect(connectOf([]).part.registerWebhook).toBeUndefined();
+  it('keeps an outage and a rate limit apart from a refusal', async () => {
+    const down = at('https://gitlab.com', '/user', 503, {});
+    await expect(connectWith(connectOf([down]).part, 'pat')).rejects.toMatchObject({ code: 'unavailable' });
+    const limited = at('https://gitlab.com', '/personal_access_tokens/self', 429, {}, { 'retry-after': '30' });
+    await expect(connectWith(connectOf([user, limited]).part, 'pat')).rejects.toMatchObject({ code: 'rate_limited' });
+    const projectDown = at('https://gitlab.com', '/projects/3', 503, {});
+    await expect(
+      connectWith(connectOf([userOf('user.project-bot.json'), selfOf(), projectDown]).part, 'bot'),
+    ).rejects.toMatchObject({ code: 'unavailable' });
+  });
+
+  it('accepts a token with more scopes and lists them', async () => {
+    const { part } = connectOf([user, selfOf({ scopes: ['api', 'read_user', 'write_repository'] })]);
+    const done = await connectWith(part, 'pat');
+    expect(done.displayValues).toContainEqual({ label: 'Scopes', value: 'api, read_user, write_repository' });
+  });
+
+  it('cuts a long scope list to 200 characters ending in an ellipsis', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => `scope_number_${String(i).padStart(2, '0')}`);
+    const { part } = connectOf([user, selfOf({ scopes: ['api', 'write_repository', ...many] })]);
+    const scopes = (await connectWith(part, 'pat')).displayValues?.find((v) => v.label === 'Scopes')?.value ?? '';
+    expect(scopes).toHaveLength(200);
+    expect(scopes.endsWith('…')).toBe(true);
+  });
+
+  it.each([
+    ['https://gitlab.com', {}],
+    ['https://git.example.com/gitlab', { GITLAB_BASE_URL: 'https://git.example.com/gitlab/' }],
+  ])('uses the host %s for every request and manage link, with both methods', async (base, config) => {
+    const bot = connectOf([userOf('user.project-bot.json', base), selfOf({}, base), projectOf({}, base)], config);
+    const doneBot = await connectWith(bot.part, 'bot');
+    expect(bot.sent.length).toBeLessThanOrEqual(3);
+    expect(bot.sent.every((s) => s.url.startsWith(`${base}/api/v4/`))).toBe(true);
+    expect(doneBot.manageUrl).toBe(`${base}/acme/widgets/-/settings/access_tokens`);
+    const pat = connectOf([userOf('user.json', base), selfOf({}, base)], config);
+    const donePat = await connectWith(pat.part, 'pat');
+    expect(pat.sent.every((s) => s.url.startsWith(`${base}/api/v4/`))).toBe(true);
+    expect(donePat.manageUrl).toBe(`${base}/-/user_settings/personal_access_tokens`);
   });
 });
 

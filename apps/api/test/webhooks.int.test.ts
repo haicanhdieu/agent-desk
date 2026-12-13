@@ -81,6 +81,74 @@ async function trelloStandIn(input: string | URL | Request, init?: RequestInit):
   return jsonResponse({ message: 'not stubbed' }, 404);
 }
 
+/** What the gitlab.com stand-in saw: every request, as `METHOD path`. */
+const gl = { calls: [] as string[] };
+const GL_PEOPLE: Record<string, { username: string; access: number }> = {
+  '1': { username: 'john_smith', access: 30 },
+  '2': { username: 'raymond_smith', access: 20 },
+  // The connection's own project bot (GET /user answers id 43 for GL_TOKEN): a Developer on the project whose comments the desk must not answer.
+  '43': { username: 'project_3_bot_x3', access: 30 },
+};
+const GL_TOKEN = 'glpat-hook0001aaaaaaaaaaaa';
+const GL_TOKEN_OTHER = 'glpat-hook0002aaaaaaaaaaaa';
+
+/** Answers the few gitlab.com calls the plugin makes here (the token is the project's bot); any other host is refused. */
+function gitlabStandIn(url: URL, init?: RequestInit): Promise<Response> {
+  const method = init?.method ?? 'GET';
+  const path = url.pathname.replace(/^\/api\/v4/, '');
+  gl.calls.push(`${method} ${path}`);
+  const answer = (data: unknown, status = 200): Promise<Response> => Promise.resolve(jsonResponse(data, status));
+  const bearer = (new Headers(init?.headers).get('authorization') ?? '').replace(/^Bearer /, '');
+  const id = bearer === GL_TOKEN ? 3 : bearer === GL_TOKEN_OTHER ? 4 : 0;
+  if (id === 0) return answer({ message: '401 Unauthorized' }, 401);
+  if (path === '/user') return answer({ id: 40 + id, username: `project_${id}_bot_x${id}`, bot: true });
+  if (path === '/personal_access_tokens/self') {
+    return answer({ scopes: ['api', 'write_repository'], active: true, revoked: false, expires_at: '2099-06-30' });
+  }
+  if (path === `/projects/${id}`) {
+    return answer({ id, path_with_namespace: id === 3 ? 'acme/widgets' : 'acme/other', default_branch: 'main' });
+  }
+  if (path === '/projects') {
+    return answer([
+      {
+        id: 3,
+        path_with_namespace: 'acme/widgets',
+        visibility: 'private',
+        default_branch: 'main',
+        last_activity_at: '2026-11-10T09:30:00.000Z',
+        open_issues_count: 2,
+        namespace: { full_path: 'acme' },
+      },
+    ]);
+  }
+  if (path === '/users') {
+    const who = Object.entries(GL_PEOPLE).find(([, p]) => p.username === url.searchParams.get('username'));
+    return answer(
+      who ? [{ id: Number(who[0]), username: who[1].username, name: who[1].username, state: 'active' }] : [],
+    );
+  }
+  if (/^\/projects\/\d+\/members\/all$/.test(path)) {
+    const wanted = url.searchParams.get('user_ids') ?? '';
+    const person = GL_PEOPLE[wanted];
+    return answer(
+      person ? [{ id: Number(wanted), username: person.username, state: 'active', access_level: person.access }] : [],
+    );
+  }
+  const ticket = /^\/projects\/\d+\/(issues|merge_requests)\/(\d+)$/.exec(path);
+  if (ticket) {
+    return answer({ iid: Number(ticket[2]), title: 'Retry logic', description: '', state: 'opened', labels: [] });
+  }
+  return answer({ message: '404 Not Found' }, 404);
+}
+
+/** The `fetch` every plugin gets here: gitlab.com and api.trello.com have stand-ins, any other host is refused. */
+function pluginStandIn(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  const url = new URL(input instanceof Request ? input.url : input.toString());
+  if (url.hostname === 'gitlab.com') return gitlabStandIn(url, init);
+  if (url.hostname === 'api.trello.com') return trelloStandIn(input, init);
+  return Promise.reject(new Error(`no network in tests: ${url.hostname}`));
+}
+
 /** A project that owns the connection with its repository set on it: a project is created with no repository. */
 async function sidedProject(cookie: string, connection: string): Promise<{ projectId: string; repoPath: string }> {
   const p = await makeProject(t, cookie, connection);
@@ -143,8 +211,12 @@ beforeAll(async () => {
   // The Trello plugin reads `fetch` when its runtime is made, so the stand-in is in place before the app boots.
   vi.stubGlobal('fetch', trelloStandIn);
   t = await createTestApp({
-    env: { FAKE_STATE_DIR: stateDir, PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,trello-board' },
+    env: {
+      FAKE_STATE_DIR: stateDir,
+      PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,trello-board,gitlab-code,gitlab-board',
+    },
     wideFakeRepos: true,
+    pluginFetch: pluginStandIn,
   });
   const u = new URL(t.pg.adminUrl);
   u.pathname = '/agentdesk';
@@ -475,9 +547,9 @@ describe('POST /webhooks/:provider', () => {
   });
 
   it('unknown or unregistered provider is 404; the route is public', async () => {
-    // github is installed by this file's env, so the "not installed" provider is gitlab.
-    const gitlab = await t.app.inject({ method: 'POST', url: '/webhooks/gitlab', payload: {} });
-    expect(gitlab.statusCode).toBe(404);
+    // github and gitlab are installed by this file's env, so the "not installed" provider is jira.
+    const jira = await t.app.inject({ method: 'POST', url: '/webhooks/jira', payload: {} });
+    expect(jira.statusCode).toBe(404);
     const nonsense = await t.app.inject({ method: 'POST', url: '/webhooks/nope', payload: {} });
     expect(nonsense.statusCode).toBe(404);
   });
@@ -758,8 +830,8 @@ describe('POST /webhooks/:provider/:orgId/:connectionId', () => {
 
   it("a removed plugin's provider answers 404", async () => {
     const d = await delivery();
-    expect((await d.send(`/webhooks/gitlab/${orgId}/${connectionId}`)).statusCode).toBe(404);
-    expect((await t.app.inject({ method: 'POST', url: '/webhooks/gitlab', payload: {} })).statusCode).toBe(404);
+    expect((await d.send(`/webhooks/jira/${orgId}/${connectionId}`)).statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'POST', url: '/webhooks/jira', payload: {} })).statusCode).toBe(404);
   });
 
   it('a non-uuid orgId or connectionId answers 404', async () => {
@@ -1615,5 +1687,275 @@ describe('Trello board on the intake route (managed webhook)', () => {
     expect(await inboundCount()).toBe(before);
     expect(t.temporal.callsOfKind('start')).toHaveLength(0);
     expect(await runsOf(p.projectId)).toHaveLength(0);
+  });
+});
+
+describe('GitLab signed deliveries', () => {
+  const SIGNING = `whsec_${Buffer.from('gitlab-int-signing-key-000000001').toString('base64')}`;
+  const SIGNING_OTHER = `whsec_${Buffer.from('gitlab-int-signing-key-000000002').toString('base64')}`;
+  let cookie: string;
+  let glOrg: string;
+  let glProject: string;
+  let glConnection: string;
+  let otherConnection: string;
+  let noteSeq = 5000;
+  let msgSeq = 0;
+
+  const rows = async (): Promise<number> =>
+    Number(
+      (
+        (await admin.query('select count(*) as n from runs where project_id = $1', [glProject])).rows[0] as {
+          n: string;
+        }
+      ).n,
+    );
+
+  async function connectGitlab(project: string, token: string, signing: string): Promise<string> {
+    const made = await t.app.inject({
+      method: 'POST',
+      url: `/api/projects/${project}/connections`,
+      headers: { cookie },
+      payload: { provider: 'gitlab', method: 'bot', fields: { token } },
+    });
+    if (made.statusCode !== 201) throw new Error(`gitlab connect failed: ${made.body}`);
+    const id = (made.json() as { id: string }).id;
+    const saved = await t.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${project}/connections/${id}/webhook-configuration`,
+      headers: { cookie },
+      payload: { secret: signing },
+    });
+    if (saved.statusCode !== 200) throw new Error(`signing token failed: ${saved.body}`);
+    return id;
+  }
+
+  async function newProject(name: string): Promise<string> {
+    const res = await t.app.inject({ method: 'POST', url: '/api/projects', headers: { cookie }, payload: { name } });
+    if (res.statusCode !== 201) throw new Error(`project create failed: ${res.body}`);
+    return (res.json() as { id: string }).id;
+  }
+
+  beforeAll(async () => {
+    glOrg = (await createOrg(t, 'Gitlab Deliveries', 'gl-deliveries')).id;
+    cookie = await inviteAndLogin(t, glOrg, 'gl-owner', 'owner', { type: 'org' });
+    glProject = await newProject('acme/widgets');
+    glConnection = await connectGitlab(glProject, GL_TOKEN, SIGNING);
+    const second = await newProject('acme/other');
+    otherConnection = await connectGitlab(second, GL_TOKEN_OTHER, SIGNING_OTHER);
+    // One connection serves both sides, in Webhook mode, on the project path the deliveries name.
+    await admin.query(
+      `update projects set code_connection_id = $1, repo_path = 'acme/widgets', board_connection_id = $1,
+         board_path = 'acme/widgets', trigger_mode = 'webhook', code_trigger_mode = 'webhook' where id = $2`,
+      [glConnection, glProject],
+    );
+    const rule = await t.app.inject({
+      method: 'POST',
+      url: `/api/projects/${glProject}/rules`,
+      headers: { cookie },
+      payload: { command: 'fix', labelFilter: [], target: 'any', kind: 'prompt', prompt: 'Fix it', enabled: true },
+    });
+    if (rule.statusCode !== 201) throw new Error(`rule create failed: ${rule.body}`);
+    // A mapped Developer: GitLab user 1 (john_smith, Developer) is the org owner's own person.
+    const mapped = await t.app.inject({
+      method: 'POST',
+      url: `/api/projects/${glProject}/connections/${glConnection}/user-mappings`,
+      headers: { cookie },
+      payload: { providerUserId: 'john_smith', userId: await userIdOf(t, 'gl-owner') },
+    });
+    if (mapped.statusCode !== 201) throw new Error(`mapping create failed: ${mapped.body}`);
+  });
+
+  /** A GitLab Note Hook for the project, signed the way GitLab signs: `<id>.<timestamp>.<raw body>`, HMAC-SHA256. */
+  function note(
+    kind: 'Issue' | 'MergeRequest',
+    over: { text?: string; space?: number; user?: number; iid?: number; at?: string } = {},
+  ) {
+    noteSeq += 1;
+    const iid = over.iid ?? noteSeq;
+    const user = over.user ?? 1;
+    const payload = {
+      object_kind: 'note',
+      event_type: 'note',
+      user: { id: user, name: GL_PEOPLE[String(user)]?.username, username: GL_PEOPLE[String(user)]?.username },
+      project_id: 3,
+      project: {
+        id: 3,
+        name: 'Widgets',
+        path_with_namespace: 'acme/widgets',
+        web_url: 'https://gitlab.com/acme/widgets',
+      },
+      object_attributes: {
+        id: noteSeq,
+        note: over.text ?? '/fix please',
+        noteable_type: kind,
+        author_id: user,
+        created_at: over.at ?? '2026-11-12 09:00:00 UTC',
+        project_id: 3,
+        system: false,
+      },
+      ...(kind === 'Issue'
+        ? { issue: { id: iid, iid, title: 'Retry logic', state: 'opened' } }
+        : { merge_request: { id: iid, iid, title: 'Retry fix', state: 'opened' } }),
+    };
+    const raw = JSON.stringify(payload, null, over.space);
+    const send = (
+      opts: { id?: string; at?: number; token?: string; headers?: Record<string, string>; sign?: boolean } = {},
+      url = `/webhooks/gitlab/${glOrg}/${glConnection}`,
+    ) => {
+      msgSeq += 1;
+      const id = opts.id ?? `msg_gl_${msgSeq}`;
+      const stamp = String(opts.at ?? Math.floor(Date.now() / 1000));
+      const key = Buffer.from((opts.token ?? SIGNING).slice('whsec_'.length), 'base64');
+      const signature = `v1,${createHmac('sha256', key).update(`${id}.${stamp}.${raw}`).digest('base64')}`;
+      return t.app.inject({
+        method: 'POST',
+        url,
+        headers: {
+          'content-type': 'application/json',
+          'x-gitlab-event': 'Note Hook',
+          ...(opts.sign === false
+            ? {}
+            : { 'webhook-id': id, 'webhook-timestamp': stamp, 'webhook-signature': signature }),
+          ...opts.headers,
+        },
+        payload: raw,
+      });
+    };
+    return { raw, send };
+  }
+
+  const noDatabaseAccess = async (send: () => Promise<{ statusCode: number }>): Promise<number> => {
+    const connect = vi.spyOn(t.db.pool, 'connect');
+    const query = vi.spyOn(t.db.pool, 'query');
+    try {
+      const { statusCode } = await send();
+      expect(connect).toHaveBeenCalledTimes(0);
+      expect(query).toHaveBeenCalledTimes(0);
+      return statusCode;
+    } finally {
+      connect.mockRestore();
+      query.mockRestore();
+    }
+  };
+
+  it('BR-27 BR-33: a signed issue note and a signed merge request note from a mapped Developer each start one run, with no poll', async () => {
+    t.temporal.reset();
+    gl.calls.length = 0;
+    const before = await rows();
+    const issue = await note('Issue').send();
+    expect(issue.statusCode, issue.body).toBe(202);
+    expect(issue.json()).toEqual({ outcome: 'run_created' });
+    expect(await rows()).toBe(before + 1);
+    const mr = await note('MergeRequest').send();
+    expect(mr.statusCode, mr.body).toBe(202);
+    expect(mr.json()).toEqual({ outcome: 'run_created' });
+    expect(await rows()).toBe(before + 2);
+    expect(t.temporal.callsOfKind('start')).toHaveLength(2);
+    // Nothing listed the notes or the events of a ticket: the delivery alone started the run.
+    expect(gl.calls.filter((c) => /\/notes|\/events/.test(c))).toEqual([]);
+  });
+
+  it('BR-27: a non-ASCII, irregularly spaced raw body is verified on the exact bytes and starts a run', async () => {
+    t.temporal.reset();
+    const before = await rows();
+    const d = note('Issue', { text: '/fix naïve  réessai 日本語   now', space: 3 });
+    expect(d.raw).toContain('   ');
+    const res = await d.send();
+    expect(res.statusCode, res.body).toBe(202);
+    expect(await rows()).toBe(before + 1);
+  });
+
+  it('BR-30: a wrong, missing or stale signature, or X-Gitlab-Token alone, is 401 with no event, no run, no GitLab request and no database access', async () => {
+    t.temporal.reset();
+    const events = await inboundCount();
+    const before = await rows();
+    gl.calls.length = 0;
+    const hourAgo = Math.floor(Date.now() / 1000) - 3600;
+    const attempts: Record<string, () => Promise<{ statusCode: number }>> = {
+      wrong: () => note('Issue').send({ token: SIGNING_OTHER }),
+      missing: () => note('Issue').send({ sign: false }),
+      stale: () => note('Issue').send({ at: hourAgo }),
+      'X-Gitlab-Token alone': () => note('Issue').send({ sign: false, headers: { 'x-gitlab-token': SIGNING } }),
+    };
+    for (const [name, attempt] of Object.entries(attempts)) {
+      expect(await noDatabaseAccess(attempt), name).toBe(401);
+    }
+    expect(await inboundCount()).toBe(events);
+    expect(await rows()).toBe(before);
+    expect(t.temporal.callsOfKind('start')).toHaveLength(0);
+    expect(gl.calls).toEqual([]);
+  });
+
+  it('BR-27: the same webhook-id twice starts one run', async () => {
+    t.temporal.reset();
+    const before = await rows();
+    const d = note('Issue');
+    const first = await d.send({ id: 'msg_gl_repeat' });
+    expect(first.statusCode, first.body).toBe(202);
+    const again = await d.send({ id: 'msg_gl_repeat' });
+    expect(again.statusCode, again.body).toBe(200);
+    expect(await rows()).toBe(before + 1);
+    expect(t.temporal.callsOfKind('start')).toHaveLength(1);
+  });
+
+  it('BR-31: after a reconnect, a delivery signed with the kept signing token still starts a run (202)', async () => {
+    const replaced = await t.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${glProject}/connections/${glConnection}/credential`,
+      headers: { cookie },
+      payload: { method: 'bot', fields: { token: GL_TOKEN } },
+    });
+    expect(replaced.statusCode, replaced.body).toBe(200);
+    t.temporal.reset();
+    const before = await rows();
+    const res = await note('Issue').send();
+    expect(res.statusCode, res.body).toBe(202);
+    expect(res.json()).toEqual({ outcome: 'run_created' });
+    expect(await rows()).toBe(before + 1);
+  });
+
+  it("BR-27: a signed note from the connection's own bot (the user id saved at connect) takes the run's owner, and is an untrusted commenter if the saved id differs", async () => {
+    t.temporal.reset();
+    const before = await rows();
+    const iid = 9100;
+    // A mapped person starts a run on the ticket, so a comment by the desk's own account has an originating run to inherit.
+    const first = await note('Issue', { user: 1, iid }).send();
+    expect(first.statusCode, first.body).toBe(202);
+    expect(await rows()).toBe(before + 1);
+    await admin.query(
+      "update runs set started_at = now() - interval '1 minute' where project_id = $1 and ticket_ref = '#9100'",
+      [glProject],
+    );
+    // The bot is not mapped to anyone: only the saved bot id lets its comment take the run's owner. Without the saved id
+    // it is an unmapped commenter and gets `ignored_owner_unlinked`.
+    const at = `${new Date(Date.now() + 60_000).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+    const bot = await note('Issue', { user: 43, iid, at }).send();
+    expect(bot.json()).toEqual({ outcome: 'ignored_active_run' });
+    // The same comment is an unmapped commenter's when the saved id is another account's.
+    const saved = (await admin.query('select config from connections where id = $1', [glConnection])).rows[0] as {
+      config: Record<string, unknown>;
+    };
+    await admin.query('update connections set config = $1 where id = $2', [
+      { ...saved.config, userId: '999' },
+      glConnection,
+    ]);
+    try {
+      const other = await note('Issue', { user: 43, iid, at }).send();
+      expect(other.json()).toEqual({ outcome: 'ignored_unauthorized' });
+    } finally {
+      await admin.query('update connections set config = $1 where id = $2', [saved.config, glConnection]);
+    }
+  });
+
+  it("BR-30: a delivery signed with another connection's token is 401 and starts nothing", async () => {
+    t.temporal.reset();
+    const before = await rows();
+    const d = note('Issue');
+    expect(await noDatabaseAccess(() => d.send({ token: SIGNING_OTHER }))).toBe(401);
+    // The other connection's own route accepts its own token only: this one's token does nothing there.
+    expect(otherConnection).not.toBe(glConnection);
+    expect(await noDatabaseAccess(() => d.send({}, `/webhooks/gitlab/${glOrg}/${otherConnection}`))).toBe(401);
+    expect(await rows()).toBe(before);
+    expect(t.temporal.callsOfKind('start')).toHaveLength(0);
   });
 });

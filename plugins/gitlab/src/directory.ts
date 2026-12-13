@@ -36,11 +36,26 @@ export function humanAuthorId(
 }
 
 /**
- * Whether a note author is the connection's own user, matched on the numeric user id (the connection's external id),
- * never on the username. Bots and any other account type count as the desk only when their id is the connection's.
+ * The numeric id of the user a connection acts as. A personal or service token connection is named by that id
+ * (`externalId`). A project or group token connection is named `project:<id>` / `group:<id>`, so the token user's id is
+ * saved in its non-secret `config.userId` at connect; a connection saved without it has none, so no author is the desk.
  */
-export function isDeskUser(author: { id: number } | null | undefined, deskUserId: string | undefined): boolean {
-  return !!deskUserId && !!author && String(author.id) === deskUserId;
+export function deskUserIdOf(connection: { externalId: string; config?: Record<string, unknown> }): string | undefined {
+  if (!/^(project|group):\d+$/.test(connection.externalId)) return connection.externalId;
+  const saved = connection.config?.userId;
+  return typeof saved === 'string' && saved !== '' ? saved : undefined;
+}
+
+/**
+ * Whether a note author is the connection's own user, matched on the numeric user id (see `deskUserIdOf`), never on
+ * the username or the bot flag: a person can hold a name that looks like the bot's.
+ */
+export function isDeskUser(
+  author: { id: number; username?: string; bot?: boolean | undefined } | null | undefined,
+  deskUserId: string | undefined,
+): boolean {
+  if (!deskUserId || !author) return false;
+  return String(author.id) === deskUserId;
 }
 
 /** The `authorId` property of a ticket event, absent when the author cannot be mapped. */

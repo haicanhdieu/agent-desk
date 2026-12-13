@@ -116,12 +116,12 @@ graph LR
 
 This is a blocker from the spec (stories first), not an ordering preference.
 
-- [ ] **Step 1: Promote**
+- [x] **Step 1: Promote**
 
 Run: `node .agent/skills/dev-plan/scripts/next-stories.mjs promote gitlab-connection-parity`
 Expected: exit 0. On `CONFLICT=` lines resolve the markers in those files only, then run the same command with `--finish`. Never copy or retype a next file.
 
-- [ ] **Step 2: Verify**
+- [x] **Step 2: Verify**
 
 Run: `pnpm --filter @agentdesk/web typecheck`
 Expected: clean.
@@ -131,7 +131,7 @@ Expected: PASS (the non-issued dialog is unchanged).
 
 The GitLab cases in `e2e/mock/connect-methods.spec.ts` now fail because of the new method step; Task 9 rewrites them.
 
-- [ ] **Step 3: Commit** `feat(web): promote the GitLab connection stories`
+- [x] **Step 3: Commit** `feat(web): promote the GitLab connection stories`
 
 ### Task 2: Provider-issued secret in the SDK, contracts and core
 
@@ -158,7 +158,7 @@ The GitLab cases in `e2e/mock/connect-methods.spec.ts` now fail because of the n
   - `host.webhookSetupOf(...)` and `toProviderDto(...)` copy it; the property is absent when the manifest has none.
   - `CONTRACT_VERSION = '2.4.0'`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 // schemas.test.ts
@@ -173,17 +173,17 @@ it('copies issuedSecret', ...); // webhookSetupOf(...).issuedSecret and toProvid
 it('has no issuedSecret property when the manifest declares none', ...); // not.toHaveProperty('issuedSecret')
 ```
 
-- [ ] **Step 2: Run and see them fail**
+- [x] **Step 2: Run and see them fail**
 
 Run: `pnpm --filter @agentdesk/plugin-sdk exec vitest run test/schemas.test.ts test/testkit.test.ts -t "issuedSecret|2\.4\.0|contract version"`
 Run: `pnpm --filter @agentdesk/core exec vitest run test/providers/host.test.ts -t "issuedSecret"`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement** the interfaces above. Bump the fake manifest `contractVersion` to `'2.4.0'`.
+- [x] **Step 3: Implement** the interfaces above. Bump the fake manifest `contractVersion` to `'2.4.0'`.
 
-- [ ] **Step 4: Run the same commands** - PASS. Then `pnpm typecheck` - clean.
+- [x] **Step 4: Run the same commands** - PASS. Then `pnpm typecheck` - clean.
 
-- [ ] **Step 5: Commit** `feat(plugin-sdk): add the provider-issued webhook secret field (2.4.0)`
+- [x] **Step 5: Commit** `feat(plugin-sdk): add the provider-issued webhook secret field (2.4.0)`
 
 ### Task 3: GitLab signing-token verification
 
@@ -204,7 +204,7 @@ Expected: FAIL.
   - `event.deliveryId` = `webhook-id` (keeps the `note-<id>` fallback in `parseNote`).
   - `verifyGitlabToken` is removed.
 
-- [ ] **Step 1: Write the failing tests** - replace every `X-Gitlab-Token` case. A test helper `signed(rawBody, over?)` builds the three headers plus `x-gitlab-event`.
+- [x] **Step 1: Write the failing tests** - replace every `X-Gitlab-Token` case. A test helper `signed(rawBody, over?)` builds the three headers plus `x-gitlab-event`.
 
 ```ts
 const SECRET = 'whsec_c2lnbmluZy1rZXktZm9yLXRlc3Rz'; // NOW = 2026-11-12T10:00:00Z
@@ -230,16 +230,16 @@ Also: a refused delivery makes no request (`membersFetch` records nothing); `par
 
 In `contract.test.ts`: the webhook fixture uses the signed headers and the `whsec_` secret; `badHeaders` changes `webhook-signature`.
 
-- [ ] **Step 2: Run and see them fail**
+- [x] **Step 2: Run and see them fail**
 
 Run: `pnpm --filter @agentdesk/plugin-gitlab exec vitest run test/webhook.test.ts -t "verifyWebhook|parseWebhook"`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement** with `node:crypto` (`createHmac`, `timingSafeEqual` on equal-length buffers; unequal length is a mismatch). Refuse when `Math.abs(now/1000 - timestamp) > 300`.
+- [x] **Step 3: Implement** with `node:crypto` (`createHmac`, `timingSafeEqual` on equal-length buffers; unequal length is a mismatch). Refuse when `Math.abs(now/1000 - timestamp) > 300`.
 
-- [ ] **Step 4: Run** the command above, and `pnpm --filter @agentdesk/plugin-gitlab exec vitest run test/contract.test.ts -t "runContractChecks"` - PASS.
+- [x] **Step 4: Run** the command above, and `pnpm --filter @agentdesk/plugin-gitlab exec vitest run test/contract.test.ts -t "runContractChecks"` - PASS.
 
-- [ ] **Step 5: Commit** `feat(plugin-gitlab): verify the webhook signing token`
+- [x] **Step 5: Commit** `feat(plugin-gitlab): verify the webhook signing token`
 
 ### Task 4: GitLab connect methods, token checks, identity and manifest
 
@@ -274,7 +274,7 @@ Expected: FAIL.
   - Stored credential stays `{token}`, with no expiry.
   - Manifest: `contractVersion '2.4.0'`; `webhookSetup = { values: [], usesSecret: true, issuedSecret, steps }`; `webhookTip`, `intake`, `offers`, `secretShapes`, `docsUrl` unchanged.
 
-- [ ] **Step 1: Write the failing plugin tests** (fixtures first; obviously fake values; list each in the README). Delete the `registerWebhookTarget` describe and the old `token`-method cases.
+- [x] **Step 1: Write the failing plugin tests** (fixtures first; obviously fake values; list each in the README). Delete the `registerWebhookTarget` describe and the old `token`-method cases.
 
 ```ts
 it('webhookSetup', () => {
@@ -321,7 +321,7 @@ Further cases, each with its assertion:
 
 In `contract.test.ts`: `form: { methodId: 'bot', ... }` (or `pat` with the personal fixture), add the token-self exchange, remove `webhookTarget`, the hooks stand-in and the "registering twice" expectation.
 
-- [ ] **Step 2: Write the failing API tests** in `connections.int.test.ts`, a `describe('GitLab connections')` with `PROVIDER_PLUGINS` including `gitlab-code,gitlab-board` and a gitlab.com `fetch` stand-in set with `vi.stubGlobal` before `createTestApp` (see `trelloStandIn` in `webhooks.int.test.ts`; every other host goes to the real fetch).
+- [x] **Step 2: Write the failing API tests** in `connections.int.test.ts`, a `describe('GitLab connections')` with `PROVIDER_PLUGINS` including `gitlab-code,gitlab-board` and a gitlab.com `fetch` stand-in set with `vi.stubGlobal` before `createTestApp` (see `trelloStandIn` in `webhooks.int.test.ts`; every other host goes to the real fetch).
 
 ```ts
 it('a new project token for the same project replaces the credential', ...);
@@ -338,17 +338,17 @@ it('a new project token for the same project replaces the credential', ...);
 | reconnect after a signing token is saved (BR-31) | URL, signing secret, `webhook.configured` and mode unchanged; a delivery signed with it is still 202; the stand-in saw no `/hooks` request |
 | member, viewer, admin on P1 only, other org, on connect and credential (BR-9) | member/viewer 403; adminP1 on P1 allowed, on P2 refused; other org 404; nothing stored |
 
-- [ ] **Step 3: Run and see them fail**
+- [x] **Step 3: Run and see them fail**
 
 Run: `pnpm --filter @agentdesk/plugin-gitlab exec vitest run test/connect.test.ts -t "webhookSetup|write_repository|connect"`
 Run: `pnpm --filter @agentdesk/api exec vitest run test/connections.int.test.ts -t "GitLab connections"`
 Expected: FAIL.
 
-- [ ] **Step 4: Implement.** Order: `/user`, `/personal_access_tokens/self`, then the project or group. A `PluginError` with code `reauth`, and every check refusal, becomes `new PluginError('conflict', { reason: 'setup_field_invalid', field: 'token' })` (as the `github` and `trello` plugins do); other errors pass through. Parse each response with Zod through `client.parse`.
+- [x] **Step 4: Implement.** Order: `/user`, `/personal_access_tokens/self`, then the project or group. A `PluginError` with code `reauth`, and every check refusal, becomes `new PluginError('conflict', { reason: 'setup_field_invalid', field: 'token' })` (as the `github` and `trello` plugins do); other errors pass through. Parse each response with Zod through `client.parse`.
 
-- [ ] **Step 5: Run** the commands of Step 3 plus `pnpm --filter @agentdesk/plugin-gitlab exec vitest run test/contract.test.ts -t "GitLab provider contract"` - PASS.
+- [x] **Step 5: Run** the commands of Step 3 plus `pnpm --filter @agentdesk/plugin-gitlab exec vitest run test/contract.test.ts -t "GitLab provider contract"` - PASS.
 
-- [ ] **Step 6: Commit** `feat(plugin-gitlab): connect as a bot account or with a personal access token`
+- [x] **Step 6: Commit** `feat(plugin-gitlab): connect as a bot account or with a personal access token`
 
 ### Task 5: API returns `issuedSecret` and checks its pattern
 
@@ -364,7 +364,7 @@ Expected: FAIL.
 - Consumes: `WebhookSetupDto.issuedSecret` (Task 2).
 - Produces: GET and PUT `webhook-configuration` return `issuedSecret` when declared. PUT with a non-matching secret answers 400 with `errors: [{ pointer: '/secret', detail: issuedSecret.invalid }]` (fallback `This value is not accepted.`), before the secret is stored or the connection marked.
 
-- [ ] **Step 1: Write the failing tests** in the "providers with another setup" describe, mutating the fake manifest as its neighbours do, under `describe('issuedSecret')`:
+- [x] **Step 1: Write the failing tests** in the "providers with another setup" describe, mutating the fake manifest as its neighbours do, under `describe('issuedSecret')`:
 
 ```ts
 it('GET returns issuedSecret', ...); // toEqual the manifest's; expectContract passes
@@ -373,16 +373,16 @@ it('a secret outside the pattern is 400 at /secret and nothing changes', ...);
 it('a matching secret is saved', ...); // 200, configured true, issuedSecret in the reply
 ```
 
-- [ ] **Step 2: Run and see them fail**
+- [x] **Step 2: Run and see them fail**
 
 Run: `pnpm --filter @agentdesk/api exec vitest run test/webhook-configuration.int.test.ts -t "issuedSecret"`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement** in `putWebhookConfiguration` and `webhookConfigurationOf`, reusing `matchesPattern` (widen its parameter to `{ pattern?: string | undefined }`) and `ValidationProblemException`.
+- [x] **Step 3: Implement** in `putWebhookConfiguration` and `webhookConfigurationOf`, reusing `matchesPattern` (widen its parameter to `{ pattern?: string | undefined }`) and `ValidationProblemException`.
 
-- [ ] **Step 4: Run** the same command - PASS.
+- [x] **Step 4: Run** the same command - PASS.
 
-- [ ] **Step 5: Commit** `feat(api): return and check the provider-issued webhook secret`
+- [x] **Step 5: Commit** `feat(api): return and check the provider-issued webhook secret`
 
 ### Task 6: Web dialog, mocks and component tests
 
@@ -406,7 +406,7 @@ Expected: FAIL.
   - MSW `webhookSetupOf` passes `issuedSecret`.
   - `ProjectConnectionsScenario` gains `gitlab-bot` (`gitlabBotWorking` on repository and board, both Polling, webhook not configured, `webhookMock.notConfigured = true`) and `gitlab-webhook-saved` (the same, webhook configured).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `WebhookConfigDialog.test.tsx`, `describe('provider-issued secret')`, config with `issuedSecret`:
 
@@ -421,16 +421,16 @@ Expected: FAIL.
 
 `ConnectDialog.test.tsx`, `describe('GitLab methods')` with the GitLab fixture: two radios with their descriptions (BR-1); each leads to its one masked field with help; `initialMethod: 'pat'` opens on `Personal access token` with no radiogroup, `'bot'` on `Access token` (BR-24). These may already pass after Task 1.
 
-- [ ] **Step 2: Run and see the dialog cases fail**
+- [x] **Step 2: Run and see the dialog cases fail**
 
 Run: `pnpm --filter @agentdesk/web exec vitest run src/components/WebhookConfigDialog.test.tsx -t "provider-issued secret"`
 Expected: FAIL on the loading and load-error case.
 
-- [ ] **Step 3: Implement.** In the dialog, render the lead only when `config !== undefined`. Then the fixtures and the MSW changes above.
+- [x] **Step 3: Implement.** In the dialog, render the lead only when `config !== undefined`. Then the fixtures and the MSW changes above.
 
-- [ ] **Step 4: Run** the command above, `pnpm --filter @agentdesk/web exec vitest run src/components/ConnectDialog.test.tsx -t "GitLab methods"`, `pnpm --filter @agentdesk/web exec vitest run src/components/WebhookConfigDialog.test.tsx -t "BR-3"` and `pnpm --filter @agentdesk/web typecheck` - PASS.
+- [x] **Step 4: Run** the command above, `pnpm --filter @agentdesk/web exec vitest run src/components/ConnectDialog.test.tsx -t "GitLab methods"`, `pnpm --filter @agentdesk/web exec vitest run src/components/WebhookConfigDialog.test.tsx -t "BR-3"` and `pnpm --filter @agentdesk/web typecheck` - PASS.
 
-- [ ] **Step 5: Commit** `feat(web): provider-issued secret in Configure webhook`
+- [x] **Step 5: Commit** `feat(web): provider-issued secret in Configure webhook`
 
 ### Task 7: Prove GitLab deliveries through the intake route
 
@@ -444,7 +444,7 @@ Expected: FAIL on the loading and load-error case.
 
 - Consumes: the signing scheme (Task 3), methods `bot`/`pat` (Task 4), `connectionWebhookSecretName`.
 
-- [ ] **Step 1: Write the tests** in `describe('GitLab signed deliveries')` (BR-27, BR-30, BR-33). Add `gitlab-code,gitlab-board` to this file's `PROVIDER_PLUGINS`, extend the fetch stand-in for gitlab.com (user, token self, project, `members/all`), and update the "unknown or unregistered provider" and "removed plugin" cases that use `gitlab` as the not-installed provider (use `jira`).
+- [x] **Step 1: Write the tests** in `describe('GitLab signed deliveries')` (BR-27, BR-30, BR-33). Add `gitlab-code,gitlab-board` to this file's `PROVIDER_PLUGINS`, extend the fetch stand-in for gitlab.com (user, token self, project, `members/all`), and update the "unknown or unregistered provider" and "removed plugin" cases that use `gitlab` as the not-installed provider (use `jira`).
 
 | Case | Assert |
 | ---- | ------ |
@@ -454,12 +454,12 @@ Expected: FAIL on the loading and load-error case.
 | the same `webhook-id` twice | one run |
 | signed with another connection's token | 401 |
 
-- [ ] **Step 2: Run**
+- [x] **Step 2: Run**
 
 Run: `pnpm --filter @agentdesk/api exec vitest run test/webhooks.int.test.ts -t "GitLab signed deliveries|unknown or unregistered|removed plugin"`
 Expected: PASS. A failure is a defect in Task 3 or 4: fix it there, never weaken the case.
 
-- [ ] **Step 3: Commit** `test(api): GitLab signed deliveries`
+- [x] **Step 3: Commit** `test(api): GitLab signed deliveries`
 
 ### Task 8: Prove GitLab webhook configuration and listener mode
 
@@ -474,7 +474,7 @@ Expected: PASS. A failure is a defect in Task 3 or 4: fix it there, never weaken
 
 - Consumes: GitLab connect (Task 4), the 400 at `/secret` (Task 5).
 
-- [ ] **Step 1: Write the tests.** Each file adds `gitlab-code,gitlab-board` and a gitlab.com fetch stand-in, under `describe('GitLab webhook')` and `describe('GitLab listener mode')`.
+- [x] **Step 1: Write the tests.** Each file adds `gitlab-code,gitlab-board` and a gitlab.com fetch stand-in, under `describe('GitLab webhook')` and `describe('GitLab listener mode')`.
 
 | Case | Assert |
 | ---- | ------ |
@@ -484,13 +484,13 @@ Expected: PASS. A failure is a defect in Task 3 or 4: fix it there, never weaken
 | GET and PUT: owner, admin, member, viewer, admin of another project, other org (BR-32) | allowed; 403; 404 for another project's connection and another org; refused calls store nothing |
 | switching to Webhook and back (BR-35) | owner and admin 200; member and viewer 403 both ways |
 
-- [ ] **Step 2: Run**
+- [x] **Step 2: Run**
 
 Run: `pnpm --filter @agentdesk/api exec vitest run test/webhook-configuration.int.test.ts -t "GitLab webhook"`
 Run: `pnpm --filter @agentdesk/api exec vitest run test/projects.int.test.ts -t "GitLab listener mode"`
 Expected: PASS.
 
-- [ ] **Step 3: Commit** `test(api): GitLab webhook configuration and listener mode`
+- [x] **Step 3: Commit** `test(api): GitLab webhook configuration and listener mode`
 
 ### Task 9: Mock e2e for the GitLab connection
 
@@ -504,9 +504,9 @@ Expected: PASS.
 
 - Consumes: scenarios `gitlab-bot`, `gitlab-webhook-saved` (Task 6), fixtures `projectConnectionItems.gitlab*`, helpers `answerRequest`, `answerJson`, `setProjectConnectionsScenario`, `seedLists`, `seedProjectSpace` from `./mock` (not edited).
 
-- [ ] **Step 1: Rewrite the GitLab entries** of the two existing loops (TC-28.1 of the older spec and "asks for no webhook secret"): GitLab now has a method step. Add the case `GitLab offers Bot account and Personal access token`.
+- [x] **Step 1: Rewrite the GitLab entries** of the two existing loops (TC-28.1 of the older spec and "asks for no webhook secret"): GitLab now has a method step. Add the case `GitLab offers Bot account and Personal access token`.
 
-- [ ] **Step 2: Write the cases**, titles starting with their TC id. A local helper wraps `window.fetch` with a scripted queue for `POST .../connections` and `PUT .../credential` (success with the new row, 400 at `/fields/token` with the method's message, 409, 503 with `PROVIDER_UNAVAILABLE_PROBLEM_TYPE`) and serves the matching `GET .../connections` list.
+- [x] **Step 2: Write the cases**, titles starting with their TC id. A local helper wraps `window.fetch` with a scripted queue for `POST .../connections` and `PUT .../credential` (success with the new row, 400 at `/fields/token` with the method's message, 409, 503 with `PROVIDER_UNAVAILABLE_PROBLEM_TYPE`) and serves the matching `GET .../connections` list.
 
 | Describe | Rules and cases |
 | -------- | --------------- |
@@ -518,13 +518,13 @@ Expected: PASS.
 
 Given, steps and expected text are the spec's "Test cases". BR-23, 27, 30, 31, 33, 34 and 35 are not e2e (Tasks 4, 7, 8 and the existing `code.test.ts`, `board.test.ts`).
 
-- [ ] **Step 3: Run**
+- [x] **Step 3: Run**
 
 Run: `pnpm --filter @agentdesk/web exec vite build --mode mock`
 Run: `pnpm --filter @agentdesk/web exec playwright test e2e/mock/connect-methods.spec.ts -g "GitLab"`
 Expected: PASS.
 
-- [ ] **Step 4: Commit** `test(web): mock e2e for the GitLab connection`
+- [x] **Step 4: Commit** `test(web): mock e2e for the GitLab connection`
 
 ### Task 10: Runbook and ADRs
 
@@ -536,13 +536,13 @@ Expected: PASS.
 - Modify: `docs/adr/0105-provider-plugins-and-connections.md`
 - Modify: `docs/adr/0106-ticket-intake-and-triggers.md`
 
-- [ ] **Step 1: Rewrite the runbook** per the spec's "Runbook" list: both methods and the scopes `api` and `write_repository`; token role Developer (Maintainer only for whoever adds the webhook); paths `https://<host>/o/<org-slug>/p/<project-id>/desk/connections` and `.../desk/setup`; signing-token walk-through, GitLab 19.1 or later, internal-note warning. Drop stale `X-Gitlab-Token` and `connect.ts` line references.
+- [x] **Step 1: Rewrite the runbook** per the spec's "Runbook" list: both methods and the scopes `api` and `write_repository`; token role Developer (Maintainer only for whoever adds the webhook); paths `https://<host>/o/<org-slug>/p/<project-id>/desk/connections` and `.../desk/setup`; signing-token walk-through, GitLab 19.1 or later, internal-note warning. Drop stale `X-Gitlab-Token` and `connect.ts` line references.
 
-- [ ] **Step 2: Rewrite in place** ADR-0105 (GitLab methods `bot`/`pat`, identity rule, SDK 2.4.0, the version list of built-in manifests) and ADR-0106 (GitLab signing token, 300 s window, `webhook-id` delivery id, provider-issued secret in the dialog). No amendment log; verify each claim against the code; update `Last verified`.
+- [x] **Step 2: Rewrite in place** ADR-0105 (GitLab methods `bot`/`pat`, identity rule, SDK 2.4.0, the version list of built-in manifests) and ADR-0106 (GitLab signing token, 300 s window, `webhook-id` delivery id, provider-issued secret in the dialog). No amendment log; verify each claim against the code; update `Last verified`.
 
-- [ ] **Step 3: Verify**
+- [x] **Step 3: Verify**
 
 Run: `rg -n "X-Gitlab-Token|2\.3\.0" docs/adr/0105-provider-plugins-and-connections.md docs/adr/0106-ticket-intake-and-triggers.md docs/runbooks/connect-gitlab.md`
 Expected: only lines that are still true (Trello's version).
 
-- [ ] **Step 4: Commit** `docs(adr): GitLab connect modes and signing token`
+- [x] **Step 4: Commit** `docs(adr): GitLab connect modes and signing token`

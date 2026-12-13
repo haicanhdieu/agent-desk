@@ -7,7 +7,7 @@ import {
   type TicketEvent,
 } from '@agentdesk/plugin-sdk';
 import { projectSegment, type GitlabClient } from './client';
-import { authorIdField, isDeskUser } from './directory';
+import { authorIdField, deskUserIdOf, isDeskUser } from './directory';
 import { formatIssueRef, parseIssueRef } from './refs';
 import { authorTrusted } from './webhook';
 
@@ -101,7 +101,7 @@ export function createBoardPart(client: GitlabClient): BoardPart {
       body: note.body ?? '',
       author: note.author?.username ?? 'ghost',
       ...authorIdField(note.author),
-      authorIsDesk: isDeskUser(note.author, ctx.externalId),
+      authorIsDesk: isDeskUser(note.author, deskUserIdOf(ctx)),
       authorTrusted: note.author ? authorTrusted(levels.get(note.author.id)) : false,
       createdAt: note.created_at,
     }));

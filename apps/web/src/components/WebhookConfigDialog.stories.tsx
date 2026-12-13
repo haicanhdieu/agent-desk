@@ -18,6 +18,7 @@ const configFor = (id: string): WebhookConfigurationDto => {
     values: setup.values,
     steps: setup.steps,
     usesSecret: setup.usesSecret,
+    ...(setup.issuedSecret && { issuedSecret: setup.issuedSecret }),
     configured: false,
     configuredAt: null,
     lastEventAt: null,
@@ -170,3 +171,33 @@ export const ManagedCreateFailedUnreachable: Story = { args: { ...managedArgs, c
 export const ManagedCreateFailedReauth: Story = { args: { ...managedArgs, createError: 'reauth' } };
 /** Managed: create failed with no named reason. */
 export const ManagedCreateFailedUnavailable: Story = { args: { ...managedArgs, createError: 'unavailable' } };
+
+const issuedConfig = configFor('gitlab');
+const issuedArgs = { provider: 'GitLab', config: issuedConfig };
+const FAKE_SIGNING_TOKEN = 'whsec_fakeSigningTokenForStories00000000000000=';
+
+/** The provider generates the secret: one paste field, nothing to generate or copy. */
+export const ProviderIssued: Story = { args: issuedArgs };
+/** Save pressed with a value that is not a signing token: the plugin's words, and the value stays. */
+export const ProviderIssuedFormatError: Story = {
+  args: issuedArgs,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByLabelText('Signing token'), 'not-a-signing-token');
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+  },
+};
+/** A token is already saved: it is never shown, and the note says to paste a new one. */
+export const ProviderIssuedSaved: Story = {
+  args: {
+    ...issuedArgs,
+    config: { ...issuedConfig, configured: true, configuredAt: '2026-12-10T09:00:00.000Z' },
+  },
+};
+export const ProviderIssuedSaving: Story = { args: { ...issuedArgs, saving: true } };
+export const ProviderIssuedSaveError: Story = {
+  args: { ...issuedArgs, saveError: true },
+  play: async ({ canvasElement }) => {
+    await userEvent.type(within(canvasElement).getByLabelText('Signing token'), FAKE_SIGNING_TOKEN);
+  },
+};

@@ -2,7 +2,7 @@ import type { ProviderManifest } from '@agentdesk/plugin-sdk';
 
 export const fakeManifest: ProviderManifest = {
   id: 'fake',
-  contractVersion: '2.0.0',
+  contractVersion: '2.4.0',
   displayName: 'Fake',
   logo: null,
   changeRequestLabel: 'Pull request',
@@ -37,7 +37,7 @@ export const fakeManifest: ProviderManifest = {
 
 export const fakeBoardManifest: ProviderManifest = {
   id: 'fake-board',
-  contractVersion: '2.0.0',
+  contractVersion: '2.4.0',
   displayName: 'Fake board',
   logo: null,
   changeRequestLabel: 'Change request',

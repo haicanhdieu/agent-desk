@@ -1,8 +1,8 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { ParsedWebhook, WebhookPart } from '@agentdesk/plugin-sdk';
 import type { GitlabClient } from './client';
-import { authorIdField, isDeskUser } from './directory';
+import { authorIdField, deskUserIdOf, isDeskUser } from './directory';
 import { formatIssueRef, formatMergeRequestRef } from './refs';
 
 /** GitLab's Developer role: the lowest one that may command the desk. */
@@ -19,22 +19,31 @@ export function headerValue(headers: Record<string, string>, name: string): stri
   return undefined;
 }
 
-function digest(value: string): Buffer {
-  return createHash('sha256').update(value).digest();
-}
+/** How far the signed timestamp may be from now, either way, in seconds. */
+const TOLERANCE_SECONDS = 300;
+const SECRET_PREFIX = 'whsec_';
+const SIGNATURE_PREFIX = 'v1,';
 
-/** Constant-time comparison of the `X-Gitlab-Token` value with the secret, both hashed so lengths never leak. */
-export function verifyGitlabToken(header: string, secret: string): boolean {
-  return timingSafeEqual(digest(header), digest(secret));
-}
-
-function isJsonObject(rawBody: string): boolean {
-  try {
-    const parsed: unknown = JSON.parse(rawBody);
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed);
-  } catch {
-    return false;
+/**
+ * Verifies a GitLab signing-token delivery: `v1,<base64 HMAC-SHA256 of "{id}.{timestamp}.{rawBody}">` with the key the
+ * `whsec_<base64>` secret decodes to, compared in constant time against every space-separated entry.
+ */
+function verifySignature(headers: Record<string, string>, rawBody: string, secret: string | null, now: Date): boolean {
+  const id = headerValue(headers, 'webhook-id');
+  const timestamp = headerValue(headers, 'webhook-timestamp');
+  const signature = headerValue(headers, 'webhook-signature');
+  if (!secret?.startsWith(SECRET_PREFIX) || !id || !timestamp || !signature) return false;
+  if (!/^\d+$/.test(timestamp)) return false;
+  if (Math.abs(now.getTime() / 1000 - Number(timestamp)) > TOLERANCE_SECONDS) return false;
+  const key = Buffer.from(secret.slice(SECRET_PREFIX.length), 'base64');
+  const expected = createHmac('sha256', key).update(`${id}.${timestamp}.${rawBody}`).digest();
+  let match = false;
+  for (const entry of signature.split(' ')) {
+    if (!entry.startsWith(SIGNATURE_PREFIX)) continue;
+    const given = Buffer.from(entry.slice(SIGNATURE_PREFIX.length), 'base64');
+    if (given.length === expected.length && timingSafeEqual(given, expected)) match = true;
   }
+  return match;
 }
 
 const NotePayload = z.object({
@@ -97,7 +106,7 @@ export function parseNote(headers: Record<string, string>, rawBody: string, desk
   return {
     side,
     event: {
-      deliveryId: headerValue(headers, 'x-gitlab-event-uuid') || `note-${note.id}`,
+      deliveryId: headerValue(headers, 'webhook-id') || `note-${note.id}`,
       commentId: String(note.id),
       externalId: String(p.project.id),
       path: p.project.path_with_namespace,
@@ -142,16 +151,14 @@ async function lookupAuthorTrusted(
   }
 }
 
-export function createWebhookPart(client: GitlabClient): WebhookPart {
+export function createWebhookPart(client: GitlabClient, now: () => Date): WebhookPart {
   return {
     verifyWebhook({ headers, rawBody, secret }) {
-      const token = headerValue(headers, 'x-gitlab-token');
-      // The token does not cover the body, so a body that is not a JSON object is refused as well.
-      const ok = !!secret && !!token && verifyGitlabToken(token, secret) && isJsonObject(rawBody);
+      const ok = verifySignature(headers, rawBody, secret, now());
       return Promise.resolve(ok ? 'ok' : 'bad_signature');
     },
     async parseWebhook({ headers, rawBody, connection, credential }) {
-      const parsed = parseNote(headers, rawBody, connection?.externalId);
+      const parsed = parseNote(headers, rawBody, connection ? deskUserIdOf(connection) : undefined);
       if (!parsed) return null;
       const { event } = parsed;
       // The project id is the signed payload's own; `externalId` is the connection's when the route knows it.

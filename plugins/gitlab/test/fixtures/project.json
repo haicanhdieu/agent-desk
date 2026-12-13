@@ -1,0 +1,7 @@
+{
+  "id": 3,
+  "name": "Widgets",
+  "path_with_namespace": "acme/widgets",
+  "default_branch": "main",
+  "web_url": "https://gitlab.com/acme/widgets"
+}

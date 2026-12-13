@@ -446,8 +446,25 @@ describe('webhookSetup', () => {
     expect(failed(report)).toContain('manifest parses');
   });
 
-  it('the SDK contract version is 2.3.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.3.0');
+  it('the SDK contract version is 2.4.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.4.0');
+  });
+
+  it('issuedSecret with usesSecret is recorded', async () => {
+    const issued = { label: 'Signing token', help: 'Copy it.' };
+    const pkg = stubPackage({ manifest: { ...manifest, webhookSetup: { ...setup, issuedSecret: issued } } });
+    const report = await runContractChecks({ pkg, deps, fixtures });
+    expect(failed(report)).toEqual([]);
+    expect(report.checks.map((c) => c.name)).toContain('webhookSetup.issuedSecret');
+  });
+
+  it('issuedSecret without usesSecret fails', async () => {
+    const issued = { label: 'Signing token', help: 'Copy it.' };
+    const pkg = stubPackage({
+      manifest: { ...manifest, webhookSetup: { ...setup, usesSecret: false, issuedSecret: issued } },
+    });
+    const report = await runContractChecks({ pkg, deps, fixtures });
+    expect(failed(report)).toContain('webhookSetup.issuedSecret');
   });
 
   describe('managed webhook', () => {

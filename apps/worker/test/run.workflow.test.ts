@@ -1066,6 +1066,9 @@ describe('RunWorkflow question comment (ticket reply)', () => {
     await h.signal(signals.agentState, 'needs_input');
     await waitFor(() => count(s, 'postComment:question') === 1, 'first question');
     await h.signal(signals.agentState, 'working');
+    // Back to back, both signals can land in one workflow task on a loaded runner; wait until the run is seen working
+    // so the second needs_input is always a new entry into Needs you.
+    await waitPhase(h, 'running');
     await h.signal(signals.agentState, 'needs_input');
     await waitFor(() => count(s, 'postComment:question') === 2, 'second question');
     await h.signal(signals.cancel);

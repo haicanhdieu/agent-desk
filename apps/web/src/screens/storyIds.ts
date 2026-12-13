@@ -852,6 +852,71 @@ export const screenStories = {
     exportName: 'ProjectConnectionsManagedNeedsReconnect',
   },
   ProjectConnectionsManagedProvider: { title: connections, exportName: 'ProjectConnectionsManagedProvider' },
+  ProjectConnectionsGitLabMethod: { title: connections, exportName: 'ProjectConnectionsGitLabMethod' },
+  ProjectConnectionsGitLabBotFields: { title: connections, exportName: 'ProjectConnectionsGitLabBotFields' },
+  ProjectConnectionsGitLabPersonalFields: { title: connections, exportName: 'ProjectConnectionsGitLabPersonalFields' },
+  ProjectConnectionsGitLabBotError: { title: connections, exportName: 'ProjectConnectionsGitLabBotError' },
+  ProjectConnectionsGitLabPersonalError: { title: connections, exportName: 'ProjectConnectionsGitLabPersonalError' },
+  ProjectConnectionsGitLabSaving: { title: connections, exportName: 'ProjectConnectionsGitLabSaving' },
+  ProjectConnectionsGitLabUnavailable: { title: connections, exportName: 'ProjectConnectionsGitLabUnavailable' },
+  ProjectConnectionsGitLabOtherAccount: { title: connections, exportName: 'ProjectConnectionsGitLabOtherAccount' },
+  ProjectConnectionsGitLabConnected: { title: connections, exportName: 'ProjectConnectionsGitLabConnected' },
+  ProjectConnectionsGitLabNeedsReconnect: { title: connections, exportName: 'ProjectConnectionsGitLabNeedsReconnect' },
+  ProjectConnectionsGitLabWebhook: { title: connections, exportName: 'ProjectConnectionsGitLabWebhook' },
+  ProjectConnectionsGitLabWebhookLoading: { title: connections, exportName: 'ProjectConnectionsGitLabWebhookLoading' },
+  ProjectConnectionsGitLabWebhookError: { title: connections, exportName: 'ProjectConnectionsGitLabWebhookError' },
+  'connections.ProjectConnectionsGitLabMethod': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsGitLabMethod',
+  },
+  'connections.ProjectConnectionsGitLabBotFields': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsGitLabBotFields',
+  },
+  'connections.ProjectConnectionsGitLabPersonalFields': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsGitLabPersonalFields',
+  },
+  'connections.ProjectConnectionsGitLabBotError': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsGitLabBotError',
+  },
+  'connections.ProjectConnectionsGitLabPersonalError': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsGitLabPersonalError',
+  },
+  'connections.ProjectConnectionsGitLabSaving': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsGitLabSaving',
+  },
+  'connections.ProjectConnectionsGitLabUnavailable': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsGitLabUnavailable',
+  },
+  'connections.ProjectConnectionsGitLabOtherAccount': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsGitLabOtherAccount',
+  },
+  'connections.ProjectConnectionsGitLabConnected': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsGitLabConnected',
+  },
+  'connections.ProjectConnectionsGitLabNeedsReconnect': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsGitLabNeedsReconnect',
+  },
+  'connections.ProjectConnectionsGitLabWebhook': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsGitLabWebhook',
+  },
+  'connections.ProjectConnectionsGitLabWebhookLoading': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsGitLabWebhookLoading',
+  },
+  'connections.ProjectConnectionsGitLabWebhookError': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsGitLabWebhookError',
+  },
 } as const satisfies Record<string, BoardStory>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */

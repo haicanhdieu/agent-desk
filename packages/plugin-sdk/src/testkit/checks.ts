@@ -316,6 +316,11 @@ export async function runContractChecks(i: {
     add('webhookSetup parses', true, 'ok');
   }
 
+  if (manifest.webhookSetup?.issuedSecret !== undefined) {
+    const ok = manifest.webhookSetup.usesSecret;
+    add('webhookSetup.issuedSecret', ok, ok ? 'ok' : 'webhookSetup.issuedSecret needs usesSecret: true');
+  }
+
   if (manifest.webhookSetup?.managed !== undefined) {
     const admin = rt.webhookAdmin;
     const complete =

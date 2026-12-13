@@ -271,6 +271,7 @@ function webhookSetupOf(row: ConnectionRow): WebhookConfigurationDto {
     values: [{ label: 'Webhook URL', value: url }, ...(setup?.values ?? [])],
     steps: setup?.steps ?? [],
     usesSecret: setup?.usesSecret ?? true,
+    ...(setup?.issuedSecret && { issuedSecret: setup.issuedSecret }),
     configured: row.webhook.configured,
     configuredAt: row.webhook.configuredAt,
     lastEventAt: null,
@@ -458,6 +459,8 @@ export const StoredProjectConnectionsScenario = z.enum([
   'managed-board-webhook-mode',
   'managed-board-no-board',
   'managed-board-needs-reconnect',
+  'gitlab-bot',
+  'gitlab-webhook-saved',
 ]) satisfies z.ZodType<ProjectConnectionsScenario>;
 
 /** The org's connections in each scenario; each replaces what the org had so the pickers list exactly these. */
@@ -781,7 +784,9 @@ export type ProjectConnectionsScenario =
   | 'managed-board'
   | 'managed-board-webhook-mode'
   | 'managed-board-no-board'
-  | 'managed-board-needs-reconnect';
+  | 'managed-board-needs-reconnect'
+  | 'gitlab-bot'
+  | 'gitlab-webhook-saved';
 
 const projectBoardNeedsReconnect = {
   ...connectionShowcase.jiraNeedsReconnect,
@@ -796,7 +801,14 @@ const {
   jiraBoardOnly,
   githubPlatformAppNeedsReconnect,
   githubTokenWorking,
+  gitlabBotWorking,
 } = projectConnectionItems;
+
+/** The same GitLab bot connection once its signing token is saved. */
+const gitlabBotWebhookSaved = {
+  ...gitlabBotWorking,
+  webhook: { available: true, configured: true, configuredAt: '2026-12-10T09:00:00.000Z' },
+} satisfies ProjectConnectionItemDto;
 
 /**
  * A working connection of the Trello-like managed provider, used by the board. `managedTrelloNoOwnKey` is the same
@@ -883,6 +895,16 @@ const projectScenarios: Record<
     connections: [managedTrelloNoOwnKey],
     board: [managedTrelloNoOwnKey, MANAGED_BOARD],
   },
+  'gitlab-bot': {
+    connections: [gitlabBotWorking],
+    code: [gitlabBotWorking, 'harbor-labs/invoicer-api'],
+    board: [gitlabBotWorking, 'harbor-labs/invoicer-api'],
+  },
+  'gitlab-webhook-saved': {
+    connections: [gitlabBotWebhookSaved],
+    code: [gitlabBotWebhookSaved, 'harbor-labs/invoicer-api'],
+    board: [gitlabBotWebhookSaved, 'harbor-labs/invoicer-api'],
+  },
 };
 
 /**
@@ -914,6 +936,11 @@ export function applyProjectConnectionsScenario(
   if (name === 'webhook-ready' || name === 'webhook-not-ready') {
     Object.assign(project, { triggerMode: 'webhook', codeTriggerMode: 'webhook' });
     webhookMock.notConfigured = name === 'webhook-not-ready';
+  }
+  if (name === 'gitlab-bot' || name === 'gitlab-webhook-saved') {
+    // Both sides start on Polling; the webhook is set up by hand, so it is not ready until a signing token is saved.
+    Object.assign(project, { triggerMode: 'polling', codeTriggerMode: 'polling' });
+    webhookMock.notConfigured = true;
   }
   if (name.startsWith('managed-board')) {
     // The managed provider fixtures join the catalog; the status, create, remove and connect answers come from the

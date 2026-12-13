@@ -1,7 +1,7 @@
 # 0106. Ticket intake and triggers
 
 - Status: Accepted
-- Last verified: 2026-12-12 against fafedb82
+- Last verified: 2026-12-13 against `143d8f87`
 - Replaces: ADR-0013, ADR-0033, ADR-0034, ADR-0039, ADR-0042, ADR-0050, ADR-0053, ADR-0054 (webhook side)
 
 ## Scope
@@ -16,6 +16,7 @@ How a ticket or change-request comment becomes a run, or an answer to a waiting 
 - The real webhook route is `POST /webhooks/:provider/:orgId/:connectionId`. It is public, with no session. `apps/api/src/intake/webhooks.controller.ts`
   - Before the signature check, it reads only the SecretStore (webhook secret and credential), never Postgres. A plugin then compares in constant time.
   - A missing secret or a bad signature answers 401. A plugin that declares `usesSecret: false` is instead given a null secret when none is stored.
+  - GitLab verifies a signing token, not `X-Gitlab-Token`: the secret is the `whsec_<base64>` token GitLab generates (GitLab 19.1 or later), and the signature `v1,<base64>` is HMAC-SHA256 over `{webhook-id}.{webhook-timestamp}.{raw body}`, compared in constant time. A timestamp more than 300 s from now, either way, is refused. `plugins/gitlab/src/webhook.ts`
   - After verifying, it loads the connection. An unknown connection or a provider mismatch answers 404. The event's `externalId` MUST equal the connection's (otherwise 401).
   - The event is routed only to the connection's owner project in that org.
 - `POST /webhooks/:provider` (the deployment-wide route) is legacy and for development only: it and its `HEAD` answer 404 unless dev routes are enabled (a fake plugin in `PROVIDER_PLUGINS` and `NODE_ENV` not production). It verifies with a null secret, which only the fake plugin accepts (with `FAKE_WEBHOOK_SECRET`). New plugins MUST reject a null secret; real deliveries use only the per-connection route. `plugins/fake/src/webhook.ts`
@@ -29,6 +30,7 @@ How a ticket or change-request comment becomes a run, or an answer to a waiting 
 **Dedupe**
 
 - `inbound_events` is unique on (org, provider, delivery id, project). For deliveries with no org, a partial unique key on (provider, delivery id) applies. `packages/db/src/schema/app.ts`
+- A GitLab delivery id is the signed `webhook-id`, stable across retries, not an unsigned header. `plugins/gitlab/src/webhook.ts`
 - `runs` is unique on (project, trigger_comment_id), so a comment seen by both channels starts at most one run. `packages/db/src/schema/app.ts`
 - A per-comment advisory lock (`projectId:commentId`) serialises deliveries of the same comment. `packages/core/src/intake/process-ticket-event.ts`
 - A queued run that has no workflow is started by the outbox sweep after 30 s. `packages/core/src/intake/sweep.ts`
@@ -45,15 +47,15 @@ How a ticket or change-request comment becomes a run, or an answer to a waiting 
 
 - A connection is webhook-ready when the plugin takes webhooks, declares `webhookSetup`, and passes `deploymentReady`, and `connections.webhook_configured_at` is set. `packages/core/src/providers/trigger-modes.ts`
 - Switching a side to Webhook on a connection that is not ready answers 400 `webhook_not_configured`. Leaving Webhook is always allowed. Intake never reads the ready flag. `apps/api/src/projects/projects.service.ts`
-- Manual setup is for every provider without `webhookSetup.managed` (GitHub, GitLab, Jira, the fake code provider). `GET`/`PUT .../connections/:connectionId/webhook-configuration` (project `connection:create`) shows the URL and values and stores the secret, and the reply never includes the secret. Saving Webhook makes no provider call. `apps/api/src/connections/connections.service.ts`
+- Manual setup is for every provider without `webhookSetup.managed` (GitHub, GitLab, Jira, the fake code provider). `GET`/`PUT .../connections/:connectionId/webhook-configuration` (project `connection:create`) shows the URL and values and stores the secret, and the reply never includes the secret. For a provider-issued secret (GitLab) the dialog asks the person to paste the token the provider generated, with no Generate button. Saving Webhook makes no provider call. `apps/api/src/connections/connections.service.ts`
 - Managed setup is only for providers with `webhookSetup.managed` (Trello, the fake board). Agent Desk creates and removes the hook through `webhookAdmin` with `POST /api/projects/:projectId/webhooks` and `DELETE .../webhooks/:webhookId` (project `connection:create`). `PUT webhook-configuration` answers 409 for these providers. Removing the hook, changing the board or changing the key or token sets the board to Polling. Connecting creates no webhook, and creating a webhook never switches the mode. A reconnect with a new key or token removes the old webhooks first. `apps/api/src/connections/connections.service.ts`, `apps/api/src/connections/managed-webhooks.service.ts`, `apps/api/src/connections/connections.controller.ts`
 
 **Who may trigger**
 
 - The router order is: parse the command, then check the author, then resolve the owner, then match the rule, then guards (labels, max runs, active run). `packages/core/src/router/route-event.ts`
-- An author passes if it is the desk's own account or if `authorTrusted` is true. The desk's own account is what a plugin reports in `TicketEvent.authorIsDesk`, decided on the stable account id of the connection's account (Jira account id, Trello member id, GitLab user id); a `false` answer is final, an unknown connection account is never the desk, and the author text is never compared. Only a provider that sets nothing is matched by login against `BOT_NAME`. `packages/core/src/router/desk-author.ts`
+- An author passes if it is the desk's own account or if `authorTrusted` is true. The desk's own account is what a plugin reports in `TicketEvent.authorIsDesk`, decided on the stable account id of the connection's account (Jira account id, Trello member id, GitLab user id; for a GitLab project or group token, whose connection is `project:<id>` or `group:<id>`, the token user's id saved in the connection's `config.userId` at connect, so a connection saved without it recognises no author as the desk until it is reconnected); a `false` answer is final, an unknown connection account is never the desk, and the author text is never compared. Only a provider that sets nothing is matched by login against `BOT_NAME`. `packages/core/src/router/desk-author.ts`
 - GitHub trusts an `author_association` of `OWNER`, `MEMBER` or `COLLABORATOR`. GitLab checks for the Developer role. Jira and Trello trust every commenter. A new plugin MUST report a unique, unchangeable author login for bot matching. `packages/core/src/router/route-event.ts`, `plugins/github/src/webhook.ts`
-- If a Jira, Trello or GitLab connection's account is a real person, all of that person's comments count as the desk's own; use a dedicated bot account. `plugins/jira/src/directory.ts`, `plugins/trello/src/webhook.ts`, `plugins/gitlab/src/directory.ts`
+- If a Jira, Trello or GitLab connection's account is a real person, all of that person's comments count as the desk's own; use a dedicated bot account. GitLab reads a token as a project or group token from its user named `project_<id>_bot…` or `group_<id>_bot…`; a service account renamed to that pattern would be taken as that project's token. `plugins/jira/src/directory.ts`, `plugins/trello/src/webhook.ts`, `plugins/gitlab/src/directory.ts`
 - For a human, the owner is the provider-user mapping of (the side's connection, `authorId`). If there is no `authorId` or no mapping, the outcome is `ignored_owner_unlinked`. `packages/core/src/access/run-owner.ts`
 - For a bot comment, the owner comes from the origin run, found in this order. `packages/core/src/access/run-owner.ts`
   1. The latest-started, owned issue run on the PR's linked issues (finished or not).

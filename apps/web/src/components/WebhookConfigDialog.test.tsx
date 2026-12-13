@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WebhookConfigurationDto } from '@agentdesk/contracts';
@@ -221,6 +221,108 @@ describe('WebhookConfigDialog', () => {
     rerender(<WebhookConfigDialog {...props({ open: false })} />);
     rerender(<WebhookConfigDialog {...props()} />);
     expect(secretField()).toHaveValue('');
+  });
+});
+
+describe('WebhookConfigDialog provider-issued secret', () => {
+  const issuedConfig: WebhookConfigurationDto = {
+    ...config,
+    values: [],
+    issuedSecret: {
+      label: 'Signing token',
+      help: 'The token you generated in GitLab. It starts with whsec_.',
+      pattern: '^whsec_[A-Za-z0-9+/]+={0,2}$',
+      invalid: 'This is not a GitLab signing token. Paste the token GitLab generated; it starts with whsec_.',
+    },
+  };
+  const iprops = (over: Partial<WebhookConfigDialogProps> = {}) =>
+    props({ provider: 'GitLab', config: issuedConfig, ...over });
+  const tokenField = () => screen.getByLabelText('Signing token');
+  const GOOD_TOKEN = 'whsec_c2lnbmluZy1rZXktZm9yLXRlc3Rz';
+  const INVALID = 'This is not a GitLab signing token. Paste the token GitLab generated; it starts with whsec_.';
+
+  it('BR-28: asks for a masked signing token, with no Generate and no Copy secret', () => {
+    render(<WebhookConfigDialog {...iprops()} />);
+    const dialog = screen.getByRole('dialog', { name: 'Configure webhook' });
+    expect(
+      within(dialog).getByText(
+        'Webhooks are set up by hand. Put these values in GitLab, then paste the signing token here.',
+      ),
+    ).toBeInTheDocument();
+    expect(tokenField()).toHaveAttribute('type', 'password');
+    expect(tokenField()).toHaveAccessibleDescription(/The token you generated in GitLab/);
+    expect(within(dialog).queryByRole('button', { name: 'Generate' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Copy secret' })).toBeNull();
+    expect(within(dialog).getAllByRole('button', { name: /^Copy / })).toHaveLength(1);
+    expect(within(dialog).getByRole('button', { name: 'Copy Webhook URL' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['not-a-signing-token', 'not-a-signing-token'],
+    ['empty', ''],
+    ['a bad character', 'whsec_not*base64!!'],
+    ['15 characters', 'whsec_' + 'a'.repeat(9)],
+    ['257 characters', 'whsec_' + 'a'.repeat(251)],
+  ])('BR-37: %s shows the invalid text, saves nothing and keeps what was typed', async (_name, value) => {
+    const onSave = vi.fn();
+    render(<WebhookConfigDialog {...iprops({ onSave })} />);
+    if (value) {
+      await userEvent.click(tokenField());
+      await userEvent.paste(value);
+    }
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText(INVALID)).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(tokenField()).toHaveValue(value);
+  });
+
+  it.each([
+    ['16 characters', 'whsec_' + 'a'.repeat(10)],
+    ['256 characters', 'whsec_' + 'a'.repeat(250)],
+  ])('BR-37: %s is saved', async (_name, value) => {
+    const onSave = vi.fn();
+    render(<WebhookConfigDialog {...iprops({ onSave })} />);
+    await userEvent.click(tokenField());
+    await userEvent.paste(value);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onSave).toHaveBeenCalledWith(value);
+  });
+
+  it('BR-37: a provider pattern that is not a valid expression refuses the token instead of throwing', async () => {
+    const onSave = vi.fn();
+    const config = {
+      ...issuedConfig,
+      issuedSecret: { label: 'Signing token', help: 'Paste the token.', pattern: '(', invalid: INVALID },
+    };
+    render(<WebhookConfigDialog {...iprops({ onSave, config })} />);
+    await userEvent.click(tokenField());
+    await userEvent.paste(GOOD_TOKEN);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText(INVALID)).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('BR-37: a pasted token with spaces and a newline around it is saved trimmed', async () => {
+    const onSave = vi.fn();
+    render(<WebhookConfigDialog {...iprops({ onSave })} />);
+    fireEvent.change(tokenField(), { target: { value: ` ${GOOD_TOKEN}\n` } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onSave).toHaveBeenCalledWith(GOOD_TOKEN);
+  });
+
+  it('a saved signing token is not shown: the field is empty and a note says to paste a new one', () => {
+    render(<WebhookConfigDialog {...iprops({ config: { ...issuedConfig, configured: true } })} />);
+    expect(tokenField()).toHaveValue('');
+    expect(screen.getByText('A signing token is saved. Paste a new one to replace it.')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['loading', { loading: true }],
+    ['a load error', { loadError: true }],
+  ])('the lead is not shown while %s', (_name, over) => {
+    render(<WebhookConfigDialog {...iprops({ config: undefined, ...over })} />);
+    expect(screen.queryByText(/then save your secret here/)).toBeNull();
+    expect(screen.queryByText(/then paste the/)).toBeNull();
   });
 });
 

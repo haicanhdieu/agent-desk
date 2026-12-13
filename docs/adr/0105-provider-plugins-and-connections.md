@@ -1,7 +1,7 @@
 # 0105. Provider plugins and connections
 
 - Status: Accepted
-- Last verified: 2026-12-12 against fafedb82
+- Last verified: 2026-12-13 against f26ad1ba
 - Replaces: ADR-0005 (adapter seams), ADR-0039 (connections part), ADR-0045, ADR-0047 (connections side), ADR-0051, ADR-0052, ADR-0054 (credentials)
 
 ## Scope
@@ -26,7 +26,7 @@ How a provider (GitHub, GitLab, Jira, Trello, the fake) is built as a plugin, ho
 **Registry and versioning**
 
 - `PROVIDER_PLUGINS` lists capability plugin ids (`<provider>-code`, `<provider>-board`). An unknown id stops boot. A provider whose plugins are all disabled is left out. `packages/core/src/providers/registry.ts`
-- `CONTRACT_VERSION` is semver, currently 2.3.0. The registry leaves out, with a warning log, a plugin whose manifest major differs. Within a major, changes MUST be additive only (new optional methods or fields). Removing, renaming or making something required is a major bump. Each manifest declares the `contractVersion` it was built for. `packages/plugin-sdk/src/version.ts`
+- `CONTRACT_VERSION` is semver, currently 2.4.0. The registry leaves out, with a warning log, a plugin whose manifest major differs. Within a major, changes MUST be additive only (new optional methods or fields). Removing, renaming or making something required is a major bump. Each manifest declares the `contractVersion` it was built for. `packages/plugin-sdk/src/version.ts`
 - Deprecated `registerWebhook` and `registerWebhookTarget` stay in the type so older plugins still load. The host never calls them. `packages/plugin-sdk/src/plugins.ts`
 - Each plugin MUST run the SDK test kit against recorded fixtures (the fake runs it against its own local store). An SDK change MUST update the test kit and the fake plugin. `packages/plugin-sdk/src/testkit`, `plugins/fake/test/contract.test.ts`
 
@@ -43,6 +43,9 @@ How a provider (GitHub, GitLab, Jira, Trello, the fake) is built as a plugin, ho
 **Credentials**
 
 - A connection's credential MUST live only in the SecretStore as `org-{orgId}-connection-{id}`, and its webhook secret as `org-{orgId}-connection-{id}-webhook`. A plugin never sees the webhook secret through `ConnectionContext`. `packages/core/src/providers/credential.ts`
+- GitLab connects with a pasted token by one of two form methods, `bot` (a service account, project or group access token) or `pat` (the person's personal access token); neither is OAuth, so there is no `GITLAB_CLIENT_*` setting. Connect calls `GET /user` and `GET /personal_access_tokens/self`, refuses a kind that does not fit the method, a missing `api` or `write_repository` scope and an inactive or expired token (a token with no expiry is accepted), and answers every refusal as `setup_field_invalid` on the `token` field. `plugins/gitlab/src/connect.ts`, `plugins/gitlab/src/manifest.ts`
+- A GitLab connection's identity is its external id: `project:<id>` for a project token (bot username `project_<id>_bot*`), `group:<id>` for a group token, the user id for a service account or personal token. Replacing the token with one of the same identity keeps the connection, its mappings and its webhook; another identity answers 409. A project or group connection also keeps the token user's id in the non-secret `config.userId` (replaced on reconnect): that id, not a username, decides which comments are the desk's own. `plugins/gitlab/src/connect.ts`
+- A manifest may declare `webhookSetup.issuedSecret` (label, help, optional pattern and invalid text) when the provider generates the webhook secret itself: the dialog then asks the person to paste it, and the API refuses a secret that does not match the pattern. `packages/plugin-sdk/src/manifest.ts`, `apps/api/src/connections/connections.service.ts`
 - Trello holds its own API key, token and secret per connection. There are no deployment Trello variables. `completeConnect` returns the secret as `webhookSecret`. `plugins/trello/src/config.ts`, `plugins/trello/src/connect.ts`
 - OAuth refresh runs in the host, one at a time per connection, under `pg_advisory_xact_lock(hashtext('connection-refresh:' || id))`. It refreshes within 60 s of expiry. `packages/core/src/providers/host.ts`
 - A `reauth` from any plugin call, or from a refresh, sets the connection `status` to `revoked`. The API shows that as health `needs_reconnect`. `packages/core/src/providers/host.ts`, `packages/core/src/providers/to-dto.ts`
@@ -67,7 +70,7 @@ Separate packages with a plain-data SDK keep core, db, contracts and the apps fr
 - Migration `0067_connection_owner_not_null.sql` is not yet in the drizzle journal, so `owner_project_id` is still nullable. A BEFORE INSERT trigger blocks new rows without an owner. Webhooks for a connection with no owner are ignored. Because Postgres treats NULLs as distinct, the unique key does not dedupe rows with a null owner.
 - The manifest field `returnsInFragment` and the web page `/provider-return/:kind/:provider` still exist. The API routes they post to (`POST /api/connections/:provider/callback`, `/api/me/linked-accounts/...`) do not, and no built-in plugin sets the field. The landing flow is dead code. `apps/web/src/app/routes/provider-return.$kind.$provider.tsx`
 - The owner's Agent Desk email appears in commits when the owner has no mapping on the code connection.
-- Built-in manifests declare different minor versions (GitHub 2.1.0, GitLab, Jira and the fake 2.0.0, Trello 2.3.0). All are major 2, so all load.
+- Built-in manifests declare different minor versions (GitHub 2.1.0, Jira 2.0.0, Trello 2.3.0, GitLab and the fake 2.4.0). All are major 2, so all load.
 - Plugins still run inside the api and worker processes; running them out of process is not built. Only `fetch` is guarded; a plugin can still use Node built-ins directly.
 - The guard blocks a self-hosted GitLab on a private or loopback address; there is no allow-list. `packages/core/src/providers/registry.ts`
 - A GitLab group access token (bot username `group_<id>_bot`) is refused for run pods, because it reaches every repo in the group. A personal or project token still reaches everything its user or project can see; a per-run, repo-scoped GitLab token is not built. `plugins/gitlab/src/code.ts`

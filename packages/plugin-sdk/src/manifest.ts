@@ -119,6 +119,19 @@ export const ProviderManifestSchema = z.object({
       steps: z.array(z.string().min(1).max(300)).optional(),
       usesSecret: z.boolean(),
       /**
+       * Present when the provider issues the signing secret itself and the person copies it back into the host (GitLab's
+       * signing token). `label` and `help` name and explain the field; `pattern` is a RegExp source the value must match,
+       * `invalid` the text shown when it does not.
+       */
+      issuedSecret: z
+        .strictObject({
+          label: z.string().min(1),
+          help: z.string().min(1),
+          pattern: z.string().refine(isRegExpSource, 'not a valid regular expression').optional(),
+          invalid: z.string().min(1).optional(),
+        })
+        .optional(),
+      /**
        * Present when the host creates and removes the provider's webhook itself (the runtime then has `webhookAdmin`).
        * `listensFor` says what the webhook reacts to; `messages` is text per failure reason, shown instead of the
        * host's generic text.

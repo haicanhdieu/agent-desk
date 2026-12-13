@@ -49,11 +49,22 @@ export const ManagedWebhookReason = z.enum([
 ]);
 export type ManagedWebhookReason = z.infer<typeof ManagedWebhookReason>;
 
+/** A signing secret the provider issues and the person copies back into the desk (GitLab's signing token). */
+export const IssuedSecretDto = z.object({
+  label: z.string().min(1),
+  help: z.string().min(1),
+  pattern: z.string().optional(),
+  invalid: z.string().optional(),
+});
+export type IssuedSecretDto = z.infer<typeof IssuedSecretDto>;
+
 /** The provider's webhook form: values to copy, the steps to follow, and whether it takes a secret. */
 export const WebhookSetupDto = z.object({
   values: z.array(WebhookValueDto),
   steps: z.array(z.string()),
   usesSecret: z.boolean(),
+  /** Present when the provider issues the secret; absent means the person chooses one. */
+  issuedSecret: IssuedSecretDto.optional(),
   /** Present when the desk creates and removes the webhook itself; absent means the manual flow. */
   managed: z
     .object({
@@ -76,6 +87,7 @@ export const WebhookConfigurationDto = z.object({
   values: z.array(WebhookValueDto),
   steps: z.array(z.string()),
   usesSecret: z.boolean(),
+  issuedSecret: IssuedSecretDto.optional(),
   configured: z.boolean(),
   configuredAt: Timestamp.nullable(),
   lastEventAt: Timestamp.nullable(),

@@ -230,8 +230,32 @@ describe('ProviderManifestSchema tips', () => {
 });
 
 describe('CONTRACT_VERSION', () => {
-  it('CONTRACT_VERSION is 2.3.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.3.0');
+  it('CONTRACT_VERSION is 2.4.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.4.0');
+  });
+});
+
+describe('ProviderManifestSchema webhookSetup.issuedSecret', () => {
+  const withSetup = (issuedSecret: unknown) => ({
+    ...githubManifest,
+    webhookSetup: { values: [], usesSecret: true, issuedSecret },
+  });
+
+  it('webhookSetup.issuedSecret takes label and help, with optional pattern and invalid', () => {
+    expect(ProviderManifestSchema.safeParse(withSetup({ label: 'Signing token', help: 'Copy it.' })).success).toBe(
+      true,
+    );
+    expect(
+      ProviderManifestSchema.safeParse(
+        withSetup({ label: 'Signing token', help: 'Copy it.', pattern: '^whsec_', invalid: 'Starts with whsec_.' }),
+      ).success,
+    ).toBe(true);
+  });
+
+  it('webhookSetup.issuedSecret refuses an unknown key and a pattern that does not compile', () => {
+    expect(ProviderManifestSchema.safeParse(withSetup({ label: 'L', help: 'H', extra: 1 })).success).toBe(false);
+    expect(ProviderManifestSchema.safeParse(withSetup({ label: 'L', help: 'H', pattern: '(' })).success).toBe(false);
+    expect(ProviderManifestSchema.safeParse(withSetup({ label: '', help: 'H' })).success).toBe(false);
   });
 });
 

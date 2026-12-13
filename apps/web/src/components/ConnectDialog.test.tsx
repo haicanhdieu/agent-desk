@@ -374,3 +374,37 @@ describe('ConnectDialog data-driven help', () => {
     expect(field('API key')).toHaveValue('my-key');
   });
 });
+
+describe('GitLab methods', () => {
+  const gitlab = provider('gitlab');
+
+  it('BR-1: asks how to connect with the two methods and their descriptions', () => {
+    render(<ConnectDialog {...props({ provider: gitlab })} />);
+    expect(screen.getByRole('radiogroup', { name: 'How should Agent Desk connect?' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Bot account/ })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Personal access token/ })).toBeInTheDocument();
+    expect(screen.getByText(/Agent Desk acts as a bot\./)).toBeInTheDocument();
+    expect(screen.getByText(/Agent Desk acts as you\./)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Bot account', 'Access token', /Needs the api and write_repository scopes\. Give a project or group token/],
+    ['Personal access token', 'Personal access token', /Needs the api and write_repository scopes\./],
+  ])('BR-1: %s leads to its one masked field with help', async (method, label, help) => {
+    render(<ConnectDialog {...props({ provider: gitlab })} />);
+    await userEvent.click(screen.getByRole('radio', { name: new RegExp(method) }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(field(label)).toHaveAttribute('type', 'password');
+    expect(field(label)).toHaveAccessibleDescription(help);
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+  });
+
+  it.each([
+    ['pat', 'Personal access token'],
+    ['bot', 'Access token'],
+  ])('BR-24: initialMethod %s opens on %s with no radiogroup', (initialMethod, label) => {
+    render(<ConnectDialog {...props({ provider: gitlab, initialMethod })} />);
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(field(label)).toHaveAttribute('type', 'password');
+  });
+});
