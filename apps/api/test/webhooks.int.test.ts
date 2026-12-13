@@ -86,6 +86,8 @@ const gl = { calls: [] as string[] };
 const GL_PEOPLE: Record<string, { username: string; access: number }> = {
   '1': { username: 'john_smith', access: 30 },
   '2': { username: 'raymond_smith', access: 20 },
+  // The connection's own project bot (GET /user answers id 43 for GL_TOKEN): a Developer on the project whose comments the desk must not answer.
+  '43': { username: 'project_3_bot_x3', access: 30 },
 };
 const GL_TOKEN = 'glpat-hook0001aaaaaaaaaaaa';
 const GL_TOKEN_OTHER = 'glpat-hook0002aaaaaaaaaaaa';
@@ -1764,8 +1766,12 @@ describe('GitLab signed deliveries', () => {
   });
 
   /** A GitLab Note Hook for the project, signed the way GitLab signs: `<id>.<timestamp>.<raw body>`, HMAC-SHA256. */
-  function note(kind: 'Issue' | 'MergeRequest', over: { text?: string; space?: number; user?: number } = {}) {
+  function note(
+    kind: 'Issue' | 'MergeRequest',
+    over: { text?: string; space?: number; user?: number; iid?: number; at?: string } = {},
+  ) {
     noteSeq += 1;
+    const iid = over.iid ?? noteSeq;
     const user = over.user ?? 1;
     const payload = {
       object_kind: 'note',
@@ -1783,13 +1789,13 @@ describe('GitLab signed deliveries', () => {
         note: over.text ?? '/fix please',
         noteable_type: kind,
         author_id: user,
-        created_at: '2026-11-12 09:00:00 UTC',
+        created_at: over.at ?? '2026-11-12 09:00:00 UTC',
         project_id: 3,
         system: false,
       },
       ...(kind === 'Issue'
-        ? { issue: { id: noteSeq, iid: noteSeq, title: 'Retry logic', state: 'opened' } }
-        : { merge_request: { id: noteSeq, iid: noteSeq, title: 'Retry fix', state: 'opened' } }),
+        ? { issue: { id: iid, iid, title: 'Retry logic', state: 'opened' } }
+        : { merge_request: { id: iid, iid, title: 'Retry fix', state: 'opened' } }),
     };
     const raw = JSON.stringify(payload, null, over.space);
     const send = (
@@ -1906,6 +1912,39 @@ describe('GitLab signed deliveries', () => {
     expect(res.statusCode, res.body).toBe(202);
     expect(res.json()).toEqual({ outcome: 'run_created' });
     expect(await rows()).toBe(before + 1);
+  });
+
+  it("BR-27: a signed note from the connection's own bot (the user id saved at connect) takes the run's owner, and is an untrusted commenter if the saved id differs", async () => {
+    t.temporal.reset();
+    const before = await rows();
+    const iid = 9100;
+    // A mapped person starts a run on the ticket, so a comment by the desk's own account has an originating run to inherit.
+    const first = await note('Issue', { user: 1, iid }).send();
+    expect(first.statusCode, first.body).toBe(202);
+    expect(await rows()).toBe(before + 1);
+    await admin.query(
+      "update runs set started_at = now() - interval '1 minute' where project_id = $1 and ticket_ref = '#9100'",
+      [glProject],
+    );
+    // The bot is not mapped to anyone: only the saved bot id lets its comment take the run's owner. Without the saved id
+    // it is an unmapped commenter and gets `ignored_owner_unlinked`.
+    const at = `${new Date(Date.now() + 60_000).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+    const bot = await note('Issue', { user: 43, iid, at }).send();
+    expect(bot.json()).toEqual({ outcome: 'ignored_active_run' });
+    // The same comment is an unmapped commenter's when the saved id is another account's.
+    const saved = (await admin.query('select config from connections where id = $1', [glConnection])).rows[0] as {
+      config: Record<string, unknown>;
+    };
+    await admin.query('update connections set config = $1 where id = $2', [
+      { ...saved.config, userId: '999' },
+      glConnection,
+    ]);
+    try {
+      const other = await note('Issue', { user: 43, iid, at }).send();
+      expect(other.json()).toEqual({ outcome: 'ignored_unauthorized' });
+    } finally {
+      await admin.query('update connections set config = $1 where id = $2', [saved.config, glConnection]);
+    }
   });
 
   it("BR-30: a delivery signed with another connection's token is 401 and starts nothing", async () => {
