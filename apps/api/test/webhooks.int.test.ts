@@ -1892,6 +1892,22 @@ describe('GitLab signed deliveries', () => {
     expect(t.temporal.callsOfKind('start')).toHaveLength(1);
   });
 
+  it('BR-31: after a reconnect, a delivery signed with the kept signing token still starts a run (202)', async () => {
+    const replaced = await t.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${glProject}/connections/${glConnection}/credential`,
+      headers: { cookie },
+      payload: { method: 'bot', fields: { token: GL_TOKEN } },
+    });
+    expect(replaced.statusCode, replaced.body).toBe(200);
+    t.temporal.reset();
+    const before = await rows();
+    const res = await note('Issue').send();
+    expect(res.statusCode, res.body).toBe(202);
+    expect(res.json()).toEqual({ outcome: 'run_created' });
+    expect(await rows()).toBe(before + 1);
+  });
+
   it("BR-30: a delivery signed with another connection's token is 401 and starts nothing", async () => {
     t.temporal.reset();
     const before = await rows();

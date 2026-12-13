@@ -1525,8 +1525,10 @@ describe('GitLab connections', () => {
       },
       payload: raw,
     });
-    // Accepted by the signature (the fixture's project is not this one, so no run starts; task 7 proves the runs).
-    expect(delivered.statusCode, delivered.body).not.toBe(401);
+    // Accepted by the signature and routed to intake (the fixture's project is not this one, so no run starts); the 202
+    // that starts a run after a reconnect is proved in webhooks.int.test.ts.
+    expect(delivered.statusCode, delivered.body).toBe(200);
+    expect(delivered.json()).toEqual({ outcome: 'ignored_unknown_project' });
   });
 
   it('BR-9 a member and a viewer cannot connect or replace; a P1 admin is scoped to P1; another org gets 404', async () => {

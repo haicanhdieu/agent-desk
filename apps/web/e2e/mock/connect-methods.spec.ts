@@ -57,7 +57,9 @@ test.describe('BR-28: Connect offers token methods only', () => {
     await expectNoOAuth(page);
   });
 
-  test('TC-28.1: GitLab offers Bot account and Personal access token, and no OAuth button', async ({ page }) => {
+  test('Connect dialog (older spec, not the webhook TC-28.1): GitLab offers Bot account and Personal access token, and no OAuth button', async ({
+    page,
+  }) => {
     const dialog = await openConnect(page, 'GitLab');
     await expect(dialog.getByRole('radio')).toHaveCount(2);
     await expect(dialog.getByRole('radio', { name: /Bot account/ })).toBeVisible();
@@ -1048,6 +1050,15 @@ test.describe('GitLab webhook mode', () => {
     await expect(modeOf(page, 'Repository')).toBeEnabled();
     await expect(modeOf(page, 'Board')).toBeEnabled();
     await modeOf(page, 'Repository').click();
+    await expect(modeOf(page, 'Repository')).toBeChecked();
+    await expect(modeOf(page, 'Board')).toBeChecked();
+    // Saved: the "Setting up the webhook…" status is gone, and Webhook is still chosen for both sides after leaving
+    // Repository and board and coming back (not just picked on screen).
+    await expect(page.getByText('Setting up the webhook…')).toHaveCount(0);
+    const menu = await openSideMenu(page);
+    await menu.getByRole('link', { name: 'Connections' }).click();
+    await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
+    await goToRepoBoard(page);
     await expect(modeOf(page, 'Repository')).toBeChecked();
     await expect(modeOf(page, 'Board')).toBeChecked();
   });

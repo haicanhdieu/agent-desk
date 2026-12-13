@@ -198,7 +198,7 @@ Runbook (`docs/runbooks/connect-gitlab.md`):
 
 - Both methods and the scopes `api` and `write_repository`.
 - The token role is Developer; Maintainer is only for whoever adds the webhook in GitLab.
-- Connections are made at `https://<host>/o/<org-slug>/p/<project-id>/desk/connections`; the listener mode is set at `https://<host>/o/<org-slug>/p/<project-id>/desk/setup`.
+- Connections are made at `https://<host>/o/<org-slug>/p/<project-id>/desk/connections`; the listener mode (Polling or Webhook) is set on Repository and board, at `https://<host>/o/<org-slug>/p/<project-id>/desk/agent?tab=github`.
 - The webhook walk-through with the signing token, GitLab 19.1 or later, and the internal-note warning.
 
 ### Data model
