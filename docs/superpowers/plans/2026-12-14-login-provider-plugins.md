@@ -376,11 +376,11 @@ graph LR
 
 - Produces: `googleLogin: LoginPackage` (replaces the Task 5 placeholder); manifest id `google`, fields `clientId`, `clientSecret`; `describe` returns `endpoints: { discoveryUrl: 'https://accounts.google.com/.well-known/openid-configuration' }`, scopes `['openid','email','profile']`, `pkce: true`; `profile` reads the userinfo endpoint (`https://openidconnect.googleapis.com/v1/userinfo`): `subject = sub`, `emailVerified = email_verified === true`, `handle = null`.
 
-- [ ] **Step 1:** Write failing `login.test.ts`: `it('maps userinfo to a profile')`, `it('treats a missing email_verified as unverified')`, `it('returns email null when absent')`, contract checks.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-google exec vitest run test/login.test.ts -t "userinfo"`. Expected: FAIL.
-- [ ] **Step 3:** Implement `login.ts`, `manifest.ts`, replace the placeholder export.
-- [ ] **Step 4:** Rerun. Expected: PASS; typecheck.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(plugin-google): add the google login plugin`.
+- [x] **Step 1:** Write failing `login.test.ts`: `it('maps userinfo to a profile')`, `it('treats a missing email_verified as unverified')`, `it('returns email null when absent')`, contract checks.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-google exec vitest run test/login.test.ts -t "userinfo"`. Expected: FAIL.
+- [x] **Step 3:** Implement `login.ts`, `manifest.ts`, replace the placeholder export.
+- [x] **Step 4:** Rerun. Expected: PASS; typecheck.
+- [x] **Step 5:** `devbox run fix`, commit `feat(plugin-google): add the google login plugin`.
 
 ---
 
