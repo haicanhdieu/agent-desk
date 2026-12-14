@@ -677,9 +677,9 @@ graph LR
 
 - Covers: BR-1 (TC-1.1, 1.2), BR-2 (TC-2.1), BR-3 (TC-3.1 to 3.3), BR-4 (TC-4.1, 4.2), BR-5 (TC-5.1 to 5.4), BR-6 (TC-6.1 to 6.4), BR-7 (TC-7.1 to 7.5), BR-8 (TC-8.3), BR-9 (TC-9.1 to 9.3), BR-13 (TC-13.1 to 13.3), BR-22 (TC-22.1 to 22.4). Q1, Q3 as in the spec: assert the field shows an error, and steps plus a callback URL ending `/auth/callback/<slug>`.
 
-- [ ] **Step 1:** Write the spec, one `test()` per TC, using the `none`, `one`, `several`, `forbidden`, `error` scenarios.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec playwright test e2e/mock/platform-login-methods.spec.ts -g "TC-1.1"` and every other TC by `-g`. Expected: PASS.
-- [ ] **Step 3:** `devbox run fix`, commit `test(web): mock e2e for the Login methods page`.
+- [x] **Step 1:** Write the spec, one `test()` per TC, using the `none`, `one`, `several`, `forbidden`, `error` scenarios.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec playwright test e2e/mock/platform-login-methods.spec.ts -g "TC-1.1"` and every other TC by `-g`. Expected: PASS.
+- [x] **Step 3:** `devbox run fix`, commit `test(web): mock e2e for the Login methods page`.
 
 ---
 

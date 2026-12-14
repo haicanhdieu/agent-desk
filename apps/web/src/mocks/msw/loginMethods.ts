@@ -111,7 +111,12 @@ function checkFields(plugin: LoginPluginDto, body: CreateLoginMethodRequest): vo
       if (!field.optional) errors.push({ pointer, detail: `${field.label} is required.` });
     } else if (field.type === 'url' && !isUrl(value)) {
       errors.push({ pointer, detail: `${field.label} must be a web address.` });
+    } else if (field.key === 'issuer' && !value.startsWith('https://')) {
+      errors.push({ pointer, detail: `${field.label} must start with https://.` });
     }
+  }
+  if (body.slug !== plugin.id && !body.slug.startsWith(`${plugin.id}-`)) {
+    errors.push({ pointer: '/slug', detail: `The slug must be "${plugin.id}" or start with "${plugin.id}-".` });
   }
   if (errors.length > 0) throw new Problem({ status: 422, title: 'Validation failed', type: 'validation', errors });
 }
