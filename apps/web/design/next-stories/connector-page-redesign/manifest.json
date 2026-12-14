@@ -1,0 +1,198 @@
+{
+  "slug": "connector-page-redesign",
+  "spec": "docs/superpowers/specs/2026-12-14-connector-page-redesign-design.md",
+  "base": "2be72c8b4553589dc083118b553948cbeea14e78",
+  "files": [
+    {
+      "op": "add",
+      "product": "apps/web/src/components/CapabilityChips.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/CapabilityChips.tsx",
+      "baseBlob": "7686f2d6ad7a0ffde1698f27e1c1a259a539b62a",
+      "rewrites": [
+        {
+          "from": "./ProviderCard.module.css",
+          "to": "@/components/ProviderCard.module.css"
+        }
+      ]
+    },
+    {
+      "op": "remove",
+      "product": "apps/web/src/components/ConnectDialog.module.css",
+      "baseBlob": "0978fe67593851e6d38dd40c8d0d3ee68d99b50c"
+    },
+    {
+      "op": "remove",
+      "product": "apps/web/src/components/ConnectDialog.stories.tsx",
+      "baseBlob": "6c28d852c401219efc9e65bdba9710ce83c42212"
+    },
+    {
+      "op": "remove",
+      "product": "apps/web/src/components/ConnectDialog.tsx",
+      "baseBlob": "929c6e3f00ab560cf6ef6702f6025ecfc89060a1"
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ConnectPane.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ConnectPane.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ConnectPane.tsx",
+      "rewrites": [
+        {
+          "from": "@/components/SidePane",
+          "to": "./SidePane"
+        }
+      ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ConnectionList.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ConnectionList.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ConnectionList.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectionRow.module.css",
+      "baseBlob": "c7710d325d67274cf433cd3e883baab93808a42d",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectionRow.stories.tsx",
+      "baseBlob": "4ed10e4a88036cbd1ddf68d7344928624935bca4",
+      "rewrites": [
+        {
+          "from": "@/mocks/dto/providers",
+          "to": "../mocks/dto/providers"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectionRow.tsx",
+      "baseBlob": "c0eb40d3f8e88f2c1868fc9a494980903589c581",
+      "rewrites": [
+        {
+          "from": "./useRowMenu",
+          "to": "@/components/useRowMenu"
+        },
+        {
+          "from": "./ProjectNotices",
+          "to": "@/components/ProjectNotices"
+        },
+        {
+          "from": "./ProviderMark",
+          "to": "@/components/ProviderMark"
+        }
+      ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ConnectorPicker.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ConnectorPicker.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ConnectorPicker.tsx",
+      "rewrites": [
+        {
+          "from": "@/components/CapabilityChips",
+          "to": "./CapabilityChips"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/SidePane.tsx",
+      "baseBlob": "a6c3b16f9caab7d55602406da02cfa939cfa24e9",
+      "rewrites": [
+        {
+          "from": "./Composites.module.css",
+          "to": "@/components/Composites.module.css"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/mocks/dto/providers.ts",
+      "baseBlob": "63f53717adf239d4293acee4fc6a590b354c2908",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/ProjectConnections.tsx",
+      "baseBlob": "e04490d008cd62e5c6ad713cad2e4e6896e63419",
+      "rewrites": [
+        {
+          "from": "@/components/ConnectionRow.module.css",
+          "to": "../components/ConnectionRow.module.css"
+        },
+        {
+          "from": "@/components/ConnectionRow",
+          "to": "../components/ConnectionRow"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/Screens.module.css",
+      "baseBlob": "993aab6887e536fa44ca3eec0be6322e983c1aed",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/connections.stories.tsx",
+      "baseBlob": "83c5f16470213371623c4edca7ca86512c8b7330",
+      "rewrites": [
+        {
+          "from": "./viewports",
+          "to": "@/screens/viewports"
+        },
+        {
+          "from": "./projectShellFrame",
+          "to": "@/screens/projectShellFrame"
+        },
+        {
+          "from": "./ProviderReturn",
+          "to": "@/screens/ProviderReturn"
+        },
+        {
+          "from": "@/mocks/dto/providers",
+          "to": "../mocks/dto/providers"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/storyIds.ts",
+      "baseBlob": "f02c558b2a41f8824435476810637b3b920d1d24",
+      "rewrites": []
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+/* The capability chips of a provider or a connection, moved here from ProviderCard.module.css (ProviderCard is deleted). */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
