@@ -441,9 +441,12 @@ async function deliverBoardComment(
   p: Proj,
   c: { ticketRef: string; commentId: string },
   account: Account,
+  /** The plugin's own call that the author is the connected account (what a personal Trello token makes of a person). */
+  authorIsDesk = false,
 ): Promise<void> {
   const payload = Buffer.from(
     JSON.stringify({
+      ...(authorIsDesk ? { authorIsDesk: true } : {}),
       deliveryId: `e2e-${randomUUID()}`,
       commentId: c.commentId,
       repoPath: p.boardPath,
@@ -635,6 +638,54 @@ test.describe('Trust: only a trusted commenter starts a run', () => {
 });
 
 // ---- the same comment twice ----
+
+test.describe('#493: a personal account on a separate board connection is a person, not the desk', () => {
+  /** Stage a board comment on a new ticket, then deliver it by webhook flagged as written by the connected account. */
+  const deskFlagged = async (request: APIRequestContext, p: Proj, account: Account): Promise<string> => {
+    const { a } = world;
+    const ticketRef = await addFakeBoardTicket(a.owner.page, p.boardPath ?? '');
+    const staged = await postFakeComment(a.owner.page.request, {
+      side: 'board',
+      repoPath: p.boardPath ?? '',
+      ticketRef,
+      body: TRIGGER,
+      authorHandle: account.author,
+      authorId: account.providerUserId,
+      projectId: p.id,
+      deliver: 'poll',
+    });
+    await deliverBoardComment(request, a, p, { ticketRef, commentId: staged.commentId }, account, true);
+    return ticketRef;
+  };
+
+  test('a command from the connected account, mapped to a member with run:create, starts a run owned by that member', async ({
+    request,
+  }) => {
+    const { a, p1, mem } = world;
+    const ticketRef = await deskFlagged(request, p1, accountOf(mem));
+    await expectOneRunOn(a, p1, ticketRef);
+    const [run] = (await runsOf(a, p1)).filter((r) => r.ticket.ref === ticketRef);
+    expect((await runOf(a.owner.page, run?.id ?? '')).ownerUserId, 'the member owns the run').toBe(mem.userId);
+  });
+
+  test('a command from the connected account that is mapped to nobody starts no run', async ({ request }) => {
+    const { a, p1 } = world;
+    const ticketRef = await deskFlagged(request, p1, strangerOf());
+    await expect
+      .poll(async () => (await ignoredFor(a, p1, ticketRef)).map((e) => e.outcome), { timeout: 60_000 })
+      .toContain(UNMAPPED);
+    expect((await runsOf(a, p1)).filter((r) => r.ticket.ref === ticketRef)).toEqual([]);
+  });
+
+  test('a command from the connected account mapped to a viewer starts no run', async ({ request }) => {
+    const { a, p1, viewer } = world;
+    const ticketRef = await deskFlagged(request, p1, accountOf(viewer));
+    await expect
+      .poll(async () => (await ignoredFor(a, p1, ticketRef)).map((e) => e.outcome), { timeout: 60_000 })
+      .toContain(NOT_PERMITTED);
+    expect((await runsOf(a, p1)).filter((r) => r.ticket.ref === ticketRef)).toEqual([]);
+  });
+});
 
 test.describe('Regression: the same comment twice starts one run', () => {
   test('the same comment delivered twice by webhook leaves exactly one run', async ({ request }) => {
