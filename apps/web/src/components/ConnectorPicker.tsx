@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { ProviderDto } from '@agentdesk/contracts';
 import { RadioCard } from '@/ds';
-import { CapabilityChips } from './CapabilityChips';
+import { CapabilityChips } from '@/components/CapabilityChips';
 import { ProviderMark } from '@/components/ProviderMark';
 import styles from './ConnectorPicker.module.css';
 

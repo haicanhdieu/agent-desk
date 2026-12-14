@@ -112,19 +112,19 @@ This is a blocker from the spec ("stories first"), not an ordering preference: n
   - `ConnectionList` with `ConnectionListProps`; `ProjectConnections({ pane?: ConnectPaneProps, children?, ...ConnectionListProps })`.
   - `SidePane` `title: ReactNode`.
 
-- [ ] **Step 1: Promote**
+- [x] **Step 1: Promote**
 
 Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote connector-page-redesign` in the worktree. Never copy or retype a next file.
 
-- [ ] **Step 2: Resolve conflicts**
+- [x] **Step 2: Resolve conflicts**
 
 On `CONFLICT=` lines, resolve the markers in those files only, then run `next-stories.mjs promote connector-page-redesign --finish`.
 
-- [ ] **Step 3: Run the stories and tests of the touched files**
+- [x] **Step 3: Run the stories and tests of the touched files**
 
 Run `pnpm --filter @agentdesk/web exec vitest run src/screens/stories.smoke.test.tsx -t "Connections"` and the same for `Components/ConnectPane`, `ConnectionList`, `ConnectorPicker`, `ConnectionRow`. Expected: PASS. The route, `DisconnectDialog`, `SidePicker` and `ConnectDialog.test.tsx` still point at removed files until Tasks 3 to 5; typecheck is not expected clean until then.
 
-- [ ] **Step 4: Commit** `feat(web): promote connector page redesign stories`
+- [x] **Step 4: Commit** `feat(web): promote connector page redesign stories`
 
 ---
 

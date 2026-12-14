@@ -3,7 +3,8 @@ import { IconButton } from '@/ds';
 import styles from './Composites.module.css';
 
 export interface SidePaneProps {
-  title: string;
+  /** A string, or the title with a mark beside it (the Connections pane names the plugin). */
+  title: ReactNode;
   width?: number;
   onClose(): void;
   children: ReactNode;

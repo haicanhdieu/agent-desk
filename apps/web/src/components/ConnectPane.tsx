@@ -11,7 +11,7 @@ import {
 } from '@/features/connections/connect.form';
 import { CopyValue } from '@/components/CopyValue';
 import { ProviderMark } from '@/components/ProviderMark';
-import { SidePane } from './SidePane';
+import { SidePane } from '@/components/SidePane';
 import { ConnectorPicker } from './ConnectorPicker';
 import styles from './ConnectPane.module.css';
 

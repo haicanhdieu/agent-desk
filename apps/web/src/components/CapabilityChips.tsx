@@ -1,5 +1,5 @@
 import { LabelChip } from '@/ds';
-import styles from './ProviderCard.module.css';
+import styles from './CapabilityChips.module.css';
 
 export interface CapabilityChipsProps {
   /** What the provider (or the connection) can do; a tool with neither shows no chips. */

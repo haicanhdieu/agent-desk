@@ -668,7 +668,12 @@ export const boardStories = {
   ProjectConnectionsConnectKeyMismatch: { title: connections, exportName: 'ProjectConnectionsConnectKeyMismatch' },
   ProjectConnectionsConnectMethod: { title: connections, exportName: 'ProjectConnectionsConnectMethod' },
   ProjectConnectionsConnectRedirecting: { title: connections, exportName: 'ProjectConnectionsConnectRedirecting' },
-  ProjectConnectionsConnecting: { title: connections, exportName: 'ProjectConnectionsConnecting' },
+  ProjectConnectionsAddPicker: { title: connections, exportName: 'ProjectConnectionsAddPicker' },
+  ProjectConnectionsAddPickerNone: { title: connections, exportName: 'ProjectConnectionsAddPickerNone' },
+  ProjectConnectionsEmptyReadOnly: { title: connections, exportName: 'ProjectConnectionsEmptyReadOnly' },
+  ProjectConnectionsLogos: { title: connections, exportName: 'ProjectConnectionsLogos' },
+  ProjectConnectionsPhonePane: { title: connections, exportName: 'ProjectConnectionsPhonePane' },
+  ProjectConnectionsReadOnly: { title: connections, exportName: 'ProjectConnectionsReadOnly' },
   ProjectConnectionsDisconnect: { title: connections, exportName: 'ProjectConnectionsDisconnect' },
   ProjectConnectionsDisconnectBoard: { title: connections, exportName: 'ProjectConnectionsDisconnectBoard' },
   ProjectConnectionsDisconnectNotUsed: { title: connections, exportName: 'ProjectConnectionsDisconnectNotUsed' },
@@ -961,6 +966,24 @@ export const screenStories = {
   'connections.ProjectConnectionsJiraWebhookError': {
     title: 'Screens/Connections',
     exportName: 'ProjectConnectionsJiraWebhookError',
+  },
+  'connections.ProjectConnectionsPhonePane': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsPhonePane',
+  },
+  'connections.ProjectConnectionsAddPicker': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsAddPicker',
+  },
+  'connections.ProjectConnectionsAddPickerNone': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsAddPickerNone',
+  },
+  'connections.ProjectConnectionsLogos': { title: 'Screens/Connections', exportName: 'ProjectConnectionsLogos' },
+  'connections.ProjectConnectionsReadOnly': { title: 'Screens/Connections', exportName: 'ProjectConnectionsReadOnly' },
+  'connections.ProjectConnectionsEmptyReadOnly': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsEmptyReadOnly',
   },
 } as const satisfies Record<string, BoardStory>;
 
