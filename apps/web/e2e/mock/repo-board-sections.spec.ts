@@ -881,6 +881,29 @@ test.describe('BR-52: picking and saving the board', () => {
   });
 });
 
+test.describe('#495: a board shows its name, not its id', () => {
+  test('#495: the Board summary and the Board picker show the board name when its path is an id', async ({ page }) => {
+    const connection = items.githubBoth;
+    const boardId = 'harbor-labs/invoicer-api';
+    await answerJson(page, [
+      {
+        path: `/api/projects/${INVOICER_API}/connections/${connection.id}/boards$`,
+        body: [boardOf(boardId, 'Sprint board'), boardOf('harbor-labs/other', 'Other board')],
+      },
+    ]);
+    await open(page, 'same-connection');
+
+    const sec = section(page, 'Board');
+    await expect(sec.getByText('Sprint board', { exact: true })).toBeVisible();
+    await expect(sec.getByText(boardId)).toHaveCount(0);
+
+    await sec.getByRole('button', { name: 'Change' }).click();
+    const list = sec.getByRole('radiogroup', { name: 'Board', exact: true });
+    await expect(list.getByRole('radio', { name: 'Sprint board' })).toBeVisible();
+    await expect(list.getByRole('radio', { name: 'Other board' })).toBeVisible();
+  });
+});
+
 test.describe('BR-53: changing the plugin empties the choice', () => {
   test('TC-53.1: another plugin clears the repository, swaps the list and turns Save repository off', async ({
     page,
