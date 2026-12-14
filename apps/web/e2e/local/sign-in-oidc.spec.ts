@@ -6,12 +6,10 @@ import { API, asPlatformAdmin, createOrg, inviteAndSignIn, inviteViaApi, ok } fr
 
 /*
  * Local end-to-end for signing in through an OIDC identity provider (ADR-0103: BR-25, BR-26, BR-39,
- * BR-40). The stack configures the built-in fake issuer as the operator's provider, "Dev SSO" (the commented
- * AUTH_OIDC_PROVIDERS line of .env.example). Its page asks for an email and has an "Email not verified" box that makes
- * the id token carry email_verified=false. BR-40's zero and several providers are in the mock spec.
- * Stack needs: the "Dev SSO" entry (more entries are fine: the Profile e2e needs two, and every case here
- * matches its button by the exact name "Dev SSO") and the GitHub keys of .env.example, all six or none (TC-40.1 expects
- * the GitHub link; placeholder values do, nothing calls GitHub).
+ * BR-40, and BR-17's failure messages). The stack seeds the built-in fake issuer as a login method, "Dev SSO" (and
+ * "Second Dev IdP"), when dev login is on. Its page asks for an email and has an "Email not verified" box that makes
+ * the id token carry email_verified=false. BR-40's zero and several methods are in the mock spec. TC-17.3 (an
+ * answer with no email) is not run: the fake issuer's form cannot leave the email out.
  */
 
 test.describe.configure({ timeout: 180_000 });
@@ -78,24 +76,22 @@ async function signInWithDevSso(page: Page, email: string, opts: { unverified?: 
 const accessStatus = async (page: Page): Promise<number> => (await page.request.get('/api/me/access')).status();
 
 test.describe('BR-40: Sign-in page methods', () => {
-  test('TC-40.1: with one fake issuer configured the page shows "Sign in with GitHub" and "Sign in with Dev SSO" and no other method', async ({
+  test('TC-40.1: the page shows one "Sign in with" button for each enabled method the stack seeds, "Dev SSO" among them, and no other', async ({
     browser,
   }) => {
     const page = await newPage(browser);
-    // The methods the stack configures: no method is on the page that the stack does not configure.
+    // The methods the stack offers: no method is on the page that the API does not offer.
     const methods = SignInMethodsDto.parse(
       await ok(await page.request.get('/api/auth-methods'), 200, 'sign-in methods'),
     );
     expect(
-      methods.oidc.map((m) => m.name),
-      'the stack configures the fake issuer',
+      methods.methods.map((m) => m.name),
+      'the stack seeds the fake issuer as a login method',
     ).toContain(DEV_SSO);
     await page.goto('/sign-in');
-    await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
     await expect(page.getByRole('button', { name: `Sign in with ${DEV_SSO}`, exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: /^Sign in with / })).toHaveCount(1);
-    await expect(page.getByRole('button', { name: /^Sign in with / })).toHaveCount(methods.oidc.length);
-    for (const m of methods.oidc) {
+    await expect(page.getByRole('button', { name: /^Sign in with / })).toHaveCount(methods.methods.length);
+    for (const m of methods.methods) {
       await expect(page.getByRole('button', { name: `Sign in with ${m.name}`, exact: true })).toBeVisible();
     }
   });
@@ -125,7 +121,7 @@ test.describe('BR-25: OIDC sign-in with invitation', () => {
 });
 
 test.describe('BR-26: Email match is not merged', () => {
-  test('TC-26.1: the issuer authenticating an email an existing user has is refused: banner, no session, no second user', async ({
+  test('TC-26.1 and TC-17.4: the issuer authenticating an email an existing user has is refused: banner, no session, no second user', async ({
     browser,
   }) => {
     // Given: a user exists with email E through the first method (a dev login).
@@ -148,7 +144,7 @@ test.describe('BR-26: Email match is not merged', () => {
 });
 
 test.describe('BR-39: Unverified OIDC email refused', () => {
-  test('TC-39.1: an email_verified=false answer shows a "Sign-in failed" banner with a request id, no session and no account', async ({
+  test('TC-39.1 and TC-17.2: an email_verified=false answer shows a "Sign-in failed" banner with a request id, no session and no account', async ({
     browser,
   }) => {
     const email = freshEmail();
@@ -159,6 +155,19 @@ test.describe('BR-39: Unverified OIDC email refused', () => {
 
     await expect(page.getByText('Sign-in failed', { exact: true })).toBeVisible();
     await expect(page.getByText(/^Request ID: \S+/)).toBeVisible();
+    expect(await accessStatus(page), 'not signed in').toBe(401);
+    expect(await usersWithEmail(email), 'no account exists').toBe(0);
+  });
+
+  test('TC-17.1: an issuer account with no invitation is refused with "No invitation found for your email"', async ({
+    browser,
+  }) => {
+    const email = freshEmail();
+    const page = await newPage(browser);
+
+    await signInWithDevSso(page, email);
+
+    await expect(page.getByText('No invitation found for your email')).toBeVisible();
     expect(await accessStatus(page), 'not signed in').toBe(401);
     expect(await usersWithEmail(email), 'no account exists').toBe(0);
   });

@@ -4,12 +4,14 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   Inject,
   NotFoundException,
   Post,
   Query,
   Res,
+  UnauthorizedException,
 } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
@@ -67,6 +69,7 @@ export class FakeOidcController {
   private readonly enabled: boolean;
   private readonly keys: FakeOidcKeys | undefined;
   private readonly codes = new Map<string, PendingCode>();
+  private readonly accessTokens = new Map<string, { claims: Record<string, unknown>; expiresAt: number }>();
 
   constructor(@Inject(CONFIG) private readonly config: Config) {
     this.enabled = config.AUTH_DEV_LOGIN && config.NODE_ENV !== 'production';
@@ -92,6 +95,7 @@ export class FakeOidcController {
       issuer,
       authorization_endpoint: `${issuer}/authorize`,
       token_endpoint: `${issuer}/token`,
+      userinfo_endpoint: `${issuer}/userinfo`,
       jwks_uri: `${issuer}/jwks`,
       response_types_supported: ['code'],
       subject_types_supported: ['public'],
@@ -174,10 +178,11 @@ export class FakeOidcController {
     }
     const now = Math.floor(Date.now() / 1000);
     const local = pending.email.split('@')[0] ?? pending.email;
+    const sub = createHash('sha256').update(pending.email).digest('hex').slice(0, 32);
     const idToken = keys.sign({
       iss: this.issuer(),
       aud: pending.clientId,
-      sub: createHash('sha256').update(pending.email).digest('hex').slice(0, 32),
+      sub,
       iat: now,
       exp: now + TOKEN_TTL_SECONDS,
       email: pending.email,
@@ -186,11 +191,28 @@ export class FakeOidcController {
       preferred_username: local,
       ...(pending.nonce === undefined ? {} : { nonce: pending.nonce }),
     });
+    const accessToken = randomBytes(16).toString('base64url');
+    const nowMs = Date.now();
+    for (const [value, entry] of this.accessTokens) if (entry.expiresAt < nowMs) this.accessTokens.delete(value);
+    this.accessTokens.set(accessToken, {
+      claims: { sub, email: pending.email, email_verified: pending.verified, name: local },
+      expiresAt: nowMs + TOKEN_TTL_SECONDS * 1000,
+    });
     return {
-      access_token: randomBytes(16).toString('base64url'),
+      access_token: accessToken,
       token_type: 'Bearer',
       expires_in: TOKEN_TTL_SECONDS,
       id_token: idToken,
     };
+  }
+
+  /** The bearer token's person, as the id_token names them (sub, email, email_verified, name). */
+  @Get('userinfo')
+  userinfo(@Headers('authorization') authorization: string | undefined): Record<string, unknown> {
+    this.signingKeys();
+    const match = /^Bearer (.+)$/i.exec(authorization ?? '');
+    const entry = match?.[1] === undefined ? undefined : this.accessTokens.get(match[1]);
+    if (entry === undefined || entry.expiresAt < Date.now()) throw new UnauthorizedException();
+    return entry.claims;
   }
 }

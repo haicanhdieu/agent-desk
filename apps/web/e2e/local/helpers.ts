@@ -29,6 +29,8 @@ import {
   CreateOrgResponse,
   ConnectStartResponse,
   InvitationDto,
+  LoginMethodDto,
+  type CreateLoginMethodRequest,
   PlatformAdminDto,
   PlatformAuditEntryDto,
   PlatformMemberDto,
@@ -593,6 +595,60 @@ function wizardProjectId(page: Page): string {
   const projectId = /[?&]project=([0-9a-f-]+)/.exec(page.url())?.[1];
   expect(projectId, page.url()).toBeTruthy();
   return projectId ?? '';
+}
+
+/** Adds a login method through the platform route as `request` (a platform admin) and returns its id. */
+export async function addLoginMethod(request: APIRequestContext, input: CreateLoginMethodRequest): Promise<string> {
+  const created = LoginMethodDto.parse(
+    await ok(await request.post('/api/platform/login-methods', { data: input }), 201, `add login method ${input.slug}`),
+  );
+  return created.id;
+}
+
+/** Removes a login method; one that is already gone (404) is fine, so a spec's cleanup can run twice. */
+export async function removeLoginMethod(request: APIRequestContext, id: string): Promise<void> {
+  const res = await request.delete(`/api/platform/login-methods/${id}`);
+  expect([204, 404], `remove login method ${id}: ${await res.text()}`).toContain(res.status());
+}
+
+/** The first-run setup call: public, guarded by the `x-setup-code` header only. */
+export async function postLoginSetup(
+  request: APIRequestContext,
+  code: string,
+  body?: CreateLoginMethodRequest,
+): Promise<APIResponse> {
+  return request.post('/api/login-setup/login-methods', {
+    headers: { 'x-setup-code': code },
+    data: body ?? {
+      pluginId: 'oidc',
+      slug: 'oidc-e2e-setup',
+      name: 'E2E setup',
+      config: { issuer: 'http://localhost:3000/dev/oidc', clientId: 'dev-client' },
+      secrets: { clientSecret: 'dev' },
+    },
+  });
+}
+
+/** Every login method the platform admin sees, across pages. */
+export async function listLoginMethods(request: APIRequestContext): Promise<LoginMethodDto[]> {
+  const items: LoginMethodDto[] = [];
+  for (let page = 1; ; page++) {
+    const body = pageOf(LoginMethodDto).parse(
+      await ok(await request.get(`/api/platform/login-methods?pageSize=100&page=${page}`), 200, 'list login methods'),
+    );
+    items.push(...body.items);
+    if (body.items.length === 0 || items.length >= body.total) return items;
+  }
+}
+
+/** The fake issuer's address as the seeded dev methods use it (the stack's own origin plus `/dev/oidc`). */
+export async function devIssuer(request: APIRequestContext): Promise<string> {
+  const seeded = (await listLoginMethods(request)).find((m) => m.slug === 'oidc-dev');
+  const issuer = seeded?.config['issuer'];
+  expect(typeof issuer, 'the stack seeds the dev login method "oidc-dev" (docs/runbooks/platform-setup.md)').toBe(
+    'string',
+  );
+  return String(issuer);
 }
 
 /** A fake sign-in file for Codex: a JSON object, so the credential route accepts it. */

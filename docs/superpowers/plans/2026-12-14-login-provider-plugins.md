@@ -702,9 +702,9 @@ graph LR
 - Covers (stack up, fake issuer): BR-2 (TC-2.2 to 2.4), BR-8 (TC-8.1, 8.2), BR-10 (TC-10.1 to 10.3), BR-11 (TC-11.1, 11.2), BR-12 (TC-12.1 to 12.4), BR-16 (TC-16.1, 16.2), BR-17 (TC-17.1 to 17.4 via `sign-in-oidc.spec.ts` and `onboarding-signin.spec.ts`), BR-19 (TC-19.1, 19.2), BR-23 (TC-23.1, 23.2), BR-24 (TC-24.1, 24.2), BR-28 (TC-28.1 to 28.3 in `login-first-run.spec.ts`). Role-based case: an org owner cannot open `/platform/login-methods` (TC-2.2). The open path of first-run setup is not run locally (the stack is seeded with enabled methods); it is proved by Task 14 and Task 18.
 - Dev login: the stack is seeded with dev login on, while BR-12 needs it off (spec Q2 unanswered). TC-12.1 to 12.3 run in a describe that starts with dev login off only if the stack offers that switch; otherwise they are listed in the PR as written but not run, never ticked as passed (see OPEN).
 
-- [ ] **Step 1:** Write the helpers and specs, one `test()` per TC.
-- [ ] **Step 2:** With the stack up (`devbox run dev`), run `pnpm --filter @agentdesk/web exec playwright test --config e2e/local e2e/local/platform-login-methods.spec.ts -g "TC-8.1"` and every other TC by `-g` (command form per `docs/runbooks/tests-and-e2e.md` section 3a). Expected: PASS.
-- [ ] **Step 3:** `devbox run fix`, commit `test(web): local e2e for login methods and sign-in`.
+- [x] **Step 1:** Write the helpers and specs, one `test()` per TC.
+- [x] **Step 2:** With the stack up (`devbox run dev`), run `pnpm --filter @agentdesk/web exec playwright test --config e2e/local e2e/local/platform-login-methods.spec.ts -g "TC-8.1"` and every other TC by `-g` (command form per `docs/runbooks/tests-and-e2e.md` section 3a). Expected: PASS.
+- [x] **Step 3:** `devbox run fix`, commit `test(web): local e2e for login methods and sign-in`.
 
 ---
 
