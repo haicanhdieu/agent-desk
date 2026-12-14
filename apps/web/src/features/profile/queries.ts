@@ -1,5 +1,4 @@
-import { SignInMethodsDto } from '@agentdesk/contracts';
-import { apiErrorFromResponse } from '@agentdesk/contracts/client';
+import type { SignInMethodsDto } from '@agentdesk/contracts';
 import { queryOptions } from '@tanstack/react-query';
 import { z } from 'zod';
 import type { SignInMethodView } from '@/components/SignInMethodRow';
@@ -7,21 +6,7 @@ import { authCall, authClient } from '../auth/client';
 
 // Profile belongs to the person, not to an org: every key starts with `['session']` (frontend.md §3).
 
-export const signInMethodsKey = ['session', 'signInMethods'] as const;
 export const authAccountsKey = ['session', 'authAccounts'] as const;
-
-/**
- * The methods the deployment offers (GitHub and the configured OIDC providers). The route is public and sits outside the
- * route table (allow-listed like `/auth`), so it is read here and parsed with the contracts schema.
- */
-export const offeredSignInMethodsQuery = queryOptions({
-  queryKey: signInMethodsKey,
-  queryFn: async (): Promise<SignInMethodsDto> => {
-    const res = await fetch('/api/auth-methods', { headers: { accept: 'application/json' } });
-    if (!res.ok) throw await apiErrorFromResponse(res);
-    return SignInMethodsDto.parse(await res.json());
-  },
-});
 
 const AuthAccounts = z.array(z.object({ providerId: z.string() }));
 
@@ -32,15 +17,11 @@ export const authAccountsQuery = queryOptions({
     AuthAccounts.parse(await authCall(() => authClient.listAccounts())).map((a) => a.providerId),
 });
 
-/** One row per method the deployment offers: added when the person signs in with it; the only added one is `last`. */
+/** One row per enabled login method: added when the person signs in with it; the only added one is `last`. */
 export function toSignInMethodViews(offered: SignInMethodsDto, added: readonly string[]): SignInMethodView[] {
-  const methods = [
-    ...(offered.github ? [{ id: 'github', name: 'GitHub' }] : []),
-    ...offered.oidc.map((m) => ({ id: m.id, name: m.name })),
-  ];
-  return methods.map((m) => {
+  return offered.methods.map((m) => {
     const isAdded = added.includes(m.id);
     // Counted over everything the person signs in with, even a method no longer offered: it still is a way in.
-    return { ...m, added: isAdded, ...(isAdded && added.length === 1 && { last: true }) };
+    return { id: m.id, name: m.name, added: isAdded, ...(isAdded && added.length === 1 && { last: true }) };
   });
 }

@@ -6,7 +6,8 @@ import { toastFromError } from '@/app/boundaries';
 import { useToast } from '@/ds';
 import { orgsQuery, sessionQuery } from '@/features/auth/session';
 import { useAddSignInMethod, useRemoveSignInMethod } from '@/features/profile/mutations';
-import { authAccountsQuery, offeredSignInMethodsQuery, toSignInMethodViews } from '@/features/profile/queries';
+import { offeredSignInMethodsQuery } from '@/features/auth/signInMethods';
+import { authAccountsQuery, toSignInMethodViews } from '@/features/profile/queries';
 import { Profile, type ProfileBanner } from '@/screens/Profile';
 
 // The person's own page, outside `/o/$org` like `/invitations`: the ways to sign in. Session-scoped data only. A refused
@@ -72,7 +73,7 @@ function ProfilePage() {
       addingMethodId={addMethod.isPending ? addMethod.variables.id : undefined}
       onAddMethod={(m) => {
         setNotice(null);
-        addMethod.mutate({ id: m.id, kind: m.id === 'github' ? 'github' : 'oidc' }, { onError: toastError });
+        addMethod.mutate({ id: m.id }, { onError: toastError });
       }}
       onRemoveMethod={(m) => {
         setNotice(null);

@@ -1,12 +1,24 @@
-import { NO_INVITATION_CODE } from '@agentdesk/contracts';
+import { NO_INVITATION_CODE, type CreateLoginMethodRequest, type LoginPluginDto } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
+import { useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, redirect as redirectTo } from '@tanstack/react-router';
 import { useState } from 'react';
 import { z } from 'zod';
-import { authClient } from '@/features/auth/client';
+import { FirstRunSetup, type FirstRunView } from '@/components/FirstRunSetup';
+import type { LoginMethodSubmit } from '@/components/LoginMethodDialog';
 import { safeRedirect } from '@/features/auth/redirect';
 import { sessionQuery } from '@/features/auth/session';
-import { EMAIL_ALREADY_USED, isEmailUsedCode, signInWithOidc, useSignInMethods } from '@/features/auth/signInMethods';
+import {
+  EMAIL_ALREADY_USED,
+  authMethodsKey,
+  isEmailUsedCode,
+  loginSetupPluginsKey,
+  signInWithMethod,
+  useCreateFirstLoginMethod,
+  useLoginSetupPlugins,
+  useSignInMethods,
+} from '@/features/auth/signInMethods';
+import type { LoginPluginView, SignInOffer } from '@/mocks/dto/loginMethods';
 import { SignIn, SignInNoInvitationError } from '@/screens';
 import { SignInEmailUsedError, SignInFailedError } from '@/screens/SignIn';
 
@@ -53,49 +65,173 @@ export const Route = createFileRoute('/sign-in')({
 function SignInPage() {
   const { redirect, error, requestId } = Route.useSearch();
   const href = Route.fullPath + (redirect === undefined ? '' : `?redirect=${encodeURIComponent(redirect)}`);
-  const [failed, setFailed] = useState(false);
-  // better-auth answers with the GitHub authorize URL and its redirect plugin moves the page there. A failure comes
-  // back as `error` (or a thrown network error): shown, so the click is never silently lost. A refusal after the
-  // GitHub round trip comes back to this page as `?error=…` (`errorCallbackURL`), keeping `redirect`.
-  const signIn = () => {
-    setFailed(false);
-    authClient.signIn
-      .social({ provider: 'github', callbackURL: redirect ?? '/', errorCallbackURL: href })
-      .then((res) => setFailed(Boolean(res.error)))
-      .catch(() => setFailed(true));
-  };
   const methods = useSignInMethods();
   const [pending, setPending] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ requestId?: string | undefined } | null>(null);
-  // An OIDC provider: the same round trip as GitHub; its refusals come back as `?error=…` too.
-  const signInWith = (providerId: string) => {
+  // Every method starts the same round trip (better-auth answers with the authorize URL and the page moves there). A
+  // failure comes back as a thrown error, shown so the click is never silently lost; a refusal after the provider round
+  // trip comes back to this page as `?error=…` (`errorCallbackURL`), keeping `redirect`.
+  const signInWith = (slug: string) => {
     setFailure(null);
-    setPending(providerId);
-    signInWithOidc(providerId, redirect ?? '/', href).catch((cause: unknown) => {
+    setPending(slug);
+    signInWithMethod(slug, redirect ?? '/', href).catch((cause: unknown) => {
       setPending(null);
       setFailure({ requestId: cause instanceof ApiError ? cause.requestId : undefined });
     });
   };
+  const setupRequired = methods.data?.setupRequired === true;
+  const firstRun = useFirstRun(signInWith, setupRequired);
   const shown =
     failure !== null ? (
       <SignInFailedError requestId={failure.requestId} />
     ) : error === 'other' && requestId !== undefined ? (
       <SignInFailedError requestId={requestId} />
-    ) : failed || error === 'other' ? (
+    ) : error === 'other' ? (
       'Sign-in failed'
     ) : error === NO_INVITATION_CODE ? (
       <SignInNoInvitationError />
     ) : error === EMAIL_ALREADY_USED ? (
       <SignInEmailUsedError />
+    ) : firstRun.notice !== undefined ? (
+      firstRun.notice
+    ) : firstRun.closedBanner ? (
+      <FirstRunSetup view={{ kind: 'closed' }} />
     ) : undefined;
   return (
     <SignIn
-      signInHref={href}
-      onSignIn={signIn}
-      {...(methods ? { methods } : {})}
+      methods={
+        methods.isError
+          ? { kind: 'error', onRetry: () => void methods.refetch() }
+          : methods.data
+            ? { kind: 'ready', offers: methods.data }
+            : { kind: 'loading' }
+      }
       onSignInWith={signInWith}
       pending={pending}
       error={shown}
+      setup={firstRun.view}
     />
   );
+}
+
+/** The plugin manifest as the form draws it. */
+function toPluginView(p: LoginPluginDto): LoginPluginView {
+  return {
+    id: p.id,
+    displayName: p.displayName,
+    logo: p.logo,
+    fields: p.fields,
+    guidance: {
+      steps: p.guidance.steps,
+      docsUrl: p.guidance.docsUrl,
+      docsLabel: p.guidance.links?.[0]?.label ?? 'Documentation',
+    },
+  };
+}
+
+/** What the form sent, in the contract's shape: secret fields go to `secrets`, the rest to `config`. */
+function toCreateRequest(value: LoginMethodSubmit, plugin: LoginPluginDto | undefined): CreateLoginMethodRequest {
+  const secretKeys = new Set(
+    (plugin?.fields ?? []).filter((f) => f.type === 'secret' || f.type === 'secret-file').map((f) => f.key),
+  );
+  const config: Record<string, string> = {};
+  const secrets: Record<string, string> = {};
+  for (const [key, v] of Object.entries(value.fields)) (secretKeys.has(key) ? secrets : config)[key] = v;
+  return { pluginId: value.pluginId, slug: value.slug, name: value.name, config, secrets };
+}
+
+/** `/config/clientId` and `/name` name the form field by their last segment. */
+function fieldErrorsOf(error: ApiError): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const e of error.errors ?? []) {
+    const key = e.pointer.split('/').filter(Boolean).at(-1);
+    if (key !== undefined && out[key] === undefined) out[key] = e.detail;
+  }
+  return out;
+}
+
+/**
+ * The first-run setup panel: code, plugin picker and fields, closed, done. The code lives in this hook's state only (never
+ * in a URL, storage or the query cache) and is dropped on a failure of any step except field errors.
+ */
+function useFirstRun(signInWith: (slug: string) => void, setupRequired: boolean) {
+  const queryClient = useQueryClient();
+  const [code, setCode] = useState<string | null>(null);
+  const [wrong, setWrong] = useState(false);
+  const [closed, setClosed] = useState(false);
+  const [created, setCreated] = useState<SignInOffer | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [stepFailed, setStepFailed] = useState(false);
+  const create = useCreateFirstLoginMethod(code);
+
+  // The code is forgotten, with everything created with it.
+  const drop = () => {
+    setCode(null);
+    setFieldErrors({});
+    create.reset();
+  };
+  const refused = (status: number) => {
+    drop();
+    if (status === 403) setWrong(true);
+    else if (status === 404) {
+      // A method exists now (or another operator won): the page reads the methods again.
+      setClosed(true);
+      void queryClient.invalidateQueries({ queryKey: authMethodsKey });
+    } else setStepFailed(true);
+  };
+  // The plugin read tells a wrong code or a closed setup at once; the code is dropped there.
+  const plugins = useLoginSetupPlugins(code, refused);
+
+  const submitCode = (next: string) => {
+    setWrong(false);
+    setStepFailed(false);
+    // A refused read left its error under the same key: start from none.
+    queryClient.removeQueries({ queryKey: loginSetupPluginsKey });
+    setCode(next);
+  };
+  const submitForm = (value: LoginMethodSubmit) => {
+    const plugin = plugins.data?.find((p) => p.id === value.pluginId);
+    setFieldErrors({});
+    create.mutate(toCreateRequest(value, plugin), {
+      onSuccess: (row) => {
+        setCreated({ id: row.slug, name: row.name, pluginId: row.pluginId, logo: row.pluginId });
+        drop();
+        queryClient.removeQueries({ queryKey: loginSetupPluginsKey });
+      },
+      onError: (e) => {
+        if (e.errors !== undefined && e.errors.length > 0) setFieldErrors(fieldErrorsOf(e));
+        else refused(e.status === 403 || e.status === 404 ? e.status : 0);
+      },
+    });
+  };
+
+  let view: FirstRunView;
+  if (closed) view = { kind: 'closed' };
+  else if (created !== null) view = { kind: 'done', method: created, onSignIn: signInWith };
+  else if (code === null || plugins.isPending) {
+    view = { kind: 'code', checking: code !== null, wrong, onSubmit: submitCode };
+  } else {
+    view = {
+      kind: 'form',
+      form: {
+        plugins: plugins.isError
+          ? {
+              kind: 'error',
+              onRetry: () => void plugins.refetch(),
+              ...(plugins.error.requestId !== undefined && { requestId: plugins.error.requestId }),
+            }
+          : { kind: 'ready', plugins: (plugins.data ?? []).map(toPluginView) },
+        saving: create.isPending,
+        fieldErrors,
+        formError: null,
+        onSubmit: submitForm,
+      },
+    };
+  }
+  return {
+    view,
+    // After the first method exists the page offers its buttons; the notice says why the panel went.
+    closedBanner: closed && !setupRequired,
+    notice: stepFailed ? 'Setup failed. Enter the setup code again.' : undefined,
+  };
 }

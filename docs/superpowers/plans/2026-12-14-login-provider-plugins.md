@@ -612,11 +612,11 @@ graph LR
 - Consumes: promoted `SignIn`, `FirstRunSetup`, `LoginMethodDialog` (Task 1); `SignInMethodsDto` (Task 3); MSW scenarios (Task 15).
 - Produces in `signInMethods.ts`: `offeredSignInMethodsQuery` (`GET /api/auth-methods`, new shape; Task 17 invalidates it), `useLoginSetupPlugins(code)` and `useCreateFirstLoginMethod()` calling the setup routes with header `x-setup-code`. The setup code lives only in component state, is excluded from the TanStack Query key and cache, never in URL or localStorage, and is cleared on failure of any step other than field errors. The sign-in route renders generic buttons from `methods` with no provider special case, the loading, error-with-retry, none-enabled and `setupRequired` panel states, and keeps the existing three error banners. Profile reads the same generic list (display only).
 
-- [ ] **Step 1:** Write failing `sign-in.route.test.tsx` with MSW: `it('shows one button per enabled method')`, `it('shows the none-enabled banner without a setup entry')`, `it('shows skeletons while loading and a retry on error')`, `it('first-run: wrong code shows That setup code is not right.')`, `it('first-run: closed 404 shows Setup is closed. and refetches methods')`, `it('the setup code never appears in the query cache key, the url or localStorage')`, `it('a failed step other than a field error clears the code')`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run src/app/routes/sign-in.route.test.tsx -t "one button"`. Expected: FAIL.
-- [ ] **Step 3:** Implement the hooks and route wiring; `provider-agnostic.test.ts` must stay green.
-- [ ] **Step 4:** Rerun the cases and `pnpm --filter @agentdesk/web exec vitest run src/provider-agnostic.test.ts -t "provider"`. Expected: PASS; typecheck.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(web): sign in from the enabled login methods with a first-run panel`.
+- [x] **Step 1:** Write failing `sign-in.route.test.tsx` with MSW: `it('shows one button per enabled method')`, `it('shows the none-enabled banner without a setup entry')`, `it('shows skeletons while loading and a retry on error')`, `it('first-run: wrong code shows That setup code is not right.')`, `it('first-run: closed 404 shows Setup is closed. and refetches methods')`, `it('the setup code never appears in the query cache key, the url or localStorage')`, `it('a failed step other than a field error clears the code')`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run src/app/routes/sign-in.route.test.tsx -t "one button"`. Expected: FAIL.
+- [x] **Step 3:** Implement the hooks and route wiring; `provider-agnostic.test.ts` must stay green.
+- [x] **Step 4:** Rerun the cases and `pnpm --filter @agentdesk/web exec vitest run src/provider-agnostic.test.ts -t "provider"`. Expected: PASS; typecheck.
+- [x] **Step 5:** `devbox run fix`, commit `feat(web): sign in from the enabled login methods with a first-run panel`.
 
 ---
 
