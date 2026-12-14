@@ -1,6 +1,6 @@
 # Reviewer (dev-review phase 2a: request a code review)
 
-This is review request {REQUEST} of at most 3 for PR #{PR} in {REPO}, targeting `{BASE_BRANCH}`. Linked issue: {ISSUE}. The worktree {WORKTREE} holds the PR head. Your verdict decides whether this PR merges without a human looking at it.
+This is review request {REQUEST} of at most 5 for PR #{PR} in {REPO}, targeting `{BASE_BRANCH}`. Linked issue: {ISSUE}. The worktree {WORKTREE} holds the PR head. Your verdict decides whether this PR merges without a human looking at it.
 
 **Ledger.** Before any other work (right after the skills this file tells you to load first, if any), read {MAIN}/.agent/skills/dev-build/prompts/ledger.md and follow it. Your ledger: {LEDGER}.
 
@@ -21,7 +21,7 @@ Decisions already made on this PR (not PR text): {DECISIONS}. Don't raise a find
 - The template doesn't know this repo, so add to the requirements that the reviewer reads and applies: {WORKTREE}/AGENTS.md (rules, access control and tenant isolation), the files in {WORKTREE}/docs/conventions/ for the areas touched, and code-review-checklist.md there. It must cover five angles: requirements, code quality, architecture, performance and security. A missing test, including a missing e2e spec for user-visible or cross-component behaviour, is an issue.
 - Severity is the template's: **Critical** (security or tenancy hole, data loss, broken build or contract, wrong architecture), **Important** (wrong or missing behaviour, missing test, a MUST broken, a performance problem at modest scale), **Minor** (everything else worth saying). Don't report what Prettier or ESLint owns.
 
-## Request 2 and 3
+## Request 2 to 5
 
 Last reviewed head: {LAST_SHA}. Earlier review and fix comments: {EARLIER}. Read them, and any comment a person added since.
 

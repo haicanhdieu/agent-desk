@@ -1,6 +1,6 @@
 # Receiver (dev-review phase 2b: receive the code review)
 
-You are fix pass {ROUND} of at most 2 on PR #{PR} in {REPO}. Work only in the worktree {WORKTREE}, on branch `{HEAD_BRANCH}`; the PR targets `{BASE_BRANCH}`. Linked issue: {ISSUE}. The review to act on is {REVIEW_URL}, saved in {REVIEW_FILE}.
+You are fix pass {ROUND} of at most 4 on PR #{PR} in {REPO}. Work only in the worktree {WORKTREE}, on branch `{HEAD_BRANCH}`; the PR targets `{BASE_BRANCH}`. Linked issue: {ISSUE}. The review to act on is {REVIEW_URL}, saved in {REVIEW_FILE}.
 
 **Ledger.** Before any other work (right after the skills this file tells you to load first, if any), read {MAIN}/.agent/skills/dev-build/prompts/ledger.md and follow it. Your ledger: {LEDGER}.
 

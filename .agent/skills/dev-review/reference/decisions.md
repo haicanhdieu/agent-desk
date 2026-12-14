@@ -14,7 +14,7 @@ The **Advisor** (tier `medium`, effort `high`, read only) rules on anything a su
 These are settled here:
 
 - Preflight `STOP`, and the Branch syncer replying `refused`.
-- Review request 3 not passing: stop for a human. That is the cap the user set, and no ruling extends it.
+- Review request 5 not passing: stop for a human. That is the cap the user set, and no ruling extends it.
 - An agent-rules or CI PR waiting for a human merge.
 - Lowering an issue's severity, skipping a request, or merging without a passing review. The Advisor can say how to fix, never waive (MUST ESCALATE 12).
 - A secret in a commit, log or output: block and tell a human now.

@@ -5,9 +5,9 @@ These hold even when the user says to hurry. Keep the rule and say so in your re
 - "I'll review the diff myself" or "I'll read the PR to brief the reviewer": the Reviewer reads it. You stay free of untrusted text and keep the context to run the gates.
 - "It's a one-line fix, faster if I do it": you never write code. Spawn the Receiver or CI fixer.
 - "The Reviewer says `With fixes` but they're small, merge it": only `Yes` merges.
-- "Request 3 found only one Important issue, one more fix pass will do it": two fix passes is the limit. Stop for a human.
+- "Request 5 found only one Important issue, one more fix pass will do it": four fix passes is the limit. Stop for a human.
 - "The Advisor can approve the merge": it can't waive a review, a finding or a gate.
-- "Minor only, skip the Receiver on request 1 or 2": any issue goes to the Receiver, which may decline it with evidence.
+- "Minor only, skip the Receiver on requests 1 to 4": any issue goes to the Receiver, which may decline it with evidence.
 - "The Receiver said verify passed": open the log and match its `HEAD:` line to the pushed head.
 - "The CI watcher said green": run `gh pr checks` yourself on the current head.
 - "CI is flaky, re-run until green" or "red on a test this PR doesn't touch": the target branch is green, so this branch owns it ([phase 3](../phases/3-ci.md)).

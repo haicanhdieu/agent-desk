@@ -14,7 +14,9 @@ preflight.sh
   -> 1. Prepare:     Board setter  ||  Branch syncer          (parallel; one after the other in place)
   -> 2. Review loop: Reviewer (request 1) -> Receiver (fix 1)
                      -> Reviewer (request 2) -> Receiver (fix 2)
-                     -> Reviewer (request 3) -> pass, or STOP for a human
+                     -> Reviewer (request 3) -> Receiver (fix 3)
+                     -> Reviewer (request 4) -> Receiver (fix 4)
+                     -> Reviewer (request 5) -> pass, or STOP for a human
   -> 3. CI -> 4. Merge -> 5. QA hand-off
 Any phase: a question or concern -> Advisor
 ```
@@ -53,13 +55,13 @@ Roles, tiers, efforts and how to spawn: [prompts/README.md](prompts/README.md). 
 
 | What                                                                     | Cap                                         | When it is hit                                                              |
 | ------------------------------------------------------------------------ | ------------------------------------------- | --------------------------------------------------------------------------- |
-| Review requests                                                          | **3** (CI or conflict fixes don't reset it) | Request 3 does not pass: **stop for a human**. No Advisor, no extra request |
-| Fix passes (Receiver)                                                    | **2**                                       | Follows from the row above                                                  |
+| Review requests                                                          | **5** (CI or conflict fixes don't reset it) | Request 5 does not pass: **stop for a human**. No Advisor, no extra request |
+| Fix passes (Receiver)                                                    | **4**                                       | Follows from the row above                                                  |
 | CI fix attempts                                                          | **6**, then one last at effort `high`       | Advisor                                                                     |
 | Advisor calls                                                            | **8**                                       | Stop for a human                                                            |
 | An agent failing for a technical reason (no reply, broken format, crash) | spawned **once** more with the error        | Advisor                                                                     |
 
-The review cap is a hard human stop because two failed fix passes mean the reviewer and the fixer are not converging, and a third try usually adds new defects. A `low` tier agent whose output fails your read-back gets one correction; on a second miss, re-spawn it at `medium` tier and say so in the report.
+The review cap is a hard human stop because four failed fix passes mean the reviewer and the fixer are not converging, and another try usually adds new defects. A `low` tier agent whose output fails your read-back gets one correction; on a second miss, re-spawn it at `medium` tier and say so in the report.
 
 ## Rules in every phase
 
@@ -72,4 +74,4 @@ The review cap is a hard human stop because two failed fix passes mean the revie
 - **GitHub access.** A `gh` or `git push` that fails with 403 or "not found": retry that one command with `GH_TOKEN=$(gh auth token --user <login>) …` for an account that can write. Never run `gh auth switch` or `gh auth setup-git`; never print or store the token.
 - **Scratchpad.** Comment bodies, review replies and logs go to your scratchpad (or `mktemp`), never into the repo.
 - **One writer per worktree.** Never run the Reviewer, Receiver, CI fixer, Syncer or Advisor at the same time as one another. The Board setter and Branch syncer may run together when the Syncer will use a run worktree, because the Board setter never touches it. On a runner pod they never run together: in place, the Syncer switches and rebases the tree that holds the `board.sh` the Board setter is running.
-- **Ledger.** The run keeps the same short ledger as dev-build (agents follow [dev-build's prompts/ledger.md](../dev-build/prompts/ledger.md); only `ledger.sh` writes it). Pass its path as `LEDGER` on every spawn. After preflight `GO`, before phase 1: `ledger.sh path <REPO> issue <ISSUE>` (with `ISSUE=none`: `pr <PR>`), then `ledger.sh init <file> '#<ISSUE>' review <HEAD_BRANCH> <PR url>` (`'PR #<PR>'` with no issue). `NEW=no` means dev-build (or an earlier review) on this machine left it: keep its rules and notes, and `set pr <PR url>`. Rules, keeping it current and checking each reply's `LEDGER:` line work as in [dev-build's Ledger rule](../dev-build/SKILL.md#rules-that-hold-in-every-phase): the prompt's instructions and each human answer as `R`, each accepted Advisor decision as `D`, `now` at each phase. Its checks here: `review <n>/3`, `fix passes <n>/2`, `CI fixes <n>/6`, `Advisor <n>/8`, `CI green`, `merged`.
+- **Ledger.** The run keeps the same short ledger as dev-build (agents follow [dev-build's prompts/ledger.md](../dev-build/prompts/ledger.md); only `ledger.sh` writes it). Pass its path as `LEDGER` on every spawn. After preflight `GO`, before phase 1: `ledger.sh path <REPO> issue <ISSUE>` (with `ISSUE=none`: `pr <PR>`), then `ledger.sh init <file> '#<ISSUE>' review <HEAD_BRANCH> <PR url>` (`'PR #<PR>'` with no issue). `NEW=no` means dev-build (or an earlier review) on this machine left it: keep its rules and notes, and `set pr <PR url>`. Rules, keeping it current and checking each reply's `LEDGER:` line work as in [dev-build's Ledger rule](../dev-build/SKILL.md#rules-that-hold-in-every-phase): the prompt's instructions and each human answer as `R`, each accepted Advisor decision as `D`, `now` at each phase. Its checks here: `review <n>/5`, `fix passes <n>/4`, `CI fixes <n>/6`, `Advisor <n>/8`, `CI green`, `merged`.
