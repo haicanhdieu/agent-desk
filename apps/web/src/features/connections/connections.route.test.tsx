@@ -233,7 +233,11 @@ describe('project Connections page', () => {
     await user.type(within(dialog).getByLabelText('Account email'), 'kim.hale@harborlabs.dev');
     await user.type(within(dialog).getByLabelText('API token'), 's3cret');
     await user.click(within(dialog).getByRole('button', { name: 'Connect' }));
-    expect(await within(dialog).findByText('Could not reach that site.')).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText(
+        'Enter your Atlassian Cloud address, like https://your-team.atlassian.net, with no path or port.',
+      ),
+    ).toBeInTheDocument();
     expect(within(dialog).getByLabelText('Jira site')).toHaveValue('https://nowhere.example.com');
   });
 
