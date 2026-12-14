@@ -1,0 +1,15 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+}
+.row {
+  display: flex;
+  justify-content: flex-end;
+}
+.note {
+  margin: 0;
+  font-size: var(--fs-13);
+  color: var(--muted);
+}

@@ -1,0 +1,33 @@
+.name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.nameText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  min-width: 0;
+}
+.cell {
+  font-size: var(--fs-13);
+  overflow-wrap: anywhere;
+}
+.faint {
+  color: var(--faint);
+}
+.actionsCell {
+  text-align: right;
+}
+.actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.off {
+  color: var(--muted);
+  font-size: var(--fs-12_5);
+}
