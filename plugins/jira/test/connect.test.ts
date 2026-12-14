@@ -19,7 +19,8 @@ interface Call {
 
 function connectOf(
   exchanges: RecordedExchange[],
-  config: Record<string, unknown> = { JIRA_CLIENT_ID: 'cid', JIRA_CLIENT_SECRET: 'csecret' },
+  config: Record<string, unknown> = {},
+  unreachable = false,
 ): { connect: ConnectPart; calls: Call[] } {
   const t = recordedTransport(exchanges);
   const calls: Call[] = [];
@@ -30,6 +31,7 @@ function connectOf(
       body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
       authorization: new Headers(init?.headers).get('authorization') ?? undefined,
     });
+    if (unreachable) return Promise.reject(new TypeError('fetch failed'));
     return t.fetch(input, init);
   };
   const deps: PluginDeps = {
@@ -49,6 +51,7 @@ const myself: RecordedExchange = {
   status: 200,
   body: fixture('myself.json'),
 };
+const GATEWAY = 'https://api.atlassian.com/ex/jira/7d1f0c5e-3b2a-4c8e-9a61-2f4b8d0e1a35';
 const fields = { site: 'acme.atlassian.net', email: 'mia@example.com', apiToken: API_TOKEN };
 
 describe('manifest', () => {
@@ -58,15 +61,6 @@ describe('manifest', () => {
     expect(jiraManifest.intake).toEqual(['webhook', 'polling']);
     expect(jiraManifest.changeRequestLabel).toBe('Pull request');
     expect(new RegExp(jiraManifest.secretShapes[0] ?? '').test(API_TOKEN)).toBe(true);
-  });
-
-  it('jira: tip and setup guide link', () => {
-    expect(jiraManifest.webhookTip).toBe(
-      'Webhooks need a Jira account that is allowed to create webhooks (Jira admin).',
-    );
-    expect(jiraManifest.docsUrl).toBe(
-      'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-jira.md',
-    );
   });
 });
 
@@ -104,20 +98,125 @@ describe('completeConnect', () => {
       const { connect, calls } = connectOf([myself]);
       await expect(
         connect.completeConnect({ methodId: 'token', fields: { ...fields, site }, redirectUri: REDIRECT }),
-      ).rejects.toMatchObject({ code: 'not_found' });
+      ).rejects.toMatchObject({ code: 'conflict', reason: 'setup_field_invalid', field: 'site' });
       expect(calls).toEqual([]);
     }
   });
 
-  it('refuses missing fields and a token Atlassian does not accept', async () => {
-    const { connect } = connectOf([{ method: 'GET', url: `${SITE}/rest/api/3/myself`, status: 401 }]);
-    await expect(
-      connect.completeConnect({ methodId: 'token', fields: { site: fields.site }, redirectUri: REDIRECT }),
-    ).rejects.toMatchObject({ code: 'reauth' });
-    await expect(connect.completeConnect({ methodId: 'token', fields, redirectUri: REDIRECT })).rejects.toMatchObject({
-      code: 'reauth',
-      message: 'reauth',
+  it('empty site, email, token each give a field error and save nothing', async () => {
+    for (const field of ['site', 'email', 'apiToken'] as const) {
+      const { connect, calls } = connectOf([myself]);
+      await expect(
+        connect.completeConnect({ methodId: 'token', fields: { ...fields, [field]: '  ' }, redirectUri: REDIRECT }),
+      ).rejects.toMatchObject({ code: 'conflict', reason: 'setup_field_invalid', field });
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it('a 401 is a field error on apiToken', async () => {
+    const { connect } = connectOf([
+      { method: 'GET', url: `${SITE}/rest/api/3/myself`, status: 401 },
+      { method: 'GET', url: `${SITE}/_edge/tenant_info`, status: 200, body: fixture('tenant_info.json') },
+      { method: 'GET', url: `${GATEWAY}/rest/api/3/myself`, status: 401 },
+    ]);
+    const err: unknown = await connect
+      .completeConnect({ methodId: 'token', fields, redirectUri: REDIRECT })
+      .catch((e) => e);
+    expect(err).toMatchObject({ code: 'conflict', reason: 'setup_field_invalid', field: 'apiToken' });
+    expect(JSON.stringify(err)).not.toContain(API_TOKEN);
+  });
+
+  it('a scoped token connects through the gateway', async () => {
+    const { connect, calls } = connectOf([
+      { method: 'GET', url: `${SITE}/rest/api/3/myself`, status: 401 },
+      { method: 'GET', url: `${SITE}/_edge/tenant_info`, status: 200, body: fixture('tenant_info.json') },
+      { method: 'GET', url: `${GATEWAY}/rest/api/3/myself`, status: 200, body: fixture('myself.json') },
+    ]);
+    await expect(connect.completeConnect({ methodId: 'token', fields, redirectUri: REDIRECT })).resolves.toMatchObject({
+      config: { apiBase: GATEWAY, siteUrl: SITE },
+      credential: { email: 'mia@example.com', apiToken: API_TOKEN },
     });
+    expect(calls.map((c) => c.url)).toEqual([
+      `${SITE}/rest/api/3/myself`,
+      `${SITE}/_edge/tenant_info`,
+      `${GATEWAY}/rest/api/3/myself`,
+    ]);
+  });
+
+  it('tenant_info 404 or no cloud id ends as a site error and leaks no token', async () => {
+    for (const info of [
+      { status: 404 },
+      { status: 200, body: {} },
+      { status: 200, body: { cloudId: 'not-a-cloud-id' } },
+    ]) {
+      const { connect } = connectOf([
+        { method: 'GET', url: `${SITE}/rest/api/3/myself`, status: 401 },
+        { method: 'GET', url: `${SITE}/_edge/tenant_info`, ...info },
+      ]);
+      const err: unknown = await connect
+        .completeConnect({ methodId: 'token', fields, redirectUri: REDIRECT })
+        .catch((e) => e);
+      expect(err).toMatchObject({ code: 'conflict', reason: 'setup_field_invalid', field: 'site' });
+      expect(JSON.stringify(err)).not.toContain(API_TOKEN);
+    }
+  });
+
+  it('a 404 on /myself is a site error', async () => {
+    const { connect } = connectOf([{ method: 'GET', url: `${SITE}/rest/api/3/myself`, status: 404 }]);
+    await expect(connect.completeConnect({ methodId: 'token', fields, redirectUri: REDIRECT })).rejects.toMatchObject({
+      code: 'conflict',
+      reason: 'setup_field_invalid',
+      field: 'site',
+    });
+  });
+
+  it('a 403 on /myself is a conflict with no field and saves nothing', async () => {
+    const { connect } = connectOf([
+      { method: 'GET', url: `${SITE}/rest/api/3/myself`, status: 403, body: fixture('myself.403.json') },
+    ]);
+    const err: unknown = await connect
+      .completeConnect({ methodId: 'token', fields, redirectUri: REDIRECT })
+      .catch((e) => e);
+    expect(err).toMatchObject({ code: 'conflict', upstreamStatus: 403 });
+    expect((err as { field?: string }).field).toBeUndefined();
+    expect((err as { code: string }).code).not.toBe('reauth');
+  });
+
+  it('a CAPTCHA lockout is a conflict with no field', async () => {
+    const { connect } = connectOf([
+      {
+        method: 'GET',
+        url: `${SITE}/rest/api/3/myself`,
+        status: 401,
+        headers: { 'X-Seraph-LoginReason': 'AUTHENTICATION_DENIED_CAPTCHA_CHALLENGE' },
+      },
+    ]);
+    const err: unknown = await connect
+      .completeConnect({ methodId: 'token', fields, redirectUri: REDIRECT })
+      .catch((e) => e);
+    expect(err).toMatchObject({ code: 'conflict' });
+    expect((err as { field?: string }).field).toBeUndefined();
+  });
+
+  it('no answer is unreachable, not refused', async () => {
+    const { connect } = connectOf([], {}, true);
+    await expect(connect.completeConnect({ methodId: 'token', fields, redirectUri: REDIRECT })).rejects.toMatchObject({
+      code: 'unavailable',
+    });
+  });
+
+  it('reconnect sends only the /myself probe', async () => {
+    const { connect, calls } = connectOf([myself]);
+    await connect.completeConnect({ methodId: 'token', fields, redirectUri: REDIRECT });
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([`GET ${SITE}/rest/api/3/myself`]);
+  });
+
+  it('connect creates no webhook and the definition has no registerWebhookTarget', async () => {
+    const { connect, calls } = connectOf([myself]);
+    await connect.completeConnect({ methodId: 'token', fields, redirectUri: REDIRECT });
+    expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+    expect(connect.registerWebhookTarget).toBeUndefined();
+    expect(connect.registerWebhook).toBeUndefined();
   });
 
   it('refuses the removed person method and an unknown method', async () => {
@@ -139,16 +238,6 @@ describe('startConnect', () => {
   });
 });
 
-describe('webhookSetup', () => {
-  it('jira: lists the comment events and a signing secret', async () => {
-    const { jiraManifest } = await import('../src/manifest');
-    expect(jiraManifest.webhookSetup).toEqual({
-      values: [{ label: 'Events to subscribe to', value: 'Comment created' }],
-      usesSecret: true,
-    });
-  });
-});
-
 describe('no OAuth', () => {
   it('has an empty config schema and no credential refresh', () => {
     expect(Object.keys(jiraProvider.config.shape)).toEqual([]);
@@ -165,72 +254,16 @@ describe('checkConnection', () => {
     credential: { email: 'mia@example.com', apiToken: API_TOKEN },
   };
 
-  it('is ok for a working credential, reauth on 401 and 403, unavailable otherwise', async () => {
+  it('is ok for a working credential, reauth on 401, unavailable on 403 and other failures', async () => {
     await expect(connectOf([myself]).connect.checkConnection(ctx)).resolves.toBe('ok');
     for (const [status, want] of [
       [401, 'reauth'],
-      [403, 'reauth'],
+      [403, 'unavailable'],
       [500, 'unavailable'],
     ] as const) {
       const { connect } = connectOf([{ method: 'GET', url: `${SITE}/rest/api/3/myself`, status }]);
       await expect(connect.checkConnection(ctx)).resolves.toBe(want);
     }
     await expect(connectOf([]).connect.checkConnection({ ...ctx, credential: {} })).resolves.toBe('reauth');
-  });
-});
-
-describe('registerWebhookTarget', () => {
-  const ctx: ConnectionContext = {
-    connectionId: 'c1',
-    externalId: '5b10a2844c20165700ede21g',
-    config: { apiBase: SITE, siteUrl: SITE },
-    credential: { email: 'mia@example.com', apiToken: API_TOKEN },
-  };
-  const url = 'https://desk.test/webhooks/jira/o1/c1';
-
-  it('jira: registers once with scope account', async () => {
-    const { connect, calls } = connectOf([
-      { method: 'GET', url: `${SITE}/rest/webhooks/1.0/webhook`, status: 200, body: [] },
-      { method: 'POST', url: `${SITE}/rest/webhooks/1.0/webhook`, status: 201, body: {} },
-    ]);
-    await expect(connect.registerWebhookTarget?.(ctx, { url, secret: 'hook-secret-1', path: 'ABC' })).resolves.toEqual({
-      status: 'registered',
-      scope: 'account',
-    });
-    expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
-      { name: 'Agent Desk', url, events: ['comment_created'], excludeBody: false, secret: 'hook-secret-1' },
-    ]);
-  });
-
-  it('jira: the same site hook answers any path and a second path adds no hook', async () => {
-    const { connect, calls } = connectOf([
-      { method: 'GET', url: `${SITE}/rest/webhooks/1.0/webhook`, status: 200, body: [{ url, name: 'Agent Desk' }] },
-    ]);
-    for (const path of ['ABC', 'XYZ', '']) {
-      await expect(connect.registerWebhookTarget?.(ctx, { url, secret: 'hook-secret-1', path })).resolves.toEqual({
-        status: 'registered',
-        scope: 'account',
-      });
-    }
-    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
-  });
-
-  it('jira: existing site hook reused', async () => {
-    const { connect, calls } = connectOf([
-      { method: 'GET', url: `${SITE}/rest/webhooks/1.0/webhook`, status: 200, body: [{ url, name: 'Agent Desk' }] },
-    ]);
-    await connect.registerWebhookTarget?.(ctx, { url, secret: 'hook-secret-1', path: 'ABC' });
-    expect(calls.map((c) => c.method)).toEqual(['GET']);
-  });
-
-  it('jira: 403 → throws PluginError', async () => {
-    const { connect } = connectOf([{ method: 'GET', url: `${SITE}/rest/webhooks/1.0/webhook`, status: 403 }]);
-    await expect(connect.registerWebhookTarget?.(ctx, { url, secret: 's', path: 'ABC' })).rejects.toMatchObject({
-      code: 'reauth',
-    });
-  });
-
-  it('jira: registerWebhook is gone, the host uses registerWebhookTarget', () => {
-    expect(connectOf([]).connect.registerWebhook).toBeUndefined();
   });
 });

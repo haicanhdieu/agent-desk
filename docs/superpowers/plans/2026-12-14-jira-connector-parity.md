@@ -162,11 +162,11 @@ This is a blocker from the spec ("Stories first"), not an ordering preference: e
 - Consumes: Task 2 client failures and `tenantCloudId`, fixtures `myself.json`, `myself.403.json`, `tenant_info.json`.
 - Produces: `connect()` that validates `site`, `email`, `apiToken` (empty -> field `setup_field_invalid` on that field, nothing saved; bad site -> field `site`), probes `/myself` on the site, on 401/403 resolves the cloud id and tries `https://api.atlassian.com/ex/jira/<cloudId>`, stores whichever works as `config.apiBase`; 401 on both -> field `apiToken` (token cleared); 403 or CAPTCHA -> conflict with no field; no answer -> the existing unreachable error. `registerWebhookTarget` is removed from the Jira connect definition (it stays in the SDK type). Reconnect sends only the `/myself` probe.
 
-- [ ] **Step 1: Failing tests** in `connect.test.ts`: "a 403 on /myself is a conflict with no field and saves nothing" (also not reauth), "a CAPTCHA lockout is a conflict with no field", "a scoped token connects through the gateway", "tenant_info 404 or no cloud id ends as a site error and leaks no token", "empty site, email, token each give a field error and save nothing", "a 401 is a field error on apiToken", "no answer is unreachable, not refused", "connect creates no webhook and the definition has no registerWebhookTarget", "reconnect sends only the /myself probe".
-- [ ] **Step 2: Run and see them fail**, e.g. `pnpm --filter @agentdesk/plugin-jira exec vitest run test/connect.test.ts -t "scoped token"`.
-- [ ] **Step 3: Implement** in `connect.ts` and delete the deprecated-path tests and the title at `connect.test.ts:233` that contradicts ADR-0105.
-- [ ] **Step 4: Run the cases; they pass.**
-- [ ] **Step 5: Commit** `fix(jira): field-level connect errors and scoped tokens`.
+- [x] **Step 1: Failing tests** in `connect.test.ts`: "a 403 on /myself is a conflict with no field and saves nothing" (also not reauth), "a CAPTCHA lockout is a conflict with no field", "a scoped token connects through the gateway", "tenant_info 404 or no cloud id ends as a site error and leaks no token", "empty site, email, token each give a field error and save nothing", "a 401 is a field error on apiToken", "no answer is unreachable, not refused", "connect creates no webhook and the definition has no registerWebhookTarget", "reconnect sends only the /myself probe".
+- [x] **Step 2: Run and see them fail**, e.g. `pnpm --filter @agentdesk/plugin-jira exec vitest run test/connect.test.ts -t "scoped token"`.
+- [x] **Step 3: Implement** in `connect.ts` and delete the deprecated-path tests and the title at `connect.test.ts:233` that contradicts ADR-0105.
+- [x] **Step 4: Run the cases; they pass.**
+- [x] **Step 5: Commit** `fix(jira): field-level connect errors and scoped tokens`.
 
 ### Task 5: Manifest guidance, webhook signature pin, registry test
 
