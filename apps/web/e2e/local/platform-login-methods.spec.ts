@@ -149,7 +149,30 @@ const validBody = {
   secrets: { clientSecret: SECRET },
 };
 
+/** A stack started with `AUTH_DEV_LOGIN=false`: dev login cannot sign anyone in, so only TC-12.1 to TC-12.3 run, with the supplied admin cookie. */
+const DEV_LOGIN_OFF =
+  process.env['E2E_DEV_LOGIN_OFF'] === '1' && (process.env['E2E_PLATFORM_ADMIN_COOKIE'] ?? '') !== '';
+
+test.beforeEach(() => {
+  test
+    .info()
+    .skip(
+      DEV_LOGIN_OFF && !/^TC-12\.[123]:/.test(test.info().title),
+      'this case signs in through dev login, which this stack has off',
+    );
+});
+
 test.beforeAll(async ({ browser }) => {
+  if (DEV_LOGIN_OFF) {
+    pa = await request.newContext({
+      baseURL: API,
+      extraHTTPHeaders: { cookie: process.env['E2E_PLATFORM_ADMIN_COOKIE'] ?? '' },
+    });
+    // With dev login off the API takes an https issuer only; these cases never sign in, so it need not answer.
+    issuer = 'https://login.e2e.example';
+    for (const m of await listLoginMethods(pa)) if (m.slug.startsWith('oidc-e2e')) await removeLoginMethod(pa, m.id);
+    return;
+  }
   pa = await asPlatformAdmin();
   issuer = await devIssuer(pa);
   // A run that stopped half way leaves its methods behind: take them away first.
