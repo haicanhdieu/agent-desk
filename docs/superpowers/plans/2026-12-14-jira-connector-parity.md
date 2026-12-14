@@ -120,13 +120,13 @@ This is a blocker from the spec ("Stories first"), not an ordering preference: e
 - Produces (client, consumed by Tasks 3 and 4): the client maps a response to a typed failure: 401 -> reauth; 403 or `X-Seraph-LoginReason` CAPTCHA -> `forbidden` (runtime: unavailable, not reauth; connect reads it to build a no-field conflict); 429, or 503 with `Retry-After` -> `rate_limited` with `retryAfter` = named wait plus bounded jitter; other 5xx and network errors -> unavailable. Jitter takes an injectable `random: () => number` and the clock is injectable (defaults real). A new `tenantCloudId(site: string): Promise<string | null>` calls `GET https://<site>/_edge/tenant_info` (unauthenticated, through the guarded fetch, site already pinned by `parseSite`) and returns the cloud id or `null`. `cloudApiBase`/`validApiBase` are kept; the client accepts `config.apiBase`.
 - Produces (fixtures, consumed by Tasks 3, 4): the five fixtures above, with a README row each. `search.page1.json` carries a `nextPageToken`; `search.page2.json` does not.
 
-- [ ] **Step 1: Verify the unverified facts.** Check the `/_edge/tenant_info` body shape (cloud id field) and that only `sha256=` is documented for admin webhooks; record the result in the fixture README and in the PR. If it differs from the spec, stop and report (OPEN).
-- [ ] **Step 2: Failing tests in `board.test.ts`** (client section, `recordedTransport`, injected clock and random): "a CAPTCHA lockout is not reauth", "a runtime 403 is unavailable, not reauth", "503 with Retry-After waits that long", "429 waits the named time plus jitter within 0 to 10% and at most 10 s, never less than the wait", "Retry-After missing, zero or non-numeric falls back to a bounded default", "a runtime 401 is reauth", "tenantCloudId returns the id and null on 404", "the token never appears in a thrown error".
-- [ ] **Step 3: Run them and see them fail.** `pnpm --filter @agentdesk/plugin-jira exec vitest run test/board.test.ts -t "Retry-After"` (and the other names).
-- [ ] **Step 4: Implement** the mapping and `tenantCloudId` in `client.ts`; remove the Bearer/`token` branch (`client.ts:141`); change the OAuth comment in `config.ts` (the config schema stays empty).
-- [ ] **Step 5: Add the fixtures and README rows; delete `oauth.token.json`.** Invented values only.
-- [ ] **Step 6: Run the added cases; they pass.**
-- [ ] **Step 7: Commit** `fix(jira): map 403, CAPTCHA and Retry-After failures; drop OAuth leftovers`.
+- [x] **Step 1: Verify the unverified facts.** Check the `/_edge/tenant_info` body shape (cloud id field) and that only `sha256=` is documented for admin webhooks; record the result in the fixture README and in the PR. If it differs from the spec, stop and report (OPEN).
+- [x] **Step 2: Failing tests in `board.test.ts`** (client section, `recordedTransport`, injected clock and random): "a CAPTCHA lockout is not reauth", "a runtime 403 is unavailable, not reauth", "503 with Retry-After waits that long", "429 waits the named time plus jitter within 0 to 10% and at most 10 s, never less than the wait", "Retry-After missing, zero or non-numeric falls back to a bounded default", "a runtime 401 is reauth", "tenantCloudId returns the id and null on 404", "the token never appears in a thrown error".
+- [x] **Step 3: Run them and see them fail.** `pnpm --filter @agentdesk/plugin-jira exec vitest run test/board.test.ts -t "Retry-After"` (and the other names).
+- [x] **Step 4: Implement** the mapping and `tenantCloudId` in `client.ts`; remove the Bearer/`token` branch (`client.ts:141`); change the OAuth comment in `config.ts` (the config schema stays empty).
+- [x] **Step 5: Add the fixtures and README rows; delete `oauth.token.json`.** Invented values only.
+- [x] **Step 6: Run the added cases; they pass.**
+- [x] **Step 7: Commit** `fix(jira): map 403, CAPTCHA and Retry-After failures; drop OAuth leftovers`.
 
 ### Task 3: Polling loses no comment
 

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { BoardPart, ConnectionContext, PluginDeps } from '@agentdesk/plugin-sdk';
 import { recordedTransport, type RecordedExchange } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
+import { JiraClient, isForbidden, type Target } from '../src/client';
 import { jiraProvider } from '../src/index';
 
 const SITE = 'https://acme.atlassian.net';
@@ -99,6 +100,162 @@ describe('listBoards', () => {
     ]);
     const boards = await board.listBoards(ctx);
     expect(boards.map((b) => b.openTickets)).toEqual([null, null]);
+  });
+});
+
+describe('client failures', () => {
+  const NOW = new Date('2026-11-12T10:00:00Z');
+  const target: Target = { apiBase: SITE, authorization: 'Basic abc' };
+  const clientOf = (
+    exchanges: RecordedExchange[],
+    random: () => number = () => 0,
+  ): { client: JiraClient; calls: string[] } => {
+    const t = recordedTransport(exchanges);
+    const calls: string[] = [];
+    const deps: PluginDeps = {
+      config: {},
+      fetch: (input, init) => {
+        calls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+        return t.fetch(input, init);
+      },
+      now: () => NOW,
+      publicOrigin: 'https://desk.test',
+      log: { warn: () => undefined },
+    };
+    return { client: new JiraClient(deps, {}, { random }), calls };
+  };
+  const myselfWith = (status: number, headers?: Record<string, string>): RecordedExchange[] => [
+    { method: 'GET', url: `${SITE}/rest/api/3/myself`, status, ...(headers ? { headers } : {}) },
+  ];
+  const retryAfterOf = async (client: JiraClient): Promise<number> => {
+    const err: unknown = await client.myself(target).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'rate_limited' });
+    const at = (err as { retryAfter: string }).retryAfter;
+    return (new Date(at).getTime() - NOW.getTime()) / 1000;
+  };
+
+  it('a CAPTCHA lockout is not reauth', async () => {
+    const { client } = clientOf(
+      myselfWith(401, { 'x-seraph-loginreason': 'AUTHENTICATION_DENIED, CAPTCHA_CHALLENGE' }),
+    );
+    const err: unknown = await client.myself(target).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'unavailable' });
+    expect(isForbidden(err)).toBe(true);
+  });
+
+  it('a runtime 403 is unavailable, not reauth', async () => {
+    const { client } = clientOf(myselfWith(403, { 'content-type': 'application/json' }));
+    const err: unknown = await client.myself(target).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'unavailable', upstreamStatus: 403 });
+    expect(isForbidden(err)).toBe(true);
+  });
+
+  it('a runtime 401 is reauth', async () => {
+    const { client } = clientOf(myselfWith(401));
+    const err: unknown = await client.myself(target).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'reauth' });
+    expect(isForbidden(err)).toBe(false);
+  });
+
+  it('503 with Retry-After waits that long', async () => {
+    const { client } = clientOf(myselfWith(503, { 'retry-after': '45' }));
+    expect(await retryAfterOf(client)).toBe(45);
+  });
+
+  it('a 503 without Retry-After is unavailable', async () => {
+    const { client } = clientOf(myselfWith(503));
+    await expect(client.myself(target)).rejects.toMatchObject({ code: 'unavailable', upstreamStatus: 503 });
+  });
+
+  it('429 waits the named time plus jitter within 0 to 10% and at most 10 s, never less than the wait', async () => {
+    const none = clientOf(myselfWith(429, { 'retry-after': '30' }), () => 0);
+    expect(await retryAfterOf(none.client)).toBe(30);
+    const top = clientOf(myselfWith(429, { 'retry-after': '30' }), () => 0.999999);
+    const topWait = await retryAfterOf(top.client);
+    expect(topWait).toBeGreaterThanOrEqual(30);
+    expect(topWait).toBeLessThanOrEqual(33);
+    const big = clientOf(myselfWith(429, { 'retry-after': '600' }), () => 0.999999);
+    const bigWait = await retryAfterOf(big.client);
+    expect(bigWait).toBeGreaterThanOrEqual(600);
+    expect(bigWait).toBeLessThanOrEqual(610);
+  });
+
+  it('Retry-After missing, zero or non-numeric falls back to a bounded default', async () => {
+    for (const headers of [undefined, { 'retry-after': '0' }, { 'retry-after': 'soon' }, { 'retry-after': '-5' }]) {
+      const { client } = clientOf(myselfWith(429, headers));
+      const wait = await retryAfterOf(client);
+      expect(wait).toBeGreaterThanOrEqual(1);
+      expect(wait).toBeLessThanOrEqual(70);
+    }
+  });
+
+  it('other 5xx and network errors are unavailable', async () => {
+    const down = clientOf(myselfWith(502));
+    await expect(down.client.myself(target)).rejects.toMatchObject({ code: 'unavailable' });
+    const deps: PluginDeps = {
+      config: {},
+      fetch: () => Promise.reject(new Error('socket hang up')),
+      now: () => NOW,
+      publicOrigin: 'https://desk.test',
+      log: { warn: () => undefined },
+    };
+    const offline = new JiraClient(deps, {});
+    await expect(offline.myself(target)).rejects.toMatchObject({ code: 'unavailable' });
+  });
+
+  it('tenantCloudId returns the id and null on 404', async () => {
+    const found = clientOf([
+      { method: 'GET', url: `${SITE}/_edge/tenant_info`, status: 200, body: fixture('tenant_info.json') },
+    ]);
+    expect(await found.client.tenantCloudId(SITE)).toBe('7d1f0c5e-3b2a-4c8e-9a61-2f4b8d0e1a35');
+    const missing = clientOf([{ method: 'GET', url: `${SITE}/_edge/tenant_info`, status: 404 }]);
+    expect(await missing.client.tenantCloudId(SITE)).toBeNull();
+    const noId = clientOf([{ method: 'GET', url: `${SITE}/_edge/tenant_info`, status: 200, body: {} }]);
+    expect(await noId.client.tenantCloudId(SITE)).toBeNull();
+  });
+
+  it('tenantCloudId refuses a site that is not an Atlassian host before any request', async () => {
+    const { client, calls } = clientOf([]);
+    expect(await client.tenantCloudId('https://evil.example.com')).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it('tenantCloudId sends no credential', async () => {
+    const t = recordedTransport([
+      { method: 'GET', url: `${SITE}/_edge/tenant_info`, status: 200, body: fixture('tenant_info.json') },
+    ]);
+    const seen: Array<string | null> = [];
+    const deps: PluginDeps = {
+      config: {},
+      fetch: (input, init) => {
+        seen.push(new Headers(init?.headers).get('authorization'));
+        return t.fetch(input, init);
+      },
+      now: () => NOW,
+      publicOrigin: 'https://desk.test',
+      log: { warn: () => undefined },
+    };
+    await new JiraClient(deps, {}).tenantCloudId(SITE);
+    expect(seen).toEqual([null]);
+  });
+
+  it('the token never appears in a thrown error', async () => {
+    const secret = `ATATT3${'z'.repeat(30)}`;
+    const authorization = `Basic ${Buffer.from(`mia@example.com:${secret}`).toString('base64')}`;
+    for (const status of [401, 403, 429, 500]) {
+      const { client } = clientOf(myselfWith(status, { 'retry-after': '5' }));
+      const err: unknown = await client.myself({ apiBase: SITE, authorization }).catch((e: unknown) => e);
+      const text = JSON.stringify(err) + String((err as Error).stack) + (err as Error).message;
+      expect(text).not.toContain(secret);
+      expect(text).not.toContain(authorization);
+    }
+  });
+
+  it('a stored connection with only a Bearer token has to reconnect', () => {
+    const { client } = clientOf([]);
+    expect(() => client.targetFor({ ...ctx, credential: { token: 'abc' } })).toThrowError(
+      expect.objectContaining({ code: 'reauth' }),
+    );
   });
 });
 
@@ -224,10 +381,11 @@ describe('pollEvents', () => {
     const limited = boardOf([
       { method: 'POST', url: `${SITE}/rest/api/3/search/jql`, status: 429, headers: { 'retry-after': '30' } },
     ]);
-    await expect(limited.board.pollEvents(ctx, { boardPath: 'ABC', cursor })).rejects.toMatchObject({
-      code: 'rate_limited',
-      retryAfter: '2026-11-12T10:00:30.000Z',
-    });
+    const err: unknown = await limited.board.pollEvents(ctx, { boardPath: 'ABC', cursor }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'rate_limited' });
+    const waited = new Date((err as { retryAfter: string }).retryAfter).getTime() - Date.parse('2026-11-12T10:00:00Z');
+    expect(waited).toBeGreaterThanOrEqual(30_000);
+    expect(waited).toBeLessThanOrEqual(33_000);
   });
 
   it('refuses a board path that is not a project key before any request', async () => {

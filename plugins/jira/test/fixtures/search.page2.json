@@ -1,0 +1,42 @@
+{
+  "issues": [
+    {
+      "id": "10003",
+      "key": "ABC-3",
+      "fields": {
+        "summary": "Invented issue 3",
+        "updated": "2026-11-12T09:03:00.000+0000",
+        "comment": {
+          "comments": [
+            {
+              "id": "20003",
+              "author": {
+                "accountId": "5b10ac8d82e05b22cc7d4ef5",
+                "displayName": "Mia Example"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Comment 3"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-12T09:03:30.000+0000"
+            }
+          ],
+          "total": 1,
+          "maxResults": 1,
+          "startAt": 0
+        }
+      }
+    }
+  ]
+}

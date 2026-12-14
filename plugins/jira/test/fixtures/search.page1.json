@@ -1,0 +1,81 @@
+{
+  "issues": [
+    {
+      "id": "10001",
+      "key": "ABC-1",
+      "fields": {
+        "summary": "Invented issue 1",
+        "updated": "2026-11-12T09:01:00.000+0000",
+        "comment": {
+          "comments": [
+            {
+              "id": "20001",
+              "author": {
+                "accountId": "5b10ac8d82e05b22cc7d4ef5",
+                "displayName": "Mia Example"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Comment 1"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-12T09:01:30.000+0000"
+            }
+          ],
+          "total": 1,
+          "maxResults": 1,
+          "startAt": 0
+        }
+      }
+    },
+    {
+      "id": "10002",
+      "key": "ABC-2",
+      "fields": {
+        "summary": "Invented issue 2",
+        "updated": "2026-11-12T09:02:00.000+0000",
+        "comment": {
+          "comments": [
+            {
+              "id": "20002",
+              "author": {
+                "accountId": "5b10ac8d82e05b22cc7d4ef5",
+                "displayName": "Mia Example"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Comment 2"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-11-12T09:02:30.000+0000"
+            }
+          ],
+          "total": 1,
+          "maxResults": 1,
+          "startAt": 0
+        }
+      }
+    }
+  ],
+  "nextPageToken": "invented-page-token-2"
+}
