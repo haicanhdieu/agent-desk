@@ -206,7 +206,7 @@ describe('project Connections page', () => {
     expect(
       await within(dialog).findByText('Enter a full URL, like https://your-team.atlassian.net.'),
     ).toBeInTheDocument();
-    expect(within(dialog).getByText('Enter an email address.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Enter the account email.')).toBeInTheDocument();
     expect(within(dialog).getByText('Enter the API token.')).toBeInTheDocument();
     expect(seen).not.toContain(`POST /api/projects/${P}/connections`);
   });
