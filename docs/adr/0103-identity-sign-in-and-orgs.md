@@ -1,7 +1,7 @@
 # 0103. Identity, sign-in and orgs
 
 - Status: Accepted
-- Last verified: 2026-12-14 against 7fb90723
+- Last verified: 2026-12-14 against e2bc1ded
 - Replaces: ADR-0008, ADR-0035, ADR-0037 (platform admins), ADR-0038 (suspended orgs), ADR-0047 (sign-in side), ADR-0031 (sign-up and invitations), ADR-0051 (sign-in side), ADR-0006 (orgs)
 
 ## Scope
@@ -33,7 +33,7 @@ Who a person is and which org a request acts on: better-auth, the sign-in method
 
 ### First-run login setup
 
-- A deploy with no login method row has no way to sign in. At every API boot, under the table's advisory lock: no row and no stored code makes a setup code (32 random bytes, hex) in the SecretStore as `platform-login-setup-code` (key `value`); no row and a stored code keeps it; a row deletes a stale code. The code is never logged. The operator reads it from the secret store ([runbook](../runbooks/platform-setup.md)). `apps/api/src/login-methods/setup-code.ts`, `apps/api/src/bootstrap.ts`
+- A deploy with no login method row has no way to sign in. At every API boot, and again after a method is removed (with dev login on the last one can go, which reopens setup), under the table's advisory lock: no row and no stored code makes a setup code (32 random bytes, hex) in the SecretStore as `platform-login-setup-code` (key `value`); no row and a stored code keeps it; a row deletes a stale code. The code is never logged. The operator reads it from the secret store ([runbook](../runbooks/platform-setup.md)). `apps/api/src/login-methods/setup-code.ts`, `apps/api/src/bootstrap.ts`
 - `GET /api/login-setup/login-plugins` and `POST /api/login-setup/login-methods` are `public` routes with no session; the `x-setup-code` header is the only guard. Order: 404 when any method row exists, 403 for a missing or wrong code (compared in constant time, no hint), then body validation (422). The create runs under the advisory lock, re-checks for a row (404), writes the first method with audit source `first-run-setup` and no actor, deletes the code and rebuilds sign-in. The code works once. `apps/api/src/login-methods/login-setup.controller.ts`, `packages/contracts/src/route-access.ts`
 - The first person to sign in must still have a `platform_admins` entry or an invitation (next section); setup creates no user. `apps/api/src/auth/auth.ts`
 
