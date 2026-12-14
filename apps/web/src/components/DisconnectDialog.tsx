@@ -1,6 +1,6 @@
 import { Banner, Button, Dialog, Icon } from '@/ds';
 import { disconnectCopy } from '@/mocks/connection';
-import styles from './ConnectDialog.module.css';
+import styles from './ConnectPane.module.css';
 
 export interface DisconnectDialogProps {
   open: boolean;

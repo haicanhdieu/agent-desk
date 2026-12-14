@@ -20,7 +20,14 @@ function providerNamesIn(text: string): string[] {
 }
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
-const COMPONENTS = ['WebhookConfigDialog', 'ConnectDialog', 'DisconnectDialog', 'CopyValue'];
+const COMPONENTS = [
+  'WebhookConfigDialog',
+  'ConnectPane',
+  'ConnectionList',
+  'ConnectorPicker',
+  'DisconnectDialog',
+  'CopyValue',
+];
 const SOURCE_FILE = /\.(tsx?|module\.css)$/;
 const NOT_GUARDED = /\.(test|stories)\.tsx?$/;
 
@@ -62,7 +69,9 @@ describe('connection and webhook UI names no provider', () => {
     expect(names).toEqual(
       expect.arrayContaining([
         'components/WebhookConfigDialog.tsx',
-        'components/ConnectDialog.tsx',
+        'components/ConnectPane.tsx',
+        'components/ConnectionList.tsx',
+        'components/ConnectorPicker.tsx',
         'components/DisconnectDialog.tsx',
         'components/CopyValue.tsx',
         'features/connections/mutations.ts',

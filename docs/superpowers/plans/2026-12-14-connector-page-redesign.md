@@ -179,15 +179,15 @@ Run `pnpm --filter @agentdesk/web exec vitest run src/screens/stories.smoke.test
 
 - Consumes: `ConnectionList`, `ConnectorPicker`, `ConnectionRow`, `SidePane` from Task 1.
 
-- [ ] **Step 1: Repoint** the two `import styles from './ConnectDialog.module.css'` lines to `./ConnectPane.module.css`; delete the three `ProviderCard` files (nothing imports them after Task 1).
-- [ ] **Step 2: Update `provider-agnostic.test.ts`**: in `COMPONENTS` replace `'ConnectDialog'` with `'ConnectPane'` and add `'ConnectionList'`, `'ConnectorPicker'`.
-- [ ] **Step 3: Write the tests** (each fails first if the behaviour is wrong; they run against Task 1 code):
+- [x] **Step 1: Repoint** the two `import styles from './ConnectDialog.module.css'` lines to `./ConnectPane.module.css`; delete the three `ProviderCard` files (nothing imports them after Task 1).
+- [x] **Step 2: Update `provider-agnostic.test.ts`**: in `COMPONENTS` replace `'ConnectDialog'` with `'ConnectPane'` and add `'ConnectionList'`, `'ConnectorPicker'`.
+- [x] **Step 3: Write the tests** (each fails first if the behaviour is wrong; they run against Task 1 code):
   - `ConnectionList.test.tsx`: `shows Add connection on the description row when ready and allowed`; `hides Add connection while loading, on a load error and when read only`; `empty state keeps its title and the new body, with Add for an admin only`; `error state shows Retry and calls onRetry`; `rows show the plugin logo, initials when the plugin is gone`.
   - `ConnectorPicker.test.tsx`: `renders one choice per provider with name, mark and capability chips`; `calls onPick on selection with no Continue`; `shows the none-installed message for an empty list`; `legend is "Connection" with the helper line`.
   - `ConnectionRow.test.tsx`: add `shows the logo when the provider has one` and `shows initials when it has none`; drop any `ConnectDialog` reference.
   - `SidePane.test.tsx`: `renders a ReactNode title and labels the aside by it`; `a string title still renders`.
-- [ ] **Step 4: Run** the new and changed cases by name plus `pnpm --filter @agentdesk/web exec vitest run src/provider-agnostic.test.ts -t "provider"`. Expected: PASS.
-- [ ] **Step 5: Commit** `test(web): cover connection list, picker, row and pane title; remove ProviderCard`
+- [x] **Step 4: Run** the new and changed cases by name plus `pnpm --filter @agentdesk/web exec vitest run src/provider-agnostic.test.ts -t "provider"`. Expected: PASS.
+- [x] **Step 5: Commit** `test(web): cover connection list, picker, row and pane title; remove ProviderCard`
 
 ---
 

@@ -1,7 +1,7 @@
 import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
 import { Banner, Field, Icon, RadioCard, Select, Skeleton } from '@/ds';
 import { sidePickerCopy } from '@/mocks/connection';
-import styles from './ConnectDialog.module.css';
+import styles from './ConnectPane.module.css';
 import { needsReconnectMessage, unavailableMessage } from './ProjectNotices';
 
 export interface SidePickerProps {
