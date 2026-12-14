@@ -57,7 +57,9 @@ describe('repository and board pickers', () => {
   const { jiraWorking } = setupConnections;
 
   it('offers only the intake modes the board provider declares', () => {
-    expect(triggerModesFor(providerFixtures, jiraWorking)).toEqual(['polling']);
+    const pollingOnly = providerFixtures.map((p) => (p.id === 'jira' ? { ...p, intake: ['polling' as const] } : p));
+    expect(triggerModesFor(pollingOnly, jiraWorking)).toEqual(['polling']);
+    expect(triggerModesFor(providerFixtures, jiraWorking)).toEqual(['webhook', 'polling']);
     expect(triggerModesFor(providerFixtures, setupConnections.trelloWorking)).toEqual(['webhook', 'polling']);
   });
 
