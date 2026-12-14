@@ -110,7 +110,7 @@ const promptTemplateCall = (method: 'POST' | 'PUT', url: string, template: strin
 /** A login method body with a unique slug and name; dev login stays on, so the last-enabled-method 409 never applies. */
 const loginMethodBody = (n: number, over: Record<string, unknown> = {}): Record<string, unknown> => ({
   pluginId: 'google',
-  slug: `pau-lm-${n}`,
+  slug: `google-pau-${n}`,
   name: `Pau Login ${n}`,
   config: { clientId: `pau-client-${n}` },
   secrets: { clientSecret: SECRET },
@@ -134,7 +134,7 @@ const CASES: Record<string, () => Promise<Prepared>> = {
       targetType: 'login_method',
       targetId: idOf,
       payload: {
-        slug: `pau-lm-${n}`,
+        slug: `google-pau-${n}`,
         pluginId: 'google',
         keys: ['name', 'config.clientId', 'secrets.clientSecret'],
       },
