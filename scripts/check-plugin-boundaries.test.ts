@@ -75,6 +75,21 @@ describe('findBoundaryViolations', () => {
     expect(findBoundaryViolations(files)).toEqual([]);
   });
 
+  it('accepts the google, keycloak and oidc plugin directories', () => {
+    const files = {
+      ...skeleton('google'),
+      ...skeleton('keycloak'),
+      ...skeleton('oidc'),
+    };
+    expect(findBoundaryViolations(files)).toEqual([]);
+    expect(
+      findBoundaryViolations({
+        'plugins/keycloak/package.json': pkg('@agentdesk/plugin-keycloak', { '@agentdesk/plugin-oidc': 'workspace:*' }),
+        'plugins/oidc/src/index.ts': "import { x } from '@agentdesk/core';\n",
+      }),
+    ).toHaveLength(2);
+  });
+
   it('flags a package.json that is not valid JSON', () => {
     expect(findBoundaryViolations({ 'plugins/fake/package.json': '{' })).toEqual([
       'plugins/fake/package.json: is not valid JSON',

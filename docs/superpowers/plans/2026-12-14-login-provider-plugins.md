@@ -305,11 +305,11 @@ graph LR
 - Produces: workspace packages `@agentdesk/plugin-google`, `@agentdesk/plugin-keycloak`, `@agentdesk/plugin-oidc` (copy `plugins/gitlab/package.json` and its tsconfig and vitest config; dependencies only `@agentdesk/plugin-sdk` and `zod`). Each `src/index.ts` exports a placeholder `googleLogin`, `keycloakLogin`, `oidcLogin` of type `LoginPackage` whose `create` throws `Error('<id> login plugin not implemented')`; Tasks 8, 9, 10 replace them. `packages/core/package.json` gains the three workspace dependencies (plus no other change). `pnpm-workspace.yaml` already globs `plugins/*`, so it is not edited.
 - CI matrix and coverage entries for the three packages are not part of this task (see Task 22).
 
-- [ ] **Step 1:** Add a failing case in `scripts/check-plugin-boundaries.test.ts`: `it('accepts the google, keycloak and oidc plugin directories')` (a fixture tree importing only the SDK passes; a plugin importing `better-auth` or another plugin fails).
-- [ ] **Step 2:** Run `pnpm exec vitest run scripts/check-plugin-boundaries.test.ts -t "google, keycloak and oidc"`. Expected: FAIL only if the script's glob misses them; if it already passes, keep the case as the regression test.
-- [ ] **Step 3:** Create the three packages, run `pnpm install` once to update the lockfile.
-- [ ] **Step 4:** Run `pnpm -r --filter "@agentdesk/plugin-google" --filter "@agentdesk/plugin-keycloak" --filter "@agentdesk/plugin-oidc" typecheck` and the boundary case. Expected: PASS.
-- [ ] **Step 5:** `devbox run fix`, commit `chore(plugins): scaffold google, keycloak and oidc login packages`.
+- [x] **Step 1:** Add a failing case in `scripts/check-plugin-boundaries.test.ts`: `it('accepts the google, keycloak and oidc plugin directories')` (a fixture tree importing only the SDK passes; a plugin importing `better-auth` or another plugin fails).
+- [x] **Step 2:** Run `pnpm exec vitest run scripts/check-plugin-boundaries.test.ts -t "google, keycloak and oidc"`. Expected: FAIL only if the script's glob misses them; if it already passes, keep the case as the regression test.
+- [x] **Step 3:** Create the three packages, run `pnpm install` once to update the lockfile.
+- [x] **Step 4:** Run `pnpm -r --filter "@agentdesk/plugin-google" --filter "@agentdesk/plugin-keycloak" --filter "@agentdesk/plugin-oidc" typecheck` and the boundary case. Expected: PASS.
+- [x] **Step 5:** `devbox run fix`, commit `chore(plugins): scaffold google, keycloak and oidc login packages`.
 
 ---
 
