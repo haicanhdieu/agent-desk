@@ -55,6 +55,46 @@ describe('verifyWebhook', () => {
   });
 });
 
+describe('webhook signature pin', () => {
+  it('only sha256= is accepted; sha1=, empty and wrong-length headers are rejected without throwing', async () => {
+    const w = webhook();
+    const hex = createHmac('sha256', SECRET).update(rawBody).digest('hex');
+    const sha1 = `sha1=${createHmac('sha1', SECRET).update(rawBody).digest('hex')}`;
+    for (const header of [sha1, '', 'sha256=', `sha256=${hex.slice(2)}`, `sha256=${hex}00`, hex]) {
+      await expect(w.verifyWebhook({ headers: { 'x-hub-signature': header }, rawBody, secret: SECRET })).resolves.toBe(
+        'bad_signature',
+      );
+    }
+    await expect(
+      w.verifyWebhook({ headers: { 'x-hub-signature': `sha256=${hex}` }, rawBody, secret: SECRET }),
+    ).resolves.toBe('ok');
+  });
+
+  it('a wrong or missing signature starts no run', async () => {
+    const w = webhook();
+    const wrong = await w.verifyWebhook({
+      headers: { 'x-hub-signature': sign(rawBody, 'nope') },
+      rawBody,
+      secret: SECRET,
+    });
+    const missing = await w.verifyWebhook({ headers: {}, rawBody, secret: SECRET });
+    // The host parses (and so can start a run) only after verifyWebhook answers 'ok'.
+    expect([wrong, missing]).toEqual(['bad_signature', 'bad_signature']);
+  });
+
+  it('the secret is not in a thrown error', async () => {
+    const w = webhook();
+    const results = await Promise.allSettled([
+      w.verifyWebhook({ headers: { 'x-hub-signature': 'sha256=zz' }, rawBody, secret: SECRET }),
+      w.verifyWebhook({ headers: { 'x-hub-signature': 'sha1=ab' }, rawBody, secret: SECRET }),
+      w.parseWebhook({ headers: {}, rawBody: '{not json', connection: { connectionId: 'c1', externalId: 'x' } }),
+    ]);
+    for (const r of results) {
+      if (r.status === 'rejected') expect(String(r.reason)).not.toContain(SECRET);
+    }
+  });
+});
+
 describe('parseWebhook', () => {
   it('a comment_created webhook parses to side board with ref ABC-12 and authorTrusted true', async () => {
     const parsed = await webhook().parseWebhook({

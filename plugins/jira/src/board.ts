@@ -5,9 +5,12 @@ import { issueKey, projectKey, type JiraClient } from './client';
 import { atlassianAuthorId, isDeskAccount } from './directory';
 import { isoTime } from './webhook';
 
-/** Issues looked at per poll. Later ones are picked up as the cursor moves on (the search is oldest first). */
-const MAX_ISSUES = 50;
+/** Pages of issues read per poll. Later ones are picked up as the cursor moves on (the search is oldest first). */
 const MAX_PAGES = 10;
+/** How far before the cursor each poll reads again. */
+const POLL_OVERLAP_MS = 5 * 60_000;
+// Cursor marker (in `etag`) for a poll that stopped at the page cap with more issues left.
+const CAPPED = 'page-cap';
 /** Newest comments read from an issue whose search result was cut short. */
 const MAX_COMMENTS = 100;
 const PAGE_SIZE = 50;
@@ -35,6 +38,7 @@ const IssueComment = z.object({
 });
 const CommentPage = z.object({ comments: z.array(IssueComment) });
 const Search = z.object({
+  nextPageToken: z.string().nullish(),
   issues: z.array(
     z.object({
       key: z.string().min(1),
@@ -100,59 +104,78 @@ export function createBoardPart(client: JiraClient): BoardPart {
     async pollEvents(ctx, { boardPath, cursor }): Promise<PollResult> {
       const key = projectKey(boardPath);
       const { target } = client.targetFor(ctx);
-      const sinceMs = Date.parse(cursor.since);
-      const found = client.parse(
-        Search,
-        (
-          await client.request(target, 'POST', '/rest/api/3/search/jql', {
-            body: {
-              jql: `project = "${key}" AND updated >= ${sinceMs} ORDER BY updated ASC`,
-              fields: ['comment', 'updated'],
-              maxResults: MAX_ISSUES,
-            },
-          })
-        ).data,
-      );
+      // Jira's `updated` filter has minute precision and search lags, so each poll re-reads the last few minutes. The
+      // overlapped comments carry stable delivery ids and the intake keeps one run per comment.
+      // After a poll that hit the page cap the cursor is marked, and the next poll starts exactly at it: a burst of
+      // more than a cap's worth of updates inside the overlap would otherwise be re-read forever and never advance.
+      // Only the search starts there: comments keep the full look-back, since an issue in the unread tail may have a
+      // comment older than the cursor, and the delivery ids keep the re-read ones from running twice.
+      const commentFloorMs = Date.parse(cursor.since) - POLL_OVERLAP_MS;
+      const sinceMs = cursor.etag === CAPPED ? Date.parse(cursor.since) : commentFloorMs;
       let since = cursor.since;
       const events: TicketEvent[] = [];
-      for (const issue of found.issues) {
-        since = later(since, isoTime(issue.fields.updated));
-        let comments = issue.fields.comment?.comments ?? [];
-        // Jira cuts the comments embedded in a search result on a busy issue, and the cut drops the newest: read them.
-        const total = issue.fields.comment?.total;
-        if (total !== undefined && total > comments.length) {
-          const page = await client.request(
-            target,
-            'GET',
-            `/rest/api/3/issue/${issueKey(boardPath, issue.key)}/comment`,
-            {
-              query: { orderBy: '-created', maxResults: MAX_COMMENTS },
-            },
-          );
-          comments = client.parse(CommentPage, page.data).comments;
+      const seen = new Set<string>();
+      let pageToken: string | undefined;
+      let capped = false;
+      // A failure on any page (a rate limit included) rejects the whole poll, so the cursor does not move and the next
+      // poll reads the same window again. Past the page cap the cursor stays at the last issue read in full.
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const found = client.parse(
+          Search,
+          (
+            await client.request(target, 'POST', '/rest/api/3/search/jql', {
+              body: {
+                jql: `project = "${key}" AND updated >= ${sinceMs} ORDER BY updated ASC`,
+                fields: ['comment', 'updated'],
+                maxResults: PAGE_SIZE,
+                ...(pageToken ? { nextPageToken: pageToken } : {}),
+              },
+            })
+          ).data,
+        );
+        for (const issue of found.issues) {
+          since = later(since, isoTime(issue.fields.updated));
+          let comments = issue.fields.comment?.comments ?? [];
+          // Jira cuts the comments embedded in a search result on a busy issue, and the cut drops the newest: read them.
+          const total = issue.fields.comment?.total;
+          if (total !== undefined && total > comments.length) {
+            const res = await client.request(
+              target,
+              'GET',
+              `/rest/api/3/issue/${issueKey(boardPath, issue.key)}/comment`,
+              {
+                query: { orderBy: '-created', maxResults: MAX_COMMENTS },
+              },
+            );
+            comments = client.parse(CommentPage, res.data).comments;
+          }
+          for (const c of comments) {
+            const createdAt = isoTime(c.created);
+            since = later(since, c.updated ? isoTime(c.updated) : null);
+            if (!createdAt || Date.parse(createdAt) < commentFloorMs || seen.has(String(c.id))) continue;
+            seen.add(String(c.id));
+            const authorId = atlassianAuthorId(c.author);
+            events.push({
+              deliveryId: `poll-${c.id}`,
+              commentId: String(c.id),
+              externalId: ctx.externalId,
+              path: boardPath,
+              ticketRef: issue.key,
+              ticketKind: 'issue',
+              body: adfToText(c.body),
+              author: c.author?.displayName ?? 'unknown',
+              ...(authorId ? { authorId } : {}),
+              authorIsDesk: isDeskAccount(c.author, ctx.externalId),
+              authorTrusted: true,
+              createdAt,
+            });
+          }
         }
-        for (const c of comments) {
-          const createdAt = isoTime(c.created);
-          since = later(since, c.updated ? isoTime(c.updated) : null);
-          if (!createdAt || Date.parse(createdAt) < sinceMs) continue;
-          const authorId = atlassianAuthorId(c.author);
-          events.push({
-            deliveryId: `poll-${c.id}`,
-            commentId: String(c.id),
-            externalId: ctx.externalId,
-            path: boardPath,
-            ticketRef: issue.key,
-            ticketKind: 'issue',
-            body: adfToText(c.body),
-            author: c.author?.displayName ?? 'unknown',
-            ...(authorId ? { authorId } : {}),
-            authorIsDesk: isDeskAccount(c.author, ctx.externalId),
-            authorTrusted: true,
-            createdAt,
-          });
-        }
+        pageToken = found.nextPageToken ?? undefined;
+        if (!pageToken || found.issues.length === 0) break;
+        if (page === MAX_PAGES - 1) capped = true;
       }
-      return { kind: 'events', events, cursor: { since, etag: null } };
+      return { kind: 'events', events, cursor: { since, etag: capped ? CAPPED : null } };
     },
 
     async getTicket(ctx, { boardPath, ref }) {

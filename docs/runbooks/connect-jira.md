@@ -15,15 +15,15 @@ There is no Atlassian OAuth app and no `JIRA_CLIENT_ID` or `JIRA_CLIENT_SECRET` 
 3. The operator has added `jira-board` to `PROVIDER_PLUGINS` (for example `github-code,github-board,jira-board`) and restarted the api and worker.
 4. An Atlassian account for the API token. A dedicated bot account is recommended, but a personal account works: a Jira board always has its own connection (Jira is not a code host), so that person's `/command` and `/reply` comments take the person path once their Jira account is linked to their Agent Desk user.
 
-## 3. Prepare test data
+## 2. Prepare test data
 
 Do this on a throwaway site, not a real company site. Agent Desk will post comments there.
 
 1. **Site.** Sign up for the free Jira Cloud plan. Atlassian asks you to verify your email and choose a site name. The name becomes `<name>.atlassian.net`. Start from **Get it free** on https://www.atlassian.com/software/jira/pricing [docs: same page]. Verify your email when Atlassian asks, then type a site name when asked. After sign-up, check that you can open `https://<name>.atlassian.net`. The Free plan allows up to 10 users [docs: pricing page]. A free developer site is another option: https://www.atlassian.com/ondemand/signup/form?developer=true .
-2. **Site must be Atlassian Cloud.** Agent Desk accepts only hosts ending in `.atlassian.net`. [code: `plugins/jira/src/client.ts:8,121`]
-3. **Project.** In Jira, open **Projects** in the top bar and choose **Create project**, pick a template, give it a name and a key such as `QA`. If your Jira shows **Spaces** instead, hover over **Spaces** and select **Create space** [docs: https://support.atlassian.com/jira-software-cloud/docs/create-a-new-project/]. Check: the project opens and shows its key. Agent Desk needs a key of letters, digits and `_`, starting with a letter. [code: `plugins/jira/src/client.ts:6`]
-4. **Test user.** Use the account whose API token you will paste. It must be able to browse the project and add comments. Agent Desk uses that person's rights; a refusal (HTTP 403) makes the connection ask to reconnect. [code: `plugins/jira/src/client.ts` function `failure`]
-5. **API token.** Open https://id.atlassian.com/manage-profile/security/api-tokens , choose **Create API token**, give it a name, pick an expiry (1 to 365 days, default one year), choose **Create**, then **Copy to clipboard**. You cannot see it again. [docs: https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/]
+2. **Site must be Atlassian Cloud.** Agent Desk accepts only hosts ending in `.atlassian.net`. [code: `plugins/jira/src/client.ts` `SITE_HOST` and `parseSite`]
+3. **Project.** In Jira, open **Projects** in the top bar and choose **Create project**, pick a template, give it a name and a key such as `QA`. If your Jira shows **Spaces** instead, hover over **Spaces** and select **Create space** [docs: https://support.atlassian.com/jira-software-cloud/docs/create-a-new-project/]. Check: the project opens and shows its key. Agent Desk needs a key of letters, digits and `_`, starting with a letter. [code: `plugins/jira/src/client.ts` `PROJECT_KEY`]
+4. **Test user.** Use the account whose API token you will paste. It must be able to browse the project and add comments. Agent Desk uses that person's rights. A refusal (HTTP 403) or a CAPTCHA lockout shows the connection as unavailable until Jira answers again; only a refused token (401) asks to reconnect. [code: `plugins/jira/src/client.ts` function `failure`]
+5. **API token.** Open https://id.atlassian.com/manage-profile/security/api-tokens , choose **Create API token**, give it a name, pick an expiry (1 to 365 days, default one year), choose **Create**, then **Copy to clipboard**. You cannot see it again. A scoped token also works: give it `read:jira-work`, `read:jira-user` and `write:jira-work` (read issues and people, add comments). Agent Desk finds the site's cloud id itself and calls Jira through `api.atlassian.com`. [docs: https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/]
 6. Create one issue in the project, for example `QA-1`, to comment on later.
 
 ### Connect and check
@@ -34,14 +34,18 @@ Do this on a throwaway site, not a real company site. Agent Desk will post comme
 
    If not: `jira-board` is not in `PROVIDER_PLUGINS`, or the api was not restarted.
 
-2. Click **Connect** on **Jira**. The dialog is titled **Connect Jira**. Choose **Use an Atlassian API token**, click **Continue**, then fill **Jira site** (`https://<name>.atlassian.net`), **Account email** and **API token**, and click **Connect**. [code: `ConnectDialog.tsx:95,129`; `manifest.ts:12-22`]
+2. Click **Connect** on **Jira**. The dialog is titled **Connect Jira**. Choose **Use an Atlassian API token**, click **Continue**, then fill **Jira site** (`https://<name>.atlassian.net`), **Account email** and **API token**, and click **Connect**. [code: `ConnectDialog.tsx:95,129`; `manifest.ts` `jiraManifest`]
 
-   You should see: a Jira connection named after the site host. [code: `connect.ts:56`]
+   You should see: a Jira connection named after the site host. [code: `connect.ts` `createConnectPart`]
 
-   If you see "Could not connect to Jira": check the site address (Atlassian Cloud only, no path), the email and the token. [code: `connect.ts:47-53`; `ConnectDialog.tsx:122`]
+   Connecting saves only the credentials: it creates no webhook and picks no trigger mode. If Jira refuses, nothing is saved and the dialog says where to look:
+   - An error under **Jira site**: the address is empty, is not Atlassian Cloud (no path, no port) or Atlassian does not know it.
+   - An error under **Account email** or **API token**: the field is empty, or Jira refused the email or token (it does not say which one).
+   - A message for the whole form, "Jira would not let this account in": the account lacks permission or is locked (HTTP 403 or CAPTCHA). Sign in to Jira once in a browser, then try again.
+   - A message that Jira did not answer: try again later; this is not a refused token.
 
-3. Pick this connection as the project's **board**. You should see the Jira projects of the test site, with open ticket counts. [code: `board.ts:53-91`]
-4. Set the project's trigger to **Polling**. Post a comment on `QA-1`. The comment is read on the next poll. [code: `board.ts:93-146`; `apps/web/src/screens/Setup1.tsx:89`] Until the commenter is mapped (next section) the comment is recorded and ignored; no run starts.
+3. Pick this connection as the project's **board**. You should see the Jira projects of the test site, with open ticket counts. [code: `board.ts` `listBoards`]
+4. Set the project's trigger to **Polling**. Post a comment on `QA-1`. The comment is read on the next poll. Each poll re-reads the last 5 minutes and follows Jira's result pages (up to 10 pages of 50 issues), so a comment is not missed; a comment seen twice starts one run. If Jira rate-limits (HTTP 429, or 503 with a `Retry-After`), polling pauses until the time Jira named, plus a few seconds, and then continues. [code: `board.ts` `pollEvents`; `apps/web/src/screens/Setup1.tsx:89`] Until the commenter is mapped (next section) the comment is recorded and ignored; no run starts.
 
 ### Map provider users
 
@@ -57,8 +61,11 @@ A comment starts a run only when its author is mapped to an Agent Desk user.
 Agent Desk creates no webhook in Jira ([ADR-0106](../adr/0106-ticket-intake-and-triggers.md)). To get comments at once instead of by polling:
 
 1. Open the `...` menu of the Jira connection and choose **Configure webhook** (needs `connection:create`).
-2. Copy the **Webhook URL** and the events shown into a webhook in Jira's settings (admin right needed), and use the same secret there (type 16 or more characters, or **Generate** then **Copy**). Select **Save**.
-3. The connection is ready and **Webhook** can be picked on the project's board side.
+2. Copy the **Webhook URL** into a webhook in Jira's settings (the Administer Jira permission is needed), tick only the event shown (**Comment created**), optionally narrow it with the JQL filter shown (`project = <KEY>`), and use the same secret there (type your own, or **Generate** then **Copy**). Select **Save**.
+3. The connection is ready and **Webhook** can be picked on the project's board side. The trigger mode stays **Polling** until you pick Webhook.
+4. Jira signs each delivery with the secret (`X-Hub-Signature: sha256=...`). A delivery with a wrong or missing signature starts no run.
+
+Connecting Jira again with a new email or token (**Reconnect**) keeps the saved secret and the trigger mode, so the webhook in Jira keeps working. Disconnecting removes the connection even if Jira is unreachable; Agent Desk cannot remove the webhook it never created, so delete it in Jira.
 
 ## Troubleshooting
 
@@ -66,7 +73,9 @@ Agent Desk creates no webhook in Jira ([ADR-0106](../adr/0106-ticket-intake-and-
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | No **Jira** card                       | `jira-board` missing in `PROVIDER_PLUGINS`, or api not restarted                                                                   |
 | Connect fails with "not found"         | The site must be like `https://your-team.atlassian.net`, no path, Atlassian Cloud only                                             |
-| Connection shows needs reconnect       | Token refused (401/403). Create a new API token and connect again                                                                  |
+| Connection shows needs reconnect       | Token refused (401). Create a new API token and connect again                                                                      |
+| Connection shows unavailable           | Jira answered 403, a CAPTCHA lockout or 503. It returns to working when Jira answers again; for a lockout, sign in to Jira once    |
+| Polling paused, "rate limited"         | Jira asked for a wait (429, or 503 with `Retry-After`). Polling resumes by itself after that time                                  |
 | Comments are not seen quickly          | Set the project to **Polling** and wait for the next poll                                                                          |
 | Webhook is disabled on the project     | The webhook is not ready: open **Configure webhook** on the connection and save it (see "Webhook (optional)"). Polling still works |
 | A Jira comment starts no run           | The commenter's Atlassian account is not mapped (see "Map provider users"), or the mapped user lacks `run:create` on the project   |

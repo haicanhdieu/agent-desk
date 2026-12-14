@@ -5,7 +5,7 @@ import { ConnectDialog } from './ConnectDialog';
 
 const [github, , jira] = providerFixtures;
 if (!github || !jira) throw new Error('provider fixtures lost GitHub or Jira');
-const typed = { siteUrl: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev' };
+const typed = { site: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev' };
 const appTyped = { appId: '1234567', slug: 'harbor-labs-desk' };
 const pem = '-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n';
 
@@ -44,11 +44,11 @@ export const MethodChoiceForm: Story = {
 };
 export const FieldErrors: Story = {
   args: {
-    initialFields: { siteUrl: 'your-team' },
+    initialFields: { site: 'https://your-team.atlassian.net/jira' },
     fieldErrors: {
-      siteUrl: 'Enter a full URL, like https://your-team.atlassian.net.',
-      email: 'Enter an email address.',
-      token: 'Enter the API token.',
+      site: 'Enter your Atlassian Cloud address, like https://your-team.atlassian.net, with no path or port.',
+      email: 'Enter the account email.',
+      apiToken: 'Enter the API token.',
     },
   },
 };
@@ -162,3 +162,27 @@ export const AppFormError: Story = {
 };
 /** Reconnect: the same dialog on the fields step, non-secret fields empty (display values are never prefilled). */
 export const AppReconnect: Story = { args: { provider: github, initialMethod: 'app' } };
+
+/** Jira: each field has a help line and the API token field has the Create an API token link; the help names the scopes a scoped token needs. */
+export const JiraHelpAndLink: Story = { args: { provider: jira } };
+/** Jira refused the email or token (401): the message sits on the API token field, the secret is cleared. */
+export const JiraRefusedApiToken: Story = {
+  args: {
+    provider: jira,
+    initialFields: typed,
+    refusedField: 'apiToken',
+    fieldErrors: { apiToken: 'Jira refused the email or token. Check both; Jira does not say which one is wrong.' },
+  },
+};
+/** Jira answered 403 or a CAPTCHA lockout: a banner for the whole form, no field message. */
+export const JiraRefusedBanner: Story = {
+  args: { provider: jira, initialFields: typed, error: 'refused', formError: { requestId: null } },
+};
+/** Jira did not answer: the "did not answer" banner, not "refused". */
+export const JiraUnreachable: Story = {
+  args: { provider: jira, initialFields: typed, error: 'unavailable', formError: { requestId: 'req_01JD7Q3M8V2K' } },
+};
+/** Jira is connected by hand: reconnecting shows no "removes the webhook" note, even with a webhook saved. */
+export const JiraReconnectNoNote: Story = {
+  args: { provider: jira, initialFields: typed, webhookConfigured: true },
+};

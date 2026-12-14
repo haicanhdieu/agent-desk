@@ -141,6 +141,199 @@ function gitlabStandIn(url: URL, init?: RequestInit): Promise<Response> {
   return answer({ message: '404 Not Found' }, 404);
 }
 
+// Jira deliveries (BR-12, BR-14). Jira is not installed in the app above (its not-installed 404 cases use it), so this
+// describe boots an app of its own on the same database, with an acme.atlassian.net stand-in at the plugin's fetch.
+const JIRA_HOST = 'acme.atlassian.net';
+const JIRA_TOKEN = 'jira-hook-token-0001';
+const JIRA_EMAIL = 'mia@example.test';
+const JIRA_ACCOUNT = '5b10a2844c20165700ede21g';
+const jira = { calls: [] as string[] };
+
+function jiraStandIn(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  const url = new URL(input instanceof Request ? input.url : input.toString());
+  if (url.hostname !== JIRA_HOST) return Promise.reject(new Error(`no network in tests: ${url.hostname}`));
+  jira.calls.push(`${init?.method ?? 'GET'} ${url.pathname}`);
+  const answer = (data: unknown, status = 200): Promise<Response> => Promise.resolve(jsonResponse(data, status));
+  const wanted = `Basic ${Buffer.from(`${JIRA_EMAIL}:${JIRA_TOKEN}`).toString('base64')}`;
+  if ((new Headers(init?.headers).get('authorization') ?? '') !== wanted) return answer({}, 401);
+  const person = { accountId: JIRA_ACCOUNT, displayName: 'Mia Krystof', active: true, accountType: 'atlassian' };
+  if (url.pathname === '/rest/api/3/myself') return answer({ ...person, emailAddress: JIRA_EMAIL });
+  if (url.pathname === '/rest/api/3/user') return answer(person);
+  const issue = /^\/rest\/api\/3\/issue\/([A-Z]+-\d+)$/.exec(url.pathname);
+  if (issue?.[1]) {
+    return answer({ id: '10002', key: issue[1], fields: { summary: 'Login page returns 500', labels: [] } });
+  }
+  return answer({ errorMessages: ['Not found'] }, 404);
+}
+
+describe('Jira signed deliveries', () => {
+  const SECRET = 'jira-int-webhook-secret';
+  let j: TestApp;
+  let cookie: string;
+  let jOrg: string;
+  let jProject: string;
+  let jConnection: string;
+  let seq = 8000;
+
+  const rows = async (): Promise<number> =>
+    Number(
+      (
+        (await admin.query('select count(*) as n from runs where project_id = $1', [jProject])).rows[0] as {
+          n: string;
+        }
+      ).n,
+    );
+
+  beforeAll(async () => {
+    j = await createTestApp({
+      pg: t.pg,
+      seedDevAdmin: false,
+      env: { FAKE_STATE_DIR: stateDir, PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,jira-board' },
+      pluginFetch: jiraStandIn,
+    });
+    jOrg = (await createOrg(j, 'Jira Deliveries', 'jira-deliveries')).id;
+    cookie = await inviteAndLogin(j, jOrg, 'jira-owner', 'owner', { type: 'org' });
+    const made = await j.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie },
+      payload: { name: 'abc' },
+    });
+    if (made.statusCode !== 201) throw new Error(`project create failed: ${made.body}`);
+    jProject = (made.json() as { id: string }).id;
+    const connected = await j.app.inject({
+      method: 'POST',
+      url: `/api/projects/${jProject}/connections`,
+      headers: { cookie },
+      payload: {
+        provider: 'jira',
+        method: 'token',
+        fields: { site: `https://${JIRA_HOST}`, email: JIRA_EMAIL, apiToken: JIRA_TOKEN },
+      },
+    });
+    if (connected.statusCode !== 201) throw new Error(`jira connect failed: ${connected.body}`);
+    jConnection = (connected.json() as { id: string }).id;
+    const saved = await j.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${jProject}/connections/${jConnection}/webhook-configuration`,
+      headers: { cookie },
+      payload: { secret: SECRET },
+    });
+    if (saved.statusCode !== 200) throw new Error(`webhook secret failed: ${saved.body}`);
+    // Jira has no code side: the project's repository is on a fake code connection, and only its board is Jira.
+    const code = await installFake(j, cookie, jProject);
+    await admin.query(
+      `update projects set code_connection_id = $1, repo_path = 'dev/jira-repo', board_connection_id = $2,
+         board_path = 'ABC', trigger_mode = 'webhook' where id = $3`,
+      [code, jConnection, jProject],
+    );
+    const rule = await j.app.inject({
+      method: 'POST',
+      url: `/api/projects/${jProject}/rules`,
+      headers: { cookie },
+      payload: { command: 'fix', labelFilter: [], target: 'any', kind: 'prompt', prompt: 'Fix it', enabled: true },
+    });
+    if (rule.statusCode !== 201) throw new Error(`rule create failed: ${rule.body}`);
+    // The commenter is the Atlassian account an admin mapped to the org owner.
+    const mapped = await j.app.inject({
+      method: 'POST',
+      url: `/api/projects/${jProject}/connections/${jConnection}/user-mappings`,
+      headers: { cookie },
+      payload: { providerUserId: JIRA_ACCOUNT, userId: await userIdOf(j, 'jira-owner') },
+    });
+    if (mapped.statusCode !== 201) throw new Error(`mapping create failed: ${mapped.body}`);
+  });
+  afterAll(async () => {
+    await j.close();
+  });
+
+  /** A Jira comment_created webhook for ABC-<n>, signed the way Jira signs: `X-Hub-Signature: sha256=<hmac of the raw body>`. */
+  function comment(over: { text?: string; commentId?: string } = {}) {
+    seq += 1;
+    const raw = JSON.stringify({
+      timestamp: 1763024400000,
+      webhookEvent: 'comment_created',
+      comment: {
+        id: over.commentId ?? String(seq),
+        author: { accountId: JIRA_ACCOUNT, displayName: 'Mia Krystof', accountType: 'atlassian' },
+        body: over.text ?? '/fix please',
+        created: '2026-11-12T09:00:00.000+0000',
+      },
+      issue: { id: '10002', key: `ABC-${seq}`, fields: { project: { id: '10001', key: 'ABC' } } },
+    });
+    const send = (opts: { id?: string; secret?: string; sign?: boolean; header?: string } = {}) => {
+      seq += 1;
+      const signature = `sha256=${createHmac('sha256', opts.secret ?? SECRET)
+        .update(raw)
+        .digest('hex')}`;
+      return j.app.inject({
+        method: 'POST',
+        url: `/webhooks/jira/${jOrg}/${jConnection}`,
+        headers: {
+          'content-type': 'application/json',
+          'x-atlassian-webhook-identifier': opts.id ?? `jira-wh-${seq}`,
+          ...(opts.sign === false ? {} : { 'x-hub-signature': opts.header ?? signature }),
+        },
+        payload: raw,
+      });
+    };
+    return { raw, send };
+  }
+
+  it('BR-12: a delivery signed with the connection secret starts one run', async () => {
+    j.temporal.reset();
+    const before = await rows();
+    const res = await comment().send();
+    expect(res.statusCode, res.body).toBe(202);
+    expect(res.json()).toEqual({ outcome: 'run_created' });
+    expect(await rows()).toBe(before + 1);
+    expect(j.temporal.callsOfKind('start')).toHaveLength(1);
+  });
+
+  it('BR-12: a wrong, missing, sha1 or stale-body signature is 401 and starts nothing', async () => {
+    j.temporal.reset();
+    const before = await rows();
+    const events = await inboundCount();
+    jira.calls.length = 0;
+    const d = comment();
+    const sha1 = `sha1=${createHmac('sha1', SECRET).update(d.raw).digest('hex')}`;
+    const attempts: Record<string, () => Promise<{ statusCode: number }>> = {
+      wrong: () => d.send({ secret: 'not-the-secret' }),
+      missing: () => d.send({ sign: false }),
+      sha1: () => d.send({ header: sha1 }),
+      empty: () => d.send({ header: '' }),
+    };
+    for (const [name, attempt] of Object.entries(attempts)) expect((await attempt()).statusCode, name).toBe(401);
+    expect(await rows()).toBe(before);
+    expect(await inboundCount()).toBe(events);
+    expect(j.temporal.callsOfKind('start')).toHaveLength(0);
+    expect(jira.calls).toEqual([]);
+  });
+
+  it('BR-14: the same delivery twice starts one run', async () => {
+    j.temporal.reset();
+    const before = await rows();
+    const d = comment();
+    const first = await d.send({ id: 'jira-wh-repeat' });
+    expect(first.statusCode, first.body).toBe(202);
+    const again = await d.send({ id: 'jira-wh-repeat' });
+    expect(again.statusCode, again.body).toBe(200);
+    expect(await rows()).toBe(before + 1);
+    expect(j.temporal.callsOfKind('start')).toHaveLength(1);
+  });
+
+  it('BR-14: the same comment seen again under another delivery id (webhook after a poll) starts one run', async () => {
+    j.temporal.reset();
+    const before = await rows();
+    const d = comment({ commentId: '777001' });
+    expect((await d.send({ id: 'jira-wh-a' })).statusCode).toBe(202);
+    const again = await d.send({ id: 'jira-wh-b' });
+    expect(again.statusCode, again.body).toBeLessThan(300);
+    expect(await rows()).toBe(before + 1);
+    expect(j.temporal.callsOfKind('start')).toHaveLength(1);
+  });
+});
+
 /** The `fetch` every plugin gets here: gitlab.com and api.trello.com have stand-ins, any other host is refused. */
 function pluginStandIn(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : input.toString());

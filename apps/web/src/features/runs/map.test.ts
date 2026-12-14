@@ -844,7 +844,8 @@ describe('toConnectionWarning links (BR-60)', () => {
   });
 
   it('no tip: the tip sentence is left out', () => {
-    const w = toConnectionWarning(silent, silentDto, agentHref, now, providerFixtures, sides);
+    const noTip = providerFixtures.map((p) => (p.id === 'jira' ? { ...p, webhookTip: null } : p));
+    const w = toConnectionWarning(silent, silentDto, agentHref, now, noTip, sides);
     expect(w?.body).toBe(
       'Comments posted since then have not started runs. Or switch this board to polling, which needs no public URL.',
     );

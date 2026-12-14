@@ -9,9 +9,20 @@ const SITE_HOST = /^[a-z0-9-]+\.atlassian\.net$/;
 
 export const API_ORIGIN = 'https://api.atlassian.com';
 
+const FORBIDDEN = 403;
+const DEFAULT_WAIT_SECONDS = 60;
+const MAX_WAIT_SECONDS = 3600;
+const MAX_JITTER_SECONDS = 10;
+const TenantInfo = z.object({ cloudId: z.string() });
+
+export interface ClientOptions {
+  /** Jitter source in [0, 1); defaults to `Math.random`. */
+  random?: () => number;
+}
+
 /** Where a request goes and how it is signed. */
 export interface Target {
-  /** `https://site.atlassian.net`, or `https://api.atlassian.com/ex/jira/<cloudId>` for OAuth. */
+  /** `https://site.atlassian.net`, or `https://api.atlassian.com/ex/jira/<cloudId>` for a scoped API token. */
   apiBase: string;
   authorization: string;
 }
@@ -55,22 +66,30 @@ async function readBody(res: Response): Promise<unknown> {
 }
 
 /** Maps an HTTP failure to the SDK's error. Provider text never travels: the message is the code. */
-function failure(status: number, headers: Record<string, string>, now: Date): PluginError {
+function failure(status: number, headers: Record<string, string>, now: Date, random: () => number): PluginError {
   const upstreamStatus = status;
+  // A CAPTCHA lockout can answer 401 or 403: it is the account locked out, not a bad token, so no reauth.
+  if (/captcha/i.test(headers['x-seraph-loginreason'] ?? '')) {
+    return new PluginError('unavailable', { upstreamStatus: FORBIDDEN });
+  }
   if (status === 401) return new PluginError('reauth', { upstreamStatus });
-  if (status === 429) {
-    const wait = Number(headers['retry-after']);
-    const retryAfter =
-      headers['retry-after'] && Number.isFinite(wait)
-        ? new Date(now.getTime() + wait * 1000)
-        : new Date(now.getTime() + 60_000);
+  // Missing permission at runtime is not a reason to reconnect; connect reads the 403 to build its conflict.
+  if (status === FORBIDDEN) return new PluginError('unavailable', { upstreamStatus });
+  if (status === 429 || (status === 503 && headers['retry-after'] !== undefined)) {
+    const named = Number(headers['retry-after']);
+    const wait = Number.isFinite(named) && named > 0 ? Math.min(named, MAX_WAIT_SECONDS) : DEFAULT_WAIT_SECONDS;
+    const jitter = Math.min(wait * 0.1, MAX_JITTER_SECONDS) * Math.min(Math.max(random(), 0), 1);
+    const retryAfter = new Date(now.getTime() + Math.ceil((wait + jitter) * 1000));
     return new PluginError('rate_limited', { retryAfter: retryAfter.toISOString(), upstreamStatus });
   }
-  // An account without the permission is refused with 403: the owner has to reconnect.
-  if (status === 403) return new PluginError('reauth', { upstreamStatus });
   if (status === 404) return new PluginError('not_found', { upstreamStatus });
   if (status === 409) return new PluginError('conflict', { upstreamStatus });
   return new PluginError('unavailable', { upstreamStatus });
+}
+
+/** True for a refusal of the account's permission or a CAPTCHA lockout (not a bad token). */
+export function isForbidden(e: unknown): boolean {
+  return e instanceof PluginError && e.code === 'unavailable' && e.upstreamStatus === FORBIDDEN;
 }
 
 /** A project key, checked before it is used in a query. Keys come from untrusted input. */
@@ -121,10 +140,15 @@ function validApiBase(raw: string): boolean {
 
 /** A Jira Cloud REST client over the host's `fetch`: errors as PluginError, hosts pinned to Atlassian. */
 export class JiraClient {
+  private readonly random: () => number;
+
   constructor(
     private readonly deps: PluginDeps,
     readonly config: JiraConfig,
-  ) {}
+    options: ClientOptions = {},
+  ) {
+    this.random = options.random ?? Math.random;
+  }
 
   /** The site and signature of a stored connection; one without credentials or with a foreign host is refused. */
   targetFor(ctx: ConnectionContext): { target: Target; siteUrl: string } {
@@ -136,11 +160,9 @@ export class JiraClient {
     ) {
       throw new PluginError('unavailable');
     }
-    const { token, email, apiToken } = ctx.credential;
-    let authorization: string;
-    if (token) authorization = `Bearer ${token}`;
-    else if (email && apiToken) authorization = `Basic ${Buffer.from(`${email}:${apiToken}`).toString('base64')}`;
-    else throw new PluginError('reauth');
+    const { email, apiToken } = ctx.credential;
+    if (!email || !apiToken) throw new PluginError('reauth');
+    const authorization = `Basic ${Buffer.from(`${email}:${apiToken}`).toString('base64')}`;
     return { target: { apiBase: stored.data.apiBase, authorization }, siteUrl: stored.data.siteUrl };
   }
 
@@ -170,7 +192,27 @@ export class JiraClient {
     }
     const result: ApiResult = { status: res.status, headers: lowerHeaders(res.headers), data: await readBody(res) };
     if (res.ok) return result;
-    throw failure(res.status, result.headers, this.deps.now());
+    throw failure(res.status, result.headers, this.deps.now(), this.random);
+  }
+
+  /**
+   * The cloud id of a site from `GET <site>/_edge/tenant_info` (unauthenticated), or null when the site is not an
+   * Atlassian Cloud host, does not answer or answers without an id.
+   */
+  async tenantCloudId(site: string): Promise<string | null> {
+    if (parseSite(site) !== site) return null;
+    try {
+      const res = await this.deps.fetch(`${site}/_edge/tenant_info`, {
+        method: 'GET',
+        headers: { accept: 'application/json', 'user-agent': 'agent-desk' },
+      });
+      if (!res.ok) return null;
+      const parsed = TenantInfo.safeParse(await readBody(res));
+      if (!parsed.success || !CLOUD_ID.test(parsed.data.cloudId)) return null;
+      return parsed.data.cloudId;
+    } catch {
+      return null;
+    }
   }
 
   /** Reads a response body with a schema; a body of the wrong shape is a provider fault. */

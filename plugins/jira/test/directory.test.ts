@@ -83,9 +83,9 @@ describe('listUsers', () => {
     expect(urls).toEqual([`${SITE}/rest/api/3/user/search?query=a%22b%25+c&maxResults=100`]);
   });
 
-  it('a missing "Browse users and groups" permission asks the owner to reauthorize', async () => {
+  it('a missing "Browse users and groups" permission (403) is reported as unavailable', async () => {
     const { part } = directoryOf([search({ errorMessages: ['forbidden'] }, 403)]);
-    await expect(part.listUsers(ctx, { scope: '', limit: 10 })).rejects.toMatchObject({ code: 'reauth' });
+    await expect(part.listUsers(ctx, { scope: '', limit: 10 })).rejects.toMatchObject({ code: 'unavailable' });
   });
 
   it('a rate limit is reported as rate limited', async () => {
@@ -123,8 +123,8 @@ describe('lookupUser', () => {
     expect(urls).toEqual([]);
   });
 
-  it('a refused credential asks the owner to reauthorize', async () => {
+  it('a refused lookup (403) is reported as unavailable', async () => {
     const { part } = directoryOf([{ method: 'GET', url: user('x1'), status: 403 }]);
-    await expect(part.lookupUser(ctx, { ref: 'x1' })).rejects.toMatchObject({ code: 'reauth' });
+    await expect(part.lookupUser(ctx, { ref: 'x1' })).rejects.toMatchObject({ code: 'unavailable' });
   });
 });

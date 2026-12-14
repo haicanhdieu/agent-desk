@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { PluginError } from '@agentdesk/plugin-sdk';
 
-/** Jira needs no deployment settings: connections carry an API token, and there is no OAuth application. */
+/** Jira needs no deployment settings: connections carry an API token, and there is no OAuth application or deployment secret. */
 export const JiraConfigSchema = z.object({});
 
 export type JiraConfig = Record<string, never>;

@@ -93,10 +93,10 @@ graph LR
 
 This is a blocker from the spec ("Stories first"), not an ordering preference: every task that implements or wires this UI lists this task under Depends on.
 
-- [ ] **Step 1: Promote.** Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote jira-connector-parity`. Never copy or retype a next file.
-- [ ] **Step 2: Conflicts.** On `CONFLICT=` lines, resolve the markers in those files only, then run `next-stories.mjs promote jira-connector-parity --finish`.
-- [ ] **Step 3: Run the touched tests and stories.** `pnpm --filter @agentdesk/web exec vitest run src/mocks/msw/contract.test.ts` and the provider-agnostic test `-t` cases that name providers; the Storybook cases for `ConnectDialog`, `WebhookConfigDialog` and `Connections` Jira stories.
-- [ ] **Step 4: Commit** `feat(web): promote jira connector parity stories`.
+- [x] **Step 1: Promote.** Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote jira-connector-parity`. Never copy or retype a next file.
+- [x] **Step 2: Conflicts.** On `CONFLICT=` lines, resolve the markers in those files only, then run `next-stories.mjs promote jira-connector-parity --finish`.
+- [x] **Step 3: Run the touched tests and stories.** `pnpm --filter @agentdesk/web exec vitest run src/mocks/msw/contract.test.ts` and the provider-agnostic test `-t` cases that name providers; the Storybook cases for `ConnectDialog`, `WebhookConfigDialog` and `Connections` Jira stories.
+- [x] **Step 4: Commit** `feat(web): promote jira connector parity stories`.
 
 ### Task 2: Jira client failure mapping, fixtures, OAuth leftovers
 
@@ -120,13 +120,13 @@ This is a blocker from the spec ("Stories first"), not an ordering preference: e
 - Produces (client, consumed by Tasks 3 and 4): the client maps a response to a typed failure: 401 -> reauth; 403 or `X-Seraph-LoginReason` CAPTCHA -> `forbidden` (runtime: unavailable, not reauth; connect reads it to build a no-field conflict); 429, or 503 with `Retry-After` -> `rate_limited` with `retryAfter` = named wait plus bounded jitter; other 5xx and network errors -> unavailable. Jitter takes an injectable `random: () => number` and the clock is injectable (defaults real). A new `tenantCloudId(site: string): Promise<string | null>` calls `GET https://<site>/_edge/tenant_info` (unauthenticated, through the guarded fetch, site already pinned by `parseSite`) and returns the cloud id or `null`. `cloudApiBase`/`validApiBase` are kept; the client accepts `config.apiBase`.
 - Produces (fixtures, consumed by Tasks 3, 4): the five fixtures above, with a README row each. `search.page1.json` carries a `nextPageToken`; `search.page2.json` does not.
 
-- [ ] **Step 1: Verify the unverified facts.** Check the `/_edge/tenant_info` body shape (cloud id field) and that only `sha256=` is documented for admin webhooks; record the result in the fixture README and in the PR. If it differs from the spec, stop and report (OPEN).
-- [ ] **Step 2: Failing tests in `board.test.ts`** (client section, `recordedTransport`, injected clock and random): "a CAPTCHA lockout is not reauth", "a runtime 403 is unavailable, not reauth", "503 with Retry-After waits that long", "429 waits the named time plus jitter within 0 to 10% and at most 10 s, never less than the wait", "Retry-After missing, zero or non-numeric falls back to a bounded default", "a runtime 401 is reauth", "tenantCloudId returns the id and null on 404", "the token never appears in a thrown error".
-- [ ] **Step 3: Run them and see them fail.** `pnpm --filter @agentdesk/plugin-jira exec vitest run test/board.test.ts -t "Retry-After"` (and the other names).
-- [ ] **Step 4: Implement** the mapping and `tenantCloudId` in `client.ts`; remove the Bearer/`token` branch (`client.ts:141`); change the OAuth comment in `config.ts` (the config schema stays empty).
-- [ ] **Step 5: Add the fixtures and README rows; delete `oauth.token.json`.** Invented values only.
-- [ ] **Step 6: Run the added cases; they pass.**
-- [ ] **Step 7: Commit** `fix(jira): map 403, CAPTCHA and Retry-After failures; drop OAuth leftovers`.
+- [x] **Step 1: Verify the unverified facts.** Check the `/_edge/tenant_info` body shape (cloud id field) and that only `sha256=` is documented for admin webhooks; record the result in the fixture README and in the PR. If it differs from the spec, stop and report (OPEN).
+- [x] **Step 2: Failing tests in `board.test.ts`** (client section, `recordedTransport`, injected clock and random): "a CAPTCHA lockout is not reauth", "a runtime 403 is unavailable, not reauth", "503 with Retry-After waits that long", "429 waits the named time plus jitter within 0 to 10% and at most 10 s, never less than the wait", "Retry-After missing, zero or non-numeric falls back to a bounded default", "a runtime 401 is reauth", "tenantCloudId returns the id and null on 404", "the token never appears in a thrown error".
+- [x] **Step 3: Run them and see them fail.** `pnpm --filter @agentdesk/plugin-jira exec vitest run test/board.test.ts -t "Retry-After"` (and the other names).
+- [x] **Step 4: Implement** the mapping and `tenantCloudId` in `client.ts`; remove the Bearer/`token` branch (`client.ts:141`); change the OAuth comment in `config.ts` (the config schema stays empty).
+- [x] **Step 5: Add the fixtures and README rows; delete `oauth.token.json`.** Invented values only.
+- [x] **Step 6: Run the added cases; they pass.**
+- [x] **Step 7: Commit** `fix(jira): map 403, CAPTCHA and Retry-After failures; drop OAuth leftovers`.
 
 ### Task 3: Polling loses no comment
 
@@ -142,11 +142,11 @@ This is a blocker from the spec ("Stories first"), not an ordering preference: e
 - Consumes: Task 2 client failures, `search.page1.json`, `search.page2.json`.
 - Produces: `pollEvents` that (a) re-reads from `cursor - 5 min`, (b) follows `nextPageToken` until exhausted or `MAX_PAGES = 10` (cursor then stays at the last fully read issue), (c) keeps a comment when its `created` is at or after the overlapped cursor, (d) emits stable `poll-<comment id>` delivery ids, (e) surfaces a `rate_limited` failure with `retryAfter` unchanged to the worker.
 
-- [ ] **Step 1: Failing tests** in `board.test.ts`: "a comment created before the cursor on a newly updated issue is delivered", "a second search page is read", "a cursor overlap does not deliver the same comment twice" (ids stable across two polls), "the page cap keeps the cursor at the last fully read issue", "a comment exactly at the overlapped cursor is kept, one second earlier is dropped", "an empty page keeps the cursor", "429 pauses polling with the named wait and loses no comment on the next poll".
-- [ ] **Step 2: Run and see them fail**, e.g. `pnpm --filter @agentdesk/plugin-jira exec vitest run test/board.test.ts -t "second search page"`.
-- [ ] **Step 3: Implement** the paging, overlap and comment filter in `board.ts` against the Produces list above.
-- [ ] **Step 4: Run the cases; they pass.**
-- [ ] **Step 5: Commit** `fix(jira): poll with overlap and pagination`.
+- [x] **Step 1: Failing tests** in `board.test.ts`: "a comment created before the cursor on a newly updated issue is delivered", "a second search page is read", "a cursor overlap does not deliver the same comment twice" (ids stable across two polls), "the page cap keeps the cursor at the last fully read issue", "a comment exactly at the overlapped cursor is kept, one second earlier is dropped", "an empty page keeps the cursor", "429 pauses polling with the named wait and loses no comment on the next poll".
+- [x] **Step 2: Run and see them fail**, e.g. `pnpm --filter @agentdesk/plugin-jira exec vitest run test/board.test.ts -t "second search page"`.
+- [x] **Step 3: Implement** the paging, overlap and comment filter in `board.ts` against the Produces list above.
+- [x] **Step 4: Run the cases; they pass.**
+- [x] **Step 5: Commit** `fix(jira): poll with overlap and pagination`.
 
 ### Task 4: Connect with field errors and scoped tokens
 
@@ -162,11 +162,11 @@ This is a blocker from the spec ("Stories first"), not an ordering preference: e
 - Consumes: Task 2 client failures and `tenantCloudId`, fixtures `myself.json`, `myself.403.json`, `tenant_info.json`.
 - Produces: `connect()` that validates `site`, `email`, `apiToken` (empty -> field `setup_field_invalid` on that field, nothing saved; bad site -> field `site`), probes `/myself` on the site, on 401/403 resolves the cloud id and tries `https://api.atlassian.com/ex/jira/<cloudId>`, stores whichever works as `config.apiBase`; 401 on both -> field `apiToken` (token cleared); 403 or CAPTCHA -> conflict with no field; no answer -> the existing unreachable error. `registerWebhookTarget` is removed from the Jira connect definition (it stays in the SDK type). Reconnect sends only the `/myself` probe.
 
-- [ ] **Step 1: Failing tests** in `connect.test.ts`: "a 403 on /myself is a conflict with no field and saves nothing" (also not reauth), "a CAPTCHA lockout is a conflict with no field", "a scoped token connects through the gateway", "tenant_info 404 or no cloud id ends as a site error and leaks no token", "empty site, email, token each give a field error and save nothing", "a 401 is a field error on apiToken", "no answer is unreachable, not refused", "connect creates no webhook and the definition has no registerWebhookTarget", "reconnect sends only the /myself probe".
-- [ ] **Step 2: Run and see them fail**, e.g. `pnpm --filter @agentdesk/plugin-jira exec vitest run test/connect.test.ts -t "scoped token"`.
-- [ ] **Step 3: Implement** in `connect.ts` and delete the deprecated-path tests and the title at `connect.test.ts:233` that contradicts ADR-0105.
-- [ ] **Step 4: Run the cases; they pass.**
-- [ ] **Step 5: Commit** `fix(jira): field-level connect errors and scoped tokens`.
+- [x] **Step 1: Failing tests** in `connect.test.ts`: "a 403 on /myself is a conflict with no field and saves nothing" (also not reauth), "a CAPTCHA lockout is a conflict with no field", "a scoped token connects through the gateway", "tenant_info 404 or no cloud id ends as a site error and leaks no token", "empty site, email, token each give a field error and save nothing", "a 401 is a field error on apiToken", "no answer is unreachable, not refused", "connect creates no webhook and the definition has no registerWebhookTarget", "reconnect sends only the /myself probe".
+- [x] **Step 2: Run and see them fail**, e.g. `pnpm --filter @agentdesk/plugin-jira exec vitest run test/connect.test.ts -t "scoped token"`.
+- [x] **Step 3: Implement** in `connect.ts` and delete the deprecated-path tests and the title at `connect.test.ts:233` that contradicts ADR-0105.
+- [x] **Step 4: Run the cases; they pass.**
+- [x] **Step 5: Commit** `fix(jira): field-level connect errors and scoped tokens`.
 
 ### Task 5: Manifest guidance, webhook signature pin, registry test
 
@@ -182,13 +182,13 @@ This is a blocker from the spec ("Stories first"), not an ordering preference: e
 **Interfaces:**
 
 - Consumes: the Jira provider fixture from Task 1 (copy wording; the manifest must carry the same text and keys).
-- Produces: manifest with `contractVersion` `2.4.0`; per-field help and the "Create an API token" link on `site`, `email`, `apiToken` (scopes `read:jira-work`, `write:jira-work`); `messages.invalid` and `messages.refused {title, body}`; `webhookSetup` (values "Events: Comment created", "JQL filter (optional): project = <KEY>", four steps, `usesSecret` true); `webhookTip`; `docsUrl`; the Disconnect text saying to delete the webhook in Jira. Agent call: wording is taken from the Task 1 fixture, not invented.
+- Produces: manifest with `contractVersion` `2.4.0`; per-field help and the "Create an API token" link on `site`, `email`, `apiToken` (scopes `read:jira-work`, `write:jira-work`, `read:jira-user`); `messages.invalid` and `messages.refused {title, body}`; `webhookSetup` (values "Events: Comment created", "JQL filter (optional): project = <KEY>", four steps, `usesSecret` true); `webhookTip`; `docsUrl`; the Disconnect text saying to delete the webhook in Jira. Agent call: wording is taken from the Task 1 fixture, not invented.
 
-- [ ] **Step 1: Failing tests** in `contract.test.ts`: "manifest is 2.4.0", "each field has help and the API token link", "the API token help names both scopes", "messages.refused is data", "webhookSetup carries URL values, the JQL hint and a secret". In `webhook.test.ts`: "only sha256= is accepted; sha1=, empty and wrong-length headers are rejected without throwing", "a wrong or missing signature starts no run", "the secret is not in a thrown error". In `registry.test.ts`: "the jira manifest is accepted at 2.4.0" (skip if already covered; say so in the PR).
-- [ ] **Step 2: Run and see them fail** (`-t "manifest is 2.4.0"` etc.).
-- [ ] **Step 3: Implement** `manifest.ts` against the Produces list.
-- [ ] **Step 4: Run the cases; they pass.**
-- [ ] **Step 5: Commit** `feat(jira): manifest guidance and contract 2.4.0`.
+- [x] **Step 1: Failing tests** in `contract.test.ts`: "manifest is 2.4.0", "each field has help and the API token link", "the API token help names both scopes", "messages.refused is data", "webhookSetup carries URL values, the JQL hint and a secret". In `webhook.test.ts`: "only sha256= is accepted; sha1=, empty and wrong-length headers are rejected without throwing", "a wrong or missing signature starts no run", "the secret is not in a thrown error". In `registry.test.ts`: "the jira manifest is accepted at 2.4.0" (skip if already covered; say so in the PR).
+- [x] **Step 2: Run and see them fail** (`-t "manifest is 2.4.0"` etc.).
+- [x] **Step 3: Implement** `manifest.ts` against the Produces list.
+- [x] **Step 4: Run the cases; they pass.**
+- [x] **Step 5: Commit** `feat(jira): manifest guidance and contract 2.4.0`.
 
 ### Task 6: API integration with a Jira stand-in
 
@@ -205,9 +205,9 @@ This is a blocker from the spec ("Stories first"), not an ordering preference: e
 - Consumes: the Jira plugin as built by Tasks 4 and 5; the Trello-style undici stand-in pattern at `webhooks.int.test.ts:16-70`.
 - Produces: a small Jira stand-in at the guarded fetch. Agent call: dropped, and the PR says so, if it proves nothing beyond the plugin unit tests.
 
-- [ ] **Step 1: Write the cases** (real guard and `withOrg`, no mocked access check): `webhooks.int.test.ts`: signed Jira delivery starts a run, wrong or missing signature starts none, same comment twice gives one run (BR-12, BR-14). `connections.int.test.ts`: disconnect of a jira connection succeeds with Jira unreachable and makes no provider call (BR-18). `webhook-configuration.int.test.ts` (provider jira): GET never returns the secret; save secret -> ready and mode stays Polling; Webhook before that -> `400 webhook_not_configured`; reconnect keeps secret, ready flag and Webhook mode (next to "reconnect keeps the configuration"); the role and tenant matrix once: allowed, member/viewer 403, other-project admin 404, other-org 404.
-- [ ] **Step 2: Run them**, e.g. `pnpm --filter @agentdesk/api exec vitest run test/webhook-configuration.int.test.ts -t "jira"`; fix only the test setup, never an access assertion.
-- [ ] **Step 3: Commit** `test(api): jira webhook, disconnect and webhook-configuration cases`.
+- [x] **Step 1: Write the cases** (real guard and `withOrg`, no mocked access check): `webhooks.int.test.ts`: signed Jira delivery starts a run, wrong or missing signature starts none, same comment twice gives one run (BR-12, BR-14). `connections.int.test.ts`: disconnect of a jira connection succeeds with Jira unreachable and makes no provider call (BR-18). `webhook-configuration.int.test.ts` (provider jira): GET never returns the secret; save secret -> ready and mode stays Polling; Webhook before that -> `400 webhook_not_configured`; reconnect keeps secret, ready flag and Webhook mode (next to "reconnect keeps the configuration"); the role and tenant matrix once: allowed, member/viewer 403, other-project admin 404, other-org 404.
+- [x] **Step 2: Run them**, e.g. `pnpm --filter @agentdesk/api exec vitest run test/webhook-configuration.int.test.ts -t "jira"`; fix only the test setup, never an access assertion.
+- [x] **Step 3: Commit** `test(api): jira webhook, disconnect and webhook-configuration cases`.
 
 ### Task 7: ADRs and runbook
 
@@ -219,9 +219,9 @@ This is a blocker from the spec ("Stories first"), not an ordering preference: e
 - Modify: `docs/adr/0106-ticket-intake-and-triggers.md`
 - Modify: `docs/runbooks/connect-jira.md`
 
-- [ ] **Step 1: Rewrite in place** so each states the final behaviour: manual Jira webhook as a documented decision, scoped tokens through the gateway, field errors, 5-minute overlap and pagination, Retry-After with jitter, failure mapping, reconnect keeps secret and mode, no OAuth, no managed webhook; update `Last verified`. No amendment logs, no spec or plan links.
-- [ ] **Step 2: Verify each claim** against the code on the branch; report any ADR/code conflict to the human.
-- [ ] **Step 3: Commit** `docs(adr): jira connector behaviour and runbook`.
+- [x] **Step 1: Rewrite in place** so each states the final behaviour: manual Jira webhook as a documented decision, scoped tokens through the gateway, field errors, 5-minute overlap and pagination, Retry-After with jitter, failure mapping, reconnect keeps secret and mode, no OAuth, no managed webhook; update `Last verified`. No amendment logs, no spec or plan links.
+- [x] **Step 2: Verify each claim** against the code on the branch; report any ADR/code conflict to the human.
+- [x] **Step 3: Commit** `docs(adr): jira connector behaviour and runbook`.
 
 ### Task 8: Mock e2e for the Jira connect and webhook dialogs
 
@@ -241,10 +241,10 @@ Agent call: these two files are added to Task 8 for scenario support (Jira 401, 
 
 Covers TC-1.1, 1.2, 2.1, 3.1 to 3.4, 4.1 to 4.4, 5.1, 6.1, 6.2, 7.1, 8.1, 8.2, 10.1 to 10.3, 16.1, 16.2, 17.1, 18.1, 18.2 (BR-1 to BR-8, BR-10, BR-16 hiding, BR-17 note, BR-18). BR-9, 12 to 15 are Not e2e (spec: unit and API integration).
 
-- [ ] **Step 1: Read first** `apps/web/src/mocks/msw/connections.ts` and `e2e/mock/mock.ts` for how a scenario produces 401, 403, CAPTCHA, unreachable and the scoped-token gateway case (Q6); add the missing Jira scenarios there.
-- [ ] **Step 2: Write the spec**, grouped by flow: connect dialog (help, validation, refusals), Configure webhook dialog, row menu (member and viewer, reconnect, disconnect). Assert the exact copy from the Task 1 fixture; where the spec's open questions Q1 to Q5 apply, assert only what they say.
-- [ ] **Step 3: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/jira-connect.spec.ts -g "Jira"` (see tests-and-e2e.md section 3a for the mock config).
-- [ ] **Step 4: Commit** `test(web): jira connect and webhook mock e2e`.
+- [x] **Step 1: Read first** `apps/web/src/mocks/msw/connections.ts` and `e2e/mock/mock.ts` for how a scenario produces 401, 403, CAPTCHA, unreachable and the scoped-token gateway case (Q6); add the missing Jira scenarios there.
+- [x] **Step 2: Write the spec**, grouped by flow: connect dialog (help, validation, refusals), Configure webhook dialog, row menu (member and viewer, reconnect, disconnect). Assert the exact copy from the Task 1 fixture; where the spec's open questions Q1 to Q5 apply, assert only what they say.
+- [x] **Step 3: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/jira-connect.spec.ts -g "Jira"` (see tests-and-e2e.md section 3a for the mock config).
+- [x] **Step 4: Commit** `test(web): jira connect and webhook mock e2e`.
 
 ### Task 9: Local role-based connect, webhook, polling e2e
 
@@ -257,7 +257,7 @@ Covers TC-1.1, 1.2, 2.1, 3.1 to 3.4, 4.1 to 4.4, 5.1, 6.1, 6.2, 7.1, 8.1, 8.2, 1
 
 Covers TC-8.3, 11.1 to 11.3, 16.3 to 16.6, 17.2 on the fake provider's manual webhook (`configureFakeWebhook`); local e2e cannot reach Atlassian.
 
-- [ ] **Step 1: Grep** `apps/web/e2e/local` (`connections.spec.ts`, `rbac-*.spec.ts`, `connection-health.spec.ts`, `trigger-mode.spec.ts`) for an equivalent; extend it and do not duplicate.
-- [ ] **Step 2: Add the cases**: admin connects, saves the secret, selects Webhook, falls back to Polling; Webhook refused before the secret; reconnect keeps mode and secret; member and viewer PUT 403 with secret and ready unchanged; other-project admin and other-org admin 404. Use `e2e-<rand>` handles.
-- [ ] **Step 3: Run** the added cases with the stack up, `pnpm --filter @agentdesk/web exec playwright test e2e/local/trigger-mode.spec.ts -g "<case>"`. If the stack cannot start, say so in the PR and list the specs as not run.
-- [ ] **Step 4: Commit** `test(web): role-based manual webhook local e2e`.
+- [x] **Step 1: Grep** `apps/web/e2e/local` (`connections.spec.ts`, `rbac-*.spec.ts`, `connection-health.spec.ts`, `trigger-mode.spec.ts`) for an equivalent; extend it and do not duplicate.
+- [x] **Step 2: Add the cases**: admin connects, saves the secret, selects Webhook, falls back to Polling; Webhook refused before the secret; reconnect keeps mode and secret; member and viewer PUT 403 with secret and ready unchanged; other-project admin and other-org admin 404. Use `e2e-<rand>` handles.
+- [x] **Step 3: Run** the added cases with the stack up, `pnpm --filter @agentdesk/web exec playwright test e2e/local/trigger-mode.spec.ts -g "<case>"`. If the stack cannot start, say so in the PR and list the specs as not run.
+- [x] **Step 4: Commit** `test(web): role-based manual webhook local e2e`.

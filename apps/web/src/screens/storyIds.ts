@@ -922,6 +922,46 @@ export const screenStories = {
     title: 'Screens/Connections',
     exportName: 'ProjectConnectionsGitLabWebhookError',
   },
+  'connections.ProjectConnectionsJiraWorking': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsJiraWorking',
+  },
+  'connections.ProjectConnectionsJiraUnavailable': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsJiraUnavailable',
+  },
+  'connections.ProjectConnectionsJiraNeedsReconnect': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsJiraNeedsReconnect',
+  },
+  'connections.ProjectConnectionsJiraConnectHelp': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsJiraConnectHelp',
+  },
+  'connections.ProjectConnectionsJiraConnectRefusedField': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsJiraConnectRefusedField',
+  },
+  'connections.ProjectConnectionsJiraConnectRefusedBanner': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsJiraConnectRefusedBanner',
+  },
+  'connections.ProjectConnectionsJiraConnectUnreachable': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsJiraConnectUnreachable',
+  },
+  'connections.ProjectConnectionsJiraWebhook': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsJiraWebhook',
+  },
+  'connections.ProjectConnectionsJiraWebhookLoading': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsJiraWebhookLoading',
+  },
+  'connections.ProjectConnectionsJiraWebhookError': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsJiraWebhookError',
+  },
 } as const satisfies Record<string, BoardStory>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */

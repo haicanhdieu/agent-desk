@@ -447,7 +447,7 @@ describe('project connection handlers (project Connections page, Repository and 
       body: {
         provider: 'jira',
         method: 'api-token',
-        fields: { siteUrl: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev', token: 'tok-1' },
+        fields: { site: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev', apiToken: 'tok-1' },
       },
     });
     expect(JSON.stringify(made)).not.toContain('tok-1');
@@ -505,7 +505,7 @@ describe('project connection handlers (project Connections page, Repository and 
       body: {
         provider: 'jira',
         method: 'api-token',
-        fields: { siteUrl: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev', token: 'tok-2' },
+        fields: { site: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev', apiToken: 'tok-2' },
       },
     });
     const refused = await rejection(

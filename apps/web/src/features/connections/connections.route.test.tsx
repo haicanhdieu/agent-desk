@@ -163,21 +163,21 @@ describe('project Connections page', () => {
     await heading();
     await user.click(within(cardOf('Jira')).getByRole('button', { name: 'Connect' }));
     const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
-    await user.type(within(dialog).getByLabelText('Site URL'), 'https://harbor-labs.atlassian.net');
-    await user.type(within(dialog).getByLabelText('Email'), 'kim.hale@harborlabs.dev');
+    await user.type(within(dialog).getByLabelText('Jira site'), 'https://harbor-labs.atlassian.net');
+    await user.type(within(dialog).getByLabelText('Account email'), 'kim.hale@harborlabs.dev');
     await user.type(within(dialog).getByLabelText('API token'), 's3cret');
     await user.click(within(dialog).getByRole('button', { name: 'Connect' }));
 
     expect(await within(dialog).findByText('Could not connect to Jira')).toBeInTheDocument();
-    expect(within(dialog).getByLabelText('Site URL')).toHaveValue('https://harbor-labs.atlassian.net');
-    expect(within(dialog).getByLabelText('Email')).toHaveValue('kim.hale@harborlabs.dev');
+    expect(within(dialog).getByLabelText('Jira site')).toHaveValue('https://harbor-labs.atlassian.net');
+    expect(within(dialog).getByLabelText('Account email')).toHaveValue('kim.hale@harborlabs.dev');
     expect(within(dialog).getByLabelText('API token')).toHaveValue('');
     expect(screen.queryByRole('listitem', { name: 'Jira connection' })).not.toBeInTheDocument();
   });
 
   it.each([
     [503, 'provider-unavailable', 'Jira did not answer. Try again in a moment.'],
-    [409, 'provider-reauthorization-required', 'Jira refused the details. Check them and try again.'],
+    [409, 'provider-reauthorization-required', 'Jira would not let this account in'],
   ])('a %s answer of type %s shows the banner "%s"', async (status, type, text) => {
     server.use(
       http.post('*/api/projects/:projectId/connections', () =>
@@ -188,8 +188,8 @@ describe('project Connections page', () => {
     await heading();
     await user.click(within(cardOf('Jira')).getByRole('button', { name: 'Connect' }));
     const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
-    await user.type(within(dialog).getByLabelText('Site URL'), 'https://harbor-labs.atlassian.net');
-    await user.type(within(dialog).getByLabelText('Email'), 'kim.hale@harborlabs.dev');
+    await user.type(within(dialog).getByLabelText('Jira site'), 'https://harbor-labs.atlassian.net');
+    await user.type(within(dialog).getByLabelText('Account email'), 'kim.hale@harborlabs.dev');
     await user.type(within(dialog).getByLabelText('API token'), 's3cret');
     await user.click(within(dialog).getByRole('button', { name: 'Connect' }));
     expect(await within(dialog).findByText(text)).toBeInTheDocument();
@@ -201,12 +201,12 @@ describe('project Connections page', () => {
     await heading();
     await user.click(within(cardOf('Jira')).getByRole('button', { name: 'Connect' }));
     const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
-    await user.type(within(dialog).getByLabelText('Site URL'), 'your-team');
+    await user.type(within(dialog).getByLabelText('Jira site'), 'your-team');
     await user.click(within(dialog).getByRole('button', { name: 'Connect' }));
     expect(
       await within(dialog).findByText('Enter a full URL, like https://your-team.atlassian.net.'),
     ).toBeInTheDocument();
-    expect(within(dialog).getByText('Enter an email address.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Enter the account email.')).toBeInTheDocument();
     expect(within(dialog).getByText('Enter the API token.')).toBeInTheDocument();
     expect(seen).not.toContain(`POST /api/projects/${P}/connections`);
   });
@@ -219,7 +219,7 @@ describe('project Connections page', () => {
             title: 'Validation failed',
             status: 422,
             type: 'urn:agentdesk:problem:validation',
-            errors: [{ pointer: '/fields/siteUrl', detail: 'Could not reach that site.' }],
+            errors: [{ pointer: '/fields/site', detail: 'Could not reach that site.' }],
           },
           { status: 422 },
         ),
@@ -229,12 +229,16 @@ describe('project Connections page', () => {
     await heading();
     await user.click(within(cardOf('Jira')).getByRole('button', { name: 'Connect' }));
     const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
-    await user.type(within(dialog).getByLabelText('Site URL'), 'https://nowhere.example.com');
-    await user.type(within(dialog).getByLabelText('Email'), 'kim.hale@harborlabs.dev');
+    await user.type(within(dialog).getByLabelText('Jira site'), 'https://nowhere.example.com');
+    await user.type(within(dialog).getByLabelText('Account email'), 'kim.hale@harborlabs.dev');
     await user.type(within(dialog).getByLabelText('API token'), 's3cret');
     await user.click(within(dialog).getByRole('button', { name: 'Connect' }));
-    expect(await within(dialog).findByText('Could not reach that site.')).toBeInTheDocument();
-    expect(within(dialog).getByLabelText('Site URL')).toHaveValue('https://nowhere.example.com');
+    expect(
+      await within(dialog).findByText(
+        'Enter your Atlassian Cloud address, like https://your-team.atlassian.net, with no path or port.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Jira site')).toHaveValue('https://nowhere.example.com');
   });
 
   it('BR-16 a form connect shows the working row', async () => {
@@ -242,8 +246,8 @@ describe('project Connections page', () => {
     await heading();
     await user.click(within(cardOf('Jira')).getByRole('button', { name: 'Connect' }));
     const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
-    await user.type(within(dialog).getByLabelText('Site URL'), 'https://harbor-labs.atlassian.net');
-    await user.type(within(dialog).getByLabelText('Email'), 'kim.hale@harborlabs.dev');
+    await user.type(within(dialog).getByLabelText('Jira site'), 'https://harbor-labs.atlassian.net');
+    await user.type(within(dialog).getByLabelText('Account email'), 'kim.hale@harborlabs.dev');
     await user.type(within(dialog).getByLabelText('API token'), 's3cret');
     await user.click(within(dialog).getByRole('button', { name: 'Connect' }));
     expect(await screen.findByRole('listitem', { name: 'Jira connection' })).toHaveTextContent(
@@ -291,8 +295,8 @@ describe('project Connections page', () => {
     const row = await screen.findByRole('listitem', { name: 'Jira connection' });
     await user.click(within(row).getByRole('button', { name: 'Reconnect' }));
     const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
-    await user.type(within(dialog).getByLabelText('Site URL'), 'https://harbor-labs.atlassian.net');
-    await user.type(within(dialog).getByLabelText('Email'), 'kim.hale@harborlabs.dev');
+    await user.type(within(dialog).getByLabelText('Jira site'), 'https://harbor-labs.atlassian.net');
+    await user.type(within(dialog).getByLabelText('Account email'), 'kim.hale@harborlabs.dev');
     await user.type(within(dialog).getByLabelText('API token'), 'fresh');
     await user.click(within(dialog).getByRole('button', { name: 'Connect' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

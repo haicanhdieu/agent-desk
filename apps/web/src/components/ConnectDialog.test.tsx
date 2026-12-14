@@ -36,8 +36,8 @@ describe('ConnectDialog', () => {
     render(<ConnectDialog {...props()} />);
     expect(screen.getByRole('dialog', { name: 'Connect Jira' })).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup')).toBeNull();
-    expect(field('Site URL')).toHaveAttribute('placeholder', 'https://your-team.atlassian.net');
-    expect(field('Email')).toBeInTheDocument();
+    expect(field('Jira site')).toHaveAttribute('placeholder', 'https://your-team.atlassian.net');
+    expect(field('Account email')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Connect' })).toBeInTheDocument();
   });
 
@@ -167,14 +167,14 @@ describe('ConnectDialog', () => {
   it('submits the method and what was typed', async () => {
     const onSubmit = vi.fn();
     render(<ConnectDialog {...props({ onSubmit })} />);
-    await userEvent.type(field('Site URL'), 'https://harbor-labs.atlassian.net');
-    await userEvent.type(field('Email'), 'kim.hale@harborlabs.dev');
+    await userEvent.type(field('Jira site'), 'https://harbor-labs.atlassian.net');
+    await userEvent.type(field('Account email'), 'kim.hale@harborlabs.dev');
     await userEvent.type(field('API token'), 'tok-1234');
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
     expect(onSubmit).toHaveBeenCalledWith('api-token', {
-      siteUrl: 'https://harbor-labs.atlassian.net',
+      site: 'https://harbor-labs.atlassian.net',
       email: 'kim.hale@harborlabs.dev',
-      token: 'tok-1234',
+      apiToken: 'tok-1234',
     });
   });
 
@@ -182,28 +182,28 @@ describe('ConnectDialog', () => {
     const { rerender } = render(<ConnectDialog {...props()} />);
     expect(field('API token')).toHaveAttribute('type', 'password');
     await userEvent.type(field('API token'), 'tok-1234');
-    await userEvent.type(field('Email'), 'kim@x.dev');
+    await userEvent.type(field('Account email'), 'kim@x.dev');
     expect(field('API token')).toHaveValue('tok-1234');
     rerender(<ConnectDialog {...props({ open: false })} />);
     expect(screen.queryByRole('dialog')).toBeNull();
     rerender(<ConnectDialog {...props({ open: true })} />);
     expect(field('API token')).toHaveValue('');
     expect(field('API token')).toHaveAttribute('type', 'password');
-    expect(field('Email')).toHaveValue('');
+    expect(field('Account email')).toHaveValue('');
   });
 
   it('keeps text fields after a form error and clears the secret', async () => {
     const { rerender } = render(<ConnectDialog {...props()} />);
-    await userEvent.type(field('Site URL'), 'https://harbor-labs.atlassian.net');
-    await userEvent.type(field('Email'), 'kim.hale@harborlabs.dev');
+    await userEvent.type(field('Jira site'), 'https://harbor-labs.atlassian.net');
+    await userEvent.type(field('Account email'), 'kim.hale@harborlabs.dev');
     await userEvent.type(field('API token'), 'tok-1234');
     rerender(<ConnectDialog {...props({ formError: { requestId: 'req_01JD7Q3M8V2K' } })} />);
     const banner = screen.getByRole('alert');
     expect(banner).toHaveTextContent('Could not connect to Jira');
     expect(banner).toHaveTextContent('Check the details and try again.');
     expect(banner).toHaveTextContent('Request ID: req_01JD7Q3M8V2K');
-    expect(field('Site URL')).toHaveValue('https://harbor-labs.atlassian.net');
-    expect(field('Email')).toHaveValue('kim.hale@harborlabs.dev');
+    expect(field('Jira site')).toHaveValue('https://harbor-labs.atlassian.net');
+    expect(field('Account email')).toHaveValue('kim.hale@harborlabs.dev');
     expect(field('API token')).toHaveValue('');
   });
 
@@ -212,26 +212,28 @@ describe('ConnectDialog', () => {
       <ConnectDialog
         {...props({
           fieldErrors: {
-            siteUrl: 'Enter a full URL, like https://your-team.atlassian.net.',
-            token: 'Enter the API token.',
+            site: 'Enter a full URL, like https://your-team.atlassian.net.',
+            apiToken: 'Enter the API token.',
           },
         })}
       />,
     );
-    expect(field('Site URL')).toHaveAttribute('aria-invalid', 'true');
-    expect(field('Site URL')).toHaveAccessibleDescription('Enter a full URL, like https://your-team.atlassian.net.');
+    expect(field('Jira site')).toHaveAttribute('aria-invalid', 'true');
+    expect(field('Jira site')).toHaveAccessibleDescription(
+      /Enter your Atlassian Cloud address, like https:\/\/your-team\.atlassian\.net, with no path or port\./,
+    );
     expect(field('API token')).toHaveAttribute('aria-invalid', 'true');
-    expect(field('Email')).not.toHaveAttribute('aria-invalid', 'true');
+    expect(field('Account email')).not.toHaveAttribute('aria-invalid', 'true');
   });
 
   it('says the secret is stored encrypted and never shown again', () => {
     render(<ConnectDialog {...props()} />);
-    expect(field('API token')).toHaveAccessibleDescription('Stored encrypted. It is never shown again.');
+    expect(field('API token')).toHaveAccessibleDescription(/Stored encrypted\. It is never shown again\./);
   });
 
   it('while saving: fields read only, Cancel disabled, Connect busy', () => {
     render(<ConnectDialog {...props({ saving: true })} />);
-    expect(field('Site URL')).toHaveAttribute('readonly');
+    expect(field('Jira site')).toHaveAttribute('readonly');
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     const busy = screen.getByRole('button', { name: 'Connecting…' });
     expect(busy).toBeDisabled();
@@ -311,11 +313,11 @@ describe('ConnectDialog data-driven help', () => {
   it('a typed value that is not a full URL gets the URL error beside the empty fields, and nothing is submitted', async () => {
     const onSubmit = vi.fn();
     render(<ConnectDialog {...props({ onSubmit })} />);
-    await userEvent.type(field('Site URL'), 'your-team');
+    await userEvent.type(field('Jira site'), 'your-team');
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByText('Enter a full URL, like https://your-team.atlassian.net.')).toBeInTheDocument();
-    expect(field('Site URL')).toHaveAttribute('aria-invalid', 'true');
+    expect(field('Jira site')).toHaveAttribute('aria-invalid', 'true');
     expect(field('API token')).toHaveAttribute('aria-invalid', 'true');
   });
 

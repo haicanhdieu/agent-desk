@@ -27,7 +27,9 @@ import {
   createBareProject,
   createOrg,
   createProjectWith,
+  finishFakeAuthorize,
   inviteAndSignIn,
+  listConnections,
   mapProviderUser,
   newProviderUser,
   asPlatformAdmin,
@@ -879,5 +881,144 @@ test.describe('BR-31: hooks are kept when a side switches to Polling or its proj
     await expect
       .poll(async () => (await runsFor(p.id, ticket)).length, { timeout: 90_000, intervals: [1000, 2000] })
       .toBe(1);
+  });
+});
+
+// ---- Manual webhook through the UI: connect, secret, mode (jira-connector-parity BR-8, BR-11, BR-16, BR-17) ----
+// Jira cannot be reached from local e2e, so the fake provider's manual webhook (`configureFakeWebhook`) stands in.
+
+test.describe('Manual webhook: connect, save the secret, pick the mode', () => {
+  const connectionsUrl = (projectId: string): string => `/o/${w().slug}/p/${projectId}/desk/connections`;
+  const fakeRow = (page: Page): Locator =>
+    page.getByRole('region', { name: 'Connected' }).getByRole('listitem', { name: 'Fake connection', exact: true });
+  const SAVED_NOTE = 'A secret is saved. Enter or generate a new one to replace it.';
+
+  /** Connects the fake provider on the Connections page, as an admin does, and puts the project's sides on it. */
+  async function connectInUi(account: number): Promise<{ projectId: string; connection: ConnectionDto }> {
+    const { page } = w();
+    const { projectId } = await createBareProject(page);
+    projectIds.push(projectId);
+    await page.goto(connectionsUrl(projectId));
+    await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
+    const card = page
+      .getByRole('region', { name: 'Available plugins' })
+      .getByRole('listitem')
+      .filter({ has: page.locator('b', { hasText: /^Fake$/ }) });
+    await card.getByRole('button', { name: 'Connect', exact: true }).click();
+    await fillAppInstall(page.getByRole('dialog', { name: 'Connect Fake', exact: true }));
+    await finishFakeAuthorize(page, account);
+    await expect(fakeRow(page)).toContainText('Working');
+    const connection = (await listConnections(page, projectId)).find((c) => c.provider === 'fake');
+    if (!connection) throw new Error('no fake connection after the connect');
+    await setProjectSides(page, projectId, {
+      repository: { connection, path: REPO },
+      board: { connection, path: REPO },
+    });
+    return { projectId, connection };
+  }
+
+  /** The App install way of the Fake dialog: choose it when offered, give the setup fields, continue. */
+  async function fillAppInstall(dialog: Locator): Promise<void> {
+    const way = dialog.getByRole('radio', { name: 'App install' });
+    if (await way.isVisible()) {
+      await way.check();
+      await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+    }
+    await dialog.getByLabel('App ID', { exact: true }).fill('1');
+    await dialog.getByLabel('Private key', { exact: true }).setInputFiles({
+      name: 'fake-app.pem',
+      mimeType: 'application/x-pem-file',
+      buffer: Buffer.from('fake-private-key'),
+    });
+    await dialog.getByRole('button', { name: 'Continue to Fake', exact: true }).click();
+  }
+
+  /** Opens Configure webhook on the Fake row of the Connections page. */
+  async function openWebhookDialog(page: Page, projectId: string): Promise<Locator> {
+    await page.goto(connectionsUrl(projectId));
+    await fakeRow(page).getByRole('button', { name: 'Actions for Fake connection' }).click();
+    await page.getByRole('button', { name: 'Configure webhook', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Configure webhook' });
+    await expect(dialog).toBeVisible();
+    return dialog;
+  }
+
+  /** Generate, then Save: the connection becomes ready. */
+  async function saveGeneratedSecret(page: Page, projectId: string): Promise<void> {
+    const dialog = await openWebhookDialog(page, projectId);
+    await dialog.getByRole('button', { name: 'Generate', exact: true }).click();
+    const saved = page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && r.url().endsWith('/webhook-configuration'),
+    );
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    expect((await saved).status(), 'the secret is saved').toBe(200);
+    await expect(dialog).toBeHidden();
+  }
+
+  test('TC-8.3: a connect with valid values shows Working, mode Polling, and Webhook cannot be selected', async () => {
+    const { projectId } = await connectInUi(randomInt(100_000, 999_999));
+
+    const page = await openDesk(projectId);
+    await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
+    await expect(modeRadio(page, 'Webhook')).toBeDisabled();
+    expect((await readProject(projectId)).triggerMode).toBe('polling');
+  });
+
+  test('TC-11.1: before a secret is saved Webhook is refused and the mode stays Polling', async () => {
+    const { projectId } = await connectInUi(randomInt(100_000, 999_999));
+
+    const page = await openDesk(projectId);
+    await expect(modeRadio(page, 'Webhook')).toBeDisabled();
+    expect((await saveMode(projectId, 'webhook')).status(), 'the API refuses it too').toBe(400);
+    await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('TC-11.2 and TC-11.3: saving the secret makes Webhook selectable, the mode stays Polling, and Webhook survives a reload', async () => {
+    const { projectId } = await connectInUi(randomInt(100_000, 999_999));
+    await saveGeneratedSecret(w().page, projectId);
+
+    const page = await openDesk(projectId);
+    await expect(modeRadio(page, 'Webhook')).toBeEnabled();
+    await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
+
+    const res = await pickMode(page, 'Webhook');
+    expect(res.status(), await res.text()).toBe(200);
+    await page.reload();
+    await expect(modeRadio(page, 'Webhook')).toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('TC-16.3: connect, save the secret, select Webhook, then select Polling: each step succeeds', async () => {
+    const { projectId } = await connectInUi(randomInt(100_000, 999_999));
+    await expect(fakeRow(w().page)).toContainText('Working');
+    await saveGeneratedSecret(w().page, projectId);
+
+    const page = await openDesk(projectId);
+    expect((await pickMode(page, 'Webhook')).status()).toBe(200);
+    await expect(modeRadio(page, 'Webhook')).toHaveAttribute('aria-checked', 'true');
+    expect((await pickMode(page, 'Polling')).status()).toBe(200);
+    await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('TC-17.2: a reconnect keeps the mode Webhook and the saved secret, and the connection stays ready', async () => {
+    const account = randomInt(100_000, 999_999);
+    const { projectId } = await connectInUi(account);
+    await saveGeneratedSecret(w().page, projectId);
+    const first = await openDesk(projectId);
+    expect((await pickMode(first, 'Webhook')).status()).toBe(200);
+
+    const page = w().page;
+    await page.goto(connectionsUrl(projectId));
+    await fakeRow(page).getByRole('button', { name: 'Actions for Fake connection' }).click();
+    await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
+    await fillAppInstall(page.getByRole('dialog', { name: 'Connect Fake', exact: true }));
+    await finishFakeAuthorize(page, account);
+    await expect(fakeRow(page)).toContainText('Working');
+
+    const dialog = await openWebhookDialog(page, projectId);
+    await expect(dialog.getByText(SAVED_NOTE)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    const desk = await openDesk(projectId);
+    await expect(modeRadio(desk, 'Webhook')).toHaveAttribute('aria-checked', 'true');
+    expect((await readProject(projectId)).triggerMode).toBe('webhook');
   });
 });

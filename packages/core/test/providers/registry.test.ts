@@ -152,6 +152,16 @@ describe('provider registry', () => {
     expect(registry.get('jira')?.capabilities).toEqual({ code: false, board: true, directory: true });
     expect(registry.get('trello')?.capabilities).toEqual({ code: false, board: true, directory: true });
   });
+
+  it('the jira manifest is accepted at 2.4.0', () => {
+    const registry = createConfiguredProviderRegistry(
+      { PROVIDER_PLUGINS: ['jira-board'], PUBLIC_ORIGIN: 'http://localhost:5173' },
+      {},
+      { now: () => new Date() },
+      log(),
+    );
+    expect(registry.get('jira')?.manifest.contractVersion).toBe('2.4.0');
+  });
 });
 
 describe('managed webhook binding and provider dto', () => {

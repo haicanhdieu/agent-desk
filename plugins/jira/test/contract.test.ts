@@ -28,23 +28,9 @@ describe('Jira provider contract', () => {
       },
       { method: 'GET', url: /\/rest\/api\/3\/user\?accountId=/, status: 404 },
     ]);
-    // Jira keeps the site hooks: a POST adds one, a GET lists them, so "registering twice" can be counted.
-    const hooks: { url: string }[] = [];
-    const fetchWithHooks: typeof fetch = (input, init) => {
-      const url = String(input);
-      const method = (init?.method ?? 'GET').toUpperCase();
-      if (url === `${SITE}/rest/webhooks/1.0/webhook`) {
-        if (method === 'GET') return Promise.resolve(new Response(JSON.stringify(hooks), { status: 200 }));
-        if (method === 'POST') {
-          hooks.push(JSON.parse(String(init?.body)) as { url: string });
-          return Promise.resolve(new Response('{}', { status: 201 }));
-        }
-      }
-      return t.fetch(input, init);
-    };
     const deps: PluginDeps = {
       config: {},
-      fetch: fetchWithHooks,
+      fetch: t.fetch,
       now: () => new Date('2026-11-12T10:00:00Z'),
       publicOrigin: 'https://desk.test',
       log: { warn: () => undefined },
@@ -68,12 +54,6 @@ describe('Jira provider contract', () => {
           expectSide: 'board',
           badHeaders: { 'x-hub-signature': sign(rawBody, 'wrong') },
         },
-        webhookTarget: {
-          path: 'ABC',
-          url: 'https://desk.test/webhooks/jira/o1/c1',
-          secret: SECRET,
-          countHooks: () => Promise.resolve(hooks.length),
-        },
         boardPath: 'ABC',
         ticketRef: 'ABC-12',
         form: { methodId: 'token', fields: { site: 'acme.atlassian.net', email: 'mia@example.com', apiToken } },
@@ -82,8 +62,56 @@ describe('Jira provider contract', () => {
     });
 
     expect(report.failures).toEqual([]);
-    expect(report.checks.map((c) => c.name)).toContain('registering twice creates one hook');
-    expect(hooks).toHaveLength(1);
     expect(report.checks.length).toBeGreaterThan(10);
+  });
+});
+
+describe('Jira manifest guidance', () => {
+  const manifest = jiraProvider.manifest;
+  const method = manifest.connect[0];
+  if (method?.kind !== 'form') throw new Error('jira has no form connect method');
+  const field = (key: string) => {
+    const f = method.fields.find((x) => x.key === key);
+    if (!f) throw new Error(`no field ${key}`);
+    return f;
+  };
+
+  it('manifest is 2.4.0', () => {
+    expect(manifest.contractVersion).toBe('2.4.0');
+  });
+
+  it('each field has help and the API token link', () => {
+    for (const key of ['site', 'email', 'apiToken']) expect(field(key).help).toBeTruthy();
+    expect(field('apiToken').link).toEqual({
+      label: 'Create an API token',
+      url: 'https://id.atlassian.com/manage-profile/security/api-tokens',
+    });
+    expect(field('site').messages?.invalid).toBeTruthy();
+    expect(field('apiToken').messages?.invalid).toBeTruthy();
+  });
+
+  it('the API token help names the three scopes', () => {
+    expect(field('apiToken').help).toContain('read:jira-work');
+    expect(field('apiToken').help).toContain('read:jira-user');
+    expect(field('apiToken').help).toContain('write:jira-work');
+  });
+
+  it('messages.refused is data', () => {
+    expect(method.messages?.refused?.title).toBeTruthy();
+    expect(method.messages?.refused?.body).toBeTruthy();
+  });
+
+  it('webhookSetup carries URL values, the JQL hint and a secret', () => {
+    const setup = manifest.webhookSetup;
+    expect(setup?.values).toEqual([
+      { label: 'Events', value: 'Comment created' },
+      { label: 'JQL filter (optional)', value: 'project = <KEY>' },
+    ]);
+    expect(setup?.steps).toHaveLength(4);
+    expect(setup?.usesSecret).toBe(true);
+    expect(manifest.webhookTip).toBe(
+      'Creating a webhook in Jira needs the Administer Jira permission. Agent Desk cannot create it for you: you set it up by hand with Configure webhook.',
+    );
+    expect(manifest.docsUrl).toBe('https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-jira.md');
   });
 });

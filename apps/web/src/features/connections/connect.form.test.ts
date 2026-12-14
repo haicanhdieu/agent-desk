@@ -19,12 +19,12 @@ const provider = (id: string) => {
 const jira = provider('jira');
 const trello = provider('trello');
 const github = provider('github');
-const good = { siteUrl: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev', token: 'tok' };
+const good = { site: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev', apiToken: 'tok' };
 
 describe('connect form', () => {
   it('url field error uses the example', () => {
-    const errors = connectFieldErrors(jira, { method: 'api-token', fields: { ...good, siteUrl: 'your-team' } });
-    expect(errors).toEqual({ siteUrl: 'Enter a full URL, like https://your-team.atlassian.net.' });
+    const errors = connectFieldErrors(jira, { method: 'api-token', fields: { ...good, site: 'your-team' } });
+    expect(errors).toEqual({ site: 'Enter a full URL, like https://your-team.atlassian.net.' });
   });
 
   it('a url field without an example asks for a full URL only', () => {
@@ -46,8 +46,8 @@ describe('connect form', () => {
 
   it('asks for an email address and for each empty field by its label', () => {
     expect(
-      connectFieldErrors(jira, { method: 'api-token', fields: { siteUrl: good.siteUrl, email: 'kim', token: '  ' } }),
-    ).toEqual({ email: 'Enter an email address.', token: 'Enter the API token.' });
+      connectFieldErrors(jira, { method: 'api-token', fields: { site: good.site, email: 'kim', apiToken: '  ' } }),
+    ).toEqual({ email: 'Enter an email address.', apiToken: 'Enter the API token.' });
     expect(connectFieldErrors(trello, { method: 'api-key', fields: { key: '', token: '' } })).toEqual({
       key: 'Enter the API key.',
       token: 'Enter the Token.',
@@ -72,12 +72,12 @@ describe('connect form', () => {
       type: 'validation',
       title: 'Validation failed',
       errors: [
-        { pointer: '/fields/siteUrl', detail: 'Enter a full URL.' },
-        { pointer: '/fields/siteUrl', detail: 'second message is dropped' },
+        { pointer: '/fields/site', detail: 'Enter a full URL.' },
+        { pointer: '/fields/site', detail: 'second message is dropped' },
         { pointer: '/method', detail: 'not a field' },
       ],
     });
-    expect(fieldErrorsFromProblem(error)).toEqual({ siteUrl: 'Enter a full URL.' });
+    expect(fieldErrorsFromProblem(error)).toEqual({ site: 'Enter a full URL.' });
     expect(fieldErrorsFromProblem(new Error('boom'))).toEqual({});
   });
 });
