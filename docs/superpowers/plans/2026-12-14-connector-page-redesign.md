@@ -263,9 +263,9 @@ Covers BR-1, BR-2, BR-3, BR-4, BR-5, BR-11, BR-12, BR-13, BR-16, BR-17, BR-18, B
 
 Covers BR-6 (TC-6.1, 6.2, 6.4, 6.5), BR-8 (TC-8.1, 8.2), BR-9 (TC-9.1 to 9.3), BR-21 (TC-21.1 to 21.4, 21.6).
 
-- [ ] **Step 1: Rewrite** the spec for the pane, one test per case id.
-- [ ] **Step 2: Run** its cases by `-g`. Expected: PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for connect methods and pane header`
+- [x] **Step 1: Rewrite** the spec for the pane, one test per case id.
+- [x] **Step 2: Run** its cases by `-g`. Expected: PASS.
+- [x] **Step 3: Commit** `test(web): e2e for connect methods and pane header`
 
 ---
 
