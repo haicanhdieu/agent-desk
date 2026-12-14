@@ -15,7 +15,7 @@ import type { SecretStore } from '@agentdesk/core';
 import { platformLoginMethods, type Db } from '@agentdesk/db';
 import { FORBIDDEN_DETAIL } from '../access/authorize';
 import { AUTH } from '../auth/auth';
-import type { AuthFacade } from '../auth/auth-facade';
+import { loginMethodSecretName, type AuthFacade } from '../auth/auth-facade';
 import { routePath } from '../common/route-path';
 import { ZodPipe } from '../common/zod-validation';
 import { DB } from '../db/db.module';
@@ -54,12 +54,28 @@ export class LoginSetupController {
   ): Promise<LoginMethodDto> {
     await this.open(header);
     const body: CreateLoginMethodRequest = CreateBody.transform(raw);
-    const dto = await this.db.orm.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('platform_login_methods'))`);
-      // a concurrent setup that committed first leaves a row: this one is then as late as any other caller
-      if (await this.rowExists(tx)) throw new NotFoundException();
-      return this.methods.create(null, body, 'first-run-setup', tx);
-    });
+    let written: string | undefined;
+    let dto: LoginMethodDto;
+    try {
+      dto = await this.db.orm.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('platform_login_methods'))`);
+        // a concurrent setup that committed first leaves a row: this one is then as late as any other caller
+        if (await this.rowExists(tx)) throw new NotFoundException();
+        const created = await this.methods.create(null, body, 'first-run-setup', tx);
+        written = created.id;
+        return created;
+      });
+    } catch (error) {
+      // The secret was written inside the transaction; a failed commit rolled the row back, so the secret has no method.
+      if (written !== undefined) {
+        await this.secrets.delete(loginMethodSecretName(written)).catch((dropError: unknown) => {
+          log.error(
+            `A login method secret was not deleted (${dropError instanceof Error ? dropError.name : 'unknown error'})`,
+          );
+        });
+      }
+      throw error;
+    }
     // The method is committed: sign-in is rebuilt first, and a failing delete must not turn the 201 into a 500.
     this.auth.invalidate();
     await deleteSetupCode(this.secrets).catch((error: unknown) => {

@@ -198,4 +198,25 @@ describe('sign-in page: first-run setup', () => {
     await waitFor(() => expect(screen.queryByLabelText('Setup code')).toBeNull());
     expect(within(document.body).getByLabelText('Client ID')).toHaveValue('abc');
   });
+
+  it('the done view draws the logo the plugin names, not its id', async () => {
+    const { loginPluginDtos } = await import('@/mocks/dto/loginMethods');
+    // The plugin id has no drawn mark (a letter shows); the logo key the plugin names does, so an svg means that key was used.
+    server.use(
+      http.get('/api/login-setup/login-plugins', () =>
+        HttpResponse.json(loginPluginDtos.map((p) => ({ ...p, logo: 'claude' }))),
+      ),
+    );
+    const { user } = await openSignIn('first-run');
+    await user.type(await screen.findByLabelText('Setup code'), MOCK_SETUP_CODE);
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(await screen.findByRole('radio', { name: /GitHub/ }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.type(await screen.findByLabelText('Name'), 'First GitHub');
+    await user.type(screen.getByLabelText('Client ID'), 'abc');
+    await user.type(screen.getByLabelText('Client secret'), 'shh');
+    await user.click(screen.getByRole('button', { name: 'Add login method' }));
+    const button = await screen.findByRole('button', { name: /Sign in with First GitHub/ });
+    expect(button.querySelector('svg')).not.toBeNull();
+  });
 });

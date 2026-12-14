@@ -341,12 +341,12 @@ describe('last enabled method', () => {
 });
 
 describe('removal when the setup-code boot fails', () => {
-  it('still drops the deleted method from the sign-in methods', async () => {
+  it('answers 204 for the committed delete and drops the method from the sign-in methods', async () => {
     const only = await createOk(google());
     expect(signInMethodsOf(await signInMethods()).methods.map((m) => m.id)).toEqual(['google']);
     const put = vi.spyOn(t.secrets, 'put').mockRejectedValueOnce(new Error('secret store down'));
     try {
-      expect((await remove(admin, only.id)).statusCode).toBe(500);
+      expect((await remove(admin, only.id)).statusCode).toBe(204);
     } finally {
       put.mockRestore();
     }

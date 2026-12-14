@@ -175,7 +175,7 @@ function useFirstRun(signInWith: (slug: string) => void, setupRequired: boolean)
     setFieldErrors({});
     create.mutate(toCreateRequest(value, plugin), {
       onSuccess: (row) => {
-        setCreated({ id: row.slug, name: row.name, pluginId: row.pluginId, logo: row.pluginId });
+        setCreated({ id: row.slug, name: row.name, pluginId: row.pluginId, logo: plugin?.logo ?? row.pluginId });
         drop();
         queryClient.removeQueries({ queryKey: loginSetupPluginsKey });
       },

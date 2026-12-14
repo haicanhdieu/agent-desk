@@ -1,6 +1,6 @@
 import pg from 'pg';
 import pino from 'pino';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routeAccess, type SignInMethodsDto } from '@agentdesk/contracts';
 import { routeEntryFor } from '../src/access/route-entry';
 import { SETUP_CODE_SECRET, ensureSetupCode, runSetupCodeBoot } from '../src/login-methods/setup-code';
@@ -141,6 +141,25 @@ describe('first-run setup routes', () => {
     const methods = (await t.app.inject({ method: 'GET', url: '/api/auth-methods' })).json<SignInMethodsDto>();
     expect(methods.setupRequired).toBe(false);
     expect(methods.methods.map((m) => m.id)).toContain('google');
+  });
+
+  it('a failed commit leaves no stored secret behind and keeps the code', async () => {
+    const real = t.db.orm.transaction.bind(t.db.orm);
+    // The callback ran (so the secret was written); the commit then fails and the transaction rolls back.
+    const spy = vi.spyOn(t.db.orm, 'transaction').mockImplementationOnce(((run: Parameters<typeof real>[0]) =>
+      real(async (tx) => {
+        await run(tx);
+        throw new Error('commit failed');
+      })) as typeof real);
+    try {
+      expect((await setup(withCode(code), google())).statusCode).toBe(500);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await rows()).toEqual([]);
+    expect([...t.secrets.names()].filter((n) => n.startsWith('platform-login-') && n !== SETUP_CODE_SECRET)).toEqual(
+      [],
+    );
   });
 
   it('a second use of the code is 404', async () => {

@@ -4,9 +4,9 @@ export interface RequestContext {
   requestId: string;
   orgId?: string;
   runId?: string;
-  /** Old and new values a service recorded for the audit row of this request (see audit-changes.ts). */
   /** The handle the identity provider claimed during this sign-in, already checked; the user-create hook reads it. */
   providerHandle?: string;
+  /** Old and new values a service recorded for the audit row of this request (see audit-changes.ts). */
   auditChange?: { from: Record<string, unknown>; to: Record<string, unknown> };
 }
 

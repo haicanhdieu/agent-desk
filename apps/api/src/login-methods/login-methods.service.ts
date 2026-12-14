@@ -287,7 +287,13 @@ export class LoginMethodsService {
       'login method deleted',
     );
     // With dev login on the last method may go: the first-run setup opens again, so it needs a code (no-op otherwise).
-    await runSetupCodeBoot({ db: this.db, secrets: this.secrets });
+    // The delete took effect, so a failing boot must not turn the 204 into a 500 (a retry would answer 404).
+    await runSetupCodeBoot({ db: this.db, secrets: this.secrets }).catch((error: unknown) => {
+      this.logger.error(
+        { loginMethodId: id, error: error instanceof Error ? error.name : 'unknown' },
+        'setup code not prepared after the last login method was deleted',
+      );
+    });
   }
 
   private devLoginOn(): boolean {
