@@ -659,9 +659,9 @@ graph LR
 
 - Covers: BR-14 (TC-14.1, 14.2), BR-15 (TC-15.1), BR-18 (TC-18.1, 18.2), BR-25 (TC-25.1 to 25.3 including axe in dark and phone width) in `sign-in-methods.spec.ts`; BR-26 (TC-26.1 to 26.5), BR-27 (TC-27.1, 27.2), BR-28 (TC-28.4), BR-29 (TC-29.1 to 29.3), BR-30 (TC-30.1 to 30.4), BR-33 (TC-33.1, 33.2) in `login-first-run.spec.ts`. BR-17's mock part is the existing banners kept in `sign-in-methods.spec.ts`. Open questions Q1 and Q5 are asserted as "the field shows an error and nothing is saved" and "refused, nothing revealed". Rules BR-20, BR-21, BR-31, BR-32, BR-35 are Not e2e (proved by Tasks 12, 14 and the config test).
 
-- [ ] **Step 1:** Write the specs with the scenarios from Task 15 (`several`, `one`, `none`, `error`, `first-run`), one `test()` per TC.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec playwright test e2e/mock/login-first-run.spec.ts -g "TC-26.1"` and `-g "TC-30.1"`, then the other TCs by `-g`. Expected: PASS.
-- [ ] **Step 3:** `devbox run fix`, commit `test(web): mock e2e for sign-in methods and first-run setup`.
+- [x] **Step 1:** Write the specs with the scenarios from Task 15 (`several`, `one`, `none`, `error`, `first-run`), one `test()` per TC.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec playwright test e2e/mock/login-first-run.spec.ts -g "TC-26.1"` and `-g "TC-30.1"`, then the other TCs by `-g`. Expected: PASS.
+- [x] **Step 3:** `devbox run fix`, commit `test(web): mock e2e for sign-in methods and first-run setup`.
 
 ---
 
