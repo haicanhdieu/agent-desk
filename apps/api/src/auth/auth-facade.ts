@@ -102,6 +102,8 @@ async function load(deps: AuthFacadeDeps): Promise<State> {
 export class AuthFacade {
   private dirty = false;
   private checkedAt: number;
+  /** After a failed rebuild, no new attempt before this time, even while dirty. */
+  private retryAt = 0;
   private refreshing: Promise<void> | undefined;
 
   private constructor(
@@ -144,7 +146,6 @@ export class AuthFacade {
     this.refreshing = this.refresh()
       .catch((error: unknown) => {
         // The last good state stays in place (a transient SecretStore or database error must not take sign-in down).
-        this.dirty = true;
         this.deps.onRefreshError?.(error);
       })
       .finally(() => {
@@ -154,8 +155,9 @@ export class AuthFacade {
   }
 
   private async refresh(): Promise<void> {
+    const now = this.deps.clock();
+    if (now < this.retryAt) return;
     if (!this.dirty) {
-      const now = this.deps.clock();
       if (now - this.checkedAt < LOGIN_CHECK_INTERVAL_MS) return;
       this.checkedAt = now;
       const { signature } = await readSignature(this.deps.db);
@@ -167,8 +169,10 @@ export class AuthFacade {
       this.state = await load(this.deps);
     } catch (error) {
       this.dirty = true;
+      this.retryAt = this.deps.clock() + LOGIN_CHECK_INTERVAL_MS;
       throw error;
     }
+    this.retryAt = 0;
     this.checkedAt = this.deps.clock();
   }
 }

@@ -4,7 +4,7 @@ import { createTestApp, type TestApp } from '../../test/helpers/app';
 import { createOrg, invite } from '../../test/helpers/auth';
 import { freshStateDir } from '../../test/helpers/fixtures';
 import { seedLoginMethod } from '../../test/helpers/oidc-stub';
-import { AuthFacade, loginPluginFetch } from './auth-facade';
+import { AuthFacade, LOGIN_CHECK_INTERVAL_MS, loginPluginFetch } from './auth-facade';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -173,6 +173,7 @@ describe('AuthFacade', () => {
   it('keeps serving the last good state when a rebuild fails, and rebuilds once it recovers', async () => {
     await clearMethods();
     let failing = false;
+    let now = Date.now();
     const errors: unknown[] = [];
     const facade = await AuthFacade.create({
       config: t.config,
@@ -184,7 +185,7 @@ describe('AuthFacade', () => {
       },
       registry: new LoginRegistry(BUILTIN_LOGIN_PACKAGES),
       fetch: (input, init) => globalThis.fetch(input, init),
-      clock: () => Date.now(),
+      clock: () => now,
       onRefreshError: (error) => errors.push(error),
     });
     await seedLoginMethod(t.db, t.secrets, {
@@ -200,7 +201,11 @@ describe('AuthFacade', () => {
     await expect(facade.refreshIfChanged()).resolves.toBeUndefined();
     expect(errors).toHaveLength(1);
     expect(facade.current()).toBe(before);
+    // a second request inside the retry window does not rebuild or log again
+    await facade.refreshIfChanged();
+    expect(errors).toHaveLength(1);
     failing = false;
+    now += LOGIN_CHECK_INTERVAL_MS + 1;
     await facade.refreshIfChanged();
     expect(facade.methods().map((m) => m.slug)).toEqual(['github']);
     await clearMethods();
