@@ -436,7 +436,7 @@ Fixtures used below: "GitHub-like plugin" is a mock plugin with a logo and one m
 | ------ | ---------- | ----- | -------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | TC-3.1 | permission | mock  | Signed in as a member with `connection:read` only; the project has a connection | 1. Open Connections.               | The row shows with its logo; no "Add connection" button; no Reconnect button; no row menu actions. |
 | TC-3.2 | permission | mock  | Signed in as an admin with `connection:create`; the same connection        | 1. Open Connections.                     | The "Add connection" button and the row actions (Reconnect, Disconnect, Configure webhook) are shown. |
-| TC-3.3 | permission | local | Running stack; a project member with only `connection:read` (existing TC-3.x setup, kept) | 1. Sign in as that member. 2. Open Connections. | The list shows; no "Add connection" button and no row actions.                       |
+| TC-3.3 | permission | local | Running stack; a member without `connection:create` (existing TC-3.x setup, kept; the read-only view is covered by mock TC-3.1) | 1. Sign in as that member. 2. Open Connections. | The list shows; no "Add connection" button and no row actions.                       |
 
 #### BR-4: Pane beside the list
 
@@ -578,7 +578,7 @@ Fixtures used below: "GitHub-like plugin" is a mock plugin with a logo and one m
 | TC-19.1 | permission | mock  | Member with `connection:read` only                                     | 1. Open the address with `?add=new`.                        | The list shows; no pane; no "Add connection" button.                                       |
 | TC-19.2 | permission | mock  | Same member                                                            | 1. Open the address with `?add=<a known plugin id>`.        | The list shows; no pane.                                                                    |
 | TC-19.3 | permission | mock  | Same member                                                            | 1. Open the address with `?reconnect=<a connection id>`.    | The list shows; no pane.                                                                    |
-| TC-19.4 | permission | local | Running stack; member with `connection:read` only (existing TC-3.x)   | 1. Send the connect request as that member (POST for the project's connections).            | The response is 403.                                      |
+| TC-19.4 | permission | local | Running stack; a member without `connection:create` (existing TC-3.x) | 1. Send the connect request as that member (POST for the project's connections).            | The response is 403.                                      |
 | TC-19.5 | permission | local | Running stack; an admin of project P1 in org A (existing TC-3.x)       | 1. Send the connect request for a project of org B, then for project P2 where the admin has no grant. | Each response is 404.                               |
 
 #### BR-20: Other row actions unchanged

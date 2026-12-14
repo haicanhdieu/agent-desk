@@ -85,8 +85,10 @@ async function boardInstalled(page: Page): Promise<boolean> {
 const tag = (): string => randomBytes(4).toString('hex');
 const connectionsUrl = (slug: string, projectId: string): string => `/o/${slug}/p/${projectId}/desk/connections`;
 const projectUrl = (slug: string, projectId: string): string => `/o/${slug}/p/${projectId}/runs`;
-const connectedRegion = (page: Page): Locator => page.getByRole('region', { name: 'Connected' });
-const availableRegion = (page: Page): Locator => page.getByRole('region', { name: 'Available tools' });
+const connectionsList = (page: Page): Locator => page.getByRole('region', { name: 'Connections list' });
+const addButton = (page: Page): Locator => page.getByRole('button', { name: 'Add connection', exact: true }).first();
+/** The pane beside the list, opened on its plugin choices. */
+const pane = (page: Page): Locator => page.getByRole('complementary');
 
 async function runIds(page: Page, projectId: string): Promise<string[]> {
   const res = await ok(await page.request.get(`/api/projects/${projectId}/runs`), 200, 'project runs');
@@ -242,13 +244,18 @@ test.describe('BR-6: a removed provider plugin', () => {
     try {
       await page.goto(connectionsUrl(saved.slug, saved.projectId));
       await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
-      const row = connectedRegion(page)
+      const row = connectionsList(page)
         .getByRole('listitem', { name: 'Fake-board connection', exact: true })
         .filter({ hasText: saved.email });
       await expect(row).toContainText('Unavailable');
       await expect(row).toContainText(REMOVED_ROW_TEXT);
       await expect(row.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(0);
-      await expect(availableRegion(page).getByText('Fake Board', { exact: true })).toHaveCount(0);
+      // The Add pane offers the plugins that are installed: Fake still is, Fake Board is not.
+      await addButton(page).click();
+      const added = pane(page);
+      await expect(added.getByRole('heading', { name: 'Add connection', level: 2, exact: true })).toBeVisible();
+      await expect(added.getByRole('radio', { name: 'Fake', exact: true })).toBeVisible();
+      await expect(added.getByRole('radio', { name: 'Fake Board', exact: true })).toHaveCount(0);
 
       await page.goto(projectUrl(saved.slug, saved.projectId));
       await expect(page.getByText('Fake-board is unavailable')).toBeVisible();
@@ -336,7 +343,7 @@ test.describe('BR-6: a removed provider plugin', () => {
 
       await page.goto(connectionsUrl(saved.slug, saved.projectId));
       await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
-      const row = connectedRegion(page)
+      const row = connectionsList(page)
         .getByRole('listitem', { name: 'Fake Board connection', exact: true })
         .filter({ hasText: saved.email });
       await expect(row).toContainText('Working');
