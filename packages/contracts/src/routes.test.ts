@@ -82,6 +82,37 @@ describe('platform prompt template routes', () => {
   });
 });
 
+describe('login method routes', () => {
+  const flat = flattenRoutes(routes);
+  const want = {
+    'platformLoginPlugins.list': ['GET', '/api/platform/login-plugins'],
+    'platformLoginMethods.list': ['GET', '/api/platform/login-methods'],
+    'platformLoginMethods.create': ['POST', '/api/platform/login-methods'],
+    'platformLoginMethods.update': ['PATCH', '/api/platform/login-methods/:loginMethodId'],
+    'platformLoginMethods.remove': ['DELETE', '/api/platform/login-methods/:loginMethodId'],
+    'loginSetup.plugins': ['GET', '/api/login-setup/login-plugins'],
+    'loginSetup.create': ['POST', '/api/login-setup/login-methods'],
+  } as const;
+
+  it('exposes the login routes with their methods and paths', () => {
+    for (const [key, [method, path]] of Object.entries(want)) {
+      expect(flat[key], key).toMatchObject({ method, path });
+    }
+  });
+
+  it('login method routes take a uuid :loginMethodId and the list is paged', () => {
+    const id = '0b9f2c1e-6f5a-4b4e-8d7a-3c1f2a9e5b10';
+    expect(routes.platformLoginMethods.update.params.safeParse({ loginMethodId: id }).success).toBe(true);
+    expect(routes.platformLoginMethods.remove.params.safeParse({ loginMethodId: 'nope' }).success).toBe(false);
+    expect(routes.platformLoginMethods.list.query.safeParse({ limit: '5' }).success).toBe(true);
+  });
+
+  it('auth.methods answers setupRequired and methods', () => {
+    expect(routes.auth.methods.path).toBe('/api/auth-methods');
+    expect(routes.auth.methods.response.safeParse({ setupRequired: true, methods: [] }).success).toBe(true);
+  });
+});
+
 const validRule = {
   command: 'review',
   labelFilter: [],

@@ -247,11 +247,11 @@ graph LR
 - Routes in the table: `platformLoginPlugins.list` (GET `/api/platform/login-plugins`, response `LoginPluginDto[]`), `platformLoginMethods.{list,create,update,remove}` (list is paged via `PageQuery`/`pageOf`, `:loginMethodId` uuid param, remove answers `empty`), `loginSetup.{plugins,create}` (`/api/login-setup/login-plugins`, `/api/login-setup/login-methods`; the `x-setup-code` header is documented in a comment, not in the schema). `auth.methods` keeps its path with the new response.
 - `routeAccess` entries: platform kind `platform-setting:read` for list and plugins, `platform-setting:update` for create, update, remove; `public` for `loginSetup.*` and `auth.methods`.
 
-- [ ] **Step 1:** Write failing tests: `it('CreateLoginMethodRequest rejects a slug that is not a slug')`, `it('UpdateLoginMethodRequest rejects an empty body')`, `it('LoginMethodDto has no secret value key')`, route table test `it('every login route has a routeAccess entry')`, `it('loginSetup routes are public')`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/login-methods.test.ts src/route-access.test.ts -t "login"`. Expected: FAIL.
-- [ ] **Step 3:** Implement schemas, routes, routeAccess and exports. The slug-versus-plugin rule is not in the schema (it needs the plugin id); Task 13 enforces it.
-- [ ] **Step 4:** Rerun the cases. Expected: PASS. `pnpm --filter @agentdesk/contracts typecheck` (downstream consumers of `SignInMethodsDto` are fixed by Tasks 12, 15, 16).
-- [ ] **Step 5:** `devbox run fix`, commit `feat(contracts): add login method routes and the sign-in methods answer`.
+- [x] **Step 1:** Write failing tests: `it('CreateLoginMethodRequest rejects a slug that is not a slug')`, `it('UpdateLoginMethodRequest rejects an empty body')`, `it('LoginMethodDto has no secret value key')`, route table test `it('every login route has a routeAccess entry')`, `it('loginSetup routes are public')`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/login-methods.test.ts src/route-access.test.ts -t "login"`. Expected: FAIL.
+- [x] **Step 3:** Implement schemas, routes, routeAccess and exports. The slug-versus-plugin rule is not in the schema (it needs the plugin id); Task 13 enforces it.
+- [x] **Step 4:** Rerun the cases. Expected: PASS. `pnpm --filter @agentdesk/contracts typecheck` (downstream consumers of `SignInMethodsDto` are fixed by Tasks 12, 15, 16).
+- [x] **Step 5:** `devbox run fix`, commit `feat(contracts): add login method routes and the sign-in methods answer`.
 
 ---
 
