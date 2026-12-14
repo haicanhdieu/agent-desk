@@ -1,8 +1,9 @@
 import type { HttpHandler } from 'msw';
+import { z } from 'zod';
 import {
   slicePage,
   type CreateLoginMethodRequest,
-  type LoginMethodDto,
+  LoginMethodDto,
   type LoginPluginDto,
   type Page,
   type PageQuery,
@@ -37,11 +38,23 @@ mockDb.onReset(() => {
   driven = false;
 });
 
+/** The third enabled method of the `several` scenario: the GitHub row's shape with its own id, slug and name. */
+const companyGitLab = (): LoginMethodDto => ({
+  ...structuredClone(loginMethodDtos[0]),
+  id: 'd1000000-0000-4000-8000-000000000004',
+  pluginId: 'gitlab',
+  slug: 'gitlab',
+  name: 'Company GitLab',
+  callbackUrl: loginMethodDtos[0].callbackUrl.replace(/\/github$/, '/gitlab'),
+  updatedAt: '2026-12-12T09:00:00.000Z',
+});
+
 const seeds: Record<LoginScenario, () => LoginMethodDto[]> = {
   /** Rows exist but none is enabled: no sign-in button and no setup entry. */
   none: () => structuredClone(loginMethodDtos).map((m) => ({ ...m, enabled: false })),
   one: () => structuredClone(loginMethodDtos.slice(0, 1)),
-  several: () => structuredClone(loginMethodDtos),
+  /** Three enabled methods and one disabled (GitHub, Acme SSO and Company GitLab on, Google Workspace off). */
+  several: () => [...structuredClone(loginMethodDtos), companyGitLab()],
   error: () => structuredClone(loginMethodDtos),
   forbidden: () => structuredClone(loginMethodDtos),
   /** No row exists: the sign-in page offers first-run setup. */
@@ -49,8 +62,30 @@ const seeds: Record<LoginScenario, () => LoginMethodDto[]> = {
 };
 
 export function applyLoginScenario(name: LoginScenario): void {
-  methods = seeds[name]();
+  methods = (name === 'first-run' ? savedSetupRows() : undefined) ?? seeds[name]();
   driven = true;
+}
+
+/** Where first-run setup keeps the method it created, so a reload of the page (the app mounted afresh) still finds it. */
+const SETUP_ROWS_KEY = 'agentdesk.mock.loginMethods.setupRows';
+
+function savedSetupRows(): LoginMethodDto[] | undefined {
+  try {
+    const raw = sessionStorage.getItem(SETUP_ROWS_KEY);
+    if (raw === null) return undefined;
+    const parsed = z.array(LoginMethodDto).safeParse(JSON.parse(raw));
+    return parsed.success && parsed.data.length > 0 ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveSetupRows(): void {
+  try {
+    sessionStorage.setItem(SETUP_ROWS_KEY, JSON.stringify(methods));
+  } catch {
+    // No storage: the created method lives until the next reload only.
+  }
 }
 
 /** `GET /api/auth-methods` while a scenario drives the list; undefined otherwise. */
@@ -193,7 +228,7 @@ export function removeLoginMethod(id: string): null {
 
 /** First-run setup is closed once any row exists (404); otherwise the header must carry the code (403). */
 function openSetup(request: Request): void {
-  if (methods.length > 0) throw notFound('Setup');
+  if (methods.length > 0) throw problem(404, 'Setup is closed.', 'not-found');
   if (request.headers.get('x-setup-code') !== MOCK_SETUP_CODE) throw problem(403, 'Forbidden', 'forbidden');
 }
 
@@ -204,7 +239,9 @@ export function setupLoginPlugins(request: Request): LoginPluginDto[] {
 
 export function setupCreateLoginMethod(request: Request, body: CreateLoginMethodRequest): LoginMethodDto {
   openSetup(request);
-  return createMethod(body, null);
+  const row = createMethod(body, null);
+  saveSetupRows();
+  return row;
 }
 
 /** The handler overrides a scenario adds: `error` answers 500 and `forbidden` answers 403 on the admin and sign-in reads. */

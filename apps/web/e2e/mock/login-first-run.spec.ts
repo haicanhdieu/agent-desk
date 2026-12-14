@@ -1,11 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { holdReads, release, seedLoginMethods, setRead, startSignedOut } from './mock';
+import { answerJson, holdReads, release, seedLoginMethods, setRead, startSignedOut } from './mock';
 
 /*
  * First-run setup on the sign-in page, on the mocked API (ADR-0103). Scenario `first-run` has no login method row, so
  * `GET /api/auth-methods` answers `setupRequired`; the setup routes need the code `test-setup-code-not-real` in the
- * `x-setup-code` header (src/mocks/msw/loginMethods.ts MOCK_SETUP_CODE). The mock store lives in page memory: a reload
- * starts from the scenario again, so after a success the specs read the public methods answer from the same page.
+ * `x-setup-code` header (src/mocks/msw/loginMethods.ts MOCK_SETUP_CODE). The mock store lives in page memory and a reload
+ * starts from the scenario again, except that the method first-run setup created is kept in sessionStorage, so reopening
+ * the page after a success finds it.
  */
 test.describe.configure({ timeout: 60_000 });
 
@@ -65,8 +66,13 @@ async function readMethods(page: Page): Promise<MethodsAnswer> {
   });
 }
 
-/** A setup call with the code, as a second operator would send it: its HTTP status. */
-async function setupStatus(page: Page, method: 'GET' | 'POST'): Promise<number> {
+interface SetupAnswer {
+  status: number;
+  title: string | undefined;
+}
+
+/** A setup call with the code, as a second operator would send it: the HTTP status and the problem title. */
+async function setupAnswer(page: Page, method: 'GET' | 'POST'): Promise<SetupAnswer> {
   return page.evaluate(
     async ([verb, code]) => {
       const res = await fetch(verb === 'GET' ? '/api/login-setup/login-plugins' : '/api/login-setup/login-methods', {
@@ -75,14 +81,15 @@ async function setupStatus(page: Page, method: 'GET' | 'POST'): Promise<number> 
         ...(verb === 'POST' && {
           body: JSON.stringify({
             pluginId: 'github',
-            slug: 'second',
+            slug: 'github-second',
             name: 'Second GitHub',
             config: { clientId: 'Iv1.second' },
             secrets: { clientSecret: 'second-secret' },
           }),
         }),
       });
-      return res.status;
+      const body = (await res.json().catch(() => ({}))) as { title?: string };
+      return { status: res.status, title: body.title };
     },
     [method, CODE] as const,
   );
@@ -165,6 +172,17 @@ test.describe('BR-26: the setup entry', () => {
     await expect(page.getByRole('radio', { name: 'GitHub' })).toBeVisible();
     await expect(page.getByText('Could not load login plugins')).toHaveCount(0);
   });
+
+  test('TC-26.5: with no login plugin at all the panel says "No login plugins are available."', async ({ page }) => {
+    await startSignedOut(page);
+    await seedLoginMethods(page, 'first-run');
+    await answerJson(page, [{ path: '/api/login-setup/login-plugins$', body: [] }]);
+    await page.goto('/sign-in');
+    await expect(heading(page)).toBeVisible();
+    await enterCode(page, CODE);
+    await expect(page.getByText('No login plugins are available.')).toBeVisible();
+    await expect(page.getByRole('radio')).toHaveCount(0);
+  });
 });
 
 test.describe('BR-27: setup creates the first method', () => {
@@ -178,7 +196,9 @@ test.describe('BR-27: setup creates the first method', () => {
     await page.getByRole('button', { name: 'Add login method' }).click();
     await expect(page.getByText('Sign-in is ready')).toBeVisible();
     await expect(page.getByText('Sign in with an invited or platform admin email.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Sign in with First GitHub', exact: true })).toBeVisible();
+    const signInButton = page.getByRole('button', { name: 'Sign in with First GitHub', exact: true });
+    await expect(signInButton).toBeVisible();
+    await expect(signInButton).toHaveClass(/primary/);
   });
 
   test('TC-27.2: the sign-in page then reads one enabled method and no setup entry', async ({ page }) => {
@@ -197,16 +217,17 @@ test.describe('BR-28: setup closed once any row exists', () => {
   test('TC-28.4: a 404 on the setup read shows "Setup is closed." and the page reads the methods again', async ({
     page,
   }) => {
-    await startSignedOut(page);
-    await seedLoginMethods(page, 'first-run');
-    await holdReads(page, { loginSetupPlugins: 'notFound' });
-    await page.goto('/sign-in');
-    await expect(heading(page)).toBeVisible();
+    await openFirstRun(page);
+    await codeField(page).fill(CODE);
+    // A method now exists (another operator finished setup): the mock store, which lives in this page, answers 404.
+    expect(await setupAnswer(page, 'POST')).toEqual(expect.objectContaining({ status: 201 }));
     const reread = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/auth-methods');
-    await enterCode(page, CODE);
+    await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByText('Setup is closed.')).toBeVisible();
     await expect(page.getByText('Sign in, or ask a platform admin.')).toBeVisible();
     await reread;
+    await expect(page.getByRole('button', { name: 'Sign in with Second GitHub', exact: true })).toBeVisible();
+    await expect(codeField(page)).toHaveCount(0);
   });
 });
 
@@ -244,7 +265,7 @@ test.describe('BR-29: an invalid field in setup', () => {
     await page.getByRole('radio', { name: 'OpenID Connect' }).check();
     await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByLabel('Name', { exact: true }).fill('Acme OIDC');
-    await page.getByLabel('Issuer URL').fill('login.example.com');
+    await page.getByLabel('Issuer URL').fill('http://idp.example.com');
     await page.getByLabel('Client ID').fill('agent-desk');
     await page.getByLabel('Client secret').fill('oidc-secret');
     await page.getByRole('button', { name: 'Add login method' }).click();
@@ -304,13 +325,20 @@ test.describe('BR-33: the code stops working after success', () => {
   }) => {
     await openFirstRun(page);
     await createFirstGitHub(page);
-    expect(await setupStatus(page, 'GET')).toBe(404);
-    expect(await setupStatus(page, 'POST')).toBe(404);
+    // Reopen the login page: the app mounts afresh (the mock keeps the method setup created) and reads the methods.
+    await page.reload();
+    await expect(page.getByText('Sign-in is ready')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Sign in with First GitHub', exact: true })).toBeVisible();
+    await expect(codeField(page)).toHaveCount(0);
+    await expect(heading(page)).toHaveCount(0);
+    await expect(signInButtons(page)).toHaveCount(1);
+    // Trying the setup again with the code: closed (404, "Setup is closed."), and no second method appears.
+    for (const verb of ['GET', 'POST'] as const) {
+      expect(await setupAnswer(page, verb)).toEqual({ status: 404, title: 'Setup is closed.' });
+    }
     const answer = await readMethods(page);
     expect(answer.setupRequired).toBe(false);
     expect(answer.methods).toHaveLength(1);
-    await expect(codeField(page)).toHaveCount(0);
-    await expect(signInButtons(page)).toHaveCount(1);
   });
 
   test('TC-33.2: after a success exactly one button shows, for the created method', async ({ page }) => {

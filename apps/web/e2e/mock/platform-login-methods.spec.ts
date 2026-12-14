@@ -9,7 +9,7 @@ import { ORG, SESSION_MOCK_NOW, answerJson, answerRequest, seedLists, seedLoginM
  * TC-13.1 to TC-13.3, TC-22.1 to TC-22.4).
  *
  * Every test seeds the login scenario (mock.ts `seedLoginMethods`) before its first goto. `several` lists the fixtures
- * "GitHub" (enabled), "Acme SSO" (enabled, OIDC) and "Google Workspace" (disabled); `first-run` has no method row.
+ * "GitHub" (enabled), "Acme SSO" (enabled, OIDC), "Google Workspace" (disabled) and "Company GitLab" (enabled); `first-run` has no method row.
  */
 test.describe.configure({ timeout: 60_000 });
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
@@ -289,7 +289,7 @@ test.describe('BR-6: fields, guidance and the callback URL', () => {
     await primary(page, 'Cancel').click();
 
     await expect(dialog(page)).toHaveCount(0);
-    await expect(bodyRows(page)).toHaveCount(3);
+    await expect(bodyRows(page)).toHaveCount(4);
   });
 });
 
@@ -305,7 +305,7 @@ test.describe('BR-7: a required or invalid field', () => {
     await expect(dialog(page).getByText('Client ID is required.')).toBeVisible();
     await expect(dialog(page).getByText('Client secret is required.')).toBeVisible();
     await expect(dialog(page)).toBeVisible();
-    await expect(bodyRows(page)).toHaveCount(3);
+    await expect(bodyRows(page)).toHaveCount(4);
   });
 
   test('TC-7.2: only the empty client secret shows its required error and nothing is saved', async ({ page }) => {
@@ -320,7 +320,7 @@ test.describe('BR-7: a required or invalid field', () => {
     await expect(dialog(page).getByText('Client secret is required.')).toBeVisible();
     await expect(dialog(page).getByText(/is required\./)).toHaveCount(1);
     await expect(dialog(page)).toBeVisible();
-    await expect(bodyRows(page)).toHaveCount(3);
+    await expect(bodyRows(page)).toHaveCount(4);
   });
 
   test('TC-7.3: an http issuer shows an error at the issuer field and nothing is saved', async ({ page }) => {
@@ -337,7 +337,7 @@ test.describe('BR-7: a required or invalid field', () => {
 
     await expect(field(page, 'Issuer URL')).toHaveAttribute('aria-invalid', 'true');
     await expect(dialog(page)).toBeVisible();
-    await expect(bodyRows(page)).toHaveCount(3);
+    await expect(bodyRows(page)).toHaveCount(4);
   });
 
   test('TC-7.4: a GitHub slug that is not "github" or "github-..." shows an error at Slug and nothing is saved', async ({
@@ -352,7 +352,7 @@ test.describe('BR-7: a required or invalid field', () => {
 
     await expect(field(page, 'Slug')).toHaveAttribute('aria-invalid', 'true');
     await expect(dialog(page)).toBeVisible();
-    await expect(bodyRows(page)).toHaveCount(3);
+    await expect(bodyRows(page)).toHaveCount(4);
   });
 
   test('TC-7.5: the slug "github-staging" is accepted: the dialog closes and the row appears', async ({ page }) => {
@@ -365,7 +365,7 @@ test.describe('BR-7: a required or invalid field', () => {
 
     await expect(dialog(page)).toHaveCount(0);
     await expect(rowOf(page, 'GitHub staging')).toBeVisible();
-    await expect(bodyRows(page)).toHaveCount(4);
+    await expect(bodyRows(page)).toHaveCount(5);
   });
 });
 
@@ -444,7 +444,7 @@ test.describe('BR-13: a name that is taken', () => {
 
     await expect(dialog(page).getByText('A login method with this name already exists.')).toBeVisible();
     await expect(dialog(page)).toBeVisible();
-    await expect(bodyRows(page)).toHaveCount(3);
+    await expect(bodyRows(page)).toHaveCount(4);
   });
 
   test('TC-13.2: a slug already in use shows a conflict error in the dialog and no new row', async ({ page }) => {
@@ -457,7 +457,7 @@ test.describe('BR-13: a name that is taken', () => {
 
     await expect(field(page, 'Slug')).toHaveAttribute('aria-invalid', 'true');
     await expect(dialog(page)).toBeVisible();
-    await expect(bodyRows(page)).toHaveCount(3);
+    await expect(bodyRows(page)).toHaveCount(4);
   });
 
   test('TC-13.3: a name that only starts like an existing one is saved', async ({ page }) => {

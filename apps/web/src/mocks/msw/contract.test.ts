@@ -2585,7 +2585,7 @@ describe('login methods mock', () => {
     const list = async () =>
       (await (await fetch(`${root}/platform/login-methods`)).json()) as { items: LoginMethodDto[] };
     const rows = (await list()).items;
-    expect(rows.map((r) => LoginMethodDto.parse(r).slug)).toEqual(loginMethodDtos.map((m) => m.slug));
+    expect(rows.map((r) => LoginMethodDto.parse(r).slug)).toEqual([...loginMethodDtos.map((m) => m.slug), 'gitlab']);
 
     const body = {
       pluginId: 'oidc',

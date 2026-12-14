@@ -5,8 +5,8 @@ import { holdReads, release, seedLoginMethods, setRead, startSignedOut } from '.
 /*
  * The sign-in page's methods on the mocked API (ADR-0103): one button per enabled login method, the empty, loading and
  * error states, and the redesigned look. `GET /api/auth-methods` answers from the login methods scenario
- * (`seedLoginMethods`; src/mocks/msw/loginMethods.ts): `several` is GitHub and Acme SSO enabled with Google Workspace
- * disabled, `one` is GitHub alone, `none` is rows that are all disabled. The failure messages after a provider round trip
+ * (`seedLoginMethods`; src/mocks/msw/loginMethods.ts): `several` is GitHub, Acme SSO and Company GitLab enabled with
+ * Google Workspace disabled, `one` is GitHub alone, `none` is rows that are all disabled. The failure messages after a provider round trip
  * (BR-17) are the existing banners, kept in onboarding.spec.ts (mock) and the local specs (real issuer).
  */
 test.describe.configure({ timeout: 60_000 });
@@ -26,7 +26,8 @@ test.describe('BR-14: one button per enabled method', () => {
     await expect(page.getByRole('heading', { name: 'Sign in to Agent Desk', level: 1 })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sign in with GitHub', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sign in with Acme SSO', exact: true })).toBeVisible();
-    await expect(signInButtons(page)).toHaveCount(2);
+    await expect(page.getByRole('button', { name: 'Sign in with Company GitLab', exact: true })).toBeVisible();
+    await expect(signInButtons(page)).toHaveCount(3);
     await expect(page.getByRole('button', { name: /Google Workspace/ })).toHaveCount(0);
   });
 
@@ -92,22 +93,32 @@ test.describe('BR-25: the redesigned look', () => {
     await expect(
       main.getByText('We read your name and email from the account you choose. Nothing else.'),
     ).toBeVisible();
+    await expect(main.getByRole('img', { name: 'Agent Desk' })).toBeVisible();
     await expect(page.getByRole('navigation')).toHaveCount(0);
+    await expect(page.getByRole('complementary')).toHaveCount(0);
     await expect(page.getByText('Proof of concept.')).toHaveCount(0);
+    // One column and nothing beside it: the page holds a single block, so there is no sample pane.
+    const column = main.locator(':scope > div');
+    await expect(column).toHaveCount(1);
 
     const buttons = signInButtons(page);
-    await expect(buttons).toHaveCount(2);
-    const first = await buttons.nth(0).boundingBox();
-    const second = await buttons.nth(1).boundingBox();
-    const heading = await main.getByRole('heading', { level: 1 }).boundingBox();
-    if (first === null || second === null || heading === null) throw new Error('The buttons or heading have no box.');
-    // Stacked: the second sits under the first, both the same width (full width of the column), and the column is centered.
+    await expect(buttons).toHaveCount(3);
+    const columnBox = await column.boundingBox();
+    const boxes = await Promise.all([0, 1, 2].map((i) => buttons.nth(i).boundingBox()));
+    if (columnBox === null || boxes.some((b) => b === null)) throw new Error('The column or buttons have no box.');
+    const [first, second, third] = boxes;
+    if (first === null || second === null || third === null) throw new Error('The buttons have no box.');
+    // Stacked: each sits under the one before, and each fills the width of the column.
     expect(second.y).toBeGreaterThan(first.y + first.height - 1);
-    expect(Math.abs(second.width - first.width)).toBeLessThan(1);
-    expect(Math.abs(second.x - first.x)).toBeLessThan(1);
+    expect(third.y).toBeGreaterThan(second.y + second.height - 1);
+    for (const box of [first, second, third]) {
+      expect(Math.abs(box.width - columnBox.width)).toBeLessThan(1);
+      expect(Math.abs(box.x - columnBox.x)).toBeLessThan(1);
+    }
+    // The column is centered on the page.
     const viewport = page.viewportSize();
     if (viewport === null) throw new Error('No viewport.');
-    expect(Math.abs(first.x + first.width / 2 - viewport.width / 2)).toBeLessThan(4);
+    expect(Math.abs(columnBox.x + columnBox.width / 2 - viewport.width / 2)).toBeLessThan(4);
   });
 
   async function expectNoAxeViolation(page: Page): Promise<void> {
@@ -134,7 +145,7 @@ test.describe('BR-25: the redesigned look', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openSignIn(page, 'several');
     const buttons = signInButtons(page);
-    await expect(buttons).toHaveCount(2);
+    await expect(buttons).toHaveCount(3);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
