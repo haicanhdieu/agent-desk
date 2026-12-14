@@ -92,7 +92,7 @@ Enter these yourself in the Add connection pane (section 6.1). Never paste them 
 | Value      | Where to find it                                                                  | Secret?               |
 | ---------- | --------------------------------------------------------------------------------- | --------------------- |
 | API key    | Trello app admin, your app, **Trello Auth** tab, after **Generate a new API Key** | No (public by design) |
-| API token  | **Create token on Trello** in the Connect dialog                                  | **Yes**               |
+| API token  | **Create token on Trello** in the Add connection pane                             | **Yes**               |
 | API secret | Same **Trello Auth** tab                                                          | **Yes**               |
 
 ## 5. What the operator does
@@ -114,7 +114,7 @@ You should see: **Trello** in the Add connection pane on a project's **Connectio
 
 **Unverified:** telling the key from the token relies on a key-only read of public member data (`GET /members/trello?fields=id&key=`) after a 401 on `/members/me`. This probe has not been checked against live Trello; if Trello answers differently the pane shows the generic "key or token" refusal.
 
-You should see: Trello in the **Connected** list with the Trello username, and the status **Working**. A connection with no key of its own shows **Needs reconnect**.
+You should see: Trello in the connections list with the Trello username, and the status **Working**. A connection with no key of its own shows **Needs reconnect**.
 
 If not: see section 7.
 
