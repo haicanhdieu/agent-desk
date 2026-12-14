@@ -87,3 +87,50 @@ describe('Jira provider contract', () => {
     expect(report.checks.length).toBeGreaterThan(10);
   });
 });
+
+describe('Jira manifest guidance', () => {
+  const manifest = jiraProvider.manifest;
+  const method = manifest.connect[0];
+  if (method?.kind !== 'form') throw new Error('jira has no form connect method');
+  const field = (key: string) => {
+    const f = method.fields.find((x) => x.key === key);
+    if (!f) throw new Error(`no field ${key}`);
+    return f;
+  };
+
+  it('manifest is 2.4.0', () => {
+    expect(manifest.contractVersion).toBe('2.4.0');
+  });
+
+  it('each field has help and the API token link', () => {
+    for (const key of ['site', 'email', 'apiToken']) expect(field(key).help).toBeTruthy();
+    expect(field('apiToken').link).toEqual({
+      label: 'Create an API token',
+      url: 'https://id.atlassian.com/manage-profile/security/api-tokens',
+    });
+    expect(field('site').messages?.invalid).toBeTruthy();
+    expect(field('apiToken').messages?.invalid).toBeTruthy();
+  });
+
+  it('the API token help names both scopes', () => {
+    expect(field('apiToken').help).toContain('read:jira-work');
+    expect(field('apiToken').help).toContain('write:jira-work');
+  });
+
+  it('messages.refused is data', () => {
+    expect(method.messages?.refused?.title).toBeTruthy();
+    expect(method.messages?.refused?.body).toBeTruthy();
+  });
+
+  it('webhookSetup carries URL values, the JQL hint and a secret', () => {
+    const setup = manifest.webhookSetup;
+    expect(setup?.values).toEqual([
+      { label: 'Events', value: 'Comment created' },
+      { label: 'JQL filter (optional)', value: 'project = <KEY>' },
+    ]);
+    expect(setup?.steps).toHaveLength(4);
+    expect(setup?.usesSecret).toBe(true);
+    expect(manifest.webhookTip).toBeTruthy();
+    expect(manifest.docsUrl).toMatch(/^https:\/\//);
+  });
+});
