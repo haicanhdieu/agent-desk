@@ -16,7 +16,7 @@ import { toModelList, type ModelList } from '@/components/ModelPicker';
 import { CommandChip } from '@/ds';
 import { pollIntervalLabel } from '@/features/projects/map';
 import { projectsQueries } from '@/features/projects/queries';
-import { DEFAULT_RUNNER, REFRESH_ERROR, runnerMessage } from '@/features/desk/agent.form';
+import { REFRESH_ERROR, runnerMessage } from '@/features/desk/agent.form';
 import { requirePermission, useCan } from '@/features/access/guards';
 import { projectPaths } from '@/features/desk/frame';
 import { deskQueries, projectResourcesQuery } from '@/features/desk/queries';
@@ -239,7 +239,7 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
   const [errors, setErrors] = useState<AgentStepErrors>(noErrors);
   const [testFailed, setTestFailed] = useState<AgentTestFailure>();
   // The size one run reserves: prefilled with the default, or what the project has saved when the step is revisited.
-  const [runnerSize, setRunnerSize] = useState<RunnerSize>(project.runnerSize ?? DEFAULT_RUNNER);
+  const [runnerSize, setRunnerSize] = useState<RunnerSize>(project.runnerSize ?? project.defaultRunnerSize);
   // Runs at once is measured against the project maximum (the org's, until the project has its own).
   const resources = useQuery(projectResourcesQuery(org, projectId));
   const models = useQuery(deskQueries.agentModels(org, agent.id));
@@ -248,7 +248,7 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
   const resumed = stepIndex(project.setupStep) > stepIndex('agent');
 
   const onContinue = async (d: Setup2Draft) => {
-    const size = d.runnerSize ?? DEFAULT_RUNNER;
+    const size = d.runnerSize ?? project.defaultRunnerSize;
     const fields: AgentStepErrors['fields'] = {};
     const kind = AgentKind.safeParse(d.provider);
     if (!kind.success) return;

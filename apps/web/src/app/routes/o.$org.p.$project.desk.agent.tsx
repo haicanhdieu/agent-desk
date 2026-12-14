@@ -16,7 +16,7 @@ import {
 import { useNow } from '@/app/useNow';
 import { useToast } from '@/ds';
 import type { AgentListProps } from '@/components';
-import { capacityOf, DEFAULT_RUNNER, limitsOf, useSaveLimits } from '@/features/desk/agent.form';
+import { capacityOf, limitsOf, useSaveLimits } from '@/features/desk/agent.form';
 import { useAgentPane, useAgentRowActions, useAgentTester } from '@/features/desk/agent.pane';
 import { checkNowMessage, failedPollMessage } from '@/features/desk/checkNow';
 import { requireProjectPermission, useCan } from '@/features/access/guards';
@@ -143,7 +143,7 @@ function DeskAgentPage() {
 
   // The runner size is saved with the project-level update permission; everyone who reads the project sees the usage.
   const mayUpdateProject = useCan(org, 'project:update', { projectId });
-  const runner = project.runnerSize ?? DEFAULT_RUNNER;
+  const runner = project.runnerSize ?? project.defaultRunnerSize;
   const limits = useSaveLimits(org, projectId, limitsOf(project), {
     onSaved: () => toast.show({ tone: 'ok', title: 'Limits saved' }),
     runner,

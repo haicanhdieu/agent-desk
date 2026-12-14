@@ -60,6 +60,8 @@ export const ProjectDto = z.object({
   maxConcurrentRuns: z.number().int().nullable(),
   /** What one run reserves; null means the platform default. */
   runnerSize: RunnerSizeSchema.nullable(),
+  /** What one run reserves when `runnerSize` is null: the platform default (the RUN_POD_* limits). */
+  defaultRunnerSize: RunnerSizeSchema,
   maxRunsPerTicket: z.number().int(),
   timeoutSeconds: z.number().int(),
   pausedKeepSeconds: z.number().int(),

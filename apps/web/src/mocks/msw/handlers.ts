@@ -1007,6 +1007,7 @@ const impl: Impl = {
       codePollIntervalSeconds: body.codePollIntervalSeconds ?? body.pollIntervalSeconds ?? 300,
       maxConcurrentRuns: 2,
       runnerSize: null,
+      defaultRunnerSize: { cpuMillicores: 1000, memoryMiB: 2048 },
       maxRunsPerTicket: 10,
       timeoutSeconds: 86400,
       pausedKeepSeconds: 604800,

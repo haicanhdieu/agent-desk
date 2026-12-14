@@ -592,6 +592,7 @@ export class ProjectsService {
       codeTriggerMode: TriggerMode.parse(row.codeTriggerMode),
       codePollIntervalSeconds: PollInterval.parse(row.codePollIntervalSeconds),
       runnerSize: runnerSizeOf(row),
+      defaultRunnerSize: runPodReservation({ runnerSize: null, pod: runPodConfigFrom(this.config) }),
       maxConcurrentRuns: ctx.derived.get(row.id) ?? null,
       maxRunsPerTicket: row.maxRunsPerTicket,
       timeoutSeconds: row.timeoutSeconds,

@@ -16,6 +16,8 @@ const base = {
   setupStep: 'ready',
   // The size of one run; null until a project admin sets it (the default applies). `maxConcurrentRuns` above is derived.
   runnerSize: null,
+  // What a run reserves while `runnerSize` is null: the platform default.
+  defaultRunnerSize: { cpuMillicores: 1000, memoryMiB: 2048 },
   // Every fixture project reads its tickets from the code host's own board (GitHub today).
   boardProvider: 'github',
   codeHealth: 'working',

@@ -213,6 +213,47 @@ test.describe('BR-9: "Runs at once" is calculated and read-only', () => {
   });
 });
 
+test.describe('a project with no saved runner size shows the platform default (#499)', () => {
+  test('with no saved runner size the Limits page and the new-project Agent step show the platform default (#499)', async ({
+    page,
+  }) => {
+    // Every project the API sends has no runner size saved and a platform default of 2 CPU and 4 GB: not the old
+    // fixed 1 CPU and 2 GB. The new project's id is not known beforehand, so its create, list and read answers are
+    // patched as they come back from the mock API.
+    await page.addInitScript(() => {
+      const original = window.fetch.bind(window);
+      const platformDefault = { cpuMillicores: 2000, memoryMiB: 4096 };
+      const unsave = (value: unknown): unknown => {
+        if (typeof value !== 'object' || value === null) return value;
+        if ('items' in value && Array.isArray(value.items)) return { ...value, items: value.items.map(unsave) };
+        if ('defaultRunnerSize' in value) return { ...value, runnerSize: null, defaultRunnerSize: platformDefault };
+        return value;
+      };
+      window.fetch = async (input, init) => {
+        const res = await original(input, init);
+        const req = input instanceof Request ? input : undefined;
+        const url = new URL(req ? req.url : String(input), window.location.href);
+        if (!/^\/api\/projects(\/[0-9a-f-]{36})?$/.test(url.pathname) || !res.ok) return res;
+        return new Response(JSON.stringify(unsave(await res.json())), { status: res.status, headers: res.headers });
+      };
+    });
+    await open(page);
+
+    await expect(cpu(page)).toHaveValue('2');
+    await expect(memory(page)).toHaveValue('4');
+
+    // A new project has no saved size either: its Agent step shows the platform default its GET reports (2 CPU, 4 GB,
+    // not the old fixed 1 CPU and 2 GB).
+    await page.goto(`/o/${ORG}/projects`);
+    await page.getByRole('link', { name: 'New project' }).click();
+    await nameProjectAndResumeSetup(page);
+    await page.getByRole('radio', { name: 'Claude Code' }).check();
+
+    await expect(cpu(page)).toHaveValue('2');
+    await expect(memory(page)).toHaveValue('4');
+  });
+});
+
 test.describe('BR-27: a project without limits uses the org Maximum', () => {
   test('TC-27.1: with the org Maximum at 8 CPU and 32 GB, the project shows Guaranteed 0 and that Maximum', async ({
     page,

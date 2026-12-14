@@ -1,7 +1,7 @@
 # 0109. Capacity and admission
 
 - Status: Accepted
-- Last verified: 2026-12-12 against fafedb82
+- Last verified: 2026-12-14 against fd030d1e
 - Replaces: ADR-0043, ADR-0044 (admission side), ADR-0016 (concurrency part) (old numbers, for search)
 
 ## Scope
@@ -31,7 +31,7 @@ How many runs may hold a pod at once: the platform pool, org and project CPU and
 
 ### Reservation
 
-- A run reserves the project's runner size, or the `RUN_POD_CPU_LIMIT` / `RUN_POD_MEMORY_LIMIT` defaults when the project has none. The pod's CPU and memory limits MUST equal this reservation; requests are the env requests capped at it. One function serves both, `runPodReservation`. `packages/core/src/kube/job-spec.ts`, `packages/core/src/resources/reservation.ts`
+- A run reserves the project's runner size, or the `RUN_POD_CPU_LIMIT` / `RUN_POD_MEMORY_LIMIT` defaults when the project has none; the project DTO carries that default as `defaultRunnerSize`, and the Limits and setup screens show it while `runnerSize` is null. The pod's CPU and memory limits MUST equal this reservation; requests are the env requests capped at it. One function serves both, `runPodReservation`. `packages/core/src/kube/job-spec.ts`, `packages/core/src/resources/reservation.ts`
 - `setRunStatus` writes `runs.reserved_cpu_millicores` and `reserved_memory_mib` with a holding status (`starting`, `running`, `idle`, `done`) and clears them at `paused` and every final status. Nothing else writes them. `apps/worker/src/activities/run-status.activity.ts`
 
 ### The gate

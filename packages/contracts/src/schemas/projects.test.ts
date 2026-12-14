@@ -28,6 +28,7 @@ const project = {
   codePollIntervalSeconds: 300,
   maxConcurrentRuns: 2,
   runnerSize: null,
+  defaultRunnerSize: { cpuMillicores: 1000, memoryMiB: 2048 },
   maxRunsPerTicket: 10,
   timeoutSeconds: 86400,
   pausedKeepSeconds: 604800,
@@ -71,6 +72,12 @@ describe('ProjectDto repository link', () => {
 });
 
 describe('ProjectDto runner size and derived concurrency', () => {
+  it('carries the platform default runner size, which a project without its own size falls back to (#499)', () => {
+    expect(ProjectDto.safeParse({ ...project, codeProvider: null }).success).toBe(true);
+    expect(ProjectDto.safeParse({ ...project, codeProvider: null, defaultRunnerSize: undefined }).success).toBe(false);
+    expect(ProjectDto.safeParse({ ...project, codeProvider: null, defaultRunnerSize: null }).success).toBe(false);
+  });
+
   it('carries a runner size or null, and a derived concurrency that may be null (unlimited)', () => {
     expect(ProjectDto.safeParse({ ...project, codeProvider: null, runnerSize: null }).success).toBe(true);
     expect(

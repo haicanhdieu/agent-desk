@@ -768,7 +768,10 @@ describe('useSaveLimits (project-wide)', () => {
     const sent = bodies();
     const { qc, wrapper } = withClient();
     const onSaved = vi.fn();
-    const { result } = renderHook(() => useSaveLimits('alice', projectId, base, { onSaved }), { wrapper });
+    const { result } = renderHook(
+      () => useSaveLimits('alice', projectId, base, { onSaved, runner: { cpuMillicores: 1000, memoryMiB: 2048 } }),
+      { wrapper },
+    );
     await act(() => result.current.save({ ...base, timeoutMinutes: 60, maxConcurrent: 3, autoResumeMax: 2 }));
     await vi.waitFor(() => expect(sent.length).toBe(1));
     // Runs at once is derived: it is never part of the request.
@@ -782,7 +785,10 @@ describe('useSaveLimits (project-wide)', () => {
   it('a refused limit puts the problem message on its field and does not call onSaved', async () => {
     const { wrapper } = withClient();
     const onSaved = vi.fn();
-    const { result } = renderHook(() => useSaveLimits('alice', projectId, base, { onSaved }), { wrapper });
+    const { result } = renderHook(
+      () => useSaveLimits('alice', projectId, base, { onSaved, runner: { cpuMillicores: 1000, memoryMiB: 2048 } }),
+      { wrapper },
+    );
     await act(() => result.current.save({ ...base, timeoutMinutes: 8 * 1440 }));
     expect(result.current.errors.timeoutMinutes).toMatch(/7 days/);
     expect(onSaved).not.toHaveBeenCalled();
