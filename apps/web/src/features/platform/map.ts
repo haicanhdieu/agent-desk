@@ -105,6 +105,11 @@ export const PLATFORM_AUDIT_ACTION_LABELS: Record<PlatformAuditAction, string> =
   'invitation.revoked': 'Invitation revoked',
   'system_prompt.updated': 'System prompt updated',
   'system_prompt.restored': 'System prompt restored',
+  'login_method.created': 'Login method added',
+  'login_method.updated': 'Login method updated',
+  'login_method.enabled': 'Login method enabled',
+  'login_method.disabled': 'Login method disabled',
+  'login_method.deleted': 'Login method removed',
 };
 
 const plain = (text: string): AuditTextPart => ({ text, strong: false });
@@ -166,6 +171,16 @@ function platformAuditTail(dto: PlatformAuditEntryDto): AuditTextPart[] {
       return [plain(' updated the system prompt')];
     case 'system_prompt.restored':
       return [plain(' restored the default system prompt')];
+    case 'login_method.created':
+      return [plain(' added the login method '), strong(target)];
+    case 'login_method.updated':
+      return [plain(' updated the login method '), strong(target)];
+    case 'login_method.enabled':
+      return [plain(' enabled the login method '), strong(target)];
+    case 'login_method.disabled':
+      return [plain(' disabled the login method '), strong(target)];
+    case 'login_method.deleted':
+      return [plain(' removed the login method '), strong(target)];
   }
 }
 
