@@ -841,18 +841,20 @@ describe('OIDC sign-in (ADR 0103)', () => {
     ['too long', 'a'.repeat(60)],
     ['control characters', 'bad\u0007name'],
     ['empty', ''],
-  ])('a %s handle from the provider is dropped and the email local part is used', async (_name, claimed) => {
-    const orgId = (await createOrg(t, 'Oidc Hostile', 'oidc-hostile')).id;
-    await invite(t, orgId, 'hostile.person@example.com', 'viewer', { type: 'org' });
+  ])('a %s handle from the provider is dropped and the email local part is used', async (label, claimed) => {
+    const slug = label.replace(/\W+/g, '-');
+    const email = `hostile.${slug}@example.com`;
+    const orgId = (await createOrg(t, `Oidc Hostile ${label}`, `oidc-hostile-${slug}`)).id;
+    await invite(t, orgId, email, 'viewer', { type: 'org' });
     const location = await oidcCallback(t, {
-      sub: 'sub-hostile',
-      email: 'hostile.person@example.com',
+      sub: `sub-hostile-${slug}`,
+      email,
       email_verified: true,
       preferred_username: claimed,
     });
     expect(location.searchParams.get('error')).toBeNull();
-    const row = await t.db.pool.query('select handle from "user" where email = $1', ['hostile.person@example.com']);
-    expect(row.rows).toEqual([{ handle: 'hostile.person' }]);
+    const row = await t.db.pool.query('select handle from "user" where email = $1', [email]);
+    expect(row.rows).toEqual([{ handle: `hostile.${slug}` }]);
   });
 
   it('a valid handle from the provider is kept as user.handle', async () => {

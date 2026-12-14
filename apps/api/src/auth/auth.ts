@@ -256,7 +256,11 @@ export function createAuth(config: Config, db: Db, methods: readonly ResolvedLog
                   try {
                     const mapped = await mapOidcProfile(profile, p.slug, emailTaken, state?.link?.userId);
                     const handle: unknown = profile['handle'];
-                    return typeof handle === 'string' && PROVIDER_HANDLE.test(handle) ? { ...mapped, handle } : mapped;
+                    // better-auth drops profile fields the user schema marks `input: false`, so the handle travels to the
+                    // user-create hook in the request context instead.
+                    if (typeof handle === 'string' && PROVIDER_HANDLE.test(handle))
+                      requestContext.set({ providerHandle: handle });
+                    return mapped;
                   } catch (error) {
                     // exchangeOAuthCallback (oauth2/callback.mjs:39) does not catch a throw from here, so a plain refusal
                     // would reach the browser as a JSON 403. Turn it into the redirect the sign-in page reads.
@@ -287,7 +291,9 @@ export function createAuth(config: Config, db: Db, methods: readonly ResolvedLog
           before: async (u) => {
             await assertMaySignUp(u);
             const handle =
-              'handle' in u && typeof u.handle === 'string' && u.handle !== '' ? u.handle : handleFromEmail(u.email);
+              'handle' in u && typeof u.handle === 'string' && u.handle !== ''
+                ? u.handle
+                : (requestContext.get()?.providerHandle ?? handleFromEmail(u.email));
             return { data: devSignUp.getStore() === true ? { ...u, handle, emailVerified: true } : { ...u, handle } };
           },
         },
