@@ -23,7 +23,7 @@ Then generate a **private key** (`.pem`). A client secret is optional.
 
 ## 2. Connect it to a project
 
-There is no `.env` step: the four deployment keys (`GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`) are gone, and each project connects its own App ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)). Keep `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in `.env` only if you want "Sign in with GitHub".
+There is no `.env` step: the four deployment keys (`GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`) are gone, and each project connects its own App ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)). "Sign in with GitHub" is not part of this App's connection: a platform admin adds it as a GitHub login method ([platform-setup.md](platform-setup.md), [ADR-0103](../adr/0103-identity-sign-in-and-orgs.md)).
 
 1. Open the project, then **Connections**, and choose GitHub.
 2. Enter the **App ID**, the **App slug** and the `.pem` private key file. The client id and client secret are optional. There is no webhook field: the webhook is set up afterwards with **Configure webhook**, and only if GitHub can reach Agent Desk.

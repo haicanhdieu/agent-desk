@@ -726,9 +726,9 @@ graph LR
 
 - Produces: the ADR rules rewritten in place (no amendment log): 0103 (sign-in methods, `GET /api/auth-methods`, last-method guard, first-run setup), 0105 (login plugin contract 2.5.0, gap list: deleting a method leaves `account` rows, guarded fetch blocks private self-hosted hosts), 0100 (the `GITHUB_*` env line removed); `security.md` (setup code); `.env.example` without the three env lines; `platform-setup.md` with the kubectl and local-stack read-the-code lines, the replace-the-code steps (delete the secret, restart the API) and the recovery SQL; `connect-github-app-local.md` without the env steps. Every claim verified against the code on the branch and the `Last verified` lines updated.
 
-- [ ] **Step 1:** Edit the docs and `.env.example`; verify each stated rule against the code on the branch.
-- [ ] **Step 2:** Run `grep -rn "GITHUB_CLIENT_ID\|AUTH_OIDC_PROVIDERS" .env.example docs/adr docs/conventions docs/runbooks`. Expected: no output.
-- [ ] **Step 3:** `devbox run fix`, commit `docs: document login provider plugins and retire the sign-in env settings`.
+- [x] **Step 1:** Edit the docs and `.env.example`; verify each stated rule against the code on the branch.
+- [x] **Step 2:** Run `grep -rn "GITHUB_CLIENT_ID\|AUTH_OIDC_PROVIDERS" .env.example docs/adr docs/conventions docs/runbooks`. Expected: no output.
+- [x] **Step 3:** `devbox run fix`, commit `docs: document login provider plugins and retire the sign-in env settings`.
 
 ---
 

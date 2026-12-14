@@ -1,7 +1,7 @@
 # 0100. System architecture and layering
 
 - Status: Accepted
-- Last verified: 2026-12-12 against fafedb82
+- Last verified: 2026-12-14 against 7fb90723
 - Replaces: ADR-0001, ADR-0002, ADR-0004, ADR-0005 (naming rule), ADR-0028 (list API), ADR-0045 (package boundaries)
 
 ## Scope
@@ -13,7 +13,7 @@ The workspace, the dependency direction between packages, how the backend runs, 
 ### Workspace
 
 - One pnpm workspace with Turborepo. The globs are `apps/*`, `packages/*`, `plugins/*` and `images/*`. `pnpm-workspace.yaml`, `turbo.json`
-- `apps/api` (HTTP, auth, webhook intake, SSE, terminal relay), `apps/worker` (Temporal workflows and activities), `apps/web` (SPA), `packages/contracts` (API schemas and routes), `packages/core` (domain logic, gateways, plugin registry), `packages/db` (schema, migrations, `withOrg`), `packages/plugin-sdk`, one `plugins/<provider>` package per provider (`fake`, `github`, `gitlab`, `jira`, `trello`), and `images/runner` (the run pod image). `apps`, `packages`, `plugins`, `images`
+- `apps/api` (HTTP, auth, webhook intake, SSE, terminal relay), `apps/worker` (Temporal workflows and activities), `apps/web` (SPA), `packages/contracts` (API schemas and routes), `packages/core` (domain logic, gateways, plugin registry), `packages/db` (schema, migrations, `withOrg`), `packages/plugin-sdk`, one `plugins/<provider>` package per provider (`fake`, `github`, `gitlab`, `google`, `jira`, `keycloak`, `oidc`, `trello`), and `images/runner` (the run pod image). `apps`, `packages`, `plugins`, `images`
 
 ### Dependency direction
 
@@ -52,7 +52,6 @@ The workspace, the dependency direction between packages, how the backend runs, 
 
 - Tables, columns, types, modules and routes MUST use generic concepts (connection, code, board, ticket source). Provider code goes in `plugins/<provider>`. `packages/db/src/schema/app.ts`, `plugins`
 - The names that exist on purpose, and MUST NOT be read as a licence for more:
-  - sign-in with GitHub: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `SignInMethodsDto.github` (see [0103](0103-identity-sign-in-and-orgs.md)). `packages/core/src/config.ts`, `packages/contracts/src/schemas/auth-methods.ts`
   - deployment config that selects plugins (`PROVIDER_PLUGINS`, default `github-code,github-board`). `packages/core/src/config.ts`
   - reserved env names a project cannot set, such as `GH_TOKEN`, `GITHUB_TOKEN`, `ANTHROPIC_*` and `CLAUDE_*`. `packages/contracts/src/schemas/env.ts`
 

@@ -1,12 +1,12 @@
 # 0105. Provider plugins and connections
 
 - Status: Accepted
-- Last verified: 2026-12-14 against `23ac7add`
+- Last verified: 2026-12-14 against `7fb90723`
 - Replaces: ADR-0005 (adapter seams), ADR-0039 (connections part), ADR-0045, ADR-0047 (connections side), ADR-0051, ADR-0052, ADR-0054 (credentials)
 
 ## Scope
 
-How a provider (GitHub, GitLab, Jira, Trello, the fake) is built as a plugin, how a project connects to it, where its credentials live, and how a provider user maps to an Agent Desk user. Webhook routes, trigger modes and who may start a run are in [0106](0106-ticket-intake-and-triggers.md). Sign-in methods are in [0103](0103-identity-sign-in-and-orgs.md). Permission rules are in [0104](0104-access-control-rbac.md). The general naming and layering rules are in [0100](0100-system-architecture-and-layering.md).
+How a provider (GitHub, GitLab, Jira, Trello, the fake) is built as a plugin, how a project connects to it, where its credentials live, and how a provider user maps to an Agent Desk user. Webhook routes, trigger modes and who may start a run are in [0106](0106-ticket-intake-and-triggers.md). Which login methods exist, how they are stored and how a platform admin manages them are in [0103](0103-identity-sign-in-and-orgs.md); this ADR holds the login plugin contract. Permission rules are in [0104](0104-access-control-rbac.md). The general naming and layering rules are in [0100](0100-system-architecture-and-layering.md).
 
 ## Decision
 
@@ -26,7 +26,7 @@ How a provider (GitHub, GitLab, Jira, Trello, the fake) is built as a plugin, ho
 **Registry and versioning**
 
 - `PROVIDER_PLUGINS` lists capability plugin ids (`<provider>-code`, `<provider>-board`). An unknown id stops boot. A provider whose plugins are all disabled is left out. `packages/core/src/providers/registry.ts`
-- `CONTRACT_VERSION` is semver, currently 2.4.0. The registry leaves out, with a warning log, a plugin whose manifest major differs. Within a major, changes MUST be additive only (new optional methods or fields). Removing, renaming or making something required is a major bump. Each manifest declares the `contractVersion` it was built for. `packages/plugin-sdk/src/version.ts`
+- `CONTRACT_VERSION` is semver, currently 2.5.0 (2.5.0 added the login plugin contract). The registry leaves out, with a warning log, a plugin whose manifest major differs. Within a major, changes MUST be additive only (new optional methods or fields). Removing, renaming or making something required is a major bump. Each manifest declares the `contractVersion` it was built for. `packages/plugin-sdk/src/version.ts`
 - Deprecated `registerWebhook` and `registerWebhookTarget` stay in the type so older plugins still load. The host never calls them. `packages/plugin-sdk/src/plugins.ts`
 - Each plugin MUST run the SDK test kit against recorded fixtures (the fake runs it against its own local store). An SDK change MUST update the test kit and the fake plugin. `packages/plugin-sdk/src/testkit`, `plugins/fake/test/contract.test.ts`
 
@@ -35,7 +35,7 @@ How a provider (GitHub, GitLab, Jira, Trello, the fake) is built as a plugin, ho
 - A connection belongs to one project in one org (`connections.owner_project_id`). It is unique on (org, owner project, provider, external id). A project sees and uses only the connections it owns. The same provider account in another project is a separate connection. `packages/db/src/schema/app.ts`, `packages/db/migrations/0065_connection_owner_project.sql`
 - `connection:create`, `connection:read` and `connection-user-mapping:{read,create,delete}` are project-level permissions. Every connection route lives under `/api/projects/:projectId/...` and has a `routeAccess` entry. `packages/contracts/src/access.ts`, `packages/contracts/src/route-access.ts`
 - The redirect install callback `GET /api/connections/:provider/callback` has user scope in the guard. The service itself re-checks membership, suspension and project-level `connection:create` against the org and project in the signed state. `apps/api/src/access/route-entry.ts`, `apps/api/src/connections/connections.service.ts`
-- GitHub Apps are per project. The project admin enters the App id, slug and `.pem` key as plugin-declared setup fields. There are no deployment GitHub App keys. `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` serve sign-in only. `plugins/github/src/manifest.ts`, `plugins/github/src/config.ts`
+- GitHub Apps are per project. The project admin enters the App id, slug and `.pem` key as plugin-declared setup fields. There are no deployment GitHub App keys and no deployment GitHub sign-in keys: GitHub sign-in is a login method ([0103](0103-identity-sign-in-and-orgs.md)). `plugins/github/src/manifest.ts`, `plugins/github/src/config.ts`
 - Setup values typed before a redirect are kept only in the SecretStore as `org-{orgId}-connect-setup-{projectId}-{provider}`, and are deleted on completion. `packages/core/src/providers/credential.ts`
 - A reconnect keeps the row and is checked against the connection's existing account. With the project's own App, a reconnect through another installation reuses the row only when its immutable provider account id (`config.accountId`, set by the GitHub plugin) equals the stored one; the account name never decides, and a missing id on either side refuses. `apps/api/src/connections/connections.service.ts`, `plugins/github/src/connect.ts` `apps/api/src/connections/connections.service.ts`
 - If a side of the project uses the connection, disconnect is refused while any run of the project is in progress. Otherwise it clears those sides, removes managed webhooks (best effort), deletes the row and deletes both Secrets. `apps/api/src/connections/connections.service.ts`
@@ -53,6 +53,16 @@ How a provider (GitHub, GitLab, Jira, Trello, the fake) is built as a plugin, ho
 - Trello holds its own API key, token and secret per connection. There are no deployment Trello variables. `completeConnect` returns the secret as `webhookSecret`. `plugins/trello/src/config.ts`, `plugins/trello/src/connect.ts`
 - OAuth refresh runs in the host, one at a time per connection, under `pg_advisory_xact_lock(hashtext('connection-refresh:' || id))`. It refreshes within 60 s of expiry. `packages/core/src/providers/host.ts`
 - A `reauth` from any plugin call, or from a refresh, sets the connection `status` to `revoked`. The API shows that as health `needs_reconnect`. `packages/core/src/providers/host.ts`, `packages/core/src/providers/to-dto.ts`
+
+**Login plugins**
+
+- A login plugin (`LoginPackage`) is separate from a provider runtime. It has a `manifest` (id, `contractVersion`, display name, logo, `fields`, setup `guidance`), a `config` Zod schema for the non-secret field values, and `create({ fetch })` returning a runtime with `describe(config)` (endpoints as a discovery URL or authorization and token URLs, scopes, `pkce`) and `profile({ tokens, fetch, config })` (subject, email, `emailVerified`, name, handle). `defineLoginPackage` parses the manifest. `packages/plugin-sdk/src/login.ts`
+- The manifest `fields` MUST include a text field `clientId` and a secret field `clientSecret`; the host passes both to the auth library. Every other secret field is stored with them. Guidance steps may use the token `{callbackUrl}`. `packages/plugin-sdk/src/login.ts`
+- Built in: `github` and `gitlab` (exported by their provider packages), `google`, `keycloak` and `oidc`. The oidc plugin refuses an http issuer, except the variant the host passes while dev login is on. `packages/core/src/providers/builtin.ts`, `packages/core/src/login/registry.ts`
+- The host resolves a stored row to a method only when its plugin is known, its config passes the plugin's schema and `clientId` and the `clientSecret` secret are set. A plugin never sees the database or the SecretStore: it gets the config values and the tokens of one sign-in. `packages/core/src/login/resolve.ts`
+- The `fetch` a login plugin gets is the guarded one (public addresses only) unless dev login is on and `NODE_ENV` is not production, when it is plain `fetch` so the local fake issuer can answer. `apps/api/src/auth/auth-facade.ts`
+- Unlike provider plugins, a login plugin whose manifest major differs from `CONTRACT_VERSION`, or whose id is a duplicate, stops the api at boot (the registry throws). `packages/core/src/login/registry.ts`
+- The SDK test kit has a login suite that every login plugin MUST run. `packages/plugin-sdk/src/testkit/login.ts`
 
 **Provider users**
 
@@ -81,6 +91,7 @@ Separate packages with a plain-data SDK keep core, db, contracts and the apps fr
 - The guard blocks a self-hosted GitLab on a private or loopback address; there is no allow-list. `packages/core/src/providers/registry.ts`
 - A GitLab group access token (bot username `group_<id>_bot`) is refused for run pods, because it reaches every repo in the group. A personal or project token still reaches everything its user or project can see; a per-run, repo-scoped GitLab token is not built. `plugins/gitlab/src/code.ts`
 - Own-App connection rows made before `config.accountId` existed are refused on a new installation id until reconnected once on the same installation.
+- A login plugin's `fetch` is guarded, so a Keycloak or OIDC issuer on a private address fails at the profile read (the oidc plugin fetches discovery and the userinfo endpoint through it); there is no allow-list. The auth library fetches the discovery, authorization and token endpoints itself, outside the guard. `apps/api/src/auth/auth-facade.ts`
 - Sensitive paths: plugin, connection, credential and webhook code get `review:sensitive` and a high-effort security review.
 
 ## Related
