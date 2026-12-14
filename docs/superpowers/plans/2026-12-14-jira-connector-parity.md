@@ -142,11 +142,11 @@ This is a blocker from the spec ("Stories first"), not an ordering preference: e
 - Consumes: Task 2 client failures, `search.page1.json`, `search.page2.json`.
 - Produces: `pollEvents` that (a) re-reads from `cursor - 5 min`, (b) follows `nextPageToken` until exhausted or `MAX_PAGES = 10` (cursor then stays at the last fully read issue), (c) keeps a comment when its `created` is at or after the overlapped cursor, (d) emits stable `poll-<comment id>` delivery ids, (e) surfaces a `rate_limited` failure with `retryAfter` unchanged to the worker.
 
-- [ ] **Step 1: Failing tests** in `board.test.ts`: "a comment created before the cursor on a newly updated issue is delivered", "a second search page is read", "a cursor overlap does not deliver the same comment twice" (ids stable across two polls), "the page cap keeps the cursor at the last fully read issue", "a comment exactly at the overlapped cursor is kept, one second earlier is dropped", "an empty page keeps the cursor", "429 pauses polling with the named wait and loses no comment on the next poll".
-- [ ] **Step 2: Run and see them fail**, e.g. `pnpm --filter @agentdesk/plugin-jira exec vitest run test/board.test.ts -t "second search page"`.
-- [ ] **Step 3: Implement** the paging, overlap and comment filter in `board.ts` against the Produces list above.
-- [ ] **Step 4: Run the cases; they pass.**
-- [ ] **Step 5: Commit** `fix(jira): poll with overlap and pagination`.
+- [x] **Step 1: Failing tests** in `board.test.ts`: "a comment created before the cursor on a newly updated issue is delivered", "a second search page is read", "a cursor overlap does not deliver the same comment twice" (ids stable across two polls), "the page cap keeps the cursor at the last fully read issue", "a comment exactly at the overlapped cursor is kept, one second earlier is dropped", "an empty page keeps the cursor", "429 pauses polling with the named wait and loses no comment on the next poll".
+- [x] **Step 2: Run and see them fail**, e.g. `pnpm --filter @agentdesk/plugin-jira exec vitest run test/board.test.ts -t "second search page"`.
+- [x] **Step 3: Implement** the paging, overlap and comment filter in `board.ts` against the Produces list above.
+- [x] **Step 4: Run the cases; they pass.**
+- [x] **Step 5: Commit** `fix(jira): poll with overlap and pagination`.
 
 ### Task 4: Connect with field errors and scoped tokens
 

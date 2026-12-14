@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { BoardPart, ConnectionContext, PluginDeps } from '@agentdesk/plugin-sdk';
+import type { BoardPart, ConnectionContext, PluginDeps, PollResult } from '@agentdesk/plugin-sdk';
 import { recordedTransport, type RecordedExchange } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
 import { JiraClient, isForbidden, type Target } from '../src/client';
@@ -23,18 +23,23 @@ interface Call {
   authorization: string | undefined;
 }
 
-function boardOf(exchanges: RecordedExchange[]): { board: BoardPart; calls: Call[] } {
+function boardOf(
+  exchanges: RecordedExchange[],
+  respond?: (call: Call, n: number) => Response | undefined,
+): { board: BoardPart; calls: Call[] } {
   const t = recordedTransport(exchanges);
   const calls: Call[] = [];
   const spy: typeof fetch = (input, init) => {
     const headers = new Headers(init?.headers);
-    calls.push({
+    const call: Call = {
       method: (init?.method ?? 'GET').toUpperCase(),
       url: typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
       body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
       authorization: headers.get('authorization') ?? undefined,
-    });
-    return t.fetch(input, init);
+    };
+    calls.push(call);
+    const scripted = respond?.(call, calls.length);
+    return scripted ? Promise.resolve(scripted) : t.fetch(input, init);
   };
   const deps: PluginDeps = {
     config: {},
@@ -268,7 +273,9 @@ describe('pollEvents', () => {
     ]);
     const result = await board.pollEvents(ctx, { boardPath: 'ABC', cursor });
     const sent = calls[0]?.body as { jql: string; fields: string[] };
-    expect(sent.jql).toBe(`project = "ABC" AND updated >= ${Date.parse(cursor.since)} ORDER BY updated ASC`);
+    expect(sent.jql).toBe(
+      `project = "ABC" AND updated >= ${Date.parse(cursor.since) - 5 * 60_000} ORDER BY updated ASC`,
+    );
     expect(sent.fields).toContain('comment');
     expect(result).toEqual({
       kind: 'events',
@@ -365,6 +372,145 @@ describe('pollEvents', () => {
     ]);
     await board.pollEvents(ctx, { boardPath: 'ABC', cursor });
     expect(calls.filter((c) => c.method === 'GET')).toEqual([]);
+  });
+
+  const json = (body: unknown, status = 200, headers?: Record<string, string>): Response =>
+    new Response(JSON.stringify(body), { status, ...(headers ? { headers } : {}) });
+  const SEARCH = `${SITE}/rest/api/3/search/jql`;
+  const issueWith = (key: string, updated: string, comments: { id: string; created: string }[]): unknown => ({
+    key,
+    fields: {
+      updated,
+      comment: {
+        total: comments.length,
+        comments: comments.map((c) => ({
+          id: c.id,
+          author: { accountId: 'a1', displayName: 'Mia Krystof', accountType: 'atlassian' },
+          body: `comment ${c.id}`,
+          created: c.created,
+        })),
+      },
+    },
+  });
+  const pagesOf = (pages: Record<string, unknown>) => (call: Call) => {
+    if (call.url !== SEARCH) return undefined;
+    const token = (call.body as { nextPageToken?: string }).nextPageToken ?? 'first';
+    return json(pages[token] ?? { issues: [] });
+  };
+  const idsOf = (r: PollResult): string[] => (r.kind === 'events' ? r.events.map((e) => e.deliveryId) : []);
+
+  it('a comment created before the cursor on a newly updated issue is delivered', async () => {
+    const { board } = boardOf([{ method: 'POST', url: SEARCH, status: 200, body: fixture('search.comments.json') }]);
+    // Comment 10100 was created at 09:00; the cursor is 09:03, so only the overlap reaches it.
+    const result = await board.pollEvents(ctx, {
+      boardPath: 'ABC',
+      cursor: { since: '2026-11-12T09:03:00.000Z', etag: null },
+    });
+    expect(idsOf(result)).toEqual(['poll-10100']);
+  });
+
+  it('a second search page is read', async () => {
+    const { board, calls } = boardOf(
+      [],
+      pagesOf({ first: fixture('search.page1.json'), 'invented-page-token-2': fixture('search.page2.json') }),
+    );
+    const result = await board.pollEvents(ctx, { boardPath: 'ABC', cursor });
+    expect(idsOf(result)).toEqual(['poll-20001', 'poll-20002', 'poll-20003']);
+    expect(calls.map((c) => (c.body as { nextPageToken?: string }).nextPageToken)).toEqual([
+      undefined,
+      'invented-page-token-2',
+    ]);
+    expect(result.kind === 'events' && result.cursor.since).toBe('2026-11-12T09:03:00.000Z');
+  });
+
+  it('a cursor overlap does not deliver the same comment twice', async () => {
+    const pages = { first: fixture('search.page1.json'), 'invented-page-token-2': fixture('search.page2.json') };
+    const first = boardOf([], pagesOf(pages));
+    const one = await first.board.pollEvents(ctx, { boardPath: 'ABC', cursor });
+    const next = one.kind === 'events' ? one.cursor : cursor;
+    const second = boardOf([], pagesOf(pages));
+    const two = await second.board.pollEvents(ctx, { boardPath: 'ABC', cursor: next });
+    // The overlap reads the comments again with the same delivery ids, which the intake de-duplicates.
+    expect(idsOf(two)).toEqual(idsOf(one));
+    expect(new Set(idsOf(two)).size).toBe(idsOf(two).length);
+  });
+
+  it('an issue that shows up on two pages delivers each comment once', async () => {
+    const issue = issueWith('ABC-1', '2026-11-12T09:01:00.000+0000', [
+      { id: '1', created: '2026-11-12T09:00:30.000+0000' },
+    ]);
+    const { board } = boardOf(
+      [],
+      pagesOf({ first: { issues: [issue], nextPageToken: 'p2' }, p2: { issues: [issue] } }),
+    );
+    const result = await board.pollEvents(ctx, { boardPath: 'ABC', cursor });
+    expect(idsOf(result)).toEqual(['poll-1']);
+  });
+
+  it('the page cap keeps the cursor at the last fully read issue', async () => {
+    const pages: Record<string, unknown> = {};
+    for (let n = 1; n <= 12; n++) {
+      const minute = String(n).padStart(2, '0');
+      pages[n === 1 ? 'first' : `p${n}`] = {
+        issues: [
+          issueWith(`ABC-${n}`, `2026-11-12T09:${minute}:00.000+0000`, [
+            { id: String(n), created: `2026-11-12T09:${minute}:10.000+0000` },
+          ]),
+        ],
+        nextPageToken: `p${n + 1}`,
+      };
+    }
+    const { board, calls } = boardOf([], pagesOf(pages));
+    const result = await board.pollEvents(ctx, { boardPath: 'ABC', cursor });
+    expect(calls).toHaveLength(10);
+    expect(idsOf(result)).toHaveLength(10);
+    expect(result.kind === 'events' && result.cursor.since).toBe('2026-11-12T09:10:00.000Z');
+  });
+
+  it('a comment exactly at the overlapped cursor is kept, one second earlier is dropped', async () => {
+    const since = '2026-11-12T09:30:00.000Z';
+    const edge = '2026-11-12T09:25:00.000+0000';
+    const early = '2026-11-12T09:24:59.000+0000';
+    const { board } = boardOf(
+      [],
+      pagesOf({
+        first: {
+          issues: [
+            issueWith('ABC-1', '2026-11-12T09:31:00.000+0000', [
+              { id: 'early', created: early },
+              { id: 'edge', created: edge },
+            ]),
+          ],
+        },
+      }),
+    );
+    const result = await board.pollEvents(ctx, { boardPath: 'ABC', cursor: { since, etag: null } });
+    expect(idsOf(result)).toEqual(['poll-edge']);
+  });
+
+  it('an empty page keeps the cursor', async () => {
+    const { board } = boardOf([], pagesOf({ first: { issues: [] } }));
+    const result = await board.pollEvents(ctx, { boardPath: 'ABC', cursor });
+    expect(result).toEqual({ kind: 'events', events: [], cursor });
+  });
+
+  it('429 pauses polling with the named wait and loses no comment on the next poll', async () => {
+    const pages = { first: fixture('search.page1.json'), 'invented-page-token-2': fixture('search.page2.json') };
+    const serve = pagesOf(pages);
+    let limit = true;
+    const { board } = boardOf([], (call, n) => {
+      if (limit && n === 2) return json({}, 429, { 'retry-after': '30' });
+      return serve(call);
+    });
+    const err: unknown = await board.pollEvents(ctx, { boardPath: 'ABC', cursor }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'rate_limited' });
+    const waited = new Date((err as { retryAfter: string }).retryAfter).getTime() - Date.parse('2026-11-12T10:00:00Z');
+    expect(waited).toBeGreaterThanOrEqual(30_000);
+    expect(waited).toBeLessThanOrEqual(33_000);
+    limit = false;
+    // The failed poll returned no cursor, so the same cursor is polled again and every comment arrives.
+    const again = await board.pollEvents(ctx, { boardPath: 'ABC', cursor });
+    expect(idsOf(again)).toEqual(['poll-20001', 'poll-20002', 'poll-20003']);
   });
 
   it('401 → reauth', async () => {
