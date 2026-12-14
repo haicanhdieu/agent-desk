@@ -1,7 +1,7 @@
 # 0101. Web app
 
 - Status: Accepted
-- Last verified: 2026-12-12 against fafedb82
+- Last verified: 2026-12-14 against e03d69ee
 - Replaces: ADR-0003, ADR-0028 (UI side), ADR-0054 (web stays provider-agnostic)
 
 ## Scope
@@ -40,7 +40,7 @@ The SPA in `apps/web`: routing, org pinning, serving, the shell, layers, lists a
 ### Layers
 
 - `ds/` (primitives), `components/` (composites) and `screens/` (whole pages) are presentational. They MUST NOT import the router, TanStack Query or TanStack Form. `apps/web/src/ds`, `apps/web/src/components`, `apps/web/src/screens`
-- They do import types, constants and schemas from `@agentdesk/contracts`, and pure helpers from `features/`. `apps/web/src/components/RuleForm.tsx`, `apps/web/src/components/ConnectDialog.tsx`
+- They do import types, constants and schemas from `@agentdesk/contracts`, and pure helpers from `features/`. `apps/web/src/components/RuleForm.tsx`, `apps/web/src/components/ConnectPane.tsx`
 - Screens link through `AppLink`; the app plugs the router link in with `LinkProvider`. `apps/web/src/ds/Link.tsx`, `apps/web/src/app/RouterLink.tsx`
 - The route component reads data through `features/` and renders a screen with props and callbacks. `apps/web/src/app/routes`, `apps/web/src/features`
 - Storybook is the UI source of truth. Use design tokens only; every shared component has a story; loading, empty and error states are required. `docs/conventions/frontend.md`, `apps/web/src/ds/tokens.css`

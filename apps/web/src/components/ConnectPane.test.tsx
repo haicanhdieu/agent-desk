@@ -256,7 +256,7 @@ describe('ConnectPane', () => {
     expect(heading.querySelector('svg')).toBeNull();
   });
 
-  it('BR-6: the header reads "Add connection · <name>" with a decorative mark on method and fields steps', () => {
+  it('BR-21: the header reads "Add connection · <name>" with a decorative mark on method and fields steps', () => {
     const { rerender } = render(<ConnectPane {...props({ provider: github })} />);
     // Method step.
     expect(screen.getByRole('radiogroup')).toBeInTheDocument();
@@ -272,7 +272,7 @@ describe('ConnectPane', () => {
     expect(within(heading).queryByRole('img')).toBeNull();
   });
 
-  it('BR-6: initials when the provider has no logo', () => {
+  it('BR-21: initials when the provider has no logo', () => {
     render(<ConnectPane {...props({ provider: acme })} />);
     const heading = screen.getByRole('heading');
     expect(heading.querySelector('svg')).toBeNull();
@@ -281,7 +281,7 @@ describe('ConnectPane', () => {
     expect(heading).toContainElement(mark);
   });
 
-  it('BR-10: Reconnect header reads "Reconnect <name>" and shows Cancel, not Back', () => {
+  it('BR-13: Reconnect header reads "Reconnect <name>" and shows Cancel, not Back', () => {
     render(<ConnectPane {...appDialog({ onBack: vi.fn() })} />);
     const heading = screen.getByRole('heading');
     expect(heading).toHaveTextContent(/^Reconnect\s*GitHub$/);
@@ -290,7 +290,7 @@ describe('ConnectPane', () => {
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
   });
 
-  it('BR-11: Back calls onBack on Add only', async () => {
+  it('BR-6: Back calls onBack on Add only', async () => {
     const onBack = vi.fn();
     const { rerender } = render(<ConnectPane {...props({ onBack })} />);
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
@@ -300,7 +300,7 @@ describe('ConnectPane', () => {
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
   });
 
-  it('BR-13: saving makes fields read only and Close and Escape call nothing', async () => {
+  it('BR-10: saving makes fields read only and Close and Escape call nothing', async () => {
     const onClose = vi.fn();
     render(<ConnectPane {...props({ saving: true, onClose })} />);
     expect(field('Jira site')).toHaveAttribute('readonly');
@@ -309,7 +309,7 @@ describe('ConnectPane', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('BR-13: Escape and Close call onClose when idle', async () => {
+  it('BR-11: Escape and Close call onClose when idle', async () => {
     const onClose = vi.fn();
     render(<ConnectPane {...props({ onClose })} />);
     await userEvent.keyboard('{Escape}');

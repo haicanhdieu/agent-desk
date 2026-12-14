@@ -30,15 +30,15 @@ Do this on a throwaway site, not a real company site. Agent Desk will post comme
 
 1. Sign in as a project admin. Open the project, then **Connections**: `https://<your-agent-desk-host>/o/<org-slug>/p/<project-id>/desk/connections`. [code: `connections.service.ts:503`]
 
-   You should see: under **Available plugins** a card named **Jira** with **Connect**. [code: `apps/web/src/screens/ProjectConnections.tsx`]
+   You should see: an **Add connection** button; **Jira** is in the pane it opens. [code: `apps/web/src/screens/ProjectConnections.tsx`]
 
    If not: `jira-board` is not in `PROVIDER_PLUGINS`, or the api was not restarted.
 
-2. Click **Connect** on **Jira**. The dialog is titled **Connect Jira**. Choose **Use an Atlassian API token**, click **Continue**, then fill **Jira site** (`https://<name>.atlassian.net`), **Account email** and **API token**, and click **Connect**. [code: `ConnectDialog.tsx:95,129`; `manifest.ts` `jiraManifest`]
+2. Click **Add connection** and choose **Jira**. The pane is titled **Connect Jira**. Choose **Use an Atlassian API token**, click **Continue**, then fill **Jira site** (`https://<name>.atlassian.net`), **Account email** and **API token**, and click **Connect**. [code: `ConnectPane.tsx`; `manifest.ts` `jiraManifest`]
 
    You should see: a Jira connection named after the site host. [code: `connect.ts` `createConnectPart`]
 
-   Connecting saves only the credentials: it creates no webhook and picks no trigger mode. If Jira refuses, nothing is saved and the dialog says where to look:
+   Connecting saves only the credentials: it creates no webhook and picks no trigger mode. If Jira refuses, nothing is saved and the pane says where to look:
    - An error under **Jira site**: the address is empty, is not Atlassian Cloud (no path, no port) or Atlassian does not know it.
    - An error under **Account email** or **API token**: the field is empty, or Jira refused the email or token (it does not say which one).
    - A message for the whole form, "Jira would not let this account in": the account lacks permission or is locked (HTTP 403 or CAPTCHA). Sign in to Jira once in a browser, then try again.

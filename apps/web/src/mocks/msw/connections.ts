@@ -672,10 +672,10 @@ export function startProjectConnection(
   return { url: `https://${provider.id}.invalid/install${slug === '' ? '' : `/${encodeURIComponent(slug)}`}` };
 }
 
-/** `PUT /api/projects/:projectId/connections/:connectionId/credential`: a form connection works again. */
 /** The credential each connection last saved (method and fields), so a reconnect can tell a changed one. */
 const storedCredentials = new Map<string, string>();
 
+/** `PUT /api/projects/:projectId/connections/:connectionId/credential`: a form connection works again. */
 export function replaceProjectCredential(
   orgId: string,
   project: ProjectRow,
