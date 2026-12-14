@@ -30,8 +30,9 @@ describe('sign-in page: methods', () => {
     await openSignIn('several');
     expect(await screen.findByRole('button', { name: /Sign in with GitHub/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Sign in with Acme SSO/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Sign in with Company GitLab/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Google Workspace/ })).toBeNull();
-    expect(screen.getAllByRole('button', { name: /^Sign in with/ })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Sign in with/ })).toHaveLength(3);
   });
 
   it('shows the none-enabled banner without a setup entry', async () => {
