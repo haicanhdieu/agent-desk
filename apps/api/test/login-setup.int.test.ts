@@ -210,7 +210,7 @@ describe('first-run setup routes', () => {
     const owner = await inviteAndLogin(t, org.id, 'setup-owner', 'owner', { type: 'org' });
     const member = await inviteAndLogin(t, org.id, 'setup-member', 'member', { type: 'org' });
     for (const cookie of [undefined, owner, member, admin]) {
-      const headers = cookie === undefined ? {} : { cookie };
+      const headers: Record<string, string> = cookie === undefined ? {} : { cookie };
       const denied = await plugins(headers);
       expect(denied.statusCode, `${cookie ?? 'anonymous'} without code`).toBe(403);
       const allowed = await plugins({ ...headers, ...withCode(code) });

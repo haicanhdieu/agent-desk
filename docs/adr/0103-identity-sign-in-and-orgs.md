@@ -92,7 +92,6 @@ Who a person is and which org a request acts on: better-auth, the sign-in method
 - A deploy with no `platform_admins` row has no platform admin until the operator runs the seed.
 - `org:delete` is a permission with no route: orgs cannot be deleted.
 - Deleting a login method leaves the `account` rows people signed in with (their `provider_id` is the slug). A new method with the same slug matches them again. `apps/api/src/login-methods/login-methods.service.ts`
-- The callback URL the API puts in the method DTO and plugin list is `<PUBLIC_ORIGIN>/auth/oauth2/callback/<slug>`, which the allow-list blocks; the working one is `/auth/callback/<slug>`. `apps/api/src/login-methods/login-methods.service.ts`
 - The guard on the last enabled method does not hold while dev login is on, and a method that is enabled but unusable (missing secret, invalid config) still counts as enabled, so the sign-in page can end up with no method. The recovery SQL is in the runbook.
 
 ## Related

@@ -170,7 +170,7 @@ describe('create', () => {
       enabled: true,
       config: { clientId: 'google-client-id' },
       secretsSet: ['clientSecret'],
-      callbackUrl: 'http://localhost:5173/auth/oauth2/callback/google',
+      callbackUrl: 'http://localhost:5173/auth/callback/google',
     });
     expect(await t.secrets.get(`platform-login-${saved.id}`)).toEqual({ clientSecret: SECRET });
     const stored = JSON.stringify(await rows());
@@ -355,7 +355,7 @@ describe('plugins', () => {
   it('lists the built-in login plugins with a callback template', async () => {
     const plugins = expectContract('platformLoginPlugins.list', await listPlugins(admin)) as LoginPluginDto[];
     expect(plugins.map((p) => p.id).sort()).toEqual(['github', 'gitlab', 'google', 'keycloak', 'oidc']);
-    for (const p of plugins) expect(p.callbackUrl).toBe(`http://localhost:5173/auth/oauth2/callback/{slug}`);
+    for (const p of plugins) expect(p.callbackUrl).toBe(`http://localhost:5173/auth/callback/{slug}`);
   });
 });
 

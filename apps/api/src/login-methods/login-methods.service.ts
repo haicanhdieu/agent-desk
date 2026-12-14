@@ -109,7 +109,7 @@ export class LoginMethodsService {
       logo: pkg.manifest.logo,
       fields: pkg.manifest.fields,
       guidance: pkg.manifest.guidance,
-      callbackUrl: `${origin}/auth/oauth2/callback/{slug}`,
+      callbackUrl: `${origin}/auth/callback/{slug}`,
     }));
   }
 
@@ -377,7 +377,7 @@ export class LoginMethodsService {
       enabled: row.enabled,
       config: configOf(row.config),
       secretsSet: [...secretsSet].sort(),
-      callbackUrl: `${origin}/auth/oauth2/callback/${row.slug}`,
+      callbackUrl: `${origin}/auth/callback/${row.slug}`,
       updatedAt: row.updatedAt.toISOString(),
       updatedBy: row.updatedBy,
     };
