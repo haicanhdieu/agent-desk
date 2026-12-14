@@ -33,6 +33,8 @@ import { SessionGuard } from './session.guard';
           fetch: loginPluginFetch(config),
           clock: () => Date.now(),
           log: (skipped) => logger.warn(skipped, 'login method left out'),
+          onRefreshError: (error) =>
+            logger.error({ error: error instanceof Error ? error.name : 'unknown' }, 'login method rebuild failed'),
         }),
     },
     { provide: LOGGER, useFactory: () => createLogger() },

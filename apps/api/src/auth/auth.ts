@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getOAuthState, getSessionFromCtx } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
@@ -24,6 +25,11 @@ import { devSignUp } from './dev-signup';
 import { isEmailTaken, mapOidcProfile } from './identity-provider-source';
 
 export const AUTH = Symbol('AUTH');
+
+const log = new Logger('Auth');
+
+/** The handle an identity provider may claim: the same shape dev login accepts, so a copied or hostile value is dropped. */
+const PROVIDER_HANDLE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,38}$/;
 
 const schema = { user, session, account, verification, organization, member, invitation };
 
@@ -80,8 +86,8 @@ function withoutProviderTokens<T extends Record<string, unknown>>(row: T): T {
 }
 
 /**
- * `oidcProviders` are the operator-configured OIDC sign-in methods (secrets already read). Each becomes one
- * better-auth generic OAuth entry; GitHub stays a built-in social provider.
+ * `methods` are the enabled login methods stored in the database (secrets already read). Each becomes one
+ * better-auth generic OAuth entry, whatever its plugin (GitHub, Google, Keycloak, OIDC).
  */
 export function createAuth(config: Config, db: Db, methods: readonly ResolvedLoginMethod[]) {
   const orm = db.orm;
@@ -216,9 +222,22 @@ export function createAuth(config: Config, db: Db, methods: readonly ResolvedLog
                 // The login plugin reads the profile from its provider, so every kind of method reaches the same gates below.
                 getUserInfo: async (tokens) => {
                   if (tokens.accessToken === undefined) return null;
-                  const profile = await p.profile({ accessToken: tokens.accessToken, idToken: tokens.idToken });
+                  // better-auth does not catch a throw from here, so a provider that is down, an answer that fails
+                  // validation or a refused address would end on a raw error response. null becomes the redirect with
+                  // unable_to_get_user_info that the sign-in page shows as "Sign-in failed".
+                  let profile;
+                  try {
+                    profile = await p.profile({ accessToken: tokens.accessToken, idToken: tokens.idToken });
+                  } catch (error) {
+                    log.warn(
+                      { slug: p.slug, error: error instanceof Error ? error.name : 'unknown' },
+                      'login profile read failed',
+                    );
+                    return null;
+                  }
                   const info = {
                     id: profile.subject,
+                    sub: profile.subject,
                     email: profile.email,
                     emailVerified: profile.emailVerified,
                     name: profile.name ?? undefined,
@@ -237,7 +256,7 @@ export function createAuth(config: Config, db: Db, methods: readonly ResolvedLog
                   try {
                     const mapped = await mapOidcProfile(profile, p.slug, emailTaken, state?.link?.userId);
                     const handle: unknown = profile['handle'];
-                    return typeof handle === 'string' && handle !== '' ? { ...mapped, handle } : mapped;
+                    return typeof handle === 'string' && PROVIDER_HANDLE.test(handle) ? { ...mapped, handle } : mapped;
                   } catch (error) {
                     // exchangeOAuthCallback (oauth2/callback.mjs:39) does not catch a throw from here, so a plain refusal
                     // would reach the browser as a JSON 403. Turn it into the redirect the sign-in page reads.

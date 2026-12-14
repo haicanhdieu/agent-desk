@@ -472,7 +472,7 @@ graph LR
 **Files:**
 
 - Create: `apps/api/src/auth/auth-facade.ts`
-- Create: `apps/api/src/auth/auth-facade.test.ts`
+- Create: `apps/api/src/auth/auth-facade.int.test.ts`
 - Modify: `apps/api/src/auth/auth.ts`
 - Modify: `apps/api/src/auth/auth.module.ts`
 - Modify: `apps/api/src/auth/auth.controller.ts`
@@ -506,8 +506,8 @@ graph LR
   - Test helper `seedLoginMethod(db, secrets, { pluginId, slug, name, config, clientSecret, enabled? })` in `apps/api/test/helpers/oidc-stub.ts`.
 - Agent call: updating the existing api int tests lives in this task, not a later one, so no commit leaves them red; for that reason the task is over 1,000 lines and is not split.
 
-- [x] **Step 1:** Write failing cases: `auth-facade.test.ts` `it('rebuilds the instance on invalidate and lists the new method')`, `it('another replica notices a change within 5 s using the injected clock')`, `it('leaves out a method with invalid config or missing secret and keeps others')`, `it('an in-flight oauth state survives a rebuild')`, `it('passes the unguarded fetch only when dev login is on')`; `config.test.ts` `it('GITHUB_CLIENT_ID and AUTH_OIDC_PROVIDERS no longer enable sign-in')`; `provider-tokens.int.test.ts` and `auth.int.test.ts` cases converted to seeded rows: `it('signs in through a seeded github method with slug github and reaches the same account')` (BR-20), `it('refuses an unverified email, a missing email and an email already used for every plugin')`; `allowed-paths.test.ts` unchanged and green.
-- [x] **Step 2:** Run `pnpm --filter @agentdesk/api exec vitest run src/auth/auth-facade.test.ts -t "rebuilds"` and `pnpm --filter @agentdesk/core exec vitest run test/config.test.ts -t "no longer enable"`. Expected: FAIL.
+- [x] **Step 1:** Write failing cases: `auth-facade.int.test.ts` `it('rebuilds the instance on invalidate and lists the new method')`, `it('another replica notices a change within 5 s using the injected clock')`, `it('leaves out a method with invalid config or missing secret and keeps others')`, `it('an in-flight oauth state survives a rebuild')`, `it('passes the unguarded fetch only when dev login is on')`; `config.test.ts` `it('GITHUB_CLIENT_ID and AUTH_OIDC_PROVIDERS no longer enable sign-in')`; `provider-tokens.int.test.ts` and `auth.int.test.ts` cases converted to seeded rows: `it('signs in through a seeded github method with slug github and reaches the same account')` (BR-20), `it('refuses an unverified email, a missing email and an email already used for every plugin')`; `allowed-paths.test.ts` unchanged and green.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/api exec vitest run src/auth/auth-facade.int.test.ts -t "rebuilds"` and `pnpm --filter @agentdesk/core exec vitest run test/config.test.ts -t "no longer enable"`. Expected: FAIL.
 - [x] **Step 3:** Implement `BUILTIN_LOGIN_PACKAGES`, `AuthFacade`, the `createAuth` change, the controller, module, config removal, seed and the test helper updates.
 - [x] **Step 4:** Rerun the new cases and the changed int cases (`-t` each): `pnpm --filter @agentdesk/api exec vitest run test/auth.int.test.ts -t "<case>"`, same for `authz`, `skeleton`, `fake-oidc`, `src/auth/provider-tokens.int.test.ts`, `src/auth/allowed-paths.test.ts`. Expected: PASS. `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/core typecheck`.
 - [x] **Step 5:** `devbox run fix`, commit `feat(api): serve sign-in from login methods through an auth facade`.

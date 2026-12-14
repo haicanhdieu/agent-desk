@@ -739,6 +739,7 @@ describe('OIDC sign-in (ADR 0103)', () => {
     app: TestApp,
     claims: { sub: string; email: string; email_verified: boolean },
     linkAs?: string,
+    userinfoStatus?: number,
   ): Promise<URL> {
     const stub = createOidcStub(issuer, provider.clientId);
     await seedOkta(app);
@@ -748,7 +749,10 @@ describe('OIDC sign-in (ADR 0103)', () => {
       'fetch',
       vi.fn((input: unknown, init?: RequestInit) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
-        const answered = stub.handle(url, init);
+        const answered =
+          userinfoStatus !== undefined && url === `${issuer}/userinfo`
+            ? new Response('{}', { status: userinfoStatus })
+            : stub.handle(url, init);
         return answered === undefined ? realFetch(input as Request, init) : Promise.resolve(answered);
       }),
     );
@@ -803,6 +807,20 @@ describe('OIDC sign-in (ADR 0103)', () => {
       "select 1 from account where provider_id = 'oidc-okta' and account_id = 'sub-invited'",
     );
     expect(accounts.rows).toHaveLength(1);
+  });
+
+  it('BR-17: a provider answering 500 for the profile sends the person back to the sign-in page with unable_to_get_user_info', async () => {
+    const orgId = (await createOrg(t, 'Oidc Down', 'oidc-down')).id;
+    await invite(t, orgId, 'oidcdown@example.com', 'viewer', { type: 'org' });
+    const location = await oidcCallback(
+      t,
+      { sub: 'sub-down', email: 'oidcdown@example.com', email_verified: true },
+      undefined,
+      500,
+    );
+    expect(location.pathname).toBe('/sign-in');
+    expect(location.searchParams.get('error')).toBe('unable_to_get_user_info');
+    expect(await usersWithEmail(t, 'oidcdown@example.com')).toHaveLength(0);
   });
 
   it('BR-39: email_verified false is refused with OIDC_EMAIL_NOT_VERIFIED and creates no user', async () => {

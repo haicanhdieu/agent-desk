@@ -1,4 +1,10 @@
-import { defineLoginPackage, type LoginPackage, type LoginProfile, type PluginFetch } from '@agentdesk/plugin-sdk';
+import {
+  CONTRACT_VERSION,
+  defineLoginPackage,
+  type LoginPackage,
+  type LoginProfile,
+  type PluginFetch,
+} from '@agentdesk/plugin-sdk';
 import { z } from 'zod';
 
 const API = 'https://api.github.com';
@@ -23,7 +29,7 @@ async function getJson(fetchFn: PluginFetch, path: string, accessToken: string):
 export const githubLogin: LoginPackage = defineLoginPackage({
   manifest: {
     id: 'github',
-    contractVersion: '2.5.0',
+    contractVersion: CONTRACT_VERSION,
     displayName: 'GitHub',
     logo: 'github',
     fields: [

@@ -27,6 +27,8 @@ export interface AuthFacadeDeps {
   clock: () => number;
   /** Told once per rebuild for each enabled method that is left out. Slug and reason only, never config or secrets. */
   log?: (skipped: { slug: string; reason: LoginSkipReason }) => void;
+  /** Told when a rebuild or the change check fails; the facade keeps serving the last good state and tries again. */
+  onRefreshError?: (error: unknown) => void;
 }
 
 interface State {
@@ -139,9 +141,15 @@ export class AuthFacade {
 
   async refreshIfChanged(): Promise<void> {
     if (this.refreshing) return this.refreshing;
-    this.refreshing = this.refresh().finally(() => {
-      this.refreshing = undefined;
-    });
+    this.refreshing = this.refresh()
+      .catch((error: unknown) => {
+        // The last good state stays in place (a transient SecretStore or database error must not take sign-in down).
+        this.dirty = true;
+        this.deps.onRefreshError?.(error);
+      })
+      .finally(() => {
+        this.refreshing = undefined;
+      });
     return this.refreshing;
   }
 

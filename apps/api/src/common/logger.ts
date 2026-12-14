@@ -13,7 +13,12 @@ export function createLogger(level = process.env['LOG_LEVEL'] ?? 'info'): Logger
       return ctx ? { requestId: ctx.requestId, orgId: ctx.orgId, runId: ctx.runId } : {};
     },
     redact: {
-      paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
+      paths: [
+        'req.headers.authorization',
+        'req.headers.cookie',
+        'req.headers["x-setup-code"]',
+        'res.headers["set-cookie"]',
+      ],
       censor: '[redacted]',
     },
   });

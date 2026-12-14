@@ -1025,7 +1025,7 @@ export const routes = {
   },
   /**
    * First-run setup, public: only answers while no login method exists, and needs the `x-setup-code` header
-   * (the one-time code printed in the API log). The header is not part of the schema.
+   * (the one-time code kept in the SecretStore). The header is not part of the schema.
    */
   loginSetup: {
     plugins: { method: 'GET', path: '/api/login-setup/login-plugins', response: z.array(LoginPluginDto) },

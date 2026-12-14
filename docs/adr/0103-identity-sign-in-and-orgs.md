@@ -1,7 +1,7 @@
 # 0103. Identity, sign-in and orgs
 
 - Status: Accepted
-- Last verified: 2026-12-14 against e2bc1ded
+- Last verified: 2026-12-14 against 5518cad8 plus the review fixes
 - Replaces: ADR-0008, ADR-0035, ADR-0037 (platform admins), ADR-0038 (suspended orgs), ADR-0047 (sign-in side), ADR-0031 (sign-up and invitations), ADR-0051 (sign-in side), ADR-0006 (orgs)
 
 ## Scope
@@ -92,6 +92,7 @@ Who a person is and which org a request acts on: better-auth, the sign-in method
 - A deploy with no `platform_admins` row has no platform admin until the operator runs the seed.
 - `org:delete` is a permission with no route: orgs cannot be deleted.
 - Deleting a login method leaves the `account` rows people signed in with (their `provider_id` is the slug). A new method with the same slug matches them again. `apps/api/src/login-methods/login-methods.service.ts`
+- A PATCH may change `issuer` or `baseUrl` of a method and keeps its slug, so accounts keyed on (slug, subject) then match whatever the new identity server calls the same subject. Point a slug at another identity server only when its subjects are the same ones; otherwise create a new method with a new slug. `apps/api/src/login-methods/login-methods.service.ts`
 - The guard on the last enabled method does not hold while dev login is on, and a method that is enabled but unusable (missing secret, invalid config) still counts as enabled, so the sign-in page can end up with no method. The recovery SQL is in the runbook.
 
 ## Related

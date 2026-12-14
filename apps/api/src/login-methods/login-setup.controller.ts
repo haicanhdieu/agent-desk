@@ -48,8 +48,9 @@ export class LoginSetupController {
       if (await this.rowExists(tx)) throw new NotFoundException();
       return this.methods.create(null, body, 'first-run-setup', tx);
     });
-    await deleteSetupCode(this.secrets);
+    // The method is committed: sign-in is rebuilt first, and a failing delete must not turn the 201 into a 500.
     this.auth.invalidate();
+    await deleteSetupCode(this.secrets).catch(() => undefined);
     return dto;
   }
 
