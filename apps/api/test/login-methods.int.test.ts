@@ -4,6 +4,7 @@ import pino from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { LoginMethodDto, LoginPluginDto, Page, SignInMethodsDto } from '@agentdesk/contracts';
 import { FORBIDDEN_DETAIL } from '../src/access/authorize';
+import { SETUP_CODE_SECRET } from '../src/login-methods/setup-code';
 import { createTestApp, type TestApp } from './helpers/app';
 import { asPlatformAdmin, createOrg, grantPlatformAdmin, inviteAndLogin, loginAs } from './helpers/auth';
 import { expectContract } from './helpers/contract';
@@ -316,6 +317,26 @@ describe('last enabled method', () => {
     expect((await update(admin, only.id, { enabled: true })).statusCode).toBe(200);
     expect((await remove(admin, only.id)).statusCode).toBe(204);
     expect(await rows()).toEqual([]);
+  });
+
+  it('removing every method with dev login on makes a setup code that the setup route accepts', async () => {
+    const first = await createOk(google());
+    const second = await createOk(google('google-two', 'Google two'));
+    expect(await t.secrets.get(SETUP_CODE_SECRET)).toBeNull();
+    expect((await remove(admin, first.id)).statusCode).toBe(204);
+    // A method is left: setup stays closed and no code is made.
+    expect(await t.secrets.get(SETUP_CODE_SECRET)).toBeNull();
+    expect((await remove(admin, second.id)).statusCode).toBe(204);
+
+    expect((await signInMethods()).json()).toMatchObject({ setupRequired: true, methods: [] });
+    const code = (await t.secrets.get(SETUP_CODE_SECRET))?.['value'] ?? '';
+    expect(code).not.toBe('');
+    const listed = await t.app.inject({
+      method: 'GET',
+      url: '/api/login-setup/login-plugins',
+      headers: { 'x-setup-code': code },
+    });
+    expect(listed.statusCode, listed.body).toBe(200);
   });
 });
 

@@ -35,6 +35,7 @@ import {
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
 import { SECRET_STORE } from '../secrets/secret-store.module';
+import { runSetupCodeBoot } from './setup-code';
 
 export type LoginMethodAuditAction =
   | 'login_method.created'
@@ -279,6 +280,8 @@ export class LoginMethodsService {
       await this.audit(tx, actor, 'login_method.deleted', id, { slug: row.slug, pluginId: row.pluginId, keys: [] });
     });
     await this.dropSecret(id);
+    // With dev login on the last method may go: the first-run setup opens again, so it needs a code (no-op otherwise).
+    await runSetupCodeBoot({ db: this.db, secrets: this.secrets });
     this.auth.invalidate();
     this.logger.info(
       { requestId: requestContext.get()?.requestId, actorUserId: actor, loginMethodId: id },
