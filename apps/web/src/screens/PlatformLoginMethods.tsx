@@ -1,8 +1,8 @@
 import { Banner, Button, Dialog, Icon, Skeleton } from '@/ds';
 import { DataTable, EmptyState, PageHeader, RouteLoadError } from '@/components';
-import { LoginMethodDialog, type LoginMethodDialogProps } from '../components/LoginMethodDialog';
-import { LoginMethodRow, loginMethodColumns } from '../components/LoginMethodRow';
-import type { LoginMethodView, LoginPluginView } from '../mocks/dto/loginMethods';
+import { LoginMethodDialog, type LoginMethodDialogProps } from '@/components/LoginMethodDialog';
+import { LoginMethodRow, loginMethodColumns } from '@/components/LoginMethodRow';
+import type { LoginMethodView, LoginPluginView } from '@/mocks/dto/loginMethods';
 import styles from '@/screens/Screens.module.css';
 
 export type PlatformLoginMethodsView =

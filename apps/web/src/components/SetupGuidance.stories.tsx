@@ -1,11 +1,17 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { callbackUrlFor, loginPlugins } from '../mocks/dto/loginMethods';
+import { callbackUrlFor, loginPlugins } from '@/mocks/dto/loginMethods';
 import { SetupGuidance } from './SetupGuidance';
 
 const meta = {
-  title: 'Next/login-provider-plugins/Components/SetupGuidance',
+  title: 'Components/SetupGuidance',
   component: SetupGuidance,
-  decorators: [(S) => <div style={{ maxWidth: 480, padding: 16 }}><S /></div>],
+  decorators: [
+    (S) => (
+      <div style={{ maxWidth: 480, padding: 16 }}>
+        <S />
+      </div>
+    ),
+  ],
 } satisfies Meta<typeof SetupGuidance>;
 export default meta;
 type Story = StoryObj<typeof meta>;

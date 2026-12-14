@@ -180,10 +180,10 @@ graph LR
 
 - Produces: the approved presentational components and screens in `apps/web/src/{components,screens}` with the local stand-in types `LoginPluginView`, `LoginMethodView`, `SignInOffers` in `apps/web/src/mocks/dto/loginMethods.ts` (replaced by contract types in Task 15). This task is a blocker from the spec, not an ordering preference: every task that implements or wires this UI (Tasks 15, 16, 17, 18, 19, 20) lists it.
 
-- [ ] **Step 1:** In the worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote login-provider-plugins`.
-- [ ] **Step 2:** On `CONFLICT=` lines resolve the markers in those files only, then run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote login-provider-plugins --finish`. Never copy or retype a next file.
-- [ ] **Step 3:** Run the stories smoke and tests of the touched files: `pnpm --filter @agentdesk/web exec vitest run <each touched *.test.* file> -t "<case>"` and the Storybook story tests for `LoginMethodDialog`, `LoginMethodRow`, `SetupGuidance`, `Entry`, `Platform` stories. Expected: pass.
-- [ ] **Step 4:** `devbox run fix`, then commit `feat(web): promote login provider plugin stories`.
+- [x] **Step 1:** In the worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote login-provider-plugins`.
+- [x] **Step 2:** On `CONFLICT=` lines resolve the markers in those files only, then run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote login-provider-plugins --finish`. Never copy or retype a next file.
+- [x] **Step 3:** Run the stories smoke and tests of the touched files: `pnpm --filter @agentdesk/web exec vitest run <each touched *.test.* file> -t "<case>"` and the Storybook story tests for `LoginMethodDialog`, `LoginMethodRow`, `SetupGuidance`, `Entry`, `Platform` stories. Expected: pass.
+- [x] **Step 4:** `devbox run fix`, then commit `feat(web): promote login provider plugin stories`.
 
 ---
 

@@ -19,7 +19,14 @@ export interface LoginPluginPickerProps {
 }
 
 /** Radio cards for the login plugins: the radio, the mark and the name share one vertical centre. */
-export function LoginPluginPicker({ options, value, onChange, error, autoFocus, legend = 'Login plugin' }: LoginPluginPickerProps) {
+export function LoginPluginPicker({
+  options,
+  value,
+  onChange,
+  error,
+  autoFocus,
+  legend = 'Login plugin',
+}: LoginPluginPickerProps) {
   const id = useId();
   const errorId = `${id}-error`;
   const root = useRef<HTMLFieldSetElement>(null);

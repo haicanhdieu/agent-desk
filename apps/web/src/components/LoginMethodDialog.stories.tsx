@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { loginMethods, loginPlugins } from '../mocks/dto/loginMethods';
+import { loginMethods, loginPlugins } from '@/mocks/dto/loginMethods';
 import { LoginMethodDialog, type LoginMethodDialogProps } from './LoginMethodDialog';
 
 const noop = () => undefined;
@@ -15,7 +15,7 @@ const base: LoginMethodDialogProps = {
 const dialog = (over: Partial<LoginMethodDialogProps> = {}) => <LoginMethodDialog {...base} {...over} />;
 
 const meta = {
-  title: 'Next/login-provider-plugins/Components/LoginMethodDialog',
+  title: 'Components/LoginMethodDialog',
   parameters: { layout: 'fullscreen' },
 } satisfies Meta;
 export default meta;
@@ -97,5 +97,10 @@ export const EditStoredSecret: Story = {
 export const Embedded: Story = {
   name: 'Embedded in first-run setup, fields',
   render: () =>
-    dialog({ variant: 'embedded', initialPluginId: 'github', initialStep: 'fields', submitLabel: 'Set up login method' }),
+    dialog({
+      variant: 'embedded',
+      initialPluginId: 'github',
+      initialStep: 'fields',
+      submitLabel: 'Set up login method',
+    }),
 };

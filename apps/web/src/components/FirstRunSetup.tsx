@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Banner, Button, Field, Icon, TextInput } from '@/ds';
-import { LoginMethodDialog, type LoginMethodDialogProps } from './LoginMethodDialog';
+import { LoginMethodDialog, type LoginMethodDialogProps } from '@/components/LoginMethodDialog';
 import { ProviderMark } from '@/components/ProviderMark';
-import type { SignInOffer } from '../mocks/dto/loginMethods';
+import type { SignInOffer } from '@/mocks/dto/loginMethods';
 import styles from './FirstRunSetup.module.css';
 
 export type FirstRunView =
@@ -30,12 +30,7 @@ export function FirstRunSetup({ view }: FirstRunSetupProps) {
   if (view.kind === 'form') return <LoginMethodDialog {...view.form} mode="add" variant="embedded" onClose={noop} />;
   if (view.kind === 'closed') {
     return (
-      <Banner
-        tone="warn"
-        live="assertive"
-        icon={<Icon name="warning" size={18} />}
-        title="Setup is closed."
-      >
+      <Banner tone="warn" live="assertive" icon={<Icon name="warning" size={18} />} title="Setup is closed.">
         Sign in, or ask a platform admin.
       </Banner>
     );

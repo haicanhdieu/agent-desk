@@ -1,9 +1,9 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Banner, Button, Dialog, Field, Icon, Skeleton, TextInput } from '@/ds';
-import { ConnectField } from './ConnectDialog';
-import { LoginPluginPicker } from './LoginPluginPicker';
-import { SetupGuidance } from './SetupGuidance';
-import { callbackUrlFor, type LoginMethodView, type LoginPluginView } from '../mocks/dto/loginMethods';
+import { ConnectField } from '@/components/ConnectDialog';
+import { LoginPluginPicker } from '@/components/LoginPluginPicker';
+import { SetupGuidance } from '@/components/SetupGuidance';
+import { callbackUrlFor, type LoginMethodView, type LoginPluginView } from '@/mocks/dto/loginMethods';
 import styles from './LoginMethodDialog.module.css';
 
 export type LoginPluginsState =
@@ -90,7 +90,8 @@ function LoginMethodBody({
     setSlug(id);
     setPickError(undefined);
   };
-  const clearError = (key: string) => setLocalErrors((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => k !== key)));
+  const clearError = (key: string) =>
+    setLocalErrors((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => k !== key)));
 
   const submit = () => {
     if (saving) return;
@@ -119,10 +120,7 @@ function LoginMethodBody({
     onSubmit({ pluginId: plugin.id, slug: slug.trim(), name: name.trim(), fields: sent });
   };
 
-  const primary =
-    step === 'pick'
-      ? 'Continue'
-      : (submitLabel ?? (edit ? 'Save changes' : 'Add login method'));
+  const primary = step === 'pick' ? 'Continue' : (submitLabel ?? (edit ? 'Save changes' : 'Add login method'));
   const busyText = edit ? 'Saving…' : 'Adding…';
   const errorOf = (key: string) => localErrors[key] ?? fieldErrors[key];
 
@@ -181,7 +179,11 @@ function LoginMethodBody({
           docsUrl={plugin.guidance.docsUrl}
           docsLabel={plugin.guidance.docsLabel}
         />
-        <Field label="Name" help="Shown on the sign-in button." {...(errorOf('name') !== undefined && { error: errorOf('name') as string })}>
+        <Field
+          label="Name"
+          help="Shown on the sign-in button."
+          {...(errorOf('name') !== undefined && { error: errorOf('name') as string })}
+        >
           {({ id, describedBy, invalid }) => (
             <TextInput
               id={id}
@@ -199,7 +201,11 @@ function LoginMethodBody({
         </Field>
         <Field
           label="Slug"
-          help={edit ? 'Set when the method was created. It cannot change.' : 'Ends the callback URL. It cannot change later.'}
+          help={
+            edit
+              ? 'Set when the method was created. It cannot change.'
+              : 'Ends the callback URL. It cannot change later.'
+          }
           {...(errorOf('slug') !== undefined && { error: errorOf('slug') as string })}
         >
           {({ id, describedBy, invalid }) => (
@@ -228,7 +234,12 @@ function LoginMethodBody({
                 {() => (
                   <span className={styles.stored}>
                     <span className={styles.storedText}>Stored</span>
-                    <Button size="sm" disabled={saving} aria-label={`Replace ${f.label}`} onClick={() => setReplacing((cur) => [...cur, f.key])}>
+                    <Button
+                      size="sm"
+                      disabled={saving}
+                      aria-label={`Replace ${f.label}`}
+                      onClick={() => setReplacing((cur) => [...cur, f.key])}
+                    >
                       Replace
                     </Button>
                   </span>

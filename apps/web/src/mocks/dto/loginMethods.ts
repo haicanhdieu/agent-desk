@@ -196,7 +196,12 @@ export const loginMethods: LoginMethodView[] = [
   },
 ];
 
-const offer = (m: LoginMethodView): SignInOffer => ({ id: m.slug, name: m.name, pluginId: m.pluginId, logo: m.pluginId });
+const offer = (m: LoginMethodView): SignInOffer => ({
+  id: m.slug,
+  name: m.name,
+  pluginId: m.pluginId,
+  logo: m.pluginId,
+});
 
 /** Several enabled methods (the disabled one is left out). */
 export const signInOffersSeveral: SignInOffers = {

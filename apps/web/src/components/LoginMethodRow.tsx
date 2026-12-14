@@ -1,7 +1,7 @@
 import { Button, Icon, InlineStatus } from '@/ds';
-import type { LoginMethodView, LoginPluginView } from '../mocks/dto/loginMethods';
-import type { DataTableColumn } from '@/components/DataTable';
-import { ProviderMark } from '@/components/ProviderMark';
+import type { LoginMethodView, LoginPluginView } from '@/mocks/dto/loginMethods';
+import type { DataTableColumn } from './DataTable';
+import { ProviderMark } from './ProviderMark';
 import styles from './LoginMethodRow.module.css';
 
 export interface LoginMethodRowProps {
@@ -67,7 +67,13 @@ export function LoginMethodRow({ row, pluginName, busy, onEdit, onToggle, onRemo
           >
             {busy ? 'Working…' : row.enabled ? 'Disable' : 'Enable'}
           </Button>
-          <Button variant="danger" size="sm" disabled={busy} aria-label={`Remove ${row.name}`} onClick={() => onRemove(row)}>
+          <Button
+            variant="danger"
+            size="sm"
+            disabled={busy}
+            aria-label={`Remove ${row.name}`}
+            onClick={() => onRemove(row)}
+          >
             Remove
           </Button>
         </span>

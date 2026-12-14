@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { loginMethods } from '../mocks/dto/loginMethods';
-import { DataTable } from '@/components/DataTable';
+import { loginMethods } from '@/mocks/dto/loginMethods';
+import { DataTable } from './DataTable';
 import { LoginMethodRow, loginMethodColumns, type LoginMethodRowProps } from './LoginMethodRow';
 
 const noop = () => undefined;
@@ -18,8 +18,14 @@ const table = (props: Partial<LoginMethodRowProps>) => (
 );
 
 const meta = {
-  title: 'Next/login-provider-plugins/Components/LoginMethodRow',
-  decorators: [(S) => <div style={{ padding: 16 }}><S /></div>],
+  title: 'Components/LoginMethodRow',
+  decorators: [
+    (S) => (
+      <div style={{ padding: 16 }}>
+        <S />
+      </div>
+    ),
+  ],
 } satisfies Meta;
 export default meta;
 type Story = StoryObj<typeof meta>;

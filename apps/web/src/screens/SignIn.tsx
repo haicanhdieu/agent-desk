@@ -1,127 +1,104 @@
 import type { ReactNode } from 'react';
-import type { SignInMethodsDto } from '@agentdesk/contracts';
-import { Banner, Button, CommandChip, Icon, StatusBadge, TicketRef } from '@/ds';
-import { Brand, StepLine, StepList } from '@/components';
+import { Banner, Button, Icon, Skeleton } from '@/ds';
+import { Brand } from '@/components';
+import { FirstRunSetup, type FirstRunView } from '@/components/FirstRunSetup';
 import { ProviderMark } from '@/components/ProviderMark';
-import styles from './Screens.module.css';
+import type { SignInOffers } from '@/mocks/dto/loginMethods';
+import styles from '@/screens/SignInPage.module.css';
 
-const GITHUB_ONLY_TITLE = 'Hand GitHub issues to Claude Code, and watch every run live.';
+/** What the sign-in page knows about the enabled methods. */
+export type SignInMethodsView =
+  { kind: 'loading' } | { kind: 'error'; onRetry: () => void } | { kind: 'ready'; offers: SignInOffers };
 
 export interface SignInProps {
-  signInHref: string;
-  /** Starts the sign-in in script (the app's GitHub social sign-in); the link stays the no-script fallback. */
-  onSignIn?: () => void;
-  /** The sign-in methods the deployment offers; GitHub alone when absent. */
-  methods?: SignInMethodsDto;
-  /** Starts the sign-in with one configured OIDC provider (its id). */
+  methods: SignInMethodsView;
+  /** Starts the sign-in with one method (its slug). */
   onSignInWith?: (methodId: string) => void;
-  /** The OIDC provider whose sign-in is in flight (its button reads "Signing in…"). */
+  /** The method whose sign-in is in flight (its button reads "Signing in…"). */
   pending?: string | null;
   /**
-   * A failed sign-in (announced); the button stays so the user can try again. A string becomes the banner title;
+   * A failed sign-in (announced); the buttons stay so the user can try again. A string becomes the banner title;
    * any other node (such as `SignInNoInvitationError`) is rendered as given.
    */
   error?: ReactNode;
+  /** The first-run setup panel; shown instead of the buttons while `offers.setupRequired`. */
+  setup?: FirstRunView;
 }
 
-export function SignIn({
-  signInHref,
-  onSignIn,
-  methods = { github: true, oidc: [] },
-  onSignInWith,
-  pending = null,
-  error,
-}: SignInProps) {
-  // With an operator-configured identity provider the page no longer speaks of GitHub alone.
-  const several = methods.oidc.length > 0;
+const PRODUCT_VALUE = 'Hand tickets to Claude Code, and watch every run live in its own container.';
+
+/** The sign-in page: one centered column with a button per enabled method, or the first-run setup panel. */
+export function SignIn({ methods, onSignInWith, pending = null, error, setup }: SignInProps) {
+  const settingUp = methods.kind === 'ready' && methods.offers.setupRequired && setup !== undefined;
   return (
-    <main id="main" className={styles.signIn}>
-      <div className={styles.signInLeft}>
+    <main id="main" className={styles.page}>
+      <div className={styles.column}>
         <Brand size={26} />
-        <div className={styles.signInCopy}>
-          <h1>{several ? 'Hand tickets to Claude Code, and watch every run live.' : GITHUB_ONLY_TITLE}</h1>
-          <p className={`muted ${styles.lead}`}>
-            {several ? 'Comment a command on a ticket' : 'Comment a command on an issue'}. Agent Desk starts the
-            matching skill in its own container, links the run back to the ticket, and lets you step into the terminal
-            when the agent needs you.
-          </p>
-          <div className={styles.cta}>
-            {error && (typeof error === 'string' ? <Banner tone="err" live="assertive" title={error} /> : error)}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-              {methods.github && (
-                <Button
-                  variant="primary"
-                  size="lg"
-                  icon="github"
-                  href={signInHref}
-                  onClick={
-                    onSignIn &&
-                    ((e) => {
-                      e.preventDefault();
-                      onSignIn();
-                    })
-                  }
-                >
-                  Sign in with GitHub
-                </Button>
-              )}
-              {methods.oidc.map((m) => {
-                const busy = pending === m.id;
-                return (
-                  <Button
-                    key={m.id}
-                    size="lg"
-                    disabled={busy}
-                    aria-busy={busy || undefined}
-                    onClick={() => onSignInWith?.(m.id)}
-                  >
-                    <ProviderMark provider={{ id: m.id, displayName: m.name, logo: null }} size="sm" />
-                    {busy ? 'Signing in…' : `Sign in with ${m.name}`}
-                  </Button>
-                );
-              })}
-            </div>
-            <p className={`faint ${styles.privacy}`}>
-              {several
-                ? 'We read your name and email from the account you choose. Nothing else.'
-                : 'We read your GitHub login and the repositories you install the app on. Nothing else.'}
-            </p>
-          </div>
-        </div>
-        <p className={`faint ${styles.poc}`}>Proof of concept.</p>
-      </div>
-      <section className={styles.signInRight} aria-labelledby="two-runs">
-        <p id="two-runs" className={`muted ${styles.kicker}`}>
-          One ticket, two runs
+        <h1>{settingUp ? 'Set up how people sign in' : 'Sign in to Agent Desk'}</h1>
+        <p className={`muted ${styles.lead}`}>
+          {settingUp
+            ? 'No sign-in method exists yet. Create the first one with the setup code from your operator.'
+            : PRODUCT_VALUE}
         </p>
-        <StepList
-          items={[
-            <>
-              <span>
-                You comment <CommandChip>/code-build</CommandChip> on
-              </span>
-              <StepLine>
-                <TicketRef kind="issue" number={142} />
-                <b style={{ fontWeight: 600 }}>Export invoices as CSV from the billing page</b>
-              </StepLine>
-            </>,
-            <StepLine>
-              <StatusBadge status="running" />
-              <span className="muted">Run 60 builds the feature and opens</span>
-              <TicketRef kind="pr" number={148} />
-            </StepLine>,
-            <span>
-              The agent comments <CommandChip>/code-review</CommandChip> on the PR, which starts the next run
-            </span>,
-            <StepLine>
-              <StatusBadge status="idle" variant="pill">
-                Needs you
-              </StatusBadge>
-              <span className="muted">Run 62 asks you one question in the terminal</span>
-            </StepLine>,
-          ]}
-        />
-      </section>
+        {error && (typeof error === 'string' ? <Banner tone="err" live="assertive" title={error} /> : error)}
+        {methods.kind === 'loading' && (
+          <div className={styles.methods} aria-busy="true" role="status" aria-label="Loading sign-in methods">
+            <span aria-hidden="true">
+              <Skeleton variant="block" height={40} width="100%" />
+            </span>
+            <span aria-hidden="true">
+              <Skeleton variant="block" height={40} width="100%" />
+            </span>
+          </div>
+        )}
+        {methods.kind === 'error' && (
+          <Banner
+            tone="err"
+            live="assertive"
+            icon={<Icon name="warning" size={18} />}
+            title="Could not load sign-in methods"
+            actions={
+              <Button size="sm" onClick={methods.onRetry}>
+                Retry
+              </Button>
+            }
+          />
+        )}
+        {methods.kind === 'ready' && settingUp && <FirstRunSetup view={setup} />}
+        {methods.kind === 'ready' && !settingUp && methods.offers.methods.length === 0 && (
+          <Banner
+            tone="warn"
+            live="polite"
+            icon={<Icon name="warning" size={18} />}
+            title="No sign-in method is set up. Ask a platform admin."
+          />
+        )}
+        {methods.kind === 'ready' && !settingUp && methods.offers.methods.length > 0 && (
+          <div className={styles.methods}>
+            {methods.offers.methods.map((m, i) => {
+              const busy = pending === m.id;
+              return (
+                <Button
+                  key={m.id}
+                  variant={i === 0 ? 'primary' : 'default'}
+                  size="lg"
+                  disabled={busy}
+                  aria-busy={busy || undefined}
+                  onClick={() => onSignInWith?.(m.id)}
+                >
+                  <ProviderMark kind={m.logo} label={m.name} size="sm" />
+                  {busy ? 'Signing in…' : `Sign in with ${m.name}`}
+                </Button>
+              );
+            })}
+          </div>
+        )}
+        {methods.kind === 'ready' && !settingUp && methods.offers.methods.length > 0 && (
+          <p className={`faint ${styles.privacy}`}>
+            We read your name and email from the account you choose. Nothing else.
+          </p>
+        )}
+      </div>
     </main>
   );
 }
