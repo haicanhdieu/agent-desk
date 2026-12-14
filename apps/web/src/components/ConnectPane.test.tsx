@@ -1,8 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { managedProviderFixtures, MOCK_PUBLIC_ORIGIN, providerFixtures } from '@/mocks/dto/providers';
-import { ConnectDialog, type ConnectDialogProps } from './ConnectDialog';
+import { ConnectPane, type ConnectPaneProps } from './ConnectPane';
 
 const provider = (id: string) => {
   const found = providerFixtures.find((p) => p.id === id);
@@ -12,9 +12,11 @@ const provider = (id: string) => {
 const jira = provider('jira');
 const github = provider('github');
 
-const props = (over: Partial<ConnectDialogProps> = {}): ConnectDialogProps => ({
+const props = (over: Partial<ConnectPaneProps> = {}): ConnectPaneProps => ({
+  mode: 'add',
+  providers: providerFixtures,
   provider: jira,
-  open: true,
+  onPick: vi.fn(),
   saving: false,
   fieldErrors: {},
   formError: null,
@@ -26,15 +28,15 @@ const props = (over: Partial<ConnectDialogProps> = {}): ConnectDialogProps => ({
 
 const pem = '-----BEGIN RSA PRIVATE KEY-----\r\nabc\r\n-----END RSA PRIVATE KEY-----\r\n';
 const pemFile = (name = 'harbor-desk.private-key.pem', text = pem) => new File([text], name, { type: 'text/plain' });
-const appDialog = (over: Partial<ConnectDialogProps> = {}) =>
-  props({ provider: github, initialMethod: 'app', ...over });
+const appDialog = (over: Partial<ConnectPaneProps> = {}) =>
+  props({ mode: 'reconnect', provider: github, initialMethod: 'app', ...over });
 
 const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
 
-describe('ConnectDialog', () => {
+describe('ConnectPane', () => {
   it('skips the method choice for one method', () => {
-    render(<ConnectDialog {...props()} />);
-    expect(screen.getByRole('dialog', { name: 'Connect Jira' })).toBeInTheDocument();
+    render(<ConnectPane {...props()} />);
+    expect(screen.getByRole('heading', { name: /Add connection.*Jira/ })).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup')).toBeNull();
     expect(field('Jira site')).toHaveAttribute('placeholder', 'https://your-team.atlassian.net');
     expect(field('Account email')).toBeInTheDocument();
@@ -42,7 +44,7 @@ describe('ConnectDialog', () => {
   });
 
   it('asks how to connect when there are two methods and goes on to the fields of a form method', async () => {
-    render(<ConnectDialog {...props({ provider: github })} />);
+    render(<ConnectPane {...props({ provider: github })} />);
     const group = screen.getByRole('radiogroup', { name: 'How should Agent Desk connect?' });
     expect(group).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'GitHub App' })).toBeChecked();
@@ -55,7 +57,7 @@ describe('ConnectDialog', () => {
   it('BR-15: a redirect method with no setup has no fields step: Continue starts it at once', async () => {
     const onStart = vi.fn();
     const onSubmit = vi.fn();
-    render(<ConnectDialog {...props({ provider: provider('fake'), onStart, onSubmit })} />);
+    render(<ConnectPane {...props({ provider: provider('fake'), onStart, onSubmit })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(onStart).toHaveBeenCalledWith({ provider: 'fake', method: 'install', setup: {} });
     expect(onSubmit).not.toHaveBeenCalled();
@@ -63,7 +65,7 @@ describe('ConnectDialog', () => {
 
   it('BR-1: a setup method shows the fields step, the file name after picking, and calls onStart with the setup', async () => {
     const onStart = vi.fn();
-    render(<ConnectDialog {...props({ provider: github, onStart })} />);
+    render(<ConnectPane {...props({ provider: github, onStart })} />);
     expect(screen.getByRole('radio', { name: 'GitHub App' })).toBeChecked();
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(onStart).not.toHaveBeenCalled();
@@ -90,13 +92,13 @@ describe('ConnectDialog', () => {
   });
 
   it('says the key is stored encrypted and never shown again', () => {
-    render(<ConnectDialog {...appDialog()} />);
+    render(<ConnectPane {...appDialog()} />);
     expect(field('Private key')).toHaveAccessibleDescription(/Stored encrypted\. It is never shown again\./);
   });
 
   it('BR-2: a missing file, a non-numeric App ID, a non-PEM file and an oversized file give the declared messages', async () => {
     const onStart = vi.fn();
-    render(<ConnectDialog {...appDialog({ onStart })} />);
+    render(<ConnectPane {...appDialog({ onStart })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Continue to GitHub' }));
     expect(screen.getByText('Enter the numeric App ID.')).toBeInTheDocument();
     expect(screen.getByText('Enter the App slug.')).toBeInTheDocument();
@@ -128,7 +130,7 @@ describe('ConnectDialog', () => {
 
   it('accepts a PEM with CRLF line ends', async () => {
     const onStart = vi.fn();
-    render(<ConnectDialog {...appDialog({ onStart })} />);
+    render(<ConnectPane {...appDialog({ onStart })} />);
     await userEvent.type(field('App ID'), '1');
     await userEvent.type(field('App slug'), 's');
     await userEvent.upload(field('Private key'), pemFile());
@@ -137,12 +139,12 @@ describe('ConnectDialog', () => {
   });
 
   it('clears the file but keeps the text fields when the server refuses the key', async () => {
-    const { rerender } = render(<ConnectDialog {...appDialog()} />);
+    const { rerender } = render(<ConnectPane {...appDialog()} />);
     await userEvent.type(field('App ID'), '123456');
     await userEvent.type(field('App slug'), 'harbor-desk');
     await userEvent.upload(field('Private key'), pemFile());
     expect(await screen.findByText('harbor-desk.private-key.pem')).toBeInTheDocument();
-    rerender(<ConnectDialog {...appDialog({ fieldErrors: { slug: 'This slug does not match the App ID.' } })} />);
+    rerender(<ConnectPane {...appDialog({ fieldErrors: { slug: 'This slug does not match the App ID.' } })} />);
     expect(screen.getByText('This slug does not match the App ID.')).toBeInTheDocument();
     expect(screen.queryByText('harbor-desk.private-key.pem')).toBeNull();
     expect(field('App ID')).toHaveValue('123456');
@@ -150,14 +152,14 @@ describe('ConnectDialog', () => {
   });
 
   it('BR-7: a reconnect opens on the fields with every non-secret field empty', () => {
-    render(<ConnectDialog {...appDialog()} />);
+    render(<ConnectPane {...appDialog()} />);
     expect(field('App ID')).toHaveValue('');
     expect(field('App slug')).toHaveValue('');
     expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 
   it('while redirecting: fields read only, the button says Continuing to GitHub…', () => {
-    render(<ConnectDialog {...appDialog({ saving: true })} />);
+    render(<ConnectPane {...appDialog({ saving: true })} />);
     expect(field('App ID')).toHaveAttribute('readonly');
     const busy = screen.getByRole('button', { name: 'Continuing to GitHub…' });
     expect(busy).toBeDisabled();
@@ -166,7 +168,7 @@ describe('ConnectDialog', () => {
 
   it('submits the method and what was typed', async () => {
     const onSubmit = vi.fn();
-    render(<ConnectDialog {...props({ onSubmit })} />);
+    render(<ConnectPane {...props({ onSubmit })} />);
     await userEvent.type(field('Jira site'), 'https://harbor-labs.atlassian.net');
     await userEvent.type(field('Account email'), 'kim.hale@harborlabs.dev');
     await userEvent.type(field('API token'), 'tok-1234');
@@ -178,26 +180,26 @@ describe('ConnectDialog', () => {
     });
   });
 
-  it('secret field is empty on reopen and has type password', async () => {
-    const { rerender } = render(<ConnectDialog {...props()} />);
+  it('secret field is empty when the plugin is chosen again and has type password', async () => {
+    const { rerender } = render(<ConnectPane {...props()} />);
     expect(field('API token')).toHaveAttribute('type', 'password');
     await userEvent.type(field('API token'), 'tok-1234');
     await userEvent.type(field('Account email'), 'kim@x.dev');
     expect(field('API token')).toHaveValue('tok-1234');
-    rerender(<ConnectDialog {...props({ open: false })} />);
-    expect(screen.queryByRole('dialog')).toBeNull();
-    rerender(<ConnectDialog {...props({ open: true })} />);
+    rerender(<ConnectPane {...props({ provider: null })} />);
+    expect(screen.queryByLabelText('API token')).toBeNull();
+    rerender(<ConnectPane {...props()} />);
     expect(field('API token')).toHaveValue('');
     expect(field('API token')).toHaveAttribute('type', 'password');
     expect(field('Account email')).toHaveValue('');
   });
 
   it('keeps text fields after a form error and clears the secret', async () => {
-    const { rerender } = render(<ConnectDialog {...props()} />);
+    const { rerender } = render(<ConnectPane {...props()} />);
     await userEvent.type(field('Jira site'), 'https://harbor-labs.atlassian.net');
     await userEvent.type(field('Account email'), 'kim.hale@harborlabs.dev');
     await userEvent.type(field('API token'), 'tok-1234');
-    rerender(<ConnectDialog {...props({ formError: { requestId: 'req_01JD7Q3M8V2K' } })} />);
+    rerender(<ConnectPane {...props({ formError: { requestId: 'req_01JD7Q3M8V2K' } })} />);
     const banner = screen.getByRole('alert');
     expect(banner).toHaveTextContent('Could not connect to Jira');
     expect(banner).toHaveTextContent('Check the details and try again.');
@@ -209,7 +211,7 @@ describe('ConnectDialog', () => {
 
   it('shows the error of each field and marks it invalid', () => {
     render(
-      <ConnectDialog
+      <ConnectPane
         {...props({
           fieldErrors: {
             site: 'Enter a full URL, like https://your-team.atlassian.net.',
@@ -227,12 +229,12 @@ describe('ConnectDialog', () => {
   });
 
   it('says the secret is stored encrypted and never shown again', () => {
-    render(<ConnectDialog {...props()} />);
+    render(<ConnectPane {...props()} />);
     expect(field('API token')).toHaveAccessibleDescription(/Stored encrypted\. It is never shown again\./);
   });
 
   it('while saving: fields read only, Cancel disabled, Connect busy', () => {
-    render(<ConnectDialog {...props({ saving: true })} />);
+    render(<ConnectPane {...props({ saving: true })} />);
     expect(field('Jira site')).toHaveAttribute('readonly');
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     const busy = screen.getByRole('button', { name: 'Connecting…' });
@@ -240,11 +242,93 @@ describe('ConnectDialog', () => {
     expect(busy).toHaveAttribute('aria-busy', 'true');
   });
 
-  it('Cancel closes the dialog', async () => {
+  it('Cancel closes the pane', async () => {
     const onClose = vi.fn();
-    render(<ConnectDialog {...props({ onClose })} />);
+    render(<ConnectPane {...props({ onClose })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('BR-4: the title is the plain "Add connection" on the plugin step', () => {
+    render(<ConnectPane {...props({ provider: null })} />);
+    const heading = screen.getByRole('heading');
+    expect(heading).toHaveTextContent(/^Add connection$/);
+    expect(heading.querySelector('svg')).toBeNull();
+  });
+
+  it('BR-6: the header reads "Add connection · <name>" with a decorative mark on method and fields steps', () => {
+    const { rerender } = render(<ConnectPane {...props({ provider: github })} />);
+    // Method step.
+    expect(screen.getByRole('radiogroup')).toBeInTheDocument();
+    let heading = screen.getByRole('heading');
+    expect(heading).toHaveTextContent(/Add connection\s*·\s*GitHub/);
+    expect(heading.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    // Fields step.
+    rerender(<ConnectPane {...props({ provider: jira })} />);
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    heading = screen.getByRole('heading');
+    expect(heading).toHaveTextContent(/Add connection\s*·\s*Jira/);
+    expect(heading.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    expect(within(heading).queryByRole('img')).toBeNull();
+  });
+
+  it('BR-6: initials when the provider has no logo', () => {
+    render(<ConnectPane {...props({ provider: acme })} />);
+    const heading = screen.getByRole('heading');
+    expect(heading.querySelector('svg')).toBeNull();
+    const mark = screen.getByText('AB');
+    expect(mark).toHaveAttribute('aria-hidden', 'true');
+    expect(heading).toContainElement(mark);
+  });
+
+  it('BR-10: Reconnect header reads "Reconnect <name>" and shows Cancel, not Back', () => {
+    render(<ConnectPane {...appDialog({ onBack: vi.fn() })} />);
+    const heading = screen.getByRole('heading');
+    expect(heading).toHaveTextContent(/^Reconnect\s*GitHub$/);
+    expect(heading).not.toHaveTextContent('Add connection');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+  });
+
+  it('BR-11: Back calls onBack on Add only', async () => {
+    const onBack = vi.fn();
+    const { rerender } = render(<ConnectPane {...props({ onBack })} />);
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).toHaveBeenCalledOnce();
+    rerender(<ConnectPane {...props({ mode: 'reconnect', onBack })} />);
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+  });
+
+  it('BR-13: saving makes fields read only and Close and Escape call nothing', async () => {
+    const onClose = vi.fn();
+    render(<ConnectPane {...props({ saving: true, onClose })} />);
+    expect(field('Jira site')).toHaveAttribute('readonly');
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('BR-13: Escape and Close call onClose when idle', async () => {
+    const onClose = vi.fn();
+    render(<ConnectPane {...props({ onClose })} />);
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('BR-17: no providers shows the no plugins message', () => {
+    render(<ConnectPane {...props({ provider: null, providers: [] })} />);
+    expect(screen.getByText('No plugins are available to connect.')).toBeInTheDocument();
+    expect(screen.queryByRole('radio')).toBeNull();
+  });
+
+  it('BR-21: picking a plugin calls onPick at once', async () => {
+    const onPick = vi.fn();
+    render(<ConnectPane {...props({ provider: null, onPick })} />);
+    await userEvent.click(screen.getByRole('radio', { name: /GitHub/ }));
+    expect(onPick).toHaveBeenCalledExactlyOnceWith('github');
   });
 });
 
@@ -257,9 +341,9 @@ const trelloLike = managed('trello-managed');
 const acme = managed('acme-board');
 const linkNamed = (name: string) => screen.queryByRole('link', { name });
 
-describe('ConnectDialog data-driven help', () => {
+describe('ConnectPane data-driven help', () => {
   it('shows each field help through aria-describedby, and the origin with a copy button', () => {
-    render(<ConnectDialog {...props({ provider: trelloLike })} />);
+    render(<ConnectPane {...props({ provider: trelloLike })} />);
     expect(field('API key')).toHaveAccessibleDescription(/open Trello Auth and copy the API key/);
     expect(field('API token')).toHaveAccessibleDescription(/Not the Secret/);
     expect(field('API token')).toHaveAccessibleDescription(/Stored encrypted/);
@@ -270,14 +354,14 @@ describe('ConnectDialog data-driven help', () => {
   });
 
   it('a provider with no help and no origin shows none', () => {
-    render(<ConnectDialog {...props({ provider: acme })} />);
+    render(<ConnectPane {...props({ provider: acme })} />);
     expect(screen.queryByRole('button', { name: /^Copy / })).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
     expect(field('API key')).not.toHaveAccessibleDescription();
   });
 
   it('a link built from the key is a hint until the key is typed, then encodes it, and never holds a secret', async () => {
-    render(<ConnectDialog {...props({ provider: trelloLike })} />);
+    render(<ConnectPane {...props({ provider: trelloLike })} />);
     expect(linkNamed("Open Trello's app page")).toHaveAttribute('href', 'https://trello.com/apps/admin');
     expect(linkNamed('Create token on Trello')).toBeNull();
     expect(field('API token')).toHaveAccessibleDescription(/Enter the API key to get the link\./);
@@ -299,7 +383,7 @@ describe('ConnectDialog data-driven help', () => {
 
   it('empty and spaces-only fields give field errors and nothing is submitted', async () => {
     const onSubmit = vi.fn();
-    render(<ConnectDialog {...props({ provider: trelloLike, onSubmit })} />);
+    render(<ConnectPane {...props({ provider: trelloLike, onSubmit })} />);
     await userEvent.type(field('API key'), '   ');
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
     expect(onSubmit).not.toHaveBeenCalled();
@@ -312,7 +396,7 @@ describe('ConnectDialog data-driven help', () => {
 
   it('a typed value that is not a full URL gets the URL error beside the empty fields, and nothing is submitted', async () => {
     const onSubmit = vi.fn();
-    render(<ConnectDialog {...props({ onSubmit })} />);
+    render(<ConnectPane {...props({ onSubmit })} />);
     await userEvent.type(field('Jira site'), 'your-team');
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
     expect(onSubmit).not.toHaveBeenCalled();
@@ -322,19 +406,19 @@ describe('ConnectDialog data-driven help', () => {
   });
 
   it('a server field error shows the manifest invalid message for that field', () => {
-    render(<ConnectDialog {...props({ provider: trelloLike, fieldErrors: { token: 'Bad value from the server' } })} />);
+    render(<ConnectPane {...props({ provider: trelloLike, fieldErrors: { token: 'Bad value from the server' } })} />);
     expect(screen.getByText(/Trello refused this token\. Create it with Create token on Trello/)).toBeInTheDocument();
     expect(screen.queryByText('Bad value from the server')).toBeNull();
   });
 
   it('a field with no invalid message shows the server text', () => {
-    render(<ConnectDialog {...props({ provider: acme, fieldErrors: { token: 'Bad value from the server' } })} />);
+    render(<ConnectPane {...props({ provider: acme, fieldErrors: { token: 'Bad value from the server' } })} />);
     expect(screen.getByText('Bad value from the server')).toBeInTheDocument();
   });
 
   it('a refusal shows the manifest banner and marks the refused field', () => {
     render(
-      <ConnectDialog
+      <ConnectPane
         {...props({ provider: trelloLike, formError: { requestId: 'req-1' }, error: 'refused', refusedField: 'token' })}
       />,
     );
@@ -346,32 +430,32 @@ describe('ConnectDialog data-driven help', () => {
   });
 
   it('a refusal without manifest text says the provider refused the details', () => {
-    render(<ConnectDialog {...props({ provider: acme, formError: { requestId: null }, error: 'refused' })} />);
+    render(<ConnectPane {...props({ provider: acme, formError: { requestId: null }, error: 'refused' })} />);
     expect(screen.getByRole('alert')).toHaveTextContent('Acme Board refused the details. Check them and try again.');
   });
 
   it('an unreachable provider shows its own banner', () => {
-    render(<ConnectDialog {...props({ provider: acme, formError: { requestId: null }, error: 'unavailable' })} />);
+    render(<ConnectPane {...props({ provider: acme, formError: { requestId: null }, error: 'unavailable' })} />);
     expect(screen.getByRole('alert')).toHaveTextContent('Acme Board did not answer. Try again in a moment.');
     expect(screen.getByRole('alert')).not.toHaveTextContent('refused');
   });
 
   it('warns that new credentials remove the webhook when reconnecting a connection that has one', () => {
-    const { rerender } = render(<ConnectDialog {...props({ provider: acme, webhookConfigured: true })} />);
+    const { rerender } = render(<ConnectPane {...props({ provider: acme, webhookConfigured: true })} />);
     expect(
       screen.getByText(
         'New credentials remove the webhook and set the board to Polling. Create it again with Configure webhook. If the old credentials no longer work, delete the old webhook at Acme Board.',
       ),
     ).toBeInTheDocument();
-    rerender(<ConnectDialog {...props({ provider: acme })} />);
+    rerender(<ConnectPane {...props({ provider: acme })} />);
     expect(screen.queryByText(/New credentials remove the webhook/)).toBeNull();
   });
 
   it('a failure clears the secret fields and keeps the key', async () => {
-    const { rerender } = render(<ConnectDialog {...props({ provider: trelloLike })} />);
+    const { rerender } = render(<ConnectPane {...props({ provider: trelloLike })} />);
     await userEvent.type(field('API key'), 'my-key');
     await userEvent.type(field('API token'), 'T0KEN');
-    rerender(<ConnectDialog {...props({ provider: trelloLike, formError: { requestId: null }, error: 'refused' })} />);
+    rerender(<ConnectPane {...props({ provider: trelloLike, formError: { requestId: null }, error: 'refused' })} />);
     expect(field('API token')).toHaveValue('');
     expect(field('API key')).toHaveValue('my-key');
   });
@@ -381,7 +465,7 @@ describe('GitLab methods', () => {
   const gitlab = provider('gitlab');
 
   it('BR-1: asks how to connect with the two methods and their descriptions', () => {
-    render(<ConnectDialog {...props({ provider: gitlab })} />);
+    render(<ConnectPane {...props({ provider: gitlab })} />);
     expect(screen.getByRole('radiogroup', { name: 'How should Agent Desk connect?' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Bot account/ })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Personal access token/ })).toBeInTheDocument();
@@ -393,7 +477,7 @@ describe('GitLab methods', () => {
     ['Bot account', 'Access token', /Needs the api and write_repository scopes\. Give a project or group token/],
     ['Personal access token', 'Personal access token', /Needs the api and write_repository scopes\./],
   ])('BR-1: %s leads to its one masked field with help', async (method, label, help) => {
-    render(<ConnectDialog {...props({ provider: gitlab })} />);
+    render(<ConnectPane {...props({ provider: gitlab })} />);
     await userEvent.click(screen.getByRole('radio', { name: new RegExp(method) }));
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(field(label)).toHaveAttribute('type', 'password');
@@ -405,7 +489,7 @@ describe('GitLab methods', () => {
     ['pat', 'Personal access token'],
     ['bot', 'Access token'],
   ])('BR-24: initialMethod %s opens on %s with no radiogroup', (initialMethod, label) => {
-    render(<ConnectDialog {...props({ provider: gitlab, initialMethod })} />);
+    render(<ConnectPane {...props({ provider: gitlab, initialMethod })} />);
     expect(screen.queryByRole('radiogroup')).toBeNull();
     expect(field(label)).toHaveAttribute('type', 'password');
   });

@@ -204,10 +204,10 @@ Run `pnpm --filter @agentdesk/web exec vitest run src/screens/stories.smoke.test
 
 - Consumes: `ConnectPane`, `ConnectPaneProps`, `ConnectStart` (Task 1).
 
-- [ ] **Step 1: `git mv ConnectDialog.test.tsx ConnectPane.test.tsx`** and port every case: render `ConnectPane` with `provider` set and no `open` prop; keep assertions (field errors, secret cleared on failure, redirect "Connecting...", reconnect note, help text).
-- [ ] **Step 2: Add the new cases** (BR-4, BR-6, BR-10, BR-11, BR-13, BR-17, BR-21): `title is the plain "Add connection" on the plugin step`; `header reads "Add connection · <name>" with a decorative mark on method and fields steps`; `initials when the provider has no logo`; `Reconnect header reads "Reconnect <name>" and shows Cancel, not Back`; `Back calls onBack on Add only`; `saving makes fields read only and Close and Escape call nothing`; `Escape and Close call onClose when idle`; `no providers shows the no plugins message`; `picking a plugin calls onPick at once`.
-- [ ] **Step 3: Run** the ported and new cases by `-t`. Expected: PASS.
-- [ ] **Step 4: Commit** `test(web): port ConnectDialog tests to ConnectPane`
+- [x] **Step 1: `git mv ConnectDialog.test.tsx ConnectPane.test.tsx`** and port every case: render `ConnectPane` with `provider` set and no `open` prop; keep assertions (field errors, secret cleared on failure, redirect "Connecting...", reconnect note, help text).
+- [x] **Step 2: Add the new cases** (BR-4, BR-6, BR-10, BR-11, BR-13, BR-17, BR-21): `title is the plain "Add connection" on the plugin step`; `header reads "Add connection · <name>" with a decorative mark on method and fields steps`; `initials when the provider has no logo`; `Reconnect header reads "Reconnect <name>" and shows Cancel, not Back`; `Back calls onBack on Add only`; `saving makes fields read only and Close and Escape call nothing`; `Escape and Close call onClose when idle`; `no providers shows the no plugins message`; `picking a plugin calls onPick at once`.
+- [x] **Step 3: Run** the ported and new cases by `-t`. Expected: PASS.
+- [x] **Step 4: Commit** `test(web): port ConnectDialog tests to ConnectPane`
 
 ---
 
