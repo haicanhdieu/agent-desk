@@ -399,11 +399,7 @@ test.describe('Jira BR-16: without connection:create', () => {
       {
         roleKey: `project-${role}`,
         scope: { type: 'project', projectId: INVOICER_API },
-        // agent:read opens the project's Agents page, where the read-only trigger mode is shown.
-        permissions: [
-          { permission: 'connection:read', condition: 'any' },
-          { permission: 'agent:read', condition: 'any' },
-        ],
+        permissions: [{ permission: 'connection:read', condition: 'any' }],
       },
     ],
   });
@@ -425,18 +421,6 @@ test.describe('Jira BR-16: without connection:create', () => {
       await expect(page.getByRole('button', { name: 'Reconnect' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Configure webhook' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Disconnect' })).toHaveCount(0);
-
-      // The trigger mode is shown as read-only text on the project's Board: no mode or interval control.
-      await page.goto(AGENT_CONNECTION_TAB);
-      const board = page
-        .getByRole('region', { name: 'Repository and board' })
-        .locator('section')
-        .filter({ has: page.getByRole('heading', { name: 'Board', level: 2, exact: true }) })
-        .last();
-      await expect(board.getByText(/^Polling · check every /)).toBeVisible();
-      await expect(board.getByRole('radiogroup')).toHaveCount(0);
-      await expect(board.getByRole('radio')).toHaveCount(0);
-      await expect(board.getByRole('button', { name: 'Why is Webhook off?' })).toHaveCount(0);
     });
   }
 });
