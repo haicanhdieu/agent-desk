@@ -1,7 +1,7 @@
 # 0106. Ticket intake and triggers
 
 - Status: Accepted
-- Last verified: 2026-12-14 against `23ac7add`
+- Last verified: 2026-12-14 against `968758f9`
 - Replaces: ADR-0013, ADR-0033, ADR-0034, ADR-0039, ADR-0042, ADR-0050, ADR-0053, ADR-0054 (webhook side)
 
 ## Scope
@@ -41,7 +41,7 @@ How a ticket or change-request comment becomes a run, or an answer to a waiting 
 - Defaults: both sides start Polling. Create uses 600 s for both sides. Clearing the board resets it to Polling at 300 s, and clearing the code side resets it to Polling at 600 s. `apps/api/src/projects/projects.service.ts`
 - When one connection serves both sides, both sides MUST have the same mode and interval (400 otherwise). A DB check enforces the equal mode. Such a project is polled once, as the board. `apps/api/src/projects/projects.service.ts`, `packages/db/src/schema/app.ts`
 - Polling is one Temporal Schedule per project, `poll-{projectId}`. It runs at the smallest polling interval with overlap `SKIP`, and polls only the sides that are due. `apps/api/src/projects/project-schedules.ts`
-- A Jira poll re-reads the last 5 minutes before the stored `since` (Jira's `updated` filter has minute precision and search lags), follows `nextPageToken` for up to 10 pages of 50 issues, and reads the newest 100 comments of an issue whose search result was cut. Past the page cap, the cursor stays at the last issue read in full and is marked (`etag` `page-cap`); the next poll then searches from exactly the cursor, so a burst of more than 500 updates inside the overlap still moves on, but it still keeps comments created in the last 5 minutes before the cursor, so a comment on an issue past the cap is not lost. A failure on any page, a rate limit included, rejects the whole poll and the cursor does not move. A comment seen twice is delivered once: its delivery id is `poll-<commentId>` and `runs` is unique on (project, trigger comment). `plugins/jira/src/board.ts`
+- A Jira poll re-reads the last 5 minutes before the stored `since` (Jira's `updated` filter has minute precision and search lags), follows `nextPageToken` for up to 10 pages of 50 issues, and reads the newest 100 comments of an issue whose search result was cut. Past the page cap, the cursor stays at the last issue read in full and is marked (`etag` `page-cap`); the next poll then searches from exactly the cursor, so a burst of more than 500 updates inside the overlap still moves on, but it still keeps comments created in the last 5 minutes before the cursor, so a comment on an issue past the cap is kept when it was created within 5 minutes before the cursor. An older comment on such an issue is missed if the issue was edited again later. A failure on any page, a rate limit included, rejects the whole poll and the cursor does not move. A comment seen twice is delivered once: its delivery id is `poll-<commentId>` and `runs` is unique on (project, trigger comment). `plugins/jira/src/board.ts`
 - A poll uses the stored `since`/ETag cursor. A rate limit pauses until the reset time (for Jira the plugin's `retryAfter`: the `Retry-After` wait plus jitter), a revoked token pauses the side with a visible reason, and other errors back off. A board paused for a revoked token does not stop the code side. `apps/worker/src/activities/poll.activity.ts`
 
 **Webhook readiness**
