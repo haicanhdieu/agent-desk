@@ -495,6 +495,24 @@ describe('pollEvents', () => {
     expect(two.kind === 'events' && two.cursor).toEqual({ since: '2026-11-12T09:12:00.000Z', etag: null });
   });
 
+  it('after a capped poll a comment made before the cursor on an issue past the cap is still delivered', async () => {
+    const cappedCursor = { since: '2026-11-12T09:10:00.000Z', etag: 'page-cap' };
+    const { board } = boardOf(
+      [],
+      pagesOf({
+        first: {
+          issues: [
+            issueWith('ABC-12', '2026-11-12T09:12:00.000+0000', [
+              { id: 'old', created: '2026-11-12T09:08:00.000+0000' },
+            ]),
+          ],
+        },
+      }),
+    );
+    const res = await board.pollEvents(ctx, { boardPath: 'ABC', cursor: cappedCursor });
+    expect(idsOf(res)).toEqual(['poll-old']);
+  });
+
   it('a comment exactly at the overlapped cursor is kept, one second earlier is dropped', async () => {
     const since = '2026-11-12T09:30:00.000Z';
     const edge = '2026-11-12T09:25:00.000+0000';

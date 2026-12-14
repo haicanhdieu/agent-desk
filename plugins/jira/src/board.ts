@@ -108,7 +108,10 @@ export function createBoardPart(client: JiraClient): BoardPart {
       // overlapped comments carry stable delivery ids and the intake keeps one run per comment.
       // After a poll that hit the page cap the cursor is marked, and the next poll starts exactly at it: a burst of
       // more than a cap's worth of updates inside the overlap would otherwise be re-read forever and never advance.
-      const sinceMs = Date.parse(cursor.since) - (cursor.etag === CAPPED ? 0 : POLL_OVERLAP_MS);
+      // Only the search starts there: comments keep the full look-back, since an issue in the unread tail may have a
+      // comment older than the cursor, and the delivery ids keep the re-read ones from running twice.
+      const commentFloorMs = Date.parse(cursor.since) - POLL_OVERLAP_MS;
+      const sinceMs = cursor.etag === CAPPED ? Date.parse(cursor.since) : commentFloorMs;
       let since = cursor.since;
       const events: TicketEvent[] = [];
       const seen = new Set<string>();
@@ -149,7 +152,7 @@ export function createBoardPart(client: JiraClient): BoardPart {
           for (const c of comments) {
             const createdAt = isoTime(c.created);
             since = later(since, c.updated ? isoTime(c.updated) : null);
-            if (!createdAt || Date.parse(createdAt) < sinceMs || seen.has(String(c.id))) continue;
+            if (!createdAt || Date.parse(createdAt) < commentFloorMs || seen.has(String(c.id))) continue;
             seen.add(String(c.id));
             const authorId = atlassianAuthorId(c.author);
             events.push({
