@@ -182,6 +182,87 @@ describe('Repository and board destination', () => {
     expect(await within(group).findByRole('radio', { name: 'invoicer-web issues' })).toBeInTheDocument();
     expect(within(group).queryByRole('radio', { name: 'harbor-labs/invoicer-web' })).not.toBeInTheDocument();
   });
+
+  it('#495: the Board summary falls back to the saved path when the board list fails', async () => {
+    serveBothModes();
+    server.use(
+      routeHandler('projectConnections.boards', async () =>
+        Response.json({ title: 'Boom', status: 500 }, { status: 500 }),
+      ),
+    );
+    await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    const area = await screen.findByRole('region', { name: 'Repository and board' });
+    // The Repository row shows the same path, so the Board row's path makes two.
+    await waitFor(() => expect(within(area).getAllByText('harbor-labs/invoicer-api')).toHaveLength(2));
+    expect(within(area).queryByText('invoicer-api issues')).not.toBeInTheDocument();
+  });
+
+  it('#495: the Board summary keeps the name while Change picks another connection', async () => {
+    serveBothModes();
+    // The first connection asked is the saved one: it lists the board by name; any other lists nothing.
+    let saved: string | undefined;
+    server.use(
+      routeHandler('projectConnections.boards', async (request) => {
+        const connectionId = new URL(request.url).pathname.split('/').slice(-2)[0];
+        saved ??= connectionId;
+        const list =
+          connectionId === saved
+            ? [
+                {
+                  path: 'harbor-labs/invoicer-api',
+                  name: 'Saved board name',
+                  openTickets: null,
+                  triggerModes: ['polling'],
+                  webhookReason: null,
+                },
+              ]
+            : [];
+        return Response.json(list);
+      }),
+    );
+    const { user } = await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    const area = await screen.findByRole('region', { name: 'Repository and board' });
+    await within(area).findByText('Saved board name');
+    const changes = within(area).getAllByRole('button', { name: /^Change/ });
+    await user.click(changes[changes.length - 1] as HTMLElement);
+    const select = (await within(area).findAllByLabelText('Connected plugin')).pop() as HTMLSelectElement;
+    const other = Array.from(select.options).find((o) => o.value !== '' && o.value !== select.value);
+    expect(other).toBeDefined();
+    await user.selectOptions(select, (other as HTMLOptionElement).value);
+    await waitFor(() => expect(select.value).toBe((other as HTMLOptionElement).value));
+    expect(within(area).getByText('Saved board name')).toBeInTheDocument();
+  });
+
+  it('#495: a board with an empty name shows its path in the summary and the picker', async () => {
+    serveBothModes();
+    server.use(
+      routeHandler('projectConnections.boards', async () =>
+        Response.json([
+          {
+            path: 'harbor-labs/invoicer-api',
+            name: '',
+            openTickets: null,
+            triggerModes: ['polling'],
+            webhookReason: null,
+          },
+          {
+            path: 'harbor-labs/invoicer-web',
+            name: '',
+            openTickets: null,
+            triggerModes: ['polling'],
+            webhookReason: null,
+          },
+        ]),
+      ),
+    );
+    const { user } = await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    const area = await screen.findByRole('region', { name: 'Repository and board' });
+    await waitFor(() => expect(within(area).getAllByText('harbor-labs/invoicer-api')).toHaveLength(2));
+    const changes = within(area).getAllByRole('button', { name: /^Change/ });
+    await user.click(changes[changes.length - 1] as HTMLElement);
+    const group = await within(area).findByRole('radiogroup', { name: 'Board' });
+    expect(await within(group).findByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeInTheDocument();
+  });
 });
 
 describe('Repository and board destination, trigger mode per side', () => {

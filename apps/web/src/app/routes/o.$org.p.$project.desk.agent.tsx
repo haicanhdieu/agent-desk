@@ -296,18 +296,12 @@ function DeskAgentPage() {
   const pickerBoardConnection = choiceOf('board').connectionId ?? '';
   const readsPicker = listable('board');
   const repos = useQuery(connectionReposQuery(org, projectId, choiceOf('code').connectionId ?? '', listable('code')));
-  const boards = useQuery(
-    connectionBoardsQuery(
-      org,
-      projectId,
-      readsPicker ? pickerBoardConnection : savedBoardConnection,
-      readsPicker || (onPanel && boardSaved && boardSavedWorks),
-    ),
+  // The saved connection's list names the summary even while the picker reads another connection (same key: one request).
+  const savedBoards = useQuery(
+    connectionBoardsQuery(org, projectId, savedBoardConnection, onPanel && boardSaved && boardSavedWorks),
   );
-  const savedBoardName =
-    !readsPicker || pickerBoardConnection === savedBoardConnection
-      ? boards.data?.find((b) => b.path === project.boardPath)?.name
-      : undefined;
+  const boards = useQuery(connectionBoardsQuery(org, projectId, pickerBoardConnection, readsPicker));
+  const savedBoardName = savedBoards.data?.find((b) => b.path === project.boardPath)?.name;
   const sectionOf = (side: TriggerSide) => {
     const view = baseSectionOf(side);
     if (side !== 'board' || view.summary === undefined || !savedBoardName) return view;
