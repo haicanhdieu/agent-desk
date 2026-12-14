@@ -13,6 +13,7 @@ import type { SecretStore } from '@agentdesk/core';
 import type { Db } from '@agentdesk/db';
 import { AppModule } from './app.module';
 import { runConnectionOwnershipMigration } from './connections/connection-ownership-migration';
+import { runSetupCodeBoot } from './login-methods/setup-code';
 import { runPlatformAdminAuditSeed } from './platform/platform-admin-audit-seed';
 import { DB } from './db/db.module';
 import { SECRET_STORE } from './secrets/secret-store.module';
@@ -62,6 +63,7 @@ function mountDocs(app: INestApplication, nodeEnv: Config['NODE_ENV']): void {
 async function defaultBootSteps(d: { db: Db; secrets: SecretStore; log: Logger }): Promise<void> {
   await runConnectionOwnershipMigration(d);
   await runPlatformAdminAuditSeed(d);
+  await runSetupCodeBoot(d);
 }
 
 /** Steps that must finish before the API serves: the Nest app resolves their dependencies by token. */
