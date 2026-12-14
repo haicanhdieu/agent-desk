@@ -130,7 +130,9 @@ describe('Jira manifest guidance', () => {
     ]);
     expect(setup?.steps).toHaveLength(4);
     expect(setup?.usesSecret).toBe(true);
-    expect(manifest.webhookTip).toBeTruthy();
-    expect(manifest.docsUrl).toMatch(/^https:\/\//);
+    expect(manifest.webhookTip).toBe(
+      'Creating a webhook in Jira needs the Administer Jira permission. Agent Desk cannot create it for you: you set it up by hand with Configure webhook.',
+    );
+    expect(manifest.docsUrl).toBe('https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-jira.md');
   });
 });
