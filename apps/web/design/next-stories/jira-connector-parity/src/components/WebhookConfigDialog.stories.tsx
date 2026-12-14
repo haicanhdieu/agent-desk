@@ -92,6 +92,15 @@ export const Generated: Story = {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Generate' }));
   },
 };
+/** Jira is set up by hand: URL, event Comment created, a JQL filter hint, and the secret to generate or paste. */
+export const Jira: Story = { args: { provider: 'Jira', config: configFor('jira') } };
+/** Jira, secret saved: the dialog shows the saved note and the masked secret. */
+export const JiraSaved: Story = {
+  args: {
+    provider: 'Jira',
+    config: { ...configFor('jira'), configured: true, configuredAt: '2026-12-11T09:30:00.000Z' },
+  },
+};
 /** Trello signs deliveries itself: API steps with placeholders, no secret field, no Save. */
 export const Trello: Story = { args: { provider: 'Trello', config: configFor('trello') } };
 
