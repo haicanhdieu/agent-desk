@@ -297,9 +297,9 @@ Covers BR-6 (TC-6.3, TC-6.6) and BR-7 (TC-7.1, TC-7.3), asserting the Jira and T
 
 Covers BR-7 (TC-7.2), BR-10 (TC-10.1 to 10.4), BR-14 (TC-14.1, 14.2), BR-15 (TC-15.1 to 15.3), BR-21 (TC-21.5).
 
-- [ ] **Step 1: Rewrite** both specs for the pane, using a held response for TC-10.x.
-- [ ] **Step 2: Run** their cases by `-g`. Expected: PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for connect failures, saving and reconnect`
+- [x] **Step 1: Rewrite** both specs for the pane, using a held response for TC-10.x.
+- [x] **Step 2: Run** their cases by `-g`. Expected: PASS.
+- [x] **Step 3: Commit** `test(web): e2e for connect failures, saving and reconnect`
 
 ---
 

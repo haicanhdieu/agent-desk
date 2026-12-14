@@ -21,7 +21,12 @@ interface Managed {
   remove?: 'ok' | 'fails' | 'not-found';
   connect?: 'accepts' | 'refuses-key' | 'refuses-token' | 'refuses-no-field' | 'unavailable';
 }
-type Project = 'managed-board' | 'managed-board-webhook-mode' | 'managed-board-no-board' | 'no-plugin';
+type Project =
+  | 'managed-board'
+  | 'managed-board-webhook-mode'
+  | 'managed-board-no-board'
+  | 'managed-board-needs-reconnect'
+  | 'no-plugin';
 
 async function seed(page: Page, managed: Managed, project: Project = 'managed-board'): Promise<void> {
   await page.addInitScript(
@@ -40,7 +45,7 @@ async function openConnections(page: Page): Promise<void> {
 }
 
 const rowOf = (page: Page): Locator =>
-  page.getByRole('region', { name: 'Connected' }).getByRole('listitem', { name: 'Trello connection' });
+  page.getByRole('region', { name: 'Connections list' }).getByRole('listitem', { name: 'Trello connection' });
 
 async function openWebhook(page: Page): Promise<Locator> {
   await rowOf(page).getByRole('button', { name: 'Actions for Trello connection' }).click();
@@ -68,19 +73,29 @@ const boardMode = (page: Page, mode: 'Webhook' | 'Polling'): Locator =>
   page.getByRole('radiogroup', { name: 'Board trigger mode' }).getByRole('radio', { name: mode });
 
 /** A plugin card of the Available list (the mock catalog has a manual and a managed Trello). */
-function availableCard(page: Page, name: string): Locator {
-  return page
-    .getByRole('region', { name: 'Available plugins' })
-    .getByRole('listitem')
-    .filter({ has: page.getByText(name, { exact: true }) });
-}
-
 async function openConnect(page: Page, name = 'Trello'): Promise<Locator> {
   await openConnections(page);
-  await availableCard(page, name).getByRole('button', { name: 'Connect' }).last().click();
-  const dialog = page.getByRole('dialog', { name: `Connect ${name}` });
-  await expect(dialog).toBeVisible();
-  return dialog;
+  await page.getByRole('button', { name: 'Add connection' }).first().click();
+  const pane = page.getByRole('complementary');
+  await expect(pane.getByRole('heading', { name: 'Add connection', level: 2, exact: true })).toBeVisible();
+  // Click, not check: the pane moves on at once, so the radio is gone before a check could read it back.
+  await pane.getByRole('radio', { name, exact: true }).last().click();
+  await expect(pane.getByRole('heading', { level: 2 })).toContainText(name);
+  return pane;
+}
+
+/** Opens the Reconnect pane of the Trello row. */
+async function openReconnect(page: Page): Promise<Locator> {
+  await openConnections(page);
+  await rowOf(page).getByRole('button', { name: 'Actions for Trello connection' }).click();
+  // A row that needs reconnect also has its own Reconnect button, so take the one in the menu.
+  await page
+    .getByRole('dialog', { name: 'Actions for Trello connection' })
+    .getByRole('button', { name: 'Reconnect', exact: true })
+    .click();
+  const pane = page.getByRole('complementary');
+  await expect(pane.getByRole('heading', { name: 'Reconnect Trello', level: 2 })).toBeVisible();
+  return pane;
 }
 
 async function fillConnect(
@@ -122,10 +137,7 @@ test.describe('BR-1: allowed origin with Copy', () => {
 
   test('TC-1.3: Reconnect shows the same allowed origin with Copy', async ({ page }) => {
     await seed(page, {});
-    await openConnections(page);
-    await rowOf(page).getByRole('button', { name: 'Actions for Trello connection' }).click();
-    await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Connect Trello' });
+    const dialog = await openReconnect(page);
     await expect(dialog.getByText('Allowed origin', { exact: true })).toBeVisible();
     await expect(dialog.getByText(ORIGIN, { exact: true })).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Copy Allowed origin' })).toBeVisible();
@@ -176,9 +188,7 @@ test.describe('BR-4: the refused value is named', () => {
     await expect(key).toHaveAttribute('aria-invalid', 'true');
     await expect(key).toHaveAccessibleDescription(/Trello refused this API key\./);
     await expect(dialog).toBeVisible();
-    await expect(
-      page.getByRole('region', { name: 'Connected' }).getByRole('listitem', { name: 'Trello connection' }),
-    ).toHaveCount(0);
+    await expect(rowOf(page)).toHaveCount(0);
   });
 
   test('TC-4.2: a refused token shows on the token field and adds no connection', async ({ page }) => {
@@ -191,9 +201,7 @@ test.describe('BR-4: the refused value is named', () => {
     await expect(token).toHaveAccessibleDescription(
       /Trello refused this token\. Create it with Create token on Trello; the Secret is not the token\./,
     );
-    await expect(
-      page.getByRole('region', { name: 'Connected' }).getByRole('listitem', { name: 'Trello connection' }),
-    ).toHaveCount(0);
+    await expect(rowOf(page)).toHaveCount(0);
   });
 
   test('TC-4.3: a refusal with no field shows the banner from the manifest', async ({ page }) => {
@@ -203,9 +211,7 @@ test.describe('BR-4: the refused value is named', () => {
     await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
     await expect(dialog.getByText('Trello refused the key or token', { exact: true })).toBeVisible();
     await expect(dialog.getByText('Check both values. The Secret is not the token.')).toBeVisible();
-    await expect(
-      page.getByRole('region', { name: 'Connected' }).getByRole('listitem', { name: 'Trello connection' }),
-    ).toHaveCount(0);
+    await expect(rowOf(page)).toHaveCount(0);
   });
 
   test('TC-4.4: after a refused key the key text stays and the token and secret are empty', async ({ page }) => {
@@ -241,19 +247,13 @@ test.describe('BR-6: the secret is masked, required and never shown again', () =
 
   test('TC-6.2: Reconnect shows an empty secret field', async ({ page }) => {
     await seed(page, {});
-    await openConnections(page);
-    await rowOf(page).getByRole('button', { name: 'Actions for Trello connection' }).click();
-    await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Connect Trello' });
+    const dialog = await openReconnect(page);
     await expect(dialog.getByLabel('API secret', { exact: true })).toHaveValue('');
   });
 
   test('TC-6.3: Reconnect without the secret shows a field error and changes nothing', async ({ page }) => {
     await seed(page, {});
-    await openConnections(page);
-    await rowOf(page).getByRole('button', { name: 'Actions for Trello connection' }).click();
-    await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Connect Trello' });
+    const dialog = await openReconnect(page);
     await dialog.getByLabel('API key', { exact: true }).fill('key-abc');
     await dialog.getByLabel('API token', { exact: true }).fill('token-123');
     await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -264,10 +264,7 @@ test.describe('BR-6: the secret is masked, required and never shown again', () =
 
   test('TC-6.4: after a refusal on Reconnect the secret is empty again', async ({ page }) => {
     await seed(page, { connect: 'refuses-token' });
-    await openConnections(page);
-    await rowOf(page).getByRole('button', { name: 'Actions for Trello connection' }).click();
-    await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Connect Trello' });
+    const dialog = await openReconnect(page);
     await fillConnect(dialog);
     await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
     await expect(dialog.getByText(/Trello refused this token/)).toBeVisible();
@@ -618,9 +615,7 @@ test.describe('BR-26: Trello does not answer on Connect', () => {
     await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
     await expect(dialog.getByText('Trello did not answer. Try again in a moment.')).toBeVisible();
     await expect(dialog.getByText(/refused/i)).toHaveCount(0);
-    await expect(
-      page.getByRole('region', { name: 'Connected' }).getByRole('listitem', { name: 'Trello connection' }),
-    ).toHaveCount(0);
+    await expect(rowOf(page)).toHaveCount(0);
   });
 
   test('TC-26.2: pressing Connect again connects', async ({ page }) => {
@@ -632,6 +627,149 @@ test.describe('BR-26: Trello does not answer on Connect', () => {
     await fillConnect(dialog);
     await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
     await expect(toast(page, 'Connected Trello.')).toBeVisible();
+  });
+});
+
+const pending = (page: Page): Promise<void> =>
+  answerRequest(page, { method: 'POST', path: '/connections$', times: 1, hold: true });
+
+const closeButton = (pane: Locator): Locator => pane.getByRole('button', { name: 'Close', exact: true });
+
+test.describe('Add pane BR-7: a refused field value', () => {
+  test('TC-7.2: the refusal shows under the refused field, the pane stays and the secret is empty', async ({
+    page,
+  }) => {
+    await seed(page, { connect: 'refuses-key' }, 'no-plugin');
+    const pane = await openConnect(page);
+    await fillConnect(pane);
+    await pane.getByRole('button', { name: 'Connect', exact: true }).click();
+    const key = pane.getByLabel('API key', { exact: true });
+    await expect(key).toHaveAttribute('aria-invalid', 'true');
+    await expect(key).toHaveAccessibleDescription(/Trello refused this API key\./);
+    await expect(pane).toBeVisible();
+    await expect(key).toHaveValue('key-abc');
+    await expect(pane.getByLabel('API token', { exact: true })).toHaveValue('');
+    await expect(pane.getByLabel('API secret', { exact: true })).toHaveValue('');
+  });
+});
+
+test.describe('Add pane BR-10: while the connect request is held', () => {
+  async function save(page: Page): Promise<Locator> {
+    await seed(page, {}, 'no-plugin');
+    await pending(page);
+    const pane = await openConnect(page);
+    await fillConnect(pane);
+    await pane.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(pane.getByRole('button', { name: 'Connecting…' })).toBeVisible();
+    return pane;
+  }
+
+  test('TC-10.1: every field is read only', async ({ page }) => {
+    const pane = await save(page);
+    for (const label of ['API key', 'API secret', 'API token']) {
+      await expect(pane.getByLabel(label, { exact: true })).toHaveAttribute('readonly', '');
+    }
+  });
+
+  test('TC-10.2: Close does not close the pane', async ({ page }) => {
+    const pane = await save(page);
+    await closeButton(pane).click();
+    await expect(pane).toBeVisible();
+  });
+
+  test('TC-10.3: Escape does not close the pane', async ({ page }) => {
+    const pane = await save(page);
+    await page.keyboard.press('Escape');
+    await expect(pane).toBeVisible();
+  });
+
+  test('TC-10.4: releasing the response with success closes the pane with the Connected toast', async ({ page }) => {
+    const pane = await save(page);
+    await releaseHeldRequest(page);
+    await expect(toast(page, 'Connected Trello.')).toBeVisible();
+    await expect(pane).toBeHidden();
+  });
+});
+
+test.describe('Add pane BR-14: Reconnect', () => {
+  test('TC-14.1: valid fields close the pane, toast Connected and the row reads Working', async ({ page }) => {
+    await seed(page, {}, 'managed-board-needs-reconnect');
+    await openConnections(page);
+    await expect(rowOf(page)).toContainText('Needs reconnect');
+    const pane = await openReconnect(page);
+    await fillConnect(pane);
+    await pane.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(toast(page, 'Connected Trello.')).toBeVisible();
+    await expect(pane).toBeHidden();
+    await expect(rowOf(page)).toContainText('Working');
+  });
+
+  test('TC-14.2: a managed webhook shows the reconnect note, and after saving its secret and mode are as before', async ({
+    page,
+  }) => {
+    await seed(page, { status: 'active' }, 'managed-board-webhook-mode');
+    const pane = await openReconnect(page);
+    await expect(pane.getByText(/New credentials remove the webhook and set the board to Polling/)).toBeVisible();
+    await fillConnect(pane);
+    await pane.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(toast(page, 'Connected Trello.')).toBeVisible();
+    await expect(pane).toBeHidden();
+
+    const hook = await openWebhook(page);
+    await expect(hook.getByText('Active on Trello', { exact: true })).toBeVisible();
+    await hook.getByRole('button', { name: 'Close', exact: true }).click();
+    await goToRepoBoard(page);
+    await expect(boardMode(page, 'Webhook')).toBeChecked();
+  });
+});
+
+test.describe('Add pane BR-15: a failed save leaves the pane open', () => {
+  test('TC-15.1: a provider refusal shows a whole-form message with the Request ID', async ({ page }) => {
+    await seed(page, { connect: 'refuses-no-field' }, 'no-plugin');
+    const pane = await openConnect(page);
+    await fillConnect(pane);
+    await pane.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(pane.getByRole('alert')).toContainText('Trello refused the key or token');
+    await expect(pane.getByRole('alert')).toContainText(/Request ID: \S+/);
+    await expect(pane).toBeVisible();
+  });
+
+  test('TC-15.3: an unexpected error shows a whole-form message, the pane stays and the secret is empty', async ({
+    page,
+  }) => {
+    await seed(page, {}, 'no-plugin');
+    await answerRequest(page, {
+      method: 'POST',
+      path: '/connections$',
+      times: 1,
+      problem: { status: 500, title: 'Internal server error' },
+    });
+    const pane = await openConnect(page);
+    await fillConnect(pane);
+    await pane.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(pane.getByRole('alert')).toContainText('Could not connect to Trello');
+    await expect(pane).toBeVisible();
+    await expect(pane.getByLabel('API secret', { exact: true })).toHaveValue('');
+  });
+});
+
+test.describe('Add pane BR-21: the header names the plugin', () => {
+  test('TC-21.5: the header still reads Add connection and the plugin while saving and with the error shown', async ({
+    page,
+  }) => {
+    await seed(page, { connect: 'refuses-key' }, 'no-plugin');
+    await pending(page);
+    const pane = await openConnect(page);
+    const header = pane.getByRole('heading', { level: 2 });
+    await fillConnect(pane);
+    await pane.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(pane.getByRole('button', { name: 'Connecting…' })).toBeVisible();
+    await expect(header).toHaveAccessibleName('Add connection Trello');
+    await expect(header).toContainText('·');
+    await releaseHeldRequest(page);
+    await expect(pane.getByLabel('API key', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+    await expect(header).toHaveAccessibleName('Add connection Trello');
+    await expect(header).toContainText('·');
   });
 });
 
