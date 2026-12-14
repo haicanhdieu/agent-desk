@@ -11,8 +11,8 @@ function fakeLoginPackage(id: string, contractVersion = '2.5.0'): LoginPackage {
       displayName: id,
       logo: `/logos/${id}.svg`,
       fields: [
-        { key: 'clientId', label: 'Client ID', type: 'text', required: true },
-        { key: 'clientSecret', label: 'Client secret', type: 'secret', required: true },
+        { key: 'clientId', label: 'Client ID', type: 'text' },
+        { key: 'clientSecret', label: 'Client secret', type: 'secret' },
       ],
       guidance: { steps: ['Create an app'], docsUrl: 'https://example.com/docs' },
     },
