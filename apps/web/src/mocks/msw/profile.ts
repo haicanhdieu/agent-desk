@@ -47,10 +47,7 @@ export function signInMethods(): SignInMethodsDto {
 }
 
 /** The providers a person could add as a sign-in method: GitHub and every configured OIDC provider. */
-const offeredProviders = (): string[] => [
-  ...(state.authMethods.github ? ['github'] : []),
-  ...state.authMethods.oidc.map((m) => m.id),
-];
+const offeredProviders = (): string[] => state.authMethods.methods.map((m) => m.id);
 
 /** better-auth `GET /list-accounts`: one entry per sign-in method the person has added. */
 export function listAuthAccounts() {

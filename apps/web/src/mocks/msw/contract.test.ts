@@ -100,6 +100,9 @@ import { routeHandlers } from './handlers';
 import { linkedTicketsFor } from './linkedTickets';
 import { seedPlatformAdmins, withLastWorkingAdmin } from './platformAdmins';
 import { scenarios } from './scenarios';
+import { LoginMethodDto, LoginPluginDto, SignInMethodsDto } from '@agentdesk/contracts';
+import { loginMethodDtos, loginPluginDtos } from '../dto/loginMethods';
+import { signInMethodsGithubOnly, signInMethodsSeveral } from '../dto/signInMethods';
 import { customTemplateText, promptTemplateDto } from '../dto/promptTemplates';
 import { setPromptTemplateScenario } from './promptTemplateScenarios';
 
@@ -2506,5 +2509,122 @@ describe('run usage in the mock API', () => {
       expect(i.usage === null || !('models' in i.usage)).toBe(true);
       expect(i.usage === null || !('priceSource' in i.usage)).toBe(true);
     }
+  });
+});
+
+describe('login methods mock', () => {
+  const SETUP_CODE = 'test-setup-code-not-real';
+  const root = 'http://localhost:3000/api';
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${root}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+  const asPlatformAdmin = () => {
+    const me = mockDb.state.users[0];
+    if (me) me.platformAdmin = true;
+  };
+
+  it('login plugin, login method and sign-in methods fixtures parse', () => {
+    expect(loginPluginDtos.map((p) => p.id)).toEqual(['github', 'gitlab', 'google', 'keycloak', 'oidc']);
+    for (const plugin of loginPluginDtos) {
+      expect(() => LoginPluginDto.parse(plugin)).not.toThrow();
+      expect(plugin.callbackUrl).toContain('{slug}');
+    }
+    expect(loginMethodDtos.length).toBeGreaterThan(1);
+    for (const method of loginMethodDtos) expect(() => LoginMethodDto.parse(method)).not.toThrow();
+    for (const answer of [signInMethodsGithubOnly, signInMethodsSeveral]) {
+      expect(() => SignInMethodsDto.parse(answer)).not.toThrow();
+    }
+    expect(signInMethodsGithubOnly).toMatchObject({ setupRequired: false });
+    expect(signInMethodsSeveral.methods.length).toBeGreaterThan(signInMethodsGithubOnly.methods.length);
+  });
+
+  it('first-run scenario: wrong code 403, right code lists plugins, create flips to normal', async () => {
+    scenarios.loginMethods('first-run');
+    const readMethods = async () => SignInMethodsDto.parse(await (await fetch(`${root}/auth-methods`)).json());
+    expect(await readMethods()).toEqual({ setupRequired: true, methods: [] });
+
+    const listPlugins = (code?: string) =>
+      fetch(`${root}/login-setup/login-plugins`, code === undefined ? {} : { headers: { 'x-setup-code': code } });
+    expect((await listPlugins()).status).toBe(403);
+    expect((await listPlugins('wrong')).status).toBe(403);
+    const listed = await listPlugins(SETUP_CODE);
+    expect(listed.status).toBe(200);
+    expect(LoginPluginDto.array().parse(await listed.json())).toHaveLength(5);
+
+    const valid = {
+      pluginId: 'github',
+      slug: 'github',
+      name: 'GitHub',
+      config: { clientId: 'Iv1.test' },
+      secrets: { clientSecret: 'not-a-real-secret' },
+    };
+    expect((await post('/login-setup/login-methods', valid, { 'x-setup-code': 'wrong' })).status).toBe(403);
+    const missing = await post('/login-setup/login-methods', { ...valid, secrets: {} }, { 'x-setup-code': SETUP_CODE });
+    expect(missing.status).toBe(422);
+    expect(await missing.json()).toMatchObject({ errors: [{ pointer: '/secrets/clientSecret' }] });
+    expect((await readMethods()).setupRequired).toBe(true);
+
+    const created = await post('/login-setup/login-methods', valid, { 'x-setup-code': SETUP_CODE });
+    expect(created.status).toBe(201);
+    expect(LoginMethodDto.parse(await created.json())).toMatchObject({ slug: 'github', enabled: true });
+
+    expect(await readMethods()).toEqual({
+      setupRequired: false,
+      methods: [{ id: 'github', name: 'GitHub', pluginId: 'github', logo: 'github' }],
+    });
+    expect((await listPlugins(SETUP_CODE)).status).toBe(404);
+    expect((await post('/login-setup/login-methods', valid, { 'x-setup-code': SETUP_CODE })).status).toBe(404);
+  });
+
+  it('login methods admin routes: 422 on a missing field, 409 on a taken name or slug and on the last enabled method', async () => {
+    scenarios.loginMethods('several');
+    asPlatformAdmin();
+    const list = async () =>
+      (await (await fetch(`${root}/platform/login-methods`)).json()) as { items: LoginMethodDto[] };
+    const rows = (await list()).items;
+    expect(rows.map((r) => LoginMethodDto.parse(r).slug)).toEqual(loginMethodDtos.map((m) => m.slug));
+
+    const body = {
+      pluginId: 'oidc',
+      slug: 'oidc-two',
+      name: 'Two SSO',
+      config: { issuer: 'https://login.two.example', clientId: 'two' },
+      secrets: { clientSecret: 'not-a-real-secret' },
+    };
+    expect((await post('/platform/login-methods', { ...body, config: { clientId: 'two' } })).status).toBe(422);
+    expect((await post('/platform/login-methods', { ...body, slug: 'github' })).status).toBe(409);
+    expect((await post('/platform/login-methods', { ...body, name: 'GitHub' })).status).toBe(409);
+    const created = await post('/platform/login-methods', body);
+    expect(created.status).toBe(201);
+    expect(LoginMethodDto.parse(await created.json())).toMatchObject({
+      slug: 'oidc-two',
+      secretsSet: ['clientSecret'],
+    });
+
+    scenarios.loginMethods('one');
+    const [only] = (await list()).items;
+    if (!only) throw new Error('scenario one has no method');
+    const url = `${root}/platform/login-methods/${only.id}`;
+    const off = await fetch(url, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ enabled: false }),
+    });
+    expect(off.status).toBe(409);
+    expect((await fetch(url, { method: 'DELETE' })).status).toBe(409);
+    expect((await list()).items).toHaveLength(1);
+  });
+
+  it('login methods scenarios error and forbidden answer 500 and 403 on the admin routes', async () => {
+    asPlatformAdmin();
+    scenarios.loginMethods('error');
+    expect((await fetch(`${root}/platform/login-methods`)).status).toBe(500);
+    expect((await fetch(`${root}/platform/login-plugins`)).status).toBe(500);
+    scenarios.loginMethods('forbidden');
+    expect((await fetch(`${root}/platform/login-methods`)).status).toBe(403);
+    expect((await fetch(`${root}/platform/login-plugins`)).status).toBe(403);
   });
 });

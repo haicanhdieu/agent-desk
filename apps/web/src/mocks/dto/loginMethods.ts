@@ -1,8 +1,8 @@
-import type { ConnectFieldDto } from '@agentdesk/contracts';
+import { LoginMethodDto, LoginPluginDto, type ConnectFieldDto } from '@agentdesk/contracts';
 
-// Next stories only: the login plugin manifests and login method rows the redesign draws. The real shapes are the
-// planned `LoginPluginDto`, `LoginMethodDto` and `SignInMethodsDto` of `packages/contracts` (the spec's API section);
-// they do not exist yet, so these local types stand in for them and are replaced on promotion.
+// The login plugin manifests and login method rows. `loginPluginDtos` and `loginMethodDtos` are the contract data
+// (`LoginPluginDto`, `LoginMethodDto`) the mock API answers with; `loginPlugins`, `loginMethods` and the `SignInOffer`s
+// are the view shapes the presentational components and stories draw.
 
 const ORIGIN = 'https://desk.example.com';
 
@@ -214,3 +214,39 @@ export const signInOffersOne: SignInOffers = { setupRequired: false, methods: [o
 export const signInOffersNone: SignInOffers = { setupRequired: false, methods: [] };
 /** No method row exists: the first-run setup entry shows. */
 export const signInOffersSetup: SignInOffers = { setupRequired: true, methods: [] };
+
+const methodId = (n: number): string => `d1000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+/** The five login plugin manifests as the API lists them: the view manifests above, in the contract shape. */
+export const loginPluginDtos: LoginPluginDto[] = loginPlugins.map((p) =>
+  LoginPluginDto.parse({
+    id: p.id,
+    displayName: p.displayName,
+    logo: p.logo,
+    fields: p.fields,
+    guidance: {
+      steps: p.guidance.steps,
+      docsUrl: p.guidance.docsUrl,
+      links: [{ label: p.guidance.docsLabel, url: p.guidance.docsUrl }],
+    },
+    callbackUrl: callbackUrlFor('{slug}'),
+  }),
+);
+
+const updatedAtOf = ['2026-12-02T09:00:00.000Z', '2026-12-09T09:00:00.000Z', '2026-12-11T09:00:00.000Z'];
+
+/** The login method rows as the API lists them: the view rows above, in the contract shape. */
+export const loginMethodDtos: LoginMethodDto[] = loginMethods.map((row, i) =>
+  LoginMethodDto.parse({
+    id: methodId(i + 1),
+    pluginId: row.pluginId,
+    slug: row.slug,
+    name: row.name,
+    enabled: row.enabled,
+    config: row.config,
+    secretsSet: row.secretsSet,
+    callbackUrl: row.callbackUrl,
+    updatedAt: updatedAtOf[i] ?? '2026-12-11T09:00:00.000Z',
+    updatedBy: row.updatedBy,
+  }),
+);

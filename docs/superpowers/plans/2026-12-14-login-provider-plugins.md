@@ -586,11 +586,11 @@ graph LR
 - Consumes: `LoginPluginDto`, `LoginMethodDto`, `SignInMethodsDto`, `routes` (Task 3).
 - Produces: `loginPlugins: LoginPluginDto[]` (five manifests as data), `loginMethods: LoginMethodDto[]`, `signInMethods*` fixtures parsed by the contract schemas (the local stand-in types of Task 1 are replaced by contract types); MSW handlers for the five login routes with scenarios `none`, `one`, `several`, `error`, `forbidden`, `first-run` (setup routes check `x-setup-code === 'test-setup-code-not-real'`, 403 otherwise, flip to normal after a successful create, 404 once a method exists, 422 on a missing field, 409 on a taken name); scenario names registered in `scenarios.ts`.
 
-- [ ] **Step 1:** Write failing `contract.test.ts` cases: `it('login plugin, login method and sign-in methods fixtures parse')`, `it('first-run scenario: wrong code 403, right code lists plugins, create flips to normal')`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run src/mocks/msw/contract.test.ts -t "login"`. Expected: FAIL.
-- [ ] **Step 3:** Implement fixtures, handlers and scenarios; update any story that imported the local types.
-- [ ] **Step 4:** Rerun the cases plus the stories smoke of the files whose imports changed. Expected: PASS; `pnpm --filter @agentdesk/web typecheck`.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(web): type login method mocks and handlers on the contracts`.
+- [x] **Step 1:** Write failing `contract.test.ts` cases: `it('login plugin, login method and sign-in methods fixtures parse')`, `it('first-run scenario: wrong code 403, right code lists plugins, create flips to normal')`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run src/mocks/msw/contract.test.ts -t "login"`. Expected: FAIL.
+- [x] **Step 3:** Implement fixtures, handlers and scenarios; update any story that imported the local types.
+- [x] **Step 4:** Rerun the cases plus the stories smoke of the files whose imports changed. Expected: PASS; `pnpm --filter @agentdesk/web typecheck`.
+- [x] **Step 5:** `devbox run fix`, commit `feat(web): type login method mocks and handlers on the contracts`.
 
 ---
 
