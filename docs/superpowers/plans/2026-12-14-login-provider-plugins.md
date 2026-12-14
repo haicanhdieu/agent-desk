@@ -329,11 +329,11 @@ graph LR
 
 - Produces: `githubLogin: LoginPackage` exported from `@agentdesk/plugin-github`; manifest id `github`, fields `clientId`, `clientSecret`; config zod `{ clientId }`; `describe` returns `endpoints: { authorizationUrl: 'https://github.com/login/oauth/authorize', tokenUrl: 'https://github.com/login/oauth/access_token' }`, scopes `['read:user','user:email']`, `pkce: false`; `profile` calls `GET https://api.github.com/user` and `/user/emails` through the given `fetch`, returns the verified primary email (`emailVerified: true`), `handle` = `login`, `subject` = numeric id as string. Guidance steps contain `{callbackUrl}`.
 
-- [ ] **Step 1:** Write failing `login.test.ts` with `recordedTransport` fixtures (scrubbed): `it('returns the verified primary email and the login as handle')`, `it('returns emailVerified false when the primary email is unverified')`, `it('returns email null when no email is visible')`, `it('describe uses the github endpoints')`, and `runLoginContractChecks(githubLogin, ...)`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-github exec vitest run test/login.test.ts -t "verified"`. Expected: FAIL.
-- [ ] **Step 3:** Implement `login.ts` and export it from `src/index.ts`.
-- [ ] **Step 4:** Rerun the cases. Expected: PASS; `pnpm --filter @agentdesk/plugin-github typecheck`.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(plugin-github): add the github login plugin`.
+- [x] **Step 1:** Write failing `login.test.ts` with `recordedTransport` fixtures (scrubbed): `it('returns the verified primary email and the login as handle')`, `it('returns emailVerified false when the primary email is unverified')`, `it('returns email null when no email is visible')`, `it('describe uses the github endpoints')`, and `runLoginContractChecks(githubLogin, ...)`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-github exec vitest run test/login.test.ts -t "verified"`. Expected: FAIL.
+- [x] **Step 3:** Implement `login.ts` and export it from `src/index.ts`.
+- [x] **Step 4:** Rerun the cases. Expected: PASS; `pnpm --filter @agentdesk/plugin-github typecheck`.
+- [x] **Step 5:** `devbox run fix`, commit `feat(plugin-github): add the github login plugin`.
 
 ---
 
