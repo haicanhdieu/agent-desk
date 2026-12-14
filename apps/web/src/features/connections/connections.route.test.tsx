@@ -1,5 +1,6 @@
 import { ORG_HEADER } from '@agentdesk/contracts';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { roleFixtures } from '@/mocks/dto/access';
@@ -11,7 +12,7 @@ import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
 import { projectsQueries } from '@/features/projects/queries';
-import { renderRoute } from '@/test/renderRoute';
+import { renderRoute, type RenderedRoute } from '@/test/renderRoute';
 import { redirects } from './mutations';
 
 const P = ids.project.storefront;
@@ -47,25 +48,32 @@ const asReader = () => {
 };
 
 const heading = () => screen.findByRole('heading', { level: 1, name: 'Connections' });
-const cardOf = (name: string): HTMLElement => {
-  const available = screen.getByRole('region', { name: 'Available plugins' });
-  const card = within(available).getByText(name, { selector: 'b' }).closest('li');
-  if (!card) throw new Error(`no card for ${name}`);
-  return card;
+const addPane = () => screen.findByRole('complementary', { name: /Add connection/ });
+const reconnectPane = () => screen.findByRole('complementary', { name: /^Reconnect/ });
+/** The plugin choices, opened from the Add connection button. */
+const openChoices = async (user: UserEvent) => {
+  await user.click(await screen.findByRole('button', { name: 'Add connection' }));
+  return addPane();
 };
+/** Add connection, then the plugin's choice: its first step opens. */
+const addPlugin = async (user: UserEvent, name: string) => {
+  const choices = await openChoices(user);
+  await user.click(within(choices).getByRole('radio', { name: new RegExp(name) }));
+  return addPane();
+};
+const searchOf = (router: RenderedRoute['router']) => new URLSearchParams(router.state.location.searchStr);
 
 describe('project Connections page', () => {
   it('BR-49 lists connections with Used for and plugins with type chips', async () => {
     await open('owner');
     await heading();
-    const connected = screen.getByRole('region', { name: 'Connected' });
+    const connected = screen.getByRole('region', { name: 'Connections list' });
     const row = within(connected).getByRole('listitem', { name: 'GitHub connection' });
     expect(row).toHaveTextContent('acme-co');
     expect(row).toHaveTextContent('Used for');
     expect(row).toHaveTextContent('Repository');
-    const available = screen.getByRole('region', { name: 'Available plugins' });
-    expect(within(available).getAllByRole('button', { name: 'Connect' }).length).toBeGreaterThan(0);
-    expect(within(cardOf('GitHub')).getByText('Repository')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add connection' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Available plugins' })).not.toBeInTheDocument();
     expect(seen).toContain(`GET /api/projects/${P}/connections`);
     expect(seen).not.toContain('GET /api/connections');
   });
@@ -74,7 +82,7 @@ describe('project Connections page', () => {
     await open('owner', PATH, asReader);
     await heading();
     expect(screen.getByRole('listitem', { name: 'GitHub connection' })).toHaveTextContent('acme-co');
-    expect(screen.queryByRole('button', { name: 'Connect' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add connection' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Actions for GitHub connection' })).not.toBeInTheDocument();
   });
@@ -161,8 +169,7 @@ describe('project Connections page', () => {
     );
     const { user } = await open('owner');
     await heading();
-    await user.click(within(cardOf('Jira')).getByRole('button', { name: 'Connect' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
+    const dialog = await addPlugin(user, 'Jira');
     await user.type(within(dialog).getByLabelText('Jira site'), 'https://harbor-labs.atlassian.net');
     await user.type(within(dialog).getByLabelText('Account email'), 'kim.hale@harborlabs.dev');
     await user.type(within(dialog).getByLabelText('API token'), 's3cret');
@@ -186,8 +193,7 @@ describe('project Connections page', () => {
     );
     const { user } = await open('owner');
     await heading();
-    await user.click(within(cardOf('Jira')).getByRole('button', { name: 'Connect' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
+    const dialog = await addPlugin(user, 'Jira');
     await user.type(within(dialog).getByLabelText('Jira site'), 'https://harbor-labs.atlassian.net');
     await user.type(within(dialog).getByLabelText('Account email'), 'kim.hale@harborlabs.dev');
     await user.type(within(dialog).getByLabelText('API token'), 's3cret');
@@ -199,8 +205,7 @@ describe('project Connections page', () => {
   it('shows the declared field errors and sends nothing while a field is wrong', async () => {
     const { user } = await open('owner');
     await heading();
-    await user.click(within(cardOf('Jira')).getByRole('button', { name: 'Connect' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
+    const dialog = await addPlugin(user, 'Jira');
     await user.type(within(dialog).getByLabelText('Jira site'), 'your-team');
     await user.click(within(dialog).getByRole('button', { name: 'Connect' }));
     expect(
@@ -227,8 +232,7 @@ describe('project Connections page', () => {
     );
     const { user } = await open('owner');
     await heading();
-    await user.click(within(cardOf('Jira')).getByRole('button', { name: 'Connect' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
+    const dialog = await addPlugin(user, 'Jira');
     await user.type(within(dialog).getByLabelText('Jira site'), 'https://nowhere.example.com');
     await user.type(within(dialog).getByLabelText('Account email'), 'kim.hale@harborlabs.dev');
     await user.type(within(dialog).getByLabelText('API token'), 's3cret');
@@ -244,8 +248,7 @@ describe('project Connections page', () => {
   it('BR-16 a form connect shows the working row', async () => {
     const { user } = await open('owner');
     await heading();
-    await user.click(within(cardOf('Jira')).getByRole('button', { name: 'Connect' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
+    const dialog = await addPlugin(user, 'Jira');
     await user.type(within(dialog).getByLabelText('Jira site'), 'https://harbor-labs.atlassian.net');
     await user.type(within(dialog).getByLabelText('Account email'), 'kim.hale@harborlabs.dev');
     await user.type(within(dialog).getByLabelText('API token'), 's3cret');
@@ -253,7 +256,8 @@ describe('project Connections page', () => {
     expect(await screen.findByRole('listitem', { name: 'Jira connection' })).toHaveTextContent(
       'harbor-labs.atlassian.net',
     );
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument());
+    expect(await screen.findByText('Connected Jira.')).toBeInTheDocument();
     // The list is read again after the write; the row is never added by hand.
     expect(seen.filter((p) => p === `GET /api/projects/${P}/connections`).length).toBeGreaterThanOrEqual(2);
     expect(seen).toContain(`POST /api/projects/${P}/connections`);
@@ -268,8 +272,7 @@ describe('project Connections page', () => {
     );
     const { user } = await open('owner');
     await heading();
-    await user.click(within(cardOf('GitHub')).getByRole('button', { name: 'Connect' }));
-    const dialog = await screen.findByRole('dialog', { name: /Connect GitHub/ });
+    const dialog = await addPlugin(user, 'GitHub');
     // The plugin's App method declares setup fields: they are asked for before the person leaves.
     await user.click(within(dialog).getByRole('button', { name: 'Continue' }));
     await user.type(within(dialog).getByLabelText('App ID'), '1234567');
@@ -294,12 +297,12 @@ describe('project Connections page', () => {
     await heading();
     const row = await screen.findByRole('listitem', { name: 'Jira connection' });
     await user.click(within(row).getByRole('button', { name: 'Reconnect' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
+    const dialog = await reconnectPane();
     await user.type(within(dialog).getByLabelText('Jira site'), 'https://harbor-labs.atlassian.net');
     await user.type(within(dialog).getByLabelText('Account email'), 'kim.hale@harborlabs.dev');
     await user.type(within(dialog).getByLabelText('API token'), 'fresh');
     await user.click(within(dialog).getByRole('button', { name: 'Connect' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument());
     await waitFor(() =>
       expect(
         within(screen.getByRole('listitem', { name: 'Jira connection' })).queryByRole('button', { name: 'Reconnect' }),
@@ -319,12 +322,12 @@ describe('project Connections page', () => {
       });
     const { user } = await open('owner', PATH, seed);
     await heading();
-    const connected = screen.getByRole('region', { name: 'Connected' });
+    const connected = screen.getByRole('region', { name: 'Connections list' });
     const rows = await within(connected).findAllByRole('listitem', { name: 'GitHub connection' });
     const row = rows.find((r) => r.textContent?.includes('harbor-labs'));
     if (!row) throw new Error('no seeded reconnect row');
     await user.click(within(row).getByRole('button', { name: 'Reconnect' }));
-    const dialog = await screen.findByRole('dialog', { name: /Connect GitHub/ });
+    const dialog = await reconnectPane();
     expect(within(dialog).getByLabelText('App ID')).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
   });
@@ -432,6 +435,228 @@ describe('project Connections page', () => {
   });
 });
 
+const seedNeedsReconnect = () =>
+  mockDb.state.connections.push({
+    ...connectionShowcase.jiraNeedsReconnect,
+    orgId: ids.org.acme,
+    projectId: P,
+  });
+
+describe('the pane follows ?add= and ?reconnect=', () => {
+  it('?add=new opens the plugin choices', async () => {
+    await open('owner', `${PATH}?add=new`);
+    await heading();
+    const pane = await addPane();
+    expect(within(pane).getByRole('radio', { name: /Jira/ })).toBeInTheDocument();
+    expect(within(pane).getByRole('radio', { name: /GitHub/ })).toBeInTheDocument();
+  });
+
+  it("?add=<known id> opens that plugin's step with empty fields", async () => {
+    await open('owner', `${PATH}?add=jira`);
+    await heading();
+    const pane = await addPane();
+    expect(within(pane).getByLabelText('Jira site')).toHaveValue('');
+    expect(within(pane).queryByRole('radio', { name: /GitHub/ })).not.toBeInTheDocument();
+  });
+
+  it('?add=<unknown id> shows the plain list and makes no connect request', async () => {
+    await open('owner', `${PATH}?add=no-such-plugin`);
+    await screen.findByRole('listitem', { name: 'GitHub connection' });
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+    expect(seen.filter((p) => p.startsWith('POST'))).toEqual([]);
+  });
+
+  it("?reconnect=<id> opens Reconnect on the saved method's fields", async () => {
+    await open('owner', `${PATH}?reconnect=${connectionShowcase.jiraNeedsReconnect.id}`, seedNeedsReconnect);
+    await heading();
+    const pane = await reconnectPane();
+    expect(within(pane).getByLabelText('Jira site')).toBeInTheDocument();
+    expect(within(pane).queryByRole('radio')).not.toBeInTheDocument();
+    expect(within(pane).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+  });
+
+  it('?reconnect=<unknown id> shows no pane', async () => {
+    await open('owner', `${PATH}?reconnect=00000000-0000-4000-8000-00000000dead`);
+    await screen.findByRole('listitem', { name: 'GitHub connection' });
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+  });
+
+  it('?reconnect=<id> of a connection whose plugin is not installed shows no pane', async () => {
+    server.use(http.get('*/api/providers', () => HttpResponse.json([])));
+    await open('owner', `${PATH}?reconnect=${connectionShowcase.jiraNeedsReconnect.id}`, seedNeedsReconnect);
+    await heading();
+    await screen.findByRole('listitem', { name: 'Jira connection' });
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+  });
+
+  it.each([['?add=new'], ['?add=jira'], [`?reconnect=${connectionShowcase.jiraNeedsReconnect.id}`]])(
+    'a viewer without connection:create with %s sees the list and no pane',
+    async (query) => {
+      await open('owner', `${PATH}${query}`, () => {
+        seedNeedsReconnect();
+        asReader();
+      });
+      await screen.findByRole('listitem', { name: 'GitHub connection' });
+      expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+    },
+  );
+
+  it('Close removes add and reconnect and keeps connected and connectError', async () => {
+    const { user, router } = await open('owner', `${PATH}?add=jira&connectError=github&requestId=req_1`);
+    await heading();
+    const pane = await addPane();
+    await user.click(within(pane).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument());
+    const search = searchOf(router);
+    expect(search.has('add')).toBe(false);
+    expect(search.has('reconnect')).toBe(false);
+    expect(search.get('connectError')).toBe('github');
+    expect(search.get('requestId')).toBe('req_1');
+  });
+
+  it('?connected= shows the banner with the pane closed', async () => {
+    await open('owner', `${PATH}?connected=github`);
+    await heading();
+    expect(await screen.findByRole('status')).toHaveTextContent('Connected GitHub.');
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+  });
+
+  it('?connectError= shows the banner with the pane closed', async () => {
+    await open('owner', `${PATH}?connectError=github`);
+    await heading();
+    expect(await screen.findByRole('alert')).toHaveTextContent('GitHub was not connected');
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+  });
+
+  it('a form connect success closes the pane and clears add from the address', async () => {
+    const { user, router } = await open('owner');
+    await heading();
+    const pane = await addPlugin(user, 'Jira');
+    expect(searchOf(router).get('add')).toBe('jira');
+    await user.type(within(pane).getByLabelText('Jira site'), 'https://harbor-labs.atlassian.net');
+    await user.type(within(pane).getByLabelText('Account email'), 'kim.hale@harborlabs.dev');
+    await user.type(within(pane).getByLabelText('API token'), 's3cret');
+    await user.click(within(pane).getByRole('button', { name: 'Connect' }));
+    expect(await screen.findByText('Connected Jira.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument());
+    expect(searchOf(router).has('add')).toBe(false);
+  });
+
+  it('Add while Reconnect is open switches to Add on the plugin choices', async () => {
+    const { user, router } = await open(
+      'owner',
+      `${PATH}?reconnect=${connectionShowcase.jiraNeedsReconnect.id}`,
+      seedNeedsReconnect,
+    );
+    await heading();
+    await reconnectPane();
+    await user.click(screen.getByRole('button', { name: 'Add connection' }));
+    const pane = await addPane();
+    expect(within(pane).getByRole('radio', { name: /Jira/ })).toBeInTheDocument();
+    const search = searchOf(router);
+    expect(search.get('add')).toBe('new');
+    expect(search.has('reconnect')).toBe(false);
+  });
+
+  it('Reconnect on another connection of the same plugin starts with empty fields', async () => {
+    const SECOND_JIRA = 'c0000000-0000-4000-8000-0000000000a2';
+    const seedTwo = () => {
+      seedNeedsReconnect();
+      mockDb.state.connections.push({
+        ...connectionShowcase.jiraNeedsReconnect,
+        id: SECOND_JIRA,
+        accountName: 'second-jira-account',
+        orgId: ids.org.acme,
+        projectId: P,
+      });
+    };
+    const { user, router } = await open(
+      'owner',
+      `${PATH}?reconnect=${connectionShowcase.jiraNeedsReconnect.id}`,
+      seedTwo,
+    );
+    await heading();
+    const first = await reconnectPane();
+    await user.type(within(first).getByLabelText('Jira site'), 'https://typed-for-the-first.atlassian.net');
+    const rows = await screen.findAllByRole('listitem', { name: 'Jira connection' });
+    expect(rows).toHaveLength(2);
+    // Pick the row by its connection (its own account name), not by its place in the list.
+    const second = rows.find((row) => within(row).queryByText('second-jira-account') !== null);
+    if (second === undefined) throw new Error('the second Jira connection row is missing');
+    await user.click(within(second).getByRole('button', { name: 'Reconnect' }));
+    await waitFor(() => expect(searchOf(router).get('reconnect')).toBe(SECOND_JIRA));
+    const pane = await reconnectPane();
+    expect(within(pane).getByLabelText('Jira site')).toHaveValue('');
+  });
+
+  it('closing the pane puts focus back on the Add connection button', async () => {
+    const { user } = await open('owner');
+    await heading();
+    const add = await screen.findByRole('button', { name: 'Add connection' });
+    await user.click(add);
+    await addPane();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument());
+    expect(add).toHaveFocus();
+  });
+
+  it("closing a Reconnect pane puts focus back on that row's Reconnect button", async () => {
+    const { user } = await open('owner', PATH, seedNeedsReconnect);
+    await heading();
+    const row = await screen.findByRole('listitem', { name: 'Jira connection' });
+    const reconnect = within(row).getByRole('button', { name: 'Reconnect' });
+    await user.click(reconnect);
+    await reconnectPane();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument());
+    expect(reconnect).toHaveFocus();
+  });
+
+  it('Back on a plugin step returns to the plugin choices', async () => {
+    const { user, router } = await open('owner');
+    await heading();
+    const pane = await addPlugin(user, 'Jira');
+    await user.click(within(pane).getByRole('button', { name: 'Back' }));
+    const choices = await addPane();
+    expect(within(choices).getByRole('radio', { name: /Jira/ })).toBeInTheDocument();
+    expect(searchOf(router).get('add')).toBe('new');
+  });
+
+  it('the browser Back from the plugin choices closes the pane', async () => {
+    const { user, router } = await open('owner');
+    await heading();
+    await openChoices(user);
+    await act(async () => router.history.back());
+    await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument());
+  });
+
+  it('the browser Back from a plugin step closes the pane', async () => {
+    const { user, router } = await open('owner');
+    await heading();
+    await addPlugin(user, 'Jira');
+    await act(async () => router.history.back());
+    await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument());
+  });
+
+  it('a failed connect keeps the pane open on the plugin step', async () => {
+    server.use(
+      http.post('*/api/projects/:projectId/connections', () =>
+        HttpResponse.json({ title: 'Internal server error', status: 500 }, { status: 500 }),
+      ),
+    );
+    const { user, router } = await open('owner');
+    await heading();
+    const pane = await addPlugin(user, 'Jira');
+    await user.type(within(pane).getByLabelText('Jira site'), 'https://harbor-labs.atlassian.net');
+    await user.type(within(pane).getByLabelText('Account email'), 'kim.hale@harborlabs.dev');
+    await user.type(within(pane).getByLabelText('API token'), 's3cret');
+    await user.click(within(pane).getByRole('button', { name: 'Connect' }));
+    expect(await within(pane).findByText('Could not connect to Jira')).toBeInTheDocument();
+    expect(within(pane).getByLabelText('API token')).toHaveValue('');
+    expect(searchOf(router).get('add')).toBe('jira');
+  });
+});
+
 /** The managed-webhook mock on the project: the provider fixture joins the catalog and `s` picks what it answers. */
 const managedSeed =
   (s: ManagedWebhookScenario = {}) =>
@@ -515,7 +740,7 @@ describe('managed webhook on the Connections page', () => {
     await heading();
     await user.click(await screen.findByRole('button', { name: 'Actions for Trello connection' }));
     await user.click(await screen.findByRole('button', { name: 'Reconnect' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Connect Trello' });
+    const dialog = await reconnectPane();
     expect(within(dialog).getByText(/New credentials remove the webhook and set the board to Polling/)).toBeVisible();
   });
 
@@ -524,7 +749,7 @@ describe('managed webhook on the Connections page', () => {
     await heading();
     await user.click(await screen.findByRole('button', { name: 'Actions for Trello connection' }));
     await user.click(await screen.findByRole('button', { name: 'Reconnect' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Connect Trello' });
+    const dialog = await reconnectPane();
     expect(within(dialog).queryByText(/New credentials remove the webhook/)).toBeNull();
   });
 

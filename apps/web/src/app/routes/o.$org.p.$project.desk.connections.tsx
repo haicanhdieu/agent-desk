@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { toastFromError } from '@/app/boundaries';
 import { useNow } from '@/app/useNow';
-import { ConnectDialog, type ConnectStart } from '@/components/ConnectDialog';
+import { type ConnectPaneProps, type ConnectStart } from '@/components/ConnectPane';
 import { DisconnectDialog } from '@/components/DisconnectDialog';
 import { WebhookConfigDialog } from '@/components/WebhookConfigDialog';
 import { Banner, Button, Icon, useToast } from '@/ds';
@@ -32,12 +32,15 @@ import { ProjectConnections, type ProjectConnectionsProps } from '@/screens/Proj
 
 /**
  * What the provider's redirect leaves in the address: `connected` or `connectError`, each a provider id, and the
- * support reference of a refused one.
+ * support reference of a refused one. The open pane lives here too: `add` is `new` (the plugin choices) or a plugin's
+ * id, `reconnect` is a connection's id, so a reload or a shared address opens the same step.
  */
 const ConnectionsSearch = z.object({
   connected: ProviderId.optional().catch(undefined),
   connectError: ProviderId.optional().catch(undefined),
   requestId: z.string().max(200).optional().catch(undefined),
+  add: z.string().max(200).optional().catch(undefined),
+  reconnect: z.string().max(200).optional().catch(undefined),
 });
 
 export const Route = createFileRoute('/o/$org/p/$project/desk/connections')({
@@ -51,9 +54,11 @@ export const Route = createFileRoute('/o/$org/p/$project/desk/connections')({
 
 const requestIdOf = (e: unknown) => (e instanceof ApiError ? (e.requestId ?? null) : null);
 
-interface DialogTarget {
-  provider: ProviderDto;
-  /** Set when the dialog reconnects this connection instead of making a new one. */
+interface PaneTarget {
+  mode: 'add' | 'reconnect';
+  /** The chosen plugin; null is the plugin choices (Add only). */
+  provider: ProviderDto | null;
+  /** Set when the pane reconnects this connection instead of making a new one. */
   connection?: ProjectConnectionItemDto;
 }
 
@@ -77,7 +82,9 @@ function ConnectionsRoute() {
   const startConnect = useStartConnect(org, projectId);
   const updateCredential = useUpdateCredential(org, projectId);
   const disconnect = useDisconnect(org, projectId);
-  const [dialog, setDialog] = useState<DialogTarget | null>(null);
+  const navigate = Route.useNavigate();
+  // Where focus goes back to when the pane closes: the Add button or the row's Reconnect button.
+  const opener = useRef<HTMLElement | null>(null);
   const [leaving, setLeaving] = useState<ProjectConnectionItemDto | null>(null);
   // Configure webhook: the connection whose dialog is open. Its values are read only while it is.
   const [configuring, setConfiguring] = useState<ProjectConnectionItemDto | null>(null);
@@ -145,15 +152,42 @@ function ConnectionsRoute() {
   if (failed !== undefined) state = 'error';
   else state = ready ? 'ready' : 'loading';
 
-  const close = () => {
-    setDialog(null);
+  // Which pane the address asks for. Only a viewer who may connect gets one, and only for a plugin or connection that
+  // exists here (a reconnect needs its plugin installed); anything else shows the plain list.
+  let paneTarget: PaneTarget | null = null;
+  if (canManage && providers.data !== undefined && connections.data !== undefined) {
+    if (search.add === 'new') paneTarget = { mode: 'add', provider: null };
+    else if (search.add !== undefined) {
+      const provider = providers.data.find((p) => p.id === search.add);
+      if (provider) paneTarget = { mode: 'add', provider };
+    } else if (search.reconnect !== undefined) {
+      const connection = connections.data.find((c) => c.id === search.reconnect);
+      const provider = providers.data.find((p) => p.id === connection?.provider);
+      if (connection && provider) paneTarget = { mode: 'reconnect', provider, connection };
+    }
+  }
+
+  // Another step is another form: what the last one failed with does not carry over.
+  const paneKey =
+    paneTarget && `${paneTarget.mode}-${paneTarget.provider?.id ?? 'choices'}-${paneTarget.connection?.id ?? ''}`;
+  const [seenPane, setSeenPane] = useState(paneKey);
+  if (paneKey !== seenPane) {
+    setSeenPane(paneKey);
     setFieldErrors({});
     setFormError(null);
+  }
+
+  const remember = () => {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   };
-  const open = (next: DialogTarget) => {
+  // Opening pushes history (the browser Back closes the pane); moving between steps replaces it.
+  const goTo = (to: { add?: string; reconnect?: string }, replace: boolean) =>
+    void navigate({ search: (prev) => ({ ...prev, add: to.add, reconnect: to.reconnect }), replace });
+  const close = () => {
     setFieldErrors({});
     setFormError(null);
-    setDialog(next);
+    goTo({}, true);
+    opener.current?.focus();
   };
   const failure = (e: unknown) => {
     const fields = fieldErrorsFromProblem(e);
@@ -169,8 +203,8 @@ function ConnectionsRoute() {
     connectForm.isPending || updateCredential.isPending || startConnect.isPending || startConnect.isSuccess;
 
   const submit = (method: string, fields: Record<string, string>) => {
-    if (dialog === null || saving) return;
-    const { provider, connection } = dialog;
+    if (paneTarget === null || paneTarget.provider === null || saving) return;
+    const { provider, connection } = paneTarget;
     const body = { method, fields };
     const errors = connectFieldErrors(provider, body);
     setFormError(null);
@@ -187,8 +221,8 @@ function ConnectionsRoute() {
   };
 
   const redirect = ({ method, setup }: ConnectStart) => {
-    if (dialog === null || saving) return;
-    const { provider, connection } = dialog;
+    if (paneTarget === null || paneTarget.provider === null || saving) return;
+    const { provider, connection } = paneTarget;
     setFormError(null);
     setFieldErrors({});
     startConnect.mutate(
@@ -282,13 +316,36 @@ function ConnectionsRoute() {
   const managedSetup = configuringProvider?.webhookSetup?.managed;
 
   // A reconnect opens on the saved method's fields; with none saved (or one the plugin dropped) on the first method.
-  const savedMethod = dialog?.connection?.method?.id;
+  const savedMethod = paneTarget?.connection?.method?.id;
   const initialMethod =
-    dialog?.connection === undefined
+    paneTarget?.connection === undefined || paneTarget.provider === null
       ? undefined
-      : dialog.provider.connect.some((m) => m.id === savedMethod)
+      : paneTarget.provider.connect.some((m) => m.id === savedMethod)
         ? savedMethod
-        : dialog.provider.connect[0]?.id;
+        : paneTarget.provider.connect[0]?.id;
+
+  const pane: ConnectPaneProps | undefined =
+    paneTarget === null
+      ? undefined
+      : {
+          mode: paneTarget.mode,
+          providers: providers.data ?? [],
+          provider: paneTarget.provider,
+          onPick: (id) => goTo({ add: id }, true),
+          ...(paneTarget.mode === 'add' && { onBack: () => goTo({ add: 'new' }, true) }),
+          ...(paneTarget.connection && { connectionId: paneTarget.connection.id }),
+          saving,
+          fieldErrors,
+          formError,
+          onSubmit: submit,
+          onStart: redirect,
+          onClose: close,
+          ...(formError !== null && { error: formError.kind }),
+          ...(initialMethod !== undefined && { initialMethod }),
+          // New credentials remove a managed webhook: say so while this connection has one (BR-36).
+          ...(paneTarget.connection?.webhook.configured === true &&
+            paneTarget.provider?.webhookSetup?.managed !== undefined && { webhookConfigured: true }),
+        };
 
   const base = `/o/${encodeURIComponent(org)}/p/${encodeURIComponent(projectId)}`;
   const connectionsHref = `${base}/desk/connections`;
@@ -316,14 +373,13 @@ function ConnectionsRoute() {
           if (providers.isError) void providers.refetch();
           if (connections.isError) void connections.refetch();
         }}
-        onConnect={(id) => {
-          const provider = providers.data?.find((p) => p.id === id);
-          if (provider) open({ provider });
+        onAdd={() => {
+          remember();
+          goTo({ add: 'new' }, false);
         }}
         onReconnect={(id) => {
-          const connection = connections.data?.find((c) => c.id === id);
-          const provider = providers.data?.find((p) => p.id === connection?.provider);
-          if (connection && provider) open({ provider, connection });
+          remember();
+          goTo({ reconnect: id }, false);
         }}
         onConfigureWebhook={(id) => {
           const connection = connections.data?.find((c) => c.id === id);
@@ -341,25 +397,8 @@ function ConnectionsRoute() {
         }}
         providerUsersHref={(id) => `${connectionsHref}/${encodeURIComponent(id)}/people`}
         navigate={(href) => router.history.push(href)}
-        connecting={startConnect.isPending || startConnect.isSuccess ? dialog?.provider.id : undefined}
+        pane={pane}
       >
-        {dialog !== null && (
-          <ConnectDialog
-            provider={dialog.provider}
-            open
-            saving={saving}
-            fieldErrors={fieldErrors}
-            formError={formError}
-            {...(formError !== null && { error: formError.kind })}
-            onSubmit={submit}
-            onStart={redirect}
-            onClose={close}
-            {...(initialMethod !== undefined && { initialMethod })}
-            // New credentials remove a managed webhook: say so while this connection has one (BR-36).
-            {...(dialog.connection?.webhook.configured === true &&
-              dialog.provider.webhookSetup?.managed !== undefined && { webhookConfigured: true })}
-          />
-        )}
         {configuring !== null && (
           <WebhookConfigDialog
             open

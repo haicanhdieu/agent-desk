@@ -4,10 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProjectConnectionItemDto } from '@agentdesk/contracts';
 import { connectionShowcase, projectConnectionItems } from '@/mocks/dto/connections';
 import { providerFixtures } from '@/mocks/dto/providers';
-import { ProjectConnections } from '@/screens/ProjectConnections';
 import { CapabilityChips } from './CapabilityChips';
 import { ConnectionRow } from './ConnectionRow';
-import { ProviderCard } from './ProviderCard';
 
 const provider = (id: string) => {
   const found = providerFixtures.find((p) => p.id === id);
@@ -64,6 +62,21 @@ describe('ConnectionRow', () => {
         .getAllByRole('listitem')
         .map((li) => li.textContent),
     ).toEqual(['Repository', 'Board']);
+  });
+
+  it('shows the logo when the provider has one', () => {
+    const { container } = render(
+      <ConnectionRow connection={githubWorking} provider={github} canManage onReconnect={vi.fn()} />,
+    );
+    expect(container.querySelector('.tile svg path')).not.toBeNull();
+  });
+
+  it('shows initials when it has none', () => {
+    const { container } = render(
+      <ConnectionRow connection={githubWorking} provider={{ ...github, logo: null }} canManage onReconnect={vi.fn()} />,
+    );
+    expect(container.querySelector('.tile svg')).toBeNull();
+    expect(screen.getByText('GH')).toBeInTheDocument();
   });
 
   it('names the stacked lines for the phone card', () => {
@@ -306,102 +319,5 @@ describe('CapabilityChips', () => {
         .getAllByRole('listitem')
         .map((li) => li.textContent),
     ).toEqual(['Board']);
-  });
-});
-
-describe('ProviderCard', () => {
-  it('shows the provider, its capabilities and a Connect button that asks to connect it', async () => {
-    const onConnect = vi.fn();
-    render(<ProviderCard provider={github} canConnect connecting={false} onConnect={onConnect} />);
-    expect(screen.getByText('GitHub')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
-    expect(onConnect).toHaveBeenCalledWith(github);
-  });
-
-  it('is busy while connecting and has no Connect button for a person who cannot connect', () => {
-    const { rerender } = render(<ProviderCard provider={github} canConnect connecting onConnect={vi.fn()} />);
-    const busy = screen.getByRole('button', { name: 'Connecting…' });
-    expect(busy).toBeDisabled();
-    expect(busy).toHaveAttribute('aria-busy', 'true');
-    rerender(<ProviderCard provider={github} canConnect={false} connecting={false} onConnect={vi.fn()} />);
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByText('GitHub')).toBeInTheDocument();
-  });
-});
-
-describe('ProjectConnections', () => {
-  const { githubBoth, githubNeedsReconnect } = projectConnectionItems;
-  const base = {
-    providers: providerFixtures.slice(0, 4),
-    connections: [githubBoth, githubNeedsReconnect],
-    canManage: true,
-    canMapUsers: true,
-    onConnect: vi.fn(),
-    onReconnect: vi.fn(),
-    onDisconnect: vi.fn(),
-    providerUsersHref: (id: string) => `/people/${id}`,
-    onRetry: vi.fn(),
-  };
-
-  it('lists the connections, then the available plugins', () => {
-    render(<ProjectConnections {...base} state="ready" />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Connections' })).toBeInTheDocument();
-    const connected = screen.getByRole('region', { name: 'Connected' });
-    expect(within(connected).getAllByRole('listitem', { name: /connection$/ })).toHaveLength(2);
-    const available = screen.getByRole('region', { name: 'Available plugins' });
-    expect(within(available).getAllByRole('button', { name: 'Connect' })).toHaveLength(4);
-  });
-
-  it('says so when nothing is connected yet', () => {
-    render(<ProjectConnections {...base} connections={[]} state="ready" />);
-    expect(screen.getByRole('heading', { level: 3, name: 'No plugins connected yet' })).toBeInTheDocument();
-  });
-
-  it('has no Connect or Reconnect button for a person who cannot manage', () => {
-    render(<ProjectConnections {...base} canManage={false} state="ready" />);
-    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();
-    expect(screen.getByText('Needs reconnect')).toBeInTheDocument();
-  });
-
-  it('shows a loading state, and an error with its request id and Retry', async () => {
-    const { rerender } = render(<ProjectConnections {...base} state="loading" />);
-    expect(screen.getByRole('status', { name: 'Loading' })).toHaveAttribute('aria-busy', 'true');
-    rerender(<ProjectConnections {...base} state="error" requestId="req_01JD7Q3M8V2K" />);
-    expect(screen.getByRole('alert')).toHaveTextContent('Request ID: req_01JD7Q3M8V2K');
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(base.onRetry).toHaveBeenCalledOnce();
-  });
-
-  it('marks the provider that is connecting and passes the provider id to onConnect', async () => {
-    const onConnect = vi.fn();
-    const { rerender } = render(<ProjectConnections {...base} onConnect={onConnect} state="ready" />);
-    const available = screen.getByRole('region', { name: 'Available plugins' });
-    await userEvent.click(within(available).getAllByRole('button', { name: 'Connect' })[2] as HTMLElement);
-    expect(onConnect).toHaveBeenCalledWith(base.providers[2]?.id);
-    rerender(<ProjectConnections {...base} connecting="github" state="ready" />);
-    expect(screen.getByRole('button', { name: 'Connecting…' })).toBeDisabled();
-  });
-
-  it('opens the row menu of the connection it is told to', async () => {
-    render(
-      <ProjectConnections {...base} connections={[githubBoth]} openMenuConnectionId={githubBoth.id} state="ready" />,
-    );
-    expect(await screen.findByRole('button', { name: 'Provider users' })).toBeInTheDocument();
-  });
-
-  it('follows the Provider users address through the navigate it is given', async () => {
-    const navigate = vi.fn();
-    render(
-      <ProjectConnections
-        {...base}
-        connections={[githubBoth]}
-        openMenuConnectionId={githubBoth.id}
-        navigate={navigate}
-        state="ready"
-      />,
-    );
-    await userEvent.click(await screen.findByRole('button', { name: 'Provider users' }));
-    expect(navigate).toHaveBeenCalledWith(base.providerUsersHref(githubBoth.id));
   });
 });

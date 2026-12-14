@@ -10,11 +10,13 @@ import {
   answerRequest,
   seedLists,
   setProjectConnectionsScenario,
+  setUninstalledProvider,
 } from './mock';
 
 /*
- * The project's Connections page, mocked (BR-1, BR-2, BR-8, BR-9, BR-12, BR-16, BR-20, BR-21, BR-32, BR-36, BR-45,
- * BR-48, BR-49). The mock API holds the state of one page load: a full page load starts the scenario again, so a case
+ * The project's Connections page, mocked: the list and the Add and Reconnect pane (the "List and pane BR-n" groups:
+ * BR-1 to BR-5, BR-11 to BR-13, BR-16 to BR-20, BR-22 of the connector page redesign), then the older groups (BR-1, BR-2,
+ * BR-8, BR-9, BR-12, BR-16, BR-20, BR-21, BR-32, BR-36, BR-45, BR-48, BR-49), which reach their forms through the pane. The mock API holds the state of one page load: a full page load starts the scenario again, so a case
  * that follows a change on another page goes there through the side menu. The scenarios are in
  * src/mocks/msw/connections.ts: `repository-only` (GitHub on the repository), `github-and-jira` (GitHub repository,
  * Jira board), `same-connection` (GitHub on both), `plugin-without-repositories` (GitHub, used by neither),
@@ -39,10 +41,62 @@ const pemFile = (name = 'harbor-labs-desk.private-key.pem') => ({
   buffer: Buffer.from(PEM),
 });
 
-const connectedRegion = (page: Page): Locator => page.getByRole('region', { name: 'Connected' });
-const availableRegion = (page: Page): Locator => page.getByRole('region', { name: 'Available plugins' });
+/** The list of connections beside the pane. */
+const listRegion = (page: Page): Locator => page.getByRole('region', { name: 'Connections list' });
 const rowOf = (page: Page, name = 'GitHub'): Locator =>
-  connectedRegion(page).getByRole('listitem', { name: `${name} connection` });
+  listRegion(page).getByRole('listitem', { name: `${name} connection` });
+/** The row under the title: the description on the left and Add connection on the right. */
+const descriptionRow = (page: Page): Locator =>
+  page.locator('header').filter({ hasText: 'Plugins this project is connected to.' });
+/** Add connection on the description row (an empty list repeats the button in its empty state). */
+const addButton = (page: Page): Locator => descriptionRow(page).getByRole('button', { name: 'Add connection' });
+/** The pane beside the list: "Add connection" (with the plugin's name once picked) or "Reconnect <plugin>". */
+const paneOf = (page: Page, name: string | RegExp = /^(Add connection|Reconnect)/): Locator =>
+  page.getByRole('complementary', { name });
+/** The mark drawn from a plugin's logo path data (a plugin with no logo draws its initials instead). */
+const logoIn = (where: Locator): Locator => where.locator('path[fill-rule="evenodd"]');
+/** The plugin choices of the Add pane. */
+const choiceOf = (page: Page, name: string): Locator =>
+  paneOf(page, 'Add connection').getByRole('radio', { name, exact: true });
+/** The access of a person who can read this project's connections and nothing else (no `connection:create`). */
+const asReader = (page: Page) =>
+  answerJson(page, [
+    {
+      path: '/api/me/access$',
+      body: {
+        userId: 'user-alice',
+        platformAdmin: false,
+        assignments: [
+          {
+            roleKey: 'connection-reader',
+            scope: { type: 'project', projectId: INVOICER_API },
+            permissions: [{ permission: 'connection:read', condition: 'any' }],
+          },
+        ],
+      },
+    },
+  ]);
+/** The plugins the deployment answers with: these of the mock catalog, by id. */
+const installed = (page: Page, ids: string[]) =>
+  answerJson(page, [{ path: '/api/providers$', body: providerFixtures.filter((p) => ids.includes(p.id)) }]);
+/** A GET that answers 500 until the page sets `window.__recovered` (a failure that then clears, for Retry). */
+async function failUntilRecovered(page: Page, path: string): Promise<void> {
+  await page.addInitScript((source) => {
+    const original = window.fetch.bind(window);
+    const pattern = new RegExp(source);
+    const state = window as unknown as { __recovered?: boolean };
+    window.fetch = async (input, init) => {
+      const req = input instanceof Request ? input : undefined;
+      const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
+      const url = new URL(req ? req.url : String(input), window.location.href);
+      if (method !== 'GET' || !pattern.test(url.pathname) || state.__recovered === true) return original(input, init);
+      return new Response(JSON.stringify({ type: 'about:blank', title: 'Internal server error', status: 500 }), {
+        status: 500,
+        headers: { 'content-type': 'application/problem+json' },
+      });
+    };
+  }, path);
+}
 /** One section of the Repository and board page: its heading and what follows it (the side menu has its own "Repository" region). */
 const section = (page: Page, name: 'Repository' | 'Board'): Locator =>
   page
@@ -53,10 +107,18 @@ const section = (page: Page, name: 'Repository' | 'Board'): Locator =>
 /** The project has finished runs only, so nothing is in progress (BR-20): a disconnect or a switch is not refused. */
 const NO_RUNS_IN_PROGRESS = { runs: { total: 3 } };
 
-async function openConnections(page: Page): Promise<void> {
+async function openConnections(page: Page, search = ''): Promise<void> {
   await seedLists(page, NO_RUNS_IN_PROGRESS);
-  await page.goto(CONNECTIONS);
+  await page.goto(`${CONNECTIONS}${search}`);
   await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
+}
+
+/** Add connection on the description row, to the plugin choices. */
+async function openAddPane(page: Page): Promise<Locator> {
+  await addButton(page).click();
+  const pane = paneOf(page, 'Add connection');
+  await expect(pane).toBeVisible();
+  return pane;
 }
 
 /** The side menu of the project, so a case moves between pages without a reload (a reload starts the scenario again). */
@@ -73,14 +135,12 @@ async function openDisconnect(page: Page, row: Locator, name = 'GitHub'): Promis
   return dialog;
 }
 
-/** Connect on the GitHub card, the GitHub App method, to the step with its fields. */
+/** Add connection, the GitHub choice and its GitHub App method, to the step with its fields. */
 async function openAppFields(page: Page): Promise<Locator> {
   await openConnections(page);
-  const card = availableRegion(page)
-    .getByRole('listitem')
-    .filter({ has: page.getByText('GitHub', { exact: true }) });
-  await card.getByRole('button', { name: 'Connect' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Connect GitHub' });
+  await openAddPane(page);
+  await choiceOf(page, 'GitHub').click();
+  const dialog = paneOf(page, /^Add connection.*GitHub/);
   await expect(dialog).toBeVisible();
   await dialog.getByRole('radio', { name: /GitHub App/ }).check();
   await dialog.getByRole('button', { name: 'Continue' }).click();
@@ -96,12 +156,652 @@ async function fillApp(dialog: Locator, values: { appId?: string; slug?: string;
 
 /** Nothing leaves the page for the provider: the request is answered and the browser stays where it is. */
 async function expectNoNavigation(page: Page): Promise<void> {
-  await expect(page).toHaveURL(new RegExp(`${CONNECTIONS}$`));
+  await expect(page).toHaveURL(new RegExp(`${CONNECTIONS}(\\?.*)?$`));
 }
 
 const RUNS_IN_PROGRESS = (runs: number) => ({
   status: 409,
   body: { type: 'runs-in-progress', title: 'Runs in progress', status: 409, runsInProgress: runs },
+});
+
+const ANY_ROW = /connection$/;
+
+test.describe('List and pane BR-1: rows with logos, no plugins grid', () => {
+  test('TC-1.1: two rows, each with logo, plugin name, account and health, and no Available plugins grid', async ({
+    page,
+  }) => {
+    await asReader(page);
+    await setProjectConnectionsScenario(page, 'github-and-jira');
+    await openConnections(page);
+
+    await expect(page.getByRole('listitem', { name: ANY_ROW })).toHaveCount(2);
+    for (const [name, item] of [
+      ['GitHub', projectConnectionItems.githubRepositoryOnly],
+      ['Jira', projectConnectionItems.jiraBoardOnly],
+    ] as const) {
+      const row = rowOf(page, name);
+      await expect(logoIn(row)).toHaveCount(1);
+      await expect(row.getByText(name, { exact: true })).toBeVisible();
+      await expect(row).toContainText(item.accountName);
+      await expect(row).toContainText('Working');
+    }
+    await expect(page.getByRole('heading', { name: 'Available plugins' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(0);
+  });
+
+  test('TC-1.2: exactly one row with logo, name, account and health, and no Available plugins grid', async ({
+    page,
+  }) => {
+    await asReader(page);
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+
+    await expect(page.getByRole('listitem', { name: ANY_ROW })).toHaveCount(1);
+    const row = rowOf(page);
+    await expect(logoIn(row)).toHaveCount(1);
+    await expect(row).toContainText(projectConnectionItems.githubRepositoryOnly.accountName);
+    await expect(row).toContainText('Working');
+    await expect(page.getByRole('heading', { name: 'Available plugins' })).toHaveCount(0);
+  });
+});
+
+test.describe('List and pane BR-2: empty state and Add on the description row', () => {
+  test('TC-2.1: an admin sees the empty state and Add connection on the description row', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'no-plugin');
+    await openConnections(page);
+
+    await expect(page.getByText('No plugins connected yet')).toBeVisible();
+    await expect(page.getByText("Add a connection. Then pick this project's repository and board.")).toBeVisible();
+    await expect(addButton(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(1);
+  });
+
+  test('TC-2.2: a read-only member sees the empty state and no Add connection button', async ({ page }) => {
+    await asReader(page);
+    await setProjectConnectionsScenario(page, 'no-plugin');
+    await openConnections(page);
+
+    await expect(page.getByText('No plugins connected yet')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+  });
+
+  test('TC-2.3: with a connection the button is on the same description row, above the list', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+
+    await expect(addButton(page)).toBeVisible();
+    await expect(rowOf(page)).toBeVisible();
+    const button = await addButton(page).boundingBox();
+    const row = await rowOf(page).boundingBox();
+    expect(button).not.toBeNull();
+    expect(row).not.toBeNull();
+    expect((button?.y ?? 0) + (button?.height ?? 0)).toBeLessThanOrEqual(row?.y ?? 0);
+  });
+});
+
+test.describe('List and pane BR-3: no Add and no row actions without connection:create', () => {
+  test('TC-3.1: a read-only member sees the row with its logo, no Add connection, no Reconnect and no row menu', async ({
+    page,
+  }) => {
+    await asReader(page);
+    await setProjectConnectionsScenario(page, 'repository-needs-reconnect');
+    await openConnections(page);
+
+    const row = rowOf(page);
+    await expect(row).toContainText('Needs reconnect');
+    await expect(logoIn(row)).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: 'Reconnect' })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: 'Actions for GitHub connection' })).toHaveCount(0);
+  });
+
+  test('TC-3.2: an admin sees Add connection and the row actions', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'same-connection');
+    await openConnections(page);
+
+    await expect(addButton(page)).toBeVisible();
+    await rowOf(page).getByRole('button', { name: 'Actions for GitHub connection' }).click();
+    for (const item of ['Reconnect', 'Disconnect', 'Configure webhook']) {
+      await expect(page.getByRole('button', { name: item, exact: true })).toBeVisible();
+    }
+  });
+});
+
+test.describe('List and pane BR-4: the pane beside the list', () => {
+  test('TC-4.1: on a desktop the pane opens beside the list, with Close, the list still visible', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+    const pane = await openAddPane(page);
+
+    await expect(pane.getByRole('button', { name: 'Close' })).toBeVisible();
+    await expect(rowOf(page)).toBeVisible();
+  });
+
+  test('TC-4.2: at 1024px wide the pane opens beside the list, the list still visible', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+    const pane = await openAddPane(page);
+
+    await expect(pane).toBeVisible();
+    await expect(rowOf(page)).toBeVisible();
+  });
+
+  test('TC-4.3: at 1023px wide the pane replaces the list', async ({ page }) => {
+    await page.setViewportSize({ width: 1023, height: 800 });
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+    const pane = await openAddPane(page);
+
+    await expect(pane).toBeVisible();
+    await expect(rowOf(page)).toBeHidden();
+  });
+
+  test('TC-4.4: at 390px wide the pane is full width, replaces the list and shows Close', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+    const pane = await openAddPane(page);
+
+    await expect(pane.getByRole('button', { name: 'Close' })).toBeVisible();
+    await expect(rowOf(page)).toBeHidden();
+    const box = await pane.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(370);
+  });
+});
+
+test.describe('List and pane BR-5: the plugin choices', () => {
+  test('TC-5.1: one choice per installed plugin with its logo or initials, its name and what it is used for', async ({
+    page,
+  }) => {
+    await installed(page, ['github', 'jira', 'fake']);
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+    const pane = await openAddPane(page);
+
+    await expect(pane.getByRole('group', { name: 'Connection' })).toBeVisible();
+    await expect(pane.getByText('Pick what to connect to this project.')).toBeVisible();
+    await expect(pane.getByRole('radio')).toHaveCount(3);
+    // GitHub and Jira draw their logos; the plugin with none draws its initials.
+    await expect(logoIn(pane)).toHaveCount(2);
+    await expect(pane.getByText('FA', { exact: true })).toBeVisible();
+    const types = (name: string) => pane.getByRole('list', { name: `Capabilities of ${name}` });
+    await expect(types('GitHub')).toContainText(/Repository.*Board/s);
+    await expect(types('Jira')).toContainText('Board');
+    await expect(types('Jira')).not.toContainText('Repository');
+    await expect(types('Fake')).toContainText(/Repository.*Board/s);
+  });
+
+  test('TC-5.2: with one plugin installed exactly one choice is shown', async ({ page }) => {
+    await installed(page, ['github']);
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+    const pane = await openAddPane(page);
+
+    await expect(pane.getByRole('radio')).toHaveCount(1);
+  });
+});
+
+test.describe('List and pane BR-11: Close and Escape', () => {
+  async function typeInJiraSiteUrl(page: Page): Promise<void> {
+    await openConnections(page);
+    await openAddPane(page);
+    await choiceOf(page, 'Jira').click();
+    await paneOf(page, /^Add connection.*Jira/)
+      .getByLabel('Jira site')
+      .fill('https://acme.atlassian.net');
+  }
+
+  test('TC-11.1: Close closes the pane, saves nothing, and focus returns to Add connection', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await typeInJiraSiteUrl(page);
+    await paneOf(page).getByRole('button', { name: 'Close' }).click();
+
+    await expect(paneOf(page)).toHaveCount(0);
+    await expect(page.getByRole('listitem', { name: ANY_ROW })).toHaveCount(1);
+    await expect(rowOf(page, 'Jira')).toHaveCount(0);
+    await expect(addButton(page)).toBeFocused();
+  });
+
+  test('TC-11.2: Escape closes the pane and the list is unchanged', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await typeInJiraSiteUrl(page);
+    await page.keyboard.press('Escape');
+
+    await expect(paneOf(page)).toHaveCount(0);
+    await expect(page.getByRole('listitem', { name: ANY_ROW })).toHaveCount(1);
+    await expect(rowOf(page, 'Jira')).toHaveCount(0);
+  });
+
+  test('TC-11.3: Close on the plugin choices closes the pane and the address no longer carries add', async ({
+    page,
+  }) => {
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+    const pane = await openAddPane(page);
+    await expect(page).toHaveURL(/[?&]add=new/);
+    await pane.getByRole('button', { name: 'Close' }).click();
+
+    await expect(paneOf(page)).toHaveCount(0);
+    await expect(page).not.toHaveURL(/[?&]add=/);
+  });
+
+  test("TC-11.4: Close on Reconnect closes the pane, focus returns to that row's Reconnect and its health stays", async ({
+    page,
+  }) => {
+    await setProjectConnectionsScenario(page, 'repository-needs-reconnect');
+    await openConnections(page);
+    const reconnect = rowOf(page).getByRole('button', { name: 'Reconnect', exact: true });
+    await reconnect.click();
+    await paneOf(page, /^Reconnect/)
+      .getByRole('button', { name: 'Close' })
+      .click();
+
+    await expect(paneOf(page)).toHaveCount(0);
+    await expect(reconnect).toBeFocused();
+    await expect(rowOf(page)).toContainText('Needs reconnect');
+  });
+});
+
+test.describe('List and pane BR-12: reload keeps the step', () => {
+  test('TC-12.1: the pane opened on the plugin choices is open on them again after a reload', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+    await openAddPane(page);
+    await page.reload();
+
+    await expect(paneOf(page, 'Add connection').getByRole('group', { name: 'Connection' })).toBeVisible();
+  });
+
+  test('TC-12.2: after a reload the pane is open on the picked plugin with empty fields', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+    await openAddPane(page);
+    await choiceOf(page, 'Jira').click();
+    const pane = paneOf(page, /^Add connection.*Jira/);
+    await pane.getByLabel('Jira site').fill('https://acme.atlassian.net');
+    await page.reload();
+
+    await expect(pane).toBeVisible();
+    await expect(pane.getByLabel('Jira site')).toHaveValue('');
+  });
+
+  test("TC-12.3: opening the address with a known plugin's id opens the pane on that plugin", async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page, '?add=jira');
+
+    const pane = paneOf(page, /^Add connection.*Jira/);
+    await expect(pane).toBeVisible();
+    await expect(pane.getByLabel('Jira site')).toBeVisible();
+  });
+
+  test('TC-12.4: an id of no installed plugin shows the plain list, and no connect request is made', async ({
+    page,
+  }) => {
+    const sent: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && /\/connection/.test(new URL(r.url()).pathname)) sent.push(r.url());
+    });
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page, '?add=no-such-plugin');
+
+    await expect(rowOf(page)).toBeVisible();
+    await expect(paneOf(page)).toHaveCount(0);
+    expect(sent).toEqual([]);
+  });
+
+  test('TC-12.5: the browser Back closes the pane opened from the list', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+    await openAddPane(page);
+    await page.goBack();
+
+    await expect(paneOf(page)).toHaveCount(0);
+    await expect(rowOf(page)).toBeVisible();
+  });
+
+  test("TC-12.6: the browser Back from a plugin's fields closes the pane", async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+    await openAddPane(page);
+    await choiceOf(page, 'Jira').click();
+    await expect(paneOf(page, /^Add connection.*Jira/)).toBeVisible();
+    await page.goBack();
+
+    await expect(paneOf(page)).toHaveCount(0);
+    await expect(rowOf(page)).toBeVisible();
+  });
+});
+
+test.describe('List and pane BR-13: Reconnect opens at the fields', () => {
+  test('TC-13.1: Reconnect on a row opens the pane headed with the plugin on its fields, with Cancel', async ({
+    page,
+  }) => {
+    await setProjectConnectionsScenario(page, 'repository-needs-reconnect');
+    await openConnections(page);
+    await rowOf(page).getByRole('button', { name: 'Reconnect', exact: true }).click();
+
+    const pane = paneOf(page, /^Reconnect.*GitHub/);
+    await expect(pane).toBeVisible();
+    await expect(logoIn(pane)).toHaveCount(1);
+    await expect(pane.getByLabel('App ID')).toBeVisible();
+    await expect(pane.getByRole('group', { name: 'Connection' })).toHaveCount(0);
+    await expect(pane).not.toContainText('How should Agent Desk connect?');
+    await expect(pane.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    await expect(pane.getByRole('button', { name: 'Back' })).toHaveCount(0);
+  });
+
+  test('TC-13.2: Reconnect from the row menu opens the same pane', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'same-connection');
+    await openConnections(page);
+    await rowOf(page).getByRole('button', { name: 'Actions for GitHub connection' }).click();
+    await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
+
+    const pane = paneOf(page, /^Reconnect.*GitHub/);
+    await expect(pane).toBeVisible();
+    await expect(pane.getByLabel('App ID')).toBeVisible();
+    await expect(pane.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  });
+
+  test('TC-13.3: Add connection while Reconnect is open switches to Add on the plugin choices with empty fields', async ({
+    page,
+  }) => {
+    await setProjectConnectionsScenario(page, 'repository-needs-reconnect');
+    await openConnections(page);
+    await rowOf(page).getByRole('button', { name: 'Reconnect', exact: true }).click();
+    await paneOf(page, /^Reconnect.*GitHub/)
+      .getByLabel('App ID')
+      .fill('12345');
+    await addButton(page).click();
+
+    const pane = paneOf(page, 'Add connection');
+    await expect(pane.getByRole('group', { name: 'Connection' })).toBeVisible();
+    await expect(page.getByLabel('App ID')).toHaveCount(0);
+    await choiceOf(page, 'GitHub').click();
+    await paneOf(page, /^Add connection.*GitHub/)
+      .getByRole('radio', { name: /GitHub App/ })
+      .check();
+    await paneOf(page, /^Add connection.*GitHub/)
+      .getByRole('button', { name: 'Continue' })
+      .click();
+    await expect(page.getByLabel('App ID')).toHaveValue('');
+  });
+
+  test('TC-13.4: a connection whose plugin is no longer installed offers no Reconnect', async ({ page }) => {
+    await setUninstalledProvider(page);
+    await openConnections(page);
+
+    const row = rowOf(page, 'Trello');
+    await expect(row).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(0);
+    await row.getByRole('button', { name: 'Actions for Trello connection' }).click();
+    await expect(page.getByRole('button', { name: 'Disconnect', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(0);
+  });
+
+  test('TC-13.5: a reconnect address of no connection shows the plain list', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page, '?reconnect=c0000000-0000-4000-8000-000000009999');
+
+    await expect(rowOf(page)).toBeVisible();
+    await expect(paneOf(page)).toHaveCount(0);
+  });
+});
+
+test.describe('List and pane BR-16: load error and loading', () => {
+  test('TC-16.1: while the connections load, skeleton rows show and there is no Add connection', async ({ page }) => {
+    await answerRequest(page, { method: 'GET', path: LIST, times: 1, hold: true });
+    await page.goto(CONNECTIONS);
+
+    await expect(page.getByRole('status', { name: 'Loading connections' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+  });
+
+  test('TC-16.2: when the connections fail, the load error with Retry shows and no Add connection', async ({
+    page,
+  }) => {
+    await answerRequest(page, { method: 'GET', path: LIST, times: 50 });
+    await openConnections(page);
+
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+  });
+
+  test('TC-16.3: when the plugins fail, the load error with Retry shows and no Add connection', async ({ page }) => {
+    await answerRequest(page, { method: 'GET', path: '/api/providers$', times: 50 });
+    await openConnections(page);
+
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+  });
+
+  test('TC-16.4: Retry after the mock recovers shows the list and the Add connection button', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await failUntilRecovered(page, LIST);
+    await openConnections(page);
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+
+    await page.evaluate(() => {
+      (window as unknown as { __recovered: boolean }).__recovered = true;
+    });
+    await page.getByRole('button', { name: 'Retry' }).click();
+
+    await expect(addButton(page)).toBeVisible();
+    await expect(rowOf(page)).toBeVisible();
+  });
+});
+
+test.describe('List and pane BR-17: no plugins installed', () => {
+  test('TC-17.1: with no plugin installed the pane says no plugins are available to connect', async ({ page }) => {
+    await installed(page, []);
+    await setProjectConnectionsScenario(page, 'no-plugin');
+    await openConnections(page);
+    const pane = await openAddPane(page);
+
+    await expect(pane.getByText('No plugins are available to connect.')).toBeVisible();
+    await expect(pane.getByRole('radio')).toHaveCount(0);
+  });
+
+  test('TC-17.2: with one plugin installed the no-plugins message is not shown, the choice is', async ({ page }) => {
+    await installed(page, ['github']);
+    await setProjectConnectionsScenario(page, 'no-plugin');
+    await openConnections(page);
+    const pane = await openAddPane(page);
+
+    await expect(pane.getByText('No plugins are available to connect.')).toHaveCount(0);
+    await expect(pane.getByRole('radio', { name: 'GitHub', exact: true })).toBeVisible();
+  });
+});
+
+test.describe('List and pane BR-18: initials fallback', () => {
+  test('TC-18.1: the row of a plugin with no logo shows its initials', async ({ page }) => {
+    await answerJson(page, [
+      {
+        path: LIST,
+        body: [
+          {
+            ...projectConnectionItems.githubRepositoryOnly,
+            provider: 'fake',
+            accountName: 'fake-account',
+            displayValues: [],
+          },
+        ],
+      },
+    ]);
+    await openConnections(page);
+
+    const row = rowOf(page, 'Fake');
+    await expect(row.getByText('FA', { exact: true })).toBeVisible();
+    await expect(logoIn(row)).toHaveCount(0);
+  });
+
+  test('TC-18.2: the choice of a plugin with no logo shows its initials, and one with a logo draws it', async ({
+    page,
+  }) => {
+    await installed(page, ['github', 'fake']);
+    await setProjectConnectionsScenario(page, 'no-plugin');
+    await openConnections(page);
+    await openAddPane(page);
+
+    const fake = choiceOf(page, 'Fake').locator('xpath=ancestor::label');
+    await expect(fake.getByText('FA', { exact: true })).toBeVisible();
+    await expect(logoIn(fake)).toHaveCount(0);
+    await expect(logoIn(choiceOf(page, 'GitHub').locator('xpath=ancestor::label'))).toHaveCount(1);
+  });
+
+  test('TC-18.3: the row of a plugin no longer installed shows initials, the row otherwise intact', async ({
+    page,
+  }) => {
+    await setUninstalledProvider(page);
+    await openConnections(page);
+
+    const row = rowOf(page, 'Trello');
+    await expect(row.getByText('TR', { exact: true })).toBeVisible();
+    await expect(logoIn(row)).toHaveCount(0);
+    await expect(row).toContainText('Unavailable');
+    await expect(row.getByText('Trello', { exact: true })).toBeVisible();
+  });
+});
+
+test.describe('List and pane BR-19: a viewer with an add or reconnect address', () => {
+  test('TC-19.1: ?add=new shows the list, no pane and no Add connection', async ({ page }) => {
+    await asReader(page);
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page, '?add=new');
+
+    await expect(rowOf(page)).toBeVisible();
+    await expect(paneOf(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+  });
+
+  test("TC-19.2: ?add=<a known plugin's id> shows the list and no pane", async ({ page }) => {
+    await asReader(page);
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page, '?add=github');
+
+    await expect(rowOf(page)).toBeVisible();
+    await expect(paneOf(page)).toHaveCount(0);
+  });
+
+  test("TC-19.3: ?reconnect=<a connection's id> shows the list and no pane", async ({ page }) => {
+    await asReader(page);
+    await setProjectConnectionsScenario(page, 'repository-needs-reconnect');
+    await openConnections(page, `?reconnect=${projectConnectionItems.githubNeedsReconnect.id}`);
+
+    await expect(rowOf(page)).toBeVisible();
+    await expect(paneOf(page)).toHaveCount(0);
+  });
+});
+
+test.describe('List and pane BR-20: other row actions unchanged', () => {
+  test('TC-20.1: Disconnect opens its confirmation and confirming removes the row', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'github-and-jira');
+    await openConnections(page);
+    const dialog = await openDisconnect(page, rowOf(page));
+    await dialog.getByRole('button', { name: 'Disconnect', exact: true }).click();
+
+    await expect(rowOf(page)).toHaveCount(0);
+    await expect(rowOf(page, 'Jira')).toBeVisible();
+  });
+
+  test('TC-20.2: Configure webhook opens its dialog', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'same-connection');
+    await openConnections(page);
+    const dialog = await openWebhookDialog(page, rowOf(page));
+
+    await expect(dialog.getByLabel('Webhook secret')).toBeVisible();
+  });
+
+  test('TC-20.3: Provider users opens its page', async ({ page }) => {
+    await answerJson(page, [
+      {
+        path: '/api/me/access$',
+        body: {
+          userId: 'user-alice',
+          platformAdmin: false,
+          assignments: [
+            {
+              roleKey: 'mapping-reader',
+              scope: { type: 'project', projectId: INVOICER_API },
+              permissions: [
+                { permission: 'connection:read', condition: 'any' },
+                { permission: 'connection-user-mapping:read', condition: 'any' },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+    await rowOf(page).getByRole('button', { name: 'Actions for GitHub connection' }).click();
+    await page.getByRole('button', { name: 'Provider users', exact: true }).click();
+
+    await expect(page).toHaveURL(/\/desk\/connections\/[^/]+\/people$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Provider users' })).toBeVisible();
+  });
+});
+
+test.describe('List and pane BR-22: Add on the description row', () => {
+  test('TC-22.1: the header holds the title only; the description is left and Add connection right on one row', async ({
+    page,
+  }) => {
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+
+    const header = page.getByRole('heading', { name: 'Connections', level: 1 }).locator('xpath=ancestor::header[1]');
+    await expect(header).not.toContainText('Add connection');
+    await expect(header).not.toContainText('Plugins this project is connected to.');
+    const text = descriptionRow(page).getByText(/^Plugins this project is connected to\./);
+    await expect(text).toContainText(
+      'Plugins this project is connected to. Pick the repository and board from them on Repository and board.',
+    );
+    const left = await text.boundingBox();
+    const right = await addButton(page).boundingBox();
+    expect(left).not.toBeNull();
+    expect(right).not.toBeNull();
+    expect(left?.x ?? 0).toBeLessThan(right?.x ?? 0);
+    expect(Math.abs((left?.y ?? 0) - (right?.y ?? 0))).toBeLessThan(40);
+  });
+
+  test('TC-22.2: while the connections load there is no Add connection', async ({ page }) => {
+    await answerRequest(page, { method: 'GET', path: LIST, times: 1, hold: true });
+    await page.goto(CONNECTIONS);
+
+    await expect(page.getByRole('status', { name: 'Loading connections' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+  });
+
+  test('TC-22.3: on the load error there is no Add connection', async ({ page }) => {
+    await answerRequest(page, { method: 'GET', path: LIST, times: 50 });
+    await openConnections(page);
+
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+  });
+
+  test('TC-22.4: a read-only member sees the description row and no Add connection', async ({ page }) => {
+    await asReader(page);
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+
+    await expect(descriptionRow(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+  });
+
+  test('TC-22.5: at 390px wide the first sentence and Add connection show and the second sentence is hidden', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await setProjectConnectionsScenario(page, 'repository-only');
+    await openConnections(page);
+
+    await expect(descriptionRow(page).getByText('Plugins this project is connected to.')).toBeVisible();
+    await expect(addButton(page)).toBeVisible();
+    await expect(page.getByText('Pick the repository and board from them on Repository and board.')).toBeHidden();
+  });
 });
 
 test.describe('BR-1: the GitHub App method leads to the install page', () => {
@@ -142,11 +842,9 @@ test.describe('BR-1: the GitHub App method leads to the install page', () => {
       route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>The provider</h1>' }),
     );
     await openConnections(page);
-    const card = availableRegion(page)
-      .getByRole('listitem')
-      .filter({ has: page.getByText('Fake', { exact: true }) });
-    await card.getByRole('button', { name: 'Connect' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Connect Fake' });
+    await openAddPane(page);
+    await choiceOf(page, 'Fake').click();
+    const dialog = paneOf(page, /^Add connection.*Fake/);
     await dialog.getByRole('button', { name: 'Continue' }).click();
 
     await expect(page).toHaveURL(/^https:\/\/fake\.invalid\/install/);
@@ -166,7 +864,7 @@ test.describe('BR-2: the setup fields are checked on Continue', () => {
     await expect(dialog.getByText('Choose the private key file (.pem) for this App.')).toBeVisible();
     await expect(dialog.getByLabel('Private key')).toHaveAttribute('aria-invalid', 'true');
     await expectNoNavigation(page);
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(page.getByText('No plugins connected yet')).toBeVisible();
   });
 
@@ -246,7 +944,7 @@ test.describe('BR-2: the setup fields are checked on Continue', () => {
     await expect(dialog.getByText('harbor-labs-desk.private-key.pem')).toHaveCount(0);
     await expect(dialog.getByLabel('App ID')).toHaveValue('1234567');
     await expect(dialog.getByLabel('App slug')).toHaveValue('someone-elses-app');
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(page.getByText('No plugins connected yet')).toBeVisible();
   });
 });
@@ -363,7 +1061,7 @@ test.describe('BR-12: no deployment App means needs reconnect', () => {
   }) => {
     await setProjectConnectionsScenario(page, 'platform-app-needs-reconnect');
     await openConnections(page);
-    const rows = connectedRegion(page).getByRole('listitem', { name: 'GitHub connection' });
+    const rows = listRegion(page).getByRole('listitem', { name: 'GitHub connection' });
     await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: 'Needs reconnect' })).toHaveCount(1);
     await expect(rows.filter({ hasText: 'Personal access token' })).toContainText('Working');
@@ -376,11 +1074,11 @@ test.describe('BR-12: no deployment App means needs reconnect', () => {
   test('TC-12.2: Reconnect on the platform-App row opens the dialog on the empty App fields', async ({ page }) => {
     await setProjectConnectionsScenario(page, 'platform-app-needs-reconnect');
     await openConnections(page);
-    const row = connectedRegion(page)
+    const row = listRegion(page)
       .getByRole('listitem', { name: 'GitHub connection' })
       .filter({ hasText: 'Needs reconnect' });
     await row.getByRole('button', { name: 'Reconnect', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Connect GitHub' });
+    const dialog = paneOf(page, /^Reconnect.*GitHub/);
     await expect(dialog.getByLabel('App ID')).toHaveValue('');
     await expect(dialog.getByLabel('App slug')).toHaveValue('');
     await expect(dialog.getByRole('button', { name: 'Continue to GitHub' })).toBeVisible();
@@ -392,20 +1090,20 @@ test.describe('BR-16: a connection shows on this project only', () => {
   test('TC-16.1: a form connect adds a working row with its account', async ({ page }) => {
     await setProjectConnectionsScenario(page, 'no-plugin');
     await openConnections(page);
-    const card = availableRegion(page)
-      .getByRole('listitem')
-      .filter({ has: page.getByText('Jira', { exact: true }) });
-    await card.getByRole('button', { name: 'Connect' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Connect Jira' });
-    await dialog.getByLabel('Site URL').fill('https://acme.atlassian.net');
-    await dialog.getByLabel('Email').fill('kim@acme.dev');
+    await openAddPane(page);
+    await choiceOf(page, 'Jira').click();
+    const dialog = paneOf(page, /^Add connection.*Jira/);
+    await dialog.getByLabel('Jira site').fill('https://acme.atlassian.net');
+    await dialog.getByLabel('Account email').fill('kim@acme.dev');
     await dialog.getByLabel('API token').fill('token-value');
     await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
 
     await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('Connected Jira.')).toBeVisible();
     const row = rowOf(page, 'Jira');
     await expect(row).toContainText('acme.atlassian.net');
     await expect(row).toContainText('Working');
+    await expect(logoIn(row)).toHaveCount(1);
   });
 
   test('TC-16.2: a project the admin has no access to shows the not-found view and none of the other connections', async ({
@@ -621,7 +1319,7 @@ test.describe('BR-23: a connection with no key of its own', () => {
     await openConnections(page);
     await rowOf(page, 'Trello').getByRole('button', { name: 'Reconnect', exact: true }).click();
 
-    const dialog = page.getByRole('dialog', { name: 'Connect Trello' });
+    const dialog = paneOf(page, /^Reconnect.*Trello/);
     await expect(dialog).toBeVisible();
     for (const label of ['API key', 'API secret', 'API token']) {
       await expect(dialog.getByLabel(label, { exact: true })).toHaveValue('');
@@ -663,7 +1361,7 @@ test.describe('BR-36: Reconnect warns that new credentials remove the webhook', 
     await openConnections(page);
     await rowOf(page, 'Trello').getByRole('button', { name: 'Actions for Trello connection' }).click();
     await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Connect Trello' });
+    const dialog = paneOf(page, /^Reconnect.*Trello/);
     await expect(dialog).toBeVisible();
     return dialog;
   }
@@ -689,12 +1387,9 @@ test.describe('BR-36: Reconnect warns that new credentials remove the webhook', 
     await setProjectConnectionsScenario(page, 'no-plugin');
     await useManagedWebhook(page, { status: 'active' });
     await openConnections(page);
-    const card = availableRegion(page)
-      .getByRole('listitem')
-      .filter({ has: page.getByText('Trello', { exact: true }) })
-      .last();
-    await card.getByRole('button', { name: 'Connect' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Connect Trello' });
+    await openAddPane(page);
+    await paneOf(page, 'Add connection').getByRole('radio', { name: 'Trello', exact: true }).last().click();
+    const dialog = paneOf(page, /^Add connection.*Trello/);
 
     await expect(dialog.getByLabel('API key', { exact: true })).toBeVisible();
     await expect(dialog.getByText(/New credentials remove the webhook/)).toHaveCount(0);
@@ -798,20 +1493,19 @@ test.describe('BR-49: the Connections page contents', () => {
       ['idle-account', 'Used for: Not used'],
     ];
     for (const [account, label] of used) {
-      const row = connectedRegion(page).getByRole('listitem').filter({ hasText: account });
+      const row = listRegion(page).getByRole('listitem').filter({ hasText: account });
       await expect(row).toContainText(label);
       await expect(row).toContainText('Working');
     }
-    const available = availableRegion(page);
-    await expect(
-      available.getByRole('listitem').filter({ has: page.getByText('GitHub', { exact: true }) }),
-    ).toContainText(/Repository.*Board/s);
-    const fake = available.getByRole('listitem').filter({ has: page.getByText('Fake', { exact: true }) });
-    await expect(fake).toContainText('Repository');
-    await expect(fake).not.toContainText('Board');
-    const jira = available.getByRole('listitem').filter({ has: page.getByText('Jira', { exact: true }) });
-    await expect(jira).toContainText('Board');
-    await expect(jira).not.toContainText('Repository');
+    // The plugin choices of the Add pane show each plugin's types.
+    const pane = await openAddPane(page);
+    const types = (name: string) => pane.getByRole('list', { name: `Capabilities of ${name}` });
+    await expect(types('GitHub')).toContainText(/Repository.*Board/s);
+    await expect(types('Fake')).toContainText('Repository');
+    await expect(types('Fake')).not.toContainText('Board');
+    await expect(types('Jira')).toContainText('Board');
+    await expect(types('Jira')).not.toContainText('Repository');
+    await pane.getByRole('button', { name: 'Close' }).click();
     await expect(
       page.getByText(
         'Plugins this project is connected to. Pick the repository and board from them on Repository and board.',
@@ -824,17 +1518,15 @@ test.describe('BR-49: the Connections page contents', () => {
     await openConnections(page);
 
     await expect(page.getByText('No plugins connected yet')).toBeVisible();
-    await expect(
-      page.getByText("Connect a plugin below. Then pick this project's repository and board."),
-    ).toBeVisible();
+    await expect(page.getByText("Add a connection. Then pick this project's repository and board.")).toBeVisible();
   });
 
   test('TC-49.3: a pending list shows a loading state and a failing list an error with Retry', async ({ page }) => {
     await answerRequest(page, { method: 'GET', path: LIST, times: 1, hold: true });
     await page.goto(CONNECTIONS);
-    await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
+    await expect(page.getByRole('status', { name: 'Loading connections' })).toBeVisible();
     await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
-    await expect(page.getByRole('heading', { name: 'Available plugins' })).toBeVisible();
+    await expect(addButton(page)).toBeVisible();
 
     const failing = await page.context().newPage();
     await answerRequest(failing, { method: 'GET', path: LIST, times: 50 });

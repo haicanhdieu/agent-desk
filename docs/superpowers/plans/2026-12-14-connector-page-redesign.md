@@ -112,19 +112,19 @@ This is a blocker from the spec ("stories first"), not an ordering preference: n
   - `ConnectionList` with `ConnectionListProps`; `ProjectConnections({ pane?: ConnectPaneProps, children?, ...ConnectionListProps })`.
   - `SidePane` `title: ReactNode`.
 
-- [ ] **Step 1: Promote**
+- [x] **Step 1: Promote**
 
 Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote connector-page-redesign` in the worktree. Never copy or retype a next file.
 
-- [ ] **Step 2: Resolve conflicts**
+- [x] **Step 2: Resolve conflicts**
 
 On `CONFLICT=` lines, resolve the markers in those files only, then run `next-stories.mjs promote connector-page-redesign --finish`.
 
-- [ ] **Step 3: Run the stories and tests of the touched files**
+- [x] **Step 3: Run the stories and tests of the touched files**
 
 Run `pnpm --filter @agentdesk/web exec vitest run src/screens/stories.smoke.test.tsx -t "Connections"` and the same for `Components/ConnectPane`, `ConnectionList`, `ConnectorPicker`, `ConnectionRow`. Expected: PASS. The route, `DisconnectDialog`, `SidePicker` and `ConnectDialog.test.tsx` still point at removed files until Tasks 3 to 5; typecheck is not expected clean until then.
 
-- [ ] **Step 4: Commit** `feat(web): promote connector page redesign stories`
+- [x] **Step 4: Commit** `feat(web): promote connector page redesign stories`
 
 ---
 
@@ -148,11 +148,11 @@ Run `pnpm --filter @agentdesk/web exec vitest run src/screens/stories.smoke.test
 - Consumes: `LogoPathSchema` and `drawableLogo` from `@agentdesk/plugin-sdk` (existing, `packages/plugin-sdk/src/manifest.ts`).
 - Produces: each manifest's `logo` is `{ viewBox: '0 0 24 24', paths: [<one path string>] }`.
 
-- [ ] **Step 1: Write the failing test** in each `contract.test.ts`: `it('has a logo that is path data only')` asserts `<x>Manifest.logo` is not null, `drawableLogo(logo)` is truthy, and `ProviderManifestSchema.parse(<x>Manifest)` succeeds (use whatever parse the file already uses).
-- [ ] **Step 2: Run to verify failure** `pnpm --filter @agentdesk/plugin-github exec vitest run test/contract.test.ts -t "has a logo that is path data only"` (same for gitlab, jira, trello; use each package's name). Expected: FAIL, logo null.
-- [ ] **Step 3: Set `logo` in each manifest** to the simple-icons 13.21.0 path for GitHub, GitLab, Jira and Trello (fetch the four SVGs from the jsdelivr URL in Global Constraints; take the single `d` value), with a comment citing the URL and "CC0".
-- [ ] **Step 4: Run the four cases.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat(plugins): add real logo path data to the github, gitlab, jira and trello manifests`
+- [x] **Step 1: Write the failing test** in each `contract.test.ts`: `it('has a logo that is path data only')` asserts `<x>Manifest.logo` is not null, `drawableLogo(logo)` is truthy, and `ProviderManifestSchema.parse(<x>Manifest)` succeeds (use whatever parse the file already uses).
+- [x] **Step 2: Run to verify failure** `pnpm --filter @agentdesk/plugin-github exec vitest run test/contract.test.ts -t "has a logo that is path data only"` (same for gitlab, jira, trello; use each package's name). Expected: FAIL, logo null.
+- [x] **Step 3: Set `logo` in each manifest** to the simple-icons 13.21.0 path for GitHub, GitLab, Jira and Trello (fetch the four SVGs from the jsdelivr URL in Global Constraints; take the single `d` value), with a comment citing the URL and "CC0".
+- [x] **Step 4: Run the four cases.** Expected: PASS.
+- [x] **Step 5: Commit** `feat(plugins): add real logo path data to the github, gitlab, jira and trello manifests`
 
 ---
 
@@ -179,15 +179,15 @@ Run `pnpm --filter @agentdesk/web exec vitest run src/screens/stories.smoke.test
 
 - Consumes: `ConnectionList`, `ConnectorPicker`, `ConnectionRow`, `SidePane` from Task 1.
 
-- [ ] **Step 1: Repoint** the two `import styles from './ConnectDialog.module.css'` lines to `./ConnectPane.module.css`; delete the three `ProviderCard` files (nothing imports them after Task 1).
-- [ ] **Step 2: Update `provider-agnostic.test.ts`**: in `COMPONENTS` replace `'ConnectDialog'` with `'ConnectPane'` and add `'ConnectionList'`, `'ConnectorPicker'`.
-- [ ] **Step 3: Write the tests** (each fails first if the behaviour is wrong; they run against Task 1 code):
+- [x] **Step 1: Repoint** the two `import styles from './ConnectDialog.module.css'` lines to `./ConnectPane.module.css`; delete the three `ProviderCard` files (nothing imports them after Task 1).
+- [x] **Step 2: Update `provider-agnostic.test.ts`**: in `COMPONENTS` replace `'ConnectDialog'` with `'ConnectPane'` and add `'ConnectionList'`, `'ConnectorPicker'`.
+- [x] **Step 3: Write the tests** (each fails first if the behaviour is wrong; they run against Task 1 code):
   - `ConnectionList.test.tsx`: `shows Add connection on the description row when ready and allowed`; `hides Add connection while loading, on a load error and when read only`; `empty state keeps its title and the new body, with Add for an admin only`; `error state shows Retry and calls onRetry`; `rows show the plugin logo, initials when the plugin is gone`.
   - `ConnectorPicker.test.tsx`: `renders one choice per provider with name, mark and capability chips`; `calls onPick on selection with no Continue`; `shows the none-installed message for an empty list`; `legend is "Connection" with the helper line`.
   - `ConnectionRow.test.tsx`: add `shows the logo when the provider has one` and `shows initials when it has none`; drop any `ConnectDialog` reference.
   - `SidePane.test.tsx`: `renders a ReactNode title and labels the aside by it`; `a string title still renders`.
-- [ ] **Step 4: Run** the new and changed cases by name plus `pnpm --filter @agentdesk/web exec vitest run src/provider-agnostic.test.ts -t "provider"`. Expected: PASS.
-- [ ] **Step 5: Commit** `test(web): cover connection list, picker, row and pane title; remove ProviderCard`
+- [x] **Step 4: Run** the new and changed cases by name plus `pnpm --filter @agentdesk/web exec vitest run src/provider-agnostic.test.ts -t "provider"`. Expected: PASS.
+- [x] **Step 5: Commit** `test(web): cover connection list, picker, row and pane title; remove ProviderCard`
 
 ---
 
@@ -204,10 +204,10 @@ Run `pnpm --filter @agentdesk/web exec vitest run src/screens/stories.smoke.test
 
 - Consumes: `ConnectPane`, `ConnectPaneProps`, `ConnectStart` (Task 1).
 
-- [ ] **Step 1: `git mv ConnectDialog.test.tsx ConnectPane.test.tsx`** and port every case: render `ConnectPane` with `provider` set and no `open` prop; keep assertions (field errors, secret cleared on failure, redirect "Connecting...", reconnect note, help text).
-- [ ] **Step 2: Add the new cases** (BR-4, BR-6, BR-10, BR-11, BR-13, BR-17, BR-21): `title is the plain "Add connection" on the plugin step`; `header reads "Add connection · <name>" with a decorative mark on method and fields steps`; `initials when the provider has no logo`; `Reconnect header reads "Reconnect <name>" and shows Cancel, not Back`; `Back calls onBack on Add only`; `saving makes fields read only and Close and Escape call nothing`; `Escape and Close call onClose when idle`; `no providers shows the no plugins message`; `picking a plugin calls onPick at once`.
-- [ ] **Step 3: Run** the ported and new cases by `-t`. Expected: PASS.
-- [ ] **Step 4: Commit** `test(web): port ConnectDialog tests to ConnectPane`
+- [x] **Step 1: `git mv ConnectDialog.test.tsx ConnectPane.test.tsx`** and port every case: render `ConnectPane` with `provider` set and no `open` prop; keep assertions (field errors, secret cleared on failure, redirect "Connecting...", reconnect note, help text).
+- [x] **Step 2: Add the new cases** (BR-4, BR-6, BR-10, BR-11, BR-13, BR-17, BR-21): `title is the plain "Add connection" on the plugin step`; `header reads "Add connection · <name>" with a decorative mark on method and fields steps`; `initials when the provider has no logo`; `Reconnect header reads "Reconnect <name>" and shows Cancel, not Back`; `Back calls onBack on Add only`; `saving makes fields read only and Close and Escape call nothing`; `Escape and Close call onClose when idle`; `no providers shows the no plugins message`; `picking a plugin calls onPick at once`.
+- [x] **Step 3: Run** the ported and new cases by `-t`. Expected: PASS.
+- [x] **Step 4: Commit** `test(web): port ConnectDialog tests to ConnectPane`
 
 ---
 
@@ -225,11 +225,11 @@ Run `pnpm --filter @agentdesk/web exec vitest run src/screens/stories.smoke.test
 - Consumes: `ProjectConnections`, `ConnectPaneProps`, `ConnectStart` (Task 1); existing connect and reconnect mutations in `features/connections/mutations.ts`.
 - Produces: `ConnectionsSearch` gains `add?: string` and `reconnect?: string`, each `z.string().optional().catch(undefined)`.
 
-- [ ] **Step 1: Write the failing route tests**: `?add=new opens the plugin choices`; `?add=<known id> opens that plugin's step with empty fields`; `?add=<unknown id> shows the plain list and makes no connect request`; `?reconnect=<id> opens Reconnect on the saved method's fields`; `?reconnect=<unknown id> or one whose plugin is not installed shows no pane`; `a viewer with ?add=new, ?add=<id> or ?reconnect=<id> sees the list and no pane`; `Close removes add and reconnect and keeps connected and connectError`; `?connected= and ?connectError= show the banner with the pane closed`; `form connect success closes the pane, toasts "Connected <name>." and refetches`; `Add while Reconnect is open switches to Add on the choices`; `a failed connect keeps the pane and clears the secret`.
-- [ ] **Step 2: Run to verify they fail** (`pnpm --filter @agentdesk/web exec vitest run src/features/connections/connections.route.test.tsx -t "?add="` and the other names).
-- [ ] **Step 3: Rewire the route**: replace the local `dialog` state for add and reconnect with the search params; build `pane: ConnectPaneProps` only when the viewer has `connection:create` and the params resolve (known provider id, existing connection with an installed plugin); drop the "Available plugins" props; import `ConnectPane`/`ConnectStart` from `@/components/ConnectPane`. Keep Disconnect and Configure webhook as dialogs.
-- [ ] **Step 4: Run** the route cases again. Expected: PASS. Then `pnpm typecheck`; expected clean now that Tasks 1, 3 and 4 are merged or in the tree (if not yet merged, say which errors remain).
-- [ ] **Step 5: Commit** `feat(web): drive the connections pane from ?add= and ?reconnect=`
+- [x] **Step 1: Write the failing route tests**: `?add=new opens the plugin choices`; `?add=<known id> opens that plugin's step with empty fields`; `?add=<unknown id> shows the plain list and makes no connect request`; `?reconnect=<id> opens Reconnect on the saved method's fields`; `?reconnect=<unknown id> or one whose plugin is not installed shows no pane`; `a viewer with ?add=new, ?add=<id> or ?reconnect=<id> sees the list and no pane`; `Close removes add and reconnect and keeps connected and connectError`; `?connected= and ?connectError= show the banner with the pane closed`; `form connect success closes the pane, toasts "Connected <name>." and refetches`; `Add while Reconnect is open switches to Add on the choices`; `a failed connect keeps the pane and clears the secret`.
+- [x] **Step 2: Run to verify they fail** (`pnpm --filter @agentdesk/web exec vitest run src/features/connections/connections.route.test.tsx -t "?add="` and the other names).
+- [x] **Step 3: Rewire the route**: replace the local `dialog` state for add and reconnect with the search params; build `pane: ConnectPaneProps` only when the viewer has `connection:create` and the params resolve (known provider id, existing connection with an installed plugin); drop the "Available plugins" props; import `ConnectPane`/`ConnectStart` from `@/components/ConnectPane`. Keep Disconnect and Configure webhook as dialogs.
+- [x] **Step 4: Run** the route cases again. Expected: PASS. Then `pnpm typecheck`; expected clean now that Tasks 1, 3 and 4 are merged or in the tree (if not yet merged, say which errors remain).
+- [x] **Step 5: Commit** `feat(web): drive the connections pane from ?add= and ?reconnect=`
 
 Agent call: opening Add pushes history, picking a plugin and Back to the choices use replace, and Close uses replace, so the browser Back from any step closes the pane (TC-12.5, TC-12.6).
 Agent call: focus returns to the opener (Add button or row Reconnect button) through a ref kept in the route.
@@ -247,9 +247,9 @@ Agent call: focus returns to the opener (Add button or row Reconnect button) thr
 
 Covers BR-1, BR-2, BR-3, BR-4, BR-5, BR-11, BR-12, BR-13, BR-16, BR-17, BR-18, BR-19, BR-20, BR-22 (TC-1.x to TC-5.x, TC-11.x to TC-13.x, TC-16.x to TC-20.x, TC-22.x; TC-12.x use reload, direct address and browser Back). `desk-access.spec.ts` lines using the "Available plugins" region are rewritten to the Add pane (see OPEN).
 
-- [ ] **Step 1: Rewrite** the specs named above, one `test` per case id, using the mock role, held-response and failing-route patterns already in the file.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/project-connections.spec.ts -g "TC-"` limited to the cases written (list them by `-g`), then the changed case in `desk-access.spec.ts`. Expected: PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for the connections list and Add pane`
+- [x] **Step 1: Rewrite** the specs named above, one `test` per case id, using the mock role, held-response and failing-route patterns already in the file.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/project-connections.spec.ts -g "TC-"` limited to the cases written (list them by `-g`), then the changed case in `desk-access.spec.ts`. Expected: PASS.
+- [x] **Step 3: Commit** `test(web): e2e for the connections list and Add pane`
 
 ---
 
@@ -263,9 +263,9 @@ Covers BR-1, BR-2, BR-3, BR-4, BR-5, BR-11, BR-12, BR-13, BR-16, BR-17, BR-18, B
 
 Covers BR-6 (TC-6.1, 6.2, 6.4, 6.5), BR-8 (TC-8.1, 8.2), BR-9 (TC-9.1 to 9.3), BR-21 (TC-21.1 to 21.4, 21.6).
 
-- [ ] **Step 1: Rewrite** the spec for the pane, one test per case id.
-- [ ] **Step 2: Run** its cases by `-g`. Expected: PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for connect methods and pane header`
+- [x] **Step 1: Rewrite** the spec for the pane, one test per case id.
+- [x] **Step 2: Run** its cases by `-g`. Expected: PASS.
+- [x] **Step 3: Commit** `test(web): e2e for connect methods and pane header`
 
 ---
 
@@ -280,9 +280,9 @@ Covers BR-6 (TC-6.1, 6.2, 6.4, 6.5), BR-8 (TC-8.1, 8.2), BR-9 (TC-9.1 to 9.3), B
 
 Covers BR-6 (TC-6.3, TC-6.6) and BR-7 (TC-7.1, TC-7.3), asserting the Jira and Trello help and error texts from their connect specs unchanged.
 
-- [ ] **Step 1: Rewrite** both specs for the pane.
-- [ ] **Step 2: Run** their cases by `-g`. Expected: PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for provider help and Jira connect in the pane`
+- [x] **Step 1: Rewrite** both specs for the pane.
+- [x] **Step 2: Run** their cases by `-g`. Expected: PASS.
+- [x] **Step 3: Commit** `test(web): e2e for provider help and Jira connect in the pane`
 
 ---
 
@@ -297,9 +297,9 @@ Covers BR-6 (TC-6.3, TC-6.6) and BR-7 (TC-7.1, TC-7.3), asserting the Jira and T
 
 Covers BR-7 (TC-7.2), BR-10 (TC-10.1 to 10.4), BR-14 (TC-14.1, 14.2), BR-15 (TC-15.1 to 15.3), BR-21 (TC-21.5).
 
-- [ ] **Step 1: Rewrite** both specs for the pane, using a held response for TC-10.x.
-- [ ] **Step 2: Run** their cases by `-g`. Expected: PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for connect failures, saving and reconnect`
+- [x] **Step 1: Rewrite** both specs for the pane, using a held response for TC-10.x.
+- [x] **Step 2: Run** their cases by `-g`. Expected: PASS.
+- [x] **Step 3: Commit** `test(web): e2e for connect failures, saving and reconnect`
 
 ---
 
@@ -314,9 +314,9 @@ Covers BR-7 (TC-7.2), BR-10 (TC-10.1 to 10.4), BR-14 (TC-14.1, 14.2), BR-15 (TC-
 
 Covers TC-7.4 (existing TC-2.3), TC-8.3 (TC-2.2), TC-9.4 (TC-2.1), TC-15.4 (TC-2.4), TC-3.3 (TC-3.x kept) and TC-19.4, TC-19.5 (API 403 and 404 kept, not weakened). `trigger-mode.spec.ts` line using the "Available plugins" region is rewritten to the Add pane. `connection-health.spec.ts` (TC-14.3) and `connections-sync-access.spec.ts` are re-checked for dialog or grid steps (see OPEN).
 
-- [ ] **Step 1: Rewrite** the steps to open the Add pane, pick the fake plugin, save.
-- [ ] **Step 2: Run** the cases by `-g` with the stack up (`devbox run dev`); if the stack cannot start, list them as written but not run.
-- [ ] **Step 3: Commit** `test(web): local e2e for the Add pane`
+- [x] **Step 1: Rewrite** the steps to open the Add pane, pick the fake plugin, save.
+- [x] **Step 2: Run** the cases by `-g` with the stack up (`devbox run dev`); if the stack cannot start, list them as written but not run.
+- [x] **Step 3: Commit** `test(web): local e2e for the Add pane`
 
 ---
 

@@ -6,7 +6,9 @@ import { boardStories, screenStories, stateStories, storyHref, type BoardStory }
 const canvas = JSON.parse(
   readFileSync(resolve(__dirname, '../../../../design/archived-prototype/project/canvas.json'), 'utf8'),
 ) as { order: string[] };
-const order = canvas.order.map((f) => f.replace(/\.dc\.html$/, ''));
+// The connect-with-credentials modal board is retired by the connector page redesign (the pane replaces the modal).
+const retiredBoards = ['ProjectConnectionsConnecting'];
+const order = canvas.order.map((f) => f.replace(/\.dc\.html$/, '')).filter((b) => !retiredBoards.includes(b));
 
 type StoryModule = { default: { title: string; excludeStories?: unknown; includeStories?: unknown } } & Record<
   string,
@@ -21,8 +23,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 682 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(682);
+  it('lists exactly the 681 boards of canvas.json, in order', () => {
+    expect(order).toHaveLength(681);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 
@@ -136,7 +138,6 @@ describe('Connections boards (project connections)', () => {
       'ConnectKeyMismatch',
       'ConnectMethod',
       'ConnectRedirecting',
-      'Connecting',
       'Disconnect',
       'DisconnectBoard',
       'DisconnectNotUsed',
@@ -156,8 +157,8 @@ describe('Connections boards (project connections)', () => {
     ].map((s) => `ProjectConnections${s}`),
   ];
 
-  it('registers the 25 boards of the prototype in canvas.json and the story ids together', () => {
-    expect(boards).toHaveLength(25);
+  it('registers the 24 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(24);
     for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
     for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
   });
@@ -166,6 +167,14 @@ describe('Connections boards (project connections)', () => {
     const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
     for (const board of boards)
       expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/Connections', `);
+  });
+
+  it('no longer registers the retired ProjectConnectionsConnecting board', () => {
+    expect(retiredBoards).toContain('ProjectConnectionsConnecting');
+    expect(order.filter((b) => b === 'ProjectConnectionsConnecting')).toEqual([]);
+    expect(Object.keys(boardStories).filter((b) => b === 'ProjectConnectionsConnecting')).toEqual([]);
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    expect(parity).not.toContain('ProjectConnectionsConnecting:');
   });
 
   it('no longer registers the org Connections boards', () => {

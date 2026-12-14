@@ -1,10 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PROVIDER_UNAVAILABLE_PROBLEM_TYPE, type ProjectConnectionItemDto } from '@agentdesk/contracts';
 import { projectConnectionItems } from '../../src/mocks/dto/connections';
+import { providerFixtures } from '../../src/mocks/dto/providers';
 import { MANAGED_WEBHOOK_SCENARIO_KEY } from '../../src/mocks/msw/connections';
 import {
   INVOICER_API,
   ORG,
+  answerJson,
   answerRequest,
   openSideMenu,
   seedLists,
@@ -24,17 +26,28 @@ test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
 const CONNECTIONS = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
 
-async function openConnect(page: Page, provider: string) {
+async function openAdd(page: Page): Promise<Locator> {
   await page.goto(CONNECTIONS);
   await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
-  const card = page
-    .getByRole('region', { name: 'Available plugins' })
-    .getByRole('listitem')
-    .filter({ has: page.getByText(provider, { exact: true }) });
-  await card.getByRole('button', { name: 'Connect' }).click();
-  const dialog = page.getByRole('dialog', { name: `Connect ${provider}` });
-  await expect(dialog).toBeVisible();
-  return dialog;
+  await page.getByRole('button', { name: 'Add connection' }).first().click();
+  const pane = page.getByRole('complementary');
+  await expect(pane.getByRole('heading', { name: 'Add connection', level: 2, exact: true })).toBeVisible();
+  return pane;
+}
+
+/** Picks a plugin on the plugin choices; the pane moves on at once. `last` takes the last of several with one name. */
+async function pickPlugin(pane: Locator, provider: string, last = false): Promise<void> {
+  const choice = pane.getByRole('radio', { name: provider, exact: true });
+  // Click, not check: the pane moves on at once, so the radio is gone before a check could read it back.
+  await (last ? choice.last() : choice).click();
+}
+
+/** The Add pane of a plugin, on the first step it shows. */
+async function openConnect(page: Page, provider: string): Promise<Locator> {
+  const pane = await openAdd(page);
+  await pickPlugin(pane, provider);
+  await expect(pane.getByRole('heading', { level: 2 })).toContainText(provider);
+  return pane;
 }
 
 async function expectNoOAuth(page: Page): Promise<void> {
@@ -123,13 +136,8 @@ test.describe('BR-1: the Connect dialog asks for no webhook secret', () => {
       await dialog.getByRole('button', { name: 'Continue' }).click();
       await expect(dialog.getByLabel(field, { exact: true })).toBeVisible();
       await expectNoWebhookSecret(dialog);
-      await dialog.getByRole('button', { name: 'Cancel' }).click();
-      await page
-        .getByRole('region', { name: 'Available plugins' })
-        .getByRole('listitem')
-        .filter({ has: page.getByText('GitLab', { exact: true }) })
-        .getByRole('button', { name: 'Connect' })
-        .click();
+      await dialog.getByRole('button', { name: 'Back' }).click();
+      await pickPlugin(dialog, 'GitLab');
     }
   });
 
@@ -156,13 +164,14 @@ test('a legacy GitHub connection (no saved method) is reconnected in place: the 
   await page.goto(CONNECTIONS);
   await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
   const row = page
-    .getByRole('region', { name: 'Connected' })
+    .getByRole('region', { name: 'Connections list' })
     .getByRole('listitem', { name: 'GitHub connection' })
     .first();
   await expect(row.getByText('Webhooks off: this connection cannot receive them')).toBeVisible();
   await row.getByRole('button', { name: 'Actions for GitHub connection' }).click();
   await page.getByRole('button', { name: 'Reconnect' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Connect GitHub' });
+  const dialog = page.getByRole('complementary');
+  await expect(dialog.getByRole('heading', { name: 'Reconnect GitHub', level: 2 })).toBeVisible();
   await dialog.getByLabel('App ID').fill('12345');
   await dialog.getByLabel('App slug').fill('my-app');
   await dialog.getByLabel('Private key').setInputFiles({
@@ -203,17 +212,10 @@ async function openManagedConnect(page: Page): Promise<Locator> {
   await setProjectConnectionsScenario(page, 'no-plugin');
   await withManagedProviders(page);
   await seedLists(page, { runs: { total: 3 } });
-  await page.goto(CONNECTIONS);
-  await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
-  const card = page
-    .getByRole('region', { name: 'Available plugins' })
-    .getByRole('listitem')
-    .filter({ has: page.getByText('Trello', { exact: true }) })
-    .last();
-  await card.getByRole('button', { name: 'Connect' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Connect Trello' });
-  await expect(dialog).toBeVisible();
-  return dialog;
+  const pane = await openAdd(page);
+  await pickPlugin(pane, 'Trello', true);
+  await expect(pane.getByLabel('API secret', { exact: true })).toBeVisible();
+  return pane;
 }
 
 const CONNECT_FIELDS = ['API key', 'API secret', 'API token'] as const;
@@ -283,10 +285,13 @@ test.describe('BR-5: an empty value is a field error and nothing is saved', () =
     const sent = countConnectRequests(page);
     await seedLists(page, { runs: { total: 3 } });
     await page.goto(CONNECTIONS);
-    const row = page.getByRole('region', { name: 'Connected' }).getByRole('listitem', { name: 'Trello connection' });
+    const row = page
+      .getByRole('region', { name: 'Connections list' })
+      .getByRole('listitem', { name: 'Trello connection' });
     await row.getByRole('button', { name: 'Actions for Trello connection' }).click();
     await page.getByRole('button', { name: 'Reconnect' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Connect Trello' });
+    const dialog = page.getByRole('complementary');
+    await expect(dialog.getByRole('heading', { name: 'Reconnect Trello', level: 2 })).toBeVisible();
     await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
 
     for (const label of CONNECT_FIELDS) await expectFieldError(dialog, label);
@@ -324,6 +329,7 @@ type Step =
 function gitlabRow(
   method: 'bot' | 'pat',
   over: {
+    id?: string;
     accountName?: string;
     token?: string;
     scopes?: string;
@@ -334,6 +340,7 @@ function gitlabRow(
   const base = method === 'bot' ? items.gitlabBotWorking : items.gitlabPersonalWorking;
   return {
     ...base,
+    id: over.id ?? base.id,
     accountName: over.accountName ?? base.accountName,
     health: over.health ?? 'working',
     displayValues: [
@@ -402,7 +409,7 @@ async function openConnections(page: Page): Promise<void> {
 }
 
 const gitlabRows = (page: Page): Locator =>
-  page.getByRole('region', { name: 'Connected' }).getByRole('listitem', { name: 'GitLab connection' });
+  page.getByRole('region', { name: 'Connections list' }).getByRole('listitem', { name: 'GitLab connection' });
 
 async function seedScript(page: Page, initial: ProjectConnectionItemDto[], steps: Step[]): Promise<void> {
   await setProjectConnectionsScenario(page, 'no-plugin');
@@ -447,8 +454,8 @@ async function reconnect(page: Page): Promise<Locator> {
   await openConnections(page);
   await gitlabRows(page).getByRole('button', { name: 'Actions for GitLab connection' }).click();
   await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Connect GitLab' });
-  await expect(dialog).toBeVisible();
+  const dialog = page.getByRole('complementary');
+  await expect(dialog.getByRole('heading', { name: 'Reconnect GitLab', level: 2 })).toBeVisible();
   return dialog;
 }
 
@@ -558,7 +565,7 @@ test.describe('GitLab connect', () => {
   }) => {
     const dialog = await connectThrough(page, 'Personal access token', [{ kind: 'field', message: 'wrong kind' }]);
     await expect(dialog.getByText(PAT_MESSAGE)).toBeVisible();
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toBeHidden();
     await expect(gitlabRows(page)).toHaveCount(0);
   });
@@ -690,7 +697,7 @@ test.describe('GitLab reconnect and row', () => {
     await openConnections(page);
     await expect(gitlabRows(page)).toContainText('Needs reconnect');
     await gitlabRows(page).getByRole('button', { name: 'Reconnect', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Connect GitLab' });
+    const dialog = page.getByRole('complementary');
     await submitToken(dialog, 'Bot account', TOKEN);
     await expect(connectedToast(page)).toBeVisible();
     await expect(gitlabRows(page)).toContainText('Working');
@@ -796,7 +803,7 @@ async function openWebhookDialog(
   await seedLists(page, { runs: { total: 3 } });
   await openConnections(page);
   await page
-    .getByRole('region', { name: 'Connected' })
+    .getByRole('region', { name: 'Connections list' })
     .getByRole('listitem', { name: `${name} connection` })
     .getByRole('button', { name: `Actions for ${name} connection` })
     .click();
@@ -846,7 +853,7 @@ test.describe('GitLab permissions', () => {
 
     await gitlabRows(page).getByRole('button', { name: 'Actions for GitLab connection' }).click();
     await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
-    const second = page.getByRole('dialog', { name: 'Connect GitLab' });
+    const second = page.getByRole('complementary');
     await submitToken(second, 'Bot account', OTHER_TOKEN);
     await expect(second).toBeHidden();
     await expect(gitlabRows(page)).toHaveCount(1);
@@ -875,7 +882,7 @@ async function saveSigningToken(dialog: Locator, value: string): Promise<void> {
 /** Reopens Configure webhook on the only connection row. */
 async function reopenWebhook(page: Page): Promise<Locator> {
   await page
-    .getByRole('region', { name: 'Connected' })
+    .getByRole('region', { name: 'Connections list' })
     .getByRole('button', { name: 'Actions for GitLab connection' })
     .click();
   await page.getByRole('button', { name: 'Configure webhook', exact: true }).click();
@@ -1071,5 +1078,204 @@ test.describe('GitLab webhook mode', () => {
     await goToRepoBoard(page);
     await expect(modeOf(page, 'Repository')).toBeDisabled();
     await expect(modeOf(page, 'Board')).toBeDisabled();
+  });
+});
+
+/*
+ * The Add pane (connector page redesign): the method step, the Back control, the success and return paths of a
+ * connect, and the pane header. The plugins are the mock catalog's: GitHub (logo, two methods), GitLab (logo, two
+ * form methods), Jira (logo, one method), Fake (no logo, one redirect method).
+ */
+const header = (pane: Locator): Locator => pane.getByRole('heading', { level: 2 });
+const GITHUB_LOGO = /^M12 \.297c/;
+const GITLAB_LOGO = /^m23\.6004/;
+
+test.describe('BR-6: method step, fields, help text, Back', () => {
+  test('TC-6.1: picking a plugin with two methods moves on at once to the method choice with Continue and Back', async ({
+    page,
+  }) => {
+    await seedScript(page, [], []);
+    const pane = await openAdd(page);
+    await expect(pane.getByRole('button', { name: 'Continue' })).toHaveCount(0);
+    await pickPlugin(pane, 'GitHub');
+    await expect(pane.getByText('How should Agent Desk connect?')).toBeVisible();
+    await expect(pane.getByRole('radio', { name: /^GitHub App/ })).toBeVisible();
+    await expect(pane.getByRole('radio', { name: /^Personal access token/ })).toBeVisible();
+    await expect(pane.getByRole('button', { name: 'Continue' })).toBeVisible();
+    await expect(pane.getByRole('button', { name: 'Back' })).toBeVisible();
+  });
+
+  test("TC-6.2: a chosen method and Continue show that method's fields with the help text it has", async ({ page }) => {
+    await seedScript(page, [], []);
+    const pane = await openConnect(page, 'GitLab');
+    await chooseMethod(pane, 'Bot account');
+    await expect(pane.getByLabel('Access token', { exact: true })).toHaveAccessibleDescription(
+      'Needs the api and write_repository scopes. Give a project or group token the Developer role. Stored encrypted. It is never shown again.',
+    );
+    await pane.getByRole('button', { name: 'Back' }).click();
+    await pickPlugin(pane, 'GitLab');
+    await chooseMethod(pane, 'Personal access token');
+    await expect(pane.getByLabel('Personal access token', { exact: true })).toHaveAccessibleDescription(
+      'Needs the api and write_repository scopes. Stored encrypted. It is never shown again.',
+    );
+  });
+
+  test('TC-6.4: Back on the fields step shows the plugin choices again, titled Add connection', async ({ page }) => {
+    await seedScript(page, [], []);
+    const pane = await openConnect(page, 'Jira');
+    await expect(pane.getByLabel('API token', { exact: true })).toBeVisible();
+    await pane.getByRole('button', { name: 'Back' }).click();
+    await expect(header(pane)).toHaveText('Add connection');
+    await expect(pane.getByText('Pick what to connect to this project.')).toBeVisible();
+    await expect(pane.getByRole('radio', { name: /^Jira/ })).toBeVisible();
+    await expect(pane.getByLabel('API token', { exact: true })).toHaveCount(0);
+  });
+
+  test('TC-6.5: Back on the method step shows the plugin choices again', async ({ page }) => {
+    await seedScript(page, [], []);
+    const pane = await openConnect(page, 'GitHub');
+    await expect(pane.getByText('How should Agent Desk connect?')).toBeVisible();
+    await pane.getByRole('button', { name: 'Back' }).click();
+    await expect(header(pane)).toHaveText('Add connection');
+    await expect(pane.getByText('Pick what to connect to this project.')).toBeVisible();
+    await expect(pane.getByRole('radio', { name: /^GitHub/ })).toBeVisible();
+  });
+});
+
+test.describe('BR-8: a form connect succeeds', () => {
+  test('TC-8.1: saving valid fields closes the pane, toasts Connected GitLab. and lists a row with its logo', async ({
+    page,
+  }) => {
+    await seedScript(page, [], [{ kind: 'ok', row: gitlabRow('bot', { accountName: 'acme/shop' }) }]);
+    const pane = await openConnect(page, 'GitLab');
+    await chooseMethod(pane, 'Bot account');
+    await submitToken(pane, 'Bot account', TOKEN);
+    await expect(pane).toBeHidden();
+    await expect(connectedToast(page)).toBeVisible();
+    await expect(gitlabRows(page)).toHaveCount(1);
+    await expect(gitlabRows(page).locator('svg path').first()).toHaveAttribute('d', GITLAB_LOGO);
+  });
+
+  test('TC-8.2: a second connection to a plugin that is already connected is added next to the first', async ({
+    page,
+  }) => {
+    await seedScript(
+      page,
+      [gitlabRow('bot', { accountName: 'acme/shop' })],
+      [
+        {
+          kind: 'ok',
+          row: gitlabRow('bot', { id: '7c1f4a52-3b9e-4d1a-8f60-2a5d9e0b6c34', accountName: 'acme/other' }),
+        },
+      ],
+    );
+    const pane = await openConnect(page, 'GitLab');
+    await chooseMethod(pane, 'Bot account');
+    await submitToken(pane, 'Bot account', TOKEN);
+    await expect(connectedToast(page)).toBeVisible();
+    await expect(gitlabRows(page)).toHaveCount(2);
+    await expect(gitlabRows(page).nth(0)).toContainText('acme/shop');
+    await expect(gitlabRows(page).nth(1)).toContainText('acme/other');
+  });
+});
+
+test.describe('BR-9: a redirect connect returns to Connections', () => {
+  test('TC-9.1: the return from the provider shows the Connected banner and the list, with no pane', async ({
+    page,
+  }) => {
+    await seedScript(page, [items.githubBoth], []);
+    await page.goto(`${CONNECTIONS}?connected=github`);
+    await expect(page.getByText('Connected GitHub.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem', { name: 'GitHub connection' })).toBeVisible();
+    await expect(page.getByRole('complementary')).toHaveCount(0);
+  });
+
+  test('TC-9.2: a failed return shows the not connected banner and the list, with no pane', async ({ page }) => {
+    await seedScript(page, [items.githubBoth], []);
+    await page.goto(`${CONNECTIONS}?connectError=github`);
+    await expect(page.getByText('GitHub was not connected', { exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem', { name: 'GitHub connection' })).toBeVisible();
+    await expect(page.getByRole('complementary')).toHaveCount(0);
+  });
+
+  test('TC-9.3: Continue on a redirect plugin goes to the provider and lands back with the banner and no pane', async ({
+    page,
+  }) => {
+    await seedLists(page, { runs: { total: 3 } });
+    // The provider answers its install page with a redirect back to Connections, as the real one does.
+    await page.route('https://fake.invalid/**', (route) =>
+      route.fulfill({
+        status: 302,
+        headers: { location: new URL(`${CONNECTIONS}?connected=fake`, page.url()).href },
+      }),
+    );
+    const pane = await openConnect(page, 'Fake');
+    await pane.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByText('Connected Fake.', { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\?connected=fake/);
+    await expect(page.getByRole('complementary')).toHaveCount(0);
+  });
+});
+
+test.describe('BR-21: the pane header names the plugin', () => {
+  test('TC-21.1: the plugin choices are titled Add connection with no logo', async ({ page }) => {
+    await seedScript(page, [], []);
+    const pane = await openAdd(page);
+    await expect(header(pane)).toHaveText('Add connection');
+    await expect(header(pane).locator('svg')).toHaveCount(0);
+  });
+
+  test('TC-21.2: a plugin with a logo shows "Add connection · logo name" on the method step and on the fields', async ({
+    page,
+  }) => {
+    await seedScript(page, [], []);
+    const pane = await openConnect(page, 'GitHub');
+    await expect(pane.getByText('How should Agent Desk connect?')).toBeVisible();
+    // The "·" is drawn but hidden from screen readers (spec, Gate P2 change 2), so the accessible name has no dot.
+    await expect(header(pane)).toHaveAccessibleName('Add connection GitHub');
+    await expect(header(pane)).toContainText('·');
+    await expect(header(pane).locator('svg path').first()).toHaveAttribute('d', GITHUB_LOGO);
+    await expect(header(pane).getByText('GitHub', { exact: true })).toBeVisible();
+
+    await pane.getByRole('radio', { name: /^Personal access token/ }).check();
+    await pane.getByRole('button', { name: 'Continue' }).click();
+    await expect(pane.getByLabel('Personal access token', { exact: true })).toBeVisible();
+    await expect(header(pane)).toHaveAccessibleName('Add connection GitHub');
+    await expect(header(pane)).toContainText('·');
+    await expect(header(pane).locator('svg path').first()).toHaveAttribute('d', GITHUB_LOGO);
+  });
+
+  test('TC-21.3: a plugin with no logo shows its initials and its name', async ({ page }) => {
+    await seedScript(page, [], []);
+    const pane = await openConnect(page, 'Fake');
+    await expect(header(pane).locator('svg')).toHaveCount(0);
+    await expect(header(pane).getByText('FA', { exact: true })).toBeVisible();
+    await expect(header(pane).getByText('Fake', { exact: true })).toBeVisible();
+  });
+
+  test('TC-21.4: Reconnect on a row titles the pane "Reconnect logo name"', async ({ page }) => {
+    await seedScript(page, [gitlabRow('bot', { accountName: 'acme/shop' })], []);
+    const pane = await reconnect(page);
+    await expect(header(pane)).toHaveAccessibleName('Reconnect GitLab');
+    await expect(header(pane).locator('svg path').first()).toHaveAttribute('d', GITLAB_LOGO);
+  });
+
+  test('TC-21.6: a long plugin name wraps within the header and does not overflow the pane', async ({ page }) => {
+    const longName = 'Enterprise Source Control Platform for Regulated Industries Edition';
+    const github = providerFixtures.find((p) => p.id === 'github');
+    if (github === undefined) throw new Error('the github provider fixture is missing');
+    await seedScript(page, [], []);
+    await answerJson(page, [{ path: '/api/providers$', body: [{ ...github, displayName: longName }] }]);
+    const pane = await openConnect(page, longName);
+    const title = header(pane);
+    await expect(title.getByText(longName, { exact: true })).toBeVisible();
+    const paneBox = await pane.boundingBox();
+    const titleBox = await title.boundingBox();
+    if (paneBox === null || titleBox === null) throw new Error('the pane or its header has no box');
+    expect(titleBox.x).toBeGreaterThanOrEqual(paneBox.x);
+    expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(paneBox.x + paneBox.width);
+    // Wrapped onto more than one line: taller than a single-line title.
+    expect(titleBox.height).toBeGreaterThan(36);
+    expect(await pane.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   });
 });

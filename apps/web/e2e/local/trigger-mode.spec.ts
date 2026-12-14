@@ -890,7 +890,9 @@ test.describe('BR-31: hooks are kept when a side switches to Polling or its proj
 test.describe('Manual webhook: connect, save the secret, pick the mode', () => {
   const connectionsUrl = (projectId: string): string => `/o/${w().slug}/p/${projectId}/desk/connections`;
   const fakeRow = (page: Page): Locator =>
-    page.getByRole('region', { name: 'Connected' }).getByRole('listitem', { name: 'Fake connection', exact: true });
+    page
+      .getByRole('region', { name: 'Connections list' })
+      .getByRole('listitem', { name: 'Fake connection', exact: true });
   const SAVED_NOTE = 'A secret is saved. Enter or generate a new one to replace it.';
 
   /** Connects the fake provider on the Connections page, as an admin does, and puts the project's sides on it. */
@@ -900,12 +902,10 @@ test.describe('Manual webhook: connect, save the secret, pick the mode', () => {
     projectIds.push(projectId);
     await page.goto(connectionsUrl(projectId));
     await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
-    const card = page
-      .getByRole('region', { name: 'Available plugins' })
-      .getByRole('listitem')
-      .filter({ has: page.locator('b', { hasText: /^Fake$/ }) });
-    await card.getByRole('button', { name: 'Connect', exact: true }).click();
-    await fillAppInstall(page.getByRole('dialog', { name: 'Connect Fake', exact: true }));
+    await page.getByRole('button', { name: 'Add connection', exact: true }).first().click();
+    // Click, not check: the pane moves on to the next step at once.
+    await page.getByRole('complementary').getByRole('radio', { name: 'Fake', exact: true }).click();
+    await fillAppInstall(page.getByRole('complementary'));
     await finishFakeAuthorize(page, account);
     await expect(fakeRow(page)).toContainText('Working');
     const connection = (await listConnections(page, projectId)).find((c) => c.provider === 'fake');
@@ -917,7 +917,7 @@ test.describe('Manual webhook: connect, save the secret, pick the mode', () => {
     return { projectId, connection };
   }
 
-  /** The App install way of the Fake dialog: choose it when offered, give the setup fields, continue. */
+  /** The App install way of the Fake pane: choose it when offered, give the setup fields, continue. */
   async function fillAppInstall(dialog: Locator): Promise<void> {
     const way = dialog.getByRole('radio', { name: 'App install' });
     if (await way.isVisible()) {
@@ -1010,7 +1010,7 @@ test.describe('Manual webhook: connect, save the secret, pick the mode', () => {
     await page.goto(connectionsUrl(projectId));
     await fakeRow(page).getByRole('button', { name: 'Actions for Fake connection' }).click();
     await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
-    await fillAppInstall(page.getByRole('dialog', { name: 'Connect Fake', exact: true }));
+    await fillAppInstall(page.getByRole('complementary'));
     await finishFakeAuthorize(page, account);
     await expect(fakeRow(page)).toContainText('Working');
 

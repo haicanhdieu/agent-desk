@@ -8,7 +8,7 @@ const { githubRepositoryOnly, jiraBoardOnly } = projectConnectionItems;
 const jiraNeedsReconnect = { ...connectionShowcase.jiraNeedsReconnect, usedBy: { code: false, board: true } };
 
 const meta = {
-  title: 'Next/connector-page-redesign/Components/ConnectionList',
+  title: 'Components/ConnectionList',
   component: ConnectionList,
   parameters: { layout: 'fullscreen' },
   args: {

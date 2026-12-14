@@ -632,7 +632,6 @@ const stories = {
   ProjectConnectionsConnectKeyMismatch: ['Screens/Connections', 'ProjectConnectionsConnectKeyMismatch'],
   ProjectConnectionsConnectMethod: ['Screens/Connections', 'ProjectConnectionsConnectMethod'],
   ProjectConnectionsConnectRedirecting: ['Screens/Connections', 'ProjectConnectionsConnectRedirecting'],
-  ProjectConnectionsConnecting: ['Screens/Connections', 'ProjectConnectionsConnecting'],
   ProjectConnectionsDisconnect: ['Screens/Connections', 'ProjectConnectionsDisconnect'],
   ProjectConnectionsDisconnectBoard: ['Screens/Connections', 'ProjectConnectionsDisconnectBoard'],
   ProjectConnectionsDisconnectNotUsed: ['Screens/Connections', 'ProjectConnectionsDisconnectNotUsed'],

@@ -8,7 +8,7 @@ if (!github) throw new Error('provider fixtures lost GitHub');
 const plugins = [github, ...others];
 
 const meta = {
-  title: 'Next/connector-page-redesign/Components/ConnectorPicker',
+  title: 'Components/ConnectorPicker',
   component: ConnectorPicker,
   args: { providers: plugins, onChange: fn() },
   decorators: [
@@ -32,7 +32,7 @@ export const LongName: Story = {
   args: {
     providers: [
       {
-        ...(github),
+        ...github,
         id: 'long-name',
         displayName: 'Harbor Labs Internal Engineering Tickets And Source Hosting',
       },

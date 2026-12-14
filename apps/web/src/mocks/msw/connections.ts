@@ -47,6 +47,7 @@ export const webhookMock = { notConfigured: false };
 export function resetWebhookMock(): void {
   webhookMock.notConfigured = false;
   resetManagedWebhookMock();
+  storedCredentials.clear();
 }
 
 /** Name the board of a managed webhook the way the mock names a picked board: its path. */
@@ -415,6 +416,7 @@ export function connectWithForm(
     displayValues: [],
   };
   mockDb.state.connections.push(row);
+  storedCredentials.set(row.id, JSON.stringify([method.id, body.fields]));
   return row;
 }
 
@@ -670,6 +672,13 @@ export function startProjectConnection(
   return { url: `https://${provider.id}.invalid/install${slug === '' ? '' : `/${encodeURIComponent(slug)}`}` };
 }
 
+/**
+ * The credential each connection last saved (method and fields), so a reconnect can tell a changed one.
+ * Seeded connections have none stored, so their first reconnect always counts as changed; a repeat with the same
+ * values is the unchanged case.
+ */
+const storedCredentials = new Map<string, string>();
+
 /** `PUT /api/projects/:projectId/connections/:connectionId/credential`: a form connection works again. */
 export function replaceProjectCredential(
   orgId: string,
@@ -683,6 +692,15 @@ export function replaceProjectCredential(
   const method = provider.connect.find((m) => m.id === (body.method ?? row.method?.id));
   if (!method) throw invalid('/method', `${provider.displayName} has no such way to connect.`);
   checkedForm(provider, { method: method.id, fields: body.fields });
+  // As the API: a changed credential removes the managed webhook and returns the board to Polling; the secret is kept.
+  const saved = JSON.stringify([method.id, body.fields]);
+  const changed = storedCredentials.get(connectionId) !== saved;
+  storedCredentials.set(connectionId, saved);
+  if (changed && isManaged(row)) {
+    managedWebhookMock.hooks = [];
+    row.webhook = { ...row.webhook, configured: false, configuredAt: null };
+    if (project.boardConnectionId === row.id) Object.assign(project, { triggerMode: 'polling' });
+  }
   row.health = 'working';
   return row;
 }

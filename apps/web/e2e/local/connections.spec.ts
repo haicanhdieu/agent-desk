@@ -19,7 +19,7 @@ import {
 
 /*
  * Settings > Connections against the stack's fake plugins (`fake`: code and board, three ways to connect; `fake-board`:
- * board only, one form): the Available tools, the connect dialog (BR-1, BR-2, BR-37, BR-38), who may open the page
+ * board only, one form): the Add pane and its plugin choices (BR-1, BR-2, BR-37, BR-38), who may open the page
  * (BR-3, the lower-role cases) and that a saved secret is never shown again (BR-11, TC-11.1; TC-11.2 is in
  * connection-health.spec.ts). See ADR-0105. The tests run in order on one org.
  */
@@ -48,6 +48,8 @@ interface World {
   /** Project P2 of the same org (the project admin has no grant on it) and its connection `Fake account 5`. */
   otherProjectId: string;
   otherConnectionId: string;
+  /** A project of org B, which the org A project admin must not reach. */
+  otherOrgProjectId: string;
 }
 
 let world: World | undefined;
@@ -95,7 +97,11 @@ test.beforeAll(async ({ browser, request }) => {
     const viewer = await join(org.id, 'viewer', 'viewer', { type: 'org' });
     const projectAdmin = await join(org.id, 'padmin', 'admin', { type: 'project', projectIds: [projectId] });
     const otherOrgAdmin = await join(other.id, 'other', 'admin', { type: 'org' });
+    const { projectId: otherOrgProjectId } = await createBareProject(otherOrgAdmin.page, {
+      name: `Connections B project ${tag}`,
+    });
     world = {
+      otherOrgProjectId,
       pa,
       slug,
       admin,
@@ -129,30 +135,39 @@ test.afterAll(async () => {
 
 /** Connections is a project page: the one project of the world holds the connection `Fake account 4`. */
 const connectionsUrl = (): string => `/o/${w().slug}/p/${w().projectId}/desk/connections`;
-const availableTools = (page: Page): Locator => page.getByRole('region', { name: 'Available plugins' });
-const connected = (page: Page): Locator => page.getByRole('region', { name: 'Connected' });
-/** The card of one provider under "Available tools". */
-const card = (page: Page, name: string): Locator =>
-  availableTools(page)
-    .getByRole('listitem')
-    .filter({ has: page.locator('b', { hasText: new RegExp(`^${name}$`) }) });
-/** The rows of one provider under "Connected" (the row is named "<Provider> connection"). */
+const connected = (page: Page): Locator => page.getByRole('region', { name: 'Connections list' });
+/** The pane beside the list: Add (all steps) or Reconnect. */
+const pane = (page: Page): Locator => page.getByRole('complementary');
+const addButton = (page: Page): Locator => page.getByRole('button', { name: 'Add connection', exact: true }).first();
 const rows = (page: Page, name: string): Locator =>
   connected(page).getByRole('listitem', { name: `${name} connection`, exact: true });
-const dialogOf = (page: Page, name: string): Locator =>
-  page.getByRole('dialog', { name: `Connect ${name}`, exact: true });
 
 async function openConnections(page: Page): Promise<void> {
   await page.goto(connectionsUrl());
   await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
-  await expect(availableTools(page)).toBeVisible();
+  await expect(addButton(page)).toBeVisible();
 }
 
-/** Opens Connect on a provider card, picks the way (when the provider offers several) and presses Continue. */
-async function startRedirectConnect(page: Page, provider: string, way: string): Promise<void> {
+/** Opens the Add pane on the plugin choices. */
+async function openAdd(page: Page): Promise<Locator> {
   await openConnections(page);
-  await card(page, provider).getByRole('button', { name: 'Connect', exact: true }).click();
-  const dialog = dialogOf(page, provider);
+  await addButton(page).click();
+  await expect(pane(page).getByRole('heading', { name: 'Add connection', level: 2, exact: true })).toBeVisible();
+  return pane(page);
+}
+
+/** Opens the Add pane and picks one plugin. */
+async function openConnect(page: Page, provider: string): Promise<Locator> {
+  const added = await openAdd(page);
+  // Click, not check: the pane moves on to the next step at once, so the radio is gone before a check could read it back.
+  await added.getByRole('radio', { name: provider, exact: true }).click();
+  await expect(added.getByRole('heading', { level: 2 })).toContainText(provider);
+  return added;
+}
+
+/** Opens the Add pane on a provider, picks the way (when the provider offers several) and presses Continue. */
+async function startRedirectConnect(page: Page, provider: string, way: string): Promise<void> {
+  const dialog = await openConnect(page, provider);
   await dialog.getByRole('radio', { name: way }).check();
   await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
   // The App method asks for its setup fields (the plugin manifest's App ID and private key) before it starts.
@@ -178,89 +193,92 @@ async function fillBoardForm(
 
 const BOARD_SITE = 'https://fake-board.example.test';
 
-test('TC-1.1: Available tools has one card per installed provider with its name and what it offers', async () => {
+test('TC-1.1: the Add pane has one choice per installed provider with its name and what it offers', async () => {
   const { page } = w().admin;
-  await openConnections(page);
-  const available = availableTools(page);
+  const added = await openAdd(page);
 
-  await expect(available.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(2);
-  expect((await available.locator('b').allTextContents()).sort()).toEqual(['Fake', 'Fake Board']);
+  await expect(added.getByRole('radio')).toHaveCount(2);
+  await expect(added.getByRole('radio', { name: 'Fake', exact: true })).toBeVisible();
+  await expect(added.getByRole('radio', { name: 'Fake Board', exact: true })).toBeVisible();
   // The mark is decorative (a logo, or a monogram without one): the name beside it is what a person reads.
+  await expect(added.getByRole('list', { name: 'Capabilities of Fake', exact: true }).getByRole('listitem')).toHaveText(
+    ['Repository', 'Board'],
+  );
   await expect(
-    available.getByRole('list', { name: 'Capabilities of Fake', exact: true }).getByRole('listitem'),
-  ).toHaveText(['Repository', 'Board']);
-  await expect(
-    available.getByRole('list', { name: 'Capabilities of Fake Board', exact: true }).getByRole('listitem'),
+    added.getByRole('list', { name: 'Capabilities of Fake Board', exact: true }).getByRole('listitem'),
   ).toHaveText(['Board']);
 });
 
-test('TC-1.2: providers that are not installed have no card', async () => {
+test('TC-1.2: providers that are not installed have no choice', async () => {
   const { page } = w().admin;
-  await openConnections(page);
-  await expect(availableTools(page)).not.toContainText(/GitHub|GitLab|Jira|Trello/);
+  const added = await openAdd(page);
+  await expect(added).not.toContainText(/GitHub|GitLab|Jira|Trello/);
 });
 
-test('TC-2.1: connecting a provider by redirect adds a working connection with its account name', async () => {
+test('TC-9.4: connecting a provider by redirect lands back with the banner, the new connection and no pane', async () => {
   const { page } = w().admin;
   await startRedirectConnect(page, 'Fake', 'App install');
   await finishFakeAuthorize(page, 1);
 
   await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
+  await expect(page.getByText('Connected Fake.', { exact: true })).toBeVisible();
   const row = rows(page, 'Fake').filter({ hasText: 'Fake account 1' });
   await expect(row).toBeVisible();
   await expect(row).toContainText('Working');
+  await expect(pane(page)).toHaveCount(0);
 });
 
-test('TC-2.2: connecting by a form with a secret field adds a working connection', async () => {
+test('TC-8.3: connecting by a form with a secret field closes the pane, toasts and lists the connection', async () => {
   const { page } = w().admin;
-  await openConnections(page);
   const email = `tc22-${tag}@board.test`;
-  await card(page, 'Fake Board').getByRole('button', { name: 'Connect', exact: true }).click();
-  const dialog = dialogOf(page, 'Fake Board');
-  await fillBoardForm(dialog, {
+  const form = await openConnect(page, 'Fake Board');
+  await fillBoardForm(form, {
     site: BOARD_SITE,
     email,
     apiKey: `fake-secret-${randomBytes(6).toString('hex')}`,
     apiSecret: `fake-secret-${randomBytes(6).toString('hex')}`,
   });
-  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+  await form.getByRole('button', { name: 'Connect', exact: true }).click();
 
-  await expect(dialog).toBeHidden();
+  await expect(pane(page)).toHaveCount(0);
+  await expect(page.getByText('Connected Fake Board.', { exact: true })).toBeVisible();
   const row = rows(page, 'Fake Board').filter({ hasText: email });
   await expect(row).toBeVisible();
   await expect(row).toContainText('Working');
 });
 
-test('TC-2.3: an empty required field is named under it and nothing is connected', async () => {
+test('TC-7.4: an empty required field is named under it, the pane stays with the typed values and nothing is connected', async () => {
   const { page } = w().admin;
   await openConnections(page);
   const before = await rows(page, 'Fake Board').count();
-  await card(page, 'Fake Board').getByRole('button', { name: 'Connect', exact: true }).click();
-  const dialog = dialogOf(page, 'Fake Board');
-  await fillBoardForm(dialog, { site: BOARD_SITE, email: `tc23-${tag}@board.test` });
-  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+  const form = await openConnect(page, 'Fake Board');
+  const email = `tc23-${tag}@board.test`;
+  await fillBoardForm(form, { site: BOARD_SITE, email });
+  await form.getByRole('button', { name: 'Connect', exact: true }).click();
 
-  await expect(dialog.getByText('Enter the API key.')).toBeVisible();
-  await expect(dialog).toBeVisible();
+  await expect(form.getByText('Enter the API key.')).toBeVisible();
+  await expect(form).toBeVisible();
+  await expect(form.getByLabel('Site', { exact: true })).toHaveValue(BOARD_SITE);
+  await expect(form.getByLabel('Email', { exact: true })).toHaveValue(email);
   await expect(rows(page, 'Fake Board')).toHaveCount(before);
 });
 
-test('TC-2.4: details the provider refuses show the banner, keep the fields and add no row', async () => {
+test('TC-15.4: details the provider refuses show the message in the pane, keep the fields and add no row', async () => {
   const { page } = w().admin;
   await openConnections(page);
   const before = await rows(page, 'Fake Board').count();
-  await card(page, 'Fake Board').getByRole('button', { name: 'Connect', exact: true }).click();
-  const dialog = dialogOf(page, 'Fake Board');
+  const form = await openConnect(page, 'Fake Board');
   const email = `tc24-${tag}@board.test`;
   // The fake provider refuses an API key of `refuse-unknown` without naming a value (`refuse` is "no answer").
-  await fillBoardForm(dialog, { site: BOARD_SITE, email, apiKey: 'refuse-unknown', apiSecret: 'secret' });
-  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+  await fillBoardForm(form, { site: BOARD_SITE, email, apiKey: 'refuse-unknown', apiSecret: 'secret' });
+  await form.getByRole('button', { name: 'Connect', exact: true }).click();
 
-  await expect(dialog.getByText('Could not connect to Fake Board')).toBeVisible();
-  await expect(dialog.getByText('Fake Board refused the details. Check them and try again.')).toBeVisible();
-  await expect(dialog).toContainText(/Request ID: \S+/);
-  await expect(dialog.getByLabel('Site', { exact: true })).toHaveValue(BOARD_SITE);
-  await expect(dialog.getByLabel('Email', { exact: true })).toHaveValue(email);
+  await expect(form.getByText('Could not connect to Fake Board')).toBeVisible();
+  await expect(form.getByText('Fake Board refused the details. Check them and try again.')).toBeVisible();
+  await expect(form).toContainText(/Request ID: \S+/);
+  await expect(form).toBeVisible();
+  await expect(form.getByLabel('Site', { exact: true })).toHaveValue(BOARD_SITE);
+  await expect(form.getByLabel('Email', { exact: true })).toHaveValue(email);
   await expect(rows(page, 'Fake Board')).toHaveCount(before);
 });
 
@@ -352,7 +370,25 @@ test("TC-3.5: an org admin opens the project's Connections, sees its connections
   const { page } = w().admin;
   await openConnections(page);
   await expect(rows(page, 'Fake').filter({ hasText: 'Fake account 4' })).toBeVisible();
-  await expect(availableTools(page).getByRole('button', { name: 'Connect', exact: true }).first()).toBeVisible();
+  await expect(addButton(page)).toBeVisible();
+});
+
+test('TC-19.4: a member gets 403 for the connect request on the project', async () => {
+  const { page } = w().member;
+  const res = await page.request.post(`/api/projects/${w().projectId}/connection-requests`, {
+    data: { provider: 'fake', method: 'app' },
+  });
+  expect(res.status(), await res.text()).toBe(403);
+});
+
+test("TC-19.5: the connect request for another org's project, and for a project without a grant, gets 404", async () => {
+  const { page } = w().projectAdmin;
+  for (const projectId of [w().otherOrgProjectId, w().otherProjectId]) {
+    const res = await page.request.post(`/api/projects/${projectId}/connection-requests`, {
+      data: { provider: 'fake', method: 'app' },
+    });
+    expect(res.status(), await res.text()).toBe(404);
+  }
 });
 
 test('TC-11.1: a saved secret is not shown again in the dialog or the API', async () => {
@@ -366,7 +402,8 @@ test('TC-11.1: a saved secret is not shown again in the dialog or the API', asyn
   await row.getByRole('button', { name: 'Actions for Fake Board connection' }).click();
   await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
 
-  const dialog = dialogOf(page, 'Fake Board');
+  const dialog = pane(page);
+  await expect(dialog.getByRole('heading', { name: 'Reconnect Fake Board', level: 2 })).toBeVisible();
   await expect(dialog.getByLabel('API key', { exact: true })).toBeVisible();
   await expect(dialog.getByLabel('API key', { exact: true })).toHaveValue('');
   await expect(dialog).not.toContainText(secret);
@@ -379,9 +416,7 @@ test('TC-11.1: a saved secret is not shown again in the dialog or the API', asyn
 
 test('TC-37.1: a pasted token connects as the app and the row names the way, with no person', async () => {
   const { page } = w().admin;
-  await openConnections(page);
-  await card(page, 'Fake').getByRole('button', { name: 'Connect', exact: true }).click();
-  const dialog = dialogOf(page, 'Fake');
+  const dialog = await openConnect(page, 'Fake');
   await expect(dialog.getByText('How should Agent Desk connect?')).toBeVisible();
   await dialog.getByRole('radio', { name: 'Pasted token' }).check();
   await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -398,9 +433,7 @@ test('TC-37.1: a pasted token connects as the app and the row names the way, wit
 test('TC-37.2: connecting as a person is gone: the choice does not offer it and the API refuses it', async () => {
   // Provider user mapping (ADR-0105): the person connect method and OAuth code are removed from every provider.
   const { page } = w().admin;
-  await openConnections(page);
-  await card(page, 'Fake').getByRole('button', { name: 'Connect', exact: true }).click();
-  const dialog = dialogOf(page, 'Fake');
+  const dialog = await openConnect(page, 'Fake');
   await expect(dialog.getByRole('radio', { name: 'App install' })).toBeVisible();
   await expect(dialog.getByRole('radio', { name: 'As a person' })).toHaveCount(0);
 
@@ -412,9 +445,7 @@ test('TC-37.2: connecting as a person is gone: the choice does not offer it and 
 
 test('TC-37.3: a provider with a single way skips the choice and shows the form', async () => {
   const { page } = w().admin;
-  await openConnections(page);
-  await card(page, 'Fake Board').getByRole('button', { name: 'Connect', exact: true }).click();
-  const dialog = dialogOf(page, 'Fake Board');
+  const dialog = await openConnect(page, 'Fake Board');
   await expect(dialog.getByLabel('Site', { exact: true })).toBeVisible();
   await expect(dialog.getByText('How should Agent Desk connect?')).toHaveCount(0);
 });
