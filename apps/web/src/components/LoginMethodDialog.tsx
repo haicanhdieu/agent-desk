@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Banner, Button, Dialog, Field, Icon, Skeleton, TextInput } from '@/ds';
-import { ConnectField } from '@/components/ConnectDialog';
+import { ConnectField } from '@/components/ConnectPane';
 import { LoginPluginPicker } from '@/components/LoginPluginPicker';
 import { SetupGuidance } from '@/components/SetupGuidance';
 import { callbackUrlOf, type LoginMethodView, type LoginPluginView } from '@/features/platform/loginMethodViews';

@@ -172,7 +172,7 @@ describe('Connections boards (project connections)', () => {
   });
 
   it('no longer registers the retired ProjectConnectionsConnecting board', () => {
-    expect(retiredBoards).toContain('ProjectConnectionsConnecting');
+    expect([...RETIRED_BOARDS]).toContain('ProjectConnectionsConnecting');
     expect(order.filter((b) => b === 'ProjectConnectionsConnecting')).toEqual([]);
     expect(Object.keys(boardStories).filter((b) => b === 'ProjectConnectionsConnecting')).toEqual([]);
     const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
