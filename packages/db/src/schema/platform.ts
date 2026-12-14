@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   index,
   integer,
@@ -10,6 +11,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -31,6 +33,35 @@ export const platformAdmins = pgTable(
   (t) => [
     unique('platform_admins_email_key').on(t.email),
     check('platform_admins_email_check', sql`${t.email} = lower(btrim(${t.email})) and ${t.email} <> ''`),
+  ],
+);
+
+/**
+ * Platform login methods: the sign-in providers a platform admin configures. Platform data with no `org_id` and no
+ * RLS, like `platform_admins`. Holds non-secret config only; secrets live in the SecretStore. `slug` is the
+ * better-auth providerId and callback segment; it equals the plugin id or starts with `<pluginId>-`.
+ */
+export const platformLoginMethods = pgTable(
+  'platform_login_methods',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    pluginId: text('plugin_id').notNull(),
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    config: jsonb('config').notNull(),
+    enabled: boolean('enabled').notNull().default(true),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+    updatedBy: text('updated_by'),
+  },
+  (t) => [
+    unique('platform_login_methods_slug_key').on(t.slug),
+    uniqueIndex('platform_login_methods_name_lower_key').on(sql`lower(${t.name})`),
+    check('platform_login_methods_slug_format_check', sql`${t.slug} ~ '^[a-z][a-z0-9-]{1,31}$'`),
+    check(
+      'platform_login_methods_slug_plugin_check',
+      sql`${t.slug} = ${t.pluginId} or ${t.slug} like ${t.pluginId} || '-%'`,
+    ),
   ],
 );
 

@@ -270,11 +270,11 @@ graph LR
 
 - Produces: Drizzle table `platformLoginMethods` exported from `@agentdesk/db` with columns `id, pluginId, slug, name, config, enabled, createdAt, updatedAt, updatedBy` as in the spec's Data model; checks: slug matches the ProviderId regex and (`slug = plugin_id` or `slug like plugin_id || '-%'`); unique on `slug` and on `lower(name)`; grants SELECT, INSERT, UPDATE, DELETE to `agentdesk_app`; no RLS, no backfill.
 
-- [ ] **Step 1:** Write failing `platform-login-methods.int.test.ts`: `it('applies over existing user, account and platform_audit_log rows')`, `it('rejects a slug that does not match the plugin id')`, `it('accepts slug github for plugin github and github-staging')`, `it('rejects duplicate slug and duplicate name ignoring case')`, `it('app role may select insert update delete')`, `it('existing account provider_id github rows are untouched')`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/db exec vitest run test/platform-login-methods.int.test.ts -t "slug"`. Expected: FAIL.
-- [ ] **Step 3:** Write the SQL, journal entry and Drizzle table; follow the `platform_admins` migration for grants.
-- [ ] **Step 4:** Rerun the cases. Expected: PASS. `pnpm --filter @agentdesk/db typecheck`.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(db): add platform_login_methods`.
+- [x] **Step 1:** Write failing `platform-login-methods.int.test.ts`: `it('applies over existing user, account and platform_audit_log rows')`, `it('rejects a slug that does not match the plugin id')`, `it('accepts slug github for plugin github and github-staging')`, `it('rejects duplicate slug and duplicate name ignoring case')`, `it('app role may select insert update delete')`, `it('existing account provider_id github rows are untouched')`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/db exec vitest run test/platform-login-methods.int.test.ts -t "slug"`. Expected: FAIL.
+- [x] **Step 3:** Write the SQL, journal entry and Drizzle table; follow the `platform_admins` migration for grants.
+- [x] **Step 4:** Rerun the cases. Expected: PASS. `pnpm --filter @agentdesk/db typecheck`.
+- [x] **Step 5:** `devbox run fix`, commit `feat(db): add platform_login_methods`.
 
 ---
 
