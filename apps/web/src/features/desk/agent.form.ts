@@ -104,9 +104,6 @@ export const hasLimitChanges = (req: LimitsRequests): boolean => Object.keys(req
 /** The messages of a refused runner size, by field. */
 export type RunnerErrors = { cpu?: string; memory?: string };
 
-/** The size a project without a saved runner size shows: 1 core and 2 GB, the same prefill as the screens. */
-export const DEFAULT_RUNNER: RunnerSize = { cpuMillicores: 1000, memoryMiB: 2048 };
-
 const RUNNER_ZERO = 'Enter a size above 0';
 const RUNNER_OVER_MAXIMUM = "Runner size is larger than this project's maximum";
 const RUNNER_FIELD: Record<string, keyof RunnerErrors> = {
@@ -178,7 +175,7 @@ export function useSaveLimits(
   org: string,
   projectId: string,
   initial: AgentLimits,
-  { onSaved, runner = DEFAULT_RUNNER }: { onSaved(): void; runner?: RunnerSize },
+  { onSaved, runner }: { onSaved(): void; runner: RunnerSize },
 ) {
   const qc = useQueryClient();
   const base = useRef(initial);
