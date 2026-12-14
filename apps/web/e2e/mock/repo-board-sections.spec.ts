@@ -201,7 +201,7 @@ test.describe('BR-6: each section shows its own state', () => {
     await expect(section(page, 'Repository').getByText('No repository set. Runs cannot start.')).toBeVisible();
     const board = section(page, 'Board');
     await expect(board).toContainText('Jira');
-    await expect(board).toContainText('ACME');
+    await expect(board).toContainText('Acme product board');
     await expect(board.getByRole('radiogroup', { name: 'Board trigger mode' })).toBeVisible();
     await expect(section(page, 'Repository').getByRole('radiogroup', { name: /trigger mode/ })).toHaveCount(0);
   });
@@ -223,7 +223,7 @@ test.describe('BR-6: each section shows its own state', () => {
     await expect(repository).toContainText('harbor-labs/invoicer-api');
     const board = section(page, 'Board');
     await expect(board).toContainText('Jira');
-    await expect(board).toContainText('ACME');
+    await expect(board).toContainText('Acme product board');
   });
 
   test('TC-6.7: a repository connection that needs reconnect shows so, and the working board shows working', async ({
@@ -281,10 +281,10 @@ test.describe('BR-17: the picker offers only the plugins of the section type', (
 test.describe('BR-18: switching the board', () => {
   test('TC-18.1: another board of the same connection shows after Save board', async ({ page }) => {
     await open(page, 'same-connection');
-    const sec = await change(page, 'Board', 'harbor-labs/invoicer-web');
+    const sec = await change(page, 'Board', 'invoicer-web issues');
     await sec.getByRole('button', { name: 'Save board' }).click();
 
-    await expect(sec.getByText('harbor-labs/invoicer-web')).toBeVisible();
+    await expect(sec.getByText('invoicer-web issues', { exact: true })).toBeVisible();
     await expect(sec).toContainText('GitHub');
     await expect(sec).toContainText('harbor-labs');
     await expect(sec.getByRole('button', { name: 'Change' })).toBeVisible();
@@ -299,11 +299,11 @@ test.describe('BR-18: switching the board', () => {
     await plugin(sec).selectOption(items.githubRepositoryOnly.id);
     await sec
       .getByRole('radiogroup', { name: 'Board', exact: true })
-      .getByRole('radio', { name: 'harbor-labs/invoicer-web' })
+      .getByRole('radio', { name: 'invoicer-web issues' })
       .check();
     await sec.getByRole('button', { name: 'Save board' }).click();
 
-    await expect(sec.getByText('harbor-labs/invoicer-web')).toBeVisible();
+    await expect(sec.getByText('invoicer-web issues', { exact: true })).toBeVisible();
     await expect(sec).toContainText('GitHub');
     await expect(sec).not.toContainText('Jira');
   });
@@ -342,7 +342,7 @@ test.describe('BR-20: a switch or Clear is refused while runs are in progress', 
     page,
   }) => {
     await open(page, 'same-connection', runsInProgress(1));
-    const sec = await change(page, 'Board', 'harbor-labs/invoicer-web');
+    const sec = await change(page, 'Board', 'invoicer-web issues');
     await sec.getByRole('button', { name: 'Save board' }).click();
 
     await expect(sec.getByText(refusal(1))).toBeVisible();
@@ -653,7 +653,7 @@ test.describe('BR-43: a board with no repository', () => {
     await dialog.getByRole('button', { name: 'Clear', exact: true }).click();
 
     await expect(section(page, 'Repository').getByText('No repository set. Runs cannot start.')).toBeVisible();
-    await expect(section(page, 'Board')).toContainText('ACME');
+    await expect(section(page, 'Board')).toContainText('Acme product board');
   });
 });
 
@@ -682,11 +682,11 @@ test.describe('BR-47: connecting an empty side is not blocked', () => {
     await plugin(sec).selectOption(items.githubRepositoryOnly.id);
     await sec
       .getByRole('radiogroup', { name: 'Board', exact: true })
-      .getByRole('radio', { name: 'harbor-labs/invoicer-api' })
+      .getByRole('radio', { name: 'invoicer-api issues' })
       .check();
     await sec.getByRole('button', { name: 'Save board' }).click();
 
-    await expect(sec.getByText('harbor-labs/invoicer-api')).toBeVisible();
+    await expect(sec.getByText('invoicer-api issues', { exact: true })).toBeVisible();
     await expect(sec.getByRole('button', { name: 'Change' })).toBeVisible();
     await expect(page.getByText(/runs are still in progress/)).toHaveCount(0);
   });
@@ -725,11 +725,14 @@ test.describe('BR-48: Clear empties one section only', () => {
     await expect(sec.getByText('No board set. No tickets will be picked up.')).toBeVisible();
 
     await plugin(sec).selectOption(items.jiraBoardOnly.id);
-    await sec.getByRole('radiogroup', { name: 'Board', exact: true }).getByRole('radio', { name: 'ACME' }).check();
+    await sec
+      .getByRole('radiogroup', { name: 'Board', exact: true })
+      .getByRole('radio', { name: 'Acme product board' })
+      .check();
     await sec.getByRole('button', { name: 'Save board' }).click();
 
     await expect(sec).toContainText('Jira');
-    await expect(sec).toContainText('ACME');
+    await expect(sec).toContainText('Acme product board');
     await expect(page.getByLabel('API token')).toHaveCount(0);
   });
 
@@ -739,7 +742,7 @@ test.describe('BR-48: Clear empties one section only', () => {
     await dialog.getByRole('button', { name: 'Clear', exact: true }).click();
 
     await expect(dialog.getByText(refusal(2))).toBeVisible();
-    await expect(section(page, 'Board')).toContainText('ACME');
+    await expect(section(page, 'Board')).toContainText('Acme product board');
   });
 
   test('TC-48.6: Cancel closes the confirm and the section stays set', async ({ page }) => {
@@ -748,7 +751,7 @@ test.describe('BR-48: Clear empties one section only', () => {
     await dialog.getByRole('button', { name: 'Cancel' }).click();
 
     await expect(dialog).toHaveCount(0);
-    await expect(section(page, 'Board')).toContainText('ACME');
+    await expect(section(page, 'Board')).toContainText('Acme product board');
   });
 });
 
@@ -858,13 +861,13 @@ test.describe('BR-52: picking and saving the board', () => {
     await plugin(sec).selectOption(items.githubBoth.id);
     await sec
       .getByRole('radiogroup', { name: 'Board', exact: true })
-      .getByRole('radio', { name: 'harbor-labs/invoicer-web' })
+      .getByRole('radio', { name: 'invoicer-web issues' })
       .check();
     await sec.getByRole('button', { name: 'Save board' }).click();
 
     await expect(sec).toContainText('GitHub');
     await expect(sec).toContainText('harbor-labs');
-    await expect(sec.getByText('harbor-labs/invoicer-web')).toBeVisible();
+    await expect(sec.getByText('invoicer-web issues', { exact: true })).toBeVisible();
   });
 
   test('TC-52.2: a connection with no boards shows "No boards found" with its hint', async ({ page }) => {
@@ -945,14 +948,14 @@ test.describe('BR-53: changing the plugin empties the choice', () => {
     const sec = section(page, 'Board');
     await plugin(sec).selectOption(items.githubBoth.id);
     const list = sec.getByRole('radiogroup', { name: 'Board', exact: true });
-    await list.getByRole('radio', { name: 'first-org/board' }).check();
+    await list.getByRole('radio', { name: 'First board' }).check();
     await expect(sec.getByRole('button', { name: 'Save board' })).toBeEnabled();
 
     await plugin(sec).selectOption(items.githubRepositoryOnly.id);
 
-    await expect(list.getByRole('radio', { name: 'first-org/board' })).toHaveCount(0);
-    await expect(list.getByRole('radio', { name: 'second-org/board' })).toBeVisible();
-    await expect(list.getByRole('radio', { name: 'second-org/board' })).not.toBeChecked();
+    await expect(list.getByRole('radio', { name: 'First board' })).toHaveCount(0);
+    await expect(list.getByRole('radio', { name: 'Second board' })).toBeVisible();
+    await expect(list.getByRole('radio', { name: 'Second board' })).not.toBeChecked();
     await expect(sec.getByRole('button', { name: 'Save board' })).toBeDisabled();
   });
 });
