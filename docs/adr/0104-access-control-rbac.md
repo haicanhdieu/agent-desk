@@ -1,7 +1,7 @@
 # 0104. Access control (RBAC)
 
 - Status: Accepted
-- Last verified: 2026-12-12 against fafedb82
+- Last verified: 2026-12-14 against `90a112b6`
 - Replaces: ADR-0036, ADR-0031 (roles and assignments), ADR-0037 (platform permissions)
 
 ## Scope
@@ -67,7 +67,7 @@ The permission model and how every route, stream and terminal is checked against
 - For tenant routes the guard MUST decide in this order: 401 no session; 409 `org-mismatch`; 403 no active org; 403 not a member; 403 `org-suspended`; 404 path `:orgId` that is not the active org; 403 permission not held anywhere, before any id is looked up; 404 target missing, in another org or outside every scope of the caller; 403 visible but `can` is false (for example someone else's run under an `own` line). Another org's record is never 403. `apps/api/src/auth/session.guard.ts`, `apps/api/src/access/check-access.ts`, `apps/api/src/access/authorize.ts`
 - A missing, foreign or malformed id gets the same answer as a real one; the 403 body never names the missing permission. `apps/api/src/access/authorize.ts`
 - The terminal (run and setup test) runs the same `checkTenantAccess`. It closes 4401 when there is no session and 4412 on an org mismatch; every access refusal after those closes 4403, whatever the reason. `apps/api/src/terminal/terminal.gateway.ts`
-- A comment on a ticket takes the bot-comment owner path ([0106](0106-ticket-intake-and-triggers.md)) only when it is from the desk's own account, decided by the plugin on a stable provider account id, never on display text; on a board with its own connection (not the code connection) no comment counts as the desk's own, so the connected account's person is resolved through the provider-user mapping. `packages/core/src/router/desk-author.ts`
+- A comment on a ticket takes the bot-comment owner path ([0106](0106-ticket-intake-and-triggers.md)) only when it is from the desk's own account, decided by the plugin on a stable provider account id, never on display text; on a board with its own connection (not the code connection) a comment the plugin flags as the desk's own is treated as a person's, so the connected account's person is resolved through the provider-user mapping. `packages/core/src/router/desk-author.ts`
 - Lists MUST be scoped with `visibleProjects`: `all` for an org-scope grant holding the permission, else the projects whose grant holds it. `packages/contracts/src/access.ts`, `apps/api/src/projects/projects.service.ts`
 
 ### Audit

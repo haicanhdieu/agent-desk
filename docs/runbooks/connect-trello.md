@@ -32,7 +32,7 @@ Source tags: **[code]** means the app code (paths in Sources). **[docs]** means 
 - An Agent Desk project where you may connect tools (the permission `connection:create`, [code: `apps/web/src/app/routes/o.$org.p.$project.desk.connections.tsx:72`]).
 - The name of the **operator**, the person who sets server settings. You give them the values in section 4.
 - A second Trello account for testing (section 3).
-- A Trello account to connect with. If the board shares the repository's connection it must be a dedicated bot account: the plugin treats every comment by the connected account as the desk's own. On a board with its own connection a person's account works once their Trello member is linked to their user.
+- A Trello account to connect with. If the board shares the repository's connection it must be a dedicated bot account: the plugin treats every comment by the connected account as the desk's own. On a board with its own connection a comment the plugin flags as the desk's own is treated as a person's, so a personal account works once their Trello member is linked to their user.
 - The server must be reachable from the internet if you want webhooks. Trello sends a `HEAD` request to the callback URL first and does not create the webhook unless it gets `200` [docs: webhooks]. Without that, Agent Desk uses Polling (slower, still works).
 
 ## 2. Step-by-step at Trello
