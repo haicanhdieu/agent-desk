@@ -85,7 +85,7 @@ const connectDialog = (over: Partial<ConnectDialogProps> = {}) => (
 const appDialog = (over: Partial<ConnectDialogProps> = {}) =>
   connectDialog({ provider: github, initialMethod: 'app', ...over });
 const appTyped = { appId: '1234567', slug: 'harbor-labs-desk' };
-const jiraTyped = { siteUrl: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev' };
+const jiraTyped = { site: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev' };
 const pem = '-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n';
 
 const disconnect = (over: Partial<DisconnectDialogProps> = {}) => (
@@ -383,4 +383,90 @@ export const ProjectConnectionsGitLabWebhookLoading: Story = {
 export const ProjectConnectionsGitLabWebhookError: Story = {
   name: 'Configure webhook, GitLab, failed to load',
   render: () => webhookPage({ config: undefined, loadError: true }),
+};
+
+const jiraUnavailable: ProjectConnectionItemDto = { ...jiraBoardOnly, health: 'unavailable' };
+const jiraWebhookUrl = `https://agentdesk.example.test/webhooks/jira/harbor-labs/${jiraBoardOnly.id}`;
+const jiraWebhook = (over: Partial<WebhookConfigDialogProps> = {}) => {
+  const setup = jira.webhookSetup;
+  if (!setup) throw new Error('the Jira fixture declares no webhook setup');
+  return (
+    <WebhookConfigDialog
+      open
+      provider={jira.displayName}
+      config={{
+        url: jiraWebhookUrl,
+        values: [{ label: 'Webhook URL', value: jiraWebhookUrl }, ...setup.values],
+        steps: setup.steps,
+        usesSecret: setup.usesSecret,
+        configured: false,
+        configuredAt: null,
+        lastEventAt: null,
+      }}
+      loading={false}
+      loadError={false}
+      saving={false}
+      saveError={false}
+      onSave={noop}
+      onClose={noop}
+      onRetry={noop}
+      {...over}
+    />
+  );
+};
+
+export const ProjectConnectionsJiraWorking: Story = {
+  name: 'Connections, Jira working, Configure webhook in the row menu',
+  render: () =>
+    page({ connections: [jiraBoardOnly], onConfigureWebhook: noop, openMenuConnectionId: jiraBoardOnly.id }),
+};
+export const ProjectConnectionsJiraUnavailable: Story = {
+  name: 'Connections, Jira unavailable: did not answer, will check again',
+  render: () => page({ connections: [jiraUnavailable], onConfigureWebhook: noop }),
+};
+export const ProjectConnectionsJiraNeedsReconnect: Story = {
+  name: 'Connections, Jira needs reconnect',
+  render: () => page({ connections: [jiraNeedsReconnect], onConfigureWebhook: noop }),
+};
+export const ProjectConnectionsJiraConnectHelp: Story = {
+  name: 'Connect Jira, help on each field and the API token link',
+  render: () => page({}, connectDialog()),
+};
+export const ProjectConnectionsJiraConnectRefusedField: Story = {
+  name: 'Connect Jira, refused: message on the API token field',
+  render: () =>
+    page(
+      {},
+      connectDialog({
+        initialFields: jiraTyped,
+        refusedField: 'apiToken',
+        fieldErrors: { apiToken: 'Jira refused the email or token. Check both; Jira does not say which one is wrong.' },
+      }),
+    ),
+};
+export const ProjectConnectionsJiraConnectRefusedBanner: Story = {
+  name: 'Connect Jira, 403 or lockout: banner for the whole form',
+  render: () => page({}, connectDialog({ initialFields: jiraTyped, error: 'refused', formError: { requestId: null } })),
+};
+export const ProjectConnectionsJiraConnectUnreachable: Story = {
+  name: 'Connect Jira, did not answer',
+  render: () =>
+    page({}, connectDialog({ initialFields: jiraTyped, error: 'unavailable', formError: { requestId: REQUEST_ID } })),
+};
+export const ProjectConnectionsJiraWebhook: Story = {
+  name: 'Configure webhook, Jira: URL, event, JQL hint, secret',
+  render: () => page({ connections: [jiraBoardOnly], onConfigureWebhook: noop }, jiraWebhook()),
+};
+export const ProjectConnectionsJiraWebhookLoading: Story = {
+  name: 'Configure webhook, Jira, loading',
+  render: () =>
+    page({ connections: [jiraBoardOnly], onConfigureWebhook: noop }, jiraWebhook({ config: undefined, loading: true })),
+};
+export const ProjectConnectionsJiraWebhookError: Story = {
+  name: 'Configure webhook, Jira, failed to load',
+  render: () =>
+    page(
+      { connections: [jiraBoardOnly], onConfigureWebhook: noop },
+      jiraWebhook({ config: undefined, loadError: true }),
+    ),
 };

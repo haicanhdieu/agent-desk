@@ -93,10 +93,10 @@ graph LR
 
 This is a blocker from the spec ("Stories first"), not an ordering preference: every task that implements or wires this UI lists this task under Depends on.
 
-- [ ] **Step 1: Promote.** Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote jira-connector-parity`. Never copy or retype a next file.
-- [ ] **Step 2: Conflicts.** On `CONFLICT=` lines, resolve the markers in those files only, then run `next-stories.mjs promote jira-connector-parity --finish`.
-- [ ] **Step 3: Run the touched tests and stories.** `pnpm --filter @agentdesk/web exec vitest run src/mocks/msw/contract.test.ts` and the provider-agnostic test `-t` cases that name providers; the Storybook cases for `ConnectDialog`, `WebhookConfigDialog` and `Connections` Jira stories.
-- [ ] **Step 4: Commit** `feat(web): promote jira connector parity stories`.
+- [x] **Step 1: Promote.** Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote jira-connector-parity`. Never copy or retype a next file.
+- [x] **Step 2: Conflicts.** On `CONFLICT=` lines, resolve the markers in those files only, then run `next-stories.mjs promote jira-connector-parity --finish`.
+- [x] **Step 3: Run the touched tests and stories.** `pnpm --filter @agentdesk/web exec vitest run src/mocks/msw/contract.test.ts` and the provider-agnostic test `-t` cases that name providers; the Storybook cases for `ConnectDialog`, `WebhookConfigDialog` and `Connections` Jira stories.
+- [x] **Step 4: Commit** `feat(web): promote jira connector parity stories`.
 
 ### Task 2: Jira client failure mapping, fixtures, OAuth leftovers
 
