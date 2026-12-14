@@ -3,7 +3,7 @@ import { Banner, Button, Icon, Skeleton } from '@/ds';
 import { Brand } from '@/components';
 import { FirstRunSetup, type FirstRunView } from '@/components/FirstRunSetup';
 import { ProviderMark } from '@/components/ProviderMark';
-import type { SignInOffers } from '@/mocks/dto/loginMethods';
+import type { SignInOffers } from '@/features/auth/signInOffers';
 import styles from '@/screens/SignInPage.module.css';
 
 /** What the sign-in page knows about the enabled methods. */

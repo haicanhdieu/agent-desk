@@ -14,11 +14,11 @@ import {
   type QueryClient,
   type UseMutationResult,
 } from '@tanstack/react-query';
-import type { LoginMethodView, LoginPluginView } from '@/mocks/dto/loginMethods';
 import { api } from '../api';
 import { authMethodsKey } from '../auth/signInMethods';
 import { formatFullDate } from '../invitations/dates';
 import { relativeTime } from '../relativeTime';
+import type { LoginMethodView, LoginPluginView } from './loginMethodViews';
 
 // The platform Login methods page: the list, the plugins it can be built from, and the writes. Every write fetches
 // the list again and the sign-in methods the sign-in page and Profile read. Add and edit are not optimistic.
@@ -71,6 +71,7 @@ export function toLoginPluginView(dto: LoginPluginDto): LoginPluginView {
       docsUrl: dto.guidance.docsUrl,
       docsLabel: link?.label ?? 'Documentation',
     },
+    callbackUrl: dto.callbackUrl,
   };
 }
 

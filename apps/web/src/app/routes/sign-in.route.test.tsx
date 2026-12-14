@@ -93,6 +93,34 @@ describe('sign-in page: first-run setup', () => {
     expect(screen.getByText('Setup is closed.')).toBeInTheDocument();
   });
 
+  it('first-run: the form shows the API callback URL with the slug and the docs label of the docs URL', async () => {
+    const { loginPluginDtos } = await import('@/mocks/dto/loginMethods');
+    server.use(
+      http.get('/api/login-setup/login-plugins', () =>
+        HttpResponse.json(
+          loginPluginDtos.map((p) => ({
+            ...p,
+            callbackUrl: 'https://desk.acme.test/auth/callback/{slug}',
+            guidance: {
+              ...p.guidance,
+              links: [
+                { label: 'An unrelated page', url: 'https://example.com/other' },
+                { label: 'The setup guide', url: p.guidance.docsUrl },
+              ],
+            },
+          })),
+        ),
+      ),
+    );
+    const { user } = await openSignIn('first-run');
+    await user.type(await screen.findByLabelText('Setup code'), MOCK_SETUP_CODE);
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(await screen.findByRole('radio', { name: /GitHub/ }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('https://desk.acme.test/auth/callback/github')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /The setup guide/ })).toBeInTheDocument();
+  });
+
   it('the setup code never appears in the query cache key, the url or localStorage', async () => {
     const { user, router, queryClient } = await openSignIn('first-run');
     await user.type(await screen.findByLabelText('Setup code'), MOCK_SETUP_CODE);

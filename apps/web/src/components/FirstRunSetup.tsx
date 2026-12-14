@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Banner, Button, Field, Icon, TextInput } from '@/ds';
 import { LoginMethodDialog, type LoginMethodDialogProps } from '@/components/LoginMethodDialog';
 import { ProviderMark } from '@/components/ProviderMark';
-import type { SignInOffer } from '@/mocks/dto/loginMethods';
+import type { SignInOffer } from '@/features/auth/signInOffers';
 import styles from './FirstRunSetup.module.css';
 
 export type FirstRunView =

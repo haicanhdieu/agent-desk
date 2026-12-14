@@ -1,5 +1,5 @@
 import { Button, Icon, InlineStatus } from '@/ds';
-import type { LoginMethodView, LoginPluginView } from '@/mocks/dto/loginMethods';
+import type { LoginMethodView, LoginPluginView } from '@/features/platform/loginMethodViews';
 import type { DataTableColumn } from './DataTable';
 import { ProviderMark } from './ProviderMark';
 import styles from './LoginMethodRow.module.css';

@@ -83,6 +83,25 @@ describe('Platform Login methods page', () => {
     expect(within(rowOf('Company GitHub')).getByText('Enabled')).toBeInTheDocument();
   });
 
+  it('add: the callback URL to register is the API template with the slug filled in', async () => {
+    const template = 'https://desk.acme.test/auth/callback/{slug}';
+    const { loginPluginDtos } = await import('@/mocks/dto/loginMethods');
+    server.use(
+      http.get('/api/platform/login-plugins', () =>
+        HttpResponse.json(loginPluginDtos.map((p) => ({ ...p, callbackUrl: template }))),
+      ),
+    );
+    const { user } = await renderRoute('/platform/login-methods', { scenario: asAdmin('first-run') });
+    await ready();
+    const dialog = await openAddDialog(user);
+    await pickPlugin(user, dialog, 'GitHub');
+    expect(within(dialog).getByText('https://desk.acme.test/auth/callback/github')).toBeInTheDocument();
+    const slug = within(dialog).getByLabelText('Slug');
+    await user.clear(slug);
+    await user.type(slug, 'github-two');
+    expect(within(dialog).getByText('https://desk.acme.test/auth/callback/github-two')).toBeInTheDocument();
+  });
+
   it('names the field and saves nothing on a missing field', async () => {
     const { user } = await renderRoute('/platform/login-methods', { scenario: asAdmin('first-run') });
     await ready();

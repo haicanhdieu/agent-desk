@@ -17,7 +17,7 @@ import {
   useRemoveLoginMethod,
   useUpdateLoginMethod,
 } from '@/features/platform/loginMethods';
-import type { LoginMethodView } from '@/mocks/dto/loginMethods';
+import type { LoginMethodView } from '@/features/platform/loginMethodViews';
 import { PlatformLoginMethods, type PlatformLoginMethodsProps } from '@/screens/PlatformLoginMethods';
 
 // Who may open the platform area. The shell has already refused anyone who is not a platform admin; a 403 from the

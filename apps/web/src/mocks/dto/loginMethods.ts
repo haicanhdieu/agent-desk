@@ -1,4 +1,6 @@
 import { LoginMethodDto, LoginPluginDto, type ConnectFieldDto } from '@agentdesk/contracts';
+import type { SignInOffer, SignInOffers } from '@/features/auth/signInOffers';
+import type { LoginMethodView, LoginPluginView } from '@/features/platform/loginMethodViews';
 
 // The login plugin manifests and login method rows. `loginPluginDtos` and `loginMethodDtos` are the contract data
 // (`LoginPluginDto`, `LoginMethodDto`) the mock API answers with; `loginPlugins`, `loginMethods` and the `SignInOffer`s
@@ -9,46 +11,6 @@ const ORIGIN = 'https://desk.example.com';
 /** The redirect URL a person registers at the provider. */
 export const callbackUrlFor = (slug: string): string => `${ORIGIN}/auth/callback/${slug}`;
 
-/** A login plugin as the admin and first-run setup pickers list it. */
-export interface LoginPluginView {
-  id: string;
-  displayName: string;
-  /** The logo key of `providerLogos`; a key with no mark shows the first letter. */
-  logo: string;
-  fields: ConnectFieldDto[];
-  guidance: { steps: string[]; docsUrl: string; docsLabel: string };
-}
-
-/** One login method row of the platform admin list. */
-export interface LoginMethodView {
-  id: string;
-  pluginId: string;
-  slug: string;
-  name: string;
-  enabled: boolean;
-  /** Non-secret values by field key. */
-  config: Record<string, string>;
-  /** Keys of the secret fields that have a stored value. Values are never sent. */
-  secretsSet: string[];
-  callbackUrl: string;
-  updatedAt: { label: string; title: string };
-  updatedBy: string | null;
-}
-
-/** One button of the sign-in page. */
-export interface SignInOffer {
-  id: string;
-  name: string;
-  pluginId: string;
-  logo: string;
-}
-
-/** The public methods answer: what the sign-in page draws. */
-export interface SignInOffers {
-  setupRequired: boolean;
-  methods: SignInOffer[];
-}
-
 const clientId: ConnectFieldDto = {
   key: 'clientId',
   label: 'Client ID',
@@ -57,7 +19,7 @@ const clientId: ConnectFieldDto = {
 };
 const clientSecret: ConnectFieldDto = { key: 'clientSecret', label: 'Client secret', type: 'secret' };
 
-export const loginPlugins: LoginPluginView[] = [
+const pluginManifests: Omit<LoginPluginView, 'callbackUrl'>[] = [
   {
     id: 'github',
     displayName: 'GitHub',
@@ -155,6 +117,12 @@ export const loginPlugins: LoginPluginView[] = [
   },
 ];
 
+/** The five login plugins as the pickers list them; the callback URL is the API's template. */
+export const loginPlugins: LoginPluginView[] = pluginManifests.map((p) => ({
+  ...p,
+  callbackUrl: callbackUrlFor('{slug}'),
+}));
+
 const updated = (label: string) => ({ label, title: `${label} (UTC)` });
 
 export const loginMethods: LoginMethodView[] = [
@@ -229,7 +197,7 @@ export const loginPluginDtos: LoginPluginDto[] = loginPlugins.map((p) =>
       docsUrl: p.guidance.docsUrl,
       links: [{ label: p.guidance.docsLabel, url: p.guidance.docsUrl }],
     },
-    callbackUrl: callbackUrlFor('{slug}'),
+    callbackUrl: p.callbackUrl,
   }),
 );
 

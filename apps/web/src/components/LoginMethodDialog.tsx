@@ -3,7 +3,7 @@ import { Banner, Button, Dialog, Field, Icon, Skeleton, TextInput } from '@/ds';
 import { ConnectField } from '@/components/ConnectDialog';
 import { LoginPluginPicker } from '@/components/LoginPluginPicker';
 import { SetupGuidance } from '@/components/SetupGuidance';
-import { callbackUrlFor, type LoginMethodView, type LoginPluginView } from '@/mocks/dto/loginMethods';
+import { callbackUrlOf, type LoginMethodView, type LoginPluginView } from '@/features/platform/loginMethodViews';
 import styles from './LoginMethodDialog.module.css';
 
 export type LoginPluginsState =
@@ -175,7 +175,7 @@ function LoginMethodBody({
       <>
         <SetupGuidance
           steps={plugin.guidance.steps}
-          callbackUrl={method?.callbackUrl ?? callbackUrlFor(slug.trim() || plugin.id)}
+          callbackUrl={method?.callbackUrl ?? callbackUrlOf(plugin.callbackUrl, slug.trim() || plugin.id)}
           docsUrl={plugin.guidance.docsUrl}
           docsLabel={plugin.guidance.docsLabel}
         />

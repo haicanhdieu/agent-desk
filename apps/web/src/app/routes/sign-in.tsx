@@ -18,7 +18,8 @@ import {
   useLoginSetupPlugins,
   useSignInMethods,
 } from '@/features/auth/signInMethods';
-import type { LoginPluginView, SignInOffer } from '@/mocks/dto/loginMethods';
+import type { SignInOffer } from '@/features/auth/signInOffers';
+import { splitFields, toLoginPluginView } from '@/features/platform/loginMethods';
 import { SignIn, SignInNoInvitationError } from '@/screens';
 import { SignInEmailUsedError, SignInFailedError } from '@/screens/SignIn';
 
@@ -114,29 +115,9 @@ function SignInPage() {
   );
 }
 
-/** The plugin manifest as the form draws it. */
-function toPluginView(p: LoginPluginDto): LoginPluginView {
-  return {
-    id: p.id,
-    displayName: p.displayName,
-    logo: p.logo,
-    fields: p.fields,
-    guidance: {
-      steps: p.guidance.steps,
-      docsUrl: p.guidance.docsUrl,
-      docsLabel: p.guidance.links?.[0]?.label ?? 'Documentation',
-    },
-  };
-}
-
 /** What the form sent, in the contract's shape: secret fields go to `secrets`, the rest to `config`. */
 function toCreateRequest(value: LoginMethodSubmit, plugin: LoginPluginDto | undefined): CreateLoginMethodRequest {
-  const secretKeys = new Set(
-    (plugin?.fields ?? []).filter((f) => f.type === 'secret' || f.type === 'secret-file').map((f) => f.key),
-  );
-  const config: Record<string, string> = {};
-  const secrets: Record<string, string> = {};
-  for (const [key, v] of Object.entries(value.fields)) (secretKeys.has(key) ? secrets : config)[key] = v;
+  const { config, secrets } = plugin ? splitFields(plugin, value.fields) : { config: value.fields, secrets: {} };
   return { pluginId: value.pluginId, slug: value.slug, name: value.name, config, secrets };
 }
 
@@ -220,7 +201,7 @@ function useFirstRun(signInWith: (slug: string) => void, setupRequired: boolean)
               onRetry: () => void plugins.refetch(),
               ...(plugins.error.requestId !== undefined && { requestId: plugins.error.requestId }),
             }
-          : { kind: 'ready', plugins: (plugins.data ?? []).map(toPluginView) },
+          : { kind: 'ready', plugins: (plugins.data ?? []).map(toLoginPluginView) },
         saving: create.isPending,
         fieldErrors,
         formError: null,
