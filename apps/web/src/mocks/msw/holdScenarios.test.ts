@@ -2,6 +2,7 @@ import { ORG_HEADER, ProblemSchema } from '@agentdesk/contracts';
 import { describe, expect, it } from 'vitest';
 import { ids } from '../dto/ids';
 import { HELD_READS, HOLD_KEY, holdHandlers, parseHoldConfig, type HeldRead } from './holdScenarios';
+import { MOCK_SETUP_CODE } from './loginMethods';
 import { server } from './node';
 
 const BASE = 'http://localhost:3000';
@@ -22,6 +23,8 @@ const requests: Record<HeldRead, { path: string; headers?: Record<string, string
   rules: { path: `/api/projects/${PROJECT}/rules`, headers: { [ORG_HEADER]: ORG } },
   invitation: { path: `/api/me/invitations/${ids.org.alice}` },
   myInvitations: { path: '/api/me/invitations' },
+  signInMethods: { path: '/api/auth-methods' },
+  loginSetupPlugins: { path: '/api/login-setup/login-plugins', headers: { 'x-setup-code': MOCK_SETUP_CODE } },
 };
 
 const get = (read: HeldRead, signal?: AbortSignal) => {

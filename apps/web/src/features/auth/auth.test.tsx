@@ -18,8 +18,8 @@ describe('root session guard', () => {
     const { router } = await renderRoute('/o/alice/projects', { scenario: scenarios.signedOut });
     await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'));
     expect(router.state.location.href).toBe('/sign-in?redirect=%2Fo%2Falice%2Fprojects');
-    expect(await screen.findByRole('link', { name: 'Sign in with GitHub' })).toBeInTheDocument();
-    expect(screen.getByText('Proof of concept.')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Sign in with GitHub/ })).toBeInTheDocument();
+    expect(screen.queryByText('Proof of concept.')).not.toBeInTheDocument();
     expect(screen.queryByText(/Single user per project/)).not.toBeInTheDocument();
   });
 
@@ -155,7 +155,7 @@ describe('sign-in', () => {
     });
     // The sign-in match's validated search drops it.
     expect(router.state.matches.at(-1)?.search).toEqual({ redirect: undefined });
-    await user.click(await screen.findByRole('link', { name: 'Sign in with GitHub' }));
+    await user.click(await screen.findByRole('button', { name: /Sign in with GitHub/ }));
     await waitFor(() => expect(callbackURL).toBe('/'));
   });
 
@@ -169,7 +169,7 @@ describe('sign-in', () => {
       }),
     );
     const { user } = await renderRoute('/sign-in?redirect=%2Fo%2Facme%2Fprojects', { scenario: scenarios.signedOut });
-    await user.click(await screen.findByRole('link', { name: 'Sign in with GitHub' }));
+    await user.click(await screen.findByRole('button', { name: /Sign in with GitHub/ }));
     await waitFor(() => expect(callbackURL).toBe('/o/acme/projects'));
   });
 
@@ -180,7 +180,7 @@ describe('sign-in', () => {
       ),
     );
     const { router, user } = await renderRoute('/sign-in', { scenario: scenarios.signedOut });
-    await user.click(await screen.findByRole('link', { name: 'Sign in with GitHub' }));
+    await user.click(await screen.findByRole('button', { name: /Sign in with GitHub/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in failed');
     expect(router.state.location.pathname).toBe('/sign-in');
   });
@@ -191,7 +191,7 @@ describe('sign-in', () => {
     expect(
       screen.getByText('Ask an owner or admin of your organization to invite you, then sign in again.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Sign in with GitHub' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Sign in with GitHub/ })).toBeInTheDocument();
     expect(screen.queryByText('Sign-in failed')).toBeNull();
   });
 
@@ -206,7 +206,7 @@ describe('sign-in', () => {
 
   it('shows no error without the error param', async () => {
     await renderRoute('/sign-in', { scenario: scenarios.signedOut });
-    await screen.findByRole('link', { name: 'Sign in with GitHub' });
+    await screen.findByRole('button', { name: /Sign in with GitHub/ });
     expect(screen.queryByText('Sign-in failed')).toBeNull();
     expect(screen.queryByText('No invitation found for your email')).toBeNull();
   });
@@ -225,7 +225,7 @@ describe('sign-in', () => {
       }),
     );
     const { user } = await renderRoute(path, { scenario: scenarios.signedOut });
-    await user.click(await screen.findByRole('link', { name: 'Sign in with GitHub' }));
+    await user.click(await screen.findByRole('button', { name: /Sign in with GitHub/ }));
     await waitFor(() => expect(errorCallbackURL).toBe(expected));
   });
 
@@ -239,7 +239,13 @@ describe('sign-in methods', () => {
   const several = () =>
     server.use(
       http.get('/api/auth-methods', () =>
-        HttpResponse.json({ github: true, oidc: [{ id: 'acme-sso', name: 'Acme SSO' }] }),
+        HttpResponse.json({
+          setupRequired: false,
+          methods: [
+            { id: 'github', name: 'GitHub', pluginId: 'github', logo: 'github' },
+            { id: 'acme-sso', name: 'Acme SSO', pluginId: 'oidc', logo: 'oidc' },
+          ],
+        }),
       ),
     );
 
@@ -247,7 +253,7 @@ describe('sign-in methods', () => {
     several();
     await renderRoute('/sign-in', { scenario: scenarios.signedOut });
     expect(await screen.findByRole('button', { name: /Sign in with Acme SSO/ })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Sign in with GitHub' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Sign in with GitHub/ })).toBeInTheDocument();
   });
 
   it('starts the OIDC sign-in with the provider id and the safe redirect', async () => {

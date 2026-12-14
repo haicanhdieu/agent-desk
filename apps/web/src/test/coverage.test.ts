@@ -6,9 +6,11 @@ import { boardStories, screenStories, stateStories, storyHref, type BoardStory }
 const canvas = JSON.parse(
   readFileSync(resolve(__dirname, '../../../../design/archived-prototype/project/canvas.json'), 'utf8'),
 ) as { order: string[] };
-// The connect-with-credentials modal board is retired by the connector page redesign (the pane replaces the modal).
-const retiredBoards = ['ProjectConnectionsConnecting'];
-const order = canvas.order.map((f) => f.replace(/\.dc\.html$/, '')).filter((b) => !retiredBoards.includes(b));
+// Boards the product dropped on purpose and no longer draws. The connections page redesign replaces the
+// connect-with-credentials modal with a pane; the sign-in redesign (login provider plugins design, "Visual design")
+// drops the "Proof of concept." footer and the sample pane, so these boards have no story.
+const RETIRED_BOARDS = new Set(['ProjectConnectionsConnecting', 'SignInProofOfConcept']);
+const order = canvas.order.map((f) => f.replace(/\.dc\.html$/, '')).filter((board) => !RETIRED_BOARDS.has(board));
 
 type StoryModule = { default: { title: string; excludeStories?: unknown; includeStories?: unknown } } & Record<
   string,
@@ -23,8 +25,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 681 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(681);
+  it('lists exactly the 680 boards of canvas.json that are not retired, in order', () => {
+    expect(order).toHaveLength(680);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 

@@ -2595,7 +2595,7 @@ describe('login methods mock', () => {
       secrets: { clientSecret: 'not-a-real-secret' },
     };
     expect((await post('/platform/login-methods', { ...body, config: { clientId: 'two' } })).status).toBe(422);
-    expect((await post('/platform/login-methods', { ...body, slug: 'github' })).status).toBe(409);
+    expect((await post('/platform/login-methods', { ...body, slug: 'oidc-acme' })).status).toBe(409);
     expect((await post('/platform/login-methods', { ...body, name: 'GitHub' })).status).toBe(409);
     const created = await post('/platform/login-methods', body);
     expect(created.status).toBe(201);
