@@ -36,15 +36,7 @@ import { makeUsageEntry } from './helpers/usage';
  * Route keys whose controllers are added by later tasks of the RBAC plan. Each entry is asserted to be still
  * unregistered, so the task that adds the controller must delete its line here.
  */
-const NOT_REGISTERED_YET: RouteKey[] = [
-  'platformLoginPlugins.list',
-  'platformLoginMethods.list',
-  'platformLoginMethods.create',
-  'platformLoginMethods.update',
-  'platformLoginMethods.remove',
-  'loginSetup.plugins',
-  'loginSetup.create',
-];
+const NOT_REGISTERED_YET: RouteKey[] = ['loginSetup.plugins', 'loginSetup.create'];
 
 /** Served through a WebSocket gateway, not a Nest HTTP controller. */
 const TERMINAL_KEYS: RouteKey[] = ['runs.terminal', 'setupTests.terminal'];
@@ -926,7 +918,7 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'platformPromptTemplates.remove': platformRoute(204),
   'platformPromptTemplates.create': platformRoute(201),
   'platformPromptPreviews.create': platformRoute(200),
-  // the login methods routes and the first-run setup routes arrive in later tasks (NOT_REGISTERED_YET)
+  // update and remove act on the seeded login method (ids.loginMethodId); the first-run setup routes arrive in a later task (NOT_REGISTERED_YET)
   'platformLoginPlugins.list': platformRoute(200),
   'platformLoginMethods.list': platformRoute(200),
   'platformLoginMethods.create': platformRoute(201),
@@ -1235,7 +1227,16 @@ describe('denial table over every route, stream and terminal', () => {
     const templateId = seededTemplate.rows[0]?.id;
     if (templateId === undefined) throw new Error('no seeded prompt template');
 
+    // a seeded login method: the platform admin's update and remove act on it (dev login is on, so it may be the last)
+    const seededLoginMethod = await t.db.pool.query<{ id: string }>(
+      `insert into platform_login_methods (plugin_id, slug, name, config, updated_by)
+       values ('google', 'google-denial', 'Denial Google', '{"clientId":"denial-client"}'::jsonb, 'seed-admin') returning id`,
+    );
+    const loginMethodId = seededLoginMethod.rows[0]?.id;
+    if (loginMethodId === undefined) throw new Error('no seeded login method');
+
     ids = {
+      loginMethodId,
       templateId,
       adminId: revokeAdminId,
       projectId: p1,
@@ -1308,6 +1309,22 @@ describe('denial table over every route, stream and terminal', () => {
       'platformPromptTemplates.create': { purpose: 'ticket-execution', template: promptText },
       'platformPromptTemplates.update': { template: promptText },
       'platformPromptPreviews.create': { template: promptText },
+      'platformLoginMethods.create': {
+        pluginId: 'google',
+        slug: 'google-created',
+        name: 'Denial Google created',
+        config: { clientId: 'denial-created-client' },
+        secrets: { clientSecret: 'denial-table-login-secret' },
+      },
+      'platformLoginMethods.update': { name: 'Denied login rename' },
+      // the setup routes also need the x-setup-code header; the task that registers them adds it
+      'loginSetup.create': {
+        pluginId: 'google',
+        slug: 'google',
+        name: 'Denial Google setup',
+        config: { clientId: 'denial-setup-client' },
+        secrets: { clientSecret: 'denial-table-setup-secret' },
+      },
     };
     t.temporal.reset();
   });
