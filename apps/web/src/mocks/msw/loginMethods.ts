@@ -228,7 +228,7 @@ export function removeLoginMethod(id: string): null {
 
 /** First-run setup is closed once any row exists (404); otherwise the header must carry the code (403). */
 function openSetup(request: Request): void {
-  if (methods.length > 0) throw problem(404, 'Setup is closed.', 'not-found');
+  if (methods.length > 0) throw problem(404, 'Not Found', 'not-found');
   if (request.headers.get('x-setup-code') !== MOCK_SETUP_CODE) throw problem(403, 'Forbidden', 'forbidden');
 }
 

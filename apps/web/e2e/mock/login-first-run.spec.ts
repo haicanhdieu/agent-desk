@@ -332,9 +332,9 @@ test.describe('BR-33: the code stops working after success', () => {
     await expect(codeField(page)).toHaveCount(0);
     await expect(heading(page)).toHaveCount(0);
     await expect(signInButtons(page)).toHaveCount(1);
-    // Trying the setup again with the code: closed (404, "Setup is closed."), and no second method appears.
+    // Trying the setup again with the code: closed (404, the bare "Not Found" title the real API answers), and no second method appears.
     for (const verb of ['GET', 'POST'] as const) {
-      expect(await setupAnswer(page, verb)).toEqual({ status: 404, title: 'Setup is closed.' });
+      expect(await setupAnswer(page, verb)).toEqual({ status: 404, title: 'Not Found' });
     }
     const answer = await readMethods(page);
     expect(answer.setupRequired).toBe(false);
