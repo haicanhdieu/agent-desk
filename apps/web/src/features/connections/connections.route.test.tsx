@@ -565,6 +565,7 @@ describe('the pane follows ?add= and ?reconnect=', () => {
       mockDb.state.connections.push({
         ...connectionShowcase.jiraNeedsReconnect,
         id: SECOND_JIRA,
+        accountName: 'second-jira-account',
         orgId: ids.org.acme,
         projectId: P,
       });
@@ -579,7 +580,10 @@ describe('the pane follows ?add= and ?reconnect=', () => {
     await user.type(within(first).getByLabelText('Jira site'), 'https://typed-for-the-first.atlassian.net');
     const rows = await screen.findAllByRole('listitem', { name: 'Jira connection' });
     expect(rows).toHaveLength(2);
-    await user.click(within(rows[1] as HTMLElement).getByRole('button', { name: 'Reconnect' }));
+    // Pick the row by its connection (its own account name), not by its place in the list.
+    const second = rows.find((row) => within(row).queryByText('second-jira-account') !== null);
+    if (second === undefined) throw new Error('the second Jira connection row is missing');
+    await user.click(within(second).getByRole('button', { name: 'Reconnect' }));
     await waitFor(() => expect(searchOf(router).get('reconnect')).toBe(SECOND_JIRA));
     const pane = await reconnectPane();
     expect(within(pane).getByLabelText('Jira site')).toHaveValue('');

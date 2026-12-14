@@ -318,6 +318,17 @@ describe('ConnectPane', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
+  it('BR-11: an Escape a dialog or menu already took does not close the pane', () => {
+    const onClose = vi.fn();
+    render(<ConnectPane {...props({ onClose })} />);
+    const taken = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    taken.preventDefault();
+    document.dispatchEvent(taken);
+    expect(onClose).not.toHaveBeenCalled();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('BR-17: no providers shows the no plugins message', () => {
     render(<ConnectPane {...props({ provider: null, providers: [] })} />);
     expect(screen.getByText('No plugins are available to connect.')).toBeInTheDocument();
