@@ -213,11 +213,11 @@ graph LR
 - Produces in `testkit/login.ts`: `runLoginContractChecks(pkg: LoginPackage, opts: { sampleConfig: LoginConfig; transport: RecordedTransport; sampleProfileTokens: { accessToken: string } }): void` (registers vitest cases: manifest valid, contractVersion major equals `CONTRACT_VERSION` major, fields include `clientId` text and `clientSecret` secret, `describe` returns an https endpoint, `profile` returns a schema-valid `LoginProfile`, no field value or secret in a thrown error).
 - `CONTRACT_VERSION` becomes `'2.5.0'`.
 
-- [ ] **Step 1:** Write failing `login.test.ts`: `it('rejects a manifest without a clientSecret secret field')`, `it('rejects http docsUrl')`, `it('accepts a valid manifest')`, `it('CONTRACT_VERSION is 2.5.0')`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-sdk exec vitest run src/login.test.ts -t "manifest"`. Expected: FAIL (module missing).
-- [ ] **Step 3:** Implement `login.ts`, the version bump, the barrel exports and `testkit/login.ts`.
-- [ ] **Step 4:** Run the same cases. Expected: PASS. Run `pnpm --filter @agentdesk/plugin-sdk typecheck`.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(plugin-sdk): add the login plugin contract (2.5.0)`.
+- [x] **Step 1:** Write failing `login.test.ts`: `it('rejects a manifest without a clientSecret secret field')`, `it('rejects http docsUrl')`, `it('accepts a valid manifest')`, `it('CONTRACT_VERSION is 2.5.0')`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-sdk exec vitest run src/login.test.ts -t "manifest"`. Expected: FAIL (module missing).
+- [x] **Step 3:** Implement `login.ts`, the version bump, the barrel exports and `testkit/login.ts`.
+- [x] **Step 4:** Run the same cases. Expected: PASS. Run `pnpm --filter @agentdesk/plugin-sdk typecheck`.
+- [x] **Step 5:** `devbox run fix`, commit `feat(plugin-sdk): add the login plugin contract (2.5.0)`.
 
 ---
 
