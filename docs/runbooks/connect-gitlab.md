@@ -20,13 +20,13 @@ Set up GitLab so people can connect repositories and boards (issues) from GitLab
 | **Bot account**           | The bot's name                                         | A service account token, or a project or group access token |
 | **Personal access token** | Your login                                             | Your own personal access token                              |
 
-Agent Desk takes comments from the connected account as its own, so with a personal token every comment its owner writes counts as the desk's own. Prefer **Bot account**. Commits are authored by the run owner (their mapped GitLab account on this connection, else their Agent Desk name and email, else the bot).
+When the GitLab project is both the board and the code connection, Agent Desk takes comments from the connected account as its own, so with a personal token every comment its owner writes counts as the desk's own. When the board has its own connection, that person's `/command` and `/reply` take the person path once their GitLab account is linked. Prefer **Bot account**. Commits are authored by the run owner (their mapped GitLab account on this connection, else their Agent Desk name and email, else the bot).
 
 ## 1. What you need first
 
 - [ ] The public address of Agent Desk, with `https://` and no trailing slash, equal to the operator's `PUBLIC_ORIGIN`.
 - [ ] For a self-hosted GitLab: its address, which **must start with `https://`**. The plugin refuses any other scheme, and an address with a query, a `#` part, or a user name or password in it. A path prefix is allowed. The host must resolve to a public address: the plugin's guarded requests refuse localhost, private, loopback and link-local addresses, so a GitLab on a private network cannot be connected (there is no allow-list). Leave `GITLAB_BASE_URL` empty for gitlab.com.
-- [ ] A token to paste (section 3). For **Bot account**, a service account, project or group access token. Use a dedicated bot, not a person.
+- [ ] A token to paste (section 3). For **Bot account**, a service account, project or group access token. Use a dedicated bot, not a person, when the board shares the code connection.
 
 ## 2. What the operator does
 

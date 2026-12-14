@@ -432,13 +432,16 @@ async function prefetchTicket(
     }
     // A project that cannot take events is decided (ignored) in the routing transaction; no plugin is called for it.
     if (connectionProblem(deps.host, proj, event.side) !== null || codeHostIssue(event, proj)) return undefined;
+    // Judge the comment as `decideInTx` will: on a separate board a desk-flagged account is a person.
+    const judged = personalBoardEvent(event, proj);
+    if (!isAuthorizedAuthor(judged, deps.botLogin)) return undefined;
     // The desk's own bot is trusted to cause a fetch: its owner comes from the PR's links, which need the ticket.
-    if (isDeskAuthor(event, deps.botLogin)) return proj;
+    if (isDeskAuthor(judged, deps.botLogin)) return proj;
     // A comment whose owner would be refused is never fetched for: an untrusted commenter cannot make the desk call the provider.
     const owner = await resolveRunOwner(tx, {
       projectId,
-      connectionId: sideConnectionId(proj, event),
-      event,
+      connectionId: sideConnectionId(proj, judged),
+      event: judged,
       botLogin: deps.botLogin,
     });
     return owner.kind === 'owner' ? proj : undefined;

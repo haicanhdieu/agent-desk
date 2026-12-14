@@ -899,6 +899,7 @@ describe('processTicketEvent: run owner', () => {
     const e = { ...eventFor(s, { authorId: `nobody-${randomUUID()}` }), authorIsDesk: true };
     expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_unlinked');
     expect(await runsOf(s)).toHaveLength(0);
+    expect(h.getTicket).not.toHaveBeenCalled();
   });
 
   it('a desk-flagged board comment from a mapped viewer on a separate board is not permitted (#493)', async () => {
