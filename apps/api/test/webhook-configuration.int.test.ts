@@ -72,6 +72,7 @@ let glSeq = 0;
 const glTokens = new Map<string, { user: object; self: object }>();
 function gitlabStandIn(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const target = new URL(input instanceof Request ? input.url : input.toString());
+  if (target.hostname === JIRA_HOST) return jiraStandIn(target, init);
   if (target.hostname !== 'gitlab.com') return Promise.reject(new Error(`no network in tests: ${target.hostname}`));
   const path = target.pathname.replace(/^\/api\/v4/, '');
   const answer = (data: unknown, status = 200): Promise<Response> =>
@@ -94,6 +95,151 @@ function glProjectToken(): string {
   });
   return token;
 }
+
+// An acme.atlassian.net stand-in answers the Jira plugin's connect request; any other host is refused by the caller.
+const JIRA_HOST = 'acme.atlassian.net';
+const JIRA_TOKEN = 'jira-wc-token-0001';
+const JIRA_FIELDS = { site: `https://${JIRA_HOST}`, email: 'mia@example.test', apiToken: JIRA_TOKEN };
+const jira = { calls: [] as string[] };
+function jiraStandIn(target: URL, init?: RequestInit): Promise<Response> {
+  jira.calls.push(`${init?.method ?? 'GET'} ${target.pathname}`);
+  const answer = (data: unknown, status = 200): Promise<Response> =>
+    Promise.resolve(new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } }));
+  const wanted = `Basic ${Buffer.from(`${JIRA_FIELDS.email}:${JIRA_TOKEN}`).toString('base64')}`;
+  if ((new Headers(init?.headers).get('authorization') ?? '') !== wanted) return answer({}, 401);
+  if (target.pathname === '/rest/api/3/myself') {
+    return answer({
+      accountId: '5b10a2844c20165700ede21g',
+      emailAddress: JIRA_FIELDS.email,
+      displayName: 'Mia Krystof',
+      active: true,
+      accountType: 'atlassian',
+    });
+  }
+  return answer({ errorMessages: ['Not found'] }, 404);
+}
+
+describe('Jira manual webhook (provider jira)', () => {
+  const JIRA_SECRET = 'jira-hook-secret-16ch';
+  let pa: string;
+  let pb: string;
+  let ca: string;
+  let cb: string;
+  let adminA: string;
+  let memberA: string;
+
+  async function jiraProject(name: string): Promise<{ project: string; connection: string }> {
+    const made = await send('POST', '/api/projects', owner, { name });
+    expect(made.statusCode, made.body).toBe(201);
+    const project = (made.json() as { id: string }).id;
+    const connected = await send('POST', `/api/projects/${project}/connections`, owner, {
+      provider: 'jira',
+      method: 'token',
+      fields: JIRA_FIELDS,
+    });
+    expect(connected.statusCode, connected.body).toBe(201);
+    const connection = (connected.json() as ConnectionDto).id;
+    // The board is set in SQL: the project routes check the board against Jira, which is not what these cases are about.
+    await admin.query('update projects set board_connection_id = $1, board_path = $2 where id = $3', [
+      connection,
+      'ABC',
+      project,
+    ]);
+    return { project, connection };
+  }
+  const modeOf = async (project: string): Promise<string | undefined> =>
+    (await admin.query<{ m: string }>('select trigger_mode as m from projects where id = $1', [project])).rows[0]?.m;
+  const flagOf = async (connection: string): Promise<Date | null> =>
+    (
+      await admin.query<{ at: Date | null }>('select webhook_configured_at as at from connections where id = $1', [
+        connection,
+      ])
+    ).rows[0]?.at ?? null;
+  const reasonsOf = (res: { json(): unknown }): (string | undefined)[] =>
+    ((res.json() as { errors?: { reason?: string }[] }).errors ?? []).map((e) => e.reason);
+
+  beforeAll(async () => {
+    const a = await jiraProject('jira-wc-a');
+    const b = await jiraProject('jira-wc-b');
+    ({ project: pa, connection: ca } = a);
+    ({ project: pb, connection: cb } = b);
+    adminA = await inviteAndLogin(t, orgId, 'jwc-adm', 'admin', { type: 'project', projectIds: [pa] });
+    memberA = await inviteAndLogin(t, orgId, 'jwc-mem', 'member', { type: 'project', projectIds: [pa] });
+  });
+
+  it('GET never returns the secret; saving it makes the connection ready and the mode stays Polling', async () => {
+    const before = await get(owner, pa, ca);
+    expect(before.statusCode, before.body).toBe(200);
+    const dto = expectContract('projectConnections.webhookConfigurationGet', before) as WebhookConfigurationDto;
+    expect(dto).toMatchObject({ usesSecret: true, configured: false, configuredAt: null });
+    expect(dto.url).toBe(`${t.config.PUBLIC_ORIGIN}/webhooks/jira/${orgId}/${ca}`);
+    expect(await modeOf(pa)).toBe('polling');
+
+    const saved = await put(owner, JIRA_SECRET, pa, ca);
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json<WebhookConfigurationDto>()).toMatchObject({ configured: true });
+    expect(saved.body).not.toContain(JIRA_SECRET);
+    const after = await get(owner, pa, ca);
+    expect(after.json<WebhookConfigurationDto>().configured).toBe(true);
+    expect(after.body).not.toContain(JIRA_SECRET);
+    expect(await t.secrets.get(connectionWebhookSecretName(orgId, ca))).toEqual({ secret: JIRA_SECRET });
+    expect(await modeOf(pa)).toBe('polling');
+  });
+
+  it('Webhook before the secret is saved is 400 webhook_not_configured and the mode stays Polling', async () => {
+    const fresh = await jiraProject('jira-wc-early');
+    const refused = await send('PATCH', `/api/projects/${fresh.project}`, owner, { triggerMode: 'webhook' });
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(reasonsOf(refused)).toContain('webhook_not_configured');
+    expect(await modeOf(fresh.project)).toBe('polling');
+    expect((await put(owner, JIRA_SECRET, fresh.project, fresh.connection)).statusCode).toBe(200);
+    const accepted = await send('PATCH', `/api/projects/${fresh.project}`, owner, { triggerMode: 'webhook' });
+    expect(accepted.statusCode, accepted.body).toBe(200);
+    expect(await modeOf(fresh.project)).toBe('webhook');
+  });
+
+  it('a reconnect keeps the secret, the ready flag and the Webhook mode, and makes no webhook call', async () => {
+    const c = await jiraProject('jira-wc-keep');
+    expect((await put(owner, JIRA_SECRET, c.project, c.connection)).statusCode).toBe(200);
+    expect((await send('PATCH', `/api/projects/${c.project}`, owner, { triggerMode: 'webhook' })).statusCode).toBe(200);
+    const flag = await flagOf(c.connection);
+    expect(flag).not.toBeNull();
+    t.temporal.reset();
+    jira.calls.length = 0;
+    const again = await send('PUT', `/api/projects/${c.project}/connections/${c.connection}/credential`, owner, {
+      method: 'token',
+      fields: JIRA_FIELDS,
+    });
+    expect(again.statusCode, again.body).toBe(200);
+    expect(again.json<ConnectionDto>().webhook.configured).toBe(true);
+    expect(await flagOf(c.connection)).toEqual(flag);
+    expect(await modeOf(c.project)).toBe('webhook');
+    expect(await t.secrets.get(connectionWebhookSecretName(orgId, c.connection))).toEqual({ secret: JIRA_SECRET });
+    // Only the identity check of the new credential reached Jira: no webhook is created or removed there.
+    expect(jira.calls.filter((call) => !call.endsWith('/rest/api/3/myself'))).toEqual([]);
+  });
+
+  it('who may: a project admin is allowed; member and viewer 403; an admin of another project 404; another org 404', async () => {
+    const read = await get(adminA, pa, ca);
+    expect(read.statusCode, read.body).toBe(200);
+    expect((await put(adminA, JIRA_SECRET, pa, ca)).statusCode).toBe(200);
+    for (const [who, cookie] of [
+      ['member', memberA],
+      ['viewer', viewer],
+    ] as const) {
+      expect((await get(cookie, pa, ca)).statusCode, who).toBe(403);
+      expect((await put(cookie, 'a-member-secret-16ch', pa, ca)).statusCode, who).toBe(403);
+    }
+    // The admin of A reaches nothing of B, and A's connection is not reachable under B.
+    expect((await get(adminA, pb, cb)).statusCode).toBe(404);
+    expect((await put(adminA, 'another-secret-of-16', pb, cb)).statusCode).toBe(404);
+    expect((await get(adminA, pb, ca)).statusCode).toBe(404);
+    expect((await get(outsider, pa, ca)).statusCode).toBe(404);
+    expect((await put(outsider, 'an-outsider-secret-16', pa, ca)).statusCode).toBe(404);
+    expect(await t.secrets.get(connectionWebhookSecretName(orgId, cb))).toBeNull();
+    expect(await t.secrets.get(connectionWebhookSecretName(orgId, ca))).toEqual({ secret: JIRA_SECRET });
+  });
+});
 
 /** A delivery for the per-connection route, signed with `secret`. */
 function delivery(over: { secret: string; connection?: string; external?: string; repoPath?: string }) {
@@ -124,7 +270,8 @@ beforeAll(async () => {
   t = await createTestApp({
     env: {
       FAKE_STATE_DIR: stateDir,
-      PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,fake-board-board,gitlab-code,gitlab-board',
+      PROVIDER_PLUGINS:
+        'github-code,github-board,fake-code,fake-board,fake-board-board,gitlab-code,gitlab-board,jira-board',
     },
     wideFakeRepos: true,
     pluginFetch: gitlabStandIn,

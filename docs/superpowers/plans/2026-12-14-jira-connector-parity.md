@@ -205,9 +205,9 @@ This is a blocker from the spec ("Stories first"), not an ordering preference: e
 - Consumes: the Jira plugin as built by Tasks 4 and 5; the Trello-style undici stand-in pattern at `webhooks.int.test.ts:16-70`.
 - Produces: a small Jira stand-in at the guarded fetch. Agent call: dropped, and the PR says so, if it proves nothing beyond the plugin unit tests.
 
-- [ ] **Step 1: Write the cases** (real guard and `withOrg`, no mocked access check): `webhooks.int.test.ts`: signed Jira delivery starts a run, wrong or missing signature starts none, same comment twice gives one run (BR-12, BR-14). `connections.int.test.ts`: disconnect of a jira connection succeeds with Jira unreachable and makes no provider call (BR-18). `webhook-configuration.int.test.ts` (provider jira): GET never returns the secret; save secret -> ready and mode stays Polling; Webhook before that -> `400 webhook_not_configured`; reconnect keeps secret, ready flag and Webhook mode (next to "reconnect keeps the configuration"); the role and tenant matrix once: allowed, member/viewer 403, other-project admin 404, other-org 404.
-- [ ] **Step 2: Run them**, e.g. `pnpm --filter @agentdesk/api exec vitest run test/webhook-configuration.int.test.ts -t "jira"`; fix only the test setup, never an access assertion.
-- [ ] **Step 3: Commit** `test(api): jira webhook, disconnect and webhook-configuration cases`.
+- [x] **Step 1: Write the cases** (real guard and `withOrg`, no mocked access check): `webhooks.int.test.ts`: signed Jira delivery starts a run, wrong or missing signature starts none, same comment twice gives one run (BR-12, BR-14). `connections.int.test.ts`: disconnect of a jira connection succeeds with Jira unreachable and makes no provider call (BR-18). `webhook-configuration.int.test.ts` (provider jira): GET never returns the secret; save secret -> ready and mode stays Polling; Webhook before that -> `400 webhook_not_configured`; reconnect keeps secret, ready flag and Webhook mode (next to "reconnect keeps the configuration"); the role and tenant matrix once: allowed, member/viewer 403, other-project admin 404, other-org 404.
+- [x] **Step 2: Run them**, e.g. `pnpm --filter @agentdesk/api exec vitest run test/webhook-configuration.int.test.ts -t "jira"`; fix only the test setup, never an access assertion.
+- [x] **Step 3: Commit** `test(api): jira webhook, disconnect and webhook-configuration cases`.
 
 ### Task 7: ADRs and runbook
 
