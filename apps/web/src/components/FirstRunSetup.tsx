@@ -48,6 +48,10 @@ export function FirstRunSetup({ view }: FirstRunSetupProps) {
   );
 }
 
+const SETUP_CODE_HELP =
+  "On Kubernetes run: kubectl -n agentdesk get secret platform-login-setup-code -o jsonpath='{.data.value}' | base64 -d. " +
+  'On the local stack run: node -p "require(\'./.agentdesk/fake/secrets/platform-login-setup-code.json\').value". It works once.';
+
 function CodeStep({ checking, wrong, onSubmit }: Extract<FirstRunView, { kind: 'code' }>) {
   const [code, setCode] = useState('');
   const submit = () => {
@@ -63,11 +67,7 @@ function CodeStep({ checking, wrong, onSubmit }: Extract<FirstRunView, { kind: '
         submit();
       }}
     >
-      <Field
-        label="Setup code"
-        help="Read it with the setup command in the platform setup runbook. It works once."
-        {...(wrong && { error: 'That setup code is not right.' })}
-      >
+      <Field label="Setup code" help={SETUP_CODE_HELP} {...(wrong && { error: 'That setup code is not right.' })}>
         {({ id, describedBy, invalid }) => (
           <TextInput
             id={id}
