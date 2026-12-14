@@ -457,11 +457,11 @@ graph LR
   - `wouldLeaveNoEnabled(rows: readonly { id: string; enabled: boolean }[], change: { id: string; kind: 'disable' | 'delete' }): boolean`.
   - `class LoginRuleError extends Error { code: 'slug-takeover' | 'last-enabled' }`.
 
-- [ ] **Step 1:** Write failing tests: `it('skips a method with invalid config and keeps the others')`, `it('skips a method whose secret is missing')`, `it('never logs a config or secret value')`, `it('ignores disabled rows')`, `it('rejects slug github-evil for plugin gitlab')`, `it('accepts slug equal to the plugin id or prefixed by it')`, `it('wouldLeaveNoEnabled is true for the only enabled row and false with two')`, `it('registry refuses a duplicate id')`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/core exec vitest run test/login-resolve.test.ts -t "skips a method"`. Expected: FAIL.
-- [ ] **Step 3:** Implement the three files and the barrel export.
-- [ ] **Step 4:** Rerun the cases. Expected: PASS; `pnpm --filter @agentdesk/core typecheck`.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(core): add the login registry and method resolution`.
+- [x] **Step 1:** Write failing tests: `it('skips a method with invalid config and keeps the others')`, `it('skips a method whose secret is missing')`, `it('never logs a config or secret value')`, `it('ignores disabled rows')`, `it('rejects slug github-evil for plugin gitlab')`, `it('accepts slug equal to the plugin id or prefixed by it')`, `it('wouldLeaveNoEnabled is true for the only enabled row and false with two')`, `it('registry refuses a duplicate id')`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/core exec vitest run test/login-resolve.test.ts -t "skips a method"`. Expected: FAIL.
+- [x] **Step 3:** Implement the three files and the barrel export.
+- [x] **Step 4:** Rerun the cases. Expected: PASS; `pnpm --filter @agentdesk/core typecheck`.
+- [x] **Step 5:** `devbox run fix`, commit `feat(core): add the login registry and method resolution`.
 
 ---
 
