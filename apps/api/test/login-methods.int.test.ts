@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import pino from 'pino';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoginMethodDto, LoginPluginDto, Page, SignInMethodsDto } from '@agentdesk/contracts';
 import { FORBIDDEN_DETAIL } from '../src/access/authorize';
 import { SETUP_CODE_SECRET } from '../src/login-methods/setup-code';
@@ -337,6 +337,21 @@ describe('last enabled method', () => {
       headers: { 'x-setup-code': code },
     });
     expect(listed.statusCode, listed.body).toBe(200);
+  });
+});
+
+describe('removal when the setup-code boot fails', () => {
+  it('still drops the deleted method from the sign-in methods', async () => {
+    const only = await createOk(google());
+    expect(signInMethodsOf(await signInMethods()).methods.map((m) => m.id)).toEqual(['google']);
+    const put = vi.spyOn(t.secrets, 'put').mockRejectedValueOnce(new Error('secret store down'));
+    try {
+      expect((await remove(admin, only.id)).statusCode).toBe(500);
+    } finally {
+      put.mockRestore();
+    }
+    expect(await rows()).toEqual([]);
+    expect(signInMethodsOf(await signInMethods()).methods).toEqual([]);
   });
 });
 

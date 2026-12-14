@@ -280,13 +280,14 @@ export class LoginMethodsService {
       await this.audit(tx, actor, 'login_method.deleted', id, { slug: row.slug, pluginId: row.pluginId, keys: [] });
     });
     await this.dropSecret(id);
-    // With dev login on the last method may go: the first-run setup opens again, so it needs a code (no-op otherwise).
-    await runSetupCodeBoot({ db: this.db, secrets: this.secrets });
+    // The delete is committed: drop the cached sign-in methods first, so a failing boot below cannot leave the deleted one offered.
     this.auth.invalidate();
     this.logger.info(
       { requestId: requestContext.get()?.requestId, actorUserId: actor, loginMethodId: id },
       'login method deleted',
     );
+    // With dev login on the last method may go: the first-run setup opens again, so it needs a code (no-op otherwise).
+    await runSetupCodeBoot({ db: this.db, secrets: this.secrets });
   }
 
   private devLoginOn(): boolean {
