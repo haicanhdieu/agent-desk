@@ -246,6 +246,11 @@ describe('toAuditRow: what, actions without a dedicated sentence (TC-20.7)', () 
     ],
     ['system_prompt.updated', entry({ action: 'system_prompt.updated' }), ' updated the system prompt'],
     ['system_prompt.restored', entry({ action: 'system_prompt.restored' }), ' restored the default system prompt'],
+    ['login_method.created', entry({ action: 'login_method.created' }), ' added a login method'],
+    ['login_method.updated', entry({ action: 'login_method.updated' }), ' updated a login method'],
+    ['login_method.enabled', entry({ action: 'login_method.enabled' }), ' enabled a login method'],
+    ['login_method.disabled', entry({ action: 'login_method.disabled' }), ' disabled a login method'],
+    ['login_method.deleted', entry({ action: 'login_method.deleted' }), ' removed a login method'],
     [
       'POST platformPromptTemplates.create',
       entry({ action: 'POST platformPromptTemplates.create' }),
@@ -266,6 +271,22 @@ describe('toAuditRow: what, actions without a dedicated sentence (TC-20.7)', () 
       entry({ action: 'POST platformPromptPreviews.create' }),
       ' created a system prompt preview',
     ],
+    [
+      'POST platformLoginMethods.create',
+      entry({ action: 'POST platformLoginMethods.create' }),
+      ' created a login method',
+    ],
+    [
+      'PATCH platformLoginMethods.update',
+      entry({ action: 'PATCH platformLoginMethods.update' }),
+      ' updated a login method',
+    ],
+    [
+      'DELETE platformLoginMethods.remove',
+      entry({ action: 'DELETE platformLoginMethods.remove' }),
+      ' removed a login method',
+    ],
+    ['POST loginSetup.create', entry({ action: 'POST loginSetup.create' }), ' created a login method'],
     [
       'an unknown request',
       entry({ action: 'PUT widgets.frobnicateAll' }),

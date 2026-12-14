@@ -99,6 +99,8 @@ const GROUP_NOUN: Record<string, string> = {
   me: 'invitation',
   platformPromptTemplates: 'system prompt',
   platformPromptPreviews: 'system prompt preview',
+  platformLoginMethods: 'login method',
+  loginSetup: 'login method',
 };
 
 const words = (s: string): string[] =>
@@ -174,6 +176,18 @@ export function describeAction(dto: AuditEntryDto): AuditTextPart[] {
       return [plain(' updated the system prompt')];
     case 'system_prompt.restored':
       return [plain(' restored the default system prompt')];
+    case 'login_method.created':
+      return label === null ? [plain(' added a login method')] : [plain(' added the login method '), strong(label)];
+    case 'login_method.updated':
+      return label === null ? [plain(' updated a login method')] : [plain(' updated the login method '), strong(label)];
+    case 'login_method.enabled':
+      return label === null ? [plain(' enabled a login method')] : [plain(' enabled the login method '), strong(label)];
+    case 'login_method.disabled':
+      return label === null
+        ? [plain(' disabled a login method')]
+        : [plain(' disabled the login method '), strong(label)];
+    case 'login_method.deleted':
+      return label === null ? [plain(' removed a login method')] : [plain(' removed the login method '), strong(label)];
     case 'connection.user_mapping_created':
       return [plain(' mapped a provider user')];
     case 'connection.user_mapping_deleted':
