@@ -839,6 +839,11 @@ export const stateStories = {
   PlatformAuditResourceLimits: { title: platform, exportName: 'PlatformAuditResourceLimits', board: 'PlatformAudit' },
   OrgAuditResourceLimits: { title: orgSettings, exportName: 'OrgAuditResourceLimits', board: 'OrgAudit' },
   DeskAuditResourceLimits: { title: desk, exportName: 'DeskAuditResourceLimits', board: 'DeskAudit' },
+  DeskAgentConnectionBoardNamed: {
+    title: desk,
+    exportName: 'DeskAgentConnectionBoardNamed',
+    board: 'DeskAgentConnectionBoardOnly',
+  },
   ProviderReturnWorking: { title: providerReturn, exportName: 'Working', board: 'ProjectConnections' },
   ProviderReturnNothingToFinish: { title: providerReturn, exportName: 'NothingToFinish', board: 'ProjectConnections' },
   ProviderReturnFailed: { title: providerReturn, exportName: 'Failed', board: 'ProjectConnections' },
