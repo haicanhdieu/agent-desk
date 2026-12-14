@@ -9,6 +9,9 @@
     "plugin-sdk": { "lines": 80, "branches": 70 },
     "plugin-github": { "lines": 80, "branches": 70 },
     "plugin-gitlab": { "lines": 80, "branches": 70 },
+    "plugin-google": { "lines": 80, "branches": 70 },
+    "plugin-keycloak": { "lines": 80, "branches": 70 },
+    "plugin-oidc": { "lines": 80, "branches": 70 },
     "plugin-jira": { "lines": 80, "branches": 70 },
     "plugin-trello": { "lines": 80, "branches": 70 },
     "plugin-fake": { "lines": 80, "branches": 70 }

@@ -746,6 +746,6 @@ graph LR
 - Deferred. This is a follow-up for a human: both files are protected (AGENTS.md: PRs that change CI wait for a human; thresholds are never changed by an agent). The main implementation does not build this task, and no other task depends on it, so it holds nothing back. Until it lands, the three packages' unit tests run locally per case but are not in the CI matrix or the per-package coverage floors.
 - Produces: `unit` matrix entries `{ pkg: plugin-google, dir: plugins, path: plugins/google, script: 'test:coverage' }`, the same for `plugin-keycloak` and `plugin-oidc` in `ci.yml` (copy the `plugin-gitlab` line); entries `{ "lines": 80, "branches": 70 }` for the three packages in `coverage-thresholds.json` (new entries only; no existing threshold or baseline is lowered; no ignore or exclude is added).
 
-- [ ] **Step 1:** A human adds the matrix lines and threshold entries.
-- [ ] **Step 2:** Run `pnpm exec vitest run scripts/ci-matrix.test.ts -t "plugin"`. Expected: PASS.
-- [ ] **Step 3:** Commit `ci: run and gate the google, keycloak and oidc plugin packages`.
+- [x] **Step 1:** A human adds the matrix lines and threshold entries.
+- [x] **Step 2:** Run `pnpm exec vitest run scripts/ci-matrix.test.ts -t "plugin"`. Expected: PASS.
+- [x] **Step 3:** Commit `ci: run and gate the google, keycloak and oidc plugin packages`.
