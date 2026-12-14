@@ -91,7 +91,7 @@ Separate packages with a plain-data SDK keep core, db, contracts and the apps fr
 - The guard blocks a self-hosted GitLab on a private or loopback address; there is no allow-list. `packages/core/src/providers/registry.ts`
 - A GitLab group access token (bot username `group_<id>_bot`) is refused for run pods, because it reaches every repo in the group. A personal or project token still reaches everything its user or project can see; a per-run, repo-scoped GitLab token is not built. `plugins/gitlab/src/code.ts`
 - Own-App connection rows made before `config.accountId` existed are refused on a new installation id until reconnected once on the same installation.
-- A login plugin's `fetch` is guarded, so a Keycloak or OIDC issuer on a private address fails at the profile read (the oidc plugin fetches discovery and the userinfo endpoint through it); there is no allow-list. The auth library fetches the discovery, authorization and token endpoints itself, outside the guard. `apps/api/src/auth/auth-facade.ts`
+- A login plugin's `fetch` is guarded, so a Keycloak or OIDC issuer on a private address fails at the profile read (the oidc plugin fetches discovery and the userinfo endpoint through it); there is no allow-list. The auth library (better-auth) fetches the discovery document and the token endpoint itself, outside the guard; it only redirects the browser to the authorization endpoint. `apps/api/src/auth/auth-facade.ts`
 - Sensitive paths: plugin, connection, credential and webhook code get `review:sensitive` and a high-effort security review.
 
 ## Related
