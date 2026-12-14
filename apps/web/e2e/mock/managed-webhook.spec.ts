@@ -704,22 +704,24 @@ test.describe('Add pane BR-14: Reconnect', () => {
     await expect(rowOf(page)).toContainText('Working');
   });
 
-  test('TC-14.2: a managed webhook shows the reconnect note, and after saving its secret and mode are as before', async ({
+  test('TC-14.2: a managed webhook shows the reconnect note; changed credentials remove the webhook and set Polling', async ({
     page,
   }) => {
     await seed(page, { status: 'active' }, 'managed-board-webhook-mode');
     const pane = await openReconnect(page);
     await expect(pane.getByText(/New credentials remove the webhook and set the board to Polling/)).toBeVisible();
-    await fillConnect(pane);
+    await fillConnect(pane, { key: 'key-new', secret: 'secret-new', token: 'token-new' });
     await pane.getByRole('button', { name: 'Connect', exact: true }).click();
     await expect(toast(page, 'Connected Trello.')).toBeVisible();
     await expect(pane).toBeHidden();
+    await expect(rowOf(page)).toContainText('Working');
 
     const hook = await openWebhook(page);
-    await expect(hook.getByText('Active on Trello', { exact: true })).toBeVisible();
-    await hook.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(hook.getByText('Not created', { exact: true })).toBeVisible();
+    await expect(hook.getByText('Active on Trello', { exact: true })).toHaveCount(0);
+    await hook.getByRole('button', { name: 'Cancel' }).click();
     await goToRepoBoard(page);
-    await expect(boardMode(page, 'Webhook')).toBeChecked();
+    await expect(boardMode(page, 'Polling')).toBeChecked();
   });
 });
 
