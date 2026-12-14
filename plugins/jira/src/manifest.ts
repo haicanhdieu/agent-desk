@@ -37,7 +37,7 @@ export const jiraManifest: ProviderManifest = {
           key: 'apiToken',
           label: 'API token',
           type: 'secret',
-          help: 'Create it in your Atlassian account. A scoped token works too: it needs read:jira-work and write:jira-work (read issues and add comments).',
+          help: 'Create it in your Atlassian account. A scoped token works too: it needs read:jira-work, read:jira-user and write:jira-work (read issues and people, add comments).',
           link: {
             label: 'Create an API token',
             url: 'https://id.atlassian.com/manage-profile/security/api-tokens',

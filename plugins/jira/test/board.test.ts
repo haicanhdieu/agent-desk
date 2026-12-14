@@ -465,6 +465,34 @@ describe('pollEvents', () => {
     expect(calls).toHaveLength(10);
     expect(idsOf(result)).toHaveLength(10);
     expect(result.kind === 'events' && result.cursor.since).toBe('2026-11-12T09:10:00.000Z');
+    expect(result.kind === 'events' && result.cursor.etag).not.toBeNull();
+  });
+
+  it('after a capped poll the next poll skips the overlap and reaches the issues past the cap', async () => {
+    const jqlSince = (c: Call): number => Number(/updated >= (\d+)/.exec((c.body as { jql: string }).jql)?.[1]);
+    const page = (from: number, to: number, next?: string): unknown => ({
+      issues: Array.from({ length: to - from + 1 }, (_, i) => {
+        const n = from + i;
+        const minute = String(n).padStart(2, '0');
+        return issueWith(`ABC-${n}`, `2026-11-12T09:${minute}:00.000+0000`, [
+          { id: String(n), created: `2026-11-12T09:${minute}:10.000+0000` },
+        ]);
+      }),
+      ...(next ? { nextPageToken: next } : {}),
+    });
+    // Ten full pages of issues updated inside the five-minute overlap of the cursor.
+    const burst: Record<string, unknown> = { first: page(1, 1, 'p2') };
+    for (let n = 2; n <= 12; n++) burst[`p${n}`] = page(n, n, `p${n + 1}`);
+    const first = boardOf([], pagesOf(burst));
+    const one = await first.board.pollEvents(ctx, { boardPath: 'ABC', cursor });
+    if (one.kind !== 'events') throw new Error('expected events');
+    expect(one.cursor.since).toBe('2026-11-12T09:10:00.000Z');
+
+    const second = boardOf([], pagesOf({ first: page(10, 12) }));
+    const two = await second.board.pollEvents(ctx, { boardPath: 'ABC', cursor: one.cursor });
+    expect(jqlSince(second.calls[0] as Call)).toBe(Date.parse('2026-11-12T09:10:00.000Z'));
+    expect(idsOf(two)).toEqual(['poll-10', 'poll-11', 'poll-12']);
+    expect(two.kind === 'events' && two.cursor).toEqual({ since: '2026-11-12T09:12:00.000Z', etag: null });
   });
 
   it('a comment exactly at the overlapped cursor is kept, one second earlier is dropped', async () => {

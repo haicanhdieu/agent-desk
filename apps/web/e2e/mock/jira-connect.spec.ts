@@ -156,6 +156,7 @@ test.describe('Jira BR-1 and BR-2: help on each field', () => {
     const dialog = await openConnect(page);
     await expect(token(dialog)).toHaveAccessibleDescription(/scoped token/i);
     await expect(token(dialog)).toHaveAccessibleDescription(/read:jira-work/);
+    await expect(token(dialog)).toHaveAccessibleDescription(/read:jira-user/);
     await expect(token(dialog)).toHaveAccessibleDescription(/write:jira-work/);
   });
 });

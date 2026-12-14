@@ -9,6 +9,8 @@ import { isoTime } from './webhook';
 const MAX_PAGES = 10;
 /** How far before the cursor each poll reads again. */
 const POLL_OVERLAP_MS = 5 * 60_000;
+// Cursor marker (in `etag`) for a poll that stopped at the page cap with more issues left.
+const CAPPED = 'page-cap';
 /** Newest comments read from an issue whose search result was cut short. */
 const MAX_COMMENTS = 100;
 const PAGE_SIZE = 50;
@@ -104,11 +106,14 @@ export function createBoardPart(client: JiraClient): BoardPart {
       const { target } = client.targetFor(ctx);
       // Jira's `updated` filter has minute precision and search lags, so each poll re-reads the last few minutes. The
       // overlapped comments carry stable delivery ids and the intake keeps one run per comment.
-      const sinceMs = Date.parse(cursor.since) - POLL_OVERLAP_MS;
+      // After a poll that hit the page cap the cursor is marked, and the next poll starts exactly at it: a burst of
+      // more than a cap's worth of updates inside the overlap would otherwise be re-read forever and never advance.
+      const sinceMs = Date.parse(cursor.since) - (cursor.etag === CAPPED ? 0 : POLL_OVERLAP_MS);
       let since = cursor.since;
       const events: TicketEvent[] = [];
       const seen = new Set<string>();
       let pageToken: string | undefined;
+      let capped = false;
       // A failure on any page (a rate limit included) rejects the whole poll, so the cursor does not move and the next
       // poll reads the same window again. Past the page cap the cursor stays at the last issue read in full.
       for (let page = 0; page < MAX_PAGES; page++) {
@@ -165,8 +170,9 @@ export function createBoardPart(client: JiraClient): BoardPart {
         }
         pageToken = found.nextPageToken ?? undefined;
         if (!pageToken || found.issues.length === 0) break;
+        if (page === MAX_PAGES - 1) capped = true;
       }
-      return { kind: 'events', events, cursor: { since, etag: null } };
+      return { kind: 'events', events, cursor: { since, etag: capped ? CAPPED : null } };
     },
 
     async getTicket(ctx, { boardPath, ref }) {

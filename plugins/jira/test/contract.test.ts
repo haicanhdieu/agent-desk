@@ -112,8 +112,9 @@ describe('Jira manifest guidance', () => {
     expect(field('apiToken').messages?.invalid).toBeTruthy();
   });
 
-  it('the API token help names both scopes', () => {
+  it('the API token help names the three scopes', () => {
     expect(field('apiToken').help).toContain('read:jira-work');
+    expect(field('apiToken').help).toContain('read:jira-user');
     expect(field('apiToken').help).toContain('write:jira-work');
   });
 
