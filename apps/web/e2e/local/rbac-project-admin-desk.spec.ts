@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type Page, type Response } from '@playwright/test';
 import { z } from 'zod';
-import { ConnectionDto, ProjectDto } from '@agentdesk/contracts';
+import { ConnectionDto, ProjectDto, WebhookConfigurationDto } from '@agentdesk/contracts';
 import {
   API,
   FAKE_BOARD_SITE,
@@ -389,4 +389,62 @@ test('TC-14.3 the same admin of P1 sends PATCH triggerMode webhook for their own
   // calls no provider; the hook is made with Configure webhook).
   expect(ProjectDto.parse(await res.json()).triggerMode).toBe('webhook');
   expect(await hookPaths(cast.o, own.externalId), 'a Webhook save creates no hook').toEqual([]);
+});
+
+// ---- Manual webhook configuration: who may save the secret (jira-connector-parity BR-16, ADR-0104) ----
+
+const hookRoute = (projectId: string, connectionId: string): string =>
+  `/api/projects/${projectId}/connections/${connectionId}/webhook-configuration`;
+
+/** P1's connection is configured by the cast (its secret is saved): what the owner reads back, to compare after a refused write. */
+async function configurationOfP1(c: Cast): Promise<WebhookConfigurationDto> {
+  return WebhookConfigurationDto.parse(await ok(await c.o.api.get(hookRoute(c.p1, c.connectionId)), 200, 'P1 webhook'));
+}
+
+test('TC-16.4 a member of P1 sends PUT webhook-configuration with a secret and gets 403, the saved secret and ready flag are unchanged', async () => {
+  const before = await configurationOfP1(cast);
+  expect(before.configured, 'the cast saved a secret').toBe(true);
+
+  const res = await cast.b.api.put(hookRoute(cast.p1, cast.connectionId), {
+    data: { secret: `e2e-webhook-secret-${randomBytes(8).toString('hex')}` },
+  });
+  expect(res.status(), await res.text()).toBe(403);
+
+  const after = await configurationOfP1(cast);
+  expect(after.configured, 'still ready').toBe(true);
+  expect(after.configuredAt, 'the saved secret was not replaced').toBe(before.configuredAt);
+});
+
+test('TC-16.5 a viewer sends PUT and GET on the webhook-configuration route and both answer 403', async () => {
+  const before = await configurationOfP1(cast);
+
+  const put = await cast.v.api.put(hookRoute(cast.p1, cast.connectionId), {
+    data: { secret: `e2e-webhook-secret-${randomBytes(8).toString('hex')}` },
+  });
+  expect(put.status(), await put.text()).toBe(403);
+  const get = await cast.v.api.get(hookRoute(cast.p1, cast.connectionId));
+  expect(get.status(), await get.text()).toBe(403);
+
+  expect((await configurationOfP1(cast)).configuredAt, 'nothing was saved').toBe(before.configuredAt);
+});
+
+test('TC-16.6 an admin of another project and an admin of another org get 404 on the first project webhook-configuration route', async ({
+  browser,
+}) => {
+  // A administers P1 only: P2 is another project of the same org, and its own connection is the one asked for.
+  const sameOrg = await cast.a.api.get(hookRoute(cast.p2, cast.connectionIdP2));
+  expect(sameOrg.status(), await sameOrg.text()).toBe(404);
+  const samePut = await cast.a.api.put(hookRoute(cast.p2, cast.connectionIdP2), {
+    data: { secret: `e2e-webhook-secret-${randomBytes(8).toString('hex')}` },
+  });
+  expect(samePut.status(), await samePut.text()).toBe(404);
+
+  const other = await secondOrg(browser, cast.pa);
+  try {
+    const res = await other.owner.api.get(hookRoute(cast.p1, cast.connectionId));
+    expect(res.status(), await res.text()).toBe(404);
+    expect(await res.text(), 'no connection data is returned').not.toContain(cast.connectionId);
+  } finally {
+    await disposeSecondOrg(other);
+  }
 });

@@ -257,7 +257,7 @@ Covers TC-1.1, 1.2, 2.1, 3.1 to 3.4, 4.1 to 4.4, 5.1, 6.1, 6.2, 7.1, 8.1, 8.2, 1
 
 Covers TC-8.3, 11.1 to 11.3, 16.3 to 16.6, 17.2 on the fake provider's manual webhook (`configureFakeWebhook`); local e2e cannot reach Atlassian.
 
-- [ ] **Step 1: Grep** `apps/web/e2e/local` (`connections.spec.ts`, `rbac-*.spec.ts`, `connection-health.spec.ts`, `trigger-mode.spec.ts`) for an equivalent; extend it and do not duplicate.
-- [ ] **Step 2: Add the cases**: admin connects, saves the secret, selects Webhook, falls back to Polling; Webhook refused before the secret; reconnect keeps mode and secret; member and viewer PUT 403 with secret and ready unchanged; other-project admin and other-org admin 404. Use `e2e-<rand>` handles.
-- [ ] **Step 3: Run** the added cases with the stack up, `pnpm --filter @agentdesk/web exec playwright test e2e/local/trigger-mode.spec.ts -g "<case>"`. If the stack cannot start, say so in the PR and list the specs as not run.
-- [ ] **Step 4: Commit** `test(web): role-based manual webhook local e2e`.
+- [x] **Step 1: Grep** `apps/web/e2e/local` (`connections.spec.ts`, `rbac-*.spec.ts`, `connection-health.spec.ts`, `trigger-mode.spec.ts`) for an equivalent; extend it and do not duplicate.
+- [x] **Step 2: Add the cases**: admin connects, saves the secret, selects Webhook, falls back to Polling; Webhook refused before the secret; reconnect keeps mode and secret; member and viewer PUT 403 with secret and ready unchanged; other-project admin and other-org admin 404. Use `e2e-<rand>` handles.
+- [x] **Step 3: Run** the added cases with the stack up, `pnpm --filter @agentdesk/web exec playwright test e2e/local/trigger-mode.spec.ts -g "<case>"`. If the stack cannot start, say so in the PR and list the specs as not run.
+- [x] **Step 4: Commit** `test(web): role-based manual webhook local e2e`.
