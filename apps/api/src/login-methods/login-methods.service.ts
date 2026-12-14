@@ -213,12 +213,7 @@ export class LoginMethodsService {
           problem('/name', 'Another login method has this name.'),
         ]);
       }
-      if (
-        req.enabled === false &&
-        row.enabled &&
-        wouldLeaveNoEnabled(all, { id, kind: 'disable' }) &&
-        !this.devLoginOn()
-      ) {
+      if (req.enabled === false && row.enabled && wouldLeaveNoEnabled(all, id) && !this.devLoginOn()) {
         throw new ConflictException('Cannot disable the last enabled login method');
       }
       const before = { name: row.name, enabled: row.enabled, config: configOf(row.config) };
@@ -277,7 +272,7 @@ export class LoginMethodsService {
       const all = await tx.select().from(platformLoginMethods);
       const row = all.find((r) => r.id === id);
       if (row === undefined) throw new NotFoundException('Login method not found');
-      if (row.enabled && wouldLeaveNoEnabled(all, { id, kind: 'delete' }) && !this.devLoginOn()) {
+      if (row.enabled && wouldLeaveNoEnabled(all, id) && !this.devLoginOn()) {
         throw new ConflictException('Cannot delete the last enabled login method');
       }
       await tx.delete(platformLoginMethods).where(eq(platformLoginMethods.id, id));

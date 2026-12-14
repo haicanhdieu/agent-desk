@@ -90,9 +90,6 @@ export function assertSlugForPlugin(pluginId: string, slug: string): void {
 }
 
 /** True when the change would leave no enabled login method. */
-export function wouldLeaveNoEnabled(
-  rows: readonly { id: string; enabled: boolean }[],
-  change: { id: string; kind: 'disable' | 'delete' },
-): boolean {
-  return !rows.some((r) => r.enabled && r.id !== change.id);
+export function wouldLeaveNoEnabled(rows: readonly { id: string; enabled: boolean }[], id: string): boolean {
+  return !rows.some((r) => r.enabled && r.id !== id);
 }

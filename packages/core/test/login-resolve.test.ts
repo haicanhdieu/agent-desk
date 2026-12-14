@@ -142,13 +142,12 @@ describe('wouldLeaveNoEnabled', () => {
       { id: 'a', enabled: true },
       { id: 'b', enabled: false },
     ];
-    expect(wouldLeaveNoEnabled(one, { id: 'a', kind: 'disable' })).toBe(true);
-    expect(wouldLeaveNoEnabled(one, { id: 'a', kind: 'delete' })).toBe(true);
-    expect(wouldLeaveNoEnabled(one, { id: 'b', kind: 'delete' })).toBe(false);
+    expect(wouldLeaveNoEnabled(one, 'a')).toBe(true);
+    expect(wouldLeaveNoEnabled(one, 'b')).toBe(false);
     const two = [
       { id: 'a', enabled: true },
       { id: 'b', enabled: true },
     ];
-    expect(wouldLeaveNoEnabled(two, { id: 'a', kind: 'disable' })).toBe(false);
+    expect(wouldLeaveNoEnabled(two, 'a')).toBe(false);
   });
 });
