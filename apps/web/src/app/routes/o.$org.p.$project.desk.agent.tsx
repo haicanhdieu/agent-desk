@@ -277,20 +277,42 @@ function DeskAgentPage() {
     const total = mappingReads[i]?.data?.total;
     if (total !== undefined) mappingCounts[id] = total;
   });
-  const sectionOf = (side: TriggerSide) =>
+  const baseSectionOf = (side: TriggerSide) =>
     sectionViewOf(project, connectionList, side, providers.data ?? [], mappingCounts, connection);
 
   // The picker lists the chosen connection's repositories or boards, once it is open and the connection works.
   const listable = (side: TriggerSide) => {
     const connectionId = choiceOf(side).connectionId;
     const offered = connectionList.find((c) => c.id === connectionId && c.capabilities[side]);
-    const open = sectionOf(side).state === 'not_set' || changing.includes(side);
+    const open = baseSectionOf(side).state === 'not_set' || changing.includes(side);
     return onPanel && open && offered?.health === 'working';
   };
+  // A set board's summary names the board: its path is an id for some providers (Trello), so read the list for the name.
+  const savedBoardConnection = project.boardConnectionId ?? '';
+  const boardSaved = savedBoardConnection !== '' && baseSectionOf('board').state === 'set';
+  const boardSavedWorks = connectionList.some(
+    (c) => c.id === savedBoardConnection && c.capabilities.board && c.health === 'working',
+  );
+  const pickerBoardConnection = choiceOf('board').connectionId ?? '';
+  const readsPicker = listable('board');
   const repos = useQuery(connectionReposQuery(org, projectId, choiceOf('code').connectionId ?? '', listable('code')));
   const boards = useQuery(
-    connectionBoardsQuery(org, projectId, choiceOf('board').connectionId ?? '', listable('board')),
+    connectionBoardsQuery(
+      org,
+      projectId,
+      readsPicker ? pickerBoardConnection : savedBoardConnection,
+      readsPicker || (onPanel && boardSaved && boardSavedWorks),
+    ),
   );
+  const savedBoardName =
+    !readsPicker || pickerBoardConnection === savedBoardConnection
+      ? boards.data?.find((b) => b.path === project.boardPath)?.name
+      : undefined;
+  const sectionOf = (side: TriggerSide) => {
+    const view = baseSectionOf(side);
+    if (side !== 'board' || view.summary === undefined || !savedBoardName) return view;
+    return { ...view, summary: { ...view.summary, name: savedBoardName } };
+  };
   const itemsOf = (
     side: TriggerSide,
     query: { isPending: boolean; isError: boolean },
@@ -309,7 +331,7 @@ function DeskAgentPage() {
     board: itemsOf(
       'board',
       boards,
-      (boards.data ?? []).map((b) => ({ path: b.path, label: b.path })),
+      (boards.data ?? []).map((b) => ({ path: b.path, label: b.name || b.path })),
     ),
   };
   const pickerOf = (side: TriggerSide): SidePickerProps => ({

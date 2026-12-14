@@ -313,7 +313,7 @@ export interface SectionView {
   /** `connect_first`: no plugin of this type is connected yet (no picker); `not_set`: the picker; `set`: the summary. */
   state: 'loading' | 'error' | 'connect_first' | 'not_set' | 'set';
   /** The set section's plugin, account and repository or board, with the connection's health. */
-  summary?: { provider: string; account: string; path: string; health: ConnectionHealth };
+  summary?: { provider: string; account: string; path: string; name?: string; health: ConnectionHealth };
   /** The picker the section opens: when it is not set, and on Change. The caller owns its choice. */
   picker: SidePickerProps;
   /** Save is in flight: Save is busy and the picker is read only. */
@@ -559,7 +559,7 @@ export function ConnectionPanel({
                 { term: s.pluginTerm, value: view.summary.provider },
                 { term: s.accountTerm, value: view.summary.account },
                 { term: 'Status', value: <SideStatus health={view.summary.health} /> },
-                { term: copy.title, value: <span className="mono">{view.summary.path}</span> },
+                { term: copy.title, value: <span className="mono">{view.summary.name ?? view.summary.path}</span> },
                 ...rows(side),
               ]}
             />

@@ -162,6 +162,26 @@ describe('Repository and board destination', () => {
     expect(within(area).getByText('Needs reconnect')).toBeInTheDocument();
     expect(within(area).getByRole('radiogroup', { name: 'Board trigger mode' })).toBeInTheDocument();
   });
+
+  it('#495: the Board summary shows the board name, not its id', async () => {
+    serveBothModes();
+    await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    const area = await screen.findByRole('region', { name: 'Repository and board' });
+    expect(await within(area).findByText('invoicer-api issues')).toBeInTheDocument();
+    expect(within(area).getAllByText('harbor-labs/invoicer-api')).toHaveLength(1);
+  });
+
+  it('#495: the Board picker offers each board by its name, not its id', async () => {
+    serveBothModes();
+    const { user } = await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    const area = await screen.findByRole('region', { name: 'Repository and board' });
+    await within(area).findByText('invoicer-api issues');
+    const changes = within(area).getAllByRole('button', { name: /^Change/ });
+    await user.click(changes[changes.length - 1] as HTMLElement);
+    const group = await within(area).findByRole('radiogroup', { name: 'Board' });
+    expect(await within(group).findByRole('radio', { name: 'invoicer-web issues' })).toBeInTheDocument();
+    expect(within(group).queryByRole('radio', { name: 'harbor-labs/invoicer-web' })).not.toBeInTheDocument();
+  });
 });
 
 describe('Repository and board destination, trigger mode per side', () => {
