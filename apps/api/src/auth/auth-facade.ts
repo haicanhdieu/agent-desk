@@ -10,6 +10,7 @@ import {
 } from '@agentdesk/core';
 import { platformLoginMethods, type Db } from '@agentdesk/db';
 import type { Config } from '../config/config.schema';
+import { isUnreachable } from '../common/pg-errors';
 import { createAuth, type Auth } from './auth';
 
 type PluginFetch = typeof fetch;
@@ -101,6 +102,8 @@ async function load(deps: AuthFacadeDeps): Promise<State> {
  */
 export class AuthFacade {
   private dirty = false;
+  /** True until the rows have been read once (the database was down at boot). */
+  private unloaded = false;
   private checkedAt: number;
   /** After a failed rebuild, no new attempt before this time, even while dirty. */
   private retryAt = 0;
@@ -114,7 +117,22 @@ export class AuthFacade {
   }
 
   static async create(deps: AuthFacadeDeps): Promise<AuthFacade> {
-    return new AuthFacade(deps, await load(deps));
+    try {
+      return new AuthFacade(deps, await load(deps));
+    } catch (error) {
+      if (!isUnreachable(error)) throw error;
+      // The database is down at boot: liveness must not need it (the boot steps wait for it and the boot gate keeps
+      // requests out). Start with no methods, marked stale, so the first refresh reads the real rows or throws.
+      const facade = new AuthFacade(deps, {
+        auth: createAuth(deps.config, deps.db, []),
+        methods: [],
+        rowCount: 0,
+        signature: '',
+      });
+      facade.dirty = true;
+      facade.unloaded = true;
+      return facade;
+    }
   }
 
   get api(): Auth['api'] {
@@ -132,8 +150,9 @@ export class AuthFacade {
     return this.state.methods;
   }
 
-  /** True while no method row exists at all (a disabled or unusable row counts as a row). */
+  /** True while no method row exists at all (a disabled or unusable row counts as a row). Never true before the first read. */
   setupRequired(): boolean {
+    if (this.unloaded) return false;
     return this.state.rowCount === 0;
   }
 
@@ -173,6 +192,7 @@ export class AuthFacade {
       throw error;
     }
     this.retryAt = 0;
+    this.unloaded = false;
     this.checkedAt = this.deps.clock();
   }
 }

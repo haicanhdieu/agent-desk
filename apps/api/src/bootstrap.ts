@@ -7,6 +7,7 @@ import { cleanupOpenApiDoc } from 'nestjs-zod';
 import type { Logger } from 'pino';
 import type { FastifyInstance } from 'fastify';
 import { PROBLEM_CONTENT_TYPE, ProblemFilter } from './common/problem.filter';
+import { isUnreachable } from './common/pg-errors';
 import { pickRequestId, requestContext } from './common/request-context';
 import { PinoNestLogger, createLogger } from './common/logger';
 import type { SecretStore } from '@agentdesk/core';
@@ -76,27 +77,6 @@ export async function runBootSteps(
   const db = app.get(DB) as Db;
   const secrets = app.get(SECRET_STORE) as SecretStore;
   await step({ db, secrets, log });
-}
-
-const UNREACHABLE_CODES = new Set([
-  'ECONNREFUSED',
-  'ENOTFOUND',
-  'ETIMEDOUT',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'ECONNRESET',
-  // Postgres "the database system is starting up".
-  '57P03',
-]);
-
-/** True when the error says the database could not be reached at all (also inside an AggregateError). */
-function isUnreachable(err: unknown, depth = 0): boolean {
-  if (typeof err !== 'object' || err === null || depth > 5) return false;
-  const { code, errors, cause } = err as { code?: unknown; errors?: unknown; cause?: unknown };
-  if (typeof code === 'string' && UNREACHABLE_CODES.has(code)) return true;
-  if (Array.isArray(errors) && errors.length > 0 && errors.every((e) => isUnreachable(e, depth + 1))) return true;
-  // drizzle wraps the driver error: the code is on `.cause`.
-  return cause !== undefined && isUnreachable(cause, depth + 1);
 }
 
 export interface BootHandle {

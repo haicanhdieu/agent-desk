@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { foreignKeyViolationConstraint, isUniqueViolation, uniqueViolationConstraint } from './pg-errors';
+import {
+  foreignKeyViolationConstraint,
+  isUnreachable,
+  isUniqueViolation,
+  uniqueViolationConstraint,
+} from './pg-errors';
 
 describe('unique violation helpers', () => {
   const pg = { code: '23505', constraint: 'agents_project_name_idx' };
@@ -33,5 +38,20 @@ describe('foreignKeyViolationConstraint', () => {
     expect(foreignKeyViolationConstraint({ code: '23505', constraint: 'x' })).toBeNull();
     expect(foreignKeyViolationConstraint('boom')).toBeNull();
     expect(foreignKeyViolationConstraint({ code: '23503' })).toBe('');
+  });
+});
+
+describe('isUnreachable', () => {
+  it('sees a refused connection directly, behind a drizzle cause or inside an AggregateError', () => {
+    const refused = { code: 'ECONNREFUSED' };
+    expect(isUnreachable(refused)).toBe(true);
+    expect(isUnreachable(new Error('wrapped', { cause: refused }))).toBe(true);
+    expect(isUnreachable({ errors: [refused, { code: '57P03' }] })).toBe(true);
+  });
+
+  it('is false for other errors', () => {
+    expect(isUnreachable({ code: '23505' })).toBe(false);
+    expect(isUnreachable({ errors: [{ code: 'ECONNREFUSED' }, { code: '23505' }] })).toBe(false);
+    expect(isUnreachable('boom')).toBe(false);
   });
 });
