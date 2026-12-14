@@ -352,11 +352,11 @@ graph LR
 
 - Produces: `gitlabLogin: LoginPackage` exported from `@agentdesk/plugin-gitlab`; manifest id `gitlab`, fields `clientId`, `clientSecret`, and optional text field `baseUrl` (https, default `https://gitlab.com`); `describe` uses `<baseUrl>/oauth/authorize` and `/oauth/token`, scopes `['read_user']`, `pkce: true`; `profile` calls `GET <baseUrl>/api/v4/user`, `emailVerified` true only when `confirmed_at` is set, `handle` = `username`.
 
-- [ ] **Step 1:** Write failing `login.test.ts`: `it('uses gitlab.com when baseUrl is not set')`, `it('uses the self-hosted baseUrl')`, `it('rejects an http baseUrl in config')`, `it('marks an unconfirmed email unverified')`, plus `runLoginContractChecks(gitlabLogin, ...)`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-gitlab exec vitest run test/login.test.ts -t "baseUrl"`. Expected: FAIL.
-- [ ] **Step 3:** Implement and export.
-- [ ] **Step 4:** Rerun. Expected: PASS; typecheck.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(plugin-gitlab): add the gitlab login plugin`.
+- [x] **Step 1:** Write failing `login.test.ts`: `it('uses gitlab.com when baseUrl is not set')`, `it('uses the self-hosted baseUrl')`, `it('rejects an http baseUrl in config')`, `it('marks an unconfirmed email unverified')`, plus `runLoginContractChecks(gitlabLogin, ...)`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-gitlab exec vitest run test/login.test.ts -t "baseUrl"`. Expected: FAIL.
+- [x] **Step 3:** Implement and export.
+- [x] **Step 4:** Rerun. Expected: PASS; typecheck.
+- [x] **Step 5:** `devbox run fix`, commit `feat(plugin-gitlab): add the gitlab login plugin`.
 
 ---
 
