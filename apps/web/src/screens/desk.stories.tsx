@@ -1045,6 +1045,19 @@ export const DeskAgentConnectionBoardOnly: Story = sectionsBoard('Repository and
   repository: notSet('code'),
   board: boardSet(),
 });
+/** The board summary shows the board's name; its path is only the fallback when the provider gives no name. */
+export const DeskAgentConnectionBoardNamed: Story = sectionsBoard('Repository and board, board shown by its name', {
+  repository: notSet('code'),
+  board: boardSet({
+    summary: {
+      provider: 'Jira',
+      account: 'harbor-labs.atlassian.net',
+      path: 'ACME',
+      name: 'Acme product board',
+      health: 'working',
+    },
+  }),
+});
 export const DeskAgentConnectionChanging: Story = sectionsBoard('Repository and board, changing the repository', {
   initialChanging: ['code'],
 });

@@ -1654,10 +1654,10 @@ describe('Repository and board sections (BR-20, BR-48, BR-51 to BR-54)', () => {
     const { user, panel } = await openPanel(seeded('board'));
     expect(within(panel).getByText('No board set. No tickets will be picked up.')).toBeInTheDocument();
     await user.selectOptions(within(panel).getByLabelText('Connected plugin'), jira.id);
-    await user.click(await within(panel).findByRole('radio', { name: 'BILL' }));
+    await user.click(await within(panel).findByRole('radio', { name: 'Billing' }));
     await user.click(within(panel).getByRole('button', { name: 'Save board' }));
     await waitFor(() => expect(within(panel).queryByRole('button', { name: 'Save board' })).toBeNull());
-    expect(within(panel).getByText('BILL', { selector: '.mono' })).toBeInTheDocument();
+    expect(within(panel).getByText('Billing', { exact: true })).toBeInTheDocument();
     expect(sent[0]?.body).toEqual({ board: { connectionId: jira.id, path: 'BILL' } });
   });
 
@@ -1667,11 +1667,11 @@ describe('Repository and board sections (BR-20, BR-48, BR-51 to BR-54)', () => {
     expect(save()).toBeDisabled();
     await user.selectOptions(within(panel).getByLabelText('Connected plugin'), jira.id);
     expect(save()).toBeDisabled();
-    await user.click(await within(panel).findByRole('radio', { name: 'ACME' }));
+    await user.click(await within(panel).findByRole('radio', { name: 'Acme product board' }));
     expect(save()).toBeEnabled();
     await user.selectOptions(within(panel).getByLabelText('Connected plugin'), github.id);
     expect(save()).toBeDisabled();
-    expect(within(panel).queryByRole('radio', { name: 'ACME' })).toBeNull();
+    expect(within(panel).queryByRole('radio', { name: 'Acme product board' })).toBeNull();
   });
 
   it('BR-20: a 409 shows the Banner in the section, keeps the picker open and Save enabled', async () => {
