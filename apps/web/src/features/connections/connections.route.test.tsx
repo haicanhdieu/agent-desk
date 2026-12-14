@@ -558,6 +558,56 @@ describe('the pane follows ?add= and ?reconnect=', () => {
     expect(search.has('reconnect')).toBe(false);
   });
 
+  it('Reconnect on another connection of the same plugin starts with empty fields', async () => {
+    const SECOND_JIRA = 'c0000000-0000-4000-8000-0000000000a2';
+    const seedTwo = () => {
+      seedNeedsReconnect();
+      mockDb.state.connections.push({
+        ...connectionShowcase.jiraNeedsReconnect,
+        id: SECOND_JIRA,
+        orgId: ids.org.acme,
+        projectId: P,
+      });
+    };
+    const { user, router } = await open(
+      'owner',
+      `${PATH}?reconnect=${connectionShowcase.jiraNeedsReconnect.id}`,
+      seedTwo,
+    );
+    await heading();
+    const first = await reconnectPane();
+    await user.type(within(first).getByLabelText('Jira site'), 'https://typed-for-the-first.atlassian.net');
+    const rows = await screen.findAllByRole('listitem', { name: 'Jira connection' });
+    expect(rows).toHaveLength(2);
+    await user.click(within(rows[1] as HTMLElement).getByRole('button', { name: 'Reconnect' }));
+    await waitFor(() => expect(searchOf(router).get('reconnect')).toBe(SECOND_JIRA));
+    const pane = await reconnectPane();
+    expect(within(pane).getByLabelText('Jira site')).toHaveValue('');
+  });
+
+  it('closing the pane puts focus back on the Add connection button', async () => {
+    const { user } = await open('owner');
+    await heading();
+    const add = await screen.findByRole('button', { name: 'Add connection' });
+    await user.click(add);
+    await addPane();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument());
+    expect(add).toHaveFocus();
+  });
+
+  it("closing a Reconnect pane puts focus back on that row's Reconnect button", async () => {
+    const { user } = await open('owner', PATH, seedNeedsReconnect);
+    await heading();
+    const row = await screen.findByRole('listitem', { name: 'Jira connection' });
+    const reconnect = within(row).getByRole('button', { name: 'Reconnect' });
+    await user.click(reconnect);
+    await reconnectPane();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument());
+    expect(reconnect).toHaveFocus();
+  });
+
   it('Back on a plugin step returns to the plugin choices', async () => {
     const { user, router } = await open('owner');
     await heading();

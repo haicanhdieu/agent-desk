@@ -75,11 +75,6 @@ export function ConnectionList({
     button.click();
   }, [menuFor, connections, providers]);
 
-  const add = (
-    <Button variant="primary" icon="plus" onClick={onAdd}>
-      Add connection
-    </Button>
-  );
   return (
     // No heading here: the page header owns the title.
     <section className={styles.list}>
@@ -88,7 +83,11 @@ export function ConnectionList({
           Plugins this project is connected to.
           <span className={rowStyles.phoneHide}> Pick the repository and board from them on Repository and board.</span>
         </p>
-        {canManage && state === 'ready' && add}
+        {canManage && state === 'ready' && (
+          <Button variant="primary" icon="plus" onClick={onAdd}>
+            Add connection
+          </Button>
+        )}
       </header>
       <div className={styles.scroll} role="region" aria-label="Connections list" tabIndex={0}>
         {state === 'loading' && (
@@ -110,7 +109,6 @@ export function ConnectionList({
               title="No plugins connected yet"
               headingLevel={2}
               body="Add a connection. Then pick this project's repository and board."
-              action={canManage ? add : undefined}
             />
           ) : (
             <ul ref={listRef} className={rowStyles.list}>

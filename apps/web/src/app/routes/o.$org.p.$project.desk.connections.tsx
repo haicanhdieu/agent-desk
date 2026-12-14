@@ -39,8 +39,8 @@ const ConnectionsSearch = z.object({
   connected: ProviderId.optional().catch(undefined),
   connectError: ProviderId.optional().catch(undefined),
   requestId: z.string().max(200).optional().catch(undefined),
-  add: z.string().optional().catch(undefined),
-  reconnect: z.string().optional().catch(undefined),
+  add: z.string().max(200).optional().catch(undefined),
+  reconnect: z.string().max(200).optional().catch(undefined),
 });
 
 export const Route = createFileRoute('/o/$org/p/$project/desk/connections')({
@@ -333,6 +333,7 @@ function ConnectionsRoute() {
           provider: paneTarget.provider,
           onPick: (id) => goTo({ add: id }, true),
           ...(paneTarget.mode === 'add' && { onBack: () => goTo({ add: 'new' }, true) }),
+          ...(paneTarget.connection && { connectionId: paneTarget.connection.id }),
           saving,
           fieldErrors,
           formError,

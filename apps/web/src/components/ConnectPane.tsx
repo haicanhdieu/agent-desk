@@ -44,7 +44,9 @@ export interface ConnectPaneProps {
   /** A redirect method: the person goes to the provider, with the setup fields the method declares (none: `{}`). */
   onStart: (start: ConnectStart) => void;
   onClose: () => void;
-  /** The connection being reconnected has a webhook at the provider: a note says it stays. */
+  /** The connection being reconnected; the body starts over (empty fields, first step) when it changes. */
+  connectionId?: string;
+  /** The connection being reconnected has a managed webhook at the provider: a note says new credentials remove it. */
   webhookConfigured?: boolean;
   /** The field key the provider refused, so its message sits on that field. */
   refusedField?: string;
@@ -52,7 +54,7 @@ export interface ConnectPaneProps {
   error?: 'refused' | 'unavailable' | 'other';
   /** Stories only: text typed already. Secret fields never take a starting value. */
   initialFields?: Record<string, string>;
-  /** Stories only: the method the pane opens on (and, for a method with fields, the step with its fields). */
+  /** The method the pane opens on (and, for a method with fields, the step with its fields): Reconnect passes the saved one. */
   initialMethod?: string;
 }
 
@@ -78,11 +80,21 @@ const isSecret = (field: ConnectFieldDto) => field.type === 'secret' || field.ty
  * (a redirect method with none goes straight to the provider). It holds the typed text only while open, and a secret
  * is cleared when a request fails, so no secret outlives the attempt. Close and Escape do nothing while saving.
  */
-export function ConnectPane({ mode, providers, provider, onPick, saving, onClose, ...rest }: ConnectPaneProps) {
+export function ConnectPane({
+  mode,
+  providers,
+  provider,
+  onPick,
+  saving,
+  onClose,
+  connectionId,
+  ...rest
+}: ConnectPaneProps) {
   const close = saving ? noop : onClose;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
+      // A dialog or menu above the pane took this Escape already: it must not close the pane too.
+      if (e.key === 'Escape' && !e.defaultPrevented) close();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -94,10 +106,10 @@ export function ConnectPane({ mode, providers, provider, onPick, saving, onClose
       </SidePane>
     );
   }
-  // The body mounts per plugin, so every choice starts empty and on the first step.
+  // The body mounts per plugin and per connection, so every choice starts empty and on the first step.
   return (
     <ConnectPaneBody
-      key={`${mode}-${provider.id}`}
+      key={`${mode}-${provider.id}-${connectionId ?? ''}`}
       mode={mode}
       provider={provider}
       saving={saving}

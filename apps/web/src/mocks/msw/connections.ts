@@ -672,7 +672,11 @@ export function startProjectConnection(
   return { url: `https://${provider.id}.invalid/install${slug === '' ? '' : `/${encodeURIComponent(slug)}`}` };
 }
 
-/** The credential each connection last saved (method and fields), so a reconnect can tell a changed one. */
+/**
+ * The credential each connection last saved (method and fields), so a reconnect can tell a changed one.
+ * Seeded connections have none stored, so their first reconnect always counts as changed; a repeat with the same
+ * values is the unchanged case.
+ */
 const storedCredentials = new Map<string, string>();
 
 /** `PUT /api/projects/:projectId/connections/:connectionId/credential`: a form connection works again. */

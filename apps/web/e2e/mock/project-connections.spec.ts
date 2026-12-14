@@ -213,6 +213,7 @@ test.describe('List and pane BR-2: empty state and Add on the description row', 
     await expect(page.getByText('No plugins connected yet')).toBeVisible();
     await expect(page.getByText("Add a connection. Then pick this project's repository and board.")).toBeVisible();
     await expect(addButton(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(1);
   });
 
   test('TC-2.2: a read-only member sees the empty state and no Add connection button', async ({ page }) => {

@@ -46,7 +46,7 @@ describe('ConnectionList', () => {
     const { rerender } = render(<ConnectionList {...props({ connections: [] })} />);
     expect(screen.getByRole('heading', { level: 2, name: 'No plugins connected yet' })).toBeInTheDocument();
     expect(screen.getByText("Add a connection. Then pick this project's repository and board.")).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Add connection' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Add connection' })).toHaveLength(1);
     rerender(<ConnectionList {...props({ connections: [], canManage: false })} />);
     expect(screen.getByRole('heading', { level: 2, name: 'No plugins connected yet' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add connection' })).toBeNull();
