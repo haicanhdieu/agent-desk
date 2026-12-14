@@ -550,10 +550,22 @@ async function routeInTx(
   }
 }
 
+/**
+ * A board connection that is not the code connection is the only writer of its account's comments that Agent Desk
+ * knows of: a run pod holds the code connection's credential only. So a comment there written by the connected
+ * account is a person's (a personal token acts as its member), never the desk's own: it takes the person path
+ * (provider-user mapping, `run:create` or `run:update`). A board that shares the code connection keeps the plugin's
+ * answer, as the run pod may hold that account's token.
+ */
+function personalBoardEvent(event: IntakeTicketEvent, proj: ProjectContext): IntakeTicketEvent {
+  if (event.side !== 'board' || !proj.board || proj.board.id === proj.code.id) return event;
+  return event.authorIsDesk === true ? { ...event, authorIsDesk: false } : event;
+}
+
 async function decideInTx(
   deps: IntakeDeps,
   tx: Tx,
-  event: IntakeTicketEvent,
+  incoming: IntakeTicketEvent,
   channel: IntakeChannel,
   target: { orgId: string; projectId: string },
   inboundId: string,
@@ -571,6 +583,7 @@ async function decideInTx(
 
   const proj = await loadProjectContext(tx, projectId);
   if (!proj) return finish('ignored_unknown_project', 'project no longer exists');
+  const event = personalBoardEvent(incoming, proj);
   if (event.side === 'board' && !proj.board) return finish('ignored_unknown_project', 'project has no board');
   // A side that polls takes no webhook deliveries: its tickets arrive through the poll, so a delivery starts nothing.
   if (channel === 'webhook' && (event.side === 'code' ? proj.codeTriggerMode : proj.triggerMode) === 'polling') {

@@ -884,6 +884,31 @@ describe('processTicketEvent: run owner', () => {
     expect(await runsOf(s)).toMatchObject([{ ticketSide: 'code', ownerUserId: s.ownerId }]);
   });
 
+  it('a board account that is not the code connection starts a run for its mapped user even when the plugin calls it the desk (#493)', async () => {
+    const s = await seed({ separateCode: true });
+    const h = harness();
+    const e = { ...eventFor(s), authorIsDesk: true };
+    const r = await processTicketEvent(h.deps, e, 'webhook');
+    expect(r.outcome).toBe('run_created');
+    expect(await runsOf(s)).toMatchObject([{ ticketSide: 'board', ownerUserId: s.ownerId, originRunId: null }]);
+  });
+
+  it('a desk-flagged board comment from an unmapped account on a separate board starts nothing (#493)', async () => {
+    const s = await seed({ separateCode: true });
+    const h = harness();
+    const e = { ...eventFor(s, { authorId: `nobody-${randomUUID()}` }), authorIsDesk: true };
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_unlinked');
+    expect(await runsOf(s)).toHaveLength(0);
+  });
+
+  it('a desk-flagged board comment from a mapped viewer on a separate board is not permitted (#493)', async () => {
+    const s = await seed({ separateCode: true, role: 'viewer' });
+    const h = harness();
+    const e = { ...eventFor(s), authorIsDesk: true };
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_not_permitted');
+    expect(await runsOf(s)).toHaveLength(0);
+  });
+
   it('BR-21: a mapping deleted before the comment is judged starts no run', async () => {
     const s = await seed();
     await withOrg(db, s.orgId, (tx) => tx.delete(providerUserMappings));
@@ -1504,6 +1529,15 @@ describe('processTicketEvent: /reply to a waiting run', () => {
     });
     expect(h.startRun).not.toHaveBeenCalled();
     expect(await outcomesOf(s)).toEqual(['reply_delivered']);
+  });
+
+  it('a /reply from the board account of a separate board connection answers the waiting run (#493)', async () => {
+    const s = await seed({ separateCode: true });
+    const runId = await waitingRun(s);
+    const h = harness();
+    const e = { ...reply(s), authorIsDesk: true };
+    expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'reply_delivered', runId });
+    expect(h.deliverReply).toHaveBeenCalledTimes(1);
   });
 
   it('BR-30: a reply records the mapped user, whether it is delivered or finds no waiting run', async () => {
