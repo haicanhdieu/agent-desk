@@ -57,18 +57,17 @@ async function openConnections(page: Page): Promise<void> {
 }
 
 const jiraRow = (page: Page): Locator =>
-  page.getByRole('region', { name: 'Connected' }).getByRole('listitem', { name: 'Jira connection' });
+  page.getByRole('region', { name: 'Connections list' }).getByRole('listitem', { name: 'Jira connection' });
 
 async function openConnect(page: Page): Promise<Locator> {
   await openConnections(page);
-  const card = page
-    .getByRole('region', { name: 'Available plugins' })
-    .getByRole('listitem')
-    .filter({ has: page.getByText('Jira', { exact: true }) });
-  await card.getByRole('button', { name: 'Connect' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Connect Jira' });
-  await expect(dialog).toBeVisible();
-  return dialog;
+  await page.getByRole('button', { name: 'Add connection' }).first().click();
+  const pane = page.getByRole('complementary');
+  await expect(pane.getByRole('heading', { name: 'Add connection', level: 2, exact: true })).toBeVisible();
+  // Click, not check: the pane moves on at once, so the radio is gone before a check could read it back.
+  await pane.getByRole('radio', { name: 'Jira', exact: true }).click();
+  await expect(pane.getByRole('heading', { level: 2 })).toContainText('Jira');
+  return pane;
 }
 
 async function openRowMenu(page: Page): Promise<void> {
@@ -79,9 +78,9 @@ async function openRowMenu(page: Page): Promise<void> {
 async function openReconnect(page: Page): Promise<Locator> {
   await openRowMenu(page);
   await page.getByRole('button', { name: 'Reconnect' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Connect Jira' });
-  await expect(dialog).toBeVisible();
-  return dialog;
+  const pane = page.getByRole('complementary');
+  await expect(pane.getByRole('heading', { name: 'Reconnect Jira', level: 2 })).toBeVisible();
+  return pane;
 }
 
 async function openWebhook(page: Page): Promise<Locator> {
@@ -119,7 +118,7 @@ async function expectNoFieldError(field: Locator): Promise<void> {
 
 /** Closes the dialog and checks the list has no Jira connection: nothing was saved. */
 async function expectNothingSaved(page: Page, dialog: Locator): Promise<void> {
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toBeHidden();
   await expect(jiraRow(page)).toHaveCount(0);
 }
@@ -448,5 +447,51 @@ test.describe('Jira BR-18: Disconnect', () => {
     await expect(page.getByRole('alert')).toHaveCount(0);
     // "It stays gone after a reload" cannot be seen here: the mock keeps no state across a reload. The apps/api
     // connections.int BR-18 case proves the row is deleted when Jira does not answer.
+  });
+});
+
+test.describe('Pane BR-6 and BR-7: Jira fields, help and errors in the Add pane', () => {
+  test('TC-6.3: Jira has one method, so the fields show straight away with their help', async ({ page }) => {
+    await seed(page, 'no-plugin');
+    const pane = await openConnect(page);
+    await expect(pane.getByText('How should Agent Desk connect?')).toHaveCount(0);
+    await expect(pane.getByRole('button', { name: 'Continue' })).toHaveCount(0);
+    await expect(site(pane)).toBeVisible();
+    await expect(email(pane)).toBeVisible();
+    await expect(token(pane)).toBeVisible();
+    await expectHelp(pane);
+  });
+
+  test('TC-6.6: saving with the API token empty shows the token message the form shows today', async ({ page }) => {
+    await seed(page, 'no-plugin');
+    const pane = await openConnect(page);
+    await fill(pane, { token: '' });
+    await connect(pane).click();
+    await expectInvalid(token(pane), MESSAGE.token);
+  });
+
+  test('TC-7.1: a missing secret shows its error, keeps the typed text, and the pane stays open with no new row', async ({
+    page,
+  }) => {
+    await seed(page, 'no-plugin');
+    const pane = await openConnect(page);
+    await site(pane).fill(SITE);
+    await connect(pane).click();
+    await expectInvalid(token(pane), MESSAGE.token);
+    await expect(site(pane)).toHaveValue(SITE);
+    await expect(pane.getByRole('heading', { name: /Jira/, level: 2 })).toBeVisible();
+    await expectNothingSaved(page, pane);
+  });
+
+  test('TC-7.3: valid values show no field error and the connect succeeds', async ({ page }) => {
+    await seed(page, 'no-plugin');
+    const pane = await openConnect(page);
+    await fill(pane);
+    await expectNoFieldError(site(pane));
+    await expectNoFieldError(email(pane));
+    await expectNoFieldError(token(pane));
+    await connect(pane).click();
+    await expect(pane).toBeHidden();
+    await expect(jiraRow(page)).toBeVisible();
   });
 });

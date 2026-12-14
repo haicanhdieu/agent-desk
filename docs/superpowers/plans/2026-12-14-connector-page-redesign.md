@@ -280,9 +280,9 @@ Covers BR-6 (TC-6.1, 6.2, 6.4, 6.5), BR-8 (TC-8.1, 8.2), BR-9 (TC-9.1 to 9.3), B
 
 Covers BR-6 (TC-6.3, TC-6.6) and BR-7 (TC-7.1, TC-7.3), asserting the Jira and Trello help and error texts from their connect specs unchanged.
 
-- [ ] **Step 1: Rewrite** both specs for the pane.
-- [ ] **Step 2: Run** their cases by `-g`. Expected: PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for provider help and Jira connect in the pane`
+- [x] **Step 1: Rewrite** both specs for the pane.
+- [x] **Step 2: Run** their cases by `-g`. Expected: PASS.
+- [x] **Step 3: Commit** `test(web): e2e for provider help and Jira connect in the pane`
 
 ---
 
