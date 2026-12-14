@@ -1,7 +1,7 @@
 import type { ConnectionDto, ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
 import { Button, Icon, IconButton, InlineStatus, Popover } from '@/ds';
 import { usedForLabel } from '@/mocks/connection';
-import { CapabilityChips } from '@/components/CapabilityChips';
+import { CapabilityChips } from './CapabilityChips';
 import { ProviderMark } from '@/components/ProviderMark';
 import { unavailableMessage } from '@/components/ProjectNotices';
 import { useRowMenu } from '@/components/useRowMenu';

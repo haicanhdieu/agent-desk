@@ -110,3 +110,10 @@ export const MenuOpenWithoutManage: Story = {
   decorators: roomForMenu,
   play: openMenu,
 };
+
+/** The plugin sends logo path data: the row draws the logo in the tile. */
+export const WithLogo: Story = { args: { connection: githubWorking, provider: github } };
+/** No logo (the plugin sends none): initials in the same tile. */
+export const WithoutLogo: Story = {
+  args: { connection: jiraWorking, provider: { ...(jira ?? github), logo: null } },
+};

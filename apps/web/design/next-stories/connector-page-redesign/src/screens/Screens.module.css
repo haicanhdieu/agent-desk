@@ -957,6 +957,22 @@
   min-width: 0;
 }
 
+/* Connections: the list column of the split page, 32px gutters as the page header. Its scroll region is the list's own;
+   below 1024px an open pane hides it (the shared `.shellSplitMain[data-pane-open]` rules). */
+.connectionsPanel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 32px 24px;
+}
+@media (max-width: 639px) {
+  .connectionsPanel {
+    padding: 0 16px 16px;
+  }
+}
+
 /* Agent & settings and Routing rules in the shell: one main holding a column and, beside it, the full-height side pane */
 .shellSplitMain {
   flex: 1;

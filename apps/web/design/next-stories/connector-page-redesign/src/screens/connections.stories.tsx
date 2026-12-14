@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react';
+import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
 import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
 import { AppShell } from '@/components';
-import { ConnectDialog, type ConnectDialogProps } from '../components/ConnectDialog';
+import type { ConnectPaneProps } from '../components/ConnectPane';
 import { DisconnectDialog, type DisconnectDialogProps } from '@/components/DisconnectDialog';
 import { WebhookConfigDialog, type WebhookConfigDialogProps } from '@/components/WebhookConfigDialog';
 import { connectionShowcase, projectConnectionItems } from '@/mocks/dto/connections';
@@ -49,7 +49,8 @@ function Frame({ height = 900, children }: { height?: number; children: ReactNod
   );
 }
 
-const page = (over: Partial<ProjectConnectionsProps> = {}, layer?: ReactNode) => (
+/** The layer over the page is a dialog (an element) or the pane beside the list (its props). */
+const page = (over: Partial<ProjectConnectionsProps> = {}, layer?: ReactElement | ConnectPaneProps) => (
   <Frame>
     <ProjectConnections
       state="ready"
@@ -57,33 +58,39 @@ const page = (over: Partial<ProjectConnectionsProps> = {}, layer?: ReactNode) =>
       connections={[githubRepositoryOnly, jiraBoardOnly]}
       canManage
       canMapUsers
-      onConnect={noop}
+      onAdd={noop}
       onReconnect={noop}
       onDisconnect={noop}
       providerUsersHref={(id) => `/o/harbor-labs/p/invoicer-api/desk/connections/${id}/people`}
       onRetry={noop}
+      {...(layer !== undefined && !isValidElement(layer) && { pane: layer })}
       {...over}
     >
-      {layer}
+      {isValidElement(layer) ? layer : undefined}
     </ProjectConnections>
   </Frame>
 );
 
-const connectDialog = (over: Partial<ConnectDialogProps> = {}) => (
-  <ConnectDialog
-    provider={jira}
-    open
-    saving={false}
-    fieldErrors={{}}
-    formError={null}
-    onSubmit={noop}
-    onStart={noop}
-    onClose={noop}
-    {...over}
-  />
-);
-const appDialog = (over: Partial<ConnectDialogProps> = {}) =>
+/** The pane's props: Add on the chosen plugin by default; `provider: null` is the plugin choices. */
+const connectDialog = (over: Partial<ConnectPaneProps> = {}): ConnectPaneProps => ({
+  mode: 'add',
+  providers: plugins,
+  provider: jira,
+  onPick: noop,
+  onBack: noop,
+  saving: false,
+  fieldErrors: {},
+  formError: null,
+  onSubmit: noop,
+  onStart: noop,
+  onClose: noop,
+  ...over,
+});
+const appDialog = (over: Partial<ConnectPaneProps> = {}) =>
   connectDialog({ provider: github, initialMethod: 'app', ...over });
+/** Reconnect: the pane opens on the saved method's fields, with no Back. */
+const reconnectPane = (over: Partial<ConnectPaneProps> = {}) =>
+  connectDialog({ mode: 'reconnect', onBack: undefined, ...over });
 const appTyped = { appId: '1234567', slug: 'harbor-labs-desk' };
 const jiraTyped = { site: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev' };
 const pem = '-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n';
@@ -103,7 +110,7 @@ const disconnect = (over: Partial<DisconnectDialogProps> = {}) => (
 );
 
 export const ProjectConnectionsPage: Story = {
-  name: 'Connections: connected plugins and available plugins',
+  name: 'Connections: list with Add connection',
   render: () => page(),
 };
 export const ProjectConnectionsLoading: Story = {
@@ -152,7 +159,7 @@ export const ProjectConnectionsManagedProvider: Story = {
     }),
 };
 export const ProjectConnectionsUnavailable: Story = {
-  name: 'Connections, plugin removed: Unavailable, not under Available plugins',
+  name: 'Connections, plugin removed: Unavailable, initials in the tile',
   render: () => page({ connections: [githubRepositoryOnly, trelloUnavailable], providers: pluginsWithoutTrello }),
 };
 export const ProjectConnectionsNotUsed: Story = {
@@ -163,12 +170,8 @@ export const ProjectConnectionsRowMenu: Story = {
   name: 'Connections, row menu: Reconnect, Provider users, Disconnect',
   render: () => page({ connections: [githubBoth, jiraBoardOnly], openMenuConnectionId: githubBoth.id }),
 };
-export const ProjectConnectionsConnecting: Story = {
-  name: 'Connections, connecting: the button is busy',
-  render: () => page({ connecting: 'gitlab' }),
-};
 export const ProjectConnectionsConnectMethod: Story = {
-  name: 'Connect GitHub, choose how',
+  name: 'Add connection, GitHub: choose how',
   render: () => page({}, connectDialog({ provider: github })),
 };
 export const ProjectConnectionsConnectFields: Story = {
@@ -208,7 +211,7 @@ export const ProjectConnectionsConnectKeyMismatch: Story = {
 };
 export const ProjectConnectionsConnectRedirecting: Story = {
   name: 'Connect GitHub, on the way to GitHub',
-  render: () => page({ connecting: 'github' }, appDialog({ initialFields: appTyped, saving: true })),
+  render: () => page({}, appDialog({ initialFields: appTyped, saving: true })),
 };
 export const ProjectConnectionsConnectFormError: Story = {
   name: 'Connect Jira, failed: the text stays, the secret is cleared',
@@ -216,7 +219,7 @@ export const ProjectConnectionsConnectFormError: Story = {
 };
 export const ProjectConnectionsReconnectFields: Story = {
   name: 'Reconnect GitHub, the same fields, non-secret fields empty',
-  render: () => page({}, appDialog()),
+  render: () => page({}, reconnectPane({ provider: github, initialMethod: 'app' })),
 };
 export const ProjectConnectionsReturnError: Story = {
   name: 'Back from the provider, not finished: Back to Connections',
@@ -261,32 +264,63 @@ export const ProjectConnectionsDisconnectRefused: Story = {
   name: 'Disconnect refused: runs are in progress',
   render: () => page({}, disconnect({ refusal: { runsInProgress: 3, runsHref: RUNS_HREF } })),
 };
+const phonePage = (pane?: ConnectPaneProps) => (
+  <div style={{ width: 390, height: 844 }}>
+    <ProjectShellFrame page={null} height={844} crumbs={[{ label: 'Connections' }]}>
+      <ProjectConnections
+        state="ready"
+        providers={plugins}
+        connections={[githubRepositoryOnly, jiraNeedsReconnect]}
+        canManage
+        canMapUsers
+        onAdd={noop}
+        onReconnect={noop}
+        onDisconnect={noop}
+        providerUsersHref={(id) => `/o/harbor-labs/p/invoicer-api/desk/connections/${id}/people`}
+        onRetry={noop}
+        pane={pane}
+      />
+    </ProjectShellFrame>
+  </div>
+);
 export const ProjectConnectionsPhone: Story = {
-  name: 'Phone: connections as cards',
+  name: 'Phone: connections as cards, Add connection above the rows',
   globals: viewport(390, 844),
-  render: () => (
-    <div style={{ width: 390, height: 844 }}>
-      <ProjectShellFrame page={null} height={844} crumbs={[{ label: 'Connections' }]}>
-        <ProjectConnections
-          state="ready"
-          providers={plugins}
-          connections={[githubRepositoryOnly, jiraNeedsReconnect]}
-          canManage
-          canMapUsers
-          onConnect={noop}
-          onReconnect={noop}
-          onDisconnect={noop}
-          providerUsersHref={(id) => `/o/harbor-labs/p/invoicer-api/desk/connections/${id}/people`}
-          onRetry={noop}
-        />
-      </ProjectShellFrame>
-    </div>
-  ),
+  render: () => phonePage(),
+};
+export const ProjectConnectionsPhonePane: Story = {
+  name: 'Phone: the Add connection pane replaces the list',
+  globals: viewport(390, 844),
+  render: () => phonePage(connectDialog({ provider: null })),
+};
+export const ProjectConnectionsAddPicker: Story = {
+  name: 'Add connection, the plugin choices with logos beside the list',
+  render: () => page({}, connectDialog({ provider: null })),
+};
+export const ProjectConnectionsAddPickerNone: Story = {
+  name: 'Add connection, no plugin installed',
+  render: () => page({ providers: [] }, connectDialog({ provider: null, providers: [] })),
+};
+export const ProjectConnectionsLogos: Story = {
+  name: 'Connections, plugins with their real logos',
+  render: () =>
+    page({
+      providers: plugins,
+      connections: [githubRepositoryOnly, jiraBoardOnly, projectConnectionItems.gitlabBotWorking],
+    }),
+};
+export const ProjectConnectionsReadOnly: Story = {
+  name: 'Connections, a member: no Add connection, no row actions',
+  render: () => page({ canManage: false, canMapUsers: false }),
+};
+export const ProjectConnectionsEmptyReadOnly: Story = {
+  name: 'Connections, none yet, a member: no Add connection',
+  render: () => page({ connections: [], canManage: false }),
 };
 
 const gitlab = pick('gitlab');
 const { gitlabBotWorking, gitlabPersonalWorking, gitlabNeedsReconnect } = projectConnectionItems;
-const gitlabDialog = (over: Partial<ConnectDialogProps> = {}) => connectDialog({ provider: gitlab, ...over });
+const gitlabDialog = (over: Partial<ConnectPaneProps> = {}) => connectDialog({ provider: gitlab, ...over });
 /** The one message a method shows under its token field, as the plugin declares it. */
 const tokenMessage = (methodId: 'bot' | 'pat'): string => {
   const method = gitlab.connect.find((m) => m.id === methodId);
@@ -328,7 +362,7 @@ export const ProjectConnectionsGitLabOtherAccount: Story = {
   render: () =>
     page(
       { connections: [gitlabNeedsReconnect] },
-      gitlabDialog({ initialMethod: 'bot', formError: { requestId: REQUEST_ID } }),
+      gitlabDialog({ mode: 'reconnect', onBack: undefined, initialMethod: 'bot', formError: { requestId: REQUEST_ID } }),
     ),
 };
 export const ProjectConnectionsGitLabConnected: Story = {

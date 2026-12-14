@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, within } from 'storybook/test';
 import { acmeBoard, providerFixtures, trelloManaged } from '../mocks/dto/providers';
-import { ConnectDialog } from './ConnectDialog';
+import { ConnectPane } from './ConnectPane';
 
 const [github, , jira] = providerFixtures;
 if (!github || !jira) throw new Error('provider fixtures lost GitHub or Jira');
@@ -10,12 +10,15 @@ const appTyped = { appId: '1234567', slug: 'harbor-labs-desk' };
 const pem = '-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n';
 
 const meta = {
-  title: 'Next/connector-page-redesign/Components/ConnectDialog',
-  component: ConnectDialog,
+  title: 'Next/connector-page-redesign/Components/ConnectPane',
+  component: ConnectPane,
   parameters: { layout: 'fullscreen' },
   args: {
+    mode: 'add',
+    providers: providerFixtures.slice(0, 4),
     provider: jira,
-    open: true,
+    onPick: fn(),
+    onBack: fn(),
     saving: false,
     fieldErrors: {},
     formError: null,
@@ -25,16 +28,32 @@ const meta = {
   },
   decorators: [
     (S) => (
-      <div style={{ position: 'relative', minHeight: 520 }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', height: 640 }}>
         <S />
       </div>
     ),
   ],
-} satisfies Meta<typeof ConnectDialog>;
+} satisfies Meta<typeof ConnectPane>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** One way to connect: straight to its fields. */
+/** Add, first step: the plugin choices with logo, name and what each is used for. */
+export const PluginStep: Story = { args: { provider: null } };
+/** The header names the plugin on the method step: logo and name beside "Add connection" (GitHub has a logo). */
+export const HeaderMethodStepLogo: Story = { args: { provider: github } };
+/** The same header on a fields step. */
+export const HeaderFieldsStepLogo: Story = { args: { provider: github, initialMethod: 'pat' } };
+/** A plugin with no logo: initials in the same tile, then the name, on the method step. */
+export const HeaderMethodStepInitials: Story = { args: { provider: { ...github, logo: null } } };
+/** And on a fields step. */
+export const HeaderFieldsStepInitials: Story = {
+  args: { provider: { ...github, logo: null, displayName: 'Fake Board' }, initialMethod: 'pat' },
+};
+/** Add, no plugin installed on this deployment. */
+export const NoPluginsInstalled: Story = { args: { provider: null, providers: [] } };
+/** Reconnect: the saved method's fields, titled "Reconnect <name>", no Back and no plugin choices. */
+export const Reconnect: Story = { args: { mode: 'reconnect', onBack: undefined } };
+/** One way to connect: straight to its fields, with Back to the plugin choices. */
 export const Fields: Story = {};
 /** Two ways: the person picks one, then Continue. GitHub names the App method and the token method. */
 export const MethodChoice: Story = { args: { provider: github } };
@@ -96,7 +115,7 @@ export const Unreachable: Story = {
 };
 /** Reconnecting a connection that has a webhook: a note says the webhook stays. */
 export const ReconnectNote: Story = {
-  args: { provider: trelloManaged, initialMethod: 'api-key', webhookConfigured: true },
+  args: { mode: 'reconnect', onBack: undefined, provider: trelloManaged, initialMethod: 'api-key', webhookConfigured: true },
 };
 export const ManagedSaving: Story = {
   args: {
@@ -160,8 +179,10 @@ export const AppFormError: Story = {
     formError: { requestId: 'req_01JD7Q3M8V2K' },
   },
 };
-/** Reconnect: the same dialog on the fields step, non-secret fields empty (display values are never prefilled). */
-export const AppReconnect: Story = { args: { provider: github, initialMethod: 'app' } };
+/** Reconnect: the same pane on the fields step, non-secret fields empty (display values are never prefilled). */
+export const AppReconnect: Story = {
+  args: { mode: 'reconnect', onBack: undefined, provider: github, initialMethod: 'app' },
+};
 
 /** Jira: each field has a help line and the API token field has the Create an API token link; the help names the scopes a scoped token needs. */
 export const JiraHelpAndLink: Story = { args: { provider: jira } };

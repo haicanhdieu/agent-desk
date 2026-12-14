@@ -44,3 +44,19 @@
   color: var(--accent);
   text-decoration: underline;
 }
+
+/* The pane title with the plugin's mark and name beside the words. */
+.paneTitle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.sep {
+  color: var(--faint);
+}
+.paneName {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

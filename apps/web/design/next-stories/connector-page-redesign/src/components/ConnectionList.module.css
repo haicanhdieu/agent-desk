@@ -1,0 +1,53 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 16px;
+  min-width: 0;
+  min-height: 0;
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.text {
+  margin: 0;
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--muted);
+}
+/* The one scroll area of the page: the head above stays put. */
+.scroll {
+  flex: 1 1 auto;
+  min-height: 120px;
+  contain: size;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.skeletonRows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.skeletonRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-10);
+  background: var(--panel);
+}
+@media (max-width: 639px) {
+  .skeletonRow {
+    padding: 12px 14px;
+  }
+}

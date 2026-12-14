@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ConnectFieldDto, ConnectMethodDto, ProviderDto } from '@agentdesk/contracts';
-import { Banner, Button, Dialog, Field, Icon, RadioCard, TextInput } from '@/ds';
+import { Banner, Button, Field, Icon, RadioCard, TextInput } from '@/ds';
 import {
   fieldLink,
   connectFieldErrors,
@@ -10,7 +10,10 @@ import {
   type SetupFile,
 } from '@/features/connections/connect.form';
 import { CopyValue } from '@/components/CopyValue';
-import styles from './ConnectDialog.module.css';
+import { ProviderMark } from '@/components/ProviderMark';
+import { SidePane } from './SidePane';
+import { ConnectorPicker } from './ConnectorPicker';
+import styles from './ConnectPane.module.css';
 
 /** What starts a redirect connect: the plugin, the method and the setup fields (a `secret-file` as its text). */
 export interface ConnectStart {
@@ -19,10 +22,18 @@ export interface ConnectStart {
   setup: Record<string, string>;
 }
 
-export interface ConnectDialogProps {
-  provider: ProviderDto;
-  open: boolean;
-  /** The connect request is in flight: the fields are read only and the dialog cannot be closed. */
+export interface ConnectPaneProps {
+  /** Add: starts on the plugin choices; Reconnect: starts on the saved method's fields, with no plugin choices. */
+  mode: 'add' | 'reconnect';
+  /** The installed plugins, as the plugin choices. */
+  providers: ProviderDto[];
+  /** The chosen plugin (`?add=<id>`, or the connection being reconnected); null shows the plugin choices. */
+  provider: ProviderDto | null;
+  /** The person picked a plugin on the plugin choices. */
+  onPick: (id: ProviderDto['id']) => void;
+  /** Back to the plugin choices (Add only; the pane shows Back only when this is given). */
+  onBack?: () => void;
+  /** The connect request is in flight: the fields are read only and the pane cannot be closed. */
   saving: boolean;
   /** The server's message for each field it refused, by field key. */
   fieldErrors: Record<string, string>;
@@ -41,7 +52,7 @@ export interface ConnectDialogProps {
   error?: 'refused' | 'unavailable' | 'other';
   /** Stories only: text typed already. Secret fields never take a starting value. */
   initialFields?: Record<string, string>;
-  /** Stories only: the method the dialog opens on (and, for a method with fields, the step with its fields). */
+  /** Stories only: the method the pane opens on (and, for a method with fields, the step with its fields). */
   initialMethod?: string;
 }
 
@@ -62,17 +73,44 @@ const without = (record: Record<string, string>, key: string) =>
 const isSecret = (field: ConnectFieldDto) => field.type === 'secret' || field.type === 'secret-file';
 
 /**
- * Connects a plugin: asks how when the provider has two or more ways, then takes the fields of a form method or the
- * setup fields of a redirect method (a redirect method with none goes straight to the provider). It holds the typed
- * text only while open, and a secret is cleared when a request fails, so no secret outlives the attempt.
+ * The pane beside the Connections list, for Add and Reconnect. Add starts on the plugin choices; a chosen plugin asks
+ * how when it has two or more ways, then takes the fields of a form method or the setup fields of a redirect method
+ * (a redirect method with none goes straight to the provider). It holds the typed text only while open, and a secret
+ * is cleared when a request fails, so no secret outlives the attempt. Close and Escape do nothing while saving.
  */
-export function ConnectDialog({ open, ...rest }: ConnectDialogProps) {
-  // The body mounts per opening, so every opening starts empty and on the first step.
-  return open ? <ConnectDialogBody {...rest} /> : null;
+export function ConnectPane({ mode, providers, provider, onPick, saving, onClose, ...rest }: ConnectPaneProps) {
+  const close = saving ? noop : onClose;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [close]);
+  if (provider === null) {
+    return (
+      <SidePane title="Add connection" onClose={close}>
+        <ConnectorPicker providers={providers} onChange={onPick} autoFocus />
+      </SidePane>
+    );
+  }
+  // The body mounts per plugin, so every choice starts empty and on the first step.
+  return (
+    <ConnectPaneBody
+      key={`${mode}-${provider.id}`}
+      mode={mode}
+      provider={provider}
+      saving={saving}
+      onClose={close}
+      {...rest}
+    />
+  );
 }
 
-function ConnectDialogBody({
+function ConnectPaneBody({
+  mode,
   provider,
+  onBack,
   saving,
   fieldErrors,
   formError,
@@ -84,7 +122,7 @@ function ConnectDialogBody({
   error,
   initialFields,
   initialMethod,
-}: Omit<ConnectDialogProps, 'open'>) {
+}: Omit<ConnectPaneProps, 'providers' | 'provider' | 'onPick'> & { provider: ProviderDto }) {
   const methods = provider.connect;
   const [methodId, setMethodId] = useState(initialMethod ?? methods[0]?.id ?? '');
   const startOnFields =
@@ -125,7 +163,8 @@ function ConnectDialogBody({
   }
 
   useEffect(() => {
-    if (step === 'fields') form.current?.querySelector<HTMLInputElement>('input')?.focus();
+    // The first field (Reconnect, or after the method choice) or the first way to connect.
+    form.current?.querySelector<HTMLInputElement>('input')?.focus();
   }, [step]);
 
   const redirect = method?.kind === 'redirect';
@@ -221,15 +260,20 @@ function ConnectDialogBody({
   const busy = redirect ? `Continuing to ${provider.displayName}…` : 'Connecting…';
 
   return (
-    <Dialog
-      open
-      title={`Connect ${provider.displayName}`}
-      onClose={saving ? noop : onClose}
+    <SidePane
+      title={<PaneTitle mode={mode} provider={provider} />}
+      onClose={onClose}
       footer={
         <>
-          <Button variant="ghost" disabled={saving} onClick={onClose}>
-            Cancel
-          </Button>
+          {onBack && mode === 'add' ? (
+            <Button variant="ghost" icon="chevron-left" disabled={saving} onClick={onBack}>
+              Back
+            </Button>
+          ) : (
+            <Button variant="ghost" disabled={saving} onClick={onClose}>
+              Cancel
+            </Button>
+          )}
           <Button variant="primary" disabled={saving} aria-busy={saving || undefined} onClick={submit}>
             {saving ? busy : primary}
           </Button>
@@ -306,7 +350,29 @@ function ConnectDialogBody({
           )
         )}
       </form>
-    </Dialog>
+    </SidePane>
+  );
+}
+
+/**
+ * The pane title once a plugin is chosen: "Add connection" or "Reconnect", then the plugin's logo (its initials without
+ * one) and its display name, so the person always sees which plugin they are setting up. Text from `ProviderDto` only.
+ */
+function PaneTitle({ mode, provider }: { mode: 'add' | 'reconnect'; provider: ProviderDto }) {
+  return (
+    <span className={styles.paneTitle}>
+      {mode === 'add' && (
+        <>
+          <span>Add connection</span>
+          <span aria-hidden="true" className={styles.sep}>
+            ·
+          </span>
+        </>
+      )}
+      {mode === 'reconnect' && <span>Reconnect</span>}
+      <ProviderMark provider={provider} size="sm" />
+      <span className={styles.paneName}>{provider.displayName}</span>
+    </span>
   );
 }
 
