@@ -22,6 +22,7 @@ export type MenuItemKey =
   | 'projectAudit'
   | 'platformOrgs'
   | 'platformAdmins'
+  | 'platformLoginMethods'
   | 'platformCapacity'
   | 'platformSystemPrompt'
   | 'platformAudit'

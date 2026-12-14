@@ -460,7 +460,14 @@ describe('projectMenuModel', () => {
 });
 
 describe('platformMenu', () => {
-  it('TC-2.1: lists Organizations, Capacity, Platform admins, System prompt, Audit log in that order', () => {
+  it('platformMenu lists Login methods after Platform admins', () => {
+    const labels = itemsOf(platformMenu({})).map((i) => i.label);
+    expect(labels.indexOf('Login methods')).toBe(labels.indexOf('Platform admins') + 1);
+    const active = itemsOf(platformMenu({ item: 'platformLoginMethods' })).filter((i) => i.active);
+    expect(active.map((i) => [i.label, i.href])).toEqual([['Login methods', '/platform/login-methods']]);
+  });
+
+  it('TC-2.1: lists Organizations, Capacity, Platform admins, Login methods, System prompt, Audit log in that order', () => {
     const m = platformMenu({});
     expect(m.label).toBe('Platform menu');
     expect(m.state).toBe('ready');
@@ -468,6 +475,7 @@ describe('platformMenu', () => {
       ['Organizations', '/platform/orgs'],
       ['Capacity', '/platform/capacity'],
       ['Platform admins', '/platform/admins'],
+      ['Login methods', '/platform/login-methods'],
       ['System prompt', '/platform/system-prompt'],
       ['Audit log', '/platform/audit'],
     ]);

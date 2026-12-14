@@ -66,6 +66,13 @@ describe('platformCrumbs', () => {
     });
   });
 
+  it('the login methods page reads Login methods', () => {
+    expect(platformCrumbs('/platform/login-methods', { state: 'none' })).toEqual({
+      crumbs: [{ label: 'Login methods' }],
+      tab: 'loginMethods',
+    });
+  });
+
   it('the create page reads Organizations / Create organization', () => {
     expect(platformCrumbs('/platform/orgs/new', { state: 'none' })).toEqual({
       crumbs: [ORGS, { label: 'Create organization' }],

@@ -19,9 +19,10 @@ const ORGS_CRUMB: PageCrumb = { label: 'Organizations', href: '/platform/orgs' }
 export function platformCrumbs(
   pathname: string,
   org: PlatformOrgCrumb,
-): { crumbs: PageCrumb[]; state?: PageState; tab: 'orgs' | 'admins' | 'audit' | 'prompt' } {
+): { crumbs: PageCrumb[]; state?: PageState; tab: 'orgs' | 'admins' | 'loginMethods' | 'audit' | 'prompt' } {
   const parts = pathname.split('/').filter(Boolean).slice(1); // after "platform"
   if (parts[0] === 'admins') return { crumbs: [{ label: 'Platform admins' }], tab: 'admins' };
+  if (parts[0] === 'login-methods') return { crumbs: [{ label: 'Login methods' }], tab: 'loginMethods' };
   if (parts[0] === 'audit') return { crumbs: [{ label: 'Audit log' }], tab: 'audit' };
   if (parts[0] === 'system-prompt') return { crumbs: [{ label: 'System prompt' }], tab: 'prompt' };
   if (parts[0] !== 'orgs' || parts.length === 1) return { crumbs: [{ label: 'Organizations' }], tab: 'orgs' };
