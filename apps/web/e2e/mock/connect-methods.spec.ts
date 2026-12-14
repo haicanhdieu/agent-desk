@@ -1,10 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PROVIDER_UNAVAILABLE_PROBLEM_TYPE, type ProjectConnectionItemDto } from '@agentdesk/contracts';
 import { projectConnectionItems } from '../../src/mocks/dto/connections';
+import { providerFixtures } from '../../src/mocks/dto/providers';
 import { MANAGED_WEBHOOK_SCENARIO_KEY } from '../../src/mocks/msw/connections';
 import {
   INVOICER_API,
   ORG,
+  answerJson,
   answerRequest,
   openSideMenu,
   seedLists,
@@ -1229,8 +1231,7 @@ test.describe('BR-21: the pane header names the plugin', () => {
     await seedScript(page, [], []);
     const pane = await openConnect(page, 'GitHub');
     await expect(pane.getByText('How should Agent Desk connect?')).toBeVisible();
-    // The "·" is drawn but hidden from screen readers (spec, Gate P2 change 2), so the computed accessible name has
-    // no dot, while the case text writes it with one: see the report.
+    // The "·" is drawn but hidden from screen readers (spec, Gate P2 change 2), so the accessible name has no dot.
     await expect(header(pane)).toHaveAccessibleName('Add connection GitHub');
     await expect(header(pane)).toContainText('·');
     await expect(header(pane).locator('svg path').first()).toHaveAttribute('d', GITHUB_LOGO);
@@ -1257,5 +1258,24 @@ test.describe('BR-21: the pane header names the plugin', () => {
     const pane = await reconnect(page);
     await expect(header(pane)).toHaveAccessibleName('Reconnect GitLab');
     await expect(header(pane).locator('svg path').first()).toHaveAttribute('d', GITLAB_LOGO);
+  });
+
+  test('TC-21.6: a long plugin name wraps within the header and does not overflow the pane', async ({ page }) => {
+    const longName = 'Enterprise Source Control Platform for Regulated Industries Edition';
+    const github = providerFixtures.find((p) => p.id === 'github');
+    if (github === undefined) throw new Error('the github provider fixture is missing');
+    await seedScript(page, [], []);
+    await answerJson(page, [{ path: '/api/providers$', body: [{ ...github, displayName: longName }] }]);
+    const pane = await openConnect(page, longName);
+    const title = header(pane);
+    await expect(title.getByText(longName, { exact: true })).toBeVisible();
+    const paneBox = await pane.boundingBox();
+    const titleBox = await title.boundingBox();
+    if (paneBox === null || titleBox === null) throw new Error('the pane or its header has no box');
+    expect(titleBox.x).toBeGreaterThanOrEqual(paneBox.x);
+    expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(paneBox.x + paneBox.width);
+    // Wrapped onto more than one line: taller than a single-line title.
+    expect(titleBox.height).toBeGreaterThan(36);
+    expect(await pane.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   });
 });
