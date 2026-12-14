@@ -247,9 +247,9 @@ Agent call: focus returns to the opener (Add button or row Reconnect button) thr
 
 Covers BR-1, BR-2, BR-3, BR-4, BR-5, BR-11, BR-12, BR-13, BR-16, BR-17, BR-18, BR-19, BR-20, BR-22 (TC-1.x to TC-5.x, TC-11.x to TC-13.x, TC-16.x to TC-20.x, TC-22.x; TC-12.x use reload, direct address and browser Back). `desk-access.spec.ts` lines using the "Available plugins" region are rewritten to the Add pane (see OPEN).
 
-- [ ] **Step 1: Rewrite** the specs named above, one `test` per case id, using the mock role, held-response and failing-route patterns already in the file.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/project-connections.spec.ts -g "TC-"` limited to the cases written (list them by `-g`), then the changed case in `desk-access.spec.ts`. Expected: PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for the connections list and Add pane`
+- [x] **Step 1: Rewrite** the specs named above, one `test` per case id, using the mock role, held-response and failing-route patterns already in the file.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/project-connections.spec.ts -g "TC-"` limited to the cases written (list them by `-g`), then the changed case in `desk-access.spec.ts`. Expected: PASS.
+- [x] **Step 3: Commit** `test(web): e2e for the connections list and Add pane`
 
 ---
 
