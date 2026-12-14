@@ -1,7 +1,7 @@
 # 0100. System architecture and layering
 
 - Status: Accepted
-- Last verified: 2026-12-15 against aebef3af
+- Last verified: 2026-12-15 against bca88853
 - Replaces: ADR-0001, ADR-0002, ADR-0004, ADR-0005 (naming rule), ADR-0028 (list API), ADR-0045 (package boundaries)
 
 ## Scope
