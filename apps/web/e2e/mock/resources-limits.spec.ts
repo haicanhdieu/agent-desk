@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { projectFixtures } from '../../src/mocks/dto/projects';
 import { projectResourceFixtures } from '../../src/mocks/dto/resources';
 import type { ProjectSpaceRole } from '../../src/mocks/msw/projectSpaceScenarios';
 import {
@@ -210,6 +211,31 @@ test.describe('BR-9: "Runs at once" is calculated and read-only', () => {
     await expect(memory(page)).not.toHaveValue('');
     await expect(runsAtOnce(page)).toBeVisible();
     await expect(page.getByLabel('Runs at once', { exact: true })).toHaveJSProperty('tagName', 'OUTPUT');
+  });
+});
+
+test.describe('BR-29: a project with no saved runner size shows the platform default (#499)', () => {
+  test('TC-29.1: with no saved runner size the Limits page and the new-project Agent step show the platform default (#499)', async ({
+    page,
+  }) => {
+    const project = projectFixtures.find((p) => p.id === INVOICER_API);
+    if (!project) throw new Error('the invoicer-api fixture project is missing');
+    // No runner size saved, and a platform default of 2 CPU and 4 GB: not the old fixed 1 CPU and 2 GB.
+    const unsaved = { ...project, runnerSize: null, defaultRunnerSize: { cpuMillicores: 2000, memoryMiB: 4096 } };
+    await answerJson(page, [{ path: `^/api/projects/${INVOICER_API}$`, body: unsaved }]);
+    await open(page);
+
+    await expect(cpu(page)).toHaveValue('2');
+    await expect(memory(page)).toHaveValue('4');
+
+    // A new project has no saved size either: its Agent step shows the platform default the API reports.
+    await page.goto(`/o/${ORG}/projects`);
+    await page.getByRole('link', { name: 'New project' }).click();
+    await nameProjectAndResumeSetup(page);
+    await page.getByRole('radio', { name: 'Claude Code' }).check();
+
+    await expect(cpu(page)).toHaveValue('1');
+    await expect(memory(page)).toHaveValue('2');
   });
 });
 
