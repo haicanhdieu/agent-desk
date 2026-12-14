@@ -425,11 +425,11 @@ graph LR
 - Produces: `oidcLogin: LoginPackage`; manifest id `oidc`, fields `issuer` (url; https required), `clientId`, `clientSecret`; the display name comes from the method name, not a field (the spec's "issuer and name" means the host's `name`). `describe` returns discovery `<issuer>/.well-known/openid-configuration` (trailing slashes trimmed), scopes `['openid','email','profile']`, `pkce: true`. `profile` calls the userinfo endpoint found by discovery through `fetch`. `describe` and `profile` never interpolate config into anything but URLs.
 - Agent call: the plugin config enforces https; it also exports `oidcLoginAllowingHttp: LoginPackage` (same manifest, http issuer allowed) that the host registers in place of `oidcLogin` only when dev login is on (the spec's "http only with dev login"; Task 12 does the swap).
 
-- [ ] **Step 1:** Write failing `login.test.ts`: `it('rejects an http issuer')`, `it('oidcLoginAllowingHttp accepts an http issuer')`, `it('builds discovery from the issuer')`, `it('maps userinfo to a profile')`, plus contract checks.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-oidc exec vitest run test/login.test.ts -t "issuer"`. Expected: FAIL.
-- [ ] **Step 3:** Implement and replace the placeholder.
-- [ ] **Step 4:** Rerun. Expected: PASS; typecheck.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(plugin-oidc): add the generic oidc login plugin`.
+- [x] **Step 1:** Write failing `login.test.ts`: `it('rejects an http issuer')`, `it('oidcLoginAllowingHttp accepts an http issuer')`, `it('builds discovery from the issuer')`, `it('maps userinfo to a profile')`, plus contract checks.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-oidc exec vitest run test/login.test.ts -t "issuer"`. Expected: FAIL.
+- [x] **Step 3:** Implement and replace the placeholder.
+- [x] **Step 4:** Rerun. Expected: PASS; typecheck.
+- [x] **Step 5:** `devbox run fix`, commit `feat(plugin-oidc): add the generic oidc login plugin`.
 
 ---
 
