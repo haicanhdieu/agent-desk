@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import type { PluginDeps } from '@agentdesk/plugin-sdk';
+import { ProviderManifestSchema, type PluginDeps } from '@agentdesk/plugin-sdk';
 import { recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
 import { gitlabManifest, gitlabProvider } from '../src/index';
@@ -11,6 +11,16 @@ const text = (name: string): string => readFileSync(new URL(`./fixtures/${name}`
 const json = (name: string): unknown => JSON.parse(text(name));
 
 describe('GitLab provider contract', () => {
+  it('has a logo that is path data only', () => {
+    const logo = gitlabManifest.logo;
+    expect(logo).not.toBeNull();
+    expect(logo?.viewBox).toBe('0 0 24 24');
+    expect(logo?.paths).toHaveLength(1);
+    // The same plain path-command check the web app applies before drawing (apps/web/src/ds/providerLogos.ts).
+    expect(logo?.paths.every((d) => /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,\s-]+$/.test(d))).toBe(true);
+    expect(ProviderManifestSchema.safeParse(gitlabManifest).success).toBe(true);
+  });
+
   it('runContractChecks passes', async () => {
     const t = recordedTransport([
       { method: 'GET', url: `${API}/user`, status: 200, body: json('user.json') },

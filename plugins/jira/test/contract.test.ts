@@ -1,9 +1,10 @@
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import type { PluginDeps } from '@agentdesk/plugin-sdk';
+import { ProviderManifestSchema, type PluginDeps } from '@agentdesk/plugin-sdk';
 import { recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
 import { jiraProvider } from '../src/index';
+import { jiraManifest } from '../src/manifest';
 
 const SITE = 'https://acme.atlassian.net';
 const SECRET = 'hook-secret-contract';
@@ -13,6 +14,16 @@ const sign = (body: string, secret: string): string =>
   `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
 
 describe('Jira provider contract', () => {
+  it('has a logo that is path data only', () => {
+    const logo = jiraManifest.logo;
+    expect(logo).not.toBeNull();
+    expect(logo?.viewBox).toBe('0 0 24 24');
+    expect(logo?.paths).toHaveLength(1);
+    // The same plain path-command check the web app applies before drawing (apps/web/src/ds/providerLogos.ts).
+    expect(logo?.paths.every((d) => /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,\s-]+$/.test(d))).toBe(true);
+    expect(ProviderManifestSchema.safeParse(jiraManifest).success).toBe(true);
+  });
+
   it('runContractChecks passes', async () => {
     const t = recordedTransport([
       { method: 'GET', url: `${SITE}/rest/api/3/myself`, status: 200, body: json('myself.json') },

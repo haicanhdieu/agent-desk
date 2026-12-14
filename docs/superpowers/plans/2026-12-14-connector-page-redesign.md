@@ -148,11 +148,11 @@ Run `pnpm --filter @agentdesk/web exec vitest run src/screens/stories.smoke.test
 - Consumes: `LogoPathSchema` and `drawableLogo` from `@agentdesk/plugin-sdk` (existing, `packages/plugin-sdk/src/manifest.ts`).
 - Produces: each manifest's `logo` is `{ viewBox: '0 0 24 24', paths: [<one path string>] }`.
 
-- [ ] **Step 1: Write the failing test** in each `contract.test.ts`: `it('has a logo that is path data only')` asserts `<x>Manifest.logo` is not null, `drawableLogo(logo)` is truthy, and `ProviderManifestSchema.parse(<x>Manifest)` succeeds (use whatever parse the file already uses).
-- [ ] **Step 2: Run to verify failure** `pnpm --filter @agentdesk/plugin-github exec vitest run test/contract.test.ts -t "has a logo that is path data only"` (same for gitlab, jira, trello; use each package's name). Expected: FAIL, logo null.
-- [ ] **Step 3: Set `logo` in each manifest** to the simple-icons 13.21.0 path for GitHub, GitLab, Jira and Trello (fetch the four SVGs from the jsdelivr URL in Global Constraints; take the single `d` value), with a comment citing the URL and "CC0".
-- [ ] **Step 4: Run the four cases.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat(plugins): add real logo path data to the github, gitlab, jira and trello manifests`
+- [x] **Step 1: Write the failing test** in each `contract.test.ts`: `it('has a logo that is path data only')` asserts `<x>Manifest.logo` is not null, `drawableLogo(logo)` is truthy, and `ProviderManifestSchema.parse(<x>Manifest)` succeeds (use whatever parse the file already uses).
+- [x] **Step 2: Run to verify failure** `pnpm --filter @agentdesk/plugin-github exec vitest run test/contract.test.ts -t "has a logo that is path data only"` (same for gitlab, jira, trello; use each package's name). Expected: FAIL, logo null.
+- [x] **Step 3: Set `logo` in each manifest** to the simple-icons 13.21.0 path for GitHub, GitLab, Jira and Trello (fetch the four SVGs from the jsdelivr URL in Global Constraints; take the single `d` value), with a comment citing the URL and "CC0".
+- [x] **Step 4: Run the four cases.** Expected: PASS.
+- [x] **Step 5: Commit** `feat(plugins): add real logo path data to the github, gitlab, jira and trello manifests`
 
 ---
 
