@@ -5,7 +5,7 @@ Post with `gh pr comment <pr> --body-file <file>` or `gh issue comment <n> --bod
 ## Review (on the PR, once per request; posted by the Reviewer)
 
 ```markdown
-**dev-review · review <r>/3** · <c> critical · <i> important · <m> minor
+**dev-review · review <r>/5** · <c> critical · <i> important · <m> minor
 
 **Ready to merge: <Yes | No | With fixes>**
 <1-2 sentences why.> Reviewed `<short sha>`.
@@ -22,7 +22,7 @@ With no issues, drop the table and write "No issues found."
 ## Fixes (on the PR, once per fix pass; posted by the Receiver)
 
 ```markdown
-**dev-review · fixes <k>/2** for [review <r>](<review comment url>)
+**dev-review · fixes <k>/4** for [review <r>](<review comment url>)
 
 | ID     | Result             | What changed, or why not                 |
 | ------ | ------------------ | ---------------------------------------- |

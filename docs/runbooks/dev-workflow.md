@@ -106,16 +106,16 @@ The skill:
 
    | Review request | Goes on to CI when                                  | Otherwise         |
    | -------------- | --------------------------------------------------- | ----------------- |
-   | 1 and 2        | no issues, and ready to merge                       | fix, review again |
-   | 3              | ready to merge, with no Critical or Important issue | **Blocked**       |
+   | 1 to 4         | no issues, and ready to merge                       | fix, review again |
+   | 5              | ready to merge, with no Critical or Important issue | **Blocked**       |
 
-   So there are at most two fix passes. A question or concern from any agent goes to an Advisor agent; anything it can't settle stops at **Blocked**.
+   So there are at most four fix passes. A question or concern from any agent goes to an Advisor agent; anything it can't settle stops at **Blocked**.
 
 3. Waits for CI and fixes failures (at most 6 tries, then one last try at higher effort). A red check counts as caused by the PR unless the log shows an infra error.
 4. Squash-merges into the target branch: with `--auto` if it has required status checks, otherwise after it has watched every check go green itself.
 5. Moves the issue to **QA** (closing it if the merge did not) and comments.
 
-It stops at **Blocked** when it needs a human: the third review does not allow the merge, or a question the Advisor can't settle. PRs that change agent rules or CI (`AGENTS.md`, `.claude/`, `.agent/`, `.github/workflows/`) get reviewed and fixed, then wait at **In review** for a human to merge ([git-workflow.md §7](../conventions/git-workflow.md#7-rules-for-ai-agent-authored-changes) rule 7).
+It stops at **Blocked** when it needs a human: the fifth review does not allow the merge, or a question the Advisor can't settle. PRs that change agent rules or CI (`AGENTS.md`, `.claude/`, `.agent/`, `.github/workflows/`) get reviewed and fixed, then wait at **In review** for a human to merge ([git-workflow.md §7](../conventions/git-workflow.md#7-rules-for-ai-agent-authored-changes) rule 7).
 
 To review by hand instead, use [code-review-checklist.md](../conventions/code-review-checklist.md), merge per [git-workflow.md §5](../conventions/git-workflow.md#5-merge-policy), and run `board.sh status <n> QA`.
 

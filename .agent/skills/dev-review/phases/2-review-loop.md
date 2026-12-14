@@ -9,15 +9,18 @@ request 1 --clean--> CI
 receive 1 -> request 2 --clean--> CI
                  | issues
                  v
-             receive 2 -> request 3 --passes--> CI
-                              | does not pass
-                              v
-                        STOP: a human reviews
+             receive 2..4 -> requests 3 and 4, the same way
+                                 | issues
+                                 v
+                             receive 4 -> request 5 --passes--> CI
+                                              | does not pass
+                                              v
+                                        STOP: a human reviews
 ```
 
 ## 2a. Request a review
 
-Spawn the **Reviewer** with `REQUEST` = 1, 2 or 3. From request 2, also give `LAST_SHA` (the head the previous request reviewed) and `EARLIER` (URLs of earlier review and fix comments). It follows `superpowers:requesting-code-review`, posts one **Review** comment on the PR (also when it finds nothing), and replies with counts and a verdict.
+Spawn the **Reviewer** with `REQUEST` = 1 to 5. From request 2, also give `LAST_SHA` (the head the previous request reviewed) and `EARLIER` (URLs of earlier review and fix comments). It follows `superpowers:requesting-code-review`, posts one **Review** comment on the PR (also when it finds nothing), and replies with counts and a verdict.
 
 **Check the reply** before acting on it:
 
@@ -26,20 +29,20 @@ Spawn the **Reviewer** with `REQUEST` = 1, 2 or 3. From request 2, also give `LA
 3. The comment exists (`gh api repos/<REPO>/issues/comments/<id> --jq .body`), and its header, counts and `Ready to merge` line match the reply.
 4. A verdict other than `Yes` comes with at least one issue. "No" with nothing listed gives the Receiver nothing to act on, so it counts as a broken reply.
 
-**Decide**, then `ledger.sh check <ledger> review <x|-> <REQUEST>/3` (`x` when it passes):
+**Decide**, then `ledger.sh check <ledger> review <x|-> <REQUEST>/5` (`x` when it passes):
 
 | Request | Result                                                                | Next                                                          |
 | ------- | --------------------------------------------------------------------- | ------------------------------------------------------------- |
-| 1 or 2  | no issue of any severity **and** `Ready to merge: Yes` (clean)        | phase 3                                                       |
-| 1 or 2  | anything else, Minor-only included                                    | 2b                                                            |
-| 3       | `Ready to merge: Yes` **and** 0 Critical **and** 0 Important (passes) | phase 3; remaining Minors are listed in the report, not fixed |
-| 3       | anything else                                                         | **stop for a human**                                          |
+| 1 to 4  | no issue of any severity **and** `Ready to merge: Yes` (clean)        | phase 3                                                       |
+| 1 to 4  | anything else, Minor-only included                                    | 2b                                                            |
+| 5       | `Ready to merge: Yes` **and** 0 Critical **and** 0 Important (passes) | phase 3; remaining Minors are listed in the report, not fixed |
+| 5       | anything else                                                         | **stop for a human**                                          |
 
-For the stop after request 3: follow [Blocked](../reference/blocked.md). The comment names what is still open and what the two fix passes tried. Don't ask the Advisor, don't spawn another fix, don't merge.
+For the stop after request 5: follow [Blocked](../reference/blocked.md). The comment names what is still open and what the four fix passes tried. Don't ask the Advisor, don't spawn another fix, don't merge.
 
 ## 2b. Receive the review
 
-Spawn the **Receiver** with `ROUND` = 1 or 2, `REVIEW_URL`, `REVIEW_FILE` (the review body you saved to the scratchpad) and `VERIFY_LOG` (a scratchpad path). It follows `superpowers:receiving-code-review`: it checks each issue against the code, fixes what holds, pushes back with evidence on what doesn't, commits, runs the gate, pushes, and posts one **Fixes** comment.
+Spawn the **Receiver** with `ROUND` = 1 to 4, `REVIEW_URL`, `REVIEW_FILE` (the review body you saved to the scratchpad) and `VERIFY_LOG` (a scratchpad path). It follows `superpowers:receiving-code-review`: it checks each issue against the code, fixes what holds, pushes back with evidence on what doesn't, commits, runs the gate, pushes, and posts one **Fixes** comment.
 
 **`STATUS: blocked`** (an unclear issue, two valid fixes, a gate it can't get green): ask the [Advisor](../reference/decisions.md), then spawn the Receiver again with the ruling. It keeps the same `ROUND`.
 
@@ -54,4 +57,4 @@ Spawn the **Receiver** with `ROUND` = 1 or 2, `REVIEW_URL`, `REVIEW_FILE` (the r
 5. The Fixes comment exists and has a row for every issue number in the review: `Fixed` with a commit sha, or `Declined` with evidence.
 6. Rerun `flags.sh <worktree> <BASE_BRANCH>`: a fix may have added a sensitive or agent-rules file.
 
-Then `ledger.sh check <ledger> "fix passes" - <ROUND>/2`. You don't re-judge the findings. The next request does that, with fresh eyes, which is why there is always a request after a fix pass. Then go back to 2a.
+Then `ledger.sh check <ledger> "fix passes" - <ROUND>/4`. You don't re-judge the findings. The next request does that, with fresh eyes, which is why there is always a request after a fix pass. Then go back to 2a.
