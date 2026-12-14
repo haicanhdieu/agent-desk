@@ -1370,7 +1370,7 @@ function gitlabStandIn(input: string | URL | Request, init?: RequestInit): Promi
 const JIRA_HOST = 'acme.atlassian.net';
 const JIRA_TOKEN = 'jira-int-token-0001';
 const JIRA_FIELDS = { site: `https://${JIRA_HOST}`, email: 'mia@example.test', apiToken: JIRA_TOKEN };
-const jira = { calls: [] as string[], outage: false };
+const jira = { calls: [] as string[], outage: false, forbidden: false };
 
 function jiraStandIn(url: URL, init?: RequestInit): Promise<Response> {
   jira.calls.push(`${init?.method ?? 'GET'} ${url.pathname}`);
@@ -1378,6 +1378,8 @@ function jiraStandIn(url: URL, init?: RequestInit): Promise<Response> {
   if (jira.outage) return Promise.reject(new TypeError('fetch failed'));
   const answer = (data: unknown, status = 200): Promise<Response> =>
     Promise.resolve(new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } }));
+  // Jira refuses the whole account (an IP allowlist or a CAPTCHA challenge), whatever the token.
+  if (jira.forbidden) return answer({ message: 'Forbidden' }, 403);
   const wanted = `Basic ${Buffer.from(`${JIRA_FIELDS.email}:${JIRA_TOKEN}`).toString('base64')}`;
   if ((new Headers(init?.headers).get('authorization') ?? '') !== wanted) return answer({}, 401);
   if (url.pathname === '/rest/api/3/myself') {
@@ -1423,6 +1425,48 @@ describe('Jira connections', () => {
       { b: null },
     ]);
     expect(t.secrets.names().some((n) => n.includes(id))).toBe(false);
+  });
+});
+
+describe('Jira connections: a refusal of the whole account (BR-6)', () => {
+  const connectJira = (cookie: string, projectId: string) =>
+    api('POST', `${base(projectId)}/connections`, cookie, { provider: 'jira', method: 'token', fields: JIRA_FIELDS });
+
+  it('a 403 on connect answers the reauthorization problem the form shows as its banner, and saves no row and no secret', async () => {
+    const c = await buildCast('cn-jira-403');
+    const names = t.secrets.names().length;
+    jira.forbidden = true;
+    try {
+      const res = await connectJira(c.owner, c.p1);
+      expect(res.statusCode, res.body).toBe(409);
+      expect((JSON.parse(res.body) as { type?: string }).type).toContain('provider-reauthorization-required');
+      expect(problemOf(res.body)).toEqual([]);
+      expect(res.body).not.toContain(JIRA_TOKEN);
+    } finally {
+      jira.forbidden = false;
+    }
+    expect(await rowsOf(c.orgId)).toEqual([]);
+    expect(t.secrets.names().length).toBe(names);
+  });
+
+  it('a 403 on a reconnect leaves the connection active with its old secret', async () => {
+    const c = await buildCast('cn-jira-403-re');
+    const made = await connectJira(c.owner, c.p1);
+    expect(made.statusCode, made.body).toBe(201);
+    const id = (made.json() as ConnectionDto).id;
+    jira.forbidden = true;
+    try {
+      const put = await api('PUT', `${base(c.p1)}/connections/${id}/credential`, c.owner, {
+        method: 'token',
+        fields: JIRA_FIELDS,
+      });
+      expect(put.statusCode, put.body).toBe(409);
+      expect((JSON.parse(put.body) as { type?: string }).type).toContain('provider-reauthorization-required');
+    } finally {
+      jira.forbidden = false;
+    }
+    expect((await rowsOf(c.orgId)).map((r) => r.status)).toEqual(['active']);
+    expect(await t.secrets.get(connectionSecretName(c.orgId, id))).toMatchObject({ apiToken: JIRA_TOKEN });
   });
 });
 

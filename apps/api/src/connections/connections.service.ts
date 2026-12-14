@@ -33,6 +33,7 @@ import {
   connectionHealth,
   connectionSecretName,
   loadAccess,
+  ProviderReauthRequiredError,
   toProviderDto,
   translatePluginError,
   triggerModesOf,
@@ -150,9 +151,16 @@ function pluginFailure(e: unknown): Error {
 
 /** The setup field a plugin refused (`setup_field_invalid`), or null for any other failure. Read by shape: the SDK class is not a dependency of the API. */
 function setupFieldOf(e: unknown): string | null {
+  if (reasonOf(e) !== 'setup_field_invalid') return null;
+  const { field } = e as { field?: unknown };
+  return typeof field === 'string' ? field : null;
+}
+
+/** The `reason` a plugin error carries, or null for any other failure. Read by shape, like `setupFieldOf`. */
+function reasonOf(e: unknown): string | null {
   if (!(e instanceof Error) || e.name !== 'PluginError') return null;
-  const { reason, field } = e as { reason?: unknown; field?: unknown };
-  return reason === 'setup_field_invalid' && typeof field === 'string' ? field : null;
+  const { reason } = e as { reason?: unknown };
+  return typeof reason === 'string' ? reason : null;
 }
 
 /** Whether the value matches the field's declared pattern; a field with none, or a pattern that does not compile, accepts any value. */
@@ -706,6 +714,9 @@ export class ConnectionsService {
           },
         ]);
       }
+      // The provider refused the whole account (a 403, a CAPTCHA): no field to blame. The person sees the refused banner
+      // (409 reauthorization problem). Nothing is saved and no connection is marked: this is not a dead credential.
+      if (reasonOf(e) === 'setup_field_invalid') throw new ProviderReauthRequiredError();
       throw pluginFailure(e);
     }
   }
