@@ -15,7 +15,8 @@ const DiscoverySchema = z.object({ userinfo_endpoint: z.string().url().optional(
 const UserinfoSchema = z.object({
   sub: z.string().min(1),
   email: z.string().nullish(),
-  email_verified: z.boolean().nullish(),
+  // Any other type than `true` is unverified; an IdP that sends a string must not fail the sign-in.
+  email_verified: z.unknown().optional(),
   name: z.string().nullish(),
   preferred_username: z.string().nullish(),
 });
@@ -44,6 +45,10 @@ const build = (allowHttp: boolean): LoginPackage => {
           if (!found.ok) throw new Error(`oidc login discovery request failed with status ${found.status}`);
           const { userinfo_endpoint: userinfoUrl } = DiscoverySchema.parse(await found.json());
           if (!userinfoUrl) throw new Error('oidc login discovery has no userinfo endpoint');
+          // The bearer token goes to this URL: it must be https, as the issuer must be (http only in the dev build).
+          if (!userinfoUrl.startsWith('https://') && !(allowHttp && userinfoUrl.startsWith('http://'))) {
+            throw new Error('oidc login userinfo endpoint must be https');
+          }
           const res = await doFetch(userinfoUrl, {
             method: 'GET',
             headers: { authorization: `Bearer ${tokens.accessToken}`, accept: 'application/json' },

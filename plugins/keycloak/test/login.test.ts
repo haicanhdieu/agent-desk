@@ -73,6 +73,15 @@ describe('keycloak login plugin', () => {
     expect(p2.emailVerified).toBe(false);
   });
 
+  it('treats a non-boolean email_verified as unverified instead of failing the sign-in', async () => {
+    const t = recordedTransport([
+      { method: 'GET', url: userinfoUrl, status: 200, body: { ...userinfo(), email_verified: 'true' } },
+    ]);
+    const profile = await keycloakLogin.create({ fetch: t.fetch }).profile({ tokens, fetch: t.fetch, config });
+    expect(profile.emailVerified).toBe(false);
+    expect(profile.email).toBe('ada@example.test');
+  });
+
   it('fails without echoing the token when Keycloak answers an error', async () => {
     const t = recordedTransport([{ method: 'GET', url: userinfoUrl, status: 401 }]);
     await expect(keycloakLogin.create({ fetch: t.fetch }).profile({ tokens, fetch: t.fetch, config })).rejects.toThrow(

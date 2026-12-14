@@ -74,6 +74,41 @@ describe('oidc login plugin', () => {
     expect((await profileFor(rest)).emailVerified).toBe(false);
   });
 
+  it('treats a non-boolean email_verified as unverified instead of failing the sign-in', async () => {
+    const profile = await profileFor({ ...userinfo(), email_verified: 'true' });
+    expect(profile.emailVerified).toBe(false);
+    expect(profile.email).toBe('ada@example.test');
+  });
+
+  it('refuses an http userinfo endpoint and does not echo the token', async () => {
+    const http = 'http://idp.example.test/oauth2/userinfo';
+    const t = recordedTransport([
+      { method: 'GET', url: DISCOVERY_URL, status: 200, body: { issuer: ISSUER, userinfo_endpoint: http } },
+      { method: 'GET', url: http, status: 200, body: userinfo() },
+    ]);
+    const run = oidcLogin.create({ fetch: t.fetch }).profile({ tokens, fetch: t.fetch, config });
+    await expect(run).rejects.toThrow(/userinfo.*https/i);
+    await expect(run).rejects.not.toThrow(tokens.accessToken);
+  });
+
+  it('oidcLoginAllowingHttp accepts an http userinfo endpoint', async () => {
+    const http = 'http://idp.example.test/oauth2/userinfo';
+    const httpIssuer = { issuer: 'http://idp.example.test', clientId: 'agent-desk' };
+    const t = recordedTransport([
+      {
+        method: 'GET',
+        url: 'http://idp.example.test/.well-known/openid-configuration',
+        status: 200,
+        body: { issuer: httpIssuer.issuer, userinfo_endpoint: http },
+      },
+      { method: 'GET', url: http, status: 200, body: userinfo() },
+    ]);
+    const profile = await oidcLoginAllowingHttp
+      .create({ fetch: t.fetch })
+      .profile({ tokens, fetch: t.fetch, config: httpIssuer });
+    expect(profile.email).toBe('ada@example.test');
+  });
+
   it('fails without echoing the token when userinfo answers an error', async () => {
     const t = recordedTransport([
       { method: 'GET', url: DISCOVERY_URL, status: 200, body: discovery },

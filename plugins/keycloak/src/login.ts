@@ -14,7 +14,8 @@ export const KeycloakLoginConfigSchema = z.object({
 const KeycloakUserinfoSchema = z.object({
   sub: z.string().min(1),
   email: z.string().nullish(),
-  email_verified: z.boolean().nullish(),
+  // Any other type than `true` is unverified; an IdP that sends a string must not fail the sign-in.
+  email_verified: z.unknown().optional(),
   name: z.string().nullish(),
   preferred_username: z.string().nullish(),
 });
