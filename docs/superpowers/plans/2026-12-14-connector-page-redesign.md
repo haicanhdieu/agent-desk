@@ -314,9 +314,9 @@ Covers BR-7 (TC-7.2), BR-10 (TC-10.1 to 10.4), BR-14 (TC-14.1, 14.2), BR-15 (TC-
 
 Covers TC-7.4 (existing TC-2.3), TC-8.3 (TC-2.2), TC-9.4 (TC-2.1), TC-15.4 (TC-2.4), TC-3.3 (TC-3.x kept) and TC-19.4, TC-19.5 (API 403 and 404 kept, not weakened). `trigger-mode.spec.ts` line using the "Available plugins" region is rewritten to the Add pane. `connection-health.spec.ts` (TC-14.3) and `connections-sync-access.spec.ts` are re-checked for dialog or grid steps (see OPEN).
 
-- [ ] **Step 1: Rewrite** the steps to open the Add pane, pick the fake plugin, save.
-- [ ] **Step 2: Run** the cases by `-g` with the stack up (`devbox run dev`); if the stack cannot start, list them as written but not run.
-- [ ] **Step 3: Commit** `test(web): local e2e for the Add pane`
+- [x] **Step 1: Rewrite** the steps to open the Add pane, pick the fake plugin, save.
+- [x] **Step 2: Run** the cases by `-g` with the stack up (`devbox run dev`); if the stack cannot start, list them as written but not run.
+- [x] **Step 3: Commit** `test(web): local e2e for the Add pane`
 
 ---
 
