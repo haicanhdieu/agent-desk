@@ -215,7 +215,7 @@ export function useSaveLimits(
       const saved = await api.projects.update({ params: { projectId }, body });
       qc.setQueryData(projectsQueries.detail(org, projectId).queryKey, saved);
       base.current = limitsOf(saved);
-      baseRunner.current = saved.runnerSize ?? DEFAULT_RUNNER;
+      baseRunner.current = saved.runnerSize ?? saved.defaultRunnerSize;
       void qc.invalidateQueries({ queryKey: projectsListKey(org) });
       // The runner size changes what the project's figures and the gate decide on.
       void qc.invalidateQueries({ queryKey: resourcesKeys.org(org) });

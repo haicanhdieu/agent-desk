@@ -703,6 +703,21 @@ describe('projects', () => {
       expect((await auditRows(p.id)).rows).toEqual([]);
     });
 
+    it('a project with no saved runner size carries the platform default, and keeps it once its own is set (#499)', async () => {
+      await setOrgLimits(aliceOrg, 16000, 65536);
+      const p = (await createProject({})).json() as ProjectDto;
+      await setProjectLimits(p.id, 4000, 4096);
+      const before = expectContract(
+        'projects.get',
+        await t.app.inject({ method: 'GET', url: `/api/projects/${p.id}`, headers: { cookie: alice } }),
+      ) as ProjectDto;
+      expect(before.runnerSize).toBeNull();
+      expect(before.defaultRunnerSize.cpuMillicores).toBeGreaterThan(0);
+      expect(before.defaultRunnerSize.memoryMiB).toBeGreaterThan(0);
+      const res = await patch(p.id, { runnerSize: runner });
+      expect((res.json() as ProjectDto).defaultRunnerSize).toEqual(before.defaultRunnerSize);
+    });
+
     it('a runner size of zero is refused', async () => {
       const p = (await createProject({})).json() as ProjectDto;
       for (const runnerSize of [

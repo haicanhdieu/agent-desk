@@ -1448,6 +1448,15 @@ describe('desk agent route: runner size and derived concurrency (#367)', () => {
     expect(runsAtOnce()).toHaveTextContent('2');
   });
 
+  it('a project with no saved runner size shows the platform default, not a fixed 1 core and 2 GB (#499)', async () => {
+    const row = projectRow();
+    row.runnerSize = null;
+    row.defaultRunnerSize = { cpuMillicores: 2000, memoryMiB: 4096 };
+    await openPage();
+    await waitFor(() => expect(cpu()).toHaveValue('2'));
+    expect(memory()).toHaveValue('4');
+  });
+
   it('saving a runner size sends runnerSize only, and no maxConcurrentRuns (TC-3.1)', async () => {
     const sent = captureWrites();
     const { user } = await openPage();
