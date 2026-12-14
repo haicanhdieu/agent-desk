@@ -1056,6 +1056,36 @@ describe('processTicketEvent: run owner', () => {
     expect(h.startRun).not.toHaveBeenCalled();
   });
 
+  it('a desk-flagged board comment on a shared board and code connection with no origin run is unlinked (#493)', async () => {
+    const s = await seed();
+    const h = harness();
+    const e = { ...eventFor(s), authorIsDesk: true };
+    expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(h.startRun).not.toHaveBeenCalled();
+  });
+
+  it('a desk-flagged board comment on a shared board and code connection keeps the origin run path (#493)', async () => {
+    const s = await seed();
+    const originId = await originRun(s);
+    const h = harness();
+    const e = { ...eventFor(s, { createdAt: BOT_AT }), authorIsDesk: true };
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('run_created');
+    const chained = (await runsOf(s)).find((r) => r.id !== originId);
+    expect(chained).toMatchObject({ ownerUserId: s.ownerId, originRunId: originId });
+  });
+
+  it("the desk's own status notice on a separate board starts nothing and posts nothing (#493)", async () => {
+    const s = await seed({ separateCode: true });
+    const h = harness();
+    const e = { ...eventFor(s, { body: OWNER_UNDETECTED_NOTICE }), authorIsDesk: true };
+    await processTicketEvent(h.deps, e, 'webhook');
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(h.startRun).not.toHaveBeenCalled();
+    expect(h.comment).not.toHaveBeenCalled();
+    expect(h.deliverReply).not.toHaveBeenCalled();
+  });
+
   describe('a bot comment on a PR that links to issues', () => {
     const prTicket = (linkedRefs: string[]): Ticket => ({ ...ticket(209), kind: 'pr', linkedRefs });
     const prEvent = (s: Seed) => botTriggerEvent(eventFor(s, { ticketRef: '209', ticketKind: 'pr' }), BOT_AT);
@@ -1768,6 +1798,15 @@ describe('processTicketEvent: /reply to a waiting run', () => {
     await waitingRun(s);
     const h = harness();
     const e = reply(s, 'x', { author: 'agentdesk[bot]', authorId: 'agentdesk[bot]', authorTrusted: false });
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_reply_bot');
+    expect(h.deliverReply).not.toHaveBeenCalled();
+  });
+
+  it('a desk-flagged /reply on a shared board and code connection is still ignored as the bot (#493)', async () => {
+    const s = await seed();
+    await waitingRun(s);
+    const h = harness();
+    const e = { ...reply(s), authorIsDesk: true };
     expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_reply_bot');
     expect(h.deliverReply).not.toHaveBeenCalled();
   });
