@@ -1,6 +1,8 @@
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { createDb, seedPlatformAdmin } from '@agentdesk/db';
+import { createSecretStore, type SecretStore } from '@agentdesk/core';
+import { createDb, platformLoginMethods, seedPlatformAdmin, type Db } from '@agentdesk/db';
+import { loginMethodSecretName } from './auth/auth-facade';
 import { parseConfig, type Config } from './config/config.schema';
 
 export const DEV_ADMIN_EMAIL = 'admin@dev.local';
@@ -36,10 +38,34 @@ export async function runDevAdminSeed(
   return 'seeded';
 }
 
+/** The two fake-issuer sign-in methods a dev stack starts with (the Profile e2e links a second one). */
+const DEV_LOGIN_METHODS = [
+  { slug: 'oidc-dev', name: 'Dev SSO', clientId: 'dev-client' },
+  { slug: 'oidc-dev-2', name: 'Second Dev IdP', clientId: 'dev-client-2' },
+] as const;
+
+/**
+ * Seeds the dev OIDC login methods (rows plus their client secrets) once. A method that already exists is left alone.
+ * Called only where dev login is on and the database is local, so the secret value is a throwaway.
+ */
+export async function seedDevLoginMethods(db: Db, secrets: SecretStore, publicOrigin: string): Promise<void> {
+  const issuer = `${publicOrigin.replace(/\/+$/, '')}/dev/oidc`;
+  for (const m of DEV_LOGIN_METHODS) {
+    const [row] = await db.orm
+      .insert(platformLoginMethods)
+      .values({ pluginId: 'oidc', slug: m.slug, name: m.name, config: { issuer, clientId: m.clientId }, enabled: true })
+      .onConflictDoNothing()
+      .returning({ id: platformLoginMethods.id });
+    if (row !== undefined) await secrets.put(loginMethodSecretName(row.id), { clientSecret: 'dev' });
+  }
+}
+
 async function seedWithAppDb(databaseAppUrl: string, email: string): Promise<void> {
+  const config = parseConfig(process.env);
   const db = createDb(databaseAppUrl);
   try {
     await seedPlatformAdmin(db, email);
+    await seedDevLoginMethods(db, createSecretStore(config), config.PUBLIC_ORIGIN);
   } finally {
     await db.close();
   }

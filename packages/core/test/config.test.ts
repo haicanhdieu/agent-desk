@@ -260,10 +260,16 @@ describe('deployment GitHub App keys', () => {
     expect(cfg.BOT_NAME).toBe('agentdesk[bot]');
   });
 
-  it('keeps the sign-in client keys', () => {
-    const cfg = parseConfig({ ...base, GITHUB_CLIENT_ID: 'c', GITHUB_CLIENT_SECRET: 's' });
-    expect(cfg.GITHUB_CLIENT_ID).toBe('c');
-    expect(cfg.GITHUB_CLIENT_SECRET).toBe('s');
+  it('GITHUB_CLIENT_ID and AUTH_OIDC_PROVIDERS no longer enable sign-in', () => {
+    const cfg = parseConfig({
+      ...base,
+      GITHUB_CLIENT_ID: 'c',
+      GITHUB_CLIENT_SECRET: 's',
+      AUTH_OIDC_PROVIDERS: 'not json at all',
+    });
+    expect(cfg).not.toHaveProperty('GITHUB_CLIENT_ID');
+    expect(cfg).not.toHaveProperty('GITHUB_CLIENT_SECRET');
+    expect(cfg).not.toHaveProperty('AUTH_OIDC_PROVIDERS');
   });
 });
 
@@ -307,82 +313,6 @@ describe('MODEL_PRICES_SOURCE', () => {
         MODEL_PRICES_SOURCE: 'fake',
       }),
     ).toThrow(/MODEL_PRICES_SOURCE/);
-  });
-});
-
-describe('AUTH_OIDC_PROVIDERS', () => {
-  const provider = {
-    id: 'okta',
-    name: 'Okta',
-    issuer: 'https://idp.example.com',
-    clientId: 'cid',
-    clientSecretName: 'oidc-okta',
-  };
-
-  it('defaults to no provider and treats blank as the default', () => {
-    expect(parseConfig(base).AUTH_OIDC_PROVIDERS).toEqual([]);
-    expect(parseConfig({ ...base, AUTH_OIDC_PROVIDERS: '' }).AUTH_OIDC_PROVIDERS).toEqual([]);
-  });
-
-  it('parses a JSON array of providers', () => {
-    const cfg = parseConfig({ ...base, AUTH_OIDC_PROVIDERS: JSON.stringify([provider]) });
-    expect(cfg.AUTH_OIDC_PROVIDERS).toEqual([provider]);
-  });
-
-  it('refuses an http issuer', () => {
-    expect(() =>
-      parseConfig({
-        ...base,
-        AUTH_OIDC_PROVIDERS: JSON.stringify([{ ...provider, issuer: 'http://idp.example.com' }]),
-      }),
-    ).toThrow();
-  });
-
-  it('accepts an http issuer only while the dev login is on', () => {
-    const http = JSON.stringify([{ ...provider, issuer: 'http://localhost:3000/dev/oidc' }]);
-    expect(
-      parseConfig({ ...base, AUTH_DEV_LOGIN: 'true', AUTH_OIDC_PROVIDERS: http }).AUTH_OIDC_PROVIDERS,
-    ).toHaveLength(1);
-    expect(() => parseConfig({ ...base, AUTH_DEV_LOGIN: 'false', AUTH_OIDC_PROVIDERS: http })).toThrow();
-    expect(() => parseConfig({ ...base, AUTH_OIDC_PROVIDERS: http })).toThrow();
-  });
-
-  it('refuses an http issuer in production, where the dev login is refused too', () => {
-    const http = JSON.stringify([{ ...provider, issuer: 'http://localhost:3000/dev/oidc' }]);
-    expect(() =>
-      parseConfig({
-        ...base,
-        NODE_ENV: 'production',
-        AUTH_DEV_LOGIN: 'true',
-        RUN_VOLUME_STORAGE_CLASS: 'sc',
-        KUBE_MODE: 'incluster',
-        AUTH_OIDC_PROVIDERS: http,
-      }),
-    ).toThrow();
-  });
-
-  it('still refuses credentials in an http issuer while the dev login is on', () => {
-    const http = JSON.stringify([{ ...provider, issuer: 'http://user:pw@localhost:3000/dev/oidc' }]);
-    expect(() => parseConfig({ ...base, AUTH_DEV_LOGIN: 'true', AUTH_OIDC_PROVIDERS: http })).toThrow();
-  });
-
-  it.each([
-    ['an id that is not a slug', { id: 'Not A Slug' }],
-    ['an empty name', { name: '' }],
-    ['a name over 40 characters', { name: 'x'.repeat(41) }],
-    ['a secret name that is not a safe name', { clientSecretName: '../x' }],
-  ])('refuses %s', (_label, patch) => {
-    expect(() => parseConfig({ ...base, AUTH_OIDC_PROVIDERS: JSON.stringify([{ ...provider, ...patch }]) })).toThrow();
-  });
-
-  it('refuses two providers with one id', () => {
-    expect(() => parseConfig({ ...base, AUTH_OIDC_PROVIDERS: JSON.stringify([provider, provider]) })).toThrow();
-  });
-
-  it('refuses an id that names the built-in GitHub method', () => {
-    expect(() =>
-      parseConfig({ ...base, AUTH_OIDC_PROVIDERS: JSON.stringify([{ ...provider, id: 'github' }]) }),
-    ).toThrow();
   });
 });
 

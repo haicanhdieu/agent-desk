@@ -1,4 +1,6 @@
 import { createSign, generateKeyPairSync, randomUUID } from 'node:crypto';
+import type { SecretStore } from '@agentdesk/core';
+import { platformLoginMethods, type Db } from '@agentdesk/db';
 
 export interface OidcClaims {
   sub: string;
@@ -55,14 +57,51 @@ export function createOidcStub(issuer: string, clientId: string): OidcStub {
           authorization_endpoint: `${issuer}/authorize`,
           token_endpoint: `${issuer}/token`,
           jwks_uri: `${issuer}/jwks`,
+          userinfo_endpoint: `${issuer}/userinfo`,
           id_token_signing_alg_values_supported: ['RS256'],
         });
       }
       if (url === `${issuer}/jwks`) return json({ keys: [jwk] });
+      // The login plugin reads the profile from here, so it answers with the claims queued for the sign-in.
+      if (url === `${issuer}/userinfo`) {
+        if (pending === null) throw new Error('oidc stub: no claims queued');
+        return json(pending.claims);
+      }
       if (url === `${issuer}/token`) {
         return json({ access_token: 'at', token_type: 'Bearer', expires_in: 600, id_token: idToken() });
       }
       return undefined;
     },
   };
+}
+
+export interface SeededLoginMethod {
+  pluginId: string;
+  slug: string;
+  name: string;
+  config: Record<string, unknown>;
+  /** Stored under the method's secret name; leave it out to seed a method whose secret is missing. */
+  clientSecret?: string;
+  enabled?: boolean;
+}
+
+/**
+ * Inserts a login method row and its client secret (named `platform-login-<id>`), as the admin routes do. The running
+ * api picks the row up on its next rebuild (`AuthFacade.invalidate()` then `refreshIfChanged()`).
+ */
+export async function seedLoginMethod(db: Db, secrets: SecretStore, input: SeededLoginMethod): Promise<string> {
+  const [row] = await db.orm
+    .insert(platformLoginMethods)
+    .values({
+      pluginId: input.pluginId,
+      slug: input.slug,
+      name: input.name,
+      config: input.config,
+      enabled: input.enabled ?? true,
+    })
+    .returning({ id: platformLoginMethods.id });
+  if (row === undefined) throw new Error('seedLoginMethod: the insert returned no row');
+  if (input.clientSecret !== undefined)
+    await secrets.put(`platform-login-${row.id}`, { clientSecret: input.clientSecret });
+  return row.id;
 }

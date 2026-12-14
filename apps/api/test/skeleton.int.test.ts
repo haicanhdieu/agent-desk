@@ -37,8 +37,7 @@ describe('config', () => {
     expect(() => parseConfig({})).toThrow(/DATABASE_APP_URL/);
   });
   it('treats empty strings as undefined for optional keys', () => {
-    const cfg = parseConfig({ ...validEnv(), GITHUB_CLIENT_ID: '', KUBECONFIG: '', OTEL_EXPORTER_OTLP_ENDPOINT: '' });
-    expect(cfg.GITHUB_CLIENT_ID).toBeUndefined();
+    const cfg = parseConfig({ ...validEnv(), KUBECONFIG: '', OTEL_EXPORTER_OTLP_ENDPOINT: '' });
     expect(cfg.KUBECONFIG).toBeUndefined();
     expect(cfg.PORT).toBe(3000);
   });

@@ -1,0 +1,166 @@
+import { sql } from 'drizzle-orm';
+import {
+  LoginRegistry,
+  builtinLoginPackages,
+  createGuardedPluginFetch,
+  resolveLoginMethods,
+  type LoginSkipReason,
+  type ResolvedLoginMethod,
+  type SecretStore,
+} from '@agentdesk/core';
+import { platformLoginMethods, type Db } from '@agentdesk/db';
+import type { Config } from '../config/config.schema';
+import { createAuth, type Auth } from './auth';
+
+type PluginFetch = typeof fetch;
+
+/** How long a replica trusts what it last saw before it asks the database whether a method changed. */
+export const LOGIN_CHECK_INTERVAL_MS = 5000;
+
+export interface AuthFacadeDeps {
+  config: Config;
+  db: Db;
+  secrets: SecretStore;
+  registry: LoginRegistry;
+  /** The fetch the login plugins use to read a profile. See `loginPluginFetch`. */
+  fetch: PluginFetch;
+  clock: () => number;
+  /** Told once per rebuild for each enabled method that is left out. Slug and reason only, never config or secrets. */
+  log?: (skipped: { slug: string; reason: LoginSkipReason }) => void;
+}
+
+interface State {
+  auth: Auth;
+  methods: readonly ResolvedLoginMethod[];
+  rowCount: number;
+  /** `count|max(updated_at)` as the database last reported it. */
+  signature: string;
+}
+
+/** The secret a login method keeps its client secret in. */
+export const loginMethodSecretName = (id: string): string => `platform-login-${id}`;
+
+/**
+ * The fetch login plugins get. Only dev login (which production refuses) may reach a loopback issuer, so only then is
+ * the unguarded one passed; everywhere else a plugin can reach public addresses only.
+ */
+export function loginPluginFetch(config: Pick<Config, 'AUTH_DEV_LOGIN' | 'NODE_ENV'>): PluginFetch {
+  if (config.AUTH_DEV_LOGIN && config.NODE_ENV !== 'production') {
+    return (input, init) => globalThis.fetch(input, init);
+  }
+  return createGuardedPluginFetch();
+}
+
+/** The login plugins this build knows; with dev login on, the OIDC plugin also accepts an http issuer (the fake one). */
+export function loginRegistryFor(config: Pick<Config, 'AUTH_DEV_LOGIN' | 'NODE_ENV'>): LoginRegistry {
+  const dev = config.AUTH_DEV_LOGIN && config.NODE_ENV !== 'production';
+  return new LoginRegistry(builtinLoginPackages({ allowHttpIssuer: dev }));
+}
+
+async function readSignature(db: Db): Promise<{ rowCount: number; signature: string }> {
+  const [row] = await db.orm
+    .select({
+      n: sql<number>`count(*)::int`,
+      latest: sql<string | null>`max(${platformLoginMethods.updatedAt})::text`,
+    })
+    .from(platformLoginMethods);
+  const rowCount = row?.n ?? 0;
+  return { rowCount, signature: `${rowCount}|${row?.latest ?? ''}` };
+}
+
+async function load(deps: AuthFacadeDeps): Promise<State> {
+  // The signature is read before the rows: a change in between only makes the next check rebuild once more.
+  const { rowCount, signature } = await readSignature(deps.db);
+  const rows = await deps.db.orm.select().from(platformLoginMethods);
+  const methods = await resolveLoginMethods({
+    registry: deps.registry,
+    rows: rows.map((r) => ({
+      id: r.id,
+      pluginId: r.pluginId,
+      slug: r.slug,
+      name: r.name,
+      // The column is jsonb; a plugin's own config schema validates it, so a malformed one is left out as invalid.
+      config: typeof r.config === 'object' && r.config !== null ? (r.config as Record<string, unknown>) : {},
+      enabled: r.enabled,
+    })),
+    readSecrets: async (id) => (await deps.secrets.get(loginMethodSecretName(id))) ?? undefined,
+    fetch: deps.fetch,
+    log: (skipped) => deps.log?.(skipped),
+  });
+  return { auth: createAuth(deps.config, deps.db, methods), methods, rowCount, signature };
+}
+
+/**
+ * The auth instance the api serves, rebuilt from the enabled login methods. It stands in for the better-auth instance
+ * under the `AUTH` token (`api` and `handler` are the ones that matter). `invalidate()` makes this replica rebuild on
+ * the next `refreshIfChanged()`; other replicas notice a change within `LOGIN_CHECK_INTERVAL_MS` by a cheap
+ * `count(*), max(updated_at)` check. A rebuilt instance keeps the old one's cookies and OAuth state valid: both live in
+ * the database and are signed with the same secret.
+ */
+export class AuthFacade {
+  private dirty = false;
+  private checkedAt: number;
+  private refreshing: Promise<void> | undefined;
+
+  private constructor(
+    private readonly deps: AuthFacadeDeps,
+    private state: State,
+  ) {
+    this.checkedAt = deps.clock();
+  }
+
+  static async create(deps: AuthFacadeDeps): Promise<AuthFacade> {
+    return new AuthFacade(deps, await load(deps));
+  }
+
+  get api(): Auth['api'] {
+    return this.state.auth.api;
+  }
+
+  readonly handler = (request: Request): Promise<Response> => this.state.auth.handler(request);
+
+  current(): Auth {
+    return this.state.auth;
+  }
+
+  /** The enabled methods that can sign someone in right now. */
+  methods(): readonly ResolvedLoginMethod[] {
+    return this.state.methods;
+  }
+
+  /** True while no method row exists at all (a disabled or unusable row counts as a row). */
+  setupRequired(): boolean {
+    return this.state.rowCount === 0;
+  }
+
+  invalidate(): void {
+    this.dirty = true;
+  }
+
+  async refreshIfChanged(): Promise<void> {
+    if (this.refreshing) return this.refreshing;
+    this.refreshing = this.refresh().finally(() => {
+      this.refreshing = undefined;
+    });
+    return this.refreshing;
+  }
+
+  private async refresh(): Promise<void> {
+    if (!this.dirty) {
+      const now = this.deps.clock();
+      if (now - this.checkedAt < LOGIN_CHECK_INTERVAL_MS) return;
+      this.checkedAt = now;
+      const { signature } = await readSignature(this.deps.db);
+      if (signature === this.state.signature) return;
+    }
+    // Cleared before loading, so an invalidate that arrives during the load triggers another rebuild.
+    this.dirty = false;
+    try {
+      this.state = await load(this.deps);
+    } catch (error) {
+      this.dirty = true;
+      throw error;
+    }
+    this.checkedAt = this.deps.clock();
+  }
+}

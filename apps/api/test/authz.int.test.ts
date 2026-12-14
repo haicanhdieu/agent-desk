@@ -36,7 +36,15 @@ import { makeUsageEntry } from './helpers/usage';
  * Route keys whose controllers are added by later tasks of the RBAC plan. Each entry is asserted to be still
  * unregistered, so the task that adds the controller must delete its line here.
  */
-const NOT_REGISTERED_YET: RouteKey[] = [];
+const NOT_REGISTERED_YET: RouteKey[] = [
+  'platformLoginPlugins.list',
+  'platformLoginMethods.list',
+  'platformLoginMethods.create',
+  'platformLoginMethods.update',
+  'platformLoginMethods.remove',
+  'loginSetup.plugins',
+  'loginSetup.create',
+];
 
 /** Served through a WebSocket gateway, not a Nest HTTP controller. */
 const TERMINAL_KEYS: RouteKey[] = ['runs.terminal', 'setupTests.terminal'];
@@ -66,7 +74,9 @@ describe('route discovery (deny by default)', () => {
   });
 
   it('the public kind is unauthenticated and lists only GET /api/auth-methods; other routes still need a session', async () => {
-    const publicKeys = (Object.keys(routeAccess) as RouteKey[]).filter((k) => routeAccess[k].scope === 'public');
+    const publicKeys = (Object.keys(routeAccess) as RouteKey[]).filter(
+      (k) => routeAccess[k].scope === 'public' && !NOT_REGISTERED_YET.includes(k),
+    );
     expect(publicKeys).toEqual(['auth.methods']);
     const publicRoutes = registeredRoutes(t)
       .filter((r) => {
@@ -916,6 +926,14 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'platformPromptTemplates.remove': platformRoute(204),
   'platformPromptTemplates.create': platformRoute(201),
   'platformPromptPreviews.create': platformRoute(200),
+  // the login methods routes and the first-run setup routes arrive in later tasks (NOT_REGISTERED_YET)
+  'platformLoginPlugins.list': platformRoute(200),
+  'platformLoginMethods.list': platformRoute(200),
+  'platformLoginMethods.create': platformRoute(201),
+  'platformLoginMethods.update': platformRoute(200),
+  'platformLoginMethods.remove': platformRoute(204),
+  'loginSetup.plugins': { none: 200, viewer: 200, pa: 200 },
+  'loginSetup.create': { none: 201, viewer: 201, pa: 201 },
   // org-level resource-allocation:read and :update are held by owner and admin only; project usage needs project:update (owner and admin)
   'resources.orgResources': tenant(403),
   'resources.orgResourceAllocationsList': tenant(403),
@@ -927,6 +945,7 @@ const isPlatformKey = (key: string): boolean =>
   key.startsWith('platform.') ||
   key.startsWith('resources.platform') ||
   key.startsWith('platformPromptTemplates.') ||
+  key.startsWith('platformLogin') ||
   key.startsWith('platformPromptPreviews.');
 // Object.keys widens the key type to string; DENIAL_TABLE is complete by type, so its keys are exactly HttpKey
 const TABLE_KEYS = Object.keys(DENIAL_TABLE) as HttpKey[];

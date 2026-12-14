@@ -81,10 +81,7 @@ export class FakeOidcController {
 
   /** The configured dev issuer when the operator named one (its host is what the browser can reach), else the app origin. */
   private issuer(): string {
-    const configured = this.config.AUTH_OIDC_PROVIDERS.map((p) => p.issuer.replace(/\/+$/, '')).find((i) =>
-      i.endsWith(PATH),
-    );
-    return configured ?? `${this.config.PUBLIC_ORIGIN.replace(/\/+$/, '')}${PATH}`;
+    return `${this.config.PUBLIC_ORIGIN.replace(/\/+$/, '')}${PATH}`;
   }
 
   @Get('.well-known/openid-configuration')

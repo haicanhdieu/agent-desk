@@ -206,7 +206,6 @@ describe('dev fake OIDC issuer is never reachable in production', () => {
       AUTH_DEV_LOGIN: true,
       NODE_ENV: 'production',
       PUBLIC_ORIGIN: 'https://desk.example.com',
-      AUTH_OIDC_PROVIDERS: [],
     };
     const controller = new FakeOidcController(config as unknown as Config);
     const reply = { status: () => reply, header: () => reply, send: () => reply, type: () => reply };
@@ -216,15 +215,14 @@ describe('dev fake OIDC issuer is never reachable in production', () => {
     expect(() => controller.token({})).toThrow(NotFoundException);
   });
 
-  it('takes the issuer from the configured dev-oidc provider when there is one', () => {
+  it('takes the issuer from the public origin', () => {
     const config = {
       AUTH_DEV_LOGIN: true,
       NODE_ENV: 'development',
-      PUBLIC_ORIGIN: 'http://localhost:5173',
-      AUTH_OIDC_PROVIDERS: [{ id: 'dev-oidc', issuer: 'http://localhost:3000/dev/oidc/' }],
+      PUBLIC_ORIGIN: 'http://localhost:5173/',
     };
     const doc = new FakeOidcController(config as unknown as Config).discovery();
-    expect(doc.issuer).toBe('http://localhost:3000/dev/oidc');
-    expect(doc.token_endpoint).toBe('http://localhost:3000/dev/oidc/token');
+    expect(doc.issuer).toBe('http://localhost:5173/dev/oidc');
+    expect(doc.token_endpoint).toBe('http://localhost:5173/dev/oidc/token');
   });
 });
