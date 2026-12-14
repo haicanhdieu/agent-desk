@@ -13,7 +13,7 @@ There is no server setting for Trello. The operator sets nothing: each project a
 | Get new card comments by **Webhook** | Create the webhook with **Configure webhook** (section 6.2). Deliveries are signed with the connection's own secret. The server must be reachable by Trello. |
 | **Start a run** from a card comment  | The commenter must be mapped to an Agent Desk user by an admin (section 6.3). An unmapped commenter's comment is ignored (`ignored_owner_unlinked`).         |
 
-**Recommendation: connect with a dedicated Trello bot account.** Agent Desk posts replies as the token's owner, and the webhook is created and removed with that token. A personal token ties both to one person and stops working when they leave.
+**Recommendation: connect with a dedicated Trello bot account.** Agent Desk posts replies as the token's owner, and the webhook is created and removed with that token. A personal token ties both to one person and stops working when they leave. A personal token still takes commands, because a Trello board always has its own connection (Trello is not a code host): link your Trello member to your Agent Desk user and your `/command` and `/reply` comments act as you.
 
 A Trello API key always comes from a Trello app, even a personal one. Trello's own steps say "Create a Power-Up first", then open <https://trello.com/apps/admin>, open it, and use the **Trello Auth** tab [docs: API introduction]. Sections 2.1 and 2.2 show how.
 
@@ -32,7 +32,7 @@ Source tags: **[code]** means the app code (paths in Sources). **[docs]** means 
 - An Agent Desk project where you may connect tools (the permission `connection:create`, [code: `apps/web/src/app/routes/o.$org.p.$project.desk.connections.tsx:72`]).
 - The name of the **operator**, the person who sets server settings. You give them the values in section 4.
 - A second Trello account for testing (section 3).
-- A dedicated Trello bot account to connect with: the connected account must be a dedicated bot account, not a person: the plugin treats every comment written by the connected account as the desk's own, so a person's own `/command` and `/reply` comments from that account are ignored.
+- A Trello account to connect with. A comment the plugin flags as the desk's own is treated as a person's on a Trello board, so a personal account works once their Trello member is linked to their user.
 - The server must be reachable from the internet if you want webhooks. Trello sends a `HEAD` request to the callback URL first and does not create the webhook unless it gets `200` [docs: webhooks]. Without that, Agent Desk uses Polling (slower, still works).
 
 ## 2. Step-by-step at Trello

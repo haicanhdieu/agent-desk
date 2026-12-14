@@ -884,6 +884,79 @@ describe('processTicketEvent: run owner', () => {
     expect(await runsOf(s)).toMatchObject([{ ticketSide: 'code', ownerUserId: s.ownerId }]);
   });
 
+  it('a board account that is not the code connection starts a run for its mapped user even when the plugin calls it the desk (#493)', async () => {
+    const s = await seed({ separateCode: true });
+    const h = harness();
+    const e = { ...eventFor(s), authorIsDesk: true };
+    const r = await processTicketEvent(h.deps, e, 'webhook');
+    expect(r.outcome).toBe('run_created');
+    expect(await runsOf(s)).toMatchObject([{ ticketSide: 'board', ownerUserId: s.ownerId, originRunId: null }]);
+  });
+
+  it('a desk-flagged board comment from an unmapped account on a separate board starts nothing (#493)', async () => {
+    const s = await seed({ separateCode: true });
+    const h = harness();
+    const e = { ...eventFor(s, { authorId: `nobody-${randomUUID()}` }), authorIsDesk: true };
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_unlinked');
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(h.getTicket).not.toHaveBeenCalled();
+  });
+
+  it('a desk-flagged board comment from a mapped viewer on a separate board is not permitted (#493)', async () => {
+    const s = await seed({ separateCode: true, role: 'viewer' });
+    const h = harness();
+    const e = { ...eventFor(s), authorIsDesk: true };
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_not_permitted');
+    expect(await runsOf(s)).toHaveLength(0);
+  });
+
+  it('a desk-flagged board comment found by the poll on a separate board starts a run for its mapped user (#493)', async () => {
+    const s = await seed({ separateCode: true });
+    const h = harness();
+    const e = { ...eventFor(s), authorIsDesk: true };
+    expect((await processTicketEvent(h.deps, e, 'poll')).outcome).toBe('run_created');
+    expect(await runsOf(s)).toMatchObject([{ ticketSide: 'board', ownerUserId: s.ownerId, originRunId: null }]);
+  });
+
+  it('a desk-flagged board comment from an account mapped in another org starts nothing here (#493)', async () => {
+    const s = await seed({ separateCode: true });
+    const elsewhere = await seed({ separateCode: true });
+    const h = harness();
+    const e = { ...eventFor(s, { author: elsewhere.author, authorId: elsewhere.author }), authorIsDesk: true };
+    expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(await runsOf(elsewhere)).toHaveLength(0);
+    expect(h.startRun).not.toHaveBeenCalled();
+  });
+
+  it('a desk-flagged board comment from a user granted run:create on another project only starts nothing here (#493)', async () => {
+    const s = await seed({ separateCode: true, role: 'none' });
+    await withOrg(db, s.orgId, async (tx) => {
+      const [conn] = await tx.select({ id: connections.id }).from(connections);
+      const [other] = await tx
+        .insert(projects)
+        .values({
+          orgId: s.orgId,
+          name: 'elsewhere',
+          repoPath: `acme/elsewhere-${randomUUID()}`,
+          codeConnectionId: conn!.id,
+          boardConnectionId: conn!.id,
+        })
+        .returning({ id: projects.id });
+      await tx.insert(roleAssignments).values({
+        orgId: s.orgId,
+        userId: s.ownerId,
+        roleId: s.roleIds.member!,
+        scopeType: 'project',
+        projectId: other!.id,
+      });
+    });
+    const h = harness();
+    const e = { ...eventFor(s), authorIsDesk: true };
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_not_permitted');
+    expect(await runsOf(s)).toHaveLength(0);
+  });
+
   it('BR-21: a mapping deleted before the comment is judged starts no run', async () => {
     const s = await seed();
     await withOrg(db, s.orgId, (tx) => tx.delete(providerUserMappings));
@@ -982,6 +1055,36 @@ describe('processTicketEvent: run owner', () => {
     expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
     expect(await runsOf(s)).toHaveLength(0);
     expect(h.startRun).not.toHaveBeenCalled();
+  });
+
+  it('a desk-flagged board comment on a shared board and code connection with no origin run is unlinked (#493)', async () => {
+    const s = await seed();
+    const h = harness();
+    const e = { ...eventFor(s), authorIsDesk: true };
+    expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(h.startRun).not.toHaveBeenCalled();
+  });
+
+  it('a desk-flagged board comment on a shared board and code connection keeps the origin run path (#493)', async () => {
+    const s = await seed();
+    const originId = await originRun(s);
+    const h = harness();
+    const e = { ...eventFor(s, { createdAt: BOT_AT }), authorIsDesk: true };
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('run_created');
+    const chained = (await runsOf(s)).find((r) => r.id !== originId);
+    expect(chained).toMatchObject({ ownerUserId: s.ownerId, originRunId: originId });
+  });
+
+  it("the desk's own status notice on a separate board starts nothing and posts nothing (#493)", async () => {
+    const s = await seed({ separateCode: true });
+    const h = harness();
+    const e = { ...eventFor(s, { body: OWNER_UNDETECTED_NOTICE }), authorIsDesk: true };
+    await processTicketEvent(h.deps, e, 'webhook');
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(h.startRun).not.toHaveBeenCalled();
+    expect(h.comment).not.toHaveBeenCalled();
+    expect(h.deliverReply).not.toHaveBeenCalled();
   });
 
   describe('a bot comment on a PR that links to issues', () => {
@@ -1506,6 +1609,35 @@ describe('processTicketEvent: /reply to a waiting run', () => {
     expect(await outcomesOf(s)).toEqual(['reply_delivered']);
   });
 
+  it('a /reply from the board account of a separate board connection answers the waiting run (#493)', async () => {
+    const s = await seed({ separateCode: true });
+    const runId = await waitingRun(s);
+    const h = harness();
+    const e = { ...reply(s), authorIsDesk: true };
+    expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'reply_delivered', runId });
+    expect(h.deliverReply).toHaveBeenCalledTimes(1);
+  });
+
+  it('a /reply from an unmapped or unpermitted board account of a separate board connection is not delivered (#493)', async () => {
+    const unmapped = await seed({ separateCode: true });
+    await waitingRun(unmapped);
+    const h1 = harness();
+    const stranger = {
+      ...reply(unmapped, 'x', { author: 'stranger', authorId: `stranger-${randomUUID()}` }),
+      authorIsDesk: true,
+    };
+    expect((await processTicketEvent(h1.deps, stranger, 'webhook')).outcome).toBe('ignored_owner_unlinked');
+    expect(h1.deliverReply).not.toHaveBeenCalled();
+
+    const viewer = await seed({ separateCode: true, role: 'viewer' });
+    await waitingRun(viewer);
+    const h2 = harness();
+    expect((await processTicketEvent(h2.deps, { ...reply(viewer), authorIsDesk: true }, 'webhook')).outcome).toBe(
+      'ignored_reply_not_permitted',
+    );
+    expect(h2.deliverReply).not.toHaveBeenCalled();
+  });
+
   it('BR-30: a reply records the mapped user, whether it is delivered or finds no waiting run', async () => {
     const s = await seed();
     await waitingRun(s);
@@ -1667,6 +1799,15 @@ describe('processTicketEvent: /reply to a waiting run', () => {
     await waitingRun(s);
     const h = harness();
     const e = reply(s, 'x', { author: 'agentdesk[bot]', authorId: 'agentdesk[bot]', authorTrusted: false });
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_reply_bot');
+    expect(h.deliverReply).not.toHaveBeenCalled();
+  });
+
+  it('a desk-flagged /reply on a shared board and code connection is still ignored as the bot (#493)', async () => {
+    const s = await seed();
+    await waitingRun(s);
+    const h = harness();
+    const e = { ...reply(s), authorIsDesk: true };
     expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_reply_bot');
     expect(h.deliverReply).not.toHaveBeenCalled();
   });

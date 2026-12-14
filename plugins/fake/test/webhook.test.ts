@@ -75,6 +75,12 @@ describe('fake webhook', () => {
     });
   });
 
+  it('carries authorIsDesk only when the delivery states it', async () => {
+    const flagged = JSON.stringify({ ...JSON.parse(body), authorIsDesk: true });
+    expect((await part.parseWebhook({ headers: {}, rawBody: flagged }))?.event.authorIsDesk).toBe(true);
+    expect((await part.parseWebhook({ headers: {}, rawBody: body }))?.event).not.toHaveProperty('authorIsDesk');
+  });
+
   it('an authentic delivery that is not an event parses to null', async () => {
     expect(await part.parseWebhook({ headers: {}, rawBody: 'not json' })).toBeNull();
     expect(await part.parseWebhook({ headers: {}, rawBody: '{"deliveryId":"x"}' })).toBeNull();

@@ -20,6 +20,8 @@ const FakeWebhookBody = z.object({
   /** A bot, app or ghost author carries no `authorId` into the event. */
   authorKind: z.enum(['user', 'bot', 'app', 'ghost']).default('user'),
   authorTrusted: z.boolean().default(true),
+  /** The plugin's own call that the author is the connected account (the desk); absent leaves the event unflagged. */
+  authorIsDesk: z.boolean().optional(),
   createdAt: z.string().optional(),
   /** The connection's external id (`fake-<orgId>`); defaults to the shared id. */
   externalId: z.string().min(1).optional(),
@@ -74,6 +76,7 @@ export function createWebhookPart(defaultSecret: string, now: () => Date): Webho
           author: b.author,
           ...(b.authorId && b.authorKind === 'user' ? { authorId: b.authorId } : {}),
           authorTrusted: b.authorTrusted,
+          ...(b.authorIsDesk === undefined ? {} : { authorIsDesk: b.authorIsDesk }),
           createdAt: b.createdAt ?? now().toISOString(),
         },
       });

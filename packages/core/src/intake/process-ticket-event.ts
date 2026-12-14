@@ -432,13 +432,16 @@ async function prefetchTicket(
     }
     // A project that cannot take events is decided (ignored) in the routing transaction; no plugin is called for it.
     if (connectionProblem(deps.host, proj, event.side) !== null || codeHostIssue(event, proj)) return undefined;
+    // Judge the comment as `decideInTx` will: on a separate board a desk-flagged account is a person.
+    const judged = personalBoardEvent(event, proj);
+    if (!isAuthorizedAuthor(judged, deps.botLogin)) return undefined;
     // The desk's own bot is trusted to cause a fetch: its owner comes from the PR's links, which need the ticket.
-    if (isDeskAuthor(event, deps.botLogin)) return proj;
+    if (isDeskAuthor(judged, deps.botLogin)) return proj;
     // A comment whose owner would be refused is never fetched for: an untrusted commenter cannot make the desk call the provider.
     const owner = await resolveRunOwner(tx, {
       projectId,
-      connectionId: sideConnectionId(proj, event),
-      event,
+      connectionId: sideConnectionId(proj, judged),
+      event: judged,
       botLogin: deps.botLogin,
     });
     return owner.kind === 'owner' ? proj : undefined;
@@ -550,10 +553,22 @@ async function routeInTx(
   }
 }
 
+/**
+ * A board connection that is not the code connection is the only writer of its account's comments that Agent Desk
+ * knows of: a run pod holds the code connection's credential only. So a comment there written by the connected
+ * account is a person's (a personal token acts as its member), never the desk's own: it takes the person path
+ * (provider-user mapping, `run:create` or `run:update`). A board that shares the code connection keeps the plugin's
+ * answer, as the run pod may hold that account's token.
+ */
+function personalBoardEvent(event: IntakeTicketEvent, proj: ProjectContext): IntakeTicketEvent {
+  if (event.side !== 'board' || !proj.board || proj.board.id === proj.code.id) return event;
+  return event.authorIsDesk === true ? { ...event, authorIsDesk: false } : event;
+}
+
 async function decideInTx(
   deps: IntakeDeps,
   tx: Tx,
-  event: IntakeTicketEvent,
+  incoming: IntakeTicketEvent,
   channel: IntakeChannel,
   target: { orgId: string; projectId: string },
   inboundId: string,
@@ -571,6 +586,7 @@ async function decideInTx(
 
   const proj = await loadProjectContext(tx, projectId);
   if (!proj) return finish('ignored_unknown_project', 'project no longer exists');
+  const event = personalBoardEvent(incoming, proj);
   if (event.side === 'board' && !proj.board) return finish('ignored_unknown_project', 'project has no board');
   // A side that polls takes no webhook deliveries: its tickets arrive through the poll, so a delivery starts nothing.
   if (channel === 'webhook' && (event.side === 'code' ? proj.codeTriggerMode : proj.triggerMode) === 'polling') {
