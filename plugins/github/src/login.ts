@@ -25,7 +25,7 @@ export const githubLogin: LoginPackage = defineLoginPackage({
     id: 'github',
     contractVersion: '2.5.0',
     displayName: 'GitHub',
-    logo: '/logos/github.svg',
+    logo: 'github',
     fields: [
       {
         key: 'clientId',

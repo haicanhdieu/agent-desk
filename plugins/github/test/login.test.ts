@@ -43,6 +43,18 @@ describe('github login plugin', () => {
     expect(profile.subject).toBe('583231');
   });
 
+  it('returns email null and unverified when the emails call fails', async () => {
+    const profile = await profileWith({ message: 'Forbidden' }, 403);
+    expect(profile.email).toBeNull();
+    expect(profile.emailVerified).toBe(false);
+    expect(profile.handle).toBe('octocat');
+    expect(profile.subject).toBe('583231');
+  });
+
+  it('names its logo by key, as the other login plugins do', () => {
+    expect(githubLogin.manifest.logo).toBe('github');
+  });
+
   it('describe uses the github endpoints', () => {
     const runtime = githubLogin.create({ fetch: recordedTransport([]).fetch });
     expect(runtime.describe(config)).toEqual({
