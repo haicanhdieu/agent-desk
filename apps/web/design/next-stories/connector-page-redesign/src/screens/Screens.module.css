@@ -1,0 +1,1301 @@
+/* Page-level grids and paddings only. Widgets live in @/components. */
+
+/* sign in */
+.signIn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  height: 100%;
+}
+.signInLeft {
+  padding: 72px 80px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border-right: 1px solid var(--line);
+}
+.signInCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  max-width: 480px;
+}
+.signInCopy h1 {
+  font-size: var(--fs-34);
+  line-height: 1.15;
+}
+.lead {
+  font-size: var(--fs-15);
+}
+.cta {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+.cta > a {
+  align-self: flex-start;
+}
+.privacy {
+  font-size: var(--fs-12_5);
+}
+.poc {
+  font-size: var(--fs-12);
+}
+.signInRight {
+  padding: 72px 64px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--panel);
+}
+.kicker {
+  font-size: var(--fs-13);
+  margin-bottom: 16px;
+}
+
+/* projects empty */
+.emptyMain {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  padding: 96px 40px;
+}
+.emptyCol {
+  width: 100%;
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.emptyHead {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.emptyHead h1 {
+  font-size: var(--fs-28);
+}
+.emptyHead p {
+  font-size: var(--fs-15);
+  max-width: 62ch;
+}
+.emptyActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.emptyNote {
+  font-size: var(--fs-13);
+}
+
+/* a page inside the shell: the shell draws the bar and the menu, the page draws only its header and body */
+.shellMain {
+  flex: 1;
+  min-width: 0;
+  padding: 24px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* a page inside the shell that fills the height and scrolls its panels inside */
+.shellMainFill {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 24px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* the body of a shell page that has no main of its own (the frame's main holds it) */
+.shellBody {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+/* projects list */
+.listMain {
+  flex: 1;
+  padding: 36px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 1240px;
+  width: 100%;
+  margin: 0 auto;
+}
+.listHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.listHeadActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.listIntro {
+  font-size: var(--fs-13_5);
+}
+
+/* setup flow */
+.stack6 {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.stack8 {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.stack10 {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.stack14 {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.split {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.groupLabel {
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+.helpLine {
+  font-size: var(--fs-12_5);
+}
+/* Field-level save error outside a Field (radio groups); matches the Field error text. */
+.fieldError {
+  font-size: var(--fs-12_5);
+  color: var(--fail);
+}
+.intervalRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.intervalLabel {
+  font-size: var(--fs-12_5);
+  color: var(--text);
+}
+.grid2Gap8 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.grid2Gap10 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.grid2Gap16 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.asideBanner {
+  margin-top: 12px;
+  font-size: var(--fs-13);
+}
+.onText {
+  color: var(--text);
+  font-size: var(--fs-13);
+}
+.faintLine {
+  font-size: var(--fs-12_5);
+  color: var(--faint);
+  margin: 0;
+}
+.semi {
+  font-weight: 600;
+  color: var(--text);
+}
+.readyHead {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.readyTitle {
+  font-size: var(--fs-28);
+}
+.readyIntro {
+  margin: 0;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.summaryBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* runs boards */
+.runsMeta {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: var(--fs-13);
+}
+.runsSlots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.slotNum {
+  font-family: var(--mono);
+  font-size: var(--fs-12_5);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.chipRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.helpLine13 {
+  font-size: var(--fs-13);
+}
+.ghSub {
+  font-size: var(--fs-13);
+}
+
+/* run detail */
+.runMain {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+/* run detail inside the shell: the page header over the terminal and the context panel */
+.runShellMain {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.runShellMain > header {
+  flex: 0 0 auto;
+  /* the same inset as the other shell pages (.shellMain), so the h1 sits at the same offset (BR-8) */
+  padding: 24px 32px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.runBody {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+/* wraps a header button that has a confirm, so the confirm hangs under that button */
+.runActionAnchor {
+  position: relative;
+  display: inline-flex;
+}
+
+/* desk boards */
+.deskRow {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.skillsMain {
+  flex: 1;
+  min-width: 0;
+  /* So the page can fill the window and the editor shrink inside it, instead of growing the page. */
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.skillHead {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.skillHeadText {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.skillTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.skillTitle {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skillMeta {
+  font-size: var(--fs-12);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rulesMain {
+  flex: 1;
+  min-width: 0;
+  /* So the page can fill the window and the pane scroll inside it, instead of growing the page. */
+  min-height: 0;
+  display: flex;
+}
+/* Three bands: the pinned header, the scroll area (the list, then the guards card), the pinned pager. */
+.rulesCol {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  /* Only when the window is too short even for the scroll area's minimum height. */
+  overflow-y: auto;
+}
+.rulesHead {
+  flex: 0 0 auto;
+  padding: 24px 28px 16px;
+}
+.rulesScroll {
+  flex: 1 1 0;
+  min-height: 120px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 28px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+/* The scroll area scrolls instead of squeezing its blocks. */
+.rulesScroll > * {
+  flex-shrink: 0;
+}
+/* The pager sits between the rule list and the guards, inside the scrolling list, and stays pinned to its bottom edge
+   until the list is scrolled down to it. */
+.rulesFoot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 8px 0;
+  background: var(--bg);
+}
+.ruleList {
+  /* The size container of the rule rows (Composites.module.css, @container). */
+  container-type: inline-size;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-10);
+  overflow: hidden;
+}
+.paneFootStack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.paneActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.agentMain {
+  flex: 1;
+  min-width: 0;
+  padding: 24px 40px;
+  overflow: hidden;
+}
+.deskActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.actionsEnd {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.limitsGrid {
+  gap: 16px 20px;
+}
+
+/* desk workspace setup */
+.setupDeskMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  /* Only when the window is too short even for the minimum heights below; the editor and the log scroll first. */
+  overflow-y: auto;
+}
+.setupDeskHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.setupDeskBody {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.setupDeskBanner {
+  padding: 12px 20px 0;
+}
+.setupDeskLabel {
+  margin: 0;
+  padding: 16px 20px 8px;
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+.setupEditorBox {
+  flex: 1;
+  /* The editor itself keeps at least 120px; the border sits outside it. */
+  box-sizing: content-box;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  margin: 0 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-8);
+  overflow: hidden;
+}
+.setupTestEditor {
+  height: 236px;
+  flex: 0 0 236px;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--line);
+}
+/* Fitting the window: the editor and the log (.setupLogBox) share the height left under the header, each scrolling inside. */
+.setupTestEditorFit {
+  height: auto;
+  flex: 1 1 0;
+  min-height: 96px;
+}
+.setupLogBox {
+  flex: 1 1 0;
+  min-height: 96px;
+  display: flex;
+  flex-direction: column;
+}
+.setupFailure {
+  padding: 0 16px 8px;
+}
+.setupPhaseBar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.setupTestMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-12_5);
+}
+.setupSaveBar {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding: 12px 20px 0;
+  background: var(--panel);
+}
+.setupSaveRow {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+}
+.setupSaveNote {
+  font-size: var(--fs-12);
+  color: var(--faint);
+  margin: 0;
+  padding: 12px 0 10px;
+}
+.setupStepEditor {
+  height: 232px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-8);
+  overflow: hidden;
+}
+.setupPluginsCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-8);
+  background: var(--panel);
+}
+
+/* RunTranscriptStates board: the transcript in the other stopped and ended states, side by side */
+.stateGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+  background: var(--bg);
+}
+.stateCell {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-10);
+  overflow: hidden;
+}
+.stateCaption {
+  padding: 8px 12px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-12_5);
+  color: var(--muted);
+}
+
+/* The default model id in the rule form help keeps to one line, as on the DeskRulesAgent boards. */
+.modelId {
+  white-space: nowrap;
+}
+
+/* projects list: header buttons and the pending-invitations banner */
+.listActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.emptyNotice {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  padding: 96px 40px;
+}
+.emptyNoticeCol {
+  width: 100%;
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.emptyNoticeCol h1 {
+  font-size: var(--fs-28);
+}
+.emptyNoticeCol p {
+  font-size: var(--fs-15);
+  max-width: 56ch;
+}
+
+/* welcome page (my invitations) */
+.welcomeCol {
+  width: 100%;
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.welcomeCol h1 {
+  font-size: var(--fs-28);
+}
+.welcomeList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.welcomeLoading {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.welcomeLoadingList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.welcomeActions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+/* invitation link page */
+/* The invitation card's content sits 16px inside its edge, as the invitations list card does. */
+.acceptCardBody {
+  padding: 16px;
+}
+.acceptActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.signedIn {
+  color: var(--faint);
+  font-size: var(--fs-13);
+}
+
+/* org invitations page, loading */
+.invitationsLoading {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.invitationsLoadingHead {
+  display: flex;
+  justify-content: space-between;
+}
+.invitationsLoadingChips {
+  display: flex;
+  gap: 6px;
+}
+.invitationsLoadingRows {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 8px;
+}
+
+/* create-org form */
+.createOrgCol {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.createOrgCol h1 {
+  font-size: var(--fs-28);
+}
+.createOrgFields {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.createOrgActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.createOrgCreated {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.createOrgCreated p {
+  font-size: var(--fs-13_5);
+}
+.createOrgDone {
+  display: flex;
+  justify-content: flex-end;
+}
+.requestId {
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+
+/* org members page loading */
+.membersLoading {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.membersLoadingRows {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 8px;
+}
+
+/* org general page */
+.generalMain {
+  flex: 1;
+  padding: 24px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.generalActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* platform admin area: the page next to the side menu */
+.platformLoading {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* platform Organizations directory: filter row and the sideways-scrolling table */
+.platformFilters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.platformSearch {
+  width: 320px;
+}
+.platformAction {
+  width: 220px;
+}
+.platformChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: 999px;
+  background: var(--raised);
+  font-size: var(--fs-13);
+}
+.platformChipLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.platformStatus {
+  width: 170px;
+}
+.platformTableScroll {
+  overflow-x: auto;
+  min-width: 0;
+}
+.platformTableScroll > table {
+  min-width: 960px;
+}
+
+/* desk workspace setup: Environment tab. The panel scrolls inside the main column, the page does not. */
+.setupTabs {
+  flex: 0 0 auto;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+.setupDeskMain > [role='tabpanel'] {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.setupEnvBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 8px;
+  display: flex;
+  flex-direction: column;
+}
+.setupEnvText {
+  margin: 0 0 8px;
+  max-width: 780px;
+  font-size: var(--fs-13);
+}
+.setupEnvGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+.setupEnvGroup:last-child {
+  border-bottom: 0;
+}
+.setupEnvGroup .setupEnvText {
+  margin: 0;
+}
+.setupEnvTitle {
+  margin: 0;
+  font-size: var(--fs-15);
+}
+
+/* The Runs list section: the table scrolls inside it on a narrow viewport, not the page. */
+.scroll {
+  position: relative; /* contains the sr-only (absolute) text of the cells, so it cannot widen the page */
+  overflow-x: auto;
+}
+
+/* Agent & settings: a page that fits the window. The top bar and page header stay put; only the open destination's
+   panel scrolls, and every scroll box is keyboard-reachable. */
+.agentSettingsMain {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  /* Only when the window is too short even for the open tab's minimum height. */
+  overflow-y: auto;
+}
+.agentHead {
+  flex: 0 0 auto;
+  padding: 24px 40px 0;
+}
+.agentPanel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+/* A window too short for the 120 px scroll area plus the pinned bars: the panel keeps that minimum (the scroll areas
+   count only their 120 px, see `contain: size`) and the column scrolls, so no control is cut off. */
+@media (max-height: 300px) {
+  .agentPanel {
+    min-height: min-content;
+  }
+}
+.agentScroll {
+  flex: 1 1 0;
+  min-height: 120px;
+  contain: size; /* its own content does not count toward the panel's minimum, only the 120 px does */
+  overflow-y: auto;
+  padding: 0 40px 24px;
+}
+/* One destination's content under the page header: one column at the width the settings body had, with no intro
+   column beside it — the supporting line is the header's meta row now (#365). */
+.agentPanelBody {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 620px;
+}
+/* Limits and Repository and board: no cap on the whole panel. The Repository and board panel fills the page width, so the segmented
+   trigger-mode labels stay on one line; do not re-add a cap (#381, #482). */
+.agentPanelBodyUncapped {
+  max-width: none;
+}
+.agentsRow {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.agentsCol {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 22px 28px 16px;
+  display: flex;
+  flex-direction: column;
+}
+.agentSaveError {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.agentSaveBarWithError {
+  align-items: center;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.agentSaveBar {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 40px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+/* The Limits bar: its contents start where the fields start (there is no intro column to step over, #365). */
+.agentSaveBarSettings {
+  justify-content: flex-start;
+}
+.agentSaveBarContent {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.agentLoading {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.limitsFields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+/* Agent & settings and Routing rules in the shell: one main holding a column and, beside it, the full-height side pane */
+.shellSplitMain {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.shellSplitCol {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  padding-top: 24px;
+}
+.shellSplitCol > header {
+  flex: 0 0 auto;
+  padding: 0 32px 16px;
+}
+
+/* invitation pages in the shell */
+.shellPending {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 760px;
+}
+.shellNoticeActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Phone (BR-65): one column with 16px gutters. Sign in stacks the hero and "One ticket, two runs", and scrolls inside. */
+@media (max-width: 639px) {
+  .signIn {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    overflow-y: auto;
+  }
+  .signInLeft {
+    padding: 24px 16px;
+    gap: 32px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .signInCopy h1 {
+    font-size: var(--fs-28);
+  }
+  .signInRight {
+    padding: 24px 16px;
+  }
+  .emptyMain,
+  .emptyNotice {
+    padding: 48px 16px;
+  }
+  .shellMain,
+  .shellMainFill {
+    padding: 24px 16px;
+  }
+  .createOrgCol,
+  .shellPending {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .shellNoticeActions,
+  .acceptActions,
+  .createOrgActions {
+    flex-wrap: wrap;
+  }
+}
+
+/* Phone (BR-65): the wizard's field pairs (credential type cards, model and concurrent runs) stack. */
+@media (max-width: 639px) {
+  .stackPhone {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Phone (BR-65), Runs: the header wraps, the search takes the full width, the status chips scroll in their own row. */
+@media (max-width: 639px) {
+  .runsMain [data-page-header-actions] {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+  .runsMain [data-page-header-actions] > :first-child:not(button) {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .runsMeta {
+    flex-wrap: wrap;
+    gap: 6px 14px;
+  }
+  .runsMain .chipRow {
+    justify-content: flex-start;
+    gap: 6px;
+    overflow-x: auto;
+    flex: none;
+    padding-bottom: 4px;
+  }
+  .runsMain .chipRow > * {
+    flex: none;
+  }
+  .runsMain .chipRow > [role='group'] {
+    flex-wrap: nowrap;
+  }
+}
+
+/* Run page panes: both views stay mounted below 1024px, so the hidden one is display:none and never unmounted. */
+.runPane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+/* Desktop: the wrapper adds no box, the panel keeps its own width. */
+.runSide {
+  display: contents;
+}
+.runViewSwitch {
+  flex: 0 0 auto;
+  display: flex;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.runViewSwitch > * {
+  flex: 1;
+}
+.runViewSwitch button {
+  flex: 1;
+}
+
+/* Phone and tablet (BR-60, BR-65): the page header wraps, with the run actions on their own row; the terminal fills the
+   rest, and the context panel (Details view) takes the whole width. */
+@media (max-width: 1023px) {
+  .runShellMain {
+    /* The main may be sized to the visual viewport inline (the on-screen keyboard); never taller than its slot. */
+    max-height: 100%;
+    overflow: hidden;
+  }
+  .runShellMain > header {
+    padding: 12px 16px;
+  }
+  .runShellMain [data-page-header-actions] {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+  .runSide {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+  }
+  .runSide > aside {
+    width: 100%;
+    flex: 1 1 auto;
+    border-left: 0;
+  }
+}
+.runPane[hidden],
+.runSide[hidden] {
+  display: none;
+}
+
+/* Phone and tablet (BR-65, TC-65.36): below 1024px an open side pane takes the full content width in place of the list and
+   the pager, under the pinned page header. The list is hidden, not removed, so focus can return to its opener. The pane's
+   title and footer stay put, its body scrolls and its footer wraps. */
+@media (max-width: 1023px) {
+  .shellSplitMain[data-pane-open] {
+    flex-direction: column;
+  }
+  .shellSplitMain[data-pane-open] > .shellSplitCol {
+    flex: 0 0 auto;
+    min-height: 0;
+  }
+  .shellSplitMain[data-pane-open] > .shellSplitCol > :not(header) {
+    display: none;
+  }
+  .shellSplitMain[data-pane-open] > aside {
+    width: 100% !important;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .paneActions {
+    flex-wrap: wrap;
+  }
+}
+
+/* Phone (BR-65), Routing rules: one column with 16px gutters. */
+@media (max-width: 639px) {
+  .rulesCol > header {
+    padding: 0 16px 16px;
+  }
+  .rulesScroll {
+    padding: 0 16px 16px;
+  }
+}
+
+/* Phone (BR-65), Skills: the list sits above the editor with a capped height and its own scroll; the editor column keeps a
+   usable height and the page area scrolls when both do not fit. */
+@media (max-width: 639px) {
+  .skillsRow {
+    flex-direction: column;
+    gap: 12px;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .skillsMain {
+    flex: 0 0 auto;
+    min-height: 640px;
+  }
+  .skillHead {
+    flex-wrap: wrap;
+    padding: 14px 16px;
+  }
+  .skillHeadText {
+    flex: 1 1 100%;
+  }
+}
+
+/* Phone and tablet (BR-65, TC-65.31): on Agent & settings the open add, edit or view pane takes the place of the panel
+   under the page header, which stays. The panel is hidden, not removed, so focus can return to its opener. */
+@media (max-width: 1023px) {
+  .shellSplitMain[data-pane-open] > .shellSplitCol > .agentPanel {
+    display: none;
+  }
+}
+
+/* Phone (BR-65), Agent & settings: 16px gutters; the Limits fields are one column; the GitHub connection rows and the
+   Danger zone stack. */
+@media (max-width: 639px) {
+  .agentSettingsMain > header {
+    padding: 0 16px 16px;
+  }
+  .agentScroll {
+    padding: 0 16px 24px;
+  }
+  .agentsCol {
+    padding: 16px 16px 12px;
+  }
+  .agentSaveBar {
+    padding: 12px 16px;
+  }
+  .limitsGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .githubRows dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 0;
+  }
+  .githubRows dl dd {
+    margin-bottom: 12px;
+  }
+  .dangerCol > div {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* Phone (BR-65, TC-65.12), Workspace setup: the page still fills the window and its content area scrolls, not the document.
+   The editor column keeps a usable height and the plugins, version history or test result come below it at full width. */
+@media (max-width: 639px) {
+  .setupDeskRow {
+    flex-direction: column;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .setupDeskRow > .setupDeskMain {
+    flex: 0 0 auto;
+    min-height: 680px;
+    overflow: visible;
+  }
+  /* The page's own 16px gutter already holds the column: the editor and its label take the full width, no second inset. */
+  .setupEditorBox {
+    margin: 0;
+  }
+  .setupDeskHead,
+  .setupDeskBody,
+  .setupDeskBanner,
+  .setupDeskLabel {
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .setupDeskRow > aside {
+    width: 100%;
+    flex: 0 0 auto;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    overflow-y: visible;
+  }
+  .setupTestEditorFit {
+    min-height: 160px;
+  }
+  .setupSaveRow {
+    flex-wrap: wrap;
+  }
+  .setupSaveRow > .grow {
+    flex: 1 1 100%;
+  }
+  .setupPhaseBar {
+    flex-wrap: wrap;
+  }
+}
+
+/* Phone (BR-65, TC-65.16): the invitation status chips are one row that scrolls inside itself, not a wrapped block. */
+@media (max-width: 639px) {
+  .invitationChips {
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .invitationChips > [role='group'] {
+    flex-wrap: nowrap;
+  }
+  .invitationChips > [role='group'] > * {
+    flex: none;
+  }
+}
+
+/* Phone (BR-65, TC-65.19 to TC-65.22), platform pages: the filters wrap and each control takes the full width, the
+   directory table gives up its sideways scroll (its rows are cards), and the Overview keys stack over their values. */
+@media (max-width: 639px) {
+  .platformFilters {
+    flex-wrap: wrap;
+  }
+  .platformSearch,
+  .platformAction,
+  .platformStatus {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+  .platformTableScroll > table {
+    min-width: 0;
+  }
+  .platformOverview > dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .platformOverview > dl dd {
+    margin-bottom: 10px;
+  }
+}
