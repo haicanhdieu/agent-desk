@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
@@ -139,6 +140,28 @@ describe('Platform Login methods page', () => {
     expect(screen.getByText(/It is the last enabled method\. Enable another one first\./)).toBeInTheDocument();
     expect(screen.getByText(/Request ID: \S+/)).toBeInTheDocument();
     expect(within(rowOf('GitHub')).getByText('Enabled')).toBeInTheDocument();
+  });
+
+  it('names the method and the rule when the API refuses a disable or a remove with its own 409 wording', async () => {
+    const conflict = (detail: string) =>
+      HttpResponse.json(
+        { type: 'about:blank', title: 'Conflict', status: 409, detail, requestId: 'req-409' },
+        { status: 409, headers: { 'content-type': 'application/problem+json' } },
+      );
+    server.use(
+      http.patch('/api/platform/login-methods/:id', () => conflict('Cannot disable the last enabled login method')),
+      http.delete('/api/platform/login-methods/:id', () => conflict('Cannot delete the last enabled login method')),
+    );
+    const { user } = await renderRoute('/platform/login-methods', { scenario: asAdmin('one') });
+    await ready();
+    await user.click(within(rowOf('GitHub')).getByRole('button', { name: 'Disable GitHub' }));
+    expect(await screen.findByText('Could not disable GitHub')).toBeInTheDocument();
+    expect(screen.getByText(/It is the last enabled method\. Enable another one first\./)).toBeInTheDocument();
+    expect(screen.getByText(/Request ID: req-409/)).toBeInTheDocument();
+
+    await user.click(within(rowOf('GitHub')).getByRole('button', { name: 'Remove GitHub' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove' }));
+    expect(await screen.findByText('Could not remove GitHub')).toBeInTheDocument();
   });
 
   it('remove asks to confirm and cancel keeps the row', async () => {

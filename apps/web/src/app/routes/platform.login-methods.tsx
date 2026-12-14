@@ -64,6 +64,16 @@ const noticeOf = (e: unknown): Notice => ({
   ...(requestIdOf(e) !== null && { requestId: requestIdOf(e) as string }),
 });
 
+/** The only 409 a disable or a remove gets is the last-enabled-method guard: name the method and the rule. */
+const refusalOf = (e: unknown, verb: 'enable' | 'disable' | 'remove', name: string): Notice =>
+  e instanceof ApiError && e.status === 409
+    ? {
+        title: `Could not ${verb} ${name}`,
+        detail: 'It is the last enabled method. Enable another one first.',
+        ...(requestIdOf(e) !== null && { requestId: requestIdOf(e) as string }),
+      }
+    : noticeOf(e);
+
 function PlatformLoginMethodsPage() {
   const toast = useToast();
   const now = useNow();
@@ -160,7 +170,7 @@ function PlatformLoginMethodsPage() {
     try {
       await update.mutateAsync({ id: row.id, body: { enabled: !row.enabled } });
     } catch (e) {
-      setNotice(noticeOf(e));
+      setNotice(refusalOf(e, row.enabled ? 'disable' : 'enable', row.name));
     }
   };
 
@@ -172,7 +182,7 @@ function PlatformLoginMethodsPage() {
       toast.show({ tone: 'ok', title: 'Login method removed' });
     } catch (e) {
       // A refusal (the last enabled method) shows above the list; anything else also toasts.
-      if (e instanceof ApiError && e.status === 409) setNotice(noticeOf(e));
+      if (e instanceof ApiError && e.status === 409) setNotice(refusalOf(e, 'remove', row.name));
       else toast.show(toastFromError(e));
     }
     setRemoving(null);
