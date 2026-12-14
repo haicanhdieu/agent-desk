@@ -416,9 +416,11 @@ test.describe('Jira BR-16: without connection:create', () => {
       await expect(jiraRow(page).getByText('Working', { exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: /^Connect/ })).toHaveCount(0);
       const menu = jiraRow(page).getByRole('button', { name: 'Actions for Jira connection' });
-      if ((await menu.count()) > 0) await menu.click();
+      // Without connection:create the row has no actions at all: the menu button is not drawn, so no item can show.
+      await expect(menu).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Reconnect' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Configure webhook' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Disconnect' })).toHaveCount(0);
     });
   }
 });
@@ -441,5 +443,9 @@ test.describe('Jira BR-18: Disconnect', () => {
     await dialog.getByRole('button', { name: 'Disconnect', exact: true }).click();
     await expect(jiraRow(page)).toHaveCount(0);
     await expect(page.getByText('Disconnected Jira.')).toBeVisible();
+    // The case's "no error": nothing in the page announces a failure.
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    // "It stays gone after a reload" cannot be seen here: the mock keeps no state across a reload. The apps/api
+    // connections.int BR-18 case proves the row is deleted when Jira does not answer.
   });
 });

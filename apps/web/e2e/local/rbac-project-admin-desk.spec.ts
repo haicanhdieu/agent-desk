@@ -431,7 +431,8 @@ test('TC-16.5 a viewer sends PUT and GET on the webhook-configuration route and 
 test('TC-16.6 an admin of another project and an admin of another org get 404 on the first project webhook-configuration route', async ({
   browser,
 }) => {
-  // A administers P1 only: P2 is another project of the same org, and its own connection is the one asked for.
+  // The cast has no admin of P2 only, so the case cannot call P1's route as a P2 admin. It checks the same scope rule
+  // the other way round: A administers P1 only and asks for P2's own connection (another project of the same org).
   const sameOrg = await cast.a.api.get(hookRoute(cast.p2, cast.connectionIdP2));
   expect(sameOrg.status(), await sameOrg.text()).toBe(404);
   const samePut = await cast.a.api.put(hookRoute(cast.p2, cast.connectionIdP2), {
