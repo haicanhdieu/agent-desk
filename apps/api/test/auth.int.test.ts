@@ -19,7 +19,7 @@ import {
   revoke,
   userIdOf,
 } from './helpers/auth';
-import { createOidcStub, seedLoginMethod, type SeededLoginMethod } from './helpers/oidc-stub';
+import { createOidcStub, seedLoginMethod, type OidcClaims, type SeededLoginMethod } from './helpers/oidc-stub';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
@@ -737,7 +737,7 @@ describe('OIDC sign-in (ADR 0103)', () => {
    */
   async function oidcCallback(
     app: TestApp,
-    claims: { sub: string; email: string; email_verified: boolean },
+    claims: OidcClaims,
     linkAs?: string,
     userinfoStatus?: number,
   ): Promise<URL> {
@@ -835,6 +835,38 @@ describe('OIDC sign-in (ADR 0103)', () => {
     expect(location.searchParams.get('error')).toBe('OIDC_EMAIL_NOT_VERIFIED');
     expect(location.searchParams.get('requestId'), 'the page can show the request id').toBe('req-oidc-test');
     expect(await usersWithEmail(t, 'oidcunverified@example.com')).toHaveLength(0);
+  });
+
+  it.each([
+    ['too long', 'a'.repeat(60)],
+    ['control characters', 'bad\u0007name'],
+    ['empty', ''],
+  ])('a %s handle from the provider is dropped and the email local part is used', async (_name, claimed) => {
+    const orgId = (await createOrg(t, 'Oidc Hostile', 'oidc-hostile')).id;
+    await invite(t, orgId, 'hostile.person@example.com', 'viewer', { type: 'org' });
+    const location = await oidcCallback(t, {
+      sub: 'sub-hostile',
+      email: 'hostile.person@example.com',
+      email_verified: true,
+      preferred_username: claimed,
+    });
+    expect(location.searchParams.get('error')).toBeNull();
+    const row = await t.db.pool.query('select handle from "user" where email = $1', ['hostile.person@example.com']);
+    expect(row.rows).toEqual([{ handle: 'hostile.person' }]);
+  });
+
+  it('a valid handle from the provider is kept as user.handle', async () => {
+    const orgId = (await createOrg(t, 'Oidc Handle', 'oidc-handle')).id;
+    await invite(t, orgId, 'kept.person@example.com', 'viewer', { type: 'org' });
+    const location = await oidcCallback(t, {
+      sub: 'sub-kept',
+      email: 'kept.person@example.com',
+      email_verified: true,
+      preferred_username: 'kept_name-1',
+    });
+    expect(location.searchParams.get('error')).toBeNull();
+    const row = await t.db.pool.query('select handle from "user" where email = $1', ['kept.person@example.com']);
+    expect(row.rows).toEqual([{ handle: 'kept_name-1' }]);
   });
 
   it('BR-26: an email matching an existing user is refused with EMAIL_ALREADY_USED and no second user', async () => {

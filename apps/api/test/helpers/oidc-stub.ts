@@ -6,6 +6,8 @@ export interface OidcClaims {
   sub: string;
   email: string;
   email_verified: boolean;
+  /** The handle the issuer claims for the person; the api keeps it only if it has the dev-login shape. */
+  preferred_username?: string;
 }
 
 export interface OidcStub {

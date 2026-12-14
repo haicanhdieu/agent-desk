@@ -1,4 +1,14 @@
-import { Body, Controller, ForbiddenException, Get, Headers, Inject, NotFoundException, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Headers,
+  Inject,
+  Logger,
+  NotFoundException,
+  Post,
+} from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { routes, type CreateLoginMethodRequest, type LoginMethodDto, type LoginPluginDto } from '@agentdesk/contracts';
 import type { SecretStore } from '@agentdesk/core';
@@ -12,6 +22,8 @@ import { DB } from '../db/db.module';
 import { SECRET_STORE } from '../secrets/secret-store.module';
 import { LoginMethodsService } from './login-methods.service';
 import { deleteSetupCode, verifySetupCode } from './setup-code';
+
+const log = new Logger('LoginSetup');
 
 const CreateBody = new ZodPipe(routes.loginSetup.create.body);
 
@@ -50,7 +62,9 @@ export class LoginSetupController {
     });
     // The method is committed: sign-in is rebuilt first, and a failing delete must not turn the 201 into a 500.
     this.auth.invalidate();
-    await deleteSetupCode(this.secrets).catch(() => undefined);
+    await deleteSetupCode(this.secrets).catch((error: unknown) => {
+      log.error(`The setup code could not be deleted (${error instanceof Error ? error.name : 'unknown error'})`);
+    });
     return dto;
   }
 

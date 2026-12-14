@@ -1,27 +1,30 @@
 import type { LoggerService } from '@nestjs/common';
-import pino, { type Logger } from 'pino';
+import pino, { type DestinationStream, type Logger } from 'pino';
 import { requestContext } from './request-context';
 
 /** Injection token for the process-wide pino logger. */
 export const LOGGER = Symbol('LOGGER');
 
-export function createLogger(level = process.env['LOG_LEVEL'] ?? 'info'): Logger {
-  return pino({
-    level,
-    mixin: () => {
-      const ctx = requestContext.get();
-      return ctx ? { requestId: ctx.requestId, orgId: ctx.orgId, runId: ctx.runId } : {};
+export function createLogger(level = process.env['LOG_LEVEL'] ?? 'info', destination?: DestinationStream): Logger {
+  return pino(
+    {
+      level,
+      mixin: () => {
+        const ctx = requestContext.get();
+        return ctx ? { requestId: ctx.requestId, orgId: ctx.orgId, runId: ctx.runId } : {};
+      },
+      redact: {
+        paths: [
+          'req.headers.authorization',
+          'req.headers.cookie',
+          'req.headers["x-setup-code"]',
+          'res.headers["set-cookie"]',
+        ],
+        censor: '[redacted]',
+      },
     },
-    redact: {
-      paths: [
-        'req.headers.authorization',
-        'req.headers.cookie',
-        'req.headers["x-setup-code"]',
-        'res.headers["set-cookie"]',
-      ],
-      censor: '[redacted]',
-    },
-  });
+    destination,
+  );
 }
 
 /** Routes Nest's internal logging through pino. */
