@@ -1,4 +1,4 @@
-<!-- dev-plan: kind=plan id=login-provider-plugins rev=1 hash=548e944aac2d spec=docs/superpowers/specs/2026-12-14-login-provider-plugins-design.md spec-hash=a9312e98cfab -->
+<!-- dev-plan: kind=plan id=login-provider-plugins rev=2 hash=8144d7f0616f spec=docs/superpowers/specs/2026-12-14-login-provider-plugins-design.md spec-hash=979ff1cb4e74 -->
 # Login provider plugins Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -58,6 +58,7 @@ Tasks in the same wave touch no common file and can be built in parallel; a task
 | 3 | Task 10: Generic OIDC login plugin | Task 2, Task 5 |
 | 3 | Task 16: Sign-in page, first-run panel and Profile data | Task 1, Task 3, Task 15 |
 | 3 | Task 17: Platform Login methods page | Task 1, Task 3, Task 15 |
+| 3 | Task 22: CI matrix and coverage entries for the new plugin packages (deferred follow-up) | Task 5 |
 | 4 | Task 12: API auth facade over the login methods | Task 3, Task 4, Task 5, Task 6, Task 7, Task 8, Task 9, Task 10, Task 11 |
 | 4 | Task 18: Mock e2e for sign-in and first-run setup | Task 16 |
 | 4 | Task 19: Mock e2e for the Login methods page | Task 17 |
@@ -89,6 +90,7 @@ graph LR
   T19["19: Mock e2e for the Login methods page"]
   T20["20: Local e2e for login methods and sign-in"]
   T21["21: ADRs, runbooks, conventions and .env.example"]
+  T22["22: CI matrix and coverage entries for the new plugin packages (deferred follow-up)"]
   T2 --> T5
   T2 --> T6
   T2 --> T7
@@ -130,6 +132,7 @@ graph LR
   T17 --> T20
   T12 --> T21
   T14 --> T21
+  T5 --> T22
 ```
 <!-- dev-plan:graph:end -->
 
@@ -295,18 +298,16 @@ graph LR
 - Create: `plugins/oidc/src/index.ts`
 - Modify: `packages/core/package.json`
 - Modify: `pnpm-lock.yaml`
-- Modify: `.github/workflows/ci.yml`
-- Modify: `coverage-thresholds.json`
 - Modify: `scripts/check-plugin-boundaries.test.ts`
 
 **Interfaces:**
 
 - Produces: workspace packages `@agentdesk/plugin-google`, `@agentdesk/plugin-keycloak`, `@agentdesk/plugin-oidc` (copy `plugins/gitlab/package.json` and its tsconfig and vitest config; dependencies only `@agentdesk/plugin-sdk` and `zod`). Each `src/index.ts` exports a placeholder `googleLogin`, `keycloakLogin`, `oidcLogin` of type `LoginPackage` whose `create` throws `Error('<id> login plugin not implemented')`; Tasks 8, 9, 10 replace them. `packages/core/package.json` gains the three workspace dependencies (plus no other change). `pnpm-workspace.yaml` already globs `plugins/*`, so it is not edited.
-- CI and coverage: `unit` matrix entries `plugin-google`, `plugin-keycloak`, `plugin-oidc` in `ci.yml`; `{ "lines": 80, "branches": 70 }` entries in `coverage-thresholds.json` (new entries only; no existing threshold or baseline is lowered). These are protected files: the PR waits for a human (AGENTS.md).
+- CI matrix and coverage entries for the three packages are not part of this task (see Task 22).
 
 - [ ] **Step 1:** Add a failing case in `scripts/check-plugin-boundaries.test.ts`: `it('accepts the google, keycloak and oidc plugin directories')` (a fixture tree importing only the SDK passes; a plugin importing `better-auth` or another plugin fails).
 - [ ] **Step 2:** Run `pnpm exec vitest run scripts/check-plugin-boundaries.test.ts -t "google, keycloak and oidc"`. Expected: FAIL only if the script's glob misses them; if it already passes, keep the case as the regression test.
-- [ ] **Step 3:** Create the three packages, run `pnpm install` once to update the lockfile, wire CI and thresholds.
+- [ ] **Step 3:** Create the three packages, run `pnpm install` once to update the lockfile.
 - [ ] **Step 4:** Run `pnpm -r --filter "@agentdesk/plugin-google" --filter "@agentdesk/plugin-keycloak" --filter "@agentdesk/plugin-oidc" typecheck` and the boundary case. Expected: PASS.
 - [ ] **Step 5:** `devbox run fix`, commit `chore(plugins): scaffold google, keycloak and oidc login packages`.
 
@@ -728,3 +729,23 @@ graph LR
 - [ ] **Step 1:** Edit the docs and `.env.example`; verify each stated rule against the code on the branch.
 - [ ] **Step 2:** Run `grep -rn "GITHUB_CLIENT_ID\|AUTH_OIDC_PROVIDERS" .env.example docs/adr docs/conventions docs/runbooks`. Expected: no output.
 - [ ] **Step 3:** `devbox run fix`, commit `docs: document login provider plugins and retire the sign-in env settings`.
+
+---
+
+### Task 22: CI matrix and coverage entries for the new plugin packages (deferred follow-up)
+
+**Depends on:** Task 5
+
+**Files:**
+
+- Modify: `.github/workflows/ci.yml`
+- Modify: `coverage-thresholds.json`
+
+**Interfaces:**
+
+- Deferred. This is a follow-up for a human: both files are protected (AGENTS.md: PRs that change CI wait for a human; thresholds are never changed by an agent). The main implementation does not build this task, and no other task depends on it, so it holds nothing back. Until it lands, the three packages' unit tests run locally per case but are not in the CI matrix or the per-package coverage floors.
+- Produces: `unit` matrix entries `{ pkg: plugin-google, dir: plugins, path: plugins/google, script: 'test:coverage' }`, the same for `plugin-keycloak` and `plugin-oidc` in `ci.yml` (copy the `plugin-gitlab` line); entries `{ "lines": 80, "branches": 70 }` for the three packages in `coverage-thresholds.json` (new entries only; no existing threshold or baseline is lowered; no ignore or exclude is added).
+
+- [ ] **Step 1:** A human adds the matrix lines and threshold entries.
+- [ ] **Step 2:** Run `pnpm exec vitest run scripts/ci-matrix.test.ts -t "plugin"`. Expected: PASS.
+- [ ] **Step 3:** Commit `ci: run and gate the google, keycloak and oidc plugin packages`.

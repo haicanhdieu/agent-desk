@@ -1,4 +1,4 @@
-<!-- dev-plan: kind=spec id=login-provider-plugins rev=2 hash=a9312e98cfab source=issue#503 -->
+<!-- dev-plan: kind=spec id=login-provider-plugins rev=3 hash=979ff1cb4e74 source=issue#503 -->
 # Login provider plugins design
 
 Status: draft. Sensitive paths: auth (sign-in, better-auth facade, public first-run setup routes), secrets/tokens (client secrets, setup code), migrations (new `platform_login_methods` table).
@@ -310,7 +310,7 @@ apps/web/
     └── local/helpers.ts                 # M  addLoginMethod, removeLoginMethod, postLoginSetup
 
 .env.example                             # M  remove the env lines
-.github/workflows/ci.yml, coverage-thresholds.json # M  three new plugin packages
+.github/workflows/ci.yml, coverage-thresholds.json # M  DEFERRED follow-up for a human (protected files), not part of the main implementation: unit matrix entries and coverage thresholds for the three new plugin packages
 docs/
 ├── adr/0100-*.md, 0103-*.md, 0105-*.md  # M
 ├── conventions/security.md              # M
@@ -485,7 +485,7 @@ Other layers: plugin units use `recordedTransport` and `runContractChecks`, with
 ### Coverage risks
 
 - The auth sensitive group (`apps/api/src/auth/**`, 90/72) while `auth.ts` becomes a facade and `identity-provider-source.ts` is replaced; the setup-code module sits there too and uses secrets: every branch (no code, wrong length, wrong value, closed, race, regenerate) has a test listed above.
-- New plugin packages (google, keycloak, oidc) need `unit` matrix entries in `.github/workflows/ci.yml`, `ci-shards` entries if integration, `coverage-thresholds` entries and `*.int.test.ts` naming for Docker tests (check-test-split).
+- New plugin packages (google, keycloak, oidc) need `unit` matrix entries in `.github/workflows/ci.yml`, `ci-shards` entries if integration, `coverage-thresholds` entries and `*.int.test.ts` naming for Docker tests (check-test-split). The CI matrix and coverage-threshold entries for the three packages are a deferred human follow-up (protected files, plan Task 22); the main implementation does not build them and nothing depends on them.
 - Removing the env and import code removes lines and their tests together, so the baseline only rises. No ignores, no threshold changes (protected files wait for a human if touched).
 - Old env-based tests are replaced by their new-mechanism equivalents, never deleted to go green.
 
