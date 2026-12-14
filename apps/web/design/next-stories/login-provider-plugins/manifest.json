@@ -28,6 +28,134 @@
       ]
     },
     {
+      "op": "add",
+      "product": "apps/web/src/components/FirstRunSetup.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/FirstRunSetup.tsx",
+      "rewrites": [
+        {
+          "from": "@/mocks/dto/loginMethods",
+          "to": "../mocks/dto/loginMethods"
+        },
+        {
+          "from": "@/components/LoginMethodDialog",
+          "to": "./LoginMethodDialog"
+        }
+      ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/LoginMethodDialog.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/LoginMethodDialog.stories.tsx",
+      "rewrites": [
+        {
+          "from": "@/mocks/dto/loginMethods",
+          "to": "../mocks/dto/loginMethods"
+        }
+      ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/LoginMethodDialog.tsx",
+      "rewrites": [
+        {
+          "from": "@/mocks/dto/loginMethods",
+          "to": "../mocks/dto/loginMethods"
+        },
+        {
+          "from": "@/components/SetupGuidance",
+          "to": "./SetupGuidance"
+        },
+        {
+          "from": "@/components/ConnectDialog",
+          "to": "./ConnectDialog"
+        },
+        {
+          "from": "@/components/LoginPluginPicker",
+          "to": "./LoginPluginPicker"
+        }
+      ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/LoginMethodRow.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/LoginMethodRow.stories.tsx",
+      "rewrites": [
+        {
+          "from": "./DataTable",
+          "to": "@/components/DataTable"
+        },
+        {
+          "from": "@/mocks/dto/loginMethods",
+          "to": "../mocks/dto/loginMethods"
+        }
+      ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/LoginMethodRow.tsx",
+      "rewrites": [
+        {
+          "from": "./ProviderMark",
+          "to": "@/components/ProviderMark"
+        },
+        {
+          "from": "./DataTable",
+          "to": "@/components/DataTable"
+        },
+        {
+          "from": "@/mocks/dto/loginMethods",
+          "to": "../mocks/dto/loginMethods"
+        }
+      ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/LoginPluginPicker.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/LoginPluginPicker.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/SetupGuidance.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/SetupGuidance.stories.tsx",
+      "rewrites": [
+        {
+          "from": "@/mocks/dto/loginMethods",
+          "to": "../mocks/dto/loginMethods"
+        }
+      ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/SetupGuidance.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/mocks/dto/loginMethods.ts",
+      "rewrites": []
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/mocks/dto/signInMethods.ts",
       "baseBlob": "4fb3aa4f753d115431b970ea0cdd264c42b9622e",
@@ -190,6 +318,24 @@
       ]
     },
     {
+      "op": "add",
+      "product": "apps/web/src/screens/PlatformLoginMethods.tsx",
+      "rewrites": [
+        {
+          "from": "@/mocks/dto/loginMethods",
+          "to": "../mocks/dto/loginMethods"
+        },
+        {
+          "from": "@/components/LoginMethodRow",
+          "to": "../components/LoginMethodRow"
+        },
+        {
+          "from": "@/components/LoginMethodDialog",
+          "to": "../components/LoginMethodDialog"
+        }
+      ]
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/screens/Profile.tsx",
       "baseBlob": "723df2eb14182104d5d0667c0ab62d7c62b06754",
@@ -208,8 +354,25 @@
         {
           "from": "./Screens.module.css",
           "to": "@/screens/Screens.module.css"
+        },
+        {
+          "from": "@/screens/SignInPage.module.css",
+          "to": "./SignInPage.module.css"
+        },
+        {
+          "from": "@/mocks/dto/loginMethods",
+          "to": "../mocks/dto/loginMethods"
+        },
+        {
+          "from": "@/components/FirstRunSetup",
+          "to": "../components/FirstRunSetup"
         }
       ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/screens/SignInPage.module.css",
+      "rewrites": []
     },
     {
       "op": "clone",
@@ -255,6 +418,10 @@
         {
           "from": "@/mocks",
           "to": "../mocks"
+        },
+        {
+          "from": "@/components/FirstRunSetup",
+          "to": "../components/FirstRunSetup"
         }
       ],
       "title": true

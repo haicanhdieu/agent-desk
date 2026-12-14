@@ -4,7 +4,14 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { EmptyState, NO_PAGE_CRUMBS, RouteLoadError, RouteSkeleton, type OrgSwitchProps } from '@/components';
 import { Button } from '@/ds';
 import { checklistSteps, pagedProjects, projects, user } from '../mocks';
-import { signInMethodsSeveral } from '../mocks/dto/signInMethods';
+import {
+  loginPlugins,
+  signInOffersNone,
+  signInOffersOne,
+  signInOffersSeveral,
+  signInOffersSetup,
+} from '../mocks/dto/loginMethods';
+import type { FirstRunView } from '../components/FirstRunSetup';
 import type { Actor, OrgOption, Project } from '@/mocks/types';
 import {
   SignIn as SignInScreen,
@@ -83,9 +90,12 @@ const openSwitch: Story['play'] = async ({ canvasElement }) => {
   await userEvent.click(within(canvasElement).getByRole('button', { name: /^Switch scope/ }));
 };
 
+const offered = (offers: typeof signInOffersSeveral) => ({ kind: 'ready', offers }) as const;
+const several = offered(signInOffersSeveral);
+
 export const SignIn: Story = {
   name: 'Sign in',
-  render: () => <SignInScreen signInHref="#" />,
+  render: () => <SignInScreen methods={several} onSignInWith={noop} />,
 };
 export const ProjectsEmpty: Story = {
   name: 'Projects, empty',
@@ -379,26 +389,36 @@ export const ProjectsSwitching: Story = {
 
 export const SignInNoInvitation: Story = {
   name: 'Sign in, no invitation',
-  render: () => <SignInScreen signInHref="#" error={<SignInNoInvitationError />} />,
+  render: () => <SignInScreen methods={several} onSignInWith={noop} error={<SignInNoInvitationError />} />,
 };
 
-export const SignInProofOfConcept: Story = {
-  name: 'Sign in, shortened footer',
-  render: () => <SignInScreen signInHref="#" />,
-};
-
-// An operator configured an OIDC identity provider: GitHub plus one button per provider, in neutral copy.
 const withSeveralMethods = (over: Partial<SignInProps> = {}) => (
-  <SignInScreen signInHref="#" methods={signInMethodsSeveral} onSignInWith={noop} {...over} />
+  <SignInScreen methods={several} onSignInWith={noop} {...over} />
 );
 
 export const SignInMethods: Story = {
   name: 'Sign in, several methods',
   render: () => withSeveralMethods(),
 };
+export const SignInOneMethod: Story = {
+  name: 'Sign in, one method',
+  render: () => <SignInScreen methods={offered(signInOffersOne)} onSignInWith={noop} />,
+};
+export const SignInLoading: Story = {
+  name: 'Sign in, loading methods',
+  render: () => <SignInScreen methods={{ kind: 'loading' }} />,
+};
+export const SignInMethodsError: Story = {
+  name: 'Sign in, methods failed to load',
+  render: () => <SignInScreen methods={{ kind: 'error', onRetry: noop }} />,
+};
+export const SignInNoMethod: Story = {
+  name: 'Sign in, no method enabled',
+  render: () => <SignInScreen methods={offered(signInOffersNone)} />,
+};
 export const SignInSigningIn: Story = {
   name: 'Sign in, signing in with a provider',
-  render: () => withSeveralMethods({ pending: 'acme-sso' }),
+  render: () => withSeveralMethods({ pending: 'oidc-acme' }),
 };
 export const SignInError: Story = {
   name: 'Sign in, failed',
@@ -407,6 +427,95 @@ export const SignInError: Story = {
 export const SignInEmailUsed: Story = {
   name: 'Sign in, email already used',
   render: () => withSeveralMethods({ error: <SignInEmailUsedError /> }),
+};
+
+// First-run setup: no login method row exists, so the page shows the setup panel.
+const setupFormBase = {
+  plugins: { kind: 'ready', plugins: loginPlugins },
+  saving: false,
+  fieldErrors: {},
+  formError: null,
+  onSubmit: noop,
+} as const;
+const setupPage = (view: FirstRunView) => (
+  <SignInScreen methods={offered(signInOffersSetup)} onSignInWith={noop} setup={view} />
+);
+const form = (over: Partial<Extract<FirstRunView, { kind: 'form' }>['form']> = {}): FirstRunView => ({
+  kind: 'form',
+  form: { ...setupFormBase, ...over },
+});
+
+export const SignInSetupCode: Story = {
+  name: 'Sign in, set up: enter the setup code',
+  render: () => setupPage({ kind: 'code', onSubmit: noop }),
+};
+export const SignInSetupChecking: Story = {
+  name: 'Sign in, set up: checking the code',
+  render: () => setupPage({ kind: 'code', checking: true, onSubmit: noop }),
+};
+export const SignInSetupWrongCode: Story = {
+  name: 'Sign in, set up: wrong code',
+  render: () => setupPage({ kind: 'code', wrong: true, onSubmit: noop }),
+};
+export const SignInSetupPlugins: Story = {
+  name: 'Sign in, set up: plugin picker',
+  render: () => setupPage(form()),
+};
+export const SignInSetupPluginsLoading: Story = {
+  name: 'Sign in, set up: plugins loading',
+  render: () => setupPage(form({ plugins: { kind: 'loading' } })),
+};
+export const SignInSetupPluginsError: Story = {
+  name: 'Sign in, set up: plugins failed to load',
+  render: () => setupPage(form({ plugins: { kind: 'error', onRetry: noop, requestId: 'req_01JDQ3A9K4ZP' } })),
+};
+export const SignInSetupFields: Story = {
+  name: 'Sign in, set up: guidance and fields',
+  render: () => setupPage(form({ initialPluginId: 'github', initialStep: 'fields' })),
+};
+export const SignInSetupFieldErrors: Story = {
+  name: 'Sign in, set up: field errors',
+  render: () =>
+    setupPage(
+      form({
+        initialPluginId: 'github',
+        initialStep: 'fields',
+        initialValues: { name: 'GitHub', slug: 'github' },
+        fieldErrors: { clientId: 'Client ID is required.', clientSecret: 'Client secret is required.' },
+      }),
+    ),
+};
+export const SignInSetupFormError: Story = {
+  name: 'Sign in, set up: server error',
+  render: () =>
+    setupPage(
+      form({
+        initialPluginId: 'github',
+        initialStep: 'fields',
+        initialValues: { name: 'GitHub', slug: 'github', fields: { clientId: 'Iv1.8a61f9b3a7aba766' } },
+        formError: { title: 'Internal server error', requestId: 'req_01JDQ3C2M7QV' },
+      }),
+    ),
+};
+export const SignInSetupSaving: Story = {
+  name: 'Sign in, set up: saving',
+  render: () =>
+    setupPage(
+      form({
+        initialPluginId: 'github',
+        initialStep: 'fields',
+        saving: true,
+        initialValues: { name: 'GitHub', slug: 'github', fields: { clientId: 'Iv1.8a61f9b3a7aba766' } },
+      }),
+    ),
+};
+export const SignInSetupClosed: Story = {
+  name: 'Sign in, set up: closed',
+  render: () => setupPage({ kind: 'closed' }),
+};
+export const SignInSetupReady: Story = {
+  name: 'Sign in, set up: ready',
+  render: () => setupPage({ kind: 'done', method: signInOffersSeveral.methods[0], onSignIn: noop }),
 };
 
 /** A member of a suspended org: the top bar keeps the org name and the switcher, with no Projects or Settings tabs. */
@@ -655,7 +764,11 @@ const phoneStory = (story: Story): Story => ({ ...shellStory(story), globals: vi
 
 export const SignInPhone: Story = phoneStory({
   name: 'Phone: sign in',
-  render: () => <SignInScreen signInHref="#" />,
+  render: () => <SignInScreen methods={several} onSignInWith={noop} />,
+});
+export const SignInSetupPhone: Story = phoneStory({
+  name: 'Phone: sign in, set up fields',
+  render: () => setupPage(form({ initialPluginId: 'keycloak', initialStep: 'fields' })),
 });
 export const OrgSuspendedPhone: Story = phoneStory({
   name: 'Phone: organization suspended',

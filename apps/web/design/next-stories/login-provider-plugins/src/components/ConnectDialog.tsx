@@ -50,7 +50,7 @@ interface PickedFile extends SetupFile {
 }
 
 const noop = () => undefined;
-const SECRET_HELP = 'Stored encrypted. It is never shown again.';
+export const SECRET_HELP = 'Stored encrypted. It is never shown again.';
 
 /** The fields a method asks for: a form method's fields, or a redirect method's setup fields. */
 const fieldsOf = (method: ConnectMethodDto | undefined): ConnectFieldDto[] =>
@@ -310,7 +310,7 @@ function ConnectDialogBody({
   );
 }
 
-function ConnectField({
+export function ConnectField({
   field,
   value,
   link,

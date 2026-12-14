@@ -58,11 +58,12 @@ export function withOrgMenuActive(props: SubNavProps, page: OrgMenuPage): SubNav
 }
 
 /** The platform page each top-level menu item opens. */
-export type PlatformMenuPage = 'orgs' | 'admins' | 'systemPrompt' | 'audit';
+export type PlatformMenuPage = 'orgs' | 'admins' | 'loginMethods' | 'systemPrompt' | 'audit';
 
 const platformItems = {
   orgs: { label: 'Organizations', href: '/platform/orgs', icon: 'grid' as const },
   admins: { label: 'Platform admins', href: '/platform/admins', icon: 'users' as const },
+  loginMethods: { label: 'Login methods', href: '/platform/login-methods', icon: 'lock' as const },
   systemPrompt: { label: 'System prompt', href: '/platform/system-prompt', icon: 'transcript' as const },
   audit: { label: 'Audit log', href: '/platform/audit', icon: 'clock' as const },
 };
@@ -70,7 +71,7 @@ const platformItems = {
 /** The "Platform menu" at the top level: Organizations, Platform admins, System prompt, Audit log. */
 export const platformMenuFixture: SubNavProps = {
   'aria-label': 'Platform menu',
-  groups: [{ items: [platformItems.orgs, platformItems.admins, platformItems.systemPrompt, platformItems.audit] }],
+  groups: [{ items: [platformItems.orgs, platformItems.admins, platformItems.loginMethods, platformItems.systemPrompt, platformItems.audit] }],
 };
 
 /** The top-level platform menu with the item for `page` marked as current. */

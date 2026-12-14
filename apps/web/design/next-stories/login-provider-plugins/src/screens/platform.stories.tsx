@@ -53,6 +53,8 @@ import { PlatformOrgMembers as PlatformOrgMembersScreen, type PlatformOrgMembers
 import { PlatformOrgProjects as PlatformOrgProjectsScreen, type ListView } from '@/screens/PlatformOrgProjects';
 import { PlatformOrgs as PlatformOrgsScreen, type PlatformOrgsProps } from '@/screens/PlatformOrgs';
 import { PlatformFrame } from './platformShellFrame';
+import { PlatformLoginMethods as PlatformLoginMethodsScreen, type PlatformLoginMethodsProps } from './PlatformLoginMethods';
+import { loginMethods, loginPlugins } from '../mocks/dto/loginMethods';
 import { PlatformShellFrame } from './platformShellFrame';
 import { CreateOrg as CreateOrgScreen } from '@/screens/CreateOrg';
 import { viewport } from '@/screens/viewports';
@@ -961,3 +963,86 @@ export const PlatformOrgInvitationsPhone: Story = phoneStory({
     </PlatformShellFrame>
   ),
 });
+
+// Login methods (next version).
+const loginPage = (over: Partial<PlatformLoginMethodsProps> = {}, sideMenu = true) => (
+  <PlatformFrame active="loginMethods" sideMenu={sideMenu}>
+    <PlatformLoginMethodsScreen
+      view={{ kind: 'ready', rows: loginMethods }}
+      plugins={loginPlugins}
+      onAdd={noop}
+      onEdit={noop}
+      onToggle={noop}
+      onRemove={noop}
+      {...over}
+    />
+  </PlatformFrame>
+);
+const dialogBase = {
+  plugins: { kind: 'ready', plugins: loginPlugins },
+  saving: false,
+  fieldErrors: {},
+  formError: null,
+  onSubmit: noop,
+  onClose: noop,
+} as const;
+
+export const PlatformLoginMethods: Story = {
+  name: 'Login methods, two enabled and one disabled',
+  render: () => loginPage(),
+};
+export const PlatformLoginMethodsLoading: Story = {
+  name: 'Login methods, loading',
+  render: () => loginPage({ view: { kind: 'loading' } }),
+};
+export const PlatformLoginMethodsEmpty: Story = {
+  name: 'Login methods, empty',
+  render: () => loginPage({ view: { kind: 'ready', rows: [] } }),
+};
+export const PlatformLoginMethodsError: Story = {
+  name: 'Login methods, failed to load',
+  render: () =>
+    loginPage({ view: { kind: 'error', title: 'Internal server error', requestId: 'req_01JDQ4B8H3NX', onRetry: noop } }),
+};
+export const PlatformLoginMethodsForbidden: Story = {
+  name: 'Login methods, not a platform admin: no side menu',
+  render: () => loginPage({ view: { kind: 'forbidden' } }, false),
+};
+export const PlatformLoginMethodsBusy: Story = {
+  name: 'Login methods, row busy',
+  render: () => loginPage({ view: { kind: 'ready', rows: loginMethods, busyId: 'lm-acme' } }),
+};
+export const PlatformLoginMethodsLastEnabled: Story = {
+  name: 'Login methods, last enabled method refused (409)',
+  render: () =>
+    loginPage({
+      view: { kind: 'ready', rows: [loginMethods[0], loginMethods[2]] },
+      notice: {
+        title: 'Could not disable GitHub',
+        detail: 'It is the last enabled method. Enable another one first.',
+        requestId: 'req_01JDQ4D1T6RW',
+      },
+    }),
+};
+export const PlatformLoginMethodsAdd: Story = {
+  name: 'Login methods, Add login method dialog (pick a plugin)',
+  render: () => loginPage({ dialog: { ...dialogBase, mode: 'add' } }),
+};
+export const PlatformLoginMethodsEdit: Story = {
+  name: 'Login methods, Edit login method dialog (secret stored)',
+  render: () => loginPage({ dialog: { ...dialogBase, mode: 'edit', method: loginMethods[1] } }),
+};
+export const PlatformLoginMethodsRemoveConfirm: Story = {
+  name: 'Login methods, remove confirm',
+  render: () =>
+    loginPage({ removeConfirm: { row: loginMethods[2], busy: false, onConfirm: noop, onCancel: noop } }),
+};
+export const PlatformLoginMethodsRemoving: Story = {
+  name: 'Login methods, removing (busy, not closable)',
+  render: () => loginPage({ removeConfirm: { row: loginMethods[2], busy: true, onConfirm: noop, onCancel: noop } }),
+};
+export const PlatformLoginMethodsPhone: Story = {
+  name: 'Phone: login methods',
+  globals: viewport(390, 844),
+  render: () => loginPage(),
+};

@@ -74,11 +74,12 @@ export function PlatformShellFrame({
 }
 
 export type PlatformOrgState = { state: 'loading' } | { state: 'ready' | 'error' };
-type FrameActive = 'orgs' | 'admins' | 'audit' | PlatformOrgMenuPage;
+type FrameActive = 'orgs' | 'admins' | 'loginMethods' | 'audit' | PlatformOrgMenuPage;
 
 const DEFAULT_CRUMBS: Record<FrameActive, PageCrumb[]> = {
   orgs: [{ label: 'Organizations' }],
   admins: [{ label: 'Platform admins' }],
+  loginMethods: [{ label: 'Login methods' }],
   audit: [{ label: 'Audit log' }],
   overview: [{ label: 'Organizations', href: '/platform/orgs' }, { label: 'Organization' }],
   projects: [{ label: 'Organizations', href: '/platform/orgs' }, { label: 'Organization' }, { label: 'Projects' }],
@@ -111,7 +112,7 @@ export function PlatformFrame({
   children: ReactNode;
 }) {
   const menu: PlatformShellMenu =
-    active === 'orgs' || active === 'admins' || active === 'audit'
+    active === 'orgs' || active === 'admins' || active === 'loginMethods' || active === 'audit'
       ? { page: active }
       : { org: org?.state === 'loading' || org?.state === 'error' ? org.state : 'active', tab: active };
   return (
