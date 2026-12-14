@@ -219,9 +219,9 @@ This is a blocker from the spec ("Stories first"), not an ordering preference: e
 - Modify: `docs/adr/0106-ticket-intake-and-triggers.md`
 - Modify: `docs/runbooks/connect-jira.md`
 
-- [ ] **Step 1: Rewrite in place** so each states the final behaviour: manual Jira webhook as a documented decision, scoped tokens through the gateway, field errors, 5-minute overlap and pagination, Retry-After with jitter, failure mapping, reconnect keeps secret and mode, no OAuth, no managed webhook; update `Last verified`. No amendment logs, no spec or plan links.
-- [ ] **Step 2: Verify each claim** against the code on the branch; report any ADR/code conflict to the human.
-- [ ] **Step 3: Commit** `docs(adr): jira connector behaviour and runbook`.
+- [x] **Step 1: Rewrite in place** so each states the final behaviour: manual Jira webhook as a documented decision, scoped tokens through the gateway, field errors, 5-minute overlap and pagination, Retry-After with jitter, failure mapping, reconnect keeps secret and mode, no OAuth, no managed webhook; update `Last verified`. No amendment logs, no spec or plan links.
+- [x] **Step 2: Verify each claim** against the code on the branch; report any ADR/code conflict to the human.
+- [x] **Step 3: Commit** `docs(adr): jira connector behaviour and runbook`.
 
 ### Task 8: Mock e2e for the Jira connect and webhook dialogs
 

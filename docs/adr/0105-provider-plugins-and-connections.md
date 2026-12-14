@@ -1,7 +1,7 @@
 # 0105. Provider plugins and connections
 
 - Status: Accepted
-- Last verified: 2026-12-13 against f26ad1ba
+- Last verified: 2026-12-14 against `be3ca8e8`
 - Replaces: ADR-0005 (adapter seams), ADR-0039 (connections part), ADR-0045, ADR-0047 (connections side), ADR-0051, ADR-0052, ADR-0054 (credentials)
 
 ## Scope
@@ -44,6 +44,10 @@ How a provider (GitHub, GitLab, Jira, Trello, the fake) is built as a plugin, ho
 
 - A connection's credential MUST live only in the SecretStore as `org-{orgId}-connection-{id}`, and its webhook secret as `org-{orgId}-connection-{id}-webhook`. A plugin never sees the webhook secret through `ConnectionContext`. `packages/core/src/providers/credential.ts`
 - GitLab connects with a pasted token by one of two form methods, `bot` (a service account, project or group access token) or `pat` (the person's personal access token); neither is OAuth, so there is no `GITLAB_CLIENT_*` setting. Connect calls `GET /user` and `GET /personal_access_tokens/self`, refuses a kind that does not fit the method, a missing `api` or `write_repository` scope and an inactive or expired token (a token with no expiry is accepted), and answers every refusal as `setup_field_invalid` on the `token` field. `plugins/gitlab/src/connect.ts`, `plugins/gitlab/src/manifest.ts`
+- Jira connects with one form method, `token`: the site (`https://<name>.atlassian.net`, no path or port, pinned to Atlassian Cloud before any token is sent), the account email and an Atlassian API token. There is no OAuth (3LO) and no `JIRA_CLIENT_*` setting; connect creates no webhook and chooses no trigger mode. A classic token is tried against the site itself. A scoped token is refused there (401 or 403), so connect reads the unauthenticated `GET <site>/_edge/tenant_info` and retries through `https://api.atlassian.com/ex/jira/<cloudId>`; the working base is saved in the non-secret `config.apiBase`, and every later call uses it. Only `email` and `apiToken` are credential. The external id is `<site host>:<accountId>`, so a second site never takes over the first site's connection. `plugins/jira/src/connect.ts`, `plugins/jira/src/client.ts`
+- Jira connect answers a refusal as `setup_field_invalid` on the field at fault: `site` (empty, not an Atlassian Cloud address, unknown site or unusable cloud id), `email` or `apiToken` (empty, or Jira answered 401, which does not say which of email and token is wrong). A 403 or a CAPTCHA lockout carries no field and `upstreamStatus` 403: the dialog shows the manifest's whole-form `refused` message, never "token refused". A site that does not answer is `unavailable`, not a refusal. Nothing is saved on any of these. `plugins/jira/src/connect.ts`, `plugins/jira/src/manifest.ts`
+- Jira call failures map to one code each: 401 is `reauth` (the only one that moves a connection to `needs_reconnect`); 403 and a CAPTCHA lockout (`X-Seraph-LoginReason`, on a 401 or 403) are `unavailable`; 429, and 503 with `Retry-After`, are `rate_limited` with `retryAfter` set to the named wait (default 60 s, at most 3600 s) plus a random 0 to 10% of it, at most 10 s, so the wait is never shortened; 404 is `not_found`; 409 is `conflict`; anything else is `unavailable`. A connection hit by a 403, a lockout or a 503 shows unavailable while it lasts and recovers when Jira answers again. `plugins/jira/src/client.ts`
+- A Jira reconnect (new email or token, or a scoped token in place of a classic one) keeps the webhook secret and the trigger mode: connect hands back no webhook secret and Jira is not a managed-webhook provider, so no provider call is made and the stored secret and ready flag are left alone. `apps/api/src/connections/connections.service.ts`
 - A GitLab connection's identity is its external id: `project:<id>` for a project token (bot username `project_<id>_bot*`), `group:<id>` for a group token, the user id for a service account or personal token. Replacing the token with one of the same identity keeps the connection, its mappings and its webhook; another identity answers 409. A project or group connection also keeps the token user's id in the non-secret `config.userId` (replaced on reconnect): that id, not a username, decides which comments are the desk's own. `plugins/gitlab/src/connect.ts`
 - A manifest may declare `webhookSetup.issuedSecret` (label, help, optional pattern and invalid text) when the provider generates the webhook secret itself: the dialog then asks the person to paste it, and the API refuses a secret that does not match the pattern. `packages/plugin-sdk/src/manifest.ts`, `apps/api/src/connections/connections.service.ts`
 - Trello holds its own API key, token and secret per connection. There are no deployment Trello variables. `completeConnect` returns the secret as `webhookSecret`. `plugins/trello/src/config.ts`, `plugins/trello/src/connect.ts`
@@ -63,6 +67,8 @@ Separate packages with a plain-data SDK keep core, db, contracts and the apps fr
 
 - Rejected: provider code in `core/src/adapters` (couples core to each provider).
 - Rejected: deployment-wide GitHub App or Trello keys (every project shares one identity).
+- Rejected: Atlassian OAuth 2.0 (3LO) for Jira (needs an OAuth app per deployment and a refresh flow; the API token, scoped or not, covers read and comment).
+- Rejected: a managed Jira webhook (the token way has no webhook-management grant; the admin-created webhook with a shared secret needs the Administer Jira permission, so the person who has it sets it up by hand).
 - Rejected: people linking their own provider accounts (needs an OAuth app per provider; a login an attacker can try to claim).
 
 ## Consequences and known gaps
@@ -70,7 +76,7 @@ Separate packages with a plain-data SDK keep core, db, contracts and the apps fr
 - Migration `0067_connection_owner_not_null.sql` is not yet in the drizzle journal, so `owner_project_id` is still nullable. A BEFORE INSERT trigger blocks new rows without an owner. Webhooks for a connection with no owner are ignored. Because Postgres treats NULLs as distinct, the unique key does not dedupe rows with a null owner.
 - The manifest field `returnsInFragment` and the web page `/provider-return/:kind/:provider` still exist. The API routes they post to (`POST /api/connections/:provider/callback`, `/api/me/linked-accounts/...`) do not, and no built-in plugin sets the field. The landing flow is dead code. `apps/web/src/app/routes/provider-return.$kind.$provider.tsx`
 - The owner's Agent Desk email appears in commits when the owner has no mapping on the code connection.
-- Built-in manifests declare different minor versions (GitHub 2.1.0, Jira 2.0.0, Trello 2.3.0, GitLab and the fake 2.4.0). All are major 2, so all load.
+- Built-in manifests declare different minor versions (GitHub 2.1.0, Trello 2.3.0, Jira, GitLab and the fake 2.4.0). All are major 2, so all load.
 - Plugins still run inside the api and worker processes; running them out of process is not built. Only `fetch` is guarded; a plugin can still use Node built-ins directly.
 - The guard blocks a self-hosted GitLab on a private or loopback address; there is no allow-list. `packages/core/src/providers/registry.ts`
 - A GitLab group access token (bot username `group_<id>_bot`) is refused for run pods, because it reaches every repo in the group. A personal or project token still reaches everything its user or project can see; a per-run, repo-scoped GitLab token is not built. `plugins/gitlab/src/code.ts`
