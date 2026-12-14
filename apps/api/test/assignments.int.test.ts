@@ -761,16 +761,13 @@ describe('N5: the revoke audit entry', () => {
 });
 
 describe('the service revoke with other actors', () => {
-  it('refuses a platform admin removing the last owner, and marks the audit entry of a permitted removal as a platform action', async () => {
+  it('lets a platform admin remove the last owner, and marks the audit entry of the removal as a platform action', async () => {
     const f = await buildCast('as-platform-revoke');
     const service = t.app.get(AssignmentsService, { strict: false });
     const adminId = await userIdOf(t, 'admin');
     const actor = { kind: 'platform_admin' as const, userId: adminId };
     const id = await assignmentId(f, f.ids.o, 'owner', null);
-    await expect(service.revoke(actor, f.orgId, id)).rejects.toMatchObject({ status: 409 });
     expect(await assignmentRows(f.orgId, id)).toBe(1);
-
-    await inviteAndLogin(t, f.orgId, 'as-platform-revoke-o2', 'owner', { type: 'org' });
     await service.revoke(actor, f.orgId, id);
     expect(await assignmentRows(f.orgId, id)).toBe(0);
     const audit = await asOrg(
@@ -862,7 +859,7 @@ describe('platform assignment routes', () => {
     expect(expectContract('platform.createAssignment', res)).toMatchObject({ role: { key: 'owner' } });
   });
 
-  it('BR-46: the platform admin is refused the last owner assignment like the tenant route, and may remove one of two', async () => {
+  it('BR-46: the tenant route refuses the last owner assignment, and the platform admin may remove it', async () => {
     const f = await buildCast('as-pl-br46');
     const id = await ownerAssignmentId(f);
     const own = await t.app.inject({
@@ -871,11 +868,8 @@ describe('platform assignment routes', () => {
       headers: { cookie: f.o },
     });
     expect(own.statusCode).toBe(409);
-    const refused = await platformRemove(f.orgId, id);
-    expect(refused.statusCode).toBe(409);
     expect(await assignmentRows(f.orgId, id)).toBe(1);
 
-    await inviteAndLogin(t, f.orgId, 'as-pl-br46-o2', 'owner', { type: 'org' });
     const res = await platformRemove(f.orgId, id);
     expect(res.statusCode).toBe(204);
     expectContract('platform.removeAssignment', res);

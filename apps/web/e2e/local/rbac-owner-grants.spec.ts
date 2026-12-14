@@ -281,14 +281,14 @@ test.describe('BR-46: the last owner', () => {
     await expectOwnerAccess(o, 'after the refused revoke');
   });
 
-  test("TC-46.2: the platform admin deleting O's last owner assignment gets 409 and the org keeps its owner assignment", async () => {
+  test("TC-46.2: the platform admin deleting O's last owner assignment gets 204 and the org has no owner assignment", async () => {
     const { pa, o, orgId, roleIds } = cast;
     const mine = await ownerAssignmentOf(cast, o);
     try {
-      // The last-owner rule applies to every actor, the platform admin included (ADR-0103; commit 882f972).
+      // The platform admin may remove an org's last owner assignment (ADR-0103).
       await expectStatus(
         await pa.delete(`/api/platform/orgs/${orgId}/assignments/${mine.id}`),
-        409,
+        204,
         'platform revokes the last owner',
       );
 
@@ -297,12 +297,8 @@ test.describe('BR-46: the last owner', () => {
       ).items;
       expect(
         left.filter((x) => x.role.key === 'owner'),
-        'the org keeps an owner assignment',
-      ).not.toEqual([]);
-      expect(
-        left.map((x) => x.id),
-        "O's owner assignment is still there",
-      ).toContain(mine.id);
+        'the org has no owner assignment left',
+      ).toEqual([]);
     } finally {
       // The cast is disposed as O (cancelling the runs): give O the owner role back, whatever the case's result was.
       await pa

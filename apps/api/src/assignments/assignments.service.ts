@@ -238,8 +238,9 @@ export class AssignmentsService {
   /**
    * Member actor: no `assignment:delete` anywhere → 403 before anything is looked up. Then a missing assignment, or
    * another org's (RLS hides it), is 404; `checkTenantAssign` on the assignment's own role and scope (else 403); and
-   * removing the org's last owner assignment is 409 for every actor, a platform actor included. A member revoking
-   * their own assignment is 403 (checked after the last-owner rule). A platform actor skips the rights. The owner rows are locked while they are counted, so two owners revoking each
+   * removing the org's last owner assignment is 409. A member revoking their own
+   * assignment is 403 (checked after the last-owner rule). A platform actor skips the rights and the last-owner rule
+   * (orgs start ownerless after deploy). The owner rows are locked while they are counted, so two owners revoking each
    * other at once cannot both pass. Delete and the `assignment.revoked` audit entry share the transaction.
    */
   async revoke(actor: Actor, orgId: string, assignmentId: string): Promise<void> {
@@ -258,7 +259,9 @@ export class AssignmentsService {
       if (actor.kind === 'member' && !checkTenantAssign(actor.access, 'assignment:delete', role, dto.scope).ok) {
         throw forbidden();
       }
-      if (role.key === 'owner' && dto.scope.type === 'org') await this.requireAnotherOwner(tx, orgId, row.id);
+      if (actor.kind === 'member' && role.key === 'owner' && dto.scope.type === 'org') {
+        await this.requireAnotherOwner(tx, orgId, row.id);
+      }
       if (actor.kind === 'member' && row.userId === actor.access.userId) throw forbidden();
       const removed = await tx
         .delete(roleAssignments)

@@ -1,7 +1,7 @@
 # 0103. Identity, sign-in and orgs
 
 - Status: Accepted
-- Last verified: 2026-12-12 against fafedb82
+- Last verified: 2026-12-14 against e98e1131
 - Replaces: ADR-0008, ADR-0035, ADR-0037 (platform admins), ADR-0038 (suspended orgs), ADR-0047 (sign-in side), ADR-0031 (sign-up and invitations), ADR-0051 (sign-in side), ADR-0006 (orgs)
 
 ## Scope
@@ -64,7 +64,7 @@ Who a person is and which org a request acts on: better-auth, the sign-in method
 
 - A member who demotes or removes the org's last org-scope `owner` gets 409 "The organization needs at least one owner". Owner rows are locked in id order first, so two concurrent changes cannot both pass. `apps/api/src/members/owner-lock.ts`, `apps/api/src/members/members.service.ts`, `apps/api/src/assignments/assignments.service.ts`
 - `members.updateRole`, `members.remove` and `projectMembers.remove` answer 403 for the caller's own user id. `apps/api/src/members/members.service.ts`, `apps/api/src/assignments/project-members.service.ts`
-- `assignments.revoke` applies the last-owner rule to every actor, a platform admin included (409), and answers 403 when a member revokes their own assignment. `apps/api/src/assignments/assignments.service.ts`
+- `assignments.revoke` applies the last-owner rule to a member only: a platform admin may remove the org's last owner assignment on the platform routes (the org then has no owner), and a member who revokes their own assignment gets 403. `apps/api/src/assignments/assignments.service.ts`
 
 ## Why
 
