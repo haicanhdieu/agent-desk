@@ -68,13 +68,25 @@ export type ManagedWebhookCreate =
 /** `fails` and `not-found` answer once; the next remove succeeds. */
 export type ManagedWebhookRemove = 'ok' | 'fails' | 'not-found';
 /** A refusal answers once; the next connect is accepted. */
-export type ManagedConnect = 'accepts' | 'refuses-key' | 'refuses-token' | 'refuses-no-field' | 'unavailable';
+export type ManagedConnect =
+  | 'accepts'
+  | 'refuses-key'
+  | 'refuses-token'
+  | 'refuses-no-field'
+  | 'unavailable'
+  /** Every connect is answered, and only the one scoped token (`SCOPED_TOKEN`) is accepted: a gateway-only state. */
+  | 'accepts-scoped-token-only';
+
+/** The one token the `accepts-scoped-token-only` scenario accepts. */
+const SCOPED_TOKEN = 'test-token-not-real';
 
 const ManagedWebhookScenario = z.object({
   status: z.enum(['none', 'active', 'old-board', 'active-and-old-board', 'gone', 'read-fails']).default('none'),
   create: z.enum(['ok', 'key-refused', 'secret-missing', 'unreachable', 'no-answer', 'already-there']).default('ok'),
   remove: z.enum(['ok', 'fails', 'not-found']).default('ok'),
-  connect: z.enum(['accepts', 'refuses-key', 'refuses-token', 'refuses-no-field', 'unavailable']).default('accepts'),
+  connect: z
+    .enum(['accepts', 'refuses-key', 'refuses-token', 'refuses-no-field', 'unavailable', 'accepts-scoped-token-only'])
+    .default('accepts'),
   /** How many status reads fail with `read-fails` (default 1). */
   failedReads: z.number().int().min(0).default(1),
 });
@@ -232,26 +244,39 @@ export function removeManagedWebhook(
 }
 
 /** A refused or unavailable connect answers once (the scenario then accepts), after the values passed the field checks. */
-function refuseConnect(provider: ProviderDto): void {
+function refuseConnect(provider: ProviderDto, values: Record<string, string>): void {
   if (!managedWebhookMock.enabled) return;
   const { connect } = managedWebhookMock.scenario;
   if (connect === 'accepts') return;
+  const declared = provider.connect.flatMap((m) => (m.kind === 'form' ? m.fields : []));
+  // The token field: the one keyed `token`, else the provider's first secret (Jira calls it `apiToken`).
+  const tokenKey =
+    (declared.find((f) => f.key === 'token') ?? declared.find((f) => f.type === 'secret'))?.key ?? 'token';
+  const refuse = (key: string): Problem =>
+    new Problem({
+      status: 400,
+      title: 'Validation failed',
+      type: 'validation',
+      errors: [
+        {
+          pointer: `/fields/${key}`,
+          detail:
+            declared.find((f) => f.key === key)?.messages?.invalid ?? `${provider.displayName} refused this ${key}.`,
+        },
+      ],
+    });
+  // A gateway-only scenario is not spent by an answer: every connect is checked.
+  if (connect === 'accepts-scoped-token-only') {
+    if (values[tokenKey] === SCOPED_TOKEN) return;
+    throw refuse(tokenKey);
+  }
   managedWebhookMock.scenario = { ...managedWebhookMock.scenario, connect: 'accepts' };
   if (connect === 'unavailable')
     throw managedProblem(503, PROVIDER_UNAVAILABLE_PROBLEM_TYPE, 'The provider did not answer.');
   if (connect === 'refuses-no-field') {
     throw managedProblem(409, PROVIDER_REAUTH_REQUIRED_PROBLEM_TYPE, `${provider.displayName} refused the details.`);
   }
-  const key = connect === 'refuses-key' ? 'key' : 'token';
-  const field = provider.connect.flatMap((m) => (m.kind === 'form' ? m.fields : [])).find((f) => f.key === key);
-  throw new Problem({
-    status: 400,
-    title: 'Validation failed',
-    type: 'validation',
-    errors: [
-      { pointer: `/fields/${key}`, detail: field?.messages?.invalid ?? `${provider.displayName} refused this ${key}.` },
-    ],
-  });
+  throw refuse(connect === 'refuses-key' ? 'key' : tokenKey);
 }
 
 /** Whether the connection can take Webhook now (as the API: its webhook was configured by hand). */
@@ -326,7 +351,17 @@ function fieldProblem(field: ConnectFieldDto, raw: string | undefined): string |
   const value = (raw ?? '').trim();
   if (field.type === 'url') {
     const ok = /^https?:\/\/[^\s/]+\S*$/.test(value);
-    return ok ? undefined : `Enter a full URL${field.example ? `, like ${field.example}` : ''}.`;
+    if (!ok) return `Enter a full URL${field.example ? `, like ${field.example}` : ''}.`;
+    // A URL field with its own `invalid` message and an example takes only the example's domain: no path, no port.
+    const domain =
+      field.example === undefined ? undefined : new URL(field.example).hostname.split('.').slice(1).join('.');
+    if (field.messages?.invalid !== undefined && domain) {
+      const url = new URL(value);
+      const cloud =
+        url.hostname.endsWith(`.${domain}`) && url.port === '' && (url.pathname === '/' || url.pathname === '');
+      return cloud ? undefined : field.messages.invalid;
+    }
+    return undefined;
   }
   if (field.key === 'email') return value.includes('@') ? undefined : 'Enter an email address.';
   return value === '' ? `Enter the ${field.label}.` : undefined;
@@ -342,7 +377,7 @@ function checkedForm(provider: ProviderDto, request: { method: string; fields: R
     return detail === undefined ? [] : [{ pointer: `/fields/${f.key}`, detail }];
   });
   if (errors.length > 0) throw new Problem({ status: 422, title: 'Validation failed', type: 'validation', errors });
-  refuseConnect(provider);
+  refuseConnect(provider, request.fields);
   return method;
 }
 
@@ -461,6 +496,8 @@ export const StoredProjectConnectionsScenario = z.enum([
   'managed-board-needs-reconnect',
   'gitlab-bot',
   'gitlab-webhook-saved',
+  'jira-webhook',
+  'jira-webhook-saved',
 ]) satisfies z.ZodType<ProjectConnectionsScenario>;
 
 /** The org's connections in each scenario; each replaces what the org had so the pickers list exactly these. */
@@ -686,9 +723,11 @@ export function boardListOf(connectionId: string): BoardDto[] {
   const list = projectBoardLists[connectionId] ?? boardFixtures[connectionId];
   if (list === null) throw new Problem({ status: 500, title: 'Internal server error', type: 'internal' });
   if (list !== undefined) return list;
-  // A connection made in the mock on a managed-webhook provider lists that provider's boards.
   const row = mockDb.state.connections.find((c) => c.id === connectionId);
-  return row !== undefined && managedProviderFixtures.some((p) => p.id === row.provider) ? setupBoards.managed : [];
+  if (row === undefined) return [];
+  // A connection made in the mock lists its provider's boards: the managed-webhook fixtures' and Jira's.
+  if (managedProviderFixtures.some((p) => p.id === row.provider)) return setupBoards.managed;
+  return row.provider === 'jira' ? setupBoards.jira : [];
 }
 
 /** Points one side of the project at a path of a connection (no checks: the callers made them). */
@@ -786,7 +825,9 @@ export type ProjectConnectionsScenario =
   | 'managed-board-no-board'
   | 'managed-board-needs-reconnect'
   | 'gitlab-bot'
-  | 'gitlab-webhook-saved';
+  | 'gitlab-webhook-saved'
+  | 'jira-webhook'
+  | 'jira-webhook-saved';
 
 const projectBoardNeedsReconnect = {
   ...connectionShowcase.jiraNeedsReconnect,
@@ -803,6 +844,16 @@ const {
   githubTokenWorking,
   gitlabBotWorking,
 } = projectConnectionItems;
+
+/** A working Jira connection on the board whose webhook is set up by hand: it has no secret yet, then a saved one. */
+const jiraWebhookNew = {
+  ...jiraBoardOnly,
+  webhook: { available: true, configured: false, configuredAt: null },
+} satisfies ProjectConnectionItemDto;
+const jiraWebhookSaved = {
+  ...jiraWebhookNew,
+  webhook: { available: true, configured: true, configuredAt: '2026-12-10T09:00:00.000Z' },
+} satisfies ProjectConnectionItemDto;
 
 /** The same GitLab bot connection once its signing token is saved. */
 const gitlabBotWebhookSaved = {
@@ -905,6 +956,8 @@ const projectScenarios: Record<
     code: [gitlabBotWebhookSaved, 'harbor-labs/invoicer-api'],
     board: [gitlabBotWebhookSaved, 'harbor-labs/invoicer-api'],
   },
+  'jira-webhook': { connections: [jiraWebhookNew], board: [jiraWebhookNew, 'ACME'] },
+  'jira-webhook-saved': { connections: [jiraWebhookSaved], board: [jiraWebhookSaved, 'ACME'] },
 };
 
 /**
@@ -940,6 +993,11 @@ export function applyProjectConnectionsScenario(
   if (name === 'gitlab-bot' || name === 'gitlab-webhook-saved') {
     // Both sides start on Polling; the webhook is set up by hand, so it is not ready until a signing token is saved.
     Object.assign(project, { triggerMode: 'polling', codeTriggerMode: 'polling' });
+    webhookMock.notConfigured = true;
+  }
+  if (name === 'jira-webhook' || name === 'jira-webhook-saved') {
+    // The board is on Polling until a secret is saved; with one saved it is on Webhook (set up by hand).
+    Object.assign(project, { triggerMode: name === 'jira-webhook-saved' ? 'webhook' : 'polling' });
     webhookMock.notConfigured = true;
   }
   if (name.startsWith('managed-board')) {

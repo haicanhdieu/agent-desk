@@ -241,10 +241,10 @@ Agent call: these two files are added to Task 8 for scenario support (Jira 401, 
 
 Covers TC-1.1, 1.2, 2.1, 3.1 to 3.4, 4.1 to 4.4, 5.1, 6.1, 6.2, 7.1, 8.1, 8.2, 10.1 to 10.3, 16.1, 16.2, 17.1, 18.1, 18.2 (BR-1 to BR-8, BR-10, BR-16 hiding, BR-17 note, BR-18). BR-9, 12 to 15 are Not e2e (spec: unit and API integration).
 
-- [ ] **Step 1: Read first** `apps/web/src/mocks/msw/connections.ts` and `e2e/mock/mock.ts` for how a scenario produces 401, 403, CAPTCHA, unreachable and the scoped-token gateway case (Q6); add the missing Jira scenarios there.
-- [ ] **Step 2: Write the spec**, grouped by flow: connect dialog (help, validation, refusals), Configure webhook dialog, row menu (member and viewer, reconnect, disconnect). Assert the exact copy from the Task 1 fixture; where the spec's open questions Q1 to Q5 apply, assert only what they say.
-- [ ] **Step 3: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/jira-connect.spec.ts -g "Jira"` (see tests-and-e2e.md section 3a for the mock config).
-- [ ] **Step 4: Commit** `test(web): jira connect and webhook mock e2e`.
+- [x] **Step 1: Read first** `apps/web/src/mocks/msw/connections.ts` and `e2e/mock/mock.ts` for how a scenario produces 401, 403, CAPTCHA, unreachable and the scoped-token gateway case (Q6); add the missing Jira scenarios there.
+- [x] **Step 2: Write the spec**, grouped by flow: connect dialog (help, validation, refusals), Configure webhook dialog, row menu (member and viewer, reconnect, disconnect). Assert the exact copy from the Task 1 fixture; where the spec's open questions Q1 to Q5 apply, assert only what they say.
+- [x] **Step 3: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/jira-connect.spec.ts -g "Jira"` (see tests-and-e2e.md section 3a for the mock config).
+- [x] **Step 4: Commit** `test(web): jira connect and webhook mock e2e`.
 
 ### Task 9: Local role-based connect, webhook, polling e2e
 
