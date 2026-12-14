@@ -400,11 +400,11 @@ graph LR
 
 - Produces: `keycloakLogin: LoginPackage`; manifest id `keycloak`, fields `baseUrl` (url, https), `realm` (text, pattern `^[A-Za-z0-9._-]+$`), `clientId`, `clientSecret`; `describe` returns discovery `<baseUrl>/realms/<realm>/.well-known/openid-configuration` (trailing slashes trimmed, realm URL-encoded), scopes `['openid','email','profile']`, `pkce: true`; `profile` calls the realm userinfo URL through `fetch`.
 
-- [ ] **Step 1:** Write failing `login.test.ts`: `it('builds the realm discovery url')`, `it('rejects http baseUrl and a realm with a slash')`, `it('maps userinfo to a profile')`, `it('unverified email stays unverified')`, contract checks.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-keycloak exec vitest run test/login.test.ts -t "realm"`. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Rerun. Expected: PASS; typecheck.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(plugin-keycloak): add the keycloak login plugin`.
+- [x] **Step 1:** Write failing `login.test.ts`: `it('builds the realm discovery url')`, `it('rejects http baseUrl and a realm with a slash')`, `it('maps userinfo to a profile')`, `it('unverified email stays unverified')`, contract checks.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-keycloak exec vitest run test/login.test.ts -t "realm"`. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Rerun. Expected: PASS; typecheck.
+- [x] **Step 5:** `devbox run fix`, commit `feat(plugin-keycloak): add the keycloak login plugin`.
 
 ---
 
