@@ -25,7 +25,7 @@ function b64urlJson(part: string): Record<string, unknown> {
 async function exchangeFor(
   app: TestApp,
   email: string,
-  opts: { unverified?: boolean; nonce?: string } = {},
+  opts: { unverified?: boolean; noEmail?: boolean; nonce?: string } = {},
 ): Promise<{ id_token: string; access_token: string }> {
   const verifier = 'v'.repeat(64);
   const params = new URLSearchParams({
@@ -41,11 +41,13 @@ async function exchangeFor(
   expect(form.statusCode).toBe(200);
   expect(form.body).toContain('name="email"');
   expect(form.body).toContain('name="unverified"');
+  expect(form.body).toContain('name="no_email"');
 
   const submit = new URLSearchParams(params);
   submit.set('email', email);
   submit.set('continue', '1');
   if (opts.unverified) submit.set('unverified', 'on');
+  if (opts.noEmail) submit.set('no_email', 'on');
   const redirected = await app.app.inject({ method: 'GET', url: `/dev/oidc/authorize?${submit.toString()}` });
   expect(redirected.statusCode).toBe(302);
   const to = new URL(String(redirected.headers.location));
@@ -150,6 +152,21 @@ describe('dev fake OIDC issuer', () => {
   it('unverified flag sets email_verified false', async () => {
     const claims = b64urlJson((await signInAs(t, 'eli@example.com', { unverified: true })).split('.')[1] ?? '');
     expect(claims.email_verified).toBe(false);
+  });
+
+  it('no-email flag leaves the email out of the id_token and of userinfo', async () => {
+    const { id_token, access_token } = await exchangeFor(t, 'ivy@example.com', { noEmail: true });
+    const claims = b64urlJson(id_token.split('.')[1] ?? '');
+    expect(claims).not.toHaveProperty('email');
+    expect(claims).not.toHaveProperty('email_verified');
+    expect(claims.sub).toBeTruthy();
+    const res = await t.app.inject({
+      method: 'GET',
+      url: '/dev/oidc/userinfo',
+      headers: { authorization: `Bearer ${access_token}` },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ sub: claims.sub, name: 'ivy' });
   });
 
   it('gives one person one stable subject', async () => {

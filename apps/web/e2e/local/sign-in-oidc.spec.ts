@@ -8,8 +8,8 @@ import { API, asPlatformAdmin, createOrg, inviteAndSignIn, inviteViaApi, ok } fr
  * Local end-to-end for signing in through an OIDC identity provider (ADR-0103: BR-25, BR-26, BR-39,
  * BR-40, and BR-17's failure messages). The stack seeds the built-in fake issuer as a login method, "Dev SSO" (and
  * "Second Dev IdP"), when dev login is on. Its page asks for an email and has an "Email not verified" box that makes
- * the id token carry email_verified=false. BR-40's zero and several methods are in the mock spec. TC-17.3 (an
- * answer with no email) is not run: the fake issuer's form cannot leave the email out.
+ * the id token carry email_verified=false, and a "No email in the answer" box that leaves the email out of the id
+ * token and of userinfo (TC-17.3). BR-40's zero and several methods are in the mock spec.
  */
 
 test.describe.configure({ timeout: 180_000 });
@@ -64,12 +64,17 @@ async function usersWithEmail(email: string): Promise<number> {
 }
 
 /** The "Sign in with Dev SSO" round trip: press it, then answer the issuer's form with `email`. */
-async function signInWithDevSso(page: Page, email: string, opts: { unverified?: boolean } = {}): Promise<void> {
+async function signInWithDevSso(
+  page: Page,
+  email: string,
+  opts: { unverified?: boolean; noEmail?: boolean } = {},
+): Promise<void> {
   await page.goto('/sign-in');
   await page.getByRole('button', { name: `Sign in with ${DEV_SSO}`, exact: true }).click();
   await page.waitForURL(/\/dev\/oidc\/authorize/);
   await page.getByLabel('Email', { exact: true }).fill(email);
   if (opts.unverified) await page.getByLabel('Email not verified').check();
+  if (opts.noEmail) await page.getByLabel('No email in the answer').check();
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
@@ -152,6 +157,21 @@ test.describe('BR-39: Unverified OIDC email refused', () => {
     const page = await newPage(browser);
 
     await signInWithDevSso(page, email, { unverified: true });
+
+    await expect(page.getByText('Sign-in failed', { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Request ID: \S+/)).toBeVisible();
+    expect(await accessStatus(page), 'not signed in').toBe(401);
+    expect(await usersWithEmail(email), 'no account exists').toBe(0);
+  });
+
+  test('TC-17.3: an answer with no email shows a "Sign-in failed" banner with a request id, no session and no account', async ({
+    browser,
+  }) => {
+    const email = freshEmail();
+    await inviteViaApi(pa, orgId, email, 'member', { type: 'org' });
+    const page = await newPage(browser);
+
+    await signInWithDevSso(page, email, { noEmail: true });
 
     await expect(page.getByText('Sign-in failed', { exact: true })).toBeVisible();
     await expect(page.getByText(/^Request ID: \S+/)).toBeVisible();
