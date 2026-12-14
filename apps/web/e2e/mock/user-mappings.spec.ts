@@ -402,7 +402,9 @@ test.describe('BR-26: Provider users open from the connection and apply to it on
     page,
   }) => {
     await page.goto(CONNECTIONS);
-    const row = page.getByRole('region', { name: 'Connected' }).getByRole('listitem', { name: 'GitHub connection' });
+    const row = page
+      .getByRole('region', { name: 'Connections list' })
+      .getByRole('listitem', { name: 'GitHub connection' });
     await row.filter({ hasText: 'harbor-labs' }).getByRole('button', { name: 'Actions for GitHub connection' }).click();
     await page.getByRole('button', { name: 'Provider users' }).click();
 
@@ -429,7 +431,7 @@ test.describe('BR-26: Provider users open from the connection and apply to it on
     await page.getByRole('link', { name: 'Connections', exact: true }).first().click();
     await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
     const second = page
-      .getByRole('region', { name: 'Connected' })
+      .getByRole('region', { name: 'Connections list' })
       .getByRole('listitem', { name: 'GitHub connection' })
       .filter({ hasText: 'harbor-labs' });
     await second.getByRole('button', { name: 'Actions for GitHub connection' }).click();

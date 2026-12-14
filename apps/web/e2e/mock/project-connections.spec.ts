@@ -714,6 +714,25 @@ test.describe('List and pane BR-20: other row actions unchanged', () => {
   });
 
   test('TC-20.3: Provider users opens its page', async ({ page }) => {
+    await answerJson(page, [
+      {
+        path: '/api/me/access$',
+        body: {
+          userId: 'user-alice',
+          platformAdmin: false,
+          assignments: [
+            {
+              roleKey: 'mapping-reader',
+              scope: { type: 'project', projectId: INVOICER_API },
+              permissions: [
+                { permission: 'connection:read', condition: 'any' },
+                { permission: 'connection-user-mapping:read', condition: 'any' },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
     await setProjectConnectionsScenario(page, 'repository-only');
     await openConnections(page);
     await rowOf(page).getByRole('button', { name: 'Actions for GitHub connection' }).click();

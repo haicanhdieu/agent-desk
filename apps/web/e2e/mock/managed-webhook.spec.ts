@@ -719,6 +719,8 @@ test.describe('Add pane BR-14: Reconnect', () => {
     const hook = await openWebhook(page);
     await expect(hook.getByText('Not created', { exact: true })).toBeVisible();
     await expect(hook.getByText('Active on Trello', { exact: true })).toHaveCount(0);
+    // The webhook secret is kept: the dialog shows no "signing secret is not set" note.
+    await expect(hook.getByText(/signing secret is not set/)).toHaveCount(0);
     await hook.getByRole('button', { name: 'Cancel' }).click();
     await goToRepoBoard(page);
     await expect(boardMode(page, 'Polling')).toBeChecked();
