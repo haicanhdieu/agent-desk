@@ -169,6 +169,42 @@ describe('AuthFacade', () => {
     expect(users.rows).toHaveLength(1);
     await clearMethods();
   });
+
+  it('keeps serving the last good state when a rebuild fails, and rebuilds once it recovers', async () => {
+    await clearMethods();
+    let failing = false;
+    const errors: unknown[] = [];
+    const facade = await AuthFacade.create({
+      config: t.config,
+      db: t.db,
+      secrets: {
+        get: (name) => (failing ? Promise.reject(new Error('store down')) : t.secrets.get(name)),
+        put: (name, value) => t.secrets.put(name, value),
+        delete: (name) => t.secrets.delete(name),
+      },
+      registry: new LoginRegistry(BUILTIN_LOGIN_PACKAGES),
+      fetch: (input, init) => globalThis.fetch(input, init),
+      clock: () => Date.now(),
+      onRefreshError: (error) => errors.push(error),
+    });
+    await seedLoginMethod(t.db, t.secrets, {
+      pluginId: 'github',
+      slug: 'github',
+      name: 'GitHub',
+      config: { clientId: 'cid' },
+      clientSecret: 'csecret',
+    });
+    const before = facade.current();
+    failing = true;
+    facade.invalidate();
+    await expect(facade.refreshIfChanged()).resolves.toBeUndefined();
+    expect(errors).toHaveLength(1);
+    expect(facade.current()).toBe(before);
+    failing = false;
+    await facade.refreshIfChanged();
+    expect(facade.methods().map((m) => m.slug)).toEqual(['github']);
+    await clearMethods();
+  });
 });
 
 describe('loginPluginFetch', () => {
