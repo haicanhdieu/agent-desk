@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { AGENT_ACCOUNT_LABEL_MAX, AGENT_NAME_MAX } from '../agent-kinds';
-import { AgentKind, CredentialType } from '../enums';
+import { AGENT_ACCOUNT_LABEL_MAX, AGENT_NAME_MAX } from '../skill-store';
+import { CredentialType, ProviderId } from '../enums';
 import { isBlockedIp } from '../net';
 import { Id, Timestamp } from './common';
 
@@ -15,7 +15,7 @@ export const AgentDto = z.object({
   id: Id,
   projectId: Id,
   name: z.string(),
-  provider: AgentKind,
+  provider: ProviderId,
   /** The default model. */
   model: z.string(),
   /** Custom API address, or null for the provider's own. */
@@ -70,7 +70,7 @@ export const AgentModelId = z
   // The pattern carries the 1..200 length, so a bad value yields one message.
   .regex(/^[A-Za-z0-9][A-Za-z0-9._:/@[\]+-]{0,199}$/, { message: AGENT_MODEL_ID_MESSAGE });
 
-/** A reasoning-effort level name. Shape only; which levels a kind accepts is `isEffortSupported`. */
+/** A reasoning-effort level name. Shape only; which levels an agent accepts is its manifest's `effortLevels`. */
 export const AgentEffort = z
   .string()
   .trim()
@@ -182,7 +182,7 @@ const AgentAccountLabel = z.string().trim().min(1).max(AGENT_ACCOUNT_LABEL_MAX);
 
 /** Strict: provider-specific options, the address and the credential type are not accepted here. */
 export const CreateAgentRequest = z.strictObject({
-  provider: AgentKind,
+  provider: ProviderId,
   name: AgentName,
   accountLabel: AgentAccountLabel.optional(),
   /** Absent: the adapter's first built-in model (empty for a `modelOptional` kind). */

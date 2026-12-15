@@ -10,8 +10,8 @@ import {
   ProjectDto,
   RuleDto,
   pageOf,
-  type AgentKind,
   type AgentTestStatus,
+  type ProviderId,
 } from '@agentdesk/contracts';
 import {
   API,
@@ -98,7 +98,7 @@ async function agentOf(
   page: Page,
   handle: string,
   projectId: string,
-  provider: AgentKind,
+  provider: ProviderId,
   opts: { name?: string; accountLabel?: string; credential?: boolean } = {},
 ): Promise<AgentDto> {
   const agent = await createAgent(page.request, handle, projectId, {

@@ -3,8 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { agents, connections, createDb, projects, rules, withOrg, type Db, type Tx } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import { eq } from 'drizzle-orm';
-import { AGENT_KIND_CAPABILITIES, AgentKind } from '@agentdesk/contracts';
-import { orgChecklist } from '../../src';
+import { BUILTIN_AGENT_PACKAGES, orgChecklist } from '../../src';
 
 let pgServer: TestPg;
 let db: Db;
@@ -281,14 +280,14 @@ describe('orgChecklist: add_agent follows the default agent (BR-68)', () => {
     ).toBe(true);
   });
 
-  it.each(AgentKind.options)(
-    'a credential-less default %s agent is done only when its credential is optional',
-    async (kind) => {
+  it.each(BUILTIN_AGENT_PACKAGES.map((p) => p.manifest))(
+    'a credential-less default $id agent is done only when its manifest says the credential is optional',
+    async (manifest) => {
       expect(
         await addAgentDone(async (tx, o, p) => {
-          await addAgent(tx, o, p, null, { provider: kind });
+          await addAgent(tx, o, p, null, { provider: manifest.id });
         }),
-      ).toBe(AGENT_KIND_CAPABILITIES[kind].credentialOptional);
+      ).toBe(manifest.capabilities.credentialOptional);
     },
   );
 

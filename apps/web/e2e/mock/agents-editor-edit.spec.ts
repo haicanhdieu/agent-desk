@@ -1,5 +1,4 @@
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test';
-import { AGENT_KIND_CAPABILITIES } from '@agentdesk/contracts';
 import { agentListId } from '../../src/mocks/dto/ids';
 import {
   answerRequest,
@@ -30,6 +29,17 @@ const OWN_ENDPOINT = 'OpenCode - Own endpoint';
 const FILE = 'OpenCode - Credentials file';
 const NO_SIGN_IN = 'OpenCode - No sign-in';
 const NEW = 'Claude - New';
+/** What the built-in agent manifests list: the provider label and the standard model names. */
+const PROVIDER_LABEL = { claude: 'Claude Code', codex: 'OpenAI Codex', opencode: 'OpenCode' } as const;
+const STANDARD_MODELS = {
+  claude: ['opus', 'sonnet', 'haiku'],
+  opencode: [
+    'opencode/big-pickle',
+    'opencode/deepseek-v4.1-flash-free',
+    'opencode/qwen4-max-free',
+    'opencode/nemotron-3.5-super-vl-free',
+  ],
+} as const;
 
 const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Agents' });
 const list = (page: Page) => page.getByRole('region', { name: 'Agents list' });
@@ -399,9 +409,9 @@ test.describe('BR-16: the provider is read-only on Edit', () => {
     for (const [name, kind] of cases) {
       const pane = await openEdit(page, name);
       await expect(pane.getByText('Fixed after creation', { exact: true })).toBeVisible();
-      await expect(pane.getByText(AGENT_KIND_CAPABILITIES[kind].label, { exact: true })).toBeVisible();
-      for (const cap of Object.values(AGENT_KIND_CAPABILITIES)) {
-        await expect(pane.getByRole('radio', { name: cap.label, exact: true })).toHaveCount(0);
+      await expect(pane.getByText(PROVIDER_LABEL[kind], { exact: true })).toBeVisible();
+      for (const label of Object.values(PROVIDER_LABEL)) {
+        await expect(pane.getByRole('radio', { name: label, exact: true })).toHaveCount(0);
       }
       await expect(pane.getByRole('group', { name: 'Provider' })).toHaveCount(0);
       await closePane(pane);
@@ -454,10 +464,7 @@ test.describe('BR-18: the model list is the agent’s own', () => {
     await expect(
       pane.getByText(/^Showing the standard names\. Save a credential to load the provider['’]s list\.$/),
     ).toBeVisible();
-    await expect(options(modelSelect(pane))).toHaveText([
-      ...AGENT_KIND_CAPABILITIES.claude.builtinModels.map((m) => m.id),
-      OTHER,
-    ]);
+    await expect(options(modelSelect(pane))).toHaveText([...STANDARD_MODELS.claude, OTHER]);
   });
 });
 
@@ -475,10 +482,7 @@ test.describe('BR-19: the model list cannot load', () => {
     await saveAndTest(pane).click();
     await expect(credentialInfo(pane)).toBeVisible();
     await expect(pane.getByText('The model list at llm.example.com could not be loaded.')).toBeVisible();
-    await expect(options(modelSelect(pane))).toHaveText([
-      ...AGENT_KIND_CAPABILITIES.claude.builtinModels.map((m) => m.id),
-      OTHER,
-    ]);
+    await expect(options(modelSelect(pane))).toHaveText([...STANDARD_MODELS.claude, OTHER]);
     await typeModel(pane, 'my-model-1');
     await saveAgent(pane).click();
     await expect(toast(page, 'Agent saved')).toBeVisible();
@@ -492,10 +496,7 @@ test.describe('BR-19: the model list cannot load', () => {
     await setAgentModels(page, { [agentListId(4)]: { kind: 'fallback', reason: 'unreachable' } });
     await open(page);
     const pane = await openEdit(page, OWN_ENDPOINT);
-    await expect(options(modelSelect(pane))).toHaveText([
-      ...AGENT_KIND_CAPABILITIES.opencode.builtinModels.map((m) => m.id),
-      OTHER,
-    ]);
+    await expect(options(modelSelect(pane))).toHaveText([...STANDARD_MODELS.opencode, OTHER]);
     await typeModel(pane, 'gpt-4.1');
     await saveAgent(pane).click();
     await expect(toast(page, 'Agent saved')).toBeVisible();

@@ -1,5 +1,4 @@
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test';
-import { AGENT_KIND_CAPABILITIES, AGENT_KINDS_COMING_SOON, type AgentKind } from '@agentdesk/contracts';
 import { INVOICER_API, ORG, OTHER, options, seedAgents } from './mock';
 
 /*
@@ -75,12 +74,37 @@ async function expectLogoOrMonogram(container: Locator, name: string): Promise<v
   }
 }
 
-const SOON = AGENT_KINDS_COMING_SOON.map((k) => k.label);
-const RUNNABLE = Object.entries(AGENT_KIND_CAPABILITIES).map(([kind, cap]) => ({
-  kind: kind as AgentKind,
-  label: cap.label,
-  models: cap.builtinModels.map((m) => m.id),
-}));
+const SOON = [
+  'Gemini CLI',
+  'GitHub Copilot CLI',
+  'Cursor',
+  'Amp',
+  'Aider',
+  'Cline',
+  'Goose',
+  'Qwen Code',
+  'Kiro',
+  'Google Antigravity',
+];
+/** The built-in agent plugins and the standard model names their manifests list. */
+const RUNNABLE = [
+  { kind: 'claude', label: 'Claude Code', models: ['opus', 'sonnet', 'haiku'] },
+  {
+    kind: 'codex',
+    label: 'OpenAI Codex',
+    models: ['gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.5'],
+  },
+  {
+    kind: 'opencode',
+    label: 'OpenCode',
+    models: [
+      'opencode/big-pickle',
+      'opencode/deepseek-v4.1-flash-free',
+      'opencode/qwen4-max-free',
+      'opencode/nemotron-3.5-super-vl-free',
+    ],
+  },
+] as const;
 
 test.describe('BR-4: providers in the Add agent pane', () => {
   test('TC-4.1: the pane shows the hint and three radio cards named by the provider only, each with a logo', async ({
@@ -319,7 +343,7 @@ test.describe('BR-6: saving a new agent', () => {
     const pane = await startAdd(page, 'OpenAI Codex');
     await field(pane, 'Name').fill('Codex - Picked');
     await field(pane, 'auth.json contents').fill('{"tokens":{"access_token":"e2e-not-a-real-token"}}');
-    const picked = AGENT_KIND_CAPABILITIES.codex.builtinModels[1]?.id ?? 'missing';
+    const picked = RUNNABLE[1].models[1];
     await field(pane, 'Default model').selectOption(picked);
     await save(pane).click();
     await expect(toast(page, 'Agent saved')).toBeVisible();

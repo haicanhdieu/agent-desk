@@ -893,10 +893,10 @@ graph LR
 
 - Produces: `AgentDto.provider` and run `agentKind` become a `ProviderId` string; `AgentKind`, `AGENT_KIND_CAPABILITIES`, `isEffortSupported` removed; non-capability constants such as `SKILL_STORE_FOLDER` move to `skill-store.ts` and keep their exported names.
 
-- [ ] **Step 1:** Update the contract tests first (agent `provider` accepts any valid `ProviderId`, rejects a bad one); run by name; expect FAIL.
-- [ ] **Step 2:** Make the contract change, fix the remaining consumers listed; `grep` must find no `AgentKind` or `AGENT_KIND_CAPABILITIES` left outside docs.
-- [ ] **Step 3:** Run `pnpm typecheck` and the named cases of every touched package; expect PASS.
-- [ ] **Step 4:** Commit `refactor(contracts): agent kind is a plugin id string`.
+- [x] **Step 1:** Update the contract tests first (agent `provider` accepts any valid `ProviderId`, rejects a bad one); run by name; expect FAIL.
+- [x] **Step 2:** Make the contract change, fix the remaining consumers listed; `grep` must find no `AgentKind` or `AGENT_KIND_CAPABILITIES` left outside docs.
+- [x] **Step 3:** Run `pnpm typecheck` and the named cases of every touched package; expect PASS.
+- [x] **Step 4:** Commit `refactor(contracts): agent kind is a plugin id string`.
 
 ### Task 27: ADRs and runbooks
 
