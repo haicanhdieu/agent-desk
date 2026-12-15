@@ -826,9 +826,9 @@ graph LR
 - Consumes: scenarios of Task 19; pages and pickers of Tasks 20 and 21.
 - Produces: mock specs covering TC-1.1, TC-1.2, TC-3.1, TC-3.4 (BR-1, BR-3), TC-9.1 to TC-9.3 (BR-9), TC-10.1, TC-10.3 (BR-10), TC-18.1, TC-18.2 (BR-18), TC-19.1 to TC-19.3 (BR-19), TC-25.1 to TC-25.6 (BR-25), TC-23.2 rerun by name (`sign-in-methods`) and `platform-login-methods` mock rerun (BR-23, BR-24).
 
-- [ ] **Step 1:** Write the three specs against the scenarios; run each by name (`pnpm --filter @agentdesk/web exec playwright test <spec> -g "<case>"`); expect PASS, or fix the page tasks' gaps by reporting them.
-- [ ] **Step 2:** Rerun `sign-in-methods` and `platform-login-methods` mock specs by name.
-- [ ] **Step 3:** Commit `test(web): mock e2e for plugin management`.
+- [x] **Step 1:** Write the three specs against the scenarios; run each by name (`pnpm --filter @agentdesk/web exec playwright test <spec> -g "<case>"`); expect PASS, or fix the page tasks' gaps by reporting them.
+- [x] **Step 2:** Rerun `sign-in-methods` and `platform-login-methods` mock specs by name.
+- [x] **Step 3:** Commit `test(web): mock e2e for plugin management`.
 
 ### Task 24: Local e2e for platform and org Plugins
 

@@ -3,7 +3,6 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { can } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { createFileRoute } from '@tanstack/react-router';
-import { requirePermission } from '@/features/access/guards';
 import { orgAccessQuery, toAccess } from '@/features/access/queries';
 import { orgsQuery } from '@/features/auth/session';
 import { useOrgPlugins, useSetOrgPlugin } from '@/features/orgSettings/plugins';
@@ -12,16 +11,16 @@ import { OrgPlugins, type OrgPluginsProps } from '@/screens/OrgPlugins';
 
 export const Route = createFileRoute('/o/$org/settings/plugins')({
   staticData: { chrome: { mode: 'standard', scope: 'org', item: 'plugins', crumb: 'Plugins' } },
-  // The page needs `plugin-setting:read` at org level (a project grant never gives it); switching needs `:update`.
-  beforeLoad: ({ context: { queryClient }, params }) =>
-    requirePermission(queryClient, params.org, 'plugin-setting:read'),
+  // No route guard: the page shows its own forbidden view without `plugin-setting:read` at org level (a project grant
+  // never gives it); switching needs `:update`.
   component: PluginsPage,
 });
 
 type Notice = NonNullable<OrgPluginsProps['notice']>;
 
-const noticeOf = (e: unknown): Notice => ({
-  title: e instanceof ApiError ? e.title : 'Something went wrong',
+// The banner names the failed write ("Could not enable OpenCode"); the request id sits under it.
+const noticeOf = (e: unknown, row: PluginSettingView, enabled: boolean): Notice => ({
+  title: `Could not ${enabled ? 'enable' : 'disable'} ${row.displayName}`,
   ...(e instanceof ApiError && e.requestId !== undefined && { requestId: e.requestId }),
 });
 
@@ -47,7 +46,7 @@ function PluginsContent({ org, orgId }: { org: string; orgId: string }) {
     try {
       await set.mutateAsync({ id: row.id, enabled });
     } catch (e) {
-      setNotice(noticeOf(e));
+      setNotice(noticeOf(e, row, enabled));
     }
     setDisabling(null);
   };
