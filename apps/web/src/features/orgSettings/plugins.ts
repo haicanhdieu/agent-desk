@@ -24,13 +24,13 @@ export const orgPluginKeys = {
 };
 
 export const orgPluginsQuery = (orgId: string) =>
-  queryOptions({
+  queryOptions<PluginSettingDto[], ApiError>({
     queryKey: orgPluginKeys.list(orgId),
     queryFn: (): Promise<PluginSettingDto[]> => api.orgPlugins.list({ params: { orgId } }),
   });
 
 export const availablePluginsQuery = (orgId: string) =>
-  queryOptions({
+  queryOptions<AvailablePluginsDto, ApiError>({
     queryKey: orgPluginKeys.available(orgId),
     queryFn: (): Promise<AvailablePluginsDto> => api.orgPlugins.available({ params: { orgId } }),
   });

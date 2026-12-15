@@ -13,7 +13,7 @@ import { refreshOrgPlugins } from '../orgSettings/plugins';
 import { platformKeys } from './keys';
 
 export const platformPluginsQuery = () =>
-  queryOptions({
+  queryOptions<PluginSettingDto[], ApiError>({
     queryKey: platformKeys.plugins(),
     queryFn: (): Promise<PluginSettingDto[]> => api.platformPlugins.list(),
   });

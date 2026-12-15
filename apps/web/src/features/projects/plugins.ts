@@ -5,7 +5,7 @@ import { api } from '../api';
 import { orgPluginKeys } from '../orgSettings/plugins';
 
 export const projectPluginsQuery = (projectId: string) =>
-  queryOptions({
+  queryOptions<AvailablePluginsDto, ApiError>({
     queryKey: orgPluginKeys.project(projectId),
     queryFn: (): Promise<AvailablePluginsDto> => api.projectPlugins.list({ params: { projectId } }),
   });
