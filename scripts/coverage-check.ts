@@ -19,6 +19,11 @@ export const PLUGIN_PACKAGES = [
   'plugin-jira-tracker',
   'plugin-trello-tracker',
   'plugin-fake-scm',
+  'plugin-claude-agent',
+  'plugin-codex-agent',
+  'plugin-opencode-agent',
+  'plugin-github-login',
+  'plugin-gitlab-login',
 ] as const;
 export const GATED_PACKAGES = ['api', 'worker', 'core', 'db', 'web', 'contracts', ...PLUGIN_PACKAGES] as const;
 

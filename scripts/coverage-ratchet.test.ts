@@ -17,6 +17,11 @@ const PKGS = [
   'plugin-jira-tracker',
   'plugin-trello-tracker',
   'plugin-fake-scm',
+  'plugin-claude-agent',
+  'plugin-codex-agent',
+  'plugin-opencode-agent',
+  'plugin-github-login',
+  'plugin-gitlab-login',
 ];
 const base = { lines: 80, branches: 70 };
 const baselineOf = (over: Record<string, Partial<typeof base>> = {}) =>

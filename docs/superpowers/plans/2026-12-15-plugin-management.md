@@ -388,9 +388,9 @@ graph LR
 
 - Produces: five packages `@agentdesk/plugin-{claude,codex,opencode}-agent` and `@agentdesk/plugin-{github,gitlab}-login`, shaped like `plugins/oidc-login` (workspace dependency on `@agentdesk/plugin-sdk`, zod; `test`, `typecheck`, `lint`, `test:unit`, `test:coverage` scripts), registered in lockfile, Dockerfile COPY lines, CI matrix and coverage files (new entries copy the floors of the closest existing plugin; never lowered). Each `src/index.ts` is a placeholder that exports the package symbol and throws `not implemented`: replaced by Task 7 (claude), Task 8 (codex), Task 9 (opencode), Task 10 (github login), Task 11 (gitlab login). This is the only task touching the shared lockfile, Dockerfiles, CI and coverage files for the new packages.
 
-- [ ] **Step 1:** Create the five package skeletons; add `@agentdesk/plugin-*` dependencies to `packages/core/package.json`; update Dockerfile, CI matrix, coverage script and JSON files; regenerate the lockfile.
-- [ ] **Step 2:** Run `pnpm install --frozen-lockfile`, `pnpm typecheck` and `scripts/ci-matrix.test.ts` and `scripts/coverage-check.test.ts` by name; expect PASS.
-- [ ] **Step 3:** Commit `chore(plugins): scaffold agent and login plugin packages`.
+- [x] **Step 1:** Create the five package skeletons; add `@agentdesk/plugin-*` dependencies to `packages/core/package.json`; update Dockerfile, CI matrix, coverage script and JSON files; regenerate the lockfile.
+- [x] **Step 2:** Run `pnpm install --frozen-lockfile`, `pnpm typecheck` and `scripts/ci-matrix.test.ts` and `scripts/coverage-check.test.ts` by name; expect PASS.
+- [x] **Step 3:** Commit `chore(plugins): scaffold agent and login plugin packages`.
 
 ### Task 7: claude-agent plugin
 

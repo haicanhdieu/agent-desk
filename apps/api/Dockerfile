@@ -30,13 +30,18 @@ COPY packages/contracts/package.json packages/contracts/
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
 COPY packages/plugin-sdk/package.json packages/plugin-sdk/
+COPY plugins/claude-agent/package.json plugins/claude-agent/
+COPY plugins/codex-agent/package.json plugins/codex-agent/
 COPY plugins/fake-scm/package.json plugins/fake-scm/
+COPY plugins/github-login/package.json plugins/github-login/
 COPY plugins/github-scm/package.json plugins/github-scm/
 COPY plugins/google-login/package.json plugins/google-login/
+COPY plugins/gitlab-login/package.json plugins/gitlab-login/
 COPY plugins/gitlab-scm/package.json plugins/gitlab-scm/
 COPY plugins/jira-tracker/package.json plugins/jira-tracker/
 COPY plugins/keycloak-login/package.json plugins/keycloak-login/
 COPY plugins/oidc-login/package.json plugins/oidc-login/
+COPY plugins/opencode-agent/package.json plugins/opencode-agent/
 COPY plugins/trello-tracker/package.json plugins/trello-tracker/
 # A time limit and retries, so an install that goes silent cannot hold the build until the CI job timeout.
 RUN for attempt in 1 2 3; do \

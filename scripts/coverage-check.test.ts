@@ -22,6 +22,11 @@ const PKGS = [
   'plugin-jira-tracker',
   'plugin-trello-tracker',
   'plugin-fake-scm',
+  'plugin-claude-agent',
+  'plugin-codex-agent',
+  'plugin-opencode-agent',
+  'plugin-github-login',
+  'plugin-gitlab-login',
 ];
 const pct = { lines: 90, branches: 80, functions: 90, statements: 90 };
 const summaryOf = (over: Record<string, Partial<typeof pct>> = {}) =>

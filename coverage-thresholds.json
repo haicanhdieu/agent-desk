@@ -14,7 +14,12 @@
     "plugin-oidc-login": { "lines": 80, "branches": 70 },
     "plugin-jira-tracker": { "lines": 80, "branches": 70 },
     "plugin-trello-tracker": { "lines": 80, "branches": 70 },
-    "plugin-fake-scm": { "lines": 80, "branches": 70 }
+    "plugin-fake-scm": { "lines": 80, "branches": 70 },
+    "plugin-claude-agent": { "lines": 80, "branches": 70 },
+    "plugin-codex-agent": { "lines": 80, "branches": 70 },
+    "plugin-opencode-agent": { "lines": 80, "branches": 70 },
+    "plugin-github-login": { "lines": 80, "branches": 70 },
+    "plugin-gitlab-login": { "lines": 80, "branches": 70 }
   },
   "patch": { "lines": 80 },
   "sensitive": [
