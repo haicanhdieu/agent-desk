@@ -525,3 +525,34 @@ test.describe('BR-22: guidance and the redirect URL', () => {
     });
   }
 });
+
+/** A brand logo is an inline svg with drawn paths; a monogram fallback is a letter in a span with no svg. */
+async function expectBrandSvg(container: Locator): Promise<void> {
+  const svg = container.locator('svg');
+  await expect(svg).toHaveCount(1);
+  await expect(svg).toBeVisible();
+  await expect(svg.locator('path').first()).toHaveAttribute('d', /\S/);
+}
+
+test.describe('BR-23: the real provider logos', () => {
+  test('TC-23.1: each method row on the Login methods page shows its provider brand svg', async ({ page }) => {
+    await open(page, 'several');
+    await loaded(page);
+
+    for (const name of ['GitHub', 'Company GitLab', 'Google Workspace', 'Acme SSO']) {
+      await expectBrandSvg(rowOf(page, name));
+    }
+  });
+
+  test('TC-23.2: the plugin selector shows a brand svg for github, gitlab, google, keycloak and oidc', async ({
+    page,
+  }) => {
+    await open(page, 'several');
+    await openAdd(page);
+
+    for (const label of ['GitHub', 'GitLab', 'Google', 'Keycloak', 'OpenID Connect']) {
+      const radio = dialog(page).getByRole('radio', { name: label });
+      await expectBrandSvg(radio.locator('xpath=ancestor::label[1]'));
+    }
+  });
+});

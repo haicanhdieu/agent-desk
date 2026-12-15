@@ -160,3 +160,16 @@ test.describe('BR-25: the redesigned look', () => {
     }
   });
 });
+
+test.describe('BR-26: the real provider logos', () => {
+  test('TC-26.1: each sign-in button shows its provider brand svg', async ({ page }) => {
+    await openSignIn(page, 'several');
+    // The `several` scenario enables github, oidc and gitlab; google is disabled and keycloak has no row.
+    for (const name of ['Sign in with GitHub', 'Sign in with Acme SSO', 'Sign in with Company GitLab']) {
+      const svg = page.getByRole('button', { name, exact: true }).locator('svg');
+      await expect(svg).toHaveCount(1);
+      await expect(svg).toBeVisible();
+      await expect(svg.locator('path').first()).toHaveAttribute('d', /\S/);
+    }
+  });
+});
