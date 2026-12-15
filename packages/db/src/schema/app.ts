@@ -485,7 +485,10 @@ export const runs = pgTable(
     check('runs_trigger_source_check', sql`${t.triggerSource} in ('webhook','polling','manual')`),
     check('runs_failure_stage_check', sql`${t.failureStage} in ('setup','agent')`),
     // Literals mirror FailureCode in @agentdesk/contracts.
-    check('runs_failure_code_check', sql`${t.failureCode} in ('no_credential', 'run_exceeds_allocation')`),
+    check(
+      'runs_failure_code_check',
+      sql`${t.failureCode} in ('no_credential', 'run_exceeds_allocation', 'plugin_disabled')`,
+    ),
     check('runs_effort_check', sql`${t.effort} is null or char_length(${t.effort}) between 1 and 32`),
     orgPolicy(),
   ],
@@ -784,4 +787,22 @@ export const terminalLeases = pgTable(
     expiresAt: ts('expires_at').notNull(),
   },
   (t) => [index('terminal_leases_org_target_idx').on(t.orgId, t.targetKey), orgPolicy()],
+);
+
+/** One org's on/off switch for a plugin (a missing row means enabled). Forced RLS by org. */
+export const orgPluginSettings = pgTable(
+  'org_plugin_settings',
+  {
+    orgId: uuid('org_id').notNull(),
+    pluginId: text('plugin_id').notNull(),
+    enabled: boolean('enabled').notNull(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+    updatedBy: text('updated_by'),
+  },
+  (t) => [
+    primaryKey({ name: 'org_plugin_settings_pkey', columns: [t.orgId, t.pluginId] }),
+    // Mirrors the ProviderId pattern in @agentdesk/contracts.
+    check('org_plugin_settings_plugin_id_check', sql`${t.pluginId} ~ '^[a-z][a-z0-9-]{1,31}$'`),
+    orgPolicy(),
+  ],
 );

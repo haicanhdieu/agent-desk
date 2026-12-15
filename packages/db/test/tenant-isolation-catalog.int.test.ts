@@ -61,4 +61,19 @@ describe('tenant isolation catalog', () => {
     );
     expect(r.rows.map((x) => x.table_name)).toEqual(['invitation', 'member']);
   });
+
+  it('org_plugin_settings is a tenant table with forced RLS and platform_plugin_settings has no org_id', async () => {
+    const r = await owner.query<{ relname: string; force: boolean; has_org: boolean }>(
+      `select c.relname, c.relforcerowsecurity as force,
+              exists (select 1 from information_schema.columns k
+                       where k.table_schema = 'public' and k.table_name = c.relname and k.column_name = 'org_id') as has_org
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relname in ('org_plugin_settings', 'platform_plugin_settings')
+        order by 1`,
+    );
+    expect(r.rows).toEqual([
+      { relname: 'org_plugin_settings', force: true, has_org: true },
+      { relname: 'platform_plugin_settings', force: false, has_org: false },
+    ]);
+  });
 });

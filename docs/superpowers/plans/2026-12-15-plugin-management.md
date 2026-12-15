@@ -318,10 +318,10 @@ graph LR
 
 - Produces: Drizzle tables `platformPluginSettings` (`plugin_id` pk, `enabled`, `updated_at`, `updated_by`; no RLS; DML grant to `agentdesk_app`) and `orgPluginSettings` (pk `(org_id, plugin_id)`, `enabled`, `updated_at`, `updated_by`; forced RLS via `orgPolicy()`); 0075 seeds `plugin-setting:read|update` (`any`) for `owner` and `admin` templates and every existing org's built-in roles (shape of 0053, run as `agentdesk_owner`, idempotent, `on conflict do nothing`); 0076 re-adds `runs_failure_code_check` with `plugin_disabled` (`NOT VALID` then `VALIDATE`, shape of 0054). Both tables check `plugin_id` against the ProviderId pattern.
 
-- [ ] **Step 1:** Write failing `plugin-settings.int.test.ts` as `agentdesk_app`: org A cannot read or write org B rows (RLS), platform table readable through the platform path, 0074 applies on a populated database, 0075 rerun is a no-op and grants owner and admin roles, a run with failure code `plugin_disabled` inserts. Extend the isolation catalog test with the new org table. Run by name; expect FAIL.
-- [ ] **Step 2:** Add schema, generate the three migrations and journal entries (hand-write 0075), never editing applied ones.
-- [ ] **Step 3:** Run the named cases; expect PASS.
-- [ ] **Step 4:** Commit `feat(db): plugin settings tables and migrations`.
+- [x] **Step 1:** Write failing `plugin-settings.int.test.ts` as `agentdesk_app`: org A cannot read or write org B rows (RLS), platform table readable through the platform path, 0074 applies on a populated database, 0075 rerun is a no-op and grants owner and admin roles, a run with failure code `plugin_disabled` inserts. Extend the isolation catalog test with the new org table. Run by name; expect FAIL.
+- [x] **Step 2:** Add schema, generate the three migrations and journal entries (hand-write 0075), never editing applied ones.
+- [x] **Step 3:** Run the named cases; expect PASS.
+- [x] **Step 4:** Commit `feat(db): plugin settings tables and migrations`.
 
 ### Task 5: Agent contract in plugin-sdk
 

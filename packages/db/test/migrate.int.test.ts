@@ -31,6 +31,7 @@ const APP_TABLES = [
   'webhook_targets',
   'provider_user_mappings',
   'terminal_leases',
+  'org_plugin_settings',
 ];
 
 let env: TestPg;
