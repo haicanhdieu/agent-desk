@@ -917,5 +917,5 @@ graph LR
 
 - Produces: 0114 (hierarchy platform then org then project, defaults, hard disable); 0105 gets the naming rule, agent plugins, availability, `PROVIDER_PLUGINS` ids and the breaking-change note, contract 2.6.0, the login split and known gaps; 0103 login package paths `plugins/{github,gitlab,google,keycloak,oidc}-login` with no OIDC special cases; 0104 the new org permissions; 0111 agents at `plugins/{claude,codex,opencode}-agent`, `AgentKind` gone, known gap for new kinds; runbook env table with `PLUGINS_DEFAULT_ENABLED` and a plugin runbook note. No spec or plan is cited from an ADR; each ADR's `Last verified` line is set against the branch.
 
-- [ ] **Step 1:** Verify each claim against the code on the branch, then rewrite the rules in place (no amendment logs).
-- [ ] **Step 2:** Commit `docs(adr): plugin availability and plugin naming`.
+- [x] **Step 1:** Verify each claim against the code on the branch, then rewrite the rules in place (no amendment logs).
+- [x] **Step 2:** Commit `docs(adr): plugin availability and plugin naming`.
