@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 const manifest: LoginManifest = {
   id: 'example',
-  contractVersion: '2.5.0',
+  contractVersion: '2.6.0',
   displayName: 'Example',
   logo: 'example',
   fields: [
@@ -44,8 +44,8 @@ describe('login manifest', () => {
     expect(LoginManifestSchema.safeParse(bad).success).toBe(false);
   });
 
-  it('CONTRACT_VERSION is 2.5.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.5.0');
+  it('CONTRACT_VERSION is 2.6.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.6.0');
   });
 });
 

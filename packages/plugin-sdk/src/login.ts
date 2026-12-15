@@ -74,7 +74,8 @@ export interface LoginRuntime {
 export interface LoginPackage {
   manifest: LoginManifest;
   config: z.ZodType<LoginConfig>;
-  create(deps: { fetch: PluginFetch }): LoginRuntime;
+  /** `allowInsecureHttp` is set by the host only in dev, so a plugin may accept an http issuer there. */
+  create(deps: { fetch: PluginFetch; allowInsecureHttp?: boolean }): LoginRuntime;
 }
 
 /** Parses the manifest and returns the package; throws on a bad manifest. */

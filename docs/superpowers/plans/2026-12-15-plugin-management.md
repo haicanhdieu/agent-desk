@@ -342,10 +342,10 @@ graph LR
 
 - Produces: `AgentManifest` (id `ProviderId`, contractVersion, displayName, logo, capabilities {label, credentialTypes, baseUrl rule, modelHelp, supportsMaxTurns, credentialOptional, modelOptional, builtinModels, effortLevels}, optional pricing provider, secretShapes), `AgentRuntime` (`credentialEnv`, `launchEnv`, `listModels`, `checkConnection`; the current `AgentAdapter` as plain data with an SDK-owned credential-type enum), `AgentPackage = { manifest, create(deps: PluginDeps): AgentRuntime }`, `defineAgentPackage(pkg): AgentPackage`, `agentPluginId(manifest): string` (`<id>-agent`), `runAgentContractSuite(pkg, fakes)` in `testkit/agent.ts`; `CONTRACT_VERSION = '2.6.0'`; optional `allowInsecureHttp?: boolean` in the login `create` deps.
 
-- [ ] **Step 1:** Write failing `agent.test.ts` (`defineAgentPackage` rejects a bad id and a major mismatch; `agentPluginId` returns `claude-agent` for id `claude`) and run it by name; expect FAIL.
-- [ ] **Step 2:** Implement `agent.ts`, the testkit suite (manifest, credential env, launch env, model list through injected `deps.fetch`, connection check), export from `index.ts`/`plugins.ts`, bump the version, add `allowInsecureHttp` to login deps.
-- [ ] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/plugin-sdk typecheck`; expect PASS.
-- [ ] **Step 4:** Commit `feat(plugin-sdk): agent plugin contract 2.6.0`.
+- [x] **Step 1:** Write failing `agent.test.ts` (`defineAgentPackage` rejects a bad id and a major mismatch; `agentPluginId` returns `claude-agent` for id `claude`) and run it by name; expect FAIL.
+- [x] **Step 2:** Implement `agent.ts`, the testkit suite (manifest, credential env, launch env, model list through injected `deps.fetch`, connection check), export from `index.ts`/`plugins.ts`, bump the version, add `allowInsecureHttp` to login deps.
+- [x] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/plugin-sdk typecheck`; expect PASS.
+- [x] **Step 4:** Commit `feat(plugin-sdk): agent plugin contract 2.6.0`.
 
 ### Task 6: Scaffold the five new workspace packages
 

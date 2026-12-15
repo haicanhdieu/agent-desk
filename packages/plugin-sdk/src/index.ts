@@ -6,3 +6,4 @@ export * from './errors';
 export * from './plugins';
 export * from './skills';
 export * from './login';
+export * from './agent';
