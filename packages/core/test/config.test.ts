@@ -132,8 +132,14 @@ describe('plugin and setup config', () => {
 });
 
 describe('PROVIDER_PLUGINS', () => {
-  it('PROVIDER_PLUGINS defaults to github-code,github-board', () => {
-    expect(parseConfig(base).PROVIDER_PLUGINS).toEqual(['github-code', 'github-board']);
+  it('PROVIDER_PLUGINS defaults to the github connector and the three agents', () => {
+    expect(parseConfig(base).PROVIDER_PLUGINS).toEqual([
+      'github-code',
+      'github-board',
+      'claude-agent',
+      'codex-agent',
+      'opencode-agent',
+    ]);
   });
 
   it('PROVIDER_PLUGINS reads a comma separated list and ignores blanks and spaces', () => {

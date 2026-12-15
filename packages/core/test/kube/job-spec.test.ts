@@ -1,6 +1,6 @@
 import type { V1Job } from '@kubernetes/client-node';
 import { describe, expect, it } from 'vitest';
-import { agentAdapterFor } from '../../src/adapters/agents/registry';
+import { BUILTIN_AGENT_PACKAGES } from '../../src/providers/builtin';
 import {
   buildRunJob,
   buildSetupTestJob,
@@ -744,7 +744,15 @@ describe('agent kinds in the run Job', () => {
     ['opencode', 'auth_json', null],
     ['opencode', null, null],
   ] as const)('%s with %s: AGENT and the credential env name come from the adapter', (kind, type, credEnv) => {
-    const adapter = agentAdapterFor(kind);
+    const pkg = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === kind);
+    if (!pkg) throw new Error(`no builtin agent package ${kind}`);
+    const adapter = pkg.create({
+      config: {},
+      fetch: globalThis.fetch,
+      now: () => new Date(),
+      publicOrigin: 'http://localhost',
+      log: { warn: () => undefined },
+    });
     const credentialEnvKeys =
       type !== null && adapter.credentialEnv(type) !== null ? [adapter.credentialEnv(type) ?? ''] : [];
     expect(credentialEnvKeys).toEqual(credEnv === null ? [] : [credEnv]);

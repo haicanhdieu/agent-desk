@@ -2,7 +2,11 @@ import type { lookup as dnsLookup } from 'node:dns';
 import { MockAgent } from 'undici';
 import { describe, expect, it, vi } from 'vitest';
 import type { Db } from '@agentdesk/db';
-import type { ProviderPackage, WebhookAdminPart } from '@agentdesk/plugin-sdk';
+import { agentPluginId, type ProviderPackage, type WebhookAdminPart } from '@agentdesk/plugin-sdk';
+import { claudeAgent } from '@agentdesk/plugin-claude-agent';
+import { FakePluginAvailability } from '../../src/plugins/availability';
+import { BUILTIN_AGENT_PACKAGES, pricingProviders } from '../../src/providers/builtin';
+import { ConnectionUnavailableError } from '../../src/providers/errors';
 import { createPluginHost } from '../../src/providers/host';
 import { MemorySecretStore } from '../../src/secrets/memory-secret-store';
 import { toProviderDto } from '../../src/providers/to-dto';
@@ -153,6 +157,52 @@ describe('provider registry', () => {
     expect(registry.get('trello')?.capabilities).toEqual({ code: false, board: true, directory: true });
   });
 
+  it('agent plugin ids in the list are not provider ids and are ignored by the provider registry', () => {
+    const registry = createConfiguredProviderRegistry(
+      { PROVIDER_PLUGINS: ['github-code', 'claude-agent', 'codex-agent'], PUBLIC_ORIGIN: 'http://localhost:5173' },
+      {},
+      { now: () => new Date() },
+      log(),
+    );
+    expect(registry.list().map((p) => p.manifest.id)).toEqual(['github']);
+  });
+
+  it('an id that no provider or agent package offers stops boot', () => {
+    expect(() =>
+      createConfiguredProviderRegistry(
+        { PROVIDER_PLUGINS: ['github-code', 'nope-agent'], PUBLIC_ORIGIN: 'http://localhost:5173' },
+        {},
+        { now: () => new Date() },
+        log(),
+      ),
+    ).toThrow(/unknown plugin ids: nope-agent/);
+  });
+
+  it('two agent packages with one id stop boot', () => {
+    expect(() =>
+      createConfiguredProviderRegistry(
+        { PROVIDER_PLUGINS: ['claude-agent'], PUBLIC_ORIGIN: 'http://localhost:5173' },
+        {},
+        { now: () => new Date() },
+        log(),
+        undefined,
+        [claudeAgent, claudeAgent],
+      ),
+    ).toThrow(/more than one plugin: claude-agent/);
+  });
+
+  it('BUILTIN_AGENT_PACKAGES are the claude, codex and opencode agents', () => {
+    expect(BUILTIN_AGENT_PACKAGES.map((p) => agentPluginId(p.manifest))).toEqual([
+      'claude-agent',
+      'codex-agent',
+      'opencode-agent',
+    ]);
+  });
+
+  it('pricingProviders lists the price providers named by the agent manifests', () => {
+    expect(pricingProviders()).toEqual(['anthropic']);
+  });
+
   it('the jira manifest is accepted at 2.4.0', () => {
     const registry = createConfiguredProviderRegistry(
       { PROVIDER_PLUGINS: ['jira-board'], PUBLIC_ORIGIN: 'http://localhost:5173' },
@@ -282,6 +332,66 @@ describe('managed webhook binding and provider dto', () => {
     expect(dto.webhookSetup?.managed).toEqual({
       listensFor: 'comments',
       messages: { webhook_unreachable: 'No public address.' },
+    });
+  });
+
+  describe('availability in the host view', () => {
+    const ORG = '11111111-1111-4111-8111-111111111111';
+    const row = {
+      id: '33333333-3333-4333-8333-333333333333',
+      orgId: ORG,
+      provider: 'alpha',
+      externalId: 'ext-1',
+      config: {},
+      status: 'active',
+      capabilities: { code: true, board: true },
+    };
+    const alpha = () => stubProviderPackage({ id: 'alpha', runtime: { code: {} as never, board: {} as never } });
+
+    function hostWith(availability: FakePluginAvailability) {
+      const registry = createProviderRegistry({
+        enabled: ['alpha-code', 'alpha-board'],
+        packages: [alpha()],
+        deps,
+        log: log(),
+      });
+      return createPluginHost({
+        db: {} as Db,
+        secrets: new MemorySecretStore(),
+        registry,
+        clock: { now: () => new Date() },
+        log: { warn: () => undefined },
+        availability,
+      });
+    }
+
+    it('a plugin the platform disabled binds like a removed plugin', async () => {
+      const availability = new FakePluginAvailability();
+      await availability.setPlatform('alpha-code', false, 'admin');
+      await availability.setPlatform('alpha-board', false, 'admin');
+      const bound = await hostWith(availability).bind(row, { credential: false });
+      expect(bound.provider).toBeNull();
+      expect(() => bound.code()).toThrow(ConnectionUnavailableError);
+      expect(await bound.check()).toBe('unavailable');
+    });
+
+    it('a plugin the org disabled is unavailable for that org only', async () => {
+      const availability = new FakePluginAvailability();
+      await availability.setOrg(ORG, 'alpha-code', false, 'owner');
+      await availability.setOrg(ORG, 'alpha-board', false, 'owner');
+      const host = hostWith(availability);
+      expect((await host.bind(row, { credential: false })).provider).toBeNull();
+      const other = await host.bind({ ...row, orgId: '22222222-2222-4222-8222-222222222222' }, { credential: false });
+      expect(other.provider?.manifest.id).toBe('alpha');
+    });
+
+    it('disabling one capability leaves the other served', async () => {
+      const availability = new FakePluginAvailability();
+      await availability.setPlatform('alpha-board', false, 'admin');
+      const bound = await hostWith(availability).bind(row, { credential: false });
+      expect(bound.provider?.capabilities).toMatchObject({ code: true, board: false });
+      expect(() => bound.code()).not.toThrow();
+      expect(() => bound.board()).toThrow(ConnectionUnavailableError);
     });
   });
 

@@ -12,6 +12,7 @@ import type {
 } from '@agentdesk/plugin-sdk';
 import type { WebhookSetupDto } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
+import type { PluginAvailability } from '../plugins/availability';
 import type { SecretStore } from '../secrets/secret-store';
 import { connectSetupSecretName, connectionSecretName, connectionWebhookSecretName, isExpiring } from './credential';
 import { ConnectionUnavailableError, ProviderReauthRequiredError, translatePluginError } from './errors';
@@ -100,7 +101,19 @@ export function createPluginHost(d: {
   registry: ProviderRegistry;
   clock: Clock;
   log: { warn(f: object, m: string): void };
+  /** When set, a plugin the platform or the row's org disabled binds like a removed plugin. */
+  availability?: PluginAvailability;
 }): PluginHost {
+  /** The installed provider as this org may use it: a capability whose plugin id is disabled is switched off, and none left means no provider. */
+  async function availableTo(orgId: string, installed: InstalledProvider | null): Promise<InstalledProvider | null> {
+    if (!installed || !d.availability) return installed;
+    const { id } = installed.manifest;
+    const code = installed.capabilities.code && (await d.availability.isEnabled(orgId, `${id}-code`));
+    const board = installed.capabilities.board && (await d.availability.isEnabled(orgId, `${id}-board`));
+    if (!code && !board) return null;
+    return { ...installed, capabilities: { ...installed.capabilities, code, board } };
+  }
+
   async function markRevoked(row: HostConnectionRow): Promise<void> {
     await withOrg(d.db, row.orgId, (tx) =>
       tx
@@ -179,7 +192,7 @@ export function createPluginHost(d: {
   }
 
   async function bind(row: HostConnectionRow, opts?: { credential?: boolean }): Promise<BoundConnection> {
-    const provider = d.registry.get(row.provider);
+    const provider = await availableTo(row.orgId, d.registry.get(row.provider));
     const credential = provider && opts?.credential !== false ? await readCredential(row, provider) : {};
     const ctx: ConnectionContext = { connectionId: row.id, externalId: row.externalId, config: row.config, credential };
     return {

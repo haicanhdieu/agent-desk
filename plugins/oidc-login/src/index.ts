@@ -1,1 +1,1 @@
-export { oidcLogin, oidcLoginAllowingHttp } from './login';
+export { oidcLogin } from './login';

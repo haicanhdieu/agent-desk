@@ -95,11 +95,14 @@ export const ConfigSchema = z
     PROJECT_ENV_MAX_ENTRIES: blankDefault(z.coerce.number().int().min(1).default(500)),
     FAKE_STATE_DIR: blankDefault(z.string().default('.agentdesk/fake')),
     FAKE_WEBHOOK_SECRET: blankDefault(z.string().default('dev')),
-    /** Provider plugin ids to install, comma separated: `<provider>-code` and `<provider>-board`. Checked when the registry boots. */
+    /**
+     * Plugin ids to install, comma separated: `<provider>-code` and `<provider>-board` for connectors and
+     * `<agent>-agent` for agents. Checked when the registry boots.
+     */
     PROVIDER_PLUGINS: blankDefault(
       z
         .string()
-        .default('github-code,github-board')
+        .default('github-code,github-board,claude-agent,codex-agent,opencode-agent')
         .transform((v) =>
           v
             .split(',')

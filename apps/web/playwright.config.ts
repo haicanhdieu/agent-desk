@@ -5,7 +5,7 @@ import { defineConfig, devices } from '@playwright/test';
 //   `vite preview --mode mock`, so MSW answers the API in the browser. No API, no network beyond localhost.
 // - local (`pnpm test:e2e:local`, or `playwright test e2e/local`): the app built with `vite build --mode development` and served by `vite preview`,
 //   whose proxy forwards `/api` (with the terminal WebSocket), `/auth` and `/dev` to the real API on :3000. Needs the stack from `pnpm dev` at the
-//   repo root (KUBE_MODE=fake, PROVIDER_PLUGINS naming the fake plugins, AUTH_DEV_LOGIN=true); a running server on :5173 is reused.
+//   repo root (KUBE_MODE=fake, PROVIDER_PLUGINS naming the fake and the agent plugins, AUTH_DEV_LOGIN=true); a running server on :5173 is reused.
 // The suite comes from E2E_TARGET (`local` | `mock`, set by the package scripts); only when it is unset (e.g. devbox's
 // `playwright test e2e/local`) is it read from the CLI path.
 const target = process.env['E2E_TARGET'];

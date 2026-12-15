@@ -573,10 +573,10 @@ graph LR
 - Consumes: Tasks 7 to 12.
 - Produces: `BUILTIN_AGENT_PACKAGES: AgentPackage[]`; login packages from the `*-login` plugins; `DEV_ISSUER_LOGIN_PLUGIN_ID` exported from `builtin.ts` (derived from the oidc package's manifest id); `oidcLoginAllowingHttp` and the `builtinLoginPackages()` identity swap deleted, the login registry passes `allowInsecureHttp` (set only by dev login) and `oidc-login` reads it; the provider host `bind` answers "unavailable" for a platform- or org-disabled plugin like a removed plugin; `pricingProviders()` reads agent manifests; shared id namespace via `assertKnownPluginIds`; `PROVIDER_PLUGINS` defaults to `github-code,github-board,claude-agent,codex-agent,opencode-agent` in every checked-in env, compose, runner-stack and playwright config, plus `PLUGINS_DEFAULT_ENABLED` documented in `.env.example`. `AgentKind` stays in contracts until Task 26.
 
-- [ ] **Step 1:** Write failing cases: registry (agent and provider id clash stops boot; disabled plugin hidden from the host view), login registry (http issuer accepted only with `allowInsecureHttp` on and not production), oidc-login (http refused without the flag). Run by name; expect FAIL.
-- [ ] **Step 2:** Implement the wiring, delete `adapters/agents` and its moved tests, update env, compose, runner stack and playwright config.
-- [ ] **Step 3:** Run the named cases, the moved plugin tests of Tasks 7 to 9, and `pnpm --filter @agentdesk/core typecheck`; expect PASS.
-- [ ] **Step 4:** Commit `refactor(core): agents and login from plugin packages`.
+- [x] **Step 1:** Write failing cases: registry (agent and provider id clash stops boot; disabled plugin hidden from the host view), login registry (http issuer accepted only with `allowInsecureHttp` on and not production), oidc-login (http refused without the flag). Run by name; expect FAIL.
+- [x] **Step 2:** Implement the wiring, delete `adapters/agents` and its moved tests, update env, compose, runner stack and playwright config.
+- [x] **Step 3:** Run the named cases, the moved plugin tests of Tasks 7 to 9, and `pnpm --filter @agentdesk/core typecheck`; expect PASS.
+- [x] **Step 4:** Commit `refactor(core): agents and login from plugin packages`.
 
 ### Task 14: API plugins module and audit
 

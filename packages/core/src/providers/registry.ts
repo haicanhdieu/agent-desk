@@ -1,6 +1,8 @@
 import {
   CONTRACT_VERSION,
+  agentPluginId,
   capabilityPluginIds,
+  type AgentPackage,
   type PluginDeps,
   type ProviderManifest,
   type ProviderPackage,
@@ -12,7 +14,8 @@ import { parsePluginConfig, type Config } from '../config';
 import type { Clock } from '../clock';
 import { setSecretShapes } from '../redact';
 import { createGuardedAgent, GuardedHttpError } from '../net/guarded-http';
-import { BUILTIN_PROVIDER_PACKAGES } from './builtin';
+import { assertKnownPluginIds } from '../plugins/ids';
+import { BUILTIN_AGENT_PACKAGES, BUILTIN_PROVIDER_PACKAGES } from './builtin';
 
 export interface InstalledProvider {
   manifest: ProviderManifest;
@@ -37,9 +40,11 @@ export function createProviderRegistry(i: {
   packages: readonly ProviderPackage[];
   deps: (m: ProviderManifest) => PluginDeps;
   log: { warn(f: object, m: string): void };
+  /** Plugin ids of the agent namespace: they share the `PROVIDER_PLUGINS` list and are not this registry's to judge. */
+  agentIds?: readonly string[];
 }): ProviderRegistry {
   const enabled = new Set(i.enabled);
-  const known = new Set(i.packages.flatMap((p) => capabilityPluginIds(p.manifest)));
+  const known = new Set([...i.packages.flatMap((p) => capabilityPluginIds(p.manifest)), ...(i.agentIds ?? [])]);
   const unknown = i.enabled.filter((id) => !known.has(id));
   if (unknown.length > 0) throw new Error(`PROVIDER_PLUGINS names unknown plugin ids: ${unknown.join(', ')}`);
 
@@ -162,10 +167,19 @@ export function createConfiguredProviderRegistry(
   log: { warn(f: object, m: string): void },
   /** Test seam: the `fetch` plugins get. Deployments never pass it and get the guarded one. */
   pluginFetch: typeof fetch = createGuardedPluginFetch(),
+  /** Test seam: the agent packages of this deployment. */
+  agentPackages: readonly AgentPackage[] = BUILTIN_AGENT_PACKAGES,
 ): ProviderRegistry {
   const pluginConfig = resolvePluginConfig(config, env);
+  const agentIds = agentPackages.map((p) => agentPluginId(p.manifest));
+  assertKnownPluginIds(
+    config.PROVIDER_PLUGINS,
+    BUILTIN_PROVIDER_PACKAGES.flatMap((p) => capabilityPluginIds(p.manifest)),
+    agentIds,
+  );
   return createProviderRegistry({
     enabled: config.PROVIDER_PLUGINS,
+    agentIds,
     packages: BUILTIN_PROVIDER_PACKAGES,
     deps: () => ({
       config: pluginConfig,

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { recordedTransport, runLoginContractChecks } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
-import { oidcLogin, oidcLoginAllowingHttp } from '../src/index';
+import { oidcLogin } from '../src/index';
 
 const ISSUER = 'https://idp.example.test';
 const DISCOVERY_URL = `${ISSUER}/.well-known/openid-configuration`;
@@ -38,11 +38,16 @@ describe('oidc login plugin', () => {
     expect(oidcLogin.config.safeParse({ issuer: 'http://idp.example.test', clientId: 'c' }).success).toBe(false);
   });
 
-  it('oidcLoginAllowingHttp accepts an http issuer', () => {
-    expect(oidcLoginAllowingHttp.config.safeParse({ issuer: 'http://idp.example.test', clientId: 'c' }).success).toBe(
-      true,
-    );
-    expect(oidcLoginAllowingHttp.manifest).toEqual(oidcLogin.manifest);
+  it('refuses to describe an http issuer without allowInsecureHttp', () => {
+    const runtime = oidcLogin.create({ fetch: recordedTransport([]).fetch });
+    expect(() => runtime.describe({ issuer: 'http://idp.example.test', clientId: 'c' })).toThrow();
+  });
+
+  it('describes an http issuer with allowInsecureHttp', () => {
+    const runtime = oidcLogin.create({ fetch: recordedTransport([]).fetch, allowInsecureHttp: true });
+    expect(runtime.describe({ issuer: 'http://idp.example.test', clientId: 'c' }).endpoints).toEqual({
+      discoveryUrl: 'http://idp.example.test/.well-known/openid-configuration',
+    });
   });
 
   it('builds discovery from the issuer', () => {
@@ -91,7 +96,7 @@ describe('oidc login plugin', () => {
     await expect(run).rejects.not.toThrow(tokens.accessToken);
   });
 
-  it('oidcLoginAllowingHttp accepts an http userinfo endpoint', async () => {
+  it('accepts an http userinfo endpoint with allowInsecureHttp', async () => {
     const http = 'http://idp.example.test/oauth2/userinfo';
     const httpIssuer = { issuer: 'http://idp.example.test', clientId: 'agent-desk' };
     const t = recordedTransport([
@@ -103,8 +108,8 @@ describe('oidc login plugin', () => {
       },
       { method: 'GET', url: http, status: 200, body: userinfo() },
     ]);
-    const profile = await oidcLoginAllowingHttp
-      .create({ fetch: t.fetch })
+    const profile = await oidcLogin
+      .create({ fetch: t.fetch, allowInsecureHttp: true })
       .profile({ tokens, fetch: t.fetch, config: httpIssuer });
     expect(profile.email).toBe('ada@example.test');
   });
