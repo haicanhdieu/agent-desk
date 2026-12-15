@@ -45,6 +45,7 @@ import {
   RoleDto,
   RuleDto,
   RunDto,
+  RunListResponse,
   RunLogResponse,
   RunTranscriptResponse,
   WebhookConfigurationDto,
@@ -986,6 +987,34 @@ export async function commentOn(
 export async function cancelRun(page: Page, runId: string): Promise<void> {
   await ok(await page.request.post(`/api/runs/${runId}/cancel`), 202, 'cancel');
   await waitForStatus(page, runId, 'cancelled');
+}
+
+const LIVE_RUN_STATUSES: ReadonlyArray<RunDto['status']> = ['queued', 'starting', 'running', 'idle', 'paused'];
+
+/**
+ * Ends every run of the signed-in org's projects that is still live (queued, starting, running, idle or paused) and waits until none is.
+ * A spec calls it when it finishes, so the next case starts on a stack with no run left running behind it: a live run
+ * keeps the worker and the fake pod busy and delays the next project's one-off catch-up poll, which then reads that
+ * project's first webhook comments a second time (they show up as extra ignored commands).
+ */
+export async function endLiveRuns(page: Page): Promise<void> {
+  const listed = await page.request.get('/api/projects?pageSize=100');
+  // A test that ended signed out (or never signed in) has no project of its own to clean up.
+  if (!listed.ok()) return;
+  for (const project of pageOf(ProjectDto).parse(await listed.json()).items) await endLiveRunsOf(page, project.id);
+}
+
+async function endLiveRunsOf(page: Page, projectId: string): Promise<void> {
+  const live = async () =>
+    RunListResponse.parse(
+      await ok(await page.request.get(`/api/projects/${projectId}/runs?pageSize=100`), 200, 'runs'),
+    ).items.filter((r) => LIVE_RUN_STATUSES.includes(r.status));
+  for (const run of await live()) {
+    const res = await page.request.post(`/api/runs/${run.id}/cancel`);
+    // 409: the run ended on its own between the list and the cancel.
+    expect([202, 409], `cancel ${run.id}: ${await res.text()}`).toContain(res.status());
+  }
+  await expect.poll(async () => (await live()).length, { timeout: 60_000, intervals: [200, 500, 1000] }).toBe(0);
 }
 
 /** Creates `name` in the run's fake pod state dir (`release-start`, `release-end`, `hardkill`). */

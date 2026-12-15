@@ -7,6 +7,7 @@ import {
   REPO,
   asPlatformAdmin,
   commentOnNewTicket,
+  endLiveRuns,
   mappedAuthorOn,
   ok,
   platformOrgIdBySlug,
@@ -35,6 +36,12 @@ test.describe.configure({ timeout: 300_000 });
 test.beforeAll(async ({ request }) => {
   const ready = await request.get(`${API}/readyz`).catch(() => null);
   expect(ready?.ok(), `${API}/readyz is not ready: start the stack with \`pnpm dev\` at the repo root`).toBe(true);
+});
+
+// A run left live (queued behind the one slot, or running) keeps the worker busy into the next case, where the new
+// project's catch-up poll then reads that case's first webhook comments a second time as extra ignored commands.
+test.afterEach(async ({ page }) => {
+  await endLiveRuns(page);
 });
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Pagination' });
