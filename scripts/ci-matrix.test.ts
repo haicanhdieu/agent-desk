@@ -35,10 +35,15 @@ describe('.github/ci-shards.json', () => {
   const shards: unknown = JSON.parse(readFileSync(new URL('../.github/ci-shards.json', import.meta.url), 'utf8'));
   const matrix = buildMatrix(shards).include;
 
-  it('splits the api integration suite (the 13 minute job) into 2 or 3 shards', () => {
+  it('splits the api integration suite (16 minutes in 3 shards on PR 509) into at least 8 shards', () => {
     const api = matrix.filter((entry) => entry.pkg === 'api');
-    expect(api.length).toBeGreaterThanOrEqual(2);
-    expect(api.length).toBeLessThanOrEqual(3);
+    expect(api.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it('splits the web unit suite (11 minutes in one job on PR 509) into at least 3 shards', () => {
+    const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    const web = ci.split('\n').filter((line) => line.includes('pkg: web,') && line.includes('shard:'));
+    expect(web.length).toBeGreaterThanOrEqual(3);
   });
 
   it('runs every shard of every package exactly once', () => {

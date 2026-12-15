@@ -88,7 +88,9 @@ jobs:
           - { pkg: worker, dir: apps, script: 'test:unit:coverage', shard: 2, total: 4 }
           - { pkg: worker, dir: apps, script: 'test:unit:coverage', shard: 3, total: 4 }
           - { pkg: worker, dir: apps, script: 'test:unit:coverage', shard: 4, total: 4 }
-          - { pkg: web, dir: apps, script: 'test:coverage' }
+          - { pkg: web, dir: apps, script: 'test:coverage', shard: 1, total: 3 }
+          - { pkg: web, dir: apps, script: 'test:coverage', shard: 2, total: 3 }
+          - { pkg: web, dir: apps, script: 'test:coverage', shard: 3, total: 3 }
           - { pkg: core, dir: packages, script: 'test:unit:coverage' }
           - { pkg: db, dir: packages, script: 'test:unit:coverage' }
           - { pkg: contracts, dir: packages, script: 'test:coverage' }

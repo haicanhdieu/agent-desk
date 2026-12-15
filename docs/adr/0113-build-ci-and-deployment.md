@@ -1,7 +1,7 @@
 # 0113. Build, CI and deployment
 
 - Status: Accepted
-- Last verified: 2026-12-12 against fafedb82
+- Last verified: 2026-12-15 against 73093eca
 - Replaces: ADR-0016, ADR-0017, ADR-0018 (old numbers, for search)
 
 ## Scope
@@ -37,7 +37,7 @@ Container images, the runtime contract, configuration, CI and the coverage gate,
 
 - `gate / ci-passed` aggregates every job and is meant to be the only required check. Branch protection is set on the hosting platform, not in this repo. `.github/workflows/ci.yml`
 - A Markdown-only PR skips the code gates; format still runs. Anything unrecognised, an empty diff, or a push to `main` runs everything. `scripts/ci-changes.ts`
-- Integration shard counts come from `.github/ci-shards.json`; worker unit shards are listed in the workflow. A new package with tests MUST be added to the unit matrix. `scripts/ci-matrix.ts`, `.github/workflows/ci.yml`
+- Integration shard counts come from `.github/ci-shards.json`; worker and web unit shards are listed in the workflow. A new package with tests MUST be added to the unit matrix. `scripts/ci-matrix.ts`, `.github/workflows/ci.yml`
 
 ### Coverage gate
 

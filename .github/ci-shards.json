@@ -1,6 +1,6 @@
 {
   "db": 1,
-  "api": 3,
+  "api": 8,
   "worker": 1,
   "core": 1
 }
