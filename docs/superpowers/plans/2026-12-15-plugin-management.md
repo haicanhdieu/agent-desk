@@ -751,10 +751,10 @@ graph LR
 - Consumes: components and screens from Task 1; hooks from Task 19.
 - Produces: `/platform/plugins` (chrome item `platformPlugins`, after Login methods, icon `grid`; platform shell refuses non-admins) and `/o/$org/settings/plugins` (`ORG_SETTINGS_ORDER` key `plugins` last, shown only with `plugin-setting:read`; switches enabled only with `plugin-setting:update`); states loading, empty, error with Retry, forbidden ("You don't have access", "Go to projects"), ready; disable opens the confirm Dialog, enable applies at once; failed write shows a banner with the request id and keeps the old state.
 
-- [ ] **Step 1:** Write failing route tests for BR-1, BR-2, BR-3, BR-9, BR-10, BR-25 (loading, error + Retry, banner, busy row, forbidden for member and viewer) and nav tests. Run by name; expect FAIL.
-- [ ] **Step 2:** Implement the routes and menu entries using the promoted screens.
-- [ ] **Step 3:** Run the named cases, the stories of the touched screens and the web typecheck; expect PASS.
-- [ ] **Step 4:** Commit `feat(web): platform and organization plugins pages`.
+- [x] **Step 1:** Write failing route tests for BR-1, BR-2, BR-3, BR-9, BR-10, BR-25 (loading, error + Retry, banner, busy row, forbidden for member and viewer) and nav tests. Run by name; expect FAIL.
+- [x] **Step 2:** Implement the routes and menu entries using the promoted screens.
+- [x] **Step 3:** Run the named cases, the stories of the touched screens and the web typecheck; expect PASS.
+- [x] **Step 4:** Commit `feat(web): platform and organization plugins pages`.
 
 ### Task 21: Web pickers read effective plugins
 

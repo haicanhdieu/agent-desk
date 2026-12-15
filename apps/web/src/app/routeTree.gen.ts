@@ -23,6 +23,7 @@ import { Route as PlatformAdminsRouteImport } from './routes/platform.admins';
 import { Route as PlatformAuditRouteImport } from './routes/platform.audit';
 import { Route as PlatformCapacityRouteImport } from './routes/platform.capacity';
 import { Route as PlatformLoginMethodsRouteImport } from './routes/platform.login-methods';
+import { Route as PlatformPluginsRouteImport } from './routes/platform.plugins';
 import { Route as PlatformSystemPromptRouteImport } from './routes/platform.system-prompt';
 import { Route as OOrgIndexRouteImport } from './routes/o.$org.index';
 import { Route as OOrgInvitationsRouteImport } from './routes/o.$org.invitations';
@@ -38,6 +39,7 @@ import { Route as OOrgSettingsAuditRouteImport } from './routes/o.$org.settings.
 import { Route as OOrgSettingsGeneralRouteImport } from './routes/o.$org.settings.general';
 import { Route as OOrgSettingsInvitationsRouteImport } from './routes/o.$org.settings.invitations';
 import { Route as OOrgSettingsMembersRouteImport } from './routes/o.$org.settings.members';
+import { Route as OOrgSettingsPluginsRouteImport } from './routes/o.$org.settings.plugins';
 import { Route as OOrgSettingsResourcesRouteImport } from './routes/o.$org.settings.resources';
 import { Route as PlatformOrgsOrgIdIndexRouteImport } from './routes/platform.orgs.$orgId.index';
 import { Route as PlatformOrgsOrgIdInvitationsRouteImport } from './routes/platform.orgs.$orgId.invitations';
@@ -127,6 +129,11 @@ const PlatformLoginMethodsRoute = PlatformLoginMethodsRouteImport.update({
   path: '/login-methods',
   getParentRoute: () => PlatformRoute,
 } as any);
+const PlatformPluginsRoute = PlatformPluginsRouteImport.update({
+  id: '/plugins',
+  path: '/plugins',
+  getParentRoute: () => PlatformRoute,
+} as any);
 const PlatformSystemPromptRoute = PlatformSystemPromptRouteImport.update({
   id: '/system-prompt',
   path: '/system-prompt',
@@ -201,6 +208,11 @@ const OOrgSettingsInvitationsRoute = OOrgSettingsInvitationsRouteImport.update({
 const OOrgSettingsMembersRoute = OOrgSettingsMembersRouteImport.update({
   id: '/members',
   path: '/members',
+  getParentRoute: () => OOrgSettingsRoute,
+} as any);
+const OOrgSettingsPluginsRoute = OOrgSettingsPluginsRouteImport.update({
+  id: '/plugins',
+  path: '/plugins',
   getParentRoute: () => OOrgSettingsRoute,
 } as any);
 const OOrgSettingsResourcesRoute = OOrgSettingsResourcesRouteImport.update({
@@ -312,6 +324,7 @@ export interface FileRoutesByFullPath {
   '/platform/audit': typeof PlatformAuditRoute;
   '/platform/capacity': typeof PlatformCapacityRoute;
   '/platform/login-methods': typeof PlatformLoginMethodsRoute;
+  '/platform/plugins': typeof PlatformPluginsRoute;
   '/platform/system-prompt': typeof PlatformSystemPromptRoute;
   '/invitations/': typeof InvitationsIndexRoute;
   '/platform/': typeof PlatformIndexRoute;
@@ -327,6 +340,7 @@ export interface FileRoutesByFullPath {
   '/o/$org/settings/general': typeof OOrgSettingsGeneralRoute;
   '/o/$org/settings/invitations': typeof OOrgSettingsInvitationsRoute;
   '/o/$org/settings/members': typeof OOrgSettingsMembersRoute;
+  '/o/$org/settings/plugins': typeof OOrgSettingsPluginsRoute;
   '/o/$org/settings/resources': typeof OOrgSettingsResourcesRoute;
   '/platform/orgs/$orgId/invitations': typeof PlatformOrgsOrgIdInvitationsRoute;
   '/platform/orgs/$orgId/members': typeof PlatformOrgsOrgIdMembersRoute;
@@ -359,6 +373,7 @@ export interface FileRoutesByTo {
   '/platform/audit': typeof PlatformAuditRoute;
   '/platform/capacity': typeof PlatformCapacityRoute;
   '/platform/login-methods': typeof PlatformLoginMethodsRoute;
+  '/platform/plugins': typeof PlatformPluginsRoute;
   '/platform/system-prompt': typeof PlatformSystemPromptRoute;
   '/invitations': typeof InvitationsIndexRoute;
   '/platform': typeof PlatformIndexRoute;
@@ -371,6 +386,7 @@ export interface FileRoutesByTo {
   '/o/$org/settings/general': typeof OOrgSettingsGeneralRoute;
   '/o/$org/settings/invitations': typeof OOrgSettingsInvitationsRoute;
   '/o/$org/settings/members': typeof OOrgSettingsMembersRoute;
+  '/o/$org/settings/plugins': typeof OOrgSettingsPluginsRoute;
   '/o/$org/settings/resources': typeof OOrgSettingsResourcesRoute;
   '/platform/orgs/$orgId/invitations': typeof PlatformOrgsOrgIdInvitationsRoute;
   '/platform/orgs/$orgId/members': typeof PlatformOrgsOrgIdMembersRoute;
@@ -406,6 +422,7 @@ export interface FileRoutesById {
   '/platform/audit': typeof PlatformAuditRoute;
   '/platform/capacity': typeof PlatformCapacityRoute;
   '/platform/login-methods': typeof PlatformLoginMethodsRoute;
+  '/platform/plugins': typeof PlatformPluginsRoute;
   '/platform/system-prompt': typeof PlatformSystemPromptRoute;
   '/invitations/': typeof InvitationsIndexRoute;
   '/platform/': typeof PlatformIndexRoute;
@@ -421,6 +438,7 @@ export interface FileRoutesById {
   '/o/$org/settings/general': typeof OOrgSettingsGeneralRoute;
   '/o/$org/settings/invitations': typeof OOrgSettingsInvitationsRoute;
   '/o/$org/settings/members': typeof OOrgSettingsMembersRoute;
+  '/o/$org/settings/plugins': typeof OOrgSettingsPluginsRoute;
   '/o/$org/settings/resources': typeof OOrgSettingsResourcesRoute;
   '/platform/orgs/$orgId/invitations': typeof PlatformOrgsOrgIdInvitationsRoute;
   '/platform/orgs/$orgId/members': typeof PlatformOrgsOrgIdMembersRoute;
@@ -457,6 +475,7 @@ export interface FileRouteTypes {
     | '/platform/audit'
     | '/platform/capacity'
     | '/platform/login-methods'
+    | '/platform/plugins'
     | '/platform/system-prompt'
     | '/invitations/'
     | '/platform/'
@@ -472,6 +491,7 @@ export interface FileRouteTypes {
     | '/o/$org/settings/general'
     | '/o/$org/settings/invitations'
     | '/o/$org/settings/members'
+    | '/o/$org/settings/plugins'
     | '/o/$org/settings/resources'
     | '/platform/orgs/$orgId/invitations'
     | '/platform/orgs/$orgId/members'
@@ -504,6 +524,7 @@ export interface FileRouteTypes {
     | '/platform/audit'
     | '/platform/capacity'
     | '/platform/login-methods'
+    | '/platform/plugins'
     | '/platform/system-prompt'
     | '/invitations'
     | '/platform'
@@ -516,6 +537,7 @@ export interface FileRouteTypes {
     | '/o/$org/settings/general'
     | '/o/$org/settings/invitations'
     | '/o/$org/settings/members'
+    | '/o/$org/settings/plugins'
     | '/o/$org/settings/resources'
     | '/platform/orgs/$orgId/invitations'
     | '/platform/orgs/$orgId/members'
@@ -550,6 +572,7 @@ export interface FileRouteTypes {
     | '/platform/audit'
     | '/platform/capacity'
     | '/platform/login-methods'
+    | '/platform/plugins'
     | '/platform/system-prompt'
     | '/invitations/'
     | '/platform/'
@@ -565,6 +588,7 @@ export interface FileRouteTypes {
     | '/o/$org/settings/general'
     | '/o/$org/settings/invitations'
     | '/o/$org/settings/members'
+    | '/o/$org/settings/plugins'
     | '/o/$org/settings/resources'
     | '/platform/orgs/$orgId/invitations'
     | '/platform/orgs/$orgId/members'
@@ -700,6 +724,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformLoginMethodsRouteImport;
       parentRoute: typeof PlatformRoute;
     };
+    '/platform/plugins': {
+      id: '/platform/plugins';
+      path: '/plugins';
+      fullPath: '/platform/plugins';
+      preLoaderRoute: typeof PlatformPluginsRouteImport;
+      parentRoute: typeof PlatformRoute;
+    };
     '/platform/system-prompt': {
       id: '/platform/system-prompt';
       path: '/system-prompt';
@@ -803,6 +834,13 @@ declare module '@tanstack/react-router' {
       path: '/members';
       fullPath: '/o/$org/settings/members';
       preLoaderRoute: typeof OOrgSettingsMembersRouteImport;
+      parentRoute: typeof OOrgSettingsRoute;
+    };
+    '/o/$org/settings/plugins': {
+      id: '/o/$org/settings/plugins';
+      path: '/plugins';
+      fullPath: '/o/$org/settings/plugins';
+      preLoaderRoute: typeof OOrgSettingsPluginsRouteImport;
       parentRoute: typeof OOrgSettingsRoute;
     };
     '/o/$org/settings/resources': {
@@ -956,6 +994,7 @@ interface PlatformRouteChildren {
   PlatformAuditRoute: typeof PlatformAuditRoute;
   PlatformCapacityRoute: typeof PlatformCapacityRoute;
   PlatformLoginMethodsRoute: typeof PlatformLoginMethodsRoute;
+  PlatformPluginsRoute: typeof PlatformPluginsRoute;
   PlatformSystemPromptRoute: typeof PlatformSystemPromptRoute;
   PlatformIndexRoute: typeof PlatformIndexRoute;
   PlatformOrgsOrgIdRoute: typeof PlatformOrgsOrgIdRouteWithChildren;
@@ -968,6 +1007,7 @@ const PlatformRouteChildren: PlatformRouteChildren = {
   PlatformAuditRoute: PlatformAuditRoute,
   PlatformCapacityRoute: PlatformCapacityRoute,
   PlatformLoginMethodsRoute: PlatformLoginMethodsRoute,
+  PlatformPluginsRoute: PlatformPluginsRoute,
   PlatformSystemPromptRoute: PlatformSystemPromptRoute,
   PlatformIndexRoute: PlatformIndexRoute,
   PlatformOrgsOrgIdRoute: PlatformOrgsOrgIdRouteWithChildren,
@@ -984,6 +1024,7 @@ interface OOrgSettingsRouteChildren {
   OOrgSettingsGeneralRoute: typeof OOrgSettingsGeneralRoute;
   OOrgSettingsInvitationsRoute: typeof OOrgSettingsInvitationsRoute;
   OOrgSettingsMembersRoute: typeof OOrgSettingsMembersRoute;
+  OOrgSettingsPluginsRoute: typeof OOrgSettingsPluginsRoute;
   OOrgSettingsResourcesRoute: typeof OOrgSettingsResourcesRoute;
   OOrgSettingsIndexRoute: typeof OOrgSettingsIndexRoute;
 }
@@ -993,6 +1034,7 @@ const OOrgSettingsRouteChildren: OOrgSettingsRouteChildren = {
   OOrgSettingsGeneralRoute: OOrgSettingsGeneralRoute,
   OOrgSettingsInvitationsRoute: OOrgSettingsInvitationsRoute,
   OOrgSettingsMembersRoute: OOrgSettingsMembersRoute,
+  OOrgSettingsPluginsRoute: OOrgSettingsPluginsRoute,
   OOrgSettingsResourcesRoute: OOrgSettingsResourcesRoute,
   OOrgSettingsIndexRoute: OOrgSettingsIndexRoute,
 };

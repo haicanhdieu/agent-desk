@@ -73,6 +73,13 @@ describe('platformCrumbs', () => {
     });
   });
 
+  it('the plugins page reads Plugins', () => {
+    expect(platformCrumbs('/platform/plugins', { state: 'none' })).toEqual({
+      crumbs: [{ label: 'Plugins' }],
+      tab: 'plugins',
+    });
+  });
+
   it('the create page reads Organizations / Create organization', () => {
     expect(platformCrumbs('/platform/orgs/new', { state: 'none' })).toEqual({
       crumbs: [ORGS, { label: 'Create organization' }],

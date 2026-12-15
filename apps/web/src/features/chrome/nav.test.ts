@@ -40,7 +40,23 @@ describe('orgMenu', () => {
     orgMenu({ slug: SLUG, state: 'ready', access: accessOf(dto), ...extra });
 
   it('orders the Settings group with ORG_SETTINGS_ORDER', () => {
-    expect(ORG_SETTINGS_ORDER).toEqual(['members', 'invitations', 'audit', 'general', 'resources']);
+    expect(ORG_SETTINGS_ORDER).toEqual(['members', 'invitations', 'audit', 'general', 'resources', 'plugins']);
+  });
+
+  it('BR-9: shows Plugins for a plugin-setting:read grant alone, and marks it when current', () => {
+    expect(labels(menu(orgOnly('plugin-setting:read')).groups)).toEqual(['Projects', 'Plugins']);
+    const m = orgMenu({ slug: SLUG, state: 'ready', access: accessOf(tenantAccessFixtures.owner), item: 'plugins' });
+    expect(
+      itemsOf(m)
+        .filter((i) => i.active)
+        .map((i) => [i.label, i.href]),
+    ).toEqual([['Plugins', `/o/${SLUG}/settings/plugins`]]);
+  });
+
+  it('BR-9: gives a member and a viewer no Plugins item', () => {
+    for (const who of ['member', 'viewer'] as const) {
+      expect(labels(menu(tenantAccessFixtures[who]).groups)).not.toContain('Plugins');
+    }
   });
 
   it.each(['owner', 'admin'] as const)(
@@ -50,7 +66,15 @@ describe('orgMenu', () => {
       expect(m.label).toBe('Organization menu');
       expect(m.state).toBe('ready');
       expect(headings(m.groups)).toEqual([undefined, 'Settings']);
-      expect(labels(m.groups)).toEqual(['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources']);
+      expect(labels(m.groups)).toEqual([
+        'Projects',
+        'Members',
+        'Invitations',
+        'Audit log',
+        'General',
+        'Resources',
+        'Plugins',
+      ]);
       expect(itemsOf(m).map((i) => i.href)).toEqual([
         `/o/${SLUG}/projects`,
         `/o/${SLUG}/settings/members`,
@@ -58,6 +82,7 @@ describe('orgMenu', () => {
         `/o/${SLUG}/settings/audit`,
         `/o/${SLUG}/settings/general`,
         `/o/${SLUG}/settings/resources`,
+        `/o/${SLUG}/settings/plugins`,
       ]);
     },
   );
@@ -467,7 +492,14 @@ describe('platformMenu', () => {
     expect(active.map((i) => [i.label, i.href])).toEqual([['Login methods', '/platform/login-methods']]);
   });
 
-  it('TC-2.1: lists Organizations, Capacity, Platform admins, Login methods, System prompt, Audit log in that order', () => {
+  it('TC-1.1: lists Plugins right after Login methods and opens /platform/plugins', () => {
+    const labels = itemsOf(platformMenu({})).map((i) => i.label);
+    expect(labels.indexOf('Plugins')).toBe(labels.indexOf('Login methods') + 1);
+    const active = itemsOf(platformMenu({ item: 'platformPlugins' })).filter((i) => i.active);
+    expect(active.map((i) => [i.label, i.href])).toEqual([['Plugins', '/platform/plugins']]);
+  });
+
+  it('TC-2.1: lists Organizations, Capacity, Platform admins, Login methods, Plugins, System prompt, Audit log in that order', () => {
     const m = platformMenu({});
     expect(m.label).toBe('Platform menu');
     expect(m.state).toBe('ready');
@@ -476,6 +508,7 @@ describe('platformMenu', () => {
       ['Capacity', '/platform/capacity'],
       ['Platform admins', '/platform/admins'],
       ['Login methods', '/platform/login-methods'],
+      ['Plugins', '/platform/plugins'],
       ['System prompt', '/platform/system-prompt'],
       ['Audit log', '/platform/audit'],
     ]);

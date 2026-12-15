@@ -9,6 +9,7 @@ export const ORG_SETTINGS_ORDER = [
   'audit',
   'general',
   'resources',
+  'plugins',
 ] as const satisfies readonly OrgSettingsTabKey[];
 
 /** Whether the access may open each tab; the org-level permissions only count from an org-scope grant (`can`). Connections belong to a project, so they have no org tab. */
@@ -19,6 +20,7 @@ function allowed(access: Access): Record<(typeof ORG_SETTINGS_ORDER)[number], bo
     invitations: canInvite(access),
     audit: can(access, 'audit:read'),
     resources: can(access, 'resource-allocation:read'),
+    plugins: can(access, 'plugin-setting:read'),
   };
 }
 
