@@ -1,4 +1,4 @@
-import { CONTRACT_VERSION, type AgentPackage } from '@agentdesk/plugin-sdk';
+import { CONTRACT_VERSION, agentPluginId, type AgentPackage } from '@agentdesk/plugin-sdk';
 
 const major = (v: string): string => v.split('.')[0] ?? '';
 
@@ -21,7 +21,7 @@ export function createAgentRegistry(i: {
   const installed = new Map<string, AgentPackage>();
   for (const pkg of i.packages) {
     const { manifest } = pkg;
-    if (!enabled.has(manifest.id)) continue;
+    if (!enabled.has(agentPluginId(manifest))) continue;
     if (major(manifest.contractVersion) !== major(CONTRACT_VERSION)) {
       i.log.warn(
         { agent: manifest.id, contractVersion: manifest.contractVersion, supported: CONTRACT_VERSION },

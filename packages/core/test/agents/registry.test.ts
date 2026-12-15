@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CONTRACT_VERSION, type AgentPackage } from '@agentdesk/plugin-sdk';
+import { claudeAgent } from '@agentdesk/plugin-claude-agent';
+import { codexAgent } from '@agentdesk/plugin-codex-agent';
+import { opencodeAgent } from '@agentdesk/plugin-opencode-agent';
+import { CONTRACT_VERSION, agentPluginId, type AgentPackage } from '@agentdesk/plugin-sdk';
 import { createAgentRegistry } from '../../src/agents/registry';
 
 function pkg(id: string, contractVersion: string = CONTRACT_VERSION): AgentPackage {
@@ -28,40 +31,61 @@ function pkg(id: string, contractVersion: string = CONTRACT_VERSION): AgentPacka
   };
 }
 
+describe('agent registry with the real agent packages', () => {
+  it('registers the packages named by their plugin ids', () => {
+    const reg = createAgentRegistry({
+      enabled: ['claude-agent', 'codex-agent', 'opencode-agent'],
+      packages: [claudeAgent, codexAgent, opencodeAgent],
+      log: { warn: vi.fn() },
+    });
+    expect(reg.list().map((p) => agentPluginId(p.manifest))).toEqual(['claude-agent', 'codex-agent', 'opencode-agent']);
+    expect(reg.get(claudeAgent.manifest.id)).toBe(claudeAgent);
+  });
+
+  it('leaves out a real package whose plugin id is not enabled', () => {
+    const reg = createAgentRegistry({
+      enabled: ['claude-agent'],
+      packages: [claudeAgent, codexAgent, opencodeAgent],
+      log: { warn: vi.fn() },
+    });
+    expect(reg.list().map((p) => agentPluginId(p.manifest))).toEqual(['claude-agent']);
+  });
+});
+
 describe('agent registry', () => {
   it('returns an enabled package by id and lists them in package order', () => {
     const log = { warn: vi.fn() };
     const reg = createAgentRegistry({
       enabled: ['claude-agent', 'codex-agent'],
-      packages: [pkg('claude-agent'), pkg('codex-agent')],
+      packages: [pkg('claude'), pkg('codex')],
       log,
     });
-    expect(reg.get('codex-agent')?.manifest.id).toBe('codex-agent');
-    expect(reg.list().map((p) => p.manifest.id)).toEqual(['claude-agent', 'codex-agent']);
-    expect(reg.get('missing-agent')).toBeUndefined();
+    expect(reg.get('codex')?.manifest.id).toBe('codex');
+    expect(reg.list().map((p) => p.manifest.id)).toEqual(['claude', 'codex']);
+    expect(reg.get('missing')).toBeUndefined();
   });
 
   it('leaves out a package that is not in the enabled list', () => {
     const reg = createAgentRegistry({
       enabled: ['claude-agent', 'github-code'],
-      packages: [pkg('claude-agent'), pkg('codex-agent')],
+      packages: [pkg('claude'), pkg('codex')],
       log: { warn: vi.fn() },
     });
-    expect(reg.get('codex-agent')).toBeUndefined();
-    expect(reg.list().map((p) => p.manifest.id)).toEqual(['claude-agent']);
+    expect(reg.get('codex')).toBeUndefined();
+    expect(reg.list().map((p) => p.manifest.id)).toEqual(['claude']);
   });
 
   it('skips a package with another contract major and logs its id and version', () => {
     const log = { warn: vi.fn() };
     const reg = createAgentRegistry({
       enabled: ['old-agent', 'claude-agent'],
-      packages: [pkg('old-agent', '99.0.0'), pkg('claude-agent')],
+      packages: [pkg('old', '99.0.0'), pkg('claude')],
       log,
     });
-    expect(reg.get('old-agent')).toBeUndefined();
-    expect(reg.list().map((p) => p.manifest.id)).toEqual(['claude-agent']);
+    expect(reg.get('old')).toBeUndefined();
+    expect(reg.list().map((p) => p.manifest.id)).toEqual(['claude']);
     expect(log.warn).toHaveBeenCalledWith(
-      expect.objectContaining({ agent: 'old-agent', contractVersion: '99.0.0', supported: CONTRACT_VERSION }),
+      expect.objectContaining({ agent: 'old', contractVersion: '99.0.0', supported: CONTRACT_VERSION }),
       expect.stringContaining('left out'),
     );
   });
