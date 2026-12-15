@@ -9,6 +9,9 @@ const MONOGRAM_ONLY: Record<string, string> = {
     'The only mark found is a traced bitmap that needs a transform to draw, and its logo terms are not stated (unconfirmed).',
 };
 
+/** The `logo` key each login plugin sends (its manifest `logo`). */
+const LOGIN_LOGO_KEYS = ['github', 'gitlab', 'google', 'keycloak', 'oidc'];
+
 const logoKeys = [
   ...Object.values(AGENT_KIND_CAPABILITIES).map((c) => c.logo),
   ...AGENT_KINDS_COMING_SOON.map((c) => c.logo),
@@ -31,7 +34,11 @@ describe('providerLogos', () => {
   });
 
   it('has no entry for an unknown kind', () => {
-    for (const key of Object.keys(providerLogos)) expect(logoKeys).toContain(key);
+    for (const key of Object.keys(providerLogos)) expect([...logoKeys, ...LOGIN_LOGO_KEYS]).toContain(key);
+  });
+
+  it.each(LOGIN_LOGO_KEYS)('has a real brand mark for the %s login plugin', (key) => {
+    expect(providerLogos[key]?.paths.length).toBeGreaterThan(0);
   });
 
   it('keeps OpenCode, which is runnable, with its official source', () => {
