@@ -16,6 +16,8 @@ import {
 } from '@playwright/test';
 import {
   AccessDto,
+  AvailablePluginsDto,
+  PluginSettingDto,
   type AllocationLimits,
   AgentDto,
   PlatformResourceAllocationsResponse,
@@ -434,6 +436,111 @@ export async function platformAuditFor(pa: APIRequestContext, orgId: string): Pr
     );
     entries.push(...body.items);
     if (body.items.length === 0 || entries.length >= body.total) return entries;
+  }
+}
+
+/** Where a plugin switch lives: the platform, or one organization (its own admin's request context reads and writes it). */
+export type PluginScope = { type: 'platform' } | { type: 'org'; orgId: string };
+
+const pluginsPath = (scope: PluginScope): string =>
+  scope.type === 'platform' ? '/api/platform/plugins' : `/api/orgs/${scope.orgId}/plugins`;
+
+/** The plugin rows a scope shows (platform: every installed plugin; org: the ones the platform allows). `who` is a platform admin for `platform`, an org admin for `org`. */
+export async function listPlugins(who: APIRequestContext, scope: PluginScope): Promise<PluginSettingDto[]> {
+  return z
+    .array(PluginSettingDto)
+    .parse(await ok(await who.get(pluginsPath(scope)), 200, `list ${scope.type} plugins`));
+}
+
+async function setPlugin(
+  who: APIRequestContext,
+  scope: PluginScope,
+  pluginId: string,
+  enabled: boolean,
+): Promise<PluginSettingDto> {
+  return PluginSettingDto.parse(
+    await ok(
+      await who.patch(`${pluginsPath(scope)}/${pluginId}`, { data: { enabled } }),
+      200,
+      `set ${scope.type} plugin ${pluginId} to ${enabled}`,
+    ),
+  );
+}
+
+/** Turns a plugin on or off for the whole platform (as a platform admin). */
+export async function setPlatformPlugin(
+  pa: APIRequestContext,
+  pluginId: string,
+  enabled: boolean,
+): Promise<PluginSettingDto> {
+  return setPlugin(pa, { type: 'platform' }, pluginId, enabled);
+}
+
+/** Turns a plugin on or off for one org (as that org's admin). */
+export async function setOrgPlugin(
+  admin: APIRequestContext,
+  orgId: string,
+  pluginId: string,
+  enabled: boolean,
+): Promise<PluginSettingDto> {
+  return setPlugin(admin, { type: 'org', orgId }, pluginId, enabled);
+}
+
+/** What the project's add choices offer today (the plugins enabled at both levels). */
+export async function availablePlugins(who: APIRequestContext, projectId: string): Promise<AvailablePluginsDto> {
+  return AvailablePluginsDto.parse(
+    await ok(await who.get(`/api/projects/${projectId}/available-plugins`), 200, 'available plugins'),
+  );
+}
+
+/** Puts every platform plugin back to the state it had in `before` (a `listPlugins` read taken at the start of a spec). */
+export async function restorePlatformPlugins(pa: APIRequestContext, before: PluginSettingDto[]): Promise<void> {
+  for (const plugin of before) await setPlatformPlugin(pa, plugin.id, plugin.enabled);
+}
+
+export interface PluginOrg {
+  handle: string;
+  orgId: string;
+  projectId: string;
+  /** The org owner's signed-in page (an org admin and project admin for every plugin case). */
+  page: Page;
+  context: BrowserContext;
+  close: () => Promise<void>;
+}
+
+/** A fresh org (random-suffix name) with a signed-in owner and one project, for a plugin case. `close` ends its browser context. */
+export async function newPluginOrg(browser: Browser, pa: APIRequestContext): Promise<PluginOrg> {
+  const handle = `e2e-${randomBytes(4).toString('hex')}`;
+  const org = await createOrg(pa, `E2E ${handle}`, handle);
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    await inviteAndSignIn(page, pa, org.id, handle, 'owner', { type: 'org' });
+    await page.goto('/');
+    await expect(page).toHaveURL(new RegExp(`/o/${handle}/projects$`), { timeout: 30_000 });
+    const { projectId } = await createBareProject(page);
+    return { handle, orgId: org.id, projectId, page, context, close: () => context.close() };
+  } catch (error) {
+    await context.close().catch(() => null);
+    throw error;
+  }
+}
+
+/** A signed-in user of `roleKey` (member or viewer) in `orgId`, in a context of its own. */
+export async function newOrgUser(
+  browser: Browser,
+  pa: APIRequestContext,
+  orgId: string,
+  roleKey: RoleKey,
+): Promise<{ page: Page; close: () => Promise<void> }> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    await inviteAndSignIn(page, pa, orgId, `e2e-${randomBytes(4).toString('hex')}`, roleKey, { type: 'org' });
+    return { page, close: () => context.close() };
+  } catch (error) {
+    await context.close().catch(() => null);
+    throw error;
   }
 }
 

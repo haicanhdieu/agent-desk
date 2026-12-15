@@ -844,8 +844,8 @@ graph LR
 
 - Produces: helpers `setPlatformPlugin(pluginId: string, enabled: boolean)`, `setOrgPlugin(orgId: string, pluginId: string, enabled: boolean)`, `listPlugins(scope)` with state restore after each spec; specs serial, restore defaults in `afterAll`, fresh org with random-suffix name per case. Cases: TC-2.1 to TC-2.3, TC-3.2, TC-3.3, TC-4.1 to TC-4.3, TC-5.1, TC-5.2, TC-9.4, TC-10.2, TC-11.1, TC-12.1, TC-12.2, TC-13.1, TC-19.4 to TC-19.6, TC-26.1, TC-26.2 (BR-2 to BR-5, BR-9 to BR-13, BR-19, BR-26) and the direct call to enable a platform-disabled plugin (BR-14, 404).
 
-- [ ] **Step 1:** Write the specs; with the stack up (`devbox run dev`) run each by name. If the stack cannot start, list the specs as written but not run.
-- [ ] **Step 2:** Commit `test(web): local e2e for plugin settings`.
+- [x] **Step 1:** Write the specs; with the stack up (`devbox run dev`) run each by name. If the stack cannot start, list the specs as written but not run.
+- [x] **Step 2:** Commit `test(web): local e2e for plugin settings`.
 
 ### Task 25: Local e2e for runs, audit, RBAC and env default
 
