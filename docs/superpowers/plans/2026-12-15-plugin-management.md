@@ -455,10 +455,10 @@ graph LR
 
 - Consumes: Task 5 contract. Produces: `opencodeAgent: AgentPackage` (id `opencode`, capability id `opencode-agent`) with the behaviour of `core/src/adapters/agents/opencode.ts`.
 
-- [ ] **Step 1:** Port `packages/core/test/adapters/opencode.test.ts` and `opencode.address.test.ts` (fake `deps.fetch`), add the contract test; run by name; expect FAIL.
-- [ ] **Step 2:** Move the logic into `adapter.ts`, `models.ts`, `manifest.ts`; replace the placeholder.
-- [ ] **Step 3:** Run the named cases and the package typecheck; expect PASS.
-- [ ] **Step 4:** Commit `feat(plugins): opencode agent plugin`.
+- [x] **Step 1:** Port `packages/core/test/adapters/opencode.test.ts` and `opencode.address.test.ts` (fake `deps.fetch`), add the contract test; run by name; expect FAIL.
+- [x] **Step 2:** Move the logic into `adapter.ts`, `models.ts`, `manifest.ts`; replace the placeholder.
+- [x] **Step 3:** Run the named cases and the package typecheck; expect PASS.
+- [x] **Step 4:** Commit `feat(plugins): opencode agent plugin`.
 
 ### Task 10: github-login plugin
 

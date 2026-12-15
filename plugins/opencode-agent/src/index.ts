@@ -1,4 +1,7 @@
-// Placeholder until the plugin is implemented.
-export function opencodeAgentPackage(): never {
-  throw new Error('not implemented');
-}
+import { defineAgentPackage, type AgentPackage } from '@agentdesk/plugin-sdk';
+import { createOpencodeRuntime } from './adapter';
+import { manifest } from './manifest';
+
+export const opencodeAgent: AgentPackage = defineAgentPackage({ manifest, create: createOpencodeRuntime });
+
+export { AgentModelsError } from './models';
