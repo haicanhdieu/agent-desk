@@ -67,7 +67,7 @@ const CREDENTIAL = `sk-ant-e2e-test-${randomBytes(8).toString('hex')}`;
 
 const rand = (): string => randomBytes(4).toString('hex');
 
-/** The roster a fresh fake state dir starts with (`plugins/fake` DEFAULT_MEMBERS). */
+/** The roster a fresh fake state dir starts with (`plugins/fake-scm` DEFAULT_MEMBERS). */
 const FAKE_DEFAULT_ROSTER = [
   { providerUserId: 'fake-user-1', login: 'e2e-1', displayName: 'E2E One', kind: 'user' },
   { providerUserId: 'fake-user-2', login: 'e2e-2', displayName: 'E2E Two', kind: 'user' },

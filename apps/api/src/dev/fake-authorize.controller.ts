@@ -1,7 +1,7 @@
 import { BadRequestException, Controller, Get, Inject, Query, Res, UseGuards } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
-import type { FakeDevControls } from '@agentdesk/plugin-fake/dev';
+import type { FakeDevControls } from '@agentdesk/plugin-fake-scm/dev';
 import { ZodPipe } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
 import { DevRoutesGuard } from './dev-routes.guard';

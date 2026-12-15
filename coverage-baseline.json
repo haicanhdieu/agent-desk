@@ -5,7 +5,7 @@
   "db": { "lines": 72.4, "branches": 78.8 },
   "contracts": { "lines": 100, "branches": 87.3 },
   "web": { "lines": 95.4, "branches": 88.1 },
-  "plugin-google": { "lines": 100, "branches": 75 },
-  "plugin-keycloak": { "lines": 100, "branches": 83.3 },
-  "plugin-oidc": { "lines": 100, "branches": 80 }
+  "plugin-google-login": { "lines": 100, "branches": 75 },
+  "plugin-keycloak-login": { "lines": 100, "branches": 83.3 },
+  "plugin-oidc-login": { "lines": 100, "branches": 80 }
 }

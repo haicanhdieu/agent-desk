@@ -260,12 +260,12 @@ graph LR
 
 - Produces: folders and package names of the rename table (exported symbols, plugin ids and `PROVIDER_PLUGINS` ids unchanged); `check-plugin-boundaries.ts` rejects a folder not matching `^[a-z0-9]+(-[a-z0-9]+)*-(agent|scm|tracker|login)$` or a package not `@agentdesk/plugin-<folder>`.
 
-- [ ] **Step 1:** Write failing boundary cases in `scripts/check-plugin-boundaries.test.ts`: `plugins/foo` fails, `plugins/foo-bar` fails, `plugins/foo-connector` fails, a package name not matching its folder fails, `plugins/foo-agent` with `@agentdesk/plugin-foo-agent` passes, one passing case each for `-scm`, `-tracker`, `-login`. Run them and expect FAIL.
-- [ ] **Step 2:** `git mv` each folder of the list, update each `package.json` name and every import and `workspace:*` dependency name; update Dockerfile COPY lines, `eslint.config.mjs`, `ci.yml` matrix names, coverage script paths, then regenerate `pnpm-lock.yaml` (offline, only workspace names change). Rename `coverage-baseline.json` keys and `coverage-thresholds.json` paths with values unchanged.
-- [ ] **Step 3:** Implement the folder-name and package-name check in `scripts/check-plugin-boundaries.ts`; run the boundary cases and expect PASS.
-- [ ] **Step 4:** Update plugin paths in the listed ADRs (0100, 0106, 0107, 0112, with `Last verified`), `architecture.md` and the two runbooks. Do not edit `docs/superpowers/`.
-- [ ] **Step 5:** Run `pnpm typecheck`, each renamed plugin's `test/contract.test.ts` by name (for example `pnpm --filter @agentdesk/plugin-github-scm exec vitest run test/contract.test.ts -t "contract"`) and the api cases `dev-fake`, `webhooks`, `tickets` and `packages/core/test/providers/registry.test.ts` by name; review the lockfile diff shows only name changes.
-- [ ] **Step 6:** Commit alone as `refactor(plugins): rename plugins to <name>-<kind>` (moves and import edits only). State the baseline and threshold renames under `## Coverage exceptions` in the PR as a rename only.
+- [x] **Step 1:** Write failing boundary cases in `scripts/check-plugin-boundaries.test.ts`: `plugins/foo` fails, `plugins/foo-bar` fails, `plugins/foo-connector` fails, a package name not matching its folder fails, `plugins/foo-agent` with `@agentdesk/plugin-foo-agent` passes, one passing case each for `-scm`, `-tracker`, `-login`. Run them and expect FAIL.
+- [x] **Step 2:** `git mv` each folder of the list, update each `package.json` name and every import and `workspace:*` dependency name; update Dockerfile COPY lines, `eslint.config.mjs`, `ci.yml` matrix names, coverage script paths, then regenerate `pnpm-lock.yaml` (offline, only workspace names change). Rename `coverage-baseline.json` keys and `coverage-thresholds.json` paths with values unchanged.
+- [x] **Step 3:** Implement the folder-name and package-name check in `scripts/check-plugin-boundaries.ts`; run the boundary cases and expect PASS.
+- [x] **Step 4:** Update plugin paths in the listed ADRs (0100, 0106, 0107, 0112, with `Last verified`), `architecture.md` and the two runbooks. Do not edit `docs/superpowers/`.
+- [x] **Step 5:** Run `pnpm typecheck`, each renamed plugin's `test/contract.test.ts` by name (for example `pnpm --filter @agentdesk/plugin-github-scm exec vitest run test/contract.test.ts -t "contract"`) and the api cases `dev-fake`, `webhooks`, `tickets` and `packages/core/test/providers/registry.test.ts` by name; review the lockfile diff shows only name changes.
+- [x] **Step 6:** Commit alone as `refactor(plugins): rename plugins to <name>-<kind>` (moves and import edits only). State the baseline and threshold renames under `## Coverage exceptions` in the PR as a rename only.
 
 ### Task 3: Contracts foundation for plugin management
 

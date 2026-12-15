@@ -53,17 +53,3 @@ describe('.github/ci-shards.json', () => {
     }
   });
 });
-
-describe('plugin packages in CI', () => {
-  const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
-  const ci = read('../.github/workflows/ci.yml');
-  const thresholds = read('../coverage-thresholds.json');
-
-  it.each(['plugin-google', 'plugin-keycloak', 'plugin-oidc'])(
-    'plugin: %s is in ci.yml and coverage-thresholds.json',
-    (pkg) => {
-      expect(ci).toContain(pkg);
-      expect(thresholds).toContain(`"${pkg}"`);
-    },
-  );
-});

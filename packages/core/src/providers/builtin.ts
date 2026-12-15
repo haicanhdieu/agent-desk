@@ -1,12 +1,12 @@
-import { fakeBoardProvider, fakeProvider } from '@agentdesk/plugin-fake';
-import { githubLogin, githubProvider } from '@agentdesk/plugin-github';
-import { gitlabLogin, gitlabProvider } from '@agentdesk/plugin-gitlab';
-import { googleLogin } from '@agentdesk/plugin-google';
-import { jiraProvider } from '@agentdesk/plugin-jira';
-import { keycloakLogin } from '@agentdesk/plugin-keycloak';
-import { oidcLogin, oidcLoginAllowingHttp } from '@agentdesk/plugin-oidc';
+import { fakeBoardProvider, fakeProvider } from '@agentdesk/plugin-fake-scm';
+import { githubLogin, githubProvider } from '@agentdesk/plugin-github-scm';
+import { gitlabLogin, gitlabProvider } from '@agentdesk/plugin-gitlab-scm';
+import { googleLogin } from '@agentdesk/plugin-google-login';
+import { jiraProvider } from '@agentdesk/plugin-jira-tracker';
+import { keycloakLogin } from '@agentdesk/plugin-keycloak-login';
+import { oidcLogin, oidcLoginAllowingHttp } from '@agentdesk/plugin-oidc-login';
 import type { LoginPackage, ProviderPackage } from '@agentdesk/plugin-sdk';
-import { trelloProvider } from '@agentdesk/plugin-trello';
+import { trelloProvider } from '@agentdesk/plugin-trello-tracker';
 
 /** The plugin packages this build ships. The only place in core that imports a `plugin-*` package. */
 export const BUILTIN_PROVIDER_PACKAGES: readonly ProviderPackage[] = [

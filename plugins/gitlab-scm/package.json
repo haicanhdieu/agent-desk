@@ -1,11 +1,10 @@
 {
-  "name": "@agentdesk/plugin-fake",
+  "name": "@agentdesk/plugin-gitlab-scm",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./dev": "./src/dev.ts"
+    ".": "./src/index.ts"
   },
   "scripts": {
     "test": "vitest run --passWithNoTests",

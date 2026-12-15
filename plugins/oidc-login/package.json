@@ -1,5 +1,5 @@
 {
-  "name": "@agentdesk/plugin-github",
+  "name": "@agentdesk/plugin-oidc-login",
   "private": true,
   "version": "0.0.0",
   "type": "module",

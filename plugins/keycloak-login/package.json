@@ -1,5 +1,5 @@
 {
-  "name": "@agentdesk/plugin-gitlab",
+  "name": "@agentdesk/plugin-keycloak-login",
   "private": true,
   "version": "0.0.0",
   "type": "module",

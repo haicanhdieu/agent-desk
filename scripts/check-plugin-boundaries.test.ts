@@ -13,34 +13,36 @@ const skeleton = (id: string): Record<string, string> => ({
 describe('findBoundaryViolations', () => {
   it('flags a plugin package.json that depends on @agentdesk/core', () => {
     const files = {
-      'plugins/github/package.json': pkg('@agentdesk/plugin-github', {
+      'plugins/github-scm/package.json': pkg('@agentdesk/plugin-github-scm', {
         '@agentdesk/plugin-sdk': 'workspace:*',
         '@agentdesk/core': 'workspace:*',
       }),
     };
     expect(findBoundaryViolations(files)).toEqual([
-      'plugins/github/package.json: depends on @agentdesk/core (a plugin may depend only on @agentdesk/plugin-sdk)',
+      'plugins/github-scm/package.json: depends on @agentdesk/core (a plugin may depend only on @agentdesk/plugin-sdk)',
     ]);
   });
 
   it('flags an import of @agentdesk/db in a plugin source file', () => {
-    const files = { 'plugins/gitlab/src/client.ts': "import { withOrg } from '@agentdesk/db';\n" };
+    const files = { 'plugins/gitlab-scm/src/client.ts': "import { withOrg } from '@agentdesk/db';\n" };
     expect(findBoundaryViolations(files)).toEqual([
-      'plugins/gitlab/src/client.ts: imports @agentdesk/db (a plugin may import only @agentdesk/plugin-sdk)',
+      'plugins/gitlab-scm/src/client.ts: imports @agentdesk/db (a plugin may import only @agentdesk/plugin-sdk)',
     ]);
   });
 
   it('flags a dev dependency and a re-export of another workspace package', () => {
     const files = {
-      'plugins/fake/package.json': pkg('@agentdesk/plugin-fake', {}, { '@agentdesk/contracts': 'workspace:*' }),
-      'plugins/fake/test/a.test.ts': "export * from '@agentdesk/contracts/client';\n",
+      'plugins/fake-scm/package.json': pkg('@agentdesk/plugin-fake-scm', {}, { '@agentdesk/contracts': 'workspace:*' }),
+      'plugins/fake-scm/test/a.test.ts': "export * from '@agentdesk/contracts/client';\n",
     };
     expect(findBoundaryViolations(files)).toHaveLength(2);
   });
 
   it('flags a plugin that depends on another plugin', () => {
     const files = {
-      'plugins/gitlab/package.json': pkg('@agentdesk/plugin-gitlab', { '@agentdesk/plugin-github': 'workspace:*' }),
+      'plugins/gitlab-scm/package.json': pkg('@agentdesk/plugin-gitlab-scm', {
+        '@agentdesk/plugin-github-scm': 'workspace:*',
+      }),
     };
     expect(findBoundaryViolations(files)).toHaveLength(1);
   });
@@ -57,48 +59,70 @@ describe('findBoundaryViolations', () => {
   });
 
   it('flags a relative import that leaves the package', () => {
-    const files = { 'plugins/fake/src/a.ts': "import { x } from '../../../apps/api/src/x';\n" };
+    const files = { 'plugins/fake-scm/src/a.ts': "import { x } from '../../../apps/api/src/x';\n" };
     expect(findBoundaryViolations(files)).toEqual([
-      'plugins/fake/src/a.ts: imports ../../../apps/api/src/x (a relative import may not leave its package)',
+      'plugins/fake-scm/src/a.ts: imports ../../../apps/api/src/x (a relative import may not leave its package)',
     ]);
   });
 
   it('passes the plugin skeletons', () => {
     const files = {
-      ...skeleton('github'),
-      ...skeleton('gitlab'),
-      ...skeleton('fake'),
+      ...skeleton('github-scm'),
+      ...skeleton('gitlab-scm'),
+      ...skeleton('fake-scm'),
       'packages/plugin-sdk/package.json': pkg('@agentdesk/plugin-sdk', { zod: '^4' }),
       'packages/plugin-sdk/src/index.ts': "export * from './ids';\n",
-      'plugins/fake/src/store.ts': "import { x } from './index';\nimport { z } from 'zod';\n",
+      'plugins/fake-scm/src/store.ts': "import { x } from './index';\nimport { z } from 'zod';\n",
     };
     expect(findBoundaryViolations(files)).toEqual([]);
   });
 
   it('accepts the google, keycloak and oidc plugin directories', () => {
     const files = {
-      ...skeleton('google'),
-      ...skeleton('keycloak'),
-      ...skeleton('oidc'),
+      ...skeleton('google-login'),
+      ...skeleton('keycloak-login'),
+      ...skeleton('oidc-login'),
     };
     expect(findBoundaryViolations(files)).toEqual([]);
     expect(
       findBoundaryViolations({
-        'plugins/keycloak/package.json': pkg('@agentdesk/plugin-keycloak', { '@agentdesk/plugin-oidc': 'workspace:*' }),
-        'plugins/oidc/src/index.ts': "import { x } from '@agentdesk/core';\n",
+        'plugins/keycloak-login/package.json': pkg('@agentdesk/plugin-keycloak-login', {
+          '@agentdesk/plugin-oidc-login': 'workspace:*',
+        }),
+        'plugins/oidc-login/src/index.ts': "import { x } from '@agentdesk/core';\n",
       }),
     ).toHaveLength(2);
   });
 
+  it('requires a plugin folder named <name>-<agent|scm|tracker|login>', () => {
+    for (const bad of ['foo', 'foo-bar', 'foo-connector']) {
+      expect(findBoundaryViolations(skeleton(bad))).toContain(
+        `plugins/${bad}/package.json: folder must match <name>-(agent|scm|tracker|login)`,
+      );
+    }
+    for (const good of ['foo-agent', 'foo-scm', 'foo-tracker', 'foo-login']) {
+      expect(findBoundaryViolations(skeleton(good))).toEqual([]);
+    }
+  });
+
+  it('requires the package name to be @agentdesk/plugin-<folder>', () => {
+    const files = {
+      'plugins/foo-agent/package.json': pkg('@agentdesk/plugin-bar-agent', { '@agentdesk/plugin-sdk': 'workspace:*' }),
+    };
+    expect(findBoundaryViolations(files)).toEqual([
+      'plugins/foo-agent/package.json: package name must be @agentdesk/plugin-foo-agent',
+    ]);
+  });
+
   it('flags a package.json that is not valid JSON', () => {
-    expect(findBoundaryViolations({ 'plugins/fake/package.json': '{' })).toEqual([
-      'plugins/fake/package.json: is not valid JSON',
+    expect(findBoundaryViolations({ 'plugins/fake-scm/package.json': '{' })).toEqual([
+      'plugins/fake-scm/package.json: is not valid JSON',
     ]);
   });
 
   it('ignores files outside plugins and the SDK', () => {
     const files = {
-      'packages/core/package.json': pkg('@agentdesk/core', { '@agentdesk/plugin-github': 'workspace:*' }),
+      'packages/core/package.json': pkg('@agentdesk/core', { '@agentdesk/plugin-github-scm': 'workspace:*' }),
       'packages/core/src/a.ts': "import '@agentdesk/db';\n",
     };
     expect(findBoundaryViolations(files)).toEqual([]);

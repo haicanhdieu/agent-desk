@@ -4,7 +4,7 @@ import {
   type CreateSkillLinksResponse,
   type SkillLinksResponse,
 } from '@agentdesk/contracts';
-import { FakeStore } from '@agentdesk/plugin-fake/dev';
+import { FakeStore } from '@agentdesk/plugin-fake-scm/dev';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { makeAgent } from './helpers/agents';

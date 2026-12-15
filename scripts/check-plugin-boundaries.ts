@@ -11,9 +11,11 @@ const SDK = '@agentdesk/plugin-sdk';
 const SOURCE_RE = /\.(?:[cm]?[jt]sx?)$/;
 const SPECIFIER_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s*|\brequire\s*\(\s*)(['"])([^'"\n]+)\1/g;
 const DEP_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const;
-const PackageJson = z.object(
-  Object.fromEntries(DEP_FIELDS.map((f) => [f, z.record(z.string(), z.string()).optional()])),
-);
+const PackageJson = z.object({
+  name: z.string().optional(),
+  ...Object.fromEntries(DEP_FIELDS.map((f) => [f, z.record(z.string(), z.string()).optional()])),
+});
+const PLUGIN_FOLDER_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*-(?:agent|scm|tracker|login)$/;
 
 interface Scope {
   root: string;
@@ -41,7 +43,7 @@ function reason(kind: Scope['kind'], verb: 'depend on' | 'import'): string {
   return `a plugin may ${verb === 'import' ? 'import' : 'depend'} only ${verb === 'import' ? '' : 'on '}${SDK}`;
 }
 
-function manifestViolations(file: string, text: string, kind: Scope['kind']): string[] {
+function manifestViolations(file: string, text: string, kind: Scope['kind'], root: string): string[] {
   let parsed: z.infer<typeof PackageJson>;
   try {
     parsed = PackageJson.parse(JSON.parse(text));
@@ -49,6 +51,13 @@ function manifestViolations(file: string, text: string, kind: Scope['kind']): st
     return [`${file}: is not valid JSON`];
   }
   const out: string[] = [];
+  if (kind === 'plugin') {
+    const folder = root.slice('plugins/'.length);
+    if (!PLUGIN_FOLDER_RE.test(folder)) out.push(`${file}: folder must match <name>-(agent|scm|tracker|login)`);
+    else if (parsed.name !== `@agentdesk/plugin-${folder}`) {
+      out.push(`${file}: package name must be @agentdesk/plugin-${folder}`);
+    }
+  }
   for (const field of DEP_FIELDS) {
     for (const name of Object.keys(parsed[field] ?? {})) {
       if (name.startsWith('@agentdesk/') && !allowed(kind, name)) {
@@ -84,7 +93,7 @@ export function findBoundaryViolations(files: Record<string, string>): string[] 
     const scope = scopeOf(file);
     const text = files[file];
     if (scope === null || text === undefined) continue;
-    if (file === `${scope.root}/package.json`) out.push(...manifestViolations(file, text, scope.kind));
+    if (file === `${scope.root}/package.json`) out.push(...manifestViolations(file, text, scope.kind, scope.root));
     else if (SOURCE_RE.test(file)) out.push(...sourceViolations(file, text, scope));
   }
   return out;

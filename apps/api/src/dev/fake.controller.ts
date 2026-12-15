@@ -18,7 +18,7 @@ import { z } from 'zod';
 import { PrState } from '@agentdesk/contracts';
 import { connections, projects } from '@agentdesk/db';
 import { systemClock, type PluginHost } from '@agentdesk/core';
-import { FAKE_BOARD_SIGNATURE_HEADER, FAKE_SIGNATURE_HEADER, fakeSignature } from '@agentdesk/plugin-fake';
+import { FAKE_BOARD_SIGNATURE_HEADER, FAKE_SIGNATURE_HEADER, fakeSignature } from '@agentdesk/plugin-fake-scm';
 import {
   FakeStore,
   fakeDevControls,
@@ -26,7 +26,7 @@ import {
   parseWebhookOutcome,
   type FakeDevControls,
   type PostedComment,
-} from '@agentdesk/plugin-fake/dev';
+} from '@agentdesk/plugin-fake-scm/dev';
 import { OrgDb } from '../auth/org-context';
 import { ZodPipe } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';

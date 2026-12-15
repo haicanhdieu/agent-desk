@@ -9,16 +9,16 @@ Decisions behind these rules: [ADR-0100](../adr/0100-system-architecture-and-lay
 
 ## 1. Packages and dependency direction
 
-| Package               | Owns                                                                                                                                                        | May import                                                                   |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `packages/contracts`  | Zod request/response schemas, shared enums, route table, typed fetch client (`./client`)                                                                    | `zod` only                                                                   |
-| `packages/db`         | Drizzle schema, RLS policies, migrations, `withOrg`, the `SECURITY DEFINER` lookups                                                                         | no workspace package                                                         |
-| `packages/plugin-sdk` | Provider plugin SDK: types, plain-data Zod schemas, `PluginError`, contract version, test kit (`./testkit`)                                                 | `zod` only                                                                   |
-| `plugins/<provider>`  | One provider package per provider (`@agentdesk/plugin-<provider>`): its code, board and identity plugins, config schema, fixtures                           | `plugin-sdk`, `zod` only                                                     |
-| `packages/core`       | Framework-free domain: router, intake pipeline, plugin host + registry (`PROVIDER_PLUGINS`), `KubeGateway`, `SecretStore`, `redact`, `Clock`, config schema | `contracts`, `db`, `plugin-sdk`, `plugins/*` (only `providers/builtin.ts`)   |
-| `apps/api`            | NestJS/Fastify: auth, REST, webhook intake, SSE, terminal relay, signals to workflows                                                                       | `contracts`, `db`, `core`, and `@agentdesk/plugin-fake` (dev and test tools) |
-| `apps/worker`         | Temporal workflows + activities in a Nest application context                                                                                               | `contracts`, `db`, `core`                                                    |
-| `apps/web`            | Vite SPA, TanStack Router, Storybook                                                                                                                        | `contracts` only (see [frontend.md](frontend.md))                            |
+| Package               | Owns                                                                                                                                                        | May import                                                                       |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `packages/contracts`  | Zod request/response schemas, shared enums, route table, typed fetch client (`./client`)                                                                    | `zod` only                                                                       |
+| `packages/db`         | Drizzle schema, RLS policies, migrations, `withOrg`, the `SECURITY DEFINER` lookups                                                                         | no workspace package                                                             |
+| `packages/plugin-sdk` | Provider plugin SDK: types, plain-data Zod schemas, `PluginError`, contract version, test kit (`./testkit`)                                                 | `zod` only                                                                       |
+| `plugins/<provider>`  | One provider package per provider (`@agentdesk/plugin-<provider>`): its code, board and identity plugins, config schema, fixtures                           | `plugin-sdk`, `zod` only                                                         |
+| `packages/core`       | Framework-free domain: router, intake pipeline, plugin host + registry (`PROVIDER_PLUGINS`), `KubeGateway`, `SecretStore`, `redact`, `Clock`, config schema | `contracts`, `db`, `plugin-sdk`, `plugins/*` (only `providers/builtin.ts`)       |
+| `apps/api`            | NestJS/Fastify: auth, REST, webhook intake, SSE, terminal relay, signals to workflows                                                                       | `contracts`, `db`, `core`, and `@agentdesk/plugin-fake-scm` (dev and test tools) |
+| `apps/worker`         | Temporal workflows + activities in a Nest application context                                                                                               | `contracts`, `db`, `core`                                                        |
+| `apps/web`            | Vite SPA, TanStack Router, Storybook                                                                                                                        | `contracts` only (see [frontend.md](frontend.md))                                |
 
 ```
    apps/web ─────────────► packages/contracts ──► zod
@@ -67,7 +67,7 @@ Provider-agnostic naming is a project-wide rule. GitHub is the first provider, n
 
 - **MUST NOT** use provider names in tables, columns, routes, modules, files, types or enums outside adapters: no `github_*`, `GithubProject`, `installation_id` columns. Use `connection`, `code host`, `board`, `ticket`, `ticketRef`, `repoPath`, `externalId`. _Why:_ GitLab, Bitbucket and Jira are on the roadmap; a provider name in the schema is a migration later.
 - **MUST** put all provider specifics (signature headers, delivery ids, installation tokens, `refs/pull/N/head`, ETag polling, token formats) in `plugins/<provider>/`, behind the SDK parts (`ConnectPart`, `WebhookPart`, `BoardPart`, `CodePart`, `DirectoryPart`). _Why:_ the router, intake and workflows must behave identically for every provider.
-- **MUST** resolve plugins through the core plugin host and registry keyed by `provider` and capability, never by importing a plugin package from api/worker code (only `core/src/providers/builtin.ts` imports them, plus the api dev module for `@agentdesk/plugin-fake/dev`).
+- **MUST** resolve plugins through the core plugin host and registry keyed by `provider` and capability, never by importing a plugin package from api/worker code (only `core/src/providers/builtin.ts` imports them, plus the api dev module for `@agentdesk/plugin-fake-scm/dev`).
 - **MUST** implement the `fake` plugin alongside any seam change, so tests and the local stack (`devbox run dev`) exercise it. _Why:_ the fake is the test seam and the local-dev path.
 - **MUST NOT** name a provider anywhere in `apps/web` (components, stories, tests, copy). Provider sentences, links and the allowed origin are plugin manifest data that reaches the web in `ProviderDto` and `WebhookConfigurationDto`; the web branches on that data, never on a provider id or name ([ADR-0101](../adr/0101-web-app.md)). _Why:_ one dialog must serve every provider, and a provider name in the web is a code change per provider.
 - **SHOULD** store provider-specific per-connection data in `connections.config` (jsonb) or `external_id`, not new columns.
@@ -78,7 +78,7 @@ Provider-agnostic naming is a project-wide rule. GitHub is the first provider, n
 const board = host.board(project.boardConnection);
 const parsed = await host.parseWebhook(provider, headers, rawBody);
 // Bad
-import { parseIssueComment } from '@agentdesk/plugin-github/webhook';
+import { parseIssueComment } from '@agentdesk/plugin-github-scm/webhook';
 ```
 
 Same rule for agents: Claude Code specifics belong behind the `AgentRunner` seam (Architecture doc §3) when a second agent arrives.

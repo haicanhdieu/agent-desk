@@ -1,5 +1,5 @@
 {
-  "name": "@agentdesk/plugin-google",
+  "name": "@agentdesk/plugin-google-login",
   "private": true,
   "version": "0.0.0",
   "type": "module",

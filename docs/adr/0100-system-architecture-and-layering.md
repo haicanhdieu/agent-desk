@@ -1,7 +1,7 @@
 # 0100. System architecture and layering
 
 - Status: Accepted
-- Last verified: 2026-12-15 against bca88853
+- Last verified: 2026-12-15 against 1041455a
 - Replaces: ADR-0001, ADR-0002, ADR-0004, ADR-0005 (naming rule), ADR-0028 (list API), ADR-0045 (package boundaries)
 
 ## Scope
@@ -19,14 +19,14 @@ The workspace, the dependency direction between packages, how the backend runs, 
 
 - Workspace dependencies MUST follow this graph. `apps/api/package.json`, `apps/worker/package.json`, `apps/web/package.json`, `packages/core/package.json`
 
-| Package                                   | May depend on                                                 |
-| ----------------------------------------- | ------------------------------------------------------------- |
-| `apps/web`                                | `contracts`                                                   |
-| `apps/api`                                | `core`, `db`, `contracts`, `plugin-fake` (dev and test tools) |
-| `apps/worker`                             | `core`, `db`, `contracts`                                     |
-| `packages/core`                           | `db`, `contracts`, `plugin-sdk`, the plugin packages          |
-| `plugins/*`                               | `plugin-sdk`                                                  |
-| `db`, `contracts`, `plugin-sdk`, `runner` | no workspace package                                          |
+| Package                                   | May depend on                                                     |
+| ----------------------------------------- | ----------------------------------------------------------------- |
+| `apps/web`                                | `contracts`                                                       |
+| `apps/api`                                | `core`, `db`, `contracts`, `plugin-fake-scm` (dev and test tools) |
+| `apps/worker`                             | `core`, `db`, `contracts`                                         |
+| `packages/core`                           | `db`, `contracts`, `plugin-sdk`, the plugin packages              |
+| `plugins/*`                               | `plugin-sdk`                                                      |
+| `db`, `contracts`, `plugin-sdk`, `runner` | no workspace package                                              |
 
 - No app imports another app. `apps`
 - In `core`, only `providers/builtin.ts` imports the plugin packages. `packages/core/src/providers/builtin.ts`

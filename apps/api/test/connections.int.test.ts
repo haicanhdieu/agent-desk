@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { auditLog, connections, withOrg } from '@agentdesk/db';
 import { connectionSecretName, connectionWebhookSecretName, type PluginHost } from '@agentdesk/core';
 import type { ConnectionDto, ProjectConnectionItemDto, ProjectDto } from '@agentdesk/contracts';
-import { FakeStore, fakeDevControls } from '@agentdesk/plugin-fake/dev';
+import { FakeStore, fakeDevControls } from '@agentdesk/plugin-fake-scm/dev';
 import { ManagedWebhooksService } from '../src/connections/managed-webhooks.service';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { signState } from '../src/connections/install-state';
@@ -1615,7 +1615,10 @@ describe('GitLab connections', () => {
     expect(await t.secrets.get(connectionWebhookSecretName(c.orgId, id))).toEqual({ secret: signing });
     expect(await modeOf()).toEqual(modeBefore);
     expect(gl.calls.filter((call) => call.includes('/hooks'))).toEqual([]);
-    const raw = readFileSync(new URL('../../../plugins/gitlab/test/fixtures/note.issue.json', import.meta.url), 'utf8');
+    const raw = readFileSync(
+      new URL('../../../plugins/gitlab-scm/test/fixtures/note.issue.json', import.meta.url),
+      'utf8',
+    );
     const stamp = String(Math.floor(Date.now() / 1000));
     const key = Buffer.from(signing.slice('whsec_'.length), 'base64');
     const signature = `v1,${createHmac('sha256', key).update(`msg_keep_1.${stamp}.${raw}`).digest('base64')}`;

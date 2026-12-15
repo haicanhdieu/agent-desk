@@ -1,5 +1,5 @@
 {
-  "name": "@agentdesk/plugin-oidc",
+  "name": "@agentdesk/plugin-trello-tracker",
   "private": true,
   "version": "0.0.0",
   "type": "module",

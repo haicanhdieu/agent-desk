@@ -92,9 +92,9 @@ importers:
       '@agentdesk/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@agentdesk/plugin-fake':
+      '@agentdesk/plugin-fake-scm':
         specifier: workspace:*
-        version: link:../../plugins/fake
+        version: link:../../plugins/fake-scm
       '@fastify/static':
         specifier: ^10.1.10
         version: 10.1.10
@@ -465,33 +465,33 @@ importers:
       '@agentdesk/db':
         specifier: workspace:*
         version: link:../db
-      '@agentdesk/plugin-fake':
+      '@agentdesk/plugin-fake-scm':
         specifier: workspace:*
-        version: link:../../plugins/fake
-      '@agentdesk/plugin-github':
+        version: link:../../plugins/fake-scm
+      '@agentdesk/plugin-github-scm':
         specifier: workspace:*
-        version: link:../../plugins/github
-      '@agentdesk/plugin-gitlab':
+        version: link:../../plugins/github-scm
+      '@agentdesk/plugin-gitlab-scm':
         specifier: workspace:*
-        version: link:../../plugins/gitlab
-      '@agentdesk/plugin-google':
+        version: link:../../plugins/gitlab-scm
+      '@agentdesk/plugin-google-login':
         specifier: workspace:*
-        version: link:../../plugins/google
-      '@agentdesk/plugin-jira':
+        version: link:../../plugins/google-login
+      '@agentdesk/plugin-jira-tracker':
         specifier: workspace:*
-        version: link:../../plugins/jira
-      '@agentdesk/plugin-keycloak':
+        version: link:../../plugins/jira-tracker
+      '@agentdesk/plugin-keycloak-login':
         specifier: workspace:*
-        version: link:../../plugins/keycloak
-      '@agentdesk/plugin-oidc':
+        version: link:../../plugins/keycloak-login
+      '@agentdesk/plugin-oidc-login':
         specifier: workspace:*
-        version: link:../../plugins/oidc
+        version: link:../../plugins/oidc-login
       '@agentdesk/plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
-      '@agentdesk/plugin-trello':
+      '@agentdesk/plugin-trello-tracker':
         specifier: workspace:*
-        version: link:../../plugins/trello
+        version: link:../../plugins/trello-tracker
       '@kubernetes/client-node':
         specifier: ^2.0.2
         version: 2.0.2(bare-buffer@3.7.1)
@@ -586,7 +586,7 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.0(@noble/hashes@2.4.0))(msw@2.15.0(@types/node@26.6.6)(typescript@6.0.3))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
 
-  plugins/fake:
+  plugins/fake-scm:
     dependencies:
       '@agentdesk/plugin-sdk':
         specifier: workspace:*
@@ -602,7 +602,7 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.0(@noble/hashes@2.4.0))(msw@2.15.0(@types/node@26.6.6)(typescript@6.0.3))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
 
-  plugins/github:
+  plugins/github-scm:
     dependencies:
       '@agentdesk/plugin-sdk':
         specifier: workspace:*
@@ -618,7 +618,7 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.0(@noble/hashes@2.4.0))(msw@2.15.0(@types/node@26.6.6)(typescript@6.0.3))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
 
-  plugins/gitlab:
+  plugins/gitlab-scm:
     dependencies:
       '@agentdesk/plugin-sdk':
         specifier: workspace:*
@@ -634,7 +634,7 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.0(@noble/hashes@2.4.0))(msw@2.15.0(@types/node@26.6.6)(typescript@6.0.3))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
 
-  plugins/google:
+  plugins/google-login:
     dependencies:
       '@agentdesk/plugin-sdk':
         specifier: workspace:*
@@ -650,7 +650,7 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.0(@noble/hashes@2.4.0))(msw@2.15.0(@types/node@26.6.6)(typescript@6.0.3))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
 
-  plugins/jira:
+  plugins/jira-tracker:
     dependencies:
       '@agentdesk/plugin-sdk':
         specifier: workspace:*
@@ -666,7 +666,7 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.0(@noble/hashes@2.4.0))(msw@2.15.0(@types/node@26.6.6)(typescript@6.0.3))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
 
-  plugins/keycloak:
+  plugins/keycloak-login:
     dependencies:
       '@agentdesk/plugin-sdk':
         specifier: workspace:*
@@ -682,7 +682,7 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.0(@noble/hashes@2.4.0))(msw@2.15.0(@types/node@26.6.6)(typescript@6.0.3))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
 
-  plugins/oidc:
+  plugins/oidc-login:
     dependencies:
       '@agentdesk/plugin-sdk':
         specifier: workspace:*
@@ -698,7 +698,7 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.0(@noble/hashes@2.4.0))(msw@2.15.0(@types/node@26.6.6)(typescript@6.0.3))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
 
-  plugins/trello:
+  plugins/trello-tracker:
     dependencies:
       '@agentdesk/plugin-sdk':
         specifier: workspace:*

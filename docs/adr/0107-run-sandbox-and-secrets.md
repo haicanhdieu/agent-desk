@@ -1,7 +1,7 @@
 # 0107. Run sandbox and secrets
 
 - Status: Accepted
-- Last verified: 2026-12-12 against fafedb82
+- Last verified: 2026-12-15 against 1041455a
 - Replaces: ADR-0010, ADR-0011, ADR-0012, ADR-0019, ADR-0021 (token part), ADR-0022 (volume part), ADR-0038 (project env vars and secrets), ADR-0046 (old numbers, for search)
 
 ## Scope
@@ -51,7 +51,7 @@ All project level; `packages/contracts/src/route-access.ts`. Tenant data touched
 ### Workspace token
 
 - The workspace token is minted inside the activity by the code plugin and written only to the Secret. The run workflow refreshes it with `replaceSecretData` at 75% of its remaining life (at least 60 s; 2700 s when the plugin gives no expiry). A failed refresh retries every 60 s, then every 300 s, and does not end the run, except that a suspended org (`OrgSuspended`) ends it as a cancel ([0103](0103-identity-sign-in-and-orgs.md)). `apps/worker/src/workflows/token-refresh.ts`, `apps/worker/src/workflows/run.workflow.ts`
-- Only a provider that can mint a short-lived, repo-scoped token does so (a GitHub App). A connection holding a stored personal token passes that token itself to the pod; a GitLab group access token (bot username `group_<id>_bot`) is refused. `plugins/github/src/code.ts`, `plugins/gitlab/src/code.ts`
+- Only a provider that can mint a short-lived, repo-scoped token does so (a GitHub App). A connection holding a stored personal token passes that token itself to the pod; a GitLab group access token (bot username `group_<id>_bot`) is refused. `plugins/github-scm/src/code.ts`, `plugins/gitlab-scm/src/code.ts`
 - In the pod, a git credential helper (answering only for `AGENTDESK_GIT_HOST`) and the `gh` and `agentdesk-tool` wrappers read the token file on every call, so a rotated token is used at once. Setup-test tokens are not refreshed. `images/runner/git-credential-agentdesk`, `images/runner/bin/gh`, `images/runner/bin/agentdesk-tool`
 
 ### Runner

@@ -980,7 +980,7 @@ export function newProviderUser(): { providerUserId: string; providerLogin: stri
   return { providerUserId: `fake-user-${tag}`, providerLogin: `pu-${tag}` };
 }
 
-/** The roster the fake provider starts with (`plugins/fake` DEFAULT_MEMBERS); written first when no roster file exists. */
+/** The roster the fake provider starts with (`plugins/fake-scm` DEFAULT_MEMBERS); written first when no roster file exists. */
 const FAKE_DEFAULT_ROSTER = [
   { providerUserId: 'fake-user-1', login: 'e2e-1', displayName: 'E2E One', kind: 'user' },
   { providerUserId: 'fake-user-2', login: 'e2e-2', displayName: 'E2E Two', kind: 'user' },
