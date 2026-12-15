@@ -88,10 +88,12 @@ describe('plugin management schemas', () => {
       'orgPlugins.list': ['GET', '/api/orgs/:orgId/plugins'],
       'orgPlugins.update': ['PATCH', '/api/orgs/:orgId/plugins/:pluginId'],
       'orgPlugins.available': ['GET', '/api/orgs/:orgId/available-plugins'],
-      'projectPlugins.list': ['GET', '/api/projects/:projectId/plugins'],
+      'projectPlugins.list': ['GET', '/api/projects/:projectId/available-plugins'],
     } as const;
     for (const [key, [method, path]] of Object.entries(want)) {
       expect([flat[key]?.method, flat[key]?.path], key).toEqual([method, path]);
     }
+    const keys = Object.values(flat).map((r) => `${r.method} ${r.path}`);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 });

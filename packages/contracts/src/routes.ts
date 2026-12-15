@@ -1041,7 +1041,7 @@ export const routes = {
   projectPlugins: {
     list: {
       method: 'GET',
-      path: '/api/projects/:projectId/plugins',
+      path: '/api/projects/:projectId/available-plugins',
       params: projectParams,
       response: AvailablePluginsDto,
     },
