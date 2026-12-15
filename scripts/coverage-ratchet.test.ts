@@ -11,6 +11,9 @@ const PKGS = [
   'plugin-sdk',
   'plugin-github',
   'plugin-gitlab',
+  'plugin-google',
+  'plugin-keycloak',
+  'plugin-oidc',
   'plugin-jira',
   'plugin-trello',
   'plugin-fake',
@@ -50,8 +53,7 @@ describe('checkRatchet', () => {
 
   it('treats a plugin package with no baseline entry as a first run, not a failure', () => {
     const baseline = baselineOf();
-    for (const p of ['plugin-sdk', 'plugin-github', 'plugin-gitlab', 'plugin-jira', 'plugin-trello', 'plugin-fake'])
-      delete baseline[p];
+    for (const p of PKGS.filter((name) => name.startsWith('plugin-'))) delete baseline[p];
     expect(checkRatchet(summaryOf(), baseline)).toEqual([]);
   });
 
