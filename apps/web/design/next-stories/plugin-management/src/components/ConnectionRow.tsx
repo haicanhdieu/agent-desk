@@ -27,6 +27,8 @@ export interface ConnectionRowProps {
   onDisconnect?: (connection: ConnectionDto) => void;
   /** How many people are mapped on this connection; 0 says "No people mapped yet". Left out: nothing is said. */
   mappingCount?: number;
+  /** The plugin is installed but disabled (platform or organization): the row says so and offers no Reconnect. */
+  pluginDisabled?: boolean;
 }
 
 /** The line about webhooks of a connection: off when its provider cannot send them, or nothing. */
@@ -59,19 +61,22 @@ export function ConnectionRow({
   onConfigureWebhook,
   onDisconnect,
   mappingCount,
+  pluginDisabled,
 }: ConnectionRowProps) {
   const { menuAt, open, moreRef, toggleMenu, closeMenu } = useRowMenu();
   const name = provider?.displayName ?? nameOf(connection.provider);
-  const health = HEALTH[connection.health];
-  const canReconnect = canManage && provider !== null && connection.health !== 'unavailable';
-  const canProviderUsers = onProviderUsers !== undefined && canMapUsers && connection.health === 'working';
+  const health = pluginDisabled ? HEALTH.unavailable : HEALTH[connection.health];
+  const canReconnect = canManage && provider !== null && connection.health !== 'unavailable' && !pluginDisabled;
+  const canProviderUsers =
+    onProviderUsers !== undefined && canMapUsers && connection.health === 'working' && !pluginDisabled;
   const canDisconnect = canManage && onDisconnect !== undefined;
   // A connection that cannot take webhooks (no setup declared, or the deployment is not ready) has nothing to configure.
   const canConfigureWebhook = canManage && onConfigureWebhook !== undefined && connection.webhook.available;
   const hasMenu = canReconnect || canProviderUsers || canConfigureWebhook || canDisconnect;
   const label = `Actions for ${name} connection`;
   const madeWith = [connection.method?.label, connection.actingAs && `as ${connection.actingAs}`].filter(Boolean);
-  const hookLine = connection.health === 'working' ? webhookLine(webhook ?? connection.webhook) : null;
+  const hookLine =
+    connection.health === 'working' && !pluginDisabled ? webhookLine(webhook ?? connection.webhook) : null;
   const usedBy = 'usedBy' in connection ? connection.usedBy : undefined;
 
   return (
@@ -109,12 +114,13 @@ export function ConnectionRow({
             {name} no longer accepts this connection. Reconnect it to keep runs starting.
           </span>
         )}
-        {connection.health === 'unavailable' && (
+        {pluginDisabled && <span className={styles.detail}>{name} is turned off. Existing settings are kept.</span>}
+        {!pluginDisabled && connection.health === 'unavailable' && (
           <span className={styles.detail}>
             {provider === null ? unavailableMessage(name) : `${name} did not answer. Agent Desk will check again.`}
           </span>
         )}
-        {connection.health === 'working' && connection.connectedBy !== null && (
+        {connection.health === 'working' && !pluginDisabled && connection.connectedBy !== null && (
           <span className={styles.detail}>Connected by {connection.connectedBy}</span>
         )}
         {mappingCount === 0 && <span className={styles.detail}>No people mapped yet</span>}

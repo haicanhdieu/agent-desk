@@ -41,6 +41,8 @@ export const NeedsCredential: Story = { args: { agent: named('Claude - New') } }
 export const Testing: Story = { args: { agent: named('Claude - Work'), testing: true } };
 /** A write on this row is in flight: the menu is disabled. */
 export const Busy: Story = { args: { agent: named('Claude - Work'), busy: true } };
+/** Its plugin is disabled: "Unavailable", View only, no menu (BR-18). */
+export const Unavailable: Story = { args: { agent: named('Codex'), unavailable: true } };
 /** Only Edit as View, no menu. */
 export const ReadOnly: Story = { args: { agent: named('Claude - Work'), readOnly: true } };
 export const LongName: Story = {

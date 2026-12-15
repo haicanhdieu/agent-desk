@@ -90,7 +90,15 @@ export {
   envPagedVariableRows,
   envPagedSecretRows,
 } from '@/mocks/setup';
-export { pagedRuns, pagedIgnored, pagedNeedsYou, pagedProjects, pagedRules, pagedSkills, pagedVersions } from '@/mocks/paged';
+export {
+  pagedRuns,
+  pagedIgnored,
+  pagedNeedsYou,
+  pagedProjects,
+  pagedRules,
+  pagedSkills,
+  pagedVersions,
+} from '@/mocks/paged';
 export { orgOptions, orgSwitchFixtures } from '@/mocks/orgs';
 export { accessProjectGrants, accessProjectRoleIds, accessProjects, memberRows, roleCards } from '@/mocks/members';
 export {
@@ -138,7 +146,12 @@ export {
   invitationLink,
 } from '@/mocks/invitations';
 export { platformAdminRows, pagedPlatformAdminRows, type PlatformAdminRowView } from '@/mocks/platform/admins';
-export { platformOrgRows, pagedPlatformOrgRows, type PlatformOrgRowView, type OrgStatusView } from '@/mocks/platform/orgs';
+export {
+  platformOrgRows,
+  pagedPlatformOrgRows,
+  type PlatformOrgRowView,
+  type OrgStatusView,
+} from '@/mocks/platform/orgs';
 export { pagedPlatformAuditRows, platformAuditActions, platformAuditRows } from '@/mocks/platform/audit';
 export { assignmentProjects, assignmentRoles } from '@/mocks/platform/assignment';
 export { activeOrgOverview, suspendedOrgOverview, type PlatformOrgOverviewView } from '@/mocks/platform/detail';
@@ -165,3 +178,5 @@ export {
   projectResourceFixtures,
   resourcePoolFixtures,
 } from '@/mocks/dto/resources';
+export { effectiveAgentChoices, orgPluginRows, platformPluginRows } from './pluginFixtures';
+export type { PluginKind, PluginSettingView } from './pluginFixtures';

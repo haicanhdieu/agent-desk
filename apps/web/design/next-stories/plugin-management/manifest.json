@@ -109,6 +109,36 @@
       "rewrites": []
     },
     {
+      "op": "add",
+      "product": "apps/web/src/components/PluginManagement.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/PluginManagement.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/PluginManagement.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/PluginRow.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/PluginRow.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/PluginRow.tsx",
+      "rewrites": []
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/components/ProviderPicker.module.css",
       "baseBlob": "dfbc9b656be76db0012303b00349ac3aaf090bef",
@@ -269,6 +299,11 @@
       ]
     },
     {
+      "op": "add",
+      "product": "apps/web/src/mocks/pluginFixtures.ts",
+      "rewrites": []
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/mocks/shellMenus.tsx",
       "baseBlob": "e97e8b0cf73642fe266c2fd0ad76017f8544de25",
@@ -281,6 +316,26 @@
       "rewrites": []
     },
     {
+      "op": "add",
+      "product": "apps/web/src/screens/OrgPlugins.tsx",
+      "rewrites": [
+        {
+          "from": "@/components/PluginManagement",
+          "to": "../components/PluginManagement"
+        }
+      ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/screens/PlatformPlugins.tsx",
+      "rewrites": [
+        {
+          "from": "@/components/PluginManagement",
+          "to": "../components/PluginManagement"
+        }
+      ]
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/screens/orgSettings.stories.tsx",
       "baseBlob": "b9b5c790deaa35ffcd984bc0c8c22b860e67ed04",
@@ -288,10 +343,6 @@
         {
           "from": "./viewports",
           "to": "@/screens/viewports"
-        },
-        {
-          "from": "./orgShellFrame",
-          "to": "@/screens/orgShellFrame"
         },
         {
           "from": "./OrgMembers",
@@ -315,6 +366,25 @@
         }
       ],
       "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/orgShellFrame.tsx",
+      "baseBlob": "47d0692106bb725703169a771f32f8b8b782a953",
+      "rewrites": [
+        {
+          "from": "./shellFrame",
+          "to": "@/screens/shellFrame"
+        },
+        {
+          "from": "@/mocks/types",
+          "to": "../mocks/types"
+        },
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        }
+      ]
     },
     {
       "op": "clone",

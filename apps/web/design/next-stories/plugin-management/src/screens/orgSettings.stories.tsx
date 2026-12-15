@@ -6,6 +6,7 @@ import {
   accessProjects,
   auditRows,
   memberRows,
+  orgPluginRows,
   orgSettingsFixtures,
   pagedAuditLastPage,
   platformEditAuditRows,
@@ -18,7 +19,8 @@ import type { MemberRowView, ProjectGrantView } from '../mocks/types';
 import { OrgAudit as OrgAuditScreen, type OrgAuditProps } from '@/screens/OrgAudit';
 import { OrgGeneral as OrgGeneralScreen, type OrgGeneralProps } from '@/screens/OrgGeneral';
 import { OrgMembers as OrgMembersScreen, type OrgMembersProps } from '@/screens/OrgMembers';
-import { OrgSettingsFrame, OrgShellFrame } from '@/screens/orgShellFrame';
+import { OrgSettingsFrame, OrgShellFrame } from './orgShellFrame';
+import { OrgPlugins as OrgPluginsScreen, type OrgPluginsProps } from './OrgPlugins';
 import { viewport } from '@/screens/viewports';
 
 const noop = () => undefined;
@@ -531,4 +533,48 @@ export const OrgAuditPhone: Story = {
   decorators: orgListPhone('audit', 'Audit log'),
   globals: viewport(390, 844),
   render: () => <OrgAuditScreen state={{ kind: 'ready', rows: auditRows, pagination: phonePagination }} />,
+};
+
+// Plugins (new).
+const pluginsFrame = (
+  over: Partial<OrgPluginsProps> = {},
+  frame: Pick<Parameters<typeof OrgSettingsFrame>[0], 'role' | 'sideMenu'> = { role: 'owner' },
+) => (
+  <OrgSettingsFrame {...frame} active="plugins">
+    <OrgPluginsScreen view={{ kind: 'ready', rows: orgPluginRows }} onToggle={noop} {...over} />
+  </OrgSettingsFrame>
+);
+const orgFirstPlugin = orgPluginRows[0];
+if (!orgFirstPlugin) throw new Error('plugin fixtures lost their first row');
+
+export const OrgPlugins: Story = {
+  name: 'Plugins, owner: platform-enabled only, some set and some default',
+  render: () => pluginsFrame(),
+};
+export const OrgPluginsLoading: Story = {
+  name: 'Plugins, loading',
+  render: () => pluginsFrame({ view: { kind: 'loading' } }),
+};
+export const OrgPluginsEmpty: Story = {
+  name: 'Plugins, none enabled by the platform',
+  render: () => pluginsFrame({ view: { kind: 'ready', rows: [] } }),
+};
+export const OrgPluginsError: Story = {
+  name: 'Plugins, failed to load',
+  render: () =>
+    pluginsFrame({
+      view: { kind: 'error', title: 'Internal server error', requestId: 'req_01JDR2F2P6YC', onRetry: noop },
+    }),
+};
+export const OrgPluginsReadOnly: Story = {
+  name: 'Plugins, can read but not update: switches disabled',
+  render: () => pluginsFrame({ readOnly: true }),
+};
+export const OrgPluginsForbidden: Story = {
+  name: 'Plugins, no access (member or viewer): no side menu',
+  render: () => pluginsFrame({ view: { kind: 'forbidden' } }, { role: 'member', sideMenu: false }),
+};
+export const OrgPluginsDisableConfirm: Story = {
+  name: 'Plugins, disable confirm',
+  render: () => pluginsFrame({ disableConfirm: { row: orgFirstPlugin, busy: false, onConfirm: noop, onCancel: noop } }),
 };
