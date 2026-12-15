@@ -17,6 +17,7 @@ import {
 } from '@agentdesk/db';
 import {
   PollInterval,
+  PLUGIN_UNAVAILABLE_PROBLEM_TYPE,
   RUNS_IN_PROGRESS_PROBLEM_TYPE,
   SetupStep,
   can,
@@ -232,6 +233,15 @@ export class RunsInProgressException extends ConflictException {
   constructor(readonly runsInProgress: number) {
     const detail = `${runsInProgress} runs are still in progress. Wait for them to finish or stop them, then try again.`;
     super({ type: RUNS_IN_PROGRESS_PROBLEM_TYPE, title: 'Runs in progress', message: detail, detail, runsInProgress });
+  }
+}
+
+/** A connection or side change on a connector plugin the platform or the org switched off (BR-20): 409, nothing saved. */
+export class PluginUnavailableException extends ConflictException {
+  readonly problemType = PLUGIN_UNAVAILABLE_PROBLEM_TYPE;
+  constructor() {
+    const detail = 'This plugin is disabled. Ask an administrator to enable it, then try again.';
+    super({ type: PLUGIN_UNAVAILABLE_PROBLEM_TYPE, title: 'Plugin unavailable', message: detail, detail });
   }
 }
 
@@ -820,6 +830,10 @@ export class ProjectsService {
         : row.boardConnectionId === value.connectionId && row.boardPath === value.path;
     if (unchanged) {
       return { connectionId: value.connectionId, path: value.path, defaultBranch: row.defaultBranch, bound };
+    }
+    // An installed plugin the platform or the org disabled binds as no provider: a changed side is refused (BR-20).
+    if (this.host.registry.get(bound.row.provider) && !bound.provider?.capabilities[side]) {
+      throw new PluginUnavailableException();
     }
     // Provider calls happen outside any transaction.
     if (side === 'code') {

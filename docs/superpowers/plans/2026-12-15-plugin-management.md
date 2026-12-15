@@ -649,10 +649,10 @@ graph LR
 - Consumes: `PluginAvailability`, provider host "unavailable" (Tasks 12, 13).
 - Produces: connect, reconnect and edit on a disabled connector refuse 409 `plugin_unavailable`; a platform-disabled connector's webhook is 404 "Unknown provider" at the first step; an org-disabled one answers the same 404 once the connection's org resolves, before any side effect (no inbound-event row, no run); polling and comment intake for a disabled connector skip before `processTicketEvent` with no trace; signature check stays constant-time before any side effect; existing connections stay readable.
 
-- [ ] **Step 1:** Write failing int cases: X5, BR-15 webhook (response identical to an unknown provider, zero runs, zero stored events; enabled connector unchanged), BR-20 reconnect and edit 409 nothing saved, BR-21 re-enable works with saved settings, other org unchanged. Run by name; expect FAIL.
-- [ ] **Step 2:** Implement the checks.
-- [ ] **Step 3:** Run the named cases and the api typecheck; expect PASS.
-- [ ] **Step 4:** Commit `feat(api): refuse disabled connector plugins`.
+- [x] **Step 1:** Write failing int cases: X5, BR-15 webhook (response identical to an unknown provider, zero runs, zero stored events; enabled connector unchanged), BR-20 reconnect and edit 409 nothing saved, BR-21 re-enable works with saved settings, other org unchanged. Run by name; expect FAIL.
+- [x] **Step 2:** Implement the checks.
+- [x] **Step 3:** Run the named cases and the api typecheck; expect PASS.
+- [x] **Step 4:** Commit `feat(api): refuse disabled connector plugins`.
 
 ### Task 17: API login renames
 

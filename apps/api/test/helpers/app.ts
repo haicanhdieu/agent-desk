@@ -8,6 +8,7 @@ import {
   createConfiguredProviderRegistry,
   createPluginHost,
   systemClock,
+  type PluginAvailability,
   type ProviderRegistry,
   type Clock,
   type AgentHttpGet,
@@ -27,6 +28,7 @@ import { KUBE_GATEWAY } from '../../src/kube/kube-gateway.module';
 import { PR_STATE_LOOKUP, PR_STATE_LOOKUP_DEFAULTS, type PrStateLookupOptions } from '../../src/tickets/pr-state-cache';
 import { SECRET_STORE } from '../../src/secrets/secret-store.module';
 import { TEMPORAL_CLIENT } from '../../src/temporal/temporal-client.module';
+import { PLUGIN_AVAILABILITY } from '../../src/plugins/plugin-availability.token';
 import { PLUGIN_HOST, PROVIDER_REGISTRY } from '../../src/providers/plugin-host.module';
 import { FakeTemporalClient } from './fake-temporal';
 import { freshStateDir, wideFakeHost } from './fixtures';
@@ -153,10 +155,17 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       });
     if (options.wideFakeRepos)
       builder.overrideProvider(PLUGIN_HOST).useFactory({
-        inject: [DB, SECRET_STORE, PROVIDER_REGISTRY],
-        factory: (d: Db, s: MemorySecretStore, registry: ProviderRegistry) =>
+        inject: [DB, SECRET_STORE, PROVIDER_REGISTRY, PLUGIN_AVAILABILITY],
+        factory: (d: Db, s: MemorySecretStore, registry: ProviderRegistry, availability: PluginAvailability) =>
           wideFakeHost(
-            createPluginHost({ db: d, secrets: s, registry, clock: systemClock, log: createLogger('silent') }),
+            createPluginHost({
+              db: d,
+              secrets: s,
+              registry,
+              clock: systemClock,
+              log: createLogger('silent'),
+              availability,
+            }),
           ),
       });
     const moduleRef = await builder

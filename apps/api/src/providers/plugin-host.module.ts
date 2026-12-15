@@ -3,6 +3,7 @@ import {
   createConfiguredProviderRegistry,
   createPluginHost,
   systemClock,
+  type PluginAvailability,
   type PluginHost,
   type ProviderRegistry,
   type SecretStore,
@@ -10,6 +11,7 @@ import {
 import type { Db } from '@agentdesk/db';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
+import { PLUGIN_AVAILABILITY } from '../plugins/plugin-availability.token';
 import { SECRET_STORE } from '../secrets/secret-store.module';
 
 export const PROVIDER_REGISTRY = Symbol('PROVIDER_REGISTRY');
@@ -32,9 +34,13 @@ function pluginLog(): { warn(fields: object, msg: string): void } {
     },
     {
       provide: PLUGIN_HOST,
-      inject: [DB, SECRET_STORE, PROVIDER_REGISTRY],
-      useFactory: (db: Db, secrets: SecretStore, registry: ProviderRegistry): PluginHost =>
-        createPluginHost({ db, secrets, registry, clock: systemClock, log: pluginLog() }),
+      inject: [DB, SECRET_STORE, PROVIDER_REGISTRY, PLUGIN_AVAILABILITY],
+      useFactory: (
+        db: Db,
+        secrets: SecretStore,
+        registry: ProviderRegistry,
+        availability: PluginAvailability,
+      ): PluginHost => createPluginHost({ db, secrets, registry, clock: systemClock, log: pluginLog(), availability }),
     },
   ],
   exports: [PROVIDER_REGISTRY, PLUGIN_HOST],

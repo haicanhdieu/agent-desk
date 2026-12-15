@@ -15,7 +15,9 @@ import { DB } from '../db/db.module';
 import { PROVIDER_REGISTRY } from '../providers/plugin-host.module';
 
 export const AGENT_REGISTRY = Symbol('AGENT_REGISTRY');
-export const PLUGIN_AVAILABILITY = Symbol('PLUGIN_AVAILABILITY');
+import { PLUGIN_AVAILABILITY } from './plugin-availability.token';
+
+export { PLUGIN_AVAILABILITY };
 
 /**
  * One installed plugin as the settings pages list it: an agent, or a connector. `id` is the short plugin id the routes

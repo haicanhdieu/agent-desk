@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { randomBytes, randomUUID } from 'node:crypto';
 import { ScheduleNotFoundError, WorkflowExecutionAlreadyStartedError, WorkflowNotFoundError } from '@temporalio/client';
 import {
+  PLUGIN_UNAVAILABLE_PROBLEM_TYPE,
   RunStatus,
   WEBHOOK_NOT_CONFIGURED,
   type Page,
@@ -14,9 +15,11 @@ import {
   connectionSecretName,
   credentialSecretName,
   projectEnvSecretName,
+  type PluginAvailability,
   type PluginHost,
 } from '@agentdesk/core';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
+import { PLUGIN_AVAILABILITY } from '../src/plugins/plugins.service';
 import { IN_PROGRESS_STATUSES } from '../src/projects/projects.service';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
@@ -2024,6 +2027,27 @@ describe('project sides: set, switch and clear (BR-18 to BR-22, BR-43, BR-47, BR
     expect((await row(c))?.default_branch).toBe('main');
     expect((await cursors(c)).map((r) => r.side)).toEqual(['code']);
     expect(t.temporal.callsOfKind('scheduleCreate').map((x) => x.scheduleId)).toEqual([`poll-${c.projectId}`]);
+  });
+
+  it('BR-20: PATCH repository or board onto a connector disabled for the org is 409 plugin_unavailable and changes nothing; re-enabled it saves', async () => {
+    const c = await fresh();
+    const conn = await connect(c);
+    const availability = t.app.get<PluginAvailability>(PLUGIN_AVAILABILITY);
+    for (const id of ['fake-code', 'fake-board']) await availability.setOrg(c.orgId, id, false, 'test');
+    try {
+      for (const body of [
+        { repository: { connectionId: conn, path: 'dev/demo' } },
+        { board: { connectionId: conn, path: 'dev/demo-2' } },
+      ]) {
+        const res = await send(c, body);
+        expect(res.statusCode, res.body).toBe(409);
+        expect(res.json()).toMatchObject({ type: PLUGIN_UNAVAILABLE_PROBLEM_TYPE });
+      }
+      expect(await row(c)).toMatchObject({ code_connection_id: null, board_connection_id: null });
+    } finally {
+      for (const id of ['fake-code', 'fake-board']) await availability.setOrg(c.orgId, id, true, 'test');
+    }
+    expect((await send(c, { repository: { connectionId: conn, path: 'dev/demo' } })).statusCode).toBe(200);
   });
 
   it('BR-18, BR-52: PATCH board switches the board and resets only the board cursor', async () => {
