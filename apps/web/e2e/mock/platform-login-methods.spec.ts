@@ -534,17 +534,18 @@ async function expectBrandSvg(container: Locator): Promise<void> {
   await expect(svg.locator('path').first()).toHaveAttribute('d', /\S/);
 }
 
-test.describe('BR-23: the real provider logos', () => {
-  test('TC-23.1: each method row on the Login methods page shows its provider brand svg', async ({ page }) => {
+test.describe('BR-90: the real provider logos', () => {
+  test('TC-90.1: each method row on the Login methods page shows its provider brand svg', async ({ page }) => {
     await open(page, 'several');
     await loaded(page);
 
     for (const name of ['GitHub', 'Company GitLab', 'Google Workspace', 'Acme SSO']) {
-      await expectBrandSvg(rowOf(page, name));
+      // The Name cell holds the provider mark; the Status cell has its own Enabled/Disabled svg.
+      await expectBrandSvg(rowOf(page, name).getByRole('cell', { name, exact: true }));
     }
   });
 
-  test('TC-23.2: the plugin selector shows a brand svg for github, gitlab, google, keycloak and oidc', async ({
+  test('TC-90.2: the plugin selector shows a brand svg for github, gitlab, google, keycloak and oidc', async ({
     page,
   }) => {
     await open(page, 'several');
