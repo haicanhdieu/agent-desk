@@ -410,10 +410,10 @@ graph LR
 - Consumes: `defineAgentPackage`, `AgentManifest`, `AgentRuntime`, `runAgentContractSuite` (Task 5).
 - Produces: `claudeAgent: AgentPackage` (id `claude`, capability id `claude-agent`) with the behaviour of `packages/core/src/adapters/agents/claude.ts`, outbound calls only through `deps.fetch`. The helper from `models-http.ts` it needs is copied into `models.ts` (plugins cannot import each other).
 
-- [ ] **Step 1:** Port the Claude cases of `packages/core/test/adapters/agents.test.ts` into `adapter.test.ts` (fake `deps.fetch`) and add `contract.test.ts` running `runAgentContractSuite(claudeAgent, ...)`. Run by name; expect FAIL on the placeholder.
-- [ ] **Step 2:** Move the logic of `core/src/adapters/agents/claude.ts` into `adapter.ts`, `models.ts`, `manifest.ts` (pricing provider and builtin models as today) and replace the placeholder export.
-- [ ] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/plugin-claude-agent typecheck`; expect PASS.
-- [ ] **Step 4:** Commit `feat(plugins): claude agent plugin`.
+- [x] **Step 1:** Port the Claude cases of `packages/core/test/adapters/agents.test.ts` into `adapter.test.ts` (fake `deps.fetch`) and add `contract.test.ts` running `runAgentContractSuite(claudeAgent, ...)`. Run by name; expect FAIL on the placeholder.
+- [x] **Step 2:** Move the logic of `core/src/adapters/agents/claude.ts` into `adapter.ts`, `models.ts`, `manifest.ts` (pricing provider and builtin models as today) and replace the placeholder export.
+- [x] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/plugin-claude-agent typecheck`; expect PASS.
+- [x] **Step 4:** Commit `feat(plugins): claude agent plugin`.
 
 ### Task 8: codex-agent plugin
 
