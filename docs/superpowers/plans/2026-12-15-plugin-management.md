@@ -200,10 +200,10 @@ graph LR
 
 - Produces: story-level components `PluginRow`, `PluginManagement` (scope prop `platform | org`), screens `PlatformPlugins`, `OrgPlugins`, and the Unavailable and NoneEnabled states of `AgentRow`, `ConnectionRow`, `ProviderPicker`; fixtures in `mocks/pluginFixtures.ts`. This is a blocker from the spec, not an ordering preference: no task implementing or wiring this UI starts before it.
 
-- [ ] **Step 1:** In the worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote plugin-management`.
-- [ ] **Step 2:** On `CONFLICT=` lines resolve the markers in those files only, then run `next-stories.mjs promote plugin-management --finish`. Never copy or retype a next file.
-- [ ] **Step 3:** Run the stories and tests of the touched files by name (`pnpm --filter @agentdesk/web exec vitest run <file> -t "<case>"`) and `pnpm --filter @agentdesk/web typecheck`.
-- [ ] **Step 4:** Commit `feat(web): promote plugin management stories`.
+- [x] **Step 1:** In the worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote plugin-management`.
+- [x] **Step 2:** On `CONFLICT=` lines resolve the markers in those files only, then run `next-stories.mjs promote plugin-management --finish`. Never copy or retype a next file.
+- [x] **Step 3:** Run the stories and tests of the touched files by name (`pnpm --filter @agentdesk/web exec vitest run <file> -t "<case>"`) and `pnpm --filter @agentdesk/web typecheck`.
+- [x] **Step 4:** Commit `feat(web): promote plugin management stories`.
 
 ### Task 2: Rename plugin folders and packages
 

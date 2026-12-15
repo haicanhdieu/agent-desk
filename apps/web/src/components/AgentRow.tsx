@@ -23,6 +23,8 @@ export interface AgentRowProps {
   testing?: boolean;
   /** The project's only agent: it cannot be deleted. */
   onlyAgent?: boolean;
+  /** Its plugin is disabled (platform or organization): the row stays readable, View only, status "Unavailable". */
+  unavailable?: boolean;
 }
 
 /** One agent of the Agents list. Names and labels are text, never HTML. Render it inside a list. */
@@ -36,6 +38,7 @@ export function AgentRow({
   readOnly,
   testing,
   onlyAgent,
+  unavailable,
 }: AgentRowProps) {
   const { menuAt, open, moreRef, toggleMenu, closeMenu } = useRowMenu(MENU_HEIGHT);
   const pick = (action: (a: AgentRowView) => void) => () => {
@@ -62,13 +65,15 @@ export function AgentRow({
         <span className={styles.detail}>{agent.detail}</span>
       </div>
       <span className={`${styles.model} model`}>{agent.model}</span>
-      {testing ? (
+      {unavailable ? (
+        <AgentStatusMark tone="off" text="Unavailable" />
+      ) : testing ? (
         <AgentStatusMark tone="off" text="Testing…" busy />
       ) : (
         <AgentStatusMark tone={agent.status.tone} text={agent.status.text} />
       )}
       <div className={styles.actions}>
-        {readOnly ? (
+        {readOnly || unavailable ? (
           <Button size="sm" onClick={() => onEdit(agent)}>
             View
           </Button>

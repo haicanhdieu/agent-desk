@@ -8,7 +8,7 @@ const [claude, codex, , , gitlab] = platformPluginRows;
 if (!claude || !codex || !gitlab) throw new Error('plugin fixtures changed');
 
 const meta = {
-  title: 'Next/plugin-management/Components/PluginRow',
+  title: 'Components/PluginRow',
   component: PluginRow,
   args: { row: claude, onToggle: fn() },
   decorators: [

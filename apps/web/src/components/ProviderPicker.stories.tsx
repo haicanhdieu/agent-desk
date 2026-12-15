@@ -29,6 +29,8 @@ export const NothingPicked: Story = {};
 export const Picked: Story = { args: { value: 'opencode' } };
 /** Edit pane: the choice is fixed. */
 export const ReadOnly: Story = { args: { value: 'codex', readOnly: true } };
+/** No agent is enabled at both the platform and the organization (BR-19). */
+export const NoneEnabled: Story = { args: { options: [] } };
 export const WithError: Story = { args: { error: 'Pick a provider.' } };
 
 function Interactive() {

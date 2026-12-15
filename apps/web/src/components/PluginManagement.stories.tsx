@@ -7,7 +7,7 @@ const claude = platformPluginRows[0];
 if (!claude) throw new Error('plugin fixtures lost Claude');
 
 const meta = {
-  title: 'Next/plugin-management/Components/PluginManagement',
+  title: 'Components/PluginManagement',
   component: PluginManagement,
   args: { scope: 'platform', rows: platformPluginRows, onToggle: fn() },
   decorators: [

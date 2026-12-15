@@ -165,3 +165,5 @@ export {
   projectResourceFixtures,
   resourcePoolFixtures,
 } from './dto/resources';
+export { effectiveAgentChoices, orgPluginRows, platformPluginRows } from './pluginFixtures';
+export type { PluginKind, PluginSettingView } from './pluginFixtures';

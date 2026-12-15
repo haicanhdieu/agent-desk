@@ -1,7 +1,7 @@
 import { Button, Skeleton } from '@/ds';
 import { PageHeader } from '@/components/PageHeader';
 import { RouteLoadError } from '@/components/RouteStates';
-import { PluginManagement, type PluginManagementProps } from '../components/PluginManagement';
+import { PluginManagement, type PluginManagementProps } from '@/components/PluginManagement';
 import type { PluginSettingView } from '../mocks/pluginFixtures';
 import styles from '@/screens/Screens.module.css';
 

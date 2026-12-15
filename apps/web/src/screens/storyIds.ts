@@ -1013,6 +1013,23 @@ export const screenStories = {
   },
   'platform.PlatformLoginMethodsRemoving': { title: 'Screens/Platform', exportName: 'PlatformLoginMethodsRemoving' },
   'platform.PlatformLoginMethodsPhone': { title: 'Screens/Platform', exportName: 'PlatformLoginMethodsPhone' },
+  'platform.PlatformPlugins': { title: 'Screens/Platform', exportName: 'PlatformPlugins' },
+  'platform.PlatformPluginsLoading': { title: 'Screens/Platform', exportName: 'PlatformPluginsLoading' },
+  'platform.PlatformPluginsEmpty': { title: 'Screens/Platform', exportName: 'PlatformPluginsEmpty' },
+  'platform.PlatformPluginsError': { title: 'Screens/Platform', exportName: 'PlatformPluginsError' },
+  'platform.PlatformPluginsForbidden': { title: 'Screens/Platform', exportName: 'PlatformPluginsForbidden' },
+  'platform.PlatformPluginsDisableConfirm': { title: 'Screens/Platform', exportName: 'PlatformPluginsDisableConfirm' },
+  'platform.PlatformPluginsDisabling': { title: 'Screens/Platform', exportName: 'PlatformPluginsDisabling' },
+  'platform.PlatformPluginsBusy': { title: 'Screens/Platform', exportName: 'PlatformPluginsBusy' },
+  'platform.PlatformPluginsToggleFailed': { title: 'Screens/Platform', exportName: 'PlatformPluginsToggleFailed' },
+  'platform.PlatformPluginsPhone': { title: 'Screens/Platform', exportName: 'PlatformPluginsPhone' },
+  'orgSettings.OrgPlugins': { title: 'Screens/OrgSettings', exportName: 'OrgPlugins' },
+  'orgSettings.OrgPluginsLoading': { title: 'Screens/OrgSettings', exportName: 'OrgPluginsLoading' },
+  'orgSettings.OrgPluginsEmpty': { title: 'Screens/OrgSettings', exportName: 'OrgPluginsEmpty' },
+  'orgSettings.OrgPluginsError': { title: 'Screens/OrgSettings', exportName: 'OrgPluginsError' },
+  'orgSettings.OrgPluginsReadOnly': { title: 'Screens/OrgSettings', exportName: 'OrgPluginsReadOnly' },
+  'orgSettings.OrgPluginsForbidden': { title: 'Screens/OrgSettings', exportName: 'OrgPluginsForbidden' },
+  'orgSettings.OrgPluginsDisableConfirm': { title: 'Screens/OrgSettings', exportName: 'OrgPluginsDisableConfirm' },
 } as const satisfies Record<string, BoardStory>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */
