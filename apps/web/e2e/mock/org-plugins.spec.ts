@@ -19,16 +19,19 @@ test.use({ timezoneId: 'UTC', locale: 'en-US' });
 const PROJECTS = `/o/${ORG}/projects`;
 const PLUGINS = `/o/${ORG}/settings/plugins`;
 
-async function open(page: Page, role: TenantAdminScenario, path: string, plugins?: PluginsScenario): Promise<void> {
+async function open(
+  page: Page,
+  role: TenantAdminScenario,
+  path: string,
+  plugins: PluginsScenario = 'mixed',
+): Promise<void> {
   await seedTenantAdmin(page, role);
-  if (plugins) {
-    await page.addInitScript(
-      ([key, value]) => {
-        sessionStorage.setItem(key, value);
-      },
-      [PLUGINS_SCENARIO_KEY, plugins] as const,
-    );
-  }
+  await page.addInitScript(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [PLUGINS_SCENARIO_KEY, plugins] as const,
+  );
   await page.goto(path);
 }
 

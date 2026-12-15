@@ -50,6 +50,7 @@ import {
 // eslint-disable-next-line no-restricted-imports
 import { ApiError, api as defaultApi, createApi } from '@agentdesk/contracts/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyPluginsScenario } from './plugins';
 import { z } from 'zod';
 import {
   accessFixture,
@@ -2165,7 +2166,8 @@ describe('platform.listAudit (BR-45, BR-50)', () => {
   it('lists newest first, filtered by org, by action and by both', async () => {
     const me = mockDb.state.users[0];
     if (me) me.platformAdmin = true;
-    const all = await read();
+    // The fixtures outgrew one default page (plugin enabled and disabled entries), so read them in one wide page.
+    const all = await read('?pageSize=100');
     expect(all).toHaveLength(platformAuditFixtures.length);
     const times = all.map((e) => e.at);
     expect(times).toEqual([...times].sort().reverse());
@@ -2649,6 +2651,9 @@ describe('plugin management mock', () => {
     const me = mockDb.state.users[0];
     if (me) me.platformAdmin = true;
   };
+  // The routes below read the mixed fixture (Codex off at the platform, OpenCode and Jira off in the org); the default
+  // seed has every plugin on.
+  beforeEach(() => applyPluginsScenario('mixed'));
 
   it('plugin setting and available plugin fixtures parse', () => {
     expect(platformPluginDtos.map((p) => p.id)).toEqual(['claude', 'codex', 'opencode', 'github', 'gitlab', 'jira']);

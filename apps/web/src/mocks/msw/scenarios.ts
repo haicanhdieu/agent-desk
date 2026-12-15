@@ -60,6 +60,10 @@ export const scenarios = {
     applyLoginScenario(name);
     for (const handler of loginOverrides(name)) override(handler);
   },
+  /** The Plugins pages and pickers read the mixed story fixture: Codex off at the platform, OpenCode and Jira off in the org. */
+  pluginsMixed(): void {
+    applyPluginsScenario('mixed');
+  },
   /** The Plugins pages and pickers have no plugin at all (plugins.ts), until the store resets. */
   pluginsEmpty(): void {
     applyPluginsScenario('empty');

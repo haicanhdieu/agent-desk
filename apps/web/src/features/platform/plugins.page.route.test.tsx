@@ -9,6 +9,8 @@ import { renderRoute } from '@/test/renderRoute';
 // Real route and the real guard of the platform shell; only the data behind the API is the mock.
 const asAdmin = (extra?: () => void) => () => {
   scenarios.platform('platformAdminOrgs');
+  // These cases read the mixed fixture (Codex off); the default seed has every plugin on.
+  scenarios.pluginsMixed();
   extra?.();
 };
 const ready = () => screen.findByRole('heading', { level: 1, name: 'Plugins' });

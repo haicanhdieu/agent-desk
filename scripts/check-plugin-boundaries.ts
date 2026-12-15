@@ -13,7 +13,10 @@ const SPECIFIER_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s*|\brequire\s*\(\s
 const DEP_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const;
 const PackageJson = z.object({
   name: z.string().optional(),
-  ...Object.fromEntries(DEP_FIELDS.map((f) => [f, z.record(z.string(), z.string()).optional()])),
+  dependencies: z.record(z.string(), z.string()).optional(),
+  devDependencies: z.record(z.string(), z.string()).optional(),
+  peerDependencies: z.record(z.string(), z.string()).optional(),
+  optionalDependencies: z.record(z.string(), z.string()).optional(),
 });
 const PLUGIN_FOLDER_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*-(?:agent|scm|tracker|login)$/;
 

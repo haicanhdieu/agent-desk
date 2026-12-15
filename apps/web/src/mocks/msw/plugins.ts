@@ -9,7 +9,7 @@ import { notFound, problemResponse, routeHandler } from './http';
 // The plugin management mock: the platform and organization switches and the plugins a project or the wizard can pick
 // from, over one in-memory store. A reset puts the seeded state back (the fixtures of the Plugins stories).
 
-export const PLUGINS_SCENARIOS = ['empty', 'error', 'patch-fails', 'patch-slow'] as const;
+export const PLUGINS_SCENARIOS = ['mixed', 'empty', 'error', 'patch-fails', 'patch-slow'] as const;
 export type PluginsScenario = (typeof PLUGINS_SCENARIOS)[number];
 
 /** sessionStorage key a mocked e2e spec seeds before the first load to pick a scenario. */
@@ -27,8 +27,14 @@ export const PLUGINS_PATCH_SLOW_MS = 1_200;
 /** Organization switches by org id: the plugin id and whether the org turned it on (false) or back on (true). */
 type OrgSwitches = Map<string, boolean>;
 
-const seedPlatform = (): PluginSettingDto[] => structuredClone(platformPluginDtos);
-const seedOrgs = (): Map<string, OrgSwitches> =>
+// The default: with no setting anywhere every plugin is on (the product default), so the pickers list them all.
+const seedPlatform = (): PluginSettingDto[] =>
+  platformPluginDtos.map((p) => ({ ...structuredClone(p), enabled: true, explicit: false }));
+const seedOrgs = (): Map<string, OrgSwitches> => new Map();
+
+// The `mixed` scenario: the story fixture, with Codex off at the platform and OpenCode and Jira off by the org.
+const mixedPlatform = (): PluginSettingDto[] => structuredClone(platformPluginDtos);
+const mixedOrgs = (): Map<string, OrgSwitches> =>
   new Map([[ids.org.alice, new Map(orgPluginDtos.filter((r) => r.explicit).map((r) => [r.id, r.enabled]))]]);
 
 let platform = seedPlatform();
@@ -90,6 +96,11 @@ export function availablePlugins(orgId: string): AvailablePluginsDto {
 }
 
 export function applyPluginsScenario(name: PluginsScenario): void {
+  // The Plugins page scenarios (the write ones too) read the mixed fixture; the default seed has every plugin on.
+  if (name === 'mixed' || name === 'patch-fails' || name === 'patch-slow') {
+    platform = mixedPlatform();
+    orgs = mixedOrgs();
+  }
   if (name === 'empty') platform = [];
   if (name === 'patch-slow') patchDelayMs = PLUGINS_PATCH_SLOW_MS;
 }

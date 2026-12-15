@@ -27,16 +27,16 @@ const agentRow = (page: Page, name: string): Locator =>
   agentRows(page).filter({ has: page.getByText(name, { exact: true }) });
 const pane = (page: Page): Locator => page.getByRole('complementary');
 
-async function openAgents(page: Page, plugins?: PluginsScenario): Promise<void> {
+async function openAgents(page: Page, plugins: PluginsScenario = 'mixed'): Promise<void> {
   // `perAgentModels` seeds the project's Claude, Codex and OpenCode agents.
   await seedAgents(page, 'perAgentModels');
-  if (plugins) await seedPlugins(page, plugins);
+  await seedPlugins(page, plugins);
   await page.goto(AGENTS);
   await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
 }
 
-async function openConnections(page: Page, plugins?: PluginsScenario): Promise<void> {
-  if (plugins) await seedPlugins(page, plugins);
+async function openConnections(page: Page, plugins: PluginsScenario = 'mixed'): Promise<void> {
+  await seedPlugins(page, plugins);
   await page.goto(CONNECTIONS);
   await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
 }

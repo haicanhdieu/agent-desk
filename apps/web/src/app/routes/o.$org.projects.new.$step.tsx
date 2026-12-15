@@ -13,7 +13,7 @@ import { relativeTime } from '@/features/relativeTime';
 import { agentStatusText, type ProviderPickerOption, type RuleDraft } from '@/components';
 import { toModelList, type ModelList } from '@/components/ModelPicker';
 import { CommandChip } from '@/ds';
-import { useAvailablePlugins } from '@/features/orgSettings/plugins';
+import { useProjectPlugins } from '@/features/projects/plugins';
 import { pollIntervalLabel } from '@/features/projects/map';
 import { projectsQueries } from '@/features/projects/queries';
 import { REFRESH_ERROR, runnerMessage } from '@/features/desk/agent.form';
@@ -238,7 +238,7 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
   const { data: agent } = useSuspenseQuery(setupQueries.agent(org, projectId));
   const { save, continueAnyway, pending, progress } = useSaveAgentStep(org);
   // The agent plugins that are on for this organization (BR-19); the API stays the authority on the save.
-  const plugins = useAvailablePlugins(org).data?.agents ?? NO_PLUGINS;
+  const plugins = useProjectPlugins(projectId).data?.agents ?? NO_PLUGINS;
   // The web session only shows or hides; the API refuses a person who may not change agents or secrets.
   const mayUpdateAgents = useCan(org, 'agent:update', { projectId });
   const maySetSecrets = useCan(org, 'secret:update', { projectId });

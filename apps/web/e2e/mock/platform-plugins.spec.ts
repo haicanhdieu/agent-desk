@@ -43,7 +43,7 @@ async function open(
   opts: { plugins?: PluginsScenario; platform?: PlatformScenario; path?: string } = {},
 ): Promise<void> {
   await seedPlatform(page, opts.platform ?? 'platformAdminOrgs');
-  if (opts.plugins) await seedPlugins(page, opts.plugins);
+  await seedPlugins(page, opts.plugins ?? 'mixed');
   await page.goto(opts.path ?? PAGE_PATH);
 }
 

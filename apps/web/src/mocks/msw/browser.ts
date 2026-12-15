@@ -287,6 +287,9 @@ function loadPlugins(): void {
     // Storage blocked: the seed stays.
   }
   switch (parsePluginsScenario(raw)) {
+    case 'mixed':
+      scenarios.pluginsMixed();
+      break;
     case 'empty':
       scenarios.pluginsEmpty();
       break;

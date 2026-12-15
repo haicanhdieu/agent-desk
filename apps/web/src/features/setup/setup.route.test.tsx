@@ -44,10 +44,10 @@ const cacheText = (qc: QueryClient) =>
       .map((m) => m.state.variables),
   ]);
 
-/** Answers the organization's picker read with these agent plugins on (what the platform and the organization allow). */
+/** Answers the project's picker read with these agent plugins on (what the platform and the organization allow). */
 function enabledAgentPlugins(pluginIds: readonly string[]) {
   server.use(
-    routeHandler('orgPlugins.available', async () =>
+    routeHandler('projectPlugins.list', async () =>
       HttpResponse.json({ agents: agentPluginDtos.filter((a) => pluginIds.includes(a.id)), connectors: [] }),
     ),
   );

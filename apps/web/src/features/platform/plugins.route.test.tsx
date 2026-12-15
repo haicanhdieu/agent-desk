@@ -42,6 +42,7 @@ const idsOf = (rows: readonly { id: string }[] | undefined): string[] => (rows ?
 describe('plugin queries: platform', () => {
   it('platform list: every installed plugin with its state', async () => {
     scenarios.platform('platformAdminOrgs');
+    scenarios.pluginsMixed();
     const { wrapper } = setup();
     const { result } = renderHook(() => usePlatformPlugins(), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -118,6 +119,7 @@ describe('plugin queries: platform', () => {
 
 describe('plugin queries: organization and project', () => {
   it('org list: the platform-allowed plugins with this organization state', async () => {
+    scenarios.pluginsMixed();
     const { wrapper } = setup();
     const { result } = renderHook(() => useOrgPlugins(orgId), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -162,6 +164,7 @@ describe('plugin queries: organization and project', () => {
   });
 
   it('project list and wizard list: only the plugins enabled at both levels', async () => {
+    scenarios.pluginsMixed();
     const { wrapper } = setup();
     const { result } = renderHook(
       () => ({ project: useProjectPlugins(projectId), wizard: useAvailablePlugins(orgId) }),

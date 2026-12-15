@@ -13,6 +13,8 @@ import { renderRoute } from '@/test/renderRoute';
 const PATH = '/o/alice/settings/plugins';
 const asRole = (scenario: TenantAdminScenario, extra?: () => void) => () => {
   applyTenantAdminScenario(mockDb, scenario);
+  // These cases read the mixed fixture (Codex off at the platform, OpenCode off here); the default seed has all on.
+  scenarios.pluginsMixed();
   extra?.();
 };
 const ready = () => screen.findByRole('heading', { level: 1, name: 'Plugins' });
