@@ -33,7 +33,7 @@ Surface: UI (the Connections page, the Add connection button, the pane and the l
 | Id    | Category            | Rule                                                                                                                                                                                                                         |
 | ----- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | BR-1  | conditional-display | When a project has connections, a member opens Connections → sees one row per connection with the plugin's logo, name, account and health; there is no "Available plugins" grid.                                              |
-| BR-2 | conditional-display | When a project has no connections, a member opens Connections → sees the empty state; an admin also sees the "Add connection" button on the description row, as when the list has connections. |
+| BR-2 | conditional-display | When a project has no connections, a member opens Connections → sees the empty state; an admin also sees the "Add connection" button in the page title row, as when the list has connections. |
 | BR-3  | permission          | When the viewer lacks `connection:create` on the project, they open Connections → see no Add connection button and no row actions.                                                                                           |
 | BR-4 | navigation | When an admin selects Add connection, they see a pane beside the list titled "Add connection" (plugin choices step), with a Close control and the list still visible; below 1024px the pane replaces the list. |
 | BR-5  | conditional-display | When the Add pane opens, the admin sees every installed plugin as a choice with its logo, name and what it is used for.                                                                                                      |
@@ -53,7 +53,7 @@ Surface: UI (the Connections page, the Add connection button, the pane and the l
 | BR-19 | permission          | When a person without `connection:create` opens the address with `?add=`, they see the list and no pane; the connect calls answer 403, and another org or project answers 404, as today.                                     |
 | BR-20 | state-transition    | When an admin selects Disconnect, Configure webhook or Provider users on a row, they see the same dialogs and pages as today.                                                                                                |
 | BR-21 | conditional-display | When the admin has picked a plugin in the Add pane (method step, fields, saving, error), they see the pane header "Add connection · <logo> <name>" with the plugin's logo (initials when it has none) and its display name; in Reconnect the header reads "Reconnect <logo> <name>"; the plugin choices step keeps the plain "Add connection" title. |
-| BR-22 | conditional-display | When an admin opens Connections with the list ready, they see the description line on the left and the Add connection button on the right of the same row, under the title-only page header; the button is not shown while loading, on a load error, or without `connection:create`. |
+| BR-22 | conditional-display | When an admin opens Connections with the list ready, they see the Add connection button in the page title row, to the right of the title "Connections", and the description line under the header unchanged; the button is not shown while loading, on a load error, or without `connection:create`. |
 
 ### Not observable
 
@@ -168,7 +168,7 @@ apps/web/
 │   │   ├── ConnectionList.tsx                 # A  head text, Add connection button, loading, empty, error, rows
 │   │   ├── ConnectionList.module.css          # A  list styles
 │   │   ├── ConnectionList.stories.tsx         # A  loading, empty, error, ready, read only
-│   │   ├── ConnectionList.test.tsx            # A  list states, Add visibility
+│   │   ├── ConnectionList.test.tsx            # A  list states
 │   │   ├── ConnectorPicker.tsx                # A  plugin choices with logo, name, use
 │   │   ├── ConnectorPicker.module.css         # A  picker styles
 │   │   ├── ConnectorPicker.stories.tsx        # A  default, selected, none installed, long name
@@ -252,8 +252,8 @@ No config change.
 
 Screens and components this changes:
 
-- `ProjectConnections` screen: the Agent page layout. The page header holds the title only. The list head is one row: the page description line on the left and the Add connection button on the right, as on the Agent page (Gate P2 change 1). Add shows only on the ready list and only with `connection:create`; it is not in the head while loading or on the error state. States: loading (skeleton rows with a 32px mark block, as `AgentList`), empty (the same Add connection button on the description row, only when the viewer can manage; no separate empty-state action), error (`RouteLoadError` kept, with Retry), ready; per-row health states (working, needs reconnect, unavailable) are already drawn.
-- New `ConnectionList` (mirrors `AgentList`): head text, Add connection button, scroll region, loading, empty, error, read-only.
+- `ProjectConnections` screen: the Agent page layout. The page header holds the title and the Add connection button on its right, as on the Agent page. The list head holds the description line only. Add shows only on the ready list and only with `connection:create`; it is not in the head while loading or on the error state. States: loading (skeleton rows with a 32px mark block, as `AgentList`), empty (the same Add connection button in the page title row, only when the viewer can manage; no separate empty-state action), error (`RouteLoadError` kept, with Retry), ready; per-row health states (working, needs reconnect, unavailable) are already drawn.
+- New `ConnectionList` (mirrors `AgentList`): head text, scroll region, loading, empty, error, read-only.
 - New `ConnectorPicker`: a radio-card group fed by `ProviderDto[]` using `ProviderMark`, with `CapabilityChips` on its cards. States: default, selected, none installed (empty message), long name. Not a widening of `ProviderPicker` (its options carry agent-kind logo keys).
 - `SidePane` (existing): `title` is `ReactNode` instead of `string`, backward compatible, so the pane header can hold a logo.
 - `CapabilityChips` (existing): its chip styles move to `CapabilityChips.module.css` because `ProviderCard.module.css` is deleted.
@@ -265,7 +265,7 @@ Screens and components this changes:
 
 User flows:
 
-- Add: Add connection (on the description row of the list head) → the pane opens on "Choose a connection" with the plugin choices → picking a plugin card moves on at once, with no Continue → method choice (only when the plugin has two or more methods) → fields → Save. For a redirect method: Continue to the provider, then return with the `?connected=` or `?connectError=` banner. A form method closes the pane with the toast.
+- Add: Add connection (in the page title row) → the pane opens on "Choose a connection" with the plugin choices → picking a plugin card moves on at once, with no Continue → method choice (only when the plugin has two or more methods) → fields → Save. For a redirect method: Continue to the provider, then return with the `?connected=` or `?connectError=` banner. A form method closes the pane with the toast.
 - Back: from the method or fields step to the plugin choices, on Add only. On Add the footer shows Back (chevron-left) in place of Cancel; Reconnect shows Cancel. The method choice keeps its Continue button.
 - Reconnect (row button or row menu): the pane opens on the saved method's fields, with no plugin step. Its header reads "Reconnect <mark> <displayName>" (see Copy).
 - Failure: field errors under the fields; a whole-request `Banner` with the Request ID; secrets cleared and the other text kept (the existing `ConnectDialog` behaviour moved as is).
@@ -281,13 +281,13 @@ Copy:
 - Picker cards show the Repository and Board capability chips as what the plugin is used for.
 - Plugin step legend "Connection", with the helper line "Pick what to connect to this project."
 - Empty state: the title is kept; the body changes to "Add a connection. Then pick this project's repository and board." because the old body points to a grid that no longer exists.
-- The page header is the title "Connections" only; the description line "Plugins this project is connected to. Pick the repository and board from them on Repository and board." now sits in the list head (the second sentence is hidden on a phone).
+- The page header is the title "Connections" with the Add connection button on its right; the description line "Plugins this project is connected to. Pick the repository and board from them on Repository and board." now sits in the list head (the second sentence is hidden on a phone).
 - Toast "Connected <name>.", the return banners, row copy, health text, dialogs and help texts are unchanged.
 
 Next stories: `apps/web/design/next-stories/connector-page-redesign/`: 120 stories, approved by the human at planning time. They show the new or changed pieces below; every other story is an unchanged clone.
 
 - `Components/ConnectPane#PluginStep`, `#HeaderMethodStepLogo`, `#HeaderFieldsStepLogo`, `#HeaderMethodStepInitials`, `#HeaderFieldsStepInitials`, `#NoPluginsInstalled`, `#Reconnect`: the plugin step, the new pane header with logo or initials on each later step, and the Reconnect header. The remaining `Components/ConnectPane` stories (`#Fields`, `#MethodChoice`, `#FieldErrors`, `#Saving`, the App, Jira and other field states) are the old `ConnectDialog` states moved into the pane.
-- `Components/ConnectionList#Ready`, `#Loading`, `#Empty`, `#EmptyReadOnly`, `#LoadError`, `#ReadOnly`, `#PluginRemoved`: the list head row with description left and Add right, and the list states.
+- `Components/ConnectionList#Ready`, `#Loading`, `#Empty`, `#EmptyReadOnly`, `#LoadError`, `#ReadOnly`, `#PluginRemoved`: the list head with the description line, and the list states.
 - `Components/ConnectorPicker#Default`, `#Selected`, `#NoneInstalled`, `#LongName`.
 - `Components/ConnectionRow#WithLogo`, `#WithoutLogo`.
 - `Screens/Connections#ProjectConnectionsAddPicker`, `#ProjectConnectionsAddPickerNone`, `#ProjectConnectionsLogos`, `#ProjectConnectionsPhonePane`, `#ProjectConnectionsReadOnly`, `#ProjectConnectionsEmptyReadOnly`, `#ProjectConnectionsConnectMethod`, `#ProjectConnectionsConnectFields`, `#ProjectConnectionsReconnectFields`: the page with the pane open on each step, the logos, and the phone width.
@@ -304,8 +304,8 @@ Confirmed by the human at planning time.
 | Rule  | Behaviour                                                                | Layer                          | Where the test lives                                                                                                                             | E2E env      |
 | ----- | ------------------------------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
 | BR-1  | Rows with logos, no Available plugins grid                               | component/story, e2e           | `ConnectionList.test.tsx`, `ConnectionRow.test.tsx`; `apps/web/e2e/mock/project-connections.spec.ts`                                              | mock         |
-| BR-2  | Empty state and Add button on the description row                        | component/story, e2e           | `ConnectionList.test.tsx`; `project-connections.spec.ts` (Add is on the description row of an empty ready list too)                            | mock         |
-| BR-3  | No Add and no row actions without `connection:create`                    | component/story, e2e           | `ConnectionList.test.tsx`; mock spec with a read-only role (the read-only view, TC-3.1, mock only); local `apps/web/e2e/local/connections-sync-access.spec.ts` TC-3.x (no-access and 403 cases, existing, kept) | mock |
+| BR-2  | Empty state and Add button in the page title row                        | component/story, e2e           | `ProjectConnections.test.tsx`; `project-connections.spec.ts` (Add is in the page title row of an empty ready list too)                            | mock         |
+| BR-3  | No Add and no row actions without `connection:create`                    | component/story, e2e           | `ProjectConnections.test.tsx`; mock spec with a read-only role (the read-only view, TC-3.1, mock only); local `apps/web/e2e/local/connections-sync-access.spec.ts` TC-3.x (no-access and 403 cases, existing, kept) | mock |
 | BR-4  | Pane beside the list, Close, replaces the list below 1024px              | component/story, e2e           | `ConnectPane.test.tsx`; mock spec at desktop and 390px width                                                                                     | mock         |
 | BR-5  | Plugin choices with logo, name and use                                   | component/story, e2e           | `ConnectorPicker.test.tsx`; `project-connections.spec.ts`                                                                                        | mock         |
 | BR-6  | Method step, fields, help text, Back                                     | component/story, e2e           | `ConnectPane.test.tsx` (ported); `connect-methods.spec.ts`, `connect-provider-help.spec.ts`, `jira-connect.spec.ts`                               | mock         |
@@ -324,7 +324,7 @@ Confirmed by the human at planning time.
 | BR-19 | Viewer with `?add=` sees no pane; API 403 and 404 as today               | integration (route), e2e       | `connections.route.test.tsx`; mock spec; API 403 and 404 stay in local TC-3.x                                                                    | mock + local |
 | BR-20 | Disconnect, Configure webhook, Provider users unchanged                  | component/story, e2e           | existing component tests kept; mock spec regression case                                                                                         | mock         |
 | BR-21 | Pane header with logo and name after the pick and on Reconnect; plain title on the plugin choices | component/story, e2e | `ConnectPane.test.tsx` (title as `ReactNode`: logo and name on the method and fields steps and on Reconnect, plain "Add connection" on the choices, logo decorative with the name present), `SidePane.test.tsx`; mock spec: pick a plugin, the header shows logo and name on the method and fields steps; Reconnect shows logo and name; the choices step shows the plain title | mock |
-| BR-22 | Add on the description row, ready list only, with `connection:create` | component/story, e2e | `ConnectionList.test.tsx` (present when ready with create, in the head row; absent while loading, on a load error, and read only); mock spec: Add on the description row, absent during loading (held response), on a load error, and for a read-only role | mock |
+| BR-22 | Add in the page title row, ready list only, with `connection:create` | component/story, e2e | `ProjectConnections.test.tsx` (present when ready with create, in the page title row; absent while loading, on a load error, and read only); mock spec: Add in the page title row, absent during loading (held response), on a load error, and for a read-only role | mock |
 | —     | Each plugin manifest logo parses and is path data only (not observable)  | unit                           | `plugins/{github,gitlab,jira,trello}/test/contract.test.ts`, plugin-sdk `LogoPathSchema` and `drawableLogo` tests (existing)                       | —            |
 | —     | Web file list keeps provider names out (not observable)                  | unit                           | `apps/web/src/provider-agnostic.test.ts` (file list renamed to `ConnectPane`, plus the new components)                                            | —            |
 
@@ -353,7 +353,7 @@ Plus: the route test checks that a bad `?add=` or `?reconnect=` value reads as c
 
 - The web package floor and the plugin package floors: the ported `ConnectDialog.test.tsx` cases keep the pane covered, and new `ConnectionList` and `ConnectorPicker` tests cover the new code. No threshold change.
 - `SidePane` `title` as `ReactNode` and the pane header (BR-21) are covered by `ConnectPane.test.tsx` and `SidePane.test.tsx`; the `CapabilityChips` style move by the `ConnectorPicker` and `ConnectPane` story smoke and axe tests.
-- The list head row (BR-22) is covered by `ConnectionList.test.tsx`.
+- The Add button placement (BR-22) is covered by `ProjectConnections.test.tsx`.
 - `ProviderCard` deletion removes its tests and stories along with its code.
 - Stories need the smoke and axe tests (`stories.smoke.test.tsx`), and `coverage.test.ts` requires a screen story.
 - Determinism: no sleeps; pane and focus are awaited with `findBy` and `expect`; redirect connect uses the location, not timers.
@@ -389,7 +389,7 @@ These rules are requirements. Each is what a user can see at the UI (the Connect
 | Id    | Category            | Rule                                                                                                                                                                                                                         | Source                          |
 | ----- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
 | BR-1  | conditional-display | When a project has connections, a member opens Connections → sees one row per connection with the plugin's logo, name, account and health; there is no "Available plugins" grid.                                              | spec ## Business rules > Rules  |
-| BR-2  | conditional-display | When a project has no connections, a member opens Connections → sees the empty state; an admin also sees the "Add connection" button on the description row, as when the list has connections.                                | spec ## Business rules > Rules  |
+| BR-2  | conditional-display | When a project has no connections, a member opens Connections → sees the empty state; an admin also sees the "Add connection" button in the page title row, as when the list has connections.                                | spec ## Business rules > Rules  |
 | BR-3  | permission          | When the viewer lacks `connection:create` on the project, they open Connections → see no Add connection button and no row actions.                                                                                           | spec ## Business rules > Rules  |
 | BR-4  | navigation          | When an admin selects Add connection, they see a pane beside the list titled "Add connection" (plugin choices step), with a Close control and the list still visible; below 1024px the pane replaces the list.                | spec ## Business rules > Rules  |
 | BR-5  | conditional-display | When the Add pane opens, the admin sees every installed plugin as a choice with its logo, name and what it is used for.                                                                                                      | spec ## Business rules > Rules  |
@@ -409,7 +409,7 @@ These rules are requirements. Each is what a user can see at the UI (the Connect
 | BR-19 | permission          | When a person without `connection:create` opens the address with `?add=`, they see the list and no pane; the connect calls answer 403, and another org or project answers 404, as today.                                     | spec ## Business rules > Rules  |
 | BR-20 | state-transition    | When an admin selects Disconnect, Configure webhook or Provider users on a row, they see the same dialogs and pages as today.                                                                                                | spec ## Business rules > Rules  |
 | BR-21 | conditional-display | When the admin has picked a plugin in the Add pane (method step, fields, saving, error), they see the pane header "Add connection · <logo> <name>" with the plugin's logo (initials when it has none) and its display name; in Reconnect the header reads "Reconnect <logo> <name>"; the plugin choices step keeps the plain "Add connection" title. | spec ## Business rules > Rules  |
-| BR-22 | conditional-display | When an admin opens Connections with the list ready, they see the description line on the left and the Add connection button on the right of the same row, under the title-only page header; the button is not shown while loading, on a load error, or without `connection:create`. | spec ## Business rules > Rules  |
+| BR-22 | conditional-display | When an admin opens Connections with the list ready, they see the Add connection button in the page title row, to the right of the title "Connections", and the description line under the header unchanged; the button is not shown while loading, on a load error, or without `connection:create`. | spec ## Business rules > Rules  |
 
 ### Test cases
 
@@ -422,13 +422,13 @@ Fixtures used below: "GitHub-like plugin" is a mock plugin with a logo and one m
 | TC-1.1 | positive | mock | Signed in as a member; the project has two connections whose plugins have logos             | 1. Open the project's Connections page.                       | Two rows, one per connection, each showing the plugin's logo, plugin name, account and health. No "Available plugins" heading and no Connect card is shown. |
 | TC-1.2 | boundary | mock | Signed in as a member; the project has exactly one connection                               | 1. Open the project's Connections page.                       | Exactly one row with logo, name, account and health; no "Available plugins" grid.                                                                          |
 
-#### BR-2: Empty state and Add on the description row
+#### BR-2: Empty state and Add in the page title row
 
 | Case   | Type       | Env  | Given                                              | Steps                                    | Expected                                                                                                                                                             |
 | ------ | ---------- | ---- | -------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| TC-2.1 | positive   | mock | Signed in as an admin; the project has no connections | 1. Open Connections.                  | The empty state shows with the body "Add a connection. Then pick this project's repository and board."; the "Add connection" button is on the description row.      |
+| TC-2.1 | positive   | mock | Signed in as an admin; the project has no connections | 1. Open Connections.                  | The empty state shows with the body "Add a connection. Then pick this project's repository and board."; the "Add connection" button is in the page title row.      |
 | TC-2.2 | permission | mock | Signed in as a member (read only); no connections  | 1. Open Connections.                     | The empty state shows; there is no "Add connection" button.                                                                                                          |
-| TC-2.3 | state      | mock | Signed in as an admin; one connection exists        | 1. Open Connections. 2. Look at the description row. | The "Add connection" button is on the same description row as when the list was empty (TC-2.1), with the list shown below.                                 |
+| TC-2.3 | state      | mock | Signed in as an admin; one connection exists        | 1. Open Connections. 2. Look at the page title row. | The "Add connection" button is in the same page title row as when the list was empty (TC-2.1), with the list shown below.                                 |
 
 #### BR-3: No Add and no row actions without connection:create
 
@@ -600,11 +600,11 @@ Fixtures used below: "GitHub-like plugin" is a mock plugin with a logo and one m
 | TC-21.5 | state      | mock | Admin; a plugin picked; the mock refuses the save                      | 1. Fill fields. 2. Save (error shows). 3. Read the header.   | The header still reads "Add connection · <logo> <name>" while saving and with the error shown.                                          |
 | TC-21.6 | boundary   | mock | Admin; a plugin with a long display name                               | 1. Pick the plugin.                                           | The long name wraps within the header and does not overflow the pane.                                                                    |
 
-#### BR-22: Add on the description row
+#### BR-22: Add in the page title row
 
 | Case    | Type       | Env  | Given                                                              | Steps                                    | Expected                                                                                                                              |
 | ------- | ---------- | ---- | ------------------------------------------------------------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| TC-22.1 | positive   | mock | Admin; the list ready                                              | 1. Open Connections.                     | The page header holds the title "Connections" only; the row under it has the description "Plugins this project is connected to. Pick the repository and board from them on Repository and board." on the left and "Add connection" on the right. |
+| TC-22.1 | positive   | mock | Admin; the list ready                                              | 1. Open Connections.                     | The page title row holds the title "Connections" with "Add connection" on its right; the row under it has the description "Plugins this project is connected to. Pick the repository and board from them on Repository and board." |
 | TC-22.2 | state      | mock | Admin; the mock holds the connections response                     | 1. Open Connections.                     | While loading, no "Add connection" button is shown.                                                                                   |
 | TC-22.3 | negative   | mock | Admin; the connections request fails                               | 1. Open Connections.                     | On the load error, no "Add connection" button is shown.                                                                               |
 | TC-22.4 | permission | mock | Read-only member; the list ready                                   | 1. Open Connections.                     | The description row shows; no "Add connection" button.                                                                                |

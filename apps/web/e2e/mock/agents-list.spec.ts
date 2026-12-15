@@ -91,6 +91,30 @@ test.describe('BR-1: the Agents destination', () => {
     }
   });
 
+  test('TC-1.1b: Add agent is on the title row, right of the Agents title; the description row has none', async ({
+    page,
+  }) => {
+    await open(page);
+    const header = heading(page).locator('xpath=ancestor::header[1]');
+    const add = header.getByRole('button', { name: 'Add agent', exact: true });
+    await expect(add).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add agent', exact: true })).toHaveCount(1);
+    const description = page.getByText('Configure the agent runtimes and accounts available to this project.', {
+      exact: true,
+    });
+    await expect(description).toBeVisible();
+    const title = await heading(page).boundingBox();
+    const button = await add.boundingBox();
+    const text = await description.boundingBox();
+    expect(title).not.toBeNull();
+    expect(button).not.toBeNull();
+    expect(text).not.toBeNull();
+    expect(button?.x ?? 0).toBeGreaterThan((title?.x ?? 0) + (title?.width ?? 0) - 1);
+    // Same row as the title: the button's vertical span overlaps the title's, not the description's.
+    expect(button?.y ?? 0).toBeLessThan((title?.y ?? 0) + (title?.height ?? 0));
+    expect((button?.y ?? 0) + (button?.height ?? 0)).toBeGreaterThan(title?.y ?? 0);
+  });
+
   test('TC-1.2: every row shows the provider logo as an icon next to the provider name as text; the OpenCode sublines read as specified', async ({
     page,
   }) => {

@@ -26,7 +26,7 @@ function setup(props: Partial<AgentListProps> = {}) {
 }
 
 describe('AgentList', () => {
-  it('shows both description lines, Add agent and one row per agent', () => {
+  it('shows both description lines and one row per agent', () => {
     setup();
     expect(
       screen.getByText('Configure the agent runtimes and accounts available to this project.'),
@@ -34,13 +34,14 @@ describe('AgentList', () => {
     expect(
       screen.getByText('The default agent runs a command when its routing rule does not pick an agent.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add agent' })).toBeInTheDocument();
+    // #513: Add agent is the page header's action, not part of the list.
+    expect(screen.queryByRole('button', { name: 'Add agent' })).toBeNull();
     expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(agentRowViews.length);
   });
 
   // #365: the page header owns the destination's title; the list draws no heading of its own (it would be a second
   // "Agents" on the page), but keeps the copy that explains the rows and the default agent.
-  it('shows no heading of its own, only both description lines and Add agent', () => {
+  it('shows no heading of its own, only both description lines', () => {
     setup();
     expect(screen.queryAllByRole('heading')).toHaveLength(0);
     expect(
@@ -49,7 +50,6 @@ describe('AgentList', () => {
     expect(
       screen.getByText('The default agent runs a command when its routing rule does not pick an agent.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add agent' })).toBeInTheDocument();
   });
 
   it('shows exactly one Default and Set as default on every other row but not that one', async () => {

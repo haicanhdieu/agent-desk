@@ -17,7 +17,6 @@ const meta = {
     providers: providerFixtures,
     canManage: true,
     canMapUsers: true,
-    onAdd: fn(),
     onReconnect: fn(),
     onDisconnect: fn(),
     providerUsersHref: (id: string) => `/o/harbor-labs/p/invoicer-api/desk/connections/${id}/people`,

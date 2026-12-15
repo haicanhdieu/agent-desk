@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
-import { Button, Skeleton } from '@/ds';
+import { Skeleton } from '@/ds';
 import { EmptyState } from '@/components/EmptyState';
 import { RouteLoadError } from '@/components/RouteStates';
 import { ConnectionRow } from './ConnectionRow';
@@ -17,7 +17,6 @@ export interface ConnectionListProps {
   canManage: boolean;
   /** Whether the viewer may open Provider users (`connection-user-mapping:read` on this project). */
   canMapUsers: boolean;
-  onAdd: () => void;
   onReconnect: (id: string) => void;
   onDisconnect: (id: string) => void;
   /** Opens the webhook configuration dialog; the row menu shows Configure webhook only when it is given. */
@@ -38,9 +37,9 @@ export interface ConnectionListProps {
 const SKELETON_ROWS = 3;
 
 /**
- * The project's connections, as the Agents list is drawn: a head with the line about the page and Add connection on one
- * row, right aligned, then the rows or their loading, empty and error state. A viewer without `connection:create` sees no Add connection and no
- * row actions. No pagination: the connections API returns the whole list.
+ * The project's connections, as the Agents list is drawn: a head with the line about the page, then the rows or their
+ * loading, empty and error state. Add connection is the page header's action (ProjectConnections). A viewer without
+ * `connection:create` sees no row actions. No pagination: the connections API returns the whole list.
  */
 export function ConnectionList({
   state,
@@ -48,7 +47,6 @@ export function ConnectionList({
   providers,
   canManage,
   canMapUsers,
-  onAdd,
   onReconnect,
   onDisconnect,
   onConfigureWebhook,
@@ -83,11 +81,6 @@ export function ConnectionList({
           Plugins this project is connected to.
           <span className={rowStyles.phoneHide}> Pick the repository and board from them on Repository and board.</span>
         </p>
-        {canManage && state === 'ready' && (
-          <Button variant="primary" icon="plus" onClick={onAdd}>
-            Add connection
-          </Button>
-        )}
       </header>
       <div className={styles.scroll} role="region" aria-label="Connections list" tabIndex={0}>
         {state === 'loading' && (
