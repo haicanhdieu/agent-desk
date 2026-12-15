@@ -24,6 +24,8 @@ export const AuditAction = z.enum([
   'connection.user_mapping_deleted',
   'connection.connected',
   'connection.connect_refused',
+  'plugin.enabled',
+  'plugin.disabled',
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 

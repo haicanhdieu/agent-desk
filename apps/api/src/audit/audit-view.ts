@@ -145,6 +145,8 @@ function labelOf(row: AuditRowIn, lookups: AuditLookups, viewer: AuditViewer): s
   if (row.targetType === 'invitation') {
     return viewer.emailFor(row.projectIds) ? (lookups.invitationEmails.get(row.targetId) ?? null) : null;
   }
+  // A plugin target is the plugin's short id (`codex`); the row carries no other name.
+  if (row.targetType === 'plugin') return row.targetId;
   // A project target names the project only for a project action itself (`PATCH projects.update`): the rules, agent,
   // skill and env routes under a project carry the project id as their target, and their sentence names no project.
   if (row.targetType === 'projects') {

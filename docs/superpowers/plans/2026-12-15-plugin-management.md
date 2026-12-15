@@ -599,10 +599,10 @@ graph LR
 - Consumes: Task 3 routes, DTOs and permissions; `PluginAvailability`, registries (Tasks 12, 13).
 - Produces: the six routes of the spec's "### API" with the exact guard order of ADR-0104; `PluginsService.effectiveFor(orgId): AvailablePluginsDto` used by Tasks 15 and 16 only through core `PluginAvailability`; the platform list shows installed agent and connector plugins only (no login ids); org list shows only platform-enabled; org PATCH of a platform-disabled or unknown id answers 404; toggles are idempotent; audit entries written by the existing `AuditInterceptor` (platform and org audit, no secrets). Agent call: the new integration file is `plugin-management.int.test.ts` because `apps/api/test/plugins.int.test.ts` already exists (it tests the core registry) and Task 2 edits it.
 
-- [ ] **Step 1:** Write failing `plugin-management.int.test.ts` through the real guard and `withOrg`: BR-2, BR-3 (no login id), BR-4, BR-5, BR-6, BR-7, BR-8, BR-9, BR-10, BR-11, BR-12, BR-13, BR-14 (404, nothing changes), BR-22 (audit entry, no secret), BR-26 (org A on org B: 404), member and viewer 403, project admin on P1 gets nothing for P2, env default off. Run by name; expect FAIL.
-- [ ] **Step 2:** Implement module, controllers (thin) and service; register in `app.module.ts`.
-- [ ] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/api typecheck`; expect PASS.
-- [ ] **Step 4:** Commit `feat(api): plugin management routes`.
+- [x] **Step 1:** Write failing `plugin-management.int.test.ts` through the real guard and `withOrg`: BR-2, BR-3 (no login id), BR-4, BR-5, BR-6, BR-7, BR-8, BR-9, BR-10, BR-11, BR-12, BR-13, BR-14 (404, nothing changes), BR-22 (audit entry, no secret), BR-26 (org A on org B: 404), member and viewer 403, project admin on P1 gets nothing for P2, env default off. Run by name; expect FAIL.
+- [x] **Step 2:** Implement module, controllers (thin) and service; register in `app.module.ts`.
+- [x] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/api typecheck`; expect PASS.
+- [x] **Step 4:** Commit `feat(api): plugin management routes`.
 
 ### Task 15: API agent enforcement and registry lookups
 

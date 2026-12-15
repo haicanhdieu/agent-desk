@@ -134,6 +134,8 @@ function labelOf(
       return str(payload['email']);
     case 'login_method':
       return str(payload['slug']);
+    case 'plugin':
+      return str(payload['pluginId']);
     case 'org':
       return orgName ?? str(payload['name']);
     case 'assignment': {

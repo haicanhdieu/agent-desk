@@ -128,6 +128,8 @@ export const PlatformAuditAction = z.enum([
   'login_method.enabled',
   'login_method.disabled',
   'login_method.deleted',
+  'plugin.enabled',
+  'plugin.disabled',
 ]);
 export type PlatformAuditAction = z.infer<typeof PlatformAuditAction>;
 

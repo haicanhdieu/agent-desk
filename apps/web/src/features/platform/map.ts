@@ -110,6 +110,8 @@ export const PLATFORM_AUDIT_ACTION_LABELS: Record<PlatformAuditAction, string> =
   'login_method.enabled': 'Login method enabled',
   'login_method.disabled': 'Login method disabled',
   'login_method.deleted': 'Login method removed',
+  'plugin.enabled': 'Plugin enabled',
+  'plugin.disabled': 'Plugin disabled',
 };
 
 const plain = (text: string): AuditTextPart => ({ text, strong: false });
@@ -181,6 +183,10 @@ function platformAuditTail(dto: PlatformAuditEntryDto): AuditTextPart[] {
       return [plain(' disabled the login method '), strong(target)];
     case 'login_method.deleted':
       return [plain(' removed the login method '), strong(target)];
+    case 'plugin.enabled':
+      return [plain(' enabled the plugin '), strong(target)];
+    case 'plugin.disabled':
+      return [plain(' disabled the plugin '), strong(target)];
   }
 }
 

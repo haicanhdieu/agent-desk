@@ -101,6 +101,8 @@ const GROUP_NOUN: Record<string, string> = {
   platformPromptPreviews: 'system prompt preview',
   platformLoginMethods: 'login method',
   loginSetup: 'login method',
+  platformPlugins: 'plugin',
+  orgPlugins: 'plugin',
 };
 
 const words = (s: string): string[] =>
@@ -188,6 +190,10 @@ export function describeAction(dto: AuditEntryDto): AuditTextPart[] {
         : [plain(' disabled the login method '), strong(label)];
     case 'login_method.deleted':
       return label === null ? [plain(' removed a login method')] : [plain(' removed the login method '), strong(label)];
+    case 'plugin.enabled':
+      return label === null ? [plain(' enabled a plugin')] : [plain(' enabled the plugin '), strong(label)];
+    case 'plugin.disabled':
+      return label === null ? [plain(' disabled a plugin')] : [plain(' disabled the plugin '), strong(label)];
     case 'connection.user_mapping_created':
       return [plain(' mapped a provider user')];
     case 'connection.user_mapping_deleted':
