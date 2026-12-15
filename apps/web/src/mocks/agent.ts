@@ -1,4 +1,10 @@
-import { AGENT_KIND_CAPABILITIES, AGENT_KINDS_COMING_SOON, type AgentDto } from '@agentdesk/contracts';
+import {
+  AGENT_KIND_CAPABILITIES,
+  AGENT_KINDS_COMING_SOON,
+  AgentDto,
+  type AgentKind,
+  type AgentPluginDto,
+} from '@agentdesk/contracts';
 import { agentsFixture } from './dto/agents';
 import type {
   AgentKindView,
@@ -107,6 +113,49 @@ export const providerPickerChoices: ProviderPickerChoice[] = [
 
 /** The runnable providers with their capability rows, for the pane's provider-specific fields. */
 export const agentKindViews: AgentKindView[] = AGENT_KINDS.map((kind) => ({ kind, ...AGENT_KIND_CAPABILITIES[kind] }));
+
+/**
+ * The agent kind a plugin id names, or undefined for an id the screens cannot type yet. A temporary bridge: the agent
+ * DTO still types its provider as the closed enum until Task 26 removes it.
+ */
+export function agentKindOf(id: string): AgentKind | undefined {
+  const parsed = AgentDto.shape.provider.safeParse(id);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * What an agent's plugin says it can do: the effective plugin's own data when it is in the list, else the table of the
+ * known kinds (an agent whose plugin is off stays readable). Nothing for an id no screen knows.
+ */
+export function agentCapabilitiesOf(
+  provider: string,
+  plugins?: readonly AgentPluginDto[],
+): AgentPluginDto['capabilities'] | undefined {
+  const plugin = plugins?.find((p) => p.id === provider);
+  if (plugin) return plugin.capabilities;
+  const kind = agentKindOf(provider);
+  if (kind === undefined) return undefined;
+  const cap = AGENT_KIND_CAPABILITIES[kind];
+  return { ...cap, effortLevels: [...cap.effortLevels] };
+}
+
+/** The runnable providers of the effective agent plugins, with the capability data the plugin carries. */
+export function agentKindViewsOf(plugins: readonly AgentPluginDto[]): AgentKindView[] {
+  return plugins.flatMap((p) => {
+    const kind = agentKindOf(p.id);
+    return kind === undefined ? [] : [{ kind, ...p.capabilities, logo: p.logo }];
+  });
+}
+
+/** The picker's cards for the effective agent plugins, then its Coming-soon chips. */
+export function providerPickerChoicesOf(plugins: readonly AgentPluginDto[]): ProviderPickerChoice[] {
+  return [
+    ...plugins
+      .filter((p) => agentKindOf(p.id) !== undefined)
+      .map((p) => ({ kind: p.id, label: p.capabilities.label, logo: p.logo, available: true })),
+    ...providerPickerOptions.comingSoon.map((o) => ({ kind: o.id, label: o.label, logo: o.logo, available: false })),
+  ];
+}
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });

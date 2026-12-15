@@ -778,10 +778,10 @@ graph LR
 - Consumes: `useProjectPlugins`, `useAvailablePlugins` (Task 19); `AgentPluginDto` capability data replaces `AGENT_KIND_CAPABILITIES`.
 - Produces: project Agents and Add connection pickers, the project wizard and the rules screen list only enabled plugins (BR-19) with the empty messages of the spec; `AgentRow` and `ConnectionRow` show Unavailable when their plugin is not in the effective list (BR-18); no web code in these files reads `AGENT_KIND_CAPABILITIES` or `AgentKind`; the UI only hides controls, the API stays the authority.
 
-- [ ] **Step 1:** Write failing route tests: picker lists enabled only, empty message "No agents are enabled for this organization. Ask an organization admin.", existing connector empty state, Unavailable agent row with only View, connection row line "<name> is turned off. Existing settings are kept." Run by name; expect FAIL.
-- [ ] **Step 2:** Wire the pickers, wizard and rules screen to the plugin hooks.
-- [ ] **Step 3:** Run the named cases and the web typecheck; expect PASS.
-- [ ] **Step 4:** Commit `feat(web): pickers use effective plugin lists`.
+- [x] **Step 1:** Write failing route tests: picker lists enabled only, empty message "No agents are enabled for this organization. Ask an organization admin.", existing connector empty state, Unavailable agent row with only View, connection row line "<name> is turned off. Existing settings are kept." Run by name; expect FAIL.
+- [x] **Step 2:** Wire the pickers, wizard and rules screen to the plugin hooks.
+- [x] **Step 3:** Run the named cases and the web typecheck; expect PASS.
+- [x] **Step 4:** Commit `feat(web): pickers use effective plugin lists`.
 
 ### Task 22: Web terminal, logos and mocks stop using AgentKind
 

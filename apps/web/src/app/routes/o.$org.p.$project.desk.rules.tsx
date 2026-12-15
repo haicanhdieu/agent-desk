@@ -1,4 +1,4 @@
-import { AGENT_KIND_CAPABILITIES, type AgentDto, type RuleDto } from '@agentdesk/contracts';
+import type { AgentDto, RuleDto } from '@agentdesk/contracts';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { z } from 'zod';
@@ -24,7 +24,9 @@ import { deskQueries } from '@/features/desk/queries';
 import { skillFoldersOf } from '@/features/desk/skillFolders';
 import { usePromptPreview } from '@/features/desk/promptPreview';
 import { useRuleForm } from '@/features/desk/rules.form';
+import { useProjectPlugins } from '@/features/projects/plugins';
 import { projectsQueries } from '@/features/projects/queries';
+import { agentCapabilitiesOf } from '@/mocks/agent';
 import { toModelList } from '@/components';
 import { DeskRules, RulePane } from '@/screens';
 
@@ -184,6 +186,8 @@ function RuleEditor({
   const defaultAgent = agents.find((a) => a.isDefault);
   const chosen = values.agentId === null ? defaultAgent : agents.find((a) => a.id === values.agentId);
   const models = useQuery({ ...deskQueries.agentModels(org, chosen?.id ?? ''), enabled: chosen !== undefined });
+  // Effort levels come from the agent plugins that are on; an agent whose plugin is off keeps the known kind's levels.
+  const pluginAgents = useProjectPlugins(projectId).data?.agents;
   return (
     <RulePane
       title={rule ? 'Edit rule' : 'New rule'}
@@ -207,8 +211,8 @@ function RuleEditor({
           settingsHref: projectPaths(org, projectId).agent,
         }
       }
-      defaultEffortLevels={defaultAgent && AGENT_KIND_CAPABILITIES[defaultAgent.provider].effortLevels}
-      agents={agentsState === 'locked' ? undefined : agents.map(toRuleAgentOption)}
+      defaultEffortLevels={defaultAgent && agentCapabilitiesOf(defaultAgent.provider, pluginAgents)?.effortLevels}
+      agents={agentsState === 'locked' ? undefined : agents.map((a) => toRuleAgentOption(a, pluginAgents))}
       defaultAgentName={defaultAgent?.name}
       agentsState={agentsState === 'loading' ? 'loading' : 'ready'}
       skills={skills}

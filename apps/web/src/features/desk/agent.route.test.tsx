@@ -1,10 +1,11 @@
-import { AGENT_KIND_CAPABILITIES, AGENT_TEST_MESSAGES, RUNS_IN_PROGRESS_PROBLEM_TYPE } from '@agentdesk/contracts';
+import { AGENT_TEST_MESSAGES, RUNS_IN_PROGRESS_PROBLEM_TYPE } from '@agentdesk/contracts';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tenantAccessFixtures } from '@/mocks/dto/access';
 import { projectConnectionItems } from '@/mocks/dto/connections';
 import { ids } from '@/mocks/dto/ids';
+import { agentPluginDtos } from '@/mocks/dto/plugins';
 import { clearProjectSide } from '@/mocks/msw/connections';
 import { routeHandler } from '@/mocks/msw/http';
 import { resourcesScenarioHandlers } from '@/mocks/msw/resourcesScenarios';
@@ -80,6 +81,57 @@ async function openPage(destination: 'Limits' | 'Repository and board' | 'Danger
   await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: destination })).toBeInTheDocument());
   return rendered;
 }
+
+/** Answers the project's picker read with these agent plugins on and no connectors (what the org and the platform allow). */
+function enabledAgents(ids: readonly string[]) {
+  server.use(
+    routeHandler('projectPlugins.list', async () =>
+      HttpResponse.json({ agents: agentPluginDtos.filter((a) => ids.includes(a.id)), connectors: [] }),
+    ),
+  );
+}
+
+// The Agents tab reads the effective plugin list (BR-18, BR-19, ADR-0104: the API stays the authority).
+describe('desk agent route: plugins', () => {
+  const openWith = async (ids: readonly string[]) =>
+    renderRoute(agentPage, {
+      scenario: () => {
+        scenarios.agents('perAgentModels');
+        enabledAgents(ids);
+      },
+    });
+
+  it('BR-19: the Add agent picker lists the enabled agent plugins only', async () => {
+    const { user } = await openWith(['claude', 'opencode']);
+    await screen.findByText('Claude - Personal');
+    await user.click(screen.getByRole('button', { name: 'Add agent' }));
+    expect(await screen.findByRole('radio', { name: 'Claude Code' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'OpenCode' })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'OpenAI Codex' })).toBeNull();
+  });
+
+  it('BR-19: with no agent enabled the tab says so and names who to ask', async () => {
+    await openWith([]);
+    expect(
+      await screen.findByText('No agents are enabled for this organization. Ask an organization admin.'),
+    ).toBeInTheDocument();
+  });
+
+  it('BR-18: an agent whose plugin is off shows Unavailable and only View; the others keep Edit', async () => {
+    await openWith(['claude']);
+    await screen.findByText('Claude - Personal');
+    const off = mockDb.state.agents.find((a) => a.projectId === projectId && a.provider === 'codex');
+    if (!off) throw new Error('no Codex agent in the scenario');
+    const row = screen.getAllByText(off.name).map((el) => el.closest('li'))[0];
+    if (!row) throw new Error('no row');
+    expect(within(row).getByText('Unavailable')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'View' })).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: `Edit ${off.name}` })).toBeNull();
+    const claude = screen.getAllByText('Claude - Personal').map((el) => el.closest('li'))[0];
+    if (!claude) throw new Error('no row');
+    expect(within(claude).getByRole('button', { name: 'Edit Claude - Personal' })).toBeInTheDocument();
+  });
+});
 
 const field = (label: string) => screen.getByLabelText(label);
 const unitSelect = () => screen.getByLabelText('Run time limit unit');
@@ -647,7 +699,11 @@ describe('desk agent route: agents', () => {
 
   async function openAgents(scenario?: () => void) {
     const rendered = await renderRoute(agentPage, {
-      scenario: () => (scenario ?? (() => scenarios.agents('perAgentModels')))(),
+      scenario: () => {
+        (scenario ?? (() => scenarios.agents('perAgentModels')))();
+        // Every agent plugin is on, as before the pickers read the effective list.
+        enabledAgents(agentPluginDtos.map((a) => a.id));
+      },
     });
     await screen.findByText('Claude - Personal');
     return rendered;
@@ -903,7 +959,7 @@ describe('desk agent route: agents', () => {
     await user.click(screen.getByRole('button', { name: 'Add agent' }));
     await user.click(await screen.findByRole('radio', { name: 'OpenAI Codex' }));
     await user.type(screen.getByLabelText('Name'), 'Codex - Picked');
-    const id = AGENT_KIND_CAPABILITIES.codex.builtinModels[1]?.id ?? '';
+    const id = agentPluginDtos.find((a) => a.id === 'codex')?.capabilities.builtinModels[1]?.id ?? '';
     await user.selectOptions(screen.getByRole('combobox', { name: 'Default model' }), id);
     typeInto('auth.json contents', '{"tokens":{}}');
     await user.click(screen.getByRole('button', { name: 'Save agent' }));

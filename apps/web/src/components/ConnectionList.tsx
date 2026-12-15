@@ -30,6 +30,8 @@ export interface ConnectionListProps {
   requestId?: string | undefined;
   /** How many people are mapped on each connection, by id; a connection with 0 says "No people mapped yet". */
   mappingCounts?: Readonly<Record<string, number>> | undefined;
+  /** The plugins turned off: a connection on one reads Unavailable and keeps its settings. */
+  disabledProviders?: ReadonlySet<string> | undefined;
   /** Stories only: render this connection's row menu open. */
   openMenuConnectionId?: string | undefined;
 }
@@ -55,6 +57,7 @@ export function ConnectionList({
   onRetry,
   requestId,
   mappingCounts,
+  disabledProviders,
   openMenuConnectionId,
 }: ConnectionListProps) {
   const listRef = useRef<HTMLUListElement>(null);
@@ -112,6 +115,7 @@ export function ConnectionList({
                   provider={providers.find((p) => p.id === c.provider) ?? null}
                   canManage={canManage}
                   canMapUsers={canMapUsers}
+                  pluginDisabled={disabledProviders?.has(c.provider) === true}
                   onReconnect={(row) => onReconnect(row.id)}
                   onDisconnect={(row) => onDisconnect(row.id)}
                   {...(onConfigureWebhook && { onConfigureWebhook: (row) => onConfigureWebhook(row.id) })}

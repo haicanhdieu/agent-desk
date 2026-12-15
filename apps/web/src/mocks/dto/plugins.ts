@@ -10,7 +10,7 @@ export const platformPluginDtos: PluginSettingDto[] = platformPluginRows.map((ro
 /** The organization view of the Acme-like org: only what the platform allows; OpenCode and Jira are switched off by it. */
 export const orgPluginDtos: PluginSettingDto[] = orgPluginRows.map((row) => PluginSettingDto.parse(row));
 
-const API_KEY_HELP = 'Create the key in your provider console. It is saved write-only and never shown again.';
+const API_KEY_HELP = 'Billed per token. Usage cost shows on each run.';
 
 const claude = AgentPluginDto.parse({
   id: 'claude',
@@ -27,8 +27,11 @@ const claude = AgentPluginDto.parse({
       },
       { type: 'api_key', label: 'API key', valueLabel: 'API key', help: API_KEY_HELP },
     ],
-    baseUrl: { help: 'Optional. Leave empty for the default address.', requiredFor: [] },
-    modelHelp: 'Sent to Claude Code exactly as typed. Rules that do not name a model use this one.',
+    baseUrl: {
+      help: 'Optional. Leave empty for Anthropic’s default. Runs get it as ANTHROPIC_BASE_URL. Public https addresses only. Changing it needs the credential again.',
+      requiredFor: [],
+    },
+    modelHelp: 'Sent to Claude Code exactly as typed. Rules that don’t name a model use this one.',
     supportsMaxTurns: true,
     credentialOptional: false,
     modelOptional: false,
@@ -52,16 +55,21 @@ const codex = AgentPluginDto.parse({
         type: 'auth_json',
         label: 'Sign-in file (auth.json)',
         valueLabel: 'auth.json contents',
-        help: 'Paste the contents of the auth.json file Codex CLI writes when you sign in.',
+        help: 'Paste the contents of the auth.json file Codex CLI writes when you sign in. It is saved write-only and never shown again.',
       },
       { type: 'api_key', label: 'API key', valueLabel: 'API key', help: API_KEY_HELP },
     ],
     baseUrl: null,
-    modelHelp: 'Rules that do not name a model use this one.',
+    modelHelp: 'Rules that don’t name a model use this one.',
     supportsMaxTurns: false,
     credentialOptional: false,
     modelOptional: false,
-    builtinModels: [{ id: 'gpt-6-sol', label: 'GPT-6 Sol' }],
+    builtinModels: [
+      { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol' },
+      { id: 'gpt-6-sol', label: 'GPT-6 Sol' },
+      { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
+      { id: 'gpt-5.5', label: 'GPT-5.5 (API key only)' },
+    ],
     effortLevels: ['low', 'medium', 'high', 'xhigh'],
   },
 });
@@ -77,16 +85,24 @@ const opencode = AgentPluginDto.parse({
         type: 'auth_json',
         label: 'Credentials file',
         valueLabel: 'Credentials file',
-        help: 'Paste the file from `opencode auth export <provider>`. It is stored write-only and never shown again.',
+        help: 'Paste the file from `opencode auth export <provider>`, for example `opencode auth export anthropic`. It contains secrets: it is stored write-only and never shown again.',
       },
       { type: 'api_key', label: 'API endpoint and key', valueLabel: 'API key', help: API_KEY_HELP },
     ],
-    baseUrl: { help: 'The address of the model API.', requiredFor: ['api_key'] },
-    modelHelp: 'The model id, for example anthropic/claude-sonnet.',
+    baseUrl: {
+      help: 'Must be an OpenAI-compatible chat-completions endpoint on public https. localhost and endpoints that only offer /v1/responses are not supported.',
+      requiredFor: ['api_key'],
+    },
+    modelHelp: "Use provider/model, for example anthropic/claude-sonnet-4-5. Leave it empty to use OpenCode's default.",
     supportsMaxTurns: false,
-    credentialOptional: false,
+    credentialOptional: true,
     modelOptional: true,
-    builtinModels: [],
+    builtinModels: [
+      { id: 'opencode/big-pickle', label: 'Big Pickle (free)' },
+      { id: 'opencode/deepseek-v4.1-flash-free', label: 'DeepSeek V4.1 Flash (free)' },
+      { id: 'opencode/qwen4-max-free', label: 'Qwen4 Max (free)' },
+      { id: 'opencode/nemotron-3.5-super-vl-free', label: 'Nemotron 3.5 Super VL (free)' },
+    ],
     effortLevels: [],
   },
 });

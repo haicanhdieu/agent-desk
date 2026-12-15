@@ -1,9 +1,8 @@
 import {
-  AGENT_KIND_CAPABILITIES,
   AGENT_TEST_MESSAGES,
   type AgentConnectionDto,
   type AgentDto,
-  type AgentKind,
+  type AgentPluginDto,
   type AgentTestStatus,
   type CreateProjectRequest,
   type CreateRuleRequest,
@@ -19,6 +18,7 @@ import { useRef, useState } from 'react';
 import { WHOLE_SET } from '@/app/pagination';
 import { api } from '../api';
 import { agentsKey, deskQueries, rulesKey, skillsKey } from '../desk/queries';
+import { agentCapabilitiesOf } from '@/mocks/agent';
 import { checklistKey } from '../onboarding/checklist';
 import { projectsListKey, projectsQueries } from '../projects/queries';
 import { setupQueries as scriptQueries, versionsKey } from '../setup-script/queries';
@@ -100,8 +100,10 @@ export function useSaveRepoStep(org: string) {
 }
 
 export interface AgentStepInput {
-  /** The picked agent kind. */
-  kind: AgentKind;
+  /** The picked agent plugin id. */
+  kind: AgentDto['provider'];
+  /** The effective agent plugins, for their capability data; the known kinds' table is the fallback. */
+  plugins?: readonly AgentPluginDto[] | undefined;
   /** The default model; '' only for a kind whose model is optional. */
   model: string;
   /** What one run reserves; runs at once is derived from it and the project maximum. */
@@ -194,12 +196,19 @@ export function useSaveAgentStep(org: string) {
 }
 
 /** Resolves the agent the step configures: the project's agent of that kind, or a new default one. */
+/** What the picked agent plugin can do: its own capability data from the effective list, else the known kind's. */
+function capabilitiesOfInput(input: AgentStepInput): AgentPluginDto['capabilities'] {
+  const cap = agentCapabilitiesOf(input.kind, input.plugins);
+  if (!cap) throw new Error(`No capability data for the agent plugin ${input.kind}.`);
+  return cap;
+}
+
 async function prepareAgent(
   project: ProjectDto,
   input: AgentStepInput,
   setProgress: (text: string) => void,
 ): Promise<AgentDto> {
-  const cap = AGENT_KIND_CAPABILITIES[input.kind];
+  const cap = capabilitiesOfInput(input);
   setProgress('Saving agent...');
   const { items } = await api.agents.list({ params: { projectId: project.id }, query: WHOLE_SET });
   const ofKind =
@@ -268,7 +277,7 @@ async function replaceCredential(
   agent: AgentDto,
   input: AgentStepInput,
 ): Promise<void> {
-  const cap = AGENT_KIND_CAPABILITIES[input.kind];
+  const cap = capabilitiesOfInput(input);
   const type = input.credentialType ?? cap.credentialTypes[0]?.type;
   if (!type) return;
   const addressChanged = cap.baseUrl !== null && input.baseUrl !== (agent.baseUrl ?? '');

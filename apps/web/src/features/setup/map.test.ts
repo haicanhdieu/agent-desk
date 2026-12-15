@@ -1,27 +1,28 @@
-import {
-  AGENT_KIND_CAPABILITIES,
-  AgentKind,
-  type AgentDto,
-  type ProjectConnectionDto,
-  type TriggerSideDto,
-} from '@agentdesk/contracts';
+import type { AgentDto, ProjectConnectionDto, TriggerSideDto } from '@agentdesk/contracts';
 import { describe, expect, it } from 'vitest';
 import { agentsFixture } from '@/mocks/dto/agents';
 import { setupConnections } from '@/mocks/dto/boards';
+import { agentPluginDtos } from '@/mocks/dto/plugins';
 import { providerFixtures } from '@/mocks/dto/providers';
 import { credentialDetail, readySidesOf, triggerModesFor } from './map';
 
 const base = agentsFixture[0];
 if (!base) throw new Error('agent fixture missing');
 
-const agentOf = (provider: AgentKind, model: string, set = true): AgentDto => ({
+const capabilitiesOf = (id: string) => {
+  const plugin = agentPluginDtos.find((p) => p.id === id);
+  if (!plugin) throw new Error(`no fixture plugin ${id}`);
+  return plugin.capabilities;
+};
+
+const agentOf = (provider: AgentDto['provider'], model: string, set = true): AgentDto => ({
   ...base,
   provider,
   model,
   credential: set
     ? {
         set: true,
-        type: AGENT_KIND_CAPABILITIES[provider].credentialTypes[0]?.type ?? null,
+        type: capabilitiesOf(provider).credentialTypes[0]?.type ?? null,
         updatedAt: null,
         setBy: null,
       }
@@ -29,8 +30,18 @@ const agentOf = (provider: AgentKind, model: string, set = true): AgentDto => ({
 });
 
 describe('credentialDetail', () => {
-  it.each(AgentKind.options)('%s with a model reads "<label>, <model>" from the capability table', (kind) => {
-    expect(credentialDetail(agentOf(kind, 'some-model'))).toBe(`${AGENT_KIND_CAPABILITIES[kind].label}, some-model`);
+  it.each(['claude', 'codex', 'opencode'] as const)(
+    '%s with a model reads "<label>, <model>" from the plugin capabilities',
+    (kind) => {
+      expect(credentialDetail(agentOf(kind, 'some-model'))).toBe(`${capabilitiesOf(kind).label}, some-model`);
+    },
+  );
+
+  it('reads the label from the effective plugin when it is given', () => {
+    const renamed = agentPluginDtos.map((p) =>
+      p.id === 'codex' ? { ...p, capabilities: { ...p.capabilities, label: 'Codex CLI' } } : p,
+    );
+    expect(credentialDetail(agentOf('codex', 'm'), undefined, renamed)).toBe('Codex CLI, m');
   });
 
   it('uses the model it is given over the agent row', () => {
