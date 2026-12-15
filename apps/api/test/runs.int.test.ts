@@ -40,7 +40,13 @@ let orgId: string;
 let bobOrgId: string;
 
 beforeAll(async () => {
-  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wideFakeRepos: true });
+  t = await createTestApp({
+    env: {
+      FAKE_STATE_DIR: freshStateDir(),
+      PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,claude-agent,codex-agent,opencode-agent',
+    },
+    wideFakeRepos: true,
+  });
   orgId = (await createOrg(t, 'Alice', 'alice')).id;
   bobOrgId = (await createOrg(t, 'Bob', 'bob')).id;
   alice = await inviteAndLogin(t, orgId, 'alice', 'owner', { type: 'org' });

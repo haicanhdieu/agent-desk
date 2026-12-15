@@ -3,7 +3,8 @@ import { sql } from 'drizzle-orm';
 import pino from 'pino';
 import { Logger } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { credentialSecretName, type AgentHttpGet } from '@agentdesk/core';
+import { credentialSecretName } from '@agentdesk/core';
+import type { AgentHttpGet } from '../src/agents/agents.service';
 import { withOrg } from '@agentdesk/db';
 import type { AgentDto, Page } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
@@ -16,6 +17,7 @@ const KEY = 'sk-multi-secret-0001';
 let t: TestApp;
 const logged: string[] = [];
 const httpCalls: { url: string; headers: Record<string, string> }[] = [];
+const PLUGINS = 'github-code,github-board,fake-code,fake-board,claude-agent,codex-agent,opencode-agent';
 const defaultHttp: AgentHttpGet = (url, headers) => {
   httpCalls.push({ url: url.toString(), headers });
   return Promise.resolve({ status: 200, json: { data: [{ id: `m-${headers['x-api-key'] ?? 'none'}` }] } });
@@ -33,7 +35,7 @@ beforeAll(async () => {
     },
   });
   t = await createTestApp({
-    env: { FAKE_STATE_DIR: freshStateDir() },
+    env: { FAKE_STATE_DIR: freshStateDir(), PROVIDER_PLUGINS: PLUGINS },
     wideFakeRepos: true,
     logger: pino({ level: 'debug' }, stream),
     agentHttp,
