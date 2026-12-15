@@ -30,7 +30,7 @@ export const FailureStage = z.enum(['setup', 'agent']);
 export type FailureStage = z.infer<typeof FailureStage>;
 
 /** Why a run failed, as a code a screen can act on; null when none applies. Extensible. */
-export const FailureCode = z.enum(['no_credential', 'run_exceeds_allocation']);
+export const FailureCode = z.enum(['no_credential', 'run_exceeds_allocation', 'plugin_disabled']);
 export type FailureCode = z.infer<typeof FailureCode>;
 
 export const RunDto = z.object({

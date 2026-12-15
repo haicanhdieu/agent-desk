@@ -179,6 +179,8 @@ describe('PERMISSION_LEVEL', () => {
         'audit:read',
         'resource-allocation:read',
         'resource-allocation:update',
+        'plugin-setting:read',
+        'plugin-setting:update',
       ].sort(),
     );
   });
@@ -193,9 +195,9 @@ describe('PERMISSION_LEVEL', () => {
       expect(PERMISSION_LEVEL[p]).toBe('project');
     }
   });
-  it('has 40 tenant and 21 platform permissions', () => {
-    expect(TENANT).toHaveLength(40);
-    expect(Permission.options).toHaveLength(61);
+  it('has 42 tenant and 21 platform permissions', () => {
+    expect(TENANT).toHaveLength(42);
+    expect(Permission.options).toHaveLength(63);
   });
   it('platform-audit:read is a platform permission the owner never holds (BR-45)', () => {
     expect(PERMISSION_LEVEL['platform-audit:read']).toBe('platform');

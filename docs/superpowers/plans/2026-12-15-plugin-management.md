@@ -294,10 +294,10 @@ graph LR
   - `routes.platformPlugins` (`/api/platform/plugins`, `/:pluginId`), `routes.orgPlugins` (`/api/orgs/:orgId/plugins`, `/:pluginId`, `/api/orgs/:orgId/available-plugins`), `routes.projectPlugins` (`/api/projects/:projectId/plugins`), each with a `routeAccess` entry per the spec's "### API".
   - Permissions `plugin-setting:read` and `plugin-setting:update` in `ORG_LEVEL` and the owner and admin default roles; run failure code `plugin_disabled` in `enums.ts`; problem code `plugin_unavailable` (409).
 
-- [ ] **Step 1:** Write failing tests: `plugins.test.ts` (`UpdatePluginSettingRequest` rejects non-boolean and extra keys; DTO shapes; unknown kind rejected), `routes.test.ts`/`route-access.test.ts` (every new route has an entry, kinds and permissions as in the API table), `role-matrix.test.ts` (owner and admin hold `plugin-setting:*`, member and viewer do not; permissions are org-level only), `enums`/`problem` cases for `plugin_disabled` and `plugin_unavailable`. Run by name; expect FAIL.
-- [ ] **Step 2:** Implement the schemas, routes, route-access entries, permissions and codes; export from `index.ts`.
-- [ ] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/contracts typecheck`; expect PASS.
-- [ ] **Step 4:** Commit `feat(contracts): plugin management schemas, routes and permissions`.
+- [x] **Step 1:** Write failing tests: `plugins.test.ts` (`UpdatePluginSettingRequest` rejects non-boolean and extra keys; DTO shapes; unknown kind rejected), `routes.test.ts`/`route-access.test.ts` (every new route has an entry, kinds and permissions as in the API table), `role-matrix.test.ts` (owner and admin hold `plugin-setting:*`, member and viewer do not; permissions are org-level only), `enums`/`problem` cases for `plugin_disabled` and `plugin_unavailable`. Run by name; expect FAIL.
+- [x] **Step 2:** Implement the schemas, routes, route-access entries, permissions and codes; export from `index.ts`.
+- [x] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/contracts typecheck`; expect PASS.
+- [x] **Step 4:** Commit `feat(contracts): plugin management schemas, routes and permissions`.
 
 ### Task 4: Settings tables and migrations
 

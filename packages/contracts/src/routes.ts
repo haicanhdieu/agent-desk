@@ -72,6 +72,13 @@ import {
 } from './schemas/connections';
 import { ProviderDto } from './schemas/providers';
 import {
+  AvailablePluginsDto,
+  OrgPluginSettingDto,
+  PluginSettingDto,
+  UpdatePluginSettingRequest,
+} from './schemas/plugins';
+import { ProviderId } from './enums';
+import {
   CreateProjectRequest,
   IgnoredEventDto,
   ProjectConnectionDto,
@@ -167,6 +174,8 @@ const orgInvitationParams = z.object({ orgId: z.uuid(), invitationId: z.uuid() }
 const invitationParams = z.object({ invitationId: z.uuid() });
 const orgQuery = { orgId: z.uuid().optional() };
 const loginMethodParams = z.object({ loginMethodId: z.uuid() });
+const platformPluginParams = z.object({ pluginId: ProviderId });
+const orgPluginParams = z.object({ orgId: z.uuid(), pluginId: ProviderId });
 const empty = z.null();
 
 export const routes = {
@@ -993,6 +1002,48 @@ export const routes = {
       path: '/api/platform/prompt-previews',
       body: PromptPreviewRequest,
       response: PromptPreviewResponse,
+    },
+  },
+  /** Platform plugin switches: every installed agent and connector plugin (`platform-setting:read|update`). */
+  platformPlugins: {
+    list: { method: 'GET', path: '/api/platform/plugins', response: z.array(PluginSettingDto) },
+    update: {
+      method: 'PATCH',
+      path: '/api/platform/plugins/:pluginId',
+      params: platformPluginParams,
+      body: UpdatePluginSettingRequest,
+      response: PluginSettingDto,
+    },
+  },
+  /** Organization plugin switches (`plugin-setting:read|update`) and the plugins the project wizard offers (`project:create`). */
+  orgPlugins: {
+    list: {
+      method: 'GET',
+      path: '/api/orgs/:orgId/plugins',
+      params: orgParams,
+      response: z.array(OrgPluginSettingDto),
+    },
+    update: {
+      method: 'PATCH',
+      path: '/api/orgs/:orgId/plugins/:pluginId',
+      params: orgPluginParams,
+      body: UpdatePluginSettingRequest,
+      response: OrgPluginSettingDto,
+    },
+    available: {
+      method: 'GET',
+      path: '/api/orgs/:orgId/available-plugins',
+      params: orgParams,
+      response: AvailablePluginsDto,
+    },
+  },
+  /** The plugins a project can pick from, effective for its organization (`project:read`). */
+  projectPlugins: {
+    list: {
+      method: 'GET',
+      path: '/api/projects/:projectId/plugins',
+      params: projectParams,
+      response: AvailablePluginsDto,
     },
   },
   /** The login plugins a platform admin can configure a login method from (`platform-setting:read`). */

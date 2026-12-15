@@ -162,13 +162,19 @@ const expected: Record<RouteKey, RouteAccess> = {
   'platformLoginMethods.remove': platform('platform-setting:update'),
   'loginSetup.plugins': { scope: 'public' },
   'loginSetup.create': { scope: 'public' },
+  'platformPlugins.list': platform('platform-setting:read'),
+  'platformPlugins.update': platform('platform-setting:update'),
+  'orgPlugins.list': org('plugin-setting:read'),
+  'orgPlugins.update': org('plugin-setting:update'),
+  'orgPlugins.available': org('project:create'),
+  'projectPlugins.list': project('project:read'),
 };
 
 const flat = flattenRoutes(routes);
 
 describe('routeAccess', () => {
-  it('matches the approved permission map for all 142 keys', () => {
-    expect(Object.keys(expected)).toHaveLength(142);
+  it('matches the approved permission map for all 148 keys', () => {
+    expect(Object.keys(expected)).toHaveLength(148);
     expect(routeAccess).toEqual(expected);
   });
 
