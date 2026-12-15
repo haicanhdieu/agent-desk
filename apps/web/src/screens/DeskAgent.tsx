@@ -159,7 +159,7 @@ export function DeskAgent({
   const withConnectionPanel = active === 'github' && connectionPanel !== undefined;
   const paneOpen = active === 'agents' && pane !== undefined;
   const lead = frame.warning ? <SetupWarningBanner warning={frame.warning} /> : undefined;
-  // Add agent sits in the page header's title row; the empty state carries its own button, a viewer without the right none.
+  // Add agent sits in the page header's title row; none when the list is empty (the empty state has its own button) or the viewer is read-only.
   const addAgent =
     active === 'agents' && !agents.readOnly && agents.state !== 'empty' ? (
       <Button variant="primary" icon="plus" onClick={agents.onAdd}>

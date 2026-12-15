@@ -168,7 +168,7 @@ apps/web/
 │   │   ├── ConnectionList.tsx                 # A  head text, Add connection button, loading, empty, error, rows
 │   │   ├── ConnectionList.module.css          # A  list styles
 │   │   ├── ConnectionList.stories.tsx         # A  loading, empty, error, ready, read only
-│   │   ├── ConnectionList.test.tsx            # A  list states, Add visibility
+│   │   ├── ConnectionList.test.tsx            # A  list states
 │   │   ├── ConnectorPicker.tsx                # A  plugin choices with logo, name, use
 │   │   ├── ConnectorPicker.module.css         # A  picker styles
 │   │   ├── ConnectorPicker.stories.tsx        # A  default, selected, none installed, long name
@@ -253,7 +253,7 @@ No config change.
 Screens and components this changes:
 
 - `ProjectConnections` screen: the Agent page layout. The page header holds the title and the Add connection button on its right, as on the Agent page. The list head holds the description line only. Add shows only on the ready list and only with `connection:create`; it is not in the head while loading or on the error state. States: loading (skeleton rows with a 32px mark block, as `AgentList`), empty (the same Add connection button in the page title row, only when the viewer can manage; no separate empty-state action), error (`RouteLoadError` kept, with Retry), ready; per-row health states (working, needs reconnect, unavailable) are already drawn.
-- New `ConnectionList` (mirrors `AgentList`): head text, Add connection button, scroll region, loading, empty, error, read-only.
+- New `ConnectionList` (mirrors `AgentList`): head text, scroll region, loading, empty, error, read-only.
 - New `ConnectorPicker`: a radio-card group fed by `ProviderDto[]` using `ProviderMark`, with `CapabilityChips` on its cards. States: default, selected, none installed (empty message), long name. Not a widening of `ProviderPicker` (its options carry agent-kind logo keys).
 - `SidePane` (existing): `title` is `ReactNode` instead of `string`, backward compatible, so the pane header can hold a logo.
 - `CapabilityChips` (existing): its chip styles move to `CapabilityChips.module.css` because `ProviderCard.module.css` is deleted.
@@ -304,8 +304,8 @@ Confirmed by the human at planning time.
 | Rule  | Behaviour                                                                | Layer                          | Where the test lives                                                                                                                             | E2E env      |
 | ----- | ------------------------------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
 | BR-1  | Rows with logos, no Available plugins grid                               | component/story, e2e           | `ConnectionList.test.tsx`, `ConnectionRow.test.tsx`; `apps/web/e2e/mock/project-connections.spec.ts`                                              | mock         |
-| BR-2  | Empty state and Add button in the page title row                        | component/story, e2e           | `ConnectionList.test.tsx`; `project-connections.spec.ts` (Add is in the page title row of an empty ready list too)                            | mock         |
-| BR-3  | No Add and no row actions without `connection:create`                    | component/story, e2e           | `ConnectionList.test.tsx`; mock spec with a read-only role (the read-only view, TC-3.1, mock only); local `apps/web/e2e/local/connections-sync-access.spec.ts` TC-3.x (no-access and 403 cases, existing, kept) | mock |
+| BR-2  | Empty state and Add button in the page title row                        | component/story, e2e           | `ProjectConnections.test.tsx`; `project-connections.spec.ts` (Add is in the page title row of an empty ready list too)                            | mock         |
+| BR-3  | No Add and no row actions without `connection:create`                    | component/story, e2e           | `ProjectConnections.test.tsx`; mock spec with a read-only role (the read-only view, TC-3.1, mock only); local `apps/web/e2e/local/connections-sync-access.spec.ts` TC-3.x (no-access and 403 cases, existing, kept) | mock |
 | BR-4  | Pane beside the list, Close, replaces the list below 1024px              | component/story, e2e           | `ConnectPane.test.tsx`; mock spec at desktop and 390px width                                                                                     | mock         |
 | BR-5  | Plugin choices with logo, name and use                                   | component/story, e2e           | `ConnectorPicker.test.tsx`; `project-connections.spec.ts`                                                                                        | mock         |
 | BR-6  | Method step, fields, help text, Back                                     | component/story, e2e           | `ConnectPane.test.tsx` (ported); `connect-methods.spec.ts`, `connect-provider-help.spec.ts`, `jira-connect.spec.ts`                               | mock         |
@@ -324,7 +324,7 @@ Confirmed by the human at planning time.
 | BR-19 | Viewer with `?add=` sees no pane; API 403 and 404 as today               | integration (route), e2e       | `connections.route.test.tsx`; mock spec; API 403 and 404 stay in local TC-3.x                                                                    | mock + local |
 | BR-20 | Disconnect, Configure webhook, Provider users unchanged                  | component/story, e2e           | existing component tests kept; mock spec regression case                                                                                         | mock         |
 | BR-21 | Pane header with logo and name after the pick and on Reconnect; plain title on the plugin choices | component/story, e2e | `ConnectPane.test.tsx` (title as `ReactNode`: logo and name on the method and fields steps and on Reconnect, plain "Add connection" on the choices, logo decorative with the name present), `SidePane.test.tsx`; mock spec: pick a plugin, the header shows logo and name on the method and fields steps; Reconnect shows logo and name; the choices step shows the plain title | mock |
-| BR-22 | Add in the page title row, ready list only, with `connection:create` | component/story, e2e | `ConnectionList.test.tsx` (present when ready with create, in the page title row; absent while loading, on a load error, and read only); mock spec: Add in the page title row, absent during loading (held response), on a load error, and for a read-only role | mock |
+| BR-22 | Add in the page title row, ready list only, with `connection:create` | component/story, e2e | `ProjectConnections.test.tsx` (present when ready with create, in the page title row; absent while loading, on a load error, and read only); mock spec: Add in the page title row, absent during loading (held response), on a load error, and for a read-only role | mock |
 | —     | Each plugin manifest logo parses and is path data only (not observable)  | unit                           | `plugins/{github,gitlab,jira,trello}/test/contract.test.ts`, plugin-sdk `LogoPathSchema` and `drawableLogo` tests (existing)                       | —            |
 | —     | Web file list keeps provider names out (not observable)                  | unit                           | `apps/web/src/provider-agnostic.test.ts` (file list renamed to `ConnectPane`, plus the new components)                                            | —            |
 
@@ -353,7 +353,7 @@ Plus: the route test checks that a bad `?add=` or `?reconnect=` value reads as c
 
 - The web package floor and the plugin package floors: the ported `ConnectDialog.test.tsx` cases keep the pane covered, and new `ConnectionList` and `ConnectorPicker` tests cover the new code. No threshold change.
 - `SidePane` `title` as `ReactNode` and the pane header (BR-21) are covered by `ConnectPane.test.tsx` and `SidePane.test.tsx`; the `CapabilityChips` style move by the `ConnectorPicker` and `ConnectPane` story smoke and axe tests.
-- The Add button placement (BR-22) is covered by `ConnectionList.test.tsx`.
+- The Add button placement (BR-22) is covered by `ProjectConnections.test.tsx`.
 - `ProviderCard` deletion removes its tests and stories along with its code.
 - Stories need the smoke and axe tests (`stories.smoke.test.tsx`), and `coverage.test.ts` requires a screen story.
 - Determinism: no sleeps; pane and focus are awaited with `findBy` and `expect`; redirect connect uses the location, not timers.

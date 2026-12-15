@@ -116,7 +116,7 @@ async function openConnections(page: Page, search = ''): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
 }
 
-/** Add connection on the description row, to the plugin choices. */
+/** Add connection on the page title row, to the plugin choices. */
 async function openAddPane(page: Page): Promise<Locator> {
   await addButton(page).click();
   const pane = paneOf(page, 'Add connection');
@@ -208,8 +208,8 @@ test.describe('List and pane BR-1: rows with logos, no plugins grid', () => {
   });
 });
 
-test.describe('List and pane BR-2: empty state and Add on the description row', () => {
-  test('TC-2.1: an admin sees the empty state and Add connection on the description row', async ({ page }) => {
+test.describe('List and pane BR-2: empty state and Add on the page title row', () => {
+  test('TC-2.1: an admin sees the empty state and Add connection on the page title row', async ({ page }) => {
     await setProjectConnectionsScenario(page, 'no-plugin');
     await openConnections(page);
 
@@ -228,7 +228,7 @@ test.describe('List and pane BR-2: empty state and Add on the description row', 
     await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
   });
 
-  test('TC-2.3: with a connection the button is on the same description row, above the list', async ({ page }) => {
+  test('TC-2.3: with a connection the button is in the page title row, above the list', async ({ page }) => {
     await setProjectConnectionsScenario(page, 'repository-only');
     await openConnections(page);
 
@@ -747,7 +747,7 @@ test.describe('List and pane BR-20: other row actions unchanged', () => {
   });
 });
 
-test.describe('List and pane BR-22: Add on the description row', () => {
+test.describe('List and pane BR-22: Add on the page title row', () => {
   test('TC-22.1: Add connection is on the title row, right of the Connections title; the description row has none', async ({
     page,
   }) => {
