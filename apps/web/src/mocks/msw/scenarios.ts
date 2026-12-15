@@ -16,6 +16,7 @@ import { mockDb } from './db';
 import { applyOnboardingScenario, onboardingOverrides, type OnboardingScenario } from './onboardingScenarios';
 import { applyLoginScenario, loginOverrides, type LoginScenario } from './loginMethods';
 import { applyPlatformScenario, platformOverrides, type PlatformScenario } from './platformScenarios';
+import { applyPluginsScenario, pluginsOverrides } from './plugins';
 import { applyProfileScenario, type ProfileScenario } from './profile';
 import { setProjectConnectionMissing, type ProjectConnectionMissing } from './handlers';
 import { problemResponse, routeHandler, type ProblemInit, type RouteKey } from './http';
@@ -58,6 +59,24 @@ export const scenarios = {
   loginMethods(name: LoginScenario): void {
     applyLoginScenario(name);
     for (const handler of loginOverrides(name)) override(handler);
+  },
+  /** The Plugins pages and pickers have no plugin at all (plugins.ts), until the store resets. */
+  pluginsEmpty(): void {
+    applyPluginsScenario('empty');
+  },
+  /** Every plugin list answers 500 until the handlers reset. */
+  pluginsError(): void {
+    applyPluginsScenario('error');
+    for (const handler of pluginsOverrides('error')) override(handler);
+  },
+  /** A plugin switch write answers 500 with the request id `req-plugins-patch` until the handlers reset. */
+  pluginsPatchFails(): void {
+    applyPluginsScenario('patch-fails');
+    for (const handler of pluginsOverrides('patch-fails')) override(handler);
+  },
+  /** A plugin switch write is held back for a moment (the busy row) until the store resets. */
+  pluginsPatchSlow(): void {
+    applyPluginsScenario('patch-slow');
   },
   /** Puts invoicer-api's agents in a named state (agentScenarios.ts), with its handler overrides. */
   agents(name: AgentScenario): void {

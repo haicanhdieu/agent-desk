@@ -726,10 +726,10 @@ graph LR
 - Consumes: Task 3 DTOs and routes; story fixtures from Task 1.
 - Produces: query and mutation hooks `usePlatformPlugins()`, `useSetPlatformPlugin()`, `useOrgPlugins(orgId)`, `useSetOrgPlugin(orgId)`, `useProjectPlugins(projectId)` and `useAvailablePlugins(orgId)` (wizard); a write invalidates platform, org and project picker queries; MSW handlers plus scenarios `pluginsEmpty`, `pluginsError`, `pluginsPatchFails`, `pluginsPatchSlow` shared with mock e2e; DTO fixtures validated by `contract.test.ts`.
 
-- [ ] **Step 1:** Write failing route-level tests (MSW `serverError`, patch failure keeps old state, request id in the error) and fixture contract cases; run by name; expect FAIL.
-- [ ] **Step 2:** Implement hooks, keys, handlers and scenarios.
-- [ ] **Step 3:** Run the named cases and the web typecheck; expect PASS.
-- [ ] **Step 4:** Commit `feat(web): plugin queries and mock handlers`.
+- [x] **Step 1:** Write failing route-level tests (MSW `serverError`, patch failure keeps old state, request id in the error) and fixture contract cases; run by name; expect FAIL.
+- [x] **Step 2:** Implement hooks, keys, handlers and scenarios.
+- [x] **Step 3:** Run the named cases and the web typecheck; expect PASS.
+- [x] **Step 4:** Commit `feat(web): plugin queries and mock handlers`.
 
 ### Task 20: Web Plugins pages and navigation
 

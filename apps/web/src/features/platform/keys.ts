@@ -14,6 +14,8 @@ export const platformKeys = {
   orgList: (orgId: string, list: 'members' | 'projects' | 'invitations', q: object) =>
     ['platform', 'orgs', orgId, list, q] as const,
   orgRoles: (orgId: string) => ['platform', 'orgs', orgId, 'roles'] as const,
+  /** The platform Plugins page's list (the organization and project plugin lists are under `['org', 'plugins']`). */
+  plugins: () => ['platform', 'plugins'] as const,
   audit: (q: object) => ['platform', 'audit', q] as const,
   promptTemplates: (purpose: PromptPurpose) => ['platform', 'prompt-templates', purpose] as const,
 };

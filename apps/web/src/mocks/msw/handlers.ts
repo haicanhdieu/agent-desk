@@ -121,6 +121,13 @@ import {
   updateLoginMethod,
 } from './loginMethods';
 import { grantPlatformAdmin, listPlatformAdmins, revokePlatformAdmin } from './platformAdmins';
+import {
+  availablePlugins,
+  listOrgPlugins,
+  listPlatformPlugins,
+  updateOrgPlugin,
+  updatePlatformPlugin,
+} from './plugins';
 import { listPlatformAudit } from './platformAudit';
 import {
   createPromptTemplate,
@@ -1614,6 +1621,24 @@ const impl: Impl = {
     return null;
   },
 
+  'platformPlugins.list': () => listPlatformPlugins(),
+  'platformPlugins.update': ({ params, body }) => updatePlatformPlugin(params.pluginId, body.enabled),
+  'orgPlugins.list': ({ params }) => {
+    const { orgId } = session();
+    requireActiveOrg(params.orgId, orgId);
+    return listOrgPlugins(orgId);
+  },
+  'orgPlugins.update': ({ params, body }) => {
+    const { orgId } = session();
+    requireActiveOrg(params.orgId, orgId);
+    return updateOrgPlugin(orgId, params.pluginId, body.enabled);
+  },
+  'orgPlugins.available': ({ params }) => {
+    const { orgId } = session();
+    requireActiveOrg(params.orgId, orgId);
+    return availablePlugins(orgId);
+  },
+  'projectPlugins.list': ({ params }) => availablePlugins(projectInScope(params.projectId).orgId),
   'auth.methods': () => loginSignInMethods() ?? signInMethods(),
   'platformLoginPlugins.list': () => listLoginPlugins(),
   'platformLoginMethods.list': ({ query }) => listLoginMethods(query),
