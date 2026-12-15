@@ -2,18 +2,19 @@ import { Writable } from 'node:stream';
 import { sql } from 'drizzle-orm';
 import pg from 'pg';
 import pino from 'pino';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { credentialSecretName } from '@agentdesk/core';
-import { withOrg } from '@agentdesk/db';
+import { runs, withOrg } from '@agentdesk/db';
 import type { AgentDto, AgentModelsDto } from '@agentdesk/contracts';
-import type { AgentHttpGet } from '@agentdesk/core';
+import type { AgentHttpGet } from '../src/agents/agents.service';
 import { createTestApp, type TestApp } from './helpers/app';
-import { createOrg, inviteAndLogin } from './helpers/auth';
+import { asPlatformAdmin, createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 import { makeAgent } from './helpers/agents';
 
 const SECRET = 'sk-ant-secret123456';
+const PLUGINS = 'github-code,github-board,fake-code,fake-board,claude-agent,codex-agent,opencode-agent';
 let t: TestApp;
 let alice: string;
 let bob: string;
@@ -37,7 +38,7 @@ beforeAll(async () => {
     },
   });
   t = await createTestApp({
-    env: { FAKE_STATE_DIR: freshStateDir() },
+    env: { FAKE_STATE_DIR: freshStateDir(), PROVIDER_PLUGINS: PLUGINS },
     wideFakeRepos: true,
     logger: pino({ level: 'debug' }, stream),
     agentHttp,
@@ -387,7 +388,7 @@ describe('models', () => {
 
   it('models: builtin with reason disabled when the source is builtin, without reading the credential', async () => {
     const off = await createTestApp({
-      env: { FAKE_STATE_DIR: freshStateDir(), AGENT_MODELS_SOURCE: 'builtin' },
+      env: { FAKE_STATE_DIR: freshStateDir(), AGENT_MODELS_SOURCE: 'builtin', PROVIDER_PLUGINS: PLUGINS },
       wideFakeRepos: true,
       agentHttp: () => Promise.reject(new Error('must not be called')),
     });
@@ -700,6 +701,151 @@ describe('credential with an address', () => {
     const res = await putCred(agent.id, { type: 'api_key', value: SECRET, baseUrl: 'https://gw.example.com' }, bob);
     expect(res.statusCode).toBe(404);
     expect(((await agentOf()) as AgentDto).baseUrl).toBeNull();
+  });
+});
+
+describe('agents on a disabled plugin (BR-17, BR-18, BR-20, BR-21)', () => {
+  let platform: string;
+  let aliceOrg: string;
+  let p2: string;
+  let padmin: string;
+  let member: string;
+  let bobAgent: AgentDto;
+
+  const setOrg = (enabled: boolean) =>
+    t.app.inject({
+      method: 'PATCH',
+      url: `/api/orgs/${aliceOrg}/plugins/claude`,
+      headers: { cookie: alice },
+      payload: { enabled },
+    });
+  const setPlatform = (enabled: boolean) =>
+    t.app.inject({
+      method: 'PATCH',
+      url: '/api/platform/plugins/claude',
+      headers: { cookie: platform },
+      payload: { enabled },
+    });
+  const create = (cookie: string, project: string, name: string) =>
+    t.app.inject({
+      method: 'POST',
+      url: `/api/projects/${project}/agents`,
+      headers: { cookie },
+      payload: { provider: 'claude', name },
+    });
+  const update = (cookie: string, agentId: string, payload: object) =>
+    t.app.inject({ method: 'PATCH', url: `/api/agents/${agentId}`, headers: { cookie }, payload });
+  const post = (cookie: string, url: string) => t.app.inject({ method: 'POST', url, headers: { cookie } });
+  const names = async (project = projectId, cookie = alice): Promise<string[]> => {
+    const res = await t.app.inject({ method: 'GET', url: `/api/projects/${project}/agents`, headers: { cookie } });
+    return (expectContract('agents.list', res) as { items: AgentDto[] }).items.map((a) => a.name);
+  };
+  const expectUnavailable = (res: { statusCode: number; json: () => unknown }) => {
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ type: 'plugin_unavailable', status: 409 });
+  };
+
+  beforeAll(async () => {
+    platform = await asPlatformAdmin(t);
+    aliceOrg = await orgIdOf('alice');
+    const connection = await installFake(t, alice);
+    p2 = (await makeProject(t, alice, connection)).projectId;
+    padmin = await inviteAndLogin(t, aliceOrg, 'alice-padmin', 'admin', { type: 'project', projectIds: [projectId] });
+    member = await inviteAndLogin(t, aliceOrg, 'alice-member', 'member', { type: 'org' });
+    const bobOrg = await orgIdOf('bob');
+    const bobProject = (await makeProject(t, bob, await installFake(t, bob))).projectId;
+    bobAgent = await makeAgent(t, bob, bobProject, { provider: 'claude', name: 'Bob agent' });
+    expect(bobOrg).not.toBe(aliceOrg);
+  });
+  afterEach(async () => {
+    expect((await setPlatform(true)).statusCode).toBe(200);
+    expect((await setOrg(true)).statusCode).toBe(200);
+  });
+
+  it('BR-20: create is 409 plugin_unavailable at the org and at the platform, and saves nothing', async () => {
+    const before = await names();
+    expect((await setOrg(false)).statusCode).toBe(200);
+    expectUnavailable(await create(padmin, projectId, 'Org off'));
+    expect((await setOrg(true)).statusCode).toBe(200);
+    expect((await setPlatform(false)).statusCode).toBe(200);
+    expectUnavailable(await create(padmin, projectId, 'Platform off'));
+    expect(await names()).toEqual(before);
+  });
+
+  it('BR-20: update with a changed name is 409 and the name stays; PUT, credential, test and models are 409 too', async () => {
+    const agent = await makeAgent(t, alice, projectId, { provider: 'claude', name: 'Gated' });
+    expect((await setOrg(false)).statusCode).toBe(200);
+    const before = t.secrets.names().length;
+    expectUnavailable(await update(padmin, agent.id, { name: 'Renamed' }));
+    expectUnavailable(await putAgent({ model: 'opus', timeoutSeconds: 86400 }));
+    expectUnavailable(await putCred(agent.id, { type: 'api_key', value: SECRET }));
+    expectUnavailable(await post(padmin, `/api/agents/${agent.id}/test`));
+    expectUnavailable(await models(agent.id, padmin));
+    expect(t.secrets.names()).toHaveLength(before);
+    expect(await names()).toContain('Gated');
+    expect(await names()).not.toContain('Renamed');
+  });
+
+  it('BR-18: the agent of a disabled plugin stays readable in the list and by project', async () => {
+    const agent = await makeAgent(t, alice, projectId, { provider: 'claude', name: 'Readable' });
+    expect((await setPlatform(false)).statusCode).toBe(200);
+    expect((expectContract('agents.get', await getAgent()) as AgentDto).provider).toBe('claude');
+    expect(await names()).toContain(agent.name);
+    expect(await names(projectId, padmin)).toContain(agent.name);
+  });
+
+  it('BR-21: re-enabled, the same row works with its credential still present', async () => {
+    const agent = await makeAgent(t, alice, projectId, { provider: 'claude', name: 'Comes back' });
+    expect((await putCred(agent.id, { type: 'api_key', value: SECRET })).statusCode).toBe(200);
+    expect((await setOrg(false)).statusCode).toBe(200);
+    expectUnavailable(await update(alice, agent.id, { name: 'While off' }));
+    expect((await setOrg(true)).statusCode).toBe(200);
+    const saved = expectContract('agents.update', await update(alice, agent.id, { name: 'Back on' })) as AgentDto;
+    expect(saved).toMatchObject({ id: agent.id, name: 'Back on', credential: { set: true, type: 'api_key' } });
+    expect(await t.secrets.get(credentialSecretName(aliceOrg, agent.id))).toMatchObject({ value: SECRET });
+  });
+
+  it('BR-17: a paused run on a disabled agent plugin still resumes', async () => {
+    const agent = await makeAgent(t, alice, projectId, { provider: 'claude', name: 'Resumable' });
+    expect((await putCred(agent.id, { type: 'api_key', value: SECRET })).statusCode).toBe(200);
+    const run = await withOrg(t.db, aliceOrg, async (tx) => {
+      const [row] = await tx
+        .insert(runs)
+        .values({
+          orgId: aliceOrg,
+          projectId,
+          agentId: agent.id,
+          command: 'fix',
+          skillName: 'fix',
+          ticketRef: 'resume-1',
+          ticketKind: 'issue',
+          checkoutRef: 'refs/heads/main',
+          triggerSource: 'webhook',
+          status: 'paused',
+          workflowId: 'run-x',
+          sessionExpiresAt: new Date(Date.now() + 3_600_000),
+        })
+        .returning({ id: runs.id });
+      if (!row) throw new Error('no run');
+      return row;
+    });
+    expect((await setPlatform(false)).statusCode).toBe(200);
+    t.temporal.reset();
+    expect((await post(alice, `/api/runs/${run.id}/resume`)).statusCode).toBe(204);
+    expect(t.temporal.callsOfKind('update')).toHaveLength(1);
+  });
+
+  it('a project admin on P1 gets 409 in P1 and 404 in P2, and a member is 403 before any 409', async () => {
+    expect((await setOrg(false)).statusCode).toBe(200);
+    expectUnavailable(await create(padmin, projectId, 'P1 admin'));
+    expect((await create(padmin, p2, 'P2 admin')).statusCode).toBe(404);
+    expect((await create(member, projectId, 'Member')).statusCode).toBe(403);
+  });
+
+  it('another org agent is 404, not 409, whatever the plugin state', async () => {
+    expect((await setOrg(false)).statusCode).toBe(200);
+    expect((await update(alice, bobAgent.id, { name: 'Taken' })).statusCode).toBe(404);
+    expect((await post(alice, `/api/agents/${bobAgent.id}/test`)).statusCode).toBe(404);
   });
 });
 

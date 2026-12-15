@@ -11,7 +11,13 @@ let projectId: string;
 const ids: Record<string, string> = {};
 
 beforeAll(async () => {
-  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wideFakeRepos: true });
+  t = await createTestApp({
+    env: {
+      FAKE_STATE_DIR: freshStateDir(),
+      PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,claude-agent,codex-agent,opencode-agent',
+    },
+    wideFakeRepos: true,
+  });
   const org = await createOrg(t, 'Addr Org', 'addr-org');
   owner = await inviteAndLogin(t, org.id, 'addr-owner', 'owner', { type: 'org' });
   projectId = (await makeProject(t, owner, await installFake(t, owner))).projectId;

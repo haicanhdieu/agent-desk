@@ -17,8 +17,6 @@ import {
 } from '@agentdesk/db';
 import {
   ACTIVE_RUN_STATUSES,
-  AGENT_KIND_CAPABILITIES,
-  AgentKind,
   AGENT_IDLE_END_SECONDS_DEFAULT,
   AGENT_PAUSED_KEEP_SECONDS_DEFAULT,
   AGENT_TIMEOUT_SECONDS_DEFAULT,
@@ -26,6 +24,7 @@ import {
   FINISHABLE_RUN_STATUSES,
   FailureCode,
   FailureStage,
+  RunDto,
   RunStatus,
   STOPPABLE_RUN_STATUSES,
   TicketKind,
@@ -42,7 +41,6 @@ import {
   type LinkedTicketDto,
   type Page,
   type PageQuery,
-  type RunDto,
   type RunListItem,
   type RunUsageDetail,
   type RunListQuery,
@@ -54,9 +52,18 @@ import {
   type RunStatsDto,
   type WaitReason,
 } from '@agentdesk/contracts';
-import { SIGNAL, TASK_QUEUE, UPDATE, WORKFLOW, runWorkflowId, toUsageSummary } from '@agentdesk/core';
+import {
+  SIGNAL,
+  TASK_QUEUE,
+  UPDATE,
+  WORKFLOW,
+  runWorkflowId,
+  toUsageSummary,
+  type AgentRegistry,
+} from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
 import { DB } from '../db/db.module';
+import { AGENT_REGISTRY } from '../plugins/plugins.module';
 import { TEMPORAL_CLIENT } from '../temporal/temporal-client.module';
 import { assembleLinkedTickets, newestLinks, newestSnapshots } from './linked-tickets';
 import { runSearchCondition } from './run-search';
@@ -102,6 +109,7 @@ export class RunsService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(TEMPORAL_CLIENT) private readonly temporal: Client,
+    @Inject(AGENT_REGISTRY) private readonly registry: AgentRegistry,
   ) {}
 
   private toDto(
@@ -165,7 +173,7 @@ export class RunsService {
         id: agent?.id ?? null,
         name: agent?.name ?? row.agentName ?? '(deleted agent)',
         model: row.model ?? agent?.model ?? 'unknown',
-        provider: agent === undefined ? null : AgentKind.parse(agent.provider),
+        provider: RunDto.shape.agent.shape.provider.parse(agent?.provider ?? null),
       },
       ticket: {
         ref: row.ticketRef,
@@ -702,8 +710,9 @@ export class RunsService {
             )
           )[0];
     // A kind whose capability row says the credential is optional (OpenCode) resumes without one.
+    // Resume is never gated by availability: a disabled plugin's package is still installed (BR-17).
     const credentialOptional =
-      agent !== undefined && AGENT_KIND_CAPABILITIES[AgentKind.parse(agent.provider)].credentialOptional;
+      agent !== undefined && this.registry.get(agent.provider)?.manifest.capabilities.credentialOptional === true;
     if (!agent || (agent.credentialSecretName === null && !credentialOptional))
       throw new ConflictException('This project has no agent credential, so the run cannot be resumed');
     try {

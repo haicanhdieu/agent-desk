@@ -624,10 +624,10 @@ graph LR
 - Consumes: `AgentRegistry`, `PluginAvailability` (Tasks 12, 13).
 - Produces: agent create, update, test and models answer 409 `plugin_unavailable` for a plugin disabled at platform or org (nothing saved); reads, resume and reopen are never gated; no use of `agentAdapterFor` or `AgentKind` in these files; unavailable agents keep readable and their DTO flags unavailability for web (existing `AgentDto` plus the effective list of Task 14).
 
-- [ ] **Step 1:** Write failing int cases: BR-18 (200 on read of an unavailable agent), BR-20 (409 on create and on update with a changed name, name unchanged), BR-21 (disable, re-enable, same row works, credential still present), project admin on P1 versus P2, resume allowed after disable (BR-17). Run by name; expect FAIL.
-- [ ] **Step 2:** Replace adapter lookups with the registry and add the availability check in the agents service and provider pipe.
-- [ ] **Step 3:** Run the named cases and the api typecheck; expect PASS.
-- [ ] **Step 4:** Commit `feat(api): refuse disabled agent plugins`.
+- [x] **Step 1:** Write failing int cases: BR-18 (200 on read of an unavailable agent), BR-20 (409 on create and on update with a changed name, name unchanged), BR-21 (disable, re-enable, same row works, credential still present), project admin on P1 versus P2, resume allowed after disable (BR-17). Run by name; expect FAIL.
+- [x] **Step 2:** Replace adapter lookups with the registry and add the availability check in the agents service and provider pipe.
+- [x] **Step 3:** Run the named cases and the api typecheck; expect PASS.
+- [x] **Step 4:** Commit `feat(api): refuse disabled agent plugins`.
 
 ### Task 16: API connector enforcement and intake
 

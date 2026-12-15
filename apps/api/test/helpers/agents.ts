@@ -1,4 +1,4 @@
-import type { AgentDto, AgentKind, CreateAgentRequest } from '@agentdesk/contracts';
+import type { AgentDto, CreateAgentRequest } from '@agentdesk/contracts';
 import type { TestApp } from './app';
 import { expectContract } from './contract';
 
@@ -38,7 +38,7 @@ export async function swapAgent(
   t: TestApp,
   cookie: string,
   projectId: string,
-  provider: AgentKind,
+  provider: AgentDto['provider'],
   credential: { type: string; value: string; baseUrl?: string } | null = {
     type: 'api_key',
     value: 'swap-key-not-real',
