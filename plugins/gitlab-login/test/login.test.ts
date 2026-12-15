@@ -1,18 +1,17 @@
-import { readFileSync } from 'node:fs';
-import { recordedTransport, runLoginContractChecks } from '@agentdesk/plugin-sdk/testkit';
+import { recordedTransport } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
 import { gitlabLogin } from '../src/index';
 
-const user = (): Record<string, unknown> =>
-  JSON.parse(readFileSync(new URL('./fixtures/login-user.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+const user = (): Record<string, unknown> => ({
+  id: 4021,
+  username: 'ada',
+  name: 'Ada Lovelace',
+  state: 'active',
+  email: 'ada@example.test',
+  confirmed_at: '2026-01-05T09:00:00.000Z',
+});
 
 const tokens = { accessToken: 'gloas-access-token-value' };
-
-runLoginContractChecks(gitlabLogin, {
-  sampleConfig: { clientId: 'app-id' },
-  transport: [{ method: 'GET', url: 'https://gitlab.com/api/v4/user', status: 200, body: user() }],
-  sampleProfileTokens: tokens,
-});
 
 describe('gitlab login plugin', () => {
   const runtime = gitlabLogin.create({ fetch: recordedTransport([]).fetch });

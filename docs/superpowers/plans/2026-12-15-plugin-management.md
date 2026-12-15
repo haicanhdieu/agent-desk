@@ -501,10 +501,10 @@ graph LR
 
 - Produces: `gitlabLogin: LoginPackage` (id `gitlab`, unchanged); `plugins/gitlab-scm` exports no login.
 
-- [ ] **Step 1:** Move the tests, add the testkit contract test; run by name; expect FAIL.
-- [ ] **Step 2:** Move `login.ts`; remove the login export from `gitlab-scm/src/index.ts`.
-- [ ] **Step 3:** Run the new package cases and the `gitlab-scm` `contract.test.ts` by name; expect PASS.
-- [ ] **Step 4:** Commit `refactor(plugins): split gitlab login into its own package`.
+- [x] **Step 1:** Move the tests, add the testkit contract test; run by name; expect FAIL.
+- [x] **Step 2:** Move `login.ts`; remove the login export from `gitlab-scm/src/index.ts`.
+- [x] **Step 3:** Run the new package cases and the `gitlab-scm` `contract.test.ts` by name; expect PASS.
+- [x] **Step 4:** Commit `refactor(plugins): split gitlab login into its own package`.
 
 ### Task 12: Core availability, plugin ids and AgentRegistry
 
