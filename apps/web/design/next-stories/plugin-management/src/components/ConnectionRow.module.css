@@ -1,0 +1,119 @@
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.row {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-10);
+  background: var(--panel);
+  padding: 14px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 14px;
+  position: relative;
+}
+.body {
+  flex: 1 1 240px;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.titleLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.name {
+  font-weight: 600;
+  font-size: var(--fs-15);
+}
+.account {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-13);
+  overflow-wrap: anywhere;
+}
+.method {
+  color: var(--faint);
+  font-size: var(--fs-12_5);
+}
+.detail {
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+.detailWarn {
+  color: var(--idle);
+  font-size: var(--fs-13);
+}
+.menuAction {
+  width: 100%;
+  min-width: 140px;
+  justify-content: flex-start;
+}
+.status {
+  display: inline-flex;
+}
+
+/* The page sections that hold the rows and the cards. */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sectionTitle {
+  font-size: var(--fs-15);
+  font-weight: 600;
+  margin: 0;
+}
+
+@media (max-width: 639px) {
+  .phoneHide {
+    display: none;
+  }
+}
+
+/* Phone (BR-65): a row is a card; Account, Tools, Made with and Status are stacked lines with their names, and the menu
+   sits in the top right corner. */
+@media (max-width: 639px) {
+  .row {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px 14px;
+    gap: 8px;
+  }
+  .body {
+    flex: 0 0 auto;
+    min-width: 0;
+    gap: 8px;
+  }
+  .titleLine {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .row [data-label] {
+    display: grid;
+    grid-template-columns: 88px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+  }
+  .row [data-label]::before {
+    content: attr(data-label);
+    color: var(--faint);
+    font-size: var(--fs-12_5);
+    font-family: var(--sans);
+  }
+  .menu {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+  }
+}

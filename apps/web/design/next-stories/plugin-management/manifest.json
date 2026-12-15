@@ -1,0 +1,401 @@
+{
+  "slug": "plugin-management",
+  "spec": "docs/superpowers/specs/2026-12-15-plugin-management-design.md",
+  "base": "5985c0a1225f7455d8a0043aea1fd7977b7f872b",
+  "files": [
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/AgentRow.module.css",
+      "baseBlob": "adbc2765ec8c2850fe46b87ba32f9bc27609c27e",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/AgentRow.stories.tsx",
+      "baseBlob": "45e1814958a42a668af836504571ca8ff0d1243b",
+      "rewrites": [
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        },
+        {
+          "from": "@/mocks/types",
+          "to": "../mocks/types"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/AgentRow.tsx",
+      "baseBlob": "e858f927cace832cc9c369a145e23deca293c839",
+      "rewrites": [
+        {
+          "from": "./useRowMenu",
+          "to": "@/components/useRowMenu"
+        },
+        {
+          "from": "./ProviderMark",
+          "to": "@/components/ProviderMark"
+        },
+        {
+          "from": "./AgentStatus",
+          "to": "@/components/AgentStatus"
+        },
+        {
+          "from": "@/mocks/types",
+          "to": "../mocks/types"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectionRow.module.css",
+      "baseBlob": "c7710d325d67274cf433cd3e883baab93808a42d",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectionRow.stories.tsx",
+      "baseBlob": "4447b08e9fbc579a3beb94db0422d95b8709d817",
+      "rewrites": [],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectionRow.tsx",
+      "baseBlob": "c0eb40d3f8e88f2c1868fc9a494980903589c581",
+      "rewrites": [
+        {
+          "from": "./useRowMenu",
+          "to": "@/components/useRowMenu"
+        },
+        {
+          "from": "./ProjectNotices",
+          "to": "@/components/ProjectNotices"
+        },
+        {
+          "from": "./ProviderMark",
+          "to": "@/components/ProviderMark"
+        },
+        {
+          "from": "./CapabilityChips",
+          "to": "@/components/CapabilityChips"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectorPicker.module.css",
+      "baseBlob": "744d025809cc1a4994216f1e9949115944dfbfa5",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectorPicker.stories.tsx",
+      "baseBlob": "697cc9e5ed0c0cfb53c84d1df7731317062105bd",
+      "rewrites": [
+        {
+          "from": "../mocks/dto/providers",
+          "to": "@/mocks/dto/providers"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectorPicker.tsx",
+      "baseBlob": "c4bc4aa021aebf1b0633837f802c30016126a24b",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ProviderPicker.module.css",
+      "baseBlob": "dfbc9b656be76db0012303b00349ac3aaf090bef",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ProviderPicker.stories.tsx",
+      "baseBlob": "2c404ef7f044ce8c08e838c4fc16f6e36e079f7a",
+      "rewrites": [
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ProviderPicker.tsx",
+      "baseBlob": "afa96dad9401ea3ee7aa8789cbbdedfc218cb5a1",
+      "rewrites": [
+        {
+          "from": "./ProviderMark",
+          "to": "@/components/ProviderMark"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/mocks/index.ts",
+      "baseBlob": "31c959dd030d0c7f67335e2794b8def4e3f223ad",
+      "rewrites": [
+        {
+          "from": "./dto/resources",
+          "to": "@/mocks/dto/resources"
+        },
+        {
+          "from": "./platform/tabs",
+          "to": "@/mocks/platform/tabs"
+        },
+        {
+          "from": "./platform/edit",
+          "to": "@/mocks/platform/edit"
+        },
+        {
+          "from": "./platform/detail",
+          "to": "@/mocks/platform/detail"
+        },
+        {
+          "from": "./platform/assignment",
+          "to": "@/mocks/platform/assignment"
+        },
+        {
+          "from": "./platform/audit",
+          "to": "@/mocks/platform/audit"
+        },
+        {
+          "from": "./platform/orgs",
+          "to": "@/mocks/platform/orgs"
+        },
+        {
+          "from": "./platform/admins",
+          "to": "@/mocks/platform/admins"
+        },
+        {
+          "from": "./invitations",
+          "to": "@/mocks/invitations"
+        },
+        {
+          "from": "./dto/promptTemplates",
+          "to": "@/mocks/dto/promptTemplates"
+        },
+        {
+          "from": "./onboarding",
+          "to": "@/mocks/onboarding"
+        },
+        {
+          "from": "./orgSettings",
+          "to": "@/mocks/orgSettings"
+        },
+        {
+          "from": "./projectMembers",
+          "to": "@/mocks/projectMembers"
+        },
+        {
+          "from": "./audit",
+          "to": "@/mocks/audit"
+        },
+        {
+          "from": "./members",
+          "to": "@/mocks/members"
+        },
+        {
+          "from": "./orgs",
+          "to": "@/mocks/orgs"
+        },
+        {
+          "from": "./paged",
+          "to": "@/mocks/paged"
+        },
+        {
+          "from": "./setup",
+          "to": "@/mocks/setup"
+        },
+        {
+          "from": "./runDetail",
+          "to": "@/mocks/runDetail"
+        },
+        {
+          "from": "./usage",
+          "to": "@/mocks/usage"
+        },
+        {
+          "from": "./terminal",
+          "to": "@/mocks/terminal"
+        },
+        {
+          "from": "./transcript",
+          "to": "@/mocks/transcript"
+        },
+        {
+          "from": "./dto/agents",
+          "to": "@/mocks/dto/agents"
+        },
+        {
+          "from": "./agent",
+          "to": "@/mocks/agent"
+        },
+        {
+          "from": "./rules",
+          "to": "@/mocks/rules"
+        },
+        {
+          "from": "./skills",
+          "to": "@/mocks/skills"
+        },
+        {
+          "from": "./ignored",
+          "to": "@/mocks/ignored"
+        },
+        {
+          "from": "./runsLinked",
+          "to": "@/mocks/runsLinked"
+        },
+        {
+          "from": "./runs",
+          "to": "@/mocks/runs"
+        },
+        {
+          "from": "./connection",
+          "to": "@/mocks/connection"
+        },
+        {
+          "from": "./projects",
+          "to": "@/mocks/projects"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/mocks/shellMenus.tsx",
+      "baseBlob": "e97e8b0cf73642fe266c2fd0ad76017f8544de25",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/mocks/types.ts",
+      "baseBlob": "e5c4146fe52e62a0d5c00451d509ca10f646fd83",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/orgSettings.stories.tsx",
+      "baseBlob": "b9b5c790deaa35ffcd984bc0c8c22b860e67ed04",
+      "rewrites": [
+        {
+          "from": "./viewports",
+          "to": "@/screens/viewports"
+        },
+        {
+          "from": "./orgShellFrame",
+          "to": "@/screens/orgShellFrame"
+        },
+        {
+          "from": "./OrgMembers",
+          "to": "@/screens/OrgMembers"
+        },
+        {
+          "from": "./OrgGeneral",
+          "to": "@/screens/OrgGeneral"
+        },
+        {
+          "from": "./OrgAudit",
+          "to": "@/screens/OrgAudit"
+        },
+        {
+          "from": "@/mocks/types",
+          "to": "../mocks/types"
+        },
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/platform.stories.tsx",
+      "baseBlob": "f6db4cb9c653675ae66335ae1014c8fd44f25eb4",
+      "rewrites": [
+        {
+          "from": "./viewports",
+          "to": "@/screens/viewports"
+        },
+        {
+          "from": "./CreateOrg",
+          "to": "@/screens/CreateOrg"
+        },
+        {
+          "from": "../mocks/dto/loginMethods",
+          "to": "@/mocks/dto/loginMethods"
+        },
+        {
+          "from": "./PlatformLoginMethods",
+          "to": "@/screens/PlatformLoginMethods"
+        },
+        {
+          "from": "./PlatformOrgs",
+          "to": "@/screens/PlatformOrgs"
+        },
+        {
+          "from": "./PlatformOrgProjects",
+          "to": "@/screens/PlatformOrgProjects"
+        },
+        {
+          "from": "./PlatformOrgMembers",
+          "to": "@/screens/PlatformOrgMembers"
+        },
+        {
+          "from": "./PlatformOrgInvitations",
+          "to": "@/screens/PlatformOrgInvitations"
+        },
+        {
+          "from": "./PlatformOrgDetail",
+          "to": "@/screens/PlatformOrgDetail"
+        },
+        {
+          "from": "./PlatformAdmins",
+          "to": "@/screens/PlatformAdmins"
+        },
+        {
+          "from": "./PlatformAudit",
+          "to": "@/screens/PlatformAudit"
+        },
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/platformShellFrame.tsx",
+      "baseBlob": "48deed187520504586cb3ad075446c54d906b356",
+      "rewrites": [
+        {
+          "from": "./shellFrame",
+          "to": "@/screens/shellFrame"
+        },
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        },
+        {
+          "from": "@/mocks/types",
+          "to": "../mocks/types"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/storyIds.ts",
+      "baseBlob": "f7b3f62fcfa612fbce63d741b8afd457a68f68e6",
+      "rewrites": []
+    }
+  ]
+}
