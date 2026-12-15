@@ -1,27 +1,29 @@
-import { readFileSync } from 'node:fs';
-import { recordedTransport, runLoginContractChecks } from '@agentdesk/plugin-sdk/testkit';
+import { recordedTransport } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
 import { githubLogin } from '../src/index';
 
 const API = 'https://api.github.com';
-const json = (name: string): unknown =>
-  JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
 const config = { clientId: 'Iv1.sample' };
 const tokens = { accessToken: 'gho_sampletoken' };
-
-const exchanges = (emails: unknown, status = 200): Parameters<typeof recordedTransport>[0] => [
-  { method: 'GET', url: `${API}/user`, status: 200, body: json('login-user.json') },
-  { method: 'GET', url: `${API}/user/emails`, status, body: emails },
+const user = { login: 'octocat', id: 583231, name: 'The Octocat', email: null };
+const emails = [
+  { email: 'octocat@users.noreply.github.com', primary: false, verified: true, visibility: null },
+  { email: 'octocat@example.com', primary: true, verified: true, visibility: 'private' },
 ];
 
-const profileWith = (emails: unknown, status = 200) => {
-  const t = recordedTransport(exchanges(emails, status));
+const exchanges = (body: unknown, status = 200): Parameters<typeof recordedTransport>[0] => [
+  { method: 'GET', url: `${API}/user`, status: 200, body: user },
+  { method: 'GET', url: `${API}/user/emails`, status, body },
+];
+
+const profileWith = (body: unknown, status = 200) => {
+  const t = recordedTransport(exchanges(body, status));
   return githubLogin.create({ fetch: t.fetch }).profile({ tokens, fetch: t.fetch, config });
 };
 
 describe('github login plugin', () => {
   it('returns the verified primary email and the login as handle', async () => {
-    expect(await profileWith(json('login-emails.json'))).toEqual({
+    expect(await profileWith(emails)).toEqual({
       subject: '583231',
       email: 'octocat@example.com',
       emailVerified: true,
@@ -75,10 +77,4 @@ describe('github login plugin', () => {
     expect(githubLogin.config.safeParse({}).success).toBe(false);
     expect(githubLogin.config.safeParse(config).success).toBe(true);
   });
-});
-
-runLoginContractChecks(githubLogin, {
-  sampleConfig: config,
-  transport: exchanges(json('login-emails.json')),
-  sampleProfileTokens: tokens,
 });

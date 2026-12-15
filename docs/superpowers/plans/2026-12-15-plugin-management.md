@@ -478,10 +478,10 @@ graph LR
 
 - Produces: `githubLogin: LoginPackage` (id `github`, unchanged behaviour and exported symbol); `plugins/github-scm` no longer exports a login.
 
-- [ ] **Step 1:** Move `login.test.ts` into the new package and add a testkit login-suite `contract.test.ts`; run by name; expect FAIL.
-- [ ] **Step 2:** Move `login.ts`; remove the login export from `github-scm/src/index.ts`.
-- [ ] **Step 3:** Run the new package cases and the `github-scm` `contract.test.ts` by name; expect PASS.
-- [ ] **Step 4:** Commit `refactor(plugins): split github login into its own package`.
+- [x] **Step 1:** Move `login.test.ts` into the new package and add a testkit login-suite `contract.test.ts`; run by name; expect FAIL.
+- [x] **Step 2:** Move `login.ts`; remove the login export from `github-scm/src/index.ts`.
+- [x] **Step 3:** Run the new package cases and the `github-scm` `contract.test.ts` by name; expect PASS.
+- [x] **Step 4:** Commit `refactor(plugins): split github login into its own package`.
 
 ### Task 11: gitlab-login plugin
 
