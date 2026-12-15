@@ -11,12 +11,12 @@ import {
   type PluginAvailability,
   type ProviderRegistry,
   type Clock,
-  type AgentHttpGet,
   type KubeGateway,
 } from '@agentdesk/core';
 import { createDb, seedPlatformAdmin, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import { AGENT_HTTP } from '../../src/agents/agent-http.provider';
+import type { AgentHttpGet } from '../../src/agents/agents.service';
 import { AppModule } from '../../src/app.module';
 import { configureApp, createAdapter } from '../../src/bootstrap';
 import { CLOCK } from '../../src/common/clock';
