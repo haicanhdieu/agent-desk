@@ -557,6 +557,29 @@ describe('DeskAgent', () => {
     ).toBeInTheDocument();
   });
 
+  // #513: Add agent sits in the title row of the page header (as Routing rules' New rule does), not beside the subtitle.
+  it('#513: Add agent is an action of the page header, in the title row, and the list head has none', async () => {
+    const onAdd = vi.fn();
+    render(<DeskAgent {...base} agents={{ ...agentList, onAdd }} />);
+    const header = screen.getByRole('heading', { level: 1, name: 'Agents' }).closest('header')!;
+    const add = within(header).getByRole('button', { name: 'Add agent' });
+    expect(add.closest('[data-page-header-actions]')).not.toBeNull();
+    expect(
+      within(screen.getByRole('region', { name: 'Agents list' })).queryByRole('button', { name: 'Add agent' }),
+    ).toBeNull();
+    await userEvent.click(add);
+    expect(onAdd).toHaveBeenCalledOnce();
+  });
+
+  it('#513: no Add agent in the page header while empty (the empty state has its own) or read only', () => {
+    const { rerender } = render(<DeskAgent {...base} agents={{ ...agentList, rows: [], state: 'empty' }} />);
+    const header = () => screen.getByRole('heading', { level: 1, name: 'Agents' }).closest('header')!;
+    expect(within(header()).queryByRole('button', { name: 'Add agent' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Add agent' })).toHaveLength(1);
+    rerender(<DeskAgent {...base} agents={{ ...agentList, readOnly: true }} />);
+    expect(screen.queryByRole('button', { name: 'Add agent' })).toBeNull();
+  });
+
   /** Each destination's one scrolling region; the page header names the destination (#365 dropped the section headings). */
   // The older GitHub panel (no `connectionPanel`) still names its own region "Repository connection".
   const regionOf = (name: string) =>

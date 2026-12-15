@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Button } from '@/ds';
 import type { RunnerSize } from '@agentdesk/contracts';
 import {
   AgentPane,
@@ -158,6 +159,13 @@ export function DeskAgent({
   const withConnectionPanel = active === 'github' && connectionPanel !== undefined;
   const paneOpen = active === 'agents' && pane !== undefined;
   const lead = frame.warning ? <SetupWarningBanner warning={frame.warning} /> : undefined;
+  // Add agent sits in the page header's title row; the empty state carries its own button, a viewer without the right none.
+  const addAgent =
+    active === 'agents' && !agents.readOnly && agents.state !== 'empty' ? (
+      <Button variant="primary" icon="plus" onClick={agents.onAdd}>
+        Add agent
+      </Button>
+    ) : undefined;
   // The shell draws the bar and the menu: one main holding the column (header and panel) and the side pane.
   return (
     <main id="main" className={styles.shellSplitMain} data-pane-open={paneOpen || undefined}>
@@ -165,6 +173,7 @@ export function DeskAgent({
         <PageHeader
           title={withConnectionPanel ? 'Repository and board' : agentDestinationTitle(active)}
           meta={withConnectionPanel ? CONNECTION_PANEL_META : DESTINATION_META[active]}
+          actions={addAgent}
         />
         <div className={styles.agentPanel}>
           {active === 'agents' && <AgentsPanel list={agents} deleteDialog={deleteDialog} lead={lead} />}

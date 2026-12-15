@@ -13,7 +13,6 @@ const props = (over: Partial<ConnectionListProps> = {}): ConnectionListProps => 
   providers: providerFixtures,
   canManage: true,
   canMapUsers: true,
-  onAdd: vi.fn(),
   onReconnect: vi.fn(),
   onDisconnect: vi.fn(),
   providerUsersHref: (id: string) => `/people/${id}`,
@@ -22,34 +21,18 @@ const props = (over: Partial<ConnectionListProps> = {}): ConnectionListProps => 
 });
 
 describe('ConnectionList', () => {
-  it('shows Add connection on the description row when ready and allowed', async () => {
-    const onAdd = vi.fn();
-    render(<ConnectionList {...props({ onAdd })} />);
-    const description = screen.getByText(/Plugins this project is connected to\./);
-    const button = within(description.parentElement as HTMLElement).getByRole('button', { name: 'Add connection' });
-    await userEvent.click(button);
-    expect(onAdd).toHaveBeenCalledOnce();
-    expect(screen.getAllByRole('listitem', { name: /connection$/ })).toHaveLength(2);
-  });
-
-  it('hides Add connection while loading, on a load error and when read only', () => {
-    const { rerender } = render(<ConnectionList {...props({ state: 'loading' })} />);
-    expect(screen.queryByRole('button', { name: 'Add connection' })).toBeNull();
-    rerender(<ConnectionList {...props({ state: 'error' })} />);
-    expect(screen.queryByRole('button', { name: 'Add connection' })).toBeNull();
-    rerender(<ConnectionList {...props({ canManage: false })} />);
+  // #513: Add connection is the page header's action (see ProjectConnections), not part of the list.
+  it('shows the description and one row per connection, and no Add connection button', () => {
+    render(<ConnectionList {...props()} />);
+    expect(screen.getByText(/Plugins this project is connected to\./)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add connection' })).toBeNull();
     expect(screen.getAllByRole('listitem', { name: /connection$/ })).toHaveLength(2);
   });
 
-  it('empty state keeps its title and the new body, with Add for an admin only', () => {
-    const { rerender } = render(<ConnectionList {...props({ connections: [] })} />);
+  it('empty state keeps its title and the new body', () => {
+    render(<ConnectionList {...props({ connections: [] })} />);
     expect(screen.getByRole('heading', { level: 2, name: 'No plugins connected yet' })).toBeInTheDocument();
     expect(screen.getByText("Add a connection. Then pick this project's repository and board.")).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Add connection' })).toHaveLength(1);
-    rerender(<ConnectionList {...props({ connections: [], canManage: false })} />);
-    expect(screen.getByRole('heading', { level: 2, name: 'No plugins connected yet' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add connection' })).toBeNull();
   });
 
   it('error state shows Retry and calls onRetry', async () => {

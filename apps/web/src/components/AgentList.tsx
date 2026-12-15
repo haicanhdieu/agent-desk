@@ -59,7 +59,6 @@ export function AgentList({
           <p className={styles.text}>Configure the agent runtimes and accounts available to this project.</p>
           <p className={styles.text}>The default agent runs a command when its routing rule does not pick an agent.</p>
         </div>
-        {!readOnly && state !== 'empty' && addAgent}
       </header>
       <div className={styles.scroll} role="region" aria-label="Agents list" tabIndex={0}>
         {lead}
