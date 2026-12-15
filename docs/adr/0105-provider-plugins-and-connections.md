@@ -1,18 +1,18 @@
 # 0105. Provider plugins and connections
 
 - Status: Accepted
-- Last verified: 2026-12-15 against 1041455a
+- Last verified: 2026-12-15 against a847602e
 - Replaces: ADR-0005 (adapter seams), ADR-0039 (connections part), ADR-0045, ADR-0047 (connections side), ADR-0051, ADR-0052, ADR-0054 (credentials)
 
 ## Scope
 
-How a provider (GitHub, GitLab, Jira, Trello, the fake) is built as a plugin, how a project connects to it, where its credentials live, and how a provider user maps to an Agent Desk user. Webhook routes, trigger modes and who may start a run are in [0106](0106-ticket-intake-and-triggers.md). Which login methods exist, how they are stored and how a platform admin manages them are in [0103](0103-identity-sign-in-and-orgs.md); this ADR holds the login plugin contract. Permission rules are in [0104](0104-access-control-rbac.md). The general naming and layering rules are in [0100](0100-system-architecture-and-layering.md).
+How a plugin is built and named: provider (connector) plugins (GitHub, GitLab, Jira, Trello, the fake), agent plugins (Claude Code, Codex, OpenCode) and login plugins. This ADR also covers how a project connects to a provider, where its credentials live, and how a provider user maps to an Agent Desk user. Webhook routes, trigger modes and who may start a run are in [0106](0106-ticket-intake-and-triggers.md). Which login methods exist, how they are stored and how a platform admin manages them are in [0103](0103-identity-sign-in-and-orgs.md); this ADR holds the login plugin contract. Permission rules are in [0104](0104-access-control-rbac.md). The general naming and layering rules are in [0100](0100-system-architecture-and-layering.md).
 
 ## Decision
 
 **Plugin parts and boundaries**
 
-- Each provider is its own workspace package `plugins/<provider>` (`@agentdesk/plugin-<provider>`). It MUST import only `@agentdesk/plugin-sdk`, `zod` and Node built-ins, never `contracts`, `core`, `db` or an app. Lint and a script enforce this. `eslint.config.mjs`, `scripts/check-plugin-boundaries.ts`
+- Each plugin is its own workspace package under `plugins/`, named for what it is: a connector `plugins/<provider>-scm` or `plugins/<provider>-tracker` (`@agentdesk/plugin-<provider>-scm`), an agent `plugins/<id>-agent` (`@agentdesk/plugin-<id>-agent`) or a login `plugins/<id>-login` (`@agentdesk/plugin-<id>-login`). It MUST import only `@agentdesk/plugin-sdk`, `zod` and Node built-ins, never `contracts`, `core`, `db` or an app. Lint and a script enforce this. `eslint.config.mjs`, `scripts/check-plugin-boundaries.ts`
 - Plugins run in the api and worker processes. GitLab running `git` as a child process in the api is an existing exception, not a pattern to copy. `plugins/gitlab-scm/src/git.ts`
 - A provider runtime has these parts: `connect` (required), `webhook`, `webhookAdmin`, `board`, `code` and `directory`. The manifest `offers` says which of `code`, `board` and `directory` it serves. `packages/plugin-sdk/src/plugins.ts`, `packages/plugin-sdk/src/manifest.ts`
 - `PluginDeps.fetch` is a guarded fetch: it refuses localhost, IP literals that are not public, a name that resolves to a non-public address when it connects, and a redirect to either (each hop is checked, at most 5). `packages/core/src/providers/registry.ts`
@@ -25,8 +25,8 @@ How a provider (GitHub, GitLab, Jira, Trello, the fake) is built as a plugin, ho
 
 **Registry and versioning**
 
-- `PROVIDER_PLUGINS` lists capability plugin ids (`<provider>-code`, `<provider>-board`). An unknown id stops boot. A provider whose plugins are all disabled is left out. `packages/core/src/providers/registry.ts`
-- `CONTRACT_VERSION` is semver, currently 2.5.0 (2.5.0 added the login plugin contract). The registry leaves out, with a warning log, a plugin whose manifest major differs. Within a major, changes MUST be additive only (new optional methods or fields). Removing, renaming or making something required is a major bump. Each manifest declares the `contractVersion` it was built for. `packages/plugin-sdk/src/version.ts`
+- `PROVIDER_PLUGINS` lists the installed plugin ids in one namespace: connector capabilities (`<provider>-code`, `<provider>-board`) and agents (`claude-agent`, `codex-agent`, `opencode-agent`). The default is `github-code,github-board,claude-agent,codex-agent,opencode-agent`. An unknown id, or an id offered by more than one package, stops boot. A provider whose capabilities are all unlisted is left out, and so is an agent not listed. `packages/core/src/config.ts`, `packages/core/src/providers/registry.ts`, `packages/core/src/agents/registry.ts`, `packages/core/src/plugins/ids.ts`
+- `CONTRACT_VERSION` is semver, currently 2.6.0 (2.5.0 added the login plugin contract, 2.6.0 the agent plugin contract). The registries leave out, with a warning log, a connector or agent plugin whose manifest major differs. Within a major, changes MUST be additive only (new optional methods or fields). Removing, renaming or making something required is a major bump. Each manifest declares the `contractVersion` it was built for. `packages/plugin-sdk/src/version.ts`
 - Deprecated `registerWebhook` and `registerWebhookTarget` stay in the type so older plugins still load. The host never calls them. `packages/plugin-sdk/src/plugins.ts`
 - Each plugin MUST run the SDK test kit against recorded fixtures (the fake runs it against its own local store). An SDK change MUST update the test kit and the fake plugin. `packages/plugin-sdk/src/testkit`, `plugins/fake-scm/test/contract.test.ts`
 
@@ -54,11 +54,17 @@ How a provider (GitHub, GitLab, Jira, Trello, the fake) is built as a plugin, ho
 - OAuth refresh runs in the host, one at a time per connection, under `pg_advisory_xact_lock(hashtext('connection-refresh:' || id))`. It refreshes within 60 s of expiry. `packages/core/src/providers/host.ts`
 - A `reauth` from any plugin call, or from a refresh, sets the connection `status` to `revoked`. The API shows that as health `needs_reconnect`. `packages/core/src/providers/host.ts`, `packages/core/src/providers/to-dto.ts`
 
+**Agent plugins**
+
+- An agent plugin (`AgentPackage`) is separate from a provider runtime. It has a `manifest` (id, `contractVersion`, display name, logo, `capabilities`, optional `pricing.provider`, `secretShapes`) and `create(deps)` returning a runtime with `credentialEnv`, `launchEnv`, `listModels` and `checkConnection`. `defineAgentPackage` parses the manifest and refuses another contract major. The plugin id is `<id>-agent` (`agentPluginId`). `packages/plugin-sdk/src/agent.ts`
+- Built in: `claude`, `codex` and `opencode` (`plugins/<id>-agent`). The agent registry holds those whose `<id>-agent` is in `PROVIDER_PLUGINS` and whose manifest major matches; core and the apps look an agent up by its manifest id with `AgentRegistry.get`, and there is no agent kind enum. `packages/core/src/providers/builtin.ts`, `packages/core/src/agents/registry.ts`
+- Agent behaviour (models, credentials, launch env, effort) is in [0111](0111-agents-models-prompts-usage.md). Whether an installed agent or connector may be used by an org is in [0114](0114-plugin-availability.md).
+
 **Login plugins**
 
 - A login plugin (`LoginPackage`) is separate from a provider runtime. It has a `manifest` (id, `contractVersion`, display name, logo, `fields`, setup `guidance`), a `config` Zod schema for the non-secret field values, and `create({ fetch })` returning a runtime with `describe(config)` (endpoints as a discovery URL or authorization and token URLs, scopes, `pkce`) and `profile({ tokens, fetch, config })` (subject, email, `emailVerified`, name, handle). `defineLoginPackage` parses the manifest. `packages/plugin-sdk/src/login.ts`
 - The manifest `fields` MUST include a text field `clientId` and a secret field `clientSecret`; the host passes both to the auth library. Every other secret field is stored with them. Guidance steps may use the token `{callbackUrl}`. `packages/plugin-sdk/src/login.ts`
-- Built in: `github` and `gitlab` (exported by their provider packages), `google`, `keycloak` and `oidc`. The oidc plugin refuses an http issuer, except the variant the host passes while dev login is on. `packages/core/src/providers/builtin.ts`, `packages/core/src/login/registry.ts`
+- Built in: `github`, `gitlab`, `google`, `keycloak` and `oidc`, one package each (`plugins/<id>-login`); the GitHub and GitLab provider packages hold no login code. The oidc plugin refuses an http issuer, except the variant the host passes while dev login is on. `packages/core/src/providers/builtin.ts`, `packages/core/src/login/registry.ts`
 - The host resolves a stored row to a method only when its plugin is known, its config passes the plugin's schema and `clientId` and the `clientSecret` secret are set. A plugin never sees the database or the SecretStore: it gets the config values and the tokens of one sign-in. `packages/core/src/login/resolve.ts`
 - The `fetch` a login plugin gets is the guarded one (public addresses only) unless dev login is on and `NODE_ENV` is not production, when it is plain `fetch` so the local fake issuer can answer. `apps/api/src/auth/auth-facade.ts`
 - Unlike provider plugins, a login plugin whose manifest major differs from `CONTRACT_VERSION`, or whose id is a duplicate, stops the api at boot (the registry throws). `packages/core/src/login/registry.ts`
@@ -86,15 +92,17 @@ Separate packages with a plain-data SDK keep core, db, contracts and the apps fr
 - Migration `0067_connection_owner_not_null.sql` is not yet in the drizzle journal, so `owner_project_id` is still nullable. A BEFORE INSERT trigger blocks new rows without an owner. Webhooks for a connection with no owner are ignored. Because Postgres treats NULLs as distinct, the unique key does not dedupe rows with a null owner.
 - The manifest field `returnsInFragment` and the web page `/provider-return/:kind/:provider` still exist. The API routes they post to (`POST /api/connections/:provider/callback`, `/api/me/linked-accounts/...`) do not, and no built-in plugin sets the field. The landing flow is dead code. `apps/web/src/app/routes/provider-return.$kind.$provider.tsx`
 - The owner's Agent Desk email appears in commits when the owner has no mapping on the code connection.
-- Built-in manifests declare different minor versions (GitHub 2.1.0, Trello 2.3.0, Jira, GitLab and the fake 2.4.0). All are major 2, so all load.
+- Built-in connector manifests declare different minor versions (GitHub 2.1.0, Trello 2.3.0, Jira, GitLab and the fake 2.4.0); agent and login manifests use the current `CONTRACT_VERSION`. All are major 2, so all load.
 - Plugins still run inside the api and worker processes; running them out of process is not built. Only `fetch` is guarded; a plugin can still use Node built-ins directly.
 - The guard blocks a self-hosted GitLab on a private or loopback address; there is no allow-list. `packages/core/src/providers/registry.ts`
 - A GitLab group access token (bot username `group_<id>_bot`) is refused for run pods, because it reaches every repo in the group. A personal or project token still reaches everything its user or project can see; a per-run, repo-scoped GitLab token is not built. `plugins/gitlab-scm/src/code.ts`
 - Own-App connection rows made before `config.accountId` existed are refused on a new installation id until reconnected once on the same installation.
 - A login plugin's `fetch` is guarded, so a Keycloak or OIDC issuer on a private address fails at the profile read (the oidc plugin fetches discovery and the userinfo endpoint through it); there is no allow-list. The auth library (better-auth) fetches the discovery document and the token endpoint itself, outside the guard; it only redirects the browser to the authorization endpoint. `apps/api/src/auth/auth-facade.ts`
+- Breaking change: the agent kind (`claude`, `codex`, `opencode`) is now a plugin id string, and the adapters in `core` are gone. An operator whose `PROVIDER_PLUGINS` does not name `claude-agent`, `codex-agent` and `opencode-agent` loses those agents: the api refuses to create or change one (422 for an id that is not installed). Add the ids before upgrading ([0114](0114-plugin-availability.md)).
+- A new agent or login plugin needs its package and a line in `builtin.ts`; an agent also needs a runner folder in `images/runner/agents`. There is no out-of-tree loading.
 - Sensitive paths: plugin, connection, credential and webhook code get `review:sensitive` and a high-effort security review.
 
 ## Related
 
-- [0100](0100-system-architecture-and-layering.md), [0103](0103-identity-sign-in-and-orgs.md), [0104](0104-access-control-rbac.md), [0106](0106-ticket-intake-and-triggers.md), [0107](0107-run-sandbox-and-secrets.md), [0112](0112-skills-store-and-writes.md)
+- [0100](0100-system-architecture-and-layering.md), [0103](0103-identity-sign-in-and-orgs.md), [0104](0104-access-control-rbac.md), [0114](0114-plugin-availability.md), [0106](0106-ticket-intake-and-triggers.md), [0107](0107-run-sandbox-and-secrets.md), [0112](0112-skills-store-and-writes.md)
 - Issues #399, #400, #440, #458, #469

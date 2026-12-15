@@ -1,7 +1,7 @@
 # 0103. Identity, sign-in and orgs
 
 - Status: Accepted
-- Last verified: 2026-12-15 against bca88853
+- Last verified: 2026-12-15 against a847602e
 - Replaces: ADR-0008, ADR-0035, ADR-0037 (platform admins), ADR-0038 (suspended orgs), ADR-0047 (sign-in side), ADR-0031 (sign-up and invitations), ADR-0051 (sign-in side), ADR-0006 (orgs)
 
 ## Scope
@@ -20,7 +20,7 @@ Who a person is and which org a request acts on: better-auth, the sign-in method
 ### Sign-in methods
 
 - Sign-in methods are rows of `platform_login_methods` (platform-wide, no org, no RLS): plugin id, slug, name, non-secret config, enabled. There is no env setting for them. A method's client secret is only in the SecretStore as `platform-login-<id>` (key `clientSecret`), never in Postgres. `packages/db/migrations/0073_platform_login_methods.sql`, `apps/api/src/login-methods/login-methods.service.ts`, `apps/api/src/auth/auth-facade.ts`
-- A login plugin is one of `github`, `gitlab`, `google`, `keycloak` and `oidc` (contract in [0105](0105-provider-plugins-and-connections.md)). The slug is the plugin id or the plugin id plus `-suffix` (so one plugin cannot take another's slug), 2 to 32 characters of `[a-z0-9-]` starting with a letter, unique, and the name is unique ignoring case. Each enabled, usable method becomes one better-auth generic OAuth entry whose profile comes from the plugin. `packages/core/src/login/resolve.ts`, `apps/api/src/auth/auth.ts`
+- A login plugin is one of `github`, `gitlab`, `google`, `keycloak` and `oidc`, each its own package `plugins/{github,gitlab,google,keycloak,oidc}-login` (contract in [0105](0105-provider-plugins-and-connections.md)); login plugins have no availability switch ([0114](0114-plugin-availability.md)). The email checks below apply to every method, whichever plugin it uses. The slug is the plugin id or the plugin id plus `-suffix` (so one plugin cannot take another's slug), 2 to 32 characters of `[a-z0-9-]` starting with a letter, unique, and the name is unique ignoring case. Each enabled, usable method becomes one better-auth generic OAuth entry whose profile comes from the plugin. `packages/core/src/login/resolve.ts`, `apps/api/src/auth/auth.ts`
 - An enabled row that cannot be used (unknown plugin, invalid config, missing secret) is left out and logged by slug and reason only. A disabled row is never offered. `packages/core/src/login/resolve.ts`
 - The redirect URI to register at the identity provider is `<PUBLIC_ORIGIN>/auth/callback/<slug>`, the better-auth `callback/:id` route that `/callback/*` in the allow-list reaches. `apps/api/src/auth/allowed-paths.ts`
 - Platform admins manage methods through `/api/platform/login-plugins` and `/api/platform/login-methods` (list, create, update, delete): `platform-setting:read` to read, `platform-setting:update` to write. A write is one transaction under the `platform_login_methods` advisory lock and writes a `platform_audit_log` row per change (`login_method.created`, `.updated`, `.enabled`, `.disabled`, `.deleted`) whose payload holds field keys only, never a value. A secret is write-only: reads show only which keys are set. `packages/contracts/src/route-access.ts`, `apps/api/src/login-methods/login-methods.service.ts`
