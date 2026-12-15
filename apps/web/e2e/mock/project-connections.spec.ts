@@ -45,11 +45,14 @@ const pemFile = (name = 'harbor-labs-desk.private-key.pem') => ({
 const listRegion = (page: Page): Locator => page.getByRole('region', { name: 'Connections list' });
 const rowOf = (page: Page, name = 'GitHub'): Locator =>
   listRegion(page).getByRole('listitem', { name: `${name} connection` });
-/** The row under the title: the description on the left and Add connection on the right. */
+/** The list head under the title: the description only (Add connection is on the page header's title row, #513). */
 const descriptionRow = (page: Page): Locator =>
   page.locator('header').filter({ hasText: 'Plugins this project is connected to.' });
-/** Add connection on the description row (an empty list repeats the button in its empty state). */
-const addButton = (page: Page): Locator => descriptionRow(page).getByRole('button', { name: 'Add connection' });
+/** The page header: the Connections title with Add connection on its row. */
+const pageHeader = (page: Page): Locator =>
+  page.getByRole('heading', { name: 'Connections', level: 1 }).locator('xpath=ancestor::header[1]');
+/** Add connection on the page header's title row. */
+const addButton = (page: Page): Locator => pageHeader(page).getByRole('button', { name: 'Add connection' });
 /** The pane beside the list: "Add connection" (with the plugin's name once picked) or "Reconnect <plugin>". */
 const paneOf = (page: Page, name: string | RegExp = /^(Add connection|Reconnect)/): Locator =>
   page.getByRole('complementary', { name });
@@ -745,25 +748,27 @@ test.describe('List and pane BR-20: other row actions unchanged', () => {
 });
 
 test.describe('List and pane BR-22: Add on the description row', () => {
-  test('TC-22.1: the header holds the title only; the description is left and Add connection right on one row', async ({
+  test('TC-22.1: Add connection is on the title row, right of the Connections title; the description row has none', async ({
     page,
   }) => {
     await setProjectConnectionsScenario(page, 'repository-only');
     await openConnections(page);
 
-    const header = page.getByRole('heading', { name: 'Connections', level: 1 }).locator('xpath=ancestor::header[1]');
-    await expect(header).not.toContainText('Add connection');
-    await expect(header).not.toContainText('Plugins this project is connected to.');
+    await expect(pageHeader(page)).not.toContainText('Plugins this project is connected to.');
+    await expect(addButton(page)).toBeVisible();
     const text = descriptionRow(page).getByText(/^Plugins this project is connected to\./);
     await expect(text).toContainText(
       'Plugins this project is connected to. Pick the repository and board from them on Repository and board.',
     );
-    const left = await text.boundingBox();
-    const right = await addButton(page).boundingBox();
-    expect(left).not.toBeNull();
-    expect(right).not.toBeNull();
-    expect(left?.x ?? 0).toBeLessThan(right?.x ?? 0);
-    expect(Math.abs((left?.y ?? 0) - (right?.y ?? 0))).toBeLessThan(40);
+    await expect(descriptionRow(page).getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+    const title = await page.getByRole('heading', { name: 'Connections', level: 1 }).boundingBox();
+    const button = await addButton(page).boundingBox();
+    expect(title).not.toBeNull();
+    expect(button).not.toBeNull();
+    expect(button?.x ?? 0).toBeGreaterThan((title?.x ?? 0) + (title?.width ?? 0) - 1);
+    // Same row as the title: the button's vertical span overlaps the title's.
+    expect(button?.y ?? 0).toBeLessThan((title?.y ?? 0) + (title?.height ?? 0));
+    expect((button?.y ?? 0) + (button?.height ?? 0)).toBeGreaterThan(title?.y ?? 0);
   });
 
   test('TC-22.2: while the connections load there is no Add connection', async ({ page }) => {
