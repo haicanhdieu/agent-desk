@@ -806,10 +806,10 @@ graph LR
 - Consumes: manifest `logo` and `AgentPluginDto` data from Task 19 hooks and fixtures.
 - Produces: these files take a plugin id string instead of the `AgentKind` enum; logos and terminal themes keyed by id string with a neutral fallback for an unknown agent; behaviour unchanged for claude, codex and opencode.
 
-- [ ] **Step 1:** Update failing tests first (unknown id falls back, known ids unchanged); run by name; expect FAIL.
-- [ ] **Step 2:** Implement the string-id versions.
-- [ ] **Step 3:** Run the named cases and the web typecheck; expect PASS.
-- [ ] **Step 4:** Commit `refactor(web): agent ids as plugin id strings`.
+- [x] **Step 1:** Update failing tests first (unknown id falls back, known ids unchanged); run by name; expect FAIL.
+- [x] **Step 2:** Implement the string-id versions.
+- [x] **Step 3:** Run the named cases and the web typecheck; expect PASS.
+- [x] **Step 4:** Commit `refactor(web): agent ids as plugin id strings`.
 
 ### Task 23: Mock e2e for plugin pages and pickers
 

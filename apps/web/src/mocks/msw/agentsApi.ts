@@ -4,7 +4,6 @@ import {
   AGENT_TEST_MESSAGES,
   type AgentConnectionDto,
   type AgentDto,
-  type AgentKind,
   type CreateAgentRequest,
   type OrgChecklistDto,
   type PutCredentialRequest,
@@ -23,7 +22,7 @@ const unprocessable = (title: string, pointer: string, detail: string) =>
   new Problem({ status: 422, title, type: 'validation', errors: [{ pointer, detail }] });
 
 /** The model a new agent starts with when none is named: the adapter's first built-in model (empty for OpenCode). */
-const FIRST_MODEL: Record<AgentKind, string> = { claude: 'opus', codex: 'gpt-5-codex', opencode: '' };
+const FIRST_MODEL: Record<string, string> = { claude: 'opus', codex: 'gpt-5-codex', opencode: '' };
 
 const runnableKinds: readonly string[] = Object.keys(AGENT_KIND_CAPABILITIES);
 
@@ -77,7 +76,7 @@ export function createAgent(
     projectId: project.id,
     name: body.name,
     provider: body.provider,
-    model: body.model ?? FIRST_MODEL[body.provider],
+    model: body.model ?? FIRST_MODEL[body.provider] ?? '',
     baseUrl: null,
     maxTurns: body.maxTurns ?? null,
     timeoutSeconds: project.timeoutSeconds,

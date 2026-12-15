@@ -26,6 +26,14 @@ describe('agentModelsAnswer', () => {
     expect(answer.models.map((m) => m.id)).toEqual(AGENT_KIND_CAPABILITIES.opencode.builtinModels.map((m) => m.id));
   });
 
+  it('lists no standard names for a plugin id the capability table does not know', () => {
+    const unknown = { ...withoutCredential, provider: 'future-agent' };
+    const answer = agentModelsAnswer(unknown, undefined, false);
+    if (typeof answer === 'string') throw new Error('expected an answer');
+    expect(answer.reason).toBe('no_credential');
+    expect(answer.models).toEqual([]);
+  });
+
   it('defaults to the live fixture when the agent has a credential', () => {
     expect(agentModelsAnswer(withCredential, undefined, false)).toEqual(agentModelsFixtures.live);
   });

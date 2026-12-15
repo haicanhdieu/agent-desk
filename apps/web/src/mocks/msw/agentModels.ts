@@ -38,8 +38,11 @@ const fallbackOf: Record<AgentModelsReason, AgentModelsDto> = {
  * still answers no_credential while the agent has none; fallback, error and pending apply regardless. `credentialSaved` is whether a credential was saved for the agent
  * since the store was seeded (it ends `beforeCredentialSave`).
  */
+/** An agent as the mock reads it: the plugin id is any string, a plugin the table does not know has no standard names. */
+type AgentOfPlugin = Omit<AgentDto, 'provider'> & { provider: string };
+
 function scenarioAnswer(
-  agent: AgentDto,
+  agent: AgentOfPlugin,
   scenario: AgentModelsScenario | undefined,
   credentialSaved: boolean,
 ): AgentModelsAnswer | 'error' | 'pending' {
@@ -65,11 +68,12 @@ function scenarioAnswer(
 
 /** The answer of `agents.models`. A built-in answer lists the standard names of the agent's own provider. */
 export function agentModelsAnswer(
-  agent: AgentDto,
+  agent: AgentOfPlugin,
   scenario: AgentModelsScenario | undefined,
   credentialSaved: boolean,
 ): AgentModelsAnswer | 'error' | 'pending' {
   const answer = scenarioAnswer(agent, scenario, credentialSaved);
   if (typeof answer === 'string' || answer.source !== 'builtin') return answer;
-  return { ...answer, models: AGENT_KIND_CAPABILITIES[agent.provider].builtinModels };
+  const known = Object.entries(AGENT_KIND_CAPABILITIES).find(([id]) => id === agent.provider);
+  return { ...answer, models: known?.[1].builtinModels ?? [] };
 }

@@ -1,4 +1,4 @@
-import { AGENT_KIND_CAPABILITIES, AGENT_KINDS_COMING_SOON, AgentKind, type AgentDto } from '@agentdesk/contracts';
+import { AGENT_KIND_CAPABILITIES, AGENT_KINDS_COMING_SOON, type AgentDto } from '@agentdesk/contracts';
 import { agentsFixture } from './dto/agents';
 import type {
   AgentKindView,
@@ -17,7 +17,8 @@ export interface ProviderPickerChoice {
   available: boolean;
 }
 
-const AGENT_KINDS = AgentKind.options;
+/** The plugin ids of the runnable agents the mocks show (the ids of the agent plugins' manifests). */
+const AGENT_KINDS = ['claude', 'codex', 'opencode'] as const;
 
 // Prototype board: DeskAgentLimits (Limits).
 export const agentSettings: AgentSettings = {
