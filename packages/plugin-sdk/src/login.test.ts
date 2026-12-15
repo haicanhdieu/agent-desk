@@ -68,6 +68,12 @@ describe('defineLoginPackage', () => {
     expect(defineLoginPackage(p)).toBe(p);
   });
 
+  it('keeps an optional configFor for the host to use in dev', () => {
+    const dev = z.record(z.string(), z.string());
+    const p = { ...pkg(manifest), configFor: (allow: boolean) => (allow ? dev : z.never()) };
+    expect(defineLoginPackage(p).configFor?.(true)).toBe(dev);
+  });
+
   it('throws on a bad manifest', () => {
     expect(() => defineLoginPackage(pkg({ ...manifest, fields: [] }))).toThrow();
   });

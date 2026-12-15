@@ -38,6 +38,13 @@ describe('oidc login plugin', () => {
     expect(oidcLogin.config.safeParse({ issuer: 'http://idp.example.test', clientId: 'c' }).success).toBe(false);
   });
 
+  it('configFor gives an http-friendly config only when allowed', () => {
+    const http = { issuer: 'http://idp.example.test', clientId: 'c' };
+    expect(oidcLogin.configFor?.(true).safeParse(http).success).toBe(true);
+    expect(oidcLogin.configFor?.(false).safeParse(http).success).toBe(false);
+    expect(oidcLogin.configFor?.(true).safeParse({ issuer: 'ftp://x.test', clientId: 'c' }).success).toBe(false);
+  });
+
   it('refuses to describe an http issuer without allowInsecureHttp', () => {
     const runtime = oidcLogin.create({ fetch: recordedTransport([]).fetch });
     expect(() => runtime.describe({ issuer: 'http://idp.example.test', clientId: 'c' })).toThrow();

@@ -27,6 +27,7 @@ const discoveryUrlOf = (issuer: string): string => `${issuer.replace(/\/+$/, '')
 export const oidcLogin: LoginPackage = defineLoginPackage({
   manifest: oidcLoginManifest,
   config: configSchema(false),
+  configFor: (allowInsecureHttp) => configSchema(allowInsecureHttp),
   create({ fetch: defaultFetch, allowInsecureHttp }) {
     const allowHttp = allowInsecureHttp === true;
     const schema = configSchema(allowHttp);

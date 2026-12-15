@@ -73,7 +73,13 @@ export interface LoginRuntime {
 
 export interface LoginPackage {
   manifest: LoginManifest;
+  /** The saved config schema. It must hold the production rules (an https issuer, for one). */
   config: z.ZodType<LoginConfig>;
+  /**
+   * Optional: the config schema when the host allows insecure http (dev login on, production off). The host swaps it in
+   * for `config` only then; a plugin without it keeps `config` in dev.
+   */
+  configFor?(allowInsecureHttp: boolean): z.ZodType<LoginConfig>;
   /** `allowInsecureHttp` is set by the host only in dev, so a plugin may accept an http issuer there. */
   create(deps: { fetch: PluginFetch; allowInsecureHttp?: boolean }): LoginRuntime;
 }

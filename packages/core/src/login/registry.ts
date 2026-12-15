@@ -23,9 +23,16 @@ export class LoginRegistry {
       }
       if (this.byId.has(id)) throw new Error(`duplicate login plugin id ${id}`);
       // The flag is set here, by the host, and only when on: a plugin never decides it for itself.
+      // The saved-config check (resolve, the save path) reads `config`, so the dev schema goes there too.
       this.byId.set(
         id,
-        allowInsecureHttp ? { ...pkg, create: (deps) => pkg.create({ ...deps, allowInsecureHttp }) } : pkg,
+        allowInsecureHttp
+          ? {
+              ...pkg,
+              config: pkg.configFor?.(true) ?? pkg.config,
+              create: (deps) => pkg.create({ ...deps, allowInsecureHttp }),
+            }
+          : pkg,
       );
     }
   }

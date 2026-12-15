@@ -60,6 +60,30 @@ describe('LoginRegistry', () => {
       expect(() => describeHttp(registry)).toThrow();
     });
 
+    describe('saved config', () => {
+      const configOf = (registry: LoginRegistry) => registry.get('oidc')?.config.safeParse(httpConfig).success;
+
+      it('an http issuer is refused with dev login off', () => {
+        expect(configOf(new LoginRegistry(BUILTIN_LOGIN_PACKAGES))).toBe(false);
+        expect(configOf(new LoginRegistry(BUILTIN_LOGIN_PACKAGES, { allowInsecureHttp: false }))).toBe(false);
+      });
+
+      it('an http issuer is accepted with dev login on', () => {
+        expect(configOf(new LoginRegistry(BUILTIN_LOGIN_PACKAGES, { allowInsecureHttp: true }))).toBe(true);
+      });
+
+      it('an http issuer is refused in production even when the flag is on', () => {
+        expect(configOf(new LoginRegistry(BUILTIN_LOGIN_PACKAGES, { allowInsecureHttp: true, production: true }))).toBe(
+          false,
+        );
+      });
+
+      it('a plugin without a dev config keeps its own config', () => {
+        const pkg = fakeLoginPackage('plain');
+        expect(new LoginRegistry([pkg], { allowInsecureHttp: true }).get('plain')?.config).toBe(pkg.config);
+      });
+    });
+
     it('the registry hands the flag to create only when it is on', () => {
       const seen: (boolean | undefined)[] = [];
       const pkg = fakeLoginPackage('probe');

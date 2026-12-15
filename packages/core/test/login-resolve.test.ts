@@ -9,6 +9,7 @@ import {
   wouldLeaveNoEnabled,
   type LoginMethodRow,
 } from '../src/login';
+import { BUILTIN_LOGIN_PACKAGES } from '../src/providers/builtin';
 
 function fakeLoginPackage(id: string, contractVersion = '2.5.0'): LoginPackage {
   return defineLoginPackage({
@@ -133,6 +134,45 @@ describe('assertSlugForPlugin', () => {
     expect(() => assertSlugForPlugin('gitlab', 'gitlab')).not.toThrow();
     expect(() => assertSlugForPlugin('gitlab', 'gitlab-corp')).not.toThrow();
     expect(() => assertSlugForPlugin('gitlab', 'gitlabcorp')).toThrow(LoginRuleError);
+  });
+});
+
+describe('resolveLoginMethods with an http issuer', () => {
+  const httpRow: LoginMethodRow = {
+    id: 'dev',
+    pluginId: 'oidc',
+    slug: 'oidc-dev',
+    name: 'Dev SSO',
+    config: { issuer: 'http://idp.example.test', clientId: 'cid' },
+    enabled: true,
+  };
+  const resolveWith = async (opts: { allowInsecureHttp?: boolean; production?: boolean }) => {
+    const logs: { slug: string; reason: string }[] = [];
+    const out = await resolveLoginMethods({
+      registry: new LoginRegistry(BUILTIN_LOGIN_PACKAGES, opts),
+      rows: [httpRow],
+      readSecrets: async () => ({ clientSecret: 'y' }),
+      fetch: fetchFake,
+      log: (r) => logs.push(r),
+    });
+    return { out, logs };
+  };
+
+  it('keeps an http issuer when dev login is on', async () => {
+    const { out, logs } = await resolveWith({ allowInsecureHttp: true });
+    expect(out.map((m) => m.slug)).toEqual(['oidc-dev']);
+    expect(logs).toEqual([]);
+  });
+
+  it('leaves an http issuer out when dev login is off', async () => {
+    const { out, logs } = await resolveWith({});
+    expect(out).toEqual([]);
+    expect(logs).toEqual([{ slug: 'oidc-dev', reason: 'invalid-config' }]);
+  });
+
+  it('leaves an http issuer out in production', async () => {
+    const { out } = await resolveWith({ allowInsecureHttp: true, production: true });
+    expect(out).toEqual([]);
   });
 });
 
