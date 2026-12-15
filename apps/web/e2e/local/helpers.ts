@@ -21,7 +21,7 @@ import {
   PlatformResourceAllocationsResponse,
   PlatformResourcePoolSchema,
   type RunnerSize,
-  type AgentKind,
+  type ProviderId,
   AssignmentDto,
   type CreateAgentRequest,
   ConnectionDto,
@@ -655,7 +655,7 @@ export async function devIssuer(request: APIRequestContext): Promise<string> {
 export const fakeAuthJson = () => JSON.stringify({ tokens: { access_token: `e2e-${randomBytes(8).toString('hex')}` } });
 
 /** Given: a credential of the kind's first type for the agent, through the credential route (an OpenCode agent needs none). */
-export async function saveCredential(request: APIRequestContext, agentId: string, provider: AgentKind): Promise<void> {
+export async function saveCredential(request: APIRequestContext, agentId: string, provider: ProviderId): Promise<void> {
   if (provider === 'opencode') return;
   await ok(
     await request.put(`/api/agents/${agentId}/credential`, {
@@ -678,7 +678,7 @@ export async function swapPlaceholder(
   request: APIRequestContext,
   handle: string,
   projectId: string,
-  provider: AgentKind,
+  provider: ProviderId,
   withCredential = true,
 ): Promise<AgentDto> {
   const placeholder = AgentDto.parse(await ok(await request.get(`/api/projects/${projectId}/agent`), 200, 'agent'));
@@ -713,7 +713,7 @@ export async function continueAgentStep(page: Page): Promise<void> {
  */
 export async function signInAndCreateProject(
   page: Page,
-  provider?: AgentKind,
+  provider?: ProviderId,
 ): Promise<{ handle: string; projectId: string }> {
   const handle = await startWizard(page);
 
@@ -775,7 +775,7 @@ export async function openAgentStepOfNewProject(page: Page, slug: string, projec
  */
 export async function signInAndStartProject(
   page: Page,
-  provider?: AgentKind,
+  provider?: ProviderId,
 ): Promise<{ handle: string; projectId: string }> {
   const handle = await startWizard(page);
   const projectId = wizardProjectId(page);

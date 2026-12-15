@@ -1,11 +1,6 @@
-import {
-  AGENT_KIND_CAPABILITIES,
-  AGENT_KINDS_COMING_SOON,
-  AgentDto,
-  type AgentKind,
-  type AgentPluginDto,
-} from '@agentdesk/contracts';
+import { AGENT_KINDS_COMING_SOON, type AgentDto, type AgentPluginDto } from '@agentdesk/contracts';
 import { agentsFixture } from './dto/agents';
+import { agentPluginDtos } from './dto/plugins';
 import type {
   AgentKindView,
   AgentPaneAgent,
@@ -24,7 +19,22 @@ export interface ProviderPickerChoice {
 }
 
 /** The plugin ids of the runnable agents the mocks show (the ids of the agent plugins' manifests). */
-const AGENT_KINDS = ['claude', 'codex', 'opencode'] as const;
+const AGENT_KINDS = agentPluginDtos.map((p) => p.id);
+
+/** The capability rows of the installed agent plugins, by plugin id (an agent whose plugin is off stays readable). */
+const AGENT_KIND_CAPABILITIES: Record<string, AgentPluginDto['capabilities']> = Object.fromEntries(
+  agentPluginDtos.map((p) => [p.id, p.capabilities]),
+);
+
+/** The capability row of an installed agent plugin; an id no mock plugin has is a bug in the fixture. */
+export function capabilityOfKind(provider: string): AgentPluginDto['capabilities'] {
+  const cap = AGENT_KIND_CAPABILITIES[provider];
+  if (cap === undefined) throw new Error(`No mock agent plugin ${provider}`);
+  return cap;
+}
+
+/** The logo key of an installed agent plugin, by plugin id. */
+const AGENT_KIND_LOGOS: Record<string, string> = Object.fromEntries(agentPluginDtos.map((p) => [p.id, p.logo]));
 
 // Prototype board: DeskAgentLimits (Limits).
 export const agentSettings: AgentSettings = {
@@ -50,7 +60,7 @@ const AUTH_LABEL_OPENCODE_NONE = 'No sign-in';
 
 /** The row status words (UI/UX words); `no_credential` reads differently for a provider that needs none. */
 export function agentStatusView(a: AgentDto): AgentStatusView {
-  const cap = AGENT_KIND_CAPABILITIES[a.provider];
+  const cap = capabilityOfKind(a.provider);
   if (!a.credential.set) {
     // A provider that runs with no login has nothing to check: once tested, the row says so.
     if (cap.credentialOptional && a.lastTest?.status === 'unsupported') return { tone: 'off', text: 'Not checkable' };
@@ -74,7 +84,7 @@ export function agentStatusView(a: AgentDto): AgentStatusView {
 
 /** One row as the list draws it, built from a DTO with the contracts capability table. */
 export function agentRowView(a: AgentDto): AgentRowView {
-  const cap = AGENT_KIND_CAPABILITIES[a.provider];
+  const cap = capabilityOfKind(a.provider);
   const auth = a.credential.type
     ? (cap.credentialTypes.find((c) => c.type === a.credential.type)?.label ?? null)
     : cap.credentialOptional
@@ -84,7 +94,7 @@ export function agentRowView(a: AgentDto): AgentRowView {
   return {
     id: a.id,
     name: a.name,
-    logo: cap.logo,
+    logo: AGENT_KIND_LOGOS[a.provider] ?? a.provider,
     providerLabel: cap.label,
     detail: parts.filter((p): p is string => p !== null && p !== '').join(' . '),
     model: a.model,
@@ -100,7 +110,7 @@ export const providerPickerOptions: ProviderPickerOptions = {
   runnable: AGENT_KINDS.map((kind) => ({
     kind,
     label: AGENT_KIND_CAPABILITIES[kind].label,
-    logo: AGENT_KIND_CAPABILITIES[kind].logo,
+    logo: AGENT_KIND_LOGOS[kind] ?? kind,
   })),
   comingSoon: AGENT_KINDS_COMING_SOON.map(({ id, label, logo }) => ({ id, label, logo })),
 };
@@ -112,15 +122,15 @@ export const providerPickerChoices: ProviderPickerChoice[] = [
 ];
 
 /** The runnable providers with their capability rows, for the pane's provider-specific fields. */
-export const agentKindViews: AgentKindView[] = AGENT_KINDS.map((kind) => ({ kind, ...AGENT_KIND_CAPABILITIES[kind] }));
+export const agentKindViews: AgentKindView[] = AGENT_KINDS.map((kind) => ({
+  kind,
+  ...AGENT_KIND_CAPABILITIES[kind],
+  logo: AGENT_KIND_LOGOS[kind] ?? kind,
+}));
 
-/**
- * The agent kind a plugin id names, or undefined for an id the screens cannot type yet. A temporary bridge: the agent
- * DTO still types its provider as the closed enum until Task 26 removes it.
- */
-export function agentKindOf(id: string): AgentKind | undefined {
-  const parsed = AgentDto.shape.provider.safeParse(id);
-  return parsed.success ? parsed.data : undefined;
+/** The plugin id when it names an installed agent plugin the mocks know, else undefined. */
+export function agentKindOf(id: string): string | undefined {
+  return AGENT_KINDS.find((k) => k === id);
 }
 
 /**
@@ -136,7 +146,7 @@ export function agentCapabilitiesOf(
   const kind = agentKindOf(provider);
   if (kind === undefined) return undefined;
   const cap = AGENT_KIND_CAPABILITIES[kind];
-  return { ...cap, effortLevels: [...cap.effortLevels] };
+  return cap && { ...cap, effortLevels: [...cap.effortLevels] };
 }
 
 /** The runnable providers of the effective agent plugins, with the capability data the plugin carries. */

@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { render } from '@testing-library/react';
-import { AGENT_KIND_CAPABILITIES, AGENT_KINDS_COMING_SOON } from '@agentdesk/contracts';
+import { AGENT_KINDS_COMING_SOON } from '@agentdesk/contracts';
+import { agentPluginDtos } from '@/mocks/dto/plugins';
 import { providerLogos } from '@/ds/providerLogos';
 import { ProviderMark } from './ProviderMark';
 
 const kinds = [
-  ...Object.values(AGENT_KIND_CAPABILITIES).map((c) => ({ kind: c.logo, label: c.label })),
+  ...agentPluginDtos.map((p) => ({ kind: p.logo, label: p.capabilities.label })),
   ...AGENT_KINDS_COMING_SOON.map((c) => ({ kind: c.logo, label: c.label })),
 ];
 const withLogo = kinds.filter((k) => k.kind in providerLogos);

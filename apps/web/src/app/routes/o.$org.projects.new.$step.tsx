@@ -40,7 +40,7 @@ import { setupQueries } from '@/features/setup/queries';
 import { resolveStep } from '@/features/setup/resume';
 import { SetupSearch, SetupStepParam, stepIndex } from '@/features/setup/steps';
 import { SKILL_TEMPLATES } from '@/features/setup/templates';
-import { agentCapabilitiesOf, agentKindOf, agentKindViewsOf } from '@/mocks/agent';
+import { agentCapabilitiesOf, agentKindViewsOf } from '@/mocks/agent';
 import { connectionCopy } from '@/mocks/connection';
 import type { AgentKindView } from '@/mocks/types';
 import { Setup1, Setup2, Setup3, Setup4, SetupReady, type Setup2Draft } from '@/screens';
@@ -190,9 +190,8 @@ const AGENT_POINTERS = {
 function kindViewsOf(current: string, plugins: readonly AgentPluginDto[]): AgentKindView[] {
   const views = agentKindViewsOf(plugins);
   if (views.some((v) => v.kind === current)) return views;
-  const kind = agentKindOf(current);
   const cap = agentCapabilitiesOf(current);
-  return kind === undefined || cap === undefined ? views : [...views, { kind, ...cap, logo: current }];
+  return cap === undefined ? views : [...views, { kind: current, ...cap, logo: current }];
 }
 
 /** The picker's cards: the plugins that are on when the person may change agents, else only the project's own. */
@@ -258,8 +257,7 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
   const onContinue = async (d: Setup2Draft) => {
     const size = d.runnerSize ?? project.defaultRunnerSize;
     const fields: AgentStepErrors['fields'] = {};
-    const kind = agentKindOf(d.provider);
-    if (kind === undefined) return;
+    const kind = d.provider;
     // On the saved agent the address changes only together with a token ('' clears it: the kind's default).
     const addressChanged = d.baseUrl !== (agent.baseUrl ?? '');
     if (

@@ -3,11 +3,9 @@ import { ApplicationFailure } from '@temporalio/common';
 import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
-  AGENT_KIND_CAPABILITIES,
   DEFAULT_TICKET_PROMPT_TEMPLATE,
-  isEffortSupported,
-  AgentKind,
   CredentialType,
+  ProviderId,
   RunStatus,
   TicketKind,
   toAgentNote,
@@ -319,7 +317,7 @@ interface RunDetails {
   /** The reasoning effort frozen on the run; null follows the agent's default. */
   effort: string | null;
   /** The agent's kind; null when the agent was deleted after queueing. */
-  agentKind: AgentKind | null;
+  agentKind: ProviderId | null;
   /** When the agent's credential was last replaced (the version marker of a file credential); null if never. */
   credentialUpdatedAt: Date | null;
   /** The agent's custom API address now (read fresh on a resume); null means the provider's own. */
@@ -473,9 +471,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       .leftJoin(agents, eq(agents.id, runs.agentId))
       .where(eq(runs.id, runId));
     if (!r) return null;
-    let agentKind: AgentKind | null = null;
+    let agentKind: ProviderId | null = null;
     if (r.agentKind !== null) {
-      const kind = AgentKind.safeParse(r.agentKind);
+      const kind = ProviderId.safeParse(r.agentKind);
       if (!kind.success) throw ApplicationFailure.nonRetryable('unknown agent kind');
       agentKind = kind.data;
     }
@@ -810,7 +808,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const stored = saved && credentialMatchesAddress(saved, d.baseUrl) ? saved : null;
     // A kind that can run without a credential starts with none, but a credential that is saved and does not fit the
     // agent's address is a stale one: that is an error, never a silent start without it.
-    const optional = d.agentKind !== null && AGENT_KIND_CAPABILITIES[d.agentKind].credentialOptional;
+    const agentPackage = d.agentKind === null ? undefined : agentRegistry.get(d.agentKind);
+    const optional = agentPackage?.manifest.capabilities.credentialOptional ?? false;
     if (d.agentKind === null || (!stored && !(optional && saved === null))) {
       throw resume
         ? ApplicationFailure.create({
@@ -840,19 +839,19 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       }
     }
     // An endpoint-type credential needs a model: the endpoint has no default to fall back to.
-    if (stored && d.model === '' && AGENT_KIND_CAPABILITIES[d.agentKind].baseUrl?.requiredFor.includes(stored.type)) {
+    if (!agentPackage) {
+      throw ApplicationFailure.nonRetryable('the agent plugin is not installed', 'AgentPluginMissing');
+    }
+    const capabilities = agentPackage.manifest.capabilities;
+    if (stored && d.model === '' && capabilities.baseUrl?.requiredFor.includes(stored.type)) {
       throw ApplicationFailure.nonRetryable('choose a model for this endpoint');
     }
     // The effort was checked when the rule was saved, but the agent can have changed kind since: fail the run clearly.
-    if (d.effort !== null && !isEffortSupported(d.agentKind, d.effort)) {
-      const allowed = AGENT_KIND_CAPABILITIES[d.agentKind].effortLevels.join(', ') || 'none';
+    if (d.effort !== null && !capabilities.effortLevels.includes(d.effort)) {
+      const allowed = capabilities.effortLevels.join(', ') || 'none';
       throw ApplicationFailure.nonRetryable(
         `effort ${d.effort} is not supported by ${d.agentKind}; allowed: ${allowed}`,
       );
-    }
-    const agentPackage = agentRegistry.get(d.agentKind);
-    if (!agentPackage) {
-      throw ApplicationFailure.nonRetryable('the agent plugin is not installed', 'AgentPluginMissing');
     }
     const adapter = agentPackage.create({
       config: {},

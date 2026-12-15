@@ -1,7 +1,8 @@
-import { AGENT_KIND_CAPABILITIES, type AgentDto } from '@agentdesk/contracts';
+import { type AgentDto } from '@agentdesk/contracts';
 import { describe, expect, it } from 'vitest';
 import { agentModelsFixtures } from '../dto/agentModels';
 import { agentFixtures } from '../dto/agents';
+import { agentPluginDtos } from '../dto/plugins';
 import { agentModelsAnswer, type AgentModelsScenario } from './agentModels';
 
 const base = agentFixtures.find((a) => a.credential.set);
@@ -23,7 +24,9 @@ describe('agentModelsAnswer', () => {
     const answer = agentModelsAnswer(opencode, undefined, false);
     if (typeof answer === 'string') throw new Error('expected an answer');
     expect(answer.reason).toBe('no_credential');
-    expect(answer.models.map((m) => m.id)).toEqual(AGENT_KIND_CAPABILITIES.opencode.builtinModels.map((m) => m.id));
+    expect(answer.models.map((m) => m.id)).toEqual(
+      agentPluginDtos.find((p) => p.id === 'opencode')?.capabilities.builtinModels.map((m) => m.id),
+    );
   });
 
   it('lists no standard names for a plugin id the capability table does not know', () => {

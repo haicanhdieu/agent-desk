@@ -1,10 +1,6 @@
-import {
-  AGENT_KIND_CAPABILITIES,
-  type AgentDto,
-  type AgentModelsDto,
-  type AgentModelsReason,
-} from '@agentdesk/contracts';
+import { type AgentDto, type AgentModelsDto, type AgentModelsReason } from '@agentdesk/contracts';
 import { agentModelsFixtures } from '../dto/agentModels';
+import { agentPluginDtos } from '../dto/plugins';
 
 /**
  * What `agents.models` answers for one agent. `ids` is the live list; `idsByBaseUrl` overrides it per saved API
@@ -74,6 +70,6 @@ export function agentModelsAnswer(
 ): AgentModelsAnswer | 'error' | 'pending' {
   const answer = scenarioAnswer(agent, scenario, credentialSaved);
   if (typeof answer === 'string' || answer.source !== 'builtin') return answer;
-  const known = Object.entries(AGENT_KIND_CAPABILITIES).find(([id]) => id === agent.provider);
-  return { ...answer, models: known?.[1].builtinModels ?? [] };
+  const known = agentPluginDtos.find((p) => p.id === agent.provider);
+  return { ...answer, models: known?.capabilities.builtinModels ?? [] };
 }

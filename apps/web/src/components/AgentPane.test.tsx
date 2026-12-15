@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
-import { AGENT_KIND_CAPABILITIES } from '@agentdesk/contracts';
+import { agentPluginDtos } from '@/mocks/dto/plugins';
 import { agentKindViews, agentPaneAgents, providerPickerOptions } from '@/mocks';
 import type { AgentKindView, AgentPaneAgent } from '@/mocks/types';
 import { AgentPane, type AgentPaneProps } from './AgentPane';
@@ -236,7 +236,7 @@ describe('AgentPane add', () => {
     async (name, kind) => {
       const { onSubmit } = setup({ modelList: { models: [], state: { kind: 'error' } } });
       await pick(name);
-      const names = AGENT_KIND_CAPABILITIES[kind].builtinModels.map((m) => m.id);
+      const names = (agentPluginDtos.find((p) => p.id === kind)?.capabilities.builtinModels ?? []).map((m) => m.id);
       const select = screen.getByRole('combobox', { name: 'Default model' });
       const shown = Array.from(select.querySelectorAll('option')).map((o) => o.textContent);
       for (const id of names) expect(shown).toContain(id);

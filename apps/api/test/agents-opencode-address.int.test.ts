@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AGENT_KIND_CAPABILITIES } from '@agentdesk/contracts';
+import { BUILTIN_AGENT_PACKAGES } from '@agentdesk/core';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { makeAgent } from './helpers/agents';
@@ -60,13 +60,14 @@ describe('AgentBaseUrl on the credential route', () => {
 
 describe('the capability row', () => {
   it('only Claude (optional) and OpenCode (required with api_key) have an address; Codex refuses it on both types', async () => {
-    const withAddress = Object.entries(AGENT_KIND_CAPABILITIES)
-      .filter(([, cap]) => cap.baseUrl !== null)
-      .map(([kind]) => kind)
+    const withAddress = BUILTIN_AGENT_PACKAGES.filter((p) => p.manifest.capabilities.baseUrl !== null)
+      .map((p) => p.manifest.id)
       .sort();
     expect(withAddress).toEqual(['claude', 'opencode']);
-    expect(AGENT_KIND_CAPABILITIES.claude.baseUrl?.requiredFor).toEqual([]);
-    expect(AGENT_KIND_CAPABILITIES.opencode.baseUrl?.requiredFor).toEqual(['api_key']);
+    const baseUrlOf = (id: string) =>
+      BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === id)?.manifest.capabilities.baseUrl;
+    expect(baseUrlOf('claude')?.requiredFor).toEqual([]);
+    expect(baseUrlOf('opencode')?.requiredFor).toEqual(['api_key']);
     const codex = (await makeAgent(t, owner, projectId, { provider: 'codex', name: 'Addr codex' })).id;
     for (const [type, value] of [
       ['api_key', 'sk-addr-codex'],

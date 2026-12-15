@@ -1,6 +1,6 @@
 /**
  * Provider marks as static one-colour path data, keyed by the logo key that contracts gives each provider kind
- * (AGENT_KIND_CAPABILITIES and AGENT_KINDS_COMING_SOON). Copied once from the page named in `source`; only scaled and
+ * (the agent plugin manifests and AGENT_KINDS_COMING_SOON). Copied once from the page named in `source`; only scaled and
  * tinted (the component paints them with currentColor, evenodd), never altered. A kind with no entry shows a monogram.
  * The marks are the vendors' trademarks. Each needs the human's confirmation of its terms before merge.
  * Aider has no entry: its mark needs a transform to draw and its terms are unconfirmed.
