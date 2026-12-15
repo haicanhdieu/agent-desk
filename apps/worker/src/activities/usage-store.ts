@@ -1,12 +1,13 @@
 import { and, eq, sql } from 'drizzle-orm';
-import { AgentKind, USAGE_ENTRY_CAP, type UsageWireEntry } from '@agentdesk/contracts';
+import { USAGE_ENTRY_CAP, type UsageWireEntry } from '@agentdesk/contracts';
 import {
-  agentAdapterFor,
+  BUILTIN_AGENT_PACKAGES,
+  createAgentRegistry,
   loadCurrentPriceVersion,
   normalizeModelKey,
   redact,
   rateKey,
-  type AgentAdapter,
+  type AgentRegistry,
   type Clock,
   type PriceVersion,
   type StoredRates,
@@ -76,25 +77,31 @@ export function createUsageSink(deps: {
   runId: string;
   clock: Clock;
   warn(msg: string, fields: Record<string, unknown>): void;
-  adapterFor?: (kind: AgentKind) => AgentAdapter;
+  /** Where the agent manifests (and so their price catalog provider) come from; every built-in agent when unset. */
+  agents?: Pick<AgentRegistry, 'get'>;
 }): { store(entry: UsageWireEntry, secrets?: string[]): Promise<void> } {
-  const adapterFor = deps.adapterFor ?? ((kind: AgentKind) => agentAdapterFor(kind));
-  let agent: { adapter: AgentAdapter | null } | undefined;
+  const registry =
+    deps.agents ??
+    createAgentRegistry({
+      enabled: BUILTIN_AGENT_PACKAGES.map((p) => `${p.manifest.id}-agent`),
+      packages: BUILTIN_AGENT_PACKAGES,
+      log: { warn: () => undefined },
+    });
+  let agent: { pricing: { provider: string } | null } | undefined;
   let cached: { at: number; version: PriceVersion | null } | undefined;
   let stored: number | undefined;
   let failed = 0;
   let dropped = 0;
 
-  const adapterOfRun = async (tx: Tx): Promise<AgentAdapter | null> => {
-    if (agent) return agent.adapter;
+  const pricingOfRun = async (tx: Tx): Promise<{ provider: string } | null> => {
+    if (agent) return agent.pricing;
     const [r] = await tx
       .select({ provider: agents.provider })
       .from(runs)
       .leftJoin(agents, eq(agents.id, runs.agentId))
       .where(eq(runs.id, deps.runId));
-    const kind = AgentKind.safeParse(r?.provider);
-    agent = { adapter: kind.success ? adapterFor(kind.data) : null };
-    return agent.adapter;
+    agent = { pricing: (r?.provider ? registry.get(r.provider)?.manifest.pricing : undefined) ?? null };
+    return agent.pricing;
   };
 
   const currentVersion = async (): Promise<PriceVersion | null> => {
@@ -105,10 +112,13 @@ export function createUsageSink(deps: {
     return version;
   };
 
-  const priceOf = (adapter: AgentAdapter | null, version: PriceVersion | null, model: string): UsageRow['price'] => {
-    const pricing = adapter?.pricing;
+  const priceOf = (
+    pricing: { provider: string } | null,
+    version: PriceVersion | null,
+    model: string,
+  ): UsageRow['price'] => {
     if (!pricing || !version) return null;
-    const rates = version.rates.get(rateKey(pricing.provider, (pricing.modelKey ?? normalizeModelKey)(model)));
+    const rates = version.rates.get(rateKey(pricing.provider, normalizeModelKey(model)));
     return rates ? { rates, asOf: version.checkedAt, source: version.source, versionId: version.id } : null;
   };
 
@@ -116,7 +126,7 @@ export function createUsageSink(deps: {
     const version = await currentVersion();
     let added = false;
     await withOrg(deps.db, deps.orgId, async (tx) => {
-      const adapter = await adapterOfRun(tx);
+      const pricing = await pricingOfRun(tx);
       if (stored === undefined) {
         const [n] = await tx
           .select({ n: sql<number>`count(*)::int` })
@@ -143,7 +153,7 @@ export function createUsageSink(deps: {
         cacheWriteTokens: entry.cacheWriteTokens,
         cacheWriteLongTokens: entry.cacheWriteLongTokens,
         reasoningTokens: entry.reasoningTokens ?? null,
-        price: priceOf(adapter, version, entry.model),
+        price: priceOf(pricing, version, entry.model),
       });
       added = !known;
     });

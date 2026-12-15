@@ -699,10 +699,10 @@ graph LR
 - Consumes: `PluginAvailability`, `AgentRegistry`, failure code `plugin_disabled` (Tasks 3, 12, 13).
 - Produces: run start for a new run reads availability and, when the agent plugin is disabled at platform or org, creates the run in failed state with code `plugin_disabled` and a reason naming the plugin generically ("plugin disabled"), with no Job and no provider name in generic code; resume and reopen skip the check; no workflow change; `usage-store` and `price-sync` read agent manifests from the registry.
 
-- [ ] **Step 1:** Write failing tests (Testcontainers, `FakeKubeGateway`): disabled at platform and at org create a failed run and no Job; enabled runs normally; resume of a paused or stopped run after disable works (BR-17); time-skipping workflow test: disable during a running run does not interrupt it (BR-16), using the `FakePluginAvailability`. Run by name; expect FAIL.
-- [ ] **Step 2:** Implement the check in run start and swap the adapter lookups.
-- [ ] **Step 3:** Run the named cases and the worker typecheck; expect PASS.
-- [ ] **Step 4:** Commit `feat(worker): fail new runs on disabled agent plugins`.
+- [x] **Step 1:** Write failing tests (Testcontainers, `FakeKubeGateway`): disabled at platform and at org create a failed run and no Job; enabled runs normally; resume of a paused or stopped run after disable works (BR-17); time-skipping workflow test: disable during a running run does not interrupt it (BR-16), using the `FakePluginAvailability`. Run by name; expect FAIL.
+- [x] **Step 2:** Implement the check in run start and swap the adapter lookups.
+- [x] **Step 3:** Run the named cases and the worker typecheck; expect PASS.
+- [x] **Step 4:** Commit `feat(worker): fail new runs on disabled agent plugins`.
 
 ### Task 19: Web plugin data layer and MSW
 

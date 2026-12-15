@@ -16,7 +16,8 @@ import {
   type ResourceVector,
 } from '@agentdesk/contracts';
 import {
-  agentAdapterFor,
+  BUILTIN_AGENT_PACKAGES,
+  createAgentRegistry,
   END_COMMAND,
   END_REASONS,
   ProjectEnvClashError,
@@ -47,7 +48,9 @@ import {
   runVolumeName,
   ConnectionUnavailableError,
   ProviderReauthRequiredError,
+  type AgentRegistry,
   type BoundCode,
+  type PluginAvailability,
   type PluginHost,
   type ResumeNoteInput,
   type Clock,
@@ -167,7 +170,17 @@ export interface RunActivityDeps {
   clock: Clock;
   config: RunActivityConfig;
   timing?: RunActivityTiming;
+  /** The installed agent plugins; every built-in one when unset. */
+  agents?: AgentRegistry;
+  /**
+   * Whether a plugin is enabled for an org. A new run start asks it for the pinned agent's plugin; a resume does not.
+   * Unset skips the check, so the host must set it.
+   */
+  availability?: PluginAvailability;
 }
+
+/** The capability plugin id of an agent (`<id>-agent`), as the plugin SDK names it. */
+const agentPluginIdOf = (agentId: string): string => `${agentId}-agent`;
 
 export type RunActivityImpls = Omit<RunActivities, 'requestSlot' | 'setRunStatus'>;
 
@@ -384,6 +397,31 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   const heartbeatMs = deps.timing?.heartbeatMs ?? HEARTBEAT_MS;
   const reconnectWindowMs = deps.timing?.reconnectWindowMs ?? deps.config.RUN_RECONNECT_WINDOW_SECONDS * 1000;
   const now = (): string => clock.now().toISOString();
+  const agentRegistry =
+    deps.agents ??
+    createAgentRegistry({
+      enabled: BUILTIN_AGENT_PACKAGES.map((p) => agentPluginIdOf(p.manifest.id)),
+      packages: BUILTIN_AGENT_PACKAGES,
+      log: { warn: () => undefined },
+    });
+
+  /**
+   * A new run needs its agent's plugin installed and enabled for the org. Otherwise the run is marked `plugin_disabled`
+   * and the start fails for good: no Secret, no Job. The workflow ends the run as failed with this reason.
+   */
+  async function assertAgentPluginEnabled(ctx: RunContext, agentId: string): Promise<void> {
+    const usable =
+      agentRegistry.get(agentId) !== undefined &&
+      (deps.availability === undefined || (await deps.availability.isEnabled(ctx.orgId, agentPluginIdOf(agentId))));
+    if (usable) return;
+    await withOrg(db, ctx.orgId, (tx) =>
+      tx
+        .update(runs)
+        .set({ failureCode: 'plugin_disabled' })
+        .where(and(eq(runs.id, ctx.runId), eq(runs.orgId, ctx.orgId))),
+    );
+    throw ApplicationFailure.nonRetryable('plugin disabled', 'PluginDisabled');
+  }
 
   async function details(tx: Tx, orgId: string, runId: string): Promise<RunDetails | null> {
     const code = alias(connections, 'code');
@@ -749,6 +787,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           .where(and(eq(runs.id, ctx.runId), isNull(runs.codeConnectionId))),
       );
     }
+    // Only a new run asks: a run already in progress, paused or stopped resumes even after its plugin was disabled.
+    if (!resume && d.agentKind !== null) await assertAgentPluginEnabled(ctx, d.agentKind);
     // A resume happens long after `ctx` was loaded: the agent and its credential are read fresh (the agent may be gone).
     const credCtx = resume ? { ...ctx, agentId: d.agentId } : ctx;
     let saved: Awaited<ReturnType<typeof readCredentialSecret>> = null;
@@ -810,7 +850,17 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         `effort ${d.effort} is not supported by ${d.agentKind}; allowed: ${allowed}`,
       );
     }
-    const adapter = agentAdapterFor(d.agentKind);
+    const agentPackage = agentRegistry.get(d.agentKind);
+    if (!agentPackage) {
+      throw ApplicationFailure.nonRetryable('the agent plugin is not installed', 'AgentPluginMissing');
+    }
+    const adapter = agentPackage.create({
+      config: {},
+      fetch: globalThis.fetch,
+      now: () => clock.now(),
+      publicOrigin: deps.config.PUBLIC_ORIGIN,
+      log: { warn: () => undefined },
+    });
     const cred = credentialSecretKeys(adapter, stored, d.credentialUpdatedAt);
     // The version marker is not a secret: only the credential value (and what is inside it) is masked in errors.
     let known = stored ? [stored.value] : [];
@@ -1277,6 +1327,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       runId: ctx.runId,
       clock,
       warn: (msg, fields) => log.warn(msg, fields),
+      agents: agentRegistry,
     });
     // A scrollback block is only durable once stored as one row, so `durable` never moves past an unfinished block and
     // a new pass re-reads it from its begin line. The block is per pass.
