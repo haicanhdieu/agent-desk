@@ -14,8 +14,9 @@ export const Route = createFileRoute('/platform/plugins')({
 
 type Notice = NonNullable<PlatformPluginsProps['notice']>;
 
-const noticeOf = (e: unknown): Notice => ({
-  title: e instanceof ApiError ? e.title : 'Something went wrong',
+// The banner names the failed write ("Could not disable Codex"); the request id sits under it.
+const noticeOf = (e: unknown, row: PluginSettingView, enabled: boolean): Notice => ({
+  title: `Could not ${enabled ? 'enable' : 'disable'} ${row.displayName}`,
   ...(e instanceof ApiError && e.requestId !== undefined && { requestId: e.requestId }),
 });
 
@@ -31,7 +32,7 @@ function PlatformPluginsPage() {
     try {
       await set.mutateAsync({ id: row.id, enabled });
     } catch (e) {
-      setNotice(noticeOf(e));
+      setNotice(noticeOf(e, row, enabled));
     }
     setDisabling(null);
   };

@@ -110,11 +110,13 @@ describe('desk agent route: plugins', () => {
     expect(screen.queryByRole('radio', { name: 'OpenAI Codex' })).toBeNull();
   });
 
-  it('BR-19: with no agent enabled the tab says so and names who to ask', async () => {
-    await openWith([]);
+  it('BR-19: with no agent enabled the Add agent pane says so and names who to ask', async () => {
+    const { user } = await openWith([]);
+    await user.click(await screen.findByRole('button', { name: 'Add agent' }));
     expect(
       await screen.findByText('No agents are enabled for this organization. Ask an organization admin.'),
     ).toBeInTheDocument();
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
   });
 
   it('BR-18: an agent whose plugin is off shows Unavailable and only View; the others keep Edit', async () => {

@@ -78,6 +78,19 @@ test.describe('BR-9: the Plugins entry in Organization settings', () => {
       await expect(page.getByRole('table')).toHaveCount(0);
     });
   }
+
+  // The settings layout no longer draws the no-access state itself: the other pages keep the generic one.
+  for (const role of ['member', 'viewer'] as const) {
+    for (const path of [`/o/${ORG}/settings`, `/o/${ORG}/settings/members`]) {
+      test(`TC-9.3: a ${role} opening ${path} still sees the generic no access`, async ({ page }) => {
+        await open(page, role, path);
+
+        await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
+        await expect(page.getByText('Ask an owner of this organization to give you access.')).toBeVisible();
+        await expect(page.getByText('This page is for organization admins.', { exact: true })).toHaveCount(0);
+      });
+    }
+  }
 });
 
 test.describe('BR-10: the organization plugin list', () => {

@@ -59,6 +59,7 @@ export function ProviderPicker({
       aria-invalid={error ? true : undefined}
     >
       <legend className={styles.legend}>{legend}</legend>
+      {runnable.length === 0 && <p className={styles.empty}>{emptyText}</p>}
       <div className={styles.cards}>
         {runnable.map((o) => (
           <RadioCard

@@ -478,9 +478,6 @@ function DeskAgentPage() {
           void navigate({ search: (prev) => ({ ...prev, agent: row.id }) });
         },
         readOnly: !mayUpdateAgents,
-        ...(enabledAgents?.length === 0 && {
-          notice: 'No agents are enabled for this organization. Ask an organization admin.',
-        }),
       }}
       limits={limitsOf(project)}
       capacity={capacity}
