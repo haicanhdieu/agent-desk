@@ -46,7 +46,7 @@ interface Prepared {
   write: () => Promise<Res>;
   status: number;
   action: PlatformAuditAction;
-  targetType: 'platform_admin' | 'org' | 'assignment' | 'invitation' | 'prompt_template';
+  targetType: 'platform_admin' | 'org' | 'assignment' | 'invitation' | 'prompt_template' | 'login_method';
   targetId: (res: Res) => string;
   payload: Record<string, unknown>;
   /** A write the API refuses with a 4xx. */
@@ -107,7 +107,79 @@ async function resetPromptTemplates(): Promise<void> {
 const promptTemplateCall = (method: 'POST' | 'PUT', url: string, template: string): Promise<Res> =>
   t.app.inject({ method, url, headers: { cookie: admin }, payload: { purpose: 'ticket-execution', template } });
 
+/** A login method body with a unique slug and name; dev login stays on, so the last-enabled-method 409 never applies. */
+const loginMethodBody = (n: number, over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  pluginId: 'google',
+  slug: `google-pau-${n}`,
+  name: `Pau Login ${n}`,
+  config: { clientId: `pau-client-${n}` },
+  secrets: { clientSecret: SECRET },
+  ...over,
+});
+const loginMethodIdOf = async (n: number): Promise<string> => {
+  const res = await platformPost('/api/platform/login-methods', loginMethodBody(n));
+  if (res.statusCode !== 201) throw new Error(`login method setup failed: ${res.statusCode} ${res.body}`);
+  return idOf(res);
+};
+
 const CASES: Record<string, () => Promise<Prepared>> = {
+  'platformLoginMethods.create': async () => {
+    const n = next();
+    const body = loginMethodBody(n);
+    return {
+      orgId: null,
+      write: () => platformPost('/api/platform/login-methods', body),
+      status: 201,
+      action: 'login_method.created',
+      targetType: 'login_method',
+      targetId: idOf,
+      payload: {
+        slug: `google-pau-${n}`,
+        pluginId: 'google',
+        keys: ['name', 'config.clientId', 'secrets.clientSecret'],
+      },
+      refused: () => platformPost('/api/platform/login-methods', loginMethodBody(next(), { config: {} })),
+      refusedStatus: 422,
+    };
+  },
+  'platformLoginMethods.update': async () => {
+    const n = next();
+    const id = await loginMethodIdOf(n);
+    const patch = (target: string, body: Record<string, unknown>) =>
+      t.app.inject({
+        method: 'PATCH',
+        url: `/api/platform/login-methods/${target}`,
+        headers: { cookie: admin },
+        payload: body,
+      });
+    return {
+      orgId: null,
+      write: () => patch(id, { name: `Pau Renamed ${n}` }),
+      status: 200,
+      action: 'login_method.updated',
+      targetType: 'login_method',
+      targetId: () => id,
+      payload: { keys: ['name'] },
+      refused: () => patch(randomUUID(), { name: `Pau Missing ${n}` }),
+      refusedStatus: 404,
+      noop: () => patch(id, { name: `Pau Renamed ${n}` }),
+      noopStatus: 200,
+    };
+  },
+  'platformLoginMethods.remove': async () => {
+    const id = await loginMethodIdOf(next());
+    return {
+      orgId: null,
+      write: () => platformDelete(`/api/platform/login-methods/${id}`),
+      status: 204,
+      action: 'login_method.deleted',
+      targetType: 'login_method',
+      targetId: () => id,
+      payload: {},
+      refused: () => platformDelete(`/api/platform/login-methods/${randomUUID()}`),
+      refusedStatus: 404,
+    };
+  },
   'platform.createOrg': async () => {
     const n = next();
     const slug = `pau-create-${n}`;

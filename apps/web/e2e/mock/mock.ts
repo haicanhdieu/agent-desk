@@ -4,6 +4,7 @@ import { AGENT_SCENARIO_KEY, type AgentScenario } from '../../src/mocks/msw/agen
 import { SKILL_LINK_GAPS_KEY, SKILL_REVIEW_KEY } from '../../src/mocks/msw/skillReview';
 import { PR_STATES_SCENARIO_KEY, type PrStatesScenario } from '../../src/mocks/msw/prStates';
 import { PROFILE_SCENARIO_KEY, type ProfileScenario } from '../../src/mocks/msw/profile';
+import { LOGIN_SCENARIO_KEY, type LoginScenario } from '../../src/mocks/msw/loginMethods';
 import {
   BOARD_SETUP_SCENARIO_KEY,
   LEGACY_RECONNECT_SCENARIO_KEY,
@@ -294,6 +295,19 @@ export async function seedProfile(page: Page, scenario: ProfileScenario): Promis
       sessionStorage.setItem(key, value);
     },
     [PROFILE_SCENARIO_KEY, scenario] as const,
+  );
+}
+
+/**
+ * Picks the login methods scenario (`none`, `one`, `several`, `error`, `forbidden`, `first-run`; src/mocks/msw/loginMethods.ts)
+ * before the first page load: the sign-in methods answer, the Login methods page and the first-run setup read it.
+ */
+export async function seedLoginMethods(page: Page, scenario: LoginScenario): Promise<void> {
+  await page.addInitScript(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [LOGIN_SCENARIO_KEY, scenario] as const,
   );
 }
 

@@ -9,6 +9,7 @@ import { githubManifest } from './manifest';
 import { createWebhookPart } from './webhook';
 
 export { githubManifest };
+export { githubLogin } from './login';
 export { normalizeLinkedRefs, parseGithubRef } from './refs';
 
 export const githubProvider: ProviderPackage = {

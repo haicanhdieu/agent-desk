@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -140,14 +140,11 @@ describe.each(ALL)('apps/%s/Dockerfile workspace members', (app) => {
   const text = read(`apps/${app}/Dockerfile`);
 
   it('copies the manifest of every plugin and plugin-sdk, which the lockfile install needs', () => {
-    for (const dir of [
-      'packages/plugin-sdk',
-      'plugins/fake',
-      'plugins/github',
-      'plugins/gitlab',
-      'plugins/jira',
-      'plugins/trello',
-    ]) {
+    const plugins = readdirSync(resolve(root, 'plugins'), { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => `plugins/${e.name}`);
+    expect(plugins.length).toBeGreaterThan(0);
+    for (const dir of ['packages/plugin-sdk', ...plugins]) {
       expect(text).toContain(`COPY ${dir}/package.json ${dir}/`);
     }
   });

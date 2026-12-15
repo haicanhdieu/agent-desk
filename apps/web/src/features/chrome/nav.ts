@@ -145,6 +145,7 @@ export function platformMenu(i: { item?: MenuItemKey }): MenuModel {
           item('platformOrgs', i.item, 'Organizations', '/platform/orgs', 'grid'),
           item('platformCapacity', i.item, 'Capacity', '/platform/capacity', 'panel'),
           item('platformAdmins', i.item, 'Platform admins', '/platform/admins', 'users'),
+          item('platformLoginMethods', i.item, 'Login methods', '/platform/login-methods', 'lock'),
           item('platformSystemPrompt', i.item, 'System prompt', '/platform/system-prompt', 'transcript'),
           item('platformAudit', i.item, 'Audit log', '/platform/audit', 'clock'),
         ],

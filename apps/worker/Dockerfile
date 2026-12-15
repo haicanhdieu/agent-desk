@@ -32,8 +32,11 @@ COPY packages/db/package.json packages/db/
 COPY packages/plugin-sdk/package.json packages/plugin-sdk/
 COPY plugins/fake/package.json plugins/fake/
 COPY plugins/github/package.json plugins/github/
+COPY plugins/google/package.json plugins/google/
 COPY plugins/gitlab/package.json plugins/gitlab/
 COPY plugins/jira/package.json plugins/jira/
+COPY plugins/keycloak/package.json plugins/keycloak/
+COPY plugins/oidc/package.json plugins/oidc/
 COPY plugins/trello/package.json plugins/trello/
 # A time limit and retries, so an install that goes silent cannot hold the build until the CI job timeout.
 RUN for attempt in 1 2 3; do \

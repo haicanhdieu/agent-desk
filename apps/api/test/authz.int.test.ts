@@ -65,16 +65,20 @@ describe('route discovery (deny by default)', () => {
     }
   });
 
-  it('the public kind is unauthenticated and lists only GET /api/auth-methods; other routes still need a session', async () => {
-    const publicKeys = (Object.keys(routeAccess) as RouteKey[]).filter((k) => routeAccess[k].scope === 'public');
-    expect(publicKeys).toEqual(['auth.methods']);
+  it('the public kind is unauthenticated and lists only GET /api/auth-methods and the two first-run setup routes; other routes still need a session', async () => {
+    const publicKeys = (Object.keys(routeAccess) as RouteKey[]).filter(
+      (k) => routeAccess[k].scope === 'public' && !NOT_REGISTERED_YET.includes(k),
+    );
+    expect(publicKeys).toEqual(['auth.methods', 'loginSetup.plugins', 'loginSetup.create']);
     const publicRoutes = registeredRoutes(t)
       .filter((r) => {
         const m = routeEntryFor(r.method, r.url);
         return m.kind === 'route' && m.entry.scope === 'public';
       })
       .map((r) => `${r.method} ${r.url}`);
-    expect(publicRoutes).toEqual(['GET /api/auth-methods']);
+    expect(publicRoutes.sort()).toEqual(
+      ['GET /api/auth-methods', 'GET /api/login-setup/login-plugins', 'POST /api/login-setup/login-methods'].sort(),
+    );
     expect((await t.app.inject({ method: 'GET', url: '/api/auth-methods' })).statusCode).toBe(200);
     expect((await t.app.inject({ method: 'GET', url: '/api/projects' })).statusCode).toBe(401);
   });
@@ -916,6 +920,14 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'platformPromptTemplates.remove': platformRoute(204),
   'platformPromptTemplates.create': platformRoute(201),
   'platformPromptPreviews.create': platformRoute(200),
+  // update and remove act on the seeded login method (ids.loginMethodId); with that row present the first-run setup routes answer 404 to everyone, code or not
+  'platformLoginPlugins.list': platformRoute(200),
+  'platformLoginMethods.list': platformRoute(200),
+  'platformLoginMethods.create': platformRoute(201),
+  'platformLoginMethods.update': platformRoute(200),
+  'platformLoginMethods.remove': platformRoute(204),
+  'loginSetup.plugins': { none: 404, viewer: 404, pa: 404 },
+  'loginSetup.create': { none: 404, viewer: 404, pa: 404 },
   // org-level resource-allocation:read and :update are held by owner and admin only; project usage needs project:update (owner and admin)
   'resources.orgResources': tenant(403),
   'resources.orgResourceAllocationsList': tenant(403),
@@ -927,6 +939,7 @@ const isPlatformKey = (key: string): boolean =>
   key.startsWith('platform.') ||
   key.startsWith('resources.platform') ||
   key.startsWith('platformPromptTemplates.') ||
+  key.startsWith('platformLogin') ||
   key.startsWith('platformPromptPreviews.');
 // Object.keys widens the key type to string; DENIAL_TABLE is complete by type, so its keys are exactly HttpKey
 const TABLE_KEYS = Object.keys(DENIAL_TABLE) as HttpKey[];
@@ -943,8 +956,11 @@ const strayStatus = (k: HttpKey): number => {
   return viewer === 'stream' ? 200 : viewer;
 };
 
-/** Without a session every route answers 401, except the one `public` route, which answers its list. */
-const unauthStatus = (k: HttpKey): number => (routeAccess[k].scope === 'public' ? 200 : 401);
+/** Without a session every route answers 401, except the `public` routes: the sign-in list answers 200, the setup routes 404 while a method row exists. */
+const unauthStatus = (k: HttpKey): number => {
+  if (routeAccess[k].scope !== 'public') return 401;
+  return k.startsWith('loginSetup.') ? 404 : 200;
+};
 
 describe('denial table over every route, stream and terminal', () => {
   const ORIGIN = 'http://localhost:5173';
@@ -965,6 +981,11 @@ describe('denial table over every route, stream and terminal', () => {
   let paCookie: string;
   let bodies: Partial<Record<RouteKey, object>>;
   /** Query strings a route needs to be valid (a fixed instant, never the clock). */
+  /** Headers a route needs besides the cookie: a setup code that would be valid if a method row did not exist. */
+  const extraHeaders: Partial<Record<RouteKey, Record<string, string>>> = {
+    'loginSetup.plugins': { 'x-setup-code': 'denial-table-setup-code' },
+    'loginSetup.create': { 'x-setup-code': 'denial-table-setup-code' },
+  };
   const queries: Partial<Record<RouteKey, string>> = {
     'runs.stats': '?since=2020-01-01T00:00:00.000Z',
     'tickets.prStates': '?ref=1',
@@ -1047,7 +1068,7 @@ describe('denial table over every route, stream and terminal', () => {
     return t.app.inject({
       method: def.method,
       url: `${urlOf(key, orgId)}${queries[key] ?? ''}`,
-      headers: cookie === undefined ? {} : { cookie },
+      headers: { ...extraHeaders[key], ...(cookie === undefined ? {} : { cookie }) },
       ...(payload === undefined ? {} : { payload }),
     });
   }
@@ -1216,7 +1237,16 @@ describe('denial table over every route, stream and terminal', () => {
     const templateId = seededTemplate.rows[0]?.id;
     if (templateId === undefined) throw new Error('no seeded prompt template');
 
+    // a seeded login method: the platform admin's update and remove act on it (dev login is on, so it may be the last)
+    const seededLoginMethod = await t.db.pool.query<{ id: string }>(
+      `insert into platform_login_methods (plugin_id, slug, name, config, updated_by)
+       values ('google', 'google-denial', 'Denial Google', '{"clientId":"denial-client"}'::jsonb, 'seed-admin') returning id`,
+    );
+    const loginMethodId = seededLoginMethod.rows[0]?.id;
+    if (loginMethodId === undefined) throw new Error('no seeded login method');
+
     ids = {
+      loginMethodId,
       templateId,
       adminId: revokeAdminId,
       projectId: p1,
@@ -1289,6 +1319,22 @@ describe('denial table over every route, stream and terminal', () => {
       'platformPromptTemplates.create': { purpose: 'ticket-execution', template: promptText },
       'platformPromptTemplates.update': { template: promptText },
       'platformPromptPreviews.create': { template: promptText },
+      'platformLoginMethods.create': {
+        pluginId: 'google',
+        slug: 'google-created',
+        name: 'Denial Google created',
+        config: { clientId: 'denial-created-client' },
+        secrets: { clientSecret: 'denial-table-login-secret' },
+      },
+      'platformLoginMethods.update': { name: 'Denied login rename' },
+      // the setup routes also take the x-setup-code header (extraHeaders); a method row exists, so they answer 404 first
+      'loginSetup.create': {
+        pluginId: 'google',
+        slug: 'google',
+        name: 'Denial Google setup',
+        config: { clientId: 'denial-setup-client' },
+        secrets: { clientSecret: 'denial-table-setup-secret' },
+      },
     };
     t.temporal.reset();
   });
@@ -1314,7 +1360,10 @@ describe('denial table over every route, stream and terminal', () => {
 
   it('a viewer gets 403 on every write and on every read a viewer may not do', async () => {
     // a user route (the caller's own invitations) is open to every signed-in user, so it is not a role-gated write
-    const writes = ALL_KEYS.filter((k) => flat[k]?.method !== 'GET' && routeAccess[k].scope !== 'user');
+    // (a public route is guarded by the setup code, not by a role, so it is not a role-gated write either)
+    const writes = ALL_KEYS.filter(
+      (k) => flat[k]?.method !== 'GET' && routeAccess[k].scope !== 'user' && routeAccess[k].scope !== 'public',
+    );
     expect(writes.length).toBeGreaterThan(25);
     expect(writes.filter((k) => DENIAL_TABLE[k].viewer !== 403)).toEqual([]); // no write is open to a viewer
     const refused = ALL_KEYS.filter((k) => DENIAL_TABLE[k].viewer === 403);

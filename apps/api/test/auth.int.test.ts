@@ -1,10 +1,12 @@
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { NO_INVITATION_CODE } from '@agentdesk/contracts';
+import { BUILTIN_LOGIN_PACKAGES, LoginRegistry } from '@agentdesk/core';
 import { seedPlatformAdmin, withOrg } from '@agentdesk/db';
 import { startPg } from '@agentdesk/db/testing';
 import { isPlatformAdmin } from '../src/access/platform-admin';
-import { AUTH, createAuth } from '../src/auth/auth';
+import { AUTH } from '../src/auth/auth';
+import { AuthFacade } from '../src/auth/auth-facade';
 import { requestContext } from '../src/common/request-context';
 import { createTestApp, type TestApp } from './helpers/app';
 import {
@@ -17,7 +19,7 @@ import {
   revoke,
   userIdOf,
 } from './helpers/auth';
-import { createOidcStub } from './helpers/oidc-stub';
+import { createOidcStub, seedLoginMethod, type OidcClaims, type SeededLoginMethod } from './helpers/oidc-stub';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
@@ -49,12 +51,37 @@ function cookieOf(res: { headers: Record<string, unknown> }): string {
   return list.map((c) => String(c).split(';')[0]).join('; ');
 }
 
+/** Seeds a login method the first time its slug is asked for in this app's database; later calls leave it alone. */
+async function ensureMethod(app: TestApp, input: SeededLoginMethod): Promise<void> {
+  const found = await app.db.pool.query('select 1 from platform_login_methods where slug = $1', [input.slug]);
+  if (found.rows.length === 0) await seedLoginMethod(app.db, app.secrets, input);
+}
+
+/** A facade over the app's current login method rows, with the plugins' own fetch going through the stubbed global. */
+function facadeFor(app: TestApp, registry = new LoginRegistry(BUILTIN_LOGIN_PACKAGES)): Promise<AuthFacade> {
+  return AuthFacade.create({
+    config: app.config,
+    db: app.db,
+    secrets: app.secrets,
+    registry,
+    fetch: (input, init) => globalThis.fetch(input, init),
+    clock: () => Date.now(),
+  });
+}
+
 /** Runs the GitHub callback against stubbed GitHub endpoints (no network) and returns where the browser is sent. */
 async function githubCallback(
   app: TestApp,
   profile: { id: number; login: string; email: string; verified: boolean },
 ): Promise<URL> {
-  const social = createAuth({ ...app.config, GITHUB_CLIENT_ID: 'cid', GITHUB_CLIENT_SECRET: 'csecret' }, app.db);
+  await ensureMethod(app, {
+    pluginId: 'github',
+    slug: 'github',
+    name: 'GitHub',
+    config: { clientId: 'cid' },
+    clientSecret: 'csecret',
+  });
+  const social = await facadeFor(app);
   const realFetch = globalThis.fetch;
   const stub = vi.fn((input: unknown, init?: unknown) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
@@ -220,7 +247,7 @@ describe('auth', () => {
     expect(pending.rows.map((r) => r.status)).toEqual(['pending']);
   });
 
-  it('BR-1: an invited GitHub account whose email is unverified is refused with no_invitation and no user row', async () => {
+  it('BR-39: an invited GitHub account whose email is unverified is refused with OIDC_EMAIL_NOT_VERIFIED and no user row', async () => {
     const orgId = (await createOrg(t, 'Gh Unverified', 'gh-unverified')).id;
     await invite(t, orgId, 'ghunverified@example.com', 'viewer', { type: 'org' });
     const location = await githubCallback(t, {
@@ -230,7 +257,7 @@ describe('auth', () => {
       verified: false,
     });
     expect(location.pathname).toBe('/sign-in');
-    expect(location.searchParams.get('error')).toBe(NO_INVITATION_CODE);
+    expect(location.searchParams.get('error')).toBe('OIDC_EMAIL_NOT_VERIFIED');
     expect(await usersWithEmail(t, 'ghunverified@example.com')).toHaveLength(0);
   });
 
@@ -646,7 +673,7 @@ describe('platform admin sign-up (BR-25)', () => {
     expect(await isPlatformAdmin(a.db, { email: created.email, emailVerified: created.email_verified })).toBe(true);
   });
 
-  it('a seeded GitHub account with an unverified email is refused with no_invitation and no user row', async () => {
+  it('a seeded GitHub account with an unverified email is refused with OIDC_EMAIL_NOT_VERIFIED and no user row', async () => {
     await seedPlatformAdmin(a.db, 'ghunv-pa@example.com');
     const location = await githubCallback(a, {
       id: 424246,
@@ -655,7 +682,7 @@ describe('platform admin sign-up (BR-25)', () => {
       verified: false,
     });
     expect(location.pathname).toBe('/sign-in');
-    expect(location.searchParams.get('error')).toBe(NO_INVITATION_CODE);
+    expect(location.searchParams.get('error')).toBe('OIDC_EMAIL_NOT_VERIFIED');
     expect(await usersWithEmail(a, 'ghunv-pa@example.com')).toHaveLength(0);
   });
 
@@ -694,7 +721,15 @@ describe('platform admin sign-up (BR-25)', () => {
 
 describe('OIDC sign-in (ADR 0103)', () => {
   const issuer = 'https://idp.example.test';
-  const provider = { id: 'okta', name: 'Okta', issuer, clientId: 'okta-client', clientSecret: 'okta-secret' };
+  const provider = { id: 'oidc-okta', name: 'Okta', issuer, clientId: 'okta-client', clientSecret: 'okta-secret' };
+  const seedOkta = (app: TestApp) =>
+    ensureMethod(app, {
+      pluginId: 'oidc',
+      slug: provider.id,
+      name: provider.name,
+      config: { issuer, clientId: provider.clientId },
+      clientSecret: provider.clientSecret,
+    });
 
   /**
    * Signs in through the OIDC callback against an in-memory issuer (no network) and returns where the browser is sent.
@@ -702,17 +737,22 @@ describe('OIDC sign-in (ADR 0103)', () => {
    */
   async function oidcCallback(
     app: TestApp,
-    claims: { sub: string; email: string; email_verified: boolean },
+    claims: OidcClaims,
     linkAs?: string,
+    userinfoStatus?: number,
   ): Promise<URL> {
     const stub = createOidcStub(issuer, provider.clientId);
-    const social = createAuth(app.config, app.db, [provider]);
+    await seedOkta(app);
+    const social = await facadeFor(app);
     const realFetch = globalThis.fetch;
     vi.stubGlobal(
       'fetch',
       vi.fn((input: unknown, init?: RequestInit) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
-        const answered = stub.handle(url, init);
+        const answered =
+          userinfoStatus !== undefined && url === `${issuer}/userinfo`
+            ? new Response('{}', { status: userinfoStatus })
+            : stub.handle(url, init);
         return answered === undefined ? realFetch(input as Request, init) : Promise.resolve(answered);
       }),
     );
@@ -764,9 +804,23 @@ describe('OIDC sign-in (ADR 0103)', () => {
     expect(location.pathname).toBe('/');
     expect(await usersWithEmail(t, 'oidcinvited@example.com')).toHaveLength(1);
     const accounts = await t.db.pool.query(
-      "select 1 from account where provider_id = 'okta' and account_id = 'sub-invited'",
+      "select 1 from account where provider_id = 'oidc-okta' and account_id = 'sub-invited'",
     );
     expect(accounts.rows).toHaveLength(1);
+  });
+
+  it('BR-17: a provider answering 500 for the profile sends the person back to the sign-in page with unable_to_get_user_info', async () => {
+    const orgId = (await createOrg(t, 'Oidc Down', 'oidc-down')).id;
+    await invite(t, orgId, 'oidcdown@example.com', 'viewer', { type: 'org' });
+    const location = await oidcCallback(
+      t,
+      { sub: 'sub-down', email: 'oidcdown@example.com', email_verified: true },
+      undefined,
+      500,
+    );
+    expect(location.pathname).toBe('/sign-in');
+    expect(location.searchParams.get('error')).toBe('unable_to_get_user_info');
+    expect(await usersWithEmail(t, 'oidcdown@example.com')).toHaveLength(0);
   });
 
   it('BR-39: email_verified false is refused with OIDC_EMAIL_NOT_VERIFIED and creates no user', async () => {
@@ -783,6 +837,40 @@ describe('OIDC sign-in (ADR 0103)', () => {
     expect(await usersWithEmail(t, 'oidcunverified@example.com')).toHaveLength(0);
   });
 
+  it.each([
+    ['too long', 'a'.repeat(60)],
+    ['control characters', 'bad\u0007name'],
+    ['empty', ''],
+  ])('a %s handle from the provider is dropped and the email local part is used', async (label, claimed) => {
+    const slug = label.replace(/\W+/g, '-');
+    const email = `hostile.${slug}@example.com`;
+    const orgId = (await createOrg(t, `Oidc Hostile ${label}`, `oidc-hostile-${slug}`)).id;
+    await invite(t, orgId, email, 'viewer', { type: 'org' });
+    const location = await oidcCallback(t, {
+      sub: `sub-hostile-${slug}`,
+      email,
+      email_verified: true,
+      preferred_username: claimed,
+    });
+    expect(location.searchParams.get('error')).toBeNull();
+    const row = await t.db.pool.query('select handle from "user" where email = $1', [email]);
+    expect(row.rows).toEqual([{ handle: `hostile.${slug}` }]);
+  });
+
+  it('a valid handle from the provider is kept as user.handle', async () => {
+    const orgId = (await createOrg(t, 'Oidc Handle', 'oidc-handle')).id;
+    await invite(t, orgId, 'kept.person@example.com', 'viewer', { type: 'org' });
+    const location = await oidcCallback(t, {
+      sub: 'sub-kept',
+      email: 'kept.person@example.com',
+      email_verified: true,
+      preferred_username: 'kept_name-1',
+    });
+    expect(location.searchParams.get('error')).toBeNull();
+    const row = await t.db.pool.query('select handle from "user" where email = $1', ['kept.person@example.com']);
+    expect(row.rows).toEqual([{ handle: 'kept_name-1' }]);
+  });
+
   it('BR-26: an email matching an existing user is refused with EMAIL_ALREADY_USED and no second user', async () => {
     expect((await devLogin('admin')).statusCode).toBe(302);
     const before = await usersWithEmail(t, 'admin@dev.local');
@@ -792,13 +880,14 @@ describe('OIDC sign-in (ADR 0103)', () => {
     expect(location.searchParams.get('error')).toBe('EMAIL_ALREADY_USED');
     expect(await usersWithEmail(t, 'admin@dev.local')).toHaveLength(1);
     const accounts = await t.db.pool.query(
-      "select 1 from account where provider_id = 'okta' and account_id = 'sub-admin'",
+      "select 1 from account where provider_id = 'oidc-okta' and account_id = 'sub-admin'",
     );
     expect(accounts.rows).toHaveLength(0);
   });
 
-  it('account linking is on with implicit linking off, so explicit links work and sign-in by email match stays refused', () => {
-    const linking = createAuth(t.config, t.db, [provider]).options.account?.accountLinking;
+  it('account linking is on with implicit linking off, so explicit links work and sign-in by email match stays refused', async () => {
+    await seedOkta(t);
+    const linking = (await facadeFor(t)).current().options.account?.accountLinking;
     expect(linking?.enabled).toBe(true);
     expect(linking?.disableImplicitLinking).toBe(true);
   });
@@ -814,7 +903,7 @@ describe('OIDC sign-in (ADR 0103)', () => {
     expect(location.pathname).toBe('/');
     const owner = await userIdOf(t, 'oidc-linker');
     const accounts = await t.db.pool.query(
-      "select user_id from account where provider_id = 'okta' and account_id = 'sub-linker'",
+      "select user_id from account where provider_id = 'oidc-okta' and account_id = 'sub-linker'",
     );
     expect(accounts.rows).toEqual([{ user_id: owner }]);
     expect(await usersWithEmail(t, 'oidc-linker@dev.local')).toHaveLength(1);
@@ -831,7 +920,7 @@ describe('OIDC sign-in (ADR 0103)', () => {
     expect(location.pathname).toBe('/sign-in');
     expect(location.searchParams.get('error')).toBe('EMAIL_ALREADY_USED');
     const accounts = await t.db.pool.query(
-      "select 1 from account where provider_id = 'okta' and account_id = 'sub-steal'",
+      "select 1 from account where provider_id = 'oidc-okta' and account_id = 'sub-steal'",
     );
     expect(accounts.rows).toHaveLength(0);
   });
@@ -871,33 +960,151 @@ describe('OIDC sign-in (ADR 0103)', () => {
     expect(last.json<{ code: string }>().code).toBe('FAILED_TO_UNLINK_LAST_ACCOUNT');
   });
 
-  it('GET /api/auth-methods lists GitHub and the configured names only, without a session', async () => {
-    const withMethods = await createTestApp({
-      secretsAtBoot: { 'oidc-okta': { value: 'okta-secret' } },
-      env: {
-        GITHUB_CLIENT_ID: 'cid',
-        GITHUB_CLIENT_SECRET: 'csecret',
-        AUTH_OIDC_PROVIDERS: JSON.stringify([
-          { id: 'okta', name: 'Okta', issuer, clientId: 'okta-client', clientSecretName: 'oidc-okta' },
-          { id: 'nosecret', name: 'No Secret', issuer, clientId: 'x', clientSecretName: 'oidc-none' },
-        ]),
-      },
+  it('BR-20: signs in through a seeded github method with slug github and reaches the same account', async () => {
+    const orgId = (await createOrg(t, 'Gh Slug', 'gh-slug')).id;
+    await invite(t, orgId, 'ghslug@example.com', 'viewer', { type: 'org' });
+    const profile = { id: 424260, login: 'ghslug', email: 'ghslug@example.com', verified: true };
+    expect((await githubCallback(t, profile)).searchParams.get('error')).toBeNull();
+    const first = await t.db.pool.query(
+      "select user_id from account where provider_id = 'github' and account_id = '424260'",
+    );
+    expect(first.rows).toHaveLength(1);
+    // A rebuilt instance (the method was edited) lands on the very same account row and user.
+    expect((await githubCallback(t, profile)).searchParams.get('error')).toBeNull();
+    const second = await t.db.pool.query(
+      "select user_id from account where provider_id = 'github' and account_id = '424260'",
+    );
+    expect(second.rows).toEqual(first.rows);
+    expect(await usersWithEmail(t, 'ghslug@example.com')).toHaveLength(1);
+  });
+
+  describe('the email gates hold for every plugin', () => {
+    const plugins = BUILTIN_LOGIN_PACKAGES.map((p) => p.manifest.id);
+    type Profile = { subject: string; email: string | null; emailVerified: boolean };
+    let next: Profile = { subject: 'x', email: null, emailVerified: false };
+    // The real manifests and config schemas, with the profile read replaced so every plugin hands the host the same shape.
+    const registry = new LoginRegistry(
+      BUILTIN_LOGIN_PACKAGES.map((pkg) => ({
+        ...pkg,
+        create: () => ({
+          describe: () => ({
+            endpoints: { authorizationUrl: `${issuer}/authorize`, tokenUrl: `${issuer}/token` },
+            scopes: [],
+            pkce: false,
+          }),
+          profile: () => Promise.resolve({ ...next, name: null, handle: null }),
+        }),
+      })),
+    );
+
+    async function signIn(pluginId: string, profile: Profile): Promise<URL> {
+      const pkg = BUILTIN_LOGIN_PACKAGES.find((p) => p.manifest.id === pluginId);
+      if (pkg === undefined) throw new Error(`no plugin ${pluginId}`);
+      const config = Object.fromEntries(
+        pkg.manifest.fields
+          .filter((f) => f.type !== 'secret')
+          .map((f) => [f.key, f.type === 'url' ? issuer : f.key === 'clientId' ? 'cid' : 'acme']),
+      );
+      await t.db.pool.query('delete from platform_login_methods where slug = $1', [pluginId]);
+      await seedLoginMethod(t.db, t.secrets, { pluginId, slug: pluginId, name: pluginId, config, clientSecret: 's' });
+      next = profile;
+      const social = await facadeFor(t, registry);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() =>
+          Promise.resolve(
+            new Response(JSON.stringify({ access_token: 'at', token_type: 'bearer' }), {
+              headers: { 'content-type': 'application/json' },
+            }),
+          ),
+        ),
+      );
+      try {
+        const base = 'http://localhost:5173/auth';
+        const start = await social.handler(
+          new Request(`${base}/sign-in/social`, {
+            method: 'POST',
+            headers: { origin: 'http://localhost:5173', 'content-type': 'application/json' },
+            body: JSON.stringify({ provider: pluginId, callbackURL: '/', errorCallbackURL: '/sign-in' }),
+          }),
+        );
+        expect(start.status).toBe(200);
+        const state = new URL(((await start.json()) as { url: string }).url).searchParams.get('state');
+        const cookie = start.headers
+          .getSetCookie()
+          .map((c) => c.split(';')[0])
+          .join('; ');
+        const done = await social.handler(
+          new Request(`${base}/callback/${pluginId}?code=x&state=${state}`, { headers: { cookie } }),
+        );
+        expect(done.status).toBe(302);
+        return new URL(done.headers.get('location') ?? '', 'http://localhost:5173');
+      } finally {
+        vi.unstubAllGlobals();
+        await t.db.pool.query('delete from platform_login_methods where slug = $1', [pluginId]);
+      }
+    }
+
+    it.each(plugins)('refuses an unverified email, a missing email and an email already used (%s)', async (id) => {
+      const unverified = await signIn(id, { subject: `${id}-1`, email: `${id}-unv@example.com`, emailVerified: false });
+      expect(unverified.searchParams.get('error')).toBe('OIDC_EMAIL_NOT_VERIFIED');
+      expect(await usersWithEmail(t, `${id}-unv@example.com`)).toHaveLength(0);
+
+      const missing = await signIn(id, { subject: `${id}-2`, email: null, emailVerified: true });
+      expect(missing.searchParams.get('error')).not.toBeNull();
+
+      expect((await devLogin('admin')).statusCode).toBe(302);
+      const taken = await signIn(id, { subject: `${id}-3`, email: 'admin@dev.local', emailVerified: true });
+      expect(taken.searchParams.get('error')).toBe('EMAIL_ALREADY_USED');
+      const accounts = await t.db.pool.query('select 1 from account where provider_id = $1 and account_id = $2', [
+        id,
+        `${id}-3`,
+      ]);
+      expect(accounts.rows).toHaveLength(0);
     });
+  });
+
+  it('GET /api/auth-methods lists enabled usable methods only, without a session', async () => {
+    const pg = await startPg();
+    const withMethods = await createTestApp({ pg });
     try {
+      const empty = await withMethods.app.inject({ method: 'GET', url: '/api/auth-methods' });
+      expect(empty.statusCode).toBe(200);
+      expect(empty.json()).toEqual({ setupRequired: true, methods: [] });
+
+      const config = { issuer, clientId: 'okta-client' };
+      await seedLoginMethod(withMethods.db, withMethods.secrets, {
+        pluginId: 'oidc',
+        slug: 'oidc-okta',
+        name: 'Okta',
+        config,
+        clientSecret: 'okta-secret',
+      });
+      await seedLoginMethod(withMethods.db, withMethods.secrets, {
+        pluginId: 'oidc',
+        slug: 'oidc-nosecret',
+        name: 'No Secret',
+        config,
+      });
+      await seedLoginMethod(withMethods.db, withMethods.secrets, {
+        pluginId: 'oidc',
+        slug: 'oidc-off',
+        name: 'Off',
+        config,
+        clientSecret: 'off-secret',
+        enabled: false,
+      });
+      withMethods.app.get<AuthFacade>(AUTH).invalidate();
       const res = await withMethods.app.inject({ method: 'GET', url: '/api/auth-methods' });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ github: true, oidc: [{ id: 'okta', name: 'Okta' }] });
+      expect(res.json()).toEqual({
+        setupRequired: false,
+        methods: [{ id: 'oidc-okta', name: 'Okta', pluginId: 'oidc', logo: expect.any(String) }],
+      });
       expect(res.body).not.toContain('okta-secret');
-      // The list is the one auth was built from at boot: a secret that appears later changes nothing, and the store
-      // is not read per request.
-      await withMethods.secrets.put('oidc-nosecret', { value: 'late-secret' });
-      await withMethods.secrets.delete('oidc-okta');
-      const again = await withMethods.app.inject({ method: 'GET', url: '/api/auth-methods' });
-      expect(again.json()).toEqual({ github: true, oidc: [{ id: 'okta', name: 'Okta' }] });
-      const none = await t.app.inject({ method: 'GET', url: '/api/auth-methods' });
-      expect(none.json()).toEqual({ github: false, oidc: [] });
     } finally {
       await withMethods.close();
+      await pg.stop();
     }
   });
 });

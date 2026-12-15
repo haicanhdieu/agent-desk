@@ -2,6 +2,12 @@ import { z } from 'zod';
 import { AuditEntryDto } from './schemas/audit';
 import { SignInMethodsDto } from './schemas/auth-methods';
 import {
+  CreateLoginMethodRequest,
+  LoginMethodDto,
+  LoginPluginDto,
+  UpdateLoginMethodRequest,
+} from './schemas/login-methods';
+import {
   AccessDto,
   AssignmentDto,
   AssignmentListQuery,
@@ -160,6 +166,7 @@ const orgAssignmentParams = z.object({ orgId: z.uuid(), assignmentId: z.uuid() }
 const orgInvitationParams = z.object({ orgId: z.uuid(), invitationId: z.uuid() });
 const invitationParams = z.object({ invitationId: z.uuid() });
 const orgQuery = { orgId: z.uuid().optional() };
+const loginMethodParams = z.object({ loginMethodId: z.uuid() });
 const empty = z.null();
 
 export const routes = {
@@ -986,6 +993,48 @@ export const routes = {
       path: '/api/platform/prompt-previews',
       body: PromptPreviewRequest,
       response: PromptPreviewResponse,
+    },
+  },
+  /** The login plugins a platform admin can configure a login method from (`platform-setting:read`). */
+  platformLoginPlugins: {
+    list: { method: 'GET', path: '/api/platform/login-plugins', response: z.array(LoginPluginDto) },
+  },
+  /** Platform login methods; platform admins only (`platform-setting:*`). Secret values are write-only. */
+  platformLoginMethods: {
+    list: { method: 'GET', path: '/api/platform/login-methods', query: PageQuery, response: pageOf(LoginMethodDto) },
+    /** 201. The slug-versus-plugin rule is enforced by the API, not the schema. */
+    create: {
+      method: 'POST',
+      path: '/api/platform/login-methods',
+      body: CreateLoginMethodRequest,
+      response: LoginMethodDto,
+    },
+    update: {
+      method: 'PATCH',
+      path: '/api/platform/login-methods/:loginMethodId',
+      params: loginMethodParams,
+      body: UpdateLoginMethodRequest,
+      response: LoginMethodDto,
+    },
+    remove: {
+      method: 'DELETE',
+      path: '/api/platform/login-methods/:loginMethodId',
+      params: loginMethodParams,
+      response: empty,
+    },
+  },
+  /**
+   * First-run setup, public: only answers while no login method exists, and needs the `x-setup-code` header
+   * (the one-time code kept in the SecretStore). The header is not part of the schema.
+   */
+  loginSetup: {
+    plugins: { method: 'GET', path: '/api/login-setup/login-plugins', response: z.array(LoginPluginDto) },
+    /** 201: creates the first login method. */
+    create: {
+      method: 'POST',
+      path: '/api/login-setup/login-methods',
+      body: CreateLoginMethodRequest,
+      response: LoginMethodDto,
     },
   },
 } as const satisfies Record<string, Record<string, RouteDef>>;

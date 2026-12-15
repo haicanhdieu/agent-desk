@@ -181,6 +181,28 @@ export const platformAuditFixtures: PlatformAuditEntryDto[] = [
     org: null,
     target: { type: 'prompt_template', id: auditId(113), label: null },
   }),
+  // Login methods: platform level (no org); the target label is the method's slug. They are older than the first entry,
+  // so the other entries keep their places in the newest-first list.
+  entry(15, '2026-11-19T09:00:00.000Z', 'login_method.created', {
+    org: null,
+    target: { type: 'login_method', id: auditId(115), label: 'oidc-acme' },
+  }),
+  entry(16, '2026-11-19T09:10:00.000Z', 'login_method.updated', {
+    org: null,
+    target: { type: 'login_method', id: auditId(115), label: 'oidc-acme' },
+  }),
+  entry(17, '2026-11-19T09:20:00.000Z', 'login_method.enabled', {
+    org: null,
+    target: { type: 'login_method', id: auditId(115), label: 'oidc-acme' },
+  }),
+  entry(18, '2026-11-19T09:30:00.000Z', 'login_method.disabled', {
+    org: null,
+    target: { type: 'login_method', id: auditId(115), label: 'oidc-acme' },
+  }),
+  entry(19, '2026-11-19T09:40:00.000Z', 'login_method.deleted', {
+    org: null,
+    target: { type: 'login_method', id: auditId(115), label: 'oidc-acme' },
+  }),
 ];
 
 // The org detail tabs. Every directory org serves these until a scenario seeds others (a new org starts with none).

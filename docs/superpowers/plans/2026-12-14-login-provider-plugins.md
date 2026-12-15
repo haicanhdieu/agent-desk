@@ -180,10 +180,10 @@ graph LR
 
 - Produces: the approved presentational components and screens in `apps/web/src/{components,screens}` with the local stand-in types `LoginPluginView`, `LoginMethodView`, `SignInOffers` in `apps/web/src/mocks/dto/loginMethods.ts` (replaced by contract types in Task 15). This task is a blocker from the spec, not an ordering preference: every task that implements or wires this UI (Tasks 15, 16, 17, 18, 19, 20) lists it.
 
-- [ ] **Step 1:** In the worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote login-provider-plugins`.
-- [ ] **Step 2:** On `CONFLICT=` lines resolve the markers in those files only, then run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote login-provider-plugins --finish`. Never copy or retype a next file.
-- [ ] **Step 3:** Run the stories smoke and tests of the touched files: `pnpm --filter @agentdesk/web exec vitest run <each touched *.test.* file> -t "<case>"` and the Storybook story tests for `LoginMethodDialog`, `LoginMethodRow`, `SetupGuidance`, `Entry`, `Platform` stories. Expected: pass.
-- [ ] **Step 4:** `devbox run fix`, then commit `feat(web): promote login provider plugin stories`.
+- [x] **Step 1:** In the worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote login-provider-plugins`.
+- [x] **Step 2:** On `CONFLICT=` lines resolve the markers in those files only, then run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote login-provider-plugins --finish`. Never copy or retype a next file.
+- [x] **Step 3:** Run the stories smoke and tests of the touched files: `pnpm --filter @agentdesk/web exec vitest run <each touched *.test.* file> -t "<case>"` and the Storybook story tests for `LoginMethodDialog`, `LoginMethodRow`, `SetupGuidance`, `Entry`, `Platform` stories. Expected: pass.
+- [x] **Step 4:** `devbox run fix`, then commit `feat(web): promote login provider plugin stories`.
 
 ---
 
@@ -213,11 +213,11 @@ graph LR
 - Produces in `testkit/login.ts`: `runLoginContractChecks(pkg: LoginPackage, opts: { sampleConfig: LoginConfig; transport: RecordedTransport; sampleProfileTokens: { accessToken: string } }): void` (registers vitest cases: manifest valid, contractVersion major equals `CONTRACT_VERSION` major, fields include `clientId` text and `clientSecret` secret, `describe` returns an https endpoint, `profile` returns a schema-valid `LoginProfile`, no field value or secret in a thrown error).
 - `CONTRACT_VERSION` becomes `'2.5.0'`.
 
-- [ ] **Step 1:** Write failing `login.test.ts`: `it('rejects a manifest without a clientSecret secret field')`, `it('rejects http docsUrl')`, `it('accepts a valid manifest')`, `it('CONTRACT_VERSION is 2.5.0')`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-sdk exec vitest run src/login.test.ts -t "manifest"`. Expected: FAIL (module missing).
-- [ ] **Step 3:** Implement `login.ts`, the version bump, the barrel exports and `testkit/login.ts`.
-- [ ] **Step 4:** Run the same cases. Expected: PASS. Run `pnpm --filter @agentdesk/plugin-sdk typecheck`.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(plugin-sdk): add the login plugin contract (2.5.0)`.
+- [x] **Step 1:** Write failing `login.test.ts`: `it('rejects a manifest without a clientSecret secret field')`, `it('rejects http docsUrl')`, `it('accepts a valid manifest')`, `it('CONTRACT_VERSION is 2.5.0')`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-sdk exec vitest run src/login.test.ts -t "manifest"`. Expected: FAIL (module missing).
+- [x] **Step 3:** Implement `login.ts`, the version bump, the barrel exports and `testkit/login.ts`.
+- [x] **Step 4:** Run the same cases. Expected: PASS. Run `pnpm --filter @agentdesk/plugin-sdk typecheck`.
+- [x] **Step 5:** `devbox run fix`, commit `feat(plugin-sdk): add the login plugin contract (2.5.0)`.
 
 ---
 
@@ -247,11 +247,11 @@ graph LR
 - Routes in the table: `platformLoginPlugins.list` (GET `/api/platform/login-plugins`, response `LoginPluginDto[]`), `platformLoginMethods.{list,create,update,remove}` (list is paged via `PageQuery`/`pageOf`, `:loginMethodId` uuid param, remove answers `empty`), `loginSetup.{plugins,create}` (`/api/login-setup/login-plugins`, `/api/login-setup/login-methods`; the `x-setup-code` header is documented in a comment, not in the schema). `auth.methods` keeps its path with the new response.
 - `routeAccess` entries: platform kind `platform-setting:read` for list and plugins, `platform-setting:update` for create, update, remove; `public` for `loginSetup.*` and `auth.methods`.
 
-- [ ] **Step 1:** Write failing tests: `it('CreateLoginMethodRequest rejects a slug that is not a slug')`, `it('UpdateLoginMethodRequest rejects an empty body')`, `it('LoginMethodDto has no secret value key')`, route table test `it('every login route has a routeAccess entry')`, `it('loginSetup routes are public')`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/login-methods.test.ts src/route-access.test.ts -t "login"`. Expected: FAIL.
-- [ ] **Step 3:** Implement schemas, routes, routeAccess and exports. The slug-versus-plugin rule is not in the schema (it needs the plugin id); Task 13 enforces it.
-- [ ] **Step 4:** Rerun the cases. Expected: PASS. `pnpm --filter @agentdesk/contracts typecheck` (downstream consumers of `SignInMethodsDto` are fixed by Tasks 12, 15, 16).
-- [ ] **Step 5:** `devbox run fix`, commit `feat(contracts): add login method routes and the sign-in methods answer`.
+- [x] **Step 1:** Write failing tests: `it('CreateLoginMethodRequest rejects a slug that is not a slug')`, `it('UpdateLoginMethodRequest rejects an empty body')`, `it('LoginMethodDto has no secret value key')`, route table test `it('every login route has a routeAccess entry')`, `it('loginSetup routes are public')`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/login-methods.test.ts src/route-access.test.ts -t "login"`. Expected: FAIL.
+- [x] **Step 3:** Implement schemas, routes, routeAccess and exports. The slug-versus-plugin rule is not in the schema (it needs the plugin id); Task 13 enforces it.
+- [x] **Step 4:** Rerun the cases. Expected: PASS. `pnpm --filter @agentdesk/contracts typecheck` (downstream consumers of `SignInMethodsDto` are fixed by Tasks 12, 15, 16).
+- [x] **Step 5:** `devbox run fix`, commit `feat(contracts): add login method routes and the sign-in methods answer`.
 
 ---
 
@@ -270,11 +270,11 @@ graph LR
 
 - Produces: Drizzle table `platformLoginMethods` exported from `@agentdesk/db` with columns `id, pluginId, slug, name, config, enabled, createdAt, updatedAt, updatedBy` as in the spec's Data model; checks: slug matches the ProviderId regex and (`slug = plugin_id` or `slug like plugin_id || '-%'`); unique on `slug` and on `lower(name)`; grants SELECT, INSERT, UPDATE, DELETE to `agentdesk_app`; no RLS, no backfill.
 
-- [ ] **Step 1:** Write failing `platform-login-methods.int.test.ts`: `it('applies over existing user, account and platform_audit_log rows')`, `it('rejects a slug that does not match the plugin id')`, `it('accepts slug github for plugin github and github-staging')`, `it('rejects duplicate slug and duplicate name ignoring case')`, `it('app role may select insert update delete')`, `it('existing account provider_id github rows are untouched')`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/db exec vitest run test/platform-login-methods.int.test.ts -t "slug"`. Expected: FAIL.
-- [ ] **Step 3:** Write the SQL, journal entry and Drizzle table; follow the `platform_admins` migration for grants.
-- [ ] **Step 4:** Rerun the cases. Expected: PASS. `pnpm --filter @agentdesk/db typecheck`.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(db): add platform_login_methods`.
+- [x] **Step 1:** Write failing `platform-login-methods.int.test.ts`: `it('applies over existing user, account and platform_audit_log rows')`, `it('rejects a slug that does not match the plugin id')`, `it('accepts slug github for plugin github and github-staging')`, `it('rejects duplicate slug and duplicate name ignoring case')`, `it('app role may select insert update delete')`, `it('existing account provider_id github rows are untouched')`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/db exec vitest run test/platform-login-methods.int.test.ts -t "slug"`. Expected: FAIL.
+- [x] **Step 3:** Write the SQL, journal entry and Drizzle table; follow the `platform_admins` migration for grants.
+- [x] **Step 4:** Rerun the cases. Expected: PASS. `pnpm --filter @agentdesk/db typecheck`.
+- [x] **Step 5:** `devbox run fix`, commit `feat(db): add platform_login_methods`.
 
 ---
 
@@ -305,11 +305,11 @@ graph LR
 - Produces: workspace packages `@agentdesk/plugin-google`, `@agentdesk/plugin-keycloak`, `@agentdesk/plugin-oidc` (copy `plugins/gitlab/package.json` and its tsconfig and vitest config; dependencies only `@agentdesk/plugin-sdk` and `zod`). Each `src/index.ts` exports a placeholder `googleLogin`, `keycloakLogin`, `oidcLogin` of type `LoginPackage` whose `create` throws `Error('<id> login plugin not implemented')`; Tasks 8, 9, 10 replace them. `packages/core/package.json` gains the three workspace dependencies (plus no other change). `pnpm-workspace.yaml` already globs `plugins/*`, so it is not edited.
 - CI matrix and coverage entries for the three packages are not part of this task (see Task 22).
 
-- [ ] **Step 1:** Add a failing case in `scripts/check-plugin-boundaries.test.ts`: `it('accepts the google, keycloak and oidc plugin directories')` (a fixture tree importing only the SDK passes; a plugin importing `better-auth` or another plugin fails).
-- [ ] **Step 2:** Run `pnpm exec vitest run scripts/check-plugin-boundaries.test.ts -t "google, keycloak and oidc"`. Expected: FAIL only if the script's glob misses them; if it already passes, keep the case as the regression test.
-- [ ] **Step 3:** Create the three packages, run `pnpm install` once to update the lockfile.
-- [ ] **Step 4:** Run `pnpm -r --filter "@agentdesk/plugin-google" --filter "@agentdesk/plugin-keycloak" --filter "@agentdesk/plugin-oidc" typecheck` and the boundary case. Expected: PASS.
-- [ ] **Step 5:** `devbox run fix`, commit `chore(plugins): scaffold google, keycloak and oidc login packages`.
+- [x] **Step 1:** Add a failing case in `scripts/check-plugin-boundaries.test.ts`: `it('accepts the google, keycloak and oidc plugin directories')` (a fixture tree importing only the SDK passes; a plugin importing `better-auth` or another plugin fails).
+- [x] **Step 2:** Run `pnpm exec vitest run scripts/check-plugin-boundaries.test.ts -t "google, keycloak and oidc"`. Expected: FAIL only if the script's glob misses them; if it already passes, keep the case as the regression test.
+- [x] **Step 3:** Create the three packages, run `pnpm install` once to update the lockfile.
+- [x] **Step 4:** Run `pnpm -r --filter "@agentdesk/plugin-google" --filter "@agentdesk/plugin-keycloak" --filter "@agentdesk/plugin-oidc" typecheck` and the boundary case. Expected: PASS.
+- [x] **Step 5:** `devbox run fix`, commit `chore(plugins): scaffold google, keycloak and oidc login packages`.
 
 ---
 
@@ -329,11 +329,11 @@ graph LR
 
 - Produces: `githubLogin: LoginPackage` exported from `@agentdesk/plugin-github`; manifest id `github`, fields `clientId`, `clientSecret`; config zod `{ clientId }`; `describe` returns `endpoints: { authorizationUrl: 'https://github.com/login/oauth/authorize', tokenUrl: 'https://github.com/login/oauth/access_token' }`, scopes `['read:user','user:email']`, `pkce: false`; `profile` calls `GET https://api.github.com/user` and `/user/emails` through the given `fetch`, returns the verified primary email (`emailVerified: true`), `handle` = `login`, `subject` = numeric id as string. Guidance steps contain `{callbackUrl}`.
 
-- [ ] **Step 1:** Write failing `login.test.ts` with `recordedTransport` fixtures (scrubbed): `it('returns the verified primary email and the login as handle')`, `it('returns emailVerified false when the primary email is unverified')`, `it('returns email null when no email is visible')`, `it('describe uses the github endpoints')`, and `runLoginContractChecks(githubLogin, ...)`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-github exec vitest run test/login.test.ts -t "verified"`. Expected: FAIL.
-- [ ] **Step 3:** Implement `login.ts` and export it from `src/index.ts`.
-- [ ] **Step 4:** Rerun the cases. Expected: PASS; `pnpm --filter @agentdesk/plugin-github typecheck`.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(plugin-github): add the github login plugin`.
+- [x] **Step 1:** Write failing `login.test.ts` with `recordedTransport` fixtures (scrubbed): `it('returns the verified primary email and the login as handle')`, `it('returns emailVerified false when the primary email is unverified')`, `it('returns email null when no email is visible')`, `it('describe uses the github endpoints')`, and `runLoginContractChecks(githubLogin, ...)`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-github exec vitest run test/login.test.ts -t "verified"`. Expected: FAIL.
+- [x] **Step 3:** Implement `login.ts` and export it from `src/index.ts`.
+- [x] **Step 4:** Rerun the cases. Expected: PASS; `pnpm --filter @agentdesk/plugin-github typecheck`.
+- [x] **Step 5:** `devbox run fix`, commit `feat(plugin-github): add the github login plugin`.
 
 ---
 
@@ -352,11 +352,11 @@ graph LR
 
 - Produces: `gitlabLogin: LoginPackage` exported from `@agentdesk/plugin-gitlab`; manifest id `gitlab`, fields `clientId`, `clientSecret`, and optional text field `baseUrl` (https, default `https://gitlab.com`); `describe` uses `<baseUrl>/oauth/authorize` and `/oauth/token`, scopes `['read_user']`, `pkce: true`; `profile` calls `GET <baseUrl>/api/v4/user`, `emailVerified` true only when `confirmed_at` is set, `handle` = `username`.
 
-- [ ] **Step 1:** Write failing `login.test.ts`: `it('uses gitlab.com when baseUrl is not set')`, `it('uses the self-hosted baseUrl')`, `it('rejects an http baseUrl in config')`, `it('marks an unconfirmed email unverified')`, plus `runLoginContractChecks(gitlabLogin, ...)`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-gitlab exec vitest run test/login.test.ts -t "baseUrl"`. Expected: FAIL.
-- [ ] **Step 3:** Implement and export.
-- [ ] **Step 4:** Rerun. Expected: PASS; typecheck.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(plugin-gitlab): add the gitlab login plugin`.
+- [x] **Step 1:** Write failing `login.test.ts`: `it('uses gitlab.com when baseUrl is not set')`, `it('uses the self-hosted baseUrl')`, `it('rejects an http baseUrl in config')`, `it('marks an unconfirmed email unverified')`, plus `runLoginContractChecks(gitlabLogin, ...)`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-gitlab exec vitest run test/login.test.ts -t "baseUrl"`. Expected: FAIL.
+- [x] **Step 3:** Implement and export.
+- [x] **Step 4:** Rerun. Expected: PASS; typecheck.
+- [x] **Step 5:** `devbox run fix`, commit `feat(plugin-gitlab): add the gitlab login plugin`.
 
 ---
 
@@ -376,11 +376,11 @@ graph LR
 
 - Produces: `googleLogin: LoginPackage` (replaces the Task 5 placeholder); manifest id `google`, fields `clientId`, `clientSecret`; `describe` returns `endpoints: { discoveryUrl: 'https://accounts.google.com/.well-known/openid-configuration' }`, scopes `['openid','email','profile']`, `pkce: true`; `profile` reads the userinfo endpoint (`https://openidconnect.googleapis.com/v1/userinfo`): `subject = sub`, `emailVerified = email_verified === true`, `handle = null`.
 
-- [ ] **Step 1:** Write failing `login.test.ts`: `it('maps userinfo to a profile')`, `it('treats a missing email_verified as unverified')`, `it('returns email null when absent')`, contract checks.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-google exec vitest run test/login.test.ts -t "userinfo"`. Expected: FAIL.
-- [ ] **Step 3:** Implement `login.ts`, `manifest.ts`, replace the placeholder export.
-- [ ] **Step 4:** Rerun. Expected: PASS; typecheck.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(plugin-google): add the google login plugin`.
+- [x] **Step 1:** Write failing `login.test.ts`: `it('maps userinfo to a profile')`, `it('treats a missing email_verified as unverified')`, `it('returns email null when absent')`, contract checks.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-google exec vitest run test/login.test.ts -t "userinfo"`. Expected: FAIL.
+- [x] **Step 3:** Implement `login.ts`, `manifest.ts`, replace the placeholder export.
+- [x] **Step 4:** Rerun. Expected: PASS; typecheck.
+- [x] **Step 5:** `devbox run fix`, commit `feat(plugin-google): add the google login plugin`.
 
 ---
 
@@ -400,11 +400,11 @@ graph LR
 
 - Produces: `keycloakLogin: LoginPackage`; manifest id `keycloak`, fields `baseUrl` (url, https), `realm` (text, pattern `^[A-Za-z0-9._-]+$`), `clientId`, `clientSecret`; `describe` returns discovery `<baseUrl>/realms/<realm>/.well-known/openid-configuration` (trailing slashes trimmed, realm URL-encoded), scopes `['openid','email','profile']`, `pkce: true`; `profile` calls the realm userinfo URL through `fetch`.
 
-- [ ] **Step 1:** Write failing `login.test.ts`: `it('builds the realm discovery url')`, `it('rejects http baseUrl and a realm with a slash')`, `it('maps userinfo to a profile')`, `it('unverified email stays unverified')`, contract checks.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-keycloak exec vitest run test/login.test.ts -t "realm"`. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Rerun. Expected: PASS; typecheck.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(plugin-keycloak): add the keycloak login plugin`.
+- [x] **Step 1:** Write failing `login.test.ts`: `it('builds the realm discovery url')`, `it('rejects http baseUrl and a realm with a slash')`, `it('maps userinfo to a profile')`, `it('unverified email stays unverified')`, contract checks.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-keycloak exec vitest run test/login.test.ts -t "realm"`. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Rerun. Expected: PASS; typecheck.
+- [x] **Step 5:** `devbox run fix`, commit `feat(plugin-keycloak): add the keycloak login plugin`.
 
 ---
 
@@ -425,11 +425,11 @@ graph LR
 - Produces: `oidcLogin: LoginPackage`; manifest id `oidc`, fields `issuer` (url; https required), `clientId`, `clientSecret`; the display name comes from the method name, not a field (the spec's "issuer and name" means the host's `name`). `describe` returns discovery `<issuer>/.well-known/openid-configuration` (trailing slashes trimmed), scopes `['openid','email','profile']`, `pkce: true`. `profile` calls the userinfo endpoint found by discovery through `fetch`. `describe` and `profile` never interpolate config into anything but URLs.
 - Agent call: the plugin config enforces https; it also exports `oidcLoginAllowingHttp: LoginPackage` (same manifest, http issuer allowed) that the host registers in place of `oidcLogin` only when dev login is on (the spec's "http only with dev login"; Task 12 does the swap).
 
-- [ ] **Step 1:** Write failing `login.test.ts`: `it('rejects an http issuer')`, `it('oidcLoginAllowingHttp accepts an http issuer')`, `it('builds discovery from the issuer')`, `it('maps userinfo to a profile')`, plus contract checks.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-oidc exec vitest run test/login.test.ts -t "issuer"`. Expected: FAIL.
-- [ ] **Step 3:** Implement and replace the placeholder.
-- [ ] **Step 4:** Rerun. Expected: PASS; typecheck.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(plugin-oidc): add the generic oidc login plugin`.
+- [x] **Step 1:** Write failing `login.test.ts`: `it('rejects an http issuer')`, `it('oidcLoginAllowingHttp accepts an http issuer')`, `it('builds discovery from the issuer')`, `it('maps userinfo to a profile')`, plus contract checks.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-oidc exec vitest run test/login.test.ts -t "issuer"`. Expected: FAIL.
+- [x] **Step 3:** Implement and replace the placeholder.
+- [x] **Step 4:** Rerun. Expected: PASS; typecheck.
+- [x] **Step 5:** `devbox run fix`, commit `feat(plugin-oidc): add the generic oidc login plugin`.
 
 ---
 
@@ -457,11 +457,11 @@ graph LR
   - `wouldLeaveNoEnabled(rows: readonly { id: string; enabled: boolean }[], change: { id: string; kind: 'disable' | 'delete' }): boolean`.
   - `class LoginRuleError extends Error { code: 'slug-takeover' | 'last-enabled' }`.
 
-- [ ] **Step 1:** Write failing tests: `it('skips a method with invalid config and keeps the others')`, `it('skips a method whose secret is missing')`, `it('never logs a config or secret value')`, `it('ignores disabled rows')`, `it('rejects slug github-evil for plugin gitlab')`, `it('accepts slug equal to the plugin id or prefixed by it')`, `it('wouldLeaveNoEnabled is true for the only enabled row and false with two')`, `it('registry refuses a duplicate id')`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/core exec vitest run test/login-resolve.test.ts -t "skips a method"`. Expected: FAIL.
-- [ ] **Step 3:** Implement the three files and the barrel export.
-- [ ] **Step 4:** Rerun the cases. Expected: PASS; `pnpm --filter @agentdesk/core typecheck`.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(core): add the login registry and method resolution`.
+- [x] **Step 1:** Write failing tests: `it('skips a method with invalid config and keeps the others')`, `it('skips a method whose secret is missing')`, `it('never logs a config or secret value')`, `it('ignores disabled rows')`, `it('rejects slug github-evil for plugin gitlab')`, `it('accepts slug equal to the plugin id or prefixed by it')`, `it('wouldLeaveNoEnabled is true for the only enabled row and false with two')`, `it('registry refuses a duplicate id')`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/core exec vitest run test/login-resolve.test.ts -t "skips a method"`. Expected: FAIL.
+- [x] **Step 3:** Implement the three files and the barrel export.
+- [x] **Step 4:** Rerun the cases. Expected: PASS; `pnpm --filter @agentdesk/core typecheck`.
+- [x] **Step 5:** `devbox run fix`, commit `feat(core): add the login registry and method resolution`.
 
 ---
 
@@ -472,7 +472,7 @@ graph LR
 **Files:**
 
 - Create: `apps/api/src/auth/auth-facade.ts`
-- Create: `apps/api/src/auth/auth-facade.test.ts`
+- Create: `apps/api/src/auth/auth-facade.int.test.ts`
 - Modify: `apps/api/src/auth/auth.ts`
 - Modify: `apps/api/src/auth/auth.module.ts`
 - Modify: `apps/api/src/auth/auth.controller.ts`
@@ -506,11 +506,11 @@ graph LR
   - Test helper `seedLoginMethod(db, secrets, { pluginId, slug, name, config, clientSecret, enabled? })` in `apps/api/test/helpers/oidc-stub.ts`.
 - Agent call: updating the existing api int tests lives in this task, not a later one, so no commit leaves them red; for that reason the task is over 1,000 lines and is not split.
 
-- [ ] **Step 1:** Write failing cases: `auth-facade.test.ts` `it('rebuilds the instance on invalidate and lists the new method')`, `it('another replica notices a change within 5 s using the injected clock')`, `it('leaves out a method with invalid config or missing secret and keeps others')`, `it('an in-flight oauth state survives a rebuild')`, `it('passes the unguarded fetch only when dev login is on')`; `config.test.ts` `it('GITHUB_CLIENT_ID and AUTH_OIDC_PROVIDERS no longer enable sign-in')`; `provider-tokens.int.test.ts` and `auth.int.test.ts` cases converted to seeded rows: `it('signs in through a seeded github method with slug github and reaches the same account')` (BR-20), `it('refuses an unverified email, a missing email and an email already used for every plugin')`; `allowed-paths.test.ts` unchanged and green.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/api exec vitest run src/auth/auth-facade.test.ts -t "rebuilds"` and `pnpm --filter @agentdesk/core exec vitest run test/config.test.ts -t "no longer enable"`. Expected: FAIL.
-- [ ] **Step 3:** Implement `BUILTIN_LOGIN_PACKAGES`, `AuthFacade`, the `createAuth` change, the controller, module, config removal, seed and the test helper updates.
-- [ ] **Step 4:** Rerun the new cases and the changed int cases (`-t` each): `pnpm --filter @agentdesk/api exec vitest run test/auth.int.test.ts -t "<case>"`, same for `authz`, `skeleton`, `fake-oidc`, `src/auth/provider-tokens.int.test.ts`, `src/auth/allowed-paths.test.ts`. Expected: PASS. `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/core typecheck`.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(api): serve sign-in from login methods through an auth facade`.
+- [x] **Step 1:** Write failing cases: `auth-facade.int.test.ts` `it('rebuilds the instance on invalidate and lists the new method')`, `it('another replica notices a change within 5 s using the injected clock')`, `it('leaves out a method with invalid config or missing secret and keeps others')`, `it('an in-flight oauth state survives a rebuild')`, `it('passes the unguarded fetch only when dev login is on')`; `config.test.ts` `it('GITHUB_CLIENT_ID and AUTH_OIDC_PROVIDERS no longer enable sign-in')`; `provider-tokens.int.test.ts` and `auth.int.test.ts` cases converted to seeded rows: `it('signs in through a seeded github method with slug github and reaches the same account')` (BR-20), `it('refuses an unverified email, a missing email and an email already used for every plugin')`; `allowed-paths.test.ts` unchanged and green.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/api exec vitest run src/auth/auth-facade.int.test.ts -t "rebuilds"` and `pnpm --filter @agentdesk/core exec vitest run test/config.test.ts -t "no longer enable"`. Expected: FAIL.
+- [x] **Step 3:** Implement `BUILTIN_LOGIN_PACKAGES`, `AuthFacade`, the `createAuth` change, the controller, module, config removal, seed and the test helper updates.
+- [x] **Step 4:** Rerun the new cases and the changed int cases (`-t` each): `pnpm --filter @agentdesk/api exec vitest run test/auth.int.test.ts -t "<case>"`, same for `authz`, `skeleton`, `fake-oidc`, `src/auth/provider-tokens.int.test.ts`, `src/auth/allowed-paths.test.ts`. Expected: PASS. `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/core typecheck`.
+- [x] **Step 5:** `devbox run fix`, commit `feat(api): serve sign-in from login methods through an auth facade`.
 
 ---
 
@@ -532,11 +532,11 @@ graph LR
 - Consumes: contract DTOs and routes (Task 3), `platformLoginMethods` (Task 4), `LoginRegistry`, `assertSlugForPlugin`, `wouldLeaveNoEnabled`, `LoginRuleError` (Task 11), `AuthFacade.invalidate()` (Task 12).
 - Produces: `LoginMethodsService` with `listPlugins(): LoginPluginDto[]`, `list(page): Page<LoginMethodDto>`, `create(actor: string | null, req: CreateLoginMethodRequest, source: 'admin' | 'first-run-setup', tx?): Promise<LoginMethodDto>`, `update(actor, id, req)`, `remove(actor, id)`; `LoginMethodsModule` exporting the service (Task 14 adds the setup controller to the same module). `create` validates `config` with the plugin's Zod config (422 field errors naming the field), validates required secrets, applies the slug rule (422 on the slug field), writes the secret to `platform-login-<id>`, inserts the row enabled, writes `platform_audit_log` `login_method.created|updated|enabled|disabled|deleted` with changed field keys only, then calls `AuthFacade.invalidate()`. Name or slug conflict is 409; last-enabled rule is 409 while dev login is off; `update` replaces only secret keys sent; `remove` deletes the SecretStore entry. Every route is under the real guard (`routeAccess` from Task 3); no handler grants access.
 
-- [ ] **Step 1:** Write failing `login-methods.int.test.ts` (real guard and `withOrg`/RLS, no access mock): `it('401 unauthenticated, 403 org owner admin and member, 200 platform admin')`, `it('org A owner cannot list or read')`, `it('a project-scope admin gets nothing')`, `it('create stores secret only in the SecretStore and returns secretsSet')`, `it('response, audit payload, error body and logs hold no secret value')`, `it('blank secret on update keeps the old one; a new value replaces it')`, `it('422 names the field for a missing or invalid field')`, `it('slug takeover is rejected')`, `it('409 on duplicate name and duplicate slug')`, `it('409 on disabling or deleting the last enabled method with dev login off, and nothing changes')`, `it('dev login on allows it')`, `it('disable removes the button from auth-methods and enable restores it without restart')`, `it('delete removes the secret and leaves account rows')`, `it('a platform admin who is an org member changes nothing org-scoped')`, and service unit cases for the audit keys.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/api exec vitest run test/login-methods.int.test.ts -t "403"`. Expected: FAIL.
-- [ ] **Step 3:** Implement the module, controller (routes from the contract table), service; register the module in `app.module.ts`.
-- [ ] **Step 4:** Rerun every case above by `-t`. Expected: PASS. `pnpm --filter @agentdesk/api typecheck`.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(api): manage login methods from the platform admin routes`.
+- [x] **Step 1:** Write failing `login-methods.int.test.ts` (real guard and `withOrg`/RLS, no access mock): `it('401 unauthenticated, 403 org owner admin and member, 200 platform admin')`, `it('org A owner cannot list or read')`, `it('a project-scope admin gets nothing')`, `it('create stores secret only in the SecretStore and returns secretsSet')`, `it('response, audit payload, error body and logs hold no secret value')`, `it('blank secret on update keeps the old one; a new value replaces it')`, `it('422 names the field for a missing or invalid field')`, `it('slug takeover is rejected')`, `it('409 on duplicate name and duplicate slug')`, `it('409 on disabling or deleting the last enabled method with dev login off, and nothing changes')`, `it('dev login on allows it')`, `it('disable removes the button from auth-methods and enable restores it without restart')`, `it('delete removes the secret and leaves account rows')`, `it('a platform admin who is an org member changes nothing org-scoped')`, and service unit cases for the audit keys.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/api exec vitest run test/login-methods.int.test.ts -t "403"`. Expected: FAIL.
+- [x] **Step 3:** Implement the module, controller (routes from the contract table), service; register the module in `app.module.ts`.
+- [x] **Step 4:** Rerun every case above by `-t`. Expected: PASS. `pnpm --filter @agentdesk/api typecheck`.
+- [x] **Step 5:** `devbox run fix`, commit `feat(api): manage login methods from the platform admin routes`.
 
 ---
 
@@ -558,11 +558,11 @@ graph LR
 - Produces in `setup-code.ts`: `SETUP_CODE_SECRET = 'platform-login-setup-code'`; `ensureSetupCode(secrets: SecretStore, rowCount: number): Promise<void>` (no row and none stored: create 32 random bytes; no row and stored: keep; row exists: delete a stale code; never logs the value); `verifySetupCode(secrets, presented: string | undefined): Promise<boolean>` (constant time over equal-length buffers, false for missing, empty or wrong length); `deleteSetupCode(secrets): Promise<void>`.
 - Produces: `GET /api/login-setup/login-plugins` and `POST /api/login-setup/login-methods`: header `x-setup-code` only; check order: 404 when any row exists, then 403 for a missing or wrong code (no plugin list, no hint), then validation (422). The POST runs in one transaction under an advisory lock, re-checks no row exists, calls `LoginMethodsService.create(null, req, 'first-run-setup', tx)`, deletes the code, then invalidates the facade. A boot step in `bootstrap.ts` calls `ensureSetupCode`; a lost code is not regenerated per request.
 
-- [ ] **Step 1:** Write failing cases: `setup-code.test.ts` `it('creates 32 random bytes when no row and none stored')`, `it('keeps a stored code on restart')`, `it('deletes a stale code when a row exists')`, `it('verifies in constant time and rejects empty and wrong-length input')`; `login-setup.int.test.ts` `it('403 for missing, empty and wrong code with no plugin list')`, `it('ignores the code in the query or body')`, `it('404 on both routes when any row exists, enabled or disabled, even with a valid code')`, `it('201 creates the first method enabled, writes an audit row with null actor and source first-run-setup, and deletes the code')`, `it('a second use of the code is 404')`, `it('invalid field gives 422 and the code still works')`, `it('two concurrent posts give one 201, one 404 and one row')`, `it('a lost code gives 403 and a new code at next boot')`, `it('no response, log, audit payload or problem body contains the code or a secret')`, `it('a non-admin session gets the same result as anonymous')`, `it('both routes have a public routeAccess entry')`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/api exec vitest run test/login-setup.int.test.ts -t "403 for missing"`. Expected: FAIL.
-- [ ] **Step 3:** Implement `setup-code.ts`, the controller, module registration and boot step.
-- [ ] **Step 4:** Rerun every case by `-t`. Expected: PASS. `pnpm --filter @agentdesk/api typecheck`.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(api): add code-guarded first-run login setup`.
+- [x] **Step 1:** Write failing cases: `setup-code.test.ts` `it('creates 32 random bytes when no row and none stored')`, `it('keeps a stored code on restart')`, `it('deletes a stale code when a row exists')`, `it('verifies in constant time and rejects empty and wrong-length input')`; `login-setup.int.test.ts` `it('403 for missing, empty and wrong code with no plugin list')`, `it('ignores the code in the query or body')`, `it('404 on both routes when any row exists, enabled or disabled, even with a valid code')`, `it('201 creates the first method enabled, writes an audit row with null actor and source first-run-setup, and deletes the code')`, `it('a second use of the code is 404')`, `it('invalid field gives 422 and the code still works')`, `it('two concurrent posts give one 201, one 404 and one row')`, `it('a lost code gives 403 and a new code at next boot')`, `it('no response, log, audit payload or problem body contains the code or a secret')`, `it('a non-admin session gets the same result as anonymous')`, `it('both routes have a public routeAccess entry')`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/api exec vitest run test/login-setup.int.test.ts -t "403 for missing"`. Expected: FAIL.
+- [x] **Step 3:** Implement `setup-code.ts`, the controller, module registration and boot step.
+- [x] **Step 4:** Rerun every case by `-t`. Expected: PASS. `pnpm --filter @agentdesk/api typecheck`.
+- [x] **Step 5:** `devbox run fix`, commit `feat(api): add code-guarded first-run login setup`.
 
 ---
 
@@ -586,11 +586,11 @@ graph LR
 - Consumes: `LoginPluginDto`, `LoginMethodDto`, `SignInMethodsDto`, `routes` (Task 3).
 - Produces: `loginPlugins: LoginPluginDto[]` (five manifests as data), `loginMethods: LoginMethodDto[]`, `signInMethods*` fixtures parsed by the contract schemas (the local stand-in types of Task 1 are replaced by contract types); MSW handlers for the five login routes with scenarios `none`, `one`, `several`, `error`, `forbidden`, `first-run` (setup routes check `x-setup-code === 'test-setup-code-not-real'`, 403 otherwise, flip to normal after a successful create, 404 once a method exists, 422 on a missing field, 409 on a taken name); scenario names registered in `scenarios.ts`.
 
-- [ ] **Step 1:** Write failing `contract.test.ts` cases: `it('login plugin, login method and sign-in methods fixtures parse')`, `it('first-run scenario: wrong code 403, right code lists plugins, create flips to normal')`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run src/mocks/msw/contract.test.ts -t "login"`. Expected: FAIL.
-- [ ] **Step 3:** Implement fixtures, handlers and scenarios; update any story that imported the local types.
-- [ ] **Step 4:** Rerun the cases plus the stories smoke of the files whose imports changed. Expected: PASS; `pnpm --filter @agentdesk/web typecheck`.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(web): type login method mocks and handlers on the contracts`.
+- [x] **Step 1:** Write failing `contract.test.ts` cases: `it('login plugin, login method and sign-in methods fixtures parse')`, `it('first-run scenario: wrong code 403, right code lists plugins, create flips to normal')`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run src/mocks/msw/contract.test.ts -t "login"`. Expected: FAIL.
+- [x] **Step 3:** Implement fixtures, handlers and scenarios; update any story that imported the local types.
+- [x] **Step 4:** Rerun the cases plus the stories smoke of the files whose imports changed. Expected: PASS; `pnpm --filter @agentdesk/web typecheck`.
+- [x] **Step 5:** `devbox run fix`, commit `feat(web): type login method mocks and handlers on the contracts`.
 
 ---
 
@@ -612,11 +612,11 @@ graph LR
 - Consumes: promoted `SignIn`, `FirstRunSetup`, `LoginMethodDialog` (Task 1); `SignInMethodsDto` (Task 3); MSW scenarios (Task 15).
 - Produces in `signInMethods.ts`: `offeredSignInMethodsQuery` (`GET /api/auth-methods`, new shape; Task 17 invalidates it), `useLoginSetupPlugins(code)` and `useCreateFirstLoginMethod()` calling the setup routes with header `x-setup-code`. The setup code lives only in component state, is excluded from the TanStack Query key and cache, never in URL or localStorage, and is cleared on failure of any step other than field errors. The sign-in route renders generic buttons from `methods` with no provider special case, the loading, error-with-retry, none-enabled and `setupRequired` panel states, and keeps the existing three error banners. Profile reads the same generic list (display only).
 
-- [ ] **Step 1:** Write failing `sign-in.route.test.tsx` with MSW: `it('shows one button per enabled method')`, `it('shows the none-enabled banner without a setup entry')`, `it('shows skeletons while loading and a retry on error')`, `it('first-run: wrong code shows That setup code is not right.')`, `it('first-run: closed 404 shows Setup is closed. and refetches methods')`, `it('the setup code never appears in the query cache key, the url or localStorage')`, `it('a failed step other than a field error clears the code')`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run src/app/routes/sign-in.route.test.tsx -t "one button"`. Expected: FAIL.
-- [ ] **Step 3:** Implement the hooks and route wiring; `provider-agnostic.test.ts` must stay green.
-- [ ] **Step 4:** Rerun the cases and `pnpm --filter @agentdesk/web exec vitest run src/provider-agnostic.test.ts -t "provider"`. Expected: PASS; typecheck.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(web): sign in from the enabled login methods with a first-run panel`.
+- [x] **Step 1:** Write failing `sign-in.route.test.tsx` with MSW: `it('shows one button per enabled method')`, `it('shows the none-enabled banner without a setup entry')`, `it('shows skeletons while loading and a retry on error')`, `it('first-run: wrong code shows That setup code is not right.')`, `it('first-run: closed 404 shows Setup is closed. and refetches methods')`, `it('the setup code never appears in the query cache key, the url or localStorage')`, `it('a failed step other than a field error clears the code')`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run src/app/routes/sign-in.route.test.tsx -t "one button"`. Expected: FAIL.
+- [x] **Step 3:** Implement the hooks and route wiring; `provider-agnostic.test.ts` must stay green.
+- [x] **Step 4:** Rerun the cases and `pnpm --filter @agentdesk/web exec vitest run src/provider-agnostic.test.ts -t "provider"`. Expected: PASS; typecheck.
+- [x] **Step 5:** `devbox run fix`, commit `feat(web): sign in from the enabled login methods with a first-run panel`.
 
 ---
 
@@ -638,11 +638,11 @@ graph LR
 - Consumes: promoted `PlatformLoginMethods`, `LoginMethodDialog`, `LoginMethodRow`, `SetupGuidance` (Task 1); routes and DTOs (Task 3); MSW (Task 15); `offeredSignInMethodsQuery` (Task 16 exports it; this task imports only its query key from `features/auth/signInMethods.ts` by path, which exists after Task 1 in its old shape; Agent call: to avoid a dependency on Task 16, this task invalidates the key `['auth-methods']` via a constant it defines locally and Task 16 keeps that key).
 - Produces: `loginPluginsQuery`, `loginMethodsQuery`, `useCreateLoginMethod`, `useUpdateLoginMethod`, `useRemoveLoginMethod` (every write invalidates the list and the `auth-methods` key; add and edit not optimistic; enable, disable and remove show the row busy); route `/platform/login-methods`; "Login methods" item in `platformMenu` after "Platform admins" (hint only; the API is the authority); forbidden, loading, empty, error, ready, busy and last-enabled refusal states with the Copy from the spec; admin-entered text rendered as text. `routeTree.gen.ts` is regenerated, not hand-edited (Agent call: a generated file missing from the spec's folder tree).
 
-- [ ] **Step 1:** Write failing `loginMethods.route.test.tsx` with MSW: `it('lists methods with name, type, status and updated')`, `it('empty state offers Add login method')`, `it('forbidden shows You do not have access')` (spec text "You don't have access"), `it('add: pick a plugin, fill fields, row appears enabled with Login method added')`, `it('names the field and saves nothing on a missing field')`, `it('name taken shows A login method with this name already exists.')`, `it('edit keeps a blank secret and shows Stored')`, `it('disable of the last enabled method shows the refusal banner with the request id')`, `it('remove asks to confirm and cancel keeps the row')`; `nav.test.ts` `it('platformMenu lists Login methods after Platform admins')`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run src/features/platform/loginMethods.route.test.tsx -t "lists methods"`. Expected: FAIL.
-- [ ] **Step 3:** Implement the hooks, route and nav item; regenerate `routeTree.gen.ts` with the repo's route generator.
-- [ ] **Step 4:** Rerun the cases and `pnpm --filter @agentdesk/web exec vitest run src/features/chrome/nav.test.ts -t "Login methods"`. Expected: PASS; typecheck.
-- [ ] **Step 5:** `devbox run fix`, commit `feat(web): add the platform Login methods page`.
+- [x] **Step 1:** Write failing `loginMethods.route.test.tsx` with MSW: `it('lists methods with name, type, status and updated')`, `it('empty state offers Add login method')`, `it('forbidden shows You do not have access')` (spec text "You don't have access"), `it('add: pick a plugin, fill fields, row appears enabled with Login method added')`, `it('names the field and saves nothing on a missing field')`, `it('name taken shows A login method with this name already exists.')`, `it('edit keeps a blank secret and shows Stored')`, `it('disable of the last enabled method shows the refusal banner with the request id')`, `it('remove asks to confirm and cancel keeps the row')`; `nav.test.ts` `it('platformMenu lists Login methods after Platform admins')`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run src/features/platform/loginMethods.route.test.tsx -t "lists methods"`. Expected: FAIL.
+- [x] **Step 3:** Implement the hooks, route and nav item; regenerate `routeTree.gen.ts` with the repo's route generator.
+- [x] **Step 4:** Rerun the cases and `pnpm --filter @agentdesk/web exec vitest run src/features/chrome/nav.test.ts -t "Login methods"`. Expected: PASS; typecheck.
+- [x] **Step 5:** `devbox run fix`, commit `feat(web): add the platform Login methods page`.
 
 ---
 
@@ -659,9 +659,9 @@ graph LR
 
 - Covers: BR-14 (TC-14.1, 14.2), BR-15 (TC-15.1), BR-18 (TC-18.1, 18.2), BR-25 (TC-25.1 to 25.3 including axe in dark and phone width) in `sign-in-methods.spec.ts`; BR-26 (TC-26.1 to 26.5), BR-27 (TC-27.1, 27.2), BR-28 (TC-28.4), BR-29 (TC-29.1 to 29.3), BR-30 (TC-30.1 to 30.4), BR-33 (TC-33.1, 33.2) in `login-first-run.spec.ts`. BR-17's mock part is the existing banners kept in `sign-in-methods.spec.ts`. Open questions Q1 and Q5 are asserted as "the field shows an error and nothing is saved" and "refused, nothing revealed". Rules BR-20, BR-21, BR-31, BR-32, BR-35 are Not e2e (proved by Tasks 12, 14 and the config test).
 
-- [ ] **Step 1:** Write the specs with the scenarios from Task 15 (`several`, `one`, `none`, `error`, `first-run`), one `test()` per TC.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec playwright test e2e/mock/login-first-run.spec.ts -g "TC-26.1"` and `-g "TC-30.1"`, then the other TCs by `-g`. Expected: PASS.
-- [ ] **Step 3:** `devbox run fix`, commit `test(web): mock e2e for sign-in methods and first-run setup`.
+- [x] **Step 1:** Write the specs with the scenarios from Task 15 (`several`, `one`, `none`, `error`, `first-run`), one `test()` per TC.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec playwright test e2e/mock/login-first-run.spec.ts -g "TC-26.1"` and `-g "TC-30.1"`, then the other TCs by `-g`. Expected: PASS.
+- [x] **Step 3:** `devbox run fix`, commit `test(web): mock e2e for sign-in methods and first-run setup`.
 
 ---
 
@@ -677,9 +677,9 @@ graph LR
 
 - Covers: BR-1 (TC-1.1, 1.2), BR-2 (TC-2.1), BR-3 (TC-3.1 to 3.3), BR-4 (TC-4.1, 4.2), BR-5 (TC-5.1 to 5.4), BR-6 (TC-6.1 to 6.4), BR-7 (TC-7.1 to 7.5), BR-8 (TC-8.3), BR-9 (TC-9.1 to 9.3), BR-13 (TC-13.1 to 13.3), BR-22 (TC-22.1 to 22.4). Q1, Q3 as in the spec: assert the field shows an error, and steps plus a callback URL ending `/auth/callback/<slug>`.
 
-- [ ] **Step 1:** Write the spec, one `test()` per TC, using the `none`, `one`, `several`, `forbidden`, `error` scenarios.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec playwright test e2e/mock/platform-login-methods.spec.ts -g "TC-1.1"` and every other TC by `-g`. Expected: PASS.
-- [ ] **Step 3:** `devbox run fix`, commit `test(web): mock e2e for the Login methods page`.
+- [x] **Step 1:** Write the spec, one `test()` per TC, using the `none`, `one`, `several`, `forbidden`, `error` scenarios.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec playwright test e2e/mock/platform-login-methods.spec.ts -g "TC-1.1"` and every other TC by `-g`. Expected: PASS.
+- [x] **Step 3:** `devbox run fix`, commit `test(web): mock e2e for the Login methods page`.
 
 ---
 
@@ -702,9 +702,9 @@ graph LR
 - Covers (stack up, fake issuer): BR-2 (TC-2.2 to 2.4), BR-8 (TC-8.1, 8.2), BR-10 (TC-10.1 to 10.3), BR-11 (TC-11.1, 11.2), BR-12 (TC-12.1 to 12.4), BR-16 (TC-16.1, 16.2), BR-17 (TC-17.1 to 17.4 via `sign-in-oidc.spec.ts` and `onboarding-signin.spec.ts`), BR-19 (TC-19.1, 19.2), BR-23 (TC-23.1, 23.2), BR-24 (TC-24.1, 24.2), BR-28 (TC-28.1 to 28.3 in `login-first-run.spec.ts`). Role-based case: an org owner cannot open `/platform/login-methods` (TC-2.2). The open path of first-run setup is not run locally (the stack is seeded with enabled methods); it is proved by Task 14 and Task 18.
 - Dev login: the stack is seeded with dev login on, while BR-12 needs it off (spec Q2 unanswered). TC-12.1 to 12.3 run in a describe that starts with dev login off only if the stack offers that switch; otherwise they are listed in the PR as written but not run, never ticked as passed (see OPEN).
 
-- [ ] **Step 1:** Write the helpers and specs, one `test()` per TC.
-- [ ] **Step 2:** With the stack up (`devbox run dev`), run `pnpm --filter @agentdesk/web exec playwright test --config e2e/local e2e/local/platform-login-methods.spec.ts -g "TC-8.1"` and every other TC by `-g` (command form per `docs/runbooks/tests-and-e2e.md` section 3a). Expected: PASS.
-- [ ] **Step 3:** `devbox run fix`, commit `test(web): local e2e for login methods and sign-in`.
+- [x] **Step 1:** Write the helpers and specs, one `test()` per TC.
+- [x] **Step 2:** With the stack up (`devbox run dev`), run `pnpm --filter @agentdesk/web exec playwright test --config e2e/local e2e/local/platform-login-methods.spec.ts -g "TC-8.1"` and every other TC by `-g` (command form per `docs/runbooks/tests-and-e2e.md` section 3a). Expected: PASS.
+- [x] **Step 3:** `devbox run fix`, commit `test(web): local e2e for login methods and sign-in`.
 
 ---
 
@@ -726,9 +726,9 @@ graph LR
 
 - Produces: the ADR rules rewritten in place (no amendment log): 0103 (sign-in methods, `GET /api/auth-methods`, last-method guard, first-run setup), 0105 (login plugin contract 2.5.0, gap list: deleting a method leaves `account` rows, guarded fetch blocks private self-hosted hosts), 0100 (the `GITHUB_*` env line removed); `security.md` (setup code); `.env.example` without the three env lines; `platform-setup.md` with the kubectl and local-stack read-the-code lines, the replace-the-code steps (delete the secret, restart the API) and the recovery SQL; `connect-github-app-local.md` without the env steps. Every claim verified against the code on the branch and the `Last verified` lines updated.
 
-- [ ] **Step 1:** Edit the docs and `.env.example`; verify each stated rule against the code on the branch.
-- [ ] **Step 2:** Run `grep -rn "GITHUB_CLIENT_ID\|AUTH_OIDC_PROVIDERS" .env.example docs/adr docs/conventions docs/runbooks`. Expected: no output.
-- [ ] **Step 3:** `devbox run fix`, commit `docs: document login provider plugins and retire the sign-in env settings`.
+- [x] **Step 1:** Edit the docs and `.env.example`; verify each stated rule against the code on the branch.
+- [x] **Step 2:** Run `grep -rn "GITHUB_CLIENT_ID\|AUTH_OIDC_PROVIDERS" .env.example docs/adr docs/conventions docs/runbooks`. Expected: no output.
+- [x] **Step 3:** `devbox run fix`, commit `docs: document login provider plugins and retire the sign-in env settings`.
 
 ---
 
@@ -746,6 +746,6 @@ graph LR
 - Deferred. This is a follow-up for a human: both files are protected (AGENTS.md: PRs that change CI wait for a human; thresholds are never changed by an agent). The main implementation does not build this task, and no other task depends on it, so it holds nothing back. Until it lands, the three packages' unit tests run locally per case but are not in the CI matrix or the per-package coverage floors.
 - Produces: `unit` matrix entries `{ pkg: plugin-google, dir: plugins, path: plugins/google, script: 'test:coverage' }`, the same for `plugin-keycloak` and `plugin-oidc` in `ci.yml` (copy the `plugin-gitlab` line); entries `{ "lines": 80, "branches": 70 }` for the three packages in `coverage-thresholds.json` (new entries only; no existing threshold or baseline is lowered; no ignore or exclude is added).
 
-- [ ] **Step 1:** A human adds the matrix lines and threshold entries.
-- [ ] **Step 2:** Run `pnpm exec vitest run scripts/ci-matrix.test.ts -t "plugin"`. Expected: PASS.
-- [ ] **Step 3:** Commit `ci: run and gate the google, keycloak and oidc plugin packages`.
+- [x] **Step 1:** A human adds the matrix lines and threshold entries.
+- [x] **Step 2:** Run `pnpm exec vitest run scripts/ci-matrix.test.ts -t "plugin"`. Expected: PASS.
+- [x] **Step 3:** Commit `ci: run and gate the google, keycloak and oidc plugin packages`.

@@ -2,7 +2,8 @@ import { All, Controller, Inject, NotFoundException, Req, Res } from '@nestjs/co
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { CONFIG, type Config } from '../config/config.module';
 import { isBlockedAuthPath } from './allowed-paths';
-import { AUTH, type Auth } from './auth';
+import { AUTH } from './auth';
+import type { AuthFacade } from './auth-facade';
 
 const SKIPPED_RESPONSE_HEADERS = new Set(['set-cookie', 'content-length', 'content-encoding', 'transfer-encoding']);
 
@@ -10,7 +11,7 @@ const SKIPPED_RESPONSE_HEADERS = new Set(['set-cookie', 'content-length', 'conte
 @Controller('auth')
 export class AuthController {
   constructor(
-    @Inject(AUTH) private readonly auth: Auth,
+    @Inject(AUTH) private readonly auth: AuthFacade,
     @Inject(CONFIG) private readonly config: Config,
   ) {}
 
@@ -36,6 +37,8 @@ export class AuthController {
       headers,
       body: hasBody ? JSON.stringify(req.body) : undefined,
     });
+    // Picks up a login method another replica changed before the request is served.
+    await this.auth.refreshIfChanged();
     const response = await this.auth.handler(request);
 
     for (const [k, v] of response.headers) {

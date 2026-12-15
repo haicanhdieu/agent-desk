@@ -1,14 +1,24 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { BUILTIN_LOGIN_PACKAGES, LoginRegistry } from '@agentdesk/core';
 import { createTestApp, type TestApp } from '../../test/helpers/app';
 import { createOrg, invite } from '../../test/helpers/auth';
 import { freshStateDir } from '../../test/helpers/fixtures';
-import { createAuth } from './auth';
+import { seedLoginMethod } from '../../test/helpers/oidc-stub';
+import { AuthFacade } from './auth-facade';
 
 let t: TestApp;
 beforeAll(async () => {
   t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() } });
+  await seedLoginMethod(t.db, t.secrets, {
+    pluginId: 'github',
+    slug: 'github',
+    name: 'GitHub',
+    config: { clientId: 'cid' },
+    clientSecret: 'csecret',
+  });
 });
 afterAll(async () => {
+  await t.db.pool.query('delete from platform_login_methods');
   await t.close();
 });
 
@@ -43,7 +53,14 @@ function stubGithub(profile: { id: number; login: string; email: string }) {
 
 /** One GitHub sign-in through the real auth handler, against the stubbed provider. */
 async function signInWithGithub(profile: { id: number; login: string; email: string }): Promise<void> {
-  const social = createAuth({ ...t.config, GITHUB_CLIENT_ID: 'cid', GITHUB_CLIENT_SECRET: 'csecret' }, t.db);
+  const social = await AuthFacade.create({
+    config: t.config,
+    db: t.db,
+    secrets: t.secrets,
+    registry: new LoginRegistry(BUILTIN_LOGIN_PACKAGES),
+    fetch: (input, init) => globalThis.fetch(input, init),
+    clock: () => Date.now(),
+  });
   stubGithub(profile);
   try {
     const start = await social.handler(

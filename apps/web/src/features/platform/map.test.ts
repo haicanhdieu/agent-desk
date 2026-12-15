@@ -218,6 +218,11 @@ describe('PLATFORM_AUDIT_ACTION_LABELS', () => {
       'Invitation revoked',
       'System prompt updated',
       'System prompt restored',
+      'Login method added',
+      'Login method updated',
+      'Login method enabled',
+      'Login method disabled',
+      'Login method removed',
     ]);
   });
 });
@@ -254,6 +259,16 @@ describe('toPlatformAuditRow', () => {
     expect(t('system_prompt.restored', { org: null, target: promptTarget })).toBe(
       'Dev Admin restored the default system prompt',
     );
+  });
+
+  it('BR-24: names the login method in the sentence for each login_method action', () => {
+    const methodTarget = { type: 'login_method', id: 'm1', label: 'e2e-audit' };
+    const t = (action: PlatformAuditEntryDto['action']) => text(audit({ action, org: null, target: methodTarget }));
+    expect(t('login_method.created')).toBe('Dev Admin added the login method e2e-audit');
+    expect(t('login_method.updated')).toBe('Dev Admin updated the login method e2e-audit');
+    expect(t('login_method.enabled')).toBe('Dev Admin enabled the login method e2e-audit');
+    expect(t('login_method.disabled')).toBe('Dev Admin disabled the login method e2e-audit');
+    expect(t('login_method.deleted')).toBe('Dev Admin removed the login method e2e-audit');
   });
 
   it('BR-45: an edit of both fields reads from the changes, with the URLs in mono', () => {

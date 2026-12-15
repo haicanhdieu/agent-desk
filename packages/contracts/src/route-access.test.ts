@@ -155,13 +155,20 @@ const expected: Record<RouteKey, RouteAccess> = {
   'projectConnections.userMappingsList': project('connection-user-mapping:read'),
   'projectConnections.userMappingsCreate': project('connection-user-mapping:create'),
   'projectConnections.userMappingsRemove': project('connection-user-mapping:delete'),
+  'platformLoginPlugins.list': platform('platform-setting:read'),
+  'platformLoginMethods.list': platform('platform-setting:read'),
+  'platformLoginMethods.create': platform('platform-setting:update'),
+  'platformLoginMethods.update': platform('platform-setting:update'),
+  'platformLoginMethods.remove': platform('platform-setting:update'),
+  'loginSetup.plugins': { scope: 'public' },
+  'loginSetup.create': { scope: 'public' },
 };
 
 const flat = flattenRoutes(routes);
 
 describe('routeAccess', () => {
-  it('matches the approved permission map for all 135 keys', () => {
-    expect(Object.keys(expected)).toHaveLength(135);
+  it('matches the approved permission map for all 142 keys', () => {
+    expect(Object.keys(expected)).toHaveLength(142);
     expect(routeAccess).toEqual(expected);
   });
 
@@ -185,6 +192,26 @@ describe('routeAccess', () => {
         (key.startsWith('me.') && key !== 'me.access') || key === 'providers.list',
       );
     }
+  });
+
+  it('every login route has a routeAccess entry', () => {
+    const loginKeys = Object.keys(flat).filter((k) => /^(platformLogin|loginSetup)/.test(k));
+    expect(loginKeys.sort()).toEqual([
+      'loginSetup.create',
+      'loginSetup.plugins',
+      'platformLoginMethods.create',
+      'platformLoginMethods.list',
+      'platformLoginMethods.remove',
+      'platformLoginMethods.update',
+      'platformLoginPlugins.list',
+    ]);
+    for (const key of loginKeys) expect(routeAccess, key).toHaveProperty([key]);
+  });
+
+  it('loginSetup routes are public', () => {
+    expect(routeAccess['loginSetup.plugins']).toEqual({ scope: 'public' });
+    expect(routeAccess['loginSetup.create']).toEqual({ scope: 'public' });
+    expect(routeAccess['auth.methods']).toEqual({ scope: 'public' });
   });
 
   it('providers.list is user scope and projectConnections.connect is project connection:create', () => {

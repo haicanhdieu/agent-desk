@@ -15,6 +15,7 @@ import { CLOCK } from './common/clock';
 import { DbModule } from './db/db.module';
 import { IntakeModule } from './intake/intake.module';
 import { InvitationsModule } from './invitations/invitations.module';
+import { LoginMethodsModule } from './login-methods/login-methods.module';
 import { MembersModule } from './members/members.module';
 import { UserMappingsModule } from './user-mappings/user-mappings.module';
 import { KubeGatewayModule } from './kube/kube-gateway.module';
@@ -62,6 +63,7 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
     MembersModule,
     UserMappingsModule,
     PlatformAdminsModule,
+    LoginMethodsModule,
     ResourcesModule,
     PromptTemplatesModule,
     AuditModule,

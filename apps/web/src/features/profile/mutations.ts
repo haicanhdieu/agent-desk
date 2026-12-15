@@ -16,9 +16,8 @@ const PROFILE_PATH = '/profile';
 const AuthAccountIds = z.array(z.object({ id: z.string(), providerId: z.string() }));
 
 export interface SignInMethodTarget {
+  /** The login method's slug. */
   id: string;
-  /** `github` is better-auth's social provider; every other id is a configured OIDC provider. */
-  kind: 'github' | 'oidc';
 }
 
 /** Adds a sign-in method: better-auth sends the page to the provider and brings it back to Profile. */
@@ -26,17 +25,13 @@ export function useAddSignInMethod(): UseMutationResult<unknown, ApiError, SignI
   const queryClient = useQueryClient();
   return useMutation<unknown, ApiError, SignInMethodTarget>({
     mutationFn: (method) =>
-      method.kind === 'github'
-        ? authCall(() =>
-            authClient.linkSocial({ provider: 'github', callbackURL: PROFILE_PATH, errorCallbackURL: PROFILE_PATH }),
-          )
-        : authCall(() =>
-            // better-auth 1.7 links a generic OAuth provider through `link-social`, by its provider id.
-            authClient.$fetch('/link-social', {
-              method: 'POST',
-              body: { provider: method.id, callbackURL: PROFILE_PATH, errorCallbackURL: PROFILE_PATH },
-            }),
-          ),
+      authCall(() =>
+        // better-auth links every login method through `link-social`, by its slug.
+        authClient.$fetch('/link-social', {
+          method: 'POST',
+          body: { provider: method.id, callbackURL: PROFILE_PATH, errorCallbackURL: PROFILE_PATH },
+        }),
+      ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: authAccountsKey }),
   });
 }

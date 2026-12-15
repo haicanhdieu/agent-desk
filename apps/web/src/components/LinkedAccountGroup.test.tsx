@@ -13,7 +13,8 @@ import {
   signInMethods,
 } from '@/mocks/msw/profile';
 import { Profile } from '@/screens/Profile';
-import { SignIn, SignInEmailUsedError, SignInFailedError } from '@/screens/SignIn';
+import type { SignInMethodsDto } from '@agentdesk/contracts';
+import { SignIn, SignInEmailUsedError, SignInFailedError, type SignInMethodsView } from '@/screens/SignIn';
 import { AccountInfoProvider, AccountMenu, SignOutProvider } from './AccountMenu';
 import { SignInMethodRow } from './SignInMethodRow';
 
@@ -144,16 +145,18 @@ describe('AccountMenu', () => {
 });
 
 describe('SignIn methods', () => {
+  const ready = (offers: SignInMethodsDto): SignInMethodsView => ({ kind: 'ready', offers });
+
   it('offers GitHub alone by default', () => {
-    render(<SignIn signInHref="#" />);
-    expect(screen.getByRole('link', { name: 'Sign in with GitHub' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Sign in with/ })).toBeNull();
+    render(<SignIn methods={ready(signInMethodsGithubOnly)} />);
+    expect(screen.getAllByRole('button', { name: /Sign in with/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /Sign in with GitHub/ })).toBeInTheDocument();
   });
 
-  it('offers GitHub plus one button per OIDC method and starts the chosen one', async () => {
+  it('offers one button per method and starts the chosen one', async () => {
     const onSignInWith = vi.fn();
-    render(<SignIn signInHref="#" methods={signInMethodsSeveral} onSignInWith={onSignInWith} />);
-    expect(screen.getByRole('link', { name: 'Sign in with GitHub' })).toBeInTheDocument();
+    render(<SignIn methods={ready(signInMethodsSeveral)} onSignInWith={onSignInWith} />);
+    expect(screen.getByRole('button', { name: 'Sign in with GitHub' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Sign in with Acme SSO' }));
     expect(onSignInWith).toHaveBeenCalledWith('acme-sso');
     expect(
@@ -161,30 +164,28 @@ describe('SignIn methods', () => {
     ).toBeInTheDocument();
   });
 
-  it('keeps the GitHub-only copy when no OIDC provider is configured', () => {
-    render(<SignIn signInHref="#" methods={signInMethodsGithubOnly} />);
-    expect(screen.getByText(/We read your GitHub login/)).toBeInTheDocument();
+  it('shows the same privacy line when only one method is offered', () => {
+    render(<SignIn methods={ready(signInMethodsGithubOnly)} />);
+    expect(
+      screen.getByText('We read your name and email from the account you choose. Nothing else.'),
+    ).toBeInTheDocument();
   });
 
   it('the pending button reads "Signing in…" and is disabled', () => {
-    render(<SignIn signInHref="#" methods={signInMethodsSeveral} pending="acme-sso" />);
+    render(<SignIn methods={ready(signInMethodsSeveral)} pending="acme-sso" />);
     const busy = screen.getByRole('button', { name: 'Signing in…' });
     expect(busy).toBeDisabled();
     expect(busy).toHaveAttribute('aria-busy', 'true');
-    expect(screen.getByRole('link', { name: 'Sign in with GitHub' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in with GitHub' })).toBeInTheDocument();
   });
 
   it('says "Sign-in failed" with the request id, or that the email is already used', () => {
     const { rerender } = render(
-      <SignIn
-        signInHref="#"
-        methods={signInMethodsSeveral}
-        error={<SignInFailedError requestId="req_01JD7Q3M8V2K" />}
-      />,
+      <SignIn methods={ready(signInMethodsSeveral)} error={<SignInFailedError requestId="req_01JD7Q3M8V2K" />} />,
     );
     expect(screen.getByRole('alert')).toHaveTextContent('Sign-in failed');
     expect(screen.getByRole('alert')).toHaveTextContent('req_01JD7Q3M8V2K');
-    rerender(<SignIn signInHref="#" methods={signInMethodsSeveral} error={<SignInEmailUsedError />} />);
+    rerender(<SignIn methods={ready(signInMethodsSeveral)} error={<SignInEmailUsedError />} />);
     expect(screen.getByRole('alert')).toHaveTextContent('This email already has an Agent Desk account.');
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Sign in the way you did before, then add this method from your profile.',

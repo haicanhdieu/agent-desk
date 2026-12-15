@@ -25,3 +25,5 @@ export const gitlabProvider: ProviderPackage = {
     };
   },
 };
+
+export { gitlabLogin } from './login';

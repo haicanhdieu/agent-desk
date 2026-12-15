@@ -12,6 +12,7 @@ import { applyMockLists, MOCK_LISTS_KEY, mockListHandlers, parseMockLists } from
 import { handlers, PROJECT_CONNECTION_MISSING_SCENARIO_KEY, type ProjectConnectionMissing } from './handlers';
 import { HOLD_KEY, holdHandlers, parseHoldConfig, type HeldRead, type ReadMode } from './holdScenarios';
 import { PR_STATES_SCENARIO_KEY } from './prStates';
+import { LOGIN_SCENARIO_KEY, parseLoginScenario } from './loginMethods';
 import { PROFILE_SCENARIO_KEY, parseProfileScenario } from './profile';
 import {
   BOARD_SETUP_SCENARIO_KEY,
@@ -198,6 +199,17 @@ function loadProfile(): void {
   }
 }
 
+// The mocked e2e specs pick the login methods scenario here before the first load (e2e/mock/mock.ts `seedLoginMethods`).
+// After the profile, so a scenario picked for both leaves the login methods answering the sign-in page.
+function loadLoginMethods(): void {
+  try {
+    const name = parseLoginScenario(sessionStorage.getItem(LOGIN_SCENARIO_KEY));
+    if (name !== undefined) scenarios.loginMethods(name);
+  } catch {
+    // Storage blocked: the default sign-in methods apply.
+  }
+}
+
 function loadPrStates(): void {
   try {
     const raw = sessionStorage.getItem(PR_STATES_SCENARIO_KEY);
@@ -344,6 +356,7 @@ export function startMockWorker(opts: { quiet?: boolean } = {}): Promise<unknown
     loadAgents();
     loadPrStates();
     loadProfile();
+    loadLoginMethods();
     loadSkillReview();
     loadSkillLinkGaps();
     // Runs in the terminal lifecycle states (pausing, crashed, resume failed, resumed), for the mocked e2e specs.

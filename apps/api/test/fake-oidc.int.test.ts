@@ -22,11 +22,11 @@ function b64urlJson(part: string): Record<string, unknown> {
 }
 
 /** Walks authorize (form, then submit) and the token exchange as better-auth would, with PKCE. */
-async function signInAs(
+async function exchangeFor(
   app: TestApp,
   email: string,
-  opts: { unverified?: boolean; nonce?: string } = {},
-): Promise<string> {
+  opts: { unverified?: boolean; noEmail?: boolean; nonce?: string } = {},
+): Promise<{ id_token: string; access_token: string }> {
   const verifier = 'v'.repeat(64);
   const params = new URLSearchParams({
     response_type: 'code',
@@ -41,11 +41,13 @@ async function signInAs(
   expect(form.statusCode).toBe(200);
   expect(form.body).toContain('name="email"');
   expect(form.body).toContain('name="unverified"');
+  expect(form.body).toContain('name="no_email"');
 
   const submit = new URLSearchParams(params);
   submit.set('email', email);
   submit.set('continue', '1');
   if (opts.unverified) submit.set('unverified', 'on');
+  if (opts.noEmail) submit.set('no_email', 'on');
   const redirected = await app.app.inject({ method: 'GET', url: `/dev/oidc/authorize?${submit.toString()}` });
   expect(redirected.statusCode).toBe(302);
   const to = new URL(String(redirected.headers.location));
@@ -67,9 +69,17 @@ async function signInAs(
     }).toString(),
   });
   expect(token.statusCode).toBe(200);
-  const body = token.json<{ id_token: string; token_type: string }>();
+  const body = token.json<{ id_token: string; access_token: string; token_type: string }>();
   expect(body.token_type).toBe('Bearer');
-  return body.id_token;
+  return body;
+}
+
+async function signInAs(
+  app: TestApp,
+  email: string,
+  opts: { unverified?: boolean; nonce?: string } = {},
+): Promise<string> {
+  return (await exchangeFor(app, email, opts)).id_token;
 }
 
 describe('dev fake OIDC issuer', () => {
@@ -83,6 +93,32 @@ describe('dev fake OIDC issuer', () => {
       jwks_uri: `${ISSUER}/jwks`,
       id_token_signing_alg_values_supported: ['RS256'],
     });
+  });
+
+  it('userinfo answers the bearer token with the same person as the id_token', async () => {
+    const doc = (await t.app.inject({ method: 'GET', url: '/dev/oidc/.well-known/openid-configuration' })).json<{
+      userinfo_endpoint: string;
+    }>();
+    expect(doc.userinfo_endpoint).toBe(`${ISSUER}/userinfo`);
+    const { id_token, access_token } = await exchangeFor(t, 'Jo@Example.com', { unverified: true });
+    const claims = b64urlJson(id_token.split('.')[1] ?? '');
+    const res = await t.app.inject({
+      method: 'GET',
+      url: '/dev/oidc/userinfo',
+      headers: { authorization: `Bearer ${access_token}` },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ sub: claims.sub, email: 'jo@example.com', email_verified: false, name: 'jo' });
+  });
+
+  it('userinfo refuses a missing or unknown bearer token', async () => {
+    expect((await t.app.inject({ method: 'GET', url: '/dev/oidc/userinfo' })).statusCode).toBe(401);
+    const bad = await t.app.inject({
+      method: 'GET',
+      url: '/dev/oidc/userinfo',
+      headers: { authorization: 'Bearer nope' },
+    });
+    expect(bad.statusCode).toBe(401);
   });
 
   it('id_token verifies against JWKS', async () => {
@@ -116,6 +152,21 @@ describe('dev fake OIDC issuer', () => {
   it('unverified flag sets email_verified false', async () => {
     const claims = b64urlJson((await signInAs(t, 'eli@example.com', { unverified: true })).split('.')[1] ?? '');
     expect(claims.email_verified).toBe(false);
+  });
+
+  it('no-email flag leaves the email out of the id_token and of userinfo', async () => {
+    const { id_token, access_token } = await exchangeFor(t, 'ivy@example.com', { noEmail: true });
+    const claims = b64urlJson(id_token.split('.')[1] ?? '');
+    expect(claims).not.toHaveProperty('email');
+    expect(claims).not.toHaveProperty('email_verified');
+    expect(claims.sub).toBeTruthy();
+    const res = await t.app.inject({
+      method: 'GET',
+      url: '/dev/oidc/userinfo',
+      headers: { authorization: `Bearer ${access_token}` },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ sub: claims.sub, name: 'ivy' });
   });
 
   it('gives one person one stable subject', async () => {
@@ -188,6 +239,7 @@ describe('dev fake OIDC issuer is never reachable in production', () => {
       url: '/dev/oidc/authorize?client_id=x&redirect_uri=http://localhost:5173/cb&state=s&email=a@b.co&continue=1',
     },
     { method: 'POST', url: '/dev/oidc/token' },
+    { method: 'GET', url: '/dev/oidc/userinfo' },
   ] as const;
 
   it('routes answer 404 when the dev login is off', async () => {
@@ -206,7 +258,6 @@ describe('dev fake OIDC issuer is never reachable in production', () => {
       AUTH_DEV_LOGIN: true,
       NODE_ENV: 'production',
       PUBLIC_ORIGIN: 'https://desk.example.com',
-      AUTH_OIDC_PROVIDERS: [],
     };
     const controller = new FakeOidcController(config as unknown as Config);
     const reply = { status: () => reply, header: () => reply, send: () => reply, type: () => reply };
@@ -214,17 +265,17 @@ describe('dev fake OIDC issuer is never reachable in production', () => {
     expect(() => controller.jwks()).toThrow(NotFoundException);
     expect(() => controller.authorize({}, reply as never)).toThrow(NotFoundException);
     expect(() => controller.token({})).toThrow(NotFoundException);
+    expect(() => controller.userinfo(undefined)).toThrow(NotFoundException);
   });
 
-  it('takes the issuer from the configured dev-oidc provider when there is one', () => {
+  it('takes the issuer from the public origin', () => {
     const config = {
       AUTH_DEV_LOGIN: true,
       NODE_ENV: 'development',
-      PUBLIC_ORIGIN: 'http://localhost:5173',
-      AUTH_OIDC_PROVIDERS: [{ id: 'dev-oidc', issuer: 'http://localhost:3000/dev/oidc/' }],
+      PUBLIC_ORIGIN: 'http://localhost:5173/',
     };
     const doc = new FakeOidcController(config as unknown as Config).discovery();
-    expect(doc.issuer).toBe('http://localhost:3000/dev/oidc');
-    expect(doc.token_endpoint).toBe('http://localhost:3000/dev/oidc/token');
+    expect(doc.issuer).toBe('http://localhost:5173/dev/oidc');
+    expect(doc.token_endpoint).toBe('http://localhost:5173/dev/oidc/token');
   });
 });

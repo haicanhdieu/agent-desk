@@ -47,3 +47,24 @@ export function foreignKeyViolationConstraint(err: unknown): string | null {
   }
   return null;
 }
+
+const UNREACHABLE_CODES = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ECONNRESET',
+  // Postgres "the database system is starting up".
+  '57P03',
+]);
+
+/** True when the error says the database could not be reached at all (also inside an AggregateError). */
+export function isUnreachable(err: unknown, depth = 0): boolean {
+  if (typeof err !== 'object' || err === null || depth > 5) return false;
+  const { code, errors, cause } = err as { code?: unknown; errors?: unknown; cause?: unknown };
+  if (typeof code === 'string' && UNREACHABLE_CODES.has(code)) return true;
+  if (Array.isArray(errors) && errors.length > 0 && errors.every((e) => isUnreachable(e, depth + 1))) return true;
+  // drizzle wraps the driver error: the code is on `.cause`.
+  return cause !== undefined && isUnreachable(cause, depth + 1);
+}

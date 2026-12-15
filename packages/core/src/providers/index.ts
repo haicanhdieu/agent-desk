@@ -1,4 +1,4 @@
-export { BUILTIN_PROVIDER_PACKAGES } from './builtin';
+export { BUILTIN_LOGIN_PACKAGES, BUILTIN_PROVIDER_PACKAGES, builtinLoginPackages } from './builtin';
 export { connectionSecretName, connectionWebhookSecretName } from './credential';
 export { ConnectionUnavailableError, translatePluginError } from './errors';
 export {
@@ -11,6 +11,7 @@ export {
 } from './host';
 export {
   createConfiguredProviderRegistry,
+  createGuardedPluginFetch,
   createProviderRegistry,
   type InstalledProvider,
   type ProviderRegistry,

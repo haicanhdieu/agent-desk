@@ -12,6 +12,7 @@ export * from './schemas/platform';
 export * from './schemas/prompt-templates';
 export * from './schemas/user-mappings';
 export * from './schemas/auth-methods';
+export * from './schemas/login-methods';
 export * from './schemas/audit';
 export * from './schemas/page';
 export * from './schemas/providers';

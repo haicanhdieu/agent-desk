@@ -110,6 +110,16 @@ import {
   saveProjectAllocations,
   savePlatformAllocations,
 } from './resourcesScenarios';
+import {
+  createLoginMethod,
+  listLoginMethods,
+  listLoginPlugins,
+  loginSignInMethods,
+  removeLoginMethod,
+  setupCreateLoginMethod,
+  setupLoginPlugins,
+  updateLoginMethod,
+} from './loginMethods';
 import { grantPlatformAdmin, listPlatformAdmins, revokePlatformAdmin } from './platformAdmins';
 import { listPlatformAudit } from './platformAudit';
 import {
@@ -1604,7 +1614,14 @@ const impl: Impl = {
     return null;
   },
 
-  'auth.methods': () => signInMethods(),
+  'auth.methods': () => loginSignInMethods() ?? signInMethods(),
+  'platformLoginPlugins.list': () => listLoginPlugins(),
+  'platformLoginMethods.list': ({ query }) => listLoginMethods(query),
+  'platformLoginMethods.create': ({ body }) => createLoginMethod(body),
+  'platformLoginMethods.update': ({ params, body }) => updateLoginMethod(params.loginMethodId, body),
+  'platformLoginMethods.remove': ({ params }) => removeLoginMethod(params.loginMethodId),
+  'loginSetup.plugins': ({ request }) => setupLoginPlugins(request),
+  'loginSetup.create': ({ request, body }) => setupCreateLoginMethod(request, body),
   'me.access': () => accessOf(sessionUser()),
   'me.platform': () => ({ platformAdmin: sessionUser().platformAdmin }),
   'roles.list': () => roleFixtures.filter((r) => r.builtIn),
@@ -1795,6 +1812,9 @@ const STATUS: Partial<Record<RouteKey, number>> = {
   'platform.removeAssignment': 204,
   'platform.removeInvitation': 204,
   'platform.revokeAdmin': 204,
+  'platformLoginMethods.create': 201,
+  'platformLoginMethods.remove': 204,
+  'loginSetup.create': 201,
 };
 
 async function readBody(request: Request): Promise<unknown> {

@@ -31,17 +31,20 @@ Rules the config enforces when `NODE_ENV=production`:
 
 - `AUTH_DEV_LOGIN` must not be `true`, `PROVIDER_PLUGINS` must not name a fake plugin, and `KUBE_MODE` must not be `fake`.
 - `RUN_VOLUME_STORAGE_CLASS` must name a storage class with `reclaimPolicy: Delete`.
-- GitHub App credentials are no longer deployment config: `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY` and `GITHUB_WEBHOOK_SECRET` are removed, and each project connects its own GitHub App on its Connections page (App ID, slug, `.pem` key, and optionally client id, client secret and webhook secret; [ADR-0105](../adr/0105-provider-plugins-and-connections.md)). Delete the four keys from your environment. `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` stay, for "Sign in with GitHub" only, and are all set or both empty.
+- GitHub App credentials are no longer deployment config: `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY` and `GITHUB_WEBHOOK_SECRET` are removed, and each project connects its own GitHub App on its Connections page (App ID, slug, `.pem` key, and optionally client id, client secret and webhook secret; [ADR-0105](../adr/0105-provider-plugins-and-connections.md)). Delete the four keys from your environment.
+- Sign-in is not deployment config either: the environment settings that used to name the GitHub sign-in credentials and the OIDC providers are no longer read, and a leftover value is ignored. Add the sign-in methods in the app (step 6, [ADR-0103](../adr/0103-identity-sign-in-and-orgs.md)).
 - Upgrading: old provider webhooks registered by the shared App must be deleted by hand at GitHub. Comments on a webhook side between the upgrade and re-registration are missed. Connections that used the shared App need Reconnect with the project's own App. Rollback is forward-only: restore from backup.
 
-### OIDC sign-in (optional)
+### Login methods
 
-To let people sign in with your identity provider (Okta, Keycloak, Entra), set `AUTH_OIDC_PROVIDERS` to a JSON array of `{ id, name, issuer, clientId, clientSecretName }` ([ADR-0103](../adr/0103-identity-sign-in-and-orgs.md)):
+People sign in through login methods that a platform admin adds in the app (platform area, **Login methods**): GitHub, GitLab, Google, Keycloak or any OIDC provider ([ADR-0103](../adr/0103-identity-sign-in-and-orgs.md)). Nothing is set in the environment. For each method:
 
-1. At the identity provider, create an OIDC client and register the redirect URI `<PUBLIC_ORIGIN>/auth/callback/<id>` (`<id>` is the `id` you chose; it cannot be `github`). The issuer must be `https`.
-2. Create the client secret in the secret store under the name you put in `clientSecretName`, with the secret text in the key `value`. A provider whose secret is missing is not offered on the sign-in page. Never put the secret in `AUTH_OIDC_PROVIDERS`.
-3. Restart the api: the list is read at boot, so adding, changing or removing a provider needs a restart.
-4. A person needs a verified email at the provider, and an invitation (or a platform-admin entry) as for any new user. An email that already belongs to an Agent Desk user is refused until that person adds the method from their Profile.
+1. At the identity provider, create an OAuth or OIDC client and register the redirect URI `<PUBLIC_ORIGIN>/auth/callback/<slug>` (`<slug>` is the slug you give the method; it is the plugin id, or the plugin id plus `-suffix`). The form shows the plugin's own setup steps. An OIDC or Keycloak issuer must be `https`.
+2. In **Login methods**, add the method with the client id, the client secret and the plugin's other fields. The client secret is stored in the secret store as `platform-login-<id>`, never in Postgres, and is write-only: the page shows only that it is set. A change applies at once on the replica that took it and within about 5 seconds on the others. No restart is needed.
+3. A person needs a verified email at the provider, and an invitation (or a platform-admin entry) as for any new user. An email that already belongs to an Agent Desk user is refused until that person adds the method from their Profile.
+4. The last enabled method cannot be disabled or deleted (409). Deleting a method leaves the accounts people signed in with.
+
+On a new platform the first method is added in step 6.
 
 ### Jira and Trello (optional)
 
@@ -95,11 +98,32 @@ INSERT INTO platform_admins (email) VALUES ('ops@example.com') ON CONFLICT (emai
 
 Check with `SELECT email, granted_at FROM platform_admins;`.
 
-## 6. Sign in and create the first org
+## 6. Add the first login method
 
-1. The seeded person signs in with their GitHub account (the verified email must match step 5). No invitation is needed for a seeded email.
-2. They create the organization in the web app (Create organization, at `/orgs/new`) or with `POST /api/platform/orgs`.
-3. They invite the organization's owner with the platform invitation routes (`POST /api/platform/orgs/:orgId/invitations`). From then on, platform admins list, grant and revoke the role with `GET`, `POST` and `DELETE /api/platform/admins`.
+A new database has no login method, so the sign-in page shows the first-run setup. It asks for a **setup code** that the api made at boot and keeps in the secret store as `platform-login-setup-code` (key `value`). The code is never logged. Read it where the api's secret store is:
+
+```sh
+# Kubernetes (KUBE_MODE=kubeconfig or incluster); the namespace is APP_NAMESPACE, default agentdesk
+kubectl -n agentdesk get secret platform-login-setup-code -o jsonpath='{.data.value}' | base64 -d; echo
+```
+
+```sh
+# Local stack (KUBE_MODE=fake): a file under FAKE_STATE_DIR (default .agentdesk/fake at the repo root)
+cat .agentdesk/fake/secrets/platform-login-setup-code.json   # {"value":"<the code>"}
+```
+
+1. Open the web app, enter the code, then fill in the first method as described under [Login methods](#login-methods) (the redirect URI included). The code works once: creating the method deletes it, and from then on the setup routes answer 404.
+2. Sign in with that method as the person seeded in step 5 (the verified email must match). No invitation is needed for a seeded email.
+3. They create the organization in the web app (Create organization, at `/orgs/new`) or with `POST /api/platform/orgs`.
+4. They invite the organization's owner with the platform invitation routes (`POST /api/platform/orgs/:orgId/invitations`). From then on, platform admins list, grant and revoke the role with `GET`, `POST` and `DELETE /api/platform/admins`.
+
+**Replace the code** (lost, or you think someone saw it) while no method exists: delete the secret, then restart the api. The boot makes a new code only when no method row exists and no code is stored.
+
+```sh
+kubectl -n agentdesk delete secret platform-login-setup-code   # local stack: rm .agentdesk/fake/secrets/platform-login-setup-code.json
+```
+
+On a local stack with dev login on, the dev seed adds two methods that use the built-in fake issuer, so first-run setup does not appear there.
 
 ## Suspend and reactivate an organization
 
@@ -119,6 +143,18 @@ Deploys from before platform admins moved to the database ([ADR-0103](../adr/010
 
 If the platform has no working admin left (no entry matches a verified account, for example after the only admin's account was removed), run step 5 again with an email that can sign in.
 
+If nobody can sign in because no login method works (every method is disabled, or a client secret was lost), use the database. Connect as `agentdesk_app` or `agentdesk_owner`, then either turn a method back on, or remove them all and run step 6 again:
+
+```sql
+SELECT id, slug, enabled FROM platform_login_methods;
+UPDATE platform_login_methods SET enabled = true, updated_at = now() WHERE slug = 'github';
+-- (set updated_at too: other replicas notice a change by it)
+-- or start over (then restart the api so it makes a setup code, and delete each leftover secret platform-login-<id>):
+DELETE FROM platform_login_methods;
+```
+
+A method that is enabled but has no client secret or an invalid config is left out of sign-in and logged by slug and reason, so fix or replace it in **Login methods** once you can sign in. Other replicas notice the change within about 5 seconds.
+
 ## Local stack
 
 `devbox run dev` does steps 3 to 5 for you. `migrate` runs the migrations, then `seed-dev-admin` seeds `admin@dev.local` into `platform_admins`, and the api starts only after that. The seed runs only when `AUTH_DEV_LOGIN` is `true` (the `.env.example` default); otherwise it prints that it was skipped. It also runs only against a local database (host `localhost`, `127.0.0.1` or `::1`) and skips any other host. `devbox run db-reset` wipes the database, and the next `devbox run dev` migrates and seeds it again. Runner pods use `scripts/runner-stack.sh`, which runs the same seed. See [local-dev.md](local-dev.md) §4.
@@ -128,6 +164,7 @@ If the platform has no working admin left (no entry matches a verified account, 
 | Symptom                                                 | Cause and fix                                                                                                                        |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | 403 on every `/api/platform/*` route                    | Step 5 has not run, or the seeded email differs from the signed-in user's verified email. Check `platform_admins` and re-run step 5. |
+| The sign-in page asks for a setup code                  | No login method exists yet. Read the code as step 6 shows and add the first method.                                                  |
 | Sign-in shows the no-invitation message                 | The seeded email differs from the provider's verified email, or the person has no invitation. Seed the exact lowercase email.        |
 | The api refuses to start and names a config key         | A required key from step 2 is missing, or a production rule is broken. Fix the named key; values are never echoed.                   |
 | `migrate: failed Missing required environment variable` | Set `DATABASE_ADMIN_URL`, `AGENTDESK_OWNER_PASSWORD`, `AGENTDESK_APP_PASSWORD` and `TEMPORAL_PASSWORD` for the migrate step.         |

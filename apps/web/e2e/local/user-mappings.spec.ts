@@ -24,8 +24,8 @@ import { REPO_P1, buildCast, disposeCast, type Actor, type Cast } from './rbac-c
  * fake connection. TC-6.3 drives the Remove button of the Provider users page; the others use the real routes and the
  * real guard.
  *
- * BR-25 changes no sign-in code: the GitHub link and the Dev SSO sign-in (the same ones `sign-in-oidc.spec.ts` covers)
- * must still work, and Profile must still list and manage sign-in methods.
+ * BR-25 changes no sign-in code: the Dev SSO sign-in (the seeded login method `sign-in-oidc.spec.ts` covers) must
+ * still work, and Profile must still list and manage sign-in methods.
  */
 
 test.describe.configure({ timeout: 300_000 });
@@ -210,30 +210,16 @@ test.describe('BR-25: sign-in is unchanged and Profile still lists sign-in metho
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   }
 
-  test('TC-25.1: GitHub sign-in is offered, a person signs in with the custom OIDC provider and Profile lists the sign-in methods', async ({
+  test('TC-25.1: a person signs in with a seeded login method and Profile lists the sign-in methods', async ({
     browser,
   }) => {
     const ctx = await browser.newContext();
     contexts.push(ctx);
     const page = await ctx.newPage();
     await page.goto('/sign-in');
-    await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
-    // Step 1: "Sign in with GitHub" starts the GitHub flow: the sign-in call answers with the
-    // provider's authorize page and the browser is sent there (the provider itself is not reached).
-    await page.route(/^https:\/\/github\.com\//, (route) => route.abort());
-    const githubStart = page.waitForResponse((r) => r.url().includes('/api/auth/sign-in/social'));
-    await page.getByRole('link', { name: 'Sign in with GitHub' }).click();
-    expect(await (await githubStart).json()).toMatchObject({
-      url: expect.stringMatching(/^https:\/\/github\.com\/login\/oauth\/authorize/),
-    });
-    await page.unroute(/^https:\/\/github\.com\//);
-    await page.goto('/sign-in');
     const offered = await methodsOf(page);
-    const [first] = offered.oidc;
-    expect(
-      first,
-      'the stack needs an OIDC sign-in method (AUTH_OIDC_PROVIDERS, the Dev SSO of .env.example)',
-    ).toBeTruthy();
+    const first = offered.methods.find((m) => m.name === 'Dev SSO');
+    expect(first, 'the stack seeds the dev login method "Dev SSO" (platform-setup.md)').toBeTruthy();
     const name = first?.name ?? '';
 
     const email = `e2e-${randomBytes(4).toString('hex')}@dev.local`;
@@ -246,7 +232,7 @@ test.describe('BR-25: sign-in is unchanged and Profile still lists sign-in metho
     await page.goto('/profile');
     await expect(page.getByRole('heading', { level: 2, name: 'Sign-in methods' })).toBeVisible();
     await expect(methodRow(page, name)).toContainText('Added');
-    for (const m of offered.oidc) await expect(methodRow(page, m.name).first()).toBeVisible();
+    for (const m of offered.methods) await expect(methodRow(page, m.name).first()).toBeVisible();
   });
 
   test('TC-25.2: on Profile a second sign-in method can be added and then removed', async ({ browser }) => {
@@ -254,12 +240,10 @@ test.describe('BR-25: sign-in is unchanged and Profile still lists sign-in metho
     contexts.push(ctx);
     const page = await ctx.newPage();
     await page.goto('/sign-in');
-    const offered = (await methodsOf(page)).oidc;
-    expect(
-      offered.length,
-      'the stack needs two OIDC sign-in methods in AUTH_OIDC_PROVIDERS (both may use the /dev/oidc issuer)',
-    ).toBeGreaterThanOrEqual(2);
-    const [first, second] = offered;
+    const offered = (await methodsOf(page)).methods;
+    const first = offered.find((m) => m.name === 'Dev SSO');
+    const second = offered.find((m) => m.name === 'Second Dev IdP');
+    expect(first && second, 'the stack seeds the dev login methods "Dev SSO" and "Second Dev IdP"').toBeTruthy();
 
     const email = `e2e-${randomBytes(4).toString('hex')}@dev.local`;
     const invitation = await inviteViaApi(pa, orgId, email, 'member', { type: 'org' });

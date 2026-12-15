@@ -1,10 +1,12 @@
 import { createHmac, randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getOAuthState, getSessionFromCtx } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { genericOAuth, organization as organizationPlugin } from 'better-auth/plugins';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { NO_INVITATION_CODE } from '@agentdesk/contracts';
+import type { ResolvedLoginMethod } from '@agentdesk/core';
 import {
   account,
   invitation,
@@ -20,9 +22,14 @@ import { isPlatformAdmin } from '../access/platform-admin';
 import { requestContext } from '../common/request-context';
 import type { Config } from '../config/config.schema';
 import { devSignUp } from './dev-signup';
-import { isEmailTaken, mapOidcProfile, type OidcProvider } from './identity-provider-source';
+import { isEmailTaken, mapOidcProfile } from './identity-provider-source';
 
 export const AUTH = Symbol('AUTH');
+
+const log = new Logger('Auth');
+
+/** The handle an identity provider may claim: the same shape dev login accepts, so a copied or hostile value is dropped. */
+const PROVIDER_HANDLE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,38}$/;
 
 const schema = { user, session, account, verification, organization, member, invitation };
 
@@ -79,21 +86,11 @@ function withoutProviderTokens<T extends Record<string, unknown>>(row: T): T {
 }
 
 /**
- * `oidcProviders` are the operator-configured OIDC sign-in methods (secrets already read). Each becomes one
- * better-auth generic OAuth entry; GitHub stays a built-in social provider.
+ * `methods` are the enabled login methods stored in the database (secrets already read). Each becomes one
+ * better-auth generic OAuth entry, whatever its plugin (GitHub, Google, Keycloak, OIDC).
  */
-export function createAuth(config: Config, db: Db, oidcProviders: readonly OidcProvider[] = []) {
+export function createAuth(config: Config, db: Db, methods: readonly ResolvedLoginMethod[]) {
   const orm = db.orm;
-  const github =
-    config.GITHUB_CLIENT_ID !== undefined && config.GITHUB_CLIENT_SECRET !== undefined
-      ? {
-          github: {
-            clientId: config.GITHUB_CLIENT_ID,
-            clientSecret: config.GITHUB_CLIENT_SECRET,
-            mapProfileToUser: (profile: { login: string }) => ({ handle: profile.login }),
-          },
-        }
-      : {};
 
   /** True when a user already owns this email and has never signed in with this provider account. */
   async function emailTaken(
@@ -200,24 +197,54 @@ export function createAuth(config: Config, db: Db, oidcProviders: readonly OidcP
     // Ids double as uuid org ids for organizations, so every generated id is a uuid.
     advanced: { database: { generateId: () => randomUUID() } },
     emailAndPassword: { enabled: config.AUTH_DEV_LOGIN && config.NODE_ENV !== 'production', autoSignIn: true },
-    socialProviders: github,
     user: { additionalFields: { handle: { type: 'string', required: false, input: false } } },
     // Linking is on so the Profile's explicit `linkSocial` calls (GitHub and OIDC alike) work, but sign-in never attaches a
     // new method to an existing person by email (ADR 0103): implicit linking stays off.
     account: { accountLinking: { enabled: true, disableImplicitLinking: true } },
     plugins: [
       orgPlugin,
-      ...(oidcProviders.length === 0
+      ...(methods.length === 0
         ? []
         : [
             genericOAuth({
-              config: oidcProviders.map((p) => ({
-                providerId: p.id,
-                discoveryUrl: `${p.issuer.replace(/\/+$/, '')}/.well-known/openid-configuration`,
+              config: methods.map((p) => ({
+                providerId: p.slug,
+                ...('discoveryUrl' in p.descriptor.endpoints
+                  ? { discoveryUrl: p.descriptor.endpoints.discoveryUrl }
+                  : {
+                      authorizationUrl: p.descriptor.endpoints.authorizationUrl,
+                      tokenUrl: p.descriptor.endpoints.tokenUrl,
+                    }),
                 clientId: p.clientId,
                 clientSecret: p.clientSecret,
-                scopes: ['openid', 'email', 'profile'],
-                pkce: true,
+                scopes: p.descriptor.scopes,
+                pkce: p.descriptor.pkce,
+                // The login plugin reads the profile from its provider, so every kind of method reaches the same gates below.
+                getUserInfo: async (tokens) => {
+                  if (tokens.accessToken === undefined) return null;
+                  // better-auth does not catch a throw from here, so a provider that is down, an answer that fails
+                  // validation or a refused address would end on a raw error response. null becomes the redirect with
+                  // unable_to_get_user_info that the sign-in page shows as "Sign-in failed".
+                  let profile;
+                  try {
+                    profile = await p.profile({ accessToken: tokens.accessToken, idToken: tokens.idToken });
+                  } catch (error) {
+                    log.warn(
+                      { slug: p.slug, error: error instanceof Error ? error.name : 'unknown' },
+                      'login profile read failed',
+                    );
+                    return null;
+                  }
+                  const info = {
+                    id: profile.subject,
+                    sub: profile.subject,
+                    email: profile.email,
+                    emailVerified: profile.emailVerified,
+                    name: profile.name ?? undefined,
+                    handle: profile.handle,
+                  };
+                  return info;
+                },
                 // The generic-oauth callback runs this for a sign-in and for an explicit link alike (better-auth 1.7.22
                 // plugins/generic-oauth/index.mjs:178 resolveUserInfo, called from oauth2/callback.mjs:39 before
                 // api/routes/callback.mjs:116 branches on `link`). The request's OAuth state tells them apart:
@@ -227,7 +254,13 @@ export function createAuth(config: Config, db: Db, oidcProviders: readonly OidcP
                 mapProfileToUser: async (profile) => {
                   const state = await getOAuthState();
                   try {
-                    return await mapOidcProfile(profile, p.id, emailTaken, state?.link?.userId);
+                    const mapped = await mapOidcProfile(profile, p.slug, emailTaken, state?.link?.userId);
+                    const handle: unknown = profile['handle'];
+                    // better-auth drops profile fields the user schema marks `input: false`, so the handle travels to the
+                    // user-create hook in the request context instead.
+                    if (typeof handle === 'string' && PROVIDER_HANDLE.test(handle))
+                      requestContext.set({ providerHandle: handle });
+                    return mapped;
                   } catch (error) {
                     // exchangeOAuthCallback (oauth2/callback.mjs:39) does not catch a throw from here, so a plain refusal
                     // would reach the browser as a JSON 403. Turn it into the redirect the sign-in page reads.
@@ -258,7 +291,9 @@ export function createAuth(config: Config, db: Db, oidcProviders: readonly OidcP
           before: async (u) => {
             await assertMaySignUp(u);
             const handle =
-              'handle' in u && typeof u.handle === 'string' && u.handle !== '' ? u.handle : handleFromEmail(u.email);
+              'handle' in u && typeof u.handle === 'string' && u.handle !== ''
+                ? u.handle
+                : (requestContext.get()?.providerHandle ?? handleFromEmail(u.email));
             return { data: devSignUp.getStore() === true ? { ...u, handle, emailVerified: true } : { ...u, handle } };
           },
         },

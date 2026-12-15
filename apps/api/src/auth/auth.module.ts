@@ -8,16 +8,11 @@ import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
 import { FakeOidcController } from '../dev/fake-oidc.controller';
 import { SECRET_STORE } from '../secrets/secret-store.module';
-import { AUTH, createAuth } from './auth';
+import { AUTH } from './auth';
+import { AuthFacade, loginPluginFetch, loginRegistryFor } from './auth-facade';
 import { AuthMethodsController } from './auth-methods.controller';
 import { AuthController } from './auth.controller';
 import { DevLoginController } from './dev-login.controller';
-import {
-  IDENTITY_PROVIDER_SOURCE,
-  bootIdentityProviderSource,
-  configIdentityProviderSource,
-  type IdentityProviderSource,
-} from './identity-provider-source';
 import { OrgDb } from './org-context';
 import { SessionGuard } from './session.guard';
 
@@ -25,24 +20,28 @@ import { SessionGuard } from './session.guard';
   controllers: [DevLoginController, FakeOidcController, AuthMethodsController, AuthController],
   providers: [
     {
-      provide: IDENTITY_PROVIDER_SOURCE,
-      inject: [CONFIG, SECRET_STORE],
-      // The client secrets are read once at boot (changing a provider needs a restart). The auth instance and the
-      // public sign-in methods route share that one list.
-      useFactory: (config: Config, secrets: SecretStore): Promise<IdentityProviderSource> =>
-        bootIdentityProviderSource(configIdentityProviderSource(config, secrets)),
-    },
-    {
+      // The facade stands in for the better-auth instance (`api`, `handler`) and the public sign-in methods route reads
+      // the same instance, so the page never offers a method auth does not serve.
       provide: AUTH,
-      inject: [CONFIG, DB, IDENTITY_PROVIDER_SOURCE],
-      useFactory: async (config: Config, db: Db, source: IdentityProviderSource) =>
-        createAuth(config, db, await source.list()),
+      inject: [CONFIG, DB, SECRET_STORE, LOGGER],
+      useFactory: (config: Config, db: Db, secrets: SecretStore, logger: ReturnType<typeof createLogger>) =>
+        AuthFacade.create({
+          config,
+          db,
+          secrets,
+          registry: loginRegistryFor(config),
+          fetch: loginPluginFetch(config),
+          clock: () => Date.now(),
+          log: (skipped) => logger.warn(skipped, 'login method left out'),
+          onRefreshError: (error) =>
+            logger.error({ error: error instanceof Error ? error.name : 'unknown' }, 'login method rebuild failed'),
+        }),
     },
     { provide: LOGGER, useFactory: () => createLogger() },
     { provide: APP_GUARD, useClass: SessionGuard },
     { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
     OrgDb,
   ],
-  exports: [AUTH, LOGGER, OrgDb, IDENTITY_PROVIDER_SOURCE],
+  exports: [AUTH, LOGGER, OrgDb],
 })
 export class AuthModule {}

@@ -1,7 +1,7 @@
 # 0102. Tenancy and data access
 
 - Status: Accepted
-- Last verified: 2026-12-12 against fafedb82
+- Last verified: 2026-12-15 against aebef3af
 - Replaces: ADR-0006, ADR-0007, ADR-0044 (table side), ADR-0048 (table side), ADR-0037 (table side), ADR-0040 §7 (price tables)
 
 ## Scope
@@ -39,6 +39,7 @@ These have no `org_id` and no RLS. Access rests on the grants and on the code th
 | better-auth: `user`, `session`, `account`, `verification`, `organization`, `member`, `invitation` | SELECT, INSERT, UPDATE, DELETE | better-auth, the membership check, org services       |
 | `role_templates`, `role_template_permissions`                                                     | SELECT                         | copied into each new org's roles                      |
 | `platform_admins`                                                                                 | SELECT, INSERT, DELETE         | platform-admin check, sign-up gate, platform routes   |
+| `platform_login_methods`                                                                          | SELECT, INSERT, UPDATE, DELETE | platform routes, sign-in                              |
 | `platform_audit_log`                                                                              | SELECT, INSERT                 | platform routes (append-only)                         |
 | `platform_org_allocations`                                                                        | SELECT, INSERT, UPDATE         | platform routes; org code filtered by `target_org_id` |
 | `platform_prompt_templates`                                                                       | SELECT, INSERT, UPDATE, DELETE | platform routes, intake                               |

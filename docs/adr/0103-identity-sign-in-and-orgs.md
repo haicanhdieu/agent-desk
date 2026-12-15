@@ -1,12 +1,12 @@
 # 0103. Identity, sign-in and orgs
 
 - Status: Accepted
-- Last verified: 2026-12-14 against e98e1131
+- Last verified: 2026-12-15 against bca88853
 - Replaces: ADR-0008, ADR-0035, ADR-0037 (platform admins), ADR-0038 (suspended orgs), ADR-0047 (sign-in side), ADR-0031 (sign-up and invitations), ADR-0051 (sign-in side), ADR-0006 (orgs)
 
 ## Scope
 
-Who a person is and which org a request acts on: better-auth, the sign-in methods, the sign-up gate and invitations, the active org and the per-request org check, platform admins, suspended orgs, and the owner rules. Permissions, roles and the guard order are in [0104](0104-access-control-rbac.md). Tables and RLS are in [0102](0102-tenancy-and-data-access.md). Provider connections and provider-user mapping are in [0105](0105-provider-plugins-and-connections.md).
+Who a person is and which org a request acts on: better-auth, the sign-in methods and first-run setup, the sign-up gate and invitations, the active org and the per-request org check, platform admins, suspended orgs, and the owner rules. Permissions, roles and the guard order are in [0104](0104-access-control-rbac.md). Tables and RLS are in [0102](0102-tenancy-and-data-access.md). Provider connections and provider-user mapping are in [0105](0105-provider-plugins-and-connections.md).
 
 ## Decision
 
@@ -19,12 +19,23 @@ Who a person is and which org a request acts on: better-auth, the sign-in method
 
 ### Sign-in methods
 
-- Sign-in is GitHub (better-auth social provider, offered only when `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are set) plus operator OIDC providers from `AUTH_OIDC_PROVIDERS`. `apps/api/src/auth/auth.ts`
-- Each OIDC entry is `{ id, name, issuer, clientId, clientSecretName }`. The issuer MUST be https (http only with dev login on), the id is a slug and never `github`. The client secret is read by name from the SecretStore (key `value`) once at boot, never stored in Postgres; a provider whose secret is missing is not offered. Each becomes one generic OAuth entry with discovery and PKCE. `packages/core/src/config.ts`, `apps/api/src/auth/identity-provider-source.ts`
-- An OIDC profile is refused when the email is not verified (`OIDC_EMAIL_NOT_VERIFIED`), missing (`OIDC_EMAIL_MISSING`), or already owned by a user who never signed in with that provider account (`EMAIL_ALREADY_USED`), except for that same user's explicit link. The refusal redirects to the error page with `?error=<code>`. `apps/api/src/auth/identity-provider-source.ts`
+- Sign-in methods are rows of `platform_login_methods` (platform-wide, no org, no RLS): plugin id, slug, name, non-secret config, enabled. There is no env setting for them. A method's client secret is only in the SecretStore as `platform-login-<id>` (key `clientSecret`), never in Postgres. `packages/db/migrations/0073_platform_login_methods.sql`, `apps/api/src/login-methods/login-methods.service.ts`, `apps/api/src/auth/auth-facade.ts`
+- A login plugin is one of `github`, `gitlab`, `google`, `keycloak` and `oidc` (contract in [0105](0105-provider-plugins-and-connections.md)). The slug is the plugin id or the plugin id plus `-suffix` (so one plugin cannot take another's slug), 2 to 32 characters of `[a-z0-9-]` starting with a letter, unique, and the name is unique ignoring case. Each enabled, usable method becomes one better-auth generic OAuth entry whose profile comes from the plugin. `packages/core/src/login/resolve.ts`, `apps/api/src/auth/auth.ts`
+- An enabled row that cannot be used (unknown plugin, invalid config, missing secret) is left out and logged by slug and reason only. A disabled row is never offered. `packages/core/src/login/resolve.ts`
+- The redirect URI to register at the identity provider is `<PUBLIC_ORIGIN>/auth/callback/<slug>`, the better-auth `callback/:id` route that `/callback/*` in the allow-list reaches. `apps/api/src/auth/allowed-paths.ts`
+- Platform admins manage methods through `/api/platform/login-plugins` and `/api/platform/login-methods` (list, create, update, delete): `platform-setting:read` to read, `platform-setting:update` to write. A write is one transaction under the `platform_login_methods` advisory lock and writes a `platform_audit_log` row per change (`login_method.created`, `.updated`, `.enabled`, `.disabled`, `.deleted`) whose payload holds field keys only, never a value. A secret is write-only: reads show only which keys are set. `packages/contracts/src/route-access.ts`, `apps/api/src/login-methods/login-methods.service.ts`
+- **Last-method guard:** disabling or deleting the last enabled method is 409, unless dev login is on (`AUTH_DEV_LOGIN` and not production), so a local stack cannot lock itself out. `apps/api/src/login-methods/login-methods.service.ts`
+- The api serves sign-in from an `AuthFacade` that rebuilds the better-auth instance from the enabled methods. A write on this replica applies on its next request; other replicas notice within 5 seconds by comparing `count(*)` and `max(updated_at)` of the table. A failed rebuild keeps the last good instance and is retried no sooner than 5 seconds later. Cookies and in-flight OAuth state stay valid across a rebuild. `apps/api/src/auth/auth-facade.ts`
+- An OIDC profile is refused when the email is not verified (`OIDC_EMAIL_NOT_VERIFIED`), missing (`OIDC_EMAIL_MISSING`), or already owned by a user who never signed in with that provider account (`EMAIL_ALREADY_USED`), except for that same user's explicit link. This holds for every method, not only the OIDC plugin. The refusal redirects to the error page with `?error=<code>`. `apps/api/src/auth/identity-provider-source.ts`
 - The provider's access, refresh and id tokens are discarded at sign-in: the account create and update hooks null them, so the `account` table never holds one. `apps/api/src/auth/auth.ts`
 - Account linking is explicit only: `accountLinking: { enabled: true, disableImplicitLinking: true }`. Sign-in never attaches a method to an existing user by email match; the Profile links one with `/link-social`. `apps/api/src/auth/auth.ts`
-- `GET /api/auth-methods` is public and returns `{ github, oidc: [{ id, name }] }`, never a secret. `apps/api/src/auth/auth-methods.controller.ts`
+- `GET /api/auth-methods` is public and returns `{ setupRequired, methods: [{ id, name, pluginId, logo }] }` (`id` is the slug), never a config or secret value. `setupRequired` is true only while the table has no row at all. `apps/api/src/auth/auth-methods.controller.ts`, `packages/contracts/src/schemas/auth-methods.ts`
+
+### First-run login setup
+
+- A deploy with no login method row has no way to sign in. At every API boot, and again after a method is removed (with dev login on the last one can go, which reopens setup), under the table's advisory lock: no row and no stored code makes a setup code (32 random bytes, hex) in the SecretStore as `platform-login-setup-code` (key `value`); no row and a stored code keeps it; a row deletes a stale code. The code is never logged. The operator reads it from the secret store ([runbook](../runbooks/platform-setup.md)). `apps/api/src/login-methods/setup-code.ts`, `apps/api/src/bootstrap.ts`
+- `GET /api/login-setup/login-plugins` and `POST /api/login-setup/login-methods` are `public` routes with no session; the `x-setup-code` header is the only guard. Order: 404 when any method row exists, 403 for a missing or wrong code (compared in constant time, no hint), then body validation (422). The create runs under the advisory lock, re-checks for a row (404), writes the first method with audit source `first-run-setup` and no actor, deletes the code and rebuilds sign-in. The code works once. `apps/api/src/login-methods/login-setup.controller.ts`, `packages/contracts/src/route-access.ts`
+- The first person to sign in must still have a `platform_admins` entry or an invitation (next section); setup creates no user. `apps/api/src/auth/auth.ts`
 
 ### Sign-up and invitations
 
@@ -80,8 +91,11 @@ Who a person is and which org a request acts on: better-auth, the sign-in method
 - An invitee can accept an invitation into a suspended org.
 - A deploy with no `platform_admins` row has no platform admin until the operator runs the seed.
 - `org:delete` is a permission with no route: orgs cannot be deleted.
+- Deleting a login method leaves the `account` rows people signed in with (their `provider_id` is the slug). A new method with the same slug matches them again. `apps/api/src/login-methods/login-methods.service.ts`
+- A PATCH may change `issuer` or `baseUrl` of a method and keeps its slug, so accounts keyed on (slug, subject) then match whatever the new identity server calls the same subject. Point a slug at another identity server only when its subjects are the same ones; otherwise create a new method with a new slug. `apps/api/src/login-methods/login-methods.service.ts`
+- The guard on the last enabled method does not hold while dev login is on, and a method that is enabled but unusable (missing secret, invalid config) still counts as enabled, so the sign-in page can end up with no method. The recovery SQL is in the runbook.
 
 ## Related
 
 - [0102](0102-tenancy-and-data-access.md), [0104](0104-access-control-rbac.md), [0105](0105-provider-plugins-and-connections.md), [0106](0106-ticket-intake-and-triggers.md), [0110](0110-live-view-terminal-sse-transcript.md)
-- Issues #192 (platform dashboard, suspension), #215 (platform admins), #400 (OIDC sign-in), #440 (provider-user mapping)
+- Issues #192 (platform dashboard, suspension), #215 (platform admins), #400 (OIDC sign-in), #440 (provider-user mapping), #503 (login provider plugins)

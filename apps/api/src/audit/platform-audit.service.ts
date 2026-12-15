@@ -132,6 +132,8 @@ function labelOf(
     case 'platform_admin':
     case 'invitation':
       return str(payload['email']);
+    case 'login_method':
+      return str(payload['slug']);
     case 'org':
       return orgName ?? str(payload['name']);
     case 'assignment': {
@@ -144,7 +146,7 @@ function labelOf(
 }
 
 /** Maps a stored row to the DTO field by field: the payload (redacted again here) never leaves this function. */
-function toEntry(
+export function toEntry(
   row: Row,
   action: PlatformAuditAction,
   actorName: string | null,

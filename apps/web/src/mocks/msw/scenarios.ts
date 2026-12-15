@@ -14,6 +14,7 @@ import {
 } from './connections';
 import { mockDb } from './db';
 import { applyOnboardingScenario, onboardingOverrides, type OnboardingScenario } from './onboardingScenarios';
+import { applyLoginScenario, loginOverrides, type LoginScenario } from './loginMethods';
 import { applyPlatformScenario, platformOverrides, type PlatformScenario } from './platformScenarios';
 import { applyProfileScenario, type ProfileScenario } from './profile';
 import { setProjectConnectionMissing, type ProjectConnectionMissing } from './handlers';
@@ -49,6 +50,14 @@ export const scenarios = {
   platform(name: PlatformScenario): void {
     applyPlatformScenario(name);
     for (const handler of platformOverrides(name)) override(handler);
+  },
+  /**
+   * The Login methods page, the sign-in methods and first-run setup (`none`, `one`, `several`, `error`, `forbidden`,
+   * `first-run`; loginMethods.ts), with its handler overrides, until the store resets.
+   */
+  loginMethods(name: LoginScenario): void {
+    applyLoginScenario(name);
+    for (const handler of loginOverrides(name)) override(handler);
   },
   /** Puts invoicer-api's agents in a named state (agentScenarios.ts), with its handler overrides. */
   agents(name: AgentScenario): void {

@@ -2,6 +2,7 @@ import { HttpResponse, http, type HttpHandler } from 'msw';
 import { OrgStatus, SignInMethodsDto } from '@agentdesk/contracts';
 import { z } from 'zod';
 import { mockDb } from './db';
+import { loginSignInMethods } from './loginMethods';
 import { addSignInMethod, listAuthAccounts, removeSignInMethod, signInMethods } from './profile';
 
 // better-auth endpoints the web app's auth client calls (createAuthClient({ baseURL, basePath: '/auth',
@@ -153,7 +154,7 @@ export const authHandlers: HttpHandler[] = [
   // The sign-in page asks which methods to offer before anyone is signed in.
   http.get('/api/auth-methods', ({ request }) => {
     log(request);
-    return HttpResponse.json(SignInMethodsDto.parse(signInMethods()));
+    return HttpResponse.json(SignInMethodsDto.parse(loginSignInMethods() ?? signInMethods()));
   }),
 
   // The removed linked-accounts route: the real API no longer has it, so it answers not found (BR-24).

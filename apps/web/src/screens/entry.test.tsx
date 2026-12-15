@@ -1,9 +1,11 @@
 import type { ReactElement } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
 import { RouteLoadError, RouteSkeleton, type PaginationProps } from '@/components';
 import { checklistSteps, orgSwitchFixtures, projects, user } from '@/mocks';
-import { SignIn, SignInNoInvitationError } from './SignIn';
+import { signInMethodsGithubOnly } from '@/mocks/dto/signInMethods';
+import { SignIn, SignInNoInvitationError, type SignInMethodsView } from './SignIn';
 import { ProjectsEmpty } from './ProjectsEmpty';
 import { Projects } from './Projects';
 import { OrgSuspended } from './OrgSuspended';
@@ -12,28 +14,30 @@ import { ShellFrame } from './shellFrame';
 import { expectShellOwnedPage, headerActions } from '@/test/shellAssert';
 
 describe('SignIn', () => {
-  it('BR-76: says Proof of concept and nothing about a single user per project', () => {
-    const { container } = render(<SignIn signInHref="/x" />);
-    expect(screen.getByText('Proof of concept.')).toBeInTheDocument();
+  const ready: SignInMethodsView = { kind: 'ready', offers: signInMethodsGithubOnly };
+
+  it('BR-76: says nothing about a single user per project and has no Proof of concept footer', () => {
+    const { container } = render(<SignIn methods={ready} />);
     expect(container).not.toHaveTextContent('Single user per project');
+    expect(screen.queryByText('Proof of concept.')).not.toBeInTheDocument();
   });
 
   it('gives the main landmark the id the skip link targets', () => {
-    render(<SignIn signInHref="/x" />);
+    render(<SignIn methods={ready} />);
     expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
   });
 
-  it('links "Sign in with GitHub" to signInHref', () => {
-    render(<SignIn signInHref="/auth/github" />);
-    expect(screen.getByRole('link', { name: 'Sign in with GitHub' })).toHaveAttribute('href', '/auth/github');
+  it('starts the chosen method with its id when its button is clicked', async () => {
+    const onSignInWith = vi.fn();
+    render(<SignIn methods={ready} onSignInWith={onSignInWith} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with GitHub' }));
+    expect(onSignInWith).toHaveBeenCalledWith('github');
   });
 
-  it('lists the four steps of one ticket, two runs, the 4th with the idle pill', () => {
-    render(<SignIn signInHref="/x" />);
-    const items = within(screen.getByRole('list')).getAllByRole('listitem');
-    expect(items).toHaveLength(4);
-    expect(within(items[3]).getByTitle('status: idle')).toHaveTextContent('Needs you');
-    expect(within(items[1]).getByTitle('status: running')).toBeInTheDocument();
+  it('draws one centered column with the h1 and no sample step list', () => {
+    render(<SignIn methods={ready} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign in to Agent Desk' })).toBeInTheDocument();
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 });
 
@@ -327,7 +331,7 @@ describe('ProjectsEmpty onboarding', () => {
 
 describe('SignInNoInvitationError', () => {
   it('announces why sign-in was refused', () => {
-    render(<SignIn signInHref="/x" error={<SignInNoInvitationError />} />);
+    render(<SignIn methods={{ kind: 'ready', offers: signInMethodsGithubOnly }} error={<SignInNoInvitationError />} />);
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('No invitation found for your email');
     expect(alert).toHaveTextContent('Ask an owner or admin of your organization to invite you, then sign in again.');

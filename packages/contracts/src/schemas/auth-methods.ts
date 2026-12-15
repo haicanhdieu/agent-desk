@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
-/** Which sign-in methods the sign-in page offers. */
+/** Public: what the sign-in page offers. `setupRequired` is true before the first login method exists. */
 export const SignInMethodsDto = z.object({
-  github: z.boolean(),
-  oidc: z.array(z.object({ id: z.string(), name: z.string() })),
+  setupRequired: z.boolean(),
+  methods: z.array(z.object({ id: z.string(), name: z.string(), pluginId: z.string(), logo: z.string() })),
 });
 export type SignInMethodsDto = z.infer<typeof SignInMethodsDto>;
