@@ -107,6 +107,8 @@ export const ConfigSchema = z
             .filter((id) => id.length > 0),
         ),
     ),
+    /** Whether a plugin with no platform setting is enabled (platform level only; the org level is unaffected). Unset or blank is true. */
+    PLUGINS_DEFAULT_ENABLED: blankDefault(bool.default(true)),
     /** Where an agent's model list comes from: the provider's live list, or only the built-in names (local stack, e2e). */
     AGENT_MODELS_SOURCE: blankDefault(z.enum(['live', 'builtin']).default('live')),
     /** Where model list prices come from: `fake` (local stack, e2e, tests; not in production) or `off` (no sync, nothing priced). */

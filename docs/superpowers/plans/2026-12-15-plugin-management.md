@@ -530,10 +530,10 @@ graph LR
   - `interface PluginAvailability { isEnabled(orgId: string, pluginId: string): Promise<boolean>; platformList(): Promise<PlatformSetting[]>; orgList(orgId: string): Promise<OrgSetting[]>; setPlatform(pluginId: string, enabled: boolean, by: string): Promise<void>; setOrg(orgId: string, pluginId: string, enabled: boolean, by: string): Promise<void> }` and `createPluginAvailability(db, config): PluginAvailability` (no cache; org row under `withOrg`); `FakePluginAvailability` for tests of other packages.
   - `AgentRegistry` with `get(id: string): AgentPackage | undefined`, `list(): AgentPackage[]` (same major check and warn-and-skip as the provider registry); `assertKnownPluginIds(list: string[], providerIds: string[], agentIds: string[]): void` (unknown id stops boot; ids unique across both); config `pluginsDefaultEnabled` from `PLUGINS_DEFAULT_ENABLED` (unset or blank true).
 
-- [ ] **Step 1:** Write failing tests: `availability.test.ts` `it.each` table over platform, org and env default (BR-5, BR-6, BR-7, BR-8, BR-11, org row kept while platform disables), `ids.test.ts` (unknown id, duplicate across namespaces), `registry.test.ts` (major mismatch skipped, disabled left out), `config.test.ts` cases. Run by name; expect FAIL.
-- [ ] **Step 2:** Implement the files and export them from `index.ts`.
-- [ ] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/core typecheck`; expect PASS.
-- [ ] **Step 4:** Commit `feat(core): plugin availability and agent registry`.
+- [x] **Step 1:** Write failing tests: `availability.test.ts` `it.each` table over platform, org and env default (BR-5, BR-6, BR-7, BR-8, BR-11, org row kept while platform disables), `ids.test.ts` (unknown id, duplicate across namespaces), `registry.test.ts` (major mismatch skipped, disabled left out), `config.test.ts` cases. Run by name; expect FAIL.
+- [x] **Step 2:** Implement the files and export them from `index.ts`.
+- [x] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/core typecheck`; expect PASS.
+- [x] **Step 4:** Commit `feat(core): plugin availability and agent registry`.
 
 ### Task 13: Core wiring, builtin packages and operator config
 

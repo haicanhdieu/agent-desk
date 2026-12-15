@@ -163,6 +163,23 @@ describe('PROVIDER_PLUGINS', () => {
   });
 });
 
+describe('PLUGINS_DEFAULT_ENABLED', () => {
+  it('is true when unset or blank (BR-6)', () => {
+    expect(parseConfig(base).PLUGINS_DEFAULT_ENABLED).toBe(true);
+    expect(parseConfig({ ...base, PLUGINS_DEFAULT_ENABLED: '' }).PLUGINS_DEFAULT_ENABLED).toBe(true);
+    expect(parseConfig({ ...base, PLUGINS_DEFAULT_ENABLED: '  ' }).PLUGINS_DEFAULT_ENABLED).toBe(true);
+  });
+
+  it('reads true and false (BR-7)', () => {
+    expect(parseConfig({ ...base, PLUGINS_DEFAULT_ENABLED: 'true' }).PLUGINS_DEFAULT_ENABLED).toBe(true);
+    expect(parseConfig({ ...base, PLUGINS_DEFAULT_ENABLED: 'false' }).PLUGINS_DEFAULT_ENABLED).toBe(false);
+  });
+
+  it('refuses any other value', () => {
+    expect(() => parseConfig({ ...base, PLUGINS_DEFAULT_ENABLED: 'maybe' })).toThrow(/PLUGINS_DEFAULT_ENABLED/);
+  });
+});
+
 describe('FAKE_STATE_DIR (R21)', () => {
   const root = mkdtempSync(join(tmpdir(), 'ws-root-'));
   writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages: []\n');

@@ -34,3 +34,6 @@ export * from './usage';
 export * from './resources';
 export * from './providers';
 export * from './login';
+export * from './plugins/availability';
+export * from './plugins/ids';
+export * from './agents/registry';
