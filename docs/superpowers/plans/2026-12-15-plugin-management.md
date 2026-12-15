@@ -859,9 +859,9 @@ graph LR
 
 - Consumes: helpers of Task 24. Produces cases: TC-15.1 to TC-15.3, TC-16.1, TC-17.1, TC-17.2, TC-18.3, TC-20.1 to TC-20.3, TC-21.1, TC-21.2, TC-22.1, TC-22.2; gated TC-7.1 and TC-8.1 (skipped and reported as not run unless the stack has `PLUGINS_DEFAULT_ENABLED=false` and `E2E_PLUGIN_DEFAULT_OFF=1`); rerun by name `sign-in-oidc`, `platform-login-methods`, `login-first-run`, `onboarding-signin`, `agents-runs` (BR-23, BR-24). BR-6, BR-14 (UI), BR-15 webhook refusal and X5 stay at their integration tests.
 
-- [ ] **Step 1:** Write the spec (serial, restore defaults in `afterAll`); run by name with the stack up, or report as not run.
-- [ ] **Step 2:** Rerun the five named regression specs by name.
-- [ ] **Step 3:** Commit `test(web): local e2e for plugin runs, audit and rbac`.
+- [x] **Step 1:** Write the spec (serial, restore defaults in `afterAll`); run by name with the stack up, or report as not run.
+- [x] **Step 2:** Rerun the five named regression specs by name.
+- [x] **Step 3:** Commit `test(web): local e2e for plugin runs, audit and rbac`.
 
 ### Task 26: Remove AgentKind from contracts
 
