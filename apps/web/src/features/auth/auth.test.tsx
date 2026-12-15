@@ -302,13 +302,13 @@ describe('sign-in methods', () => {
     expect(screen.queryByText('Sign-in failed')).toBeNull();
   });
 
-  it('OIDC_EMAIL_NOT_VERIFIED shows "Sign-in failed"', async () => {
-    await renderRoute('/sign-in?error=OIDC_EMAIL_NOT_VERIFIED', { scenario: scenarios.signedOut });
+  it('LOGIN_EMAIL_NOT_VERIFIED shows "Sign-in failed"', async () => {
+    await renderRoute('/sign-in?error=LOGIN_EMAIL_NOT_VERIFIED', { scenario: scenarios.signedOut });
     expect(await screen.findByText('Sign-in failed')).toBeInTheDocument();
   });
 
   it('a refusal that comes back with a requestId shows it in the "Sign-in failed" banner', async () => {
-    await renderRoute('/sign-in?error=OIDC_EMAIL_NOT_VERIFIED&requestId=req_01JD7Q3M8V2K', {
+    await renderRoute('/sign-in?error=LOGIN_EMAIL_NOT_VERIFIED&requestId=req_01JD7Q3M8V2K', {
       scenario: scenarios.signedOut,
     });
     expect(await screen.findByText('Sign-in failed')).toBeInTheDocument();
@@ -316,7 +316,7 @@ describe('sign-in methods', () => {
   });
 
   it('a requestId that is not a plain id is not shown', async () => {
-    await renderRoute('/sign-in?error=OIDC_EMAIL_NOT_VERIFIED&requestId=%3Cb%3Ex%3C%2Fb%3E', {
+    await renderRoute('/sign-in?error=LOGIN_EMAIL_NOT_VERIFIED&requestId=%3Cb%3Ex%3C%2Fb%3E', {
       scenario: scenarios.signedOut,
     });
     expect(await screen.findByText('Sign-in failed')).toBeInTheDocument();

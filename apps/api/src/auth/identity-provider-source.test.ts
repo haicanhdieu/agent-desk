@@ -1,13 +1,16 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   EMAIL_ALREADY_USED_CODE,
-  OIDC_EMAIL_MISSING_CODE,
-  OIDC_EMAIL_NOT_VERIFIED_CODE,
+  LOGIN_EMAIL_MISSING_CODE,
+  LOGIN_EMAIL_NOT_VERIFIED_CODE,
   isEmailTaken,
-  mapOidcProfile,
+  mapLoginProfile,
 } from './identity-provider-source';
 
-describe('mapOidcProfile', () => {
+describe('mapLoginProfile', () => {
   const profile = { id: 'sub-1', email: 'Ann@Example.com', emailVerified: true };
   const none = () => Promise.resolve(false);
 
@@ -17,29 +20,29 @@ describe('mapOidcProfile', () => {
       looked = true;
       return Promise.resolve(false);
     };
-    await expect(mapOidcProfile({ ...profile, emailVerified: false }, 'okta', taken)).rejects.toMatchObject({
-      body: { code: OIDC_EMAIL_NOT_VERIFIED_CODE },
+    await expect(mapLoginProfile({ ...profile, emailVerified: false }, 'okta', taken)).rejects.toMatchObject({
+      body: { code: LOGIN_EMAIL_NOT_VERIFIED_CODE },
     });
     expect(looked).toBe(false);
   });
 
   it('refuses an email that already belongs to a user who has not signed in with this account', async () => {
-    await expect(mapOidcProfile(profile, 'okta', () => Promise.resolve(true))).rejects.toMatchObject({
+    await expect(mapLoginProfile(profile, 'okta', () => Promise.resolve(true))).rejects.toMatchObject({
       body: { code: EMAIL_ALREADY_USED_CODE },
     });
   });
 
   it('refuses a missing or blank email with its own code, not "already used"', async () => {
     for (const email of [undefined, null, '', '   ']) {
-      await expect(mapOidcProfile({ ...profile, email }, 'okta', none)).rejects.toMatchObject({
-        body: { code: OIDC_EMAIL_MISSING_CODE },
+      await expect(mapLoginProfile({ ...profile, email }, 'okta', none)).rejects.toMatchObject({
+        body: { code: LOGIN_EMAIL_MISSING_CODE },
       });
     }
   });
 
   it('asks about the lowercased email and the provider account', async () => {
     const seen: unknown[] = [];
-    await mapOidcProfile(profile, 'okta', (email, providerId, accountId) => {
+    await mapLoginProfile(profile, 'okta', (email, providerId, accountId) => {
       seen.push([email, providerId, accountId]);
       return Promise.resolve(false);
     });
@@ -47,7 +50,7 @@ describe('mapOidcProfile', () => {
   });
 
   it('accepts a verified, unused email', async () => {
-    await expect(mapOidcProfile(profile, 'okta', none)).resolves.toEqual({});
+    await expect(mapLoginProfile(profile, 'okta', none)).resolves.toEqual({});
   });
 
   it('tells the lookup who is linking, and nobody on a plain sign-in', async () => {
@@ -56,8 +59,8 @@ describe('mapOidcProfile', () => {
       seen.push(linkingUserId);
       return Promise.resolve(false);
     };
-    await mapOidcProfile(profile, 'okta', spy);
-    await mapOidcProfile(profile, 'okta', spy, 'user-1');
+    await mapLoginProfile(profile, 'okta', spy);
+    await mapLoginProfile(profile, 'okta', spy, 'user-1');
     expect(seen).toEqual([undefined, 'user-1']);
   });
 });
@@ -82,5 +85,22 @@ describe('isEmailTaken', () => {
 
   it('still refuses a link when another user owns the email', () => {
     expect(isEmailTaken('user-2', false, 'user-1')).toBe(true);
+  });
+});
+
+describe('no oidc literal gate in core and api', () => {
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) return e.name === 'node_modules' || e.name === '__snapshots__' ? [] : walk(p);
+      return /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [p] : [];
+    });
+  const here = dirname(fileURLToPath(import.meta.url));
+
+  it('has no quoted oidc plugin id in the api or core source', () => {
+    const offenders = [join(here, '..'), join(here, '../../../../packages/core/src')]
+      .flatMap(walk)
+      .filter((f) => /['"`]oidc['"`]/.test(readFileSync(f, 'utf8')));
+    expect(offenders).toEqual([]);
   });
 });

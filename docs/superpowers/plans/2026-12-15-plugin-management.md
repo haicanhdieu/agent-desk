@@ -677,10 +677,10 @@ graph LR
 - Consumes: `DEV_ISSUER_LOGIN_PLUGIN_ID`, `allowInsecureHttp` (Task 13).
 - Produces: `mapOidcProfile` renamed `mapLoginProfile`; error codes `OIDC_EMAIL_NOT_VERIFIED` and `OIDC_EMAIL_MISSING` renamed `LOGIN_EMAIL_NOT_VERIFIED` and `LOGIN_EMAIL_MISSING` in api, the web sign-in code matching (the source file that `grep -rn "OIDC_EMAIL" apps/web/src` finds, if any, joins this task) and tests together; the `/dev/oidc` path stays; the dev issuer prefix is one constant exported by `fake-oidc.controller.ts` read by `session.guard.ts`; no `oidc` literal gate remains in core or api.
 
-- [ ] **Step 1:** Write failing cases: renamed codes map to the same sign-in messages (BR-23, TC-23.3 wording unchanged), http issuer accepted only with dev login on and not production, a stored method with plugin id `github` or `gitlab` still resolves (BR-24), a lint-style test that no `oidc` literal gate remains in core and api. Run by name; expect FAIL.
-- [ ] **Step 2:** Apply the renames and constants.
-- [ ] **Step 3:** Run the named cases, the existing `auth`, `login-methods`, `login-setup` cases and the typecheck of api and web; expect PASS.
-- [ ] **Step 4:** Commit `refactor(api): remove oidc special cases from login`.
+- [x] **Step 1:** Write failing cases: renamed codes map to the same sign-in messages (BR-23, TC-23.3 wording unchanged), http issuer accepted only with dev login on and not production, a stored method with plugin id `github` or `gitlab` still resolves (BR-24), a lint-style test that no `oidc` literal gate remains in core and api. Run by name; expect FAIL.
+- [x] **Step 2:** Apply the renames and constants.
+- [x] **Step 3:** Run the named cases, the existing `auth`, `login-methods`, `login-setup` cases and the typecheck of api and web; expect PASS.
+- [x] **Step 4:** Commit `refactor(api): remove oidc special cases from login`.
 
 ### Task 18: Worker run-start availability and registry lookups
 

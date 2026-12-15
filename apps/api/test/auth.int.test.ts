@@ -247,7 +247,7 @@ describe('auth', () => {
     expect(pending.rows.map((r) => r.status)).toEqual(['pending']);
   });
 
-  it('BR-39: an invited GitHub account whose email is unverified is refused with OIDC_EMAIL_NOT_VERIFIED and no user row', async () => {
+  it('BR-39: an invited GitHub account whose email is unverified is refused with LOGIN_EMAIL_NOT_VERIFIED and no user row', async () => {
     const orgId = (await createOrg(t, 'Gh Unverified', 'gh-unverified')).id;
     await invite(t, orgId, 'ghunverified@example.com', 'viewer', { type: 'org' });
     const location = await githubCallback(t, {
@@ -257,7 +257,7 @@ describe('auth', () => {
       verified: false,
     });
     expect(location.pathname).toBe('/sign-in');
-    expect(location.searchParams.get('error')).toBe('OIDC_EMAIL_NOT_VERIFIED');
+    expect(location.searchParams.get('error')).toBe('LOGIN_EMAIL_NOT_VERIFIED');
     expect(await usersWithEmail(t, 'ghunverified@example.com')).toHaveLength(0);
   });
 
@@ -673,7 +673,7 @@ describe('platform admin sign-up (BR-25)', () => {
     expect(await isPlatformAdmin(a.db, { email: created.email, emailVerified: created.email_verified })).toBe(true);
   });
 
-  it('a seeded GitHub account with an unverified email is refused with OIDC_EMAIL_NOT_VERIFIED and no user row', async () => {
+  it('a seeded GitHub account with an unverified email is refused with LOGIN_EMAIL_NOT_VERIFIED and no user row', async () => {
     await seedPlatformAdmin(a.db, 'ghunv-pa@example.com');
     const location = await githubCallback(a, {
       id: 424246,
@@ -682,7 +682,7 @@ describe('platform admin sign-up (BR-25)', () => {
       verified: false,
     });
     expect(location.pathname).toBe('/sign-in');
-    expect(location.searchParams.get('error')).toBe('OIDC_EMAIL_NOT_VERIFIED');
+    expect(location.searchParams.get('error')).toBe('LOGIN_EMAIL_NOT_VERIFIED');
     expect(await usersWithEmail(a, 'ghunv-pa@example.com')).toHaveLength(0);
   });
 
@@ -823,7 +823,7 @@ describe('OIDC sign-in (ADR 0103)', () => {
     expect(await usersWithEmail(t, 'oidcdown@example.com')).toHaveLength(0);
   });
 
-  it('BR-39: email_verified false is refused with OIDC_EMAIL_NOT_VERIFIED and creates no user', async () => {
+  it('BR-39: email_verified false is refused with LOGIN_EMAIL_NOT_VERIFIED and creates no user', async () => {
     const orgId = (await createOrg(t, 'Oidc Unverified', 'oidc-unverified')).id;
     await invite(t, orgId, 'oidcunverified@example.com', 'viewer', { type: 'org' });
     const location = await oidcCallback(t, {
@@ -832,7 +832,7 @@ describe('OIDC sign-in (ADR 0103)', () => {
       email_verified: false,
     });
     expect(location.pathname).toBe('/sign-in');
-    expect(location.searchParams.get('error')).toBe('OIDC_EMAIL_NOT_VERIFIED');
+    expect(location.searchParams.get('error')).toBe('LOGIN_EMAIL_NOT_VERIFIED');
     expect(location.searchParams.get('requestId'), 'the page can show the request id').toBe('req-oidc-test');
     expect(await usersWithEmail(t, 'oidcunverified@example.com')).toHaveLength(0);
   });
@@ -1047,7 +1047,7 @@ describe('OIDC sign-in (ADR 0103)', () => {
 
     it.each(plugins)('refuses an unverified email, a missing email and an email already used (%s)', async (id) => {
       const unverified = await signIn(id, { subject: `${id}-1`, email: `${id}-unv@example.com`, emailVerified: false });
-      expect(unverified.searchParams.get('error')).toBe('OIDC_EMAIL_NOT_VERIFIED');
+      expect(unverified.searchParams.get('error')).toBe('LOGIN_EMAIL_NOT_VERIFIED');
       expect(await usersWithEmail(t, `${id}-unv@example.com`)).toHaveLength(0);
 
       const missing = await signIn(id, { subject: `${id}-2`, email: null, emailVerified: true });

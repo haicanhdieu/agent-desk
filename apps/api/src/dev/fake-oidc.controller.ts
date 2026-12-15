@@ -21,7 +21,9 @@ import { createFakeOidcKeys, type FakeOidcKeys } from './fake-oidc-keys';
 
 const TOKEN_TTL_SECONDS = 24 * 60 * 60;
 const CODE_TTL_MS = 10 * 60 * 1000;
-const PATH = '/dev/oidc';
+/** The dev issuer's path prefix; the session guard reads it to leave the issuer's routes public. */
+export const DEV_ISSUER_PATH = '/dev/oidc';
+const PATH = DEV_ISSUER_PATH;
 
 const AuthorizeQuery = z.object({
   client_id: z.string().min(1).max(200),
