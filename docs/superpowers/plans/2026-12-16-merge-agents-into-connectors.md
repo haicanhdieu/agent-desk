@@ -197,11 +197,11 @@ graph LR
 - Consumes: promoted components from Task 1.
 - Produces: `export { ProjectPluginList, ProjectPluginPicker, type ProjectPluginListProps, type ProjectPluginPickerProps } from './...'` in `index.ts`.
 
-- [ ] **Step 1:** Write tests: list renders type chips ("Agent", "Repository", "Board"), filter chips with `aria-pressed`, loading label "Loading connectors", one empty state with "Add connector" only when allowed, "No connectors of these kinds yet", per-source error with Retry beside loaded rows, region labelled "Connectors list" (BR-1, 5, 15, 16). Picker: one radio card per choice with logo, name and type chips; "Connector" group; none-enabled and failed copy (BR-9, 17).
-- [ ] **Step 2:** Run both files, see failures (fix only what the promoted components miss).
-- [ ] **Step 3:** Adjust the two components only where a test shows a gap; add the exports to `index.ts`.
-- [ ] **Step 4:** Run both files; pass.
-- [ ] **Step 5:** Commit `feat(web): test and export project plugin list and picker`.
+- [x] **Step 1:** Write tests: list renders type chips ("Agent", "Repository", "Board"), filter chips with `aria-pressed`, loading label "Loading connectors", one empty state with "Add connector" only when allowed, "No connectors of these kinds yet", per-source error with Retry beside loaded rows, region labelled "Connectors list" (BR-1, 5, 15, 16). Picker: one radio card per choice with logo, name and type chips; "Connector" group; none-enabled and failed copy (BR-9, 17).
+- [x] **Step 2:** Run both files, see failures (fix only what the promoted components miss).
+- [x] **Step 3:** Adjust the two components only where a test shows a gap; add the exports to `index.ts`.
+- [x] **Step 4:** Run both files; pass.
+- [x] **Step 5:** Commit `feat(web): test and export project plugin list and picker`.
 
 ### Task 4: Chrome and menu without Agents
 
