@@ -57,7 +57,7 @@ describe('ProjectPluginList removed plugin', () => {
     provider: 'removed-plugin',
     health: 'unavailable' as const,
     capabilities: { code: false, board: false },
-    usedBy: undefined,
+    usedBy: { code: false, board: false },
   };
 
   it.each([['repo'], ['board']] as const)('shows a kindless row as Unavailable under %s', (kind) => {

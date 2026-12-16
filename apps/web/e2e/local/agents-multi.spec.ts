@@ -198,7 +198,8 @@ test.describe('BR-6: a saved agent persists', () => {
     const name = `Claude - Work ${rand()}`;
     await openList(page, handle, projectId);
     await page.getByRole('button', { name: 'Add connector', exact: true }).click();
-    await page.getByRole('radio', { name: 'Claude Code', exact: true }).check();
+    await page.getByRole('radio', { name: 'Claude Code', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible();
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
     await page.getByRole('textbox', { name: 'Account label' }).fill('Work');
     await page.getByRole('radio', { name: 'Subscription token' }).click();

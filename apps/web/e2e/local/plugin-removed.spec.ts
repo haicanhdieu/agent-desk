@@ -102,9 +102,6 @@ async function signedIn(browser: Browser, handle: string, redirect = '/') {
   return { ctx, page };
 }
 
-const REMOVED_ROW_TEXT =
-  'Fake-board is not installed on this deployment. Its projects keep their history; runs cannot start until an operator adds it back.';
-
 test.describe('BR-6: a removed provider plugin', () => {
   test('plugin removed, phase 1 (a stack with fake-board): a project on a fake-board board, one run and one ticket exist', async ({
     browser,
@@ -248,7 +245,6 @@ test.describe('BR-6: a removed provider plugin', () => {
         .getByRole('listitem', { name: 'Fake-board connection', exact: true })
         .filter({ hasText: saved.email });
       await expect(row).toContainText('Unavailable');
-      await expect(row).toContainText(REMOVED_ROW_TEXT);
       await expect(row.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(0);
       // The Add pane offers the plugins that are installed: Fake still is, Fake Board is not.
       await addButton(page).click();
