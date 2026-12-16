@@ -220,11 +220,11 @@ graph LR
 **Interfaces:**
 - Produces: a project menu with no Agents entry; the Connections item and the three kept destinations (Repository and board, Limits, Delete project) unchanged.
 
-- [ ] **Step 1:** Update `nav.test.ts`, `routeChrome.test.ts`, `useShellData.test.tsx`, `ShellHost.test.tsx`: no "Agents" item; Connections present; three kept destinations listed (TC-1.2, 18.5, 20.4); `AGENT_ITEM_DESTINATIONS` has no agent destination.
-- [ ] **Step 2:** Run those files with `-t` of the changed cases; see them fail.
-- [ ] **Step 3:** Remove the Agents item and destination in `nav.ts`, `routeChrome.ts`, `useShellData.ts`.
-- [ ] **Step 4:** Run the same cases; pass.
-- [ ] **Step 5:** Commit `feat(web): remove the Agents menu item`.
+- [x] **Step 1:** Update `nav.test.ts`, `routeChrome.test.ts`, `useShellData.test.tsx`, `ShellHost.test.tsx`: no "Agents" item; Connections present; three kept destinations listed (TC-1.2, 18.5, 20.4); `AGENT_ITEM_DESTINATIONS` has no agent destination.
+- [x] **Step 2:** Run those files with `-t` of the changed cases; see them fail.
+- [x] **Step 3:** Remove the Agents item and destination in `nav.ts`, `routeChrome.ts`, `useShellData.ts`.
+- [x] **Step 4:** Run the same cases; pass.
+- [x] **Step 5:** Commit `feat(web): remove the Agents menu item`.
 
 ### Task 5: Connections route and page
 

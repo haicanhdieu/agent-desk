@@ -561,11 +561,21 @@ describe('useShellData: agent destinations (BR-7)', () => {
       crumbs: m.result.current.crumbs,
       scope: m.result.current.titleScope,
     }).toEqual(first);
-    expect(first.item).toEqual(['Agents']);
+    expect(first.item).toEqual([]);
+  });
+
+  it('has no agent destination: the agent item takes the route crumb', async () => {
+    const m = await mount(
+      projectInput({
+        chrome: standard({ scope: 'project', item: 'agent', crumb: 'Connections' }),
+        pathname: `/o/alice/p/${P1}/desk/agent`,
+      }),
+    );
+    await ready(m);
+    await waitFor(() => expect(m.result.current.crumbs.map((c) => c.label)).toEqual(['Connections']));
   });
 
   it.each([
-    ['agent', 'Agents'],
     ['agentGithub', 'Repository and board'],
     ['agentLimits', 'Limits'],
     ['agentDanger', 'Danger zone'],

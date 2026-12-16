@@ -70,7 +70,6 @@ const stateOf = (q: Pick<UseQueryResult, 'data' | 'isError'>): QueryState =>
 
 /** The shell already resolves `?tab=` into the menu item; the page title follows that validated item. */
 const AGENT_ITEM_DESTINATIONS: Partial<Record<MenuItemKey, AgentDestinationKey>> = {
-  agent: 'agents',
   agentGithub: 'github',
   agentLimits: 'limits',
   agentDanger: 'danger',

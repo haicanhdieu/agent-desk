@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { agentItemOf, connectionOfPeoplePath } from './routeChrome';
 
 describe('agentItemOf', () => {
-  it('marks Agents without a tab', () => {
+  it('marks the agent key without a tab (it has no menu item)', () => {
     expect(agentItemOf(undefined)).toBe('agent');
   });
 
