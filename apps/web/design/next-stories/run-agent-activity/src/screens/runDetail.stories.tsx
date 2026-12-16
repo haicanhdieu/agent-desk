@@ -9,6 +9,7 @@ import {
   transcriptFixtures,
   transcriptStateFixtures,
 } from '@/mocks';
+import { activityFixtures } from '../mocks/activity';
 import { mixedRunRefs, pendingRunRefs } from '../mocks/dto/runs';
 import { ProjectShellFrame, type ProjectShellFrameProps } from '@/screens/projectShellFrame';
 import { RunDetail, type RunDetailProps } from './RunDetail';
@@ -612,3 +613,31 @@ export const RunStoppedPhone: Story = {
       onResume: () => undefined,
     }),
 };
+
+// Run activity: the header chip and the side panel's Activity section.
+const activityRun = (key: keyof typeof activityFixtures, base: 'RunRunning' | 'RunIdle' | 'RunSucceeded' = 'RunRunning'): Story => ({
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: { data: { ...runDetails[base], activity: activityFixtures[key] }, lines: terminalByRun[base === 'RunIdle' ? 62 : 61] },
+});
+/** Running: a declared task in the chip, subagents, tasks and background in the panel. */
+export const RunActivityRunning: Story = activityRun('running');
+/** No declared task, subagents running: the chip says Delegated. */
+export const RunActivityDelegated: Story = activityRun('delegated');
+/** Nothing declared or delegated: the latest tool action, Observed. */
+export const RunActivityObserved: Story = activityRun('observed');
+export const RunActivityLoading: Story = activityRun('loading');
+/** The Activity request failed: an error in the section only, the page is unaffected. */
+export const RunActivityError: Story = activityRun('error');
+export const RunActivityEmpty: Story = activityRun('empty');
+export const RunActivityStale: Story = activityRun('stale');
+export const RunActivityCapReached: Story = activityRun('capReached');
+export const RunActivityLongText: Story = activityRun('longText');
+/** A Codex run: Tasks and Background are "Not reported", subagents are "Subagent N", the goal is the chip. */
+export const RunActivityCodex: Story = activityRun('codex');
+/** A run that predates the feature: each group reads "No activity reported yet". */
+export const RunActivityLegacy: Story = activityRun('legacy');
+/** The main agent asked a question while a helper works: "Still on", with the paused-timer panel. */
+export const RunActivityIdleWithHelper: Story = activityRun('idleWithHelper', 'RunIdle');
+/** A finished run: no chip, items closed, history only. */
+export const RunActivityFinished: Story = activityRun('finished', 'RunSucceeded');

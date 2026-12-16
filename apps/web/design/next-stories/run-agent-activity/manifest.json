@@ -4,6 +4,36 @@
   "base": "5aa60e1caf43bd6cb371aa1dfbe099301ffb4f0d",
   "files": [
     {
+      "op": "add",
+      "product": "apps/web/src/components/CurrentTaskChip.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/CurrentTaskChip.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/CurrentTaskChip.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunActivity.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunActivity.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunActivity.tsx",
+      "rewrites": []
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/components/RunRow.stories.tsx",
       "baseBlob": "b08fd372ec3c587df5d75426eb2a1dd59813fab8",
@@ -530,6 +560,11 @@
       ]
     },
     {
+      "op": "add",
+      "product": "apps/web/src/mocks/activity.ts",
+      "rewrites": []
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/mocks/dto/runs.ts",
       "baseBlob": "aa93d8d5041ed8807e042cdc136ff55c5b3fd8b5",
@@ -570,6 +605,10 @@
         {
           "from": "@/components",
           "to": "../components"
+        },
+        {
+          "from": "@/components/CurrentTaskChip",
+          "to": "../components/CurrentTaskChip"
         }
       ]
     },
@@ -581,6 +620,10 @@
         {
           "from": "@/components",
           "to": "../components"
+        },
+        {
+          "from": "@/components/RunActivity",
+          "to": "../components/RunActivity"
         }
       ]
     },
