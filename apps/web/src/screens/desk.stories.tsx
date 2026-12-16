@@ -12,15 +12,11 @@ import {
   type InviteDialogStep,
   type InviteDialogValues,
   type EnvSaveError,
-  type AgentListProps,
-  type AgentPaneProps,
-  type DeleteAgentDialogProps,
   type PaginationProps,
-  type ProviderPickerOption,
   type RuleDraft,
 } from '@/components';
 import { ruleAgentWarning, type RuleAgentOption } from '@/components/RuleSentence';
-import type { AgentPaneAgent, ProjectMemberRowView, Rule } from '@/mocks/types';
+import type { ProjectMemberRowView, Rule } from '@/mocks/types';
 import { triggerSideCopy, webhookReasonCopy } from '@/mocks/connection';
 import type { SectionView, SideTriggerView } from './DeskAgentPanels';
 import type { SidePickerProps } from '@/components/SidePicker';
@@ -29,10 +25,6 @@ import { projectBoardLists, projectRepoLists } from '@/mocks/dto/boards';
 import { providerFixtures } from '@/mocks/dto/providers';
 import type { DeskFrameData } from './DeskFrame';
 import {
-  agentKindViews,
-  agentPaneAgents,
-  agentRowView,
-  agentRowViews,
   agentSettings,
   connectionCopy,
   connections,
@@ -47,12 +39,10 @@ import {
   pagedRules,
   pagedSkills,
   pagedVersions,
-  providerPickerOptions,
   pagedAuditLastPage,
   projectAuditRows,
   projectAuditRowsExpired,
   projectAuditRowsNoEmail,
-  manyAgents,
   manyPickerOptions,
   memberPickerOptions,
   pagedProjectMemberRows,
@@ -632,225 +622,19 @@ const agentGithub = github({
   text: 'issue_comment, 2 min ago, accepted (webhook)',
 });
 const pollingGithub = github({ term: connectionCopy.lastCheckedTerm, text: '20s ago, no new comments (polling)' });
-const liveModels = toModelList({ status: 'success', data: agentModelsFixtures.live }, null);
-const builtinModels = (reason: 'no_credential' | 'unreachable', baseUrl: string | null = null) =>
-  toModelList(
-    { status: 'success', data: { source: 'builtin', reason, models: agentModelsFixtures.unreachable.models } },
-    baseUrl,
-  );
 
 const noop = () => undefined;
-const paging = (total: number, page = 1): PaginationProps => ({
-  page,
-  pageSize: 20,
-  total,
-  onPageChange: noop,
-  onPageSizeChange: noop,
-});
-const agentList = (over: Partial<AgentListProps> = {}): AgentListProps => ({
-  rows: agentRowViews,
-  state: 'ready',
-  pagination: paging(agentRowViews.length),
-  onRetry: noop,
-  onAdd: noop,
-  onEdit: noop,
-  onTest: noop,
-  onSetDefault: noop,
-  onDelete: noop,
-  ...over,
-});
-const providerOptions: ProviderPickerOption[] = [
-  ...providerPickerOptions.runnable.map((o) => ({ kind: o.kind, label: o.label, logo: o.logo, available: true })),
-  ...providerPickerOptions.comingSoon.map((o) => ({ kind: o.id, label: o.label, logo: o.logo, available: false })),
-];
-const agentPane = (over: Partial<AgentPaneProps> = {}): AgentPaneProps => ({
-  mode: 'add',
-  kinds: agentKindViews,
-  providers: providerOptions,
-  modelList: builtinModels('no_credential'),
-  onClose: noop,
-  onSubmit: noop,
-  onReplaceCredential: noop,
-  onTest: noop,
-  ...over,
-});
-const paneAgent = (name: string): AgentPaneAgent => {
-  const found = agentPaneAgents.find((a) => a.name === name);
-  if (!found) throw new Error(`no agent fixture named ${name}`);
-  return found;
-};
-const editPane = (name: string, over: Partial<AgentPaneProps> = {}): AgentPaneProps =>
-  agentPane({ mode: 'edit', agent: paneAgent(name), modelList: liveModels, ...over });
-const workName = 'Claude - Work';
 
-type Canvas = ReturnType<typeof within>;
-const pickRadio = (c: Canvas, name: string) => userEvent.click(c.getByRole('radio', { name }));
-
-/** An Agent & settings board: the Agents destination unless the board says otherwise. One 1440x900 artboard; the panel scrolls. */
+/** An Agent & settings board: the Repository and board destination unless the board says otherwise. One 1440x900 artboard; the panel scrolls. */
 const agentBoard = (name: string, props: Partial<DeskAgentProps>, play?: Story['play']): Story => ({
   name,
   render: () => (
     <AgentShell crumb={agentDestinationTitle(props.tab)}>
-      <DeskAgentScreen frame={deskFrame} limits={agentLimits} github={agentGithub} agents={agentList()} {...props} />
+      <DeskAgentScreen frame={deskFrame} limits={agentLimits} github={agentGithub} {...props} />
     </AgentShell>
   ),
   play,
 });
-const agentsBoard = (name: string, props: Partial<DeskAgentProps>, play?: Story['play']): Story =>
-  agentBoard(name, { tab: 'agents', ...props }, play);
-
-// Agents: the list
-export const DeskAgentList: Story = agentsBoard('Agents', {});
-export const DeskAgentListEmpty: Story = agentsBoard('Agents, no agents yet', {
-  agents: agentList({ rows: [], state: 'empty', pagination: paging(0) }),
-});
-export const DeskAgentListError: Story = agentsBoard('Agents, list could not load', {
-  agents: agentList({ rows: [], state: 'error', error: { requestId: 'req_8f3a21' } }),
-});
-export const DeskAgentListLoading: Story = agentsBoard('Agents, list loading', {
-  agents: agentList({ rows: [], state: 'loading' }),
-});
-export const DeskAgentListPaged: Story = agentsBoard('Agents, second page', {
-  agents: agentList({
-    rows: manyAgents(24)
-      .slice(20)
-      .map((a) => agentRowView(a)),
-    pagination: paging(24, 2),
-  }),
-});
-/** Lee Park, an admin of this project only: three tabs, no Danger zone. */
-export const DeskAgentListProjectAdmin: Story = {
-  ...agentsBoard('Agents, project admin (no Danger zone)', {}),
-  render: () => (
-    <DeskAgentBase frame={deskFrame} limits={agentLimits} github={agentGithub} agents={agentList()} tab="agents" />
-  ),
-};
-export const DeskAgentListReadOnly: Story = agentsBoard('Agents, read-only', {
-  agents: agentList({ readOnly: true }),
-  pane: agentPane({ mode: 'view', agent: paneAgent(workName), modelList: liveModels }),
-  limitsReadOnly: true,
-});
-export const DeskAgentListTesting: Story = agentsBoard('Agents, testing one row', {
-  agents: agentList({ testingId: agentRowViews[1].id }),
-});
-export const DeskAgentRowMenu: Story = agentsBoard('Agents, row menu open', {}, async ({ canvasElement }) => {
-  await userEvent.click(within(canvasElement).getByRole('button', { name: `Actions for ${agentRowViews[1].name}` }));
-});
-export const DeskAgentTestFailed: Story = agentsBoard('Agents, test connection failed', {
-  pane: editPane(workName),
-});
-export const DeskAgentDefaultChanged: Story = agentsBoard('Agents, default changed', {
-  agents: agentList({ rows: agentRowViews.map((r, i) => ({ ...r, isDefault: i === 1 })) }),
-});
-
-// Agents: the Add pane
-export const DeskAgentAdd: Story = agentsBoard('Add agent, no provider picked yet', { pane: agentPane() });
-export const DeskAgentAddForm: Story = agentsBoard(
-  'Add agent, Claude Code',
-  { pane: agentPane() },
-  async ({ canvasElement }) => pickRadio(within(canvasElement), 'Claude Code'),
-);
-export const DeskAgentAddCodex: Story = agentsBoard(
-  'Add agent, OpenAI Codex',
-  { pane: agentPane() },
-  async ({ canvasElement }) => pickRadio(within(canvasElement), 'OpenAI Codex'),
-);
-/** OpenCode needs no login: nothing is picked and the no-login line shows. */
-export const DeskAgentAddOpenCode: Story = agentsBoard(
-  'Add agent, OpenCode',
-  { pane: agentPane() },
-  async ({ canvasElement }) => pickRadio(within(canvasElement), 'OpenCode'),
-);
-export const DeskAgentAddFieldErrors: Story = agentsBoard(
-  'Add agent, field errors',
-  {
-    pane: agentPane({
-      fieldErrors: {
-        name: 'An agent with this name already exists.',
-        accountLabel: 'Use 256 characters or fewer.',
-        model: 'Enter a model name.',
-      },
-    }),
-  },
-  async ({ canvasElement }) => pickRadio(within(canvasElement), 'OpenAI Codex'),
-);
-/** The agent was created but its credential was not saved. */
-export const DeskAgentAddPartial: Story = agentsBoard('Add agent, agent saved, credential not saved', {
-  pane: editPane('Claude - New', { partial: { reason: 'The credential file is too large.', requestId: 'req_01HZX' } }),
-});
-export const DeskAgentAddSaving: Story = agentsBoard(
-  'Add agent, saving the credential',
-  { pane: agentPane({ saving: true, progress: 'Saving credential…' }) },
-  async ({ canvasElement }) => pickRadio(within(canvasElement), 'Claude Code'),
-);
-
-// Agents: the Edit pane
-export const DeskAgentEdit: Story = agentsBoard('Edit the default agent', { pane: editPane('Claude - Personal') });
-export const DeskAgentEditWork: Story = agentsBoard('Edit a second Claude agent', { pane: editPane(workName) });
-export const DeskAgentEditCodex: Story = agentsBoard('Edit a Codex agent', { pane: editPane('Codex') });
-/** A credentials file is saved; Replace opens the panel and the choice changes to API endpoint and key. */
-export const DeskAgentEditOpenCode: Story = agentsBoard(
-  'Edit an OpenCode agent, credentials file replaced by an API endpoint and key',
-  { pane: editPane('OpenCode - Credentials file') },
-  async ({ canvasElement }) => {
-    const c = within(canvasElement);
-    await userEvent.click(c.getByRole('button', { name: 'Replace' }));
-    await pickRadio(c, 'API endpoint and key');
-  },
-);
-export const DeskAgentEditAddressChanged: Story = agentsBoard(
-  'Edit, API address changed, credential needed again',
-  { pane: editPane('Claude - Personal') },
-  async ({ canvasElement }) =>
-    userEvent.type(within(canvasElement).getByLabelText('API address'), 'https://proxy.example.com'),
-);
-export const DeskAgentEditReplace: Story = agentsBoard(
-  'Edit, replace the credential',
-  { pane: editPane(workName) },
-  async ({ canvasElement }) => userEvent.click(within(canvasElement).getByRole('button', { name: 'Replace' })),
-);
-export const DeskAgentEditNoCredential: Story = agentsBoard('Edit an agent with no credential yet', {
-  pane: editPane('Claude - New'),
-});
-export const DeskAgentEditSaving: Story = agentsBoard('Edit, saving', {
-  pane: editPane('Claude - Personal', { saving: true, progress: 'Saving agent…' }),
-});
-export const DeskAgentEditGone: Story = agentsBoard('Edit, the agent was deleted meanwhile', {
-  pane: editPane(workName, { gone: true }),
-});
-export const DeskAgentEditModelFallback: Story = agentsBoard('Edit, model list could not load, typed model', {
-  pane: editPane('OpenCode - Own endpoint', {
-    modelList: builtinModels('unreachable', 'https://llm.harbor-labs.example/v1'),
-  }),
-});
-export const DeskAgentEditModelLoading: Story = agentsBoard('Edit, model list loading', {
-  pane: editPane('Claude - Personal', { modelList: toModelList({ status: 'pending' }, null) }),
-});
-
-// Agents: Delete
-const toDelete = (state: DeleteAgentDialogProps) => ({ deleteDialog: state });
-const deleteBase = { name: workName, onKeep: noop, onDelete: noop };
-export const DeskAgentDelete: Story = agentsBoard('Delete confirm', toDelete({ ...deleteBase, state: 'confirm' }));
-export const DeskAgentDeleteBlocked: Story = agentsBoard(
-  'Delete refused, a rule uses it',
-  toDelete({ ...deleteBase, state: 'blockedRules', rule: { count: 1, command: 'fix' } }),
-);
-export const DeskAgentDeleteBlockedRuns: Story = agentsBoard(
-  'Delete refused, a run is still open',
-  toDelete({
-    ...deleteBase,
-    state: 'blocked',
-    reason: {
-      title: 'This agent has open runs',
-      text: 'Run 12 is paused and can be resumed. Finish it first, then delete.',
-    },
-  }),
-);
-export const DeskAgentDeleteError: Story = agentsBoard(
-  'Delete failed',
-  toDelete({ ...deleteBase, state: 'error', error: { title: 'Something went wrong', requestId: 'req_8f3a21' } }),
-);
-export const DeskAgentDeleting: Story = agentsBoard('Deleting', toDelete({ ...deleteBase, state: 'deleting' }));
 
 // GitHub connection
 const githubBoard = (name: string, props: Partial<DeskAgentProps>): Story =>
@@ -960,7 +744,6 @@ const sectionsBoard = (
       <DeskAgentScreen
         frame={deskFrame}
         limits={agentLimits}
-        agents={agentList()}
         tab="github"
         connectionPanel={sectionsPanel(panel)}
         {...deskProps}
@@ -1279,30 +1062,6 @@ export const DeskAgentLimitsUsageError: Story = runnerBoard(
   'Limits, usage could not load',
   capacityOf({ summary: { figures: null, state: 'error', onRetry: noop } }),
 );
-
-/** Fits the window: a short canvas with a long list, so the list's own scroll box and the pinned Pagination show. */
-export const DeskAgentListFitsViewport: Story = {
-  name: 'Agents, fits the window',
-  decorators: [
-    (S) => (
-      <div style={{ width: 1440, height: 560 }}>
-        <S />
-      </div>
-    ),
-  ],
-  globals: viewport(1440, 900),
-  render: () => (
-    <AgentShell>
-      <DeskAgentScreen
-        frame={deskFrame}
-        limits={agentLimits}
-        github={agentGithub}
-        tab="agents"
-        agents={agentList({ rows: manyAgents(20).map((a) => agentRowView(a)), pagination: paging(45) })}
-      />
-    </AgentShell>
-  ),
-};
 
 const setupProps: DeskSetupProps = {
   frame: deskFrame,
@@ -2146,8 +1905,8 @@ export const DeskRulesSideMenuSetupWarning: Story = deskShellStory({
 export const DeskAgentSideMenu: Story = deskShellStory({
   name: 'Agent & settings, side menu',
   render: () => (
-    <ProjectShellFrame page="agents" fill crumbs={[{ label: 'Agents' }]}>
-      <DeskAgentScreen frame={deskFrame} tab="agents" limits={agentLimits} github={agentGithub} agents={agentList()} />
+    <ProjectShellFrame page="agents" fill crumbs={[{ label: 'Repository and board' }]}>
+      <DeskAgentScreen frame={deskFrame} tab="github" limits={agentLimits} github={agentGithub} />
     </ProjectShellFrame>
   ),
 });
@@ -2197,50 +1956,16 @@ export const DeskSkillsPhone: Story = {
   render: () => <DeskSkillsScreen {...skillsProps} />,
 };
 
-// BR-65: Agent & settings at 390x844 (phone boards). The agent rows stack, an open add or edit pane takes the place
-// of the list under the page header, the delete dialog and the row menu stay inside the window, and Limits is one column
-// with Save limits pinned. The real shell frame draws the bar and the menu.
+// BR-65: Agent & settings at 390x844 (phone boards). The GitHub connection rows stack, and Limits is one column with
+// Save limits pinned. The real shell frame draws the bar and the menu.
 const agentPhone = (name: string, props: Partial<DeskAgentProps>, play?: Story['play']): Story => ({
   name,
   decorators: deskPhoneArtboard('agents', agentDestinationTitle(props.tab)),
   globals: viewport(390, 844),
-  render: () => (
-    <DeskAgentScreen frame={deskFrame} limits={agentLimits} github={agentGithub} agents={agentList()} {...props} />
-  ),
+  render: () => <DeskAgentScreen frame={deskFrame} limits={agentLimits} github={agentGithub} {...props} />,
   play,
 });
 
-export const DeskAgentPhone: Story = agentPhone('Phone: agents, rows stacked', {
-  tab: 'agents',
-  agents: agentList({
-    rows: [
-      ...agentRowViews.slice(0, 2),
-      { ...agentRowViews[2], name: `Agent ${'with-a-very-long-name-'.repeat(11)}`.slice(0, 256) },
-      ...agentRowViews.slice(3, 5),
-    ],
-    pagination: paging(24),
-  }),
-});
-export const DeskAgentAddPhone: Story = agentPhone(
-  'Phone: add agent, pane in place of the list',
-  { tab: 'agents', pane: agentPane() },
-  async ({ canvasElement }) => pickRadio(within(canvasElement), 'OpenCode'),
-);
-export const DeskAgentEditPhone: Story = agentPhone('Phone: edit agent, pane in place of the list', {
-  tab: 'agents',
-  pane: editPane('Claude - Personal'),
-});
-export const DeskAgentRowMenuPhone: Story = agentPhone(
-  'Phone: agent row menu inside the window',
-  { tab: 'agents' },
-  async ({ canvasElement }) => {
-    await userEvent.click(within(canvasElement).getByRole('button', { name: `Actions for ${agentRowViews[1].name}` }));
-  },
-);
-export const DeskAgentDeletePhone: Story = agentPhone('Phone: delete agent dialog, full width', {
-  tab: 'agents',
-  ...toDelete({ ...deleteBase, state: 'confirm' }),
-});
 export const DeskAgentGitHubPhone: Story = agentPhone('Phone: GitHub connection, rows stacked', {
   tab: 'github',
 });

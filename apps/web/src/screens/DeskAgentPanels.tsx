@@ -16,19 +16,13 @@ import {
   splitMinutes,
 } from '@/ds';
 import {
-  AgentList,
-  AgentPane,
   DangerZone,
-  DeleteAgentDialog,
   CapacityNote,
   KeyValue,
   ResourceSummary,
   RunnerSizeFields,
   SettingsSection,
   TriggerModeSetting,
-  type AgentListProps,
-  type AgentPaneProps,
-  type DeleteAgentDialogProps,
   type ResourceSummaryProps,
 } from '@/components';
 import { DisconnectDialog } from '@/components/DisconnectDialog';
@@ -65,31 +59,6 @@ function PanelScroll({ label, lead, children }: { label: string; lead?: ReactNod
 }
 
 /** The Agents tab: the list (heading, rows, Pagination) beside the add or edit pane, and the delete dialog. */
-export function AgentsPanel({
-  list,
-  pane,
-  deleteDialog,
-  lead,
-}: {
-  list: AgentListProps;
-  pane?: AgentPaneProps;
-  deleteDialog?: DeleteAgentDialogProps;
-  /** The first item of the list's scroll area (the setup warning in the shell). */
-  lead?: ReactNode;
-}) {
-  return (
-    <>
-      <div className={styles.agentsRow}>
-        <div className={styles.agentsCol}>
-          <AgentList {...list} lead={lead} />
-        </div>
-        {pane && <AgentPane key={`${pane.mode}-${pane.agent?.id ?? 'new'}`} {...pane} />}
-      </div>
-      {deleteDialog && <DeleteAgentDialog {...deleteDialog} />}
-    </>
-  );
-}
-
 export interface GitHubPanelProps {
   /** `loading` and `error` replace the rows; the other tabs are unaffected. */
   state?: 'ready' | 'loading' | 'error';

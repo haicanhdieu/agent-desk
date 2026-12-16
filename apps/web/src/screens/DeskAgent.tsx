@@ -1,20 +1,11 @@
 import { useState, type ReactNode } from 'react';
-import { Button } from '@/ds';
 import type { RunnerSize } from '@agentdesk/contracts';
-import {
-  AgentPane,
-  PageHeader,
-  agentDestinationTitle,
-  type AgentListProps,
-  type AgentPaneProps,
-  type DeleteAgentDialogProps,
-} from '@/components';
+import { PageHeader, agentDestinationTitle } from '@/components';
 import { DEFAULT_POLL_INTERVAL } from '@/mocks/connection';
 import type { ConnectionStatus, PollInterval, TriggerMode } from '@/mocks/types';
 import styles from './Screens.module.css';
 import { SetupWarningBanner, type DeskFrameData } from './DeskFrame';
 import {
-  AgentsPanel,
   ConnectionPanel,
   DangerPanel,
   GitHubPanel,
@@ -29,19 +20,13 @@ import {
 
 export type { AgentLimits, LimitField };
 
-export type DeskAgentTab = 'agents' | 'github' | 'limits' | 'danger';
+export type DeskAgentTab = 'github' | 'limits' | 'danger';
 
 export interface DeskAgentProps {
   /** The project, its connection and the setup warning. */
   frame: DeskFrameData;
-  /** The open destination; without it the screen shows Agents. */
+  /** The open destination; without it the screen shows Repository and board. */
   tab?: DeskAgentTab;
-  /** Agents: the list, its state and its row actions. */
-  agents?: AgentListProps;
-  /** Agents: the add, edit or view pane, a right column beside the list. */
-  pane?: AgentPaneProps;
-  /** Agents: the delete confirmation or why the delete is refused. */
-  deleteDialog?: DeleteAgentDialogProps;
   /** GitHub connection rows. A Trigger mode row is added after Repository. Not needed with `connectionPanel`. */
   github?: { term: string; value: ReactNode }[];
   /** The repository and board blocks. With it the destination is "Repository and board" and `github` is not drawn. */
@@ -96,18 +81,6 @@ const DESTINATION_META: Partial<Record<DeskAgentTab, ReactNode>> = {
 };
 const CONNECTION_PANEL_META = destinationMeta('Where commands come from, and where agents write.');
 
-const NO_LIST: AgentListProps = {
-  rows: [],
-  state: 'loading',
-  onRetry: () => undefined,
-  pagination: { page: 1, pageSize: 20, total: 0, onPageChange: () => undefined, onPageSizeChange: () => undefined },
-  onAdd: () => undefined,
-  onEdit: () => undefined,
-  onTest: () => undefined,
-  onSetDefault: () => undefined,
-  onDelete: () => undefined,
-};
-
 /** The Limits destination with its own form state: leaving it drops unsaved edits (BR-58), saved values stay. */
 function LimitsTab({ limits, ...panel }: { limits: AgentLimits } & Omit<LimitsPanelProps, 'form'>) {
   const form = useLimitsForm(limits, panel.capacity?.runner.value);
@@ -117,9 +90,6 @@ function LimitsTab({ limits, ...panel }: { limits: AgentLimits } & Omit<LimitsPa
 export function DeskAgent({
   frame,
   tab,
-  agents = NO_LIST,
-  pane,
-  deleteDialog,
   github,
   connectionPanel,
   githubState,
@@ -143,8 +113,8 @@ export function DeskAgent({
   onDeleteProject,
 }: DeskAgentProps) {
   // The destinations live in the project sidebar now: this screen only draws the one the address selected. Danger
-  // without the right (a project admin) falls back to Agents, as it did when it was a tab.
-  const active: DeskAgentTab = tab === 'danger' && onDeleteProject === undefined ? 'agents' : (tab ?? 'agents');
+  // without the right (a project admin) falls back to Repository and board.
+  const active: DeskAgentTab = tab === 'danger' && onDeleteProject === undefined ? 'github' : (tab ?? 'github');
 
   const [ownMode, setMode] = useState<TriggerMode>(connection?.mode ?? 'webhook');
   const [ownInterval, setPollEvery] = useState(pollInterval);
@@ -157,26 +127,16 @@ export function DeskAgent({
   };
 
   const withConnectionPanel = active === 'github' && connectionPanel !== undefined;
-  const paneOpen = active === 'agents' && pane !== undefined;
   const lead = frame.warning ? <SetupWarningBanner warning={frame.warning} /> : undefined;
-  // Add agent sits in the page header's title row; none when the list is empty (the empty state has its own button) or the viewer is read-only.
-  const addAgent =
-    active === 'agents' && !agents.readOnly && agents.state !== 'empty' ? (
-      <Button variant="primary" icon="plus" onClick={agents.onAdd} disabled={agents.addDisabled}>
-        Add agent
-      </Button>
-    ) : undefined;
-  // The shell draws the bar and the menu: one main holding the column (header and panel) and the side pane.
+  // The shell draws the bar and the menu: one main holding the column (header and panel).
   return (
-    <main id="main" className={styles.shellSplitMain} data-pane-open={paneOpen || undefined}>
+    <main id="main" className={styles.shellSplitMain}>
       <div className={`${styles.agentSettingsMain} ${styles.shellSplitCol}`}>
         <PageHeader
           title={withConnectionPanel ? 'Repository and board' : agentDestinationTitle(active)}
           meta={withConnectionPanel ? CONNECTION_PANEL_META : DESTINATION_META[active]}
-          actions={addAgent}
         />
         <div className={styles.agentPanel}>
-          {active === 'agents' && <AgentsPanel list={agents} deleteDialog={deleteDialog} lead={lead} />}
           {active === 'github' && connectionPanel !== undefined && (
             <ConnectionPanel
               {...connectionPanel}
@@ -222,7 +182,6 @@ export function DeskAgent({
           )}
         </div>
       </div>
-      {paneOpen && <AgentPane key={`${pane.mode}-${pane.agent?.id ?? 'new'}`} {...pane} />}
     </main>
   );
 }

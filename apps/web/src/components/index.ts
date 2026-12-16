@@ -180,7 +180,6 @@ export {
 export { useDocumentTitle } from './useDocumentTitle';
 export { ProviderMark, type ProviderMarkProps } from './ProviderMark';
 export { AgentRow, type AgentRowProps } from './AgentRow';
-export { AgentList, type AgentListProps } from './AgentList';
 export { ProjectPluginList, type ProjectPluginListProps } from './ProjectPluginList';
 export { ProjectPluginPicker, type ProjectPluginPickerProps } from './ProjectPluginPicker';
 export { AgentStatus, AgentStatusMark, agentStatusText, type AgentStatusProps } from './AgentStatus';

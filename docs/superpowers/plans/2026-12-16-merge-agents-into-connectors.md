@@ -352,10 +352,10 @@ graph LR
 **Interfaces:**
 - Consumes: Tasks 5 and 6 leave no user of the two lists.
 
-- [ ] **Step 1:** Find remaining users of `AgentList` and `ConnectionList` with Serena `find_referencing_symbols`. If any remains (for example `Overview.tsx`, `mocks/dto/agents.ts`), keep that file reduced instead of deleting and say so in the PR.
-- [ ] **Step 2:** Delete unused files and remove their exports and story ids.
-- [ ] **Step 3:** Run `pnpm --filter @agentdesk/web typecheck` and `pnpm --filter @agentdesk/web exec vitest run src/provider-agnostic.test.ts -t "<its case names>"`.
-- [ ] **Step 4:** Commit `refactor(web): remove the retired agent and connection lists`.
+- [x] **Step 1:** Find remaining users of `AgentList` and `ConnectionList` with Serena `find_referencing_symbols`. If any remains (for example `Overview.tsx`, `mocks/dto/agents.ts`), keep that file reduced instead of deleting and say so in the PR.
+- [x] **Step 2:** Delete unused files and remove their exports and story ids.
+- [x] **Step 3:** Run `pnpm --filter @agentdesk/web typecheck` and `pnpm --filter @agentdesk/web exec vitest run src/provider-agnostic.test.ts -t "<its case names>"`.
+- [x] **Step 4:** Commit `refactor(web): remove the retired agent and connection lists`.
 
 ### Task 10: Mock e2e for the merged page
 
