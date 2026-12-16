@@ -149,10 +149,10 @@ graph LR
 **Interfaces:**
 - Produces: the promoted components and props (`ProjectPluginList`, `ProjectPluginPicker`, `AgentPane` with `preselectedProvider` and `onBack`, `ConnectionRow` with `typeLabels`, `AgentRow` type chip, `FilterChip` group). Later tasks read their prop types from the promoted files.
 
-- [ ] **Step 1:** In the worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote merge-agents-into-connectors`. Never copy or retype a next file.
-- [ ] **Step 2:** On `CONFLICT=` lines, resolve the markers in those files only, then run `... promote merge-agents-into-connectors --finish`.
-- [ ] **Step 3:** Run the tests and stories of the touched files: `pnpm --filter @agentdesk/web exec vitest run apps/web/src/components/AgentRow` style per touched file with `-t` of its cases; confirm `pnpm --filter @agentdesk/web typecheck` has no new errors beyond callers the later tasks fix (list them in the PR).
-- [ ] **Step 4:** Commit `feat(web): promote merge-agents-into-connectors stories`.
+- [x] **Step 1:** In the worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote merge-agents-into-connectors`. Never copy or retype a next file.
+- [x] **Step 2:** On `CONFLICT=` lines, resolve the markers in those files only, then run `... promote merge-agents-into-connectors --finish`.
+- [x] **Step 3:** Run the tests and stories of the touched files: `pnpm --filter @agentdesk/web exec vitest run apps/web/src/components/AgentRow` style per touched file with `-t` of its cases; confirm `pnpm --filter @agentdesk/web typecheck` has no new errors beyond callers the later tasks fix (list them in the PR).
+- [x] **Step 4:** Commit `feat(web): promote merge-agents-into-connectors stories`.
 
 ### Task 2: Row model, filter and picker builder
 

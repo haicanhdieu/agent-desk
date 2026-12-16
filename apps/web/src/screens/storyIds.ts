@@ -1030,6 +1030,58 @@ export const screenStories = {
   'orgSettings.OrgPluginsReadOnly': { title: 'Screens/OrgSettings', exportName: 'OrgPluginsReadOnly' },
   'orgSettings.OrgPluginsForbidden': { title: 'Screens/OrgSettings', exportName: 'OrgPluginsForbidden' },
   'orgSettings.OrgPluginsDisableConfirm': { title: 'Screens/OrgSettings', exportName: 'OrgPluginsDisableConfirm' },
+  'connections.ProjectConnectionsFilterAgent': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsFilterAgent',
+  },
+  'connections.ProjectConnectionsFilterAgentAndBoard': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsFilterAgentAndBoard',
+  },
+  'connections.ProjectConnectionsFilterRepository': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsFilterRepository',
+  },
+  'connections.ProjectConnectionsFilterBoard': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsFilterBoard',
+  },
+  'connections.ProjectConnectionsEmptyAfterFilter': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsEmptyAfterFilter',
+  },
+  'connections.ProjectConnectionsAgentsFailed': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsAgentsFailed',
+  },
+  'connections.ProjectConnectionsConnectionsFailed': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsConnectionsFailed',
+  },
+  'connections.ProjectConnectionsAgentUnavailable': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsAgentUnavailable',
+  },
+  'connections.ProjectConnectionsAddPickerLoading': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsAddPickerLoading',
+  },
+  'connections.ProjectConnectionsAddPickerError': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsAddPickerError',
+  },
+  'connections.ProjectConnectionsAddPickerConnectorsOnly': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsAddPickerConnectorsOnly',
+  },
+  'connections.ProjectConnectionsAddAgentForm': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsAddAgentForm',
+  },
+  'connections.ProjectConnectionsEditAgentForm': {
+    title: 'Screens/Connections',
+    exportName: 'ProjectConnectionsEditAgentForm',
+  },
 } as const satisfies Record<string, BoardStory>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */

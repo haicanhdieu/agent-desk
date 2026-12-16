@@ -11,7 +11,7 @@ const agents = agentRowViews.slice(0, 2);
 const all = new Set<PluginKind>(PLUGIN_KINDS);
 
 const meta = {
-  title: 'Next/merge-agents-into-connectors/Components/ProjectPluginList',
+  title: 'Components/ProjectPluginList',
   component: ProjectPluginList,
   parameters: { layout: 'fullscreen' },
   args: {

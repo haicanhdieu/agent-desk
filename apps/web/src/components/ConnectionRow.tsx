@@ -1,5 +1,5 @@
 import type { ConnectionDto, ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
-import { Button, Icon, IconButton, InlineStatus, Popover } from '@/ds';
+import { Button, Icon, IconButton, InlineStatus, LabelChip, Popover } from '@/ds';
 import { usedForLabel } from '@/mocks/connection';
 import { CapabilityChips } from './CapabilityChips';
 import { ProviderMark } from './ProviderMark';
@@ -29,6 +29,8 @@ export interface ConnectionRowProps {
   mappingCount?: number;
   /** The plugin is installed but disabled (platform or organization): the row says so and offers no Reconnect. */
   pluginDisabled?: boolean;
+  /** The type chips beside the name in the mixed Connections list ("Repository", "Board"), as an agent row has "Agent". */
+  typeLabels?: string[];
 }
 
 /** The line about webhooks of a connection: off when its provider cannot send them, or nothing. */
@@ -62,6 +64,7 @@ export function ConnectionRow({
   onDisconnect,
   mappingCount,
   pluginDisabled,
+  typeLabels,
 }: ConnectionRowProps) {
   const { menuAt, open, moreRef, toggleMenu, closeMenu } = useRowMenu();
   const name = provider?.displayName ?? nameOf(connection.provider);
@@ -85,6 +88,9 @@ export function ConnectionRow({
       <div className={styles.body}>
         <div className={styles.titleLine}>
           <b className={styles.name}>{name}</b>
+          {typeLabels?.map((t) => (
+            <LabelChip key={t} name={t} tone="idle" />
+          ))}
           <span className={styles.account} data-label="Account">
             {connection.accountName}
           </span>

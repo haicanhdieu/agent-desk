@@ -38,8 +38,12 @@ export interface AgentPaneProps {
   mode: AgentPaneMode;
   /** The runnable providers with their capability rows. The pane names no provider itself. */
   kinds: AgentKindView[];
-  /** The picker's cards and Coming soon chips. */
+  /** The picker's cards and Coming soon chips. Not shown when `preselectedProvider` is given. */
   providers: ProviderPickerOption[];
+  /** Add from the Add connector picker: the plugin already chosen there. The form shows it fixed, with no second provider picker. */
+  preselectedProvider?: string;
+  /** Back to the Add connector choices (given with `preselectedProvider`). */
+  onBack?: () => void;
   /** The saved agent (Edit and View). */
   agent?: AgentPaneAgent;
   modelList: ModelList;
@@ -93,6 +97,8 @@ export function AgentPane({
   mode,
   kinds,
   providers,
+  preselectedProvider,
+  onBack,
   agent,
   modelList,
   onClose,
@@ -111,7 +117,7 @@ export function AgentPane({
 }: AgentPaneProps) {
   const readOnly = mode === 'view';
   const canReplace = canReplaceCredential ?? !readOnly;
-  const [provider, setProvider] = useState<string | null>(agent?.provider ?? null);
+  const [provider, setProvider] = useState<string | null>(agent?.provider ?? preselectedProvider ?? null);
   const cap = kinds.find((k) => k.kind === provider);
   const firstType = (k: AgentKindView | undefined) =>
     k && !k.credentialOptional ? k.credentialTypes[0]?.type : undefined;
@@ -316,8 +322,13 @@ export function AgentPane({
             {partial.requestId && <span className={styles.request}>Request ID: {partial.requestId}</span>}
           </Banner>
         )}
+        {mode === 'add' && preselectedProvider !== undefined && onBack && (
+          <Button variant="ghost" icon="chevron-left" onClick={onBack}>
+            Back to the choices
+          </Button>
+        )}
         <fieldset className={styles.body} disabled={readOnly}>
-          {mode === 'add' ? (
+          {mode === 'add' && preselectedProvider === undefined ? (
             <ProviderPicker
               options={providers}
               value={provider}
@@ -326,7 +337,11 @@ export function AgentPane({
               autoFocus
             />
           ) : (
-            <Field label="Provider" labelAs="span" help="Fixed after creation">
+            <Field
+              label="Provider"
+              labelAs="span"
+              help={mode === 'add' ? 'Chosen in Add connector' : 'Fixed after creation'}
+            >
               {() => (
                 <span className={styles.providerStatic}>
                   <ProviderMark kind={cap?.logo ?? ''} label={cap?.label ?? ''} size="sm" />

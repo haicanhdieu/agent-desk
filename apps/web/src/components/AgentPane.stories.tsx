@@ -50,78 +50,55 @@ const named = (name: string): AgentPaneAgent => {
   return a;
 };
 type Canvas = ReturnType<typeof within>;
-const pickProvider = (c: Canvas, name: string) => userEvent.click(c.getByRole('radio', { name }));
 const pickAuth = (c: Canvas, name: string) => userEvent.click(c.getByRole('radio', { name }));
 
-// Add pane
-export const AddWithoutProvider: Story = {};
-export const AddClaudeCode: Story = {
-  play: async ({ canvasElement }) => pickProvider(within(canvasElement), 'Claude Code'),
-};
-export const AddCodex: Story = {
-  play: async ({ canvasElement }) => pickProvider(within(canvasElement), 'OpenAI Codex'),
-};
+// Add pane: the provider comes from the plugin picked in Add connector, so the form shows no second provider picker.
+const claude = { preselectedProvider: 'claude', onBack: fn() };
+const codex = { preselectedProvider: 'codex', onBack: fn() };
+const opencode = { preselectedProvider: 'opencode', onBack: fn() };
+export const AddClaudeCode: Story = { args: claude };
+export const AddCodex: Story = { args: codex };
 /** OpenCode needs no login: nothing is picked and the no-login line shows. */
-export const AddOpenCodeNothingPicked: Story = {
-  play: async ({ canvasElement }) => pickProvider(within(canvasElement), 'OpenCode'),
-};
+export const AddOpenCodeNothingPicked: Story = { args: opencode };
 export const AddOpenCodeCredentialsFile: Story = {
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement);
-    await pickProvider(c, 'OpenCode');
-    await pickAuth(c, 'Credentials file');
-  },
+  args: opencode,
+  play: async ({ canvasElement }) => pickAuth(within(canvasElement), 'Credentials file'),
 };
 export const AddOpenCodeEndpointAndKey: Story = {
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement);
-    await pickProvider(c, 'OpenCode');
-    await pickAuth(c, 'API endpoint and key');
-  },
+  args: opencode,
+  play: async ({ canvasElement }) => pickAuth(within(canvasElement), 'API endpoint and key'),
 };
 /** An endpoint without its key: the message shows and nothing is sent. */
 export const AddOpenCodeEndpointNoKey: Story = {
+  args: opencode,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await pickProvider(c, 'OpenCode');
     await pickAuth(c, 'API endpoint and key');
     await userEvent.type(c.getByLabelText('API endpoint'), 'https://llm.example/v1');
   },
 };
 /** OpenCode saved with an empty credential: the agent is created and nothing is sent to the credential route. */
 export const AddOpenCodeEmptyCredentialSaving: Story = {
-  args: { saving: true, progress: 'Saving agent…' },
+  args: { ...opencode, saving: true, progress: 'Saving agent…' },
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement);
-    await pickProvider(c, 'OpenCode');
-    await userEvent.type(c.getByLabelText('Name'), 'OpenCode - Plain');
+    await userEvent.type(within(canvasElement).getByLabelText('Name'), 'OpenCode - Plain');
   },
 };
-export const AddSaving: Story = {
-  args: { saving: true, progress: 'Saving credential…' },
-  play: async ({ canvasElement }) => pickProvider(within(canvasElement), 'Claude Code'),
-};
-export const AddTesting: Story = {
-  args: { saving: true, progress: 'Testing connection…' },
-  play: async ({ canvasElement }) => pickProvider(within(canvasElement), 'Claude Code'),
-};
+export const AddSaving: Story = { args: { ...claude, saving: true, progress: 'Saving credential…' } };
+export const AddTesting: Story = { args: { ...claude, saving: true, progress: 'Testing connection…' } };
 export const AddFieldErrors: Story = {
   args: {
+    ...codex,
     fieldErrors: {
       name: 'An agent with this name already exists.',
       accountLabel: 'Use 256 characters or fewer.',
       model: 'Enter a model name.',
     },
   },
-  play: async ({ canvasElement }) => pickProvider(within(canvasElement), 'OpenAI Codex'),
 };
 export const AddEndpointFieldError: Story = {
-  args: { fieldErrors: { baseUrl: 'Use a public https address.' } },
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement);
-    await pickProvider(c, 'OpenCode');
-    await pickAuth(c, 'API endpoint and key');
-  },
+  args: { ...opencode, fieldErrors: { baseUrl: 'Use a public https address.' } },
+  play: async ({ canvasElement }) => pickAuth(within(canvasElement), 'API endpoint and key'),
 };
 /** The agent was created but its credential was not saved. */
 export const Partial: Story = {
@@ -204,12 +181,7 @@ export const EditGone: Story = { args: { mode: 'edit', agent: named('Claude - Wo
 export const ReadOnly: Story = { args: { mode: 'view', agent: named('Claude - Work'), modelList: live } };
 
 /** Phone (BR-65): the pane is the full width; its footer wraps with the note on its own line. */
-export const PhoneAdd: Story = {
-  globals: viewport(390, 844),
-  play: async ({ canvasElement }) => {
-    await userEvent.click(within(canvasElement).getByRole('radio', { name: 'OpenCode' }));
-  },
-};
+export const PhoneAdd: Story = { args: opencode, globals: viewport(390, 844) };
 export const PhoneEdit: Story = {
   args: { mode: 'edit', agent: agentPaneAgents[0], modelList: live },
   globals: viewport(390, 844),

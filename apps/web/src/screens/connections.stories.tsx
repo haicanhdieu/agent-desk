@@ -2,13 +2,21 @@ import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
 import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
+import { agentRowViews } from '@/mocks';
+import { agentPluginDtos } from '@/mocks/dto/plugins';
+import { AgentPane } from '@/components/AgentPane';
+import { toModelList } from '@/components/ModelPicker';
+import { agentKindViews, agentPaneAgents, providerPickerOptions } from '@/mocks';
+import { agentModelsFixtures } from '@/mocks/dto/agentModels';
+import { PLUGIN_KINDS, type PluginKind } from '../components/ProjectPluginList';
 import { AppShell } from '@/components';
 import type { ConnectPaneProps } from '../components/ConnectPane';
 import { DisconnectDialog, type DisconnectDialogProps } from '@/components/DisconnectDialog';
 import { WebhookConfigDialog, type WebhookConfigDialogProps } from '@/components/WebhookConfigDialog';
 import { connectionShowcase, projectConnectionItems } from '@/mocks/dto/connections';
 import { gitlabIssuedSecret, providerFixtures, trelloManaged } from '@/mocks/dto/providers';
-import { ProjectConnections, type ProjectConnectionsProps } from './ProjectConnections';
+import type { ProjectPluginPickerProps } from '../components/ProjectPluginPicker';
+import { ProjectConnections, type ConnectorsPane, type ProjectConnectionsProps } from './ProjectConnections';
 import { ProviderReturn } from './ProviderReturn';
 import { ProjectShellFrame } from './projectShellFrame';
 import { viewport } from './viewports';
@@ -49,27 +57,85 @@ function Frame({ height = 900, children }: { height?: number; children: ReactNod
   );
 }
 
-/** The layer over the page is a dialog (an element) or the pane beside the list (its props). */
-const page = (over: Partial<ProjectConnectionsProps> = {}, layer?: ReactElement | ConnectPaneProps) => (
+const allKinds = new Set<PluginKind>(PLUGIN_KINDS);
+const agents = agentRowViews.slice(0, 2);
+const kindsOf = (...k: PluginKind[]) => new Set<PluginKind>(k);
+
+/** The layer over the page is a dialog (an element), a pane beside the list, or the connect pane's props. */
+const page = (
+  over: Partial<ProjectConnectionsProps> = {},
+  layer?: ReactElement | ConnectorsPane | ConnectPaneProps,
+) => (
   <Frame>
     <ProjectConnections
       state="ready"
+      agents={agents}
       providers={plugins}
       connections={[githubRepositoryOnly, jiraBoardOnly]}
-      canManage
+      kinds={allKinds}
+      onToggleKind={noop}
+      canAdd
+      canManageAgents
+      canManageConnections
       canMapUsers
       onAdd={noop}
+      onEditAgent={noop}
+      onTestAgent={noop}
+      onSetDefaultAgent={noop}
+      onDeleteAgent={noop}
       onReconnect={noop}
       onDisconnect={noop}
       providerUsersHref={(id) => `/o/harbor-labs/p/invoicer-api/desk/connections/${id}/people`}
       onRetry={noop}
-      {...(layer !== undefined && !isValidElement(layer) && { pane: layer })}
+      {...(layer !== undefined &&
+        !isValidElement(layer) && { pane: 'kind' in layer ? layer : { kind: 'connect' as const, props: layer } })}
       {...over}
     >
       {isValidElement(layer) ? layer : undefined}
     </ProjectConnections>
   </Frame>
 );
+
+const pickerPane = (over: Partial<ProjectPluginPickerProps> = {}): ConnectorsPane => ({
+  kind: 'picker',
+  onClose: noop,
+  picker: {
+    state: 'ready',
+    agents: agentPluginDtos,
+    connectors: plugins,
+    canAddAgent: true,
+    canAddConnector: true,
+    onChange: noop,
+    onRetry: noop,
+    ...over,
+  },
+});
+
+const agentProviders = [
+  ...providerPickerOptions.runnable.map((o) => ({ kind: o.kind, label: o.label, logo: o.logo, available: true })),
+  ...providerPickerOptions.comingSoon.map((o) => ({ kind: o.id, label: o.label, logo: o.logo, available: false })),
+];
+/** The agent form of the picked agent plugin, or of a row (Edit): AgentPane inside the pane slot, as the route does. */
+const agentPane = (mode: 'add' | 'edit' = 'add'): ConnectorsPane => ({
+  kind: 'agent',
+  content: (
+    <AgentPane
+      mode={mode}
+      {...(mode === 'add' && { preselectedProvider: 'claude', onBack: noop })}
+      kinds={agentKindViews}
+      providers={agentProviders}
+      {...(mode === 'edit' && agentPaneAgents[0] !== undefined && { agent: agentPaneAgents[0] })}
+      modelList={toModelList(
+        {
+          status: 'success',
+          data: { source: 'builtin', reason: 'no_credential', models: agentModelsFixtures.unreachable.models },
+        },
+        null,
+      )}
+      onClose={noop}
+    />
+  ),
+});
 
 /** The pane's props: Add on the chosen plugin by default; `provider: null` is the plugin choices. */
 const connectDialog = (over: Partial<ConnectPaneProps> = {}): ConnectPaneProps => ({
@@ -110,7 +176,7 @@ const disconnect = (over: Partial<DisconnectDialogProps> = {}) => (
 );
 
 export const ProjectConnectionsPage: Story = {
-  name: 'Connections: list with Add connection',
+  name: 'Connections: one list of agents, repositories and boards, Add connector',
   render: () => page(),
 };
 export const ProjectConnectionsLoading: Story = {
@@ -119,11 +185,40 @@ export const ProjectConnectionsLoading: Story = {
 };
 export const ProjectConnectionsEmpty: Story = {
   name: 'Connections, none yet',
-  render: () => page({ connections: [] }),
+  render: () => page({ agents: [], connections: [] }),
 };
 export const ProjectConnectionsError: Story = {
   name: 'Connections, failed to load',
   render: () => page({ state: 'error', requestId: REQUEST_ID }),
+};
+export const ProjectConnectionsFilterAgent: Story = {
+  name: 'Connections, filter: Agent only',
+  render: () => page({ kinds: kindsOf('agent') }),
+};
+export const ProjectConnectionsFilterAgentAndBoard: Story = {
+  name: 'Connections, filter: Agent and Board together (combined rows)',
+  render: () =>
+    page({ kinds: kindsOf('agent', 'board'), connections: [githubRepositoryOnly, githubBoth, jiraBoardOnly] }),
+};
+export const ProjectConnectionsFilterRepository: Story = {
+  name: 'Connections, filter: Repository only',
+  render: () => page({ kinds: kindsOf('repo'), connections: [jiraBoardOnly, githubBoth, githubRepositoryOnly] }),
+};
+export const ProjectConnectionsFilterBoard: Story = {
+  name: 'Connections, filter: Board only (a repository-and-board connection stays)',
+  render: () => page({ kinds: kindsOf('board'), connections: [githubBoth, jiraBoardOnly] }),
+};
+export const ProjectConnectionsEmptyAfterFilter: Story = {
+  name: 'Connections, filter: Agent with no agents yet',
+  render: () => page({ agents: [], kinds: kindsOf('agent') }),
+};
+export const ProjectConnectionsAgentsFailed: Story = {
+  name: 'Connections, agents failed to load: the connections still show, with Retry',
+  render: () => page({ agents: undefined, failed: 'agents', requestId: REQUEST_ID }),
+};
+export const ProjectConnectionsConnectionsFailed: Story = {
+  name: 'Connections, repositories and boards failed to load: the agents still show, with Retry',
+  render: () => page({ connections: [], failed: 'connections', requestId: REQUEST_ID }),
 };
 export const ProjectConnectionsNeedsReconnect: Story = {
   name: 'Connections, one needs reconnect',
@@ -157,6 +252,10 @@ export const ProjectConnectionsManagedProvider: Story = {
         },
       ],
     }),
+};
+export const ProjectConnectionsAgentUnavailable: Story = {
+  name: 'Connections, an agent plugin turned off: Unavailable, View only',
+  render: () => page({ unavailableAgentIds: new Set(agents.slice(0, 1).map((a) => a.id)) }),
 };
 export const ProjectConnectionsUnavailable: Story = {
   name: 'Connections, plugin removed: Unavailable, initials in the tile',
@@ -264,16 +363,25 @@ export const ProjectConnectionsDisconnectRefused: Story = {
   name: 'Disconnect refused: runs are in progress',
   render: () => page({}, disconnect({ refusal: { runsInProgress: 3, runsHref: RUNS_HREF } })),
 };
-const phonePage = (pane?: ConnectPaneProps) => (
+const phonePage = (pane?: ConnectorsPane) => (
   <div style={{ width: 390, height: 844 }}>
     <ProjectShellFrame page={null} height={844} crumbs={[{ label: 'Connections' }]}>
       <ProjectConnections
         state="ready"
+        agents={agents}
         providers={plugins}
         connections={[githubRepositoryOnly, jiraNeedsReconnect]}
-        canManage
+        kinds={allKinds}
+        onToggleKind={noop}
+        canAdd
+        canManageAgents
+        canManageConnections
         canMapUsers
         onAdd={noop}
+        onEditAgent={noop}
+        onTestAgent={noop}
+        onSetDefaultAgent={noop}
+        onDeleteAgent={noop}
         onReconnect={noop}
         onDisconnect={noop}
         providerUsersHref={(id) => `/o/harbor-labs/p/invoicer-api/desk/connections/${id}/people`}
@@ -284,22 +392,42 @@ const phonePage = (pane?: ConnectPaneProps) => (
   </div>
 );
 export const ProjectConnectionsPhone: Story = {
-  name: 'Phone: connections as cards, Add connection above the rows',
+  name: 'Phone: connectors as cards, filter bar above the rows',
   globals: viewport(390, 844),
   render: () => phonePage(),
 };
 export const ProjectConnectionsPhonePane: Story = {
-  name: 'Phone: the Add connection pane replaces the list',
+  name: 'Phone: the Add connector pane replaces the list',
   globals: viewport(390, 844),
-  render: () => phonePage(connectDialog({ provider: null })),
+  render: () => phonePage(pickerPane()),
 };
 export const ProjectConnectionsAddPicker: Story = {
-  name: 'Add connection, the plugin choices with logos beside the list',
-  render: () => page({}, connectDialog({ provider: null })),
+  name: 'Add connector, every enabled plugin of every type, no login plugin',
+  render: () => page({}, pickerPane()),
+};
+export const ProjectConnectionsAddPickerLoading: Story = {
+  name: 'Add connector, plugins loading',
+  render: () => page({}, pickerPane({ state: 'loading' })),
+};
+export const ProjectConnectionsAddPickerError: Story = {
+  name: 'Add connector, plugins failed to load',
+  render: () => page({}, pickerPane({ state: 'error' })),
 };
 export const ProjectConnectionsAddPickerNone: Story = {
-  name: 'Add connection, no plugin installed',
-  render: () => page({ providers: [] }, connectDialog({ provider: null, providers: [] })),
+  name: 'Add connector, no plugin enabled',
+  render: () => page({}, pickerPane({ agents: [], connectors: [] })),
+};
+export const ProjectConnectionsAddPickerConnectorsOnly: Story = {
+  name: 'Add connector, a member who may connect repositories and boards only',
+  render: () => page({ agents: undefined, canManageAgents: false }, pickerPane({ canAddAgent: false })),
+};
+export const ProjectConnectionsAddAgentForm: Story = {
+  name: 'Add connector, an agent plugin picked: the agent form with the provider preselected',
+  render: () => page({}, agentPane('add')),
+};
+export const ProjectConnectionsEditAgentForm: Story = {
+  name: 'Agent row, Edit: the same form, one pane at a time',
+  render: () => page({}, agentPane('edit')),
 };
 export const ProjectConnectionsLogos: Story = {
   name: 'Connections, plugins with their real logos',
@@ -310,12 +438,14 @@ export const ProjectConnectionsLogos: Story = {
     }),
 };
 export const ProjectConnectionsReadOnly: Story = {
-  name: 'Connections, a member: no Add connection, no row actions',
-  render: () => page({ canManage: false, canMapUsers: false }),
+  name: 'Connections, a member without agent:read: connections only, no Agent chip, no Add connector, no row actions',
+  render: () =>
+    page({ agents: undefined, canAdd: false, canManageAgents: false, canManageConnections: false, canMapUsers: false }),
 };
 export const ProjectConnectionsEmptyReadOnly: Story = {
-  name: 'Connections, none yet, a member: no Add connection',
-  render: () => page({ connections: [], canManage: false }),
+  name: 'Connections, none yet, a member: no Add connector',
+  render: () =>
+    page({ agents: undefined, connections: [], canAdd: false, canManageAgents: false, canManageConnections: false }),
 };
 
 const gitlab = pick('gitlab');
