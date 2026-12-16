@@ -162,7 +162,7 @@ export function DeskAgent({
   // Add agent sits in the page header's title row; none when the list is empty (the empty state has its own button) or the viewer is read-only.
   const addAgent =
     active === 'agents' && !agents.readOnly && agents.state !== 'empty' ? (
-      <Button variant="primary" icon="plus" onClick={agents.onAdd}>
+      <Button variant="primary" icon="plus" onClick={agents.onAdd} disabled={agents.addDisabled}>
         Add agent
       </Button>
     ) : undefined;

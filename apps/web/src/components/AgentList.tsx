@@ -14,6 +14,8 @@ export interface AgentListProps {
   /** `error` state: the request id of the failed load. */
   error?: { requestId?: string };
   onAdd: () => void;
+  /** Add agent waits for the effective plugin list: it is off until the list is read. */
+  addDisabled?: boolean;
   onEdit: (agent: AgentRowView) => void;
   onTest: (agent: AgentRowView) => void;
   onSetDefault: (agent: AgentRowView) => void;
@@ -41,6 +43,7 @@ export function AgentList({
   pagination,
   error,
   onAdd,
+  addDisabled,
   onEdit,
   onTest,
   onSetDefault,
@@ -53,7 +56,7 @@ export function AgentList({
   notice,
 }: AgentListProps) {
   const addAgent = (
-    <Button variant="primary" icon="plus" onClick={onAdd}>
+    <Button variant="primary" icon="plus" onClick={onAdd} disabled={addDisabled}>
       Add agent
     </Button>
   );

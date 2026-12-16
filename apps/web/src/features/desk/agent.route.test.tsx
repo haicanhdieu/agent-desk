@@ -110,6 +110,44 @@ describe('desk agent route: plugins', () => {
     expect(screen.queryByRole('radio', { name: 'OpenAI Codex' })).toBeNull();
   });
 
+  it('R2-1: Add agent is off while the plugin list loads and the URL stays free of ?agent=new', async () => {
+    const { user, router } = await renderRoute(agentPage, {
+      scenario: () => {
+        scenarios.agents('perAgentModels');
+        server.use(routeHandler('projectPlugins.list', () => new Promise<never>(() => undefined)));
+      },
+    });
+    await screen.findByText('Claude - Personal');
+    const add = screen.getByRole('button', { name: 'Add agent' });
+    expect(add).toBeDisabled();
+    await user.click(add);
+    expect(router.state.location.search).not.toMatchObject({ agent: 'new' });
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+  });
+
+  it('R2-1: after a failed plugin read Add agent says so and opens no pane', async () => {
+    const { user, router } = await renderRoute(agentPage, {
+      scenario: () => {
+        scenarios.agents('perAgentModels');
+        server.use(
+          routeHandler('projectPlugins.list', () =>
+            HttpResponse.json(
+              { type: 'urn:agentdesk:problem:internal', title: 'Internal server error', status: 500 },
+              { status: 500, headers: { 'content-type': 'application/problem+json' } },
+            ),
+          ),
+        );
+      },
+    });
+    await screen.findByText('Claude - Personal');
+    const add = await screen.findByRole('button', { name: 'Add agent' });
+    await waitFor(() => expect(add).toBeEnabled());
+    await user.click(add);
+    expect(await screen.findByText('Could not read the available agents. Try again.')).toBeInTheDocument();
+    expect(router.state.location.search).not.toMatchObject({ agent: 'new' });
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+  });
+
   it('BR-19: with no agent enabled the Add agent pane says so and names who to ask', async () => {
     const { user } = await openWith([]);
     await user.click(await screen.findByRole('button', { name: 'Add agent' }));

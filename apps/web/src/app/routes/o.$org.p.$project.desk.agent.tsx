@@ -465,7 +465,14 @@ function DeskAgentPage() {
       agents={{
         ...agents,
         ...rowActions.actions,
+        // Add waits for the effective plugin list: off while it loads; after a failed read it says so and retries.
+        addDisabled: plugins.isPending,
         onAdd: () => {
+          if (plugins.isError) {
+            toast.show({ tone: 'err', title: 'Could not read the available agents. Try again.' });
+            void plugins.refetch();
+            return;
+          }
           remember();
           void navigate({ search: (prev) => ({ ...prev, agent: 'new' }) });
         },
