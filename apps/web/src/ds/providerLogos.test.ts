@@ -13,6 +13,9 @@ const MONOGRAM_ONLY: Record<string, string> = {
 /** The `logo` key each login plugin sends (its manifest `logo`). */
 const LOGIN_LOGO_KEYS = ['github', 'gitlab', 'google', 'keycloak', 'oidc'];
 
+/** The `logo` key each board plugin sends (its manifest id). */
+const BOARD_LOGO_KEYS = ['jira', 'trello'];
+
 const logoKeys = [...agentPluginDtos.map((p) => p.logo), ...AGENT_KINDS_COMING_SOON.map((c) => c.logo)];
 
 describe('providerLogos', () => {
@@ -32,7 +35,12 @@ describe('providerLogos', () => {
   });
 
   it('has no entry for an unknown kind', () => {
-    for (const key of Object.keys(providerLogos)) expect([...logoKeys, ...LOGIN_LOGO_KEYS]).toContain(key);
+    for (const key of Object.keys(providerLogos))
+      expect([...logoKeys, ...LOGIN_LOGO_KEYS, ...BOARD_LOGO_KEYS]).toContain(key);
+  });
+
+  it.each(BOARD_LOGO_KEYS)('has a real brand mark for the %s board plugin', (key) => {
+    expect(providerLogos[key]?.paths.length).toBeGreaterThan(0);
   });
 
   it.each(LOGIN_LOGO_KEYS)('has a real brand mark for the %s login plugin', (key) => {

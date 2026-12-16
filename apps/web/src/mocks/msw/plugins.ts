@@ -88,7 +88,8 @@ export async function updateOrgPlugin(orgId: string, pluginId: string, enabled: 
 /** The effective set an organization's projects and the project wizard pick from: on at both levels. */
 export function availablePlugins(orgId: string): AvailablePluginsDto {
   const on = orgRows(orgId).filter((p) => p.enabled);
-  const has = (kind: PluginSettingDto['kind'], id: string): boolean => on.some((p) => p.kind === kind && p.id === id);
+  const has = (kind: 'agent' | 'connector', id: string): boolean =>
+    on.some((p) => p.id === id && (kind === 'agent' ? p.kinds.includes('agent') : !p.kinds.includes('agent')));
   return structuredClone({
     agents: agentPluginDtos.filter((a) => has('agent', a.id)),
     connectors: providerFixtures.filter((c) => has('connector', c.id)),

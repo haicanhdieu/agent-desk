@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { Banner, Button, Dialog, Icon } from '@/ds';
 import { DataTable } from '@/components/DataTable';
 import { EmptyState } from '@/components/EmptyState';
-import type { PluginSettingView } from '../mocks/pluginFixtures';
+import { FilterChip, FilterChips } from '@/components/FilterChip';
+import type { PluginKind, PluginSettingView } from '../mocks/pluginFixtures';
 import { PluginRow, pluginColumns } from './PluginRow';
 import styles from './PluginManagement.module.css';
 
@@ -35,7 +37,9 @@ const NOTE = {
 
 const noop = () => {};
 
-/** The body both Plugins pages share: the scope's notes, the Agents and Connectors tables and the disable confirm. */
+const PLUGIN_KINDS: readonly PluginKind[] = ['agent', 'board', 'repo'];
+
+/** The body both Plugins pages share: the scope's notes, one plugin table with its kind filter chips and the disable confirm. */
 export function PluginManagement({
   scope,
   rows,
@@ -45,19 +49,11 @@ export function PluginManagement({
   notice,
   disableConfirm,
 }: PluginManagementProps) {
-  const agents = rows.filter((r) => r.kind === 'agent');
-  const connectors = rows.filter((r) => r.kind === 'connector');
-  const section = (title: string, items: PluginSettingView[]) =>
-    items.length === 0 ? null : (
-      <section className={styles.section} aria-label={title}>
-        <h2>{title}</h2>
-        <DataTable columns={pluginColumns}>
-          {items.map((r) => (
-            <PluginRow key={r.id} row={r} busy={busyId === r.id} readOnly={readOnly} onToggle={onToggle} />
-          ))}
-        </DataTable>
-      </section>
-    );
+  const [selected, setSelected] = useState<PluginKind[]>([]);
+  const kinds = PLUGIN_KINDS.filter((k) => rows.some((r) => r.kinds.includes(k)));
+  const shown = selected.length === 0 ? rows : rows.filter((r) => r.kinds.some((k) => selected.includes(k)));
+  const toggleKind = (kind: PluginKind) =>
+    setSelected((now) => (now.includes(kind) ? now.filter((k) => k !== kind) : [...now, kind]));
   return (
     <div className={styles.body}>
       <p className={styles.note}>{NOTE[scope]}</p>
@@ -74,8 +70,16 @@ export function PluginManagement({
         />
       ) : (
         <>
-          {section('Agents', agents)}
-          {section('Connectors', connectors)}
+          <FilterChips aria-label="Filter by kind">
+            {kinds.map((kind) => (
+              <FilterChip key={kind} label={kind} on={selected.includes(kind)} onClick={() => toggleKind(kind)} />
+            ))}
+          </FilterChips>
+          <DataTable columns={pluginColumns}>
+            {shown.map((r) => (
+              <PluginRow key={r.id} row={r} busy={busyId === r.id} readOnly={readOnly} onToggle={onToggle} />
+            ))}
+          </DataTable>
         </>
       )}
       {disableConfirm && (

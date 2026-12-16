@@ -26,7 +26,7 @@ export { PLUGIN_AVAILABILITY };
  */
 interface Installed {
   id: string;
-  kind: PluginSettingDto['kind'];
+  kinds: PluginSettingDto['kinds'];
   displayName: string;
   logo: string;
   capabilityIds: string[];
@@ -38,7 +38,7 @@ const NOT_FOUND = 'Plugin not found';
 const agentPluginId = (manifest: { id: string }): string => `${manifest.id}-agent`;
 
 /** The DTO fields of an installed plugin (the capability ids stay inside the service). */
-const toRow = ({ id, kind, displayName, logo }: Installed) => ({ id, kind, displayName, logo });
+const toRow = ({ id, kinds, displayName, logo }: Installed) => ({ id, kinds, displayName, logo });
 
 /**
  * The plugin switches: what is installed (`PROVIDER_PLUGINS`), the platform and org settings on top of it, and the
@@ -58,7 +58,7 @@ export class PluginsService {
   private installed(): Installed[] {
     const agents = this.agents.list().map(({ manifest }): Installed => ({
       id: manifest.id,
-      kind: 'agent',
+      kinds: ['agent'],
       displayName: manifest.displayName,
       logo: manifest.logo,
       capabilityIds: [agentPluginId(manifest)],
@@ -68,9 +68,13 @@ export class PluginsService {
         ...(capabilities.code ? [`${manifest.id}-code`] : []),
         ...(capabilities.board ? [`${manifest.id}-board`] : []),
       ];
+      const kinds: Installed['kinds'] = [
+        ...(capabilities.code ? (['repo'] as const) : []),
+        ...(capabilities.board ? (['board'] as const) : []),
+      ];
       return capabilityIds.length === 0
         ? []
-        : [{ id: manifest.id, kind: 'connector', displayName: manifest.displayName, logo: manifest.id, capabilityIds }];
+        : [{ id: manifest.id, kinds, displayName: manifest.displayName, logo: manifest.id, capabilityIds }];
     });
     return [...agents, ...connectors];
   }
@@ -136,7 +140,7 @@ export class PluginsService {
         action: enabled ? 'plugin.enabled' : 'plugin.disabled',
         targetType: 'plugin',
         targetId: plugin.id,
-        payload: { pluginId: plugin.id, kind: plugin.kind },
+        payload: { pluginId: plugin.id, kinds: plugin.kinds },
       });
     });
     return { ...toRow(plugin), enabled, explicit: true };
@@ -174,7 +178,7 @@ export class PluginsService {
         action: enabled ? 'plugin.enabled' : 'plugin.disabled',
         targetType: 'plugin',
         targetId: plugin.id,
-        payload: { pluginId: plugin.id, kind: plugin.kind },
+        payload: { pluginId: plugin.id, kinds: plugin.kinds },
       });
     });
     return { ...toRow(plugin), enabled, explicit: true };

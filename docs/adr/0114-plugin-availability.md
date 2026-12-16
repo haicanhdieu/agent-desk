@@ -26,7 +26,7 @@ Which installed agent and connector plugins a platform, an organization and a pr
 - `GET /api/orgs/:orgId/plugins` and `PATCH /api/orgs/:orgId/plugins/:pluginId`: `plugin-setting:read` and `plugin-setting:update`, org level (never from a project grant). The list holds only plugins the platform allows, and a PATCH of a plugin the platform disabled is 404 with nothing saved. `owner` and `admin` hold both permissions. `packages/contracts/src/access.ts`, `packages/db/migrations/0075_plugin_setting_permissions.sql`
 - `GET /api/orgs/:orgId/available-plugins` (`project:create`, org level) feeds the project wizard. `GET /api/projects/:projectId/available-plugins` (`project:read`, project level) feeds the project's pickers. Both return the effective plugins of the org. `packages/contracts/src/route-access.ts`
 - `GET /api/projects/:projectId/plugins` (`setup:read`) is unrelated: it lists the repo's Claude marketplace plugins that the runner will install, not plugin availability. `packages/contracts/src/routes.ts`
-- Every change writes a typed `plugin.enabled` or `plugin.disabled` row (target type `plugin`, payload plugin id and kind) to `platform_audit_log` or the org `audit_log`. `apps/api/src/plugins/plugins.service.ts`
+- Every change writes a typed `plugin.enabled` or `plugin.disabled` row (target type `plugin`, payload plugin id and kinds) to `platform_audit_log` or the org `audit_log`. `apps/api/src/plugins/plugins.service.ts`
 
 **Hard disable**
 

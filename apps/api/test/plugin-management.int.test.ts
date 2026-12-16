@@ -119,8 +119,9 @@ describe('platform routes (BR-2, BR-3, BR-4, BR-5, BR-6)', () => {
 
   it('BR-3: lists the installed agent and connector plugins, and no login plugin', async () => {
     const rows = await platformRows();
-    expect(rows.filter((r) => r.kind === 'agent').map((r) => r.id)).toEqual(['claude', 'codex', 'opencode']);
-    expect(rows.filter((r) => r.kind === 'connector').map((r) => r.id)).toEqual(['github', 'fake']);
+    expect(rows.filter((r) => r.kinds.includes('agent')).map((r) => r.id)).toEqual(['claude', 'codex', 'opencode']);
+    expect(rows.filter((r) => r.kinds.includes('repo')).map((r) => r.id)).toEqual(['github', 'fake']);
+    expect(rows.find((r) => r.id === 'github')?.kinds).toEqual(['repo', 'board']);
     const ids = rows.map((r) => r.id).join(' ');
     expect(ids).not.toMatch(/google|keycloak|oidc|login/);
     expect(row(rows, 'codex')?.displayName).toBe('OpenAI Codex');
@@ -228,7 +229,7 @@ describe('effective lists (BR-4, BR-12)', () => {
 
   it('turns a connector off for the org by writing all of its capability ids, and back on', async () => {
     const off = expectContract('orgPlugins.update', await orgSet(a.admin, orgA, 'github', false));
-    expect(off).toMatchObject({ id: 'github', kind: 'connector', enabled: false, explicit: true });
+    expect(off).toMatchObject({ id: 'github', kinds: ['repo', 'board'], enabled: false, explicit: true });
     expect(await inOrg(orgA, 'select plugin_id, enabled from org_plugin_settings order by plugin_id')).toEqual([
       { plugin_id: 'github-board', enabled: false },
       { plugin_id: 'github-code', enabled: false },
@@ -285,7 +286,7 @@ describe('audit (BR-22)', () => {
       ['plugin.disabled', 'plugin', 'codex', orgA],
       ['plugin.enabled', 'plugin', 'codex', orgA],
     ]);
-    expect(rows[0]?.payload).toEqual({ pluginId: 'codex', kind: 'agent' });
+    expect(rows[0]?.payload).toEqual({ pluginId: 'codex', kinds: ['agent'] });
     expect(await owner(`select 1 from platform_audit_log where action like 'plugin.%'`)).toHaveLength(0);
   });
 
@@ -305,7 +306,7 @@ describe('audit (BR-22)', () => {
       ['plugin.disabled', 'codex'],
       ['plugin.enabled', 'codex'],
     ]);
-    expect(rows[0]?.payload).toEqual({ pluginId: 'codex', kind: 'agent' });
+    expect(rows[0]?.payload).toEqual({ pluginId: 'codex', kinds: ['agent'] });
     expect(JSON.stringify(rows)).not.toContain(SECRET_SHAPED);
   });
 });

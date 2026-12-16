@@ -14,7 +14,7 @@ import {
 
 const setting = {
   id: 'claude',
-  kind: 'agent',
+  kinds: ['agent'],
   displayName: 'Claude Code',
   logo: 'claude',
   enabled: true,
@@ -46,15 +46,19 @@ describe('plugin management schemas', () => {
     expect(UpdatePluginSettingRequest.safeParse({ enabled: true, extra: 1 }).success).toBe(false);
   });
 
-  it('PluginKind is agent or connector', () => {
-    expect(PluginKind.options).toEqual(['agent', 'connector']);
+  it('PluginKind is agent, board or repo', () => {
+    expect(PluginKind.options).toEqual(['agent', 'board', 'repo']);
+    expect(PluginKind.safeParse('connector').success).toBe(false);
     expect(PluginKind.safeParse('login').success).toBe(false);
   });
 
   it('PluginSettingDto and OrgPluginSettingDto parse the setting shape and reject an unknown kind', () => {
     for (const dto of [PluginSettingDto, OrgPluginSettingDto]) {
       expect(dto.safeParse(setting).success).toBe(true);
-      expect(dto.safeParse({ ...setting, kind: 'login' }).success).toBe(false);
+      expect(dto.safeParse({ ...setting, kinds: ['repo', 'board'] }).success).toBe(true);
+      expect(dto.safeParse({ ...setting, kinds: ['connector'] }).success).toBe(false);
+      expect(dto.safeParse({ ...setting, kinds: [] }).success).toBe(false);
+      expect(dto.safeParse({ ...setting, kinds: ['login'] }).success).toBe(false);
       expect(dto.safeParse({ ...setting, id: 'Bad Id' }).success).toBe(false);
       const { explicit: _explicit, ...rest } = setting;
       expect(dto.safeParse(rest).success).toBe(false);

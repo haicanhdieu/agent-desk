@@ -135,23 +135,42 @@ test.describe('BR-2: platform plugins denied to non-platform-admins', () => {
 });
 
 test.describe('BR-3: the platform list of plugins', () => {
-  test('TC-3.2: Agents lists Claude, Codex and OpenCode and Connectors lists the installed connector plugins', async ({
+  test('TC-3.2: one list holds Claude, Codex, OpenCode and every installed connector plugin with its kind chips', async ({
     browser,
   }) => {
     const platform = await openPlatformPage(browser);
     try {
-      const agents = section(platform.page, 'Agents');
+      await expect(section(platform.page, 'Agents')).toHaveCount(0);
+      await expect(section(platform.page, 'Connectors')).toHaveCount(0);
       for (const name of ['Claude Code', CODEX, 'OpenCode']) {
-        await expect(agents.getByText(name, { exact: true })).toBeVisible();
+        await expect(rowOf(platform.page, name)).toContainText('agent');
       }
       const installed = await listPlugins(pa, { type: 'platform' });
-      const connectors = installed.filter((p) => p.kind === 'connector');
-      expect(connectors.length).toBeGreaterThan(0);
-      for (const connector of connectors) {
-        await expect(
-          section(platform.page, 'Connectors').getByText(connector.displayName, { exact: true }),
-        ).toBeVisible();
+      const others = installed.filter((p) => !p.kinds.includes('agent'));
+      expect(others.length).toBeGreaterThan(0);
+      for (const plugin of others) {
+        for (const kind of plugin.kinds) await expect(rowOf(platform.page, plugin.displayName)).toContainText(kind);
       }
+      await expect(platform.page.getByText('connector', { exact: true })).toHaveCount(0);
+    } finally {
+      await platform.close();
+    }
+  });
+
+  test('TC-3.4: the kind chips filter the list by one or more kinds', async ({ browser }) => {
+    const platform = await openPlatformPage(browser);
+    try {
+      await platform.page.getByRole('button', { name: 'agent', pressed: false }).click();
+      await expect(rowOf(platform.page, 'Claude Code')).toBeVisible();
+      await expect(platform.page.getByRole('row').filter({ hasText: /\bboard\b/ })).toHaveCount(0);
+      await platform.page.getByRole('button', { name: 'board', pressed: false }).click();
+      await expect(rowOf(platform.page, 'Claude Code')).toBeVisible();
+      await expect(
+        platform.page
+          .getByRole('row')
+          .filter({ hasText: /\bboard\b/ })
+          .first(),
+      ).toBeVisible();
     } finally {
       await platform.close();
     }

@@ -22,22 +22,43 @@ const rowOf = (name: string): HTMLElement => {
 const switchOf = (name: string) => screen.getByRole('switch', { name: `Enable ${name}` });
 
 describe('Platform Plugins page', () => {
-  it('BR-3: lists the agent and connector plugins in two sections with name, type and status', async () => {
+  it('BR-3: lists every plugin in one list with name, kind chips and status', async () => {
     await renderRoute('/platform/plugins', { scenario: asAdmin() });
     await ready();
-    const agents = await screen.findByRole('region', { name: 'Agents' });
-    const connectors = screen.getByRole('region', { name: 'Connectors' });
-    expect(
-      within(agents)
-        .getAllByRole('columnheader')
-        .map((h) => h.textContent),
-    ).toEqual(expect.arrayContaining(['Name', 'Type', 'Status']));
-    expect(within(agents).getByText('Claude')).toBeInTheDocument();
-    expect(within(connectors).getByText('GitHub')).toBeInTheDocument();
-    expect(within(rowOf('Claude')).getByText('Agent')).toBeInTheDocument();
-    expect(within(rowOf('GitHub')).getByText('Connector')).toBeInTheDocument();
+    await screen.findByText('Claude');
+    expect(screen.queryByRole('region', { name: 'Agents' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Connectors' })).toBeNull();
+    expect(screen.getAllByRole('table')).toHaveLength(1);
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
+      expect.arrayContaining(['Name', 'Kind', 'Status']),
+    );
+    expect(within(rowOf('Claude')).getByText('agent')).toBeInTheDocument();
+    expect(within(rowOf('GitHub')).getByText('repo')).toBeInTheDocument();
+    expect(within(rowOf('GitHub')).getByText('board')).toBeInTheDocument();
+    expect(within(rowOf('Jira')).getByText('board')).toBeInTheDocument();
+    expect(within(rowOf('Jira')).queryByText('repo')).toBeNull();
+    expect(screen.queryByText('connector')).toBeNull();
     expect(within(rowOf('Claude')).getByText(/^Enabled/)).toBeInTheDocument();
     expect(within(rowOf('Codex')).getByText(/^Disabled/)).toBeInTheDocument();
+  });
+
+  it('filters the list by one or more kinds with the kind chips', async () => {
+    const { user } = await renderRoute('/platform/plugins', { scenario: asAdmin() });
+    await ready();
+    await screen.findByText('Claude');
+    await user.click(screen.getByRole('button', { name: 'repo', pressed: false }));
+    expect(screen.getByText('GitHub')).toBeInTheDocument();
+    expect(screen.getByText('GitLab')).toBeInTheDocument();
+    expect(screen.queryByText('Jira')).toBeNull();
+    expect(screen.queryByText('Claude')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'agent', pressed: false }));
+    expect(screen.getByText('Claude')).toBeInTheDocument();
+    expect(screen.getByText('GitHub')).toBeInTheDocument();
+    expect(screen.queryByText('Jira')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'repo', pressed: true }));
+    await user.click(screen.getByRole('button', { name: 'agent', pressed: true }));
+    expect(screen.getByText('Jira')).toBeInTheDocument();
+    expect(screen.getByText('Claude')).toBeInTheDocument();
   });
 
   it('BR-1: the platform menu has a Plugins entry after Login methods that opens the page', async () => {

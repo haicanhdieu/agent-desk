@@ -16,7 +16,7 @@ export interface PluginRowProps {
 
 export const pluginColumns: DataTableColumn[] = [
   { key: 'name', header: 'Name' },
-  { key: 'type', header: 'Type' },
+  { key: 'kind', header: 'Kind' },
   { key: 'status', header: 'Status' },
   { key: 'switch', header: <span className="sr-only">Enable</span>, align: 'right' },
 ];
@@ -38,8 +38,14 @@ export function PluginRow({ row, busy, readOnly, onToggle }: PluginRowProps) {
           </span>
         </span>
       </td>
-      <td className={styles.cell} data-label="Type">
-        {row.kind === 'agent' ? 'Agent' : 'Connector'}
+      <td className={styles.cell} data-label="Kind">
+        <span className={styles.kinds}>
+          {row.kinds.map((kind) => (
+            <span key={kind} className={styles.kind}>
+              {kind}
+            </span>
+          ))}
+        </span>
       </td>
       <td className={styles.cell} data-label="Status">
         {row.enabled ? (
