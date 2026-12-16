@@ -1246,7 +1246,7 @@ describe('run detail route, in the app shell', () => {
     await renderRoute(`${base}/runs/121`);
     expect(await screen.findByRole('link', { name: 'Replace credential' })).toHaveAttribute(
       'href',
-      `${base}/desk/agent?agent=${agentListId(1)}`,
+      `${base}/desk/connections?edit=${agentListId(1)}`,
     );
   });
 

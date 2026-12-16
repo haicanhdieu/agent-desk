@@ -260,7 +260,7 @@ const runDetailsBase: Record<BaseKey, RunDetailData> = {
         </>
       ),
       actions: [
-        { label: 'Replace credential', href: `/desk/agent?agent=${agentListId(1)}`, icon: 'key' },
+        { label: 'Replace credential', href: `/desk/connections?edit=${agentListId(1)}`, icon: 'key' },
         { label: 'Copy /code-review', icon: 'copy' },
         { label: 'Open PR #133', href: GH, icon: 'external' },
       ],

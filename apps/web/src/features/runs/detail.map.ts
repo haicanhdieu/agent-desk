@@ -304,6 +304,8 @@ export interface RunDetailLinks {
   runs: string;
   /** Agent & settings (the time limit); left out for a caller who may not open the Desk (issue 216). */
   agent?: string;
+  /** Connections (an agent's form opens with `?edit=<agentId>`); left out for a caller who may not open it. */
+  connections?: string;
   /** Desk workspace setup, for a run that failed in setup. */
   setup?: string;
 }
@@ -390,9 +392,9 @@ function endNote(
         title: run.failureReason ? `Failed after ${took}: ${run.failureReason}` : `Failed after ${took}`,
         body: run.exitCode === null ? '' : `Claude Code exited with code ${run.exitCode}.`,
         actions: [
-          // The agent's Edit pane on the Agents tab (`tab` is left out of the URL for Agents).
-          ...(run.failureCode === 'no_credential' && run.agent.id !== null && links.agent
-            ? [{ label: 'Replace credential', href: `${links.agent}?agent=${run.agent.id}`, icon: 'key' as const }]
+          // The agent's form on the Connections page.
+          ...(run.failureCode === 'no_credential' && run.agent.id !== null && links.connections
+            ? [{ label: 'Replace credential', href: `${links.connections}?edit=${run.agent.id}`, icon: 'key' as const }]
             : []),
           ...(href ? [{ label: `Open ${ticket}`, href, icon: 'external' as const }] : []),
         ],

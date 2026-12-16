@@ -985,7 +985,7 @@ describe('RunDetail page header in the shell', () => {
       { label: 'Connection details', href: '/o/acme/p/1/desk/agent#connection' },
       { label: 'Switch to polling', href: '/o/acme/p/1/desk/agent?tab=trigger' },
       { label: 'Change time limit', href: '/o/acme/p/1/desk/agent?tab=limits' },
-      { label: 'Replace credential', href: '/o/acme/p/1/desk/agent?agent=3' },
+      { label: 'Replace credential', href: '/o/acme/p/1/desk/connections?edit=3' },
     ];
     render(
       <ProjectShellFrame page="runs" crumbs={crumbs}>

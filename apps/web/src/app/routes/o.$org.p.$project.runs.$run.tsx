@@ -167,6 +167,7 @@ function RunDetailRoute() {
       {
         runs: paths.runs,
         ...(page.desk.agent && { agent: paths.agent }),
+        ...(page.desk.connections && { connections: paths.connections }),
         ...(page.desk.setup && { setup: paths.setup }),
       },
       linkedTickets,

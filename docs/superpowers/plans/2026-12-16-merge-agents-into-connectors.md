@@ -327,11 +327,11 @@ graph LR
 **Interfaces:**
 - Consumes: Task 5 search type. Produces: run-detail "Replace credential" links to `/desk/connections?edit=<agentId>` (TC-19.5).
 
-- [ ] **Step 1:** Update the listed tests to expect the Connections link, including `?edit=<agentId>` for "Replace credential".
-- [ ] **Step 2:** Run by `-t`; see them fail.
-- [ ] **Step 3:** Repoint links in the routes and mocks.
-- [ ] **Step 4:** Run; pass; typecheck.
-- [ ] **Step 5:** Commit `feat(web): point run links at Connections`.
+- [x] **Step 1:** Update the listed tests to expect the Connections link, including `?edit=<agentId>` for "Replace credential".
+- [x] **Step 2:** Run by `-t`; see them fail.
+- [x] **Step 3:** Repoint links in the routes and mocks.
+- [x] **Step 4:** Run; pass; typecheck.
+- [x] **Step 5:** Commit `feat(web): point run links at Connections`.
 
 ### Task 9: Retire AgentList and ConnectionList
 

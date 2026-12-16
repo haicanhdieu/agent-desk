@@ -26,7 +26,11 @@ if (!base || !project) throw new Error('fixtures missing');
 /** A local-time ISO string, so HH:mm:ss assertions hold in any time zone. */
 const local = (h: number, m: number, s = 0) => new Date(2026, 10, 12, h, m, s).toISOString();
 const now = new Date(2026, 10, 12, 14, 12, 50);
-const links = { runs: '/o/alice/p/p1/runs', agent: '/o/alice/p/p1/desk/agent' };
+const links = {
+  runs: '/o/alice/p/p1/runs',
+  agent: '/o/alice/p/p1/desk/agent',
+  connections: '/o/alice/p/p1/desk/connections',
+};
 
 const run = (over: Partial<RunDto>): RunDto => ({ ...base, ...over });
 let seq = 0;
@@ -803,9 +807,9 @@ describe('toRunDetail', () => {
           agent: { id: AGENT, name: 'Claude', model: 'opus', provider: 'claude' },
           ...over,
         });
-      const replace = { label: 'Replace credential', href: `${links.agent}?agent=${AGENT}`, icon: 'key' };
+      const replace = { label: 'Replace credential', href: `${links.connections}?edit=${AGENT}`, icon: 'key' };
 
-      it('offers Replace credential, which opens that agent on the Agents tab', () => {
+      it('offers Replace credential, which opens that agent form on Connections', () => {
         expect(detail(noCred()).endNote?.actions[0]).toEqual(replace);
       });
 
