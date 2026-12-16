@@ -8,16 +8,23 @@ import { UnprocessableProblemException } from '../common/zod-validation';
  * its plugin is installed and enabled is the service's question (422 when not installed, 409 when disabled).
  */
 export class ProviderPipe<T> implements PipeTransform<unknown, T> {
-  constructor(private readonly next: PipeTransform<unknown, T>) {}
+  /** `fixed`: the body may not carry a provider at all (an agent's provider is set at create), so any value is 422. */
+  constructor(
+    private readonly next: PipeTransform<unknown, T>,
+    private readonly fixed = false,
+  ) {}
   transform(value: unknown): T {
     if (
       typeof value === 'object' &&
       value !== null &&
       'provider' in value &&
-      !AgentDto.shape.provider.safeParse(value.provider).success
+      (this.fixed || !AgentDto.shape.provider.safeParse(value.provider).success)
     ) {
       throw new UnprocessableProblemException('This provider cannot be used', [
-        { pointer: '/provider', detail: 'This provider is not available yet' },
+        {
+          pointer: '/provider',
+          detail: this.fixed ? 'The provider of an agent cannot be changed' : 'This provider is not available yet',
+        },
       ]);
     }
     return this.next.transform(value, { type: 'body' });

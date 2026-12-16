@@ -1675,9 +1675,9 @@ describe('role templates and run owner backfill on an upgraded database', () => 
         [orgId],
       );
       expect(rows).toEqual([
-        { key: 'admin', built_in: true, has_template: true, n: '39' },
+        { key: 'admin', built_in: true, has_template: true, n: '41' },
         { key: 'member', built_in: true, has_template: true, n: '6' },
-        { key: 'owner', built_in: true, has_template: true, n: '40' },
+        { key: 'owner', built_in: true, has_template: true, n: '42' },
         { key: 'viewer', built_in: true, has_template: true, n: '2' },
       ]);
     }

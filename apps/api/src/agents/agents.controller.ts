@@ -24,7 +24,7 @@ const ModelsParam = new ZodPipe(routes.agents.models.params);
 const ListQuery = new ZodPipe(routes.agents.list.query);
 const PutBody = new ProviderPipe(new ZodPipe(routes.agents.put.body));
 const CreateBody = new ProviderPipe(new ZodPipe(routes.agents.create.body));
-const UpdateBody = new ProviderPipe(new ZodPipe(routes.agents.update.body));
+const UpdateBody = new ProviderPipe(new ZodPipe(routes.agents.update.body), true);
 const CredentialBody = new ZodPipe(routes.agents.putCredential.body);
 
 /** The guard has already decided 403 (permission) and 404 (project or agent scope) for every route here. */

@@ -22,6 +22,9 @@ import {
   credentialMatchesAddress,
   credentialSecretData,
   credentialSecretName,
+  GUARDED_MAX_BYTES,
+  GUARDED_TIMEOUT_MS,
+  GuardedHttpError,
   parseCredentialSecret,
   type AgentRegistry,
   type Clock,
@@ -68,8 +71,15 @@ function fetchFrom(http: AgentHttpGet): typeof fetch {
   return async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
     const headers = Object.fromEntries(new Headers(init?.headers).entries());
-    const { status, json } = await http(url, headers);
-    return new Response(JSON.stringify(json), { status, headers: { 'content-type': 'application/json' } });
+    try {
+      const { status, json } = await http(url, headers, { timeoutMs: GUARDED_TIMEOUT_MS, maxBytes: GUARDED_MAX_BYTES });
+      return new Response(JSON.stringify(json), { status, headers: { 'content-type': 'application/json' } });
+    } catch (err) {
+      // A body that is not JSON or is too big is an answer the plugin reads as `invalid`; every other failure stays a throw (`unreachable`).
+      if (err instanceof GuardedHttpError && (err.kind === 'bad_json' || err.kind === 'too_large'))
+        return new Response('not a model list', { status: 200, headers: { 'content-type': 'text/plain' } });
+      throw err;
+    }
   };
 }
 
