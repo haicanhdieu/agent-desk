@@ -175,11 +175,11 @@ graph LR
   - `matchesKinds(row: PluginRow, on: ProjectPluginKind[]): boolean`
   - `buildPickerChoices(plugins: AvailablePluginsDto, can: { agentUpdate: boolean; connectionCreate: boolean }): PickerChoice[]` (no login plugin)
 
-- [ ] **Step 1:** Write failing tests in `pluginRows.test.ts`: `kindSearchSchema` with empty, `bogus`, `['agent','bogus']`, repeated values; `resolveKinds(['agent'], ['repo','board'])` returns `['repo','board']`; `toggleKind(['agent'],'agent',...)` stays `['agent']`; repo-and-board row matches `['board']` and `['repo']` and not `['agent']`; sort of rows created board, repo, agent (BR-7, TC-7.1 to 7.3); `buildPickerChoices` drops agent plugins without `agentUpdate`, connectors without `connectionCreate`, and a login plugin present in the input (BR-9, BR-10).
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run apps/web/src/features/connections/pluginRows.test.ts` and see it fail.
-- [ ] **Step 3:** Implement the functions above in `pluginRows.ts`; row type comes from plugin capabilities (agent; `code` is repo; `board` is board).
-- [ ] **Step 4:** Run the same file; all cases pass.
-- [ ] **Step 5:** Commit `feat(web): add plugin row model for the connections page`.
+- [x] **Step 1:** Write failing tests in `pluginRows.test.ts`: `kindSearchSchema` with empty, `bogus`, `['agent','bogus']`, repeated values; `resolveKinds(['agent'], ['repo','board'])` returns `['repo','board']`; `toggleKind(['agent'],'agent',...)` stays `['agent']`; repo-and-board row matches `['board']` and `['repo']` and not `['agent']`; sort of rows created board, repo, agent (BR-7, TC-7.1 to 7.3); `buildPickerChoices` drops agent plugins without `agentUpdate`, connectors without `connectionCreate`, and a login plugin present in the input (BR-9, BR-10).
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run apps/web/src/features/connections/pluginRows.test.ts` and see it fail.
+- [x] **Step 3:** Implement the functions above in `pluginRows.ts`; row type comes from plugin capabilities (agent; `code` is repo; `board` is board).
+- [x] **Step 4:** Run the same file; all cases pass.
+- [x] **Step 5:** Commit `feat(web): add plugin row model for the connections page`.
 
 ### Task 3: List and picker components, exports
 
