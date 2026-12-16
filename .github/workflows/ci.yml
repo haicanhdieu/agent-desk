@@ -103,6 +103,11 @@ jobs:
           - { pkg: plugin-jira-tracker, dir: plugins, path: plugins/jira-tracker, script: 'test:coverage' }
           - { pkg: plugin-trello-tracker, dir: plugins, path: plugins/trello-tracker, script: 'test:coverage' }
           - { pkg: plugin-fake-scm, dir: plugins, path: plugins/fake-scm, script: 'test:coverage' }
+          - { pkg: plugin-claude-agent, dir: plugins, path: plugins/claude-agent, script: 'test:coverage' }
+          - { pkg: plugin-codex-agent, dir: plugins, path: plugins/codex-agent, script: 'test:coverage' }
+          - { pkg: plugin-opencode-agent, dir: plugins, path: plugins/opencode-agent, script: 'test:coverage' }
+          - { pkg: plugin-github-login, dir: plugins, path: plugins/github-login, script: 'test:coverage' }
+          - { pkg: plugin-gitlab-login, dir: plugins, path: plugins/gitlab-login, script: 'test:coverage' }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
