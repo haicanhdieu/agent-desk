@@ -86,7 +86,7 @@ async function continueLeaveAndResume(page: Page, pickModel: () => Promise<void>
 async function expectCredentialSet(page: Page, handle: string, projectId: string) {
   const agent = await readAgent(page, projectId);
   expect(agent.credential.set, 'the credential is set').toBe(true);
-  await page.goto(`/o/${handle}/p/${projectId}/desk/agent?agent=${agent.id}`);
+  await page.goto(`/o/${handle}/p/${projectId}/desk/connections?edit=${agent.id}`);
   await expect(page.getByRole('complementary', { name: 'Edit agent' })).toBeVisible();
   await expect(page.getByText(SET_LINE)).toBeVisible();
 }

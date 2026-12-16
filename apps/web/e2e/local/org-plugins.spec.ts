@@ -3,10 +3,11 @@ import type { PluginSettingDto } from '@agentdesk/contracts';
 import {
   API,
   asPlatformAdmin,
-  deskAgentUrl,
   listPlugins,
   newOrgUser,
   newPluginOrg,
+  openAddConnector,
+  openConnections,
   restorePlatformPlugins,
   setOrgPlugin,
   setPlatformPlugin,
@@ -62,12 +63,12 @@ async function openOrgPlugins(org: PluginOrg): Promise<void> {
   await expect(heading(org.page)).toBeVisible();
 }
 
-/** Opens the add-agent choices of the org's project and waits for them to load (Claude is always on). */
+/** Opens the Add connector choices of the org's project and waits for them to load (Claude is always on). */
 async function addAgentCodexChoice(org: PluginOrg): Promise<Locator> {
-  await org.page.goto(deskAgentUrl(org.handle, org.projectId));
-  await org.page.getByRole('button', { name: 'Add agent', exact: true }).click();
-  await expect(org.page.getByRole('radio', { name: 'Claude Code', exact: true })).toBeVisible();
-  return org.page.getByRole('radio', { name: /Codex/ });
+  await openConnections(org.page, org.handle, org.projectId);
+  const choices = await openAddConnector(org.page);
+  await expect(choices.getByRole('radio', { name: 'Claude Code', exact: true })).toBeVisible();
+  return choices.getByRole('radio', { name: /Codex/ });
 }
 
 async function disableCodexInUi(org: PluginOrg): Promise<void> {
@@ -194,6 +195,28 @@ test.describe('BR-13: an org enable', () => {
       await expect(heading(org.page)).toBeVisible();
       await expect(rowOf(org.page, CODEX)).toContainText('Enabled');
       await expect(await addAgentCodexChoice(org)).toBeVisible();
+    });
+  });
+});
+
+test.describe('Connections BR-17: a disabled plugin is left out of the Add connector choices', () => {
+  test('TC-17.3: with Codex disabled at the org the Add connector choices drop it and keep Claude Code', async ({
+    browser,
+  }) => {
+    await withOrg(browser, async (org) => {
+      await setOrgPlugin(org.page.request, org.orgId, 'codex', false);
+      await expect(await addAgentCodexChoice(org)).toHaveCount(0);
+    });
+  });
+
+  test('TC-17.4: with every plugin disabled at the org the pane says no plugins are available', async ({ browser }) => {
+    await withOrg(browser, async (org) => {
+      for (const plugin of await listPlugins(pa, { type: 'platform' })) {
+        await setOrgPlugin(org.page.request, org.orgId, plugin.id, false);
+      }
+      await openConnections(org.page, org.handle, org.projectId);
+      const choices = await openAddConnector(org.page);
+      await expect(choices.getByText('No plugins are available to connect.')).toBeVisible();
     });
   });
 });

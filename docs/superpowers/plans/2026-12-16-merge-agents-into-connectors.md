@@ -462,6 +462,6 @@ graph LR
 **Interfaces:**
 - Consumes: helpers from Task 13.
 
-- [ ] **Step 1:** Add BR-17 cases TC-17.1 to 17.6 (org- and platform-disabled plugin: row "Unavailable", no Edit or Reconnect, out of the picker, "No plugins are available to connect.", state after reload) to `org-plugins.spec.ts` and `plugins.spec.ts`; repoint `resources-platform-unset.spec.ts` and `rule-model.spec.ts` to Connections.
-- [ ] **Step 2:** With the stack up run each with `-g` of the changed cases; all pass, or state that the stack could not start.
-- [ ] **Step 3:** Commit `test(web): cover disabled plugins on the connections page`.
+- [x] **Step 1:** Add BR-17 cases TC-17.1 to 17.6 (org- and platform-disabled plugin: row "Unavailable", no Edit or Reconnect, out of the picker, "No plugins are available to connect.", state after reload) to `org-plugins.spec.ts` and `plugins.spec.ts`; repoint `resources-platform-unset.spec.ts` and `rule-model.spec.ts` to Connections.
+- [x] **Step 2:** With the stack up run each with `-g` of the changed cases; all pass, or state that the stack could not start.
+- [x] **Step 3:** Commit `test(web): cover disabled plugins on the connections page`.
