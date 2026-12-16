@@ -66,7 +66,7 @@ export const AgentManifestSchema = z.object({
   capabilities: AgentCapabilitiesSchema,
   /** The price catalog provider the agent's models are priced under. Never holds rates. */
   pricing: z.object({ provider: z.string().min(1) }).optional(),
-  /** RegExp sources for token shapes the host redacts from run output. */
+  /** RegExp sources for token shapes of the agent's credentials. Declared only: the host redacts provider manifest shapes today (`setSecretShapes`), not these yet. */
   secretShapes: z.array(z.string().refine(isRegExpSource, 'not a valid regular expression')),
 });
 export type AgentManifest = z.infer<typeof AgentManifestSchema>;
