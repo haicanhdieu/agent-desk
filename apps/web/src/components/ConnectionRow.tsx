@@ -44,6 +44,9 @@ const HEALTH = {
   unavailable: { tone: 'off', text: 'Unavailable', icon: 'info' },
 } as const;
 
+/** The height of the longest row menu (four actions), so a row near the bottom of the screen opens it upward. */
+const MENU_HEIGHT = 170;
+
 /** The provider's id as a name when its plugin is gone: "trello" reads "Trello". */
 const nameOf = (id: string) => `${id.charAt(0).toUpperCase()}${id.slice(1)}`;
 
@@ -66,7 +69,7 @@ export function ConnectionRow({
   pluginDisabled,
   typeLabels,
 }: ConnectionRowProps) {
-  const { menuAt, open, moreRef, toggleMenu, closeMenu } = useRowMenu();
+  const { menuAt, open, moreRef, toggleMenu, closeMenu } = useRowMenu(MENU_HEIGHT);
   const name = provider?.displayName ?? nameOf(connection.provider);
   const health = pluginDisabled ? HEALTH.unavailable : HEALTH[connection.health];
   const canReconnect = canManage && provider !== null && connection.health !== 'unavailable' && !pluginDisabled;
@@ -151,7 +154,14 @@ export function ConnectionRow({
             open={open}
             label={label}
             onClose={closeMenu}
-            style={{ position: 'fixed', top: menuAt?.top, right: menuAt?.right, padding: 6, gap: 2 }}
+            style={{
+              position: 'fixed',
+              top: menuAt?.top,
+              bottom: menuAt?.bottom,
+              right: menuAt?.right,
+              padding: 6,
+              gap: 2,
+            }}
           >
             {canReconnect && (
               <Button
