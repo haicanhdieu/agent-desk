@@ -97,9 +97,7 @@ test.describe('BR-9: the Plugins entry in Organization settings', () => {
 });
 
 test.describe('BR-10: the organization plugin list', () => {
-  test('TC-10.1: the notes, Agents and Connectors with the org status, and no platform-disabled plugin', async ({
-    page,
-  }) => {
+  test('TC-10.1: the notes and one list with the org status, and no platform-disabled plugin', async ({ page }) => {
     await open(page, 'admin', PLUGINS);
     await expect(heading(page)).toBeVisible();
 
@@ -109,10 +107,9 @@ test.describe('BR-10: the organization plugin list', () => {
         exact: true,
       }),
     ).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Agents' }).getByRole('heading', { name: 'Agents' })).toBeVisible();
-    await expect(
-      page.getByRole('region', { name: 'Connectors' }).getByRole('heading', { name: 'Connectors' }),
-    ).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Agents' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Connectors' })).toHaveCount(0);
+    await expect(page.getByRole('table')).toHaveCount(1);
 
     await expect(rowOf(page, 'Claude')).toContainText('Enabled');
     await expect(rowOf(page, 'OpenCode')).toContainText('Disabled');

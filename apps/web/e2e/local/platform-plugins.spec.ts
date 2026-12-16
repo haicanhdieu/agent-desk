@@ -162,15 +162,11 @@ test.describe('BR-3: the platform list of plugins', () => {
     try {
       await platform.page.getByRole('button', { name: 'agent', pressed: false }).click();
       await expect(rowOf(platform.page, 'Claude Code')).toBeVisible();
-      await expect(platform.page.getByRole('row').filter({ hasText: /\bboard\b/ })).toHaveCount(0);
+      const boardKind = platform.page.getByText('board', { exact: true });
+      await expect(platform.page.getByRole('row').filter({ has: boardKind })).toHaveCount(0);
       await platform.page.getByRole('button', { name: 'board', pressed: false }).click();
       await expect(rowOf(platform.page, 'Claude Code')).toBeVisible();
-      await expect(
-        platform.page
-          .getByRole('row')
-          .filter({ hasText: /\bboard\b/ })
-          .first(),
-      ).toBeVisible();
+      await expect(platform.page.getByRole('row').filter({ has: boardKind }).first()).toBeVisible();
     } finally {
       await platform.close();
     }
