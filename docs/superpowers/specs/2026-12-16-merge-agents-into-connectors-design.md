@@ -21,6 +21,7 @@ One project-admin page, Connections, to manage every connected plugin of the pro
 | Actor | May do |
 | ----- | ------ |
 | Project admin or owner (holds `agent:read`, `agent:update`, `connection:read`, `connection:create`) | See agent, repo and board rows; add any enabled plugin; use every row action |
+| Reader (holds `connection:read`, with or without `agent:read`, no add permission) | Sees the rows it may read; no Add connector; no row actions |
 | Member or viewer (holds neither `agent:read` nor `connection:read`) | Gets the no-access page on Connections; sees no rows, no filter and no Add connector; adds nothing |
 | Platform or org admin | Enable or disable plugins (ADR-0114); not changed here |
 
@@ -417,7 +418,7 @@ These rules are requirements. Each is what a user can see at the UI (the Connect
 
 ### Test cases
 
-Common data: a project with an agent row (Agent), a repo row (Repository), a board row (Board) and a repo-and-board row (Repository and Board). "Admin" holds `agent:read`, `agent:update`, `connection:read`, `connection:create`. "Member" holds neither `connection:read` nor `agent:read`.
+Common data: a project with an agent row (Agent), a repo row (Repository), a board row (Board) and a repo-and-board row (Repository and Board). "Admin" holds `agent:read`, `agent:update`, `connection:read`, `connection:create`. "Member" holds neither `connection:read` nor `agent:read`. "Reader" holds `connection:read` and not `agent:read`; "Reader with agents" holds `connection:read` and `agent:read` and no add permission.
 
 #### BR-1: One list with typed rows
 
@@ -441,7 +442,7 @@ Common data: a project with an agent row (Agent), a repo row (Repository), a boa
 | Case   | Type     | Env  | Given                                       | Steps                                      | Expected                                                                                              |
 | ------ | -------- | ---- | ------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
 | TC-3.1 | positive | mock | Admin; four common-data rows                | 1. Open Connections with no `kind` in the address | "Agent", "Repository" and "Board" chips are all on; the list shows all four rows                |
-| TC-3.2 | boundary | mock | Member; repo and board rows                 | 1. Open Connections with no `kind` in the address | "Repository" and "Board" chips are on; all rows show                                             |
+| TC-3.2 | boundary | mock | Reader (holds connection:read, not agent:read); repo and board rows                 | 1. Open Connections with no `kind` in the address | "Repository" and "Board" chips are on; all rows show                                             |
 
 #### BR-4: Turning a kind off or on
 
@@ -458,7 +459,7 @@ Common data: a project with an agent row (Agent), a repo row (Repository), a boa
 | Case   | Type     | Env  | Given                                          | Steps                                                | Expected                                                                          |
 | ------ | -------- | ---- | ---------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------- |
 | TC-5.1 | boundary | mock | Admin; only "Agent" on (others turned off)     | 1. Press the "Agent" chip                            | "Agent" stays on; the agent row still shows; the list is not blank                |
-| TC-5.2 | boundary | mock | Member; only "Board" on                        | 1. Press the "Board" chip                            | "Board" stays on; board rows still show                                           |
+| TC-5.2 | boundary | mock | Reader (holds connection:read, not agent:read); only "Board" on                        | 1. Press the "Board" chip                            | "Board" stays on; board rows still show                                           |
 | TC-5.3 | boundary | mock | Admin; two kinds on                            | 1. Turn one off                                      | It turns off (the rule does not block while another kind is on)                   |
 
 #### BR-6: The filter lives in the address
@@ -469,7 +470,7 @@ Common data: a project with an agent row (Agent), a repo row (Repository), a boa
 | TC-6.2 | positive   | mock | Same                                   | 1. Open the address with `?kind=board` in a new tab                                         | Only "Board" is on; board and repo-and-board rows show                 |
 | TC-6.3 | positive   | mock | Same                                   | 1. Open Connections 2. Turn "Agent" off 3. Press the browser Back button                    | "Agent" is on again and the agent row shows                            |
 | TC-6.4 | negative   | mock | Same                                   | 1. Open the address with `?kind=` empty 2. Open it again with `?kind=bogus`                 | Each time every kind is on and all rows show; no error                 |
-| TC-6.5 | boundary   | mock | Member                                 | 1. Open the address with `?kind=agent`                                                      | No "Agent" chip; the list shows repo and board rows (an unreadable kind leaves every readable kind on) |
+| TC-6.5 | boundary   | mock | Reader (holds connection:read, not agent:read) | 1. Open the address with `?kind=agent`                                                      | No "Agent" chip; the list shows repo and board rows (an unreadable kind leaves every readable kind on) |
 
 #### BR-7: Order agent, repo, board
 
@@ -484,7 +485,7 @@ Common data: a project with an agent row (Agent), a repo row (Repository), a boa
 | Case   | Type       | Env  | Given                                      | Steps                | Expected                                                                  |
 | ------ | ---------- | ---- | ------------------------------------------ | -------------------- | ------------------------------------------------------------------------- |
 | TC-8.1 | positive   | mock | Admin; connectors present                  | 1. Open Connections  | Exactly one "Add connector" button, in the page title row; no other add button on the page |
-| TC-8.2 | permission | mock | Viewer (cannot add any kind)               | 1. Open Connections  | No "Add connector" button                                                  |
+| TC-8.2 | permission | mock | Reader (holds connection:read and agent:read, no add permission) (cannot add any kind) | 1. Open Connections  | No "Add connector" button                                                  |
 | TC-8.3 | permission | mock | A user who may add only repo and board (`connection:create`, no `agent:update`) | 1. Open Connections | One "Add connector" button shows                       |
 | TC-8.4 | negative   | mock | Admin; list still loading                  | 1. Open Connections while the lists are loading | The button is not shown a second time at any point                |
 
@@ -533,7 +534,7 @@ Common data: a project with an agent row (Agent), a repo row (Repository), a boa
 | TC-13.3 | positive   | mock | Admin; rows                                                 | 1. Use Test on an agent row 2. Use Delete on an agent row 3. Use Disconnect on a connection row | Each opens or runs the dialog or action it had before on its own page                             |
 | TC-13.4 | state      | mock | Admin; the agent edit pane open                             | 1. Open a connection row's action that opens a pane                         | The agent pane closes; only the connection pane shows                                             |
 | TC-13.5 | state      | mock | Admin; a connection pane open                               | 1. Press Edit on an agent row                                               | The connection pane closes; only the agent form shows                                             |
-| TC-13.6 | permission | mock | A user who can read agents but not update them              | 1. Open an agent row's menu                                                 | Edit, Delete and other write actions do not show                                                  |
+| TC-13.6 | permission | mock | Reader (holds connection:read and agent:read, no add permission); can read agents but not update them | 1. Open an agent row's menu                                                 | Edit, Delete and other write actions do not show                                                  |
 | TC-13.7 | permission | mock | A user without `connection:create` and with `connection:read` | 1. Open a connection row's menu                                          | Only the actions the user may do show                                                             |
 
 #### BR-14: Member or viewer with an agent address
@@ -562,7 +563,7 @@ Common data: a project with an agent row (Agent), a repo row (Repository), a boa
 | Case    | Type       | Env  | Given                                                   | Steps                                                         | Expected                                                                                                                          |
 | ------- | ---------- | ---- | ------------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | TC-16.1 | positive   | mock | Admin; no connectors                                    | 1. Open Connections                                           | One empty state "No connectors yet" with "Add a connector. Then pick this project's repository and board."; the "Add connector" button shows |
-| TC-16.2 | permission | mock | Viewer; no connectors                                   | 1. Open Connections                                           | The empty state shows; no "Add connector" button                                                                                  |
+| TC-16.2 | permission | mock | Reader (holds connection:read and agent:read, no add permission); no connectors | 1. Open Connections                                           | The empty state shows; no "Add connector" button                                                                                  |
 | TC-16.3 | boundary   | mock | Admin; only an agent row; filter "Repository" only on   | 1. Open the address with `?kind=repo`                         | The empty state reads "No repo connectors yet" style text for one kind (the spec copy "No <kind> connectors yet"), and the "Add connector" button shows |
 | TC-16.4 | boundary   | mock | Admin; only an agent row; "Repository" and "Board" on   | 1. Open the address with `?kind=repo&kind=board`              | The empty state reads "No connectors of these kinds yet"                                                                          |
 
@@ -597,7 +598,7 @@ Common data: a project with an agent row (Agent), a repo row (Repository), a boa
 | TC-19.3 | navigation | mock | Admin; the last step of creating a project                         | 1. Finish project creation                                                   | Lands on Connections                                                       |
 | TC-19.4 | navigation | mock | Admin; the onboarding checklist shows the agent step               | 1. Follow the agent step link                                                | Lands on Connections                                                       |
 | TC-19.5 | navigation | mock | Admin; a run detail with "Replace credential"                      | 1. Press "Replace credential"                                                | Lands on Connections with that agent's form open                           |
-| TC-19.6 | navigation | mock | Admin; a connection with a health action                           | 1. Press the health action                                                   | Lands on Connections, on that row's form                                   |
+| TC-19.6 | navigation | mock | Admin; a connection with a health action                           | 1. Press the Open Connections action of a connection notice                  | Lands on Connections                                                       |
 
 #### BR-20: Other destinations unchanged
 

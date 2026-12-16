@@ -570,11 +570,12 @@ test.describe('plugin enforcement on runs, audit and writes', () => {
       const row = rowFor(page, connection?.accountName ?? '').first();
       await expect(row.getByText('Unavailable', { exact: true })).toBeVisible();
       await expect(row.getByRole('button', { name: 'Reconnect' })).toHaveCount(0);
+      await expect(row.getByRole('button', { name: /^Edit/ })).toHaveCount(0);
       const menu = row.getByRole('button', { name: /^Actions for / });
-      if ((await menu.count()) > 0) {
-        await menu.click();
-        await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(0);
-      }
+      if ((await menu.count()) > 0) await menu.click();
+      await expect(page.getByRole('menuitem', { name: /^Edit/ })).toHaveCount(0);
+      await expect(page.getByRole('menuitem', { name: /^Reconnect/ })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(0);
     });
 
     test('TC-17.2: an agent row of a plugin the org disabled reads Unavailable and cannot be edited', async ({

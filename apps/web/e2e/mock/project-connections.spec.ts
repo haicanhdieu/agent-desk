@@ -42,7 +42,7 @@ const pemFile = (name = 'harbor-labs-desk.private-key.pem') => ({
 });
 
 /** The list of connections beside the pane. */
-const listRegion = (page: Page): Locator => page.getByRole('region', { name: 'Connections list' });
+const listRegion = (page: Page): Locator => page.getByRole('region', { name: 'Connectors list' });
 const rowOf = (page: Page, name = 'GitHub'): Locator =>
   listRegion(page).getByRole('listitem', { name: `${name} connection` });
 /** The list head under the title: the description only (Add connection is on the page header's title row, #513). */
@@ -52,15 +52,15 @@ const descriptionRow = (page: Page): Locator =>
 const pageHeader = (page: Page): Locator =>
   page.getByRole('heading', { name: 'Connections', level: 1 }).locator('xpath=ancestor::header[1]');
 /** Add connection on the page header's title row. */
-const addButton = (page: Page): Locator => pageHeader(page).getByRole('button', { name: 'Add connection' });
+const addButton = (page: Page): Locator => pageHeader(page).getByRole('button', { name: 'Add connector' });
 /** The pane beside the list: "Add connection" (with the plugin's name once picked) or "Reconnect <plugin>". */
-const paneOf = (page: Page, name: string | RegExp = /^(Add connection|Reconnect)/): Locator =>
+const paneOf = (page: Page, name: string | RegExp = /^(Add connector|Add connection|Reconnect)/): Locator =>
   page.getByRole('complementary', { name });
 /** The mark drawn from a plugin's logo path data (a plugin with no logo draws its initials instead). */
 const logoIn = (where: Locator): Locator => where.locator('path[fill-rule="evenodd"]');
 /** The plugin choices of the Add pane. */
 const choiceOf = (page: Page, name: string): Locator =>
-  paneOf(page, 'Add connection').getByRole('radio', { name, exact: true });
+  paneOf(page, 'Add connector').getByRole('radio', { name, exact: true });
 /** The access of a person who can read this project's connections and nothing else (no `connection:create`). */
 const asReader = (page: Page) =>
   answerJson(page, [
@@ -119,7 +119,7 @@ async function openConnections(page: Page, search = ''): Promise<void> {
 /** Add connection on the page title row, to the plugin choices. */
 async function openAddPane(page: Page): Promise<Locator> {
   await addButton(page).click();
-  const pane = paneOf(page, 'Add connection');
+  const pane = paneOf(page, 'Add connector');
   await expect(pane).toBeVisible();
   return pane;
 }
@@ -216,7 +216,7 @@ test.describe('List and pane BR-2: empty state and Add on the page title row', (
     await expect(page.getByText('No plugins connected yet')).toBeVisible();
     await expect(page.getByText("Add a connection. Then pick this project's repository and board.")).toBeVisible();
     await expect(addButton(page)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Add connector' })).toHaveCount(1);
   });
 
   test('TC-2.2: a read-only member sees the empty state and no Add connection button', async ({ page }) => {
@@ -225,7 +225,7 @@ test.describe('List and pane BR-2: empty state and Add on the page title row', (
     await openConnections(page);
 
     await expect(page.getByText('No plugins connected yet')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add connector' })).toHaveCount(0);
   });
 
   test('TC-2.3: with a connection the button is in the page title row, above the list', async ({ page }) => {
@@ -253,7 +253,7 @@ test.describe('List and pane BR-3: no Add and no row actions without connection:
     const row = rowOf(page);
     await expect(row).toContainText('Needs reconnect');
     await expect(logoIn(row)).toHaveCount(1);
-    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add connector' })).toHaveCount(0);
     await expect(row.getByRole('button', { name: 'Reconnect' })).toHaveCount(0);
     await expect(row.getByRole('button', { name: 'Actions for GitHub connection' })).toHaveCount(0);
   });
@@ -415,7 +415,7 @@ test.describe('List and pane BR-12: reload keeps the step', () => {
     await openAddPane(page);
     await page.reload();
 
-    await expect(paneOf(page, 'Add connection').getByRole('group', { name: 'Connection' })).toBeVisible();
+    await expect(paneOf(page, 'Add connector').getByRole('group', { name: 'Connection' })).toBeVisible();
   });
 
   test('TC-12.2: after a reload the pane is open on the picked plugin with empty fields', async ({ page }) => {
@@ -519,7 +519,7 @@ test.describe('List and pane BR-13: Reconnect opens at the fields', () => {
       .fill('12345');
     await addButton(page).click();
 
-    const pane = paneOf(page, 'Add connection');
+    const pane = paneOf(page, 'Add connector');
     await expect(pane.getByRole('group', { name: 'Connection' })).toBeVisible();
     await expect(page.getByLabel('App ID')).toHaveCount(0);
     await choiceOf(page, 'GitHub').click();
@@ -559,7 +559,7 @@ test.describe('List and pane BR-16: load error and loading', () => {
     await page.goto(CONNECTIONS);
 
     await expect(page.getByRole('status', { name: 'Loading connections' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add connector' })).toHaveCount(0);
   });
 
   test('TC-16.2: when the connections fail, the load error with Retry shows and no Add connection', async ({
@@ -569,7 +569,7 @@ test.describe('List and pane BR-16: load error and loading', () => {
     await openConnections(page);
 
     await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add connector' })).toHaveCount(0);
   });
 
   test('TC-16.3: when the plugins fail, the load error with Retry shows and no Add connection', async ({ page }) => {
@@ -577,7 +577,7 @@ test.describe('List and pane BR-16: load error and loading', () => {
     await openConnections(page);
 
     await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add connector' })).toHaveCount(0);
   });
 
   test('TC-16.4: Retry after the mock recovers shows the list and the Add connection button', async ({ page }) => {
@@ -676,7 +676,7 @@ test.describe('List and pane BR-19: a viewer with an add or reconnect address', 
 
     await expect(rowOf(page)).toBeVisible();
     await expect(paneOf(page)).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add connector' })).toHaveCount(0);
   });
 
   test("TC-19.2: ?add=<a known plugin's id> shows the list and no pane", async ({ page }) => {
@@ -760,7 +760,7 @@ test.describe('List and pane BR-22: Add on the page title row', () => {
     await expect(text).toContainText(
       'Plugins this project is connected to. Pick the repository and board from them on Repository and board.',
     );
-    await expect(descriptionRow(page).getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+    await expect(descriptionRow(page).getByRole('button', { name: 'Add connector' })).toHaveCount(0);
     const title = await page.getByRole('heading', { name: 'Connections', level: 1 }).boundingBox();
     const button = await addButton(page).boundingBox();
     expect(title).not.toBeNull();
@@ -776,7 +776,7 @@ test.describe('List and pane BR-22: Add on the page title row', () => {
     await page.goto(CONNECTIONS);
 
     await expect(page.getByRole('status', { name: 'Loading connections' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add connector' })).toHaveCount(0);
   });
 
   test('TC-22.3: on the load error there is no Add connection', async ({ page }) => {
@@ -784,7 +784,7 @@ test.describe('List and pane BR-22: Add on the page title row', () => {
     await openConnections(page);
 
     await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add connector' })).toHaveCount(0);
   });
 
   test('TC-22.4: a read-only member sees the description row and no Add connection', async ({ page }) => {
@@ -793,7 +793,7 @@ test.describe('List and pane BR-22: Add on the page title row', () => {
     await openConnections(page);
 
     await expect(descriptionRow(page)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add connector' })).toHaveCount(0);
   });
 
   test('TC-22.5: at 390px wide the first sentence and Add connection show and the second sentence is hidden', async ({
@@ -1393,7 +1393,7 @@ test.describe('BR-36: Reconnect warns that new credentials remove the webhook', 
     await useManagedWebhook(page, { status: 'active' });
     await openConnections(page);
     await openAddPane(page);
-    await paneOf(page, 'Add connection').getByRole('radio', { name: 'Trello', exact: true }).last().click();
+    await paneOf(page, 'Add connector').getByRole('radio', { name: 'Trello', exact: true }).last().click();
     const dialog = paneOf(page, /^Add connection.*Trello/);
 
     await expect(dialog.getByLabel('API key', { exact: true })).toBeVisible();

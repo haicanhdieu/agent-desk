@@ -1,6 +1,7 @@
 import { useState, type ComponentProps } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
+import { Banner, Icon } from '@/ds';
 import { agentRowViews } from '@/mocks';
 import { projectConnectionItems } from '@/mocks/dto/connections';
 import { providerFixtures } from '@/mocks/dto/providers';
@@ -48,6 +49,17 @@ type Story = StoryObj<typeof meta>;
 
 /** Mixed: agents first, then repositories, then boards, whatever the API order (jira was first in the data). */
 export const Mixed: Story = {};
+
+/** The project's setup warning sits first in the Connectors list, above the rows, and scrolls with them. */
+export const WithSetupWarning: Story = {
+  args: {
+    banner: (
+      <Banner tone="warn" icon={<Icon name="warning" size={16} />} title="Workspace setup needs attention" centered>
+        The last workspace test failed.
+      </Banner>
+    ),
+  },
+};
 function Toggling(args: ComponentProps<typeof ProjectPluginList>) {
   const [kinds, setKinds] = useState<ReadonlySet<PluginKind>>(all);
   return (

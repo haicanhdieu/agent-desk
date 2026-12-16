@@ -45,7 +45,7 @@ async function openConnections(page: Page): Promise<void> {
 }
 
 const rowOf = (page: Page): Locator =>
-  page.getByRole('region', { name: 'Connections list' }).getByRole('listitem', { name: 'Trello connection' });
+  page.getByRole('region', { name: 'Connectors list' }).getByRole('listitem', { name: 'Trello connection' });
 
 async function openWebhook(page: Page): Promise<Locator> {
   await rowOf(page).getByRole('button', { name: 'Actions for Trello connection' }).click();
@@ -75,9 +75,9 @@ const boardMode = (page: Page, mode: 'Webhook' | 'Polling'): Locator =>
 /** A plugin card of the Available list (the mock catalog has a manual and a managed Trello). */
 async function openConnect(page: Page, name = 'Trello'): Promise<Locator> {
   await openConnections(page);
-  await page.getByRole('button', { name: 'Add connection' }).first().click();
+  await page.getByRole('button', { name: 'Add connector' }).first().click();
   const pane = page.getByRole('complementary');
-  await expect(pane.getByRole('heading', { name: 'Add connection', level: 2, exact: true })).toBeVisible();
+  await expect(pane.getByRole('heading', { name: 'Add connector', level: 2, exact: true })).toBeVisible();
   // Click, not check: the pane moves on at once, so the radio is gone before a check could read it back.
   await pane.getByRole('radio', { name, exact: true }).last().click();
   await expect(pane.getByRole('heading', { level: 2 })).toContainText(name);

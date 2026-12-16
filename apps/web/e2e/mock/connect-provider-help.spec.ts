@@ -30,9 +30,9 @@ async function openConnections(page: Page): Promise<void> {
 /** Add connection, then pick the provider (the managed Trello fixture is the last choice named Trello). */
 async function openConnect(page: Page, provider: string): Promise<Locator> {
   await openConnections(page);
-  await page.getByRole('button', { name: 'Add connection' }).first().click();
+  await page.getByRole('button', { name: 'Add connector' }).first().click();
   const pane = page.getByRole('complementary');
-  await expect(pane.getByRole('heading', { name: 'Add connection', level: 2, exact: true })).toBeVisible();
+  await expect(pane.getByRole('heading', { name: 'Add connector', level: 2, exact: true })).toBeVisible();
   // Click, not check: the pane moves on at once, so the radio is gone before a check could read it back.
   await pane.getByRole('radio', { name: provider, exact: true }).last().click();
   await expect(pane.getByRole('heading', { level: 2 })).toContainText(provider);
@@ -191,7 +191,7 @@ test.describe('BR-6 and BR-7: fields, help and errors in the Add pane (Trello)',
     await expect(pane.getByLabel('API key', { exact: true })).toHaveValue('abc123');
     await expect(pane.getByRole('heading', { name: /Trello/, level: 2 })).toBeVisible();
     await expect(
-      page.getByRole('region', { name: 'Connections list' }).getByRole('listitem', { name: 'Trello connection' }),
+      page.getByRole('region', { name: 'Connectors list' }).getByRole('listitem', { name: 'Trello connection' }),
     ).toHaveCount(0);
   });
 

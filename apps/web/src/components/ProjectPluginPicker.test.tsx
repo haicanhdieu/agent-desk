@@ -46,6 +46,24 @@ describe('ProjectPluginPicker', () => {
     expect(screen.getAllByRole('radio')).toHaveLength(connectors.length);
   });
 
+  it('offers no connector that has neither a repository nor a board capability (a login plugin, BR-10)', () => {
+    const login = {
+      ...connectors[0]!,
+      id: 'google',
+      displayName: 'Google sign-in',
+      capabilities: { code: false, board: false, directory: true },
+    };
+    setup({ connectors: [...connectors, login] });
+    expect(screen.getAllByRole('radio')).toHaveLength(agentPluginDtos.length + connectors.length);
+    expect(screen.queryByText('Google sign-in')).toBeNull();
+  });
+
+  it('shows the none-available copy when only a login plugin is enabled', () => {
+    const login = { ...connectors[0]!, capabilities: { code: false, board: false, directory: true } };
+    setup({ agents: [], connectors: [login] });
+    expect(screen.getByText('No plugins are available to connect.')).toBeInTheDocument();
+  });
+
   it('shows the none-available copy when nothing is enabled', () => {
     setup({ agents: [], connectors: [] });
     expect(screen.getByText('No plugins are available to connect.')).toBeInTheDocument();

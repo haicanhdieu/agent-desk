@@ -74,10 +74,10 @@ async function signInWith(page: Page, permissions: readonly string[]): Promise<v
   ]);
 }
 
-/** Holds `connection:read` and not `agent:read`: a member. */
-const asMember = (page: Page) => signInWith(page, ['connection:read']);
-/** Reads both and may add nothing: a viewer. */
-const asViewer = (page: Page) => signInWith(page, ['connection:read', 'agent:read']);
+/** A reader who holds `connection:read` and not `agent:read` (a member or viewer seat has neither; a reader seat does). */
+const asReader = (page: Page) => signInWith(page, ['connection:read']);
+/** A reader who holds `connection:read` and `agent:read` and may add nothing. */
+const asReaderAgents = (page: Page) => signInWith(page, ['connection:read', 'agent:read']);
 
 // --- Page helpers ---
 
@@ -180,10 +180,10 @@ test.describe('BR-3: no filter means every readable kind on', () => {
     await expect(rows(page)).toHaveCount(4);
   });
 
-  test('TC-3.2: a member sees the Repository and Board chips on and all repository and board rows', async ({
+  test('TC-3.2: a reader sees the Repository and Board chips on and all repository and board rows', async ({
     page,
   }) => {
-    await asMember(page);
+    await asReader(page);
     await seedCommon(page);
     await open(page);
     await expectPressed(page, 'Repository', true);
@@ -250,8 +250,8 @@ test.describe('BR-5: the last kind stays on', () => {
     await expect(agentRow(page)).toBeVisible();
   });
 
-  test('TC-5.2: a member pressing the only kind that is on leaves it on', async ({ page }) => {
-    await asMember(page);
+  test('TC-5.2: a reader pressing the only kind that is on leaves it on', async ({ page }) => {
+    await asReader(page);
     await seedCommon(page);
     await open(page, '?kind=board');
     await expectPressed(page, 'Board', true);
@@ -311,10 +311,10 @@ test.describe('BR-6: the filter lives in the address', () => {
     }
   });
 
-  test('TC-6.5: a member with kind=agent has no Agent chip and sees the repository and board rows', async ({
+  test('TC-6.5: a reader with kind=agent has no Agent chip and sees the repository and board rows', async ({
     page,
   }) => {
-    await asMember(page);
+    await asReader(page);
     await seedCommon(page);
     await open(page, '?kind=agent');
     await expect(chip(page, 'Agent')).toHaveCount(0);
@@ -366,8 +366,8 @@ test.describe('BR-8: one Add connector button', () => {
     await expect(page.getByRole('button', { name: /^Add (agent|connection)/ })).toHaveCount(0);
   });
 
-  test('TC-8.2: a viewer sees no Add connector', async ({ page }) => {
-    await asViewer(page);
+  test('TC-8.2: a reader sees no Add connector', async ({ page }) => {
+    await asReaderAgents(page);
     await seedCommon(page);
     await open(page);
     await expect(rows(page)).not.toHaveCount(0);
@@ -520,6 +520,9 @@ test.describe('BR-11: picking a plugin opens its form', () => {
     await seedCommon(page);
     const form = await pick(page, 'Claude');
     await expect(form.getByRole('heading', { level: 2 })).toContainText('Add agent');
+    // The plugin's logo and name sit in the form's fixed Provider field.
+    await expect(form.getByText(/^Claude/).first()).toBeVisible();
+    await expect(form.locator('svg').first()).toBeVisible();
     await expect(form.getByLabel('Name', { exact: true })).toBeVisible();
     await expect(form.getByRole('button', { name: 'Back to the choices' })).toBeVisible();
     await expect(form.getByRole('radio', { name: /OpenAI Codex|Codex/ })).toHaveCount(0);
@@ -531,7 +534,13 @@ test.describe('BR-11: picking a plugin opens its form', () => {
   }) => {
     await seedCommon(page);
     const form = await pick(page, 'GitHub');
-    await expect(form.getByRole('heading', { level: 2 })).toContainText('GitHub');
+    const header = form.getByRole('heading', { level: 2 });
+    // The header names the plugin: its logo, then its name.
+    await expect(header).toHaveAccessibleName('Add connection GitHub');
+    await expect(header.getByText('GitHub', { exact: true })).toBeVisible();
+    await expect(header.locator('svg').first()).toBeVisible();
+    // The connect methods of the plugin.
+    await expect(form.getByText('How should Agent Desk connect?')).toBeVisible();
     await expect(form.getByRole('button', { name: 'Back to the choices' })).toBeVisible();
     await expect(form.getByRole('button', { name: /^(Connect|Continue)/ })).toBeVisible();
   });
@@ -539,7 +548,9 @@ test.describe('BR-11: picking a plugin opens its form', () => {
   test('TC-11.3: a board plugin opens the connect form under its name with Back to the choices', async ({ page }) => {
     await seedCommon(page);
     const form = await pick(page, 'Jira');
-    await expect(form.getByRole('heading', { level: 2 })).toContainText('Jira');
+    const header = form.getByRole('heading', { level: 2 });
+    await expect(header).toHaveAccessibleName('Add connection Jira');
+    await expect(header.getByText('Jira', { exact: true })).toBeVisible();
     await expect(form.getByRole('button', { name: 'Back to the choices' })).toBeVisible();
     await expect(form.getByLabel('Jira site', { exact: true })).toBeVisible();
   });
@@ -685,10 +696,10 @@ test.describe('BR-13: row actions and panes', () => {
     await expect(page.getByRole('heading', { name: 'Reconnect GitHub', level: 2 })).toHaveCount(0);
   });
 
-  test('TC-13.6: a user who can read agents but not update them gets no write actions on an agent row', async ({
+  test('TC-13.6: a reader who can read agents but not update them gets no write actions on an agent row', async ({
     page,
   }) => {
-    await asViewer(page);
+    await asReaderAgents(page);
     await seedCommon(page);
     await open(page);
     const agent = agentRow(page).or(rows(page).filter({ hasText: AGENT.name }));
@@ -783,8 +794,8 @@ test.describe('BR-16: empty state', () => {
     await expect(addButtons(page).first()).toBeVisible();
   });
 
-  test('TC-16.2: a viewer with no connectors sees the empty state and no Add connector button', async ({ page }) => {
-    await asViewer(page);
+  test('TC-16.2: a reader with no connectors sees the empty state and no Add connector button', async ({ page }) => {
+    await asReaderAgents(page);
     await none(page);
     await open(page);
     await expect(page.getByRole('heading', { name: 'No connectors yet', level: 2 })).toBeVisible();
@@ -921,8 +932,9 @@ test.describe('BR-19: in-app links', () => {
 
   /*
    * The run page's own health buttons (Connection details, Switch to polling) stay on the Repository and board tab by
-   * decision, so this case follows the project notice's Open Connections action, the connection health action that
-   * opens Connections.
+   * decision (R5), so this case follows the Open Connections action of a connection notice. The mock gives the project
+   * notice its state from the project's own health fields, which no seeder sets to needs-reconnect; the missing-board
+   * notice is the one the mock can show, and it carries the same Open Connections action. Only the landing is asserted.
    */
   test('TC-19.6: the Open Connections action of a connection notice lands on Connections', async ({ page }) => {
     await seedProjectConnectionMissing(page, 'board');

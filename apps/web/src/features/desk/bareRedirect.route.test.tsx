@@ -143,6 +143,18 @@ describe('the old Agents address lands on Connections (BR-18)', () => {
   });
 });
 
+describe.each(['member', 'viewer'] as const)('the old Agents address for a %s (BR-18, BR-2)', (role) => {
+  it.each(['new', ids.agent.invoicerApi])(
+    '?agent=%s shows the no-access page and does not redirect to Connections',
+    async (agent) => {
+      const { router } = await renderRoute(`${base(P1)}/desk/agent?agent=${agent}`, { scenario: asRole(role) });
+      expect(await screen.findByRole('heading', { name: "You don't have access" })).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe(`${base(P1)}/desk/agent`);
+      expect(screen.queryByRole('heading', { level: 1, name: 'Connections' })).not.toBeInTheDocument();
+    },
+  );
+});
+
 describe('the rest of /desk is untouched (BR-82)', () => {
   it.each([
     ['setup', 'Workspace setup'],

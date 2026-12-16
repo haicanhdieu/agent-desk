@@ -58,7 +58,6 @@ function PanelScroll({ label, lead, children }: { label: string; lead?: ReactNod
   );
 }
 
-/** The Agents tab: the list (heading, rows, Pagination) beside the add or edit pane, and the delete dialog. */
 export interface GitHubPanelProps {
   /** `loading` and `error` replace the rows; the other tabs are unaffected. */
   state?: 'ready' | 'loading' | 'error';

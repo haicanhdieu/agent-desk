@@ -68,7 +68,7 @@ async function pickAgentPlugin(page: Page): Promise<void> {
 }
 
 test.describe('BR-55: the Project menu destinations', () => {
-  test('TC-55.1: opens on Repository and board with three destinations in the sidebar, no Agents entry and only its panel', async ({
+  test('TC-55.1: opens on Repository and board with three destinations in the sidebar, no Agents entry and only its panel (TC-20.1, TC-20.4)', async ({
     page,
   }) => {
     await openAgentPage(page);
@@ -86,7 +86,7 @@ test.describe('BR-55: the Project menu destinations', () => {
     await expect(deleteProject(page)).toHaveCount(0);
   });
 
-  test('TC-55.2: each destination shows only its own content', async ({ page }) => {
+  test('TC-55.2: each destination shows only its own content (TC-20.1, TC-20.2, TC-20.3)', async ({ page }) => {
     await openAgentPage(page);
     await expect(currentProjectItem(page)).toHaveText('Repository and board');
     // #365: the supporting copy is the page header's row, above the details, and the panel draws no heading of its own.
@@ -118,7 +118,9 @@ test.describe('BR-55: the Project menu destinations', () => {
 });
 
 test.describe('BR-56: destination URLs and keyboard', () => {
-  test('TC-56.1: the address shows tab=github, tab=limits, tab=danger and then tab=github again', async ({ page }) => {
+  test('TC-56.1: the address shows tab=github, tab=limits, tab=danger and then tab=github again (TC-20.1, TC-20.2, TC-20.3)', async ({
+    page,
+  }) => {
     await openAgentPage(page);
     await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
     await openAgentDestination(page, 'Limits');
@@ -138,7 +140,7 @@ test.describe('BR-56: destination URLs and keyboard', () => {
     await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
   });
 
-  test('TC-56.3: the address with tab=limits opens Limits', async ({ page }) => {
+  test('TC-56.3: the address with tab=limits opens Limits (TC-20.2)', async ({ page }) => {
     await openAgentPage(page, '?tab=limits', 'Limits');
     await expectAgentDestination(page, 'Limits');
     await expect(limitsField(page)).toBeVisible();

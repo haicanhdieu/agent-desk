@@ -11,7 +11,7 @@ import { agentKindViewsOf, agentPaneAgent, providerPickerChoicesOf } from '@/moc
 import { useDeleteAgent, useReplaceCredential, useSaveAgent, useSetDefaultAgent, useTestAgent } from './agent.form';
 import { agentsKey, deskQueries } from './queries';
 
-// The Agents tab's writes: the add and edit pane and the row actions (test, set default, delete). The screens take
+// The Connections page's agent writes: the add and edit pane and the row actions (test, set default, delete). The screens take
 // plain props; these hooks hold the requests, the toasts and the dialog state. No typed secret is kept here: it only
 // travels as an argument of the credential request (see `useSaveAgent`, `useReplaceCredential`).
 

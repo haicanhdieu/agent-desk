@@ -4,11 +4,12 @@ import type { PluginSettingDto } from '@agentdesk/contracts';
 import {
   API,
   asPlatformAdmin,
-  deskAgentUrl,
   listPlugins,
   newOrgUser,
   newPluginOrg,
   ok,
+  openAddConnector,
+  openConnections,
   platformAdminContext,
   restorePlatformPlugins,
   setOrgPlugin,
@@ -54,10 +55,10 @@ test.beforeEach(async () => {
   await setPlatformPlugin(pa, 'codex', true);
 });
 
-/** Opens the add-agent choices of the project and waits for them to load (Claude is always on). */
-async function openAddAgent(org: PluginOrg): Promise<Locator> {
-  await org.page.goto(deskAgentUrl(org.handle, org.projectId));
-  await org.page.getByRole('button', { name: 'Add agent', exact: true }).click();
+/** Opens the Add connector choices of the project and waits for them to load (Claude is always on). */
+async function openAddConnectorChoices(org: PluginOrg): Promise<Locator> {
+  await openConnections(org.page, org.handle, org.projectId);
+  await openAddConnector(org.page);
   await expect(org.page.getByRole('radio', { name: 'Claude Code', exact: true })).toBeVisible();
   return org.page.getByRole('radio', { name: /Codex/ });
 }
@@ -225,7 +226,7 @@ test.describe('BR-4: platform disable', () => {
       await expect(heading(org.page)).toBeVisible();
       await expect(rowOf(org.page, 'Claude Code')).toBeVisible();
       await expect(org.page.getByText(CODEX, { exact: true })).toHaveCount(0);
-      const codexChoice = await openAddAgent(org);
+      const codexChoice = await openAddConnectorChoices(org);
       await expect(codexChoice).toHaveCount(0);
     });
   });

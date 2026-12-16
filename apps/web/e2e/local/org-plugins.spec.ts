@@ -3,6 +3,8 @@ import type { PluginSettingDto } from '@agentdesk/contracts';
 import {
   API,
   asPlatformAdmin,
+  connectFake,
+  connectorsList,
   listPlugins,
   newOrgUser,
   newPluginOrg,
@@ -200,12 +202,19 @@ test.describe('BR-13: an org enable', () => {
 });
 
 test.describe('Connections BR-17: a disabled plugin is left out of the Add connector choices', () => {
-  test('TC-17.3: with Codex disabled at the org the Add connector choices drop it and keep Claude Code', async ({
+  test('TC-17.3: with the connector plugin disabled at the org its row stays and the Add connector choices drop it', async ({
     browser,
   }) => {
     await withOrg(browser, async (org) => {
-      await setOrgPlugin(org.page.request, org.orgId, 'codex', false);
-      await expect(await addAgentCodexChoice(org)).toHaveCount(0);
+      await connectFake(org.page, org.projectId, 'token');
+      await setOrgPlugin(org.page.request, org.orgId, 'fake', false);
+      await openConnections(org.page, org.handle, org.projectId);
+      await expect(connectorsList(org.page).getByRole('listitem').filter({ hasText: 'Unavailable' })).not.toHaveCount(
+        0,
+      );
+      const choices = await openAddConnector(org.page);
+      await expect(choices.getByRole('radio', { name: 'Claude Code', exact: true })).toBeVisible();
+      await expect(choices.getByRole('radio', { name: /^Fake/ })).toHaveCount(0);
     });
   });
 

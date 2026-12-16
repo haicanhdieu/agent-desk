@@ -82,7 +82,7 @@ test('TC-3.1: after the install the Connections page shows the new GitHub connec
   await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
   await expect(page.getByText('Connected GitHub.')).toBeVisible();
   const row = page
-    .getByRole('region', { name: 'Connections list' })
+    .getByRole('region', { name: 'Connectors list' })
     .getByRole('listitem', { name: 'GitHub connection' });
   await expect(row).toContainText('acme');
   await expect(row).toContainText('Working');

@@ -155,7 +155,7 @@ const COMING_SOON = [
 ];
 const pick = (page: Page, label: string) => page.getByRole('radio', { name: label, exact: true }).check();
 const cont = (page: Page) => page.getByRole('button', { name: 'Continue', exact: true }).click();
-const agentsList = (page: Page) => page.getByRole('region', { name: 'Agents list' }).getByRole('listitem');
+const agentsList = (page: Page) => page.getByRole('region', { name: 'Connectors list' }).getByRole('listitem');
 const stepper = (page: Page) =>
   page.getByRole('listitem').filter({ has: page.getByText('Add agent', { exact: true }) });
 
@@ -356,7 +356,7 @@ test.describe('BR-63: the picked provider replaces the placeholder agent', () =>
       await expect(row.getByText(c.name, { exact: true }).first()).toBeVisible();
       // The detail line starts with the provider the row's agent runs on.
       await expect(row.getByText(new RegExp(`^${c.label}( \\.|$)`)).last()).toBeVisible();
-      const listText = (await page.getByRole('region', { name: 'Agents list' }).innerText()).replace(c.name, '');
+      const listText = (await page.getByRole('region', { name: 'Connectors list' }).innerText()).replace(c.name, '');
       if (c.kind === 'claude') await expect(row.getByText('Claude', { exact: true })).toBeVisible();
       else expect(listText).not.toMatch(/Claude/);
     });

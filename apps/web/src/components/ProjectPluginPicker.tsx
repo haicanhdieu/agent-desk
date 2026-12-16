@@ -71,7 +71,8 @@ export function ProjectPluginPicker({
     );
   }
   const shownAgents = canAddAgent ? agents : [];
-  const shownConnectors = canAddConnector ? connectors : [];
+  // A plugin that offers neither a repository nor a board is a login plugin: it is never a connector to add (BR-10).
+  const shownConnectors = canAddConnector ? connectors.filter((p) => p.capabilities.code || p.capabilities.board) : [];
   if (shownAgents.length === 0 && shownConnectors.length === 0) {
     return <p className={styles.empty}>No plugins are available to connect.</p>;
   }

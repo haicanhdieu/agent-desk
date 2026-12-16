@@ -902,20 +902,6 @@
 .agentPanelBodyUncapped {
   max-width: none;
 }
-.agentsRow {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  overflow: hidden;
-}
-.agentsCol {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 0;
-  padding: 22px 28px 16px;
-  display: flex;
-  flex-direction: column;
-}
 .agentSaveError {
   flex: 1 1 auto;
   min-width: 0;
@@ -1210,9 +1196,6 @@
   }
   .agentScroll {
     padding: 0 16px 24px;
-  }
-  .agentsCol {
-    padding: 16px 16px 12px;
   }
   .agentSaveBar {
     padding: 12px 16px;
