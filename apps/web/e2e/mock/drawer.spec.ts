@@ -106,7 +106,7 @@ test.describe('BR-59: the menu button below 1024', () => {
     };
 
     const signIn = await fresh(startSignedOut, '/sign-in');
-    await expect(signIn.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
+    await expect(signIn.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();
     await expect(openMenu(signIn)).toHaveCount(0);
     await signIn.context().close();
 
@@ -235,6 +235,7 @@ test.describe('BR-61: drawer content and picking', () => {
       'Audit log',
       'General',
       'Resources',
+      'Plugins',
       'Manage in Platform',
     ]);
     await nav.getByRole('link', { name: 'Members', exact: true }).tap();

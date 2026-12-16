@@ -99,6 +99,7 @@ test.describe('tab names', () => {
       'Audit log',
       'General',
       'Resources',
+      'Plugins',
     ]);
     await expect(orgMenu.getByRole('link', { name: 'Org settings', exact: true })).toHaveCount(0);
     await expect(orgMenu.getByRole('link', { name: 'Settings', exact: true })).toHaveCount(0);

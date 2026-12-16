@@ -160,16 +160,17 @@ test.describe('BR-75: Projects intro text', () => {
 });
 
 test.describe('BR-76: sign-in text', () => {
-  test('TC-76.1: the page reads "Proof of concept."', async ({ page }) => {
+  test('TC-76.1: the page has no "Proof of concept." footer', async ({ page }) => {
     await startSignedOut(page);
     await page.goto('/sign-in');
-    await expect(page.getByText('Proof of concept.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();
+    await expect(page.getByText('Proof of concept.', { exact: true })).toHaveCount(0);
   });
 
   test('TC-76.2: "Single user per project" appears nowhere', async ({ page }) => {
     await startSignedOut(page);
     await page.goto('/sign-in');
-    await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();
     await expect(page.getByText(/Single user per project/i)).toHaveCount(0);
   });
 });

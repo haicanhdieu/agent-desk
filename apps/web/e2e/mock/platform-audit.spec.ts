@@ -53,7 +53,7 @@ test.describe('BR-4: loading, empty and failing audit log', () => {
 
     await loaded(page);
     await expect(loading(page)).toHaveCount(0);
-    await expect(bodyRows(page)).toHaveCount(14);
+    await expect(bodyRows(page)).toHaveCount(20);
   });
 
   test('TC-4.8: an empty audit list shows "No audit entries"', async ({ page }) => {
@@ -73,7 +73,7 @@ test.describe('BR-4: loading, empty and failing audit log', () => {
     await page.getByRole('button', { name: 'Retry' }).click();
 
     await loaded(page);
-    await expect(bodyRows(page)).toHaveCount(14);
+    await expect(bodyRows(page)).toHaveCount(20);
   });
 });
 
@@ -85,7 +85,7 @@ test.describe('BR-45: the audit list and its Action filter', () => {
     await loaded(page);
 
     await expect(page.getByRole('columnheader')).toHaveText(['When', 'Who', 'What']);
-    await expect(bodyRows(page)).toHaveCount(14);
+    await expect(bodyRows(page)).toHaveCount(20);
     await expect(bodyRows(page)).toContainText([
       'Dev Admin restored the default system prompt',
       'Dev Admin updated the system prompt',
@@ -101,6 +101,12 @@ test.describe('BR-45: the audit list and its Action filter', () => {
       'Dev Admin created Acme',
       'Dev Admin revoked platform access for old@example.com',
       'Dev Admin added pat@example.com as a platform admin',
+      'Dev Admin removed the login method oidc-acme',
+      'Dev Admin disabled the login method oidc-acme',
+      'Dev Admin enabled the login method oidc-acme',
+      'Dev Admin updated the login method oidc-acme',
+      'Dev Admin added the login method oidc-acme',
+      'Dev Admin enabled the plugin codex',
     ]);
 
     // Reasons: only the suspend and reactivate rows, muted, as typed.
@@ -153,7 +159,7 @@ test.describe('BR-45: the audit list and its Action filter', () => {
     await actionSelect(page).selectOption({ label: 'All actions' });
 
     await expect(page).not.toHaveURL(/action=/);
-    await expect(bodyRows(page)).toHaveCount(14);
+    await expect(bodyRows(page)).toHaveCount(20);
   });
 
   test('TC-22.5: the Action select lists "Resource limits updated" and narrows to the resource limits entry', async ({
@@ -233,7 +239,7 @@ test.describe('BR-50: the audit log of one organization', () => {
 
     await expect(page.getByText('Organization: Acme')).toHaveCount(0);
     await expect(page).not.toHaveURL(/org=/);
-    await expect(bodyRows(page)).toHaveCount(14);
+    await expect(bodyRows(page)).toHaveCount(20);
   });
 
   test('TC-50.3: an unknown org id shows "Unknown organization" and an empty list', async ({ page }) => {

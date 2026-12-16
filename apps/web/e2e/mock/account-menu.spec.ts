@@ -26,7 +26,7 @@ for (const [name, path] of PAGES) {
     await expect(menu(page)).toBeVisible();
     await menu(page).getByRole('menuitem', { name: 'Logout' }).click();
     await expect(page).toHaveURL(/\/sign-in$/);
-    await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();
   });
 }
 

@@ -470,8 +470,6 @@ test.describe('BR-79: the only org is suspended and there is no platform role', 
 
     await expect(page).toHaveURL(/\/sign-in/);
     // TC-79.3 expects only that the sign-in page shows: its page heading is what proves it.
-    await expect(
-      page.getByRole('heading', { level: 1, name: /to Claude Code, and watch every run live\.$/ }),
-    ).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Agent Desk' })).toBeVisible();
   });
 });

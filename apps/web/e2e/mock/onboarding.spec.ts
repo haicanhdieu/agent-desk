@@ -44,7 +44,7 @@ test.describe('BR-1: uninvited person refused at sign-in', () => {
     await expect(
       page.getByText('Ask an owner or admin of your organization to invite you, then sign in again.', { exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();
   });
 
   test('TC-1.4: another error shows "Sign-in failed" and not the no-invitation banner', async ({ page }) => {
