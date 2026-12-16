@@ -63,6 +63,8 @@ export function toPluginRows(input: { agents: AgentDto[]; connections: ProjectCo
 
 /** A row shows when any of its kinds is on. */
 export function matchesKinds(row: PluginRow, on: ProjectPluginKind[]): boolean {
+  // A connection whose plugin is gone declares no kinds: it still shows, as Unavailable, whenever Repository or Board is on.
+  if (row.source === 'connection' && row.kinds.length === 0) return on.includes('repo') || on.includes('board');
   return row.kinds.some((k) => on.includes(k));
 }
 

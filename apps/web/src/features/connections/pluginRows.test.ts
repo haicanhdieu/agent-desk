@@ -90,6 +90,17 @@ describe('toPluginRows and matchesKinds', () => {
   });
 });
 
+describe('matchesKinds for a row whose plugin is gone', () => {
+  it('shows a kindless connection row under repo or board, never under agent only', () => {
+    const [row] = toPluginRows({ agents: [], connections: [conn('gone', false, false)] });
+    expect(row).toBeDefined();
+    if (!row) return;
+    expect(matchesKinds(row, ['repo'])).toBe(true);
+    expect(matchesKinds(row, ['board'])).toBe(true);
+    expect(matchesKinds(row, ['agent'])).toBe(false);
+  });
+});
+
 describe('buildPickerChoices', () => {
   const plugins = {
     agents: [{ id: 'claude', displayName: 'Claude' }],

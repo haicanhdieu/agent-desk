@@ -128,7 +128,11 @@ export function ProjectPluginList({
   const onCount = readable.filter((k) => kinds.has(k)).length;
   const shownAgents = kinds.has('agent') ? (agents ?? []) : [];
   const shownConnections = connections
-    .filter((c) => connectionKinds(c).some((k) => kinds.has(k)))
+    // A connection whose plugin is gone has no kinds: it shows as Unavailable whenever Repository or Board is on.
+    .filter((c) => {
+      const own = connectionKinds(c);
+      return own.length === 0 ? kinds.has('repo') || kinds.has('board') : own.some((k) => kinds.has(k));
+    })
     // A multi-kind row sits by its first kind; repo rows before board rows, today's order inside a kind.
     .map((c, i) => ({ c, i, rank: PLUGIN_KINDS.indexOf(connectionKinds(c)[0] ?? 'board') }))
     .sort((a, b) => a.rank - b.rank || a.i - b.i)

@@ -50,6 +50,31 @@ describe('ProjectPluginList banner slot', () => {
   });
 });
 
+describe('ProjectPluginList removed plugin', () => {
+  const removed = {
+    ...githubRepositoryOnly,
+    id: 'conn-removed',
+    provider: 'removed-plugin',
+    health: 'unavailable' as const,
+    capabilities: { code: false, board: false },
+    usedBy: undefined,
+  };
+
+  it.each([['repo'], ['board']] as const)('shows a kindless row as Unavailable under %s', (kind) => {
+    setup({ agents: [], connections: [removed], kinds: new Set<PluginKind>([kind]) });
+    const row = within(screen.getByRole('region', { name: 'Connectors list' })).getByRole('listitem');
+    expect(within(row).getByText('Unavailable')).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: 'Reconnect' })).toBeNull();
+    expect(within(row).queryByText('Repository')).toBeNull();
+    expect(within(row).queryByText('Board')).toBeNull();
+  });
+
+  it('hides a kindless row when only Agent is on', () => {
+    setup({ connections: [removed], kinds: new Set<PluginKind>(['agent']) });
+    expect(screen.queryByText('Unavailable')).toBeNull();
+  });
+});
+
 describe('ProjectPluginList', () => {
   it('shows a type chip on every row, agents first', () => {
     setup();
