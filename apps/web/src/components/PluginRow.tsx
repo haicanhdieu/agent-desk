@@ -1,6 +1,7 @@
 import { Icon, InlineStatus, Toggle } from '@/ds';
 import type { DataTableColumn } from '@/components/DataTable';
 import { ProviderMark } from '@/components/ProviderMark';
+import { PluginKind as PluginKindSchema } from '@agentdesk/contracts';
 import type { PluginSettingView } from '../mocks/pluginFixtures';
 import styles from './PluginRow.module.css';
 
@@ -40,11 +41,13 @@ export function PluginRow({ row, busy, readOnly, onToggle }: PluginRowProps) {
       </td>
       <td className={styles.cell} data-label="Kind">
         <span className={styles.kinds}>
-          {row.kinds.map((kind) => (
-            <span key={kind} className={styles.kind}>
-              {kind}
-            </span>
-          ))}
+          {PluginKindSchema.options
+            .filter((kind) => row.kinds.includes(kind))
+            .map((kind) => (
+              <span key={kind} className={styles.kind}>
+                {kind}
+              </span>
+            ))}
         </span>
       </td>
       <td className={styles.cell} data-label="Status">

@@ -28,7 +28,7 @@ export const platformPluginRows: PluginSettingView[] = [
   row('codex', ['agent'], 'Codex', false, true),
   row('opencode', ['agent'], 'OpenCode', true, true),
   row('github', ['repo', 'board'], 'GitHub', true, false),
-  row('gitlab', ['repo'], 'GitLab', false, false),
+  row('gitlab', ['repo', 'board'], 'GitLab', false, false),
   row('jira', ['board'], 'Jira', true, true),
 ];
 

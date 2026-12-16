@@ -96,7 +96,7 @@ test.describe('BR-3: the plugin list', () => {
       Codex: ['agent'],
       OpenCode: ['agent'],
       GitHub: ['repo', 'board'],
-      GitLab: ['repo'],
+      GitLab: ['repo', 'board'],
       Jira: ['board'],
     };
     for (const [name, kinds] of Object.entries(kindsOf)) {
@@ -110,6 +110,24 @@ test.describe('BR-3: the plugin list', () => {
     for (const name of Object.keys(kindsOf)) {
       await expect(switchOf(page, name)).toBeVisible();
     }
+  });
+
+  test('TC-3.6: a kind chip narrows the list and a second chip adds its kind', async ({ page }) => {
+    await open(page);
+    await expect(list(page).getByRole('row')).toHaveCount(7);
+
+    await page.getByRole('button', { name: 'agent', pressed: false, exact: true }).click();
+    // The header row and the three agents.
+    await expect(list(page).getByRole('row')).toHaveCount(4);
+    for (const name of ['Claude', 'Codex', 'OpenCode']) await expect(rowOf(page, name)).toBeVisible();
+    await expect(rowOf(page, 'Jira')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'repo', pressed: false, exact: true }).click();
+    // The union: the agents plus GitHub and GitLab, still without Jira.
+    await expect(list(page).getByRole('row')).toHaveCount(6);
+    await expect(rowOf(page, 'GitHub')).toBeVisible();
+    await expect(rowOf(page, 'GitLab')).toBeVisible();
+    await expect(rowOf(page, 'Jira')).toHaveCount(0);
   });
 
   test('TC-3.4: with no plugin the page shows "No plugins installed" instead of the tables', async ({ page }) => {

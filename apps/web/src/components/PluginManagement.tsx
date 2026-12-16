@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PluginKind as PluginKindSchema } from '@agentdesk/contracts';
 import { Banner, Button, Dialog, Icon } from '@/ds';
 import { DataTable } from '@/components/DataTable';
 import { EmptyState } from '@/components/EmptyState';
@@ -37,7 +38,7 @@ const NOTE = {
 
 const noop = () => {};
 
-const PLUGIN_KINDS: readonly PluginKind[] = ['agent', 'board', 'repo'];
+const PLUGIN_KINDS: readonly PluginKind[] = PluginKindSchema.options;
 
 /** The body both Plugins pages share: the scope's notes, one plugin table with its kind filter chips and the disable confirm. */
 export function PluginManagement({

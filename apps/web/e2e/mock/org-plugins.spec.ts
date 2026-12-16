@@ -120,6 +120,24 @@ test.describe('BR-10: the organization plugin list', () => {
     await expect(page.getByText('GitLab', { exact: true })).toHaveCount(0);
   });
 
+  test('TC-10.2: a kind chip narrows the list and a second chip adds its kind', async ({ page }) => {
+    await open(page, 'admin', PLUGINS);
+    await expect(page.getByRole('table').getByRole('row')).toHaveCount(5);
+
+    await page.getByRole('button', { name: 'repo', pressed: false, exact: true }).click();
+    // The header row and GitHub.
+    await expect(page.getByRole('table').getByRole('row')).toHaveCount(2);
+    await expect(rowOf(page, 'GitHub')).toBeVisible();
+    await expect(rowOf(page, 'Claude')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'agent', pressed: false, exact: true }).click();
+    // The union: GitHub, Claude and OpenCode, still without Jira.
+    await expect(page.getByRole('table').getByRole('row')).toHaveCount(4);
+    await expect(rowOf(page, 'Claude')).toBeVisible();
+    await expect(rowOf(page, 'OpenCode')).toBeVisible();
+    await expect(rowOf(page, 'Jira')).toHaveCount(0);
+  });
+
   test('TC-10.3: with no plugin enabled at the platform the page says so', async ({ page }) => {
     await open(page, 'admin', PLUGINS, 'empty');
     await expect(heading(page)).toBeVisible();

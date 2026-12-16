@@ -157,14 +157,14 @@ test.describe('BR-3: the platform list of plugins', () => {
     }
   });
 
-  test('TC-3.4: the kind chips filter the list by one or more kinds', async ({ browser }) => {
+  test('TC-3.5: the kind chips filter the list by one or more kinds', async ({ browser }) => {
     const platform = await openPlatformPage(browser);
     try {
-      await platform.page.getByRole('button', { name: 'agent', pressed: false }).click();
+      await platform.page.getByRole('button', { name: 'agent', pressed: false, exact: true }).click();
       await expect(rowOf(platform.page, 'Claude Code')).toBeVisible();
       const boardKind = platform.page.getByText('board', { exact: true });
       await expect(platform.page.getByRole('row').filter({ has: boardKind })).toHaveCount(0);
-      await platform.page.getByRole('button', { name: 'board', pressed: false }).click();
+      await platform.page.getByRole('button', { name: 'board', pressed: false, exact: true }).click();
       await expect(rowOf(platform.page, 'Claude Code')).toBeVisible();
       await expect(platform.page.getByRole('row').filter({ has: boardKind }).first()).toBeVisible();
     } finally {
@@ -172,7 +172,7 @@ test.describe('BR-3: the platform list of plugins', () => {
     }
   });
 
-  test('TC-3.3: no login-only plugin is listed in either section', async ({ browser }) => {
+  test('TC-3.3: no login-only plugin is listed', async ({ browser }) => {
     const platform = await openPlatformPage(browser);
     try {
       const loginPlugins = z
