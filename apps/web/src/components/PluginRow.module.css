@@ -27,3 +27,15 @@
   color: var(--muted);
   font-size: var(--fs-12_5);
 }
+.kinds {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.kind {
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line2);
+  color: var(--muted);
+  font-size: var(--fs-12_5);
+}

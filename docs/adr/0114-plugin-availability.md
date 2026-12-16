@@ -1,7 +1,7 @@
 # 0114. Plugin availability
 
 - Status: Accepted
-- Last verified: 2026-12-16 against ecca6daf
+- Last verified: 2026-12-16 against 780a025b
 - Replaces: none
 
 ## Scope
@@ -17,6 +17,7 @@ Which installed agent and connector plugins a platform, an organization and a pr
 - An org row is kept while the platform disables the plugin and applies again when the platform re-enables it. `packages/core/src/plugins/availability.ts`
 - A plugin counts as one switch: the platform and org routes write the row of every capability the plugin offers, together with the audit row, in one transaction. A connector is shown enabled while any capability is. `apps/api/src/plugins/plugins.service.ts`
 - There is no project-level switch. A project picks from the plugins that are effective for its org: connectors (and their capabilities) and agents, each with its manifest data. `apps/api/src/plugins/plugins.service.ts`
+- The kinds of a plugin come from what it offers, never from a stored value: an agent is `agent`, a connector gets `repo` for the code capability and `board` for the board capability. The platform and org pages show one list with these kinds as chips and a kind filter. `apps/api/src/plugins/plugins.service.ts`
 - Login plugins have no availability setting and are never listed. `apps/api/src/plugins/plugins.service.ts`
 
 **Routes**
@@ -26,7 +27,7 @@ Which installed agent and connector plugins a platform, an organization and a pr
 - `GET /api/orgs/:orgId/plugins` and `PATCH /api/orgs/:orgId/plugins/:pluginId`: `plugin-setting:read` and `plugin-setting:update`, org level (never from a project grant). The list holds only plugins the platform allows, and a PATCH of a plugin the platform disabled is 404 with nothing saved. `owner` and `admin` hold both permissions. `packages/contracts/src/access.ts`, `packages/db/migrations/0075_plugin_setting_permissions.sql`
 - `GET /api/orgs/:orgId/available-plugins` (`project:create`, org level) feeds the project wizard. `GET /api/projects/:projectId/available-plugins` (`project:read`, project level) feeds the project's pickers. Both return the effective plugins of the org. `packages/contracts/src/route-access.ts`
 - `GET /api/projects/:projectId/plugins` (`setup:read`) is unrelated: it lists the repo's Claude marketplace plugins that the runner will install, not plugin availability. `packages/contracts/src/routes.ts`
-- Every change writes a typed `plugin.enabled` or `plugin.disabled` row (target type `plugin`, payload plugin id and kind) to `platform_audit_log` or the org `audit_log`. `apps/api/src/plugins/plugins.service.ts`
+- Every change writes a typed `plugin.enabled` or `plugin.disabled` row (target type `plugin`, payload plugin id and kinds) to `platform_audit_log` or the org `audit_log`. `apps/api/src/plugins/plugins.service.ts`
 
 **Hard disable**
 

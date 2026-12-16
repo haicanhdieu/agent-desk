@@ -9,7 +9,7 @@ import { ORG, seedTenantAdmin } from './mock';
 
 /*
  * The organization Plugins page on the mocked API (spec plugin-management: TC-9.1 to TC-9.3, TC-10.1, TC-10.3,
- * TC-25.3, TC-25.5). The role is a tenant admin scenario (mock.ts `seedTenantAdmin`); the plugins scenario
+ * TC-10.4, TC-25.3, TC-25.5). The role is a tenant admin scenario (mock.ts `seedTenantAdmin`); the plugins scenario
  * (src/mocks/msw/plugins.ts) is seeded before the first goto. The default has Claude, OpenCode, GitHub and Jira on at the
  * platform, with OpenCode and Jira switched off by this org; Codex and GitLab are off at the platform and not listed.
  */
@@ -97,9 +97,7 @@ test.describe('BR-9: the Plugins entry in Organization settings', () => {
 });
 
 test.describe('BR-10: the organization plugin list', () => {
-  test('TC-10.1: the notes, Agents and Connectors with the org status, and no platform-disabled plugin', async ({
-    page,
-  }) => {
+  test('TC-10.1: the notes and one list with the org status, and no platform-disabled plugin', async ({ page }) => {
     await open(page, 'admin', PLUGINS);
     await expect(heading(page)).toBeVisible();
 
@@ -109,10 +107,9 @@ test.describe('BR-10: the organization plugin list', () => {
         exact: true,
       }),
     ).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Agents' }).getByRole('heading', { name: 'Agents' })).toBeVisible();
-    await expect(
-      page.getByRole('region', { name: 'Connectors' }).getByRole('heading', { name: 'Connectors' }),
-    ).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Agents' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Connectors' })).toHaveCount(0);
+    await expect(page.getByRole('table')).toHaveCount(1);
 
     await expect(rowOf(page, 'Claude')).toContainText('Enabled');
     await expect(rowOf(page, 'OpenCode')).toContainText('Disabled');
@@ -121,6 +118,24 @@ test.describe('BR-10: the organization plugin list', () => {
     // Codex and GitLab are off at the platform: absent, not greyed out.
     await expect(page.getByText('Codex', { exact: true })).toHaveCount(0);
     await expect(page.getByText('GitLab', { exact: true })).toHaveCount(0);
+  });
+
+  test('TC-10.4: a kind chip narrows the list and a second chip adds its kind', async ({ page }) => {
+    await open(page, 'admin', PLUGINS);
+    await expect(page.getByRole('table').getByRole('row')).toHaveCount(5);
+
+    await page.getByRole('button', { name: 'repo', pressed: false, exact: true }).click();
+    // The header row and GitHub.
+    await expect(page.getByRole('table').getByRole('row')).toHaveCount(2);
+    await expect(rowOf(page, 'GitHub')).toBeVisible();
+    await expect(rowOf(page, 'Claude')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'agent', pressed: false, exact: true }).click();
+    // The union: GitHub, Claude and OpenCode, still without Jira.
+    await expect(page.getByRole('table').getByRole('row')).toHaveCount(4);
+    await expect(rowOf(page, 'Claude')).toBeVisible();
+    await expect(rowOf(page, 'OpenCode')).toBeVisible();
+    await expect(rowOf(page, 'Jira')).toHaveCount(0);
   });
 
   test('TC-10.3: with no plugin enabled at the platform the page says so', async ({ page }) => {

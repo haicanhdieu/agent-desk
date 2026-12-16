@@ -45,8 +45,12 @@ describe('Organization Plugins page', () => {
   it('BR-9 and BR-10: an owner sees the Plugins entry and only the platform-enabled plugins with their org status', async () => {
     await renderRoute(PATH, { scenario: asRole('soleOwner') });
     await ready();
-    const agents = await screen.findByRole('region', { name: 'Agents' });
-    expect(within(agents).getByText('Claude')).toBeInTheDocument();
+    expect(await screen.findByText('Claude')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Agents' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Connectors' })).toBeNull();
+    expect(within(rowOf('GitHub')).getByText('repo')).toBeInTheDocument();
+    expect(within(rowOf('GitHub')).getByText('board')).toBeInTheDocument();
+    expect(screen.queryByText('connector')).toBeNull();
     expect(screen.getByText('Only plugins enabled by the platform are listed.')).toBeInTheDocument();
     // Codex, GitLab are off at the platform: absent, not greyed out.
     expect(screen.queryByText('Codex')).toBeNull();

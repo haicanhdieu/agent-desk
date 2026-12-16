@@ -2,14 +2,14 @@ import { z } from 'zod';
 import { CredentialType, ProviderId } from '../enums';
 import { ProviderDto } from './providers';
 
-/** The two kinds of plugin an admin can switch on or off; login plugins are always on and not listed. */
-export const PluginKind = z.enum(['agent', 'connector']);
+/** What a plugin offers; login plugins are always on and not listed. A plugin can offer more than one kind. */
+export const PluginKind = z.enum(['agent', 'board', 'repo']);
 export type PluginKind = z.infer<typeof PluginKind>;
 
 /** One installed plugin and whether it is on. `explicit` is true when a setting row exists (false: the default applies). */
 export const PluginSettingDto = z.object({
   id: ProviderId,
-  kind: PluginKind,
+  kinds: z.array(PluginKind).min(1),
   displayName: z.string().min(1),
   logo: z.string(),
   enabled: z.boolean(),

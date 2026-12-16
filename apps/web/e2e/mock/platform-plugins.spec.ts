@@ -7,19 +7,19 @@ import {
 import type { PlatformScenario } from '../../src/mocks/msw/platformScenarios';
 import { ORG, answerJson, seedPlatform } from './mock';
 
-const row = (id: string, kind: 'agent' | 'connector', displayName: string, enabled: boolean) => ({
+const row = (id: string, kinds: ('agent' | 'board' | 'repo')[], displayName: string, enabled: boolean) => ({
   id,
-  kind,
+  kinds,
   displayName,
   logo: id,
   enabled,
   explicit: true,
 });
 /** The list with Codex Enabled (the default seed has it off). */
-const CODEX_ON = [row('claude', 'agent', 'Claude', true), row('codex', 'agent', 'Codex', true)];
+const CODEX_ON = [row('claude', ['agent'], 'Claude', true), row('codex', ['agent'], 'Codex', true)];
 
 /*
- * The platform Plugins page on the mocked API (spec plugin-management: TC-1.1, TC-1.2, TC-3.1, TC-3.4, TC-25.1,
+ * The platform Plugins page on the mocked API (spec plugin-management: TC-1.1, TC-1.2, TC-3.1, TC-3.4, TC-3.6, TC-25.1,
  * TC-25.2, TC-25.4, TC-25.6). The plugins scenario (src/mocks/msw/plugins.ts) is seeded before the first goto:
  * the default holds Claude, OpenCode, GitHub and Jira on and Codex and GitLab off; `empty` lists nothing,
  * `patch-fails` fails every write with a request id, `patch-slow` holds a write back.
@@ -48,7 +48,7 @@ async function open(
 }
 
 const heading = (page: Page): Locator => page.getByRole('heading', { name: 'Plugins', level: 1 });
-const section = (page: Page, name: string): Locator => page.getByRole('region', { name });
+const list = (page: Page): Locator => page.getByRole('table');
 const rowOf = (page: Page, name: string): Locator =>
   page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
 const switchOf = (page: Page, name: string): Locator => page.getByRole('switch', { name: `Enable ${name}` });
@@ -78,34 +78,56 @@ test.describe('BR-1: the Plugins entry in Platform admin', () => {
 });
 
 test.describe('BR-3: the plugin list', () => {
-  test('TC-3.1: Agents and Connectors sections with Name, Type and Status, a status and a switch on every row', async ({
+  test('TC-3.1: one list with Name, Kind and Status, kind chips, a status and a switch on every row', async ({
     page,
   }) => {
     await open(page);
     await expect(heading(page)).toBeVisible();
 
-    const agents = section(page, 'Agents');
-    const connectors = section(page, 'Connectors');
-    await expect(agents.getByRole('heading', { name: 'Agents', level: 2 })).toBeVisible();
-    await expect(connectors.getByRole('heading', { name: 'Connectors', level: 2 })).toBeVisible();
-    for (const group of [agents, connectors]) {
-      await expect(group.getByRole('columnheader')).toHaveText(['Name', 'Type', 'Status', 'Enable']);
-    }
+    await expect(page.getByRole('region', { name: 'Agents' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Connectors' })).toHaveCount(0);
+    await expect(list(page)).toHaveCount(1);
+    await expect(list(page).getByRole('columnheader')).toHaveText(['Name', 'Kind', 'Status', 'Enable']);
 
-    await expect(agents.getByRole('row')).toHaveCount(4);
-    await expect(connectors.getByRole('row')).toHaveCount(4);
-    for (const name of ['Claude', 'Codex', 'OpenCode']) {
-      await expect(rowOf(page, name).getByRole('cell').nth(1)).toHaveText('Agent');
-    }
-    for (const name of ['GitHub', 'GitLab', 'Jira']) {
-      await expect(rowOf(page, name).getByRole('cell').nth(1)).toHaveText('Connector');
+    // The header row and the six plugins.
+    await expect(list(page).getByRole('row')).toHaveCount(7);
+    const kindsOf: Record<string, string[]> = {
+      Claude: ['agent'],
+      Codex: ['agent'],
+      OpenCode: ['agent'],
+      GitHub: ['repo', 'board'],
+      GitLab: ['repo', 'board'],
+      Jira: ['board'],
+    };
+    for (const [name, kinds] of Object.entries(kindsOf)) {
+      const cell = rowOf(page, name).getByRole('cell').nth(1);
+      for (const kind of kinds) await expect(cell.getByText(kind, { exact: true })).toBeVisible();
+      await expect(cell.getByText('connector', { exact: true })).toHaveCount(0);
     }
     await expect(rowOf(page, 'Claude')).toContainText('Enabled');
     await expect(rowOf(page, 'Codex')).toContainText('Disabled');
     await expect(rowOf(page, 'GitLab')).toContainText('Disabled');
-    for (const name of ['Claude', 'Codex', 'OpenCode', 'GitHub', 'GitLab', 'Jira']) {
+    for (const name of Object.keys(kindsOf)) {
       await expect(switchOf(page, name)).toBeVisible();
     }
+  });
+
+  test('TC-3.6: a kind chip narrows the list and a second chip adds its kind', async ({ page }) => {
+    await open(page);
+    await expect(list(page).getByRole('row')).toHaveCount(7);
+
+    await page.getByRole('button', { name: 'agent', pressed: false, exact: true }).click();
+    // The header row and the three agents.
+    await expect(list(page).getByRole('row')).toHaveCount(4);
+    for (const name of ['Claude', 'Codex', 'OpenCode']) await expect(rowOf(page, name)).toBeVisible();
+    await expect(rowOf(page, 'Jira')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'repo', pressed: false, exact: true }).click();
+    // The union: the agents plus GitHub and GitLab, still without Jira.
+    await expect(list(page).getByRole('row')).toHaveCount(6);
+    await expect(rowOf(page, 'GitHub')).toBeVisible();
+    await expect(rowOf(page, 'GitLab')).toBeVisible();
+    await expect(rowOf(page, 'Jira')).toHaveCount(0);
   });
 
   test('TC-3.4: with no plugin the page shows "No plugins installed" instead of the tables', async ({ page }) => {
@@ -137,7 +159,7 @@ test.describe('BR-25: loading, load failure and failed toggles', () => {
 
     await expect(heading(page)).toBeVisible();
     await expect(page.getByRole('status', { name: 'Loading' })).toHaveCount(0);
-    await expect(section(page, 'Agents')).toBeVisible();
+    await expect(list(page)).toBeVisible();
   });
 
   test('TC-25.2: a failed read shows an error with Retry, and Retry loads the list', async ({ page }) => {
@@ -169,7 +191,7 @@ test.describe('BR-25: loading, load failure and failed toggles', () => {
     await retry.click();
 
     await expect(heading(page)).toBeVisible();
-    await expect(section(page, 'Agents')).toBeVisible();
+    await expect(list(page)).toBeVisible();
   });
 
   test('TC-25.4: a failed disable shows "Could not disable Codex" with a request id and Codex stays Enabled', async ({

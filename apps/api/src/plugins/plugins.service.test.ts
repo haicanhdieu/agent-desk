@@ -31,14 +31,14 @@ function build(opts: { envDefault?: boolean; plugins?: string } = {}) {
 }
 
 describe('platform list', () => {
-  it('lists one row per installed agent and connector plugin by its short id, with no login id', async () => {
+  it('lists one row per installed plugin by its short id with every kind it offers, and no login id', async () => {
     const { service } = build();
     const rows = await service.platformList();
-    expect(rows.map((r) => [r.kind, r.id])).toEqual([
-      ['agent', 'claude'],
-      ['agent', 'codex'],
-      ['connector', 'github'],
-      ['connector', 'jira'],
+    expect(rows.map((r) => [r.kinds, r.id])).toEqual([
+      [['agent'], 'claude'],
+      [['agent'], 'codex'],
+      [['repo', 'board'], 'github'],
+      [['board'], 'jira'],
     ]);
     expect(rows.every((r) => r.enabled && !r.explicit)).toBe(true);
   });

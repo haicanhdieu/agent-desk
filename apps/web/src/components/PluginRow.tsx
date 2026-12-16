@@ -1,6 +1,7 @@
 import { Icon, InlineStatus, Toggle } from '@/ds';
 import type { DataTableColumn } from '@/components/DataTable';
 import { ProviderMark } from '@/components/ProviderMark';
+import { PluginKind as PluginKindSchema } from '@agentdesk/contracts';
 import type { PluginSettingView } from '../mocks/pluginFixtures';
 import styles from './PluginRow.module.css';
 
@@ -16,7 +17,7 @@ export interface PluginRowProps {
 
 export const pluginColumns: DataTableColumn[] = [
   { key: 'name', header: 'Name' },
-  { key: 'type', header: 'Type' },
+  { key: 'kind', header: 'Kind' },
   { key: 'status', header: 'Status' },
   { key: 'switch', header: <span className="sr-only">Enable</span>, align: 'right' },
 ];
@@ -38,8 +39,16 @@ export function PluginRow({ row, busy, readOnly, onToggle }: PluginRowProps) {
           </span>
         </span>
       </td>
-      <td className={styles.cell} data-label="Type">
-        {row.kind === 'agent' ? 'Agent' : 'Connector'}
+      <td className={styles.cell} data-label="Kind">
+        <span className={styles.kinds}>
+          {PluginKindSchema.options
+            .filter((kind) => row.kinds.includes(kind))
+            .map((kind) => (
+              <span key={kind} className={styles.kind}>
+                {kind}
+              </span>
+            ))}
+        </span>
       </td>
       <td className={styles.cell} data-label="Status">
         {row.enabled ? (
