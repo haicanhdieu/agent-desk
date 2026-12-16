@@ -29,7 +29,7 @@ export function toChecklistSteps(dto: OrgChecklistDto, org: string): ChecklistSt
     // The connection belongs to a project: with none yet, the wizard creates it first.
     connect_code_host: project === null ? wizard : `${project}/desk/connections`,
     create_project: wizard,
-    add_agent: project === null ? wizard : `${project}/desk/agent`,
+    add_agent: project === null ? wizard : `${project}/desk/connections`,
     add_rule: project === null ? wizard : `${project}/desk/rules`,
   };
   return dto.steps.map((s) => ({ key: s.key, label: LABELS[s.key], done: s.done, href: hrefs[s.key] }));

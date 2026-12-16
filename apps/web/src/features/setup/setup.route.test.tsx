@@ -195,8 +195,8 @@ describe('setup flow', () => {
       boardPath: null,
       setupStep: 'agent',
     });
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/o/alice/p/${created.id}/desk/agent`));
-    expect(router.state.location.search).toEqual({ tab: 'github' });
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/o/alice/p/${created.id}/desk/connections`));
+    expect(router.state.location.search).toEqual({});
 
     // The repository and board are connected on Repository and board; the wizard goes on from the Agent step.
     Object.assign(projectRow(created.id), {
@@ -566,12 +566,13 @@ describe('setup flow fixes', () => {
       if (!found) throw new Error('project not created');
       return found;
     });
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/o/alice/p/${created.id}/desk/agent`));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/o/alice/p/${created.id}/desk/connections`));
 
     // The wizard's name step, opened again with the project in the URL, shows the name and updates the project.
     router.history.push(`${base}/repo?project=${created.id}`);
+    await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/repo`));
     const name = await screen.findByLabelText('Project name');
-    expect(name).toHaveValue('infra-k8s');
+    await waitFor(() => expect(name).toHaveValue('infra-k8s'));
     await user.clear(name);
     await user.type(name, 'infra-k8s-2');
     await user.click(screen.getByRole('button', { name: 'Create project' }));

@@ -298,11 +298,11 @@ graph LR
 **Interfaces:**
 - Consumes: Task 5 search type. Produces: `projectPaths` links that land on `/desk/connections` (with `edit` where a link named an agent).
 
-- [ ] **Step 1:** Update tests to expect Connections paths: `frame.test.ts`, `checklist.test.ts`, `switchTarget.test.ts`, projects, setup, rules route tests (BR-19; TC-19.1 to 19.4, 19.6).
-- [ ] **Step 2:** Run by `-t`; see them fail.
-- [ ] **Step 3:** Repoint the links in the files above; mocks follow.
-- [ ] **Step 4:** Run; pass; typecheck.
-- [ ] **Step 5:** Commit `feat(web): point project, setup and onboarding links at Connections`.
+- [x] **Step 1:** Update tests to expect Connections paths: `frame.test.ts`, `checklist.test.ts`, `switchTarget.test.ts`, projects, setup, rules route tests (BR-19; TC-19.1 to 19.4, 19.6).
+- [x] **Step 2:** Run by `-t`; see them fail.
+- [x] **Step 3:** Repoint the links in the files above; mocks follow.
+- [x] **Step 4:** Run; pass; typecheck.
+- [x] **Step 5:** Commit `feat(web): point project, setup and onboarding links at Connections`.
 
 ### Task 8: Repoint run and audit links
 

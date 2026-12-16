@@ -529,12 +529,14 @@ describe('WebhookConfigDialog managed body', () => {
 
   it('BR-16: with no board it says so and Create is not possible', () => {
     render(
-      <WebhookConfigDialog {...mprops({ config: managed({ board: null }), boardHref: '/o/acme/p/p1/desk/agent' })} />,
+      <WebhookConfigDialog
+        {...mprops({ config: managed({ board: null }), boardHref: '/o/acme/p/p1/desk/connections' })}
+      />,
     );
     expect(screen.getByText(/^Pick a board on/)).toHaveTextContent('Pick a board on Repository and board first.');
     expect(screen.getByRole('link', { name: 'Repository and board' })).toHaveAttribute(
       'href',
-      '/o/acme/p/p1/desk/agent',
+      '/o/acme/p/p1/desk/connections',
     );
     expect(screen.getByRole('button', { name: 'Create webhook' })).toBeDisabled();
   });

@@ -64,7 +64,7 @@ describe('projects route', () => {
     );
     expect(within(menu).getByRole('link', { name: 'Agent & settings' })).toHaveAttribute(
       'href',
-      `/o/alice/p/${ids.project.invoicerApi}/desk/agent`,
+      `/o/alice/p/${ids.project.invoicerApi}/desk/connections`,
     );
     expect(within(menu).queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument();
     expect(within(menu).getByRole('button', { name: 'Delete project' })).toBeEnabled();
@@ -535,7 +535,7 @@ describe('projects route first-run checklist', () => {
     await screen.findByRole('heading', { name: 'Get started' });
     expect(within(row('Add an agent')).getByRole('link', { name: 'Start' })).toHaveAttribute(
       'href',
-      `/o/acme/p/${ids.project.invoicerApi}/desk/agent`,
+      `/o/acme/p/${ids.project.invoicerApi}/desk/connections`,
     );
     expect(within(row('Add a rule')).getByRole('link', { name: 'Start' })).toHaveAttribute(
       'href',

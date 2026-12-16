@@ -10,7 +10,8 @@ const KEPT: Partial<
   rules: { right: 'rules', path: 'rules' },
   skills: { right: 'skills', path: 'skills' },
   setup: { right: 'setup', path: 'setup' },
-  agent: { right: 'agent', path: 'agent' },
+  connections: { right: 'connections', path: 'connections' },
+  agent: { right: 'connections', path: 'connections' },
   agentGithub: { right: 'agent', path: 'agent' },
   agentLimits: { right: 'agent', path: 'agent' },
   agentDanger: { right: 'agent', path: 'agent' },
@@ -20,8 +21,8 @@ const KEPT: Partial<
 
 /**
  * Where picking project `targetId` in the switcher goes: the same page of that project when the person may open it
- * there, else its Runs page (BR-51); from a run page always Runs (BR-52). Never carries a search (no `tab`, `agent`
- * or `page`), so Agent & settings opens on "Agents" with no pane.
+ * there, else its Runs page (BR-51); from a run page always Runs (BR-52). Never carries a search (no `tab`, `kind`,
+ * `add` or `edit`), so Connections opens with no pane.
  */
 export function switchTargetHref(
   org: string,

@@ -146,12 +146,11 @@ function RepoStep({ org, projectId }: { org: string; projectId?: string }) {
         await goTo('agent', saved);
         return;
       }
-      // A new project has no repository and no board (BR-22): it opens on Repository and board, where they are connected.
+      // A new project has no repository and no board (BR-22): it opens on Connections, where they are connected.
       const saved = await save.mutateAsync({ kind: 'create', body: { name } });
       await navigate({
-        to: '/o/$org/p/$project/desk/agent',
+        to: '/o/$org/p/$project/desk/connections',
         params: { org, project: saved.id },
-        search: { tab: 'github' },
       });
     } catch (e) {
       setErrors(stepErrors(e, REPO_POINTERS));

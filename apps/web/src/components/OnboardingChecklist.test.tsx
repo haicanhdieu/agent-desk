@@ -24,7 +24,7 @@ describe('OnboardingChecklist', () => {
     expect(within(done as HTMLElement).queryByRole('link')).toBeNull();
     expect(within(done as HTMLElement).getByRole('img', { name: 'Done' })).toBeInTheDocument();
     const start = within(todo as HTMLElement).getByRole('link', { name: /Start/ });
-    expect(start).toHaveAttribute('href', '/o/acme/p/p1/desk/agent');
+    expect(start).toHaveAttribute('href', '/o/acme/p/p1/desk/connections');
     expect(within(todo as HTMLElement).getByRole('img', { name: 'Not done' })).toBeInTheDocument();
   });
 

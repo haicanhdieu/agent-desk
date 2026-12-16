@@ -46,7 +46,7 @@ describe('toChecklistSteps', () => {
     expect(steps.map((s) => s.href)).toEqual([
       `/o/acme/p/${P}/desk/connections`,
       '/o/acme/projects/new/repo',
-      `/o/acme/p/${P}/desk/agent`,
+      `/o/acme/p/${P}/desk/connections`,
       `/o/acme/p/${P}/desk/rules`,
     ]);
   });
