@@ -85,8 +85,8 @@ async function boardInstalled(page: Page): Promise<boolean> {
 const tag = (): string => randomBytes(4).toString('hex');
 const connectionsUrl = (slug: string, projectId: string): string => `/o/${slug}/p/${projectId}/desk/connections`;
 const projectUrl = (slug: string, projectId: string): string => `/o/${slug}/p/${projectId}/runs`;
-const connectionsList = (page: Page): Locator => page.getByRole('region', { name: 'Connections list' });
-const addButton = (page: Page): Locator => page.getByRole('button', { name: 'Add connection', exact: true }).first();
+const connectionsList = (page: Page): Locator => page.getByRole('region', { name: 'Connectors list' });
+const addButton = (page: Page): Locator => page.getByRole('button', { name: 'Add connector', exact: true }).first();
 /** The pane beside the list, opened on its plugin choices. */
 const pane = (page: Page): Locator => page.getByRole('complementary');
 
@@ -253,7 +253,7 @@ test.describe('BR-6: a removed provider plugin', () => {
       // The Add pane offers the plugins that are installed: Fake still is, Fake Board is not.
       await addButton(page).click();
       const added = pane(page);
-      await expect(added.getByRole('heading', { name: 'Add connection', level: 2, exact: true })).toBeVisible();
+      await expect(added.getByRole('heading', { name: 'Add connector', level: 2, exact: true })).toBeVisible();
       await expect(added.getByRole('radio', { name: 'Fake', exact: true })).toBeVisible();
       await expect(added.getByRole('radio', { name: 'Fake Board', exact: true })).toHaveCount(0);
 

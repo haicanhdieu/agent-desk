@@ -270,7 +270,7 @@ test.describe('BR-46: Agent & settings access', () => {
     await open(page, 'orgAdmin', agentPath);
     // The old Agents address lands on Connections (BR-18).
     await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
-    for (const name of ['Connections', ...AGENT_DESTINATIONS.filter((destination) => destination !== 'Agents')]) {
+    for (const name of ['Connections', ...AGENT_DESTINATIONS]) {
       await expect(await agentLink(page, name)).toBeVisible();
     }
     await expect(forbidden(page)).toHaveCount(0);

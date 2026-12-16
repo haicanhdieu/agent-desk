@@ -81,6 +81,8 @@ test.describe('BR-2: menu entry opens the page', () => {
       'Organizations',
       'Capacity',
       'Platform admins',
+      'Login methods',
+      'Plugins',
       'System prompt',
       'Audit log',
     ]);

@@ -212,12 +212,15 @@ test.describe('BR-63, BR-64: the wizard swap on the real stack', () => {
         ).toBe(false);
       }
       await openAgent(page, handle, projectId);
-      const rows = page.getByRole('region', { name: 'Agents list' }).getByRole('listitem');
+      const rows = page
+        .getByRole('region', { name: 'Connectors list' })
+        .getByRole('listitem')
+        .filter({ has: page.getByText('Agent', { exact: true }) });
       await expect(rows).toHaveCount(1);
       await expect(rows.first().getByText('Default', { exact: true })).toBeVisible();
       await expect(rows.first().getByText(agent.name, { exact: true }).first()).toBeVisible();
       if (c.kind !== 'claude')
-        await expect(page.getByRole('region', { name: 'Agents list' }).getByText('Claude')).toHaveCount(0);
+        await expect(page.getByRole('region', { name: 'Connectors list' }).getByText('Claude')).toHaveCount(0);
 
       // The fake secret store holds one file for this agent (none without a credential) and none for the placeholder.
       expect(await secretFiles(agent.id)).toHaveLength(c.credential ? 1 : 0);
@@ -280,7 +283,12 @@ test.describe('BR-65, BR-50: a Codex project left after the Agent step', () => {
     // Agent & settings: still one agent.
     expect(await listAgents(page, projectId)).toHaveLength(1);
     await openAgent(page, handle, projectId);
-    await expect(page.getByRole('region', { name: 'Agents list' }).getByRole('listitem')).toHaveCount(1);
+    await expect(
+      page
+        .getByRole('region', { name: 'Connectors list' })
+        .getByRole('listitem')
+        .filter({ has: page.getByText('Agent', { exact: true }) }),
+    ).toHaveCount(1);
   });
 
   test('TC-50.4: after a Codex swap the project agent route answers the Codex agent and the placeholder id is gone', async ({

@@ -20,4 +20,9 @@ describe('search params', () => {
   it('takes the first value of a repeated key', () => {
     expect(parseSearch('a=1&a=2')).toEqual({ a: '1' });
   });
+
+  it('joins the repeated values of a list key with commas, so ?kind=repo&kind=board is ?kind=repo,board', () => {
+    expect(parseSearch('?kind=repo&kind=board')).toEqual({ kind: 'repo,board' });
+    expect(parseSearch('?kind=repo,board&kind=agent')).toEqual({ kind: 'repo,board,agent' });
+  });
 });

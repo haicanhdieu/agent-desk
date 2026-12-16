@@ -102,8 +102,8 @@ function ConnectionsRoute() {
   const mayUpdateSecrets = useCan(org, 'secret:update', target);
   const canReadConnections = useCan(org, 'connection:read', target);
   const readable = readableKinds({ agentRead: canReadAgents, connectionRead: canReadConnections });
-  // The address holds plain text (see `searchParams.ts`): `?kind=repo,board`. The router keeps the first value of a
-  // repeated key, so `?kind=repo&kind=board` is read from the address itself; invalid values are dropped.
+  // The address holds plain text (see `searchParams.ts`): `?kind=repo,board`. `parseSearch` joins a repeated `kind`
+  // into one list, so `?kind=repo&kind=board` reads as `repo,board`; invalid values are dropped.
   const requested = useRouterState({
     select: (s) => new URLSearchParams(s.location.searchStr).getAll('kind').join(','),
   });

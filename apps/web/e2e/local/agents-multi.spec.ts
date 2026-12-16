@@ -85,7 +85,7 @@ const COMING_SOON = [
   'kiro',
 ];
 
-const list = (page: Page) => page.getByRole('region', { name: 'Agents list' });
+const list = (page: Page) => page.getByRole('region', { name: 'Connectors list' });
 const rowOf = (page: Page, name: string) =>
   list(page)
     .getByRole('listitem')

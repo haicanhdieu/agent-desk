@@ -234,7 +234,7 @@ describe('project Connections page: one list of connectors', () => {
   it('BR-11: a connector plugin opens the connect pane', async () => {
     const { user } = await open('owner');
     await addPlugin(user, 'GitHub');
-    expect(await screen.findByRole('button', { name: 'Back' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Back to the choices' })).toBeInTheDocument();
   });
 
   it('BR-12: saving an agent closes the pane, says so and lists the new agent', async () => {
@@ -892,7 +892,7 @@ describe('the pane follows ?add= and ?reconnect=', () => {
     const { user, router } = await open('owner');
     await heading();
     const pane = await addPlugin(user, 'Jira');
-    await user.click(within(pane).getByRole('button', { name: 'Back' }));
+    await user.click(within(pane).getByRole('button', { name: 'Back to the choices' }));
     const choices = await addPane();
     expect(within(choices).getByRole('radio', { name: /Jira/ })).toBeInTheDocument();
     expect(searchOf(router).get('add')).toBe('new');

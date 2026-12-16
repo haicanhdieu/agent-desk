@@ -337,7 +337,7 @@ test.describe('BR-35: the platform org menu while the org read loads, fails or f
  */
 const ALICE_SLUG = ORG;
 const orgMenu = (page: Page): Locator => page.getByRole('navigation', { name: 'Organization menu' });
-const FULL_ORG_MENU = ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources'];
+const FULL_ORG_MENU = ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources', 'Plugins'];
 const settingsHeading = (page: Page): Locator => orgMenu(page).getByText('Settings', { exact: true });
 
 async function openOrgAs(page: Page, scenario: TenantAdminScenario, path = `/o/${ALICE_SLUG}/projects`): Promise<void> {
@@ -346,7 +346,7 @@ async function openOrgAs(page: Page, scenario: TenantAdminScenario, path = `/o/$
 }
 
 test.describe('BR-17: owner and admin org menu', () => {
-  test('TC-17.1: an owner, then an org admin, see Projects and a Settings group of Members, Invitations, Audit log, General, Resources', async ({
+  test('TC-17.1: an owner, then an org admin, see Projects and a Settings group of Members, Invitations, Audit log, General, Resources, Plugins', async ({
     page,
   }) => {
     for (const scenario of ['twoOwners', 'admin'] as const) {
@@ -2123,7 +2123,7 @@ test.describe('BR-1, BR-2, BR-3: the top bar, the sign-in page and the deeper sc
   test('TC-2.1: signed out, /sign-in shows the "Sign in with GitHub" button', async ({ page }) => {
     await startSignedOut(page);
     await page.goto('/sign-in');
-    await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();
   });
 
   test('TC-2.2: signed out, /sign-in has no top bar, side menu or menu button at 1440 and at 390', async ({ page }) => {
@@ -2131,7 +2131,7 @@ test.describe('BR-1, BR-2, BR-3: the top bar, the sign-in page and the deeper sc
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/sign-in');
-      await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();
       await expect(bannerOf(page)).toHaveCount(0);
       await expect(page.getByRole('navigation')).toHaveCount(0);
       await expect(page.getByRole('button', { name: /^(Open|Expand|Collapse) menu$/ })).toHaveCount(0);
@@ -2164,6 +2164,8 @@ test.describe('BR-1, BR-2, BR-3: the top bar, the sign-in page and the deeper sc
       'Organizations',
       'Capacity',
       'Platform admins',
+      'Login methods',
+      'Plugins',
       'System prompt',
       'Audit log',
     ]);

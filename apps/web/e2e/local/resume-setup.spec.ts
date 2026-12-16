@@ -71,7 +71,12 @@ test('TC-78.3: Resume setup opens the first unfinished step; Back shows the Code
   await expect(page.getByLabel('Default model')).toHaveValue(saved.model ?? '');
 
   await openAgent(page, handle, projectId);
-  await expect(page.getByRole('region', { name: 'Agents list' }).getByRole('listitem')).toHaveCount(1);
+  await expect(
+    page
+      .getByRole('region', { name: 'Connectors list' })
+      .getByRole('listitem')
+      .filter({ has: page.getByText('Agent', { exact: true }) }),
+  ).toHaveCount(1);
 });
 
 test('TC-77.1: an owner sees Resume setup, named for the project, on the unfinished project', async ({ page }) => {
