@@ -1,0 +1,370 @@
+{
+  "slug": "merge-agents-into-connectors",
+  "spec": "docs/superpowers/specs/2026-12-16-merge-agents-into-connectors-design.md",
+  "base": "ebb579b31b0811889405de94c97601df8568fd06",
+  "files": [
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/AgentList.module.css",
+      "baseBlob": "93b7522273fc7d826f498a0008682c6e9c35c3b4",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/AgentList.stories.tsx",
+      "baseBlob": "425b8d481a6d037874a99e93f979175f795da073",
+      "rewrites": [],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/AgentList.tsx",
+      "baseBlob": "1eba3ead9521a0f651a5c0c5958d114e9f134b58",
+      "rewrites": [
+        {
+          "from": "./Pagination",
+          "to": "@/components/Pagination"
+        },
+        {
+          "from": "./EmptyState",
+          "to": "@/components/EmptyState"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/AgentPane.module.css",
+      "baseBlob": "8994f5e53c1167e5fe2dc45a53c7c6a6f452bc20",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/AgentPane.stories.tsx",
+      "baseBlob": "b55a696ad9d234c140ebd17a0c02cfbd4ec329d0",
+      "rewrites": [
+        {
+          "from": "./ProviderPicker",
+          "to": "@/components/ProviderPicker"
+        },
+        {
+          "from": "./ModelPicker",
+          "to": "@/components/ModelPicker"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/AgentPane.tsx",
+      "baseBlob": "92e6f59502b6721fb2c85338d7ccdd011a44e921",
+      "rewrites": [
+        {
+          "from": "./SidePane",
+          "to": "@/components/SidePane"
+        },
+        {
+          "from": "./SecretField",
+          "to": "@/components/SecretField"
+        },
+        {
+          "from": "./ProviderPicker",
+          "to": "@/components/ProviderPicker"
+        },
+        {
+          "from": "./ProviderMark",
+          "to": "@/components/ProviderMark"
+        },
+        {
+          "from": "./ModelPicker",
+          "to": "@/components/ModelPicker"
+        },
+        {
+          "from": "./AgentStatus",
+          "to": "@/components/AgentStatus"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/AgentRow.module.css",
+      "baseBlob": "adbc2765ec8c2850fe46b87ba32f9bc27609c27e",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/AgentRow.stories.tsx",
+      "baseBlob": "fddf4ff0daac998f807eb8b263dfc7cd4efa2c64",
+      "rewrites": [],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/AgentRow.tsx",
+      "baseBlob": "034f43832729e9f916fdf903f11d41c7412a4dcc",
+      "rewrites": [
+        {
+          "from": "./useRowMenu",
+          "to": "@/components/useRowMenu"
+        },
+        {
+          "from": "./ProviderMark",
+          "to": "@/components/ProviderMark"
+        },
+        {
+          "from": "./AgentStatus",
+          "to": "@/components/AgentStatus"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectPane.module.css",
+      "baseBlob": "4bcec363611bd6c536d6561e724c1a82e871d659",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectPane.tsx",
+      "baseBlob": "129e886ccb427ab11f5381861ae20ed05ad3345f",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectionList.module.css",
+      "baseBlob": "0a0eaf7a1a568a2ef61e997dbe9074906d01659e",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectionList.stories.tsx",
+      "baseBlob": "5d3bafdd47c198b457c694ee1f1ee14ca997a38c",
+      "rewrites": [
+        {
+          "from": "../mocks/dto/providers",
+          "to": "@/mocks/dto/providers"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectionList.tsx",
+      "baseBlob": "a1901b7de3b6340f742903faf44a442e5e5209e1",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectionRow.module.css",
+      "baseBlob": "c7710d325d67274cf433cd3e883baab93808a42d",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectionRow.stories.tsx",
+      "baseBlob": "9adfc53bf52ba32730d434070281cd46cfd6eeb0",
+      "rewrites": [],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectionRow.tsx",
+      "baseBlob": "20751edd1cabc40258aad6ddedb2b4bddfd6e083",
+      "rewrites": [
+        {
+          "from": "./useRowMenu",
+          "to": "@/components/useRowMenu"
+        },
+        {
+          "from": "./ProjectNotices",
+          "to": "@/components/ProjectNotices"
+        },
+        {
+          "from": "./ProviderMark",
+          "to": "@/components/ProviderMark"
+        },
+        {
+          "from": "./CapabilityChips",
+          "to": "@/components/CapabilityChips"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectorPicker.module.css",
+      "baseBlob": "744d025809cc1a4994216f1e9949115944dfbfa5",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectorPicker.stories.tsx",
+      "baseBlob": "697cc9e5ed0c0cfb53c84d1df7731317062105bd",
+      "rewrites": [
+        {
+          "from": "../mocks/dto/providers",
+          "to": "@/mocks/dto/providers"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/ConnectorPicker.tsx",
+      "baseBlob": "c4bc4aa021aebf1b0633837f802c30016126a24b",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/FilterChip.stories.tsx",
+      "baseBlob": "a5d5eddf156f7e36cd64c22be297854d1da35c6f",
+      "rewrites": [],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/FilterChip.tsx",
+      "baseBlob": "94efa4bcb873a0f088a29373634c5c047f5702aa",
+      "rewrites": [
+        {
+          "from": "./RunList.module.css",
+          "to": "@/components/RunList.module.css"
+        }
+      ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ProjectPluginList.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ProjectPluginList.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ProjectPluginList.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ProjectPluginPicker.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ProjectPluginPicker.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ProjectPluginPicker.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/DeskAgent.tsx",
+      "baseBlob": "d72520e14039d511625e2c9360b5fea753c1845c",
+      "rewrites": [
+        {
+          "from": "./DeskAgentPanels",
+          "to": "@/screens/DeskAgentPanels"
+        },
+        {
+          "from": "./DeskFrame",
+          "to": "@/screens/DeskFrame"
+        },
+        {
+          "from": "./Screens.module.css",
+          "to": "@/screens/Screens.module.css"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/ProjectConnections.tsx",
+      "baseBlob": "9a5ede798b488e42d69d96ae81143c6a14362413",
+      "rewrites": [
+        {
+          "from": "./Screens.module.css",
+          "to": "@/screens/Screens.module.css"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/connections.stories.tsx",
+      "baseBlob": "73314a396f37e7aa6cb82855c67b9eb5dbe2f62a",
+      "rewrites": [
+        {
+          "from": "./viewports",
+          "to": "@/screens/viewports"
+        },
+        {
+          "from": "./projectShellFrame",
+          "to": "@/screens/projectShellFrame"
+        },
+        {
+          "from": "./ProviderReturn",
+          "to": "@/screens/ProviderReturn"
+        },
+        {
+          "from": "@/components/AgentPane",
+          "to": "../components/AgentPane"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/desk.stories.tsx",
+      "baseBlob": "28cdaf48db8edbb5d5662567d88879043b619e3c",
+      "rewrites": [
+        {
+          "from": "./viewports",
+          "to": "@/screens/viewports"
+        },
+        {
+          "from": "./projectShellFrame",
+          "to": "@/screens/projectShellFrame"
+        },
+        {
+          "from": "./DeskSkills",
+          "to": "@/screens/DeskSkills"
+        },
+        {
+          "from": "./DeskRules",
+          "to": "@/screens/DeskRules"
+        },
+        {
+          "from": "./DeskSetupEnvironment",
+          "to": "@/screens/DeskSetupEnvironment"
+        },
+        {
+          "from": "./Screens.module.css",
+          "to": "@/screens/Screens.module.css"
+        },
+        {
+          "from": "./DeskMembers",
+          "to": "@/screens/DeskMembers"
+        },
+        {
+          "from": "./DeskAudit",
+          "to": "@/screens/DeskAudit"
+        },
+        {
+          "from": "./DeskSetup",
+          "to": "@/screens/DeskSetup"
+        },
+        {
+          "from": "./DeskFrame",
+          "to": "@/screens/DeskFrame"
+        },
+        {
+          "from": "./DeskAgentPanels",
+          "to": "@/screens/DeskAgentPanels"
+        }
+      ],
+      "title": true
+    }
+  ]
+}
