@@ -465,7 +465,7 @@ const CASES: Record<string, () => Promise<Prepared>> = {
       action: 'plugin.enabled',
       targetType: 'plugin',
       targetId: () => 'opencode',
-      payload: { pluginId: 'opencode', kind: 'agent' },
+      payload: { pluginId: 'opencode', kinds: ['agent'] },
       refused: () => patch('no-such-plugin', true),
       refusedStatus: 404,
     };

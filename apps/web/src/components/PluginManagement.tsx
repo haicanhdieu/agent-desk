@@ -51,7 +51,9 @@ export function PluginManagement({
 }: PluginManagementProps) {
   const [selected, setSelected] = useState<PluginKind[]>([]);
   const kinds = PLUGIN_KINDS.filter((k) => rows.some((r) => r.kinds.includes(k)));
-  const shown = selected.length === 0 ? rows : rows.filter((r) => r.kinds.some((k) => selected.includes(k)));
+  // A kind whose last row is gone has no chip to unselect it, so it no longer filters.
+  const active = selected.filter((k) => kinds.includes(k));
+  const shown = active.length === 0 ? rows : rows.filter((r) => r.kinds.some((k) => active.includes(k)));
   const toggleKind = (kind: PluginKind) =>
     setSelected((now) => (now.includes(kind) ? now.filter((k) => k !== kind) : [...now, kind]));
   return (
