@@ -426,9 +426,9 @@ graph LR
 **Interfaces:**
 - Consumes: the merged page. Covers TC-20.x via `side-nav.spec.ts` TC-82.6 (kept) and the three-destination sidebar.
 
-- [ ] **Step 1:** Change only the lines that open or assert the Agents destination or menu item (`side-nav.spec.ts`: no Agents entry, three destinations); keep the github, limits, danger lines.
-- [ ] **Step 2:** Run each spec with `-g` of its changed cases; all pass.
-- [ ] **Step 3:** Commit `test(web): point remaining mock e2e at Connections`.
+- [x] **Step 1:** Change only the lines that open or assert the Agents destination or menu item (`side-nav.spec.ts`: no Agents entry, three destinations); keep the github, limits, danger lines.
+- [x] **Step 2:** Run each spec with `-g` of its changed cases; all pass.
+- [x] **Step 3:** Commit `test(web): point remaining mock e2e at Connections`.
 
 ### Task 13: Local e2e, role cases
 

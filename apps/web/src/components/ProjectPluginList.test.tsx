@@ -41,6 +41,15 @@ function setup(props: Partial<ProjectPluginListProps> = {}) {
   return handlers;
 }
 
+describe('ProjectPluginList banner slot', () => {
+  it('renders the banner first inside the Connectors list region', () => {
+    setup({ banner: <p>Setup warning slot</p> });
+    const region = screen.getByRole('region', { name: 'Connectors list' });
+    const banner = within(region).getByText('Setup warning slot');
+    expect(region.firstElementChild).toBe(banner);
+  });
+});
+
 describe('ProjectPluginList', () => {
   it('shows a type chip on every row, agents first', () => {
     setup();

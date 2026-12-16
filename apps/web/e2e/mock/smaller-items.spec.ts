@@ -23,12 +23,12 @@ const rowMenu = (page: Page, project = 'invoicer-api'): Locator =>
   page.getByRole('dialog', { name: `Actions for ${project}` });
 
 test.describe('BR-28: row action "Agent & settings"', () => {
-  test('TC-28.1: the row action opens the Agents destination with no tab in the address', async ({ page }) => {
+  test('TC-28.1: the row action opens Connections with no tab in the address', async ({ page }) => {
     await page.goto(`/o/${ORG}/projects`);
     await page.getByRole('button', { name: 'More for invoicer-api' }).click();
     await rowMenu(page).getByRole('link', { name: 'Agent & settings' }).click();
-    await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${INVOICER_API}/desk/agent$`));
-    await expectAgentDestination(page, 'Agents');
+    await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${INVOICER_API}/desk/connections$`));
+    await expectAgentDestination(page, 'Connections');
     expect(new URL(page.url()).searchParams.has('tab')).toBe(false);
   });
 

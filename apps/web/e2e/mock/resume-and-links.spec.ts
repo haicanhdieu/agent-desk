@@ -171,7 +171,7 @@ test.describe('BR-78: Resume setup opens the first unfinished step', () => {
     for (const provider of ['Claude Code', 'OpenCode']) {
       await expect(page.getByRole('radio', { name: provider })).toBeDisabled();
     }
-    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent`);
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/connections`);
     await expect(page.getByRole('button', { name: 'Edit Codex', exact: true })).toHaveCount(1);
     await expect(main(page).getByRole('button', { name: /^Edit / })).toHaveCount(1);
   });

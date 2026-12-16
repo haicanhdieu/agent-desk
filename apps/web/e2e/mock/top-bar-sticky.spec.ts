@@ -61,8 +61,8 @@ for (const vp of viewports) {
   test(`the top bar stays fixed while the Desk Agent page scrolls inside at ${vp.name} width`, async ({ page }) => {
     await seedAgents(page, 'manyAgents');
     await page.setViewportSize({ width: vp.width, height: vp.height });
-    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/connections`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
     const bar = page.getByRole('banner').first();
     await expect(bar).toBeVisible();
     const bar0 = await bar.boundingBox();
@@ -74,7 +74,7 @@ for (const vp of viewports) {
     expect(o.scroll).toBe(o.inner);
     await scrollBy(page, 200);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
-    const moved = await page.getByRole('region', { name: 'Agents list' }).evaluate((el) => {
+    const moved = await page.getByRole('region', { name: 'Connectors list' }).evaluate((el) => {
       const area = [el as HTMLElement, ...Array.from(el.querySelectorAll<HTMLElement>('*'))].find(
         (n) => ['auto', 'scroll'].includes(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight,
       );

@@ -3,14 +3,13 @@ import { PLUGINS_SCENARIO_KEY, type PluginsScenario } from '../../src/mocks/msw/
 import { INVOICER_API, ORG, seedAgents } from './mock';
 
 /*
- * The project's Agents and Connections pages follow the plugin settings (spec plugin-management: TC-18.1, TC-18.2,
- * TC-19.1 to TC-19.3). The default plugin state has Claude and GitHub on at both levels; Codex and GitLab are off at the
- * platform, OpenCode and Jira are off in this org. `empty` leaves no plugin at all.
+ * The project's Connections page (agents, repositories and boards in one list) follows the plugin settings (spec
+ * plugin-management: TC-18.1, TC-18.2, TC-19.1 to TC-19.3). The default plugin state has Claude and GitHub on at both
+ * levels; Codex and GitLab are off at the platform, OpenCode and Jira are off in this org. `empty` leaves no plugin at all.
  */
 test.describe.configure({ timeout: 60_000 });
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
-const AGENTS = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
 const CONNECTIONS = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
 
 async function seedPlugins(page: Page, scenario: PluginsScenario): Promise<void> {
@@ -22,20 +21,14 @@ async function seedPlugins(page: Page, scenario: PluginsScenario): Promise<void>
   );
 }
 
-const agentRows = (page: Page): Locator => page.getByRole('region', { name: 'Agents list' }).getByRole('listitem');
+const agentRows = (page: Page): Locator => page.getByRole('region', { name: 'Connectors list' }).getByRole('listitem');
 const agentRow = (page: Page, name: string): Locator =>
   agentRows(page).filter({ has: page.getByText(name, { exact: true }) });
 const pane = (page: Page): Locator => page.getByRole('complementary');
 
-async function openAgents(page: Page, plugins: PluginsScenario = 'mixed'): Promise<void> {
+async function openConnections(page: Page, plugins: PluginsScenario = 'mixed'): Promise<void> {
   // `perAgentModels` seeds the project's Claude, Codex and OpenCode agents.
   await seedAgents(page, 'perAgentModels');
-  await seedPlugins(page, plugins);
-  await page.goto(AGENTS);
-  await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
-}
-
-async function openConnections(page: Page, plugins: PluginsScenario = 'mixed'): Promise<void> {
   await seedPlugins(page, plugins);
   await page.goto(CONNECTIONS);
   await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
@@ -43,7 +36,7 @@ async function openConnections(page: Page, plugins: PluginsScenario = 'mixed'): 
 
 test.describe('BR-18: a disabled plugin stays readable', () => {
   test('TC-18.1: an agent on a disabled plugin reads Unavailable with View only and no menu', async ({ page }) => {
-    await openAgents(page);
+    await openConnections(page);
 
     const codex = agentRow(page, 'Codex');
     await expect(codex).toContainText('Unavailable');
@@ -76,34 +69,20 @@ test.describe('BR-18: a disabled plugin stays readable', () => {
 
 test.describe('BR-19: the add choices follow the plugin settings', () => {
   test('TC-19.1: the add choices list only plugins on at both levels', async ({ page }) => {
-    await openAgents(page);
-    await page.getByRole('button', { name: 'Add agent' }).click();
-    await expect(pane(page).getByRole('radio')).toHaveCount(1);
-    await expect(pane(page).getByRole('radio', { name: 'Claude Code', exact: true })).toBeVisible();
-    await expect(pane(page).getByRole('radio', { name: 'Codex', exact: true })).toHaveCount(0);
-    await expect(pane(page).getByRole('radio', { name: 'OpenCode', exact: true })).toHaveCount(0);
-
-    await page.goto(CONNECTIONS);
-    await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
-    await page.getByRole('button', { name: 'Add connection' }).first().click();
-    await expect(pane(page).getByRole('radio', { name: 'GitHub', exact: true })).toBeVisible();
-    await expect(pane(page).getByRole('radio', { name: 'Jira', exact: true })).toHaveCount(0);
-    await expect(pane(page).getByRole('radio', { name: 'GitLab', exact: true })).toHaveCount(0);
+    await openConnections(page);
+    await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+    // One list of choices: the agent plugin and the repository plugin that are on at both levels.
+    await expect(pane(page).getByRole('radio', { name: /Claude/ })).toBeVisible();
+    await expect(pane(page).getByRole('radio', { name: /GitHub/ })).toBeVisible();
+    await expect(pane(page).getByRole('radio')).toHaveCount(2);
+    for (const off of ['Codex', 'OpenCode', 'Jira', 'GitLab']) {
+      await expect(pane(page).getByRole('radio', { name: new RegExp(off) })).toHaveCount(0);
+    }
   });
 
-  test('TC-19.2: with no agent plugin on, the add pane says no agents are enabled', async ({ page }) => {
-    await openAgents(page, 'empty');
-    await page.getByRole('button', { name: 'Add agent' }).click();
-
-    await expect(
-      pane(page).getByText('No agents are enabled for this organization. Ask an organization admin.', { exact: true }),
-    ).toBeVisible();
-    await expect(pane(page).getByRole('radio')).toHaveCount(0);
-  });
-
-  test('TC-19.3: with no connector plugin on, the add pane shows its empty state', async ({ page }) => {
+  test('TC-19.2: with no plugin on, the add pane shows its empty state', async ({ page }) => {
     await openConnections(page, 'empty');
-    await page.getByRole('button', { name: 'Add connection' }).first().click();
+    await page.getByRole('button', { name: 'Add connector', exact: true }).click();
 
     await expect(pane(page).getByText('No plugins are available to connect.')).toBeVisible();
     await expect(pane(page).getByRole('radio')).toHaveCount(0);

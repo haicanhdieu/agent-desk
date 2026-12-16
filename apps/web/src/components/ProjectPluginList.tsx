@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
 import { Banner, Button, Icon, Skeleton } from '@/ds';
 import type { AgentRowView } from '@/mocks/types';
@@ -64,6 +64,8 @@ export interface ProjectPluginListProps {
   testingAgentId?: string | undefined;
   /** Stories only: render this connection's row menu open. */
   openMenuConnectionId?: string | undefined;
+  /** A banner shown first in the scroll region, such as the project's setup warning. */
+  banner?: ReactNode;
 }
 
 const SKELETON_ROWS = 3;
@@ -103,6 +105,7 @@ export function ProjectPluginList({
   unavailableAgentIds,
   testingAgentId,
   openMenuConnectionId,
+  banner,
 }: ProjectPluginListProps) {
   const listRef = useRef<HTMLUListElement>(null);
   const opened = useRef(false);
@@ -163,6 +166,7 @@ export function ProjectPluginList({
         </FilterChips>
       </header>
       <div className={styles.scroll} role="region" aria-label="Connectors list" tabIndex={0}>
+        {banner}
         {state === 'ready' && failed !== undefined && (
           <Banner
             tone="err"

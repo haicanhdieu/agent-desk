@@ -36,7 +36,8 @@ import {
 import { userMappingsQuery } from '@/features/connections/userMappings.queries';
 import { useAgentPane, useAgentRowActions, useAgentTester } from '@/features/desk/agent.pane';
 import { toAgentRowView } from '@/features/desk/agents.map';
-import { projectPaths } from '@/features/desk/frame';
+import { projectPaths, useDeskFrame } from '@/features/desk/frame';
+import { SetupWarningBanner } from '@/screens/DeskFrame';
 import { deskQueries } from '@/features/desk/queries';
 import { useProjectPlugins } from '@/features/projects/plugins';
 import { projectsQueries } from '@/features/projects/queries';
@@ -62,7 +63,7 @@ const ConnectionsSearch = z.object({
 });
 
 export const Route = createFileRoute('/o/$org/p/$project/desk/connections')({
-  staticData: { chrome: { mode: 'standard', scope: 'project', item: 'connections', crumb: 'Connections' } },
+  staticData: { chrome: { mode: 'standard', scope: 'project', item: 'connections', crumb: 'Connections', fill: true } },
   // Read rights are checked on this project before the page loads; a refusal from the API is the second line.
   beforeLoad: ({ context: { queryClient }, params }) =>
     requireProjectPermission(queryClient, params.org, 'connection:read', params.project),
@@ -90,6 +91,7 @@ function ConnectionsRoute() {
   const search = Route.useSearch();
   const toast = useToast();
   const now = useNow();
+  const frame = useDeskFrame(org, projectId, now);
   const router = useRouter();
   const target = { projectId };
   const canManage = useCan(org, 'connection:create', target);
@@ -531,6 +533,7 @@ function ConnectionsRoute() {
         />
       )}
       <ProjectConnections
+        banner={frame.warning && <SetupWarningBanner warning={frame.warning} />}
         state={state}
         agents={agentRows}
         providers={providers.data ?? []}

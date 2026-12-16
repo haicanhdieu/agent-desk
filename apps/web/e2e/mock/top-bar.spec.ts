@@ -157,7 +157,7 @@ test.describe('BR-47: Settings in two clicks', () => {
   });
 
   test('TC-47.3: the owner on a Desk page reaches Members', async ({ page }) => {
-    await open(page, 'twoOwners', `${PROJECT}/desk/agent`);
+    await open(page, 'twoOwners', `${PROJECT}/desk/connections`);
     await settingsFromProject(page, /\/settings\/members$/, 'Members');
   });
 
