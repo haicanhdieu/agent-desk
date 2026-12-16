@@ -265,11 +265,11 @@ graph LR
 **Interfaces:**
 - Consumes: Task 5 search type. The Task 1 `DeskAgent.tsx` is already reduced; this task removes the Agents parts left in `DeskAgentPanels.tsx` and the route.
 
-- [ ] **Step 1:** Write failing cases in `bareRedirect.route.test.tsx`: `/desk/agent` with no tab, `?page=2`, `?agent=<uuid>` (to `?edit=`), `?agent=new` (to `?add=new`), `?agent=notauuid` (no pane, no error page) land on Connections (BR-18); `?tab=github|limits|danger` unchanged (TC-82.6, BR-20). Remove agent-list cases from `agent.route.test.tsx`, keep tab cases in `agent.tabs.route.test.tsx`.
-- [ ] **Step 2:** Run by `-t`; see them fail.
-- [ ] **Step 3:** Redirect in the route's `beforeLoad`; drop `agent`/`page`/`pageSize` search; remove the Agents destination code from the route and `DeskAgentPanels.tsx`; regenerate `routeTree.gen.ts` with the repo's generator.
-- [ ] **Step 4:** Run the cases; pass; typecheck.
-- [ ] **Step 5:** Commit `feat(web): redirect the Agents address to Connections`.
+- [x] **Step 1:** Write failing cases in `bareRedirect.route.test.tsx`: `/desk/agent` with no tab, `?page=2`, `?agent=<uuid>` (to `?edit=`), `?agent=new` (to `?add=new`), `?agent=notauuid` (no pane, no error page) land on Connections (BR-18); `?tab=github|limits|danger` unchanged (TC-82.6, BR-20). Remove agent-list cases from `agent.route.test.tsx`, keep tab cases in `agent.tabs.route.test.tsx`.
+- [x] **Step 2:** Run by `-t`; see them fail.
+- [x] **Step 3:** Redirect in the route's `beforeLoad`; drop `agent`/`page`/`pageSize` search; remove the Agents destination code from the route and `DeskAgentPanels.tsx`; regenerate `routeTree.gen.ts` with the repo's generator.
+- [x] **Step 4:** Run the cases; pass; typecheck.
+- [x] **Step 5:** Commit `feat(web): redirect the Agents address to Connections`.
 
 ### Task 7: Repoint project, setup and onboarding links
 
