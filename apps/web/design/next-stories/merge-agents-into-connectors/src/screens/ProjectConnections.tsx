@@ -2,29 +2,39 @@ import type { ReactNode } from 'react';
 import { Button } from '@/ds';
 import { PageHeader } from '@/components/PageHeader';
 import { ConnectPane, type ConnectPaneProps } from '../components/ConnectPane';
-import { ConnectionList, type ConnectionListProps } from '../components/ConnectionList';
+import { ProjectPluginList, type ProjectPluginListProps } from '../components/ProjectPluginList';
+import { ProjectPluginPicker, type ProjectPluginPickerProps } from '../components/ProjectPluginPicker';
+import { SidePane } from '@/components/SidePane';
 import styles from '@/screens/Screens.module.css';
 
-export interface ProjectConnectionsProps extends ConnectionListProps {
-  /** Add connection, in the page header's title row; only for a viewer who may connect, once the list is ready. */
-  onAdd: () => void;
-  /** The Add or Reconnect pane beside the list; none: closed. Never given to a viewer without `connection:create`. */
-  pane?: ConnectPaneProps | undefined;
-  /** The layer over the page: the disconnect or webhook dialog. */
+/** What the pane beside the list shows; one at a time, the last opened wins. */
+export type ConnectorsPane =
+  /** Add connector, first step: the enabled plugins the viewer may add. */
+  | { kind: 'picker'; picker: ProjectPluginPickerProps; onClose: () => void }
+  /** A connector plugin's connect form (Add after the picker, or Reconnect). */
+  | { kind: 'connect'; props: ConnectPaneProps }
+  /** An agent plugin's credential form (Add after the picker, or Edit/View of a row): the route renders AgentPane. */
+  | { kind: 'agent'; content: ReactNode };
+
+export interface ProjectConnectionsProps extends ProjectPluginListProps {
+  /** The pane beside the list; none: closed. */
+  pane?: ConnectorsPane | undefined;
+  /** The layer over the page: the disconnect, delete or webhook dialog. */
   children?: ReactNode;
 }
 
 /**
- * The project's Connections page, laid out as the Agent page is: the page header, the list of connections with Add
- * connection, and the pane beside the list (below 1024px it replaces the list). Presentational: the route owns the
- * data, the permission, the pane's address (`?add=`, `?reconnect=`) and the connect flow. A user without access never
- * sees this screen (the route shows its no-access view).
+ * The project's Connections page: one list of every connected plugin (agent, repository, board) with a type filter,
+ * one Add connector button in the title row, and one pane beside the list (below 1024px it replaces the list).
+ * Presentational: the route owns the data, the permissions, the filter and pane addresses (`?kind=`, `?add=`,
+ * `?edit=`, `?reconnect=`) and the save flows. Add connector shows only for a viewer who may add a kind, once the
+ * list is ready. A user without `connection:read` never sees this screen.
  */
-export function ProjectConnections({ pane, children, onAdd, ...list }: ProjectConnectionsProps) {
+export function ProjectConnections({ pane, children, ...list }: ProjectConnectionsProps) {
   const add =
-    list.canManage && list.state === 'ready' ? (
-      <Button variant="primary" icon="plus" onClick={onAdd}>
-        Add connection
+    list.canAdd && list.state === 'ready' ? (
+      <Button variant="primary" icon="plus" onClick={list.onAdd}>
+        Add connector
       </Button>
     ) : undefined;
   return (
@@ -33,10 +43,16 @@ export function ProjectConnections({ pane, children, onAdd, ...list }: ProjectCo
         <div className={`${styles.agentSettingsMain} ${styles.shellSplitCol}`}>
           <PageHeader title="Connections" actions={add} />
           <div className={styles.connectionsPanel}>
-            <ConnectionList {...list} />
+            <ProjectPluginList {...list} />
           </div>
         </div>
-        {pane !== undefined && <ConnectPane {...pane} />}
+        {pane?.kind === 'picker' && (
+          <SidePane title="Add connector" onClose={pane.onClose}>
+            <ProjectPluginPicker autoFocus {...pane.picker} />
+          </SidePane>
+        )}
+        {pane?.kind === 'connect' && <ConnectPane {...pane.props} />}
+        {pane?.kind === 'agent' && pane.content}
       </main>
       {children}
     </>

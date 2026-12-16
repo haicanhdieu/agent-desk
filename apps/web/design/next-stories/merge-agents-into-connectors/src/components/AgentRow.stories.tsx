@@ -77,3 +77,6 @@ export const PhoneLongName: Story = {
   args: { agent: { ...named('Claude - Work'), name: 'A-very-long-agent-name-'.repeat(11).slice(0, 256) } },
   globals: viewport(390, 844),
 };
+
+/** In the mixed Connections list the row carries its type chip beside the name. */
+export const WithTypeChip: Story = { args: { agent: named('Claude - Personal'), typeLabel: 'Agent' } };

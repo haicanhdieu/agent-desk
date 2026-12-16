@@ -33,6 +33,59 @@
     },
     {
       "op": "clone",
+      "product": "apps/web/src/components/AgentPane.module.css",
+      "baseBlob": "8994f5e53c1167e5fe2dc45a53c7c6a6f452bc20",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/AgentPane.stories.tsx",
+      "baseBlob": "b55a696ad9d234c140ebd17a0c02cfbd4ec329d0",
+      "rewrites": [
+        {
+          "from": "./ProviderPicker",
+          "to": "@/components/ProviderPicker"
+        },
+        {
+          "from": "./ModelPicker",
+          "to": "@/components/ModelPicker"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/AgentPane.tsx",
+      "baseBlob": "92e6f59502b6721fb2c85338d7ccdd011a44e921",
+      "rewrites": [
+        {
+          "from": "./SidePane",
+          "to": "@/components/SidePane"
+        },
+        {
+          "from": "./SecretField",
+          "to": "@/components/SecretField"
+        },
+        {
+          "from": "./ProviderPicker",
+          "to": "@/components/ProviderPicker"
+        },
+        {
+          "from": "./ProviderMark",
+          "to": "@/components/ProviderMark"
+        },
+        {
+          "from": "./ModelPicker",
+          "to": "@/components/ModelPicker"
+        },
+        {
+          "from": "./AgentStatus",
+          "to": "@/components/AgentStatus"
+        }
+      ]
+    },
+    {
+      "op": "clone",
       "product": "apps/web/src/components/AgentRow.module.css",
       "baseBlob": "adbc2765ec8c2850fe46b87ba32f9bc27609c27e",
       "rewrites": []
@@ -178,6 +231,36 @@
       ]
     },
     {
+      "op": "add",
+      "product": "apps/web/src/components/ProjectPluginList.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ProjectPluginList.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ProjectPluginList.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ProjectPluginPicker.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ProjectPluginPicker.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ProjectPluginPicker.tsx",
+      "rewrites": []
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/screens/DeskAgent.tsx",
       "baseBlob": "d72520e14039d511625e2c9360b5fea753c1845c",
@@ -223,6 +306,10 @@
         {
           "from": "./ProviderReturn",
           "to": "@/screens/ProviderReturn"
+        },
+        {
+          "from": "@/components/AgentPane",
+          "to": "../components/AgentPane"
         }
       ],
       "title": true

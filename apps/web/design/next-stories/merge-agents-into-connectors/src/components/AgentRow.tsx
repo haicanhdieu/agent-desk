@@ -25,6 +25,8 @@ export interface AgentRowProps {
   onlyAgent?: boolean;
   /** Its plugin is disabled (platform or organization): the row stays readable, View only, status "Unavailable". */
   unavailable?: boolean;
+  /** The type chip beside the name when the row sits in the mixed Connections list ("Agent"). */
+  typeLabel?: string;
 }
 
 /** One agent of the Agents list. Names and labels are text, never HTML. Render it inside a list. */
@@ -39,6 +41,7 @@ export function AgentRow({
   testing,
   onlyAgent,
   unavailable,
+  typeLabel,
 }: AgentRowProps) {
   const { menuAt, open, moreRef, toggleMenu, closeMenu } = useRowMenu(MENU_HEIGHT);
   const pick = (action: (a: AgentRowView) => void) => () => {
@@ -60,6 +63,7 @@ export function AgentRow({
           <span className={styles.name} title={agent.name}>
             {agent.name}
           </span>
+          {typeLabel !== undefined && <LabelChip name={typeLabel} tone="idle" />}
           {agent.isDefault && <LabelChip name="Default" />}
         </div>
         <span className={styles.detail}>{agent.detail}</span>
