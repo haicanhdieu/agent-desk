@@ -17,7 +17,6 @@ import {
 } from '@agentdesk/db';
 import {
   PollInterval,
-  PLUGIN_UNAVAILABLE_PROBLEM_TYPE,
   RUNS_IN_PROGRESS_PROBLEM_TYPE,
   SetupStep,
   can,
@@ -67,6 +66,7 @@ import {
 } from '@agentdesk/core';
 import { recordAuditChange } from '../audit/audit-changes';
 import { writeAuditEntry } from '../audit/audit-entry';
+import { PluginUnavailableException } from '../common/plugin-unavailable';
 import { ValidationProblemException, type ValidationIssue } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
@@ -233,15 +233,6 @@ export class RunsInProgressException extends ConflictException {
   constructor(readonly runsInProgress: number) {
     const detail = `${runsInProgress} runs are still in progress. Wait for them to finish or stop them, then try again.`;
     super({ type: RUNS_IN_PROGRESS_PROBLEM_TYPE, title: 'Runs in progress', message: detail, detail, runsInProgress });
-  }
-}
-
-/** A connection or side change on a connector plugin the platform or the org switched off (BR-20): 409, nothing saved. */
-export class PluginUnavailableException extends ConflictException {
-  readonly problemType = PLUGIN_UNAVAILABLE_PROBLEM_TYPE;
-  constructor() {
-    const detail = 'This plugin is disabled. Ask an administrator to enable it, then try again.';
-    super({ type: PLUGIN_UNAVAILABLE_PROBLEM_TYPE, title: 'Plugin unavailable', message: detail, detail });
   }
 }
 

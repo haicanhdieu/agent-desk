@@ -4,6 +4,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
 import {
   FakeKubeGateway,
+  FakePluginAvailability,
   MemorySecretStore,
   TMUX_KILL,
   parseConfig,
@@ -72,6 +73,7 @@ function activities(db: Db, kube: KubeGateway = new FakeKubeGateway(join(tmpdir(
     signaller: { signalRun: async () => undefined },
     clock,
     config,
+    availability: new FakePluginAvailability(),
   });
 }
 

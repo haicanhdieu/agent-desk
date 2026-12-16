@@ -13,6 +13,7 @@ import {
   FileSecretStore,
   MemorySecretStore,
   ProviderReauthRequiredError,
+  FakePluginAvailability,
   connectionSecretName,
   cpuQuantityToMillicores,
   gateWorkflowId,
@@ -175,6 +176,7 @@ function deps(over: Partial<RunActivityDeps> = {}): RunActivityDeps {
     clock: { now: () => new Date() },
     config,
     timing: { pollMs: 50, heartbeatMs: 200 },
+    availability: new FakePluginAvailability(),
     ...over,
   };
 }

@@ -6,7 +6,6 @@ import {
   AgentDto,
   AgentTestStatus,
   CredentialType,
-  PLUGIN_UNAVAILABLE_PROBLEM_TYPE,
   pageWindow,
   toPage,
   type AgentConnectionDto,
@@ -34,6 +33,7 @@ import type { OrgContext } from '../auth/org-context';
 import { CONFIG, type Config } from '../config/config.module';
 import { CLOCK } from '../common/clock';
 import { describeError, foreignKeyViolation, uniqueViolationConstraint } from '../common/pg-errors';
+import { PluginUnavailableException } from '../common/plugin-unavailable';
 import {
   ConflictProblemException,
   UnprocessableProblemException,
@@ -58,13 +58,7 @@ export type AgentHttpGet = (
   opts?: { timeoutMs?: number; maxBytes?: number },
 ) => Promise<{ status: number; json: unknown }>;
 
-/** 409 `plugin_unavailable`: the agent's plugin is switched off for the org or the platform (or is not installed). */
-export class PluginUnavailableException extends ConflictException {
-  readonly problemType = PLUGIN_UNAVAILABLE_PROBLEM_TYPE;
-  constructor(detail = 'This agent is turned off. Existing settings are kept.') {
-    super({ type: PLUGIN_UNAVAILABLE_PROBLEM_TYPE, title: 'Plugin unavailable', message: detail, detail });
-  }
-}
+const AGENT_TURNED_OFF = 'This agent is turned off. Existing settings are kept.';
 
 /** The capability plugin id of an agent plugin (`claude` -> `claude-agent`): the id availability is stored under. */
 export const agentCapabilityId = (provider: string): string => `${provider}-agent`;
@@ -260,7 +254,7 @@ export class AgentsService {
   private async assertAvailable(orgId: string, provider: string): Promise<AgentPackage> {
     const pkg = this.registry.get(provider);
     if (!pkg || !(await this.availability.isEnabled(orgId, agentCapabilityId(provider)))) {
-      throw new PluginUnavailableException();
+      throw new PluginUnavailableException(AGENT_TURNED_OFF);
     }
     return pkg;
   }

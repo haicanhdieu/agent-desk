@@ -1,7 +1,7 @@
 # 0114. Plugin availability
 
 - Status: Accepted
-- Last verified: 2026-12-15 against a847602e
+- Last verified: 2026-12-16 against 98d4aa23
 - Replaces: none
 
 ## Scope
@@ -34,7 +34,8 @@ Which installed agent and connector plugins a platform, an organization and a pr
 - A connection connect, reconnect or edit on a disabled connector is refused 409 `plugin_unavailable`. `apps/api/src/connections/connections.service.ts`
 - Creating, updating, testing or making default an agent, saving its credential and listing its live models on a disabled agent plugin are refused 409 `plugin_unavailable` before any credential or token work. Reads are not gated. A kind that is not installed (or is on the coming-soon list) is 422 on `/provider`. `apps/api/src/agents/agents.service.ts`
 - Intake ignores an event of a connector that has no enabled capability for the org: nothing is stored and no run starts. `apps/api/src/intake/intake.service.ts`
-- A new run whose agent plugin is not installed or not enabled for the org fails for good: the run gets failure code `plugin_disabled` and no Secret or Job is made. A run already started, paused or stopped can still resume. `apps/worker/src/activities/run.activities.impl.ts`, `packages/contracts/src/schemas/runs.ts`
+- The worker's plugin host is built with the same availability check, so poll and comment intake bind a connector disabled for the org like a removed plugin and start no run. `apps/worker/src/worker.module.ts`, `packages/core/src/providers/host.ts`
+- A new run whose agent plugin is not installed or not enabled for the org fails for good: the run gets failure code `plugin_disabled` and no Secret or Job is made. A run already started, paused or stopped can still resume. A worker built without an availability check fails every new run this way. `apps/worker/src/activities/run.activities.impl.ts`, `packages/contracts/src/schemas/runs.ts`
 - Availability is read from the database on every check (no cache), in the api and in the worker. `packages/core/src/plugins/availability.ts`
 
 ## Why

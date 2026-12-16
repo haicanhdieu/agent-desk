@@ -1,7 +1,7 @@
 # 0112. Skills store and writes
 
 - Status: Accepted
-- Last verified: 2026-12-15 against 1041455a
+- Last verified: 2026-12-16 against 98d4aa23
 - Replaces: ADR-0049 (old number, for search)
 
 ## Scope
@@ -24,8 +24,8 @@ The tenant data touched is the project row, its agents and its code connection's
 
 ### Layout
 
-- A new skill MUST be `.agent/skills/<name>/SKILL.md`; names match `^[a-z0-9-]+$`. `packages/contracts/src/agent-kinds.ts`, `packages/contracts/src/schemas/common.ts`
-- Each configured agent's own folder (`.claude/skills`, `.agents/skills`, `.opencode/skills`) holds a relative symlink `<folder>/<name>` to the store. Agents sharing a folder share one link. `packages/contracts/src/agent-kinds.ts`
+- A new skill MUST be `.agent/skills/<name>/SKILL.md`; names match `^[a-z0-9-]+$`. `packages/contracts/src/skill-store.ts`, `packages/contracts/src/schemas/common.ts`
+- Each configured agent's own folder (`.claude/skills`, `.agents/skills`, `.opencode/skills`) holds a relative symlink `<folder>/<name>` to the store. Agents sharing a folder share one link. `packages/contracts/src/skill-store.ts`
 - Plugins MUST NOT import contracts, so the store folder and link target helper are repeated in the SDK; keep both in step; `packages/core/test/providers/skill-link-target.test.ts` checks this. `packages/plugin-sdk/src/skills.ts`
 - A link MUST point at exactly `.agent/skills/<name>`; plugins check this before writing. `packages/plugin-sdk/src/skills.ts`
 - Reads search the shared store first, then the folders the project's default agent kind loads. The first folder with a name wins. `apps/api/src/skills/skills.service.ts`

@@ -1,7 +1,7 @@
 # 0105. Provider plugins and connections
 
 - Status: Accepted
-- Last verified: 2026-12-15 against a847602e
+- Last verified: 2026-12-16 against 98d4aa23
 - Replaces: ADR-0005 (adapter seams), ADR-0039 (connections part), ADR-0045, ADR-0047 (connections side), ADR-0051, ADR-0052, ADR-0054 (credentials)
 
 ## Scope
@@ -64,7 +64,7 @@ How a plugin is built and named: provider (connector) plugins (GitHub, GitLab, J
 
 - A login plugin (`LoginPackage`) is separate from a provider runtime. It has a `manifest` (id, `contractVersion`, display name, logo, `fields`, setup `guidance`), a `config` Zod schema for the non-secret field values, and `create({ fetch })` returning a runtime with `describe(config)` (endpoints as a discovery URL or authorization and token URLs, scopes, `pkce`) and `profile({ tokens, fetch, config })` (subject, email, `emailVerified`, name, handle). `defineLoginPackage` parses the manifest. `packages/plugin-sdk/src/login.ts`
 - The manifest `fields` MUST include a text field `clientId` and a secret field `clientSecret`; the host passes both to the auth library. Every other secret field is stored with them. Guidance steps may use the token `{callbackUrl}`. `packages/plugin-sdk/src/login.ts`
-- Built in: `github`, `gitlab`, `google`, `keycloak` and `oidc`, one package each (`plugins/<id>-login`); the GitHub and GitLab provider packages hold no login code. The oidc plugin refuses an http issuer, except the variant the host passes while dev login is on. `packages/core/src/providers/builtin.ts`, `packages/core/src/login/registry.ts`
+- Built in: `github`, `gitlab`, `google`, `keycloak` and `oidc`, one package each (`plugins/<id>-login`); the GitHub and GitLab provider packages hold no login code. The oidc plugin refuses an http issuer, except the variant the host passes while dev login is on and production is off: then the registry gives the plugin the dev flag and swaps the plugin's `configFor(true)` schema in for `config`, so the saved-config check accepts an http issuer too. `packages/core/src/providers/builtin.ts`, `packages/core/src/login/registry.ts`, `plugins/oidc-login/src/login.ts`
 - The host resolves a stored row to a method only when its plugin is known, its config passes the plugin's schema and `clientId` and the `clientSecret` secret are set. A plugin never sees the database or the SecretStore: it gets the config values and the tokens of one sign-in. `packages/core/src/login/resolve.ts`
 - The `fetch` a login plugin gets is the guarded one (public addresses only) unless dev login is on and `NODE_ENV` is not production, when it is plain `fetch` so the local fake issuer can answer. `apps/api/src/auth/auth-facade.ts`
 - Unlike provider plugins, a login plugin whose manifest major differs from `CONTRACT_VERSION`, or whose id is a duplicate, stops the api at boot (the registry throws). `packages/core/src/login/registry.ts`

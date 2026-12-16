@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { FakeKubeGateway, MemorySecretStore, parseConfig, type Config } from '@agentdesk/core';
+import { FakeKubeGateway, FakePluginAvailability, MemorySecretStore, parseConfig, type Config } from '@agentdesk/core';
 import { createDb, runEvents, runs, withOrg, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import { stubPluginHost } from './helpers/activity-deps';
@@ -97,6 +97,7 @@ function deps(over: Partial<RunActivityDeps> = {}): RunActivityDeps {
     signaller,
     clock: { now: () => new Date(AT) },
     config,
+    availability: new FakePluginAvailability(),
     ...over,
   };
 }

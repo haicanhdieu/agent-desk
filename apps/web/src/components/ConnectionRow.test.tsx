@@ -40,6 +40,15 @@ describe('ConnectionRow', () => {
     expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();
   });
 
+  it('a needs-reconnect connection whose plugin is turned off says it is turned off, not to reconnect', () => {
+    render(
+      <ConnectionRow connection={jiraNeedsReconnect} provider={jira} canManage onReconnect={vi.fn()} pluginDisabled />,
+    );
+    expect(screen.getByText('Jira is turned off. Existing settings are kept.')).toBeInTheDocument();
+    expect(screen.queryByText(/Reconnect it to keep runs starting/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();
+  });
+
   it('for a person connection shows "as {login}"', () => {
     const { rerender } = render(
       <ConnectionRow connection={jiraWorking} provider={jira} canManage onReconnect={vi.fn()} />,

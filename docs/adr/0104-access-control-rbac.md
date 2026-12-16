@@ -1,7 +1,7 @@
 # 0104. Access control (RBAC)
 
 - Status: Accepted
-- Last verified: 2026-12-15 against a847602e
+- Last verified: 2026-12-16 against 98d4aa23
 - Replaces: ADR-0036, ADR-0031 (roles and assignments), ADR-0037 (platform permissions)
 
 ## Scope

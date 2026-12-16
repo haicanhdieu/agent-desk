@@ -109,7 +109,7 @@ export function ConnectionRow({
             {`${v.label}: ${v.value}`}
           </span>
         ))}
-        {connection.health === 'needs_reconnect' && (
+        {!pluginDisabled && connection.health === 'needs_reconnect' && (
           <span className={styles.detailWarn}>
             {name} no longer accepts this connection. Reconnect it to keep runs starting.
           </span>

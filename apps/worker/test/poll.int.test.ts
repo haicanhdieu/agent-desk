@@ -10,6 +10,7 @@ import {
   TASK_QUEUE,
   copyRoleTemplates,
   WORKFLOW,
+  FakePluginAvailability,
   MemorySecretStore,
   ProviderReauthRequiredError,
   ProviderUnavailableError,
@@ -20,6 +21,7 @@ import {
   stubProviderPackage,
   type Clock,
   type Config,
+  type PluginAvailability,
   type PluginHost,
   type ReplyUpdater,
   type WorkflowStarter,
@@ -122,7 +124,7 @@ const schedules: PollScheduleOps = {
 };
 
 /** A real plugin host over a stub `fake` provider whose board connection polls the stub board. */
-function stubHost(): PluginHost {
+function stubHost(availability?: PluginAvailability): PluginHost {
   const log = { warn: () => undefined };
   type Runtime = NonNullable<Parameters<typeof stubProviderPackage>[0]['runtime']>;
   // Only the methods the intake calls are given; the rest of each part is never reached (as in core's intake test).
@@ -178,6 +180,7 @@ function stubHost(): PluginHost {
     }),
     clock,
     log,
+    ...(availability ? { availability } : {}),
   });
 }
 
@@ -837,6 +840,19 @@ describe('pollOnce', () => {
     );
     expect(await pollOnce(deps(), s)).toEqual({ backoffSeconds: 600 });
     expect(pollCalls).toBe(0);
+  });
+
+  it('BR-15: a connector disabled for the org is not polled, takes no comment and starts no run', async () => {
+    reset();
+    const s = await seed();
+    await comment(s);
+    const availability = new FakePluginAvailability();
+    await availability.setOrg(s.orgId, 'fake-board', false, 'test');
+    await availability.setOrg(s.orgId, 'fake-code', false, 'test');
+    await pollOnce(deps({ host: stubHost(availability) }), s);
+    expect(pollCalls).toBe(0);
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(started).toHaveLength(0);
   });
 
   it('rate limit reset times are validated: NaN backs off, past clamps to now, far future clamps to the cap', async () => {

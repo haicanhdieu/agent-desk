@@ -172,9 +172,9 @@ export interface RunActivityDeps {
   agents?: AgentRegistry;
   /**
    * Whether a plugin is enabled for an org. A new run start asks it for the pinned agent's plugin; a resume does not.
-   * Unset skips the check, so the host must set it.
+   * Required: a worker with no check fails every new run closed.
    */
-  availability?: PluginAvailability;
+  availability: PluginAvailability;
 }
 
 /** The capability plugin id of an agent (`<id>-agent`), as the plugin SDK names it. */
@@ -410,7 +410,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   async function assertAgentPluginEnabled(ctx: RunContext, agentId: string): Promise<void> {
     const usable =
       agentRegistry.get(agentId) !== undefined &&
-      (deps.availability === undefined || (await deps.availability.isEnabled(ctx.orgId, agentPluginIdOf(agentId))));
+      // Fails closed: a worker built without an availability check starts no new run.
+      deps.availability !== undefined &&
+      (await deps.availability.isEnabled(ctx.orgId, agentPluginIdOf(agentId)));
     if (usable) return;
     await withOrg(db, ctx.orgId, (tx) =>
       tx
@@ -838,11 +840,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         });
       }
     }
-    // An endpoint-type credential needs a model: the endpoint has no default to fall back to.
     if (!agentPackage) {
       throw ApplicationFailure.nonRetryable('the agent plugin is not installed', 'AgentPluginMissing');
     }
     const capabilities = agentPackage.manifest.capabilities;
+    // An endpoint-type credential needs a model: the endpoint has no default to fall back to.
     if (stored && d.model === '' && capabilities.baseUrl?.requiredFor.includes(stored.type)) {
       throw ApplicationFailure.nonRetryable('choose a model for this endpoint');
     }

@@ -49,18 +49,14 @@ import { orgMembership } from '../access/check-access';
 import { writeAuditEntry } from '../audit/audit-entry';
 import { OrgSuspendedException } from '../common/org-suspended';
 import { isUniqueViolation } from '../common/pg-errors';
+import { PluginUnavailableException } from '../common/plugin-unavailable';
 import { ValidationProblemException, type ValidationIssue } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
 import { PLUGIN_AVAILABILITY } from '../plugins/plugins.service';
 import { PLUGIN_HOST } from '../providers/plugin-host.module';
 import { ProjectSchedules } from '../projects/project-schedules';
-import {
-  PluginUnavailableException,
-  ProjectsService,
-  RunsInProgressException,
-  countRunsInProgress,
-} from '../projects/projects.service';
+import { ProjectsService, RunsInProgressException, countRunsInProgress } from '../projects/projects.service';
 import { SECRET_STORE } from '../secrets/secret-store.module';
 import { signState, verifyState } from './install-state';
 import { ManagedWebhooksService } from './managed-webhooks.service';

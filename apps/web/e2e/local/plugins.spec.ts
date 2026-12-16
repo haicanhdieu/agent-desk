@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { z } from 'zod';
-import { PlatformAuditEntryDto, type PluginSettingDto } from '@agentdesk/contracts';
+import { AuditEntryDto, PlatformAuditEntryDto, type PluginSettingDto } from '@agentdesk/contracts';
 import {
   addFakeTicket,
   API,
@@ -295,24 +295,23 @@ test.describe('plugin enforcement on runs, audit and writes', () => {
 
       await setOrgPlugin(page.request, orgId, 'claude', false);
 
-      // Reopening is the resume route of a finished run (the same one the Reopen session button calls).
-      await ok(await page.request.post(`/api/runs/${runId}/resume`), 204, 'reopen');
-      await expect
-        .poll(
-          async () => {
-            const run = await runOf(page, runId);
-            return run.status === 'done' && run.reopenedAt !== null;
-          },
-          { timeout: 120_000, intervals: [200, 500, 1000] },
-        )
-        .toBe(true);
-
+      // Reopen through the run page's own control, with the plugin already disabled.
       const run = await runOf(page, runId);
       await page.goto(runUrl(handle, projectId, run.number));
-      await runHeader(page)
-        .getByRole('button', { name: 'Close session' })
-        .click({ timeout: 30_000 })
-        .catch(() => undefined);
+      const reopen = page.getByRole('button', { name: 'Reopen session' });
+      await expect(reopen).toBeEnabled({ timeout: 30_000 });
+      await reopen.click();
+
+      // The run is live again: the session is open, Close session is offered and the API says it was reopened.
+      await expect(runHeader(page).getByText('Succeeded · Session open', { exact: true })).toBeVisible({
+        timeout: 120_000,
+      });
+      const close = runHeader(page).getByRole('button', { name: 'Close session' });
+      await expect(close).toBeEnabled({ timeout: 60_000 });
+      expect((await runOf(page, runId)).reopenedAt).not.toBeNull();
+
+      await close.click();
+      await expect(runHeader(page).getByText('Succeeded', { exact: true })).toBeVisible({ timeout: 90_000 });
     });
   });
 
@@ -335,6 +334,20 @@ test.describe('plugin enforcement on runs, audit and writes', () => {
       expect((await transcriptOf(page, runId)).length).toBeGreaterThan(0);
       await page.goto(runUrl(handle, projectId, run.number));
       await expect(runHeader(page).getByText('Succeeded', { exact: false }).first()).toBeVisible({ timeout: 30_000 });
+
+      // The transcript view shows the saved conversation.
+      const transcript = page.getByRole('region', { name: 'Transcript' });
+      await expect(transcript.getByRole('tab', { name: /^Transcript/, selected: true })).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(transcript.getByRole('log', { name: 'Transcript of the agent conversation' })).toContainText(
+        'Fake agent reply',
+        { timeout: 30_000 },
+      );
+      // The usage view (the run context panel) shows the recorded usage, not the empty note.
+      const usage = page.getByRole('complementary', { name: 'Run context' }).getByRole('region', { name: 'Usage' });
+      await expect(usage.getByText('Total tokens')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText('No usage data for this run.')).toHaveCount(0);
 
       await openAgent(page, handle, projectId);
       await expect(agentsList(page).getByText('Unavailable', { exact: true }).first()).toBeVisible();
@@ -514,9 +527,15 @@ test.describe('plugin enforcement on runs, audit and writes', () => {
         await expect(org.page.getByRole('heading', { name: 'Audit log', level: 1 })).toBeVisible();
         const rows = pluginAuditRows(org.page);
         await expect(rows).toHaveCount(2, { timeout: 30_000 });
-        await expect(rows.nth(0)).toContainText(/\S.* enabled the plugin/);
+        // The actor, read from the API as TC-22.1 does, is named in both rows.
+        const entries = z
+          .object({ items: z.array(AuditEntryDto) })
+          .parse(await ok(await org.page.request.get(`/api/orgs/${org.orgId}/audit?pageSize=100`), 200, 'org audit'));
+        const actor = entries.items.find((e) => e.action === 'plugin.disabled')?.actor?.name ?? '';
+        expect(actor, 'the entry names its actor').not.toBe('');
+        await expect(rows.nth(0)).toContainText(`${actor} enabled the plugin`);
         await expect(rows.nth(0)).toContainText(/codex/i);
-        await expect(rows.nth(1)).toContainText(/\S.* disabled the plugin/);
+        await expect(rows.nth(1)).toContainText(`${actor} disabled the plugin`);
         await expect(rows.nth(1)).toContainText(/codex/i);
         for (const index of [0, 1]) {
           expect(await rows.nth(index).innerText()).not.toMatch(/sk-ant|secret|password|auth_json|token/i);

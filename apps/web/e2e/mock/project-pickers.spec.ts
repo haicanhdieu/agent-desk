@@ -105,6 +105,7 @@ test.describe('BR-19: the add choices follow the plugin settings', () => {
     await openConnections(page, 'empty');
     await page.getByRole('button', { name: 'Add connection' }).first().click();
 
+    await expect(pane(page).getByText('No plugins are available to connect.')).toBeVisible();
     await expect(pane(page).getByRole('radio')).toHaveCount(0);
   });
 });

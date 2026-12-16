@@ -50,9 +50,13 @@ function pluginLog(): { warn(fields: object, msg: string): void } {
     },
     {
       provide: PLUGIN_HOST,
-      inject: [DB, SECRET_STORE, PROVIDER_REGISTRY],
-      useFactory: (db: Db, secrets: SecretStore, registry: ProviderRegistry): PluginHost =>
-        createPluginHost({ db, secrets, registry, clock: systemClock, log: pluginLog() }),
+      inject: [DB, SECRET_STORE, PROVIDER_REGISTRY, PLUGIN_AVAILABILITY],
+      useFactory: (
+        db: Db,
+        secrets: SecretStore,
+        registry: ProviderRegistry,
+        availability: PluginAvailability,
+      ): PluginHost => createPluginHost({ db, secrets, registry, clock: systemClock, log: pluginLog(), availability }),
     },
     {
       provide: AGENT_REGISTRY,

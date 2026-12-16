@@ -187,6 +187,16 @@ describe('run start availability', () => {
     expect(await jobOf(runId)).toBeNull();
   });
 
+  it('a worker built without an availability check fails a new run closed with plugin_disabled and starts no Job', async () => {
+    const runId = await seedRun();
+    const ctx = await ctxOf(runId);
+    const err = await acts(new FakePluginAvailability(), { availability: undefined as never })
+      .createRunSecretAndJob(ctx)
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ type: 'PluginDisabled', nonRetryable: true });
+    expect(await jobOf(runId)).toBeNull();
+  });
+
   it('an enabled agent plugin starts the run normally', async () => {
     const runId = await seedRun();
     const ctx = await ctxOf(runId);

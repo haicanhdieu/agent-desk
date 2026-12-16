@@ -111,10 +111,19 @@ test.describe('BR-10: platform-disabled plugins are not listed', () => {
   }) => {
     await withOrg(browser, async (org) => {
       await setPlatformPlugin(pa, 'codex', false);
+      const platform = await listPlugins(pa, { type: 'platform' });
+      const enabled = platform.filter((p) => p.enabled);
+      expect(enabled.length, 'the platform still has enabled plugins').toBeGreaterThan(0);
+      expect(
+        enabled.map((p) => p.displayName),
+        'Codex is the plugin that is off',
+      ).not.toContain(CODEX);
 
       await openOrgPlugins(org);
 
-      await expect(rowOf(org.page, 'Claude Code')).toBeVisible();
+      for (const plugin of enabled) {
+        await expect(rowOf(org.page, plugin.displayName), `${plugin.displayName} is listed`).toBeVisible();
+      }
       await expect(org.page.getByText(CODEX, { exact: true })).toHaveCount(0);
     });
   });

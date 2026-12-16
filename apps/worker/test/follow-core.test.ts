@@ -2,7 +2,13 @@ import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { ApiException } from '@kubernetes/client-node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CLUSTER_PERMANENT_ERROR, parseConfig, type KubeGateway, type RunPod } from '@agentdesk/core';
+import {
+  CLUSTER_PERMANENT_ERROR,
+  FakePluginAvailability,
+  parseConfig,
+  type KubeGateway,
+  type RunPod,
+} from '@agentdesk/core';
 import { createDb, type Tx } from '@agentdesk/db';
 import {
   REDACTION_EXTRA_KEEP,
@@ -115,6 +121,7 @@ describe('run followPodLogs pending limit', () => {
         clock: { now: () => new Date() },
         config,
         timing: { pendingLimitMs: 30, pollMs: 5, heartbeatMs: 1000 },
+        availability: new FakePluginAvailability(),
       });
       const ctx = {
         orgId: '44444444-4444-4444-8444-444444444444',

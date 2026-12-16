@@ -22,13 +22,13 @@ export interface ProviderPickerChoice {
 const AGENT_KINDS = agentPluginDtos.map((p) => p.id);
 
 /** The capability rows of the installed agent plugins, by plugin id (an agent whose plugin is off stays readable). */
-const AGENT_KIND_CAPABILITIES: Record<string, AgentPluginDto['capabilities']> = Object.fromEntries(
+const AGENT_PLUGIN_CAPABILITIES: Record<string, AgentPluginDto['capabilities']> = Object.fromEntries(
   agentPluginDtos.map((p) => [p.id, p.capabilities]),
 );
 
 /** The capability row of an installed agent plugin; an id no mock plugin has is a bug in the fixture. */
 export function capabilityOfKind(provider: string): AgentPluginDto['capabilities'] {
-  const cap = AGENT_KIND_CAPABILITIES[provider];
+  const cap = AGENT_PLUGIN_CAPABILITIES[provider];
   if (cap === undefined) throw new Error(`No mock agent plugin ${provider}`);
   return cap;
 }
@@ -109,7 +109,7 @@ export const agentRowViews: AgentRowView[] = agentsFixture.map(agentRowView);
 export const providerPickerOptions: ProviderPickerOptions = {
   runnable: AGENT_KINDS.map((kind) => ({
     kind,
-    label: AGENT_KIND_CAPABILITIES[kind].label,
+    label: AGENT_PLUGIN_CAPABILITIES[kind].label,
     logo: AGENT_KIND_LOGOS[kind] ?? kind,
   })),
   comingSoon: AGENT_KINDS_COMING_SOON.map(({ id, label, logo }) => ({ id, label, logo })),
@@ -124,7 +124,7 @@ export const providerPickerChoices: ProviderPickerChoice[] = [
 /** The runnable providers with their capability rows, for the pane's provider-specific fields. */
 export const agentKindViews: AgentKindView[] = AGENT_KINDS.map((kind) => ({
   kind,
-  ...AGENT_KIND_CAPABILITIES[kind],
+  ...AGENT_PLUGIN_CAPABILITIES[kind],
   logo: AGENT_KIND_LOGOS[kind] ?? kind,
 }));
 
@@ -145,7 +145,7 @@ export function agentCapabilitiesOf(
   if (plugin) return plugin.capabilities;
   const kind = agentKindOf(provider);
   if (kind === undefined) return undefined;
-  const cap = AGENT_KIND_CAPABILITIES[kind];
+  const cap = AGENT_PLUGIN_CAPABILITIES[kind];
   return cap && { ...cap, effortLevels: [...cap.effortLevels] };
 }
 

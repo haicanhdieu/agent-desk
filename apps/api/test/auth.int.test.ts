@@ -978,6 +978,74 @@ describe('OIDC sign-in (ADR 0103)', () => {
     expect(await usersWithEmail(t, 'ghslug@example.com')).toHaveLength(1);
   });
 
+  it('BR-20: a saved gitlab method (plugin id gitlab) resolves with its saved secret and signs in', async () => {
+    const orgId = (await createOrg(t, 'Gl Slug', 'gl-slug')).id;
+    await invite(t, orgId, 'glslug@example.com', 'viewer', { type: 'org' });
+    await t.db.pool.query('delete from platform_login_methods where slug = $1', ['gitlab']);
+    await seedLoginMethod(t.db, t.secrets, {
+      pluginId: 'gitlab',
+      slug: 'gitlab',
+      name: 'GitLab',
+      config: { clientId: 'gl-cid' },
+      clientSecret: 'gl-secret',
+    });
+    const social = await facadeFor(t);
+    let tokenBody = '';
+    const stub = vi.fn((input: unknown, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
+      const json = (body: unknown) =>
+        Promise.resolve(new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }));
+      if (url.endsWith('/oauth/token')) {
+        tokenBody = String(init?.body ?? '');
+        return json({ access_token: 'tok', token_type: 'bearer' });
+      }
+      if (url.endsWith('/api/v4/user')) {
+        return json({
+          id: 424270,
+          username: 'glslug',
+          name: 'Gl Slug',
+          email: 'glslug@example.com',
+          confirmed_at: '2026-01-01T00:00:00Z',
+        });
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`));
+    });
+    vi.stubGlobal('fetch', stub);
+    try {
+      const base = 'http://localhost:5173/auth';
+      const start = await social.handler(
+        new Request(`${base}/sign-in/social`, {
+          method: 'POST',
+          headers: { origin: 'http://localhost:5173', 'content-type': 'application/json' },
+          body: JSON.stringify({ provider: 'gitlab', callbackURL: '/', errorCallbackURL: '/sign-in' }),
+        }),
+      );
+      expect(start.status).toBe(200);
+      const authorizeUrl = new URL(((await start.json()) as { url: string }).url);
+      expect(authorizeUrl.searchParams.get('client_id')).toBe('gl-cid');
+      const cookie = start.headers
+        .getSetCookie()
+        .map((c) => c.split(';')[0])
+        .join('; ');
+      const done = await social.handler(
+        new Request(`${base}/callback/gitlab?code=x&state=${authorizeUrl.searchParams.get('state')}`, {
+          headers: { cookie },
+        }),
+      );
+      expect(done.status).toBe(302);
+      expect(new URL(done.headers.get('location') ?? '', 'http://localhost:5173').searchParams.get('error')).toBeNull();
+      // The secret the exchange sent is the one saved for this row.
+      expect(tokenBody).toContain('client_secret=gl-secret');
+      const account = await t.db.pool.query(
+        "select 1 from account where provider_id = 'gitlab' and account_id = '424270'",
+      );
+      expect(account.rows).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+      await t.db.pool.query('delete from platform_login_methods where slug = $1', ['gitlab']);
+    }
+  });
+
   describe('the email gates hold for every plugin', () => {
     const plugins = BUILTIN_LOGIN_PACKAGES.map((p) => p.manifest.id);
     type Profile = { subject: string; email: string | null; emailVerified: boolean };
