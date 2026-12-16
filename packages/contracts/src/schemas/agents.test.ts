@@ -18,7 +18,7 @@ import {
   PutAgentRequest,
   PutCredentialRequest,
 } from './agents';
-import { AGENT_ACCOUNT_LABEL_MAX, AGENT_KINDS_COMING_SOON, AGENT_NAME_MAX } from '../agent-kinds';
+import { AGENT_ACCOUNT_LABEL_MAX, AGENT_NAME_MAX } from '../skill-store';
 
 const base = { model: 'm', timeoutSeconds: 60 };
 
@@ -305,8 +305,8 @@ describe('CreateAgentRequest and UpdateAgentRequest', () => {
     }
   });
 
-  it('refuses every coming-soon id and an unknown provider with the issue on /provider', () => {
-    for (const id of [...AGENT_KINDS_COMING_SOON.map((k) => k.id), 'antigravity', 'nope']) {
+  it('refuses a malformed provider id with the issue on /provider and accepts the agent plugin ids', () => {
+    for (const id of ['Claude', '1claude', 'a', 'x y', 'a_b', '']) {
       const r = CreateAgentRequest.safeParse({ provider: id, name: 'n' });
       expect(r.success).toBe(false);
       expect(r.error?.issues.some((i) => i.path.join('/') === 'provider')).toBe(true);

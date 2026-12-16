@@ -1,7 +1,7 @@
 # 0112. Skills store and writes
 
 - Status: Accepted
-- Last verified: 2026-12-12 against fafedb82
+- Last verified: 2026-12-16 against ecca6daf
 - Replaces: ADR-0049 (old number, for search)
 
 ## Scope
@@ -24,30 +24,30 @@ The tenant data touched is the project row, its agents and its code connection's
 
 ### Layout
 
-- A new skill MUST be `.agent/skills/<name>/SKILL.md`; names match `^[a-z0-9-]+$`. `packages/contracts/src/agent-kinds.ts`, `packages/contracts/src/schemas/common.ts`
-- Each configured agent's own folder (`.claude/skills`, `.agents/skills`, `.opencode/skills`) holds a relative symlink `<folder>/<name>` to the store. Agents sharing a folder share one link. `packages/contracts/src/agent-kinds.ts`
+- A new skill MUST be `.agent/skills/<name>/SKILL.md`; names match `^[a-z0-9-]+$`. `packages/contracts/src/skill-store.ts`, `packages/contracts/src/schemas/common.ts`
+- Each configured agent's own folder (`.claude/skills`, `.agents/skills`, `.opencode/skills`) holds a relative symlink `<folder>/<name>` to the store. Agents sharing a folder share one link. `packages/contracts/src/skill-store.ts`
 - Plugins MUST NOT import contracts, so the store folder and link target helper are repeated in the SDK; keep both in step; `packages/core/test/providers/skill-link-target.test.ts` checks this. `packages/plugin-sdk/src/skills.ts`
 - A link MUST point at exactly `.agent/skills/<name>`; plugins check this before writing. `packages/plugin-sdk/src/skills.ts`
 - Reads search the shared store first, then the folders the project's default agent kind loads. The first folder with a name wins. `apps/api/src/skills/skills.service.ts`
-- Skills already in agent folders stay where they are and are edited and deleted there. `plugins/github/src/skills.ts`, `plugins/gitlab/src/skills.ts`
+- Skills already in agent folders stay where they are and are edited and deleted there. `plugins/github-scm/src/skills.ts`, `plugins/gitlab-scm/src/skills.ts`
 
 ### Writes
 
-- Creating a shared skill MUST commit the file and its links together. A taken link path is a conflict and nothing is written. `plugins/github/src/skills.ts`, `plugins/gitlab/src/skills.ts`
-- A path that exists and is not the expected link MUST NOT be overwritten. A link folder that is itself a symlink is never written through. `plugins/github/src/skills.ts`
-- Deleting a shared skill removes the file and only the links that resolve to it, in one commit. `plugins/github/src/skills.ts`
+- Creating a shared skill MUST commit the file and its links together. A taken link path is a conflict and nothing is written. `plugins/github-scm/src/skills.ts`, `plugins/gitlab-scm/src/skills.ts`
+- A path that exists and is not the expected link MUST NOT be overwritten. A link folder that is itself a symlink is never written through. `plugins/github-scm/src/skills.ts`
+- Deleting a shared skill removes the file and only the links that resolve to it, in one commit. `plugins/github-scm/src/skills.ts`
 - Missing links are reported by `GET /api/projects/:projectId/skill-links` and created per agent by `POST`; conflicts are only reported. `apps/api/src/skills/skills.service.ts`
-- An edit MUST send the `sha` it read; a different current sha is a conflict (409). `plugins/github/src/skills.ts`
-- Every skill write (create, update, delete, link) goes to a new branch `agent-desk/skill-<action>-<name>-<suffix>` and opens a change request, whether or not the default branch is protected, so a person reviews each change to the agent's instructions. Nothing is committed to the default branch; a failed write is never retried another way. `plugins/github/src/skills.ts`, `plugins/gitlab/src/skills.ts`
+- An edit MUST send the `sha` it read; a different current sha is a conflict (409). `plugins/github-scm/src/skills.ts`
+- Every skill write (create, update, delete, link) goes to a new branch `agent-desk/skill-<action>-<name>-<suffix>` and opens a change request, whether or not the default branch is protected, so a person reviews each change to the agent's instructions. Nothing is committed to the default branch; a failed write is never retried another way. `plugins/github-scm/src/skills.ts`, `plugins/gitlab-scm/src/skills.ts`
 - The response schema is a union of `commit` and `change_request`, but both plugins now return only `change_request`. The skill on the default branch is unchanged until a change request is merged. `packages/contracts/src/schemas/skills.ts`
-- Pushes and ref updates MUST NOT force. `plugins/github/src/skills.ts`, `plugins/gitlab/src/git.ts`
+- Pushes and ref updates MUST NOT force. `plugins/github-scm/src/skills.ts`, `plugins/gitlab-scm/src/git.ts`
 - Provider error text MUST NOT reach the client. `apps/api/src/skills/skills.service.ts`
 
 ### Per provider
 
-- GitHub writes one regular file with the contents API, and any commit carrying links with the Git Data API (tree mode 120000, fast-forward ref update). `plugins/github/src/skills.ts`
-- GitLab writes one regular file with the commits API. Its API cannot create a symlink, so link commits run `git` in a throwaway clone inside the API process. `plugins/gitlab/src/git.ts`
-- That clone MUST pass the token only in `GIT_CONFIG_*` env (an HTTP header), never in an argument, URL or file, with redirects off, and MUST refuse unsafe paths and symlinked parent folders. The directory is removed afterwards. `plugins/gitlab/src/git.ts`
+- GitHub writes one regular file with the contents API, and any commit carrying links with the Git Data API (tree mode 120000, fast-forward ref update). `plugins/github-scm/src/skills.ts`
+- GitLab writes one regular file with the commits API. Its API cannot create a symlink, so link commits run `git` in a throwaway clone inside the API process. `plugins/gitlab-scm/src/git.ts`
+- That clone MUST pass the token only in `GIT_CONFIG_*` env (an HTTP header), never in an argument, URL or file, with redirects off, and MUST refuse unsafe paths and symlinked parent folders. The directory is removed afterwards. `plugins/gitlab-scm/src/git.ts`
 - The API image therefore ships `git` and `ca-certificates`. `apps/api/Dockerfile`
 
 ## Why

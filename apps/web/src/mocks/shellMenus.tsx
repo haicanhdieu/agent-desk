@@ -7,7 +7,7 @@ import type { SubNavGroup, SubNavProps } from '@/components/SubNav';
 const base = '/o/harbor-labs';
 
 /** The org page each menu item opens; `projects` is the always-shown item. */
-export type OrgMenuPage = 'projects' | 'members' | 'invitations' | 'audit' | 'general';
+export type OrgMenuPage = 'projects' | 'members' | 'invitations' | 'audit' | 'general' | 'plugins';
 
 const projectsItem = { label: 'Projects', href: `${base}/projects`, icon: 'grid' as const };
 const settingsItems = {
@@ -15,6 +15,7 @@ const settingsItems = {
   invitations: { label: 'Invitations', href: `${base}/settings/invitations`, icon: 'mail' as const },
   audit: { label: 'Audit log', href: `${base}/settings/audit`, icon: 'clock' as const },
   general: { label: 'General', href: `${base}/settings/general`, icon: 'sliders' as const },
+  plugins: { label: 'Plugins', href: `${base}/settings/plugins`, icon: 'grid' as const },
 };
 
 const manageInPlatform = <AppLink href="/platform/orgs/org-harbor">Manage in Platform</AppLink>;
@@ -28,7 +29,7 @@ const menu = (settings: (keyof typeof settingsItems)[], footer?: SubNavProps['fo
   ...(footer && { footer }),
 });
 
-const allSettings: (keyof typeof settingsItems)[] = ['members', 'invitations', 'audit', 'general'];
+const allSettings: (keyof typeof settingsItems)[] = ['members', 'invitations', 'audit', 'general', 'plugins'];
 
 /**
  * The "Organization menu" model per viewer, as the org screens' stories feed it to the shell. A member has Projects
@@ -58,12 +59,13 @@ export function withOrgMenuActive(props: SubNavProps, page: OrgMenuPage): SubNav
 }
 
 /** The platform page each top-level menu item opens. */
-export type PlatformMenuPage = 'orgs' | 'admins' | 'loginMethods' | 'systemPrompt' | 'audit';
+export type PlatformMenuPage = 'orgs' | 'admins' | 'loginMethods' | 'plugins' | 'systemPrompt' | 'audit';
 
 const platformItems = {
   orgs: { label: 'Organizations', href: '/platform/orgs', icon: 'grid' as const },
   admins: { label: 'Platform admins', href: '/platform/admins', icon: 'users' as const },
   loginMethods: { label: 'Login methods', href: '/platform/login-methods', icon: 'lock' as const },
+  plugins: { label: 'Plugins', href: '/platform/plugins', icon: 'grid' as const },
   systemPrompt: { label: 'System prompt', href: '/platform/system-prompt', icon: 'transcript' as const },
   audit: { label: 'Audit log', href: '/platform/audit', icon: 'clock' as const },
 };
@@ -77,6 +79,7 @@ export const platformMenuFixture: SubNavProps = {
         platformItems.orgs,
         platformItems.admins,
         platformItems.loginMethods,
+        platformItems.plugins,
         platformItems.systemPrompt,
         platformItems.audit,
       ],

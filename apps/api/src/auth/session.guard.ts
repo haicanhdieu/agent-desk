@@ -20,6 +20,7 @@ import { OrgMismatchException, requestedOrgId } from '../common/org-mismatch';
 import { OrgSuspendedException } from '../common/org-suspended';
 import { requestContext } from '../common/request-context';
 import { DB } from '../db/db.module';
+import { DEV_ISSUER_PATH } from '../dev/fake-oidc.controller';
 import { AUTH, type Auth } from './auth';
 
 /**
@@ -32,7 +33,7 @@ export function isPublicPath(routePattern: string): boolean {
   if (path === '/api/docs' || path.startsWith('/api/docs/')) return true;
   // The dev fake OIDC issuer is called by the browser and by the server's own token exchange, never with a session.
   // Only its own prefix; the controller answers 404 unless AUTH_DEV_LOGIN is on and NODE_ENV is not production.
-  if (path.startsWith('/dev/oidc/')) return true;
+  if (path.startsWith(`${DEV_ISSUER_PATH}/`)) return true;
   return !(path === '/api' || path.startsWith('/api/') || path === '/dev' || path.startsWith('/dev/'));
 }
 

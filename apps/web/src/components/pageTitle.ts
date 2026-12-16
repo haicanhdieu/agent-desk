@@ -20,6 +20,7 @@ export const ORG_SETTINGS_CRUMB: Record<OrgSettingsTabKey, string> = {
   connections: 'Connections',
   audit: 'Audit log',
   resources: 'Resources',
+  plugins: 'Plugins',
 };
 
 export const DESK_CRUMB: Record<'skills' | 'rules' | 'setup' | 'agent' | 'connections' | 'members' | 'audit', string> =

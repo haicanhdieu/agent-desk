@@ -203,6 +203,15 @@ export const platformAuditFixtures: PlatformAuditEntryDto[] = [
     org: null,
     target: { type: 'login_method', id: auditId(115), label: 'oidc-acme' },
   }),
+  // Plugins: platform level (no org); the target is the plugin's short id and the label is the same id.
+  entry(20, '2026-11-19T08:50:00.000Z', 'plugin.enabled', {
+    org: null,
+    target: { type: 'plugin', id: 'codex', label: 'codex' },
+  }),
+  entry(21, '2026-11-19T08:40:00.000Z', 'plugin.disabled', {
+    org: null,
+    target: { type: 'plugin', id: 'codex', label: 'codex' },
+  }),
 ];
 
 // The org detail tabs. Every directory org serves these until a scenario seeds others (a new org starts with none).

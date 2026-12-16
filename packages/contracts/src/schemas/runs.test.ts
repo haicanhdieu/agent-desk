@@ -358,12 +358,16 @@ describe('RunDto agent id and failure code', () => {
     expect(RunDto.safeParse({ ...run, agent: { name: 'a', model: 'm', provider: null } }).success).toBe(false);
   });
 
-  it('carries the agent provider, null when the agent row is gone, and refuses an unknown or missing one', () => {
+  it('carries the agent provider as a plugin id, null when the agent row is gone, and refuses a malformed or missing one', () => {
     const r = RunDto.safeParse({ ...run, agent: { id: ID, name: 'a', model: 'm', provider: 'opencode' } });
     expect(r.success && r.data.agent.provider).toBe('opencode');
-    expect(RunDto.safeParse({ ...run, agent: { id: ID, name: 'a', model: 'm', provider: 'nope' } }).success).toBe(
-      false,
-    );
+    // The value set is the installed plugins at runtime (a removed plugin's id stays readable), so any plugin id parses.
+    expect(
+      RunDto.safeParse({ ...run, agent: { id: ID, name: 'a', model: 'm', provider: 'removed-agent' } }).success,
+    ).toBe(true);
+    expect(
+      RunDto.safeParse({ ...run, agent: { id: ID, name: 'a', model: 'm', provider: 'Not A Plugin' } }).success,
+    ).toBe(false);
     expect(RunDto.safeParse({ ...run, agent: { id: ID, name: 'a', model: 'm' } }).success).toBe(false);
   });
 

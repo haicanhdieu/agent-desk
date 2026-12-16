@@ -1,4 +1,5 @@
 import {
+  FakePluginAvailability,
   MemorySecretStore,
   createPluginHost,
   createProviderRegistry,
@@ -189,6 +190,7 @@ export function build(warnings?: string[], rec: Recorded = newRecorded(), db?: D
     db: pool,
     kube,
     host: stubPluginHost(pool, clock),
+    availability: new FakePluginAvailability(),
     secrets: { get: async () => null, put: async () => undefined, delete: async () => undefined },
     signaller: { signalRun: async () => undefined },
     clock,

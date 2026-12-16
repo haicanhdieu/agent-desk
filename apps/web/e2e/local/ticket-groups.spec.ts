@@ -5,12 +5,19 @@ import {
   cancelRun,
   commentOn as commentOnAs,
   commentOnNewTicket,
+  endLiveRuns,
   ok,
   signInAndCreateProject as signIn,
 } from './helpers';
 
 /** The login each test's user comments as: a comment is only run for a user linked to that login (run owner). */
 const handles = new WeakMap<Page, string>();
+
+// A run left live keeps the worker busy into the next case, where the new project's catch-up poll then reads that
+// case's first webhook comments a second time as extra ignored commands (TC-9.2 expects none).
+test.afterEach(async ({ page }) => {
+  await endLiveRuns(page);
+});
 
 async function signInAndCreateProject(page: Page) {
   const created = await signIn(page);

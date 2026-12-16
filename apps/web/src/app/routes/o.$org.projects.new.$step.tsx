@@ -1,7 +1,6 @@
 import {
-  AGENT_KIND_CAPABILITIES,
   AGENT_KINDS_COMING_SOON,
-  AgentKind,
+  type AgentPluginDto,
   type CreateRuleRequest,
   type ProjectDto,
   type RunnerSize,
@@ -14,6 +13,7 @@ import { relativeTime } from '@/features/relativeTime';
 import { agentStatusText, type ProviderPickerOption, type RuleDraft } from '@/components';
 import { toModelList, type ModelList } from '@/components/ModelPicker';
 import { CommandChip } from '@/ds';
+import { useProjectPlugins } from '@/features/projects/plugins';
 import { pollIntervalLabel } from '@/features/projects/map';
 import { projectsQueries } from '@/features/projects/queries';
 import { REFRESH_ERROR, runnerMessage } from '@/features/desk/agent.form';
@@ -40,6 +40,7 @@ import { setupQueries } from '@/features/setup/queries';
 import { resolveStep } from '@/features/setup/resume';
 import { SetupSearch, SetupStepParam, stepIndex } from '@/features/setup/steps';
 import { SKILL_TEMPLATES } from '@/features/setup/templates';
+import { agentCapabilitiesOf, agentKindViewsOf } from '@/mocks/agent';
 import { connectionCopy } from '@/mocks/connection';
 import type { AgentKindView } from '@/mocks/types';
 import { Setup1, Setup2, Setup3, Setup4, SetupReady, type Setup2Draft } from '@/screens';
@@ -171,6 +172,8 @@ function RepoStep({ org, projectId }: { org: string; projectId?: string }) {
   );
 }
 
+const NO_PLUGINS: readonly AgentPluginDto[] = [];
+
 const AGENT_POINTERS = {
   '/value': 'credential',
   '/type': 'credential',
@@ -180,33 +183,32 @@ const AGENT_POINTERS = {
   '/runnerSize/memoryMiB': 'runnerMemory',
 } as const;
 
-const AGENT_KIND_VIEWS: AgentKindView[] = AgentKind.options.map((kind) => ({
-  kind,
-  ...AGENT_KIND_CAPABILITIES[kind],
-}));
+/**
+ * The runnable kinds of the agent plugins that are on (BR-19), plus the saved agent's own kind when its plugin is off, so
+ * the picker can still show it.
+ */
+function kindViewsOf(current: string, plugins: readonly AgentPluginDto[]): AgentKindView[] {
+  return agentKindViewsOf(plugins, current);
+}
 
-/** The picker's cards: every runnable kind when the person may change agents, else only the project's own. */
-function agentProviders(current: string, anyKind: boolean): ProviderPickerOption[] {
+/** The picker's cards: the plugins that are on when the person may change agents, else only the project's own. */
+function agentProviders(current: string, anyKind: boolean, plugins: readonly AgentPluginDto[]): ProviderPickerOption[] {
+  const on = new Set(plugins.map((p) => p.id));
   return [
-    ...AGENT_KIND_VIEWS.map((k) => ({
+    ...kindViewsOf(current, plugins).map((k) => ({
       kind: k.kind,
       label: k.label,
       logo: k.logo,
-      available: anyKind || k.kind === current,
+      available: (anyKind && on.has(k.kind)) || k.kind === current,
     })),
     ...AGENT_KINDS_COMING_SOON.map((c) => ({ kind: c.id, label: c.label, logo: c.logo, available: false })),
   ];
 }
 
-/** The standard names of each kind (BR-19): a kind other than the saved agent's never shows another kind's names. */
-const BUILTIN_MODEL_LISTS: Record<AgentKind, ModelList> = {
-  claude: builtinList('claude'),
-  codex: builtinList('codex'),
-  opencode: builtinList('opencode'),
-};
-function builtinList(kind: AgentKind): ModelList {
+/** The standard names of a kind (BR-19): a kind other than the saved agent's never shows another kind's names. */
+function builtinList(kind: string, plugins: readonly AgentPluginDto[]): ModelList {
   return {
-    models: AGENT_KIND_CAPABILITIES[kind].builtinModels,
+    models: agentCapabilitiesOf(kind, plugins)?.builtinModels ?? [],
     state: { kind: 'fallback', reason: 'no_credential', host: null },
   };
 }
@@ -232,6 +234,8 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
   const { data: project } = useSuspenseQuery(projectsQueries.detail(org, projectId));
   const { data: agent } = useSuspenseQuery(setupQueries.agent(org, projectId));
   const { save, continueAnyway, pending, progress } = useSaveAgentStep(org);
+  // The agent plugins that are on for this organization (BR-19); the API stays the authority on the save.
+  const plugins = useProjectPlugins(projectId).data?.agents ?? NO_PLUGINS;
   // The web session only shows or hides; the API refuses a person who may not change agents or secrets.
   const mayUpdateAgents = useCan(org, 'agent:update', { projectId });
   const maySetSecrets = useCan(org, 'secret:update', { projectId });
@@ -250,16 +254,15 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
   const onContinue = async (d: Setup2Draft) => {
     const size = d.runnerSize ?? project.defaultRunnerSize;
     const fields: AgentStepErrors['fields'] = {};
-    const kind = AgentKind.safeParse(d.provider);
-    if (!kind.success) return;
+    const kind = d.provider;
     // On the saved agent the address changes only together with a token ('' clears it: the kind's default).
     const addressChanged = d.baseUrl !== (agent.baseUrl ?? '');
     if (
-      kind.data === agent.provider &&
+      kind === agent.provider &&
       agent.credential.set &&
       d.credential === '' &&
       addressChanged &&
-      AGENT_KIND_CAPABILITIES[kind.data].baseUrl !== null
+      (agentCapabilitiesOf(kind, plugins)?.baseUrl ?? null) !== null
     ) {
       fields.baseUrl = 'Paste the token again to change the API address.';
     }
@@ -270,7 +273,8 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
     if (Object.keys(fields).length > 0) return;
     try {
       const done = await save(project, {
-        kind: kind.data,
+        kind,
+        plugins,
         model: d.model,
         runnerSize: size,
         credentialType: d.credentialType,
@@ -303,15 +307,16 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
   // The saved agent's kind shows the provider's live list; while that list is only the standard names, and for every
   // other kind, the names come from the capability table (BR-19), never from the placeholder agent.
   const live = toModelList(models, agent.baseUrl);
+  const kinds = kindViewsOf(agent.provider, plugins);
   const own: ModelList =
-    models.data?.source === 'builtin' ? { ...live, models: BUILTIN_MODEL_LISTS[agent.provider].models } : live;
+    models.data?.source === 'builtin' ? { ...live, models: builtinList(agent.provider, plugins).models } : live;
   return (
     <Setup2
       exitHref={`/o/${encodeURIComponent(org)}/projects`}
       projectName={project.name}
       repo={project.repoPath ?? ''}
-      kinds={AGENT_KIND_VIEWS}
-      providers={agentProviders(agent.provider, mayChangeAgents)}
+      kinds={kinds}
+      providers={agentProviders(agent.provider, mayChangeAgents, plugins)}
       savedProvider={agent.credential.set || resumed ? agent.provider : undefined}
       credentialType={agent.credential.type ?? undefined}
       credentialSaved={agent.credential.set}
@@ -326,7 +331,10 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
       savedName={resumed ? agent.name : undefined}
       secretState="entering"
       modelList={live}
-      modelLists={{ ...BUILTIN_MODEL_LISTS, [agent.provider]: own }}
+      modelLists={{
+        ...Object.fromEntries(kinds.map((k) => [k.kind, builtinList(k.kind, plugins)])),
+        [agent.provider]: own,
+      }}
       baseUrl={agent.baseUrl ?? ''}
       model={agent.model}
       maxConcurrent={project.maxConcurrentRuns ?? 0}

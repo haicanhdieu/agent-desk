@@ -38,6 +38,8 @@ const TENANT_PERMISSIONS = [
   'project-audit:read',
   'resource-allocation:read',
   'resource-allocation:update',
+  'plugin-setting:read',
+  'plugin-setting:update',
   'connection-user-mapping:read',
   'connection-user-mapping:create',
   'connection-user-mapping:delete',
@@ -91,6 +93,8 @@ const ORG_LEVEL = new Set<string>([
   'audit:read',
   'resource-allocation:read',
   'resource-allocation:update',
+  'plugin-setting:read',
+  'plugin-setting:update',
 ]);
 
 function levelOf(permission: Permission): PermissionLevel {

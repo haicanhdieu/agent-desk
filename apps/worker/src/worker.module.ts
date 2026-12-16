@@ -1,6 +1,9 @@
 import { Inject, Logger, Module, type OnApplicationShutdown } from '@nestjs/common';
 import {
+  BUILTIN_AGENT_PACKAGES,
+  createAgentRegistry,
   createConfiguredProviderRegistry,
+  createPluginAvailability,
   createKubeGateway,
   createPluginHost,
   createPriceSourceRegistry,
@@ -8,7 +11,9 @@ import {
   parseConfig,
   systemClock,
   type Config,
+  type AgentRegistry,
   type KubeGateway,
+  type PluginAvailability,
   type PluginHost,
   type PriceSourceRegistry,
   type ProviderRegistry,
@@ -23,6 +28,8 @@ export const KUBE = Symbol('KUBE');
 export const PRICE_SOURCES = Symbol('PRICE_SOURCES');
 export const PROVIDER_REGISTRY = Symbol('PROVIDER_REGISTRY');
 export const PLUGIN_HOST = Symbol('PLUGIN_HOST');
+export const AGENT_REGISTRY = Symbol('AGENT_REGISTRY');
+export const PLUGIN_AVAILABILITY = Symbol('PLUGIN_AVAILABILITY');
 
 function pluginLog(): { warn(fields: object, msg: string): void } {
   const logger = new Logger('ProviderPlugins');
@@ -43,9 +50,24 @@ function pluginLog(): { warn(fields: object, msg: string): void } {
     },
     {
       provide: PLUGIN_HOST,
-      inject: [DB, SECRET_STORE, PROVIDER_REGISTRY],
-      useFactory: (db: Db, secrets: SecretStore, registry: ProviderRegistry): PluginHost =>
-        createPluginHost({ db, secrets, registry, clock: systemClock, log: pluginLog() }),
+      inject: [DB, SECRET_STORE, PROVIDER_REGISTRY, PLUGIN_AVAILABILITY],
+      useFactory: (
+        db: Db,
+        secrets: SecretStore,
+        registry: ProviderRegistry,
+        availability: PluginAvailability,
+      ): PluginHost => createPluginHost({ db, secrets, registry, clock: systemClock, log: pluginLog(), availability }),
+    },
+    {
+      provide: AGENT_REGISTRY,
+      inject: [CONFIG],
+      useFactory: (c: Config): AgentRegistry =>
+        createAgentRegistry({ enabled: c.PROVIDER_PLUGINS, packages: BUILTIN_AGENT_PACKAGES, log: pluginLog() }),
+    },
+    {
+      provide: PLUGIN_AVAILABILITY,
+      inject: [DB, CONFIG],
+      useFactory: (db: Db, c: Config): PluginAvailability => createPluginAvailability(db, c),
     },
     { provide: KUBE, inject: [CONFIG], useFactory: (c: Config): KubeGateway => createKubeGateway(c) },
     {
@@ -54,7 +76,17 @@ function pluginLog(): { warn(fields: object, msg: string): void } {
       useFactory: (c: Config): PriceSourceRegistry => createPriceSourceRegistry(c),
     },
   ],
-  exports: [CONFIG, DB, SECRET_STORE, PROVIDER_REGISTRY, PLUGIN_HOST, KUBE, PRICE_SOURCES],
+  exports: [
+    CONFIG,
+    DB,
+    SECRET_STORE,
+    PROVIDER_REGISTRY,
+    PLUGIN_HOST,
+    AGENT_REGISTRY,
+    PLUGIN_AVAILABILITY,
+    KUBE,
+    PRICE_SOURCES,
+  ],
 })
 export class WorkerModule implements OnApplicationShutdown {
   constructor(@Inject(DB) private readonly db: Db) {}

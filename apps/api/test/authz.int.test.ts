@@ -928,6 +928,13 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'platformLoginMethods.remove': platformRoute(204),
   'loginSetup.plugins': { none: 404, viewer: 404, pa: 404 },
   'loginSetup.create': { none: 404, viewer: 404, pa: 404 },
+  // plugin switches: platform admins only at the platform level (update acts on ids.pluginId, installed in the test app); org admins at the org level; the project picker needs project:read
+  'platformPlugins.list': platformRoute(200),
+  'platformPlugins.update': platformRoute(200),
+  'orgPlugins.list': tenant(403),
+  'orgPlugins.update': tenant(403),
+  'orgPlugins.available': tenant(403),
+  'projectPlugins.list': tenant(200),
   // org-level resource-allocation:read and :update are held by owner and admin only; project usage needs project:update (owner and admin)
   'resources.orgResources': tenant(403),
   'resources.orgResourceAllocationsList': tenant(403),
@@ -940,6 +947,7 @@ const isPlatformKey = (key: string): boolean =>
   key.startsWith('resources.platform') ||
   key.startsWith('platformPromptTemplates.') ||
   key.startsWith('platformLogin') ||
+  key.startsWith('platformPlugins.') ||
   key.startsWith('platformPromptPreviews.');
 // Object.keys widens the key type to string; DENIAL_TABLE is complete by type, so its keys are exactly HttpKey
 const TABLE_KEYS = Object.keys(DENIAL_TABLE) as HttpKey[];
@@ -1259,6 +1267,7 @@ describe('denial table over every route, stream and terminal', () => {
       userId: spareId,
       connectionId: connA,
       provider: 'fake',
+      pluginId: 'fake',
       mappingId: '7c1e9a40-3b2d-4f6a-8e55-1d0b4c9a2f77',
       webhookId: '3a8d51c2-6f04-4b7e-9c13-52e7d0a4b8f6',
       name: 'fix',
@@ -1327,6 +1336,8 @@ describe('denial table over every route, stream and terminal', () => {
         secrets: { clientSecret: 'denial-table-login-secret' },
       },
       'platformLoginMethods.update': { name: 'Denied login rename' },
+      'platformPlugins.update': { enabled: true },
+      'orgPlugins.update': { enabled: true },
       // the setup routes also take the x-setup-code header (extraHeaders); a method row exists, so they answer 404 first
       'loginSetup.create': {
         pluginId: 'google',

@@ -1,11 +1,6 @@
-import {
-  AGENT_KIND_CAPABILITIES,
-  type AgentConnectionDto,
-  type AgentDto,
-  type RuleDto,
-  type SkillSummaryDto,
-} from '@agentdesk/contracts';
+import type { AgentConnectionDto, AgentDto, AgentPluginDto, RuleDto, SkillSummaryDto } from '@agentdesk/contracts';
 import { ruleAgentWarning, type RuleAgentOption } from '@/components/RuleSentence';
+import { agentCapabilitiesOf } from '@/mocks/agent';
 import type { Rule, Skill } from '@/mocks/types';
 import { relativeTime } from '../relativeTime';
 
@@ -75,14 +70,15 @@ const connectionOf = (a: AgentDto): AgentConnectionDto['status'] | undefined =>
   a.credential.set ? a.lastTest?.status : 'no_credential';
 
 /** One choice of the rule form's agent select. */
-export function toRuleAgentOption(a: AgentDto): RuleAgentOption {
+export function toRuleAgentOption(a: AgentDto, plugins?: readonly AgentPluginDto[]): RuleAgentOption {
+  const cap = agentCapabilitiesOf(a.provider, plugins);
   return {
     id: a.id,
     label: a.name,
     provider: a.provider,
-    needsCredential: !AGENT_KIND_CAPABILITIES[a.provider].credentialOptional,
+    needsCredential: !(cap?.credentialOptional ?? false),
     model: a.model,
-    effortLevels: AGENT_KIND_CAPABILITIES[a.provider].effortLevels,
+    effortLevels: cap?.effortLevels ?? [],
     connection: connectionOf(a),
   };
 }

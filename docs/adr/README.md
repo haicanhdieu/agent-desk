@@ -11,7 +11,7 @@ ADRs are the long-term record of Agent Desk's architecture, one file per topic. 
 | [0102](0102-tenancy-and-data-access.md)           | Tenancy and data access                  | Orgs in the database, RLS, `withOrg`, definer functions, migrations         |
 | [0103](0103-identity-sign-in-and-orgs.md)         | Identity, sign-in and organizations      | Sign-in, sessions, org membership, invitations, platform admins, suspension |
 | [0104](0104-access-control-rbac.md)               | Access control (RBAC)                    | Permissions, roles, scopes, guard order, route access, audit                |
-| [0105](0105-provider-plugins-and-connections.md)  | Provider plugins and connections         | Plugin SDK, connections, credentials, provider users                        |
+| [0105](0105-provider-plugins-and-connections.md)  | Plugins and connections                  | Plugin SDK, naming, agent and login plugins, connections, credentials       |
 | [0106](0106-ticket-intake-and-triggers.md)        | Ticket intake and triggers               | Webhooks, polling, who may start a run, replies, PR state                   |
 | [0107](0107-run-sandbox-and-secrets.md)           | Run sandbox and secrets                  | Kubernetes Job, volumes, secrets, tokens, the runner                        |
 | [0108](0108-run-lifecycle.md)                     | Run lifecycle                            | Temporal workflows, statuses, park, resume, finish                          |
@@ -20,6 +20,7 @@ ADRs are the long-term record of Agent Desk's architecture, one file per topic. 
 | [0111](0111-agents-models-prompts-usage.md)       | Agents, models, prompts and usage        | Agent kinds and configs, rules, prompt templates, cost                      |
 | [0112](0112-skills-store-and-writes.md)           | Skills store and writes                  | Where skills live and how they are written to the repo                      |
 | [0113](0113-build-ci-and-deployment.md)           | Build, CI and deployment                 | Images, CI gates, coverage, platform settings, planned infrastructure       |
+| [0114](0114-plugin-availability.md)               | Plugin availability                      | Platform and org switches, effective plugins, hard disable                  |
 
 ## When to write or change an ADR
 

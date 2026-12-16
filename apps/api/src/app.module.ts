@@ -25,6 +25,7 @@ import { PromptTemplatesModule } from './prompt-templates/prompt-templates.modul
 import { ResourcesModule } from './resources/resources.module';
 import { TerminalModule } from './terminal/terminal.module';
 import { HealthController } from './health/health.controller';
+import { PluginsModule } from './plugins/plugins.module';
 import { PluginHostModule } from './providers/plugin-host.module';
 import { ProjectSchedules } from './projects/project-schedules';
 import { ProjectsController } from './projects/projects.controller';
@@ -52,6 +53,7 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
     TemporalClientModule,
     SecretStoreModule,
     PluginHostModule,
+    PluginsModule,
     AuthModule,
     IntakeModule,
     KubeGatewayModule,

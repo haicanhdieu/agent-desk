@@ -1,8 +1,9 @@
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { createSecretStore, type SecretStore } from '@agentdesk/core';
+import { DEV_ISSUER_LOGIN_PLUGIN_ID, createSecretStore, type SecretStore } from '@agentdesk/core';
 import { createDb, platformLoginMethods, seedPlatformAdmin, type Db } from '@agentdesk/db';
 import { loginMethodSecretName } from './auth/auth-facade';
+import { DEV_ISSUER_PATH } from './dev/fake-oidc.controller';
 import { parseConfig, type Config } from './config/config.schema';
 
 export const DEV_ADMIN_EMAIL = 'admin@dev.local';
@@ -49,11 +50,17 @@ const DEV_LOGIN_METHODS = [
  * Called only where dev login is on and the database is local, so the secret value is a throwaway.
  */
 export async function seedDevLoginMethods(db: Db, secrets: SecretStore, publicOrigin: string): Promise<void> {
-  const issuer = `${publicOrigin.replace(/\/+$/, '')}/dev/oidc`;
+  const issuer = `${publicOrigin.replace(/\/+$/, '')}${DEV_ISSUER_PATH}`;
   for (const m of DEV_LOGIN_METHODS) {
     const [row] = await db.orm
       .insert(platformLoginMethods)
-      .values({ pluginId: 'oidc', slug: m.slug, name: m.name, config: { issuer, clientId: m.clientId }, enabled: true })
+      .values({
+        pluginId: DEV_ISSUER_LOGIN_PLUGIN_ID,
+        slug: m.slug,
+        name: m.name,
+        config: { issuer, clientId: m.clientId },
+        enabled: true,
+      })
       .onConflictDoNothing()
       .returning({ id: platformLoginMethods.id });
     if (row !== undefined) await secrets.put(loginMethodSecretName(row.id), { clientSecret: 'dev' });

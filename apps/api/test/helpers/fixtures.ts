@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { CreateProjectRequest } from '@agentdesk/contracts';
 import type { BoundConnection, PluginHost } from '@agentdesk/core';
 import { connections, projects, withOrg, type Db } from '@agentdesk/db';
-import { FakeStore, fakeDevControls } from '@agentdesk/plugin-fake/dev';
+import { FakeStore, fakeDevControls } from '@agentdesk/plugin-fake-scm/dev';
 import { eq } from 'drizzle-orm';
 import pg from 'pg';
 import { PLUGIN_HOST } from '../../src/providers/plugin-host.module';

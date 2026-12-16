@@ -109,7 +109,18 @@ No run starts until capacity is set ([ADR-0109](../adr/0109-capacity-and-admissi
 
 Runs that started before the deploy keep the old per-project gate and may overshoot briefly.
 
-## 11. Troubleshooting
+## 11. Plugins
+
+Agents (Claude Code, Codex, OpenCode) and connectors (GitHub, GitLab, Jira, Trello, the fake) are plugins. The stack uses these `.env` keys ([ADR-0105](../adr/0105-provider-plugins-and-connections.md), [ADR-0114](../adr/0114-plugin-availability.md)):
+
+| Key                       | Meaning                                                                                                                                                                                   |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PROVIDER_PLUGINS`        | Installed plugin ids, comma separated: connectors as `<provider>-code` and `<provider>-board`, agents as `claude-agent`, `codex-agent` and `opencode-agent`. An unknown id stops the api. |
+| `PLUGINS_DEFAULT_ENABLED` | Whether an installed plugin with no platform setting is enabled. Unset or blank is `true`; `false` makes every plugin opt-in at the platform level. It never applies to an org.           |
+
+`.env.example` lists the three agent ids; a stack whose list lacks them has no agents. To switch a plugin off without removing it, a platform admin uses the **Plugins** page (`/platform/plugins`) and an org owner or admin uses **Settings, Plugins** of the org. A disabled plugin keeps its saved agents and connections but refuses new connects, agent writes and new runs. Restart the api and worker after you change `.env`.
+
+## 12. Troubleshooting
 
 | Symptom                                                     | Fix                                                                                                                                                                                                                    |
 | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

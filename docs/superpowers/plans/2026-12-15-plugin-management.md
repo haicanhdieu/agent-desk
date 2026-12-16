@@ -200,10 +200,10 @@ graph LR
 
 - Produces: story-level components `PluginRow`, `PluginManagement` (scope prop `platform | org`), screens `PlatformPlugins`, `OrgPlugins`, and the Unavailable and NoneEnabled states of `AgentRow`, `ConnectionRow`, `ProviderPicker`; fixtures in `mocks/pluginFixtures.ts`. This is a blocker from the spec, not an ordering preference: no task implementing or wiring this UI starts before it.
 
-- [ ] **Step 1:** In the worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote plugin-management`.
-- [ ] **Step 2:** On `CONFLICT=` lines resolve the markers in those files only, then run `next-stories.mjs promote plugin-management --finish`. Never copy or retype a next file.
-- [ ] **Step 3:** Run the stories and tests of the touched files by name (`pnpm --filter @agentdesk/web exec vitest run <file> -t "<case>"`) and `pnpm --filter @agentdesk/web typecheck`.
-- [ ] **Step 4:** Commit `feat(web): promote plugin management stories`.
+- [x] **Step 1:** In the worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote plugin-management`.
+- [x] **Step 2:** On `CONFLICT=` lines resolve the markers in those files only, then run `next-stories.mjs promote plugin-management --finish`. Never copy or retype a next file.
+- [x] **Step 3:** Run the stories and tests of the touched files by name (`pnpm --filter @agentdesk/web exec vitest run <file> -t "<case>"`) and `pnpm --filter @agentdesk/web typecheck`.
+- [x] **Step 4:** Commit `feat(web): promote plugin management stories`.
 
 ### Task 2: Rename plugin folders and packages
 
@@ -260,12 +260,12 @@ graph LR
 
 - Produces: folders and package names of the rename table (exported symbols, plugin ids and `PROVIDER_PLUGINS` ids unchanged); `check-plugin-boundaries.ts` rejects a folder not matching `^[a-z0-9]+(-[a-z0-9]+)*-(agent|scm|tracker|login)$` or a package not `@agentdesk/plugin-<folder>`.
 
-- [ ] **Step 1:** Write failing boundary cases in `scripts/check-plugin-boundaries.test.ts`: `plugins/foo` fails, `plugins/foo-bar` fails, `plugins/foo-connector` fails, a package name not matching its folder fails, `plugins/foo-agent` with `@agentdesk/plugin-foo-agent` passes, one passing case each for `-scm`, `-tracker`, `-login`. Run them and expect FAIL.
-- [ ] **Step 2:** `git mv` each folder of the list, update each `package.json` name and every import and `workspace:*` dependency name; update Dockerfile COPY lines, `eslint.config.mjs`, `ci.yml` matrix names, coverage script paths, then regenerate `pnpm-lock.yaml` (offline, only workspace names change). Rename `coverage-baseline.json` keys and `coverage-thresholds.json` paths with values unchanged.
-- [ ] **Step 3:** Implement the folder-name and package-name check in `scripts/check-plugin-boundaries.ts`; run the boundary cases and expect PASS.
-- [ ] **Step 4:** Update plugin paths in the listed ADRs (0100, 0106, 0107, 0112, with `Last verified`), `architecture.md` and the two runbooks. Do not edit `docs/superpowers/`.
-- [ ] **Step 5:** Run `pnpm typecheck`, each renamed plugin's `test/contract.test.ts` by name (for example `pnpm --filter @agentdesk/plugin-github-scm exec vitest run test/contract.test.ts -t "contract"`) and the api cases `dev-fake`, `webhooks`, `tickets` and `packages/core/test/providers/registry.test.ts` by name; review the lockfile diff shows only name changes.
-- [ ] **Step 6:** Commit alone as `refactor(plugins): rename plugins to <name>-<kind>` (moves and import edits only). State the baseline and threshold renames under `## Coverage exceptions` in the PR as a rename only.
+- [x] **Step 1:** Write failing boundary cases in `scripts/check-plugin-boundaries.test.ts`: `plugins/foo` fails, `plugins/foo-bar` fails, `plugins/foo-connector` fails, a package name not matching its folder fails, `plugins/foo-agent` with `@agentdesk/plugin-foo-agent` passes, one passing case each for `-scm`, `-tracker`, `-login`. Run them and expect FAIL.
+- [x] **Step 2:** `git mv` each folder of the list, update each `package.json` name and every import and `workspace:*` dependency name; update Dockerfile COPY lines, `eslint.config.mjs`, `ci.yml` matrix names, coverage script paths, then regenerate `pnpm-lock.yaml` (offline, only workspace names change). Rename `coverage-baseline.json` keys and `coverage-thresholds.json` paths with values unchanged.
+- [x] **Step 3:** Implement the folder-name and package-name check in `scripts/check-plugin-boundaries.ts`; run the boundary cases and expect PASS.
+- [x] **Step 4:** Update plugin paths in the listed ADRs (0100, 0106, 0107, 0112, with `Last verified`), `architecture.md` and the two runbooks. Do not edit `docs/superpowers/`.
+- [x] **Step 5:** Run `pnpm typecheck`, each renamed plugin's `test/contract.test.ts` by name (for example `pnpm --filter @agentdesk/plugin-github-scm exec vitest run test/contract.test.ts -t "contract"`) and the api cases `dev-fake`, `webhooks`, `tickets` and `packages/core/test/providers/registry.test.ts` by name; review the lockfile diff shows only name changes.
+- [x] **Step 6:** Commit alone as `refactor(plugins): rename plugins to <name>-<kind>` (moves and import edits only). State the baseline and threshold renames under `## Coverage exceptions` in the PR as a rename only.
 
 ### Task 3: Contracts foundation for plugin management
 
@@ -294,10 +294,10 @@ graph LR
   - `routes.platformPlugins` (`/api/platform/plugins`, `/:pluginId`), `routes.orgPlugins` (`/api/orgs/:orgId/plugins`, `/:pluginId`, `/api/orgs/:orgId/available-plugins`), `routes.projectPlugins` (`/api/projects/:projectId/plugins`), each with a `routeAccess` entry per the spec's "### API".
   - Permissions `plugin-setting:read` and `plugin-setting:update` in `ORG_LEVEL` and the owner and admin default roles; run failure code `plugin_disabled` in `enums.ts`; problem code `plugin_unavailable` (409).
 
-- [ ] **Step 1:** Write failing tests: `plugins.test.ts` (`UpdatePluginSettingRequest` rejects non-boolean and extra keys; DTO shapes; unknown kind rejected), `routes.test.ts`/`route-access.test.ts` (every new route has an entry, kinds and permissions as in the API table), `role-matrix.test.ts` (owner and admin hold `plugin-setting:*`, member and viewer do not; permissions are org-level only), `enums`/`problem` cases for `plugin_disabled` and `plugin_unavailable`. Run by name; expect FAIL.
-- [ ] **Step 2:** Implement the schemas, routes, route-access entries, permissions and codes; export from `index.ts`.
-- [ ] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/contracts typecheck`; expect PASS.
-- [ ] **Step 4:** Commit `feat(contracts): plugin management schemas, routes and permissions`.
+- [x] **Step 1:** Write failing tests: `plugins.test.ts` (`UpdatePluginSettingRequest` rejects non-boolean and extra keys; DTO shapes; unknown kind rejected), `routes.test.ts`/`route-access.test.ts` (every new route has an entry, kinds and permissions as in the API table), `role-matrix.test.ts` (owner and admin hold `plugin-setting:*`, member and viewer do not; permissions are org-level only), `enums`/`problem` cases for `plugin_disabled` and `plugin_unavailable`. Run by name; expect FAIL.
+- [x] **Step 2:** Implement the schemas, routes, route-access entries, permissions and codes; export from `index.ts`.
+- [x] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/contracts typecheck`; expect PASS.
+- [x] **Step 4:** Commit `feat(contracts): plugin management schemas, routes and permissions`.
 
 ### Task 4: Settings tables and migrations
 
@@ -318,10 +318,10 @@ graph LR
 
 - Produces: Drizzle tables `platformPluginSettings` (`plugin_id` pk, `enabled`, `updated_at`, `updated_by`; no RLS; DML grant to `agentdesk_app`) and `orgPluginSettings` (pk `(org_id, plugin_id)`, `enabled`, `updated_at`, `updated_by`; forced RLS via `orgPolicy()`); 0075 seeds `plugin-setting:read|update` (`any`) for `owner` and `admin` templates and every existing org's built-in roles (shape of 0053, run as `agentdesk_owner`, idempotent, `on conflict do nothing`); 0076 re-adds `runs_failure_code_check` with `plugin_disabled` (`NOT VALID` then `VALIDATE`, shape of 0054). Both tables check `plugin_id` against the ProviderId pattern.
 
-- [ ] **Step 1:** Write failing `plugin-settings.int.test.ts` as `agentdesk_app`: org A cannot read or write org B rows (RLS), platform table readable through the platform path, 0074 applies on a populated database, 0075 rerun is a no-op and grants owner and admin roles, a run with failure code `plugin_disabled` inserts. Extend the isolation catalog test with the new org table. Run by name; expect FAIL.
-- [ ] **Step 2:** Add schema, generate the three migrations and journal entries (hand-write 0075), never editing applied ones.
-- [ ] **Step 3:** Run the named cases; expect PASS.
-- [ ] **Step 4:** Commit `feat(db): plugin settings tables and migrations`.
+- [x] **Step 1:** Write failing `plugin-settings.int.test.ts` as `agentdesk_app`: org A cannot read or write org B rows (RLS), platform table readable through the platform path, 0074 applies on a populated database, 0075 rerun is a no-op and grants owner and admin roles, a run with failure code `plugin_disabled` inserts. Extend the isolation catalog test with the new org table. Run by name; expect FAIL.
+- [x] **Step 2:** Add schema, generate the three migrations and journal entries (hand-write 0075), never editing applied ones.
+- [x] **Step 3:** Run the named cases; expect PASS.
+- [x] **Step 4:** Commit `feat(db): plugin settings tables and migrations`.
 
 ### Task 5: Agent contract in plugin-sdk
 
@@ -342,10 +342,10 @@ graph LR
 
 - Produces: `AgentManifest` (id `ProviderId`, contractVersion, displayName, logo, capabilities {label, credentialTypes, baseUrl rule, modelHelp, supportsMaxTurns, credentialOptional, modelOptional, builtinModels, effortLevels}, optional pricing provider, secretShapes), `AgentRuntime` (`credentialEnv`, `launchEnv`, `listModels`, `checkConnection`; the current `AgentAdapter` as plain data with an SDK-owned credential-type enum), `AgentPackage = { manifest, create(deps: PluginDeps): AgentRuntime }`, `defineAgentPackage(pkg): AgentPackage`, `agentPluginId(manifest): string` (`<id>-agent`), `runAgentContractSuite(pkg, fakes)` in `testkit/agent.ts`; `CONTRACT_VERSION = '2.6.0'`; optional `allowInsecureHttp?: boolean` in the login `create` deps.
 
-- [ ] **Step 1:** Write failing `agent.test.ts` (`defineAgentPackage` rejects a bad id and a major mismatch; `agentPluginId` returns `claude-agent` for id `claude`) and run it by name; expect FAIL.
-- [ ] **Step 2:** Implement `agent.ts`, the testkit suite (manifest, credential env, launch env, model list through injected `deps.fetch`, connection check), export from `index.ts`/`plugins.ts`, bump the version, add `allowInsecureHttp` to login deps.
-- [ ] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/plugin-sdk typecheck`; expect PASS.
-- [ ] **Step 4:** Commit `feat(plugin-sdk): agent plugin contract 2.6.0`.
+- [x] **Step 1:** Write failing `agent.test.ts` (`defineAgentPackage` rejects a bad id and a major mismatch; `agentPluginId` returns `claude-agent` for id `claude`) and run it by name; expect FAIL.
+- [x] **Step 2:** Implement `agent.ts`, the testkit suite (manifest, credential env, launch env, model list through injected `deps.fetch`, connection check), export from `index.ts`/`plugins.ts`, bump the version, add `allowInsecureHttp` to login deps.
+- [x] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/plugin-sdk typecheck`; expect PASS.
+- [x] **Step 4:** Commit `feat(plugin-sdk): agent plugin contract 2.6.0`.
 
 ### Task 6: Scaffold the five new workspace packages
 
@@ -388,9 +388,9 @@ graph LR
 
 - Produces: five packages `@agentdesk/plugin-{claude,codex,opencode}-agent` and `@agentdesk/plugin-{github,gitlab}-login`, shaped like `plugins/oidc-login` (workspace dependency on `@agentdesk/plugin-sdk`, zod; `test`, `typecheck`, `lint`, `test:unit`, `test:coverage` scripts), registered in lockfile, Dockerfile COPY lines, CI matrix and coverage files (new entries copy the floors of the closest existing plugin; never lowered). Each `src/index.ts` is a placeholder that exports the package symbol and throws `not implemented`: replaced by Task 7 (claude), Task 8 (codex), Task 9 (opencode), Task 10 (github login), Task 11 (gitlab login). This is the only task touching the shared lockfile, Dockerfiles, CI and coverage files for the new packages.
 
-- [ ] **Step 1:** Create the five package skeletons; add `@agentdesk/plugin-*` dependencies to `packages/core/package.json`; update Dockerfile, CI matrix, coverage script and JSON files; regenerate the lockfile.
-- [ ] **Step 2:** Run `pnpm install --frozen-lockfile`, `pnpm typecheck` and `scripts/ci-matrix.test.ts` and `scripts/coverage-check.test.ts` by name; expect PASS.
-- [ ] **Step 3:** Commit `chore(plugins): scaffold agent and login plugin packages`.
+- [x] **Step 1:** Create the five package skeletons; add `@agentdesk/plugin-*` dependencies to `packages/core/package.json`; update Dockerfile, CI matrix, coverage script and JSON files; regenerate the lockfile.
+- [x] **Step 2:** Run `pnpm install --frozen-lockfile`, `pnpm typecheck` and `scripts/ci-matrix.test.ts` and `scripts/coverage-check.test.ts` by name; expect PASS.
+- [x] **Step 3:** Commit `chore(plugins): scaffold agent and login plugin packages`.
 
 ### Task 7: claude-agent plugin
 
@@ -410,10 +410,10 @@ graph LR
 - Consumes: `defineAgentPackage`, `AgentManifest`, `AgentRuntime`, `runAgentContractSuite` (Task 5).
 - Produces: `claudeAgent: AgentPackage` (id `claude`, capability id `claude-agent`) with the behaviour of `packages/core/src/adapters/agents/claude.ts`, outbound calls only through `deps.fetch`. The helper from `models-http.ts` it needs is copied into `models.ts` (plugins cannot import each other).
 
-- [ ] **Step 1:** Port the Claude cases of `packages/core/test/adapters/agents.test.ts` into `adapter.test.ts` (fake `deps.fetch`) and add `contract.test.ts` running `runAgentContractSuite(claudeAgent, ...)`. Run by name; expect FAIL on the placeholder.
-- [ ] **Step 2:** Move the logic of `core/src/adapters/agents/claude.ts` into `adapter.ts`, `models.ts`, `manifest.ts` (pricing provider and builtin models as today) and replace the placeholder export.
-- [ ] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/plugin-claude-agent typecheck`; expect PASS.
-- [ ] **Step 4:** Commit `feat(plugins): claude agent plugin`.
+- [x] **Step 1:** Port the Claude cases of `packages/core/test/adapters/agents.test.ts` into `adapter.test.ts` (fake `deps.fetch`) and add `contract.test.ts` running `runAgentContractSuite(claudeAgent, ...)`. Run by name; expect FAIL on the placeholder.
+- [x] **Step 2:** Move the logic of `core/src/adapters/agents/claude.ts` into `adapter.ts`, `models.ts`, `manifest.ts` (pricing provider and builtin models as today) and replace the placeholder export.
+- [x] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/plugin-claude-agent typecheck`; expect PASS.
+- [x] **Step 4:** Commit `feat(plugins): claude agent plugin`.
 
 ### Task 8: codex-agent plugin
 
@@ -432,10 +432,10 @@ graph LR
 
 - Consumes: Task 5 contract. Produces: `codexAgent: AgentPackage` (id `codex`, capability id `codex-agent`) with the behaviour of `core/src/adapters/agents/codex.ts`.
 
-- [ ] **Step 1:** Port `packages/core/test/adapters/codex.test.ts` into `adapter.test.ts` (fake `deps.fetch`), add the contract test; run by name; expect FAIL.
-- [ ] **Step 2:** Move the logic into `adapter.ts`, `models.ts`, `manifest.ts`; replace the placeholder.
-- [ ] **Step 3:** Run the named cases and the package typecheck; expect PASS.
-- [ ] **Step 4:** Commit `feat(plugins): codex agent plugin`.
+- [x] **Step 1:** Port `packages/core/test/adapters/codex.test.ts` into `adapter.test.ts` (fake `deps.fetch`), add the contract test; run by name; expect FAIL.
+- [x] **Step 2:** Move the logic into `adapter.ts`, `models.ts`, `manifest.ts`; replace the placeholder.
+- [x] **Step 3:** Run the named cases and the package typecheck; expect PASS.
+- [x] **Step 4:** Commit `feat(plugins): codex agent plugin`.
 
 ### Task 9: opencode-agent plugin
 
@@ -455,10 +455,10 @@ graph LR
 
 - Consumes: Task 5 contract. Produces: `opencodeAgent: AgentPackage` (id `opencode`, capability id `opencode-agent`) with the behaviour of `core/src/adapters/agents/opencode.ts`.
 
-- [ ] **Step 1:** Port `packages/core/test/adapters/opencode.test.ts` and `opencode.address.test.ts` (fake `deps.fetch`), add the contract test; run by name; expect FAIL.
-- [ ] **Step 2:** Move the logic into `adapter.ts`, `models.ts`, `manifest.ts`; replace the placeholder.
-- [ ] **Step 3:** Run the named cases and the package typecheck; expect PASS.
-- [ ] **Step 4:** Commit `feat(plugins): opencode agent plugin`.
+- [x] **Step 1:** Port `packages/core/test/adapters/opencode.test.ts` and `opencode.address.test.ts` (fake `deps.fetch`), add the contract test; run by name; expect FAIL.
+- [x] **Step 2:** Move the logic into `adapter.ts`, `models.ts`, `manifest.ts`; replace the placeholder.
+- [x] **Step 3:** Run the named cases and the package typecheck; expect PASS.
+- [x] **Step 4:** Commit `feat(plugins): opencode agent plugin`.
 
 ### Task 10: github-login plugin
 
@@ -478,10 +478,10 @@ graph LR
 
 - Produces: `githubLogin: LoginPackage` (id `github`, unchanged behaviour and exported symbol); `plugins/github-scm` no longer exports a login.
 
-- [ ] **Step 1:** Move `login.test.ts` into the new package and add a testkit login-suite `contract.test.ts`; run by name; expect FAIL.
-- [ ] **Step 2:** Move `login.ts`; remove the login export from `github-scm/src/index.ts`.
-- [ ] **Step 3:** Run the new package cases and the `github-scm` `contract.test.ts` by name; expect PASS.
-- [ ] **Step 4:** Commit `refactor(plugins): split github login into its own package`.
+- [x] **Step 1:** Move `login.test.ts` into the new package and add a testkit login-suite `contract.test.ts`; run by name; expect FAIL.
+- [x] **Step 2:** Move `login.ts`; remove the login export from `github-scm/src/index.ts`.
+- [x] **Step 3:** Run the new package cases and the `github-scm` `contract.test.ts` by name; expect PASS.
+- [x] **Step 4:** Commit `refactor(plugins): split github login into its own package`.
 
 ### Task 11: gitlab-login plugin
 
@@ -501,10 +501,10 @@ graph LR
 
 - Produces: `gitlabLogin: LoginPackage` (id `gitlab`, unchanged); `plugins/gitlab-scm` exports no login.
 
-- [ ] **Step 1:** Move the tests, add the testkit contract test; run by name; expect FAIL.
-- [ ] **Step 2:** Move `login.ts`; remove the login export from `gitlab-scm/src/index.ts`.
-- [ ] **Step 3:** Run the new package cases and the `gitlab-scm` `contract.test.ts` by name; expect PASS.
-- [ ] **Step 4:** Commit `refactor(plugins): split gitlab login into its own package`.
+- [x] **Step 1:** Move the tests, add the testkit contract test; run by name; expect FAIL.
+- [x] **Step 2:** Move `login.ts`; remove the login export from `gitlab-scm/src/index.ts`.
+- [x] **Step 3:** Run the new package cases and the `gitlab-scm` `contract.test.ts` by name; expect PASS.
+- [x] **Step 4:** Commit `refactor(plugins): split gitlab login into its own package`.
 
 ### Task 12: Core availability, plugin ids and AgentRegistry
 
@@ -530,10 +530,10 @@ graph LR
   - `interface PluginAvailability { isEnabled(orgId: string, pluginId: string): Promise<boolean>; platformList(): Promise<PlatformSetting[]>; orgList(orgId: string): Promise<OrgSetting[]>; setPlatform(pluginId: string, enabled: boolean, by: string): Promise<void>; setOrg(orgId: string, pluginId: string, enabled: boolean, by: string): Promise<void> }` and `createPluginAvailability(db, config): PluginAvailability` (no cache; org row under `withOrg`); `FakePluginAvailability` for tests of other packages.
   - `AgentRegistry` with `get(id: string): AgentPackage | undefined`, `list(): AgentPackage[]` (same major check and warn-and-skip as the provider registry); `assertKnownPluginIds(list: string[], providerIds: string[], agentIds: string[]): void` (unknown id stops boot; ids unique across both); config `pluginsDefaultEnabled` from `PLUGINS_DEFAULT_ENABLED` (unset or blank true).
 
-- [ ] **Step 1:** Write failing tests: `availability.test.ts` `it.each` table over platform, org and env default (BR-5, BR-6, BR-7, BR-8, BR-11, org row kept while platform disables), `ids.test.ts` (unknown id, duplicate across namespaces), `registry.test.ts` (major mismatch skipped, disabled left out), `config.test.ts` cases. Run by name; expect FAIL.
-- [ ] **Step 2:** Implement the files and export them from `index.ts`.
-- [ ] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/core typecheck`; expect PASS.
-- [ ] **Step 4:** Commit `feat(core): plugin availability and agent registry`.
+- [x] **Step 1:** Write failing tests: `availability.test.ts` `it.each` table over platform, org and env default (BR-5, BR-6, BR-7, BR-8, BR-11, org row kept while platform disables), `ids.test.ts` (unknown id, duplicate across namespaces), `registry.test.ts` (major mismatch skipped, disabled left out), `config.test.ts` cases. Run by name; expect FAIL.
+- [x] **Step 2:** Implement the files and export them from `index.ts`.
+- [x] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/core typecheck`; expect PASS.
+- [x] **Step 4:** Commit `feat(core): plugin availability and agent registry`.
 
 ### Task 13: Core wiring, builtin packages and operator config
 
@@ -573,10 +573,10 @@ graph LR
 - Consumes: Tasks 7 to 12.
 - Produces: `BUILTIN_AGENT_PACKAGES: AgentPackage[]`; login packages from the `*-login` plugins; `DEV_ISSUER_LOGIN_PLUGIN_ID` exported from `builtin.ts` (derived from the oidc package's manifest id); `oidcLoginAllowingHttp` and the `builtinLoginPackages()` identity swap deleted, the login registry passes `allowInsecureHttp` (set only by dev login) and `oidc-login` reads it; the provider host `bind` answers "unavailable" for a platform- or org-disabled plugin like a removed plugin; `pricingProviders()` reads agent manifests; shared id namespace via `assertKnownPluginIds`; `PROVIDER_PLUGINS` defaults to `github-code,github-board,claude-agent,codex-agent,opencode-agent` in every checked-in env, compose, runner-stack and playwright config, plus `PLUGINS_DEFAULT_ENABLED` documented in `.env.example`. `AgentKind` stays in contracts until Task 26.
 
-- [ ] **Step 1:** Write failing cases: registry (agent and provider id clash stops boot; disabled plugin hidden from the host view), login registry (http issuer accepted only with `allowInsecureHttp` on and not production), oidc-login (http refused without the flag). Run by name; expect FAIL.
-- [ ] **Step 2:** Implement the wiring, delete `adapters/agents` and its moved tests, update env, compose, runner stack and playwright config.
-- [ ] **Step 3:** Run the named cases, the moved plugin tests of Tasks 7 to 9, and `pnpm --filter @agentdesk/core typecheck`; expect PASS.
-- [ ] **Step 4:** Commit `refactor(core): agents and login from plugin packages`.
+- [x] **Step 1:** Write failing cases: registry (agent and provider id clash stops boot; disabled plugin hidden from the host view), login registry (http issuer accepted only with `allowInsecureHttp` on and not production), oidc-login (http refused without the flag). Run by name; expect FAIL.
+- [x] **Step 2:** Implement the wiring, delete `adapters/agents` and its moved tests, update env, compose, runner stack and playwright config.
+- [x] **Step 3:** Run the named cases, the moved plugin tests of Tasks 7 to 9, and `pnpm --filter @agentdesk/core typecheck`; expect PASS.
+- [x] **Step 4:** Commit `refactor(core): agents and login from plugin packages`.
 
 ### Task 14: API plugins module and audit
 
@@ -599,10 +599,10 @@ graph LR
 - Consumes: Task 3 routes, DTOs and permissions; `PluginAvailability`, registries (Tasks 12, 13).
 - Produces: the six routes of the spec's "### API" with the exact guard order of ADR-0104; `PluginsService.effectiveFor(orgId): AvailablePluginsDto` used by Tasks 15 and 16 only through core `PluginAvailability`; the platform list shows installed agent and connector plugins only (no login ids); org list shows only platform-enabled; org PATCH of a platform-disabled or unknown id answers 404; toggles are idempotent; audit entries written by the existing `AuditInterceptor` (platform and org audit, no secrets). Agent call: the new integration file is `plugin-management.int.test.ts` because `apps/api/test/plugins.int.test.ts` already exists (it tests the core registry) and Task 2 edits it.
 
-- [ ] **Step 1:** Write failing `plugin-management.int.test.ts` through the real guard and `withOrg`: BR-2, BR-3 (no login id), BR-4, BR-5, BR-6, BR-7, BR-8, BR-9, BR-10, BR-11, BR-12, BR-13, BR-14 (404, nothing changes), BR-22 (audit entry, no secret), BR-26 (org A on org B: 404), member and viewer 403, project admin on P1 gets nothing for P2, env default off. Run by name; expect FAIL.
-- [ ] **Step 2:** Implement module, controllers (thin) and service; register in `app.module.ts`.
-- [ ] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/api typecheck`; expect PASS.
-- [ ] **Step 4:** Commit `feat(api): plugin management routes`.
+- [x] **Step 1:** Write failing `plugin-management.int.test.ts` through the real guard and `withOrg`: BR-2, BR-3 (no login id), BR-4, BR-5, BR-6, BR-7, BR-8, BR-9, BR-10, BR-11, BR-12, BR-13, BR-14 (404, nothing changes), BR-22 (audit entry, no secret), BR-26 (org A on org B: 404), member and viewer 403, project admin on P1 gets nothing for P2, env default off. Run by name; expect FAIL.
+- [x] **Step 2:** Implement module, controllers (thin) and service; register in `app.module.ts`.
+- [x] **Step 3:** Run the named cases and `pnpm --filter @agentdesk/api typecheck`; expect PASS.
+- [x] **Step 4:** Commit `feat(api): plugin management routes`.
 
 ### Task 15: API agent enforcement and registry lookups
 
@@ -624,10 +624,10 @@ graph LR
 - Consumes: `AgentRegistry`, `PluginAvailability` (Tasks 12, 13).
 - Produces: agent create, update, test and models answer 409 `plugin_unavailable` for a plugin disabled at platform or org (nothing saved); reads, resume and reopen are never gated; no use of `agentAdapterFor` or `AgentKind` in these files; unavailable agents keep readable and their DTO flags unavailability for web (existing `AgentDto` plus the effective list of Task 14).
 
-- [ ] **Step 1:** Write failing int cases: BR-18 (200 on read of an unavailable agent), BR-20 (409 on create and on update with a changed name, name unchanged), BR-21 (disable, re-enable, same row works, credential still present), project admin on P1 versus P2, resume allowed after disable (BR-17). Run by name; expect FAIL.
-- [ ] **Step 2:** Replace adapter lookups with the registry and add the availability check in the agents service and provider pipe.
-- [ ] **Step 3:** Run the named cases and the api typecheck; expect PASS.
-- [ ] **Step 4:** Commit `feat(api): refuse disabled agent plugins`.
+- [x] **Step 1:** Write failing int cases: BR-18 (200 on read of an unavailable agent), BR-20 (409 on create and on update with a changed name, name unchanged), BR-21 (disable, re-enable, same row works, credential still present), project admin on P1 versus P2, resume allowed after disable (BR-17). Run by name; expect FAIL.
+- [x] **Step 2:** Replace adapter lookups with the registry and add the availability check in the agents service and provider pipe.
+- [x] **Step 3:** Run the named cases and the api typecheck; expect PASS.
+- [x] **Step 4:** Commit `feat(api): refuse disabled agent plugins`.
 
 ### Task 16: API connector enforcement and intake
 
@@ -649,10 +649,10 @@ graph LR
 - Consumes: `PluginAvailability`, provider host "unavailable" (Tasks 12, 13).
 - Produces: connect, reconnect and edit on a disabled connector refuse 409 `plugin_unavailable`; a platform-disabled connector's webhook is 404 "Unknown provider" at the first step; an org-disabled one answers the same 404 once the connection's org resolves, before any side effect (no inbound-event row, no run); polling and comment intake for a disabled connector skip before `processTicketEvent` with no trace; signature check stays constant-time before any side effect; existing connections stay readable.
 
-- [ ] **Step 1:** Write failing int cases: X5, BR-15 webhook (response identical to an unknown provider, zero runs, zero stored events; enabled connector unchanged), BR-20 reconnect and edit 409 nothing saved, BR-21 re-enable works with saved settings, other org unchanged. Run by name; expect FAIL.
-- [ ] **Step 2:** Implement the checks.
-- [ ] **Step 3:** Run the named cases and the api typecheck; expect PASS.
-- [ ] **Step 4:** Commit `feat(api): refuse disabled connector plugins`.
+- [x] **Step 1:** Write failing int cases: X5, BR-15 webhook (response identical to an unknown provider, zero runs, zero stored events; enabled connector unchanged), BR-20 reconnect and edit 409 nothing saved, BR-21 re-enable works with saved settings, other org unchanged. Run by name; expect FAIL.
+- [x] **Step 2:** Implement the checks.
+- [x] **Step 3:** Run the named cases and the api typecheck; expect PASS.
+- [x] **Step 4:** Commit `feat(api): refuse disabled connector plugins`.
 
 ### Task 17: API login renames
 
@@ -677,10 +677,10 @@ graph LR
 - Consumes: `DEV_ISSUER_LOGIN_PLUGIN_ID`, `allowInsecureHttp` (Task 13).
 - Produces: `mapOidcProfile` renamed `mapLoginProfile`; error codes `OIDC_EMAIL_NOT_VERIFIED` and `OIDC_EMAIL_MISSING` renamed `LOGIN_EMAIL_NOT_VERIFIED` and `LOGIN_EMAIL_MISSING` in api, the web sign-in code matching (the source file that `grep -rn "OIDC_EMAIL" apps/web/src` finds, if any, joins this task) and tests together; the `/dev/oidc` path stays; the dev issuer prefix is one constant exported by `fake-oidc.controller.ts` read by `session.guard.ts`; no `oidc` literal gate remains in core or api.
 
-- [ ] **Step 1:** Write failing cases: renamed codes map to the same sign-in messages (BR-23, TC-23.3 wording unchanged), http issuer accepted only with dev login on and not production, a stored method with plugin id `github` or `gitlab` still resolves (BR-24), a lint-style test that no `oidc` literal gate remains in core and api. Run by name; expect FAIL.
-- [ ] **Step 2:** Apply the renames and constants.
-- [ ] **Step 3:** Run the named cases, the existing `auth`, `login-methods`, `login-setup` cases and the typecheck of api and web; expect PASS.
-- [ ] **Step 4:** Commit `refactor(api): remove oidc special cases from login`.
+- [x] **Step 1:** Write failing cases: renamed codes map to the same sign-in messages (BR-23, TC-23.3 wording unchanged), http issuer accepted only with dev login on and not production, a stored method with plugin id `github` or `gitlab` still resolves (BR-24), a lint-style test that no `oidc` literal gate remains in core and api. Run by name; expect FAIL.
+- [x] **Step 2:** Apply the renames and constants.
+- [x] **Step 3:** Run the named cases, the existing `auth`, `login-methods`, `login-setup` cases and the typecheck of api and web; expect PASS.
+- [x] **Step 4:** Commit `refactor(api): remove oidc special cases from login`.
 
 ### Task 18: Worker run-start availability and registry lookups
 
@@ -699,10 +699,10 @@ graph LR
 - Consumes: `PluginAvailability`, `AgentRegistry`, failure code `plugin_disabled` (Tasks 3, 12, 13).
 - Produces: run start for a new run reads availability and, when the agent plugin is disabled at platform or org, creates the run in failed state with code `plugin_disabled` and a reason naming the plugin generically ("plugin disabled"), with no Job and no provider name in generic code; resume and reopen skip the check; no workflow change; `usage-store` and `price-sync` read agent manifests from the registry.
 
-- [ ] **Step 1:** Write failing tests (Testcontainers, `FakeKubeGateway`): disabled at platform and at org create a failed run and no Job; enabled runs normally; resume of a paused or stopped run after disable works (BR-17); time-skipping workflow test: disable during a running run does not interrupt it (BR-16), using the `FakePluginAvailability`. Run by name; expect FAIL.
-- [ ] **Step 2:** Implement the check in run start and swap the adapter lookups.
-- [ ] **Step 3:** Run the named cases and the worker typecheck; expect PASS.
-- [ ] **Step 4:** Commit `feat(worker): fail new runs on disabled agent plugins`.
+- [x] **Step 1:** Write failing tests (Testcontainers, `FakeKubeGateway`): disabled at platform and at org create a failed run and no Job; enabled runs normally; resume of a paused or stopped run after disable works (BR-17); time-skipping workflow test: disable during a running run does not interrupt it (BR-16), using the `FakePluginAvailability`. Run by name; expect FAIL.
+- [x] **Step 2:** Implement the check in run start and swap the adapter lookups.
+- [x] **Step 3:** Run the named cases and the worker typecheck; expect PASS.
+- [x] **Step 4:** Commit `feat(worker): fail new runs on disabled agent plugins`.
 
 ### Task 19: Web plugin data layer and MSW
 
@@ -726,10 +726,10 @@ graph LR
 - Consumes: Task 3 DTOs and routes; story fixtures from Task 1.
 - Produces: query and mutation hooks `usePlatformPlugins()`, `useSetPlatformPlugin()`, `useOrgPlugins(orgId)`, `useSetOrgPlugin(orgId)`, `useProjectPlugins(projectId)` and `useAvailablePlugins(orgId)` (wizard); a write invalidates platform, org and project picker queries; MSW handlers plus scenarios `pluginsEmpty`, `pluginsError`, `pluginsPatchFails`, `pluginsPatchSlow` shared with mock e2e; DTO fixtures validated by `contract.test.ts`.
 
-- [ ] **Step 1:** Write failing route-level tests (MSW `serverError`, patch failure keeps old state, request id in the error) and fixture contract cases; run by name; expect FAIL.
-- [ ] **Step 2:** Implement hooks, keys, handlers and scenarios.
-- [ ] **Step 3:** Run the named cases and the web typecheck; expect PASS.
-- [ ] **Step 4:** Commit `feat(web): plugin queries and mock handlers`.
+- [x] **Step 1:** Write failing route-level tests (MSW `serverError`, patch failure keeps old state, request id in the error) and fixture contract cases; run by name; expect FAIL.
+- [x] **Step 2:** Implement hooks, keys, handlers and scenarios.
+- [x] **Step 3:** Run the named cases and the web typecheck; expect PASS.
+- [x] **Step 4:** Commit `feat(web): plugin queries and mock handlers`.
 
 ### Task 20: Web Plugins pages and navigation
 
@@ -751,10 +751,10 @@ graph LR
 - Consumes: components and screens from Task 1; hooks from Task 19.
 - Produces: `/platform/plugins` (chrome item `platformPlugins`, after Login methods, icon `grid`; platform shell refuses non-admins) and `/o/$org/settings/plugins` (`ORG_SETTINGS_ORDER` key `plugins` last, shown only with `plugin-setting:read`; switches enabled only with `plugin-setting:update`); states loading, empty, error with Retry, forbidden ("You don't have access", "Go to projects"), ready; disable opens the confirm Dialog, enable applies at once; failed write shows a banner with the request id and keeps the old state.
 
-- [ ] **Step 1:** Write failing route tests for BR-1, BR-2, BR-3, BR-9, BR-10, BR-25 (loading, error + Retry, banner, busy row, forbidden for member and viewer) and nav tests. Run by name; expect FAIL.
-- [ ] **Step 2:** Implement the routes and menu entries using the promoted screens.
-- [ ] **Step 3:** Run the named cases, the stories of the touched screens and the web typecheck; expect PASS.
-- [ ] **Step 4:** Commit `feat(web): platform and organization plugins pages`.
+- [x] **Step 1:** Write failing route tests for BR-1, BR-2, BR-3, BR-9, BR-10, BR-25 (loading, error + Retry, banner, busy row, forbidden for member and viewer) and nav tests. Run by name; expect FAIL.
+- [x] **Step 2:** Implement the routes and menu entries using the promoted screens.
+- [x] **Step 3:** Run the named cases, the stories of the touched screens and the web typecheck; expect PASS.
+- [x] **Step 4:** Commit `feat(web): platform and organization plugins pages`.
 
 ### Task 21: Web pickers read effective plugins
 
@@ -778,10 +778,10 @@ graph LR
 - Consumes: `useProjectPlugins`, `useAvailablePlugins` (Task 19); `AgentPluginDto` capability data replaces `AGENT_KIND_CAPABILITIES`.
 - Produces: project Agents and Add connection pickers, the project wizard and the rules screen list only enabled plugins (BR-19) with the empty messages of the spec; `AgentRow` and `ConnectionRow` show Unavailable when their plugin is not in the effective list (BR-18); no web code in these files reads `AGENT_KIND_CAPABILITIES` or `AgentKind`; the UI only hides controls, the API stays the authority.
 
-- [ ] **Step 1:** Write failing route tests: picker lists enabled only, empty message "No agents are enabled for this organization. Ask an organization admin.", existing connector empty state, Unavailable agent row with only View, connection row line "<name> is turned off. Existing settings are kept." Run by name; expect FAIL.
-- [ ] **Step 2:** Wire the pickers, wizard and rules screen to the plugin hooks.
-- [ ] **Step 3:** Run the named cases and the web typecheck; expect PASS.
-- [ ] **Step 4:** Commit `feat(web): pickers use effective plugin lists`.
+- [x] **Step 1:** Write failing route tests: picker lists enabled only, empty message "No agents are enabled for this organization. Ask an organization admin.", existing connector empty state, Unavailable agent row with only View, connection row line "<name> is turned off. Existing settings are kept." Run by name; expect FAIL.
+- [x] **Step 2:** Wire the pickers, wizard and rules screen to the plugin hooks.
+- [x] **Step 3:** Run the named cases and the web typecheck; expect PASS.
+- [x] **Step 4:** Commit `feat(web): pickers use effective plugin lists`.
 
 ### Task 22: Web terminal, logos and mocks stop using AgentKind
 
@@ -806,10 +806,10 @@ graph LR
 - Consumes: manifest `logo` and `AgentPluginDto` data from Task 19 hooks and fixtures.
 - Produces: these files take a plugin id string instead of the `AgentKind` enum; logos and terminal themes keyed by id string with a neutral fallback for an unknown agent; behaviour unchanged for claude, codex and opencode.
 
-- [ ] **Step 1:** Update failing tests first (unknown id falls back, known ids unchanged); run by name; expect FAIL.
-- [ ] **Step 2:** Implement the string-id versions.
-- [ ] **Step 3:** Run the named cases and the web typecheck; expect PASS.
-- [ ] **Step 4:** Commit `refactor(web): agent ids as plugin id strings`.
+- [x] **Step 1:** Update failing tests first (unknown id falls back, known ids unchanged); run by name; expect FAIL.
+- [x] **Step 2:** Implement the string-id versions.
+- [x] **Step 3:** Run the named cases and the web typecheck; expect PASS.
+- [x] **Step 4:** Commit `refactor(web): agent ids as plugin id strings`.
 
 ### Task 23: Mock e2e for plugin pages and pickers
 
@@ -826,9 +826,9 @@ graph LR
 - Consumes: scenarios of Task 19; pages and pickers of Tasks 20 and 21.
 - Produces: mock specs covering TC-1.1, TC-1.2, TC-3.1, TC-3.4 (BR-1, BR-3), TC-9.1 to TC-9.3 (BR-9), TC-10.1, TC-10.3 (BR-10), TC-18.1, TC-18.2 (BR-18), TC-19.1 to TC-19.3 (BR-19), TC-25.1 to TC-25.6 (BR-25), TC-23.2 rerun by name (`sign-in-methods`) and `platform-login-methods` mock rerun (BR-23, BR-24).
 
-- [ ] **Step 1:** Write the three specs against the scenarios; run each by name (`pnpm --filter @agentdesk/web exec playwright test <spec> -g "<case>"`); expect PASS, or fix the page tasks' gaps by reporting them.
-- [ ] **Step 2:** Rerun `sign-in-methods` and `platform-login-methods` mock specs by name.
-- [ ] **Step 3:** Commit `test(web): mock e2e for plugin management`.
+- [x] **Step 1:** Write the three specs against the scenarios; run each by name (`pnpm --filter @agentdesk/web exec playwright test <spec> -g "<case>"`); expect PASS, or fix the page tasks' gaps by reporting them.
+- [x] **Step 2:** Rerun `sign-in-methods` and `platform-login-methods` mock specs by name.
+- [x] **Step 3:** Commit `test(web): mock e2e for plugin management`.
 
 ### Task 24: Local e2e for platform and org Plugins
 
@@ -844,8 +844,8 @@ graph LR
 
 - Produces: helpers `setPlatformPlugin(pluginId: string, enabled: boolean)`, `setOrgPlugin(orgId: string, pluginId: string, enabled: boolean)`, `listPlugins(scope)` with state restore after each spec; specs serial, restore defaults in `afterAll`, fresh org with random-suffix name per case. Cases: TC-2.1 to TC-2.3, TC-3.2, TC-3.3, TC-4.1 to TC-4.3, TC-5.1, TC-5.2, TC-9.4, TC-10.2, TC-11.1, TC-12.1, TC-12.2, TC-13.1, TC-19.4 to TC-19.6, TC-26.1, TC-26.2 (BR-2 to BR-5, BR-9 to BR-13, BR-19, BR-26) and the direct call to enable a platform-disabled plugin (BR-14, 404).
 
-- [ ] **Step 1:** Write the specs; with the stack up (`devbox run dev`) run each by name. If the stack cannot start, list the specs as written but not run.
-- [ ] **Step 2:** Commit `test(web): local e2e for plugin settings`.
+- [x] **Step 1:** Write the specs; with the stack up (`devbox run dev`) run each by name. If the stack cannot start, list the specs as written but not run.
+- [x] **Step 2:** Commit `test(web): local e2e for plugin settings`.
 
 ### Task 25: Local e2e for runs, audit, RBAC and env default
 
@@ -859,9 +859,9 @@ graph LR
 
 - Consumes: helpers of Task 24. Produces cases: TC-15.1 to TC-15.3, TC-16.1, TC-17.1, TC-17.2, TC-18.3, TC-20.1 to TC-20.3, TC-21.1, TC-21.2, TC-22.1, TC-22.2; gated TC-7.1 and TC-8.1 (skipped and reported as not run unless the stack has `PLUGINS_DEFAULT_ENABLED=false` and `E2E_PLUGIN_DEFAULT_OFF=1`); rerun by name `sign-in-oidc`, `platform-login-methods`, `login-first-run`, `onboarding-signin`, `agents-runs` (BR-23, BR-24). BR-6, BR-14 (UI), BR-15 webhook refusal and X5 stay at their integration tests.
 
-- [ ] **Step 1:** Write the spec (serial, restore defaults in `afterAll`); run by name with the stack up, or report as not run.
-- [ ] **Step 2:** Rerun the five named regression specs by name.
-- [ ] **Step 3:** Commit `test(web): local e2e for plugin runs, audit and rbac`.
+- [x] **Step 1:** Write the spec (serial, restore defaults in `afterAll`); run by name with the stack up, or report as not run.
+- [x] **Step 2:** Rerun the five named regression specs by name.
+- [x] **Step 3:** Commit `test(web): local e2e for plugin runs, audit and rbac`.
 
 ### Task 26: Remove AgentKind from contracts
 
@@ -893,10 +893,10 @@ graph LR
 
 - Produces: `AgentDto.provider` and run `agentKind` become a `ProviderId` string; `AgentKind`, `AGENT_KIND_CAPABILITIES`, `isEffortSupported` removed; non-capability constants such as `SKILL_STORE_FOLDER` move to `skill-store.ts` and keep their exported names.
 
-- [ ] **Step 1:** Update the contract tests first (agent `provider` accepts any valid `ProviderId`, rejects a bad one); run by name; expect FAIL.
-- [ ] **Step 2:** Make the contract change, fix the remaining consumers listed; `grep` must find no `AgentKind` or `AGENT_KIND_CAPABILITIES` left outside docs.
-- [ ] **Step 3:** Run `pnpm typecheck` and the named cases of every touched package; expect PASS.
-- [ ] **Step 4:** Commit `refactor(contracts): agent kind is a plugin id string`.
+- [x] **Step 1:** Update the contract tests first (agent `provider` accepts any valid `ProviderId`, rejects a bad one); run by name; expect FAIL.
+- [x] **Step 2:** Make the contract change, fix the remaining consumers listed; `grep` must find no `AgentKind` or `AGENT_KIND_CAPABILITIES` left outside docs.
+- [x] **Step 3:** Run `pnpm typecheck` and the named cases of every touched package; expect PASS.
+- [x] **Step 4:** Commit `refactor(contracts): agent kind is a plugin id string`.
 
 ### Task 27: ADRs and runbooks
 
@@ -917,5 +917,5 @@ graph LR
 
 - Produces: 0114 (hierarchy platform then org then project, defaults, hard disable); 0105 gets the naming rule, agent plugins, availability, `PROVIDER_PLUGINS` ids and the breaking-change note, contract 2.6.0, the login split and known gaps; 0103 login package paths `plugins/{github,gitlab,google,keycloak,oidc}-login` with no OIDC special cases; 0104 the new org permissions; 0111 agents at `plugins/{claude,codex,opencode}-agent`, `AgentKind` gone, known gap for new kinds; runbook env table with `PLUGINS_DEFAULT_ENABLED` and a plugin runbook note. No spec or plan is cited from an ADR; each ADR's `Last verified` line is set against the branch.
 
-- [ ] **Step 1:** Verify each claim against the code on the branch, then rewrite the rules in place (no amendment logs).
-- [ ] **Step 2:** Commit `docs(adr): plugin availability and plugin naming`.
+- [x] **Step 1:** Verify each claim against the code on the branch, then rewrite the rules in place (no amendment logs).
+- [x] **Step 2:** Commit `docs(adr): plugin availability and plugin naming`.

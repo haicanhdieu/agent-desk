@@ -27,6 +27,7 @@ import {
 import { projectConnectionsQuery, providersQuery, useWebhookConfiguration } from '@/features/connections/queries';
 import { userMappingsQuery } from '@/features/connections/userMappings.queries';
 import { projectPaths } from '@/features/desk/frame';
+import { useProjectPlugins } from '@/features/projects/plugins';
 import { projectsQueries } from '@/features/projects/queries';
 import { ProjectConnections, type ProjectConnectionsProps } from '@/screens/ProjectConnections';
 
@@ -78,6 +79,10 @@ function ConnectionsRoute() {
   const canMapUsers = useCan(org, 'connection-user-mapping:read', target);
   const providers = useQuery(providersQuery(org));
   const connections = useQuery(projectConnectionsQuery(org, projectId));
+  // The connector plugins that are on (BR-19): Add offers them only. A connection on another plugin stays listed and
+  // reads Unavailable (BR-18). The API stays the authority on every write.
+  const plugins = useProjectPlugins(projectId);
+  const enabledConnectors = plugins.data && new Set(plugins.data.connectors.map((p) => p.id));
   const connectForm = useConnectForm(org, projectId);
   const startConnect = useStartConnect(org, projectId);
   const updateCredential = useUpdateCredential(org, projectId);
@@ -155,10 +160,11 @@ function ConnectionsRoute() {
   // Which pane the address asks for. Only a viewer who may connect gets one, and only for a plugin or connection that
   // exists here (a reconnect needs its plugin installed); anything else shows the plain list.
   let paneTarget: PaneTarget | null = null;
+  const addable = enabledConnectors && providers.data?.filter((p) => enabledConnectors.has(p.id));
   if (canManage && providers.data !== undefined && connections.data !== undefined) {
     if (search.add === 'new') paneTarget = { mode: 'add', provider: null };
     else if (search.add !== undefined) {
-      const provider = providers.data.find((p) => p.id === search.add);
+      const provider = (addable ?? providers.data).find((p) => p.id === search.add);
       if (provider) paneTarget = { mode: 'add', provider };
     } else if (search.reconnect !== undefined) {
       const connection = connections.data.find((c) => c.id === search.reconnect);
@@ -329,7 +335,7 @@ function ConnectionsRoute() {
       ? undefined
       : {
           mode: paneTarget.mode,
-          providers: providers.data ?? [],
+          providers: (paneTarget.mode === 'add' ? addable : undefined) ?? providers.data ?? [],
           provider: paneTarget.provider,
           onPick: (id) => goTo({ add: id }, true),
           ...(paneTarget.mode === 'add' && { onBack: () => goTo({ add: 'new' }, true) }),
@@ -369,6 +375,10 @@ function ConnectionsRoute() {
         canMapUsers={canMapUsers}
         requestId={requestIdOf(failed?.error) ?? undefined}
         mappingCounts={mappingCounts}
+        disabledProviders={
+          enabledConnectors &&
+          new Set((connections.data ?? []).filter((c) => !enabledConnectors.has(c.provider)).map((c) => c.provider))
+        }
         onRetry={() => {
           if (providers.isError) void providers.refetch();
           if (connections.isError) void connections.refetch();

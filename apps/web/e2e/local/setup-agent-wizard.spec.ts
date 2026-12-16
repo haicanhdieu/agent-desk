@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { AgentDto, OrgChecklistDto, RuleDto, pageOf, type AgentKind } from '@agentdesk/contracts';
+import { AgentDto, OrgChecklistDto, RuleDto, pageOf, type ProviderId } from '@agentdesk/contracts';
 import {
   API,
   asPlatformAdmin,
@@ -116,7 +116,7 @@ test.describe('BR-53: the Agent step on the real stack', () => {
 
 interface WizardCase {
   title: string;
-  kind: AgentKind;
+  kind: ProviderId;
   radio: string;
   fill: (page: Page) => Promise<void>;
   /** The agent has a credential (so one secret file for it, else none). */

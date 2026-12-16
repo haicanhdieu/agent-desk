@@ -111,3 +111,21 @@ export const platformOrgAllocations = pgTable(
     check('platform_org_allocations_maximum_check', sql`${t.maximum} >= ${t.guaranteed}`),
   ],
 );
+
+/**
+ * Platform-wide plugin on/off switch, one row per plugin id (a missing row means enabled). No org_id and no RLS:
+ * only `scope: 'platform'` routes and the availability reader touch it (ADR-0114).
+ */
+export const platformPluginSettings = pgTable(
+  'platform_plugin_settings',
+  {
+    pluginId: text('plugin_id').primaryKey(),
+    enabled: boolean('enabled').notNull(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+    updatedBy: text('updated_by'),
+  },
+  (t) => [
+    // Mirrors the ProviderId pattern in @agentdesk/contracts.
+    check('platform_plugin_settings_plugin_id_check', sql`${t.pluginId} ~ '^[a-z][a-z0-9-]{1,31}$'`),
+  ],
+);

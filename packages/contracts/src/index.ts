@@ -1,6 +1,7 @@
 export * from './access';
 export * from './enums';
-export * from './agent-kinds';
+export * from './skill-store';
+export * from './agent-coming-soon';
 export * from './net';
 export * from './org-context';
 export * from './problem';
@@ -16,6 +17,7 @@ export * from './schemas/login-methods';
 export * from './schemas/audit';
 export * from './schemas/page';
 export * from './schemas/providers';
+export * from './schemas/plugins';
 export * from './schemas/connections';
 export * from './schemas/projects';
 export * from './schemas/agents';

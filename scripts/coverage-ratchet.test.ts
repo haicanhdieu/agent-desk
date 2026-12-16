@@ -9,14 +9,19 @@ const PKGS = [
   'web',
   'contracts',
   'plugin-sdk',
-  'plugin-github',
-  'plugin-gitlab',
-  'plugin-google',
-  'plugin-keycloak',
-  'plugin-oidc',
-  'plugin-jira',
-  'plugin-trello',
-  'plugin-fake',
+  'plugin-github-scm',
+  'plugin-gitlab-scm',
+  'plugin-google-login',
+  'plugin-keycloak-login',
+  'plugin-oidc-login',
+  'plugin-jira-tracker',
+  'plugin-trello-tracker',
+  'plugin-fake-scm',
+  'plugin-claude-agent',
+  'plugin-codex-agent',
+  'plugin-opencode-agent',
+  'plugin-github-login',
+  'plugin-gitlab-login',
 ];
 const base = { lines: 80, branches: 70 };
 const baselineOf = (over: Record<string, Partial<typeof base>> = {}) =>
@@ -58,9 +63,9 @@ describe('checkRatchet', () => {
   });
 
   it('still checks a plugin package once it has a baseline entry', () => {
-    const summary = summaryOf({ 'plugin-gitlab': { lines: 70 } });
+    const summary = summaryOf({ 'plugin-gitlab-scm': { lines: 70 } });
     expect(checkRatchet(summary, baselineOf())).toEqual([
-      'plugin-gitlab: lines coverage 70% dropped below the baseline 80% (allowed minimum 79.5%)',
+      'plugin-gitlab-scm: lines coverage 70% dropped below the baseline 80% (allowed minimum 79.5%)',
     ]);
   });
 

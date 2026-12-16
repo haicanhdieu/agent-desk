@@ -38,6 +38,9 @@ export const NeedsReconnectReadOnly: Story = {
 /** Its plugin is not installed: nothing to reconnect with. */
 export const Unavailable: Story = { args: { connection: trelloUnavailable, provider: null } };
 
+/** Its plugin is disabled: "Unavailable", no Reconnect, the saved settings stay (BR-18). */
+export const PluginDisabled: Story = { args: { pluginDisabled: true, onDisconnect: fn() } };
+
 /** The connection-level webhook line: webhooks are off when the provider cannot send them. */
 export const OrgConnectionsWebhook: Story = {
   render: (args) => (

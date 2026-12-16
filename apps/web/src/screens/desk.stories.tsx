@@ -711,7 +711,12 @@ export const DeskAgentListLoading: Story = agentsBoard('Agents, list loading', {
   agents: agentList({ rows: [], state: 'loading' }),
 });
 export const DeskAgentListPaged: Story = agentsBoard('Agents, second page', {
-  agents: agentList({ rows: manyAgents(24).slice(20).map(agentRowView), pagination: paging(24, 2) }),
+  agents: agentList({
+    rows: manyAgents(24)
+      .slice(20)
+      .map((a) => agentRowView(a)),
+    pagination: paging(24, 2),
+  }),
 });
 /** Lee Park, an admin of this project only: three tabs, no Danger zone. */
 export const DeskAgentListProjectAdmin: Story = {
@@ -1293,7 +1298,7 @@ export const DeskAgentListFitsViewport: Story = {
         limits={agentLimits}
         github={agentGithub}
         tab="agents"
-        agents={agentList({ rows: manyAgents(20).map(agentRowView), pagination: paging(45) })}
+        agents={agentList({ rows: manyAgents(20).map((a) => agentRowView(a)), pagination: paging(45) })}
       />
     </AgentShell>
   ),

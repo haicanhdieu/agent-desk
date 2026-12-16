@@ -1,4 +1,4 @@
-import { AGENT_TEST_MESSAGES, type AgentConnectionDto } from '@agentdesk/contracts';
+import { AGENT_TEST_MESSAGES, type AgentConnectionDto, type AgentPluginDto } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
@@ -6,7 +6,7 @@ import { toastFromError } from '@/app/boundaries';
 import { useToast } from '@/ds';
 import type { AgentListProps, AgentPaneProps, DeleteAgentDialogProps } from '@/components';
 import { toModelList, type ModelList } from '@/components/ModelPicker';
-import { agentKindViews, agentPaneAgent, providerPickerChoices } from '@/mocks/agent';
+import { agentKindViewsOf, agentPaneAgent, providerPickerChoicesOf } from '@/mocks/agent';
 import { useDeleteAgent, useReplaceCredential, useSaveAgent, useSetDefaultAgent, useTestAgent } from './agent.form';
 import { agentsKey, deskQueries } from './queries';
 
@@ -163,6 +163,8 @@ export interface AgentPaneArgs {
   /** `secret:update`: without it the credential cannot be replaced. */
   maySecret: boolean;
   tester: AgentTester;
+  /** The effective agent plugins; undefined until they are read (the add pane waits, never showing a stand-in list). */
+  plugins: readonly AgentPluginDto[] | undefined;
   onClose(): void;
   /** Switches the pane to this agent (the add pane after create worked and the credential did not). */
   onOpenAgent(agentId: string): void;
@@ -176,6 +178,7 @@ export function useAgentPane({
   mayUpdate,
   maySecret,
   tester,
+  plugins,
   onClose,
   onOpenAgent,
 }: AgentPaneArgs): { pane: AgentPaneProps | undefined; busy: boolean } {
@@ -210,9 +213,16 @@ export function useAgentPane({
   const busy = saver.saving || replace.pending;
 
   if (param === undefined || (isAdd && !mayUpdate)) return { pane: undefined, busy };
-  const common = { kinds: agentKindViews, providers: providerPickerChoices, onClose: close };
+  // The pickers list the effective plugins only; the saved agent's own provider stays readable when its plugin is off.
+  const common = {
+    kinds: agentKindViewsOf(plugins ?? [], saved?.provider),
+    providers: providerPickerChoicesOf(plugins ?? [], saved?.provider),
+    onClose: close,
+  };
 
   if (isAdd) {
+    // Until the effective plugins are read there is nothing true to offer, so no pane rather than a stand-in list.
+    if (plugins === undefined) return { pane: undefined, busy };
     const onSubmit: AgentPaneProps['onSubmit'] = (values) => {
       void saver.add(values).then((result) => {
         if (result.ok) {
@@ -244,7 +254,7 @@ export function useAgentPane({
     return { busy, pane: { ...common, mode: 'edit', modelList: NO_LIST, gone: true } };
   }
 
-  const agent = agentPaneAgent(saved);
+  const agent = agentPaneAgent(saved, plugins);
   const onSubmit: AgentPaneProps['onSubmit'] = (values) => {
     void saver.edit(agent, values).then((result) => {
       if (result.error !== undefined) toast.show({ tone: 'err', title: result.error });

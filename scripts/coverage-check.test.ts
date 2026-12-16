@@ -14,14 +14,19 @@ const PKGS = [
   'web',
   'contracts',
   'plugin-sdk',
-  'plugin-github',
-  'plugin-gitlab',
-  'plugin-google',
-  'plugin-keycloak',
-  'plugin-oidc',
-  'plugin-jira',
-  'plugin-trello',
-  'plugin-fake',
+  'plugin-github-scm',
+  'plugin-gitlab-scm',
+  'plugin-google-login',
+  'plugin-keycloak-login',
+  'plugin-oidc-login',
+  'plugin-jira-tracker',
+  'plugin-trello-tracker',
+  'plugin-fake-scm',
+  'plugin-claude-agent',
+  'plugin-codex-agent',
+  'plugin-opencode-agent',
+  'plugin-github-login',
+  'plugin-gitlab-login',
 ];
 const pct = { lines: 90, branches: 80, functions: 90, statements: 90 };
 const summaryOf = (over: Record<string, Partial<typeof pct>> = {}) =>
@@ -69,14 +74,16 @@ describe('checkCoverage', () => {
   });
 
   it('reports a plugin package that has no thresholds', () => {
-    const { 'plugin-gitlab': _gitlab, ...packages } = thresholdsOf().packages;
-    expect(checkCoverage(summaryOf(), { packages })).toEqual(['plugin-gitlab: no coverage thresholds are configured']);
+    const { 'plugin-gitlab-scm': _gitlab, ...packages } = thresholdsOf().packages;
+    expect(checkCoverage(summaryOf(), { packages })).toEqual([
+      'plugin-gitlab-scm: no coverage thresholds are configured',
+    ]);
   });
 
   it('fails a plugin package below its floor', () => {
-    const summary = summaryOf({ 'plugin-github': { lines: 69 } });
+    const summary = summaryOf({ 'plugin-github-scm': { lines: 69 } });
     expect(checkCoverage(summary, thresholdsOf())).toEqual([
-      'plugin-github: lines coverage 69% is below the required 70%',
+      'plugin-github-scm: lines coverage 69% is below the required 70%',
     ]);
   });
 

@@ -95,11 +95,14 @@ export const ConfigSchema = z
     PROJECT_ENV_MAX_ENTRIES: blankDefault(z.coerce.number().int().min(1).default(500)),
     FAKE_STATE_DIR: blankDefault(z.string().default('.agentdesk/fake')),
     FAKE_WEBHOOK_SECRET: blankDefault(z.string().default('dev')),
-    /** Provider plugin ids to install, comma separated: `<provider>-code` and `<provider>-board`. Checked when the registry boots. */
+    /**
+     * Plugin ids to install, comma separated: `<provider>-code` and `<provider>-board` for connectors and
+     * `<agent>-agent` for agents. Checked when the registry boots.
+     */
     PROVIDER_PLUGINS: blankDefault(
       z
         .string()
-        .default('github-code,github-board')
+        .default('github-code,github-board,claude-agent,codex-agent,opencode-agent')
         .transform((v) =>
           v
             .split(',')
@@ -107,6 +110,8 @@ export const ConfigSchema = z
             .filter((id) => id.length > 0),
         ),
     ),
+    /** Whether a plugin with no platform setting is enabled (platform level only; the org level is unaffected). Unset or blank is true. */
+    PLUGINS_DEFAULT_ENABLED: blankDefault(bool.default(true)),
     /** Where an agent's model list comes from: the provider's live list, or only the built-in names (local stack, e2e). */
     AGENT_MODELS_SOURCE: blankDefault(z.enum(['live', 'builtin']).default('live')),
     /** Where model list prices come from: `fake` (local stack, e2e, tests; not in production) or `off` (no sync, nothing priced). */

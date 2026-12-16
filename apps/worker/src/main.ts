@@ -10,8 +10,10 @@ import {
   TASK_QUEUE,
   poolFromConfig,
   systemClock,
+  type AgentRegistry,
   type Config,
   type KubeGateway,
+  type PluginAvailability,
   type PluginHost,
   type PriceSourceRegistry,
   type SecretStore,
@@ -22,7 +24,17 @@ import { pollScheduleOps } from './activities/poll-ops';
 import { temporalOps } from './activities/temporal-ops';
 import { ensureResourceGate } from './resource-gate-boot';
 import { ensureSchedules } from './schedules';
-import { CONFIG, DB, KUBE, PLUGIN_HOST, PRICE_SOURCES, SECRET_STORE, WorkerModule } from './worker.module';
+import {
+  AGENT_REGISTRY,
+  CONFIG,
+  DB,
+  KUBE,
+  PLUGIN_AVAILABILITY,
+  PLUGIN_HOST,
+  PRICE_SOURCES,
+  SECRET_STORE,
+  WorkerModule,
+} from './worker.module';
 
 async function main(): Promise<void> {
   const app = await NestFactory.createApplicationContext(WorkerModule);
@@ -48,6 +60,9 @@ async function main(): Promise<void> {
         gate: client.workflow,
         kube: app.get<KubeGateway>(KUBE),
         host: app.get<PluginHost>(PLUGIN_HOST),
+        // Always set in production: a new run's agent plugin is checked against it.
+        agents: app.get<AgentRegistry>(AGENT_REGISTRY),
+        availability: app.get<PluginAvailability>(PLUGIN_AVAILABILITY),
         secrets: app.get<SecretStore>(SECRET_STORE),
         signaller: ops,
         temporal: ops,

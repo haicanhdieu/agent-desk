@@ -1,14 +1,15 @@
-import {
-  AGENT_KIND_CAPABILITIES,
-  type AgentDto,
-  type ConnectionDto,
-  type PollInterval as PollSeconds,
-  type ProjectConnectionDto,
-  type ProviderDto,
-  type RepoDto,
-  type RuleDto,
-  type TriggerMode,
+import type {
+  AgentDto,
+  AgentPluginDto,
+  ConnectionDto,
+  PollInterval as PollSeconds,
+  ProjectConnectionDto,
+  ProviderDto,
+  RepoDto,
+  RuleDto,
+  TriggerMode,
 } from '@agentdesk/contracts';
+import { agentCapabilitiesOf } from '@/mocks/agent';
 import { triggerSideCopy } from '@/mocks/connection';
 import type { PollInterval } from '@/mocks/types';
 import { formatLimit } from '../duration';
@@ -42,9 +43,13 @@ export const clockTime = (iso: string): string => new Date(iso).toISOString().sl
  * Stepper detail of the credential step, e.g. "Claude Code, opus". The label comes from the capability table; a
  * kind that works without a credential (OpenCode) shows it too, and with no model it is the label alone.
  */
-export const credentialDetail = (agent: AgentDto, model: string = agent.model): string | undefined => {
-  const cap = AGENT_KIND_CAPABILITIES[agent.provider];
-  if (!agent.credential.set && !cap.credentialOptional) return undefined;
+export const credentialDetail = (
+  agent: AgentDto,
+  model: string = agent.model,
+  plugins?: readonly AgentPluginDto[],
+): string | undefined => {
+  const cap = agentCapabilitiesOf(agent.provider, plugins);
+  if (!cap || (!agent.credential.set && !cap.credentialOptional)) return undefined;
   return model === '' ? cap.label : `${cap.label}, ${model}`;
 };
 

@@ -227,8 +227,8 @@ describe('OrgStatusChangeRequest (BR-33)', () => {
 });
 
 describe('PlatformAuditAction (BR-53)', () => {
-  it('has the nineteen actions, including org.updated, resource_allocation.updated and the five login_method actions', () => {
-    expect(PlatformAuditAction.options).toHaveLength(19);
+  it('has the twenty-one actions, including org.updated, resource_allocation.updated, the five login_method actions and the two plugin actions', () => {
+    expect(PlatformAuditAction.options).toHaveLength(21);
     expect(PlatformAuditAction.options).toEqual(
       expect.arrayContaining([
         'system_prompt.updated',
@@ -243,6 +243,8 @@ describe('PlatformAuditAction (BR-53)', () => {
         'login_method.enabled',
         'login_method.disabled',
         'login_method.deleted',
+        'plugin.enabled',
+        'plugin.disabled',
       ]),
     );
   });

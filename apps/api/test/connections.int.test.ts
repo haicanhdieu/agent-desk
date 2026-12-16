@@ -3,11 +3,22 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { auditLog, connections, withOrg } from '@agentdesk/db';
-import { connectionSecretName, connectionWebhookSecretName, type PluginHost } from '@agentdesk/core';
-import type { ConnectionDto, ProjectConnectionItemDto, ProjectDto } from '@agentdesk/contracts';
-import { FakeStore, fakeDevControls } from '@agentdesk/plugin-fake/dev';
+import {
+  connectionSecretName,
+  connectionWebhookSecretName,
+  type PluginAvailability,
+  type PluginHost,
+} from '@agentdesk/core';
+import {
+  PLUGIN_UNAVAILABLE_PROBLEM_TYPE,
+  type ConnectionDto,
+  type ProjectConnectionItemDto,
+  type ProjectDto,
+} from '@agentdesk/contracts';
+import { FakeStore, fakeDevControls } from '@agentdesk/plugin-fake-scm/dev';
 import { ManagedWebhooksService } from '../src/connections/managed-webhooks.service';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
+import { PLUGIN_AVAILABILITY } from '../src/plugins/plugins.service';
 import { signState } from '../src/connections/install-state';
 import { ProjectSchedules } from '../src/projects/project-schedules';
 import { createTestApp, type TestApp } from './helpers/app';
@@ -813,6 +824,69 @@ describe('credential update and repositories (project routes)', () => {
   });
 });
 
+describe('a connector plugin that is disabled (BR-15, BR-20, BR-21, X5)', () => {
+  const CAPABILITIES = ['fake-code', 'fake-board'];
+  const availabilityOf = () => t.app.get<PluginAvailability>(PLUGIN_AVAILABILITY);
+  const setOrg = async (orgId: string, enabled: boolean) => {
+    for (const id of CAPABILITIES) await availabilityOf().setOrg(orgId, id, enabled, 'test');
+  };
+  const TOKEN = { provider: 'fake', method: 'token', fields: { token: 'fake-secret-off1' } };
+
+  it('connect (form and redirect start) and reconnect answer 409 plugin_unavailable and save nothing; the row stays readable; re-enabled it works with the saved credential', async () => {
+    const c = await buildCast('cn-off');
+    const made = await api('POST', `${base(c.p1)}/connections`, c.owner, TOKEN);
+    expect(made.statusCode, made.body).toBe(201);
+    const id = (made.json() as ConnectionDto).id;
+    const rowsBefore = await rowsOf(c.orgId);
+    await setOrg(c.orgId, false);
+    try {
+      const form = await api('POST', `${base(c.p1)}/connections`, c.owner, {
+        ...TOKEN,
+        fields: { token: 'fake-secret-off2' },
+      });
+      expect(form.statusCode, form.body).toBe(409);
+      expect(form.json()).toMatchObject({ type: PLUGIN_UNAVAILABLE_PROBLEM_TYPE });
+      const redirect = await startApp(c.owner, c.p1);
+      expect(redirect.statusCode, redirect.body).toBe(409);
+      expect(redirect.json()).toMatchObject({ type: PLUGIN_UNAVAILABLE_PROBLEM_TYPE });
+      const reconnect = await api('PUT', `${base(c.p1)}/connections/${id}/credential`, c.owner, {
+        method: 'token',
+        fields: { token: 'fake-secret-off1' },
+      });
+      expect(reconnect.statusCode, reconnect.body).toBe(409);
+      expect(reconnect.json()).toMatchObject({ type: PLUGIN_UNAVAILABLE_PROBLEM_TYPE });
+      expect(await rowsOf(c.orgId)).toEqual(rowsBefore);
+      expect(await t.secrets.get(connectionSecretName(c.orgId, id))).toEqual({ token: 'fake-secret-off1' });
+      // The row stays viewable.
+      expect((await listOf(c.owner, c.p1)).map((r) => r.id)).toContain(id);
+    } finally {
+      await setOrg(c.orgId, true);
+    }
+    const back = await api('PUT', `${base(c.p1)}/connections/${id}/credential`, c.owner, {
+      method: 'token',
+      fields: { token: 'fake-secret-off1' },
+    });
+    expect(back.statusCode, back.body).toBe(200);
+  });
+
+  it('a platform-disabled connector is refused the same way, and another org that disabled nothing is unchanged', async () => {
+    const c = await buildCast('cn-off-plat');
+    const other = await buildCast('cn-off-other');
+    await setOrg(other.orgId, false);
+    for (const id of CAPABILITIES) await availabilityOf().setPlatform(id, false, 'test');
+    try {
+      const refused = await api('POST', `${base(c.p1)}/connections`, c.owner, TOKEN);
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect(refused.json()).toMatchObject({ type: PLUGIN_UNAVAILABLE_PROBLEM_TYPE });
+    } finally {
+      for (const id of CAPABILITIES) await availabilityOf().setPlatform(id, true, 'test');
+    }
+    expect((await api('POST', `${base(c.p1)}/connections`, c.owner, TOKEN)).statusCode).toBe(201);
+    // `other` disabled it at its own org only: it is refused, the first org is not.
+    expect((await api('POST', `${base(other.p1)}/connections`, other.owner, TOKEN)).statusCode).toBe(409);
+  });
+});
+
 describe('disconnect (BR-8, BR-20, BR-21, BR-45)', () => {
   /** A project with a fake connection (repository and board) and a fake-board connection (board). */
   async function twoConnections(c: Cast, projectId = c.p1) {
@@ -1615,7 +1689,10 @@ describe('GitLab connections', () => {
     expect(await t.secrets.get(connectionWebhookSecretName(c.orgId, id))).toEqual({ secret: signing });
     expect(await modeOf()).toEqual(modeBefore);
     expect(gl.calls.filter((call) => call.includes('/hooks'))).toEqual([]);
-    const raw = readFileSync(new URL('../../../plugins/gitlab/test/fixtures/note.issue.json', import.meta.url), 'utf8');
+    const raw = readFileSync(
+      new URL('../../../plugins/gitlab-scm/test/fixtures/note.issue.json', import.meta.url),
+      'utf8',
+    );
     const stamp = String(Math.floor(Date.now() / 1000));
     const key = Buffer.from(signing.slice('whsec_'.length), 'base64');
     const signature = `v1,${createHmac('sha256', key).update(`msg_keep_1.${stamp}.${raw}`).digest('base64')}`;

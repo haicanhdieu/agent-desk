@@ -1,0 +1,1 @@
+export const PLUGIN_AVAILABILITY = Symbol('PLUGIN_AVAILABILITY');

@@ -3,11 +3,9 @@ import { ApplicationFailure } from '@temporalio/common';
 import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
-  AGENT_KIND_CAPABILITIES,
   DEFAULT_TICKET_PROMPT_TEMPLATE,
-  isEffortSupported,
-  AgentKind,
   CredentialType,
+  ProviderId,
   RunStatus,
   TicketKind,
   toAgentNote,
@@ -16,7 +14,8 @@ import {
   type ResourceVector,
 } from '@agentdesk/contracts';
 import {
-  agentAdapterFor,
+  BUILTIN_AGENT_PACKAGES,
+  createAgentRegistry,
   END_COMMAND,
   END_REASONS,
   ProjectEnvClashError,
@@ -47,7 +46,9 @@ import {
   runVolumeName,
   ConnectionUnavailableError,
   ProviderReauthRequiredError,
+  type AgentRegistry,
   type BoundCode,
+  type PluginAvailability,
   type PluginHost,
   type ResumeNoteInput,
   type Clock,
@@ -167,7 +168,17 @@ export interface RunActivityDeps {
   clock: Clock;
   config: RunActivityConfig;
   timing?: RunActivityTiming;
+  /** The installed agent plugins; every built-in one when unset. */
+  agents?: AgentRegistry;
+  /**
+   * Whether a plugin is enabled for an org. A new run start asks it for the pinned agent's plugin; a resume does not.
+   * Required: a worker with no check fails every new run closed.
+   */
+  availability: PluginAvailability;
 }
+
+/** The capability plugin id of an agent (`<id>-agent`), as the plugin SDK names it. */
+const agentPluginIdOf = (agentId: string): string => `${agentId}-agent`;
 
 export type RunActivityImpls = Omit<RunActivities, 'requestSlot' | 'setRunStatus'>;
 
@@ -306,7 +317,7 @@ interface RunDetails {
   /** The reasoning effort frozen on the run; null follows the agent's default. */
   effort: string | null;
   /** The agent's kind; null when the agent was deleted after queueing. */
-  agentKind: AgentKind | null;
+  agentKind: ProviderId | null;
   /** When the agent's credential was last replaced (the version marker of a file credential); null if never. */
   credentialUpdatedAt: Date | null;
   /** The agent's custom API address now (read fresh on a resume); null means the provider's own. */
@@ -384,6 +395,33 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   const heartbeatMs = deps.timing?.heartbeatMs ?? HEARTBEAT_MS;
   const reconnectWindowMs = deps.timing?.reconnectWindowMs ?? deps.config.RUN_RECONNECT_WINDOW_SECONDS * 1000;
   const now = (): string => clock.now().toISOString();
+  const agentRegistry =
+    deps.agents ??
+    createAgentRegistry({
+      enabled: BUILTIN_AGENT_PACKAGES.map((p) => agentPluginIdOf(p.manifest.id)),
+      packages: BUILTIN_AGENT_PACKAGES,
+      log: { warn: () => undefined },
+    });
+
+  /**
+   * A new run needs its agent's plugin installed and enabled for the org. Otherwise the run is marked `plugin_disabled`
+   * and the start fails for good: no Secret, no Job. The workflow ends the run as failed with this reason.
+   */
+  async function assertAgentPluginEnabled(ctx: RunContext, agentId: string): Promise<void> {
+    const usable =
+      agentRegistry.get(agentId) !== undefined &&
+      // Fails closed: a worker built without an availability check starts no new run.
+      deps.availability !== undefined &&
+      (await deps.availability.isEnabled(ctx.orgId, agentPluginIdOf(agentId)));
+    if (usable) return;
+    await withOrg(db, ctx.orgId, (tx) =>
+      tx
+        .update(runs)
+        .set({ failureCode: 'plugin_disabled' })
+        .where(and(eq(runs.id, ctx.runId), eq(runs.orgId, ctx.orgId))),
+    );
+    throw ApplicationFailure.nonRetryable('plugin disabled', 'PluginDisabled');
+  }
 
   async function details(tx: Tx, orgId: string, runId: string): Promise<RunDetails | null> {
     const code = alias(connections, 'code');
@@ -435,9 +473,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       .leftJoin(agents, eq(agents.id, runs.agentId))
       .where(eq(runs.id, runId));
     if (!r) return null;
-    let agentKind: AgentKind | null = null;
+    let agentKind: ProviderId | null = null;
     if (r.agentKind !== null) {
-      const kind = AgentKind.safeParse(r.agentKind);
+      const kind = ProviderId.safeParse(r.agentKind);
       if (!kind.success) throw ApplicationFailure.nonRetryable('unknown agent kind');
       agentKind = kind.data;
     }
@@ -749,6 +787,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           .where(and(eq(runs.id, ctx.runId), isNull(runs.codeConnectionId))),
       );
     }
+    // Only a new run asks: a run already in progress, paused or stopped resumes even after its plugin was disabled.
+    if (!resume && d.agentKind !== null) await assertAgentPluginEnabled(ctx, d.agentKind);
     // A resume happens long after `ctx` was loaded: the agent and its credential are read fresh (the agent may be gone).
     const credCtx = resume ? { ...ctx, agentId: d.agentId } : ctx;
     let saved: Awaited<ReturnType<typeof readCredentialSecret>> = null;
@@ -770,7 +810,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const stored = saved && credentialMatchesAddress(saved, d.baseUrl) ? saved : null;
     // A kind that can run without a credential starts with none, but a credential that is saved and does not fit the
     // agent's address is a stale one: that is an error, never a silent start without it.
-    const optional = d.agentKind !== null && AGENT_KIND_CAPABILITIES[d.agentKind].credentialOptional;
+    const agentPackage = d.agentKind === null ? undefined : agentRegistry.get(d.agentKind);
+    const optional = agentPackage?.manifest.capabilities.credentialOptional ?? false;
     if (d.agentKind === null || (!stored && !(optional && saved === null))) {
       throw resume
         ? ApplicationFailure.create({
@@ -799,18 +840,28 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         });
       }
     }
+    if (!agentPackage) {
+      throw ApplicationFailure.nonRetryable('the agent plugin is not installed', 'AgentPluginMissing');
+    }
+    const capabilities = agentPackage.manifest.capabilities;
     // An endpoint-type credential needs a model: the endpoint has no default to fall back to.
-    if (stored && d.model === '' && AGENT_KIND_CAPABILITIES[d.agentKind].baseUrl?.requiredFor.includes(stored.type)) {
+    if (stored && d.model === '' && capabilities.baseUrl?.requiredFor.includes(stored.type)) {
       throw ApplicationFailure.nonRetryable('choose a model for this endpoint');
     }
     // The effort was checked when the rule was saved, but the agent can have changed kind since: fail the run clearly.
-    if (d.effort !== null && !isEffortSupported(d.agentKind, d.effort)) {
-      const allowed = AGENT_KIND_CAPABILITIES[d.agentKind].effortLevels.join(', ') || 'none';
+    if (d.effort !== null && !capabilities.effortLevels.includes(d.effort)) {
+      const allowed = capabilities.effortLevels.join(', ') || 'none';
       throw ApplicationFailure.nonRetryable(
         `effort ${d.effort} is not supported by ${d.agentKind}; allowed: ${allowed}`,
       );
     }
-    const adapter = agentAdapterFor(d.agentKind);
+    const adapter = agentPackage.create({
+      config: {},
+      fetch: globalThis.fetch,
+      now: () => clock.now(),
+      publicOrigin: deps.config.PUBLIC_ORIGIN,
+      log: { warn: () => undefined },
+    });
     const cred = credentialSecretKeys(adapter, stored, d.credentialUpdatedAt);
     // The version marker is not a secret: only the credential value (and what is inside it) is masked in errors.
     let known = stored ? [stored.value] : [];
@@ -1277,6 +1328,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       runId: ctx.runId,
       clock,
       warn: (msg, fields) => log.warn(msg, fields),
+      agents: agentRegistry,
     });
     // A scrollback block is only durable once stored as one row, so `durable` never moves past an unfinished block and
     // a new pass re-reads it from its begin line. The block is per pass.

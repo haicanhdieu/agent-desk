@@ -1,12 +1,11 @@
-import { useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, Outlet } from '@tanstack/react-router';
+import { createFileRoute, Outlet, useMatch } from '@tanstack/react-router';
 import { Forbidden, NotFound } from '@/app/boundaries';
-import { orgAccessQuery, toAccess } from '@/features/access/queries';
-import { firstSettingsTab } from '@/features/chrome/appBar';
 
-// Settings area: the shell draws the bar and the org menu; each page declares its own item (`staticData.item`). Without
-// any page the caller may open, this layout shows the no-access state (the shell keeps the org menu). Access only
-// shows or hides UI here; the API refuses each action (ADR-0104).
+// Settings area: the shell draws the bar and the org menu; each page declares its own item (`staticData.item`). The
+// layout renders every page it is given: each sibling guards itself (a route guard, or its own forbidden view as the
+// Plugins page does). Only the index has no page: it redirects to the first page the caller may open, and when there is
+// none it stays here, so the layout shows the no-access state for it. Access only shows or hides UI; the API refuses
+// each action (ADR-0104).
 export const Route = createFileRoute('/o/$org/settings')({
   staticData: { chrome: { mode: 'standard', scope: 'org' } },
   component: SettingsLayout,
@@ -15,7 +14,6 @@ export const Route = createFileRoute('/o/$org/settings')({
 });
 
 function SettingsLayout() {
-  const { org } = Route.useParams();
-  const { data: accessDto } = useSuspenseQuery(orgAccessQuery(org));
-  return firstSettingsTab(toAccess(accessDto)) === null ? <Forbidden /> : <Outlet />;
+  const onIndex = useMatch({ from: '/o/$org/settings/', shouldThrow: false }) !== undefined;
+  return onIndex ? <Forbidden /> : <Outlet />;
 }

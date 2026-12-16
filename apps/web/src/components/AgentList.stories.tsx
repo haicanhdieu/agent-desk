@@ -39,11 +39,20 @@ export const Populated: Story = {};
 export const Loading: Story = { args: { rows: [], state: 'loading' } };
 /** The fallback of BR-62: its own Add agent button. */
 export const Empty: Story = { args: { rows: [], state: 'empty' } };
+/** Add agent waits for the effective plugin list: it stays off until the list is read. */
+export const AddDisabled: Story = {
+  args: { rows: [], state: 'empty', addDisabled: true },
+  play: ({ canvasElement }) => {
+    expect(within(canvasElement).getByRole('button', { name: 'Add agent' })).toBeDisabled();
+  },
+};
 export const LoadError: Story = { args: { rows: [], state: 'error', error: { requestId: 'req_8f3a21' } } };
 /** Page 2 of 24: "Showing 21–24 of 24" pinned under the rows. */
 export const Paged: Story = {
   args: {
-    rows: manyAgents(24).slice(20).map(agentRowView),
+    rows: manyAgents(24)
+      .slice(20)
+      .map((a) => agentRowView(a)),
     pagination: { ...paging, page: 2, total: 24 },
   },
 };

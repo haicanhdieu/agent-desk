@@ -19,5 +19,7 @@ export const PROVIDER_REAUTH_REQUIRED_PROBLEM_TYPE = 'provider-reauthorization-r
 export const PROVIDER_UNAVAILABLE_PROBLEM_TYPE = 'provider-unavailable';
 /** Problem `type` of the 409 answered when a change to a project's repository or board would affect runs that are in progress. */
 export const RUNS_IN_PROGRESS_PROBLEM_TYPE = 'runs-in-progress';
+/** Problem `type` of the 409 answered when a change selects a plugin that is switched off for the organization or the platform. */
+export const PLUGIN_UNAVAILABLE_PROBLEM_TYPE = 'plugin_unavailable';
 /** Problem `type` answered when a run needs a repository and the project has none connected. */
 export const NO_REPOSITORY_PROBLEM_TYPE = 'no-repository';

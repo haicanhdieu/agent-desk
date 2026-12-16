@@ -1,5 +1,4 @@
 import { expect, test, type Page } from '@playwright/test';
-import { AGENT_KIND_CAPABILITIES, type AgentKind } from '@agentdesk/contracts';
 import {
   BUILTIN,
   FIRST_CREATED_AGENT,
@@ -141,6 +140,7 @@ test.describe('BR-20 changing the address needs the token again', () => {
 const CODEX_FILE = '{"tokens":{"access_token":"e2e-not-a-real-token"}}';
 const OPENCODE_FILE = '{"anthropic":{"type":"api","key":"e2e-not-a-real-key"}}';
 const ENDPOINT = 'https://llm.harbor-labs.com/v1';
+const STARTING_MODEL = { claude: 'opus', codex: 'gpt-6.1-sol', opencode: '' } as const;
 const COMING_SOON = [
   'Gemini CLI',
   'GitHub Copilot CLI',
@@ -279,7 +279,7 @@ test.describe('BR-63: the picked provider replaces the placeholder agent', () =>
   const cases: Array<{
     id: string;
     title: string;
-    kind: AgentKind;
+    kind: keyof typeof STARTING_MODEL;
     name: string;
     provider: string;
     label: string;
@@ -341,9 +341,9 @@ test.describe('BR-63: the picked provider replaces the placeholder agent', () =>
       await startWizard(page);
       await pick(page, c.provider);
       await c.fill(page);
-      // The model the provider starts with comes from the capability table, not from what the step shows.
-      const cap = AGENT_KIND_CAPABILITIES[c.kind];
-      const model = c.model ?? (cap.modelOptional ? '' : (cap.builtinModels[0]?.id ?? ''));
+      // The model the provider starts with comes from its agent manifest (first built-in model, or none when the
+      // model is optional), not from what the step shows.
+      const model = c.model ?? STARTING_MODEL[c.kind];
       expect(await shownModel(page)).toBe(model);
       await cont(page);
       await expect(workspaceHeading(page)).toBeVisible();

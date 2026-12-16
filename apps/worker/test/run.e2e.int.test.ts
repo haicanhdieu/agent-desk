@@ -12,6 +12,7 @@ import { Worker } from '@temporalio/worker';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   FakeKubeGateway,
+  FakePluginAvailability,
   MemorySecretStore,
   TASK_QUEUE,
   UPDATE,
@@ -125,6 +126,7 @@ describe('RunWorkflow end to end (KUBE_MODE=fake, fake provider)', () => {
         gate: env.client.workflow,
         kube,
         host: runPluginHost({ db, secrets, clock: systemClock, store: comments }),
+        availability: new FakePluginAvailability(),
         secrets,
         signaller: ops,
         temporal: ops,

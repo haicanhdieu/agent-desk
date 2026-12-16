@@ -16,15 +16,15 @@ import { CurrentOrg, type OrgContext } from '../auth/org-context';
 import { routePath } from '../common/route-path';
 import { ZodPipe } from '../common/zod-validation';
 import { AgentsService } from './agents.service';
-import { ProviderPipe } from './provider-pipe';
+import { ProviderPipe, installedProviderPipe } from './provider-pipe';
 
 const ProjectParam = new ZodPipe(routes.agents.get.params);
 const AgentParam = new ZodPipe(routes.agents.putCredential.params);
 const ModelsParam = new ZodPipe(routes.agents.models.params);
 const ListQuery = new ZodPipe(routes.agents.list.query);
-const PutBody = new ProviderPipe(new ZodPipe(routes.agents.put.body));
+const PutBody = installedProviderPipe(new ZodPipe(routes.agents.put.body));
 const CreateBody = new ProviderPipe(new ZodPipe(routes.agents.create.body));
-const UpdateBody = new ProviderPipe(new ZodPipe(routes.agents.update.body));
+const UpdateBody = installedProviderPipe(new ZodPipe(routes.agents.update.body));
 const CredentialBody = new ZodPipe(routes.agents.putCredential.body);
 
 /** The guard has already decided 403 (permission) and 404 (project or agent scope) for every route here. */

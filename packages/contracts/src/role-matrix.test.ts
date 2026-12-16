@@ -215,6 +215,12 @@ const MATRIX: Record<RouteKey, Row> = {
   'projectConnections.userMappingsList': ADMINS,
   'projectConnections.userMappingsCreate': ADMINS,
   'projectConnections.userMappingsRemove': ADMINS,
+  'platformPlugins.list': NOBODY,
+  'platformPlugins.update': NOBODY,
+  'orgPlugins.list': ADMINS,
+  'orgPlugins.update': ADMINS,
+  'orgPlugins.available': ADMINS,
+  'projectPlugins.list': ALL,
 };
 
 describe('role matrix over routeAccess', () => {
@@ -237,6 +243,26 @@ describe('role matrix over routeAccess', () => {
       expect(PERMISSION_LEVEL[permission]).toBe('org');
       for (const key of ['owner', 'admin'] as const) expect(can(accessOf(key), permission), key).toBe(true);
       for (const key of ['member', 'viewer'] as const) expect(can(accessOf(key), permission), key).toBe(false);
+      const projectAdmin: Access = {
+        userId: 'u1',
+        grants: [
+          { roleId: 'admin', roleKey: 'admin', scope: { type: 'project', projectId: 'p1' }, lines: ROLES.admin },
+        ],
+      };
+      expect(can(projectAdmin, permission, { projectId: 'p1' })).toBe(false);
+      expect(holdsAnywhere(projectAdmin, permission)).toBe(false);
+    }
+  });
+
+  it('plugin-setting:read and :update belong to owner and admin only and a project grant never yields them', () => {
+    const permissions = ['plugin-setting:read', 'plugin-setting:update'] as const;
+    for (const permission of permissions) {
+      expect(PERMISSION_LEVEL[permission]).toBe('org');
+      for (const key of ['owner', 'admin'] as const) expect(can(accessOf(key), permission), key).toBe(true);
+      for (const key of ['member', 'viewer'] as const) {
+        expect(can(accessOf(key), permission), key).toBe(false);
+        expect(holdsAnywhere(accessOf(key), permission), key).toBe(false);
+      }
       const projectAdmin: Access = {
         userId: 'u1',
         grants: [

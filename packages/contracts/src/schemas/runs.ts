@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import {
-  AgentKind,
   PauseReason,
   Provider,
+  ProviderId,
   RuleKind,
   RunListFilter,
   RunStatus,
@@ -30,7 +30,7 @@ export const FailureStage = z.enum(['setup', 'agent']);
 export type FailureStage = z.infer<typeof FailureStage>;
 
 /** Why a run failed, as a code a screen can act on; null when none applies. Extensible. */
-export const FailureCode = z.enum(['no_credential', 'run_exceeds_allocation']);
+export const FailureCode = z.enum(['no_credential', 'run_exceeds_allocation', 'plugin_disabled']);
 export type FailureCode = z.infer<typeof FailureCode>;
 
 export const RunDto = z.object({
@@ -44,7 +44,7 @@ export const RunDto = z.object({
   prompt: z.string().nullable(),
   finalPrompt: z.string().nullable(),
   /** `id` and `provider` are the run's agent; null when the agent row is gone. */
-  agent: z.object({ id: Id.nullable(), name: z.string(), model: z.string(), provider: AgentKind.nullable() }),
+  agent: z.object({ id: Id.nullable(), name: z.string(), model: z.string(), provider: ProviderId.nullable() }),
   /** The reasoning effort frozen on the run when it was routed; null when the rule set none. */
   effort: AgentEffort.nullable(),
   ticket: TicketDto,

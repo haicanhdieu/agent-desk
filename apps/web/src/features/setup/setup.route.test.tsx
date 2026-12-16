@@ -1,10 +1,10 @@
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { act, cleanup, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { http } from 'msw';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AGENT_KIND_CAPABILITIES } from '@agentdesk/contracts';
+import { http, HttpResponse } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupConnections } from '@/mocks/dto/boards';
 import { ids } from '@/mocks/dto/ids';
+import { agentPluginDtos } from '@/mocks/dto/plugins';
 import { projectFixtures } from '@/mocks/dto/projects';
 import { mockDb } from '@/mocks/msw/db';
 import { problemResponse, routeHandler } from '@/mocks/msw/http';
@@ -43,6 +43,17 @@ const cacheText = (qc: QueryClient) =>
       .getAll()
       .map((m) => m.state.variables),
   ]);
+
+/** Answers the project's picker read with these agent plugins on (what the platform and the organization allow). */
+function enabledAgentPlugins(pluginIds: readonly string[]) {
+  server.use(
+    routeHandler('projectPlugins.list', async () =>
+      HttpResponse.json({ agents: agentPluginDtos.filter((a) => pluginIds.includes(a.id)), connectors: [] }),
+    ),
+  );
+}
+// Every agent plugin is on unless a test narrows it, as before the wizard read the effective list.
+beforeEach(() => enabledAgentPlugins(agentPluginDtos.map((a) => a.id)));
 
 let stopListening: (() => void) | undefined;
 afterEach(() => {
@@ -1068,8 +1079,21 @@ describe('wizard Agent step: pick and set up any runnable agent (BR-53, BR-63 to
     const options = Array.from(screen.getByRole('combobox', { name: 'Default model' }).querySelectorAll('option')).map(
       (o) => o.textContent,
     );
-    expect(options).toEqual(expect.arrayContaining(AGENT_KIND_CAPABILITIES.codex.builtinModels.map((m) => m.id)));
+    expect(options).toEqual(
+      expect.arrayContaining(
+        (agentPluginDtos.find((a) => a.id === 'codex')?.capabilities.builtinModels ?? []).map((m) => m.id),
+      ),
+    );
     expect(options).not.toContain('opus');
+  });
+
+  it('BR-19: the cards are the agent plugins that are on, and a plugin that is off is no card', async () => {
+    enabledAgentPlugins(['claude', 'opencode']);
+    const id = seedPlaceholder();
+    await renderRoute(`${base}/agent?project=${id}`);
+    expect(await screen.findByRole('radio', { name: 'Claude Code' })).toBeEnabled();
+    expect(screen.getByRole('radio', { name: 'OpenCode' })).toBeEnabled();
+    expect(screen.queryByRole('radio', { name: 'OpenAI Codex' })).toBeNull();
   });
 
   it('a double Continue creates one agent', async () => {

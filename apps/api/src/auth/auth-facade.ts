@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   LoginRegistry,
-  builtinLoginPackages,
+  BUILTIN_LOGIN_PACKAGES,
   createGuardedPluginFetch,
   resolveLoginMethods,
   type LoginSkipReason,
@@ -56,8 +56,11 @@ export function loginPluginFetch(config: Pick<Config, 'AUTH_DEV_LOGIN' | 'NODE_E
 
 /** The login plugins this build knows; with dev login on, the OIDC plugin also accepts an http issuer (the fake one). */
 export function loginRegistryFor(config: Pick<Config, 'AUTH_DEV_LOGIN' | 'NODE_ENV'>): LoginRegistry {
-  const dev = config.AUTH_DEV_LOGIN && config.NODE_ENV !== 'production';
-  return new LoginRegistry(builtinLoginPackages({ allowHttpIssuer: dev }));
+  const production = config.NODE_ENV === 'production';
+  return new LoginRegistry(BUILTIN_LOGIN_PACKAGES, {
+    allowInsecureHttp: config.AUTH_DEV_LOGIN && !production,
+    production,
+  });
 }
 
 async function readSignature(db: Db): Promise<{ rowCount: number; signature: string }> {

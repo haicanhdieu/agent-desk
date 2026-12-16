@@ -3,11 +3,17 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
 import { and, eq } from 'drizzle-orm';
 import { connections, projects, providerUserMappings, runs, withOrg } from '@agentdesk/db';
-import { connectionWebhookSecretName, type PluginHost, type SecretStore } from '@agentdesk/core';
-import { FAKE_SIGNATURE_HEADER, fakeSignature } from '@agentdesk/plugin-fake';
-import { FakeStore } from '@agentdesk/plugin-fake/dev';
+import {
+  connectionWebhookSecretName,
+  type PluginAvailability,
+  type PluginHost,
+  type SecretStore,
+} from '@agentdesk/core';
+import { FAKE_SIGNATURE_HEADER, fakeSignature } from '@agentdesk/plugin-fake-scm';
+import { FakeStore } from '@agentdesk/plugin-fake-scm/dev';
 import { IntakeService } from '../src/intake/intake.service';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
+import { PLUGIN_AVAILABILITY } from '../src/plugins/plugins.service';
 import { SECRET_STORE } from '../src/secrets/secret-store.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
@@ -1025,6 +1031,92 @@ describe('POST /webhooks/:provider/:orgId/:connectionId', () => {
     const d = await delivery();
     expect((await d.send(`/webhooks/jira/${orgId}/${connectionId}`)).statusCode).toBe(404);
     expect((await t.app.inject({ method: 'POST', url: '/webhooks/jira', payload: {} })).statusCode).toBe(404);
+  });
+
+  describe('BR-15: a connector plugin that is disabled is refused like a removed plugin', () => {
+    const CAPABILITIES = ['fake-code', 'fake-board'];
+    const availabilityOf = () => t.app.get<PluginAvailability>(PLUGIN_AVAILABILITY);
+    const runCount = async (): Promise<number> =>
+      (
+        (await admin.query('select count(*)::int as n from runs where project_id = $1', [projectId])).rows[0] as {
+          n: number;
+        }
+      ).n;
+
+    for (const level of ['platform', 'org'] as const) {
+      it(`a signed delivery for a connector disabled at the ${level} is the 404 of an unknown provider and records nothing; enabled again it runs`, async () => {
+        const by = await userIdOf(t, 'alice');
+        const set = async (enabled: boolean) => {
+          for (const id of CAPABILITIES) {
+            if (level === 'platform') await availabilityOf().setPlatform(id, enabled, by);
+            else await availabilityOf().setOrg(orgId, id, enabled, by);
+          }
+        };
+        const unknown = await (await delivery()).send(`/webhooks/nope/${orgId}/${connectionId}`);
+        t.temporal.reset();
+        const events = await inboundCount();
+        const runsBefore = await runCount();
+        await set(false);
+        try {
+          const res = await (await delivery()).send();
+          expect(res.statusCode).toBe(404);
+          expect(res.json()).toMatchObject({ detail: (unknown.json() as { detail: string }).detail });
+          expect(await inboundCount()).toBe(events);
+          expect(await runCount()).toBe(runsBefore);
+          expect(t.temporal.callsOfKind('start')).toHaveLength(0);
+        } finally {
+          await set(true);
+        }
+        const again = await (await delivery()).send();
+        expect(again.statusCode).toBe(202);
+        expect(t.temporal.callsOfKind('start')).toHaveLength(1);
+      });
+    }
+
+    it('a wrong signature is still 401 for a disabled connector: the signature is checked first', async () => {
+      const by = await userIdOf(t, 'alice');
+      for (const id of CAPABILITIES) await availabilityOf().setOrg(orgId, id, false, by);
+      try {
+        const d = await delivery({}, 'wrong-secret');
+        expect((await d.send()).statusCode).toBe(401);
+      } finally {
+        for (const id of CAPABILITIES) await availabilityOf().setOrg(orgId, id, true, by);
+      }
+    });
+
+    it('intake for a connector disabled in the org starts nothing and stores nothing', async () => {
+      const by = await userIdOf(t, 'alice');
+      for (const id of CAPABILITIES) await availabilityOf().setOrg(orgId, id, false, by);
+      try {
+        t.temporal.reset();
+        const events = await inboundCount();
+        const stamp = Date.now();
+        const result = await t.app.get(IntakeService).process(
+          {
+            provider: 'fake',
+            side: 'board',
+            deliveryId: `bd-${stamp}`,
+            commentId: `bc-${stamp}`,
+            externalId,
+            path: repoPath,
+            ticketRef: '1',
+            ticketKind: 'issue',
+            body: '/fix now',
+            author: 'alice',
+            authorId: 'pu-alice',
+            authorTrusted: true,
+            createdAt: new Date().toISOString(),
+          },
+          'poll',
+          orgId,
+        );
+        expect(result.outcome).toBe('ignored');
+        expect(await inboundCount()).toBe(events);
+        expect(t.temporal.callsOfKind('start')).toHaveLength(0);
+      } finally {
+        for (const id of CAPABILITIES) await availabilityOf().setOrg(orgId, id, true, by);
+      }
+    });
   });
 
   it('a non-uuid orgId or connectionId answers 404', async () => {

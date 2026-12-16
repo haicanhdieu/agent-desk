@@ -13,6 +13,7 @@ import {
   FileSecretStore,
   MemorySecretStore,
   ProviderReauthRequiredError,
+  FakePluginAvailability,
   connectionSecretName,
   cpuQuantityToMillicores,
   gateWorkflowId,
@@ -175,6 +176,7 @@ function deps(over: Partial<RunActivityDeps> = {}): RunActivityDeps {
     clock: { now: () => new Date() },
     config,
     timing: { pollMs: 50, heartbeatMs: 200 },
+    availability: new FakePluginAvailability(),
     ...over,
   };
 }
@@ -1163,8 +1165,23 @@ describe('createRunSecretAndJob agent env', () => {
     );
   });
 
-  it('an unknown agent kind fails non-retryably before anything is created, and in postComment too', async () => {
+  it('a plugin that is not installed is refused before the credential is read, with the plugin_disabled code', async () => {
+    // `mystery` is a well-formed plugin id with no installed plugin and no saved credential: the plugin check comes first.
     await setAgent('provider = $2', ['mystery']);
+    const runId = await seedRun('x', 'queued');
+    const err = await createRunActivities(deps())
+      .createRunSecretAndJob(await ctxFor(runId))
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect((err as ApplicationFailure).type).toBe('PluginDisabled');
+    expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+  });
+
+  it('an unknown agent kind fails non-retryably before anything is created, and in postComment too', async () => {
+    // A stored value that is not a plugin id at all cannot be loaded.
+    await setAgent('provider = $2', ['Not A Plugin']);
     const runId = await seedRun('x', 'queued');
     const ctx = await ctxFor(runId);
     const acts = createRunActivities(deps());

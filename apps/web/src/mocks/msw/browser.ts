@@ -28,6 +28,7 @@ import {
 import { SKILL_LINK_GAPS_KEY, SKILL_REVIEW_KEY } from './skillReview';
 import { ONBOARDING_SCENARIO_KEY, parseOnboardingScenario } from './onboardingScenarios';
 import { PLATFORM_SCENARIO_KEY, parsePlatformScenario } from './platformScenarios';
+import { PLUGINS_SCENARIO_KEY, parsePluginsScenario } from './plugins';
 import { scenarios, setScenarioTarget } from './scenarios';
 import { SHELL_KEY, applyShellScenario, parseShellScenario } from './shellScenarios';
 import { PROJECT_SPACE_KEY, applyProjectSpace, parseProjectSpace } from './projectSpaceScenarios';
@@ -276,6 +277,36 @@ function loadPlatform(): void {
   if (name !== undefined) scenarios.platform(name);
 }
 
+// The mocked e2e specs pick a plugins scenario here before the first load (the plugin pages and pickers specs,
+// plugins.ts). An unknown name is ignored.
+function loadPlugins(): void {
+  let raw: string | null = null;
+  try {
+    raw = sessionStorage.getItem(PLUGINS_SCENARIO_KEY);
+  } catch {
+    // Storage blocked: the seed stays.
+  }
+  switch (parsePluginsScenario(raw)) {
+    case 'mixed':
+      scenarios.pluginsMixed();
+      break;
+    case 'empty':
+      scenarios.pluginsEmpty();
+      break;
+    case 'error':
+      scenarios.pluginsError();
+      break;
+    case 'patch-fails':
+      scenarios.pluginsPatchFails();
+      break;
+    case 'patch-slow':
+      scenarios.pluginsPatchSlow();
+      break;
+    case undefined:
+      break;
+  }
+}
+
 // The mocked e2e specs pick a project-space role and scenario here before the first load (e2e/mock/mock.ts
 // `seedProjectSpace`, projectSpaceScenarios.ts). It resets the store like the scenarios above. Unparsable values are ignored.
 function loadProjectSpace(): void {
@@ -354,6 +385,7 @@ export function startMockWorker(opts: { quiet?: boolean } = {}): Promise<unknown
     loadProjectConnectionMissing();
     loadAgentModels();
     loadAgents();
+    loadPlugins();
     loadPrStates();
     loadProfile();
     loadLoginMethods();

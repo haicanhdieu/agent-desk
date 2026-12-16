@@ -1,22 +1,23 @@
-import type { AgentAdapter } from '@agentdesk/core';
+import { BUILTIN_AGENT_PACKAGES, type AgentRegistry } from '@agentdesk/core';
 
-const base: AgentAdapter = {
-  kind: 'claude',
-  builtinModels: [],
-  credentialEnv: () => 'STUB_KEY',
-  launchEnv: () => [],
-  listModels: async () => [],
-  checkConnection: async () => 'ok',
-};
+type AgentPackage = NonNullable<ReturnType<AgentRegistry['get']>>;
 
-/** Priced under catalog provider `vendor-a` with the core default model key. */
-export const pricedAgent: AgentAdapter = { ...base, pricing: { provider: 'vendor-a' } };
+const found = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'claude');
+if (!found) throw new Error('the claude agent package is not built in');
+const claude: AgentPackage = found;
+const { pricing: _builtinPricing, ...unpricedManifest } = claude.manifest;
 
-/** Priced under `vendor-a`, with a model key map that strips a `v-` prefix. */
-export const customKeyAgent: AgentAdapter = {
-  ...base,
-  pricing: { provider: 'vendor-a', modelKey: (model) => model.replace(/^v-/, '') },
-};
+function packageWith(pricing: { provider: string } | undefined): AgentPackage {
+  return {
+    manifest: pricing ? { ...unpricedManifest, pricing } : unpricedManifest,
+    create: (deps) => claude.create(deps),
+  };
+}
 
-/** An adapter that declares no pricing. */
-export const unpricedAgent: AgentAdapter = { ...base };
+const registryOf = (pkg: AgentPackage): Pick<AgentRegistry, 'get'> => ({ get: () => pkg });
+
+/** Every agent lookup answers an agent priced under catalog provider `vendor-a`. */
+export const pricedAgent = registryOf(packageWith({ provider: 'vendor-a' }));
+
+/** Every agent lookup answers an agent whose manifest declares no pricing. */
+export const unpricedAgent = registryOf(packageWith(undefined));

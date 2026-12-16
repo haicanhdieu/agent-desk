@@ -53,6 +53,8 @@ import { PlatformOrgMembers as PlatformOrgMembersScreen, type PlatformOrgMembers
 import { PlatformOrgProjects as PlatformOrgProjectsScreen, type ListView } from './PlatformOrgProjects';
 import { PlatformOrgs as PlatformOrgsScreen, type PlatformOrgsProps } from './PlatformOrgs';
 import { PlatformFrame } from './platformShellFrame';
+import { PlatformPlugins as PlatformPluginsScreen, type PlatformPluginsProps } from './PlatformPlugins';
+import { platformPluginRows } from '@/mocks';
 import {
   PlatformLoginMethods as PlatformLoginMethodsScreen,
   type PlatformLoginMethodsProps,
@@ -1049,4 +1051,58 @@ export const PlatformLoginMethodsPhone: Story = {
   name: 'Phone: login methods',
   globals: viewport(390, 844),
   render: () => loginPage(),
+};
+
+// Plugins (new).
+const pluginsPage = (over: Partial<PlatformPluginsProps> = {}, sideMenu = true) => (
+  <PlatformFrame active="plugins" sideMenu={sideMenu}>
+    <PlatformPluginsScreen view={{ kind: 'ready', rows: platformPluginRows }} onToggle={noop} {...over} />
+  </PlatformFrame>
+);
+const firstPlugin = platformPluginRows[0];
+if (!firstPlugin) throw new Error('plugin fixtures lost their first row');
+
+export const PlatformPlugins: Story = {
+  name: 'Plugins, agents and connectors, set and default',
+  render: () => pluginsPage(),
+};
+export const PlatformPluginsLoading: Story = {
+  name: 'Plugins, loading',
+  render: () => pluginsPage({ view: { kind: 'loading' } }),
+};
+export const PlatformPluginsEmpty: Story = {
+  name: 'Plugins, none installed',
+  render: () => pluginsPage({ view: { kind: 'ready', rows: [] } }),
+};
+export const PlatformPluginsError: Story = {
+  name: 'Plugins, failed to load',
+  render: () =>
+    pluginsPage({
+      view: { kind: 'error', title: 'Internal server error', requestId: 'req_01JDR2B7N4TX', onRetry: noop },
+    }),
+};
+export const PlatformPluginsForbidden: Story = {
+  name: 'Plugins, not a platform admin: no side menu',
+  render: () => pluginsPage({ view: { kind: 'forbidden' } }, false),
+};
+export const PlatformPluginsDisableConfirm: Story = {
+  name: 'Plugins, disable confirm',
+  render: () => pluginsPage({ disableConfirm: { row: firstPlugin, busy: false, onConfirm: noop, onCancel: noop } }),
+};
+export const PlatformPluginsDisabling: Story = {
+  name: 'Plugins, disabling (busy, not closable)',
+  render: () => pluginsPage({ disableConfirm: { row: firstPlugin, busy: true, onConfirm: noop, onCancel: noop } }),
+};
+export const PlatformPluginsBusy: Story = {
+  name: 'Plugins, row busy',
+  render: () => pluginsPage({ busyId: firstPlugin.id }),
+};
+export const PlatformPluginsToggleFailed: Story = {
+  name: 'Plugins, toggle failed: row keeps its old state',
+  render: () => pluginsPage({ notice: { title: 'Could not enable Codex', requestId: 'req_01JDR2D9K3WB' } }),
+};
+export const PlatformPluginsPhone: Story = {
+  name: 'Phone: plugins',
+  globals: viewport(390, 844),
+  render: () => pluginsPage(),
 };

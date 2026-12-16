@@ -11,14 +11,19 @@ import { z } from 'zod';
 /** Plugin packages: gated like the rest, but a missing baseline entry is a first run (see coverage-ratchet.ts). */
 export const PLUGIN_PACKAGES = [
   'plugin-sdk',
-  'plugin-github',
-  'plugin-gitlab',
-  'plugin-google',
-  'plugin-keycloak',
-  'plugin-oidc',
-  'plugin-jira',
-  'plugin-trello',
-  'plugin-fake',
+  'plugin-github-scm',
+  'plugin-gitlab-scm',
+  'plugin-google-login',
+  'plugin-keycloak-login',
+  'plugin-oidc-login',
+  'plugin-jira-tracker',
+  'plugin-trello-tracker',
+  'plugin-fake-scm',
+  'plugin-claude-agent',
+  'plugin-codex-agent',
+  'plugin-opencode-agent',
+  'plugin-github-login',
+  'plugin-gitlab-login',
 ] as const;
 export const GATED_PACKAGES = ['api', 'worker', 'core', 'db', 'web', 'contracts', ...PLUGIN_PACKAGES] as const;
 

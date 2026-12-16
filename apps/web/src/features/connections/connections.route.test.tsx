@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { roleFixtures } from '@/mocks/dto/access';
 import { connectionShowcase } from '@/mocks/dto/connections';
 import { ids } from '@/mocks/dto/ids';
-import { trelloManaged } from '@/mocks/dto/providers';
+import { providerFixtures, trelloManaged } from '@/mocks/dto/providers';
+import { routeHandler } from '@/mocks/msw/http';
 import { applyManagedWebhookScenario, type ManagedWebhookScenario } from '@/mocks/msw/connections';
 import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
@@ -29,16 +30,34 @@ const listener = ({ request }: { request: Request }) => {
 };
 afterEach(() => server.events.removeListener('request:start', listener));
 
-const open = (role: 'owner' | 'orgAdmin' | 'member' | 'viewer', path = PATH, seed?: () => void) => {
+const open = (
+  role: 'owner' | 'orgAdmin' | 'member' | 'viewer',
+  path = PATH,
+  seed?: () => void,
+  // The connector plugins that are on: every installed one unless a test narrows it, as before the pickers read the list.
+  connectors: readonly string[] = [...providerFixtures, trelloManaged].map((p) => p.id),
+) => {
   seen = [];
   server.events.on('request:start', listener);
   return renderRoute(path, {
     scenario: () => {
       scenarios.onboarding(role);
       seed?.();
+      enabledConnectors(connectors);
     },
   });
 };
+
+/** Answers the project's picker read with these connector plugins on (what the platform and the organization allow). */
+const enabledConnectors = (providerIds: readonly string[]) =>
+  server.use(
+    routeHandler('projectPlugins.list', async () =>
+      HttpResponse.json({
+        agents: [],
+        connectors: [...providerFixtures, trelloManaged].filter((p) => providerIds.includes(p.id)),
+      }),
+    ),
+  );
 
 /** The acme seat as a role that reads connections but cannot create them (a fixture role, not a built-in one). */
 const asReader = () => {
@@ -62,6 +81,26 @@ const addPlugin = async (user: UserEvent, name: string) => {
   return addPane();
 };
 const searchOf = (router: RenderedRoute['router']) => new URLSearchParams(router.state.location.searchStr);
+
+describe('project Connections page: effective plugins', () => {
+  it('BR-18: a connection whose plugin is off reads Unavailable and says its settings are kept', async () => {
+    await open('owner', PATH, undefined, ['jira']);
+    await heading();
+    const row = await screen.findByRole('listitem', { name: 'GitHub connection' });
+    expect(row).toHaveTextContent('Unavailable');
+    expect(row).toHaveTextContent('GitHub is turned off. Existing settings are kept.');
+  });
+
+  it('BR-19: Add connection lists the enabled plugins only', async () => {
+    const { user } = await open('owner', PATH, undefined, ['github', 'jira']);
+    await heading();
+    const choices = await openChoices(user);
+    expect(within(choices).getByRole('radio', { name: /GitHub/ })).toBeInTheDocument();
+    expect(within(choices).getByRole('radio', { name: /Jira/ })).toBeInTheDocument();
+    expect(within(choices).queryByRole('radio', { name: /GitLab/ })).toBeNull();
+    expect(within(choices).queryByRole('radio', { name: /Trello/ })).toBeNull();
+  });
+});
 
 describe('project Connections page', () => {
   it('BR-49 lists connections with Used for and plugins with type chips', async () => {

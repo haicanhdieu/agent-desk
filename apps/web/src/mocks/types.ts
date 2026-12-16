@@ -1,4 +1,4 @@
-import type { AgentKind } from '@agentdesk/contracts';
+import type { ProviderId } from '@agentdesk/contracts';
 import type { ReactNode } from 'react';
 import type { RunStatus } from '@/ds/tokens';
 import type { TicketKind } from '@/ds/TicketRef';
@@ -51,7 +51,7 @@ export type RunSummary = {
   /** The reasoning effort frozen on the run; absent when the rule set none. */
   effort?: string;
   /** The agent's provider; absent is Claude. */
-  provider?: AgentKind;
+  provider?: ProviderId;
   ticket: Ticket;
   triggeredBy: Actor;
   startedAt: string;
@@ -294,7 +294,8 @@ export interface InviteOption {
 }
 
 // Tenant admin (Settings → General, Members, Invitations, Audit log).
-export type OrgSettingsTabKey = 'general' | 'members' | 'invitations' | 'connections' | 'audit' | 'resources';
+export type OrgSettingsTabKey =
+  'general' | 'members' | 'invitations' | 'connections' | 'audit' | 'resources' | 'plugins';
 export type OrgRoleKey = 'owner' | 'admin' | 'member' | 'viewer';
 /** One grant of a member: `scopeName` is "Organization" or a project name. */
 export interface MemberGrantView {
@@ -407,7 +408,7 @@ export interface AgentRowView {
   status: AgentStatusView;
 }
 export interface ProviderOptionView {
-  kind: AgentKind;
+  kind: ProviderId;
   label: string;
   logo: string;
 }
@@ -423,7 +424,7 @@ export interface ProviderPickerOptions {
 
 /** One runnable provider as the Add and Edit pane needs it: the contracts capability row plus its kind. */
 export interface AgentKindView {
-  kind: AgentKind;
+  kind: ProviderId;
   label: string;
   logo: string;
   credentialTypes: { type: CredentialType; label: string; valueLabel: string; help: string }[];
@@ -438,7 +439,7 @@ export interface AgentKindView {
 export interface AgentPaneAgent {
   id: string;
   name: string;
-  provider: AgentKind;
+  provider: ProviderId;
   accountLabel: string;
   model: string;
   /** '' = the provider's own address. */

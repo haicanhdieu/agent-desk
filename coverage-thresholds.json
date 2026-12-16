@@ -7,14 +7,19 @@
     "contracts": { "lines": 80, "branches": 70 },
     "web": { "lines": 60 },
     "plugin-sdk": { "lines": 80, "branches": 70 },
-    "plugin-github": { "lines": 80, "branches": 70 },
-    "plugin-gitlab": { "lines": 80, "branches": 70 },
-    "plugin-google": { "lines": 80, "branches": 70 },
-    "plugin-keycloak": { "lines": 80, "branches": 70 },
-    "plugin-oidc": { "lines": 80, "branches": 70 },
-    "plugin-jira": { "lines": 80, "branches": 70 },
-    "plugin-trello": { "lines": 80, "branches": 70 },
-    "plugin-fake": { "lines": 80, "branches": 70 }
+    "plugin-github-scm": { "lines": 80, "branches": 70 },
+    "plugin-gitlab-scm": { "lines": 80, "branches": 70 },
+    "plugin-google-login": { "lines": 80, "branches": 70 },
+    "plugin-keycloak-login": { "lines": 80, "branches": 70 },
+    "plugin-oidc-login": { "lines": 80, "branches": 70 },
+    "plugin-jira-tracker": { "lines": 80, "branches": 70 },
+    "plugin-trello-tracker": { "lines": 80, "branches": 70 },
+    "plugin-fake-scm": { "lines": 80, "branches": 70 },
+    "plugin-claude-agent": { "lines": 80, "branches": 70 },
+    "plugin-codex-agent": { "lines": 80, "branches": 70 },
+    "plugin-opencode-agent": { "lines": 80, "branches": 70 },
+    "plugin-github-login": { "lines": 80, "branches": 70 },
+    "plugin-gitlab-login": { "lines": 80, "branches": 70 }
   },
   "patch": { "lines": 80 },
   "sensitive": [
@@ -23,10 +28,10 @@
       "name": "webhooks",
       "globs": [
         "apps/api/src/intake/**",
-        "plugins/github/src/webhook.ts",
-        "plugins/gitlab/src/webhook.ts",
-        "plugins/jira/src/webhook.ts",
-        "plugins/trello/src/webhook.ts"
+        "plugins/github-scm/src/webhook.ts",
+        "plugins/gitlab-scm/src/webhook.ts",
+        "plugins/jira-tracker/src/webhook.ts",
+        "plugins/trello-tracker/src/webhook.ts"
       ],
       "lines": 90,
       "branches": 75
@@ -39,12 +44,12 @@
         "packages/core/src/redact.ts",
         "packages/core/src/providers/credential.ts",
         "packages/core/src/providers/host.ts",
-        "plugins/github/src/connect.ts",
-        "plugins/github/src/client.ts",
-        "plugins/gitlab/src/connect.ts",
-        "plugins/gitlab/src/client.ts",
-        "plugins/jira/src/connect.ts",
-        "plugins/trello/src/connect.ts"
+        "plugins/github-scm/src/connect.ts",
+        "plugins/github-scm/src/client.ts",
+        "plugins/gitlab-scm/src/connect.ts",
+        "plugins/gitlab-scm/src/client.ts",
+        "plugins/jira-tracker/src/connect.ts",
+        "plugins/trello-tracker/src/connect.ts"
       ],
       "lines": 84,
       "branches": 73

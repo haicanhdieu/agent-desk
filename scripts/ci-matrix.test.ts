@@ -59,11 +59,14 @@ describe('plugin packages in CI', () => {
   const ci = read('../.github/workflows/ci.yml');
   const thresholds = read('../coverage-thresholds.json');
 
-  it.each(['plugin-google', 'plugin-keycloak', 'plugin-oidc'])(
-    'plugin: %s is in ci.yml and coverage-thresholds.json',
-    (pkg) => {
-      expect(ci).toContain(pkg);
-      expect(thresholds).toContain(`"${pkg}"`);
-    },
-  );
+  it.each([
+    'plugin-google-login',
+    'plugin-keycloak-login',
+    'plugin-oidc-login',
+    'plugin-github-login',
+    'plugin-gitlab-login',
+  ])('plugin: %s is in ci.yml and coverage-thresholds.json', (pkg) => {
+    expect(ci).toContain(pkg);
+    expect(thresholds).toContain(`"${pkg}"`);
+  });
 });

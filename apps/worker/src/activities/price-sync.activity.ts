@@ -6,6 +6,7 @@ import {
   pricingProviders,
   validateSourceRecords,
   writePriceVersion,
+  type AgentRegistry,
   type Clock,
   type PriceSourceRegistry,
 } from '@agentdesk/core';
@@ -23,6 +24,8 @@ export interface PriceSyncDeps {
   registry: PriceSourceRegistry;
   clock: Clock;
   log: PriceSyncLogger;
+  /** The installed agent plugins whose manifests name the providers to price; every built-in agent when unset. */
+  agents?: Pick<AgentRegistry, 'list'>;
 }
 
 /** Retryable: the schedule's next run (or the workflow's retry) tries again. */
@@ -40,7 +43,7 @@ export async function syncModelPrices(deps: PriceSyncDeps): Promise<SyncModelPri
 
   let fetched;
   try {
-    fetched = await source.fetchPrices({ providers: pricingProviders() });
+    fetched = await source.fetchPrices({ providers: pricingProviders(deps.agents?.list()) });
   } catch (err) {
     if (!(err instanceof PriceSourceError)) throw err;
     deps.log.warn('price sync: fetch failed', { kind: err.kind });

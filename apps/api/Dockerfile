@@ -30,14 +30,19 @@ COPY packages/contracts/package.json packages/contracts/
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
 COPY packages/plugin-sdk/package.json packages/plugin-sdk/
-COPY plugins/fake/package.json plugins/fake/
-COPY plugins/github/package.json plugins/github/
-COPY plugins/google/package.json plugins/google/
-COPY plugins/gitlab/package.json plugins/gitlab/
-COPY plugins/jira/package.json plugins/jira/
-COPY plugins/keycloak/package.json plugins/keycloak/
-COPY plugins/oidc/package.json plugins/oidc/
-COPY plugins/trello/package.json plugins/trello/
+COPY plugins/claude-agent/package.json plugins/claude-agent/
+COPY plugins/codex-agent/package.json plugins/codex-agent/
+COPY plugins/fake-scm/package.json plugins/fake-scm/
+COPY plugins/github-login/package.json plugins/github-login/
+COPY plugins/github-scm/package.json plugins/github-scm/
+COPY plugins/google-login/package.json plugins/google-login/
+COPY plugins/gitlab-login/package.json plugins/gitlab-login/
+COPY plugins/gitlab-scm/package.json plugins/gitlab-scm/
+COPY plugins/jira-tracker/package.json plugins/jira-tracker/
+COPY plugins/keycloak-login/package.json plugins/keycloak-login/
+COPY plugins/oidc-login/package.json plugins/oidc-login/
+COPY plugins/opencode-agent/package.json plugins/opencode-agent/
+COPY plugins/trello-tracker/package.json plugins/trello-tracker/
 # A time limit and retries, so an install that goes silent cannot hold the build until the CI job timeout.
 RUN for attempt in 1 2 3; do \
       timeout -k 10 300 pnpm install --frozen-lockfile --prod --filter @agentdesk/api... && exit 0; \

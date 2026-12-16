@@ -46,7 +46,7 @@ interface Prepared {
   write: () => Promise<Res>;
   status: number;
   action: PlatformAuditAction;
-  targetType: 'platform_admin' | 'org' | 'assignment' | 'invitation' | 'prompt_template' | 'login_method';
+  targetType: 'platform_admin' | 'org' | 'assignment' | 'invitation' | 'prompt_template' | 'login_method' | 'plugin';
   targetId: (res: Res) => string;
   payload: Record<string, unknown>;
   /** A write the API refuses with a 4xx. */
@@ -448,6 +448,26 @@ const CASES: Record<string, () => Promise<Prepared>> = {
       payload: { action: 'updated', length: template.length },
       refused: () => promptTemplateCall('PUT', `/api/platform/prompt-templates/${id}`, '   '),
       refusedStatus: 400,
+    };
+  },
+  'platformPlugins.update': async () => {
+    const patch = (pluginId: string, enabled: boolean) =>
+      t.app.inject({
+        method: 'PATCH',
+        url: `/api/platform/plugins/${pluginId}`,
+        headers: { cookie: admin },
+        payload: { enabled },
+      });
+    return {
+      orgId: null,
+      write: () => patch('opencode', true),
+      status: 200,
+      action: 'plugin.enabled',
+      targetType: 'plugin',
+      targetId: () => 'opencode',
+      payload: { pluginId: 'opencode', kind: 'agent' },
+      refused: () => patch('no-such-plugin', true),
+      refusedStatus: 404,
     };
   },
   'platformPromptTemplates.remove': async () => {

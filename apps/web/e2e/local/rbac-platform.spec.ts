@@ -342,7 +342,7 @@ test.describe('platform admin and the cast', () => {
       );
       const owner = lines('owner');
       const admin = lines('admin');
-      expect(owner, 'owner holds all 40 tenant permissions').toHaveLength(40);
+      expect(owner, 'owner holds all 42 tenant permissions').toHaveLength(42);
       expect(
         owner.every((l) => l.endsWith(':any') && !l.startsWith('platform-')),
         'owner: any, tenant permissions only',

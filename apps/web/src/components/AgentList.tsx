@@ -14,6 +14,8 @@ export interface AgentListProps {
   /** `error` state: the request id of the failed load. */
   error?: { requestId?: string };
   onAdd: () => void;
+  /** Add agent waits for the effective plugin list: it is off until the list is read. */
+  addDisabled?: boolean;
   onEdit: (agent: AgentRowView) => void;
   onTest: (agent: AgentRowView) => void;
   onSetDefault: (agent: AgentRowView) => void;
@@ -23,8 +25,12 @@ export interface AgentListProps {
   /** The row whose connection test runs. */
   testingId?: string;
   readOnly?: boolean;
+  /** The agents whose plugin is turned off: their rows read Unavailable and offer View only. */
+  unavailableIds?: ReadonlySet<string>;
   /** The first item of the scroll area (the setup warning in the shell). */
   lead?: ReactNode;
+  /** A line under the lead that says why nothing can be added (no agent plugin is enabled). */
+  notice?: string;
 }
 
 const SKELETON_ROWS = 3;
@@ -37,6 +43,7 @@ export function AgentList({
   pagination,
   error,
   onAdd,
+  addDisabled,
   onEdit,
   onTest,
   onSetDefault,
@@ -44,10 +51,12 @@ export function AgentList({
   busyId,
   testingId,
   readOnly,
+  unavailableIds,
   lead,
+  notice,
 }: AgentListProps) {
   const addAgent = (
-    <Button variant="primary" icon="plus" onClick={onAdd}>
+    <Button variant="primary" icon="plus" onClick={onAdd} disabled={addDisabled}>
       Add agent
     </Button>
   );
@@ -62,6 +71,11 @@ export function AgentList({
       </header>
       <div className={styles.scroll} role="region" aria-label="Agents list" tabIndex={0}>
         {lead}
+        {notice !== undefined && (
+          <Banner tone="off" icon={<Icon name="info" size={16} />} live="polite">
+            {notice}
+          </Banner>
+        )}
         {state === 'loading' && (
           <div role="status" aria-label="Loading agents" aria-busy="true">
             <ul className={styles.rows}>
@@ -106,6 +120,7 @@ export function AgentList({
                 busy={busyId === agent.id}
                 testing={testingId === agent.id}
                 readOnly={readOnly}
+                unavailable={unavailableIds?.has(agent.id) === true}
                 onlyAgent={pagination.total === 1}
               />
             ))}

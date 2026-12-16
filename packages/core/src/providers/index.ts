@@ -1,4 +1,10 @@
-export { BUILTIN_LOGIN_PACKAGES, BUILTIN_PROVIDER_PACKAGES, builtinLoginPackages } from './builtin';
+export {
+  BUILTIN_AGENT_PACKAGES,
+  BUILTIN_LOGIN_PACKAGES,
+  BUILTIN_PROVIDER_PACKAGES,
+  DEV_ISSUER_LOGIN_PLUGIN_ID,
+  pricingProviders,
+} from './builtin';
 export { connectionSecretName, connectionWebhookSecretName } from './credential';
 export { ConnectionUnavailableError, translatePluginError } from './errors';
 export {

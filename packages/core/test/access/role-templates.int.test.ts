@@ -46,6 +46,8 @@ const ADMIN_PERMISSIONS = [
   'project-audit:read',
   'resource-allocation:read',
   'resource-allocation:update',
+  'plugin-setting:read',
+  'plugin-setting:update',
   'connection-user-mapping:read',
   'connection-user-mapping:create',
   'connection-user-mapping:delete',
@@ -113,7 +115,7 @@ describe('seeded role templates', () => {
   });
 
   it('the template matrix is the expected one', () => {
-    expect(Object.keys(EXPECTED).map((k) => EXPECTED[k]?.length)).toEqual([40, 39, 6, 2]);
+    expect(Object.keys(EXPECTED).map((k) => EXPECTED[k]?.length)).toEqual([42, 41, 6, 2]);
     expect([...new Set(lines.map((l) => l.key))].sort()).toEqual(['admin', 'member', 'owner', 'viewer']);
     for (const [key, expected] of Object.entries(EXPECTED)) {
       expect(linesOf(key).sort(), key).toEqual([...expected].sort());
@@ -126,6 +128,19 @@ describe('seeded role templates', () => {
     }
     for (const key of ['owner', 'admin']) {
       for (const p of DESK_READS) expect(linesOf(key), `${key} ${p}`).toContain(`${p}=any`);
+    }
+  });
+
+  it('only owner and admin hold the plugin settings; member and viewer hold neither', () => {
+    for (const key of ['owner', 'admin']) {
+      for (const p of ['plugin-setting:read', 'plugin-setting:update'])
+        expect(linesOf(key), `${key} ${p}`).toContain(`${p}=any`);
+    }
+    for (const key of ['member', 'viewer']) {
+      expect(
+        linesOf(key).filter((l) => l.startsWith('plugin-setting:')),
+        key,
+      ).toEqual([]);
     }
   });
 

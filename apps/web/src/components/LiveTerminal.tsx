@@ -1,4 +1,3 @@
-import type { AgentKind } from '@agentdesk/contracts';
 import '@xterm/xterm/css/xterm.css';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
@@ -37,7 +36,7 @@ export interface LiveTerminalProps {
   /** No input (stdin disabled): a finished run's scrollback. Fixed for the component's lifetime. */
   readOnly?: boolean;
   /** The run's agent: the terminal adapts to what that agent draws. Fixed for the component's lifetime. */
-  agentKind?: AgentKind | null;
+  agentKind?: string | null;
   'aria-label'?: string;
   ref?: Ref<LiveTerminalHandle>;
 }

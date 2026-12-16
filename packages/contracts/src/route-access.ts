@@ -169,4 +169,10 @@ export const routeAccess: Record<RouteKey, RouteAccess> = {
   'resources.orgResourceAllocationsList': org('resource-allocation:read'),
   'resources.orgResourceAllocationsUpdate': org('resource-allocation:update'),
   'resources.projectResources': project('project:update'),
+  'platformPlugins.list': platform('platform-setting:read'),
+  'platformPlugins.update': platform('platform-setting:update'),
+  'orgPlugins.list': org('plugin-setting:read'),
+  'orgPlugins.update': org('plugin-setting:update'),
+  'orgPlugins.available': org('project:create'),
+  'projectPlugins.list': project('project:read'),
 };

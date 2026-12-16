@@ -95,6 +95,7 @@ export function createActivities(deps: ActivityDeps): Activities {
       syncModelPrices({
         db: deps.db,
         registry: deps.priceSources,
+        ...(deps.agents ? { agents: deps.agents } : {}),
         clock: deps.clock,
         log: {
           warn: (msg, meta) => deps.log?.warn(msg, meta),

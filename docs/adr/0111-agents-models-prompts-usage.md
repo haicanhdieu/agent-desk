@@ -1,12 +1,12 @@
 # 0111. Agents, models, prompts and usage
 
 - Status: Accepted
-- Last verified: 2026-12-12 against fafedb82
+- Last verified: 2026-12-16 against 687979dc5a5c1ebd50f499e5ef4eadc63501b60c
 - Replaces: ADR-0026, ADR-0040, ADR-0041, ADR-0048 (old numbers, for search)
 
 ## Scope
 
-Agent kinds and adapters, agent configurations, prompts and effort, and usage and price estimates. Credential storage and the run pod are in [0107](0107-run-sandbox-and-secrets.md), the transcript channel in [0110](0110-live-view-terminal-sse-transcript.md), skills in [0112](0112-skills-store-and-writes.md).
+Agent plugins, agent configurations, prompts and effort, and usage and price estimates. Credential storage and the run pod are in [0107](0107-run-sandbox-and-secrets.md), the transcript channel in [0110](0110-live-view-terminal-sse-transcript.md), skills in [0112](0112-skills-store-and-writes.md).
 
 ## Access
 
@@ -22,11 +22,11 @@ The source of truth is `packages/contracts/src/route-access.ts`.
 
 ## Decision
 
-### Adapters
+### Agent plugins
 
-- Agent kinds are `claude`, `codex` and `opencode`. Each MUST have an adapter looked up with `agentAdapterFor(kind)`, a capability row and a runner folder. `packages/core/src/adapters/agents/registry.ts`, `images/runner/agents`
-- Capability flags say what a kind accepts: credential types, API address, max turns, optional credential, optional model, effort levels, built-in model names. UI and API MUST follow them. `packages/contracts/src/agent-kinds.ts`
-- The adapter owns the model list, the credential env name, the launch env and the connection check. Codex takes no API address. OpenCode requires one for an `api_key` credential and refuses one for `auth_json`. `packages/core/src/adapters/agents/types.ts`
+- An agent is a plugin ([0105](0105-provider-plugins-and-connections.md)): `claude`, `codex` and `opencode`, packages `plugins/claude-agent`, `plugins/codex-agent` and `plugins/opencode-agent`, each with a runner folder. There is no kind enum: an agent's `provider` is the plugin's manifest id, a string, and code looks the package up with `AgentRegistry.get(id)`. The api registry holds the ones named in `PROVIDER_PLUGINS`. `packages/core/src/agents/registry.ts`, `packages/core/src/providers/builtin.ts`, `images/runner/agents`
+- The manifest `capabilities` say what an agent accepts: credential types, API address, max turns, optional credential, optional model, effort levels, built-in model names. UI and API MUST follow them, and the web reads them from the effective plugin list, not from a constant. `packages/plugin-sdk/src/agent.ts`, `apps/api/src/plugins/plugins.service.ts`
+- The plugin runtime owns the model list, the credential env name, the launch env and the connection check. Codex takes no API address. OpenCode requires one for an `api_key` credential and refuses one for `auth_json`. `packages/plugin-sdk/src/agent.ts`, `plugins/opencode-agent/src/adapter.ts`
 - Claude and Codex get the model as a CLI flag. OpenCode has no flag, so `prepare.sh` writes it to the OpenCode config file. `images/runner/agents/opencode/prepare.sh`
 - An API address MUST be public `https` with no credentials, query or fragment. `packages/contracts/src/schemas/agents.ts`
 - The API's outbound calls for model lists and connection checks MUST go through `guardedGetJson`: https only, no localhost or blocked IPs (checked again at connect time), no redirects, 5 s, 1 MB. `packages/core/src/net/guarded-http.ts`
@@ -37,13 +37,13 @@ The source of truth is `packages/contracts/src/route-access.ts`.
 
 ### Configs
 
-- A project holds several named agent configurations. Names are unique per project (case-insensitive) and the kind cannot change after create. `apps/api/src/agents/agents.service.ts`
+- A project holds several named agent configurations. Names are unique per project (case-insensitive) and the provider cannot change after create. `apps/api/src/agents/agents.service.ts`
 - Exactly one is the default: a partial unique index allows at most one, the service keeps at least one. Writers lock the project row first. `packages/db/migrations/0047_agent_configs.sql`
 - A rule may name an agent; otherwise the project default applies. Intake freezes agent id, agent name, model (rule model, else agent model) and effort on the run. `packages/core/src/intake/process-ticket-event.ts`
 - The agent's address, credential and max turns are read when the pod starts or resumes, not frozen. `apps/worker/src/activities/run.activities.impl.ts`
 - Run time limit, paused keep, finished keep, idle end and automatic resumes are project-wide columns on `projects`. Max turns is per agent. The old limit columns on `agents` are unread. `apps/api/src/agents/agents.service.ts`
 - Delete is refused (409) for the only agent, the default, an agent a rule names, or one used by a run that is not final or has a kept session. Old runs keep the frozen name. `apps/api/src/agents/blocking-runs.ts`
-- Other providers are listed as "coming soon" and are not agent kinds. `packages/contracts/src/agent-kinds.ts`
+- Other providers are listed as "coming soon" and are not plugins; the API refuses them on `/provider` (422). `packages/contracts/src/agent-coming-soon.ts`, `apps/api/src/agents/agents.service.ts`
 
 ### Prompts
 
@@ -55,7 +55,7 @@ The source of truth is `packages/contracts/src/route-access.ts`.
 - A platform admin may replace the ticket template. It lives in `platform_prompt_templates` (no `org_id`, no RLS), one row per purpose, and MUST keep all three placeholders (at most 8000 characters). It MUST NOT hold secrets or tenant data. `packages/contracts/src/schemas/prompt-templates.ts`, `packages/core/src/prompt-template-store.ts`
 - Intake snapshots the template on the run (null means the built-in default), so a later save changes only later runs. `packages/core/src/intake/process-ticket-event.ts`
 - Audit entries for template changes hold the action and length, not the text. `apps/api/src/prompt-templates/prompt-templates.service.ts`
-- Effort is a closed list per kind (Claude `low` to `max`, Codex `low` to `xhigh`, OpenCode none). The rule save checks it, intake freezes it, the worker checks it again and fails the run if the kind no longer accepts it. It is passed as `AGENT_EFFORT`. `apps/api/src/rules/rules.service.ts`, `packages/contracts/src/agent-kinds.ts`
+- Effort is a closed list per agent plugin (Claude `low` to `max`, Codex `low` to `xhigh`, OpenCode none). The rule save checks it, intake freezes it, the worker checks it again and fails the run if the agent no longer accepts it. It is passed as `AGENT_EFFORT`. `apps/api/src/rules/rules.service.ts`, `plugins/claude-agent/src/manifest.ts`
 
 ### Usage
 
@@ -70,15 +70,15 @@ The source of truth is `packages/contracts/src/route-access.ts`.
 
 ## Why
 
-Adapters keep provider detail out of the rest of the code. The guarded fetch and the address binding stop the API sending a saved credential to a private or unintended host. Snapshots keep a finished run reproducible: its prompt and cost do not change when a template or a price does.
+Plugins keep provider detail out of the rest of the code. The guarded fetch and the address binding stop the API sending a saved credential to a private or unintended host. Snapshots keep a finished run reproducible: its prompt and cost do not change when a template or a price does.
 
 ## Consequences and known gaps
 
 - Cost is an estimate. Tiered and batch rates are ignored, and the worker reuses a price version for up to 5 minutes.
-- Only the Claude adapter declares a price provider, so Codex and OpenCode usage is never priced. The Codex runner prints no usage lines at all.
-- A rule's model is not checked against the kind of the agent the rule runs with.
-- A new agent kind needs an adapter, a capability row, a runner folder and a pinned CLI in the runner image.
+- Only the Claude plugin manifest declares a price provider (`pricing.provider`), so Codex and OpenCode usage is never priced. The Codex runner prints no usage lines at all.
+- A rule's model is not checked against the plugin of the agent the rule runs with.
+- A new agent needs a plugin package, a line in `builtin.ts` (core imports no other plugin package), a runner folder and a pinned CLI in the runner image. Nothing in contracts or the web needs a new kind constant, but the plugin must be named in `PROVIDER_PLUGINS`, and a platform or org switch can turn it off ([0114](0114-plugin-availability.md)).
 
 ## Related
 
-[0102](0102-tenancy-and-data-access.md), [0104](0104-access-control-rbac.md), [0106](0106-ticket-intake-and-triggers.md), [0107](0107-run-sandbox-and-secrets.md), [0108](0108-run-lifecycle.md), [0110](0110-live-view-terminal-sse-transcript.md), [0112](0112-skills-store-and-writes.md). Issues #122, #248, #277, #406.
+[0102](0102-tenancy-and-data-access.md), [0114](0114-plugin-availability.md), [0104](0104-access-control-rbac.md), [0106](0106-ticket-intake-and-triggers.md), [0107](0107-run-sandbox-and-secrets.md), [0108](0108-run-lifecycle.md), [0110](0110-live-view-terminal-sse-transcript.md), [0112](0112-skills-store-and-writes.md). Issues #122, #248, #277, #406.

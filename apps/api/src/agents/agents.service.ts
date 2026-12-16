@@ -2,15 +2,13 @@ import { ConflictException, Inject, Injectable, Logger, NotFoundException } from
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { agents, projects, rules, runs, withOrg, type Db, type Tx } from '@agentdesk/db';
 import {
-  AGENT_KIND_CAPABILITIES,
   AGENT_TEST_MESSAGES,
-  AgentKind,
+  AgentDto,
   AgentTestStatus,
   CredentialType,
   pageWindow,
   toPage,
   type AgentConnectionDto,
-  type AgentDto,
   type AgentModelsDto,
   type CreateAgentRequest,
   type Page,
@@ -21,14 +19,16 @@ import {
   type UpdateAgentRequest,
 } from '@agentdesk/contracts';
 import {
-  AgentModelsError,
-  agentAdapterFor,
   credentialMatchesAddress,
   credentialSecretData,
   credentialSecretName,
+  GUARDED_MAX_BYTES,
+  GUARDED_TIMEOUT_MS,
+  GuardedHttpError,
   parseCredentialSecret,
-  type AgentHttpGet,
+  type AgentRegistry,
   type Clock,
+  type PluginAvailability,
   type SecretStore,
 } from '@agentdesk/core';
 import { recordAuditChange } from '../audit/audit-changes';
@@ -36,12 +36,14 @@ import type { OrgContext } from '../auth/org-context';
 import { CONFIG, type Config } from '../config/config.module';
 import { CLOCK } from '../common/clock';
 import { describeError, foreignKeyViolation, uniqueViolationConstraint } from '../common/pg-errors';
+import { PluginUnavailableException } from '../common/plugin-unavailable';
 import {
   ConflictProblemException,
   UnprocessableProblemException,
   ValidationProblemException,
 } from '../common/zod-validation';
 import { DB } from '../db/db.module';
+import { AGENT_REGISTRY, PLUGIN_AVAILABILITY } from '../plugins/plugins.module';
 import { assertProjectVisible } from '../projects/project-access';
 import { SECRET_STORE } from '../secrets/secret-store.module';
 import { AGENT_HTTP } from './agent-http.provider';
@@ -50,6 +52,41 @@ import { ModelsCache, modelsCacheKey } from './models-cache';
 
 type AgentRow = typeof agents.$inferSelect;
 type AgentTestStatusWord = AgentTestStatus;
+type AgentPackage = NonNullable<ReturnType<AgentRegistry['get']>>;
+
+/** The GET the model list goes through: guarded in production, a stub in tests. */
+export type AgentHttpGet = (
+  url: URL,
+  headers: Record<string, string>,
+  opts?: { timeoutMs?: number; maxBytes?: number },
+) => Promise<{ status: number; json: unknown }>;
+
+const AGENT_TURNED_OFF = 'This agent is turned off. Existing settings are kept.';
+
+/** The capability plugin id of an agent plugin (`claude` -> `claude-agent`): the id availability is stored under. */
+export const agentCapabilityId = (provider: string): string => `${provider}-agent`;
+
+/** The `fetch` an agent plugin gets, answered by the guarded GET: the plugin sees a plain Response, the host keeps the guard. */
+function fetchFrom(http: AgentHttpGet): typeof fetch {
+  return async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    const headers = Object.fromEntries(new Headers(init?.headers).entries());
+    try {
+      const { status, json } = await http(url, headers, { timeoutMs: GUARDED_TIMEOUT_MS, maxBytes: GUARDED_MAX_BYTES });
+      return new Response(JSON.stringify(json), { status, headers: { 'content-type': 'application/json' } });
+    } catch (err) {
+      // A body that is not JSON or is too big is an answer the plugin reads as `invalid`; every other failure stays a throw (`unreachable`).
+      if (err instanceof GuardedHttpError && (err.kind === 'bad_json' || err.kind === 'too_large'))
+        return new Response('not a model list', { status: 200, headers: { 'content-type': 'text/plain' } });
+      throw err;
+    }
+  };
+}
+
+/** The status word a plugin's `listModels` failure carries (its error holds nothing the provider said). */
+function modelsErrorKind(err: unknown): string {
+  return err instanceof Error && 'kind' in err && typeof err.kind === 'string' ? err.kind : 'unreachable';
+}
 
 /** The most bytes of a pasted credentials file (a Codex auth.json or an OpenCode export). */
 const AUTH_JSON_MAX_BYTES = 65536;
@@ -92,7 +129,7 @@ function toDto(row: AgentRow, limits: Limits, usage: { rules: number; blockingRu
     id: row.id,
     projectId: row.projectId,
     name: row.name,
-    provider: AgentKind.parse(row.provider),
+    provider: AgentDto.shape.provider.parse(row.provider),
     model: row.model,
     baseUrl: row.baseUrl,
     maxTurns: row.maxTurns,
@@ -194,14 +231,52 @@ export class AgentsService {
 
   private readonly modelsCache: ModelsCache;
 
+  private readonly pluginFetch: typeof fetch;
+
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(SECRET_STORE) private readonly secrets: SecretStore,
     @Inject(CONFIG) private readonly config: Config,
-    @Inject(AGENT_HTTP) private readonly http: AgentHttpGet,
+    @Inject(AGENT_HTTP) http: AgentHttpGet,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(AGENT_REGISTRY) private readonly registry: AgentRegistry,
+    @Inject(PLUGIN_AVAILABILITY) private readonly availability: PluginAvailability,
   ) {
     this.modelsCache = new ModelsCache(clock);
+    this.pluginFetch = fetchFrom(http);
+  }
+
+  /** The installed package of a provider id, or a 422 on `/provider` (a Coming-soon, unknown or not installed one). */
+  private packageFor(provider: string): AgentPackage {
+    const pkg = this.registry.get(provider);
+    if (!pkg) {
+      throw new UnprocessableProblemException('This provider cannot be used', [
+        { pointer: '/provider', detail: 'This provider is not available' },
+      ]);
+    }
+    return pkg;
+  }
+
+  /**
+   * 409 `plugin_unavailable` unless the agent's plugin is installed and enabled at the platform and for the org. It runs
+   * before any credential or token work, and only for writes and outbound calls: reads and resumes are never gated.
+   */
+  private async assertAvailable(orgId: string, provider: string): Promise<AgentPackage> {
+    const pkg = this.registry.get(provider);
+    if (!pkg || !(await this.availability.isEnabled(orgId, agentCapabilityId(provider)))) {
+      throw new PluginUnavailableException(AGENT_TURNED_OFF);
+    }
+    return pkg;
+  }
+
+  private runtimeOf(pkg: AgentPackage): ReturnType<AgentPackage['create']> {
+    return pkg.create({
+      config: {},
+      fetch: this.pluginFetch,
+      now: () => this.clock.now(),
+      publicOrigin: this.config.PUBLIC_ORIGIN,
+      log: { warn: () => undefined },
+    });
   }
 
   list(org: OrgContext, projectId: string, q: PageQuery): Promise<Page<AgentDto>> {
@@ -226,9 +301,9 @@ export class AgentsService {
    * once as a non-default insert.
    */
   async create(org: OrgContext, projectId: string, body: CreateAgentRequest): Promise<AgentDto> {
-    const adapter = agentAdapterFor(body.provider, { http: this.http });
-    const cap = AGENT_KIND_CAPABILITIES[body.provider];
-    const model = body.model ?? (cap.modelOptional ? '' : (adapter.builtinModels[0]?.id ?? ''));
+    const cap = this.packageFor(body.provider).manifest.capabilities;
+    await this.assertAvailable(org.orgId, body.provider);
+    const model = body.model ?? (cap.modelOptional ? '' : (cap.builtinModels[0]?.id ?? ''));
     const attempt = (forceNonDefault: boolean): Promise<AgentDto> =>
       withOrg(this.db, org.orgId, async (tx) => {
         await assertProjectVisible(tx, projectId);
@@ -267,6 +342,9 @@ export class AgentsService {
   }
 
   async update(org: OrgContext, agentId: string, body: UpdateAgentRequest): Promise<AgentDto> {
+    // 404 first (agent or project out of scope), then 409 for a disabled plugin, before anything is read or saved.
+    const current = await withOrg(this.db, org.orgId, (tx) => agentById(tx, agentId));
+    const pkg = await this.assertAvailable(org.orgId, current.provider);
     try {
       return await withOrg(this.db, org.orgId, async (tx) => {
         const row = await agentById(tx, agentId, true);
@@ -275,7 +353,7 @@ export class AgentsService {
         if (body.accountLabel !== undefined) set.accountLabel = body.accountLabel;
         if (body.maxTurns !== undefined) set.maxTurns = body.maxTurns;
         if (body.model !== undefined) {
-          if (body.model === '' && !AGENT_KIND_CAPABILITIES[AgentKind.parse(row.provider)].modelOptional) {
+          if (body.model === '' && !pkg.manifest.capabilities.modelOptional) {
             throw new ValidationProblemException([{ pointer: '/model', detail: 'Choose a model' }]);
           }
           set.model = body.model;
@@ -379,8 +457,9 @@ export class AgentsService {
    */
   async test(org: OrgContext, agentId: string): Promise<AgentConnectionDto> {
     const agent = await withOrg(this.db, org.orgId, (tx) => agentById(tx, agentId));
-    const kind = AgentKind.parse(agent.provider);
-    const adapter = agentAdapterFor(kind, { http: this.http });
+    // Before any credential read or outbound call.
+    const pkg = await this.assertAvailable(org.orgId, agent.provider);
+    const runtime = this.runtimeOf(pkg);
     const hasMeta = agent.credentialType !== null && agent.credentialUpdatedAt !== null;
     let credential: { type: CredentialType; value: string } | null = null;
     if (hasMeta) {
@@ -399,12 +478,12 @@ export class AgentsService {
       if (parsed && credentialMatchesAddress(parsed, agent.baseUrl))
         credential = { type: parsed.type, value: parsed.value };
     }
-    if (credential === null && !AGENT_KIND_CAPABILITIES[kind].credentialOptional) {
+    if (credential === null && !pkg.manifest.capabilities.credentialOptional) {
       return { status: 'no_credential', message: AGENT_TEST_MESSAGES.no_credential, testedAt: null };
     }
     let status: AgentTestStatusWord;
     try {
-      status = await adapter.checkConnection({ credential, baseUrl: agent.baseUrl });
+      status = await runtime.checkConnection({ credential, baseUrl: agent.baseUrl });
     } catch (err) {
       this.logger.warn(`connection check failed for agent ${agentId}: ${describeError(err)}`);
       status = 'unreachable';
@@ -443,7 +522,19 @@ export class AgentsService {
   }
 
   /** Compat: writes the default agent's model and max turns and the project's five run limits. */
-  put(org: OrgContext, projectId: string, body: PutAgentRequest): Promise<AgentDto> {
+  async put(org: OrgContext, projectId: string, body: PutAgentRequest): Promise<AgentDto> {
+    // The default agent is edited: a disabled plugin refuses it (409), before anything is saved.
+    const target = await withOrg(this.db, org.orgId, async (tx) => {
+      await assertProjectVisible(tx, projectId);
+      return (
+        await tx
+          .select({ provider: agents.provider })
+          .from(agents)
+          .where(and(eq(agents.projectId, projectId), eq(agents.isDefault, true)))
+          .limit(1)
+      )[0];
+    });
+    if (target) await this.assertAvailable(org.orgId, target.provider);
     return withOrg(this.db, org.orgId, async (tx) => {
       await assertProjectVisible(tx, projectId);
       // Project row first, like every other writer of the default flag.
@@ -494,7 +585,8 @@ export class AgentsService {
    */
   async putCredential(org: OrgContext, agentId: string, body: PutCredentialRequest): Promise<PutCredentialResponse> {
     const row = await withOrg(this.db, org.orgId, (tx) => agentById(tx, agentId));
-    const cap = AGENT_KIND_CAPABILITIES[AgentKind.parse(row.provider)];
+    // Before any validation of the secret or any Secret store call.
+    const cap = (await this.assertAvailable(org.orgId, row.provider)).manifest.capabilities;
     if (!cap.credentialTypes.some((c) => c.type === body.type)) {
       throw new UnprocessableProblemException('This agent does not take this credential type', [
         { pointer: '/type', detail: 'This agent does not take this credential type' },
@@ -581,11 +673,12 @@ export class AgentsService {
       await assertProjectVisible(tx, row.projectId);
       return row;
     });
-    const adapter = agentAdapterFor(AgentKind.parse(agent.provider), { http: this.http });
+    const pkg = await this.assertAvailable(org.orgId, agent.provider);
+    const runtime = this.runtimeOf(pkg);
     const fallback = (reason: NonNullable<AgentModelsDto['reason']>): AgentModelsDto => ({
       source: 'builtin',
       reason,
-      models: [...adapter.builtinModels],
+      models: [...pkg.manifest.capabilities.builtinModels],
     });
     if (this.config.AGENT_MODELS_SOURCE === 'builtin') return fallback('disabled');
     if (agent.credentialType === null || agent.credentialUpdatedAt === null) return fallback('no_credential');
@@ -611,13 +704,13 @@ export class AgentsService {
       const credential = parseCredentialSecret(stored);
       if (!credential || !credentialMatchesAddress(credential, agent.baseUrl)) return fallback('no_credential');
       try {
-        const list = await adapter.listModels({
+        const list = await runtime.listModels({
           credential: { type: credential.type, value: credential.value },
           baseUrl: agent.baseUrl,
         });
         return list.length === 0 ? fallback('empty') : { source: 'live', reason: null, models: list };
       } catch (err) {
-        const kind = err instanceof AgentModelsError ? err.kind : 'unreachable';
+        const kind = modelsErrorKind(err);
         // Class and host only: never the upstream body, the credential or headers.
         this.logger.warn(
           `model list failed for agent ${agentId}: ${err instanceof Error ? err.name : 'unknown'} ${kind} host ${hostOf(agent.baseUrl)}`,

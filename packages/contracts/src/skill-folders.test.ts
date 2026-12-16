@@ -6,8 +6,33 @@ import {
   skillLinkFolder,
   skillLinkFolders,
   skillLinkTarget,
-} from './agent-kinds';
-import { AgentKind } from './enums';
+} from './skill-store';
+import { AgentDto, CreateAgentRequest } from './schemas/agents';
+import { RunDto } from './schemas/runs';
+
+const KINDS = ['claude', 'codex', 'opencode'] as const;
+
+describe('agent provider is a plugin id string', () => {
+  it('CreateAgentRequest accepts any valid plugin id and refuses a bad one on /provider', () => {
+    for (const id of ['claude', 'codex', 'opencode', 'gemini-cli', 'my-agent']) {
+      expect(CreateAgentRequest.safeParse({ provider: id, name: 'n' }).success).toBe(true);
+    }
+    for (const id of ['', 'A', '1x', 'a b', 'x;rm', 'a'.repeat(40)]) {
+      const r = CreateAgentRequest.safeParse({ provider: id, name: 'n' });
+      expect(r.success).toBe(false);
+      expect(r.error?.issues.some((i) => i.path.join('/') === 'provider')).toBe(true);
+    }
+  });
+
+  it('AgentDto.provider and the run agent provider take the same id shape', () => {
+    expect(AgentDto.shape.provider.safeParse('gemini-cli').success).toBe(true);
+    expect(AgentDto.shape.provider.safeParse('Bad Id').success).toBe(false);
+    const run = RunDto.shape.agent.shape.provider;
+    expect(run.safeParse('gemini-cli').success).toBe(true);
+    expect(run.safeParse(null).success).toBe(true);
+    expect(run.safeParse('Bad Id').success).toBe(false);
+  });
+});
 
 describe('skillFolders', () => {
   it.each([
@@ -23,13 +48,13 @@ describe('skillFolders', () => {
   });
 
   it('every other kind searches the generic folder', () => {
-    for (const kind of AgentKind.options.filter((k) => k !== 'claude')) {
+    for (const kind of KINDS.filter((k) => k !== 'claude')) {
       expect(skillFolders(kind)).toContain(SKILL_FOLDER_GENERIC);
     }
   });
 
   it('every kind searches the shared store first, so a new skill is created there', () => {
-    for (const kind of AgentKind.options) expect(skillFolders(kind)[0]).toBe(SKILL_STORE_FOLDER);
+    for (const kind of [...KINDS, 'gemini-cli']) expect(skillFolders(kind)[0]).toBe(SKILL_STORE_FOLDER);
   });
 });
 

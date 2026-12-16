@@ -1,5 +1,6 @@
-import { AGENT_KIND_CAPABILITIES, AGENT_KINDS_COMING_SOON, AgentKind, type AgentDto } from '@agentdesk/contracts';
+import { AGENT_KINDS_COMING_SOON, type AgentDto, type AgentPluginDto } from '@agentdesk/contracts';
 import { agentsFixture } from './dto/agents';
+import { agentPluginDtos } from './dto/plugins';
 import type {
   AgentKindView,
   AgentPaneAgent,
@@ -17,7 +18,41 @@ export interface ProviderPickerChoice {
   available: boolean;
 }
 
-const AGENT_KINDS = AgentKind.options;
+/** The plugin ids of the runnable agents the mocks show (the ids of the agent plugins' manifests). */
+const AGENT_KINDS = agentPluginDtos.map((p) => p.id);
+
+/** The capability rows of the installed agent plugins, by plugin id (an agent whose plugin is off stays readable). */
+const AGENT_PLUGIN_CAPABILITIES: Record<string, AgentPluginDto['capabilities']> = Object.fromEntries(
+  agentPluginDtos.map((p) => [p.id, p.capabilities]),
+);
+
+/** The capability row of an installed agent plugin; an id no mock plugin has is a bug in the fixture. */
+export function capabilityOfKind(provider: string): AgentPluginDto['capabilities'] {
+  const cap = AGENT_PLUGIN_CAPABILITIES[provider];
+  if (cap === undefined) throw new Error(`No mock agent plugin ${provider}`);
+  return cap;
+}
+
+/**
+ * What a screen can say about a provider no plugin list and no fixture knows (a plugin that is not installed, or one
+ * added after this build): its id as the label, no credential types, a credential required.
+ */
+function fallbackCapabilities(provider: string): AgentPluginDto['capabilities'] {
+  return {
+    label: provider,
+    credentialTypes: [],
+    baseUrl: null,
+    modelHelp: '',
+    supportsMaxTurns: false,
+    credentialOptional: false,
+    modelOptional: false,
+    builtinModels: [],
+    effortLevels: [],
+  };
+}
+
+/** The logo key of an installed agent plugin, by plugin id. */
+const AGENT_KIND_LOGOS: Record<string, string> = Object.fromEntries(agentPluginDtos.map((p) => [p.id, p.logo]));
 
 // Prototype board: DeskAgentLimits (Limits).
 export const agentSettings: AgentSettings = {
@@ -42,8 +77,8 @@ export const agentSettings: AgentSettings = {
 const AUTH_LABEL_OPENCODE_NONE = 'No sign-in';
 
 /** The row status words (UI/UX words); `no_credential` reads differently for a provider that needs none. */
-export function agentStatusView(a: AgentDto): AgentStatusView {
-  const cap = AGENT_KIND_CAPABILITIES[a.provider];
+export function agentStatusView(a: AgentDto, plugins?: readonly AgentPluginDto[]): AgentStatusView {
+  const cap = agentCapabilitiesFor(a.provider, plugins);
   if (!a.credential.set) {
     // A provider that runs with no login has nothing to check: once tested, the row says so.
     if (cap.credentialOptional && a.lastTest?.status === 'unsupported') return { tone: 'off', text: 'Not checkable' };
@@ -65,9 +100,9 @@ export function agentStatusView(a: AgentDto): AgentStatusView {
   }
 }
 
-/** One row as the list draws it, built from a DTO with the contracts capability table. */
-export function agentRowView(a: AgentDto): AgentRowView {
-  const cap = AGENT_KIND_CAPABILITIES[a.provider];
+/** One row as the list draws it, built from a DTO and the effective plugins (never throws for an unknown provider). */
+export function agentRowView(a: AgentDto, plugins?: readonly AgentPluginDto[]): AgentRowView {
+  const cap = agentCapabilitiesFor(a.provider, plugins);
   const auth = a.credential.type
     ? (cap.credentialTypes.find((c) => c.type === a.credential.type)?.label ?? null)
     : cap.credentialOptional
@@ -77,23 +112,23 @@ export function agentRowView(a: AgentDto): AgentRowView {
   return {
     id: a.id,
     name: a.name,
-    logo: cap.logo,
+    logo: plugins?.find((p) => p.id === a.provider)?.logo ?? AGENT_KIND_LOGOS[a.provider] ?? a.provider,
     providerLabel: cap.label,
     detail: parts.filter((p): p is string => p !== null && p !== '').join(' . '),
     model: a.model,
     isDefault: a.isDefault,
-    status: agentStatusView(a),
+    status: agentStatusView(a, plugins),
   };
 }
 
-export const agentRowViews: AgentRowView[] = agentsFixture.map(agentRowView);
+export const agentRowViews: AgentRowView[] = agentsFixture.map((a) => agentRowView(a));
 
 /** The provider picker: the runnable capability rows, then the Coming-soon ids. */
 export const providerPickerOptions: ProviderPickerOptions = {
   runnable: AGENT_KINDS.map((kind) => ({
     kind,
-    label: AGENT_KIND_CAPABILITIES[kind].label,
-    logo: AGENT_KIND_CAPABILITIES[kind].logo,
+    label: AGENT_PLUGIN_CAPABILITIES[kind].label,
+    logo: AGENT_KIND_LOGOS[kind] ?? kind,
   })),
   comingSoon: AGENT_KINDS_COMING_SOON.map(({ id, label, logo }) => ({ id, label, logo })),
 };
@@ -105,13 +140,64 @@ export const providerPickerChoices: ProviderPickerChoice[] = [
 ];
 
 /** The runnable providers with their capability rows, for the pane's provider-specific fields. */
-export const agentKindViews: AgentKindView[] = AGENT_KINDS.map((kind) => ({ kind, ...AGENT_KIND_CAPABILITIES[kind] }));
+export const agentKindViews: AgentKindView[] = AGENT_KINDS.map((kind) => ({
+  kind,
+  ...AGENT_PLUGIN_CAPABILITIES[kind],
+  logo: AGENT_KIND_LOGOS[kind] ?? kind,
+}));
+
+/** The plugin id when it names an installed agent plugin the mocks know, else undefined. */
+export function agentKindOf(id: string): string | undefined {
+  return AGENT_KINDS.find((k) => k === id);
+}
+
+/**
+ * What an agent's plugin says it can do: the effective plugin's own data when it is in the list, else the table of the
+ * known kinds (an agent whose plugin is off stays readable). Nothing for an id no screen knows.
+ */
+export function agentCapabilitiesOf(
+  provider: string,
+  plugins?: readonly AgentPluginDto[],
+): AgentPluginDto['capabilities'] | undefined {
+  const plugin = plugins?.find((p) => p.id === provider);
+  if (plugin) return plugin.capabilities;
+  const kind = agentKindOf(provider);
+  if (kind === undefined) return undefined;
+  const cap = AGENT_PLUGIN_CAPABILITIES[kind];
+  return cap && { ...cap, effortLevels: [...cap.effortLevels] };
+}
+
+/** The capability row of a provider that always exists: the plugin's data, the fixture table, then a generic row. */
+export function agentCapabilitiesFor(
+  provider: string,
+  plugins?: readonly AgentPluginDto[],
+): AgentPluginDto['capabilities'] {
+  return agentCapabilitiesOf(provider, plugins) ?? fallbackCapabilities(provider);
+}
+
+/**
+ * The runnable providers of the effective agent plugins, with the capability data each plugin carries. `current` is a
+ * saved agent's provider: it stays in the list when its plugin is not (off or uninstalled), so the pane can read it.
+ */
+export function agentKindViewsOf(plugins: readonly AgentPluginDto[], current?: string): AgentKindView[] {
+  const views: AgentKindView[] = plugins.map((p) => ({ kind: p.id, ...p.capabilities, logo: p.logo }));
+  if (current === undefined || views.some((v) => v.kind === current)) return views;
+  return [...views, { kind: current, ...agentCapabilitiesFor(current), logo: AGENT_KIND_LOGOS[current] ?? current }];
+}
+
+/** The picker's cards for the effective agent plugins (and `current`, as above), then its Coming-soon chips. */
+export function providerPickerChoicesOf(plugins: readonly AgentPluginDto[], current?: string): ProviderPickerChoice[] {
+  return [
+    ...agentKindViewsOf(plugins, current).map((k) => ({ kind: k.kind, label: k.label, logo: k.logo, available: true })),
+    ...providerPickerOptions.comingSoon.map((o) => ({ kind: o.id, label: o.label, logo: o.logo, available: false })),
+  ];
+}
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 /** One saved agent as the Edit and View pane shows it. */
-export function agentPaneAgent(a: AgentDto): AgentPaneAgent {
+export function agentPaneAgent(a: AgentDto, plugins?: readonly AgentPluginDto[]): AgentPaneAgent {
   return {
     id: a.id,
     name: a.name,
@@ -127,9 +213,9 @@ export function agentPaneAgent(a: AgentDto): AgentPaneAgent {
       setAt: a.credential.updatedAt ? day(a.credential.updatedAt) : '',
       setBy: a.credential.setBy ?? '',
     },
-    status: agentStatusView(a),
+    status: agentStatusView(a, plugins),
     testedAt: a.lastTest ? day(a.lastTest.at) : null,
   };
 }
 
-export const agentPaneAgents: AgentPaneAgent[] = agentsFixture.map(agentPaneAgent);
+export const agentPaneAgents: AgentPaneAgent[] = agentsFixture.map((a) => agentPaneAgent(a));

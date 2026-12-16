@@ -8,14 +8,15 @@ import {
   createConfiguredProviderRegistry,
   createPluginHost,
   systemClock,
+  type PluginAvailability,
   type ProviderRegistry,
   type Clock,
-  type AgentHttpGet,
   type KubeGateway,
 } from '@agentdesk/core';
 import { createDb, seedPlatformAdmin, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import { AGENT_HTTP } from '../../src/agents/agent-http.provider';
+import type { AgentHttpGet } from '../../src/agents/agents.service';
 import { AppModule } from '../../src/app.module';
 import { configureApp, createAdapter } from '../../src/bootstrap';
 import { CLOCK } from '../../src/common/clock';
@@ -27,6 +28,7 @@ import { KUBE_GATEWAY } from '../../src/kube/kube-gateway.module';
 import { PR_STATE_LOOKUP, PR_STATE_LOOKUP_DEFAULTS, type PrStateLookupOptions } from '../../src/tickets/pr-state-cache';
 import { SECRET_STORE } from '../../src/secrets/secret-store.module';
 import { TEMPORAL_CLIENT } from '../../src/temporal/temporal-client.module';
+import { PLUGIN_AVAILABILITY } from '../../src/plugins/plugin-availability.token';
 import { PLUGIN_HOST, PROVIDER_REGISTRY } from '../../src/providers/plugin-host.module';
 import { FakeTemporalClient } from './fake-temporal';
 import { freshStateDir, wideFakeHost } from './fixtures';
@@ -46,7 +48,7 @@ export function validEnv(overrides: Record<string, string> = {}): Record<string,
     BETTER_AUTH_SECRET: 'test-only-better-auth-secret-0123456789abcdef',
     KUBE_MODE: 'fake',
     RUNNER_IMAGE: 'agentdesk-runner:test',
-    PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board',
+    PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,claude-agent,codex-agent,opencode-agent',
     AUTH_DEV_LOGIN: 'true',
     ...overrides,
   };
@@ -127,7 +129,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
         DATABASE_APP_URL: pg.appUrl,
         DATABASE_OWNER_URL: pg.ownerUrl,
         DATABASE_ADMIN_URL: pg.adminUrl,
-        PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board',
+        PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,claude-agent,codex-agent,opencode-agent',
         FAKE_STATE_DIR: stateDir,
         ...options.env,
       }),
@@ -153,10 +155,17 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       });
     if (options.wideFakeRepos)
       builder.overrideProvider(PLUGIN_HOST).useFactory({
-        inject: [DB, SECRET_STORE, PROVIDER_REGISTRY],
-        factory: (d: Db, s: MemorySecretStore, registry: ProviderRegistry) =>
+        inject: [DB, SECRET_STORE, PROVIDER_REGISTRY, PLUGIN_AVAILABILITY],
+        factory: (d: Db, s: MemorySecretStore, registry: ProviderRegistry, availability: PluginAvailability) =>
           wideFakeHost(
-            createPluginHost({ db: d, secrets: s, registry, clock: systemClock, log: createLogger('silent') }),
+            createPluginHost({
+              db: d,
+              secrets: s,
+              registry,
+              clock: systemClock,
+              log: createLogger('silent'),
+              availability,
+            }),
           ),
       });
     const moduleRef = await builder

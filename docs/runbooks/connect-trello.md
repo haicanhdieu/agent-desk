@@ -77,7 +77,7 @@ If not: if you cannot see a secret on that tab, do not continue. Without it, web
 Do this in Trello, with its normal board menus (the developer docs do not cover them).
 
 1. **Workspace.** Use a throwaway Trello Workspace, or a Workspace you own. Do not use a Workspace with real work.
-2. **Board.** Create a board called `Agent Desk test`. Agent Desk lists only **open** boards of the connected account (`filter: open`) [code: `plugins/trello/src/board.ts:44-46`], so do not archive it.
+2. **Board.** Create a board called `Agent Desk test`. Agent Desk lists only **open** boards of the connected account (`filter: open`) [code: `plugins/trello-tracker/src/board.ts:44-46`], so do not archive it.
 3. **Lists.** Create two lists, for example `To do` and `Done`. Agent Desk does not read lists. It reads **comments on cards** only [code: `webhook.ts:62`, `board.ts:56-59`], so lists are only for your own order.
 4. **Card.** Add one card, for example `Try Agent Desk`. Note its short number. Agent Desk refers to a card by this number (`idShort`) [code: `board.ts:86`].
 5. **Test user.** Use a second Trello account and add it to the board as a member. This is the person who comments. Agent Desk treats every Trello commenter as trusted, but a run only starts for a commenter an admin has **mapped** to an Agent Desk user (section 6.3) and whose Agent Desk role holds `run:create` on the project. The roles **Owner**, **Admin** and **Member** hold it; **Viewer** does not [code: `packages/db/migrations/0026_seed_role_templates.sql:36,69,87`; `packages/core/src/access/run-owner.ts:141`]. Make the test user an Agent Desk Member or higher.
@@ -97,7 +97,7 @@ Enter these yourself in the Add connection pane (section 6.1). Never paste them 
 
 ## 5. What the operator does
 
-1. Add `trello-board` to `PROVIDER_PLUGINS`, keeping what is already there. Example: `PROVIDER_PLUGINS=github-code,github-board,trello-board` (`.env.example`, `packages/core/src/config.ts`). An unknown id stops the api at startup.
+1. Add `trello-board` to `PROVIDER_PLUGINS`, keeping what is already there. Example: `PROVIDER_PLUGINS=github-code,github-board,claude-agent,codex-agent,opencode-agent,trello-board` (`.env.example`, `packages/core/src/config.ts`). An unknown id stops the api at startup.
 2. Check `PUBLIC_ORIGIN` equals `https://<your-agent-desk-host>` with no trailing slash. The callback URL and the signed text are built from it by joining strings.
 3. Restart the api and the worker.
 
@@ -178,6 +178,6 @@ Official docs (fetched 2026-12-07):
 
 Code and decisions in this repo:
 
-- `plugins/trello/src/`: manifest (connect fields and texts), `connect.ts` (refused value), `webhook.ts` (signature, list, create, remove).
+- `plugins/trello-tracker/src/`: manifest (connect fields and texts), `connect.ts` (refused value), `webhook.ts` (signature, list, create, remove).
 - `packages/core/src/config.ts`: `PUBLIC_ORIGIN`, `PROVIDER_PLUGINS`.
 - [ADR-0105](../adr/0105-provider-plugins-and-connections.md) (credentials), [ADR-0106](../adr/0106-ticket-intake-and-triggers.md) (webhooks).

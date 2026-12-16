@@ -34,7 +34,7 @@ When the GitLab project is both the board and the code connection, Agent Desk ta
 2. Add the GitLab plugin ids to `PROVIDER_PLUGINS`, a comma-separated list. Use `gitlab-code` for repositories and `gitlab-board` for issues. Keep the ids already there. Example:
 
    ```sh
-   PROVIDER_PLUGINS=github-code,github-board,gitlab-code,gitlab-board
+   PROVIDER_PLUGINS=github-code,github-board,claude-agent,codex-agent,opencode-agent,gitlab-code,gitlab-board
    ```
 
 3. Check `PUBLIC_ORIGIN` equals the address you use in the browser.

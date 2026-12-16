@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PluginHost } from '@agentdesk/core';
-import { FakeStore } from '@agentdesk/plugin-fake/dev';
+import { FakeStore } from '@agentdesk/plugin-fake-scm/dev';
 import type { PluginsDto } from '@agentdesk/contracts';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';

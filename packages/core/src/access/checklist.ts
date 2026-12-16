@@ -1,11 +1,12 @@
 import { and, eq, exists, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { agents, connections, projects, rules, type Tx } from '@agentdesk/db';
-import { AGENT_KIND_CAPABILITIES, type OrgChecklistDto } from '@agentdesk/contracts';
+import { type OrgChecklistDto } from '@agentdesk/contracts';
+import { BUILTIN_AGENT_PACKAGES } from '../providers/builtin';
 
-/** Agent kinds that can run without a stored credential, read from the kind capability table. */
-const CREDENTIAL_OPTIONAL_KINDS: string[] = Object.entries(AGENT_KIND_CAPABILITIES)
-  .filter(([, cap]) => cap.credentialOptional)
-  .map(([kind]) => kind);
+/** Agent plugin ids that can run without a stored credential, read from the agent manifests. */
+const CREDENTIAL_OPTIONAL_KINDS: string[] = BUILTIN_AGENT_PACKAGES.filter(
+  (p) => p.manifest.capabilities.credentialOptional,
+).map((p) => p.manifest.id);
 
 /** Runs inside the caller's withOrg transaction. Without `visibleProjectIds` every project RLS lets the transaction see counts. Steps in the order connect_code_host, create_project, add_agent, add_rule. */
 export async function orgChecklist(tx: Tx, visibleProjectIds?: readonly string[]): Promise<OrgChecklistDto> {

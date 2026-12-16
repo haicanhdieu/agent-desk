@@ -95,14 +95,19 @@ jobs:
           - { pkg: db, dir: packages, script: 'test:unit:coverage' }
           - { pkg: contracts, dir: packages, script: 'test:coverage' }
           - { pkg: plugin-sdk, dir: packages, script: 'test:coverage' }
-          - { pkg: plugin-github, dir: plugins, path: plugins/github, script: 'test:coverage' }
-          - { pkg: plugin-gitlab, dir: plugins, path: plugins/gitlab, script: 'test:coverage' }
-          - { pkg: plugin-google, dir: plugins, path: plugins/google, script: 'test:coverage' }
-          - { pkg: plugin-keycloak, dir: plugins, path: plugins/keycloak, script: 'test:coverage' }
-          - { pkg: plugin-oidc, dir: plugins, path: plugins/oidc, script: 'test:coverage' }
-          - { pkg: plugin-jira, dir: plugins, path: plugins/jira, script: 'test:coverage' }
-          - { pkg: plugin-trello, dir: plugins, path: plugins/trello, script: 'test:coverage' }
-          - { pkg: plugin-fake, dir: plugins, path: plugins/fake, script: 'test:coverage' }
+          - { pkg: plugin-github-scm, dir: plugins, path: plugins/github-scm, script: 'test:coverage' }
+          - { pkg: plugin-gitlab-scm, dir: plugins, path: plugins/gitlab-scm, script: 'test:coverage' }
+          - { pkg: plugin-google-login, dir: plugins, path: plugins/google-login, script: 'test:coverage' }
+          - { pkg: plugin-keycloak-login, dir: plugins, path: plugins/keycloak-login, script: 'test:coverage' }
+          - { pkg: plugin-oidc-login, dir: plugins, path: plugins/oidc-login, script: 'test:coverage' }
+          - { pkg: plugin-jira-tracker, dir: plugins, path: plugins/jira-tracker, script: 'test:coverage' }
+          - { pkg: plugin-trello-tracker, dir: plugins, path: plugins/trello-tracker, script: 'test:coverage' }
+          - { pkg: plugin-fake-scm, dir: plugins, path: plugins/fake-scm, script: 'test:coverage' }
+          - { pkg: plugin-claude-agent, dir: plugins, path: plugins/claude-agent, script: 'test:coverage' }
+          - { pkg: plugin-codex-agent, dir: plugins, path: plugins/codex-agent, script: 'test:coverage' }
+          - { pkg: plugin-opencode-agent, dir: plugins, path: plugins/opencode-agent, script: 'test:coverage' }
+          - { pkg: plugin-github-login, dir: plugins, path: plugins/github-login, script: 'test:coverage' }
+          - { pkg: plugin-gitlab-login, dir: plugins, path: plugins/gitlab-login, script: 'test:coverage' }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup

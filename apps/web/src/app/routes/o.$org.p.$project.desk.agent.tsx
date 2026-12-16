@@ -1,5 +1,5 @@
 import { ApiError } from '@agentdesk/contracts/client';
-import type { SideTarget } from '@agentdesk/contracts';
+import type { AgentPluginDto, SideTarget } from '@agentdesk/contracts';
 import { keepPreviousData, useQueries, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
@@ -40,6 +40,7 @@ import {
   type SideUiState,
   type TriggerSide,
 } from '@/features/projects/map';
+import { useProjectPlugins } from '@/features/projects/plugins';
 import { projectsQueries } from '@/features/projects/queries';
 import { triggerSideCopy } from '@/mocks/connection';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
@@ -95,7 +96,20 @@ function DeskAgentPage() {
     (search.tab === 'danger' && !mayDelete) || (search.tab === 'github' && !mayReadConnections)
       ? 'agents'
       : (search.tab ?? 'agents');
-  const agents = useAgentsTab({ org, projectId, page: pageOfSearch(search), enabled: tab === 'agents' });
+  // The agent plugins the project can pick from (on at the platform and in the organization, BR-19). Agents saved on
+  // another plugin stay readable and read Unavailable (BR-18). The API stays the authority on every write.
+  const plugins = useProjectPlugins(projectId);
+  const enabledAgents = plugins.data?.agents;
+  const pluginsFailed = plugins.data === undefined && plugins.isError;
+  const enabledIds = enabledAgents && new Set(enabledAgents.map((p) => p.id));
+  const agents = useAgentsTab({
+    org,
+    projectId,
+    page: pageOfSearch(search),
+    enabled: tab === 'agents',
+    enabledIds,
+    plugins: enabledAgents,
+  });
 
   // The add and edit pane (`?agent=`) and the row actions. The pane belongs to the Agents tab only.
   const mayUpdateSecrets = useCan(org, 'secret:update', { projectId });
@@ -106,13 +120,19 @@ function DeskAgentPage() {
       if (search.agent === id) closePane();
     },
   });
+  // An agent whose plugin is off opens read-only: it cannot be edited into a choice that is turned off.
+  const editedId = tab === 'agents' && search.agent !== 'new' ? search.agent : undefined;
+  const savedAgents = useQuery({ ...deskQueries.allAgents(org, projectId), enabled: editedId !== undefined });
+  const editedProvider = savedAgents.data?.items.find((a) => a.id === editedId)?.provider;
+  const editedIsOff = enabledIds !== undefined && editedProvider !== undefined && !enabledIds.has(editedProvider);
   const { pane, busy: paneBusy } = useAgentPane({
     org,
     projectId,
     param: tab === 'agents' ? search.agent : undefined,
-    mayUpdate: mayUpdateAgents,
+    mayUpdate: mayUpdateAgents && !editedIsOff,
     maySecret: mayUpdateSecrets,
     tester,
+    plugins: enabledAgents,
     onClose: closePane,
     onOpenAgent: (id) => void navigate({ search: (prev) => ({ ...prev, agent: id }), replace: true }),
   });
@@ -122,6 +142,18 @@ function DeskAgentPage() {
   const remember = () => {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   };
+  // A reload or link on ?agent=new after a failed read has no pane to show, so say why once.
+  const newPaneBlocked = tab === 'agents' && search.agent === 'new' && pluginsFailed;
+  const toldBlocked = useRef(false);
+  useEffect(() => {
+    if (!newPaneBlocked) {
+      toldBlocked.current = false;
+      return;
+    }
+    if (toldBlocked.current) return;
+    toldBlocked.current = true;
+    toast.show({ tone: 'err', title: 'Could not read the available agents. Try again.' });
+  }, [newPaneBlocked, toast]);
   const paneOpen = pane !== undefined;
   const wasOpen = useRef(false);
   useEffect(() => {
@@ -446,7 +478,15 @@ function DeskAgentPage() {
       agents={{
         ...agents,
         ...rowActions.actions,
+        // Add waits for the effective plugin list: off while it loads; after a failed read it says so and retries.
+        addDisabled: plugins.isPending,
         onAdd: () => {
+          // A failed background refetch keeps the list it had: Add still opens then.
+          if (pluginsFailed) {
+            toast.show({ tone: 'err', title: 'Could not read the available agents. Try again.' });
+            void plugins.refetch();
+            return;
+          }
           remember();
           void navigate({ search: (prev) => ({ ...prev, agent: 'new' }) });
         },
@@ -479,7 +519,7 @@ function DeskAgentPage() {
   );
 }
 
-type AgentsTabList = Pick<AgentListProps, 'rows' | 'state' | 'onRetry' | 'pagination' | 'error'>;
+type AgentsTabList = Pick<AgentListProps, 'rows' | 'state' | 'onRetry' | 'pagination' | 'error' | 'unavailableIds'>;
 
 /** The Agents tab's list: one page of agents, its paging, and its loading, empty and error states. */
 function useAgentsTab({
@@ -487,11 +527,17 @@ function useAgentsTab({
   projectId,
   page,
   enabled,
+  enabledIds,
+  plugins,
 }: {
   org: string;
   projectId: string;
   page: number;
   enabled: boolean;
+  /** The ids of the agent plugins that are on; undefined until they are read. */
+  enabledIds: ReadonlySet<string> | undefined;
+  /** The effective agent plugins, for each row's label and logo; undefined until they are read. */
+  plugins: readonly AgentPluginDto[] | undefined;
 }): AgentsTabList {
   const navigate = Route.useNavigate();
   const [pageSize] = usePageSize();
@@ -520,7 +566,12 @@ function useAgentsTab({
         ? 'empty'
         : 'ready';
   return {
-    rows: (query.data?.items ?? []).map(toAgentRowView),
+    rows: (query.data?.items ?? []).map((a) => toAgentRowView(a, plugins)),
+    unavailableIds: new Set(
+      enabledIds === undefined
+        ? []
+        : (query.data?.items ?? []).filter((a) => !enabledIds.has(a.provider)).map((a) => a.id),
+    ),
     state,
     onRetry: () => void query.refetch(),
     pagination,

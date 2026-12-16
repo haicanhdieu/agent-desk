@@ -16,12 +16,14 @@ import {
 } from '@playwright/test';
 import {
   AccessDto,
+  AvailablePluginsDto,
+  PluginSettingDto,
   type AllocationLimits,
   AgentDto,
   PlatformResourceAllocationsResponse,
   PlatformResourcePoolSchema,
   type RunnerSize,
-  type AgentKind,
+  type ProviderId,
   AssignmentDto,
   type CreateAgentRequest,
   ConnectionDto,
@@ -43,6 +45,7 @@ import {
   RoleDto,
   RuleDto,
   RunDto,
+  RunListResponse,
   RunLogResponse,
   RunTranscriptResponse,
   WebhookConfigurationDto,
@@ -437,6 +440,111 @@ export async function platformAuditFor(pa: APIRequestContext, orgId: string): Pr
   }
 }
 
+/** Where a plugin switch lives: the platform, or one organization (its own admin's request context reads and writes it). */
+export type PluginScope = { type: 'platform' } | { type: 'org'; orgId: string };
+
+const pluginsPath = (scope: PluginScope): string =>
+  scope.type === 'platform' ? '/api/platform/plugins' : `/api/orgs/${scope.orgId}/plugins`;
+
+/** The plugin rows a scope shows (platform: every installed plugin; org: the ones the platform allows). `who` is a platform admin for `platform`, an org admin for `org`. */
+export async function listPlugins(who: APIRequestContext, scope: PluginScope): Promise<PluginSettingDto[]> {
+  return z
+    .array(PluginSettingDto)
+    .parse(await ok(await who.get(pluginsPath(scope)), 200, `list ${scope.type} plugins`));
+}
+
+async function setPlugin(
+  who: APIRequestContext,
+  scope: PluginScope,
+  pluginId: string,
+  enabled: boolean,
+): Promise<PluginSettingDto> {
+  return PluginSettingDto.parse(
+    await ok(
+      await who.patch(`${pluginsPath(scope)}/${pluginId}`, { data: { enabled } }),
+      200,
+      `set ${scope.type} plugin ${pluginId} to ${enabled}`,
+    ),
+  );
+}
+
+/** Turns a plugin on or off for the whole platform (as a platform admin). */
+export async function setPlatformPlugin(
+  pa: APIRequestContext,
+  pluginId: string,
+  enabled: boolean,
+): Promise<PluginSettingDto> {
+  return setPlugin(pa, { type: 'platform' }, pluginId, enabled);
+}
+
+/** Turns a plugin on or off for one org (as that org's admin). */
+export async function setOrgPlugin(
+  admin: APIRequestContext,
+  orgId: string,
+  pluginId: string,
+  enabled: boolean,
+): Promise<PluginSettingDto> {
+  return setPlugin(admin, { type: 'org', orgId }, pluginId, enabled);
+}
+
+/** What the project's add choices offer today (the plugins enabled at both levels). */
+export async function availablePlugins(who: APIRequestContext, projectId: string): Promise<AvailablePluginsDto> {
+  return AvailablePluginsDto.parse(
+    await ok(await who.get(`/api/projects/${projectId}/available-plugins`), 200, 'available plugins'),
+  );
+}
+
+/** Puts every platform plugin back to the state it had in `before` (a `listPlugins` read taken at the start of a spec). */
+export async function restorePlatformPlugins(pa: APIRequestContext, before: PluginSettingDto[]): Promise<void> {
+  for (const plugin of before) await setPlatformPlugin(pa, plugin.id, plugin.enabled);
+}
+
+export interface PluginOrg {
+  handle: string;
+  orgId: string;
+  projectId: string;
+  /** The org owner's signed-in page (an org admin and project admin for every plugin case). */
+  page: Page;
+  context: BrowserContext;
+  close: () => Promise<void>;
+}
+
+/** A fresh org (random-suffix name) with a signed-in owner and one project, for a plugin case. `close` ends its browser context. */
+export async function newPluginOrg(browser: Browser, pa: APIRequestContext): Promise<PluginOrg> {
+  const handle = `e2e-${randomBytes(4).toString('hex')}`;
+  const org = await createOrg(pa, `E2E ${handle}`, handle);
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    await inviteAndSignIn(page, pa, org.id, handle, 'owner', { type: 'org' });
+    await page.goto('/');
+    await expect(page).toHaveURL(new RegExp(`/o/${handle}/projects$`), { timeout: 30_000 });
+    const { projectId } = await createBareProject(page);
+    return { handle, orgId: org.id, projectId, page, context, close: () => context.close() };
+  } catch (error) {
+    await context.close().catch(() => null);
+    throw error;
+  }
+}
+
+/** A signed-in user of `roleKey` (member or viewer) in `orgId`, in a context of its own. */
+export async function newOrgUser(
+  browser: Browser,
+  pa: APIRequestContext,
+  orgId: string,
+  roleKey: RoleKey,
+): Promise<{ page: Page; close: () => Promise<void> }> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    await inviteAndSignIn(page, pa, orgId, `e2e-${randomBytes(4).toString('hex')}`, roleKey, { type: 'org' });
+    return { page, close: () => context.close() };
+  } catch (error) {
+    await context.close().catch(() => null);
+    throw error;
+  }
+}
+
 async function roleIdOf(pa: APIRequestContext, orgId: string, roleKey: RoleKey): Promise<string> {
   const roles = z
     .array(PlatformRoleDto)
@@ -655,7 +763,7 @@ export async function devIssuer(request: APIRequestContext): Promise<string> {
 export const fakeAuthJson = () => JSON.stringify({ tokens: { access_token: `e2e-${randomBytes(8).toString('hex')}` } });
 
 /** Given: a credential of the kind's first type for the agent, through the credential route (an OpenCode agent needs none). */
-export async function saveCredential(request: APIRequestContext, agentId: string, provider: AgentKind): Promise<void> {
+export async function saveCredential(request: APIRequestContext, agentId: string, provider: ProviderId): Promise<void> {
   if (provider === 'opencode') return;
   await ok(
     await request.put(`/api/agents/${agentId}/credential`, {
@@ -678,7 +786,7 @@ export async function swapPlaceholder(
   request: APIRequestContext,
   handle: string,
   projectId: string,
-  provider: AgentKind,
+  provider: ProviderId,
   withCredential = true,
 ): Promise<AgentDto> {
   const placeholder = AgentDto.parse(await ok(await request.get(`/api/projects/${projectId}/agent`), 200, 'agent'));
@@ -713,7 +821,7 @@ export async function continueAgentStep(page: Page): Promise<void> {
  */
 export async function signInAndCreateProject(
   page: Page,
-  provider?: AgentKind,
+  provider?: ProviderId,
 ): Promise<{ handle: string; projectId: string }> {
   const handle = await startWizard(page);
 
@@ -775,7 +883,7 @@ export async function openAgentStepOfNewProject(page: Page, slug: string, projec
  */
 export async function signInAndStartProject(
   page: Page,
-  provider?: AgentKind,
+  provider?: ProviderId,
 ): Promise<{ handle: string; projectId: string }> {
   const handle = await startWizard(page);
   const projectId = wizardProjectId(page);
@@ -881,6 +989,34 @@ export async function cancelRun(page: Page, runId: string): Promise<void> {
   await waitForStatus(page, runId, 'cancelled');
 }
 
+const LIVE_RUN_STATUSES: ReadonlyArray<RunDto['status']> = ['queued', 'starting', 'running', 'idle', 'paused'];
+
+/**
+ * Ends every run of the signed-in org's projects that is still live (queued, starting, running, idle or paused) and waits until none is.
+ * A spec calls it when it finishes, so the next case starts on a stack with no run left running behind it: a live run
+ * keeps the worker and the fake pod busy and delays the next project's one-off catch-up poll, which then reads that
+ * project's first webhook comments a second time (they show up as extra ignored commands).
+ */
+export async function endLiveRuns(page: Page): Promise<void> {
+  const listed = await page.request.get('/api/projects?pageSize=100');
+  // A test that ended signed out (or never signed in) has no project of its own to clean up.
+  if (!listed.ok()) return;
+  for (const project of pageOf(ProjectDto).parse(await listed.json()).items) await endLiveRunsOf(page, project.id);
+}
+
+async function endLiveRunsOf(page: Page, projectId: string): Promise<void> {
+  const live = async () =>
+    RunListResponse.parse(
+      await ok(await page.request.get(`/api/projects/${projectId}/runs?pageSize=100`), 200, 'runs'),
+    ).items.filter((r) => LIVE_RUN_STATUSES.includes(r.status));
+  for (const run of await live()) {
+    const res = await page.request.post(`/api/runs/${run.id}/cancel`);
+    // 409: the run ended on its own between the list and the cancel.
+    expect([202, 409], `cancel ${run.id}: ${await res.text()}`).toContain(res.status());
+  }
+  await expect.poll(async () => (await live()).length, { timeout: 60_000, intervals: [200, 500, 1000] }).toBe(0);
+}
+
 /** Creates `name` in the run's fake pod state dir (`release-start`, `release-end`, `hardkill`). */
 export async function touchPodFile(runId: string, name: string): Promise<void> {
   const podDir = `${FAKE_STATE_DIR}/kube/run-${runId}`;
@@ -980,7 +1116,7 @@ export function newProviderUser(): { providerUserId: string; providerLogin: stri
   return { providerUserId: `fake-user-${tag}`, providerLogin: `pu-${tag}` };
 }
 
-/** The roster the fake provider starts with (`plugins/fake` DEFAULT_MEMBERS); written first when no roster file exists. */
+/** The roster the fake provider starts with (`plugins/fake-scm` DEFAULT_MEMBERS); written first when no roster file exists. */
 const FAKE_DEFAULT_ROSTER = [
   { providerUserId: 'fake-user-1', login: 'e2e-1', displayName: 'E2E One', kind: 'user' },
   { providerUserId: 'fake-user-2', login: 'e2e-2', displayName: 'E2E Two', kind: 'user' },

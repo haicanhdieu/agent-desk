@@ -40,6 +40,7 @@ import {
   webhookAvailableOf,
   webhookReadyOf,
   type InstalledProvider,
+  type PluginAvailability,
   type PluginHost,
   type ProviderRegistry,
   type SecretStore,
@@ -48,9 +49,11 @@ import { orgMembership } from '../access/check-access';
 import { writeAuditEntry } from '../audit/audit-entry';
 import { OrgSuspendedException } from '../common/org-suspended';
 import { isUniqueViolation } from '../common/pg-errors';
+import { PluginUnavailableException } from '../common/plugin-unavailable';
 import { ValidationProblemException, type ValidationIssue } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
+import { PLUGIN_AVAILABILITY } from '../plugins/plugins.service';
 import { PLUGIN_HOST } from '../providers/plugin-host.module';
 import { ProjectSchedules } from '../projects/project-schedules';
 import { ProjectsService, RunsInProgressException, countRunsInProgress } from '../projects/projects.service';
@@ -212,12 +215,27 @@ export class ConnectionsService {
     @Inject(ProjectsService) private readonly projectsService: ProjectsService,
     @Inject(SECRET_STORE) private readonly secrets: SecretStore,
     @Inject(ManagedWebhooksService) private readonly managed: ManagedWebhooksService,
+    @Inject(PLUGIN_AVAILABILITY) private readonly availability: PluginAvailability,
   ) {}
 
-  private requireProvider(id: string): InstalledProvider {
+  private async requireProvider(orgId: string, id: string): Promise<InstalledProvider> {
     const provider = this.host.registry.get(id);
     if (!provider) throw new NotFoundException('Provider not found');
+    await this.assertEnabled(orgId, provider);
     return provider;
+  }
+
+  /**
+   * A connect, reconnect or edit on a plugin the platform or the org disabled is refused 409 (BR-20). Plugin ids are
+   * `<id>-code` and `<id>-board`; the plugin counts as enabled while any capability it offers is.
+   */
+  private async assertEnabled(orgId: string, provider: InstalledProvider): Promise<void> {
+    const { id } = provider.manifest;
+    const offered = (['code', 'board'] as const).filter((side) => provider.capabilities[side]);
+    for (const side of offered) {
+      if (await this.availability.isEnabled(orgId, `${id}-${side}`)) return;
+    }
+    if (offered.length > 0) throw new PluginUnavailableException();
   }
 
   /** Where the provider sends the browser back after an install: our callback route. */
@@ -396,7 +414,7 @@ export class ConnectionsService {
     projectId: string,
     body: ConnectionRequestBody,
   ): Promise<ConnectStartResponse> {
-    const provider = this.requireProvider(body.provider);
+    const provider = await this.requireProvider(orgId, body.provider);
     const method = this.redirectMethod(provider, body.method);
     if (body.connectionId) {
       const row = await this.rowOf(orgId, projectId, body.connectionId);
@@ -497,7 +515,7 @@ export class ConnectionsService {
     if (!can(access, 'connection:create', { projectId })) {
       throw new ForbiddenException('Not allowed for your role here');
     }
-    const provider = this.requireProvider(providerId);
+    const provider = await this.requireProvider(orgId, providerId);
     if (identity.provider !== undefined && identity.provider !== providerId) {
       throw new BadRequestException('Invalid or expired install state');
     }
@@ -589,7 +607,7 @@ export class ConnectionsService {
     projectId: string,
     body: ProjectConnectFormRequest,
   ): Promise<ConnectionDto> {
-    const provider = this.requireProvider(body.provider);
+    const provider = await this.requireProvider(orgId, body.provider);
     const method = this.formMethod(provider, body.method);
     const completed = await this.completeForm(provider, method, this.checkedFields(method, body.fields));
     const row = await this.save({ orgId, userId, projectId, provider, method, completed });
@@ -607,6 +625,7 @@ export class ConnectionsService {
     const row = await this.rowOf(orgId, projectId, connectionId);
     const provider = this.host.registry.get(row.provider);
     if (!provider) throw new ConflictException('This provider is not installed on this deployment');
+    await this.assertEnabled(orgId, provider);
     const method = this.formMethod(
       provider,
       this.method(provider, body.method ?? configString(row.config, 'method')).id,

@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ProviderUsersResponse, UserMappingDto, UserMappingsPage } from '@agentdesk/contracts';
 import { auditLog, connections, projects, providerUserMappings, withOrg } from '@agentdesk/db';
-import { FakeStore } from '@agentdesk/plugin-fake/dev';
+import { FakeStore } from '@agentdesk/plugin-fake-scm/dev';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, removeMember, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';

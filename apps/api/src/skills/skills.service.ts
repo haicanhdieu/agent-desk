@@ -2,7 +2,7 @@ import { BadGatewayException, ConflictException, Inject, Injectable, NotFoundExc
 import { eq } from 'drizzle-orm';
 import { agents, projects, withOrg, type Db } from '@agentdesk/db';
 import {
-  AgentKind,
+  AgentDto,
   skillFolders,
   skillLinkFolder,
   skillLinkFolders,
@@ -143,10 +143,11 @@ export class SkillsService {
     if (!bound) throw new NotFoundException('Project not found');
     // Every configured agent gets links, in the folder its own CLI loads; reads follow the default agent's folders.
     const known = row.configured.flatMap((a) => {
-      const kind = AgentKind.safeParse(a.provider);
+      const kind = AgentDto.shape.provider.safeParse(a.provider);
       return kind.success ? [{ id: a.id, name: a.name, provider: a.provider, kind: kind.data }] : [];
     });
-    const defaultKind = AgentKind.safeParse(row.configured.find((a) => a.isDefault)?.provider).data ?? 'claude';
+    const defaultKind =
+      AgentDto.shape.provider.safeParse(row.configured.find((a) => a.isDefault)?.provider).data ?? 'claude';
     return {
       host: skillHostOf(bound.code()),
       project: {

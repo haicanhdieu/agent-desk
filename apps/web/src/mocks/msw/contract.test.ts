@@ -50,6 +50,7 @@ import {
 // eslint-disable-next-line no-restricted-imports
 import { ApiError, api as defaultApi, createApi } from '@agentdesk/contracts/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyPluginsScenario } from './plugins';
 import { z } from 'zod';
 import {
   accessFixture,
@@ -100,8 +101,16 @@ import { routeHandlers } from './handlers';
 import { linkedTicketsFor } from './linkedTickets';
 import { seedPlatformAdmins, withLastWorkingAdmin } from './platformAdmins';
 import { scenarios } from './scenarios';
-import { LoginMethodDto, LoginPluginDto, SignInMethodsDto } from '@agentdesk/contracts';
+import {
+  AgentPluginDto,
+  AvailablePluginsDto,
+  LoginMethodDto,
+  LoginPluginDto,
+  PluginSettingDto,
+  SignInMethodsDto,
+} from '@agentdesk/contracts';
 import { loginMethodDtos, loginPluginDtos } from '../dto/loginMethods';
+import { agentPluginDtos, orgPluginDtos, platformPluginDtos } from '../dto/plugins';
 import { signInMethodsGithubOnly, signInMethodsSeveral } from '../dto/signInMethods';
 import { customTemplateText, promptTemplateDto } from '../dto/promptTemplates';
 import { setPromptTemplateScenario } from './promptTemplateScenarios';
@@ -2157,7 +2166,8 @@ describe('platform.listAudit (BR-45, BR-50)', () => {
   it('lists newest first, filtered by org, by action and by both', async () => {
     const me = mockDb.state.users[0];
     if (me) me.platformAdmin = true;
-    const all = await read();
+    // The fixtures outgrew one default page (plugin enabled and disabled entries), so read them in one wide page.
+    const all = await read('?pageSize=100');
     expect(all).toHaveLength(platformAuditFixtures.length);
     const times = all.map((e) => e.at);
     expect(times).toEqual([...times].sort().reverse());
@@ -2626,5 +2636,68 @@ describe('login methods mock', () => {
     scenarios.loginMethods('forbidden');
     expect((await fetch(`${root}/platform/login-methods`)).status).toBe(403);
     expect((await fetch(`${root}/platform/login-plugins`)).status).toBe(403);
+  });
+});
+
+describe('plugin management mock', () => {
+  const root = 'http://localhost:3000/api';
+  const patch = (path: string, body: unknown) =>
+    fetch(`${root}${path}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const asPlatformAdmin = () => {
+    const me = mockDb.state.users[0];
+    if (me) me.platformAdmin = true;
+  };
+  // The routes below read the mixed fixture (Codex off at the platform, OpenCode and Jira off in the org); the default
+  // seed has every plugin on.
+  beforeEach(() => applyPluginsScenario('mixed'));
+
+  it('plugin setting and available plugin fixtures parse', () => {
+    expect(platformPluginDtos.map((p) => p.id)).toEqual(['claude', 'codex', 'opencode', 'github', 'gitlab', 'jira']);
+    for (const row of [...platformPluginDtos, ...orgPluginDtos])
+      expect(() => PluginSettingDto.parse(row)).not.toThrow();
+    for (const agent of agentPluginDtos) expect(() => AgentPluginDto.parse(agent)).not.toThrow();
+    expect(() => AvailablePluginsDto.parse({ agents: agentPluginDtos, connectors: providerFixtures })).not.toThrow();
+  });
+
+  it('platform routes: a write sets the row explicit, an unknown plugin is 404, a non-admin is 403', async () => {
+    const denied = await fetch(`${root}/platform/plugins`);
+    expect(denied.status).toBe(403);
+    asPlatformAdmin();
+    const rows = PluginSettingDto.array().parse(await (await fetch(`${root}/platform/plugins`)).json());
+    expect(rows.find((r) => r.id === 'gitlab')).toMatchObject({ enabled: false, explicit: false });
+    const saved = await patch('/platform/plugins/gitlab', { enabled: true });
+    expect(saved.status).toBe(200);
+    expect(PluginSettingDto.parse(await saved.json())).toMatchObject({ enabled: true, explicit: true });
+    expect((await patch('/platform/plugins/nope', { enabled: true })).status).toBe(404);
+    expect((await patch('/platform/plugins/gitlab', { enabled: 'yes' })).status).toBe(400);
+  });
+
+  it('org routes: only what the platform allows, 404 for another org, the effective picker set', async () => {
+    const org = `${root}/orgs/${ids.org.alice}`;
+    const rows = PluginSettingDto.array().parse(await (await fetch(`${org}/plugins`)).json());
+    expect(rows.map((r) => r.id)).toEqual(['claude', 'opencode', 'github', 'jira']);
+    expect((await patch(`/orgs/${ids.org.alice}/plugins/codex`, { enabled: true })).status).toBe(404);
+    expect((await fetch(`${root}/orgs/${ids.org.acme}/plugins`)).status).toBe(404);
+    const available = AvailablePluginsDto.parse(await (await fetch(`${org}/available-plugins`)).json());
+    expect(available.agents.map((a) => a.id)).toEqual(['claude']);
+    expect(available.connectors.map((c) => c.id)).toEqual(['github']);
+    await patch(`/orgs/${ids.org.alice}/plugins/jira`, { enabled: true });
+    const after = AvailablePluginsDto.parse(await (await fetch(`${org}/available-plugins`)).json());
+    expect(after.connectors.map((c) => c.id)).toEqual(['github', 'jira']);
+  });
+
+  it('scenarios: pluginsPatchFails answers 500 with a fixed request id, pluginsError fails the reads', async () => {
+    asPlatformAdmin();
+    scenarios.pluginsPatchFails();
+    const failed = await patch('/platform/plugins/codex', { enabled: true });
+    expect(failed.status).toBe(500);
+    expect(failed.headers.get('x-request-id')).toBe('req-plugins-patch');
+    scenarios.pluginsError();
+    expect((await fetch(`${root}/platform/plugins`)).status).toBe(500);
+    expect((await fetch(`${root}/projects/${P}/available-plugins`)).status).toBe(500);
   });
 });

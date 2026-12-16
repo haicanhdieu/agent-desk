@@ -512,6 +512,27 @@
       "when": 1797260997281,
       "tag": "0073_platform_login_methods",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1797341814535,
+      "tag": "0074_plugin_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1797341826155,
+      "tag": "0075_plugin_setting_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1797341827155,
+      "tag": "0076_run_failure_code_plugin_disabled",
+      "breakpoints": true
     }
   ]
 }

@@ -24,6 +24,8 @@ export interface ProviderPickerProps {
   autoFocus?: boolean;
   /** The group's name. Default "Provider" (the wizard says "Agent"). */
   legend?: string;
+  /** What the pane says when no agent is enabled for the organization. */
+  emptyText?: string;
 }
 
 /** Radio cards for the providers a person can pick, then the Coming soon ones as plain chips. Names come from props. */
@@ -35,6 +37,7 @@ export function ProviderPicker({
   error,
   autoFocus,
   legend = 'Provider',
+  emptyText = 'No agents are enabled for this organization. Ask an organization admin.',
 }: ProviderPickerProps) {
   const id = useId();
   const errorId = `${id}-error`;
@@ -45,6 +48,9 @@ export function ProviderPicker({
   }, [autoFocus]);
   const runnable = options.filter((o) => o.available);
   const soon = options.filter((o) => !o.available);
+  if (runnable.length === 0 && soon.length === 0) {
+    return <p className={styles.empty}>{emptyText}</p>;
+  }
   return (
     <fieldset
       ref={root}
@@ -53,6 +59,7 @@ export function ProviderPicker({
       aria-invalid={error ? true : undefined}
     >
       <legend className={styles.legend}>{legend}</legend>
+      {runnable.length === 0 && <p className={styles.empty}>{emptyText}</p>}
       <div className={styles.cards}>
         {runnable.map((o) => (
           <RadioCard

@@ -188,6 +188,24 @@ describe('toAuditRow: what, known actions (BR-21 to BR-23)', () => {
       ],
     ],
     [
+      'plugin enabled names the plugin',
+      entry({ action: 'plugin.enabled', target: { type: 'plugin', id: 'codex', label: 'codex' } }),
+      [
+        ['Alice Doe', true],
+        [' enabled the plugin ', false],
+        ['codex', true],
+      ],
+    ],
+    [
+      'plugin disabled names the plugin',
+      entry({ action: 'plugin.disabled', target: { type: 'plugin', id: 'codex', label: 'codex' } }),
+      [
+        ['Alice Doe', true],
+        [' disabled the plugin ', false],
+        ['codex', true],
+      ],
+    ],
+    [
       'a gone actor reads as Someone',
       entry({
         actor: null,

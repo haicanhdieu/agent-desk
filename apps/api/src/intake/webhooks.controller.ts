@@ -145,6 +145,8 @@ export class WebhooksController {
 
     const bound = await this.host.load(orgId.data, connectionId.data);
     if (!bound || bound.row.provider !== provider) throw new NotFoundException('Unknown connection');
+    // A plugin the platform or this org disabled binds like a removed one: the same 404, before any side effect.
+    if (!bound.provider) throw new NotFoundException('Unknown provider');
     const parsed = await part.parseWebhook({
       headers,
       rawBody,

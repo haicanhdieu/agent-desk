@@ -2,12 +2,9 @@ import { ConflictException, Inject, Injectable, NotFoundException } from '@nestj
 import { and, asc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { agents, projects, rules, runs, withOrg, type Db, type Tx } from '@agentdesk/db';
 import {
-  AGENT_KIND_CAPABILITIES,
-  AgentKind,
   DEFAULT_TICKET_PROMPT_TEMPLATE,
   PROMPT_PREVIEW_VALUES,
   RuleTarget,
-  isEffortSupported,
   pageWindow,
   toPage,
   type Page,
@@ -17,12 +14,18 @@ import {
   type RuleDto,
   type UpdateRuleRequest,
 } from '@agentdesk/contracts';
-import { loadTicketPromptTemplate, renderPromptTemplate, SkillNotFoundError } from '@agentdesk/core';
+import {
+  loadTicketPromptTemplate,
+  renderPromptTemplate,
+  SkillNotFoundError,
+  type AgentRegistry,
+} from '@agentdesk/core';
 import { recordAuditChange } from '../audit/audit-changes';
 import type { OrgContext } from '../auth/org-context';
 import { DB } from '../db/db.module';
 import { foreignKeyViolationConstraint, isUniqueViolation } from '../common/pg-errors';
 import { ConflictProblemException, UnprocessableProblemException } from '../common/zod-validation';
+import { AGENT_REGISTRY } from '../plugins/plugins.module';
 import { SkillsService } from '../skills/skills.service';
 
 type RuleRow = typeof rules.$inferSelect;
@@ -43,6 +46,7 @@ export class RulesService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(SkillsService) private readonly skills: SkillsService,
+    @Inject(AGENT_REGISTRY) private readonly registry: AgentRegistry,
   ) {}
 
   private async statsFor(tx: Tx, ruleIds: string[]): Promise<Map<string, { runs30d: number; lastRunAt: Date | null }>> {
@@ -159,13 +163,13 @@ export class RulesService {
         and(eq(agents.projectId, projectId), agentId === null ? eq(agents.isDefault, true) : eq(agents.id, agentId)),
       )
       .limit(1);
-    const kind = AgentKind.safeParse(agent?.provider);
-    if (!kind.success || isEffortSupported(kind.data, effort)) return;
-    const allowed = AGENT_KIND_CAPABILITIES[kind.data].effortLevels;
+    const pkg = agent === undefined ? undefined : this.registry.get(agent.provider);
+    if (!pkg || !agent || pkg.manifest.capabilities.effortLevels.includes(effort)) return;
+    const allowed = pkg.manifest.capabilities.effortLevels;
     throw new UnprocessableProblemException('Unsupported effort', [
       {
         pointer: '/effort',
-        detail: `Effort ${effort} is not supported by ${kind.data}; allowed: ${allowed.length > 0 ? allowed.join(', ') : 'none'}`,
+        detail: `Effort ${effort} is not supported by ${agent.provider}; allowed: ${allowed.length > 0 ? allowed.join(', ') : 'none'}`,
       },
     ]);
   }

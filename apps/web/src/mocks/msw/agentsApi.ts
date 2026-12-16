@@ -1,15 +1,15 @@
 import {
-  AGENT_KIND_CAPABILITIES,
   FINAL_RUN_STATUSES,
   AGENT_TEST_MESSAGES,
   type AgentConnectionDto,
   type AgentDto,
-  type AgentKind,
   type CreateAgentRequest,
   type OrgChecklistDto,
   type PutCredentialRequest,
   type UpdateAgentRequest,
 } from '@agentdesk/contracts';
+import { agentPluginDtos } from '../dto/plugins';
+import { capabilityOfKind } from '../agent';
 import { projectFixtures } from '../dto/projects';
 import { mockDb } from './db';
 import { Problem, conflict } from './http';
@@ -23,9 +23,9 @@ const unprocessable = (title: string, pointer: string, detail: string) =>
   new Problem({ status: 422, title, type: 'validation', errors: [{ pointer, detail }] });
 
 /** The model a new agent starts with when none is named: the adapter's first built-in model (empty for OpenCode). */
-const FIRST_MODEL: Record<AgentKind, string> = { claude: 'opus', codex: 'gpt-5-codex', opencode: '' };
+const FIRST_MODEL: Record<string, string> = { claude: 'opus', codex: 'gpt-5-codex', opencode: '' };
 
-const runnableKinds: readonly string[] = Object.keys(AGENT_KIND_CAPABILITIES);
+const runnableKinds: readonly string[] = agentPluginDtos.map((p) => p.id);
 
 /** Called with the raw body before parsing: a Coming-soon or unknown provider is 422 on /provider, not a shape error. */
 export function refuseUnknownProvider(raw: unknown): void {
@@ -50,9 +50,7 @@ export function checklistOf(stored: OrgChecklistDto): OrgChecklistDto {
   if (projectId === null || projectFixtures.some((p) => p.id === projectId)) return stored;
   const lead = agentsOf(projectId)[0];
   const ready =
-    lead !== undefined &&
-    lead.isDefault &&
-    (lead.credential.set || AGENT_KIND_CAPABILITIES[lead.provider].credentialOptional);
+    lead !== undefined && lead.isDefault && (lead.credential.set || capabilityOfKind(lead.provider).credentialOptional);
   const steps = stored.steps.map((s) => (s.key === 'add_agent' ? { ...s, done: ready } : s));
   return { ...stored, steps, complete: steps.every((s) => s.done) };
 }
@@ -77,7 +75,7 @@ export function createAgent(
     projectId: project.id,
     name: body.name,
     provider: body.provider,
-    model: body.model ?? FIRST_MODEL[body.provider],
+    model: body.model ?? FIRST_MODEL[body.provider] ?? '',
     baseUrl: null,
     maxTurns: body.maxTurns ?? null,
     timeoutSeconds: project.timeoutSeconds,
@@ -98,7 +96,7 @@ export function createAgent(
 
 export function updateAgent(agent: AgentDto, body: UpdateAgentRequest): AgentDto {
   if (body.name !== undefined && takenName(agent.projectId, body.name, agent.id)) throw duplicateName();
-  if (body.model === '' && !AGENT_KIND_CAPABILITIES[agent.provider].modelOptional) {
+  if (body.model === '' && !capabilityOfKind(agent.provider).modelOptional) {
     throw unprocessable('Model required', '/model', 'Enter a model for this agent.');
   }
   if (body.name !== undefined) agent.name = body.name;
@@ -162,7 +160,7 @@ export function testAgent(agent: AgentDto): AgentConnectionDto {
   });
   if (!agent.credential.set) {
     // OpenCode may run with no sign-in at all: nothing to check, and the row keeps that answer. Other kinds need one.
-    const result = answer(AGENT_KIND_CAPABILITIES[agent.provider].credentialOptional ? 'unsupported' : 'no_credential');
+    const result = answer(capabilityOfKind(agent.provider).credentialOptional ? 'unsupported' : 'no_credential');
     if (result.status === 'unsupported' && result.testedAt !== null) {
       agent.lastTest = { status: result.status, at: result.testedAt };
     }
@@ -183,7 +181,7 @@ export function testAgent(agent: AgentDto): AgentConnectionDto {
 
 /** The credential route's checks for the kind (422 on the field, nothing stored). */
 export function checkCredential(agent: AgentDto, body: PutCredentialRequest): void {
-  const cap = AGENT_KIND_CAPABILITIES[agent.provider];
+  const cap = capabilityOfKind(agent.provider);
   if (!cap.credentialTypes.some((t) => t.type === body.type)) {
     throw unprocessable('Credential type not allowed', '/type', 'This agent does not take that credential type.');
   }

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { AgentDto, OrgChecklistDto, ProjectDto, RuleDto, type AgentKind } from '@agentdesk/contracts';
+import { AgentDto, OrgChecklistDto, ProjectDto, RuleDto, type ProviderId } from '@agentdesk/contracts';
 import {
   API,
   continueAgentStep,
@@ -305,7 +305,7 @@ test('TC-16.3: no single project has all four steps, so the Get started card sti
 
 // ---- Add an agent for each provider (BR-64): the placeholder, a credential, and OpenCode with none ----
 
-const PROVIDERS: { id: string; provider: AgentKind; radio: string }[] = [
+const PROVIDERS: { id: string; provider: ProviderId; radio: string }[] = [
   { id: 'TC-64.3', provider: 'claude', radio: 'Claude Code' },
   { id: 'TC-64.3 (Codex)', provider: 'codex', radio: 'OpenAI Codex' },
 ];

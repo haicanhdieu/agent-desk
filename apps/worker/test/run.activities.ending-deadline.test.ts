@@ -2,7 +2,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApplicationFailure } from '@temporalio/common';
 import { describe, expect, it } from 'vitest';
-import { END_REASONS, FakeKubeGateway, MemorySecretStore, parseConfig } from '@agentdesk/core';
+import { END_REASONS, FakeKubeGateway, FakePluginAvailability, MemorySecretStore, parseConfig } from '@agentdesk/core';
 import { createDb, type Db } from '@agentdesk/db';
 import type { RunContext } from '../src/activities/run.activities';
 import { createRunActivities } from '../src/activities/run.activities.impl';
@@ -64,6 +64,7 @@ function activities(db: Db) {
     signaller: { signalRun: async () => undefined },
     clock,
     config,
+    availability: new FakePluginAvailability(),
   });
 }
 

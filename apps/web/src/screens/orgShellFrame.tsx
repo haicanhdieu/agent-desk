@@ -53,6 +53,8 @@ export function OrgShellFrame({
   );
 }
 
+const crumbOf: Record<OrgSettingsTabKey, string> = { ...ORG_SETTINGS_CRUMB, plugins: 'Plugins' };
+
 export type OrgSettingsRole = 'owner' | 'admin' | 'projectAdmin' | 'member';
 /** The settings page each story shows, in the one shell: the org menu of the role, the page current. `sideMenu: false` is the no-access page. */
 export function OrgSettingsFrame({
@@ -78,7 +80,7 @@ export function OrgSettingsFrame({
       // The org menu fixture has no Resources or Connections item, so those pages mark none as current.
       page={sideMenu && active !== 'resources' && active !== 'connections' ? active : null}
       org={org}
-      crumbs={[{ label: ORG_SETTINGS_CRUMB[active] }]}
+      crumbs={[{ label: crumbOf[active] }]}
     >
       {children}
     </OrgShellFrame>

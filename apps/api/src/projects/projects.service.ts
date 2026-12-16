@@ -66,6 +66,7 @@ import {
 } from '@agentdesk/core';
 import { recordAuditChange } from '../audit/audit-changes';
 import { writeAuditEntry } from '../audit/audit-entry';
+import { PluginUnavailableException } from '../common/plugin-unavailable';
 import { ValidationProblemException, type ValidationIssue } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
@@ -820,6 +821,10 @@ export class ProjectsService {
         : row.boardConnectionId === value.connectionId && row.boardPath === value.path;
     if (unchanged) {
       return { connectionId: value.connectionId, path: value.path, defaultBranch: row.defaultBranch, bound };
+    }
+    // An installed plugin the platform or the org disabled binds as no provider: a changed side is refused (BR-20).
+    if (this.host.registry.get(bound.row.provider) && !bound.provider?.capabilities[side]) {
+      throw new PluginUnavailableException();
     }
     // Provider calls happen outside any transaction.
     if (side === 'code') {

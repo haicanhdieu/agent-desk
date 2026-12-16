@@ -223,6 +223,8 @@ describe('PLATFORM_AUDIT_ACTION_LABELS', () => {
       'Login method enabled',
       'Login method disabled',
       'Login method removed',
+      'Plugin enabled',
+      'Plugin disabled',
     ]);
   });
 });
@@ -269,6 +271,13 @@ describe('toPlatformAuditRow', () => {
     expect(t('login_method.enabled')).toBe('Dev Admin enabled the login method e2e-audit');
     expect(t('login_method.disabled')).toBe('Dev Admin disabled the login method e2e-audit');
     expect(t('login_method.deleted')).toBe('Dev Admin removed the login method e2e-audit');
+  });
+
+  it('BR-50: names the plugin in the sentence for each plugin action', () => {
+    const pluginTarget = { type: 'plugin', id: 'codex', label: 'codex' };
+    const t = (action: PlatformAuditEntryDto['action']) => text(audit({ action, org: null, target: pluginTarget }));
+    expect(t('plugin.enabled')).toBe('Dev Admin enabled the plugin codex');
+    expect(t('plugin.disabled')).toBe('Dev Admin disabled the plugin codex');
   });
 
   it('BR-45: an edit of both fields reads from the changes, with the URLs in mono', () => {

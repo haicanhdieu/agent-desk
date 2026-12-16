@@ -22,7 +22,7 @@ import { isPlatformAdmin } from '../access/platform-admin';
 import { requestContext } from '../common/request-context';
 import type { Config } from '../config/config.schema';
 import { devSignUp } from './dev-signup';
-import { isEmailTaken, mapOidcProfile } from './identity-provider-source';
+import { isEmailTaken, mapLoginProfile } from './identity-provider-source';
 
 export const AUTH = Symbol('AUTH');
 
@@ -254,7 +254,7 @@ export function createAuth(config: Config, db: Db, methods: readonly ResolvedLog
                 mapProfileToUser: async (profile) => {
                   const state = await getOAuthState();
                   try {
-                    const mapped = await mapOidcProfile(profile, p.slug, emailTaken, state?.link?.userId);
+                    const mapped = await mapLoginProfile(profile, p.slug, emailTaken, state?.link?.userId);
                     const handle: unknown = profile['handle'];
                     // better-auth drops profile fields the user schema marks `input: false`, so the handle travels to the
                     // user-create hook in the request context instead.

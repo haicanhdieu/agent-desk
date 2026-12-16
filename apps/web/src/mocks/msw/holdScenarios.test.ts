@@ -25,6 +25,7 @@ const requests: Record<HeldRead, { path: string; headers?: Record<string, string
   myInvitations: { path: '/api/me/invitations' },
   signInMethods: { path: '/api/auth-methods' },
   loginSetupPlugins: { path: '/api/login-setup/login-plugins', headers: { 'x-setup-code': MOCK_SETUP_CODE } },
+  projectPlugins: { path: `/api/projects/${PROJECT}/available-plugins`, headers: { [ORG_HEADER]: ORG } },
 };
 
 const get = (read: HeldRead, signal?: AbortSignal) => {

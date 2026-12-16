@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 const manifest: LoginManifest = {
   id: 'example',
-  contractVersion: '2.5.0',
+  contractVersion: '2.6.0',
   displayName: 'Example',
   logo: 'example',
   fields: [
@@ -44,8 +44,8 @@ describe('login manifest', () => {
     expect(LoginManifestSchema.safeParse(bad).success).toBe(false);
   });
 
-  it('CONTRACT_VERSION is 2.5.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.5.0');
+  it('CONTRACT_VERSION is 2.6.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.6.0');
   });
 });
 
@@ -66,6 +66,12 @@ describe('defineLoginPackage', () => {
   it('returns a package with a valid manifest', () => {
     const p = pkg(manifest);
     expect(defineLoginPackage(p)).toBe(p);
+  });
+
+  it('keeps an optional configFor for the host to use in dev', () => {
+    const dev = z.record(z.string(), z.string());
+    const p = { ...pkg(manifest), configFor: (allow: boolean) => (allow ? dev : z.never()) };
+    expect(defineLoginPackage(p).configFor?.(true)).toBe(dev);
   });
 
   it('throws on a bad manifest', () => {

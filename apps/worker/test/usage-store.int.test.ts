@@ -5,14 +5,14 @@ import { USAGE_ENTRY_CAP, type UsageWireEntry } from '@agentdesk/contracts';
 import {
   createPriceSourceRegistry,
   writePriceVersion,
-  type AgentAdapter,
+  type AgentRegistry,
   type Clock,
   type NormalizedRate,
 } from '@agentdesk/core';
 import { createDb, runUsageEntries, withOrg, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import { createUsageSink } from '../src/activities/usage-store';
-import { customKeyAgent, pricedAgent, unpricedAgent } from './helpers/stub-agent';
+import { pricedAgent, unpricedAgent } from './helpers/stub-agent';
 
 const T0 = new Date('2026-11-24T12:00:00.000Z');
 const V1_AT = new Date('2026-11-20T00:00:00.000Z');
@@ -113,14 +113,17 @@ const wire = (id: string, over: Partial<UsageWireEntry> = {}): UsageWireEntry =>
 });
 
 type Warn = { msg: string; fields: Record<string, unknown> };
-const sinkFor = (runId: string, over: { adapter?: AgentAdapter; db?: Db; warns?: Warn[]; orgId?: string } = {}) =>
+const sinkFor = (
+  runId: string,
+  over: { agents?: Pick<AgentRegistry, 'get'>; db?: Db; warns?: Warn[]; orgId?: string } = {},
+) =>
   createUsageSink({
     db: over.db ?? db,
     orgId: over.orgId ?? org,
     runId,
     clock,
     warn: (msg, fields) => void over.warns?.push({ msg, fields }),
-    adapterFor: () => over.adapter ?? pricedAgent,
+    agents: over.agents ?? pricedAgent,
   });
 
 const rowsOf = (runId: string) =>
@@ -167,13 +170,6 @@ describe('usage sink pricing snapshot', () => {
       priceVersionId: v.versionId,
     });
     expect(row?.priceAsOf).toEqual(V1_AT);
-  });
-
-  it('uses the adapter model key map', async () => {
-    await seedVersion([rate('m1')], V1_AT);
-    const runId = await seedRun();
-    await sinkFor(runId, { adapter: customKeyAgent }).store(wire('a', { model: 'v-m1' }));
-    expect((await rowsOf(runId))[0]?.priceInput).toBe('3.000000');
   });
 });
 
@@ -301,7 +297,7 @@ describe('usage sink unpriced rows (BR-21 / P9)', () => {
     await seedVersion([rate('m1')], V1_AT);
     const runId = await seedRun();
     await sinkFor(runId).store(wire('a', { model: 'zzz' }));
-    await sinkFor(runId, { adapter: unpricedAgent }).store(wire('b'));
+    await sinkFor(runId, { agents: unpricedAgent }).store(wire('b'));
     const gone = await seedRun();
     await asOwner(org, (c) => c.query('update runs set agent_id = null where id = $1', [gone]));
     await sinkFor(gone).store(wire('c'));

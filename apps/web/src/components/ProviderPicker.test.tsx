@@ -61,6 +61,17 @@ describe('ProviderPicker', () => {
     expect(group).toHaveAccessibleDescription('Pick a provider.');
   });
 
+  it('BR-19: with no runnable option it says no agents are enabled and keeps the Coming soon chips under it', () => {
+    const soonOnly = options.filter((o) => !o.available);
+    render(<ProviderPicker options={soonOnly} value={null} onChange={() => {}} />);
+    expect(
+      screen.getByText('No agents are enabled for this organization. Ask an organization admin.'),
+    ).toBeInTheDocument();
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    expect(screen.getByText('Coming soon')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Google Antigravity, coming soon' })).toBeInTheDocument();
+  });
+
   it('autoFocus moves focus to the first card', () => {
     render(<ProviderPicker options={options} value={null} onChange={() => {}} autoFocus />);
     expect(screen.getByRole('radio', { name: 'Claude Code' })).toHaveFocus();

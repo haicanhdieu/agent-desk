@@ -7,7 +7,7 @@ import { connections, inboundEvents, projects, runs, withOrg } from '@agentdesk/
 import { eq } from 'drizzle-orm';
 import { NO_REPOSITORY_PROBLEM_TYPE, type PrState, type PrStatesResponse } from '@agentdesk/contracts';
 import type { Clock, PluginHost } from '@agentdesk/core';
-import { FakeStore } from '@agentdesk/plugin-fake/dev';
+import { FakeStore } from '@agentdesk/plugin-fake-scm/dev';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';

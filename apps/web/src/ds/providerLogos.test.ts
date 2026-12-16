@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { AGENT_KIND_CAPABILITIES, AGENT_KINDS_COMING_SOON } from '@agentdesk/contracts';
+import { AGENT_KINDS_COMING_SOON } from '@agentdesk/contracts';
+import { agentPluginDtos } from '@/mocks/dto/plugins';
 import { drawableLogo, providerLogos } from './providerLogos';
 
 /** Kinds that show the monogram on purpose, one reason each. A kind that gains a logo must leave this list. */
@@ -12,14 +13,11 @@ const MONOGRAM_ONLY: Record<string, string> = {
 /** The `logo` key each login plugin sends (its manifest `logo`). */
 const LOGIN_LOGO_KEYS = ['github', 'gitlab', 'google', 'keycloak', 'oidc'];
 
-const logoKeys = [
-  ...Object.values(AGENT_KIND_CAPABILITIES).map((c) => c.logo),
-  ...AGENT_KINDS_COMING_SOON.map((c) => c.logo),
-];
+const logoKeys = [...agentPluginDtos.map((p) => p.logo), ...AGENT_KINDS_COMING_SOON.map((c) => c.logo)];
 
 describe('providerLogos', () => {
   it('covers every kind derived from contracts', () => {
-    expect(logoKeys).toHaveLength(Object.keys(AGENT_KIND_CAPABILITIES).length + AGENT_KINDS_COMING_SOON.length);
+    expect(logoKeys).toHaveLength(agentPluginDtos.length + AGENT_KINDS_COMING_SOON.length);
   });
 
   it.each(logoKeys)('%s has an entry or is on the monogram-only allow-list', (key) => {

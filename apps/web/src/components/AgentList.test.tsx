@@ -69,6 +69,14 @@ describe('AgentList', () => {
     expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull();
   });
 
+  it('addDisabled turns Add agent off and a click does not call onAdd', async () => {
+    const { onAdd } = setup({ rows: [], state: 'empty', addDisabled: true });
+    const add = screen.getByRole('button', { name: 'Add agent' });
+    expect(add).toBeDisabled();
+    await userEvent.click(add);
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
   it('shows the empty text and its own Add agent button', async () => {
     const { onAdd } = { onAdd: vi.fn() };
     setup({ rows: [], state: 'empty', onAdd });
