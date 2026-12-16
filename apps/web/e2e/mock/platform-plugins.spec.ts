@@ -19,7 +19,7 @@ const row = (id: string, kinds: ('agent' | 'board' | 'repo')[], displayName: str
 const CODEX_ON = [row('claude', ['agent'], 'Claude', true), row('codex', ['agent'], 'Codex', true)];
 
 /*
- * The platform Plugins page on the mocked API (spec plugin-management: TC-1.1, TC-1.2, TC-3.1, TC-3.4, TC-25.1,
+ * The platform Plugins page on the mocked API (spec plugin-management: TC-1.1, TC-1.2, TC-3.1, TC-3.4, TC-3.6, TC-25.1,
  * TC-25.2, TC-25.4, TC-25.6). The plugins scenario (src/mocks/msw/plugins.ts) is seeded before the first goto:
  * the default holds Claude, OpenCode, GitHub and Jira on and Codex and GitLab off; `empty` lists nothing,
  * `patch-fails` fails every write with a request id, `patch-slow` holds a write back.

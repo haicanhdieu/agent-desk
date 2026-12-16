@@ -9,7 +9,7 @@ import { ORG, seedTenantAdmin } from './mock';
 
 /*
  * The organization Plugins page on the mocked API (spec plugin-management: TC-9.1 to TC-9.3, TC-10.1, TC-10.3,
- * TC-25.3, TC-25.5). The role is a tenant admin scenario (mock.ts `seedTenantAdmin`); the plugins scenario
+ * TC-10.4, TC-25.3, TC-25.5). The role is a tenant admin scenario (mock.ts `seedTenantAdmin`); the plugins scenario
  * (src/mocks/msw/plugins.ts) is seeded before the first goto. The default has Claude, OpenCode, GitHub and Jira on at the
  * platform, with OpenCode and Jira switched off by this org; Codex and GitLab are off at the platform and not listed.
  */
@@ -120,7 +120,7 @@ test.describe('BR-10: the organization plugin list', () => {
     await expect(page.getByText('GitLab', { exact: true })).toHaveCount(0);
   });
 
-  test('TC-10.2: a kind chip narrows the list and a second chip adds its kind', async ({ page }) => {
+  test('TC-10.4: a kind chip narrows the list and a second chip adds its kind', async ({ page }) => {
     await open(page, 'admin', PLUGINS);
     await expect(page.getByRole('table').getByRole('row')).toHaveCount(5);
 
