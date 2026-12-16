@@ -114,7 +114,7 @@ describe('desk agent route: plugins', () => {
     const { user, router } = await renderRoute(agentPage, {
       scenario: () => {
         scenarios.agents('perAgentModels');
-        server.use(routeHandler('projectPlugins.list', () => new Promise<never>(() => undefined)));
+        server.use(routeHandler('projectPlugins.list', () => new Promise<Response>(() => undefined)));
       },
     });
     await screen.findByText('Claude - Personal');
@@ -130,7 +130,7 @@ describe('desk agent route: plugins', () => {
       scenario: () => {
         scenarios.agents('perAgentModels');
         server.use(
-          routeHandler('projectPlugins.list', () =>
+          routeHandler('projectPlugins.list', async () =>
             HttpResponse.json(
               { type: 'urn:agentdesk:problem:internal', title: 'Internal server error', status: 500 },
               { status: 500, headers: { 'content-type': 'application/problem+json' } },
