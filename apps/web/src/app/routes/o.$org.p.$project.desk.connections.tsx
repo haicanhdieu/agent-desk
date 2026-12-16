@@ -2,12 +2,13 @@ import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts
 import { ProviderId } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute, Outlet, useChildMatches, useRouter } from '@tanstack/react-router';
+import { createFileRoute, Outlet, useChildMatches, useRouter, useRouterState } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { toastFromError } from '@/app/boundaries';
 import { useNow } from '@/app/useNow';
 import { type ConnectPaneProps, type ConnectStart } from '@/components/ConnectPane';
+import { AgentPane, DeleteAgentDialog } from '@/components';
 import { DisconnectDialog } from '@/components/DisconnectDialog';
 import { WebhookConfigDialog } from '@/components/WebhookConfigDialog';
 import { Banner, Button, Icon, useToast } from '@/ds';
@@ -25,22 +26,38 @@ import {
   useUpdateCredential,
 } from '@/features/connections/mutations';
 import { projectConnectionsQuery, providersQuery, useWebhookConfiguration } from '@/features/connections/queries';
+import {
+  kindSearchSchema,
+  readableKinds,
+  resolveKinds,
+  toggleKind,
+  type ProjectPluginKind,
+} from '@/features/connections/pluginRows';
 import { userMappingsQuery } from '@/features/connections/userMappings.queries';
+import { useAgentPane, useAgentRowActions, useAgentTester } from '@/features/desk/agent.pane';
+import { toAgentRowView } from '@/features/desk/agents.map';
 import { projectPaths } from '@/features/desk/frame';
+import { deskQueries } from '@/features/desk/queries';
 import { useProjectPlugins } from '@/features/projects/plugins';
 import { projectsQueries } from '@/features/projects/queries';
-import { ProjectConnections, type ProjectConnectionsProps } from '@/screens/ProjectConnections';
+import type { AgentRowView } from '@/mocks/types';
+import { ProjectConnections, type ConnectorsPane, type ProjectConnectionsProps } from '@/screens/ProjectConnections';
 
 /**
  * What the provider's redirect leaves in the address: `connected` or `connectError`, each a provider id, and the
- * support reference of a refused one. The open pane lives here too: `add` is `new` (the plugin choices) or a plugin's
- * id, `reconnect` is a connection's id, so a reload or a shared address opens the same step.
+ * support reference of a refused one. The filter and the open pane live here too, so a reload or a shared address
+ * shows the same page: `kind` is the kinds shown, `add` is `new` (the plugin choices) or a plugin's id, `edit` is an
+ * agent's id, `reconnect` is a connection's id.
  */
 const ConnectionsSearch = z.object({
   connected: ProviderId.optional().catch(undefined),
   connectError: ProviderId.optional().catch(undefined),
   requestId: z.string().max(200).optional().catch(undefined),
+  // The kinds shown (`agent`, `repo`, `board`, comma-separated); missing or invalid means every kind the viewer may read.
+  kind: z.string().max(100).optional().catch(undefined),
   add: z.string().max(200).optional().catch(undefined),
+  // An agent's id; anything else is no pane.
+  edit: z.uuid().optional().catch(undefined),
   reconnect: z.string().max(200).optional().catch(undefined),
 });
 
@@ -77,12 +94,40 @@ function ConnectionsRoute() {
   const target = { projectId };
   const canManage = useCan(org, 'connection:create', target);
   const canMapUsers = useCan(org, 'connection-user-mapping:read', target);
+  // Agents are read with `agent:read` only: a viewer without it has no agent rows, no Agent chip and no agent request.
+  const canReadAgents = useCan(org, 'agent:read', target);
+  const mayUpdateAgents = useCan(org, 'agent:update', target);
+  const mayUpdateSecrets = useCan(org, 'secret:update', target);
+  const canReadConnections = useCan(org, 'connection:read', target);
+  const readable = readableKinds({ agentRead: canReadAgents, connectionRead: canReadConnections });
+  // The address holds plain text (see `searchParams.ts`): `?kind=repo,board`. The router keeps the first value of a
+  // repeated key, so `?kind=repo&kind=board` is read from the address itself; invalid values are dropped.
+  const requested = useRouterState({
+    select: (s) => new URLSearchParams(s.location.searchStr).getAll('kind').join(','),
+  });
+  const on = resolveKinds(kindSearchSchema.parse(requested.split(',')), readable);
+  // A hidden kind's read is off: agents only while Agent is on, connections only while Repository or Board is.
+  const wantAgents = on.includes('agent');
+  const wantConnections = on.includes('repo') || on.includes('board') || search.reconnect !== undefined;
   const providers = useQuery(providersQuery(org));
-  const connections = useQuery(projectConnectionsQuery(org, projectId));
-  // The connector plugins that are on (BR-19): Add offers them only. A connection on another plugin stays listed and
+  const connections = useQuery({ ...projectConnectionsQuery(org, projectId), enabled: wantConnections });
+  const agents = useQuery({ ...deskQueries.allAgents(org, projectId), enabled: wantAgents });
+  // The plugins that are on (BR-19): Add offers them only. A connection or agent on another plugin stays listed and
   // reads Unavailable (BR-18). The API stays the authority on every write.
   const plugins = useProjectPlugins(projectId);
   const enabledConnectors = plugins.data && new Set(plugins.data.connectors.map((p) => p.id));
+  const agentPlugins = plugins.data?.agents;
+  const enabledAgentIds = agentPlugins && new Set(agentPlugins.map((p) => p.id));
+  const canAddAgent = canReadAgents && mayUpdateAgents;
+  const canAdd = canAddAgent || canManage;
+  // The rows of the agent source; none without `agent:read` (the list then has no Agent chip either).
+  const agentRows: AgentRowView[] | undefined = canReadAgents
+    ? (agents.data?.items ?? []).map((a) => toAgentRowView(a, agentPlugins))
+    : undefined;
+  const unavailableAgentIds =
+    enabledAgentIds === undefined
+      ? undefined
+      : new Set((agents.data?.items ?? []).filter((a) => !enabledAgentIds.has(a.provider)).map((a) => a.id));
   const connectForm = useConnectForm(org, projectId);
   const startConnect = useStartConnect(org, projectId);
   const updateCredential = useUpdateCredential(org, projectId);
@@ -113,8 +158,16 @@ function ConnectionsRoute() {
     kind: 'refused' | 'unavailable' | 'other';
   } | null>(null);
 
-  const failed = [providers, connections].find((q) => q.isError);
-  const ready = providers.data !== undefined && connections.data !== undefined;
+  // Two sources of rows. One failing keeps the other's rows and shows Retry in the list; both failing is the page error.
+  const agentsFailed = wantAgents && agents.isError && agents.data === undefined;
+  const connectionsFailed = wantConnections && (connections.isError || providers.isError);
+  const agentsPending = wantAgents && agents.data === undefined && !agentsFailed;
+  const connectionsPending =
+    wantConnections && (connections.data === undefined || providers.data === undefined) && !connectionsFailed;
+  const sourcesOn = Number(wantAgents) + Number(wantConnections);
+  const sourcesFailed = Number(agentsFailed) + Number(connectionsFailed);
+  const failed = [agents, providers, connections].find((q) => q.isError);
+  const ready = !agentsPending && !connectionsPending;
 
   // Back from the provider: the heading takes focus once the page is there, and the banner says what happened.
   const returned = search.connected ?? search.connectError;
@@ -154,24 +207,35 @@ function ConnectionsRoute() {
   }
 
   let state: ProjectConnectionsProps['state'];
-  if (failed !== undefined) state = 'error';
+  if (sourcesFailed > 0 && sourcesFailed === sourcesOn) state = 'error';
   else state = ready ? 'ready' : 'loading';
+  const listFailed: ProjectConnectionsProps['failed'] = !ready
+    ? undefined
+    : agentsFailed
+      ? 'agents'
+      : connectionsFailed
+        ? 'connections'
+        : undefined;
 
   // Which pane the address asks for. Only a viewer who may connect gets one, and only for a plugin or connection that
   // exists here (a reconnect needs its plugin installed); anything else shows the plain list.
   let paneTarget: PaneTarget | null = null;
   const addable = enabledConnectors && providers.data?.filter((p) => enabledConnectors.has(p.id));
-  if (canManage && providers.data !== undefined && connections.data !== undefined) {
-    if (search.add === 'new') paneTarget = { mode: 'add', provider: null };
-    else if (search.add !== undefined) {
+  if (canManage && providers.data !== undefined) {
+    if (search.add !== undefined && search.add !== 'new') {
       const provider = (addable ?? providers.data).find((p) => p.id === search.add);
       if (provider) paneTarget = { mode: 'add', provider };
-    } else if (search.reconnect !== undefined) {
+    } else if (search.add === undefined && search.reconnect !== undefined && connections.data !== undefined) {
       const connection = connections.data.find((c) => c.id === search.reconnect);
       const provider = providers.data.find((p) => p.id === connection?.provider);
       if (connection && provider) paneTarget = { mode: 'reconnect', provider, connection };
     }
   }
+  // The plugin choices (Add connector, first step).
+  const choicesOpen = search.add === 'new' && canAdd;
+  // An agent plugin chosen in the choices, or an agent's own form: the same pane position, one at a time.
+  const agentAdd =
+    canAddAgent && search.add !== undefined && agentPlugins?.some((p) => p.id === search.add) ? search.add : undefined;
 
   // Another step is another form: what the last one failed with does not carry over.
   const paneKey =
@@ -187,8 +251,21 @@ function ConnectionsRoute() {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   };
   // Opening pushes history (the browser Back closes the pane); moving between steps replaces it.
-  const goTo = (to: { add?: string; reconnect?: string }, replace: boolean) =>
-    void navigate({ search: (prev) => ({ ...prev, add: to.add, reconnect: to.reconnect }), replace });
+  // One pane at a time: the address names one of add, edit and reconnect, and the last opened wins.
+  const goTo = (to: { add?: string; edit?: string; reconnect?: string }, replace: boolean) =>
+    void navigate({
+      search: (prev) => ({ ...prev, add: to.add, edit: to.edit, reconnect: to.reconnect }),
+      replace,
+    });
+  const toggle = (kind: ProjectPluginKind) => {
+    const next = toggleKind(on, kind, readable);
+
+    if (next.length === on.length && next.every((k) => on.includes(k))) return;
+    // Every kind on is the plain address; the filter is pushed so that Back returns to the earlier one.
+    void navigate({
+      search: (prev) => ({ ...prev, kind: next.length === readable.length ? undefined : next.join(',') }),
+    });
+  };
   const close = () => {
     setFieldErrors({});
     setFormError(null);
@@ -204,6 +281,63 @@ function ConnectionsRoute() {
     close();
     toast.show({ tone: 'ok', title: `Connected ${provider.displayName}.` });
   };
+
+  // Agents: the form (`?add=<agent plugin>` or `?edit=<agent id>`) and the row menu. A viewer without `agent:read` opens
+  // no form from the address, so no agent data is read for them.
+  const tester = useAgentTester(org, projectId);
+  const closeAgentPane = () => goTo({}, true);
+  const rowActions = useAgentRowActions(org, projectId, tester, {
+    onRemoved: (id) => {
+      if (search.edit === id) closeAgentPane();
+    },
+  });
+  const editId = canReadAgents ? search.edit : undefined;
+  const editRead = useQuery({ ...deskQueries.allAgents(org, projectId), enabled: editId !== undefined });
+  const editedAgent = editRead.data?.items.find((a) => a.id === editId);
+  // An id that is not in the list (never was) opens nothing; one that was and is gone (another admin deleted it) says so.
+  const [seenEdit, setSeenEdit] = useState<string>();
+  if (editedAgent !== undefined && seenEdit !== editId) setSeenEdit(editId);
+  const editOpen =
+    editId !== undefined && (editRead.data === undefined || editedAgent !== undefined || seenEdit === editId);
+  // An agent whose plugin is off opens read-only: it cannot be edited into a choice that is turned off.
+  const editedIsOff =
+    enabledAgentIds !== undefined && editedAgent !== undefined && !enabledAgentIds.has(editedAgent.provider);
+  const { pane: agentPane, busy: agentBusy } = useAgentPane({
+    org,
+    projectId,
+    add: agentAdd,
+    edit: editOpen ? editId : undefined,
+    mayUpdate: mayUpdateAgents && !editedIsOff,
+    maySecret: mayUpdateSecrets,
+    tester,
+    plugins: agentPlugins,
+    onClose: closeAgentPane,
+    onBack: () => goTo({ add: 'new' }, true),
+    onOpenAgent: (id) => goTo({ edit: id }, true),
+  });
+  // Focus: an edit form takes it on open, and it goes back to the control that opened the pane. Escape closes the pane
+  // unless a save runs or a dialog is on top.
+  const agentOpen = agentPane !== undefined;
+  const agentMode = agentPane?.mode;
+  const wasAgentOpen = useRef(false);
+  useEffect(() => {
+    if (agentOpen && !wasAgentOpen.current && agentMode !== 'add') {
+      document.querySelector<HTMLElement>('aside[aria-labelledby] input:not([disabled])')?.focus();
+    }
+    if (!agentOpen && wasAgentOpen.current && opener.current?.isConnected) opener.current.focus();
+    wasAgentOpen.current = agentOpen;
+  }, [agentOpen, agentMode]);
+  useEffect(() => {
+    if (!(agentOpen || choicesOpen) || agentBusy || rowActions.deleteDialog) return;
+    const onKey = (e: KeyboardEvent) => {
+      // A modal on top (the menu drawer below 1024px) takes the key: Escape closes it and the pane keeps what was typed.
+      if (e.key !== 'Escape' || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      closeAgentPane();
+      if (!agentOpen) opener.current?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
 
   const saving =
     connectForm.isPending || updateCredential.isPending || startConnect.isPending || startConnect.isSuccess;
@@ -330,7 +464,7 @@ function ConnectionsRoute() {
         ? savedMethod
         : paneTarget.provider.connect[0]?.id;
 
-  const pane: ConnectPaneProps | undefined =
+  const connectPane: ConnectPaneProps | undefined =
     paneTarget === null
       ? undefined
       : {
@@ -353,6 +487,35 @@ function ConnectionsRoute() {
             paneTarget.provider?.webhookSetup?.managed !== undefined && { webhookConfigured: true }),
         };
 
+  // One pane at a time: the plugin choices, an agent's form or a connector's form. The last one opened is the one in
+  // the address; if the address names several, the choices come first, then the agent form.
+  let pane: ConnectorsPane | undefined;
+  if (choicesOpen) {
+    pane = {
+      kind: 'picker',
+      onClose: () => {
+        goTo({}, true);
+        opener.current?.focus();
+      },
+      picker: {
+        state: plugins.data !== undefined ? 'ready' : plugins.isError ? 'error' : 'loading',
+        agents: plugins.data?.agents ?? [],
+        connectors: plugins.data?.connectors ?? [],
+        canAddAgent,
+        canAddConnector: canManage,
+        onChange: (choice) => goTo({ add: choice.id }, true),
+        onRetry: () => void plugins.refetch(),
+      },
+    };
+  } else if (agentPane !== undefined) {
+    pane = {
+      kind: 'agent',
+      content: <AgentPane key={`${agentPane.mode}-${agentPane.agent?.id ?? 'new'}`} {...agentPane} />,
+    };
+  } else if (connectPane !== undefined) {
+    pane = { kind: 'connect', props: connectPane };
+  }
+
   const base = `/o/${encodeURIComponent(org)}/p/${encodeURIComponent(projectId)}`;
   const connectionsHref = `${base}/desk/connections`;
   const leavingProvider = leaving === null ? undefined : providers.data?.find((p) => p.id === leaving.provider);
@@ -369,9 +532,15 @@ function ConnectionsRoute() {
       )}
       <ProjectConnections
         state={state}
+        agents={agentRows}
         providers={providers.data ?? []}
         connections={connections.data ?? []}
-        canManage={canManage}
+        kinds={new Set(on)}
+        onToggleKind={toggle}
+        failed={listFailed}
+        canAdd={canAdd}
+        canManageAgents={mayUpdateAgents}
+        canManageConnections={canManage}
         canMapUsers={canMapUsers}
         requestId={requestIdOf(failed?.error) ?? undefined}
         mappingCounts={mappingCounts}
@@ -379,9 +548,19 @@ function ConnectionsRoute() {
           enabledConnectors &&
           new Set((connections.data ?? []).filter((c) => !enabledConnectors.has(c.provider)).map((c) => c.provider))
         }
+        unavailableAgentIds={unavailableAgentIds}
+        testingAgentId={tester.testingId}
+        onEditAgent={(row: AgentRowView) => {
+          remember();
+          goTo({ edit: row.id }, false);
+        }}
+        onTestAgent={rowActions.actions.onTest}
+        onSetDefaultAgent={rowActions.actions.onSetDefault}
+        onDeleteAgent={rowActions.actions.onDelete}
         onRetry={() => {
           if (providers.isError) void providers.refetch();
           if (connections.isError) void connections.refetch();
+          if (agents.isError) void agents.refetch();
         }}
         onAdd={() => {
           remember();
@@ -409,6 +588,7 @@ function ConnectionsRoute() {
         navigate={(href) => router.history.push(href)}
         pane={pane}
       >
+        {rowActions.deleteDialog && <DeleteAgentDialog {...rowActions.deleteDialog} />}
         {configuring !== null && (
           <WebhookConfigDialog
             open

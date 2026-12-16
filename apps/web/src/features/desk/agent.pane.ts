@@ -4,7 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { toastFromError } from '@/app/boundaries';
 import { useToast } from '@/ds';
-import type { AgentListProps, AgentPaneProps, DeleteAgentDialogProps } from '@/components';
+import type { AgentPaneProps, DeleteAgentDialogProps } from '@/components';
+import type { AgentRowView } from '@/mocks/types';
 import { toModelList, type ModelList } from '@/components/ModelPicker';
 import { agentKindViewsOf, agentPaneAgent, providerPickerChoicesOf } from '@/mocks/agent';
 import { useDeleteAgent, useReplaceCredential, useSaveAgent, useSetDefaultAgent, useTestAgent } from './agent.form';
@@ -50,6 +51,15 @@ type Refusal =
   | { kind: 'rules'; count: number; command: string }
   | { kind: 'blocked'; title: string; text: string }
   | { kind: 'error'; title: string; requestId?: string };
+
+/** What a row's menu does to an agent; the rows take these as plain callbacks. */
+export interface AgentRowActions {
+  onTest(row: AgentRowView): void;
+  onSetDefault(row: AgentRowView): void;
+  onDelete(row: AgentRowView): void;
+  busyId: string | undefined;
+  testingId: string | undefined;
+}
 
 type DeleteView = { id: string; name: string } & ({ kind: 'confirm' | 'deleting' } | Refusal);
 
@@ -134,7 +144,7 @@ export function useAgentRowActions(
     }
   };
 
-  const actions: Pick<AgentListProps, 'onTest' | 'onSetDefault' | 'onDelete' | 'busyId' | 'testingId'> = {
+  const actions: AgentRowActions = {
     onTest: (row) => void tester.run(row.id, row.name),
     onSetDefault: (row) => void onSetDefault(row),
     onDelete: (row) => setView({ id: row.id, name: row.name, kind: 'confirm' }),
@@ -156,8 +166,10 @@ export function useAgentRowActions(
 export interface AgentPaneArgs {
   org: string;
   projectId: string;
-  /** The `?agent=` value: `'new'`, an agent id, or nothing (no pane). */
-  param: string | undefined;
+  /** The `?add=` value when it names an agent plugin: the add pane opens with that plugin chosen. Nothing: no add pane. */
+  add: string | undefined;
+  /** The `?edit=` value: a saved agent's id, whose form opens. Nothing: no edit pane. */
+  edit: string | undefined;
   /** `agent:update` on this project: without it the pane is read-only. */
   mayUpdate: boolean;
   /** `secret:update`: without it the credential cannot be replaced. */
@@ -166,6 +178,8 @@ export interface AgentPaneArgs {
   /** The effective agent plugins; undefined until they are read (the add pane waits, never showing a stand-in list). */
   plugins: readonly AgentPluginDto[] | undefined;
   onClose(): void;
+  /** Back to the Add connector choices (the add pane's Back). */
+  onBack(): void;
   /** Switches the pane to this agent (the add pane after create worked and the credential did not). */
   onOpenAgent(agentId: string): void;
 }
@@ -174,19 +188,22 @@ export interface AgentPaneArgs {
 export function useAgentPane({
   org,
   projectId,
-  param,
+  add,
+  edit,
   mayUpdate,
   maySecret,
   tester,
   plugins,
   onClose,
+  onBack,
   onOpenAgent,
 }: AgentPaneArgs): { pane: AgentPaneProps | undefined; busy: boolean } {
   const toast = useToast();
   const qc = useQueryClient();
   const saver = useSaveAgent(org, projectId);
-  const isAdd = param === 'new';
-  const editId = param !== undefined && !isAdd ? param : undefined;
+  const param = add ?? edit;
+  const isAdd = add !== undefined;
+  const editId = isAdd ? undefined : edit;
   const replace = useReplaceCredential(org, projectId, editId);
   const setDefault = useSetDefaultAgent(org, projectId);
 
@@ -238,6 +255,9 @@ export function useAgentPane({
       pane: {
         ...common,
         mode: 'add',
+        // The plugin was chosen in the Add connector choices: the form shows it fixed, with Back to the choices.
+        preselectedProvider: add,
+        onBack,
         modelList: NO_LIST,
         onSubmit,
         saving: saver.saving,

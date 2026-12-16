@@ -4,8 +4,10 @@ import type { UserEvent } from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { roleFixtures } from '@/mocks/dto/access';
+import { agentsFixture } from '@/mocks/dto/agents';
 import { connectionShowcase } from '@/mocks/dto/connections';
 import { ids } from '@/mocks/dto/ids';
+import { agentPluginDtos } from '@/mocks/dto/plugins';
 import { providerFixtures, trelloManaged } from '@/mocks/dto/providers';
 import { routeHandler } from '@/mocks/msw/http';
 import { applyManagedWebhookScenario, type ManagedWebhookScenario } from '@/mocks/msw/connections';
@@ -36,24 +38,35 @@ const open = (
   seed?: () => void,
   // The connector plugins that are on: every installed one unless a test narrows it, as before the pickers read the list.
   connectors: readonly string[] = [...providerFixtures, trelloManaged].map((p) => p.id),
+  // The agent plugins that are on: every one unless a test narrows it.
+  agentPlugins: readonly string[] = agentPluginDtos.map((a) => a.id),
 ) => {
   seen = [];
   server.events.on('request:start', listener);
   return renderRoute(path, {
     scenario: () => {
       scenarios.onboarding(role);
+      seedAgents();
       seed?.();
-      enabledConnectors(connectors);
+      enabledConnectors(connectors, agentPlugins);
     },
   });
 };
 
-/** Answers the project's picker read with these connector plugins on (what the platform and the organization allow). */
-const enabledConnectors = (providerIds: readonly string[]) =>
+/** The project's agents: the fixture agents on this project (what the Agents page listed before). */
+const seedAgents = (projectId: string = P) => {
+  mockDb.state.agents = [
+    ...mockDb.state.agents.filter((a) => a.projectId !== projectId),
+    ...structuredClone(agentsFixture).map((a) => ({ ...a, projectId })),
+  ];
+};
+
+/** Answers the project's picker read with these plugins on (what the platform and the organization allow). */
+const enabledConnectors = (providerIds: readonly string[], agentIds: readonly string[] = []) =>
   server.use(
     routeHandler('projectPlugins.list', async () =>
       HttpResponse.json({
-        agents: [],
+        agents: agentPluginDtos.filter((a) => agentIds.includes(a.id)),
         connectors: [...providerFixtures, trelloManaged].filter((p) => providerIds.includes(p.id)),
       }),
     ),
@@ -67,12 +80,12 @@ const asReader = () => {
 };
 
 const heading = () => screen.findByRole('heading', { level: 1, name: 'Connections' });
-const addPane = () => screen.findByRole('complementary', { name: /Add connection/ });
+const addPane = () => screen.findByRole('complementary', { name: /Add connection|Add connector/ });
 const reconnectPane = () => screen.findByRole('complementary', { name: /^Reconnect/ });
-/** The plugin choices, opened from the Add connection button. */
+/** The plugin choices, opened from the Add connector button in the page title row. */
 const openChoices = async (user: UserEvent) => {
-  await user.click(await screen.findByRole('button', { name: 'Add connection' }));
-  return addPane();
+  await user.click(await screen.findByRole('button', { name: 'Add connector' }));
+  return screen.findByRole('complementary', { name: 'Add connector' });
 };
 /** Add connection, then the plugin's choice: its first step opens. */
 const addPlugin = async (user: UserEvent, name: string) => {
@@ -81,6 +94,230 @@ const addPlugin = async (user: UserEvent, name: string) => {
   return addPane();
 };
 const searchOf = (router: RenderedRoute['router']) => new URLSearchParams(router.state.location.searchStr);
+
+const connectorsList = () => screen.findByRole('region', { name: 'Connectors list' });
+const chip = (name: 'Agent' | 'Repository' | 'Board') => screen.getByRole('button', { name });
+const agentsRead = () => seen.filter((s) => s === `GET /api/projects/${P}/agents`);
+const connectionsRead = () => seen.filter((s) => s === `GET /api/projects/${P}/connections`);
+const agentId = (name: string) => {
+  const row = agentsFixture.find((a) => a.name === name);
+  if (!row) throw new Error(`agent ${name} not in the fixtures`);
+  return row.id;
+};
+
+describe('project Connections page: one list of connectors', () => {
+  it('BR-1, BR-7: one list with no sections, agent rows before connection rows', async () => {
+    await open('owner');
+    const list = await connectorsList();
+    const first = await within(list).findByText('Claude - Personal');
+    const github = await within(list).findByRole('listitem', { name: 'GitHub connection' });
+    expect(first.compareDocumentPosition(github) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(list).getAllByText('Agent').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('heading', { level: 2, name: /^Agents$/ })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Available plugins' })).toBeNull();
+  });
+
+  it('BR-2, BR-14: a member sees connections only, no Agent chip, no agent request, no denial', async () => {
+    // A seat that reads connections and not agents (a fixture role, not a built-in one).
+    await open('owner', `${PATH}?edit=${agentId('Claude - Personal')}`, () => asReader());
+    const list = await connectorsList();
+    await within(list).findByRole('listitem', { name: 'GitHub connection' });
+    expect(screen.queryByText('Claude - Personal')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Agent' })).toBeNull();
+    expect(chip('Repository')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('heading', FORBIDDEN)).toBeNull();
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(agentsRead()).toHaveLength(0);
+  });
+
+  it('BR-3: no ?kind= turns every kind on', async () => {
+    await open('owner');
+    await connectorsList();
+    for (const name of ['Agent', 'Repository', 'Board'] as const) {
+      expect(chip(name)).toHaveAttribute('aria-pressed', 'true');
+    }
+  });
+
+  it('BR-4: turning Agent off hides its rows, stops the agents read and keeps ?kind= in the address', async () => {
+    const { user, router } = await open('owner');
+    await connectorsList();
+    await screen.findByText('Claude - Personal');
+    await user.click(chip('Agent'));
+    await waitFor(() => expect(screen.queryByText('Claude - Personal')).toBeNull());
+    expect(chip('Agent')).toHaveAttribute('aria-pressed', 'false');
+    expect(searchOf(router).has('kind')).toBe(true);
+    await user.click(chip('Agent'));
+    await screen.findByText('Claude - Personal');
+    expect(searchOf(router).has('kind')).toBe(false);
+  });
+
+  it('BR-4: with only Agent on the connections are not read; with Repository and Board off the list shows agents only', async () => {
+    await open('owner', `${PATH}?kind=agent`);
+    await screen.findByText('Claude - Personal');
+    expect(connectionsRead()).toHaveLength(0);
+    expect(screen.queryByRole('listitem', { name: 'GitHub connection' })).toBeNull();
+  });
+
+  it('BR-4: with Agent off the agents are not read', async () => {
+    await open('owner', `${PATH}?kind=repo&kind=board`);
+    await screen.findByRole('listitem', { name: 'GitHub connection' });
+    expect(agentsRead()).toHaveLength(0);
+    expect(screen.queryByText('Claude - Personal')).toBeNull();
+  });
+
+  it('BR-5: the last kind that is on stays on', async () => {
+    const { user } = await open('owner', `${PATH}?kind=board`);
+    await connectorsList();
+    await user.click(chip('Board'));
+    expect(chip('Board')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('BR-6: an invalid ?kind= turns every kind on; Back restores the earlier filter', async () => {
+    const { user, router } = await open('owner', `${PATH}?kind=bogus`);
+    await connectorsList();
+    expect(chip('Agent')).toHaveAttribute('aria-pressed', 'true');
+    expect(chip('Board')).toHaveAttribute('aria-pressed', 'true');
+    await user.click(chip('Agent'));
+    await waitFor(() => expect(chip('Agent')).toHaveAttribute('aria-pressed', 'false'));
+    act(() => router.history.back());
+    await waitFor(() => expect(chip('Agent')).toHaveAttribute('aria-pressed', 'true'));
+  });
+
+  it('BR-8: one Add connector button in the title row; a viewer has none', async () => {
+    await open('owner');
+    await connectorsList();
+    expect(screen.getAllByRole('button', { name: 'Add connector' })).toHaveLength(1);
+  });
+
+  it('BR-8: a viewer sees no Add connector button', async () => {
+    await open('owner', PATH, () => asReader());
+    await connectorsList();
+    await screen.findByRole('listitem', { name: 'GitHub connection' });
+    expect(screen.queryByRole('button', { name: 'Add connector' })).toBeNull();
+  });
+
+  it('BR-9: the choices list the enabled agent and connector plugins; a plugin that is off is left out', async () => {
+    const { user } = await open('owner', PATH, undefined, ['github'], ['claude']);
+    await connectorsList();
+    const choices = await openChoices(user);
+    expect(within(choices).getByRole('radio', { name: /Claude/ })).toBeInTheDocument();
+    expect(within(choices).getByRole('radio', { name: /GitHub/ })).toBeInTheDocument();
+    expect(within(choices).queryByRole('radio', { name: /Codex/ })).toBeNull();
+    expect(within(choices).queryByRole('radio', { name: /Jira/ })).toBeNull();
+  });
+
+  it('BR-17: with no plugin enabled the pane says none is available', async () => {
+    const { user } = await open('owner', PATH, undefined, [], []);
+    await connectorsList();
+    const choices = await openChoices(user);
+    expect(within(choices).getByText('No plugins are available to connect.')).toBeInTheDocument();
+  });
+
+  it('BR-17: an agent whose plugin is off reads Unavailable', async () => {
+    await open('owner', PATH, undefined, undefined, ['codex']);
+    const row = (await screen.findByText('Claude - Personal')).closest('li');
+    expect(row).toHaveTextContent('Unavailable');
+  });
+
+  it('BR-11: an agent plugin opens the agent form with Back to the choices and no provider picker', async () => {
+    const { user, router } = await open('owner');
+    const choices = await openChoices(user);
+    await user.click(within(choices).getByRole('radio', { name: /Claude/ }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Add agent' })).toBeInTheDocument();
+    expect(searchOf(router).get('add')).toBe('claude');
+    expect(screen.queryByRole('radio', { name: 'Codex' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Back to the choices/ }));
+    expect(await screen.findByRole('radio', { name: /Claude/ })).toBeInTheDocument();
+    expect(searchOf(router).get('add')).toBe('new');
+  });
+
+  it('BR-11: a connector plugin opens the connect pane', async () => {
+    const { user } = await open('owner');
+    await addPlugin(user, 'GitHub');
+    expect(await screen.findByRole('button', { name: 'Back' })).toBeInTheDocument();
+  });
+
+  it('BR-12: saving an agent closes the pane, says so and lists the new agent', async () => {
+    const { user, router } = await open('owner', `${PATH}?add=claude`);
+    await screen.findByRole('heading', { level: 2, name: 'Add agent' });
+    await user.type(screen.getByLabelText('Name'), 'Claude - Fresh');
+    await user.type(screen.getByLabelText('Account label'), 'Fresh');
+    await user.type(screen.getByLabelText('Subscription token'), 'sk-ant-oat01-replace-me-0123456789');
+    await user.click(screen.getByRole('button', { name: 'Save agent' }));
+    expect(await screen.findByText('Agent saved')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: 'Add agent' })).toBeNull());
+    expect(await screen.findByText('Claude - Fresh')).toBeInTheDocument();
+    expect(searchOf(router).has('add')).toBe(false);
+  });
+
+  it('BR-13: Edit on an agent opens its form; Reconnect on a connection then replaces it (one pane at a time)', async () => {
+    const { user, router } = await open('owner');
+    await user.click(await screen.findByRole('button', { name: 'Edit Claude - Personal' }));
+    expect(searchOf(router).get('edit')).toBe(agentId('Claude - Personal'));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Edit agent' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Actions for GitHub connection' }));
+    await user.click(await screen.findByRole('button', { name: 'Reconnect' }));
+    await reconnectPane();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Edit agent' })).toBeNull();
+    expect(searchOf(router).has('edit')).toBe(false);
+    expect(searchOf(router).get('reconnect')).not.toBeNull();
+  });
+
+  it('BR-13: an agent reader without agent:update gets View and no write actions', async () => {
+    await open('orgAdmin', PATH, () => asReader());
+    await connectorsList();
+    expect(screen.queryByRole('button', { name: 'Edit Claude - Personal' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add connector' })).toBeNull();
+  });
+
+  it('an old ?edit= of an agent that does not exist shows the list and no pane (BR-14)', async () => {
+    await open('owner', `${PATH}?edit=00000000-0000-4000-8000-000000000000`);
+    await connectorsList();
+    await screen.findByText('Claude - Personal');
+    expect(screen.queryByRole('complementary')).toBeNull();
+  });
+
+  it('BR-15: the agents read failing keeps the connections and offers Retry; Retry brings the agents back', async () => {
+    const { user } = await open('owner', PATH, () =>
+      scenarios.problem('agents.list', { status: 500, title: 'Boom', type: 'internal' }),
+    );
+    await screen.findByRole('listitem', { name: 'GitHub connection' });
+    expect(await screen.findByText(/Agents could not be loaded/)).toBeInTheDocument();
+    server.resetHandlers();
+    enabledConnectors(
+      [],
+      agentPluginDtos.map((a) => a.id),
+    );
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Claude - Personal')).toBeInTheDocument();
+    expect(screen.queryByText(/Agents could not be loaded/)).toBeNull();
+  });
+
+  it('BR-15: the connections read failing keeps the agents and says so', async () => {
+    await open('owner', PATH, () =>
+      scenarios.problem('projectConnections.list', { status: 500, title: 'Boom', type: 'internal' }),
+    );
+    await screen.findByText('Claude - Personal');
+    expect(await screen.findByText(/Repositories and boards could not be loaded/)).toBeInTheDocument();
+  });
+
+  it('BR-15: both reads failing shows the page error, not an empty list', async () => {
+    await open('owner', PATH, () => {
+      scenarios.problem('agents.list', { status: 500, title: 'Boom', type: 'internal' });
+      scenarios.problem('projectConnections.list', { status: 500, title: 'Boom', type: 'internal' });
+    });
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByText('No connectors yet')).toBeNull();
+  });
+
+  it('BR-16: with no agents and no connections one empty state shows, with Add connector for an admin', async () => {
+    await open('owner', PATH, () => {
+      mockDb.state.agents = mockDb.state.agents.filter((a) => a.projectId !== P);
+      scenarios.projectConnections('no-plugin', P);
+    });
+    expect(await screen.findByText('No connectors yet')).toBeInTheDocument();
+  });
+});
 
 describe('project Connections page: effective plugins', () => {
   it('BR-18: a connection whose plugin is off reads Unavailable and says its settings are kept', async () => {
@@ -106,12 +343,12 @@ describe('project Connections page', () => {
   it('BR-49 lists connections with Used for and plugins with type chips', async () => {
     await open('owner');
     await heading();
-    const connected = screen.getByRole('region', { name: 'Connections list' });
+    const connected = screen.getByRole('region', { name: 'Connectors list' });
     const row = within(connected).getByRole('listitem', { name: 'GitHub connection' });
     expect(row).toHaveTextContent('acme-co');
     expect(row).toHaveTextContent('Used for');
     expect(row).toHaveTextContent('Repository');
-    expect(screen.getByRole('button', { name: 'Add connection' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add connector' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Available plugins' })).not.toBeInTheDocument();
     expect(seen).toContain(`GET /api/projects/${P}/connections`);
     expect(seen).not.toContain('GET /api/connections');
@@ -361,7 +598,7 @@ describe('project Connections page', () => {
       });
     const { user } = await open('owner', PATH, seed);
     await heading();
-    const connected = screen.getByRole('region', { name: 'Connections list' });
+    const connected = screen.getByRole('region', { name: 'Connectors list' });
     const rows = await within(connected).findAllByRole('listitem', { name: 'GitHub connection' });
     const row = rows.find((r) => r.textContent?.includes('harbor-labs'));
     if (!row) throw new Error('no seeded reconnect row');
@@ -589,7 +826,7 @@ describe('the pane follows ?add= and ?reconnect=', () => {
     );
     await heading();
     await reconnectPane();
-    await user.click(screen.getByRole('button', { name: 'Add connection' }));
+    await user.click(screen.getByRole('button', { name: 'Add connector' }));
     const pane = await addPane();
     expect(within(pane).getByRole('radio', { name: /Jira/ })).toBeInTheDocument();
     const search = searchOf(router);
@@ -628,10 +865,10 @@ describe('the pane follows ?add= and ?reconnect=', () => {
     expect(within(pane).getByLabelText('Jira site')).toHaveValue('');
   });
 
-  it('closing the pane puts focus back on the Add connection button', async () => {
+  it('closing the pane puts focus back on the Add connector button', async () => {
     const { user } = await open('owner');
     await heading();
-    const add = await screen.findByRole('button', { name: 'Add connection' });
+    const add = await screen.findByRole('button', { name: 'Add connector' });
     await user.click(add);
     await addPane();
     await user.keyboard('{Escape}');
