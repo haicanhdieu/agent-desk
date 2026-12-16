@@ -1,8 +1,10 @@
 import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { ProjectDto, SetupScriptDto } from '@agentdesk/contracts';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import {
   API,
+  FAKE_STATE_DIR,
   acceptViaApi,
   cancelRun,
   commentOnNewTicket,
@@ -79,6 +81,9 @@ async function newPerson(
 }
 
 test.beforeAll(async ({ browser, request }) => {
+  // The cast (three runs awaited idle, a second org with its own run, three more people) takes longer than the 30 s
+  // hook timeout, and the tests' own 5 minutes (describe.configure above) do not apply to hooks.
+  test.setTimeout(300_000);
   const ready = await request.get(`${API}/readyz`).catch(() => null);
   expect(ready?.ok(), `${API}/readyz is not ready: start the stack with \`pnpm dev\` at the repo root`).toBe(true);
   castBuilt = await buildCast(browser);
@@ -313,6 +318,11 @@ test.describe('BR-25: the "needs you" badge on Runs', () => {
       const runsItem = projectMenu(page).getByRole('link', { name: /^Runs/ });
       await expect(runsItem).toBeVisible(FIRST);
       await expect.poll(async () => (await runOf(page, runId)).status, FIRST).toMatch(/^(starting|running)$/);
+      // The pod is up (the Job runs) and holds before `session started`: a release written before the Job exists
+      // makes the fake cluster skip creating it (its pod dir is already there), so the run would never start.
+      await expect
+        .poll(() => existsSync(`${FAKE_STATE_DIR}/kube/run-${runId}/started`), { timeout: 60_000 })
+        .toBe(true);
       await expect(runsItem).not.toContainText('needs you');
       await page.evaluate(() => Reflect.set(window, '__noReload', true));
 
