@@ -24,6 +24,7 @@ export const HELD_READS = [
   'myInvitations',
   'signInMethods',
   'loginSetupPlugins',
+  'projectPlugins',
 ] as const;
 export type HeldRead = (typeof HELD_READS)[number];
 
@@ -74,6 +75,7 @@ const TARGETS: Record<HeldRead, ReadTarget> = {
   myInvitations: { route: 'me.listInvitations' },
   signInMethods: { route: 'auth.methods' },
   loginSetupPlugins: { route: 'loginSetup.plugins' },
+  projectPlugins: { route: 'projectPlugins.list' },
 };
 
 function defOf(route: string): RouteDef {

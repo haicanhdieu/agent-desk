@@ -100,6 +100,7 @@ function DeskAgentPage() {
   // another plugin stay readable and read Unavailable (BR-18). The API stays the authority on every write.
   const plugins = useProjectPlugins(projectId);
   const enabledAgents = plugins.data?.agents;
+  const pluginsFailed = plugins.data === undefined && plugins.isError;
   const enabledIds = enabledAgents && new Set(enabledAgents.map((p) => p.id));
   const agents = useAgentsTab({
     org,
@@ -141,6 +142,18 @@ function DeskAgentPage() {
   const remember = () => {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   };
+  // A reload or link on ?agent=new after a failed read has no pane to show, so say why once.
+  const newPaneBlocked = tab === 'agents' && search.agent === 'new' && pluginsFailed;
+  const toldBlocked = useRef(false);
+  useEffect(() => {
+    if (!newPaneBlocked) {
+      toldBlocked.current = false;
+      return;
+    }
+    if (toldBlocked.current) return;
+    toldBlocked.current = true;
+    toast.show({ tone: 'err', title: 'Could not read the available agents. Try again.' });
+  }, [newPaneBlocked, toast]);
   const paneOpen = pane !== undefined;
   const wasOpen = useRef(false);
   useEffect(() => {
@@ -468,7 +481,8 @@ function DeskAgentPage() {
         // Add waits for the effective plugin list: off while it loads; after a failed read it says so and retries.
         addDisabled: plugins.isPending,
         onAdd: () => {
-          if (plugins.isError) {
+          // A failed background refetch keeps the list it had: Add still opens then.
+          if (pluginsFailed) {
             toast.show({ tone: 'err', title: 'Could not read the available agents. Try again.' });
             void plugins.refetch();
             return;

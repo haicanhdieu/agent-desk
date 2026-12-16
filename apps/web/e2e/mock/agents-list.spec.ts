@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { answerRequest, INVOICER_API, ORG, currentProjectItem, seedAgents } from './mock';
+import { answerRequest, holdReads, INVOICER_API, ORG, currentProjectItem, release, seedAgents } from './mock';
 
 /*
  * The Agents tab (ADR-0111, BR-1 to BR-3, BR-23, BR-25, BR-62). The mock store
@@ -295,5 +295,38 @@ test.describe('BR-62: a project with no agent', () => {
     await expect(rowOf(page, 'First agent').getByText('Default', { exact: true })).toBeVisible();
     expect(writes.filter((w) => w.startsWith('POST') && w.endsWith('/agents'))).toHaveLength(2);
     expect(writes.filter((w) => w.includes('default'))).toHaveLength(0);
+  });
+});
+
+test.describe('Add agent waits for the effective plugin list (ADR-0111)', () => {
+  test('R3-1: Add agent is off while the plugins load, then opens the pane once they are read', async ({ page }) => {
+    await seedAgents(page, 'perAgentModels');
+    await holdReads(page, { projectPlugins: 'hold' });
+    await page.goto(agentPage);
+    await expect(heading(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add agent' })).toBeDisabled();
+    await release(page, 'projectPlugins');
+    await expect(page.getByRole('button', { name: 'Add agent' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Add agent' }).click();
+    await expect(page.getByRole('complementary', { name: 'Add agent' })).toBeVisible();
+  });
+
+  test('R3-1: after a failed plugin read Add agent says so and opens no pane; ?agent=new says so too', async ({
+    page,
+  }) => {
+    await seedAgents(page, 'perAgentModels');
+    await holdReads(page, { projectPlugins: 'fail' });
+    await page.goto(agentPage);
+    await expect(heading(page)).toBeVisible();
+    const add = page.getByRole('button', { name: 'Add agent' });
+    await expect(add).toBeEnabled({ timeout: 20_000 });
+    await add.click();
+    await expect(toast(page, 'Could not read the available agents. Try again.')).toBeVisible();
+    await expect(page).not.toHaveURL(/agent=new/);
+    await expect(page.getByRole('complementary', { name: 'Add agent' })).toHaveCount(0);
+
+    await page.goto(`${agentPage}?agent=new`);
+    await expect(toast(page, 'Could not read the available agents. Try again.')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('complementary', { name: 'Add agent' })).toHaveCount(0);
   });
 });

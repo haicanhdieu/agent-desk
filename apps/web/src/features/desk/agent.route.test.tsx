@@ -148,6 +148,25 @@ describe('desk agent route: plugins', () => {
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
   });
 
+  it('R3-4: a link on ?agent=new after a failed plugin read says so and shows no pane', async () => {
+    const { router } = await renderRoute(`${agentPage}?agent=new`, {
+      scenario: () => {
+        scenarios.agents('perAgentModels');
+        server.use(
+          routeHandler('projectPlugins.list', async () =>
+            HttpResponse.json(
+              { type: 'urn:agentdesk:problem:internal', title: 'Internal server error', status: 500 },
+              { status: 500, headers: { 'content-type': 'application/problem+json' } },
+            ),
+          ),
+        );
+      },
+    });
+    expect(await screen.findByText('Could not read the available agents. Try again.')).toBeInTheDocument();
+    expect(router.state.location.search).toMatchObject({ agent: 'new' });
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+  });
+
   it('BR-19: with no agent enabled the Add agent pane says so and names who to ask', async () => {
     const { user } = await openWith([]);
     await user.click(await screen.findByRole('button', { name: 'Add agent' }));
