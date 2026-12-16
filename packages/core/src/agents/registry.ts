@@ -31,6 +31,12 @@ export function createAgentRegistry(i: {
     }
     installed.set(manifest.id, pkg);
   }
+  if (i.enabled.length > 0 && installed.size === 0) {
+    i.log.warn(
+      { enabled: [...i.enabled] },
+      'no agent plugin installed: PROVIDER_PLUGINS names no <agent>-agent id, so every run will fail with plugin_disabled',
+    );
+  }
   return {
     get: (id) => installed.get(id),
     list: () => [...installed.values()],

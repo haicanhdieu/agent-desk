@@ -42,6 +42,21 @@ describe('agent registry with the real agent packages', () => {
     expect(reg.get(claudeAgent.manifest.id)).toBe(claudeAgent);
   });
 
+  it('warns at boot when plugin ids are named but no agent is installed', () => {
+    const warn = vi.fn();
+    const reg = createAgentRegistry({ enabled: ['github-code'], packages: [claudeAgent], log: { warn } });
+    expect(reg.list()).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[1]).toContain('no agent plugin installed');
+  });
+
+  it('does not warn when an agent is installed, or when nothing is named', () => {
+    const warn = vi.fn();
+    createAgentRegistry({ enabled: ['claude-agent'], packages: [claudeAgent], log: { warn } });
+    createAgentRegistry({ enabled: [], packages: [claudeAgent], log: { warn } });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it('leaves out a real package whose plugin id is not enabled', () => {
     const reg = createAgentRegistry({
       enabled: ['claude-agent'],

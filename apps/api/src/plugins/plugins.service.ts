@@ -60,7 +60,7 @@ export class PluginsService {
       id: manifest.id,
       kind: 'agent',
       displayName: manifest.displayName,
-      logo: manifest.id,
+      logo: manifest.logo,
       capabilityIds: [agentPluginId(manifest)],
     }));
     const connectors = this.providers.list().flatMap(({ manifest, capabilities }): Installed[] => {

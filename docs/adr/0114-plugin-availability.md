@@ -33,7 +33,7 @@ Which installed agent and connector plugins a platform, an organization and a pr
 - Disabling does not delete anything: agents, connections and their credentials stay as saved. `apps/api/src/plugins/plugins.service.ts`
 - A connection connect, reconnect or edit on a disabled connector is refused 409 `plugin_unavailable`. `apps/api/src/connections/connections.service.ts`
 - Creating, updating, testing or making default an agent, saving its credential and listing its live models on a disabled agent plugin are refused 409 `plugin_unavailable` before any credential or token work. Reads are not gated. A kind that is not installed (or is on the coming-soon list) is 422 on `/provider`. `apps/api/src/agents/agents.service.ts`
-- Intake ignores an event of a connector that has no enabled capability for the org: nothing is stored and no run starts. `apps/api/src/intake/intake.service.ts`
+- Intake ignores an event of a connector that has no enabled capability for the org: nothing is stored and no run starts. The check needs an org, so it runs on the per-connection webhook route and the dev fake route; the provider-wide webhook route that has no org (dev only) skips it. `apps/api/src/intake/intake.service.ts`
 - The worker's plugin host is built with the same availability check, so poll and comment intake bind a connector disabled for the org like a removed plugin and start no run. `apps/worker/src/worker.module.ts`, `packages/core/src/providers/host.ts`
 - A new run whose agent plugin is not installed or not enabled for the org fails for good: the run gets failure code `plugin_disabled` and no Secret or Job is made. A run already started, paused or stopped can still resume. A worker built without an availability check fails every new run this way. `apps/worker/src/activities/run.activities.impl.ts`, `packages/contracts/src/schemas/runs.ts`
 - Availability is read from the database on every check (no cache), in the api and in the worker. `packages/core/src/plugins/availability.ts`
@@ -48,6 +48,7 @@ Operators need to take a plugin out of use for the whole deployment or for one o
 ## Consequences and known gaps
 
 - Reads of an existing connection or agent of a disabled plugin still work. Only the entry points named above are gated.
+- A resume is exempt for a disabled agent plugin, but a paused or in-flight run on a connector disabled for the org fails at the host bind, like a removed plugin. `packages/core/src/providers/host.ts`
 - `PLUGINS_DEFAULT_ENABLED=false` makes every installed plugin opt-in at the platform level; org rows then only narrow it.
 - The org plugin list leaves out a plugin the platform disabled, so an org admin cannot see why it is missing.
 
