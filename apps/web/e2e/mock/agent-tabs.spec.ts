@@ -500,9 +500,12 @@ test.describe('BR-9: the plugin tip and the Setup guide link', () => {
       await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
 
       // The pointer can travel from the (i) onto the link without the card closing on the way.
+      // The Board card sits at the foot of the page: bring the link into the viewport first, or the pointer would
+      // travel to a point off screen and leave the card. A few steps keep the trip inside the card's 200 ms grace.
+      await link.scrollIntoViewIfNeeded();
       const box = await link.boundingBox();
       if (!box) throw new Error('the Setup guide link has no box');
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 40 });
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });
       await expect(link).toBeVisible();
       await page.mouse.move(0, 0);
       await expect(link).toHaveCount(0);
