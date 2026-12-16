@@ -108,6 +108,19 @@ describe('ConnectionRow', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('says a removed plugin is not installed, not that it is turned off, even when the list marks it disabled', () => {
+    render(
+      <ConnectionRow connection={trelloUnavailable} provider={null} canManage onReconnect={vi.fn()} pluginDisabled />,
+    );
+    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Trello is not installed on this deployment. Its projects keep their history; runs cannot start until an operator adds it back.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/is turned off/)).toBeNull();
+  });
+
   it('reads "did not answer" for an installed provider that is unavailable', () => {
     render(
       <ConnectionRow

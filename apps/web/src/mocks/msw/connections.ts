@@ -341,9 +341,17 @@ export function saveWebhookConfiguration(
 
 const TRELLO = 'trello';
 
+/** The uninstalled-provider scenario is on: the deployment no longer has the Trello plugin. */
+let trelloUninstalled = false;
+mockDb.onReset(() => {
+  trelloUninstalled = false;
+});
+
 /** The providers installed on the mock deployment. */
-export const listProviders = (): ProviderDto[] =>
-  managedWebhookMock.enabled ? [...providerFixtures, ...managedProviderFixtures] : providerFixtures;
+export const listProviders = (): ProviderDto[] => {
+  const all = managedWebhookMock.enabled ? [...providerFixtures, ...managedProviderFixtures] : providerFixtures;
+  return trelloUninstalled ? all.filter((p) => p.id !== TRELLO) : all;
+};
 
 const providerOf = (id: string): ProviderDto | undefined => listProviders().find((p) => p.id === id);
 
@@ -425,6 +433,7 @@ export function connectWithForm(
  * providers the deployment serves. Its projects keep their history; the connection reads Unavailable.
  */
 export function seedUninstalledProvider(): void {
+  trelloUninstalled = true;
   const orgId = mockDb.auth.activeOrganizationId ?? ids.org.alice;
   const have = mockDb.state.connections.some((c) => c.id === connectionShowcase.trelloUnavailable.id);
   if (!have) mockDb.state.connections.push({ ...connectionShowcase.trelloUnavailable, orgId });

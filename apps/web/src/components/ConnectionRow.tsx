@@ -120,11 +120,15 @@ export function ConnectionRow({
             {name} no longer accepts this connection. Reconnect it to keep runs starting.
           </span>
         )}
-        {pluginDisabled && <span className={styles.detail}>{name} is turned off. Existing settings are kept.</span>}
-        {!pluginDisabled && connection.health === 'unavailable' && (
-          <span className={styles.detail}>
-            {provider === null ? unavailableMessage(name) : `${name} did not answer. Agent Desk will check again.`}
-          </span>
+        {pluginDisabled && provider !== null && (
+          <span className={styles.detail}>{name} is turned off. Existing settings are kept.</span>
+        )}
+        {/* A plugin that is gone from the deployment is not "turned off": the list marks it disabled, the row says it is not installed. */}
+        {provider === null && (pluginDisabled || connection.health === 'unavailable') && (
+          <span className={styles.detail}>{unavailableMessage(name)}</span>
+        )}
+        {provider !== null && !pluginDisabled && connection.health === 'unavailable' && (
+          <span className={styles.detail}>{`${name} did not answer. Agent Desk will check again.`}</span>
         )}
         {connection.health === 'working' && !pluginDisabled && connection.connectedBy !== null && (
           <span className={styles.detail}>Connected by {connection.connectedBy}</span>
