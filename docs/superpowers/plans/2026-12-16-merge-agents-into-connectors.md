@@ -396,9 +396,9 @@ graph LR
 **Interfaces:**
 - Consumes: the merged page. Covers TC-20.x for `agent-tabs.spec.ts` (TC-55.1, 55.2, 56.1 to 56.4 kept).
 
-- [ ] **Step 1:** Change only the lines that open the Agents destination: agent flows now start at Connections (list row actions, "Add connector" then pick the agent plugin); `?tab=github|limits|danger` lines stay. Convert `agents-list.spec.ts` paging cases to the one-list behaviour or remove cases that the Task 10 spec now proves, saying which in the PR.
-- [ ] **Step 2:** Run each spec with `-g` of its changed cases; all pass.
-- [ ] **Step 3:** Commit `test(web): point agent mock e2e at Connections`.
+- [x] **Step 1:** Change only the lines that open the Agents destination: agent flows now start at Connections (list row actions, "Add connector" then pick the agent plugin); `?tab=github|limits|danger` lines stay. Convert `agents-list.spec.ts` paging cases to the one-list behaviour or remove cases that the Task 10 spec now proves, saying which in the PR.
+- [x] **Step 2:** Run each spec with `-g` of its changed cases; all pass.
+- [x] **Step 3:** Commit `test(web): point agent mock e2e at Connections`.
 
 ### Task 12: Repoint mock e2e specs, group B
 

@@ -207,13 +207,13 @@ test.describe('an admin', () => {
 
 // BR-21: Delete project is an org-level permission, so an admin of this project only never sees it.
 test.describe('the Danger zone on Agent & settings', () => {
-  const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
+  const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
   const deleteProject = (page: Page) => page.getByRole('button', { name: 'Delete project' });
 
   test('TC-21.1: a project admin sees no Danger zone and no Delete project control', async ({ page }) => {
     await seedProjectSpace(page, { role: 'projectAdmin' });
     await page.goto(agentPage);
-    await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
     await expect(projectNav(page).getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
     await expect(deleteProject(page)).toHaveCount(0);
   });
@@ -261,15 +261,16 @@ test.describe('BR-46: Agent & settings access', () => {
 
       await page.goto(agentPath);
       await expect(forbidden(page)).toBeVisible();
-      await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toHaveCount(0);
       expect(seen.filter((p) => AGENT_DATA.test(p))).toEqual([]);
     });
   }
 
   test('TC-46.5: an org admin sees the Agent & settings entry and page', async ({ page }) => {
     await open(page, 'orgAdmin', agentPath);
-    await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
-    for (const name of AGENT_DESTINATIONS) {
+    // The old Agents address lands on Connections (BR-18).
+    await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
+    for (const name of ['Connections', ...AGENT_DESTINATIONS.filter((destination) => destination !== 'Agents')]) {
       await expect(await agentLink(page, name)).toBeVisible();
     }
     await expect(forbidden(page)).toHaveCount(0);
@@ -320,7 +321,7 @@ test.describe('BR-24: an org admin acts on any project', () => {
 
     await menu.getByRole('link', { name: 'Connections', exact: true }).click();
     await expect(connectionsHeading(page)).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Connections list' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Connectors list' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Actions for GitHub connection' })).toBeVisible();
     await page.getByRole('button', { name: 'Actions for GitHub connection' }).click();
     await expect(
@@ -329,7 +330,7 @@ test.describe('BR-24: an org admin acts on any project', () => {
         .getByRole('button', { name: 'Disconnect', exact: true }),
     ).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Add connection', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add connector', exact: true })).toBeVisible();
 
     await projectNav(page).getByRole('link', { name: 'Repository and board', exact: true }).click();
     await expect(repoBoardHeading(page)).toBeVisible();
@@ -344,7 +345,7 @@ test.describe('BR-24: an org admin acts on any project', () => {
   test('TC-24.2: an admin of P1 opens its Connections page and gets the not-found view on P2', async ({ page }) => {
     await openWith(page, 'projectAdmin', 'repository-only', CONNECTIONS);
     await expect(connectionsHeading(page)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add connection', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add connector', exact: true })).toBeVisible();
 
     await page.goto(`/o/${ACME}/p/${P2}/desk/connections`);
     await expect(notFound(page)).toBeVisible();
@@ -364,7 +365,7 @@ test.describe('BR-54: connection pages and data are for who may read them', () =
     const seen = await openWith(page, 'member', 'repository-only', CONNECTIONS);
     await expect(forbidden(page)).toBeVisible();
     await expect(connectionsHeading(page)).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'Connections list' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Connectors list' })).toHaveCount(0);
     expect(seen.filter((p) => CONNECTION_DATA.test(p))).toEqual([]);
   });
 
@@ -397,13 +398,13 @@ test.describe('BR-54: connection pages and data are for who may read them', () =
     ]);
     await openWith(page, 'projectAdmin', 'repository-only', `/o/${ACME}/p/${P2}/desk/connections`);
     await expect(notFound(page)).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Connections list' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Connectors list' })).toHaveCount(0);
   });
 
   test('TC-54.5: a project admin opens both pages and sees their content', async ({ page }) => {
     await openWith(page, 'projectAdmin', 'repository-only', CONNECTIONS);
     await expect(connectionsHeading(page)).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Connections list' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Connectors list' })).toBeVisible();
 
     await page.goto(REPO_BOARD);
     await expect(repoBoardHeading(page)).toBeVisible();

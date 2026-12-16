@@ -56,8 +56,8 @@ async function expectWizardOpen(page: Page): Promise<void> {
 }
 
 async function expectAgentStepOf(page: Page, project: { id: string; name: string }): Promise<void> {
-  await expect(page).toHaveURL(new RegExp(`/o/acme/p/${project.id}/desk/agent$`));
-  await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/o/acme/p/${project.id}/desk/connections$`));
+  await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
   await expect(currentProject(page, project.name)).toBeVisible();
 }
 

@@ -142,7 +142,6 @@ test.describe('BR-61: drawer content and picking', () => {
       'Routing rules',
       'Skills',
       'Workspace setup',
-      'Agents',
       'Connections',
       'Repository and board',
       'Limits',
@@ -157,7 +156,7 @@ test.describe('BR-61: drawer content and picking', () => {
     const panel = await openDrawer(page);
     const nav = panel.getByRole('navigation', { name: 'Project menu' });
     expect(await labelsOf(nav)).toEqual(desktop);
-    for (const name of ['Agents', 'Connections', 'Repository and board', 'Limits', 'Delete project']) {
+    for (const name of ['Connections', 'Repository and board', 'Limits', 'Delete project']) {
       await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
     }
     const runs = nav.getByRole('link', { name: /^Runs/ });
@@ -306,12 +305,12 @@ test.describe('BR-62: the drawer keeps the page behind it', () => {
   test('TC-62.5: an open add pane with typed values survives Escape, a widening to 1024 and a narrowing back', async ({
     page,
   }) => {
-    const agentUrl = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
-    await page.goto(agentUrl);
-    await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible();
-    await page.getByRole('button', { name: 'Add agent' }).click();
-    const pane = page.getByRole('complementary', { name: 'Add agent' });
-    await pane.getByRole('radio', { name: 'Claude Code', exact: true }).check();
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/connections`);
+    await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
+    await page.getByRole('button', { name: 'Add connector' }).click();
+    const pane = page.getByRole('complementary');
+    await pane.getByRole('radio', { name: /^Claude/ }).focus();
+    await page.keyboard.press('Space');
     await pane.getByLabel('Name', { exact: true }).fill('Claude - Phone');
     await pane.getByLabel('Subscription token', { exact: true }).fill('sk-ant-oat01-e2e-not-a-real-token');
     const address = new URL(page.url()).pathname + new URL(page.url()).search;

@@ -2,19 +2,25 @@ import { expect, test, type Locator, type Page, type Request } from '@playwright
 import { INVOICER_API, ORG, OTHER, options, seedAgents } from './mock';
 
 /*
- * The Add agent pane (ADR-0111, BR-4 to BR-6, BR-8, BR-9, BR-44, BR-68, BR-69).
+ * The Add agent form on Connections (ADR-0111, BR-4, BR-5, BR-6, BR-8, BR-9, BR-44, BR-68, BR-69): the plugin is picked in
+ * the Add connector choices, so the provider cards and Coming soon chips of the old pane are proved by connectors-list.spec.ts
+ * (TC-9, TC-11) and the form has no provider picker.
  * Cases without a scenario run on the project as seeded (one agent, "Claude"); cases that need several agents use
  * `perAgentModels`, which seeds the seven fixture agents ("Claude - Personal" is the default). The mock store reseeds
  * on every page load, so a test opens the page once and walks by clicks.
  */
 test.describe.configure({ timeout: 60_000 });
 
-const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
+const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
 const TOKEN = 'sk-ant-oat01-e2e-not-a-real-token';
 
-const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Agents' });
-const list = (page: Page) => page.getByRole('region', { name: 'Agents list' });
-const rows = (page: Page) => list(page).getByRole('listitem');
+const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Connections' });
+const list = (page: Page) => page.getByRole('region', { name: 'Connectors list' });
+/** The agent rows of the one list (an agent row has an Edit button; the repository and board rows have none). */
+const rows = (page: Page) =>
+  list(page)
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('button', { name: /^Edit / }) });
 const rowOf = (page: Page, name: string) => rows(page).filter({ has: page.getByText(name, { exact: true }) });
 const addPane = (page: Page) => page.getByRole('complementary', { name: 'Add agent' });
 const editPane = (page: Page) => page.getByRole('complementary', { name: 'Edit agent' });
@@ -26,12 +32,17 @@ async function open(page: Page): Promise<void> {
   await expect(heading(page)).toBeVisible();
 }
 
-/** Opens the Add pane and picks a provider. */
+/** The plugin choices name the plugin, where the old pane named its provider. */
+const PLUGIN_NAME: Record<string, string> = { 'Claude Code': 'Claude', 'OpenAI Codex': 'Codex', OpenCode: 'OpenCode' };
+
+/** Opens Add connector and picks the plugin of a provider: the agent form opens with the provider fixed. */
 async function startAdd(page: Page, provider: string): Promise<Locator> {
-  await page.getByRole('button', { name: 'Add agent' }).click();
+  await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+  const choices = page.getByRole('complementary');
+  await expect(choices).toBeVisible();
+  await choices.getByRole('radio', { name: new RegExp(`^${PLUGIN_NAME[provider] ?? provider}`) }).click();
   const pane = addPane(page);
   await expect(pane).toBeVisible();
-  await pane.getByRole('radio', { name: provider, exact: true }).check();
   return pane;
 }
 
@@ -54,38 +65,6 @@ function logRequests(page: Page): Request[] {
 const apiCalls = (seen: Request[], method: string, path: RegExp) =>
   seen.filter((r) => r.method() === method && path.test(new URL(r.url()).pathname));
 
-/**
- * Providers that show a letter monogram instead of a logo on purpose, one reason each. Keep in sync
- * with MONOGRAM_ONLY in src/ds/providerLogos.test.ts: the checks below fail when a listed provider shows an svg or an
- * unlisted one shows none.
- */
-const MONOGRAM_ONLY: Record<string, string> = {
-  Aider: 'logo terms unconfirmed (spec line 639)',
-};
-
-/** A logo is an inline svg in the container; a monogram-only provider shows its first letter and no svg instead. */
-async function expectLogoOrMonogram(container: Locator, name: string): Promise<void> {
-  if (name in MONOGRAM_ONLY) {
-    await expect(container.locator('svg')).toHaveCount(0);
-    await expect(container.locator('span[aria-hidden="true"]').filter({ hasText: /^A$/ })).toHaveCount(1);
-    await expect(container).toContainText(name);
-  } else {
-    await expect(container.locator('svg')).toBeVisible();
-  }
-}
-
-const SOON = [
-  'Gemini CLI',
-  'GitHub Copilot CLI',
-  'Cursor',
-  'Amp',
-  'Aider',
-  'Cline',
-  'Goose',
-  'Qwen Code',
-  'Kiro',
-  'Google Antigravity',
-];
 /** The built-in agent plugins and the standard model names their manifests list. */
 const RUNNABLE = [
   { kind: 'claude', label: 'Claude Code', models: ['opus', 'sonnet', 'haiku'] },
@@ -106,59 +85,7 @@ const RUNNABLE = [
   },
 ] as const;
 
-test.describe('BR-4: providers in the Add agent pane', () => {
-  test('TC-4.1: the pane shows the hint and three radio cards named by the provider only, each with a logo', async ({
-    page,
-  }) => {
-    await open(page);
-    await page.getByRole('button', { name: 'Add agent' }).click();
-    const pane = addPane(page);
-    await expect(pane.getByText('Pick a provider to set up its name, login and model.', { exact: true })).toBeVisible();
-    await expect(pane.getByRole('radio')).toHaveCount(3);
-    for (const { label } of RUNNABLE) {
-      const radio = pane.getByRole('radio', { name: label, exact: true });
-      await expect(radio).toBeVisible();
-      // The logo sits in the same card as the name.
-      await expect(radio.locator('xpath=ancestor::label[1]').locator('svg')).toBeVisible();
-    }
-  });
-
-  test('TC-4.2: ten Coming soon chips with logo and name, none a radio; clicking one selects nothing', async ({
-    page,
-  }) => {
-    await open(page);
-    await page.getByRole('button', { name: 'Add agent' }).click();
-    const pane = addPane(page);
-    expect(SOON).toHaveLength(10);
-    expect(Object.keys(MONOGRAM_ONLY).every((k) => SOON.includes(k))).toBe(true);
-    for (const name of SOON) {
-      const chip = pane.getByRole('img', { name: `${name}, coming soon`, exact: true });
-      await expect(chip).toBeVisible();
-      await expect(chip).toContainText(name);
-      await expectLogoOrMonogram(chip, name);
-      await expect(pane.getByRole('radio', { name, exact: true })).toHaveCount(0);
-    }
-    await pane.getByRole('img', { name: 'Google Antigravity, coming soon', exact: true }).click();
-    await expect(pane.getByRole('radio', { checked: true })).toHaveCount(0);
-    await expect(pane.getByLabel('Name', { exact: true })).toHaveCount(0);
-    await expect(pane.getByText('Pick a provider to set up its name, login and model.')).toBeVisible();
-  });
-
-  test('TC-4.3: Tab never lands on a Coming soon chip', async ({ page }) => {
-    await open(page);
-    await page.getByRole('button', { name: 'Add agent' }).click();
-    const pane = addPane(page);
-    await expect(pane).toBeVisible();
-    for (let i = 0; i < 25; i += 1) {
-      await page.keyboard.press('Tab');
-      const onChip = await page.evaluate(() => {
-        const el = document.activeElement;
-        return el instanceof HTMLElement && (el.closest('[aria-label$=", coming soon"]') !== null || el.tabIndex < -1);
-      });
-      expect(onChip).toBe(false);
-    }
-  });
-
+test.describe('BR-4: the Edit pane names its provider', () => {
   test('TC-4.4: the Edit pane of the Codex agent shows the Codex logo and the provider name', async ({ page }) => {
     await seedAgents(page, 'perAgentModels');
     await open(page);
@@ -168,34 +95,6 @@ test.describe('BR-4: providers in the Add agent pane', () => {
     const provider = pane.getByText('OpenAI Codex', { exact: true });
     await expect(provider).toBeVisible();
     await expect(provider.locator('..').locator('svg')).toBeVisible();
-  });
-
-  test('TC-4.5: every logo shows and no request goes to another origin than the app', async ({ page }) => {
-    const seen = logRequests(page);
-    await open(page);
-    await page.getByRole('button', { name: 'Add agent' }).click();
-    const pane = addPane(page);
-    for (const name of [...RUNNABLE.map((r) => r.label), ...SOON]) {
-      await expect(pane.getByText(name, { exact: true }).first()).toBeVisible();
-    }
-    // Every logo shows: an inline svg in each radio card and each chip, a monogram for the allow-listed kinds.
-    for (const { label } of RUNNABLE) {
-      const card = pane.getByRole('radio', { name: label, exact: true }).locator('xpath=ancestor::label[1]');
-      await expectLogoOrMonogram(card, label);
-    }
-    for (const name of SOON) {
-      await expectLogoOrMonogram(pane.getByRole('img', { name: `${name}, coming soon`, exact: true }), name);
-    }
-    const app = new URL(page.url()).origin;
-    // The page's own web fonts come from Google Fonts on every screen; the logos are inline marks, so only fonts and
-    // stylesheets are left out of the count.
-    const origins = new Set(
-      seen
-        .filter((r) => !['font', 'stylesheet'].includes(r.resourceType()))
-        .map((r) => new URL(r.url()).origin)
-        .filter((o) => o.startsWith('http')),
-    );
-    expect([...origins]).toEqual([app]);
   });
 });
 
@@ -253,17 +152,6 @@ test.describe('BR-5: provider-specific options', () => {
     await expect(field(pane, 'API key')).toBeVisible();
     await pane.getByRole('radio', { name: 'Credentials file', exact: true }).click();
     await expect(pane.getByLabel('API endpoint', { exact: true })).toHaveCount(0);
-  });
-
-  test('TC-5.5: switching from Claude Code to Codex removes the API address and the ANTHROPIC_BASE_URL text', async ({
-    page,
-  }) => {
-    await open(page);
-    const pane = await startAdd(page, 'Claude Code');
-    await expect(field(pane, 'API address')).toBeVisible();
-    await pane.getByRole('radio', { name: 'OpenAI Codex', exact: true }).check();
-    await expect(pane.getByLabel('API address')).toHaveCount(0);
-    await expect(pane).not.toContainText('ANTHROPIC_BASE_URL');
   });
 
   test('TC-5.6: Max turns is absent in the Add pane, present on a Claude Code Edit pane, absent on Codex', async ({
@@ -453,15 +341,14 @@ test.describe('BR-44: no run limits in the editor', () => {
   test('TC-44.1: no Add pane (any provider) and no Claude Code Edit pane shows a run limit field', async ({ page }) => {
     await seedAgents(page, 'perAgentModels');
     await open(page);
-    await page.getByRole('button', { name: 'Add agent' }).click();
     for (const { label } of RUNNABLE) {
-      const pane = addPane(page);
-      await pane.getByRole('radio', { name: label, exact: true }).check();
+      const pane = await startAdd(page, label);
       await expect(field(pane, 'Name')).toBeVisible();
       await expect(pane.getByLabel(LIMIT_FIELDS)).toHaveCount(0);
       await expect(pane.getByText(LIMIT_FIELDS)).toHaveCount(0);
+      await pane.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(addPane(page)).toHaveCount(0);
     }
-    await addPane(page).getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: 'Edit Claude - Personal', exact: true }).click();
     const pane = editPane(page);
     await expect(field(pane, 'Name')).toHaveValue('Claude - Personal');

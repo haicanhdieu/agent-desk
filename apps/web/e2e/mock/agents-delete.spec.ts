@@ -2,21 +2,26 @@ import { expect, test, type Page } from '@playwright/test';
 import { answerRequest, INVOICER_API, ORG, seedAgents } from './mock';
 
 /*
- * Deleting an agent from the Agents tab (ADR-0111, BR-27 to BR-30, BR-66). The
+ * Deleting an agent from an agent row on Connections (ADR-0111, BR-27 to BR-30, BR-66). The
  * refusals are the API's own sentences; the dialog shows every 409 with only "Close". `deleteBlocked` seeds the seven
  * fixture agents: "Claude - Work" is named by one rule (command "/fix"), "Codex" has a paused run (number 900), "Claude -
  * Personal" is the default.
  */
 test.describe.configure({ timeout: 60_000 });
 
-const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
+const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
 const PERSONAL = 'Claude - Personal';
 const WORK = 'Claude - Work';
 const CODEX = 'Codex';
 const FILE = 'OpenCode - Credentials file';
 
-const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Agents' });
-const rows = (page: Page) => page.getByRole('region', { name: 'Agents list' }).getByRole('listitem');
+const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Connections' });
+/** The agent rows of the one list (an agent row has an Edit button; the repository and board rows have none). */
+const rows = (page: Page) =>
+  page
+    .getByRole('region', { name: 'Connectors list' })
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('button', { name: /^Edit / }) });
 const rowOf = (page: Page, name: string) => rows(page).filter({ has: page.getByText(name, { exact: true }) });
 const menuOf = (page: Page, name: string) => page.getByRole('button', { name: `Actions for ${name}`, exact: true });
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name: `Delete agent ${name}?` });

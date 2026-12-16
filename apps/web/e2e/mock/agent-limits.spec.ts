@@ -6,7 +6,7 @@ import { INVOICER_API, ORG, openAgentDestination } from './mock';
 test('TC-43.1: Limits shows the every-agent line under the page title, and the limits, not the Agents rows', async ({
   page,
 }) => {
-  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent`);
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/connections`);
   await openAgentDestination(page, 'Limits');
   const title = page.getByRole('heading', { level: 1, name: 'Limits', exact: true });
   const copy = page.getByText('Applies to every agent in this project.', { exact: true });
@@ -96,11 +96,11 @@ test('#381: Run lifecycle has a subject column and its two-column field grid sit
   expect(await limitsClips()).toBe(false);
 });
 
-test('TC-43.2: the Agents destination shows no limit field', async ({ page }) => {
-  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent`);
-  // #365: the page header is the one and only heading named Agents.
-  await expect(page.getByRole('heading', { level: 1, name: 'Agents', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Agents', exact: true })).toHaveCount(1);
+test('TC-43.2: the Connections page shows no limit field', async ({ page }) => {
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/connections`);
+  // #365: the page header is the one and only heading named Connections.
+  await expect(page.getByRole('heading', { level: 1, name: 'Connections', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connections', exact: true })).toHaveCount(1);
   for (const label of [
     'Run time limit',
     'Keep a paused run for',

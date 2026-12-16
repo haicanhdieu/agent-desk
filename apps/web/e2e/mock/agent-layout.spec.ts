@@ -4,12 +4,12 @@ import { agentLink, agentTitle, answerRequest, INVOICER_API, ORG, openAgentDesti
 /*
  * BR-61: Agent & settings fits the window and only the open destination's panel scrolls. Layout is asserted from boxes
  * and scroll positions only (model: rules-layout.spec.ts). Short windows make the panels overflow; the scenario
- * `manyAgents` lists more agents than one page.
+ * `manyAgents` lists many agents. The agent rows live on Connections (merge-agents-into-connectors), one list with no pager.
  */
 test.describe.configure({ timeout: 60_000 });
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
-const AGENT = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
+const AGENT = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
 
 const pageScroll = (page: Page) =>
   page.evaluate(() => ({ scroll: document.documentElement.scrollHeight, inner: window.innerHeight }));
@@ -21,7 +21,6 @@ const box = async (loc: Locator) => {
 };
 
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
-const pager = (page: Page) => page.getByRole('navigation', { name: 'Pagination' });
 const panel = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 
 async function open(page: Page, height: number, search = ''): Promise<void> {
@@ -53,69 +52,27 @@ async function scrollPanel(page: Page, scroller: Locator): Promise<number> {
   return scroller.evaluate((el) => el.scrollTop);
 }
 
-test('TC-61.1: the Agents rows scroll under a fixed top bar, heading and pager', async ({ page }) => {
+test('TC-61.1: the Connectors rows scroll under a fixed top bar and heading', async ({ page }) => {
   await open(page, 420);
-  const list = panel(page, 'Agents list');
+  const list = panel(page, 'Connectors list');
   const first = list.getByRole('listitem').first();
   await expect(first).toBeVisible();
   await expectPageFits(page);
 
-  // Both help lines stay in the window (visible, not hidden to make room).
-  await expect(
-    page.getByText('Configure the agent runtimes and accounts available to this project.', { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByText('The default agent runs a command when its routing rule does not pick an agent.', { exact: true }),
-  ).toBeVisible();
+  // The help line stays in the window (visible, not hidden to make room).
+  await expect(page.getByText(/^Agents, repositories and boards this project is connected to\./)).toBeVisible();
 
   const h0 = await box(heading(page));
-  const t0 = await box(await agentLink(page, 'Agents'));
-  const p0 = await box(pager(page));
+  const t0 = await box(await agentLink(page, 'Connections'));
   const row0 = await box(first);
-  const area = await box(list);
-  // The pager sits under the scroll area.
-  expect(p0.y).toBeGreaterThanOrEqual(area.y + area.height - 1);
-  // ...and inside the window.
-  expect(p0.y + p0.height).toBeLessThanOrEqual(420);
   await expectColumnFits(page);
 
   expect(await scrollPanel(page, list)).toBeGreaterThan(0);
   expect((await box(first)).y).toBeLessThan(row0.y);
   expect((await box(heading(page))).y).toBe(h0.y);
-  expect((await box(await agentLink(page, 'Agents'))).y).toBe(t0.y);
-  expect((await box(pager(page))).y).toBe(p0.y);
+  expect((await box(await agentLink(page, 'Connections'))).y).toBe(t0.y);
   await expectPageFits(page);
   await expectColumnFits(page);
-});
-
-test('TC-61.2: the Add agent pane keeps its title and Save agent while its body scrolls', async ({ page }) => {
-  await open(page, 420);
-  await page.getByRole('button', { name: 'Add agent' }).click();
-  const pane = page.getByRole('complementary', { name: 'Add agent' });
-  await pane.getByRole('radio', { name: 'Claude Code' }).click();
-  const title = pane.getByRole('heading', { level: 2, name: 'Add agent' });
-  const save = pane.getByRole('button', { name: 'Save agent' });
-  await expect(save).toBeVisible();
-  await expectPageFits(page);
-
-  const title0 = await box(title);
-  const save0 = await box(save);
-  expect(title0.y).toBeGreaterThanOrEqual(0);
-  expect(save0.y + save0.height).toBeLessThanOrEqual(420);
-
-  const scroller = await pane.evaluateHandle((el) => {
-    const found = Array.from(el.querySelectorAll<HTMLElement>('*')).find(
-      (n) => getComputedStyle(n).overflowY === 'auto' && n.scrollHeight > n.clientHeight,
-    );
-    return found ?? null;
-  });
-  const scrollerEl = scroller.asElement();
-  if (!scrollerEl) throw new Error('the pane has no scrolling body');
-  await scrollerEl.evaluate((el) => el.scrollTo(0, 300));
-  expect(await scrollerEl.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
-  expect((await box(title)).y).toBe(title0.y);
-  expect((await box(save)).y).toBe(save0.y);
 });
 
 test('TC-61.3: Save limits stays pinned while the Limits panel scrolls', async ({ page }) => {
@@ -255,17 +212,17 @@ for (const [name, overflows, height] of [
 }
 
 for (const [name, height] of [
-  ['Agents list', 420],
+  ['Connectors list', 420],
   ['Limits', 420],
   ['Repository and board', 360],
 ] as const) {
   test(`TC-61.5: Tab reaches the ${name} panel and PageDown scrolls it`, async ({ page }) => {
     await open(page, height);
-    if (name !== 'Agents list') await openAgentDestination(page, name);
+    if (name !== 'Connectors list') await openAgentDestination(page, name);
     const area = panel(page, name);
     await expect(area).toBeVisible();
     await expect(area).toHaveAttribute('tabindex', '0');
-    await (await agentLink(page, name === 'Agents list' ? 'Agents' : name)).focus();
+    await (await agentLink(page, name === 'Connectors list' ? 'Connections' : name)).focus();
     for (let presses = 0; presses < 20; presses += 1) {
       if (await area.evaluate((el) => el === document.activeElement)) break;
       await page.keyboard.press('Tab');
@@ -278,7 +235,6 @@ for (const [name, height] of [
 
 test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px and reaches the last control', () => {
   const cases: { destination: string; area: string; last: (page: Page) => Locator }[] = [
-    { destination: 'Agents', area: 'Agents list', last: (page) => pager(page) },
     { destination: 'Limits', area: 'Limits', last: (page) => page.getByRole('button', { name: 'Save limits' }) },
     {
       destination: 'Repository and board',
@@ -295,7 +251,7 @@ test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px a
   for (const c of cases) {
     test(c.destination, async ({ page }) => {
       await open(page, 240);
-      if (c.destination !== 'Agents') await openAgentDestination(page, c.destination);
+      await openAgentDestination(page, c.destination);
       const area = panel(page, c.area);
       await expect(area).toBeVisible();
       expect((await box(area)).height).toBeGreaterThanOrEqual(120);
@@ -327,19 +283,17 @@ async function menuScroller(page: Page) {
 }
 
 // TC-6.4 (ADR-0101, page fit with the shell): at 1280x420 and at the 240 px window the page does not scroll,
-// scrolling the side menu moves no heading, pager or footer, and the 120 px scroll area holds. The menu's own links
+// scrolling the side menu moves no heading or footer, and the 120 px scroll area holds. The menu's own links
 // do move with it, as they are inside the scroller.
 for (const height of [420, 240]) {
-  test(`sidebar TC-6.4: scrolling the Project menu at 1280x${height} moves no heading, pager or footer`, async ({
-    page,
-  }) => {
+  test(`sidebar TC-6.4: scrolling the Project menu at 1280x${height} moves no heading or footer`, async ({ page }) => {
     await open(page, height);
-    await expect(panel(page, 'Agents list')).toBeVisible();
+    await openAgentDestination(page, 'Repository and board');
+    await expect(panel(page, 'Repository and board')).toBeVisible();
     await expectPageFits(page);
     const h0 = await box(heading(page));
-    const area0 = await box(panel(page, 'Agents list'));
+    const area0 = await box(panel(page, 'Repository and board'));
     expect(area0.height).toBeGreaterThanOrEqual(120);
-    const p0 = await box(pager(page));
 
     const scroller = await menuScroller(page);
     await scroller.evaluate((el) => el.scrollTo(0, 5000));
@@ -349,10 +303,7 @@ for (const height of [420, 240]) {
     // The menu's scrollbar can change the main column width; what matters is that its contents stay put.
     const h1 = await box(heading(page));
     expect([h1.x, h1.y, h1.height]).toEqual([h0.x, h0.y, h0.height]);
-    expect((await box(panel(page, 'Agents list'))).height).toBe(area0.height);
-    const p1 = await box(pager(page));
-    expect([p1.x, p1.y, p1.height]).toEqual([p0.x, p0.y, p0.height]);
-    if (height === 420) expect(p0.y + p0.height).toBeLessThanOrEqual(height);
+    expect((await box(panel(page, 'Repository and board'))).height).toBe(area0.height);
 
     // The Limits destination's pinned footer ("Save limits") stays too.
     await openAgentDestination(page, 'Limits');
