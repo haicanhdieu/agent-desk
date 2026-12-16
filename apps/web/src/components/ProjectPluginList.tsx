@@ -37,7 +37,7 @@ export interface ProjectPluginListProps {
   onToggleKind: (kind: PluginKind) => void;
   /** One source failed to load: its rows are missing and the banner offers Retry. */
   failed?: 'agents' | 'connections' | undefined;
-  /** Whether the viewer may add any kind: the empty state then offers Add connector. */
+  /** Whether the viewer may add any kind. The page header offers Add connector; the list draws no button of its own. */
   canAdd: boolean;
   onAdd: () => void;
   /** Whether the viewer may edit, test and delete agents (`agent:update`). */
@@ -84,8 +84,6 @@ export function ProjectPluginList({
   kinds,
   onToggleKind,
   failed,
-  canAdd,
-  onAdd,
   canManageAgents,
   canManageConnections,
   canMapUsers,
@@ -210,13 +208,6 @@ export function ProjectPluginList({
             }
             headingLevel={2}
             body="Add a connector. Then pick this project's repository and board."
-            action={
-              canAdd ? (
-                <Button variant="primary" icon="plus" onClick={onAdd}>
-                  Add connector
-                </Button>
-              ) : undefined
-            }
           />
         )}
         {state === 'ready' && !none && (

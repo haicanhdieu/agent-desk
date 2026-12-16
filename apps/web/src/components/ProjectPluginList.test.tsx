@@ -112,11 +112,11 @@ describe('ProjectPluginList', () => {
     expect(screen.getByRole('status', { name: 'Loading connectors' })).toHaveAttribute('aria-busy', 'true');
   });
 
-  it('shows one empty state with Add connector only when the viewer may add', async () => {
-    const h = setup({ agents: [], connections: [] });
+  it('shows the empty state without its own Add connector button when the viewer may add', () => {
+    const h = setup({ agents: [], connections: [], canAdd: true });
     expect(screen.getByText('No connectors yet')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Add connector' }));
-    expect(h.onAdd).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Add connector' })).toBeNull();
+    expect(h.onAdd).not.toHaveBeenCalled();
   });
 
   it('offers no Add connector in the empty state without permission', () => {

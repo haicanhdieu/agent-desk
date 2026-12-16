@@ -791,7 +791,8 @@ test.describe('BR-16: empty state', () => {
     await open(page);
     await expect(page.getByRole('heading', { name: 'No connectors yet', level: 2 })).toBeVisible();
     await expect(page.getByText("Add a connector. Then pick this project's repository and board.")).toBeVisible();
-    await expect(addButtons(page).first()).toBeVisible();
+    await expect(addButtons(page)).toHaveCount(1);
+    await expect(addButtons(page)).toBeVisible();
   });
 
   test('TC-16.2: a reader with no connectors sees the empty state and no Add connector button', async ({ page }) => {
@@ -811,7 +812,7 @@ test.describe('BR-16: empty state', () => {
     const title = page.getByRole('heading', { level: 2, name: /^No .+ connectors yet$/ });
     await expect(title).toBeVisible();
     await expect(title).not.toHaveText('No connectors yet');
-    await expect(addButtons(page).first()).toBeVisible();
+    await expect(addButtons(page)).toHaveCount(1);
   });
 
   test('TC-16.4: with two kinds on and none of them the empty state says no connectors of these kinds', async ({
