@@ -71,10 +71,11 @@ test.describe('BR-19: the add choices follow the plugin settings', () => {
   test('TC-19.1: the add choices list only plugins on at both levels', async ({ page }) => {
     await openConnections(page);
     await page.getByRole('button', { name: 'Add connector', exact: true }).click();
-    // One list of choices: the agent plugin and the repository plugin that are on at both levels.
+    // One list of choices: the agent plugin, the repository plugin and the board plugin that are on at both levels.
     await expect(pane(page).getByRole('radio', { name: /Claude/ })).toBeVisible();
     await expect(pane(page).getByRole('radio', { name: /GitHub/ })).toBeVisible();
-    await expect(pane(page).getByRole('radio')).toHaveCount(2);
+    await expect(pane(page).getByRole('radio', { name: /Trello/ })).toBeVisible();
+    await expect(pane(page).getByRole('radio')).toHaveCount(3);
     for (const off of ['Codex', 'OpenCode', 'Jira', 'GitLab']) {
       await expect(pane(page).getByRole('radio', { name: new RegExp(off) })).toHaveCount(0);
     }

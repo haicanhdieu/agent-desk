@@ -8,6 +8,7 @@ import {
   OTHER_PROJECT,
   answerJson,
   answerRequest,
+  seedAgents,
   seedLists,
   setProjectConnectionsScenario,
   setUninstalledProvider,
@@ -28,6 +29,11 @@ test.use({ timezoneId: 'UTC', locale: 'en-US' });
 const BASE = `/o/${ORG}/p/${INVOICER_API}`;
 const CONNECTIONS = `${BASE}/desk/connections`;
 const LIST = `/api/projects/${INVOICER_API}/connections$`;
+const AGENTS_LIST = `/api/projects/${INVOICER_API}/agents$`;
+/** Every source of the page fails (the connections, the plugins and the agents): the page error, not one inline Retry. */
+async function failEverySource(page: Page, paths: string[]): Promise<void> {
+  for (const path of paths) await answerRequest(page, { method: 'GET', path, times: 50 });
+}
 
 const PEM = [
   '-----BEGIN RSA PRIVATE KEY-----',
@@ -47,7 +53,7 @@ const rowOf = (page: Page, name = 'GitHub'): Locator =>
   listRegion(page).getByRole('listitem', { name: `${name} connection` });
 /** The list head under the title: the description only (Add connection is on the page header's title row, #513). */
 const descriptionRow = (page: Page): Locator =>
-  page.locator('header').filter({ hasText: 'Plugins this project is connected to.' });
+  page.locator('header').filter({ hasText: 'Agents, repositories and boards this project is connected to.' });
 /** The page header: the Connections title with Add connection on its row. */
 const pageHeader = (page: Page): Locator =>
   page.getByRole('heading', { name: 'Connections', level: 1 }).locator('xpath=ancestor::header[1]');
@@ -80,8 +86,15 @@ const asReader = (page: Page) =>
     },
   ]);
 /** The plugins the deployment answers with: these of the mock catalog, by id. */
-const installed = (page: Page, ids: string[]) =>
-  answerJson(page, [{ path: '/api/providers$', body: providerFixtures.filter((p) => ids.includes(p.id)) }]);
+const installed = (page: Page, ids: string[]) => {
+  const chosen = providerFixtures.filter((p) => ids.includes(p.id));
+  // The picker takes the plugins the org turned on from the project's available-plugins (no agent plugins here), the
+  // page's own lookups from /api/providers.
+  return answerJson(page, [
+    { path: '/api/providers$', body: chosen },
+    { path: '^/api/projects/[^/]+/available-plugins$', body: { agents: [], connectors: chosen } },
+  ]);
+};
 /** A GET that answers 500 until the page sets `window.__recovered` (a failure that then clears, for Retry). */
 async function failUntilRecovered(page: Page, path: string): Promise<void> {
   await page.addInitScript((source) => {
@@ -112,6 +125,8 @@ const NO_RUNS_IN_PROGRESS = { runs: { total: 3 } };
 
 async function openConnections(page: Page, search = ''): Promise<void> {
   await seedLists(page, NO_RUNS_IN_PROGRESS);
+  // The project's seeded agent would sit in the merged list: these cases are about its connections only.
+  await seedAgents(page, 'agentsEmpty');
   await page.goto(`${CONNECTIONS}${search}`);
   await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
 }
@@ -213,8 +228,8 @@ test.describe('List and pane BR-2: empty state and Add on the page title row', (
     await setProjectConnectionsScenario(page, 'no-plugin');
     await openConnections(page);
 
-    await expect(page.getByText('No plugins connected yet')).toBeVisible();
-    await expect(page.getByText("Add a connection. Then pick this project's repository and board.")).toBeVisible();
+    await expect(page.getByText('No connectors yet')).toBeVisible();
+    await expect(page.getByText("Add a connector. Then pick this project's repository and board.")).toBeVisible();
     await expect(addButton(page)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add connector' })).toHaveCount(1);
   });
@@ -224,7 +239,7 @@ test.describe('List and pane BR-2: empty state and Add on the page title row', (
     await setProjectConnectionsScenario(page, 'no-plugin');
     await openConnections(page);
 
-    await expect(page.getByText('No plugins connected yet')).toBeVisible();
+    await expect(page.getByText('No connectors yet')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add connector' })).toHaveCount(0);
   });
 
@@ -324,7 +339,7 @@ test.describe('List and pane BR-5: the plugin choices', () => {
     await openConnections(page);
     const pane = await openAddPane(page);
 
-    await expect(pane.getByRole('group', { name: 'Connection' })).toBeVisible();
+    await expect(pane.getByRole('group', { name: 'Connector' })).toBeVisible();
     await expect(pane.getByText('Pick what to connect to this project.')).toBeVisible();
     await expect(pane.getByRole('radio')).toHaveCount(3);
     // GitHub and Jira draw their logos; the plugin with none draws its initials.
@@ -415,7 +430,7 @@ test.describe('List and pane BR-12: reload keeps the step', () => {
     await openAddPane(page);
     await page.reload();
 
-    await expect(paneOf(page, 'Add connector').getByRole('group', { name: 'Connection' })).toBeVisible();
+    await expect(paneOf(page, 'Add connector').getByRole('group', { name: 'Connector' })).toBeVisible();
   });
 
   test('TC-12.2: after a reload the pane is open on the picked plugin with empty fields', async ({ page }) => {
@@ -490,7 +505,7 @@ test.describe('List and pane BR-13: Reconnect opens at the fields', () => {
     await expect(pane).toBeVisible();
     await expect(logoIn(pane)).toHaveCount(1);
     await expect(pane.getByLabel('App ID')).toBeVisible();
-    await expect(pane.getByRole('group', { name: 'Connection' })).toHaveCount(0);
+    await expect(pane.getByRole('group', { name: 'Connector' })).toHaveCount(0);
     await expect(pane).not.toContainText('How should Agent Desk connect?');
     await expect(pane.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await expect(pane.getByRole('button', { name: 'Back' })).toHaveCount(0);
@@ -520,7 +535,7 @@ test.describe('List and pane BR-13: Reconnect opens at the fields', () => {
     await addButton(page).click();
 
     const pane = paneOf(page, 'Add connector');
-    await expect(pane.getByRole('group', { name: 'Connection' })).toBeVisible();
+    await expect(pane.getByRole('group', { name: 'Connector' })).toBeVisible();
     await expect(page.getByLabel('App ID')).toHaveCount(0);
     await choiceOf(page, 'GitHub').click();
     await paneOf(page, /^Add connection.*GitHub/)
@@ -558,14 +573,14 @@ test.describe('List and pane BR-16: load error and loading', () => {
     await answerRequest(page, { method: 'GET', path: LIST, times: 1, hold: true });
     await page.goto(CONNECTIONS);
 
-    await expect(page.getByRole('status', { name: 'Loading connections' })).toBeVisible();
+    await expect(page.getByRole('status', { name: 'Loading connectors' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add connector' })).toHaveCount(0);
   });
 
   test('TC-16.2: when the connections fail, the load error with Retry shows and no Add connection', async ({
     page,
   }) => {
-    await answerRequest(page, { method: 'GET', path: LIST, times: 50 });
+    await failEverySource(page, [LIST, AGENTS_LIST, '/api/providers$']);
     await openConnections(page);
 
     await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
@@ -573,7 +588,7 @@ test.describe('List and pane BR-16: load error and loading', () => {
   });
 
   test('TC-16.3: when the plugins fail, the load error with Retry shows and no Add connection', async ({ page }) => {
-    await answerRequest(page, { method: 'GET', path: '/api/providers$', times: 50 });
+    await failEverySource(page, ['/api/providers$', AGENTS_LIST, LIST]);
     await openConnections(page);
 
     await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
@@ -754,11 +769,11 @@ test.describe('List and pane BR-22: Add on the page title row', () => {
     await setProjectConnectionsScenario(page, 'repository-only');
     await openConnections(page);
 
-    await expect(pageHeader(page)).not.toContainText('Plugins this project is connected to.');
+    await expect(pageHeader(page)).not.toContainText('Agents, repositories and boards this project is connected to.');
     await expect(addButton(page)).toBeVisible();
-    const text = descriptionRow(page).getByText(/^Plugins this project is connected to\./);
+    const text = descriptionRow(page).getByText(/^Agents, repositories and boards this project is connected to\./);
     await expect(text).toContainText(
-      'Plugins this project is connected to. Pick the repository and board from them on Repository and board.',
+      'Agents, repositories and boards this project is connected to. Pick the repository and board from them on Repository and board.',
     );
     await expect(descriptionRow(page).getByRole('button', { name: 'Add connector' })).toHaveCount(0);
     const title = await page.getByRole('heading', { name: 'Connections', level: 1 }).boundingBox();
@@ -775,12 +790,12 @@ test.describe('List and pane BR-22: Add on the page title row', () => {
     await answerRequest(page, { method: 'GET', path: LIST, times: 1, hold: true });
     await page.goto(CONNECTIONS);
 
-    await expect(page.getByRole('status', { name: 'Loading connections' })).toBeVisible();
+    await expect(page.getByRole('status', { name: 'Loading connectors' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add connector' })).toHaveCount(0);
   });
 
   test('TC-22.3: on the load error there is no Add connection', async ({ page }) => {
-    await answerRequest(page, { method: 'GET', path: LIST, times: 50 });
+    await failEverySource(page, [LIST, AGENTS_LIST, '/api/providers$']);
     await openConnections(page);
 
     await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
@@ -803,7 +818,9 @@ test.describe('List and pane BR-22: Add on the page title row', () => {
     await setProjectConnectionsScenario(page, 'repository-only');
     await openConnections(page);
 
-    await expect(descriptionRow(page).getByText('Plugins this project is connected to.')).toBeVisible();
+    await expect(
+      descriptionRow(page).getByText('Agents, repositories and boards this project is connected to.'),
+    ).toBeVisible();
     await expect(addButton(page)).toBeVisible();
     await expect(page.getByText('Pick the repository and board from them on Repository and board.')).toBeHidden();
   });
@@ -842,6 +859,7 @@ test.describe('BR-1: the GitHub App method leads to the install page', () => {
   });
 
   test('TC-1.2: a plugin with no setup fields goes straight to the provider', async ({ page }) => {
+    await installed(page, ['fake']);
     await setProjectConnectionsScenario(page, 'no-plugin');
     await page.route('https://fake.invalid/**', (route) =>
       route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>The provider</h1>' }),
@@ -870,7 +888,7 @@ test.describe('BR-2: the setup fields are checked on Continue', () => {
     await expect(dialog.getByLabel('Private key')).toHaveAttribute('aria-invalid', 'true');
     await expectNoNavigation(page);
     await dialog.getByRole('button', { name: 'Close' }).click();
-    await expect(page.getByText('No plugins connected yet')).toBeVisible();
+    await expect(page.getByText('No connectors yet')).toBeVisible();
   });
 
   test('TC-2.2: an empty App ID gives a field error on the App ID', async ({ page }) => {
@@ -950,7 +968,7 @@ test.describe('BR-2: the setup fields are checked on Continue', () => {
     await expect(dialog.getByLabel('App ID')).toHaveValue('1234567');
     await expect(dialog.getByLabel('App slug')).toHaveValue('someone-elses-app');
     await dialog.getByRole('button', { name: 'Close' }).click();
-    await expect(page.getByText('No plugins connected yet')).toBeVisible();
+    await expect(page.getByText('No connectors yet')).toBeVisible();
   });
 });
 
@@ -1012,7 +1030,7 @@ test.describe('BR-8: Disconnect names the sections and clears them', () => {
     await dialog.getByRole('button', { name: 'Disconnect', exact: true }).click();
 
     await expect(rowOf(page)).toHaveCount(0);
-    await expect(page.getByText('No plugins connected yet')).toBeVisible();
+    await expect(page.getByText('No connectors yet')).toBeVisible();
   });
 
   test('TC-8.5: the confirm of a connection that serves a Webhook section also names the old webhook', async ({
@@ -1513,7 +1531,7 @@ test.describe('BR-49: the Connections page contents', () => {
     await pane.getByRole('button', { name: 'Close' }).click();
     await expect(
       page.getByText(
-        'Plugins this project is connected to. Pick the repository and board from them on Repository and board.',
+        'Agents, repositories and boards this project is connected to. Pick the repository and board from them on Repository and board.',
       ),
     ).toBeVisible();
   });
@@ -1522,14 +1540,14 @@ test.describe('BR-49: the Connections page contents', () => {
     await setProjectConnectionsScenario(page, 'no-plugin');
     await openConnections(page);
 
-    await expect(page.getByText('No plugins connected yet')).toBeVisible();
-    await expect(page.getByText("Add a connection. Then pick this project's repository and board.")).toBeVisible();
+    await expect(page.getByText('No connectors yet')).toBeVisible();
+    await expect(page.getByText("Add a connector. Then pick this project's repository and board.")).toBeVisible();
   });
 
   test('TC-49.3: a pending list shows a loading state and a failing list an error with Retry', async ({ page }) => {
     await answerRequest(page, { method: 'GET', path: LIST, times: 1, hold: true });
     await page.goto(CONNECTIONS);
-    await expect(page.getByRole('status', { name: 'Loading connections' })).toBeVisible();
+    await expect(page.getByRole('status', { name: 'Loading connectors' })).toBeVisible();
     await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
     await expect(addButton(page)).toBeVisible();
 

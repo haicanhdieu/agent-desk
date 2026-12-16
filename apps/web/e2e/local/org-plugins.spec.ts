@@ -214,7 +214,7 @@ test.describe('Connections BR-17: a disabled plugin is left out of the Add conne
       );
       const choices = await openAddConnector(org.page);
       await expect(choices.getByRole('radio', { name: 'Claude Code', exact: true })).toBeVisible();
-      await expect(choices.getByRole('radio', { name: /^Fake/ })).toHaveCount(0);
+      await expect(choices.getByRole('radio', { name: /^Fake(?! Board)/ })).toHaveCount(0);
     });
   });
 

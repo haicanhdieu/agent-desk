@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { projectConnectionItems } from '../../src/mocks/dto/connections';
-import { INVOICER_API, ORG, answerJson, setProjectConnectionsScenario } from './mock';
+import { INVOICER_API, ORG, answerJson, seedAgents, setProjectConnectionsScenario } from './mock';
 
 /*
  * The landing page for a provider that hands its result back in the address fragment (Trello's token), on the mocked
@@ -96,6 +96,8 @@ test('TC-3.2: a cancelled install says nothing was changed, with the request id,
   page,
 }) => {
   await setProjectConnectionsScenario(page, 'no-plugin');
+  // The seeded agent would sit in the merged list: the case is about the connections only.
+  await seedAgents(page, 'agentsEmpty');
   await page.goto(`${CONNECTIONS}?connectError=github&requestId=req-7f3a`);
 
   const banner = page.getByRole('alert').filter({ hasText: 'GitHub was not connected' });
@@ -105,6 +107,6 @@ test('TC-3.2: a cancelled install says nothing was changed, with the request id,
 
   await expect(page).toHaveURL(new RegExp(`${CONNECTIONS}$`));
   await expect(page.getByText('GitHub was not connected')).toHaveCount(0);
-  await expect(page.getByText('No plugins connected yet')).toBeVisible();
+  await expect(page.getByText('No connectors yet')).toBeVisible();
   await expect(page.getByRole('listitem', { name: 'GitHub connection' })).toHaveCount(0);
 });

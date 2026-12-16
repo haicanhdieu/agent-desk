@@ -155,7 +155,12 @@ const COMING_SOON = [
 ];
 const pick = (page: Page, label: string) => page.getByRole('radio', { name: label, exact: true }).check();
 const cont = (page: Page) => page.getByRole('button', { name: 'Continue', exact: true }).click();
-const agentsList = (page: Page) => page.getByRole('region', { name: 'Connectors list' }).getByRole('listitem');
+// Only the agent rows: each carries the Agent type label, the repository and board rows do not.
+const agentsList = (page: Page) =>
+  page
+    .getByRole('region', { name: 'Connectors list' })
+    .getByRole('listitem')
+    .filter({ has: page.getByText('Agent', { exact: true }) });
 const stepper = (page: Page) =>
   page.getByRole('listitem').filter({ has: page.getByText('Add agent', { exact: true }) });
 
@@ -196,7 +201,7 @@ async function openAgentsTab(page: Page): Promise<void> {
   }
   await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
   await page.getByRole('link', { name: 'demo', exact: true }).click();
-  await openAgentDestination(page, 'Agents');
+  await openAgentDestination(page, 'Connections');
   await expect(agentsList(page).first()).toBeVisible();
 }
 
