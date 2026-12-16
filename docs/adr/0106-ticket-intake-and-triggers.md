@@ -1,7 +1,7 @@
 # 0106. Ticket intake and triggers
 
 - Status: Accepted
-- Last verified: 2026-12-15 against 1041455a
+- Last verified: 2026-12-16 against ecca6daf
 - Replaces: ADR-0013, ADR-0033, ADR-0034, ADR-0039, ADR-0042, ADR-0050, ADR-0053, ADR-0054 (webhook side)
 
 ## Scope

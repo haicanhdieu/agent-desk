@@ -48,7 +48,7 @@ On a new platform the first method is added in step 6.
 
 ### Jira and Trello (optional)
 
-Both are boards only (no code host). Add `jira-board` and/or `trello-board` to `PROVIDER_PLUGINS` and restart the api and worker ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)).
+Both are boards only (no code host). Add `jira-board` and/or `trello-board` to `PROVIDER_PLUGINS`, keeping the agent ids (`claude-agent,codex-agent,opencode-agent`), and restart the api and worker ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)).
 
 **Jira.** Connect with the pasted token way (site URL, email, API token). It needs no deployment config, and there is no Atlassian OAuth app or `JIRA_CLIENT_*` setting. The token's account needs "Browse users and groups" for the provider-users list. Connecting also tries to register a `comment_created` webhook. That needs Jira admin permission on the site; if it is refused the api logs it and the project keeps polling.
 

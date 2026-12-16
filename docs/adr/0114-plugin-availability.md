@@ -1,7 +1,7 @@
 # 0114. Plugin availability
 
 - Status: Accepted
-- Last verified: 2026-12-16 against f43078b9a0d666c50350567e6da0eefbbe101b3f
+- Last verified: 2026-12-16 against ecca6daf
 - Replaces: none
 
 ## Scope

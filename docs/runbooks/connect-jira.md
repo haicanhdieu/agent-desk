@@ -12,7 +12,7 @@ There is no Atlassian OAuth app and no `JIRA_CLIENT_ID` or `JIRA_CLIENT_SECRET` 
 
 1. An Atlassian account. Choose **Get it free** on https://www.atlassian.com/software/jira/pricing if you have none.
 2. An Agent Desk project admin account, to connect Jira.
-3. The operator has added `jira-board` to `PROVIDER_PLUGINS` (for example `github-code,github-board,jira-board`) and restarted the api and worker.
+3. The operator has added `jira-board` to `PROVIDER_PLUGINS` (for example `github-code,github-board,claude-agent,codex-agent,opencode-agent,jira-board`) and restarted the api and worker.
 4. An Atlassian account for the API token. A dedicated bot account is recommended, but a personal account works: a Jira board always has its own connection (Jira is not a code host), so that person's `/command` and `/reply` comments take the person path once their Jira account is linked to their Agent Desk user.
 
 ## 2. Prepare test data

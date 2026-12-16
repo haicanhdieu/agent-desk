@@ -97,7 +97,7 @@ Enter these yourself in the Add connection pane (section 6.1). Never paste them 
 
 ## 5. What the operator does
 
-1. Add `trello-board` to `PROVIDER_PLUGINS`, keeping what is already there. Example: `PROVIDER_PLUGINS=github-code,github-board,trello-board` (`.env.example`, `packages/core/src/config.ts`). An unknown id stops the api at startup.
+1. Add `trello-board` to `PROVIDER_PLUGINS`, keeping what is already there. Example: `PROVIDER_PLUGINS=github-code,github-board,claude-agent,codex-agent,opencode-agent,trello-board` (`.env.example`, `packages/core/src/config.ts`). An unknown id stops the api at startup.
 2. Check `PUBLIC_ORIGIN` equals `https://<your-agent-desk-host>` with no trailing slash. The callback URL and the signed text are built from it by joining strings.
 3. Restart the api and the worker.
 

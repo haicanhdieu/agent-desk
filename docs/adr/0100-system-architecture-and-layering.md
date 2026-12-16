@@ -1,7 +1,7 @@
 # 0100. System architecture and layering
 
 - Status: Accepted
-- Last verified: 2026-12-15 against 1041455a
+- Last verified: 2026-12-16 against ecca6daf
 - Replaces: ADR-0001, ADR-0002, ADR-0004, ADR-0005 (naming rule), ADR-0028 (list API), ADR-0045 (package boundaries)
 
 ## Scope
@@ -52,7 +52,7 @@ The workspace, the dependency direction between packages, how the backend runs, 
 
 - Tables, columns, types, modules and routes MUST use generic concepts (connection, code, board, ticket source). Provider code goes in `plugins/<provider>`. `packages/db/src/schema/app.ts`, `plugins`
 - The names that exist on purpose, and MUST NOT be read as a licence for more:
-  - deployment config that selects plugins (`PROVIDER_PLUGINS`, default `github-code,github-board`). `packages/core/src/config.ts`
+  - deployment config that selects plugins (`PROVIDER_PLUGINS`, default `github-code,github-board,claude-agent,codex-agent,opencode-agent`). `packages/core/src/config.ts`
   - reserved env names a project cannot set, such as `GH_TOKEN`, `GITHUB_TOKEN`, `ANTHROPIC_*` and `CLAUDE_*`. `packages/contracts/src/schemas/env.ts`
 
 ### Plugin SDK versioning

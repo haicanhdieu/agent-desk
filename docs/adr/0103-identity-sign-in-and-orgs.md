@@ -1,7 +1,7 @@
 # 0103. Identity, sign-in and orgs
 
 - Status: Accepted
-- Last verified: 2026-12-16 against 687979dc5a5c1ebd50f499e5ef4eadc63501b60c
+- Last verified: 2026-12-16 against ecca6daf
 - Replaces: ADR-0008, ADR-0035, ADR-0037 (platform admins), ADR-0038 (suspended orgs), ADR-0047 (sign-in side), ADR-0031 (sign-up and invitations), ADR-0051 (sign-in side), ADR-0006 (orgs)
 
 ## Scope
@@ -26,7 +26,7 @@ Who a person is and which org a request acts on: better-auth, the sign-in method
 - Platform admins manage methods through `/api/platform/login-plugins` and `/api/platform/login-methods` (list, create, update, delete): `platform-setting:read` to read, `platform-setting:update` to write. A write is one transaction under the `platform_login_methods` advisory lock and writes a `platform_audit_log` row per change (`login_method.created`, `.updated`, `.enabled`, `.disabled`, `.deleted`) whose payload holds field keys only, never a value. A secret is write-only: reads show only which keys are set. `packages/contracts/src/route-access.ts`, `apps/api/src/login-methods/login-methods.service.ts`
 - **Last-method guard:** disabling or deleting the last enabled method is 409, unless dev login is on (`AUTH_DEV_LOGIN` and not production), so a local stack cannot lock itself out. `apps/api/src/login-methods/login-methods.service.ts`
 - The api serves sign-in from an `AuthFacade` that rebuilds the better-auth instance from the enabled methods. A write on this replica applies on its next request; other replicas notice within 5 seconds by comparing `count(*)` and `max(updated_at)` of the table. A failed rebuild keeps the last good instance and is retried no sooner than 5 seconds later. Cookies and in-flight OAuth state stay valid across a rebuild. `apps/api/src/auth/auth-facade.ts`
-- An OIDC profile is refused when the email is not verified (`OIDC_EMAIL_NOT_VERIFIED`), missing (`OIDC_EMAIL_MISSING`), or already owned by a user who never signed in with that provider account (`EMAIL_ALREADY_USED`), except for that same user's explicit link. This holds for every method, not only the OIDC plugin. The refusal redirects to the error page with `?error=<code>`. `apps/api/src/auth/identity-provider-source.ts`
+- An OIDC profile is refused when the email is not verified (`LOGIN_EMAIL_NOT_VERIFIED`), missing (`LOGIN_EMAIL_MISSING`), or already owned by a user who never signed in with that provider account (`EMAIL_ALREADY_USED`), except for that same user's explicit link. This holds for every method, not only the OIDC plugin. The refusal redirects to the error page with `?error=<code>`. `apps/api/src/auth/identity-provider-source.ts`
 - The provider's access, refresh and id tokens are discarded at sign-in: the account create and update hooks null them, so the `account` table never holds one. `apps/api/src/auth/auth.ts`
 - Account linking is explicit only: `accountLinking: { enabled: true, disableImplicitLinking: true }`. Sign-in never attaches a method to an existing user by email match; the Profile links one with `/link-social`. `apps/api/src/auth/auth.ts`
 - `GET /api/auth-methods` is public and returns `{ setupRequired, methods: [{ id, name, pluginId, logo }] }` (`id` is the slug), never a config or secret value. `setupRequired` is true only while the table has no row at all. `apps/api/src/auth/auth-methods.controller.ts`, `packages/contracts/src/schemas/auth-methods.ts`
