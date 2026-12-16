@@ -1,5 +1,5 @@
 import { ApiError } from '@agentdesk/contracts/client';
-import type { SideTarget } from '@agentdesk/contracts';
+import type { AgentPluginDto, SideTarget } from '@agentdesk/contracts';
 import { keepPreviousData, useQueries, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
@@ -42,7 +42,6 @@ import {
 } from '@/features/projects/map';
 import { useProjectPlugins } from '@/features/projects/plugins';
 import { projectsQueries } from '@/features/projects/queries';
-import { agentKindViewsOf, providerPickerChoicesOf } from '@/mocks/agent';
 import { triggerSideCopy } from '@/mocks/connection';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
 import type { SidePickerProps } from '@/components/SidePicker';
@@ -108,6 +107,7 @@ function DeskAgentPage() {
     page: pageOfSearch(search),
     enabled: tab === 'agents',
     enabledIds,
+    plugins: enabledAgents,
   });
 
   // The add and edit pane (`?agent=`) and the row actions. The pane belongs to the Agents tab only.
@@ -124,21 +124,17 @@ function DeskAgentPage() {
   const savedAgents = useQuery({ ...deskQueries.allAgents(org, projectId), enabled: editedId !== undefined });
   const editedProvider = savedAgents.data?.items.find((a) => a.id === editedId)?.provider;
   const editedIsOff = enabledIds !== undefined && editedProvider !== undefined && !enabledIds.has(editedProvider);
-  const { pane: basePane, busy: paneBusy } = useAgentPane({
+  const { pane, busy: paneBusy } = useAgentPane({
     org,
     projectId,
     param: tab === 'agents' ? search.agent : undefined,
     mayUpdate: mayUpdateAgents && !editedIsOff,
     maySecret: mayUpdateSecrets,
     tester,
+    plugins: enabledAgents,
     onClose: closePane,
     onOpenAgent: (id) => void navigate({ search: (prev) => ({ ...prev, agent: id }), replace: true }),
   });
-  // Add offers the enabled plugins only; Edit and View keep the saved agent's own provider fields.
-  const pane =
-    basePane?.mode === 'add' && enabledAgents !== undefined
-      ? { ...basePane, kinds: agentKindViewsOf(enabledAgents), providers: providerPickerChoicesOf(enabledAgents) }
-      : basePane;
   // Focus: the pane takes it on open (Add agent puts it on the first provider card itself), Escape closes the pane
   // unless a save runs, and focus goes back to the control that opened it.
   const opener = useRef<HTMLElement | null>(null);
@@ -511,6 +507,7 @@ function useAgentsTab({
   page,
   enabled,
   enabledIds,
+  plugins,
 }: {
   org: string;
   projectId: string;
@@ -518,6 +515,8 @@ function useAgentsTab({
   enabled: boolean;
   /** The ids of the agent plugins that are on; undefined until they are read. */
   enabledIds: ReadonlySet<string> | undefined;
+  /** The effective agent plugins, for each row's label and logo; undefined until they are read. */
+  plugins: readonly AgentPluginDto[] | undefined;
 }): AgentsTabList {
   const navigate = Route.useNavigate();
   const [pageSize] = usePageSize();
@@ -546,7 +545,7 @@ function useAgentsTab({
         ? 'empty'
         : 'ready';
   return {
-    rows: (query.data?.items ?? []).map(toAgentRowView),
+    rows: (query.data?.items ?? []).map((a) => toAgentRowView(a, plugins)),
     unavailableIds: new Set(
       enabledIds === undefined
         ? []

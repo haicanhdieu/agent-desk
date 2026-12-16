@@ -1,6 +1,12 @@
 import type { AgentDto, AgentPluginDto } from '@agentdesk/contracts';
 import { describe, expect, it } from 'vitest';
-import { agentCapabilitiesOf, agentKindOf, agentKindViewsOf, providerPickerChoicesOf } from '@/mocks/agent';
+import {
+  agentCapabilitiesFor,
+  agentCapabilitiesOf,
+  agentKindOf,
+  agentKindViewsOf,
+  providerPickerChoicesOf,
+} from '@/mocks/agent';
 import { agentsFixture } from '@/mocks/dto/agents';
 import { agentPluginDtos } from '@/mocks/dto/plugins';
 import { toAgentRowView } from './agents.map';
@@ -73,9 +79,47 @@ describe('agent plugin helpers (the pickers read the effective plugins)', () => 
     });
   });
 
-  it('agentKindViewsOf leaves out a plugin id the screens cannot type yet', () => {
-    const unknown = { ...(claudePlugin as AgentPluginDto), id: 'some-new-agent' };
-    expect(agentKindViewsOf([unknown])).toEqual([]);
+  it('agentKindViewsOf and providerPickerChoicesOf show a plugin id the fixtures do not know, with its own data', () => {
+    const unknown = {
+      ...(claudePlugin as AgentPluginDto),
+      id: 'some-new-agent',
+      displayName: 'Some New',
+      logo: 'some-logo',
+      capabilities: { ...(claudePlugin as AgentPluginDto).capabilities, label: 'Some New Agent' },
+    };
+    expect(agentKindViewsOf([unknown])).toEqual([
+      expect.objectContaining({ kind: 'some-new-agent', label: 'Some New Agent', logo: 'some-logo' }),
+    ]);
+    expect(providerPickerChoicesOf([unknown])[0]).toEqual({
+      kind: 'some-new-agent',
+      label: 'Some New Agent',
+      logo: 'some-logo',
+      available: true,
+    });
+  });
+
+  it('agentKindViewsOf keeps the saved agent provider when its plugin is not in the list', () => {
+    const views = agentKindViewsOf([claudePlugin as AgentPluginDto], 'gone-agent');
+    expect(views.map((v) => v.kind)).toEqual(['claude', 'gone-agent']);
+    expect(views[1]).toMatchObject({ label: 'gone-agent', credentialOptional: false, credentialTypes: [] });
+  });
+
+  it('a row for an agent whose provider is in no list renders without throwing', () => {
+    const row = toAgentRowView({ ...claude, provider: 'some-new-agent', accountLabel: null });
+    expect(row.providerLabel).toBe('some-new-agent');
+    expect(row.status).toEqual({ tone: 'ok', text: 'Ready' });
+  });
+
+  it('a row takes the label and logo of an unknown provider from the effective plugin list', () => {
+    const unknown = {
+      ...(claudePlugin as AgentPluginDto),
+      id: 'some-new-agent',
+      logo: 'some-logo',
+      capabilities: { ...(claudePlugin as AgentPluginDto).capabilities, label: 'Some New Agent' },
+    };
+    const row = toAgentRowView({ ...claude, provider: 'some-new-agent' }, [unknown]);
+    expect(row.providerLabel).toBe('Some New Agent');
+    expect(row.logo).toBe('some-logo');
   });
 
   it('providerPickerChoicesOf lists the enabled plugins as available cards, then the Coming-soon chips', () => {
@@ -91,5 +135,6 @@ describe('agent plugin helpers (the pickers read the effective plugins)', () => 
     expect(agentCapabilitiesOf('codex', [changed])?.effortLevels).toEqual(['low']);
     expect(agentCapabilitiesOf('codex', [])?.label).toBe('OpenAI Codex');
     expect(agentCapabilitiesOf('some-new-agent', [])).toBeUndefined();
+    expect(agentCapabilitiesFor('some-new-agent', []).label).toBe('some-new-agent');
   });
 });

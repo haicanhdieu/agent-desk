@@ -188,10 +188,7 @@ const AGENT_POINTERS = {
  * the picker can still show it.
  */
 function kindViewsOf(current: string, plugins: readonly AgentPluginDto[]): AgentKindView[] {
-  const views = agentKindViewsOf(plugins);
-  if (views.some((v) => v.kind === current)) return views;
-  const cap = agentCapabilitiesOf(current);
-  return cap === undefined ? views : [...views, { kind: current, ...cap, logo: current }];
+  return agentKindViewsOf(plugins, current);
 }
 
 /** The picker's cards: the plugins that are on when the person may change agents, else only the project's own. */

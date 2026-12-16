@@ -43,7 +43,9 @@ export const LoadError: Story = { args: { rows: [], state: 'error', error: { req
 /** Page 2 of 24: "Showing 21–24 of 24" pinned under the rows. */
 export const Paged: Story = {
   args: {
-    rows: manyAgents(24).slice(20).map(agentRowView),
+    rows: manyAgents(24)
+      .slice(20)
+      .map((a) => agentRowView(a)),
     pagination: { ...paging, page: 2, total: 24 },
   },
 };
