@@ -368,9 +368,9 @@ graph LR
 **Interfaces:**
 - Consumes: the merged page and redirects. Fixtures from `@/mocks`, MSW, fake provider, fake-board plugin.
 
-- [ ] **Step 1:** Write one spec grouped by flow covering mock cases: BR-1 (TC-1.1, 1.2), BR-3 (3.1, 3.2), BR-4 (4.1 to 4.5), BR-5 (5.1 to 5.3), BR-6 (6.1 to 6.5), BR-7 (7.1 to 7.3), BR-8 (8.1 to 8.4), BR-9 (9.1 to 9.6), BR-10 (10.1, 10.2), BR-11 (11.1 to 11.4), BR-12 (12.1 to 12.4), BR-13 (13.1 to 13.7), BR-15 (15.1 to 15.5), BR-16 (16.1 to 16.4), BR-18 (18.1 to 18.6), BR-19 (19.1 to 19.6). Use `test.describe` per BR and the TC id in each title. Role cases use personas with exactly the stated permissions (Q7 in spec).
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec playwright test e2e/mock/connectors-list.spec.ts -g "TC-"` per group (one `-g` per flow); all pass.
-- [ ] **Step 3:** Commit `test(web): add connectors list mock e2e`.
+- [x] **Step 1:** Write one spec grouped by flow covering mock cases: BR-1 (TC-1.1, 1.2), BR-3 (3.1, 3.2), BR-4 (4.1 to 4.5), BR-5 (5.1 to 5.3), BR-6 (6.1 to 6.5), BR-7 (7.1 to 7.3), BR-8 (8.1 to 8.4), BR-9 (9.1 to 9.6), BR-10 (10.1, 10.2), BR-11 (11.1 to 11.4), BR-12 (12.1 to 12.4), BR-13 (13.1 to 13.7), BR-15 (15.1 to 15.5), BR-16 (16.1 to 16.4), BR-18 (18.1 to 18.6), BR-19 (19.1 to 19.6). Use `test.describe` per BR and the TC id in each title. Role cases use personas with exactly the stated permissions (Q7 in spec).
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec playwright test e2e/mock/connectors-list.spec.ts -g "TC-"` per group (one `-g` per flow); all pass.
+- [x] **Step 3:** Commit `test(web): add connectors list mock e2e`.
 
 ### Task 11: Repoint mock e2e specs, group A
 
