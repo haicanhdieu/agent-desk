@@ -444,9 +444,9 @@ graph LR
 **Interfaces:**
 - Produces: any helper Task 14 needs in `helpers.ts` (path to Connections, "open Add connector").
 
-- [ ] **Step 1:** In `rbac-agents.spec.ts` add TC-2.1 to 2.5 (member, viewer, admin, project scope, other org), TC-14.1 to 14.6 (old `?agent=` link, `?edit=`, `?agent=new`, forged `GET` and `POST` agents give 403, bad id shows no pane), and the member picker case of BR-9; update `rbac-project-admin-desk.spec.ts` and `side-nav-project-access.spec.ts` for the removed Agents entry.
-- [ ] **Step 2:** With the stack up, run each spec with `-g` of the new cases (`pnpm --filter @agentdesk/web exec playwright test --config <local config> e2e/local/rbac-agents.spec.ts -g "TC-14"`, see `docs/runbooks/tests-and-e2e.md` 3a); all pass, or state that the stack could not start.
-- [ ] **Step 3:** Commit `test(web): add role e2e for the merged connections page`.
+- [x] **Step 1:** In `rbac-agents.spec.ts` add TC-2.1 to 2.5 (member, viewer, admin, project scope, other org), TC-14.1 to 14.6 (old `?agent=` link, `?edit=`, `?agent=new`, forged `GET` and `POST` agents give 403, bad id shows no pane), and the member picker case of BR-9; update `rbac-project-admin-desk.spec.ts` and `side-nav-project-access.spec.ts` for the removed Agents entry.
+- [x] **Step 2:** With the stack up, run each spec with `-g` of the new cases (`pnpm --filter @agentdesk/web exec playwright test --config <local config> e2e/local/rbac-agents.spec.ts -g "TC-14"`, see `docs/runbooks/tests-and-e2e.md` 3a); all pass, or state that the stack could not start.
+- [x] **Step 3:** Commit `test(web): add role e2e for the merged connections page`.
 
 ### Task 14: Local e2e, disabled plugins
 

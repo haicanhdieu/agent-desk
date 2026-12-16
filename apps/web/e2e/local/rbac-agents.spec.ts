@@ -1,7 +1,17 @@
-import { randomBytes } from 'node:crypto';
-import { expect, test, type APIRequestContext, type APIResponse } from '@playwright/test';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { expect, test, type APIRequestContext, type APIResponse, type Locator, type Page } from '@playwright/test';
 import { AgentDto, ProblemSchema, RuleDto, pageOf } from '@agentdesk/contracts';
-import { API, createAgent, newTokenValue, ok } from './helpers';
+import {
+  API,
+  connectionsUrl,
+  connectorPane,
+  connectorsList,
+  createAgent,
+  deskAgentUrl,
+  newTokenValue,
+  ok,
+  openConnections,
+} from './helpers';
 import { buildCast, disposeCast, secondOrg, disposeSecondOrg, type Actor, type Cast } from './rbac-cast';
 
 /*
@@ -228,4 +238,136 @@ test('TC-42.2: a rule of P1 cannot name an agent of P2: 422 on /agentId and no r
   expect(await pointers(patched)).toContain('/agentId');
 
   expect(await rulesOf(), 'no rule was created or changed').toEqual(before);
+});
+
+/*
+ * The merged Connections page (BR-2, BR-9, BR-14): who sees agent rows, who may open an agent form, and what an old or
+ * forged agent address shows. The API stays the authority: a denial is also proved at the route with the person's session.
+ */
+
+const chip = (page: Page, name: 'Agent' | 'Repository' | 'Board'): Locator =>
+  page.getByRole('button', { name, exact: true });
+const rowsOf = (page: Page): Locator => connectorsList(page).getByRole('listitem');
+const noAccess = (page: Page): Locator => page.getByRole('heading', { name: "You don't have access" });
+const notFoundPage = (page: Page): Locator => page.getByRole('main').getByRole('heading', { name: 'Page not found' });
+const FIRST = { timeout: 30_000 };
+
+/** P1's one agent, as the owner reads it: the data a member or viewer must never see. */
+async function p1Agent(): Promise<AgentDto> {
+  const [existing] = await listOf(cast.o.api, cast.p1);
+  return AgentDto.parse(existing);
+}
+
+for (const [who, id] of [
+  ['member', 'TC-2.1'],
+  ['viewer', 'TC-2.2'],
+] as const) {
+  test(`${id}: a ${who} opens Connections and gets the no-access page, with no list, no chips and no agent data`, async () => {
+    const actor = who === 'member' ? cast.c : cast.v;
+    const agent = await p1Agent();
+    await actor.page.goto(connectionsUrl(cast.slug, cast.p1));
+    await expect(noAccess(actor.page)).toBeVisible(FIRST);
+    await expect(connectorsList(actor.page)).toHaveCount(0);
+    await expect(chip(actor.page, 'Agent')).toHaveCount(0);
+    await expect(chip(actor.page, 'Repository')).toHaveCount(0);
+    await expect(actor.page.getByText(agent.name, { exact: true })).toHaveCount(0);
+  });
+}
+
+test('TC-2.3: an admin opens Connections and sees the agent row and the Agent chip', async () => {
+  const agent = await p1Agent();
+  await openConnections(cast.d.page, cast.slug, cast.p1);
+  await expect(cast.d.page.getByRole('button', { name: `Edit ${agent.name}`, exact: true })).toBeVisible(FIRST);
+  await expect(chip(cast.d.page, 'Agent')).toBeVisible();
+  await expect(chip(cast.d.page, 'Repository')).toBeVisible();
+});
+
+test("TC-2.4: an admin of P1 only sees P1's rows on Connections and nothing of P2", async () => {
+  const { a, o, p1, p2, slug } = cast;
+  const p2Name = `P2 only ${rand()}`;
+  await createAgent(o.api, 'owner', p2, { provider: 'claude', name: p2Name });
+  const agent = await p1Agent();
+  await openConnections(a.page, slug, p1);
+  await expect(a.page.getByRole('button', { name: `Edit ${agent.name}`, exact: true })).toBeVisible(FIRST);
+  await expect(a.page.getByText(p2Name)).toHaveCount(0);
+  // P2's own address is not found for this admin and shows none of its rows.
+  await a.page.goto(connectionsUrl(slug, p2));
+  await expect(notFoundPage(a.page)).toBeVisible(FIRST);
+  await expect(a.page.getByText(p2Name)).toHaveCount(0);
+});
+
+test("TC-2.5: an owner of another org opens an org A project's Connections address and gets not found, with no org A data", async ({
+  browser,
+}) => {
+  const { pa, p1, o } = cast;
+  const second = await secondOrg(browser, pa);
+  try {
+    const agent = await p1Agent();
+    await second.owner.page.goto(connectionsUrl(second.slug, p1));
+    await expect(notFoundPage(second.owner.page)).toBeVisible(FIRST);
+    await expect(noAccess(second.owner.page)).toHaveCount(0);
+    await expect(second.owner.page.getByText(agent.name, { exact: true })).toHaveCount(0);
+    await expect(second.owner.page.getByText(cast.slug)).toHaveCount(0);
+    expect((await listOf(o.api, p1)).length, 'the org A agents are unchanged').toBeGreaterThan(0);
+  } finally {
+    await disposeSecondOrg(second);
+  }
+});
+
+test('TC-14.1: a member opens the old /desk/agent?agent=<id> link and gets the no-access page with no agent data', async () => {
+  const { c, slug, p1 } = cast;
+  const agent = await p1Agent();
+  await c.page.goto(`${deskAgentUrl(slug, p1)}?agent=${agent.id}`);
+  await expect(noAccess(c.page)).toBeVisible(FIRST);
+  await expect(connectorPane(c.page)).toHaveCount(0);
+  await expect(c.page.getByText(agent.name, { exact: true })).toHaveCount(0);
+  await expect(c.page.getByRole('textbox', { name: 'Name', exact: true })).toHaveCount(0);
+});
+
+test('TC-14.2: a member opens Connections with ?edit=<agent id> and gets the no-access page, no pane and no agent data', async () => {
+  const { c, slug, p1 } = cast;
+  const agent = await p1Agent();
+  await c.page.goto(`${connectionsUrl(slug, p1)}?edit=${agent.id}`);
+  await expect(noAccess(c.page)).toBeVisible(FIRST);
+  await expect(connectorPane(c.page)).toHaveCount(0);
+  await expect(c.page.getByText(agent.name, { exact: true })).toHaveCount(0);
+});
+
+test('TC-14.3: a viewer opens /desk/agent?agent=new and gets the no-access page with no pane', async () => {
+  const { v, slug, p1 } = cast;
+  await v.page.goto(`${deskAgentUrl(slug, p1)}?agent=new`);
+  await expect(noAccess(v.page)).toBeVisible(FIRST);
+  await expect(connectorPane(v.page)).toHaveCount(0);
+});
+
+test("TC-14.4: a member's forged GET of the project's agents answers 403", async () => {
+  const res = await cast.c.api.get(`/api/projects/${cast.p1}/agents`);
+  expect(res.status(), await res.text()).toBe(403);
+});
+
+test("TC-14.5: a member's forged POST to the project's agents answers 403 and no agent is created", async () => {
+  const before = await snapshot(cast, cast.p1);
+  const name = `forged-${rand()}`;
+  const res = await cast.c.api.post(`/api/projects/${cast.p1}/agents`, { data: { provider: 'claude', name } });
+  expect(res.status(), await res.text()).toBe(403);
+  const after = await snapshot(cast, cast.p1);
+  expect(after).toEqual(before);
+  expect(after.some((x) => x.name === name)).toBe(false);
+});
+
+test('TC-14.6: an admin opens Connections with ?edit= of an agent id that does not exist and sees the list and no pane', async () => {
+  const { d, slug, p1 } = cast;
+  await openConnections(d.page, slug, p1, `?edit=${randomUUID()}`);
+  await expect(rowsOf(d.page).first()).toBeVisible(FIRST);
+  await expect(connectorPane(d.page)).toHaveCount(0);
+  await expect(notFoundPage(d.page)).toHaveCount(0);
+});
+
+test('BR-9: a member who opens ?add=new gets the no-access page, with no Add connector button and no choices', async () => {
+  const { c, slug, p1 } = cast;
+  await c.page.goto(`${connectionsUrl(slug, p1)}?add=new`);
+  await expect(noAccess(c.page)).toBeVisible(FIRST);
+  await expect(c.page.getByRole('button', { name: 'Add connector', exact: true })).toHaveCount(0);
+  await expect(c.page.getByRole('heading', { name: 'Add connector', level: 2, exact: true })).toHaveCount(0);
+  await expect(c.page.getByRole('radio')).toHaveCount(0);
 });
