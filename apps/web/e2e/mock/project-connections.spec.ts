@@ -1575,6 +1575,67 @@ test.describe('BR-49: the Connections page contents', () => {
     await expect(row).toContainText('Unavailable');
     await expect(row.getByText('GitHub did not answer. Agent Desk will check again.')).toBeVisible();
   });
+
+  test('an Agent row and a Repository or Board row share one card look, status glyph and menu place on a phone', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await answerJson(page, [{ path: LIST, body: [projectConnectionItems.githubBoth] }]);
+    await seedLists(page, NO_RUNS_IN_PROGRESS);
+    // The project's seeded agents stay in the merged list beside the GitHub connection.
+    await page.goto(CONNECTIONS);
+    await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
+
+    const connectionRow = rowOf(page);
+    const agentMenu = listRegion(page)
+      .getByRole('button', { name: /^Actions for (?!.*connection$)/ })
+      .first();
+    const agentRow = agentMenu.locator('xpath=ancestor::li[1]');
+    await expect(connectionRow).toBeVisible();
+    await expect(agentRow).toBeVisible();
+
+    const card = (row: Locator) =>
+      row.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return {
+          border: `${s.borderTopWidth} ${s.borderTopStyle} ${s.borderTopColor}`,
+          radius: s.borderTopLeftRadius,
+          background: s.backgroundColor,
+        };
+      });
+    expect(await card(agentRow)).toEqual(await card(connectionRow));
+
+    const glyph = async (row: Locator) => {
+      const box = await row
+        // Repository/Board words, then the Agent words (AgentStatus WORDS).
+        .getByText(
+          /^(Working|Needs|Unavailable|No credential|Testing|Ready|Not tested|Not checkable|Credential rejected|Can't)/,
+        )
+        .first()
+        .locator('xpath=..')
+        .locator('svg')
+        .first()
+        .boundingBox();
+      if (!box) throw new Error('status glyph not laid out');
+      return Math.round(box.width);
+    };
+    expect(await glyph(agentRow)).toBe(await glyph(connectionRow));
+
+    // The three-dot menu is pinned to the top right corner of the card, not stacked under the content.
+    const corner = async (row: Locator, menu: Locator) => {
+      const r = await row.boundingBox();
+      const m = await menu.boundingBox();
+      if (!r || !m) throw new Error('row or menu not laid out');
+      return { top: Math.round(m.y - r.y), right: Math.round(r.x + r.width - (m.x + m.width)) };
+    };
+    const connectionMenu = connectionRow.getByRole('button', { name: /^Actions for GitHub connection$/ });
+    const fromConnection = await corner(connectionRow, connectionMenu);
+    const fromAgent = await corner(agentRow, agentMenu);
+    expect(fromAgent.top).toBeLessThanOrEqual(fromConnection.top + 4);
+    expect(fromAgent.right).toBeLessThanOrEqual(fromConnection.right + 4);
+    // Edit stays beside the menu on the Agent row.
+    await expect(agentRow.getByRole('button', { name: /^Edit / })).toBeVisible();
+  });
 });
 
 /*

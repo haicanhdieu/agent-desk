@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -143,6 +145,44 @@ describe('AgentRow', () => {
       expect(screen.getByText(line)).toBeInTheDocument();
     },
   );
+
+  it('uses the same status glyph size as a repository or board row', () => {
+    renderRow(claudeWork);
+    const glyph = screen.getByText('Credential rejected').parentElement?.querySelector('svg');
+    expect(glyph).toHaveAttribute('width', '12');
+  });
+
+  it('has the same card container as a repository or board row (border, radius, panel background)', () => {
+    const rule = (file: string) => {
+      const css = readFileSync(resolve(__dirname, file), 'utf8');
+      return /\.row\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    };
+    const agent = rule('AgentRow.module.css');
+    const connection = rule('ConnectionRow.module.css');
+    for (const prop of ['border:', 'border-radius:', 'background:']) {
+      const line = (s: string) =>
+        s
+          .split('\n')
+          .find((l) => l.trim().startsWith(prop))
+          ?.trim();
+      expect(line(agent)).toBeDefined();
+      expect(line(agent)).toBe(line(connection));
+    }
+    expect(agent).not.toContain('border-bottom');
+  });
+
+  it('pins the row menu to the top right corner on a phone, like a repository or board row', () => {
+    const phone = (file: string) => {
+      const css = readFileSync(resolve(__dirname, file), 'utf8');
+      const block =
+        /@media \(max-width: 639px\) \{([\s\S]*?)\n\}\n/.exec(css.slice(css.indexOf('Phone (BR-65)')))?.[1] ?? '';
+      return /\.menu\s*\{([^}]*)\}/.exec(block)?.[1].replace(/\s+/g, ' ').trim();
+    };
+    expect(phone('AgentRow.module.css')).toBeDefined();
+    expect(phone('AgentRow.module.css')).toBe(phone('ConnectionRow.module.css'));
+    renderRow(claudeWork);
+    expect(menu(claudeWork.name).parentElement?.className).toContain('menu');
+  });
 
   it('the menu has the three actions', async () => {
     renderRow(claudeWork);
