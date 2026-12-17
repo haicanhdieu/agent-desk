@@ -48,7 +48,7 @@ async function pickPlugin(pane: Locator, provider: string, last = false): Promis
 }
 
 /** The Add pane of a plugin, on the first step it shows. */
-async function openConnect(page: Page, provider: string, connectors: unknown[] = ALL_PROVIDERS): Promise<Locator> {
+async function openConnect(page: Page, provider: string, connectors: unknown[] = providerFixtures): Promise<Locator> {
   const pane = await openAdd(page, connectors);
   await pickPlugin(pane, provider);
   await expect(pane.getByRole('heading', { level: 2 })).toContainText(provider);
