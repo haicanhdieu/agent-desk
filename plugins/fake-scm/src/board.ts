@@ -117,7 +117,7 @@ export function createBoardPart(store: FakeStore, opts: { includeChangeRequests?
     },
 
     /** The pod reads the fake board with the connection's key (or pasted token), as a Trello pod does (ADR 0107). */
-    podEnv(ctx) {
+    podEnv(ctx): Record<string, string> {
       const secret = ctx.credential.apiKey ?? ctx.credential.token;
       return secret ? { FAKE_BOARD_TOKEN: secret } : {};
     },
