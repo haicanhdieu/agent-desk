@@ -271,8 +271,11 @@ jobs:
           for app in api worker web; do
             docker buildx build --platform linux/arm64 --load -f "apps/$app/Dockerfile" -t "agentdesk-$app:ci" .
           done
-      - name: Build runner (its own folder is the context)
-        run: docker buildx build --platform linux/arm64 --load -f images/runner/Dockerfile -t agentdesk-runner:ci images/runner
+      - name: Build runner (from the assembled runner context)
+        run: |
+          ctx="$(mktemp -d)"
+          node scripts/runner-context.mjs "$ctx"
+          docker buildx build --platform linux/arm64 --load -f "$ctx/Dockerfile" -t agentdesk-runner:ci "$ctx"
       - name: Smoke api (/healthz without a database, migrate entry)
         run: bash scripts/smoke-app-images.sh api
       - name: Smoke worker
