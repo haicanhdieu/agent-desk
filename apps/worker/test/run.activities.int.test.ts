@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { eq } from 'drizzle-orm';
 import type { V1Job } from '@kubernetes/client-node';
@@ -238,6 +239,9 @@ beforeAll(async () => {
   pgx = await startPg();
   db = createDb(pgx.appUrl);
   dir = await mkdtemp(join(tmpdir(), 'run-acts-'));
+  // The fake pod has no default path into an agent image: the stack's .env names the Claude plugin's runner dir (its
+  // transcript adapter and session log builders), and the gateway forwards it to every pod.
+  vi.stubEnv('FAKE_AGENT_RUNNER_DIR', fileURLToPath(new URL('../../../plugins/claude-agent/runner', import.meta.url)));
   kube = new FakeKubeGateway(join(dir, 'kube'), { turnMs: 150 });
   config = parseConfig({
     NODE_ENV: 'test',

@@ -39,6 +39,7 @@ const run = {
   idleSince: null,
   waitingOn: null,
   agentNote: null,
+  activity: null,
   pausedAt: NOW,
   sessionExpiresAt: NOW,
   sessionEndingAt: null,

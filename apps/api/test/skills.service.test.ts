@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Db } from '@agentdesk/db';
 import { BUILTIN_AGENT_PACKAGES, createAgentRegistry, type Config, type PluginHost } from '@agentdesk/core';
-import type { AgentPackage } from '@agentdesk/plugin-sdk';
 import { PluginsService } from '../src/setup/plugins.service';
 import { SkillsService } from '../src/skills/skills.service';
 
@@ -10,7 +9,7 @@ const PROJECT_ID = '22222222-2222-4222-8222-222222222222';
 const CODEX = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'codex');
 
 /** An agent that no built-in names: its folders and settings file exist only in its manifest. */
-function foreignAgent(): AgentPackage {
+function foreignAgent(): (typeof BUILTIN_AGENT_PACKAGES)[number] {
   if (!CODEX) throw new Error('codex agent package missing');
   return {
     ...CODEX,
@@ -31,7 +30,8 @@ function stubDb(configured: { id: string; name: string; provider: string; isDefa
   const answers = [[{ repoPath: 'o/r', defaultBranch: 'main', codeConnectionId: 'c1' }], configured];
   const select = () => {
     const rows = answers.shift() ?? [];
-    const chain: Promise<unknown[]> & Record<string, () => unknown> = Object.assign(Promise.resolve(rows), {
+    type Chain = Promise<unknown[]> & Record<'from' | 'where' | 'orderBy' | 'limit', () => Chain>;
+    const chain: Chain = Object.assign(Promise.resolve(rows), {
       from: () => chain,
       where: () => chain,
       orderBy: () => chain,

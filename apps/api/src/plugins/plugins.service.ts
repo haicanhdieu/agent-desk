@@ -210,6 +210,10 @@ export class PluginsService {
         displayName: manifest.displayName,
         logo: manifest.logo,
         capabilities: manifest.capabilities,
+        skillFolder: manifest.skillFolder,
+        reservedEnvPrefixes: manifest.reservedEnvPrefixes,
+        ...(manifest.terminal ? { terminal: manifest.terminal } : {}),
+        ...(manifest.agentPlugins ? { agentPlugins: manifest.agentPlugins } : {}),
       }));
     return { connectors, agents };
   }

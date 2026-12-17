@@ -2,7 +2,6 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-// @ts-expect-error plain ESM module without types
 import { createActivityLine, throttle } from '../agents/activity-line.mjs';
 
 interface Op {
