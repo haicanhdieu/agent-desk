@@ -44,7 +44,7 @@ function secretFragmentStart(text: string, secrets: string[]): number {
  * secret (even one char: the entry is already marked cut), or an unfinished token pattern (a secret straddling the cut
  * cannot match a redaction pattern). Any other text, including one long unbroken token, stays whole.
  */
-function dropSecretTail(text: string, secrets: string[]): string {
+export function dropSecretTail(text: string, secrets: string[]): string {
   const start = Math.min(secretFragmentStart(text, secrets), unfinishedTokenStart(text));
   return start === text.length ? text : text.slice(0, start).trimEnd();
 }

@@ -22,6 +22,7 @@ const sink = () =>
   createActivitySink({
     db,
     redact: (text) => redact(text, [SECRET]),
+    secrets: () => [SECRET],
     notify: async (_tx, msg) => {
       notified.push(msg);
     },
@@ -153,6 +154,68 @@ describe('activity sink', () => {
     expect(byId['a']).toBe('use *** now');
     expect(byId['b']).toBe('abcd');
     expect(byId['c']).toBe('z'.repeat(200));
+  });
+
+  it('drops a secret fragment left at the runner cut mark, and keeps text that ends in the mark without one', async () => {
+    const ctx = await seedRun();
+    const s = sink();
+    await s.apply(
+      ctx,
+      wire(
+        [
+          op({ kind: 'task', id: 'a', seq: 1, text: `use ${SECRET.slice(0, 10)}…` }),
+          op({ kind: 'task', id: 'b', seq: 2, text: `use ghs_AB…` }),
+          op({ kind: 'task', id: 'c', seq: 3, text: 'plain words…' }),
+        ],
+        reported,
+      ),
+    );
+    const byId = Object.fromEntries((await rowsOf(ctx.runId)).map((r) => [r.itemId, r.text]));
+    expect(byId['a']).toBe('use…');
+    expect(byId['b']).toBe('use…');
+    expect(byId['c']).toBe('plain words…');
+  });
+
+  it('stores one focus and one action row per run: any id but current is dropped', async () => {
+    const ctx = await seedRun();
+    const s = sink();
+    await s.apply(
+      ctx,
+      wire([
+        op({ kind: 'focus', id: 'current', seq: 1, text: 'Goal' }),
+        op({ kind: 'focus', id: 'other', seq: 2, text: 'Bad' }),
+        op({ kind: 'action', id: 'x1', seq: 3, text: 'Bad' }),
+        op({ kind: 'action', id: 'x2', seq: 4, text: 'Bad' }),
+      ]),
+    );
+    const rows = await rowsOf(ctx.runId);
+    expect(rows.map((r) => `${r.kind}:${r.itemId}`)).toEqual(['focus:current']);
+    expect((await stateOf(ctx.runId))?.dropped).toBe(3);
+  });
+
+  it('reopens focus and action after a pause when the resumed run restarts its seq', async () => {
+    const ctx = await seedRun();
+    const s = sink();
+    await s.apply(
+      ctx,
+      wire([
+        op({ kind: 'focus', id: 'current', seq: 50, text: 'Old goal' }),
+        op({ kind: 'action', id: 'current', seq: 51, text: 'Old action' }),
+      ]),
+    );
+    await withOrg(db, ORG, (tx) =>
+      tx.update(runActivity).set({ status: 'cancelled', endedAt: T0 }).where(eq(runActivity.runId, ctx.runId)),
+    );
+    await s.apply(
+      ctx,
+      wire([
+        op({ kind: 'focus', id: 'current', seq: 1, text: 'New goal' }),
+        op({ kind: 'action', id: 'current', seq: 2, text: 'New action' }),
+      ]),
+    );
+    const byKind = Object.fromEntries((await rowsOf(ctx.runId)).map((r) => [r.kind, r]));
+    expect(byKind['focus']).toMatchObject({ status: 'running', text: 'New goal', srcSeq: 1, endedAt: null });
+    expect(byKind['action']).toMatchObject({ status: 'running', text: 'New action', srcSeq: 2, endedAt: null });
   });
 
   it('redacts a secret that has a NUL or a control character inside it', async () => {

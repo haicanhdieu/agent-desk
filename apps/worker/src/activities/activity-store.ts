@@ -8,6 +8,7 @@ import {
 } from '@agentdesk/contracts';
 import { runActivity, runActivityState, withOrg, type Db, type Tx } from '@agentdesk/db';
 import { currentSeq } from './run-events';
+import { dropSecretTail } from './transcript-store';
 
 export interface ActivityContext {
   orgId: string;
@@ -18,7 +19,7 @@ export interface ActivityContext {
 /** Same shape as `notifyRunStatus`: the payload is only a hint to re-read the run. */
 type Notify = (tx: Tx, msg: { orgId: string; runId: string; seq: number }) => Promise<void>;
 
-/** The kinds that have a capability and a per-run item cap; `focus` and `action` have neither. */
+/** The kinds that have a capability and a per-run item cap; `focus` and `action` have neither (they are singletons). */
 const CAP_KEY = { task: 'tasks', subagent: 'subagents', background: 'background' } as const;
 const capKeyOf = (kind: ActivityKind): (typeof CAP_KEY)[keyof typeof CAP_KEY] | undefined =>
   kind === 'task' || kind === 'subagent' || kind === 'background' ? CAP_KEY[kind] : undefined;
@@ -32,6 +33,13 @@ const DEFAULT_SOURCE: Record<ActivityKind, ActivitySource> = {
 };
 
 const STORE_ATTEMPTS = 3;
+
+/** `focus` and `action` are one row each per run, with the fixed id `current`. */
+const SINGLETON_KINDS: ReadonlySet<ActivityKind> = new Set<ActivityKind>(['focus', 'action']);
+const SINGLETON_ID = 'current';
+
+/** The mark the runner's activity line puts at the end of text it cut. */
+const RUNNER_CUT_MARK = '\u2026';
 
 /** Whitespace controls become a space, every other control character (NUL included) is dropped. */
 function stripControls(text: string): string {
@@ -54,6 +62,8 @@ export function createActivitySink(deps: {
   db: Db;
   /** Redacts the run's secrets; called before the text is cut, so a cut cannot split a secret. */
   redact: (text: string) => string;
+  /** The run's known secrets so far; used to drop a fragment of one left at the runner's cut mark. */
+  secrets?: () => string[];
   notify: Notify;
   now: () => Date;
   /** Never gets item text: ids and counts only. */
@@ -62,10 +72,19 @@ export function createActivitySink(deps: {
   apply(ctx: ActivityContext, line: ActivityWireLine): Promise<void>;
   dropped(ctx: ActivityContext): Promise<void>;
 } {
-  const clean = (text: string): string =>
+  const clean = (text: string): string => {
     // Redact the raw text first (a secret may hold a tab or newline), strip controls, redact again
     // (a NUL inside a secret hid it until now), then cut.
-    [...deps.redact(stripControls(deps.redact(text)))].slice(0, ACTIVITY_CAPS.textChars).join('');
+    let redacted = deps.redact(stripControls(deps.redact(text)));
+    // The runner cuts long text before it gets here and ends it with the cut mark, so a secret that straddles the cut
+    // no longer matches: drop a trailing fragment that could start one, keeping the mark.
+    if (redacted.endsWith(RUNNER_CUT_MARK)) {
+      const body = redacted.slice(0, -RUNNER_CUT_MARK.length);
+      const kept = dropSecretTail(body, deps.secrets?.() ?? []);
+      redacted = `${kept}${RUNNER_CUT_MARK}`;
+    }
+    return [...redacted].slice(0, ACTIVITY_CAPS.textChars).join('');
+  };
 
   const ensureState = async (tx: Tx, ctx: ActivityContext): Promise<void> => {
     await tx
@@ -105,15 +124,24 @@ export function createActivitySink(deps: {
         dropped += 1;
         return;
       }
+      if (SINGLETON_KINDS.has(o.kind) && o.id !== SINGLETON_ID) {
+        // Pod output is untrusted: one row per run for these kinds, so any other id is dropped, not stored.
+        dropped += 1;
+        return;
+      }
       const terminal = o.status !== 'running';
       const [row] = await tx
         .select()
         .from(runActivity)
         .where(and(eq(runActivity.runId, ctx.runId), eq(runActivity.kind, o.kind), eq(runActivity.itemId, o.id)));
       if (row) {
-        // A replayed or older op changes nothing; a closed item (paused run) is never reopened.
-        if (o.seq <= row.srcSeq) return;
-        if (row.status !== 'running' && !terminal) return;
+        // A replayed or older op changes nothing; a closed item (paused run) is never reopened. The exception is the
+        // singleton focus and action rows: a resumed run restarts its seq, and the latest line is all they hold.
+        const reopen = SINGLETON_KINDS.has(o.kind) && row.status !== 'running' && !terminal;
+        if (!reopen) {
+          if (o.seq <= row.srcSeq) return;
+          if (row.status !== 'running' && !terminal) return;
+        }
         await tx
           .update(runActivity)
           .set({

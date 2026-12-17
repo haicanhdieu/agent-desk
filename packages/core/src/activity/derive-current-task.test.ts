@@ -57,4 +57,9 @@ describe('deriveCurrentTask', () => {
     expect(deriveCurrentTask({ ...base, action })).toEqual({ text: 'Edit file', source: 'observed' });
     expect(deriveCurrentTask({ ...base, action, runStatus: 'paused' })).toBeNull();
   });
+
+  it('skips a focus or action that a pause cancelled, so a resumed run shows no stale line', () => {
+    expect(deriveCurrentTask({ ...base, focus: item('f', 'Old goal', 'cancelled') })).toBeNull();
+    expect(deriveCurrentTask({ ...base, action: item('x', 'Old action', 'cancelled') })).toBeNull();
+  });
 });

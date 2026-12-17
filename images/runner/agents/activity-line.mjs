@@ -21,7 +21,7 @@ const STATE_FILE = 'activity-seq.json';
  * Past the timeout the caller goes on without the lock: activity is best effort and must never block a hook.
  * @param {string} lockPath @param {{ timeoutMs?: number, staleMs?: number }} [options] @returns {() => void} release
  */
-export function acquireLock(lockPath, { timeoutMs = 3000, staleMs = 10_000 } = {}) {
+export function acquireLock(lockPath, { timeoutMs = 1000, staleMs = 10_000 } = {}) {
   mkdirSync(dirname(lockPath), { recursive: true });
   const deadline = Date.now() + timeoutMs;
   const nap = new Int32Array(new SharedArrayBuffer(4));

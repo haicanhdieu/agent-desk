@@ -1382,6 +1382,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const activitySink = createActivitySink({
       db,
       redact: (text) => redact(text, secrets),
+      secrets: () => secrets,
       notify: notifyRunStatus,
       now: () => clock.now(),
       warn: (msg, fields) => log.warn(msg, fields),
