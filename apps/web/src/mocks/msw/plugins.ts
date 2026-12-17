@@ -90,9 +90,9 @@ export async function updateOrgPlugin(orgId: string, pluginId: string, enabled: 
  * providers) is installed with no setting anywhere, so it is on, unless the platform has no plugins at all. The
  * fake test providers are never offered.
  */
-function installedConnectorOn(id: string, has: (kind: PluginSettingDto['kind'], id: string) => boolean): boolean {
+function installedConnectorOn(id: string, has: (kind: 'agent' | 'connector', id: string) => boolean): boolean {
   if (platform.length === 0 || id.startsWith('fake')) return false;
-  const listed = platform.some((p) => p.kind === 'connector' && p.id === id);
+  const listed = platform.some((p) => !p.kinds.includes('agent') && p.id === id);
   return listed ? has('connector', id) : true;
 }
 
