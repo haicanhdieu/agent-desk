@@ -1,6 +1,11 @@
 /** The one place skills are stored (`<folder>/<name>/SKILL.md`); each agent's own folder holds symlinks to it. */
 export const SKILL_STORE_FOLDER = '.agent/skills';
 
+/** What the host passes an SCM plugin about skills: the repo folders each enabled agent reads them from, in order. */
+export interface SkillStoreContext {
+  skillFolders: string[];
+}
+
 /**
  * The target of the symlink `<folder>/<name>`: a relative path up out of `folder` and into the shared store, never an
  * absolute path. The link sits in `folder`, so the target climbs one level per segment of `folder` first.

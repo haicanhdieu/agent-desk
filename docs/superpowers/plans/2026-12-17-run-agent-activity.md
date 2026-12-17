@@ -301,11 +301,11 @@ graph LR
   - `skills.ts`: the host passes skill folders to SCM plugins (add `skillFolders: string[]` to the skill-store context type the SCM plugins receive).
   - testkit `runAgentRunnerContractSuite(opts: {runnerDir: string; stateDirEnv?: string})`: validates `runner.json` against the schema, every named file exists, a malformed hook payload exits 0, wire lines parse as `ActivityWireLine`, seq monotonic and replay idempotent, state only under `AGENTDESK_STATE_DIR`. It skips the activity checks while `scripts.activity` is absent.
 
-- [ ] **Step 1:** In `runner-spec.test.ts` write failing cases: valid spec parses; missing `scripts.hook` fails; `sha256` must be 64 hex; a sample plugin dir in a temp folder passes the suite and a dir with a missing file fails.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-sdk exec vitest run src/runner-spec.test.ts`. Expected: FAIL.
-- [ ] **Step 3:** Implement the schema, manifest fields and `runAgentRunnerContractSuite` next to the existing `runAgentContractSuite`; export from `index.ts`.
-- [ ] **Step 4:** Run the file by case and `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugin-sdk): agent runner spec and manifest fields`.
+- [x] **Step 1:** In `runner-spec.test.ts` write failing cases: valid spec parses; missing `scripts.hook` fails; `sha256` must be 64 hex; a sample plugin dir in a temp folder passes the suite and a dir with a missing file fails.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-sdk exec vitest run src/runner-spec.test.ts`. Expected: FAIL.
+- [x] **Step 3:** Implement the schema, manifest fields and `runAgentRunnerContractSuite` next to the existing `runAgentContractSuite`; export from `index.ts`.
+- [x] **Step 4:** Run the file by case and `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugin-sdk): agent runner spec and manifest fields`.
 
 ---
 

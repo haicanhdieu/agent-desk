@@ -22,6 +22,8 @@ const manifest: AgentManifest = {
   },
   pricing: { provider: 'anthropic' },
   secretShapes: ['sk-ant-[A-Za-z0-9_-]{8,}'],
+  skillFolder: '.claude/skills',
+  reservedEnvPrefixes: ['ANTHROPIC_'],
 };
 
 const pkg = (m: unknown): AgentPackage => ({

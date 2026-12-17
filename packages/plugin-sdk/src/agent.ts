@@ -68,6 +68,14 @@ export const AgentManifestSchema = z.object({
   pricing: z.object({ provider: z.string().min(1) }).optional(),
   /** RegExp sources for token shapes of the agent's credentials. Declared only: the host redacts provider manifest shapes today (`setSecretShapes`), not these yet. */
   secretShapes: z.array(z.string().refine(isRegExpSource, 'not a valid regular expression')),
+  /** The repo folder the agent reads skills from (`<folder>/<name>/SKILL.md`). */
+  skillFolder: z.string().min(1),
+  /** Env name prefixes the agent's CLI owns; a run's custom env may not use them. */
+  reservedEnvPrefixes: z.array(z.string().min(1)),
+  /** Hints for the run page terminal. */
+  terminal: z.object({ themeRemap: z.string().min(1).optional() }).optional(),
+  /** Where the agent keeps its CLI plugins: the settings file and the plugin stores it starts with. */
+  agentPlugins: z.object({ settingsPath: z.string().min(1), defaultStores: z.array(z.string().min(1)) }).optional(),
 });
 export type AgentManifest = z.infer<typeof AgentManifestSchema>;
 
