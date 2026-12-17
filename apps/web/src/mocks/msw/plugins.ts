@@ -87,11 +87,11 @@ export async function updateOrgPlugin(orgId: string, pluginId: string, enabled: 
 
 /**
  * A connector the plugin settings fixture lists follows its switches; one it does not list (Trello and the managed
- * providers) is installed with no setting anywhere, so it is on, unless the platform has no plugins at all. The
- * fake test providers are never offered.
+ * providers, and the Fake ones) is installed with no setting anywhere, so it is on, unless the platform has no plugins
+ * at all.
  */
 function installedConnectorOn(id: string, has: (kind: 'agent' | 'connector', id: string) => boolean): boolean {
-  if (platform.length === 0 || id.startsWith('fake')) return false;
+  if (platform.length === 0) return false;
   const listed = platform.some((p) => !p.kinds.includes('agent') && p.id === id);
   return listed ? has('connector', id) : true;
 }
