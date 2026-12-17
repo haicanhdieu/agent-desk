@@ -13,13 +13,13 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { runEntrypoint as runWithLib } from '../../../../images/runner/test/harness.js';
+import { runEntrypoint as runWithLib } from './harness.js';
 
-const runnerDir = join(import.meta.dirname, '..');
+const runnerDir = join(import.meta.dirname, '..', '..', '..', 'plugins', 'opencode-agent', 'runner');
 
 // The image layout (Dockerfile): images/runner/ holds the neutral files, and each plugins/<id>-agent/runner dir is
 // laid out as agents/<id>/. The entrypoint runs against that layout (same lib the image tests build).
-const imageRunner = join(import.meta.dirname, '..', '..', '..', '..', 'images', 'runner');
+const imageRunner = join(import.meta.dirname, '..');
 const pluginsRoot = join(imageRunner, '..', '..', 'plugins');
 const makeImageLib = () => {
   const lib = mkdtempSync(join(tmpdir(), 'lib-'));

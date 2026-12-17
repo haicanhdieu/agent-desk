@@ -10,6 +10,7 @@ export { recordedTransport, type RecordedExchange } from './transport';
 export { runLoginContractChecks, type LoginContractOptions } from './login';
 export { runAgentContractSuite, type AgentContractFakes } from './agent';
 export { runContractChecks, type ContractFixtures, type ContractReport } from './checks';
+export { expectConformingUsageMapper, totalTokens, usageCost, type UsageWire } from './usage-conformance';
 
 export interface AgentRunnerContractOptions {
   /** The plugin's `runner/` dir, holding `runner.json` and the files it names. */

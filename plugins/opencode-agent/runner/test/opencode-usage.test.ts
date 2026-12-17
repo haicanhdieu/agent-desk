@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expectConformingUsageMapper } from '../../../../images/runner/test/usage-conformance';
+import { expectConformingUsageMapper } from '@agentdesk/plugin-sdk/testkit';
 import { mapUsage as opencodeMap } from '../transcript.mjs';
 
 describe('opencode usage', () => {
