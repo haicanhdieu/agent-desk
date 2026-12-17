@@ -1,0 +1,8 @@
+{
+  "session_id": "s1",
+  "transcript_path": "/workspace/repo/.claude/t.jsonl",
+  "cwd": "/workspace/repo",
+  "hook_event_name": "SubagentStart",
+  "agent_id": "agent-a1",
+  "agent_type": "general-purpose"
+}

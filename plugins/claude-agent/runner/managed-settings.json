@@ -11,11 +11,17 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "AskUserQuestion",
+        "matcher": "AskUserQuestion|TaskCreate|TaskUpdate|Agent",
         "hooks": [{ "type": "command", "command": "node /usr/local/lib/agentdesk/agents/claude/hook.mjs" }]
       }
     ],
     "Notification": [
+      { "hooks": [{ "type": "command", "command": "node /usr/local/lib/agentdesk/agents/claude/hook.mjs" }] }
+    ],
+    "SubagentStart": [
+      { "hooks": [{ "type": "command", "command": "node /usr/local/lib/agentdesk/agents/claude/hook.mjs" }] }
+    ],
+    "SubagentStop": [
       { "hooks": [{ "type": "command", "command": "node /usr/local/lib/agentdesk/agents/claude/hook.mjs" }] }
     ],
     "Stop": [{ "hooks": [{ "type": "command", "command": "node /usr/local/lib/agentdesk/agents/claude/hook.mjs" }] }],

@@ -1,0 +1,12 @@
+{
+  "session_id": "s1",
+  "transcript_path": "/workspace/repo/.claude/t.jsonl",
+  "cwd": "/workspace/repo",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Agent",
+  "tool_input": {
+    "description": "Audit the login flow",
+    "prompt": "Read src/auth and list gaps.",
+    "subagent_type": "general-purpose"
+  }
+}

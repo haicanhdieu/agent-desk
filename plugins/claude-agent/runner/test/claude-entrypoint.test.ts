@@ -127,7 +127,16 @@ describe('claude managed settings', () => {
       hooks: Record<string, { hooks: { command: string }[] }[]>;
     };
     expect(Object.keys(settings.hooks).sort()).toEqual(
-      ['Notification', 'PostToolUse', 'PreToolUse', 'Stop', 'StopFailure', 'UserPromptSubmit'].sort(),
+      [
+        'Notification',
+        'PostToolUse',
+        'PreToolUse',
+        'Stop',
+        'StopFailure',
+        'SubagentStart',
+        'SubagentStop',
+        'UserPromptSubmit',
+      ].sort(),
     );
     for (const entries of Object.values(settings.hooks)) {
       for (const e of entries) {

@@ -1,0 +1,13 @@
+{
+  "session_id": "s1",
+  "transcript_path": "/workspace/repo/.claude/t.jsonl",
+  "cwd": "/workspace/repo",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "TaskCreate",
+  "tool_input": {
+    "subject": "Write the parser",
+    "description": "Parse the log lines",
+    "activeForm": "Writing the parser"
+  },
+  "tool_response": { "task": { "id": "1", "subject": "Write the parser" } }
+}
