@@ -353,11 +353,11 @@ graph LR
   - `install-agents.mjs`: CLI `node install-agents.mjs <pluginsRunnerRoot> <outDir>` installs each CLI from every `runner.json` (pinned version, optional sha256 check) using `npm`, with the npm binary injectable for tests.
   - `runner-context.mjs`: `assembleRunnerContext(opts: {repoRoot: string; outDir: string}): Promise<{hash: string}>` copies `images/runner` plus each `plugins/*-agent/runner` into one build context and returns a stable content hash; CLI form `node scripts/runner-context.mjs <outDir>`.
 
-- [ ] **Step 1:** Write failing tests: replay of the same payload yields the same seq (idempotent); seq persists across a new `createActivityLine` on the same `stateDir`; 25 ops split into two lines; a text of 300 chars is cut to 200 with an ellipsis; throttle returns false inside 2 s with an injected clock; `install-agents` with a stub npm (no network) installs each pinned version and fails on a sha mismatch; `runner-context` hash is stable and changes when a plugin file changes.
-- [ ] **Step 2:** Run each test file by case. Expected: FAIL.
-- [ ] **Step 3:** Implement the three modules.
-- [ ] **Step 4:** Run the cases. Expected: PASS. Run `pnpm typecheck`.
-- [ ] **Step 5:** Commit `feat(runner): neutral activity line, agent installer, build context`.
+- [x] **Step 1:** Write failing tests: replay of the same payload yields the same seq (idempotent); seq persists across a new `createActivityLine` on the same `stateDir`; 25 ops split into two lines; a text of 300 chars is cut to 200 with an ellipsis; throttle returns false inside 2 s with an injected clock; `install-agents` with a stub npm (no network) installs each pinned version and fails on a sha mismatch; `runner-context` hash is stable and changes when a plugin file changes.
+- [x] **Step 2:** Run each test file by case. Expected: FAIL.
+- [x] **Step 3:** Implement the three modules.
+- [x] **Step 4:** Run the cases. Expected: PASS. Run `pnpm typecheck`.
+- [x] **Step 5:** Commit `feat(runner): neutral activity line, agent installer, build context`.
 
 ---
 
