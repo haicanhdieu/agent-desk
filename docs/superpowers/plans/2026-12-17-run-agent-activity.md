@@ -709,11 +709,11 @@ graph LR
 
 - Produces: `setRunStatusTx` sets `status = 'cancelled'`, `ended_at = now` and bumps `rev` for every `running` `run_activity` row of the run in the same transaction when the new status is `paused` or any final status, and leaves them for `running`/`idle`. `transcript-store.ts` drops `UNCAPPED_TOOLS` and trusts the adapter's `truncated` flag (Agent call from the spec).
 
-- [ ] **Step 1:** Write failing cases: paused and each final status close running items in the same tx; `running` leaves them; resume keeps old items closed; transcript store no longer special-cases tools.
-- [ ] **Step 2:** Run each by case. Expected: FAIL.
-- [ ] **Step 3:** Implement. Do not add a timer rule, workflow change or `patched()` guard.
-- [ ] **Step 4:** Run the cases. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): close running activity on pause and end`.
+- [x] **Step 1:** Write failing cases: paused and each final status close running items in the same tx; `running` leaves them; resume keeps old items closed; transcript store no longer special-cases tools.
+- [x] **Step 2:** Run each by case. Expected: FAIL.
+- [x] **Step 3:** Implement. Do not add a timer rule, workflow change or `patched()` guard.
+- [x] **Step 4:** Run the cases. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): close running activity on pause and end`.
 
 ---
 

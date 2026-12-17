@@ -1,5 +1,5 @@
 import { ApplicationFailure } from '@temporalio/activity';
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import {
   FINAL_RUN_STATUSES,
   RunStatus,
@@ -8,7 +8,7 @@ import {
   type WaitingOn,
   type WaitReason,
 } from '@agentdesk/contracts';
-import { notifyRunStatus, runs, withOrg, type Db, type Tx } from '@agentdesk/db';
+import { notifyRunStatus, runActivity, runActivityState, runs, withOrg, type Db, type Tx } from '@agentdesk/db';
 import { appendRunEvent, currentSeq } from './run-events';
 
 const isFinal = (s: string): boolean => (FINAL_RUN_STATUSES as readonly string[]).includes(s);
@@ -75,6 +75,30 @@ export interface SetRunStatusTxOptions {
  * writes. `changed` is false when nothing was written (final status, or `onlyFrom` did not match); `previous` is the
  * status found under the lock.
  */
+/**
+ * A parked or finished run has no live work: cancel its `running` activity items in the caller's transaction. The
+ * `run_activity_state` row is the writer lock and rev counter; no row means the run never reported activity.
+ */
+async function closeRunningActivity(tx: Tx, runId: string, at: Date): Promise<void> {
+  const [state] = await tx
+    .select({ rev: runActivityState.rev })
+    .from(runActivityState)
+    .where(eq(runActivityState.runId, runId))
+    .for('update');
+  if (!state) return;
+  const closed = await tx
+    .update(runActivity)
+    .set({ status: 'cancelled', endedAt: at, rev: state.rev + 1, updatedAt: at })
+    .where(and(eq(runActivity.runId, runId), eq(runActivity.status, 'running')))
+    .returning({ itemId: runActivity.itemId });
+  if (closed.length > 0) {
+    await tx
+      .update(runActivityState)
+      .set({ rev: sql`${runActivityState.rev} + 1` })
+      .where(eq(runActivityState.runId, runId));
+  }
+}
+
 export async function setRunStatusTx(
   tx: Tx,
   input: SetRunStatusInput,
@@ -178,6 +202,7 @@ export async function setRunStatusTx(
       ...(input.failureCode !== undefined && isFinal(status) ? { failureCode: input.failureCode } : {}),
     })
     .where(eq(runs.id, runId));
+  if (status === 'paused' || isFinal(status)) await closeRunningActivity(tx, runId, at);
   const ev = await appendRunEvent(tx, orgId, {
     runId,
     type: 'status',
