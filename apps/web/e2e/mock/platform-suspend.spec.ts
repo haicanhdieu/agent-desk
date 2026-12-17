@@ -405,6 +405,6 @@ test.describe('BR-79: the only org is suspended and there is no platform role', 
     await page.getByRole('menuitem', { name: 'Logout' }).click();
 
     await expect(page).toHaveURL(/\/sign-in/);
-    await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();
   });
 });

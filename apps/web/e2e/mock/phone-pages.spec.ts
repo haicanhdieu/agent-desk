@@ -265,24 +265,20 @@ async function expectPageFits(page: Page, width: number): Promise<void> {
 test.describe('BR-65: entry, invitation and error pages at 390', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('TC-65.1: sign-in is one column with "One ticket, two runs" below the block and no top bar', async ({
+  test('TC-65.1: sign-in is one column with the sign-in buttons inside the gutters and no top bar', async ({
     page,
   }) => {
     await startSignedOut(page);
     await page.goto('/sign-in');
-    const signIn = page.getByRole('link', { name: 'Sign in with GitHub' });
+    const signIn = page.getByRole('button', { name: 'Sign in with GitHub' });
     await expect(signIn).toBeVisible();
     await signIn.scrollIntoViewIfNeeded();
     await expect(signIn).toBeEnabled();
     await expect(page.getByRole('banner')).toHaveCount(0);
-    const kicker = page.getByText('One ticket, two runs', { exact: true });
-    await kicker.scrollIntoViewIfNeeded();
-    await expect(kicker).toBeVisible();
-    expect((await boxOf(kicker)).y).toBeGreaterThan((await boxOf(signIn)).y);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
     ).toBeLessThanOrEqual(1);
-    for (const l of [signIn, kicker]) {
+    for (const l of [signIn]) {
       const b = await boxOf(l);
       expect(b.x).toBeGreaterThanOrEqual(15);
       expect(b.x + b.width).toBeLessThanOrEqual(390 + 1);

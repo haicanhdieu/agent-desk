@@ -275,7 +275,7 @@ test.describe('BR-24: rights do not carry across projects or orgs', () => {
 
     await page.goto(orgUrl('projects'));
     await expect(orgMenu(page).getByRole('link')).toHaveText(
-      ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources'],
+      ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources', 'Plugins'],
       FIRST,
     );
 

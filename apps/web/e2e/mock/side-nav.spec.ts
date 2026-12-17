@@ -139,13 +139,27 @@ test.describe('BR-31: the Platform menu', () => {
   }) => {
     await openPlatform(page, 'platformAdminOrgs', ORGS);
     const menu = platformMenu(page);
-    const links = ['Organizations', 'Capacity', 'Platform admins', 'System prompt', 'Audit log'];
+    const links = [
+      'Organizations',
+      'Capacity',
+      'Platform admins',
+      'Login methods',
+      'Plugins',
+      'System prompt',
+      'Audit log',
+    ];
     for (const [i, current] of links.entries()) {
       if (i > 0) {
         await menu.getByRole('link', { name: current, exact: true }).click();
         await expect(page).toHaveURL(
-          [/\/platform\/capacity$/, /\/platform\/admins$/, /\/platform\/system-prompt$/, /\/platform\/audit$/][i - 1] ??
+          [
+            /\/platform\/capacity$/,
+            /\/platform\/admins$/,
+            /\/platform\/login-methods$/,
+            /\/platform\/plugins$/,
+            /\/platform\/system-prompt$/,
             /\/platform\/audit$/,
+          ][i - 1] ?? /\/platform\/audit$/,
         );
       }
       await expect(menu.getByRole('link')).toHaveText(links);
@@ -169,6 +183,8 @@ test.describe('BR-31: the Platform menu', () => {
       'Organizations',
       'Capacity',
       'Platform admins',
+      'Login methods',
+      'Plugins',
       'System prompt',
       'Audit log',
     ]);
@@ -324,6 +340,8 @@ test.describe('BR-35: the platform org menu while the org read loads, fails or f
       'Organizations',
       'Capacity',
       'Platform admins',
+      'Login methods',
+      'Plugins',
       'System prompt',
       'Audit log',
     ]);

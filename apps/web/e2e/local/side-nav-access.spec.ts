@@ -31,7 +31,7 @@ const FIRST = { timeout: 30_000 };
 // The settings group also holds Connections (ADR-0105, BR-3) and Resources, "the last item" (ADR-0109),
 // added after these cases were written.
 // The org menu has no Connections: connections are per project since #461 (they sit in the project's Configure group).
-const FULL_ORG_MENU = ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources'];
+const FULL_ORG_MENU = ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources', 'Plugins'];
 
 let cast: Cast;
 let castBuilt: Cast | undefined;
@@ -360,8 +360,16 @@ test.describe('BR-31: the platform menu', () => {
     await page.goto('/platform/orgs');
     const menu = platformMenu(page);
     const links = ['Organizations', 'Platform admins', 'Audit log'];
-    // The menu also holds Capacity (ADR-0109) and System prompt (ADR-0111).
-    const items = ['Organizations', 'Capacity', 'Platform admins', 'System prompt', 'Audit log'];
+    // The menu also holds Capacity (ADR-0109), Login methods, Plugins and System prompt (ADR-0111).
+    const items = [
+      'Organizations',
+      'Capacity',
+      'Platform admins',
+      'Login methods',
+      'Plugins',
+      'System prompt',
+      'Audit log',
+    ];
     for (const [i, name] of links.entries()) {
       if (i > 0) {
         await menu.getByRole('link', { name, exact: true }).click();
