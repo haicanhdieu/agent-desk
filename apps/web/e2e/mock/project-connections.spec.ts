@@ -1607,7 +1607,10 @@ test.describe('BR-49: the Connections page contents', () => {
 
     const glyph = async (row: Locator) => {
       const box = await row
-        .getByText(/^(Working|Needs|Unavailable|No credential|Testing)/)
+        // Repository/Board words, then the Agent words (AgentStatus WORDS).
+        .getByText(
+          /^(Working|Needs|Unavailable|No credential|Testing|Ready|Not tested|Not checkable|Credential rejected|Can't)/,
+        )
         .first()
         .locator('xpath=..')
         .locator('svg')
