@@ -447,10 +447,10 @@ graph LR
 
 - Consumes: Task 4 spec and suite. Produces: `runner.json` (pinned Codex 0.172.0), manifest fields, and the adapter fixtures copied from `packages/core/test/fixtures/agents/codex/*`.
 
-- [ ] **Step 1:** Copy from `images/runner/agents/codex/`, `images/runner/test/` codex files, fixtures and stubs, and `packages/core/test/fixtures/agents/codex/*`; fix paths.
-- [ ] **Step 2:** Write `runner.json` and the pin drift test; update `manifest.ts` and `contract.test.ts` (suite call).
-- [ ] **Step 3:** Fix the plugin vitest `include` as in Task 8 (test include only). Run each moved test file by case. Expected: PASS.
-- [ ] **Step 4:** Commit `refactor(codex-agent): move runner code into the plugin`.
+- [x] **Step 1:** Copy from `images/runner/agents/codex/`, `images/runner/test/` codex files, fixtures and stubs, and `packages/core/test/fixtures/agents/codex/*`; fix paths.
+- [x] **Step 2:** Write `runner.json` and the pin drift test; update `manifest.ts` and `contract.test.ts` (suite call).
+- [x] **Step 3:** Fix the plugin vitest `include` as in Task 8 (test include only). Run each moved test file by case. Expected: PASS.
+- [x] **Step 4:** Commit `refactor(codex-agent): move runner code into the plugin`.
 
 ---
 
