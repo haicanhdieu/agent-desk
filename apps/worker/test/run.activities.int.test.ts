@@ -3325,6 +3325,7 @@ describe('run activities on the plugin host', () => {
       const transcript = await withOrg(db, ORG, (tx) =>
         tx.select().from(runTranscriptEntries).where(eq(runTranscriptEntries.runId, runId)),
       );
+      expect(transcript.length).toBeGreaterThan(0);
       expect(JSON.stringify(transcript)).not.toContain(TOKEN);
       await acts.deleteJob(ctx);
       await acts.deleteRunVolume(ctx);
