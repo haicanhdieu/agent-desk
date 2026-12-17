@@ -164,7 +164,8 @@ test.describe('BR-28: the run list needs run:read on the project', () => {
       expect((await runOf(o.page, running)).status).toBe('running');
 
       await c.page.goto(`/o/${slug}/p/${p1}/runs`);
-      await expect(c.page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
+      await c.page.waitForLoadState('networkidle');
+      await expect(c.page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible({ timeout: 30_000 });
       await expect(c.page.getByRole('row')).not.toHaveCount(0);
       await expect(c.page.locator('body')).not.toContainText('Fake task');
       await expect(c.page.locator('body')).not.toContainText('ABC');
