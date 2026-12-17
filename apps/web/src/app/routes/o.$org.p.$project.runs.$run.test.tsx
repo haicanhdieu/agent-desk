@@ -11,14 +11,16 @@ const P = ids.project.invoicerApi;
 
 describe('run page terminal colour hint', () => {
   // Run 62 is live (idle) and its agent is OpenCode, whose manifest names palette entry 232. The manifest arrives
-  // from its own request, so the terminal may open before it: it must then be opened again with the hint.
-  it('opens the terminal again with the remap when the plugin query resolves after it opened', async () => {
+  // from its own request, so the terminal waits for it and opens once, already carrying the hint.
+  it('opens the terminal once, with the remap, after the plugin query resolves', async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
+    let asked = false;
     server.use(
       http.get('*/api/projects/:projectId/available-plugins', async () => {
+        asked = true;
         await gate;
         return HttpResponse.json(availablePlugins(ids.org.alice));
       }),
@@ -26,10 +28,11 @@ describe('run page terminal colour hint', () => {
     document.documentElement.style.setProperty('--term', '#0f1216');
     try {
       await renderRoute(`/o/alice/p/${P}/runs/62`);
-      await waitFor(() => expect(FakeXterm.instances.length).toBeGreaterThan(0));
-      expect(FakeXterm.latest().options.theme?.['extendedAnsi']).toBeUndefined();
+      await waitFor(() => expect(asked).toBe(true));
+      expect(FakeXterm.instances).toHaveLength(0);
       release();
       await waitFor(() => expect(FakeXterm.latest().options.theme?.['extendedAnsi']?.[216]).toBe('#0f1216'));
+      expect(FakeXterm.instances).toHaveLength(1);
     } finally {
       document.documentElement.style.removeProperty('--term');
     }
