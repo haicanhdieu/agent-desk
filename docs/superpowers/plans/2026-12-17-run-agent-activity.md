@@ -686,11 +686,11 @@ graph LR
 - Consumes: `ActivityWireLine` (Task 2), `runActivity`, `runActivityState` (Task 3), parser `activity` kind (Task 7).
 - Produces: `createActivitySink(deps: {db; redact: (text: string) => string; notify; now: () => Date}): { apply(ctx: {orgId: string; projectId: string; runId: string}, line: ActivityWireLine): Promise<void>; dropped(ctx): Promise<void> }`. One `withOrg` transaction per line: lock the state row, apply ops under the `src_seq` guard, redact with the run's secrets then truncate to 200 and strip NUL and control characters, enforce the 100-per-kind cap (drop, count, set `cap_reached`), drop ops of kind task, subagent or background when that capability is `unsupported` (never `focus` or `action`), bump `rev`, call `notifyRunStatus`. It never writes `run_events` or workflow history. A bad line is dropped, counted and logged with run and org ids and no payload. `followPodLogs` dispatches `parsed.kind === 'activity'` to `apply` and `activity-dropped` to `dropped`.
 
-- [ ] **Step 1:** Write failing integration cases (Testcontainers, injected clock): replay and out-of-order seq give each item once; item 101 of a kind dropped with `cap_reached` and dropped counted; secret, NUL and 300-char text redacted and cut; `<script>` text stored verbatim as plain; unsupported tasks dropped but `focus` kept; Codex fixture gives empty `tasks` and `currentTask` source from the goal; Stop-like op sequence closes nothing; resume resets `src_seq` without reopening closed items (BR-18); concurrent lines serialise and `rev` is monotonic; no `if provider` in the file (isolation guard).
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/worker exec vitest run src/activities/activity-store.int.test.ts` by case. Expected: FAIL.
-- [ ] **Step 3:** Implement the sink and the dispatch.
-- [ ] **Step 4:** Run the cases; `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): store run activity`.
+- [x] **Step 1:** Write failing integration cases (Testcontainers, injected clock): replay and out-of-order seq give each item once; item 101 of a kind dropped with `cap_reached` and dropped counted; secret, NUL and 300-char text redacted and cut; `<script>` text stored verbatim as plain; unsupported tasks dropped but `focus` kept; Codex fixture gives empty `tasks` and `currentTask` source from the goal; Stop-like op sequence closes nothing; resume resets `src_seq` without reopening closed items (BR-18); concurrent lines serialise and `rev` is monotonic; no `if provider` in the file (isolation guard).
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/worker exec vitest run src/activities/activity-store.int.test.ts` by case. Expected: FAIL.
+- [x] **Step 3:** Implement the sink and the dispatch.
+- [x] **Step 4:** Run the cases; `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): store run activity`.
 
 ---
 
