@@ -1,7 +1,7 @@
 # 0102. Tenancy and data access
 
 - Status: Accepted
-- Last verified: 2026-12-15 against aebef3af
+- Last verified: 2026-12-17 against b1c40733
 - Replaces: ADR-0006, ADR-0007, ADR-0044 (table side), ADR-0048 (table side), ADR-0037 (table side), ADR-0040 §7 (price tables)
 
 ## Scope
@@ -19,7 +19,7 @@ How tenant data is stored and reached in Postgres: database roles, row-level sec
 
 - Every tenant table MUST have `org_id uuid not null`, `ENABLE` and `FORCE ROW LEVEL SECURITY`, and the policy `org_isolation` with `USING` and `WITH CHECK` set to `org_id = nullif(current_setting('app.org_id', true), '')::uuid`. `packages/db/src/schema/app.ts`, `packages/db/src/schema/access.ts`
 - A catalog test fails when any table with an `org_id` column lacks RLS, FORCE or an `org_isolation` policy for all commands. `packages/db/test/tenant-isolation-catalog.int.test.ts`
-- The tenant tables today: `connections`, `webhook_targets`, `provider_user_mappings`, `projects`, `agents`, `rules`, `inbound_events`, `runs`, `run_events`, `run_transcript_entries`, `run_usage_entries`, `setup_tests`, `setup_test_events`, `poll_cursors`, `audit_log`, `setup_script_versions`, `project_env_vars`, `resource_allocations`, `terminal_leases`, `roles`, `role_permissions`, `role_assignments`, `invitations`. `packages/db/src/schema/app.ts`, `packages/db/src/schema/access.ts`
+- The tenant tables today: `connections`, `webhook_targets`, `provider_user_mappings`, `projects`, `agents`, `rules`, `inbound_events`, `runs`, `run_events`, `run_transcript_entries`, `run_usage_entries`, `run_activity`, `run_activity_state`, `setup_tests`, `setup_test_events`, `poll_cursors`, `audit_log`, `setup_script_versions`, `project_env_vars`, `resource_allocations`, `terminal_leases`, `roles`, `role_permissions`, `role_assignments`, `invitations`. `packages/db/src/schema/app.ts`, `packages/db/src/schema/access.ts`
 - `inbound_events.org_id` is nullable. A second policy, `intake_null_org_insert`, lets the app insert a row with a null org (an event for no known project). That row is then invisible to every tenant, and the insert may not use `RETURNING`. `packages/db/src/schema/app.ts`, `packages/core/src/intake/process-ticket-event.ts`
 - RLS covers the org only. Project data MUST also be filtered by `project_id` in the query, and the project must be checked against the caller's access ([0104](0104-access-control-rbac.md)). `apps/api/src/projects/project-access.ts`, `apps/api/src/access/target-resolver.ts`
 
