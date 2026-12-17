@@ -1506,6 +1506,11 @@ test.describe('BR-49: the Connections page contents', () => {
     await answerJson(page, [
       { path: LIST, body: connections },
       { path: '/api/providers$', body: [...providers, providersByType.repositoryOnly] },
+      // The picker reads the project's available-plugins, so it gets the same list.
+      {
+        path: '^/api/projects/[^/]+/available-plugins$',
+        body: { agents: [], connectors: [...providers, providersByType.repositoryOnly] },
+      },
     ]);
     await openConnections(page);
 
