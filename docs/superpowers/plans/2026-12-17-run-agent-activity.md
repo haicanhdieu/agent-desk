@@ -780,11 +780,11 @@ graph LR
 
 - Consumes: registry manifest fields (Task 16), validators (Task 5), SCM folder passing (Task 17). Produces: the placeholder agent seed uses the first enabled registry agent, not a literal; skill folders and `SETTINGS_PATH` come from manifests.
 
-- [ ] **Step 1:** Write failing cases: a registry with no `claude` seeds the first enabled agent; skills service uses manifest folders; plugins service reads `agentPlugins.settingsPath`.
-- [ ] **Step 2:** Run by case. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run the cases and the `0078` seed case. Expected: PASS.
-- [ ] **Step 5:** Commit `refactor(api): agent defaults come from the registry`.
+- [x] **Step 1:** Write failing cases: a registry with no `claude` seeds the first enabled agent; skills service uses manifest folders; plugins service reads `agentPlugins.settingsPath`.
+- [x] **Step 2:** Run by case. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run the cases and the `0078` seed case. Expected: PASS.
+- [x] **Step 5:** Commit `refactor(api): agent defaults come from the registry`.
 
 ---
 

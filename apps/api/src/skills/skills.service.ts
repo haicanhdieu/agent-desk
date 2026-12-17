@@ -27,11 +27,13 @@ import {
   SkillNotFoundError,
   skillDescription,
   type BoundCode,
+  type AgentRegistry,
   type PluginHost,
 } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
 import { DB } from '../db/db.module';
 import { NoRepositoryException } from '../common/no-repository';
+import { AGENT_REGISTRY } from '../plugins/plugins.module';
 import { PLUGIN_HOST } from '../providers/plugin-host.module';
 
 /** An agent of the project, as far as skill links care: which folder its CLI loads skills from. */
@@ -47,6 +49,8 @@ export interface ProjectCodeHost {
   project: RepoTarget;
   /** The project's agents whose provider is a known agent kind. */
   agents: LinkAgent[];
+  /** The project's default agent plugin id; the first installed agent when the project has none. */
+  defaultProvider: string | null;
 }
 
 /** The slice of the project the code part needs: where the repository is and which folders hold skills. */
@@ -111,11 +115,12 @@ export class SkillsService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(PLUGIN_HOST) private readonly pluginHost: PluginHost,
+    @Inject(AGENT_REGISTRY) private readonly registry: AgentRegistry,
   ) {}
 
   /**
    * The project's code connection and the slice of the project it needs. 404 when the project is not in the org.
-   * The skill folders come from the project's default agent (Claude Code's when it has none).
+   * The skill folders come from the manifest of the project's default agent (the first installed agent's when it has none).
    */
   async codeHostFor(org: OrgContext, projectId: string): Promise<ProjectCodeHost> {
     const row = await withOrg(this.db, org.orgId, async (tx) => {
@@ -146,17 +151,30 @@ export class SkillsService {
       const kind = AgentDto.shape.provider.safeParse(a.provider);
       return kind.success ? [{ id: a.id, name: a.name, provider: a.provider, kind: kind.data }] : [];
     });
+    // Each agent's skill folder is the one its manifest names; an agent the registry does not know uses the generic one.
+    const folderByKind = Object.fromEntries(this.registry.list().map((p) => [p.manifest.id, p.manifest.skillFolder]));
     const defaultKind =
-      AgentDto.shape.provider.safeParse(row.configured.find((a) => a.isDefault)?.provider).data ?? 'claude';
+      AgentDto.shape.provider.safeParse(row.configured.find((a) => a.isDefault)?.provider).data ??
+      this.registry.list()[0]?.manifest.id ??
+      null;
     return {
+      defaultProvider: defaultKind,
       host: skillHostOf(bound.code()),
       project: {
         repoPath: row.repoPath,
         ...(row.defaultBranch === null ? {} : { defaultBranch: row.defaultBranch }),
-        skillFolders: skillFolders(defaultKind),
-        linkFolders: skillLinkFolders(known.map((a) => a.kind)),
+        skillFolders: skillFolders(defaultKind ?? '', folderByKind),
+        linkFolders: skillLinkFolders(
+          known.map((a) => a.kind),
+          folderByKind,
+        ),
       },
-      agents: known.map((a) => ({ id: a.id, name: a.name, provider: a.provider, folder: skillLinkFolder(a.kind) })),
+      agents: known.map((a) => ({
+        id: a.id,
+        name: a.name,
+        provider: a.provider,
+        folder: skillLinkFolder(a.kind, folderByKind),
+      })),
     };
   }
 
