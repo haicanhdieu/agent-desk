@@ -1,0 +1,60 @@
+[
+  {
+    "type": "experimental.job.updated",
+    "data": {
+      "info": {
+        "kind": "shell",
+        "id": "sh_001",
+        "sessionID": "ses_001",
+        "status": "running",
+        "title": "sleep 8; echo $API_TOKEN_FAKE",
+        "time": { "started": 1 },
+        "shellID": "sh_001",
+        "command": "sleep 8; echo $API_TOKEN_FAKE"
+      }
+    }
+  },
+  {
+    "type": "experimental.job.updated",
+    "data": {
+      "info": {
+        "kind": "subagent",
+        "id": "job_002",
+        "sessionID": "ses_001",
+        "childSessionID": "ses_child_1",
+        "status": "running",
+        "agent": "explore",
+        "description": "Map the retry helpers"
+      }
+    }
+  },
+  {
+    "type": "experimental.job.updated",
+    "data": {
+      "info": {
+        "kind": "shell",
+        "id": "sh_001",
+        "sessionID": "ses_001",
+        "status": "completed",
+        "title": "sleep 8; echo $API_TOKEN_FAKE",
+        "time": { "started": 1, "completed": 9 },
+        "shellID": "sh_001",
+        "command": "sleep 8; echo $API_TOKEN_FAKE"
+      }
+    }
+  },
+  {
+    "type": "experimental.job.updated",
+    "data": {
+      "info": {
+        "kind": "subagent",
+        "id": "job_002",
+        "sessionID": "ses_001",
+        "childSessionID": "ses_child_1",
+        "status": "error",
+        "agent": "explore",
+        "description": "Map the retry helpers"
+      }
+    }
+  }
+]

@@ -1,0 +1,42 @@
+[
+  {
+    "type": "session.tool.input.started",
+    "data": { "sessionID": "ses_001", "assistantMessageID": "msg_001", "id": "call_t1", "name": "todowrite" }
+  },
+  {
+    "type": "session.tool.called",
+    "data": {
+      "sessionID": "ses_001",
+      "assistantMessageID": "msg_001",
+      "id": "call_t1",
+      "input": {
+        "todos": [
+          { "content": "Read the failing test", "status": "completed", "priority": "high" },
+          { "content": "Fix the retry helper", "status": "in_progress", "priority": "high" },
+          { "content": "Run the suite", "status": "pending", "priority": "medium" }
+        ]
+      },
+      "executed": false
+    }
+  },
+  {
+    "type": "session.tool.input.started",
+    "data": { "sessionID": "ses_001", "assistantMessageID": "msg_001", "id": "call_t2", "name": "todowrite" }
+  },
+  {
+    "type": "session.tool.called",
+    "data": {
+      "sessionID": "ses_001",
+      "assistantMessageID": "msg_001",
+      "id": "call_t2",
+      "input": {
+        "todos": [
+          { "content": "Read the failing test", "status": "completed", "priority": "high" },
+          { "content": "Fix the retry helper", "status": "completed", "priority": "high" },
+          { "content": "Run the suite", "status": "in_progress", "priority": "medium" }
+        ]
+      },
+      "executed": false
+    }
+  }
+]
