@@ -1,7 +1,7 @@
 # 0108. Run lifecycle
 
 - Status: Accepted
-- Last verified: 2026-12-17 against 975cedc8
+- Last verified: 2026-12-17 against 23c05950
 - Replaces: ADR-0009, ADR-0020, ADR-0021 (time limit part), ADR-0022, ADR-0023, ADR-0024, ADR-0025, ADR-0029, ADR-0030, ADR-0032 (old numbers, for search)
 
 ## Scope
