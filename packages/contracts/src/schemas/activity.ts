@@ -91,6 +91,8 @@ export const RunActivityEvent = z.discriminatedUnion('mode', [
     items: z.array(ActivityItem.extend({ kind: z.enum(['task', 'subagent', 'background']) })),
     currentTask: CurrentTask.nullable(),
     capReached: z.boolean(),
+    /** The run's capabilities at `rev`: a stream opened before the first report starts from `unknown`, and an item in an `unknown` group is not shown. */
+    capabilities: AgentActivity.shape.capabilities.optional(),
   }),
 ]);
 export type RunActivityEvent = z.infer<typeof RunActivityEvent>;

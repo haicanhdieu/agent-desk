@@ -959,14 +959,19 @@ describe('bootstrap and migrations', () => {
       return rows;
     }
 
-    it('duplicate (project_id, trigger_comment_id) fails with 23505', async () => {
+    // Self-contained: the group seeds its own project and the two runs the cases below read (c-1, c-2),
+    // so any case runs alone (-t) and in file order.
+    beforeAll(async () => {
       await seed();
       await inOrg((c) => insertRun(c, 'c-1'));
+      await inOrg((c) => insertRun(c, 'c-2'));
+    });
+
+    it('duplicate (project_id, trigger_comment_id) fails with 23505', async () => {
       await expect(inOrg((c) => insertRun(c, 'c-1'))).rejects.toMatchObject({ code: '23505' });
     });
 
     it('duplicate (project_id, number) fails with 23505 and numbers auto-increment', async () => {
-      await inOrg((c) => insertRun(c, 'c-2'));
       const rows = await query<{ number: number }>(
         env.adminUrl.replace(/\/[^/]*$/, '/agentdesk'),
         'select number from runs order by number',

@@ -90,4 +90,15 @@ describe('activity contracts', () => {
     ).toBe(true);
     expect(RunActivityEvent.safeParse({ mode: 'other' }).success).toBe(false);
   });
+
+  it('a patch carries the capabilities, so a stream that opened before the first report learns them', () => {
+    const patch = { mode: 'patch', rev: 2, items: [], currentTask: null, capReached: false };
+    const parsed = RunActivityEvent.safeParse({ ...patch, capabilities: activity.capabilities });
+    expect(parsed.success && parsed.data.mode === 'patch' ? parsed.data.capabilities : null).toEqual(
+      activity.capabilities,
+    );
+    expect(
+      RunActivityEvent.safeParse({ ...patch, capabilities: { ...activity.capabilities, tasks: 'bogus' } }).success,
+    ).toBe(false);
+  });
 });

@@ -706,7 +706,9 @@ describe('fake-pod.mjs', () => {
     it('--fake-activity-background keeps a helper running past the turn end and never closes it', async () => {
       await run('--fake-activity-background');
       advance(TURN_MS);
-      expect(logLines()).toContain(NEEDS_INPUT);
+      // ADR-0108: the turn ends with a helper still working, so the run stays running (waiting maps to running).
+      expect(logLines().at(-1)).toBe('agentdesk: state waiting background');
+      expect(logLines()).not.toContain(NEEDS_INPUT);
       expect(last('fake-helper')).toMatchObject({ kind: 'subagent', text: 'ABC', status: 'running' });
       expect(ops().some((o) => o.id === 'fake-helper' && o.status !== 'running')).toBe(false);
       expect(

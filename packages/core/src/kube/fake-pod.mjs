@@ -445,9 +445,12 @@ if (prompt.includes('--fake-pending')) {
     const slowEnd = prompt.includes('--fake-slow-end');
     const done = prompt.includes('--fake-done');
     const background = prompt.includes('--fake-background');
+    // A turn that ends while the helper still works is not a question: the run keeps running (ADR-0108).
     const endLine = done
       ? `agentdesk: state done declared ${b64('Fake agent finished')}`
-      : `agentdesk: state needs_input declared ${b64('Fake agent is waiting')}`;
+      : activityMode === 'background'
+        ? 'agentdesk: state waiting background'
+        : `agentdesk: state needs_input declared ${b64('Fake agent is waiting')}`;
     // A line typed while a turn is in progress queues one more turn after it (like a prompt typed mid-turn).
     const recordTurnEnd = (n) => {
       if (sessionPath === '') return;

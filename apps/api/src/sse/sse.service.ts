@@ -293,6 +293,7 @@ export class SseService implements OnModuleDestroy {
             items: p.activityChanged,
             currentTask: a.currentTask,
             capReached: a.capReached,
+            capabilities: a.capabilities,
           }),
         );
       } else return;

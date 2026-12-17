@@ -199,6 +199,7 @@ export function applyActivityEvent(qc: QueryClient, org: string, runId: string, 
       background: mergeItems(cached.background, of('background')),
       currentTask: e.currentTask,
       capReached: e.capReached,
+      capabilities: e.capabilities ?? cached.capabilities,
       rev: e.rev,
     };
   });

@@ -108,6 +108,29 @@ describe('applyActivityEvent', () => {
     expect(cachedActivity(qc)?.rev).toBe(2);
   });
 
+  it('a patch carrying capabilities replaces the cached ones: a stream opened before the first report shows its items', () => {
+    const qc = new QueryClient();
+    const unknown = { tasks: 'unknown', subagents: 'unknown', background: 'unknown' } as const;
+    qc.setQueryData(activityKey, { ...activityOf(0), capabilities: unknown });
+    applyActivityEvent(qc, org, ids.run(1, 61), {
+      ...patch(1, [{ ...item('a', 'one'), kind: 'task' }]),
+      capabilities: { tasks: 'reported', subagents: 'unsupported', background: 'reported' },
+    });
+    expect(cachedActivity(qc)?.capabilities).toEqual({
+      tasks: 'reported',
+      subagents: 'unsupported',
+      background: 'reported',
+    });
+    expect(cachedActivity(qc)?.tasks.map((t) => t.id)).toEqual(['a']);
+  });
+
+  it('a patch with no capabilities keeps the cached ones', () => {
+    const qc = new QueryClient();
+    qc.setQueryData(activityKey, activityOf(1));
+    applyActivityEvent(qc, org, ids.run(1, 61), patch(2, [{ ...item('a', 'one'), kind: 'task' }]));
+    expect(cachedActivity(qc)?.capabilities).toEqual(activityOf(1).capabilities);
+  });
+
   it('a snapshot after a reconnect does not duplicate items', () => {
     const qc = new QueryClient();
     const snap = snapshot(activityOf(2, [item('a', 'one'), item('b', 'two')]));

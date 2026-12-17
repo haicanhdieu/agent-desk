@@ -783,6 +783,25 @@ describe('run activity frames', () => {
     }
   });
 
+  it('a stream opened before the first report gets the capabilities in the patch', async () => {
+    const runId = await insertRun(aliceOrg, aliceProject);
+    const s = await open(`/api/runs/${runId}/events`, alice);
+    try {
+      await s.waitFor((m) => ofType(m, 'activity').length >= 1);
+      const [snap] = activityFrames(s);
+      if (snap?.mode !== 'snapshot') throw new Error('not a snapshot');
+      expect(snap.activity.capabilities).toEqual({ tasks: 'unknown', subagents: 'unknown', background: 'unknown' });
+
+      await writeActivity(aliceOrg, aliceProject, runId, 1, [task('t1', 'Write the tests')]);
+      await s.waitFor((m) => ofType(m, 'activity').length >= 2);
+      const patch = activityFrames(s)[1];
+      if (patch?.mode !== 'patch') throw new Error('not a patch');
+      expect(patch.capabilities).toEqual({ tasks: 'reported', subagents: 'reported', background: 'reported' });
+    } finally {
+      s.abort();
+    }
+  });
+
   it('sends no frame for a duplicate rev, and a new snapshot on reconnect', async () => {
     const runId = await insertRun(aliceOrg, aliceProject);
     await writeActivity(aliceOrg, aliceProject, runId, 1, [task('t1', 'One')]);
