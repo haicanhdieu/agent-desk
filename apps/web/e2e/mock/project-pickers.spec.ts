@@ -112,7 +112,8 @@ test.describe('BR-19: the add choices follow the plugin settings', () => {
       });
     const agent = await look(agentRow(page, 'Claude - Personal').getByText('Agent', { exact: true }));
     const connection = page.getByRole('listitem', { name: 'GitHub connection' });
-    const repository = await look(connection.getByText('Repository', { exact: true }));
+    // The row says "Repository" twice: the kind chip beside the name (first in the title line) and the capability chip.
+    const repository = await look(connection.getByText('Repository', { exact: true }).first());
     expect(repository).toEqual(agent);
 
     // The reference is the picker's Agent chip, which always used the default tone. The old list rows used the idle
