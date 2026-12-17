@@ -1,15 +1,18 @@
 import { Banner, Button, Icon, Skeleton, type IconName } from '@/ds';
-import type { ActivityGroupView, ActivityItemStatus, ActivityItemView, RunActivityView } from '../mocks/types';
+import type { ActivityGroupView, ActivityItemStatus, ActivityItemView, RunActivityView } from '@/mocks';
 import { SOURCE_LABEL } from './CurrentTaskChip';
 import { Note } from '@/components/RunFacts';
 import { Section } from '@/components/Section';
 import styles from './RunActivity.module.css';
 
+/** A class from the CSS module; an absent class (the module is typed as optional keys) is no class. */
+const tone = (name: string): string => styles[name] ?? '';
+
 const STATUS: Record<ActivityItemStatus, { label: string; icon: IconName; tone: string }> = {
-  running: { label: 'Running', icon: 'clock', tone: styles.run! },
-  completed: { label: 'Completed', icon: 'check', tone: styles.ok! },
-  failed: { label: 'Failed', icon: 'x', tone: styles.fail! },
-  cancelled: { label: 'Cancelled', icon: 'pause', tone: styles.off! },
+  running: { label: 'Running', icon: 'clock', tone: tone('run') },
+  completed: { label: 'Completed', icon: 'check', tone: tone('ok') },
+  failed: { label: 'Failed', icon: 'x', tone: tone('fail') },
+  cancelled: { label: 'Cancelled', icon: 'pause', tone: tone('off') },
 };
 
 const UNSUPPORTED = 'Not reported by this provider';

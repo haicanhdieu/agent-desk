@@ -15,9 +15,10 @@ import {
   SideRail,
   Stat,
   TicketSummary,
+  RunActivity,
 } from '@/components';
-import { RunActivity } from '@/components/RunActivity';
-import type { RunDetailData } from '../mocks/types';
+import { showsCurrentTask } from '@/features/runs/activity.map';
+import type { RunDetailData } from '@/mocks';
 
 export interface RunSidePanelProps {
   data: RunDetailData;
@@ -150,7 +151,7 @@ export function RunSidePanel({
       {data.activity && (
         <RunActivity
           activity={data.activity}
-          live={run.status === 'running' || run.status === 'idle'}
+          live={showsCurrentTask(run.status, data.activity)}
           onRetry={onRetryActivity}
         />
       )}

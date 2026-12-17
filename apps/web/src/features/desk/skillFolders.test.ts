@@ -28,6 +28,10 @@ describe('skillFoldersOf', () => {
     expect(skillFoldersOf(undefined, [vendorPlugin])).toBeUndefined();
   });
 
+  it('names no folder until the plugin manifests have loaded', () => {
+    expect(skillFoldersOf([vendorAgent], undefined)).toBeUndefined();
+  });
+
   it('names no folder when there is neither a default agent nor a registry agent', () => {
     expect(skillFoldersOf([], [])).toBeUndefined();
   });

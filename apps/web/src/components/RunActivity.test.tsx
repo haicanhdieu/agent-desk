@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { RunActivityView } from '../mocks/types';
+import type { RunActivityView } from '@/mocks';
 import { RunActivity } from './RunActivity';
 
 const ready = (over: Partial<Extract<RunActivityView, { state: 'ready' }>> = {}): RunActivityView => ({

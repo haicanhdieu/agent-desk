@@ -45,7 +45,13 @@ export type {
   ProjectMemberRowView,
   MemberPickerOption,
   MemberPickerState,
+  ActivitySource,
+  ActivityItemStatus,
+  ActivityItemView,
+  ActivityGroupView,
+  RunActivityView,
 } from './types';
+export { activityFixtures } from './activity';
 export { user, bot, projects, deskFrame } from './projects';
 export {
   connectionCopy,

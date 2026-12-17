@@ -1,4 +1,4 @@
-import type { ActivitySource } from '../mocks/types';
+import type { ActivitySource } from '@/mocks';
 import styles from './CurrentTaskChip.module.css';
 
 export const SOURCE_LABEL: Record<ActivitySource, string> = {

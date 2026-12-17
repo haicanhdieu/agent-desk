@@ -32,6 +32,26 @@ const ready = (view: RunActivityView) => {
   return view;
 };
 
+describe('mapActivity, active helpers', () => {
+  it('counts a running background job as a helper, as the API summary does', () => {
+    const view = ready(mapActivity(dto({ background: [item({ id: 'b1', status: 'running' })] }), now));
+    expect(view.activeHelpers).toBe(1);
+  });
+
+  it('counts running subagents and running background jobs together, not finished ones', () => {
+    const view = ready(
+      mapActivity(
+        dto({
+          subagents: [item({ id: 's1' }), item({ id: 's2', status: 'completed', endedAt: local(14, 10) })],
+          background: [item({ id: 'b1' })],
+        }),
+        now,
+      ),
+    );
+    expect(view.activeHelpers).toBe(2);
+  });
+});
+
 describe('mapActivity, capability per kind (BR-7, BR-21, BR-22)', () => {
   const cases: [ActivityCapability, unknown][] = [
     ['unsupported', { supported: false }],

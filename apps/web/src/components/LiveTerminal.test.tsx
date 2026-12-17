@@ -15,7 +15,7 @@ describe('LiveTerminal', () => {
     expect(term.options.screenReaderMode).toBe(true);
     expect(term.options.disableStdin).toBe(false);
     expect(term.options.theme).toEqual(expect.any(Object));
-    expect(screen.getByRole('group', { name: 'Claude Code terminal' })).toContainElement(term.element ?? null);
+    expect(screen.getByRole('group', { name: 'Agent terminal' })).toContainElement(term.element ?? null);
     expect(onResize).toHaveBeenLastCalledWith({ cols: 120, rows: 40 });
   });
 

@@ -1,4 +1,4 @@
-import { PR_STATES_MAX_REFS } from '@agentdesk/contracts';
+import { PR_STATES_MAX_REFS, type AgentActivity } from '@agentdesk/contracts';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
@@ -94,6 +94,20 @@ describe('runsQueries.activity', () => {
       capabilities: { tasks: 'reported' },
       rev: 7,
     });
+  });
+
+  it('keeps a cached activity that is newer than the response (a snapshot that arrived while the GET was in flight)', async () => {
+    setActivityScenario('ready');
+    const client = createAppQueryClient({ retry: false });
+    const own = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children);
+    const { result } = renderHook(() => useQuery(runsQueries.activity(org, run.id)), { wrapper: own });
+    await waitFor(() => expect(result.current.data?.rev).toBe(7));
+    const current = result.current.data;
+    if (!current) throw new Error('activity not loaded');
+    const newer: AgentActivity = { ...current, rev: 9 };
+    client.setQueryData(runsQueries.activity(org, run.id).queryKey, newer);
+    const refetched = await result.current.refetch();
+    expect(refetched.data?.rev).toBe(9);
   });
 
   it('a failing GET is an error of this query only', async () => {

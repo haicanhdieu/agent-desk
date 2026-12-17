@@ -6,14 +6,14 @@ import { deskQueries } from './queries';
 
 /**
  * The repo folders the API searches for skills: those of the project's default agent, or of the first registry agent
- * when the project has none. Each agent's folder is the one its manifest names. Undefined until the agent list has
- * loaded (or when it cannot be read), so the page names no folder it may have to take back.
+ * when the project has none. Each agent's folder is the one its manifest names. Undefined until the agent list and the
+ * plugin manifests have loaded (or when they cannot be read), so the page names no folder it may have to take back.
  */
 export function skillFoldersOf(
   agents: AgentDto[] | undefined,
-  plugins: readonly AgentPluginDto[] = [],
+  plugins: readonly AgentPluginDto[] | undefined,
 ): string[] | undefined {
-  if (agents === undefined) return undefined;
+  if (agents === undefined || plugins === undefined) return undefined;
   const kind = agents.find((a) => a.isDefault)?.provider ?? plugins[0]?.id;
   if (kind === undefined) return undefined;
   const folderByKind: Record<string, string> = {};

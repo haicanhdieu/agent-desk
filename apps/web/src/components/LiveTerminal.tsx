@@ -73,7 +73,7 @@ export default function LiveTerminal({
   initial,
   readOnly = false,
   themeRemap,
-  'aria-label': label = 'Claude Code terminal',
+  'aria-label': label = 'Agent terminal',
   ref,
 }: LiveTerminalProps) {
   const hostRef = useRef<HTMLDivElement>(null);

@@ -45,16 +45,31 @@ function groupView(
 export function mapActivity(dto: AgentActivity, now: Date): RunActivityView {
   const { capabilities } = dto;
   const subagents = groupView(capabilities.subagents, dto.subagents, now, (n) => `Subagent ${n}`);
+  const background = groupView(capabilities.background, dto.background, now);
   return {
     state: 'ready',
     currentTask: dto.currentTask,
-    activeHelpers: subagents.supported ? subagents.items.filter((i) => i.status === 'running').length : 0,
+    // The same count as the API's run summary: running subagents and running background jobs.
+    activeHelpers: [subagents, background].reduce(
+      (n, g) => n + (g.supported ? g.items.filter((i) => i.status === 'running').length : 0),
+      0,
+    ),
     subagents,
     tasks: groupView(capabilities.tasks, dto.tasks, now),
-    background: groupView(capabilities.background, dto.background, now),
+    background,
     capReached: dto.capReached,
     stale: false,
   };
+}
+
+/**
+ * Whether the side panel's "Current task" line shows: while the run runs, or while it is idle with an active helper
+ * and a task that is not the observed action. An idle run with no helper keeps its tasks as history only.
+ */
+export function showsCurrentTask(status: RunStatus, activity: RunActivityView): boolean {
+  if (activity.state !== 'ready') return false;
+  if (status === 'running') return true;
+  return status === 'idle' && activity.activeHelpers > 0 && activity.currentTask?.source !== 'observed';
 }
 
 /**

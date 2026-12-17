@@ -14,12 +14,18 @@ import {
   TicketRef,
   useMediaQuery,
 } from '@/ds';
-import { CurrentTaskChip } from '@/components/CurrentTaskChip';
-import { PageHeader, PopoverCard, type TermLine, type TerminalKey, type TranscriptProps } from '@/components';
+import {
+  CurrentTaskChip,
+  PageHeader,
+  PopoverCard,
+  type TermLine,
+  type TerminalKey,
+  type TranscriptProps,
+} from '@/components';
 import { mapRunChip, type ChipView } from '@/features/runs/activity.map';
 import { formatCores, formatGb } from '@/features/resources/format';
 import type { TicketRefProviderInfo } from '@/ds/TicketRef';
-import type { RunDetailData } from '../mocks/types';
+import type { RunDetailData } from '@/mocks';
 import styles from './Screens.module.css';
 import { RunSidePanel } from './RunSidePanel';
 import { RunTerminalArea } from './RunTerminalArea';

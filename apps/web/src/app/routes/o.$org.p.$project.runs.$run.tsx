@@ -129,6 +129,8 @@ function RunDetailRoute() {
   const pluginAgents = pluginsQuery.data?.agents;
   const runAgent = pluginAgents?.find((p) => p.id === dto.agent.provider);
   const themeRemap = runAgent?.terminal?.themeRemap;
+  // The terminal is named by the manifest's label ("Claude Code terminal"), never by an agent name written here.
+  const terminalLabel = runAgent ? `${runAgent.capabilities.label} terminal` : undefined;
   const agentLabel = runAgent?.capabilities.label;
   const area = terminalArea(dto, events);
   const live = area === 'live';
@@ -267,6 +269,7 @@ function RunDetailRoute() {
           key={`live:${dto.id}:${themeRemap ?? ''}`}
           ref={attachTerm}
           themeRemap={themeRemap}
+          {...(terminalLabel !== undefined && { 'aria-label': terminalLabel })}
           onData={term.onData}
           onResize={onTermResize}
         />
@@ -281,6 +284,7 @@ function RunDetailRoute() {
           readOnly
           initial={scrollback}
           themeRemap={themeRemap}
+          {...(terminalLabel !== undefined && { 'aria-label': terminalLabel })}
         />
       </Suspense>
     );

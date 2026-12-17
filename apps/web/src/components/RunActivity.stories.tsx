@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { activityFixtures } from '../mocks/activity';
+import { activityFixtures } from '@/mocks';
 import { RunActivity } from './RunActivity';
 
 const meta = {

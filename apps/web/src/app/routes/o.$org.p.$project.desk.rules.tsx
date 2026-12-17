@@ -74,7 +74,7 @@ function DeskRulesPage() {
   const rights = useDeskRights(org, projectId);
   const agentList = useQuery({ ...deskQueries.allAgents(org, projectId), enabled: rights.agent });
   const agents = agentList.data?.items ?? [];
-  const plugins = useProjectPlugins(projectId).data?.agents ?? [];
+  const plugins = useProjectPlugins(projectId).data?.agents;
   const agentsState = !rights.agent || agentList.isError ? 'locked' : agentList.data ? 'ready' : 'loading';
   const toggle = useToggleRule(org, projectId, {
     onError: (e) => toast.show(toastFromError(e)),

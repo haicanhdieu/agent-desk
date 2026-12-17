@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { userEvent, within } from 'storybook/test';
 import {
+  activityFixtures,
   autoResumedTerminal,
   runDetailPrMerged,
   runDetails,
@@ -9,7 +10,6 @@ import {
   transcriptFixtures,
   transcriptStateFixtures,
 } from '@/mocks';
-import { activityFixtures } from '../mocks/activity';
 import { mixedRunRefs, pendingRunRefs } from '@/mocks/dto/runs';
 import { ProjectShellFrame, type ProjectShellFrameProps } from './projectShellFrame';
 import { RunDetail, type RunDetailProps } from './RunDetail';

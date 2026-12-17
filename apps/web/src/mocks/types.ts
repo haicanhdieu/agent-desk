@@ -173,7 +173,7 @@ export type RunActivityView =
       state: 'ready';
       /** From the DTO's `currentTask`; the web derives nothing. */
       currentTask: { text: string; source: ActivitySource } | null;
-      /** Subagents with a running status; drives "Still on" on an idle run. */
+      /** Subagents and background jobs with a running status; drives "Still on" on an idle run. */
       activeHelpers: number;
       subagents: ActivityGroupView;
       tasks: ActivityGroupView;

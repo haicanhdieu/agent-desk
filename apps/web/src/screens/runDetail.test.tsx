@@ -1,8 +1,14 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { runDetailPrMerged, runDetails, runUsageDetails, terminalByRun, transcriptFixtures } from '@/mocks';
+import {
+  activityFixtures,
+  runDetailPrMerged,
+  runDetails,
+  runUsageDetails,
+  terminalByRun,
+  transcriptFixtures,
+} from '@/mocks';
 import type { RunDetailKey } from '@/mocks';
-import { activityFixtures } from '@/mocks/activity';
 import { RunDetail as RunDetailScreen, waitNote } from './RunDetail';
 import { ProjectShellFrame } from './projectShellFrame';
 import { expectShellOwnedPage, headerActions } from '@/test/shellAssert';
@@ -1115,6 +1121,43 @@ describe('RunDetail activity chip and retry', () => {
   it('an idle run keeps a Still on chip for a declared task with an active helper', () => {
     show('RunIdle', { data: { ...runDetails.RunIdle, activity: ready } });
     expect(screen.getByRole('group', { name: 'Still on: Add the CSV export endpoint (Declared)' })).toBeInTheDocument();
+  });
+
+  it('a running run shows the Working on chip (BR-1)', () => {
+    show('RunRunning', { data: { ...runDetails.RunRunning, activity: ready } });
+    expect(
+      screen.getByRole('group', { name: 'Working on: Add the CSV export endpoint (Declared)' }),
+    ).toBeInTheDocument();
+  });
+
+  it('an idle run with no active helper shows no chip (BR-3)', () => {
+    show('RunIdle', { data: { ...runDetails.RunIdle, activity: { ...ready, activeHelpers: 0 } } });
+    expect(screen.queryByRole('group', { name: /^(Still on|Working on):/ })).not.toBeInTheDocument();
+  });
+
+  it('a succeeded run shows no chip (BR-4)', () => {
+    show('RunSucceeded', { data: { ...runDetails.RunSucceeded, activity: ready } });
+    expect(screen.queryByRole('group', { name: /^(Still on|Working on):/ })).not.toBeInTheDocument();
+  });
+
+  it('the side panel shows the Current task line while the run runs', () => {
+    show('RunRunning', { data: { ...runDetails.RunRunning, activity: ready } });
+    expect(screen.getByText(/^Current task/)).toBeInTheDocument();
+  });
+
+  it('the side panel shows the Current task line for an idle run with an active helper', () => {
+    show('RunIdle', { data: { ...runDetails.RunIdle, activity: ready } });
+    expect(screen.getByText(/^Current task/)).toBeInTheDocument();
+  });
+
+  it('the side panel shows no Current task line for an idle run with no active helper', () => {
+    show('RunIdle', { data: { ...runDetails.RunIdle, activity: { ...ready, activeHelpers: 0 } } });
+    expect(screen.queryByText(/^Current task/)).not.toBeInTheDocument();
+  });
+
+  it('the side panel shows no observed Current task line for an idle run', () => {
+    show('RunIdle', { data: { ...runDetails.RunIdle, activity: observed } });
+    expect(screen.queryByText(/^Current task/)).not.toBeInTheDocument();
   });
 
   it('a given chip is drawn as it is, ahead of the loaded activity', () => {
