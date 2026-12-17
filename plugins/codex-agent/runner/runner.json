@@ -8,6 +8,7 @@
   "scripts": {
     "hook": "hook.mjs",
     "transcript": "transcript.mjs",
+    "activity": "activity.mjs",
     "commands": "commands.sh",
     "prepare": "prepare.sh"
   },

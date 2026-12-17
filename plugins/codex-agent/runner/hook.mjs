@@ -12,8 +12,21 @@ import {
   renameSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { CODEX_CAPS, mapCodexHook } from './activity.mjs';
 import { transcriptStep } from './transcript.mjs';
+
+// The neutral line builder sits next to the agent folders in the image (agents/activity-line.mjs) and under
+// images/runner/agents/ in the repo.
+const loadActivityLine = async () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  for (const rel of ['../activity-line.mjs', '../../../images/runner/agents/activity-line.mjs']) {
+    const file = join(here, rel);
+    if (existsSync(file)) return import(pathToFileURL(file).href);
+  }
+  throw new Error('activity-line.mjs not found');
+};
 
 // Twice the stored cap (AGENT_NOTE_MAX in contracts): the worker redacts the full text, then cuts to 500.
 // 1000 chars is at most 4000 UTF-8 bytes = 5336 base64 chars, within the parser's 5400 limit.
@@ -135,6 +148,32 @@ switch (input.hook_event_name) {
 // PreToolUse fires on every tool call: leave the disk alone when nothing changed.
 const next = snapshot();
 if (next !== initial) writeState(next);
+// Activity lines (subagents, goal). Never changes the status above or the exit code.
+try {
+  const activityFile = join(stateDir, 'activity-state.json');
+  let activityState = {};
+  try {
+    const parsed = JSON.parse(readFileSync(activityFile, 'utf8'));
+    if (isRecord(parsed)) activityState = parsed;
+  } catch {
+    // no saved activity state yet
+  }
+  const before = JSON.stringify(activityState);
+  const ops = mapCodexHook(input, activityState);
+  if (JSON.stringify(activityState) !== before) {
+    mkdirSync(stateDir, { recursive: true });
+    const tmp = `${activityFile}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(activityState));
+    renameSync(tmp, activityFile);
+  }
+  if (ops.length > 0) {
+    const { createActivityLine } = await loadActivityLine();
+    const lines = createActivityLine({ stateDir, caps: CODEX_CAPS }).emit(ops);
+    if (lines.length > 0) appendFileSync(out, `${lines.join('\n')}\n`);
+  }
+} catch {
+  // Activity is best effort: a failure here is not a hook failure.
+}
 // Also send the conversation entries written since the last hook. A failure here never changes the status above.
 try {
   transcriptStep(input);

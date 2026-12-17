@@ -530,11 +530,11 @@ graph LR
 
 - Produces: `mapCodexHook(payload, state): ActivityOp[]`: SubagentStart/Stop to unnamed `subagent` ops (the UI shows "Subagent N"); `create_goal`/`update_goal` to one `focus` op (id `current`, source `declared`) and never a `task` op; first line `caps` = tasks `unsupported`, subagents `reported`, background `unsupported`; a plan or background payload is dropped and counted.
 
-- [ ] **Step 1:** Write failing cases from the 0.172.0 fixture (BR-8, BR-31): goal gives one `focus` op and no `task` op; first line caps as above; plan and background payloads yield no op; Stop closes nothing; malformed exits 0.
-- [ ] **Step 2:** Run by case. Expected: FAIL.
-- [ ] **Step 3:** Implement, wire in `hook.mjs`, set `scripts.activity`.
-- [ ] **Step 4:** Run the cases. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(codex-agent): report run activity`.
+- [x] **Step 1:** Write failing cases from the 0.172.0 fixture (BR-8, BR-31): goal gives one `focus` op and no `task` op; first line caps as above; plan and background payloads yield no op; Stop closes nothing; malformed exits 0.
+- [x] **Step 2:** Run by case. Expected: FAIL.
+- [x] **Step 3:** Implement, wire in `hook.mjs`, set `scripts.activity`.
+- [x] **Step 4:** Run the cases. Expected: PASS.
+- [x] **Step 5:** Commit `feat(codex-agent): report run activity`.
 
 ---
 
