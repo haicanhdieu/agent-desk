@@ -480,11 +480,11 @@ graph LR
 
 - Produces: `runner.json` (pinned OpenCode 2.4.4), manifest fields, fixtures copied from `packages/core/test/fixtures/agents/opencode/*`. `managed-config.json` gains `experimental.todo: true` here (human decision, record in the PR) with a managed-config test asserting it.
 
-- [ ] **Step 1:** Write a failing test `managed-config.todo` asserting `experimental.todo === true` in `runner/managed-config.json`.
-- [ ] **Step 2:** Copy files as in Task 9 for opencode; add the setting; run the test. Expected: PASS.
-- [ ] **Step 3:** Write `runner.json`, drift test, manifest and `contract.test.ts` updates; fix vitest include (tests only).
-- [ ] **Step 4:** Run moved tests by case. Expected: PASS.
-- [ ] **Step 5:** Commit `refactor(opencode-agent): move runner code into the plugin`.
+- [x] **Step 1:** Write a failing test `managed-config.todo` asserting `experimental.todo === true` in `runner/managed-config.json`.
+- [x] **Step 2:** Copy files as in Task 9 for opencode; add the setting; run the test. Expected: PASS.
+- [x] **Step 3:** Write `runner.json`, drift test, manifest and `contract.test.ts` updates; fix vitest include (tests only).
+- [x] **Step 4:** Run moved tests by case. Expected: PASS.
+- [x] **Step 5:** Commit `refactor(opencode-agent): move runner code into the plugin`.
 
 ---
 

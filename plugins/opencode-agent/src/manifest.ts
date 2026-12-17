@@ -42,4 +42,6 @@ export const manifest: AgentManifest = {
     effortLevels: [],
   },
   secretShapes: [],
+  skillFolder: '.opencode/skills',
+  reservedEnvPrefixes: ['OPENCODE_'],
 };

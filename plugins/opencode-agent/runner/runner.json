@@ -1,0 +1,15 @@
+{
+  "install": {
+    "package": "@opencode/cli",
+    "version": "2.4.4",
+    "bin": "opencode"
+  },
+  "managedConfigs": [{ "file": "managed-config.json", "target": "/etc/opencode/opencode.json" }],
+  "scripts": {
+    "hook": "hook.mjs",
+    "transcript": "transcript.mjs",
+    "commands": "commands.sh",
+    "prepare": "prepare.sh"
+  },
+  "skillFolder": ".opencode/skills"
+}
