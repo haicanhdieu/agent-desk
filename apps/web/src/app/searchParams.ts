@@ -3,10 +3,17 @@
 // param in this app is a string validated by the route's Zod `validateSearch`, so the URL holds plain text and
 // the parsed search holds strings.
 
-/** `?a=1&b=x` → `{ a: '1', b: 'x' }` (first value wins for a repeated key). */
+// Keys whose repeated values are one comma-separated list: `?kind=repo&kind=board` reads as `?kind=repo,board`.
+const LIST_KEYS: ReadonlySet<string> = new Set(['kind']);
+
+/** `?a=1&b=x` → `{ a: '1', b: 'x' }` (first value wins for a repeated key, except a list key: values are joined). */
 export function parseSearch(searchStr: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [key, value] of new URLSearchParams(searchStr)) if (!(key in out)) out[key] = value;
+  for (const [key, value] of new URLSearchParams(searchStr)) {
+    const seen = out[key];
+    if (seen === undefined) out[key] = value;
+    else if (LIST_KEYS.has(key)) out[key] = `${seen},${value}`;
+  }
   return out;
 }
 

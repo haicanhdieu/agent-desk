@@ -180,7 +180,7 @@ const credentialWarning: RunsProblemsWarning = {
   icon: 'key',
   title: 'The Claude credential was rejected',
   body: 'Run 56 failed with 401 at 11:29. New runs will fail the same way until you replace the credential.',
-  actions: [{ label: 'Replace credential', href: '/desk/agent' }],
+  actions: [{ label: 'Replace credential', href: '/desk/connections' }],
 };
 
 export const RunsProblems: Story = {

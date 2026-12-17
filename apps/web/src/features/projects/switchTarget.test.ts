@@ -31,7 +31,8 @@ describe('switchTargetHref (BR-51, BR-52)', () => {
     ['rules', paths.rules],
     ['skills', paths.skills],
     ['setup', paths.setup],
-    ['agent', paths.agent],
+    ['connections', paths.connections],
+    ['agent', paths.connections],
     ['agentGithub', paths.agent],
     ['agentLimits', paths.agent],
     ['agentDanger', paths.agent],
@@ -43,7 +44,7 @@ describe('switchTargetHref (BR-51, BR-52)', () => {
 
   it('falls back to Runs when the target does not allow the section', () => {
     expect(switchTargetHref('acme', P2, 'projectAudit', false, viewer)).toBe(paths.runs);
-    expect(switchTargetHref('acme', P2, 'agent', false, viewer)).toBe(paths.runs);
+    expect(switchTargetHref('acme', P2, 'agentLimits', false, viewer)).toBe(paths.runs);
   });
 
   it('opens Runs from a run page (parent), whatever the item', () => {
@@ -57,15 +58,15 @@ describe('switchTargetHref (BR-51, BR-52)', () => {
     expect(switchTargetHref('acme', P2, 'rules', false, undefined)).toBe(paths.runs);
   });
 
-  it('never carries a search: from Agent & settings it is the agent page with no tab, agent or page', () => {
+  it('never carries a search: from the old Agents item it is Connections with no kind, add or edit', () => {
     const href = switchTargetHref('acme', P2, 'agent', false, owner);
-    expect(href).toBe(`/o/acme/p/${P2}/desk/agent`);
+    expect(href).toBe(`/o/acme/p/${P2}/desk/connections`);
     expect(href).not.toMatch(/[?&#]|tab|page/);
   });
 
   it('without agent:read on the target, every Agent destination gives Runs', () => {
     const access = toAccess(adminP1ViewerP2());
-    for (const item of ['agent', 'agentGithub', 'agentLimits', 'agentDanger'] as const) {
+    for (const item of ['agentGithub', 'agentLimits', 'agentDanger'] as const) {
       expect(switchTargetHref('acme', P1, item, false, access)).toBe(projectPaths('acme', P1).agent);
       expect(switchTargetHref('acme', P2, item, false, access)).toBe(paths.runs);
     }

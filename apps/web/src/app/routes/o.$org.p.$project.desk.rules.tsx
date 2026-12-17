@@ -208,7 +208,7 @@ function RuleEditor({
         chosen && {
           list: toModelList(models, chosen.baseUrl),
           defaultModel: chosen.model,
-          settingsHref: projectPaths(org, projectId).agent,
+          settingsHref: projectPaths(org, projectId).connections,
         }
       }
       defaultEffortLevels={defaultAgent && agentCapabilitiesOf(defaultAgent.provider, pluginAgents)?.effortLevels}

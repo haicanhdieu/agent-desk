@@ -1,7 +1,7 @@
 import type { ChecklistStep } from './types';
 
 const wizard = '/o/acme/projects/new/repo';
-const agent = '/o/acme/p/p1/desk/agent';
+const agent = '/o/acme/p/p1/desk/connections';
 const rules = '/o/acme/p/p1/desk/rules';
 
 const step = (key: ChecklistStep['key'], label: string, done: boolean, href: string): ChecklistStep => ({

@@ -337,7 +337,7 @@ test.describe('BR-35: the platform org menu while the org read loads, fails or f
  */
 const ALICE_SLUG = ORG;
 const orgMenu = (page: Page): Locator => page.getByRole('navigation', { name: 'Organization menu' });
-const FULL_ORG_MENU = ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources'];
+const FULL_ORG_MENU = ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources', 'Plugins'];
 const settingsHeading = (page: Page): Locator => orgMenu(page).getByText('Settings', { exact: true });
 
 async function openOrgAs(page: Page, scenario: TenantAdminScenario, path = `/o/${ALICE_SLUG}/projects`): Promise<void> {
@@ -346,7 +346,7 @@ async function openOrgAs(page: Page, scenario: TenantAdminScenario, path = `/o/$
 }
 
 test.describe('BR-17: owner and admin org menu', () => {
-  test('TC-17.1: an owner, then an org admin, see Projects and a Settings group of Members, Invitations, Audit log, General, Resources', async ({
+  test('TC-17.1: an owner, then an org admin, see Projects and a Settings group of Members, Invitations, Audit log, General, Resources, Plugins', async ({
     page,
   }) => {
     for (const scenario of ['twoOwners', 'admin'] as const) {
@@ -507,20 +507,14 @@ const projectMenu = (page: Page): Locator => page.getByRole('navigation', { name
 const runsUrl = (project = P1) => `/o/${ORG}/p/${project}/runs`;
 const deskUrl = (page: string, project = P1) => `/o/${ORG}/p/${project}/desk/${page}`;
 const WARNING = 'The setup script has not passed a test yet';
-const CONFIGURE = [
-  'Routing rules',
-  'Skills',
-  'Workspace setup',
-  'Agents',
-  'Connections',
-  'Repository and board',
-  'Limits',
-];
+const CONFIGURE = ['Routing rules', 'Skills', 'Workspace setup', 'Connections', 'Repository and board', 'Limits'];
 const ACCESS = ['Members', 'Audit log'];
 const OWNER_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Delete project', 'Open repository'];
 /** Each Agent destination has its own h1; other menu items keep their name. */
 const headingOf = (name: string): string =>
   (AGENT_DESTINATIONS as readonly string[]).includes(name) ? agentTitle(name) : name;
+/** The destinations of Agent & settings in menu order: Connections, then the three that keep their tab (no Agents entry). */
+const DESTINATIONS = ['Connections', ...AGENT_DESTINATIONS] as const;
 
 /** The box of an element in the window; throws when it has none. */
 async function box(loc: Locator) {
@@ -604,9 +598,9 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
   }) => {
     await seedProjectSpace(page, { role: 'owner' });
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(deskUrl('agent'));
+    await page.goto(deskUrl('connections'));
     const h1Positions: number[] = [];
-    for (const name of AGENT_DESTINATIONS) {
+    for (const name of DESTINATIONS) {
       await openAgentDestination(page, name);
       const m = await measureWithBanner(page);
       expect(m.banner.y).toBeGreaterThanOrEqual(m.h1.y + m.h1.height);
@@ -624,9 +618,9 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
       expect(first).toBe(true);
       h1Positions.push(m.h1.y);
     }
-    await page.goto(deskUrl('agent', P2));
-    await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
-    for (const [i, name] of AGENT_DESTINATIONS.entries()) {
+    await page.goto(deskUrl('connections', P2));
+    await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
+    for (const [i, name] of DESTINATIONS.entries()) {
       await openAgentDestination(page, name);
       await expect(page.getByText(WARNING)).toHaveCount(0);
       const h1 = await measureH1(page);
@@ -913,32 +907,37 @@ test('TC-44.3: a skill open on Skills, with no repository file URL, has no Histo
 });
 
 test.describe('Agent & settings in the shell', () => {
-  const AGENT = deskUrl('agent');
+  const AGENT = deskUrl('connections');
 
   test('TC-7.5: each destination is the one current item in the Project menu', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(AGENT);
-    await expectAgentDestination(page, 'Agents');
-    for (const name of AGENT_DESTINATIONS) {
+    await expectAgentDestination(page, 'Connections');
+    for (const name of DESTINATIONS) {
       await openAgentDestination(page, name);
       await expect(currentProjectItem(page)).toHaveCount(1);
       await expect(currentProjectItem(page)).toHaveText(name);
     }
   });
 
-  test('TC-7.6: with the add pane or an edit pane open, Agents is the one current item', async ({ page }) => {
+  test('TC-7.6: with the add pane or an edit pane open, Connections is the one current item', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(AGENT);
-    await page.getByRole('button', { name: 'Add agent' }).click();
-    await expect(page).toHaveURL(/agent=new/);
+    await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+    await expect(
+      page.getByRole('complementary').getByRole('heading', { name: 'Add connector', level: 2 }),
+    ).toBeVisible();
     await expect(currentProjectItem(page)).toHaveCount(1);
-    await expect(currentProjectItem(page)).toHaveText('Agents');
+    await expect(currentProjectItem(page)).toHaveText('Connections');
     await page.keyboard.press('Escape');
-    await expect(page).not.toHaveURL(/agent=/);
-    await page.getByRole('button', { name: /^Edit/ }).first().click();
-    await expect(page).toHaveURL(/agent=[0-9a-f-]{36}/);
+    await expect(page.getByRole('complementary')).toHaveCount(0);
+    await page
+      .getByRole('button', { name: /^Edit Claude/ })
+      .first()
+      .click();
+    await expect(page).toHaveURL(/edit=[0-9a-f-]{36}/);
     await expect(currentProjectItem(page)).toHaveCount(1);
-    await expect(currentProjectItem(page)).toHaveText('Agents');
+    await expect(currentProjectItem(page)).toHaveText('Connections');
   });
 
   test('TC-8.6: the h1 is single, named for the destination, and as placed as on Runs on each destination and pane', async ({
@@ -972,16 +971,19 @@ test.describe('Agent & settings in the shell', () => {
         }),
       ).toBe(font);
     };
-    for (const name of AGENT_DESTINATIONS) {
+    for (const name of DESTINATIONS) {
       await openAgentDestination(page, name);
       await same(agentTitle(name));
     }
-    await openAgentDestination(page, 'Agents');
-    await page.getByRole('button', { name: 'Add agent' }).click();
-    await same('Agents');
+    await openAgentDestination(page, 'Connections');
+    await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+    await same('Connections');
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: /^Edit/ }).first().click();
-    await same('Agents');
+    await page
+      .getByRole('button', { name: /^Edit Claude/ })
+      .first()
+      .click();
+    await same('Connections');
   });
 
   test('TC-10.5: the document title and the breadcrumb follow the destination and stay put with a pane open', async ({
@@ -993,17 +995,20 @@ test.describe('Agent & settings in the shell', () => {
       await expect(page).toHaveTitle(`${title} · invoicer-api · Agent Desk`);
       await expect(crumb.locator('[aria-current="page"]')).toHaveText(title);
     };
-    await expectTitle('Agents');
-    for (const name of AGENT_DESTINATIONS) {
+    await expectTitle('Connections');
+    for (const name of DESTINATIONS) {
       await openAgentDestination(page, name);
       await expectTitle(agentTitle(name));
     }
-    await openAgentDestination(page, 'Agents');
-    await page.getByRole('button', { name: 'Add agent' }).click();
-    await expectTitle('Agents');
+    await openAgentDestination(page, 'Connections');
+    await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+    await expectTitle('Connections');
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: /^Edit/ }).first().click();
-    await expectTitle('Agents');
+    await page
+      .getByRole('button', { name: /^Edit Claude/ })
+      .first()
+      .click();
+    await expectTitle('Connections');
   });
 });
 
@@ -1016,7 +1021,7 @@ test.describe('BR-6: the side menu and the page fit', () => {
       await seedLists(page, { rules: 45 });
       await page.setViewportSize({ width: 1280, height });
       for (const [url, h1] of [
-        [deskUrl('agent'), 'Agents'],
+        [deskUrl('connections'), 'Connections'],
         [deskUrl('rules'), 'Routing rules'],
       ] as const) {
         await page.goto(url);
@@ -1054,7 +1059,7 @@ test.describe('Review Focus 3: long names do not widen the page', () => {
   }) => {
     await seedShell(page, 'longNames');
     await page.setViewportSize({ width: 1440, height: 900 });
-    for (const url of [runsUrl(), deskUrl('rules'), deskUrl('agent')]) {
+    for (const url of [runsUrl(), deskUrl('rules'), deskUrl('connections')]) {
       await page.goto(url);
       await expect(projectMenu(page)).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
@@ -1174,8 +1179,9 @@ test.describe('The project switcher', () => {
     const menu = await openSwitcher(page);
     await menu.getByRole('link', { name: new RegExp(name) }).click();
   };
-  const agentUrl = (project: string) => new RegExp(`/o/${ORG}/p/${project}/desk/agent$`);
-  const agentsCurrent = (page: Page): Locator => projectMenu(page).getByRole('link', { name: 'Agents', exact: true });
+  const agentUrl = (project: string) => new RegExp(`/o/${ORG}/p/${project}/desk/connections$`);
+  const agentsCurrent = (page: Page): Locator =>
+    projectMenu(page).getByRole('link', { name: 'Connections', exact: true });
   const forbidden = (page: Page): Locator => page.getByText("You don't have access");
   const linkNames = async (menu: Locator): Promise<(string | undefined)[]> =>
     (await menu.getByRole('link').allInnerTexts()).map((t) => t.replace(/\s*\d+ needs you\s*$/, '').trim());
@@ -1302,10 +1308,10 @@ test.describe('The project switcher', () => {
       await expect(page.getByRole('heading', { name: 'Members', level: 1 })).toBeVisible();
     });
 
-    test('TC-51.5: from Repository and board, Limits and Danger zone, P2 opens on Agents with no tab in the address', async ({
+    test('TC-51.5: from Repository and board, Limits and Danger zone, P2 opens on Connections with no tab in the address', async ({
       page,
     }) => {
-      await page.goto(deskUrl('agent'));
+      await page.goto(deskUrl('connections'));
       for (const name of ['Repository and board', 'Limits', 'Delete project']) {
         await openAgentDestination(page, name);
         await expect(page).toHaveURL(/tab=/);
@@ -1317,14 +1323,11 @@ test.describe('The project switcher', () => {
       }
     });
 
-    test('TC-51.6: from the second page of Agents with an edit pane open, P2 opens on the first page with no pane', async ({
-      page,
-    }) => {
+    test('TC-51.6: from Connections with an edit pane open, P2 opens on Connections with no pane', async ({ page }) => {
       await seedAgents(page, 'manyAgents');
-      await page.goto(`${deskUrl('agent')}?page=2`);
-      await page.getByRole('button', { name: /^Edit/ }).first().click();
-      await expect(page).toHaveURL(/agent=[0-9a-f-]{36}/);
-      await expect(page).toHaveURL(/page=2/);
+      await page.goto(deskUrl('connections'));
+      await page.getByRole('button', { name: 'Edit Agent 02', exact: true }).click();
+      await expect(page).toHaveURL(/edit=[0-9a-f-]{36}/);
       await switchTo(page, 'invoicer-web');
       await expect(page).toHaveURL(agentUrl(P2));
       await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
@@ -1482,18 +1485,18 @@ test.describe('The project switcher', () => {
 
     test('TC-68.6: a token typed in the add pane on P1 is gone on P2 and shows nowhere', async ({ page }) => {
       await seedShell(page, 'distinctProjects');
-      await page.goto(deskUrl('agent'));
-      await page.getByRole('button', { name: 'Add agent' }).click();
-      await page.getByRole('radio', { name: 'Claude Code' }).click();
+      await page.goto(deskUrl('connections'));
+      await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+      await page.getByRole('radio', { name: /^Claude/ }).click();
       await page.getByRole('textbox', { name: 'Subscription token' }).fill('sk-fake-canary-0068');
       await expect(page.getByRole('textbox', { name: 'Subscription token' })).toHaveValue('sk-fake-canary-0068');
 
       await switchTo(page, 'invoicer-web');
       await expect(page).toHaveURL(agentUrl(P2));
       await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
-      await expect(page.getByRole('heading', { level: 2, name: 'Add agent' })).toHaveCount(0);
-      await page.getByRole('button', { name: 'Add agent' }).click();
-      await page.getByRole('radio', { name: 'Claude Code' }).click();
+      await expect(page.getByRole('heading', { level: 2, name: /Add (agent|connector)/ })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+      await page.getByRole('radio', { name: /^Claude/ }).click();
       await expect(page.getByRole('textbox', { name: 'Subscription token' })).toHaveValue('');
       expect(await page.content()).not.toContain('sk-fake-canary-0068');
     });
@@ -1502,7 +1505,7 @@ test.describe('The project switcher', () => {
       page,
     }) => {
       await seedShell(page, 'distinctProjects');
-      await page.goto(`${deskUrl('agent')}?agent=${ids.agent.invoicerApi}`);
+      await page.goto(`${deskUrl('connections')}?edit=${ids.agent.invoicerApi}`);
       await expect(page.getByRole('heading', { level: 2, name: 'Edit agent' })).toBeVisible();
       await page.getByRole('textbox', { name: 'Name', exact: true }).fill('P1 unsaved name');
 
@@ -1554,7 +1557,7 @@ test.describe('The project switcher', () => {
 
     test('TC-68.10: Back and Forward over the switch show no delete dialog and no P1 agent on P2', async ({ page }) => {
       await seedShell(page, 'distinctProjects');
-      await page.goto(deskUrl('agent', P2));
+      await page.goto(deskUrl('connections', P2));
       await expect(page.getByText('Claude - invoicer-web', { exact: true })).toBeVisible();
       await switchTo(page, 'invoicer-api');
       await expect(page).toHaveURL(agentUrl(P1));
@@ -1886,12 +1889,12 @@ test.describe('BR-41: the run page header', () => {
     await expectAgentDestination(page, 'Limits');
   });
 
-  test('TC-41.6: "Replace credential" opens the Agents destination with that run agent pane', async ({ page }) => {
+  test('TC-41.6: "Replace credential" opens Connections with that run agent pane', async ({ page }) => {
     await seedAgents(page, 'perAgentModels');
     await page.goto(runUrl(NO_CREDENTIAL_RUN));
     await page.getByRole('link', { name: 'Replace credential' }).click();
-    await expect(page).toHaveURL(new RegExp(`/desk/agent\\?agent=${agentListId(1)}$`));
-    await expectAgentDestination(page, 'Agents');
+    await expect(page).toHaveURL(new RegExp(`/desk/connections\\?edit=${agentListId(1)}$`));
+    await expectAgentDestination(page, 'Connections');
     await expect(page.getByRole('complementary', { name: 'Edit agent' })).toBeVisible();
   });
 });
@@ -2120,7 +2123,7 @@ test.describe('BR-1, BR-2, BR-3: the top bar, the sign-in page and the deeper sc
   test('TC-2.1: signed out, /sign-in shows the "Sign in with GitHub" button', async ({ page }) => {
     await startSignedOut(page);
     await page.goto('/sign-in');
-    await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();
   });
 
   test('TC-2.2: signed out, /sign-in has no top bar, side menu or menu button at 1440 and at 390', async ({ page }) => {
@@ -2128,7 +2131,7 @@ test.describe('BR-1, BR-2, BR-3: the top bar, the sign-in page and the deeper sc
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/sign-in');
-      await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();
       await expect(bannerOf(page)).toHaveCount(0);
       await expect(page.getByRole('navigation')).toHaveCount(0);
       await expect(page.getByRole('button', { name: /^(Open|Expand|Collapse) menu$/ })).toHaveCount(0);
@@ -2161,6 +2164,8 @@ test.describe('BR-1, BR-2, BR-3: the top bar, the sign-in page and the deeper sc
       'Organizations',
       'Capacity',
       'Platform admins',
+      'Login methods',
+      'Plugins',
       'System prompt',
       'Audit log',
     ]);
@@ -2252,7 +2257,7 @@ test.describe('BR-7: the current item', () => {
       { heading: 'Routing rules', item: 'Routing rules', path: 'desk/rules' },
       { heading: 'Skills', item: 'Skills', path: 'desk/skills' },
       { heading: 'Workspace setup', item: 'Workspace setup', path: 'desk/setup' },
-      { heading: 'Agents', item: 'Agents', path: 'desk/agent' },
+      { heading: 'Connections', item: 'Connections', path: 'desk/connections' },
       { heading: 'Members', item: 'Members', path: 'desk/members' },
       { heading: 'Audit log', item: 'Audit log', path: 'desk/audit' },
     ]) {
@@ -2294,7 +2299,7 @@ test.describe('BR-8: one page header', () => {
       [deskUrl('rules'), 'Routing rules'],
       [deskUrl('skills'), 'Skills'],
       [deskUrl('setup'), 'Workspace setup'],
-      [deskUrl('agent'), 'Agents'],
+      [deskUrl('connections'), 'Connections'],
       [runUrl(IDLE_RUN), `Run ${IDLE_RUN}`],
       [ORGS, 'Organizations'],
       [ORG_BASE, 'Acme'],
@@ -2379,7 +2384,7 @@ test.describe('BR-10: no old crumbs; the document title', () => {
       ...['settings/members', 'settings/invitations', 'settings/audit', 'settings/general'].map(
         (p) => [orgUrl(p), 'Organization menu', ['Settings']] as const,
       ),
-      ...['desk/rules', 'desk/skills', 'desk/setup', 'desk/agent', 'desk/members', 'desk/audit'].map(
+      ...['desk/rules', 'desk/skills', 'desk/setup', 'desk/connections', 'desk/members', 'desk/audit'].map(
         (p) => [`/o/${ORG}/p/${P1}/${p}`, 'Project menu', ['Configure', 'Access']] as const,
       ),
     ];

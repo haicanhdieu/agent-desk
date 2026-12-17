@@ -85,8 +85,8 @@ async function boardInstalled(page: Page): Promise<boolean> {
 const tag = (): string => randomBytes(4).toString('hex');
 const connectionsUrl = (slug: string, projectId: string): string => `/o/${slug}/p/${projectId}/desk/connections`;
 const projectUrl = (slug: string, projectId: string): string => `/o/${slug}/p/${projectId}/runs`;
-const connectionsList = (page: Page): Locator => page.getByRole('region', { name: 'Connections list' });
-const addButton = (page: Page): Locator => page.getByRole('button', { name: 'Add connection', exact: true }).first();
+const connectionsList = (page: Page): Locator => page.getByRole('region', { name: 'Connectors list' });
+const addButton = (page: Page): Locator => page.getByRole('button', { name: 'Add connector', exact: true }).first();
 /** The pane beside the list, opened on its plugin choices. */
 const pane = (page: Page): Locator => page.getByRole('complementary');
 
@@ -101,9 +101,6 @@ async function signedIn(browser: Browser, handle: string, redirect = '/') {
   const page = await signInAs(ctx, handle, redirect);
   return { ctx, page };
 }
-
-const REMOVED_ROW_TEXT =
-  'Fake-board is not installed on this deployment. Its projects keep their history; runs cannot start until an operator adds it back.';
 
 test.describe('BR-6: a removed provider plugin', () => {
   test('plugin removed, phase 1 (a stack with fake-board): a project on a fake-board board, one run and one ticket exist', async ({
@@ -248,12 +245,11 @@ test.describe('BR-6: a removed provider plugin', () => {
         .getByRole('listitem', { name: 'Fake-board connection', exact: true })
         .filter({ hasText: saved.email });
       await expect(row).toContainText('Unavailable');
-      await expect(row).toContainText(REMOVED_ROW_TEXT);
       await expect(row.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(0);
       // The Add pane offers the plugins that are installed: Fake still is, Fake Board is not.
       await addButton(page).click();
       const added = pane(page);
-      await expect(added.getByRole('heading', { name: 'Add connection', level: 2, exact: true })).toBeVisible();
+      await expect(added.getByRole('heading', { name: 'Add connector', level: 2, exact: true })).toBeVisible();
       await expect(added.getByRole('radio', { name: 'Fake', exact: true })).toBeVisible();
       await expect(added.getByRole('radio', { name: 'Fake Board', exact: true })).toHaveCount(0);
 

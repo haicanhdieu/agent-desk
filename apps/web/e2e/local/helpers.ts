@@ -1303,13 +1303,16 @@ export const agentPane = (page: Page) => page.getByRole('complementary', { name:
 
 /** Desk → Agent & settings on one destination (the address carries `?tab=` for every item but Agents). */
 export async function openAgent(page: Page, handle: string, projectId: string, tab: AgentTab = 'agents') {
-  await page.goto(`${deskAgentUrl(handle, projectId)}${tab === 'agents' ? '' : `?tab=${tab}`}`);
+  // The Agents destination is gone (its list is the Connections page): `agents` opens Connections.
+  await page.goto(
+    tab === 'agents' ? connectionsUrl(handle, projectId) : `${deskAgentUrl(handle, projectId)}?tab=${tab}`,
+  );
   const menu = page.getByRole('navigation', { name: 'Project menu' });
-  const names = { agents: 'Agents', github: 'Repository and board', limits: 'Limits', danger: 'Delete project' };
-  // A project admin has no Danger zone item: the address falls back to Agents, and the menu marks Agents then.
+  const names = { agents: 'Connections', github: 'Repository and board', limits: 'Limits', danger: 'Delete project' };
+  // A project admin has no Danger zone item: the address falls back to Connections, and the menu marks Connections then.
   const current =
     tab === 'danger' && (await menu.getByRole('link', { name: 'Delete project', exact: true }).count()) === 0
-      ? 'Agents'
+      ? 'Connections'
       : names[tab];
   await expect(
     page.getByRole('heading', { name: current === 'Delete project' ? 'Danger zone' : current, level: 1 }),
@@ -1319,9 +1322,34 @@ export async function openAgent(page: Page, handle: string, projectId: string, t
 
 /** The Edit agent pane of one agent, opened by its address (`?agent=<id>`) once the model picker has its whole list. */
 export async function openAgentPane(page: Page, handle: string, projectId: string, agentId: string) {
-  await page.goto(`${deskAgentUrl(handle, projectId)}?agent=${agentId}`);
+  await page.goto(`${connectionsUrl(handle, projectId)}?edit=${agentId}`);
   await expect(agentPane(page)).toBeVisible();
   await expect(modelSelect(page).locator('option')).toHaveText(['opus', 'sonnet', 'haiku', 'Other model…']);
+}
+
+/** The Connections page of a project: one list of its agents, repositories and boards. */
+export const connectionsUrl = (handle: string, projectId: string) => `/o/${handle}/p/${projectId}/desk/connections`;
+
+/** Opens Connections and waits for its heading and the list. */
+export async function openConnections(page: Page, handle: string, projectId: string, search = ''): Promise<void> {
+  await page.goto(`${connectionsUrl(handle, projectId)}${search}`);
+  await expect(page.getByRole('heading', { name: 'Connections', level: 1, exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+}
+
+/** The list of connectors on the Connections page. */
+export const connectorsList = (page: Page) => page.getByRole('region', { name: 'Connectors list' });
+
+/** The pane beside the list (the Add connector choices, or one connector's form). */
+export const connectorPane = (page: Page) => page.getByRole('complementary');
+
+/** Presses "Add connector" on an opened Connections page and waits for the choices. */
+export async function openAddConnector(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+  const choices = connectorPane(page);
+  await expect(choices.getByRole('heading', { name: 'Add connector', level: 2, exact: true })).toBeVisible();
+  return choices;
 }
 
 export async function readAgent(page: Page, projectId: string): Promise<AgentDto> {

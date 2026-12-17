@@ -10,12 +10,14 @@ import {
   commentOn,
   commentOnNewTicket,
   connectFake,
+  connectorsList,
   createAgent,
   FAKE_STATE_DIR,
   listConnections,
   listPlugins,
   newPluginOrg,
   ok,
+  openAddConnector,
   openAgent,
   platformAdminContext,
   platformAuditFor,
@@ -58,8 +60,6 @@ const heading = (page: Page): Locator => page.getByRole('heading', { name: 'Plug
 const rowOf = (page: Page, name: string): Locator =>
   page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
 const switchOf = (page: Page, name: string): Locator => page.getByRole('switch', { name: `Enable ${name}` });
-const agentsList = (page: Page): Locator => page.getByRole('region', { name: 'Agents list' });
-const connectionsList = (page: Page): Locator => page.getByRole('region', { name: 'Connections list' });
 /** Audit rows (platform and org pages) whose sentence is a plugin toggle, newest first. */
 const pluginAuditRows = (page: Page): Locator =>
   page.locator('tbody tr').filter({ hasText: /\b(enabled|disabled) the plugin\b/ });
@@ -350,7 +350,7 @@ test.describe('plugin enforcement on runs, audit and writes', () => {
       await expect(page.getByText('No usage data for this run.')).toHaveCount(0);
 
       await openAgent(page, handle, projectId);
-      await expect(agentsList(page).getByText('Unavailable', { exact: true }).first()).toBeVisible();
+      await expect(connectorsList(page).getByText('Unavailable', { exact: true }).first()).toBeVisible();
     });
 
     test('TC-21.1: after Claude is enabled again, its Unavailable agent works with the saved credential and a run starts', async ({
@@ -362,12 +362,12 @@ test.describe('plugin enforcement on runs, audit and writes', () => {
 
       await setPlatformPlugin(pa, 'claude', false);
       await openAgent(page, handle, projectId);
-      await expect(agentsList(page).getByText('Unavailable', { exact: true }).first()).toBeVisible();
+      await expect(connectorsList(page).getByText('Unavailable', { exact: true }).first()).toBeVisible();
 
       await setPlatformPlugin(pa, 'claude', true);
       await openAgent(page, handle, projectId);
-      await expect(agentsList(page).getByText(agent.name, { exact: true }).first()).toBeVisible();
-      await expect(agentsList(page).getByText('Unavailable', { exact: true })).toHaveCount(0);
+      await expect(connectorsList(page).getByText(agent.name, { exact: true }).first()).toBeVisible();
+      await expect(connectorsList(page).getByText('Unavailable', { exact: true })).toHaveCount(0);
       const after = await readAgent(page, projectId);
       expect(after.id).toBe(agent.id);
       expect(after.credential.set, 'the saved credential is intact').toBe(true);
@@ -390,16 +390,16 @@ test.describe('plugin enforcement on runs, audit and writes', () => {
 
       await setOrgPlugin(page.request, orgId, 'fake', false);
       await page.goto(connectionsUrl(handle, projectId));
-      await expect(connectionsList(page).getByText('Unavailable', { exact: true }).first()).toBeVisible();
+      await expect(connectorsList(page).getByText('Unavailable', { exact: true }).first()).toBeVisible();
 
       await setOrgPlugin(page.request, orgId, 'fake', true);
       await page.goto(connectionsUrl(handle, projectId));
       await expect(
-        connectionsList(page)
+        connectorsList(page)
           .getByText(connection?.accountName ?? '', { exact: false })
           .first(),
       ).toBeVisible();
-      await expect(connectionsList(page).getByText('Unavailable', { exact: true })).toHaveCount(0);
+      await expect(connectorsList(page).getByText('Unavailable', { exact: true })).toHaveCount(0);
       await expect(page.getByLabel(/token|secret|private key/i)).toHaveCount(0);
 
       const again = (await listConnections(page, projectId)).find((c) => c.id === connection?.id);
@@ -430,7 +430,7 @@ test.describe('plugin enforcement on runs, audit and writes', () => {
       await expectUnavailable(res);
 
       await openAgent(page, handle, projectId);
-      await expect(agentsList(page).getByText(`Codex-${handle}`, { exact: true })).toHaveCount(0);
+      await expect(connectorsList(page).getByText(`Codex-${handle}`, { exact: true })).toHaveCount(0);
       const listAfter = await page.request.get(`/api/projects/${projectId}/agents?pageSize=100`);
       expect(z.object({ total: z.number() }).parse(await ok(listAfter, 200, 'agents')).total).toBe(countBefore);
     });
@@ -448,8 +448,8 @@ test.describe('plugin enforcement on runs, audit and writes', () => {
       await expectUnavailable(res);
 
       await openAgent(page, handle, projectId);
-      await expect(agentsList(page).getByText(name, { exact: true })).toBeVisible();
-      await expect(agentsList(page).getByText(`${name}-renamed`, { exact: true })).toHaveCount(0);
+      await expect(connectorsList(page).getByText(name, { exact: true })).toBeVisible();
+      await expect(connectorsList(page).getByText(`${name}-renamed`, { exact: true })).toHaveCount(0);
     });
 
     test('TC-20.3: reconnecting a connection after its connector is disabled at the org is refused with 409 plugin_unavailable; nothing is saved and the row reads Unavailable', async ({
@@ -467,7 +467,7 @@ test.describe('plugin enforcement on runs, audit and writes', () => {
       const after = (await listConnections(page, projectId)).find((c) => c.id === connection.id);
       expect(after?.accountName, 'the connection is unchanged').toBe(connection.accountName);
       await page.goto(connectionsUrl(handle, projectId));
-      await expect(connectionsList(page).getByText('Unavailable', { exact: true }).first()).toBeVisible();
+      await expect(connectorsList(page).getByText('Unavailable', { exact: true }).first()).toBeVisible();
     });
   });
 
@@ -549,6 +549,78 @@ test.describe('plugin enforcement on runs, audit and writes', () => {
       } finally {
         await org.close();
       }
+    });
+  });
+
+  // ---- Connections page, BR-17 of the merge spec: a disabled plugin's rows ----
+
+  test.describe('Connections BR-17: a disabled plugin on the merged page', () => {
+    const rowFor = (page: Page, text: string): Locator =>
+      connectorsList(page).getByRole('listitem').filter({ hasText: text });
+
+    test('TC-17.1: a connector row of a plugin the org disabled reads Unavailable with no Reconnect action', async ({
+      page,
+    }) => {
+      const { handle, projectId, orgId } = await newRunProject(page);
+      const connection = (await listConnections(page, projectId)).find((c) => c.provider === 'fake');
+      expect(connection, 'the project has its fake connection').toBeTruthy();
+      await setOrgPlugin(page.request, orgId, 'fake', false);
+
+      await openAgent(page, handle, projectId);
+      const row = rowFor(page, connection?.accountName ?? '').first();
+      await expect(row.getByText('Unavailable', { exact: true })).toBeVisible();
+      await expect(row.getByRole('button', { name: 'Reconnect' })).toHaveCount(0);
+      await expect(row.getByRole('button', { name: /^Edit/ })).toHaveCount(0);
+      const menu = row.getByRole('button', { name: /^Actions for / });
+      if ((await menu.count()) > 0) await menu.click();
+      // The menu actions are buttons (ConnectionRow), so check them as buttons, not menu items.
+      await expect(row.getByRole('button', { name: /^Edit/ })).toHaveCount(0);
+      await expect(row.getByRole('button', { name: /^Reconnect/ })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(0);
+    });
+
+    test('TC-17.2: an agent row of a plugin the org disabled reads Unavailable and cannot be edited', async ({
+      page,
+    }) => {
+      const { handle, projectId, orgId } = await newRunProject(page);
+      const agent = await readAgent(page, projectId);
+      await setOrgPlugin(page.request, orgId, 'claude', false);
+
+      await openAgent(page, handle, projectId);
+      const row = rowFor(page, agent.name).first();
+      await expect(row.getByText('Unavailable', { exact: true })).toBeVisible();
+      await expect(row.getByRole('button', { name: /^Edit / })).toHaveCount(0);
+      await expect(row.getByRole('button', { name: 'View', exact: true })).toBeVisible();
+    });
+
+    test('TC-17.5: a plugin disabled while the Add connector pane is open shows its rows Unavailable after the reload', async ({
+      page,
+    }) => {
+      const { handle, projectId, orgId } = await newRunProject(page);
+      const connection = (await listConnections(page, projectId)).find((c) => c.provider === 'fake');
+      expect(connection, 'the project has its fake connection').toBeTruthy();
+
+      await openAgent(page, handle, projectId);
+      await openAddConnector(page);
+      await setOrgPlugin(page.request, orgId, 'fake', false);
+      await page.reload();
+
+      const row = rowFor(page, connection?.accountName ?? '').first();
+      await expect(row.getByText('Unavailable', { exact: true })).toBeVisible({ timeout: 30_000 });
+    });
+
+    test('TC-17.6: a plugin the platform disabled reads Unavailable on a project admin Connections page', async ({
+      page,
+    }) => {
+      const { handle, projectId } = await newRunProject(page);
+      const connection = (await listConnections(page, projectId)).find((c) => c.provider === 'fake');
+      expect(connection, 'the project has its fake connection').toBeTruthy();
+      await setPlatformPlugin(pa, 'fake', false);
+
+      await openAgent(page, handle, projectId);
+      const row = rowFor(page, connection?.accountName ?? '').first();
+      await expect(row.getByText('Unavailable', { exact: true })).toBeVisible();
+      await expect(row.getByRole('button', { name: 'Reconnect' })).toHaveCount(0);
     });
   });
 });

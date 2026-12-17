@@ -1,29 +1,18 @@
 import { ApiError } from '@agentdesk/contracts/client';
-import type { AgentPluginDto, SideTarget } from '@agentdesk/contracts';
-import { keepPreviousData, useQueries, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import type { SideTarget } from '@agentdesk/contracts';
+import { useQueries, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { createFileRoute, Navigate, redirect } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { toastFromError } from '@/app/boundaries';
-import {
-  PageSearch,
-  pageOfSearch,
-  pageToSearch,
-  useClampToLastPage,
-  usePageSize,
-  usePaginationProps,
-} from '@/app/pagination';
 import { useNow } from '@/app/useNow';
 import { useToast } from '@/ds';
-import type { AgentListProps } from '@/components';
 import { capacityOf, limitsOf, useSaveLimits } from '@/features/desk/agent.form';
-import { useAgentPane, useAgentRowActions, useAgentTester } from '@/features/desk/agent.pane';
 import { checkNowMessage, failedPollMessage } from '@/features/desk/checkNow';
 import { requireProjectPermission, useCan } from '@/features/access/guards';
 import { projectPaths, useDeskFrame } from '@/features/desk/frame';
 import { forgetProject, useCheckNow, useDeleteProject, useSaveSide, useSaveTrigger } from '@/features/desk/mutations';
-import { toAgentRowView } from '@/features/desk/agents.map';
-import { deskQueries, projectResourcesQuery } from '@/features/desk/queries';
+import { projectResourcesQuery } from '@/features/desk/queries';
 import { runsInProgressOf } from '@/features/connections/mutations';
 import {
   connectionBoardsQuery,
@@ -40,7 +29,6 @@ import {
   type SideUiState,
   type TriggerSide,
 } from '@/features/projects/map';
-import { useProjectPlugins } from '@/features/projects/plugins';
 import { projectsQueries } from '@/features/projects/queries';
 import { triggerSideCopy } from '@/mocks/connection';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
@@ -51,9 +39,9 @@ import type { SectionView } from '@/screens/DeskAgentPanels';
 /** A section's picker choice: the connection and the repository or board path, each null until picked. */
 type SideChoice = { connectionId: string | null; path: string | null };
 
-// `tab` is left out of the URL for Agents. `agent` (the add or edit pane) and `page` belong to Agents only; any bad value
-// falls back to its default (tab navigation and URL).
-const AgentSearch = PageSearch.extend({
+// The Agents destination is gone: an address without a known tab goes to Connections. `agent` is read only to carry an
+// old `?agent=<uuid>` link to `?edit=` and `?agent=new` to `?add=new`; any bad value falls back to none.
+const AgentSearch = z.object({
   tab: z.enum(['github', 'limits', 'danger']).optional().catch(undefined),
   agent: z
     .union([z.literal('new'), z.uuid()])
@@ -65,9 +53,22 @@ export const Route = createFileRoute('/o/$org/p/$project/desk/agent')({
   staticData: { chrome: { mode: 'standard', scope: 'project', item: 'agent', crumb: 'Agents', fill: true } },
   validateSearch: (search) => AgentSearch.parse(search),
   // Desk config, Limits included, is for roles that hold `agent:read` on this project (owner and admin); the guard runs
-  // before any loader. The API stays the authority.
-  beforeLoad: ({ context: { queryClient }, params }) =>
-    requireProjectPermission(queryClient, params.org, 'agent:read', params.project),
+  // before any loader. The API stays the authority. An address without a tab is the old Agents address: after the same
+  // guard it lands on Connections, whose own guard then decides (BR-18).
+  beforeLoad: async ({ context: { queryClient }, params, search }) => {
+    await requireProjectPermission(queryClient, params.org, 'agent:read', params.project);
+    if (search.tab === undefined) {
+      throw redirect({
+        to: '/o/$org/p/$project/desk/connections',
+        params,
+        search: {
+          ...(search.agent === 'new' && { add: 'new' }),
+          ...(search.agent !== undefined && search.agent !== 'new' && { edit: search.agent }),
+        },
+        replace: true,
+      });
+    }
+  },
   component: DeskAgentPage,
 });
 
@@ -86,92 +87,14 @@ function DeskAgentPage() {
   const { data: project } = useSuspenseQuery(projectsQueries.detail(org, projectId));
   // Agent Desk registers nothing at the provider, so no side waits on one: the page never asks again on a timer.
   const { data: connection } = useSuspenseQuery(projectsQueries.connection(org, projectId));
-  const mayUpdateAgents = useCan(org, 'agent:update', { projectId });
 
-  // Each tab loads its own data: the agent list only while Agents is open, so one tab failing never blanks the page.
-  // `?tab=danger` without `project:delete` shows Agents.
-  // `?tab=github` without `connection:read` shows Agents too: the section reads the project's connections.
+  // `?tab=danger` without `project:delete` and `?tab=github` without `connection:read` (the section reads the project's
+  // connections) have no panel to show: they go to Connections like the old Agents address.
   const mayReadConnections = useCan(org, 'connection:read', { projectId });
-  const tab: DeskAgentTab =
+  const tab: DeskAgentTab | undefined =
     (search.tab === 'danger' && !mayDelete) || (search.tab === 'github' && !mayReadConnections)
-      ? 'agents'
-      : (search.tab ?? 'agents');
-  // The agent plugins the project can pick from (on at the platform and in the organization, BR-19). Agents saved on
-  // another plugin stay readable and read Unavailable (BR-18). The API stays the authority on every write.
-  const plugins = useProjectPlugins(projectId);
-  const enabledAgents = plugins.data?.agents;
-  const pluginsFailed = plugins.data === undefined && plugins.isError;
-  const enabledIds = enabledAgents && new Set(enabledAgents.map((p) => p.id));
-  const agents = useAgentsTab({
-    org,
-    projectId,
-    page: pageOfSearch(search),
-    enabled: tab === 'agents',
-    enabledIds,
-    plugins: enabledAgents,
-  });
-
-  // The add and edit pane (`?agent=`) and the row actions. The pane belongs to the Agents tab only.
-  const mayUpdateSecrets = useCan(org, 'secret:update', { projectId });
-  const tester = useAgentTester(org, projectId);
-  const closePane = () => void navigate({ search: (prev) => ({ ...prev, agent: undefined }) });
-  const rowActions = useAgentRowActions(org, projectId, tester, {
-    onRemoved: (id) => {
-      if (search.agent === id) closePane();
-    },
-  });
-  // An agent whose plugin is off opens read-only: it cannot be edited into a choice that is turned off.
-  const editedId = tab === 'agents' && search.agent !== 'new' ? search.agent : undefined;
-  const savedAgents = useQuery({ ...deskQueries.allAgents(org, projectId), enabled: editedId !== undefined });
-  const editedProvider = savedAgents.data?.items.find((a) => a.id === editedId)?.provider;
-  const editedIsOff = enabledIds !== undefined && editedProvider !== undefined && !enabledIds.has(editedProvider);
-  const { pane, busy: paneBusy } = useAgentPane({
-    org,
-    projectId,
-    param: tab === 'agents' ? search.agent : undefined,
-    mayUpdate: mayUpdateAgents && !editedIsOff,
-    maySecret: mayUpdateSecrets,
-    tester,
-    plugins: enabledAgents,
-    onClose: closePane,
-    onOpenAgent: (id) => void navigate({ search: (prev) => ({ ...prev, agent: id }), replace: true }),
-  });
-  // Focus: the pane takes it on open (Add agent puts it on the first provider card itself), Escape closes the pane
-  // unless a save runs, and focus goes back to the control that opened it.
-  const opener = useRef<HTMLElement | null>(null);
-  const remember = () => {
-    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  };
-  // A reload or link on ?agent=new after a failed read has no pane to show, so say why once.
-  const newPaneBlocked = tab === 'agents' && search.agent === 'new' && pluginsFailed;
-  const toldBlocked = useRef(false);
-  useEffect(() => {
-    if (!newPaneBlocked) {
-      toldBlocked.current = false;
-      return;
-    }
-    if (toldBlocked.current) return;
-    toldBlocked.current = true;
-    toast.show({ tone: 'err', title: 'Could not read the available agents. Try again.' });
-  }, [newPaneBlocked, toast]);
-  const paneOpen = pane !== undefined;
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (paneOpen && !wasOpen.current && pane.mode !== 'add') {
-      document.querySelector<HTMLElement>('aside[aria-labelledby] input:not([disabled])')?.focus();
-    }
-    if (!paneOpen && wasOpen.current && opener.current?.isConnected) opener.current.focus();
-    wasOpen.current = paneOpen;
-  }, [paneOpen, pane?.mode]);
-  useEffect(() => {
-    if (!paneOpen || paneBusy || rowActions.deleteDialog) return;
-    const onKey = (e: KeyboardEvent) => {
-      // A modal on top (the menu drawer below 1024px) takes the key: Escape closes it and the pane keeps what was typed.
-      if (e.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"]')) closePane();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  });
+      ? undefined
+      : search.tab;
 
   // The runner size is saved with the project-level update permission; everyone who reads the project sees the usage.
   const mayUpdateProject = useCan(org, 'project:update', { projectId });
@@ -469,33 +392,14 @@ function DeskAgentPage() {
   };
   const githubState = providers.isPending ? 'loading' : providers.isError ? 'error' : 'ready';
 
+  if (tab === undefined) {
+    return <Navigate to="/o/$org/p/$project/desk/connections" params={{ org, project: projectId }} replace />;
+  }
+
   return (
     <DeskAgent
       frame={frame}
       tab={tab}
-      pane={pane}
-      deleteDialog={rowActions.deleteDialog}
-      agents={{
-        ...agents,
-        ...rowActions.actions,
-        // Add waits for the effective plugin list: off while it loads; after a failed read it says so and retries.
-        addDisabled: plugins.isPending,
-        onAdd: () => {
-          // A failed background refetch keeps the list it had: Add still opens then.
-          if (pluginsFailed) {
-            toast.show({ tone: 'err', title: 'Could not read the available agents. Try again.' });
-            void plugins.refetch();
-            return;
-          }
-          remember();
-          void navigate({ search: (prev) => ({ ...prev, agent: 'new' }) });
-        },
-        onEdit: (row) => {
-          remember();
-          void navigate({ search: (prev) => ({ ...prev, agent: row.id }) });
-        },
-        readOnly: !mayUpdateAgents,
-      }}
       limits={limitsOf(project)}
       capacity={capacity}
       limitsReadOnly={!mayUpdateProject}
@@ -517,66 +421,4 @@ function DeskAgentPage() {
       onDeleteProject={mayDelete ? onDeleteProject : undefined}
     />
   );
-}
-
-type AgentsTabList = Pick<AgentListProps, 'rows' | 'state' | 'onRetry' | 'pagination' | 'error' | 'unavailableIds'>;
-
-/** The Agents tab's list: one page of agents, its paging, and its loading, empty and error states. */
-function useAgentsTab({
-  org,
-  projectId,
-  page,
-  enabled,
-  enabledIds,
-  plugins,
-}: {
-  org: string;
-  projectId: string;
-  page: number;
-  enabled: boolean;
-  /** The ids of the agent plugins that are on; undefined until they are read. */
-  enabledIds: ReadonlySet<string> | undefined;
-  /** The effective agent plugins, for each row's label and logo; undefined until they are read. */
-  plugins: readonly AgentPluginDto[] | undefined;
-}): AgentsTabList {
-  const navigate = Route.useNavigate();
-  const [pageSize] = usePageSize();
-  const query = useQuery({
-    ...deskQueries.agents(org, projectId, { page, pageSize }),
-    placeholderData: keepPreviousData,
-    enabled,
-  });
-  const go = (p: number, replace = false) =>
-    void navigate({ search: (prev) => ({ ...prev, page: pageToSearch(p) }), replace });
-  const total = query.data?.total ?? 0;
-  useClampToLastPage(page, pageSize, total, (p) => go(p, true));
-  const pagination = usePaginationProps({
-    page: query.data?.page ?? page,
-    pageSize: query.data?.pageSize,
-    total,
-    busy: query.isPlaceholderData,
-    go,
-  });
-  const failed = query.isError && query.data === undefined;
-  const state: AgentListProps['state'] = failed
-    ? 'error'
-    : query.data === undefined
-      ? 'loading'
-      : total === 0
-        ? 'empty'
-        : 'ready';
-  return {
-    rows: (query.data?.items ?? []).map((a) => toAgentRowView(a, plugins)),
-    unavailableIds: new Set(
-      enabledIds === undefined
-        ? []
-        : (query.data?.items ?? []).filter((a) => !enabledIds.has(a.provider)).map((a) => a.id),
-    ),
-    state,
-    onRetry: () => void query.refetch(),
-    pagination,
-    ...(failed && query.error instanceof ApiError && query.error.requestId !== undefined
-      ? { error: { requestId: query.error.requestId } }
-      : {}),
-  };
 }

@@ -308,7 +308,7 @@ describe('RunsProblems', () => {
       body: 'Comments posted since then have not started runs.',
       actions: [
         { label: 'Check again', icon: 'refresh' as const },
-        { label: 'Connection details', href: '/desk/agent', variant: 'ghost' as const },
+        { label: 'Connection details', href: '/desk/connections', variant: 'ghost' as const },
       ],
     },
     {
@@ -316,7 +316,7 @@ describe('RunsProblems', () => {
       icon: 'key' as const,
       title: 'The Claude credential was rejected',
       body: 'Run 56 failed with 401 at 11:29.',
-      actions: [{ label: 'Replace credential', href: '/desk/agent' }],
+      actions: [{ label: 'Replace credential', href: '/desk/connections' }],
     },
   ];
 
@@ -351,7 +351,7 @@ describe('RunsProblems', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Replace credential' })).toHaveAttribute('href', '/desk/agent');
+    expect(screen.getByRole('link', { name: 'Replace credential' })).toHaveAttribute('href', '/desk/connections');
   });
 });
 

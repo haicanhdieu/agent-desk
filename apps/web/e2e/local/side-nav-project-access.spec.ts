@@ -35,15 +35,7 @@ test.describe.configure({ timeout: 300_000 });
 
 const FIRST = { timeout: 30_000 };
 // Connections is a project item since #461 (apps/web/src/features/chrome/nav.ts: rights.connections).
-const CONFIGURE = [
-  'Routing rules',
-  'Skills',
-  'Workspace setup',
-  'Agents',
-  'Connections',
-  'Repository and board',
-  'Limits',
-];
+const CONFIGURE = ['Routing rules', 'Skills', 'Workspace setup', 'Connections', 'Repository and board', 'Limits'];
 const ACCESS = ['Members', 'Audit log'];
 /** A project admin has agent:read but no org-level project:delete, so the Danger zone group is absent for them. */
 const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Open repository'];
@@ -539,7 +531,7 @@ test.describe('The project switcher', () => {
     await expect(forbidden(page)).toHaveCount(0);
   });
 
-  test("TC-51.5: from Repository and board, Limits and Danger zone, P2's Agent & settings opens on Agents with no tab in the address", async () => {
+  test("TC-51.5: from Repository and board, Limits and Danger zone, P2's Agent & settings opens on Connections with no tab in the address", async () => {
     const page = cast.o.page;
     await page.goto(projectUrl(cast.p1, 'desk/agent'));
     for (const name of ['Repository and board', 'Limits', 'Delete project']) {
@@ -547,14 +539,14 @@ test.describe('The project switcher', () => {
       await expect(page).toHaveURL(/tab=/, FIRST);
       await expect(projectMenu(page).getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
       await switchTo(page, p2Names.project);
-      await expect(page).toHaveURL(new RegExp(`/o/${cast.slug}/p/${cast.p2}/desk/agent$`), FIRST);
-      await expect(projectMenu(page).getByRole('link', { name: 'Agents', exact: true })).toHaveAttribute(
+      await expect(page).toHaveURL(new RegExp(`/o/${cast.slug}/p/${cast.p2}/desk/connections$`), FIRST);
+      await expect(projectMenu(page).getByRole('link', { name: 'Connections', exact: true })).toHaveAttribute(
         'aria-current',
         'page',
         FIRST,
       );
       await switchTo(page, p1Names.project);
-      await expect(page).toHaveURL(new RegExp(`/o/${cast.slug}/p/${cast.p1}/desk/agent$`), FIRST);
+      await expect(page).toHaveURL(new RegExp(`/o/${cast.slug}/p/${cast.p1}/desk/connections$`), FIRST);
     }
   });
 

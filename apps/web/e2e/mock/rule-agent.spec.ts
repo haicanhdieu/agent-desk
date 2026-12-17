@@ -11,7 +11,7 @@ import { INVOICER_API, ORG, OTHER_PROJECT, options, seedAgents } from './mock';
 test.describe.configure({ timeout: 60_000 });
 
 const rulesPage = `/o/${ORG}/p/${INVOICER_API}/desk/rules`;
-const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
+const projectsPage = `/o/${ORG}/projects`;
 const PERSONAL = 'Claude - Personal';
 const CODEX = 'Codex';
 const AGENT_NAMES = [
@@ -96,13 +96,17 @@ async function createRuleOn(page: Page, command: string, agentName: string): Pro
 }
 
 /**
- * Opens the Agents tab (so the rules list is not loaded yet), runs the Given of a warning case through the API, then
- * follows the "Routing rules" link: client-side, so the store is kept and the list is read fresh.
+ * Opens the project list, which reads neither the rules nor the project's agents (so neither list is cached yet), runs
+ * the Given of a warning case through the API, then goes to the project and follows the "Routing rules" link:
+ * client-side, so the store is kept and the lists are read fresh. (Connections reads the agents, so an agent made behind
+ * its back would not show there until a refetch.)
  */
 async function openRulesAfter(page: Page, given: () => Promise<void>): Promise<void> {
-  await page.goto(agentPage);
-  await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible();
+  await page.goto(projectsPage);
+  await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible();
   await given();
+  await page.getByRole('link', { name: 'invoicer-api', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
   await page.getByRole('link', { name: 'Routing rules' }).click();
   await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
 }

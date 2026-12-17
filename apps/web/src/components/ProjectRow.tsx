@@ -9,7 +9,7 @@ export interface ProjectRowProps {
   project: Project;
   /** The project's runs; also the More menu's Runs. */
   href: string;
-  /** The More menu's "Agent & settings" link (the agent page, which opens on its Agents tab); left out without it (the caller may not open the Desk). */
+  /** The More menu's "Agent & settings" link (the project's Connections page); left out without it (the caller may not open the Desk). */
   settingsHref?: string;
   /** Where "Resume setup" goes (the project's unfinished wizard step); the button is left out without it. */
   resumeHref?: string;

@@ -20,7 +20,7 @@ test('TC-6.4: an uninstalled provider shows Unavailable without Reconnect, its p
   await page.goto(CONNECTIONS);
   await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
   const row = page
-    .getByRole('region', { name: 'Connections list' })
+    .getByRole('region', { name: 'Connectors list' })
     .getByRole('listitem', { name: 'Trello connection' });
   await expect(row).toContainText('Unavailable');
   await expect(row).toContainText(
@@ -28,9 +28,9 @@ test('TC-6.4: an uninstalled provider shows Unavailable without Reconnect, its p
   );
   await expect(row.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Available plugins' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Add connection' }).first().click();
+  await page.getByRole('button', { name: 'Add connector' }).first().click();
   const pane = page.getByRole('complementary');
-  await expect(pane.getByRole('heading', { name: 'Add connection', level: 2, exact: true })).toBeVisible();
+  await expect(pane.getByRole('heading', { name: 'Add connector', level: 2, exact: true })).toBeVisible();
   await expect(pane.getByRole('radio', { name: 'Trello', exact: true })).toHaveCount(0);
 
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
@@ -51,7 +51,7 @@ test.describe('Add pane BR-15: the provider does not answer', () => {
     await seedLists(page, { runs: { total: 3 } });
     await page.goto(CONNECTIONS);
     await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
-    await page.getByRole('button', { name: 'Add connection' }).first().click();
+    await page.getByRole('button', { name: 'Add connector' }).first().click();
     const pane = page.getByRole('complementary');
     // Click, not check: the pane moves on at once, so the radio is gone before a check could read it back.
     await pane.getByRole('radio', { name: 'Trello', exact: true }).last().click();

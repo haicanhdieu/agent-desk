@@ -120,3 +120,6 @@ export const WithLogo: Story = { args: { connection: githubWorking, provider: gi
 export const WithoutLogo: Story = {
   args: { connection: jiraWorking, provider: { ...(jira ?? github), logo: null } },
 };
+
+/** In the mixed Connections list every row carries its type chips: Repository, Board, or both. */
+export const WithTypeChips: Story = { args: { typeLabels: ['Repository', 'Board'] } };

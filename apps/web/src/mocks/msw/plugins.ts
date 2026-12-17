@@ -2,7 +2,7 @@ import type { HttpHandler } from 'msw';
 import type { AvailablePluginsDto, PluginSettingDto } from '@agentdesk/contracts';
 import { ids } from '../dto/ids';
 import { agentPluginDtos, orgPluginDtos, platformPluginDtos } from '../dto/plugins';
-import { providerFixtures } from '../dto/providers';
+import { listProviders } from './connections';
 import { mockDb } from './db';
 import { notFound, problemResponse, routeHandler } from './http';
 
@@ -85,6 +85,17 @@ export async function updateOrgPlugin(orgId: string, pluginId: string, enabled: 
   return row;
 }
 
+/**
+ * A connector the plugin settings fixture lists follows its switches; one it does not list (Trello and the managed
+ * providers) is installed with no setting anywhere, so it is on, unless the platform has no plugins at all. The
+ * fake test providers are never offered.
+ */
+function installedConnectorOn(id: string, has: (kind: 'agent' | 'connector', id: string) => boolean): boolean {
+  if (platform.length === 0 || id.startsWith('fake')) return false;
+  const listed = platform.some((p) => !p.kinds.includes('agent') && p.id === id);
+  return listed ? has('connector', id) : true;
+}
+
 /** The effective set an organization's projects and the project wizard pick from: on at both levels. */
 export function availablePlugins(orgId: string): AvailablePluginsDto {
   const on = orgRows(orgId).filter((p) => p.enabled);
@@ -92,7 +103,7 @@ export function availablePlugins(orgId: string): AvailablePluginsDto {
     on.some((p) => p.id === id && (kind === 'agent' ? p.kinds.includes('agent') : !p.kinds.includes('agent')));
   return structuredClone({
     agents: agentPluginDtos.filter((a) => has('agent', a.id)),
-    connectors: providerFixtures.filter((c) => has('connector', c.id)),
+    connectors: listProviders().filter((c) => installedConnectorOn(c.id, has)),
   });
 }
 

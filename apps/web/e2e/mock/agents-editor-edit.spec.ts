@@ -5,6 +5,7 @@ import {
   INVOICER_API,
   ORG,
   OTHER,
+  agentLink,
   openAgentDestination,
   options,
   seedAgents,
@@ -12,7 +13,7 @@ import {
 } from './mock';
 
 /*
- * The Edit agent pane and the row actions around it (ADR-0111, BR-10 to BR-12,
+ * The Edit agent pane and the row actions around it, on Connections (ADR-0111, BR-10 to BR-12,
  * BR-14 to BR-22, BR-24, BR-68). `perAgentModels` seeds the seven fixture agents of invoicer-api ("Claude - Personal" is
  * the default and, with "Codex", has its own live model list); the other scenarios seed the same agents and bend the
  * connection test or a model list. The mock store reseeds on every page load, so a test opens the page once and walks
@@ -20,7 +21,7 @@ import {
  */
 test.describe.configure({ timeout: 60_000 });
 
-const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
+const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
 const TOKEN = 'sk-ant-oat01-e2e-not-a-real-token';
 const PERSONAL = 'Claude - Personal';
 const WORK = 'Claude - Work';
@@ -41,9 +42,13 @@ const STANDARD_MODELS = {
   ],
 } as const;
 
-const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Agents' });
-const list = (page: Page) => page.getByRole('region', { name: 'Agents list' });
-const rows = (page: Page) => list(page).getByRole('listitem');
+const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Connections' });
+const list = (page: Page) => page.getByRole('region', { name: 'Connectors list' });
+/** The agent rows of the one list (an agent row has an Edit button; the repository and board rows have none). */
+const rows = (page: Page) =>
+  list(page)
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('button', { name: /^Edit / }) });
 const rowOf = (page: Page, name: string) => rows(page).filter({ has: page.getByText(name, { exact: true }) });
 const addPane = (page: Page) => page.getByRole('complementary', { name: 'Add agent' });
 const editPane = (page: Page) => page.getByRole('complementary', { name: 'Edit agent' });
@@ -58,6 +63,20 @@ const AGAIN = 'Credential needed again';
 const ADDRESS_NOTE =
   'The API address changed. A saved credential is only sent to the address it was saved with, so paste it again for the new one.';
 const AUTH_NOTE = 'The authentication changed. Paste the new credential.';
+
+/** The plugin choices name the plugin, where the old pane named its provider. */
+const PLUGIN_NAME: Record<string, string> = { 'Claude Code': 'Claude', 'OpenAI Codex': 'Codex', OpenCode: 'OpenCode' };
+
+/** Opens Add connector and picks the plugin of a provider: the Add agent form opens with the provider fixed. */
+async function startAdd(page: Page, provider: string): Promise<Locator> {
+  await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+  const choices = page.getByRole('complementary');
+  await expect(choices).toBeVisible();
+  await choices.getByRole('radio', { name: new RegExp(`^${PLUGIN_NAME[provider] ?? provider}`) }).click();
+  const pane = addPane(page);
+  await expect(pane).toBeVisible();
+  return pane;
+}
 
 async function open(page: Page): Promise<void> {
   await page.goto(agentPage);
@@ -245,9 +264,7 @@ test.describe('BR-12: the credential is write-only', () => {
   }) => {
     const canary = 'sk-fake-canary-0001';
     await open(page);
-    await page.getByRole('button', { name: 'Add agent' }).click();
-    const add = addPane(page);
-    await add.getByRole('radio', { name: 'Claude Code', exact: true }).check();
+    const add = await startAdd(page, 'Claude Code');
     await field(add, 'Name').fill('Claude - Canary');
     await field(add, 'Subscription token').fill(canary);
     await saveAgent(add).click();
@@ -603,9 +620,7 @@ test.describe('BR-21: a failing test never blocks save', () => {
   test('TC-21.1: a refused credential is still saved and the row shows "Credential rejected"', async ({ page }) => {
     await seedAgents(page, 'testRejected');
     await open(page);
-    await page.getByRole('button', { name: 'Add agent' }).click();
-    const pane = addPane(page);
-    await pane.getByRole('radio', { name: 'Claude Code', exact: true }).check();
+    const pane = await startAdd(page, 'Claude Code');
     await field(pane, 'Name').fill('Claude - Bad');
     await field(pane, 'Subscription token').fill(TOKEN);
     await saveAgent(pane).click();
@@ -619,9 +634,7 @@ test.describe('BR-21: a failing test never blocks save', () => {
   }) => {
     await seedAgents(page, 'testUnreachable');
     await open(page);
-    await page.getByRole('button', { name: 'Add agent' }).click();
-    const pane = addPane(page);
-    await pane.getByRole('radio', { name: 'Claude Code', exact: true }).check();
+    const pane = await startAdd(page, 'Claude Code');
     await field(pane, 'Name').fill('Claude - Gateway');
     await field(pane, 'API address').fill('https://llm.example.com');
     await field(pane, 'Subscription token').fill(TOKEN);
@@ -644,9 +657,7 @@ test.describe('BR-22: the test status is kept', () => {
       problem: { status: 500, title: 'Internal server error' },
     });
     await open(page);
-    await page.getByRole('button', { name: 'Add agent' }).click();
-    const pane = addPane(page);
-    await pane.getByRole('radio', { name: 'Claude Code', exact: true }).check();
+    const pane = await startAdd(page, 'Claude Code');
     await field(pane, 'Name').fill('Claude - Fresh');
     await field(pane, 'Subscription token').fill(TOKEN);
     await saveAgent(pane).click();
@@ -656,7 +667,8 @@ test.describe('BR-22: the test status is kept', () => {
     await runRowTest(page, 'Claude - Fresh');
     await expect(rowOf(page, 'Claude - Fresh')).toContainText('Ready');
     await openAgentDestination(page, 'Limits');
-    await openAgentDestination(page, 'Agents');
+    await (await agentLink(page, 'Connections')).click();
+    await expect(heading(page)).toBeVisible();
     await expect(rowOf(page, 'Claude - Fresh')).toContainText('Ready');
     await expect(rowOf(page, 'Claude - Fresh')).not.toContainText('Not tested');
   });
@@ -680,9 +692,7 @@ test.describe('BR-24: Set as default from the editor', () => {
   test('TC-24.2: a new agent added with the box ticked is the only one with the Default chip', async ({ page }) => {
     await seedAgents(page, 'perAgentModels');
     await open(page);
-    await page.getByRole('button', { name: 'Add agent' }).click();
-    const pane = addPane(page);
-    await pane.getByRole('radio', { name: 'Claude Code', exact: true }).check();
+    const pane = await startAdd(page, 'Claude Code');
     await field(pane, 'Name').fill('Claude - Lead');
     await field(pane, 'Subscription token').fill(TOKEN);
     await pane.getByRole('checkbox', { name: 'Use as the project default', exact: true }).check();
@@ -698,9 +708,7 @@ test.describe('BR-68: OpenCode with no login in the rule form', () => {
     page,
   }) => {
     await open(page);
-    await page.getByRole('button', { name: 'Add agent' }).click();
-    const pane = addPane(page);
-    await pane.getByRole('radio', { name: 'OpenCode', exact: true }).check();
+    const pane = await startAdd(page, 'OpenCode');
     await field(pane, 'Name').fill('OpenCode - Free');
     await saveAgent(pane).click();
     await expect(toast(page, 'Agent saved')).toBeVisible();

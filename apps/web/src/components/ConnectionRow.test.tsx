@@ -108,6 +108,19 @@ describe('ConnectionRow', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('says a removed plugin is not installed, not that it is turned off, even when the list marks it disabled', () => {
+    render(
+      <ConnectionRow connection={trelloUnavailable} provider={null} canManage onReconnect={vi.fn()} pluginDisabled />,
+    );
+    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Trello is not installed on this deployment. Its projects keep their history; runs cannot start until an operator adds it back.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/is turned off/)).toBeNull();
+  });
+
   it('reads "did not answer" for an installed provider that is unavailable', () => {
     render(
       <ConnectionRow
@@ -328,5 +341,35 @@ describe('CapabilityChips', () => {
         .getAllByRole('listitem')
         .map((li) => li.textContent),
     ).toEqual(['Board']);
+  });
+});
+
+describe('ConnectionRow, row menu placement', () => {
+  it('opens the actions menu upward when it does not fit under a row near the bottom of the viewport', async () => {
+    const innerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 600 });
+    const box = { top: 540, bottom: 570, right: 900, left: 860, x: 860, y: 540, width: 40, height: 30 };
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      ...box,
+      toJSON: () => ({}),
+    });
+    try {
+      render(
+        <ConnectionRow
+          connection={projectConnectionItems.jiraBoardOnly}
+          provider={jira}
+          canManage
+          onReconnect={vi.fn()}
+          onDisconnect={vi.fn()}
+        />,
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Actions for Jira connection' }));
+      const menu = screen.getByRole('dialog', { name: 'Actions for Jira connection' });
+      expect(menu.style.bottom).not.toBe('');
+      expect(menu.style.top).toBe('');
+    } finally {
+      rect.mockRestore();
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: innerHeight });
+    }
   });
 });

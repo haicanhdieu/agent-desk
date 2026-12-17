@@ -287,17 +287,17 @@ describe('ConnectPane', () => {
     expect(heading).toHaveTextContent(/^Reconnect\s*GitHub$/);
     expect(heading).not.toHaveTextContent('Add connection');
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back to the choices' })).toBeNull();
   });
 
   it('BR-6: Back calls onBack on Add only', async () => {
     const onBack = vi.fn();
     const { rerender } = render(<ConnectPane {...props({ onBack })} />);
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Back to the choices' }));
     expect(onBack).toHaveBeenCalledOnce();
     rerender(<ConnectPane {...props({ mode: 'reconnect', onBack })} />);
-    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back to the choices' })).toBeNull();
   });
 
   it('BR-10: saving makes fields read only and Close and Escape call nothing', async () => {

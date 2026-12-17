@@ -95,13 +95,11 @@ export function projectMenuModel(i: {
   const groups: SubNavGroup[] = loading ? [] : [{ items: [runs] }];
   if (ready) {
     const rights = deskRightsOf(i.access, i.projectId);
-    // `?tab=danger` falls back to Agents when Danger is hidden, so the shell marks Agents then too.
-    const current: MenuItemKey | undefined = i.item === 'agentDanger' && !rights.danger ? 'agent' : i.item;
+    const current: MenuItemKey | undefined = i.item;
     const configure = [
       rights.rules && item('rules', current, 'Routing rules', paths.rules, 'rule'),
       rights.skills && item('skills', current, 'Skills', paths.skills, 'skill-file'),
       rights.setup && item('setup', current, 'Workspace setup', paths.setup, 'terminal'),
-      rights.agent && item('agent', current, 'Agents', paths.agent, 'bot'),
       rights.connections && item('connections', current, 'Connections', paths.connections, 'key'),
       rights.agent &&
         rights.connections &&

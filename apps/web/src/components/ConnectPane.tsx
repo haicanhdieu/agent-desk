@@ -279,7 +279,7 @@ function ConnectPaneBody({
         <>
           {onBack && mode === 'add' ? (
             <Button variant="ghost" icon="chevron-left" disabled={saving} onClick={onBack}>
-              Back
+              Back to the choices
             </Button>
           ) : (
             <Button variant="ghost" disabled={saving} onClick={onClose}>

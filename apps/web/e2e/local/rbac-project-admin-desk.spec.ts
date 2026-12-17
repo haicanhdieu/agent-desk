@@ -72,26 +72,26 @@ test('TC-21.4 A opens P1 Agent & settings and finds no Delete project control', 
   const menu = a.page.getByRole('navigation', { name: 'Project menu' });
   // The page is loaded on each destination it offers this person: an absent control is not an unrendered page.
   await openAgent(a.page, slug, p1);
-  await expect(a.page.getByRole('button', { name: 'Add agent' })).toBeVisible();
+  await expect(a.page.getByRole('button', { name: 'Add connector', exact: true })).toBeVisible();
   await expect(a.page.getByRole('button', { name: 'Delete project' })).toHaveCount(0);
   await menu.getByRole('link', { name: 'Limits', exact: true }).click();
   await expect(a.page.getByRole('button', { name: 'Save limits' })).toBeVisible();
   await expect(a.page.getByRole('button', { name: 'Delete project' })).toHaveCount(0);
   await expect(a.page.getByText('Delete project')).toHaveCount(0);
   await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
-  // The same denial by address: ?tab=danger falls back to Agents, which the menu marks then.
+  // The same denial by address: ?tab=danger falls back to Connections, which the menu marks then.
   await a.page.goto(`${deskAgentUrl(slug, p1)}?tab=danger`);
-  await expect(a.page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible();
-  await expect(menu.getByRole('link', { name: 'Agents', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(a.page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
+  await expect(menu.getByRole('link', { name: 'Connections', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
 });
 
-test('TC-57.4 A opens ?tab=danger and lands on Agents with no Danger zone item, and DELETE of P1 answers 403 and P1 stays', async () => {
+test('TC-57.4 A opens ?tab=danger and lands on Connections with no Danger zone item, and DELETE of P1 answers 403 and P1 stays', async () => {
   const { a, o, slug, p1 } = cast;
   await a.page.goto(`${deskAgentUrl(slug, p1)}?tab=danger`);
-  await expect(a.page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible();
+  await expect(a.page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
   const menu = a.page.getByRole('navigation', { name: 'Project menu' });
-  await expect(menu.getByRole('link', { name: 'Agents', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(menu.getByRole('link', { name: 'Connections', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
   await expect(a.page.getByRole('button', { name: 'Delete project' })).toHaveCount(0);
 
@@ -105,10 +105,10 @@ test('TC-57.5 O opens P1 Agent & settings and sees four destinations, Danger zon
   const { o, slug, p1 } = cast;
   await openAgent(o.page, slug, p1);
   const menu = o.page.getByRole('navigation', { name: 'Project menu' });
-  for (const name of ['Agents', 'Repository and board', 'Limits', 'Delete project']) {
+  for (const name of ['Connections', 'Repository and board', 'Limits', 'Delete project']) {
     await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
   }
-  await expect(menu.getByRole('link', { name: 'Agents', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(menu.getByRole('link', { name: 'Connections', exact: true })).toHaveAttribute('aria-current', 'page');
 });
 
 test('TC-22.1 A edits a routing rule on P1, saves it, and the change shows after a reload', async () => {

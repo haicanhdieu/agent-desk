@@ -251,14 +251,14 @@ describe('ShellHost: the Agent menu item follows the tab in the address', () => 
       .map((link) => link.textContent);
 
   it.each([
-    [undefined, 'Agents', 'Agents'],
-    ['github', 'Repository and board', 'Repository and board'],
-    ['limits', 'Limits', 'Limits'],
-    ['danger', 'Delete project', 'Danger zone'],
-  ] as const)('a deep link with tab=%s marks %s and titles the page %s', async (tab, name, title) => {
+    [undefined, [], 'Agents'],
+    ['github', ['Repository and board'], 'Repository and board'],
+    ['limits', ['Limits'], 'Limits'],
+    ['danger', ['Delete project'], 'Danger zone'],
+  ] as const)('a deep link with tab=%s marks %j and titles the page %s', async (tab, names, title) => {
     await renderRoute(`${agentHref}${tab === undefined ? '' : `?tab=${tab}`}`, org());
     await screen.findByRole('navigation', { name: 'Project menu' });
-    await waitFor(() => expect(currentItems()).toEqual([name]));
+    await waitFor(() => expect(currentItems()).toEqual(names));
     await waitFor(() => expect(document.title).toBe(`${title} · invoicer-api · Agent Desk`));
   });
 
@@ -271,13 +271,13 @@ describe('ShellHost: the Agent menu item follows the tab in the address', () => 
   it('follows a tab change, back and forward without remounting the page', async () => {
     const { router } = await renderRoute(agentHref, org());
     await screen.findByRole('navigation', { name: 'Project menu' });
-    await waitFor(() => expect(currentItems()).toEqual(['Agents']));
+    await waitFor(() => expect(currentItems()).toEqual([]));
     expect(mounts).toBe(1);
 
     await act(() => router.navigate({ href: `${agentHref}?tab=limits` }));
     await waitFor(() => expect(currentItems()).toEqual(['Limits']));
     await act(async () => router.history.back());
-    await waitFor(() => expect(currentItems()).toEqual(['Agents']));
+    await waitFor(() => expect(currentItems()).toEqual([]));
     await act(async () => router.history.forward());
     await waitFor(() => expect(currentItems()).toEqual(['Limits']));
     expect(mounts).toBe(1);

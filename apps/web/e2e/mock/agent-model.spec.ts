@@ -6,9 +6,9 @@ import {
   INVOICER_API_AGENT,
   ORG,
   OTHER,
-  openAgentDestination,
+  agentLink,
   options,
-  nameProjectAndResumeSetup,
+  openSideMenu,
   setAgentModels,
 } from './mock';
 
@@ -21,20 +21,43 @@ const REPLACING_TEXTS = [
   'The API address changed. A saved credential is only sent to the address it was saved with, so paste it again for the new one.',
 ];
 
-/** The pane of the one seeded agent, by its deep link: the Agents destination with the Edit agent pane open. */
+/** The pane of the one seeded agent, by its deep link: Connections with the Edit agent pane open. */
 const open = async (page: Page) => {
-  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?agent=${INVOICER_API_AGENT}`);
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/connections?edit=${INVOICER_API_AGENT}`);
   await expect(agentPane(page)).toBeVisible();
 };
 const agentPane = (page: Page) => page.getByRole('complementary', { name: 'Edit agent' });
-/** The agent's row on the Agents destination: Edit opens its pane (client-side, so the mock store is kept). */
+/** The agent's row on Connections: Edit opens its pane (client-side, so the mock store is kept). */
 const editClaude = async (page: Page) => {
   await page.getByRole('button', { name: 'Edit Claude', exact: true }).click();
   await expect(agentPane(page)).toBeVisible();
 };
+/** Opens Connections by its project menu link (client-side, so the mock store is kept). */
+const openConnections = async (page: Page) => {
+  await (await agentLink(page, 'Connections')).click();
+  await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
+};
 const modelSelect = (page: Page) => page.getByLabel('Default model');
 const modelNameInput = (page: Page) => page.getByLabel('Model name');
 const addressInput = (page: Page) => page.getByLabel('API address');
+
+/**
+ * Step 1 of the setup wizard names the project, which opens on Connections; the wizard goes on from "Resume setup" on the
+ * project list (the shared helper still expects the old Repository and board address).
+ */
+async function nameProjectAndResumeSetup(page: Page, name = 'demo'): Promise<void> {
+  await page.getByRole('textbox', { name: 'Project name' }).fill(name);
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page).toHaveURL(/\/p\/[0-9a-f-]+\/desk\/connections$/);
+  // In-app, never `goto`: a reload reseeds the mock store and drops the project just made.
+  const menu = await openSideMenu(page);
+  await menu
+    .getByRole('link', { name: /all projects/i })
+    .first()
+    .click();
+  await page.getByRole('link', { name: `Resume setup for ${name}` }).click();
+  await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
+}
 
 /**
  * Opens Desk → Agent & settings of an agent that truly has no credential: the project the setup wizard creates in
@@ -48,7 +71,7 @@ async function openAgentWithoutCredential(page: Page) {
   await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
   await page.goBack();
   await page.getByRole('link', { name: 'demo', exact: true }).click();
-  await openAgentDestination(page, 'Agents');
+  await openConnections(page);
   await editClaude(page);
 }
 
@@ -56,7 +79,7 @@ async function openAgentWithoutCredential(page: Page) {
 async function leaveAndReturn(page: Page) {
   await page.getByRole('link', { name: 'Routing rules' }).click();
   await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
-  await openAgentDestination(page, 'Agents');
+  await openConnections(page);
   await editClaude(page);
 }
 

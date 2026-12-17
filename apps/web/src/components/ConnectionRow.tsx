@@ -1,5 +1,5 @@
 import type { ConnectionDto, ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
-import { Button, Icon, IconButton, InlineStatus, Popover } from '@/ds';
+import { Button, Icon, IconButton, InlineStatus, LabelChip, Popover } from '@/ds';
 import { usedForLabel } from '@/mocks/connection';
 import { CapabilityChips } from './CapabilityChips';
 import { ProviderMark } from './ProviderMark';
@@ -29,6 +29,8 @@ export interface ConnectionRowProps {
   mappingCount?: number;
   /** The plugin is installed but disabled (platform or organization): the row says so and offers no Reconnect. */
   pluginDisabled?: boolean;
+  /** The type chips beside the name in the mixed Connections list ("Repository", "Board"), as an agent row has "Agent". */
+  typeLabels?: string[];
 }
 
 /** The line about webhooks of a connection: off when its provider cannot send them, or nothing. */
@@ -41,6 +43,9 @@ const HEALTH = {
   needs_reconnect: { tone: 'idle', text: 'Needs reconnect', icon: 'warning' },
   unavailable: { tone: 'off', text: 'Unavailable', icon: 'info' },
 } as const;
+
+/** The height of the longest row menu (four actions), so a row near the bottom of the screen opens it upward. */
+const MENU_HEIGHT = 170;
 
 /** The provider's id as a name when its plugin is gone: "trello" reads "Trello". */
 const nameOf = (id: string) => `${id.charAt(0).toUpperCase()}${id.slice(1)}`;
@@ -62,8 +67,9 @@ export function ConnectionRow({
   onDisconnect,
   mappingCount,
   pluginDisabled,
+  typeLabels,
 }: ConnectionRowProps) {
-  const { menuAt, open, moreRef, toggleMenu, closeMenu } = useRowMenu();
+  const { menuAt, open, moreRef, toggleMenu, closeMenu } = useRowMenu(MENU_HEIGHT);
   const name = provider?.displayName ?? nameOf(connection.provider);
   const health = pluginDisabled ? HEALTH.unavailable : HEALTH[connection.health];
   const canReconnect = canManage && provider !== null && connection.health !== 'unavailable' && !pluginDisabled;
@@ -85,6 +91,9 @@ export function ConnectionRow({
       <div className={styles.body}>
         <div className={styles.titleLine}>
           <b className={styles.name}>{name}</b>
+          {typeLabels?.map((t) => (
+            <LabelChip key={t} name={t} tone="idle" />
+          ))}
           <span className={styles.account} data-label="Account">
             {connection.accountName}
           </span>
@@ -114,11 +123,15 @@ export function ConnectionRow({
             {name} no longer accepts this connection. Reconnect it to keep runs starting.
           </span>
         )}
-        {pluginDisabled && <span className={styles.detail}>{name} is turned off. Existing settings are kept.</span>}
-        {!pluginDisabled && connection.health === 'unavailable' && (
-          <span className={styles.detail}>
-            {provider === null ? unavailableMessage(name) : `${name} did not answer. Agent Desk will check again.`}
-          </span>
+        {pluginDisabled && provider !== null && (
+          <span className={styles.detail}>{name} is turned off. Existing settings are kept.</span>
+        )}
+        {/* A plugin that is gone from the deployment is not "turned off": the list marks it disabled, the row says it is not installed. */}
+        {provider === null && (pluginDisabled || connection.health === 'unavailable') && (
+          <span className={styles.detail}>{unavailableMessage(name)}</span>
+        )}
+        {provider !== null && !pluginDisabled && connection.health === 'unavailable' && (
+          <span className={styles.detail}>{`${name} did not answer. Agent Desk will check again.`}</span>
         )}
         {connection.health === 'working' && !pluginDisabled && connection.connectedBy !== null && (
           <span className={styles.detail}>Connected by {connection.connectedBy}</span>
@@ -141,7 +154,14 @@ export function ConnectionRow({
             open={open}
             label={label}
             onClose={closeMenu}
-            style={{ position: 'fixed', top: menuAt?.top, right: menuAt?.right, padding: 6, gap: 2 }}
+            style={{
+              position: 'fixed',
+              top: menuAt?.top,
+              bottom: menuAt?.bottom,
+              right: menuAt?.right,
+              padding: 6,
+              gap: 2,
+            }}
           >
             {canReconnect && (
               <Button

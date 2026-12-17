@@ -1,6 +1,7 @@
 import { useState, type ComponentProps } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
+import { Banner, Icon } from '@/ds';
 import { agentRowViews } from '@/mocks';
 import { projectConnectionItems } from '@/mocks/dto/connections';
 import { providerFixtures } from '@/mocks/dto/providers';
@@ -11,7 +12,7 @@ const agents = agentRowViews.slice(0, 2);
 const all = new Set<PluginKind>(PLUGIN_KINDS);
 
 const meta = {
-  title: 'Next/merge-agents-into-connectors/Components/ProjectPluginList',
+  title: 'Components/ProjectPluginList',
   component: ProjectPluginList,
   parameters: { layout: 'fullscreen' },
   args: {
@@ -21,8 +22,6 @@ const meta = {
     providers: providerFixtures,
     kinds: all,
     onToggleKind: fn(),
-    canAdd: true,
-    onAdd: fn(),
     canManageAgents: true,
     canManageConnections: true,
     canMapUsers: true,
@@ -48,6 +47,17 @@ type Story = StoryObj<typeof meta>;
 
 /** Mixed: agents first, then repositories, then boards, whatever the API order (jira was first in the data). */
 export const Mixed: Story = {};
+
+/** The project's setup warning sits first in the Connectors list, above the rows, and scrolls with them. */
+export const WithSetupWarning: Story = {
+  args: {
+    banner: (
+      <Banner tone="warn" icon={<Icon name="warning" size={16} />} title="Workspace setup needs attention" centered>
+        The last workspace test failed.
+      </Banner>
+    ),
+  },
+};
 function Toggling(args: ComponentProps<typeof ProjectPluginList>) {
   const [kinds, setKinds] = useState<ReadonlySet<PluginKind>>(all);
   return (
@@ -75,7 +85,7 @@ export const RepositoryOnly: Story = { args: { kinds: new Set<PluginKind>(['repo
 export const BoardOnly: Story = { args: { kinds: new Set<PluginKind>(['board']) } };
 export const Loading: Story = { args: { state: 'loading' } };
 export const Empty: Story = { args: { agents: [], connections: [] } };
-export const EmptyReadOnly: Story = { args: { agents: [], connections: [], canAdd: false } };
+export const EmptyReadOnly: Story = { args: { agents: [], connections: [] } };
 /** Filtered to one kind with no rows of it: the filter stays. */
 export const EmptyAfterFilter: Story = { args: { agents: [], kinds: new Set<PluginKind>(['agent']) } };
 export const AgentsFailed: Story = { args: { agents: undefined, failed: 'agents', requestId: 'req_01JD7Q3M8V2K' } };

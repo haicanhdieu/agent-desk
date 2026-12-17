@@ -72,13 +72,22 @@ export function useDeskFrame(org: string, projectId: string, now: Date): DeskFra
   const project = toProject(dto, connection, org, now);
   // The Desk repository line shows the repository owner where the prototype shows "org".
   const owner = (dto.repoPath ?? '').split('/')[0] ?? '';
-  const paths = projectPaths(org, projectId);
-  const rights = useDeskRights(org, projectId);
-  const warning = useSetupWarning(org, projectId, rights.setup);
+  const warning = useDeskWarning(org, projectId);
   return {
     project: { org: owner, name: project.name, repo: project.repo, needsYou: project.needsYou },
     connection,
     orgName: orgs.find((o) => o.slug === org)?.name ?? org,
-    ...(warning && rights.setup && { warning: { title: warning.title, detail: warning.detail, href: paths.setup } }),
+    ...(warning && { warning }),
   };
+}
+
+/**
+ * The setup warning banner for a project, or undefined. Reads no suspending query, so a page that must stay up when the
+ * project connection read fails (the Connections page) can show it without `useDeskFrame`.
+ */
+export function useDeskWarning(org: string, projectId: string): DeskFrameData['warning'] {
+  const rights = useDeskRights(org, projectId);
+  const warning = useSetupWarning(org, projectId, rights.setup);
+  if (!warning || !rights.setup) return undefined;
+  return { title: warning.title, detail: warning.detail, href: projectPaths(org, projectId).setup };
 }

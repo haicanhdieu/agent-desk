@@ -478,7 +478,7 @@ export async function nameProjectAndResumeSetup(page: Page, name = 'demo'): Prom
   // wizard goes on from "Resume setup" on the project list.
   await page.getByRole('textbox', { name: 'Project name' }).fill(name);
   await page.getByRole('button', { name: 'Create project' }).click();
-  await expect(page).toHaveURL(/\/p\/[0-9a-f-]+\/desk\/agent\?tab=github$/);
+  await expect(page).toHaveURL(/\/p\/[0-9a-f-]+\/desk\/connections$/);
   // In-app, never `goto`: a reload reseeds the mock store and drops the project just made.
   const menu = await openSideMenu(page);
   await menu
@@ -645,8 +645,8 @@ export async function openSideMenu(page: Page): Promise<Locator> {
   return page.getByRole('navigation', { name: SIDE_MENU_NAME });
 }
 
-/** The four Agent & settings destinations, named as they appear in the project sidebar. */
-export const AGENT_DESTINATIONS = ['Agents', 'Repository and board', 'Limits', 'Delete project'] as const;
+/** The Agent & settings destinations besides Connections, named as they appear in the project sidebar (no Agents entry). */
+export const AGENT_DESTINATIONS = ['Repository and board', 'Limits', 'Delete project'] as const;
 export type AgentDestination = (typeof AGENT_DESTINATIONS)[number];
 /** The destinations only a project admin gets: Limits also opens read-only for a member or viewer (hierarchical resource allocation BR-5). */
 export const ADMIN_AGENT_DESTINATIONS = AGENT_DESTINATIONS.filter((name) => name !== 'Limits');
@@ -674,12 +674,12 @@ export async function agentLink(page: Page, name: AgentDestination | string): Pr
   throw new Error(`unreachable: the ${name} menu item never became visible`);
 }
 
-/** The one sidebar item marked as current; for `?tab=danger` without delete rights this is Agents. */
+/** The one sidebar item marked as current; for `?tab=danger` without delete rights this is Connections. */
 export const currentProjectItem = (page: Page): Locator => projectNav(page).locator('[aria-current="page"]');
 
-/** The one scrolling panel of a destination (the Agents panel names its list region). */
+/** The one scrolling panel of a destination (the Connections panel names its list region). */
 export const agentPanel = (page: Page, name: AgentDestination | string): Locator =>
-  page.getByRole('region', { name: name === 'Agents' ? 'Agents list' : agentTitle(name), exact: true });
+  page.getByRole('region', { name: name === 'Connections' ? 'Connectors list' : agentTitle(name), exact: true });
 
 /** Asserts that the sidebar marks the destination current and its own panel is showing. */
 export async function expectAgentDestination(page: Page, name: AgentDestination | string): Promise<void> {

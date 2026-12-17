@@ -37,7 +37,14 @@ test.describe('BR-1: Members and Audit log in the side menu', () => {
       await seedProjectSpace(page, { role });
       await page.goto(`/o/${ORG}/p/${P}/runs`);
       const menu = sideMenu(page);
-      for (const name of ['Routing rules', 'Skills', 'Workspace setup', 'Agents', 'Repository and board', 'Limits']) {
+      for (const name of [
+        'Routing rules',
+        'Skills',
+        'Workspace setup',
+        'Connections',
+        'Repository and board',
+        'Limits',
+      ]) {
         await expect(menu.getByRole('link', { name })).toBeVisible();
       }
       const danger = menu.getByRole('link', { name: 'Delete project', exact: true });
@@ -69,7 +76,7 @@ test.describe('BR-1: Members and Audit log in the side menu', () => {
 
   test('TC-1.6: the clicked item is the active item and its page shows', async ({ page }) => {
     await seedProjectSpace(page, { role: 'projectAdmin' });
-    await page.goto(`/o/${ORG}/p/${P}/desk/agent`);
+    await page.goto(`/o/${ORG}/p/${P}/desk/connections`);
     const menu = sideMenu(page);
 
     await menu.getByRole('link', { name: 'Members' }).click();
@@ -114,7 +121,7 @@ test.describe('BR-3: an admin of P only gets not found on another project', () =
 test.describe('BR-4: Members lists everyone with access: project roles and inherited org-wide roles', () => {
   test('TC-4.1: name (or handle), handle and role of each person, and the intro', async ({ page }) => {
     await seedProjectSpace(page, { role: 'projectAdmin' });
-    await page.goto(`/o/${ORG}/p/${P}/desk/agent`);
+    await page.goto(`/o/${ORG}/p/${P}/desk/connections`);
     await sideMenu(page).getByRole('link', { name: 'Members' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Members' })).toBeVisible();
     await expect(

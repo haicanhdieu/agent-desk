@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PROVIDER_UNAVAILABLE_PROBLEM_TYPE, type ProjectConnectionItemDto } from '@agentdesk/contracts';
 import { projectConnectionItems } from '../../src/mocks/dto/connections';
-import { providerFixtures } from '../../src/mocks/dto/providers';
+import { managedProviderFixtures, providerFixtures } from '../../src/mocks/dto/providers';
 import { MANAGED_WEBHOOK_SCENARIO_KEY } from '../../src/mocks/msw/connections';
 import {
   INVOICER_API,
@@ -26,12 +26,17 @@ test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
 const CONNECTIONS = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
 
-async function openAdd(page: Page): Promise<Locator> {
+/** The project's available plugins: every provider of the mock catalog (the Add connector choices read this, not the catalog). */
+const PLUGINS_PATH = '^/api/projects/[^/]+/available-plugins$';
+const ALL_PROVIDERS = [...providerFixtures, ...managedProviderFixtures];
+
+async function openAdd(page: Page, connectors: unknown[] = ALL_PROVIDERS): Promise<Locator> {
+  await answerJson(page, [{ path: PLUGINS_PATH, body: { agents: [], connectors } }]);
   await page.goto(CONNECTIONS);
   await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
-  await page.getByRole('button', { name: 'Add connection' }).first().click();
+  await page.getByRole('button', { name: 'Add connector' }).first().click();
   const pane = page.getByRole('complementary');
-  await expect(pane.getByRole('heading', { name: 'Add connection', level: 2, exact: true })).toBeVisible();
+  await expect(pane.getByRole('heading', { name: 'Add connector', level: 2, exact: true })).toBeVisible();
   return pane;
 }
 
@@ -43,8 +48,8 @@ async function pickPlugin(pane: Locator, provider: string, last = false): Promis
 }
 
 /** The Add pane of a plugin, on the first step it shows. */
-async function openConnect(page: Page, provider: string): Promise<Locator> {
-  const pane = await openAdd(page);
+async function openConnect(page: Page, provider: string, connectors: unknown[] = ALL_PROVIDERS): Promise<Locator> {
+  const pane = await openAdd(page, connectors);
   await pickPlugin(pane, provider);
   await expect(pane.getByRole('heading', { level: 2 })).toContainText(provider);
   return pane;
@@ -164,7 +169,7 @@ test('a legacy GitHub connection (no saved method) is reconnected in place: the 
   await page.goto(CONNECTIONS);
   await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
   const row = page
-    .getByRole('region', { name: 'Connections list' })
+    .getByRole('region', { name: 'Connectors list' })
     .getByRole('listitem', { name: 'GitHub connection' })
     .first();
   await expect(row.getByText('Webhooks off: this connection cannot receive them')).toBeVisible();
@@ -282,11 +287,13 @@ test.describe('BR-5: an empty value is a field error and nothing is saved', () =
   test('TC-5.5: Reconnect with all fields empty shows an error on each and keeps the connection', async ({ page }) => {
     await setProjectConnectionsScenario(page, 'managed-board');
     await withManagedProviders(page);
+    // Trello is enabled for the project (a plugin that is off shows its row as Unavailable, with no Reconnect).
+    await answerJson(page, [{ path: PLUGINS_PATH, body: { agents: [], connectors: ALL_PROVIDERS } }]);
     const sent = countConnectRequests(page);
     await seedLists(page, { runs: { total: 3 } });
     await page.goto(CONNECTIONS);
     const row = page
-      .getByRole('region', { name: 'Connections list' })
+      .getByRole('region', { name: 'Connectors list' })
       .getByRole('listitem', { name: 'Trello connection' });
     await row.getByRole('button', { name: 'Actions for Trello connection' }).click();
     await page.getByRole('button', { name: 'Reconnect' }).click();
@@ -409,7 +416,7 @@ async function openConnections(page: Page): Promise<void> {
 }
 
 const gitlabRows = (page: Page): Locator =>
-  page.getByRole('region', { name: 'Connections list' }).getByRole('listitem', { name: 'GitLab connection' });
+  page.getByRole('region', { name: 'Connectors list' }).getByRole('listitem', { name: 'GitLab connection' });
 
 async function seedScript(page: Page, initial: ProjectConnectionItemDto[], steps: Step[]): Promise<void> {
   await setProjectConnectionsScenario(page, 'no-plugin');
@@ -803,7 +810,7 @@ async function openWebhookDialog(
   await seedLists(page, { runs: { total: 3 } });
   await openConnections(page);
   await page
-    .getByRole('region', { name: 'Connections list' })
+    .getByRole('region', { name: 'Connectors list' })
     .getByRole('listitem', { name: `${name} connection` })
     .getByRole('button', { name: `Actions for ${name} connection` })
     .click();
@@ -882,7 +889,7 @@ async function saveSigningToken(dialog: Locator, value: string): Promise<void> {
 /** Reopens Configure webhook on the only connection row. */
 async function reopenWebhook(page: Page): Promise<Locator> {
   await page
-    .getByRole('region', { name: 'Connections list' })
+    .getByRole('region', { name: 'Connectors list' })
     .getByRole('button', { name: 'Actions for GitLab connection' })
     .click();
   await page.getByRole('button', { name: 'Configure webhook', exact: true }).click();
@@ -1120,12 +1127,12 @@ test.describe('BR-6: method step, fields, help text, Back', () => {
     );
   });
 
-  test('TC-6.4: Back on the fields step shows the plugin choices again, titled Add connection', async ({ page }) => {
+  test('TC-6.4: Back on the fields step shows the plugin choices again, titled Add connector', async ({ page }) => {
     await seedScript(page, [], []);
     const pane = await openConnect(page, 'Jira');
     await expect(pane.getByLabel('API token', { exact: true })).toBeVisible();
     await pane.getByRole('button', { name: 'Back' }).click();
-    await expect(header(pane)).toHaveText('Add connection');
+    await expect(header(pane)).toHaveText('Add connector');
     await expect(pane.getByText('Pick what to connect to this project.')).toBeVisible();
     await expect(pane.getByRole('radio', { name: /^Jira/ })).toBeVisible();
     await expect(pane.getByLabel('API token', { exact: true })).toHaveCount(0);
@@ -1136,7 +1143,7 @@ test.describe('BR-6: method step, fields, help text, Back', () => {
     const pane = await openConnect(page, 'GitHub');
     await expect(pane.getByText('How should Agent Desk connect?')).toBeVisible();
     await pane.getByRole('button', { name: 'Back' }).click();
-    await expect(header(pane)).toHaveText('Add connection');
+    await expect(header(pane)).toHaveText('Add connector');
     await expect(pane.getByText('Pick what to connect to this project.')).toBeVisible();
     await expect(pane.getByRole('radio', { name: /^GitHub/ })).toBeVisible();
   });
@@ -1218,10 +1225,10 @@ test.describe('BR-9: a redirect connect returns to Connections', () => {
 });
 
 test.describe('BR-21: the pane header names the plugin', () => {
-  test('TC-21.1: the plugin choices are titled Add connection with no logo', async ({ page }) => {
+  test('TC-21.1: the plugin choices are titled Add connector with no logo', async ({ page }) => {
     await seedScript(page, [], []);
     const pane = await openAdd(page);
-    await expect(header(pane)).toHaveText('Add connection');
+    await expect(header(pane)).toHaveText('Add connector');
     await expect(header(pane).locator('svg')).toHaveCount(0);
   });
 
@@ -1265,8 +1272,9 @@ test.describe('BR-21: the pane header names the plugin', () => {
     const github = providerFixtures.find((p) => p.id === 'github');
     if (github === undefined) throw new Error('the github provider fixture is missing');
     await seedScript(page, [], []);
+    // The choices read the project's plugins; the pane header reads the provider catalog.
     await answerJson(page, [{ path: '/api/providers$', body: [{ ...github, displayName: longName }] }]);
-    const pane = await openConnect(page, longName);
+    const pane = await openConnect(page, longName, [{ ...github, displayName: longName }]);
     const title = header(pane);
     await expect(title.getByText(longName, { exact: true })).toBeVisible();
     const paneBox = await pane.boundingBox();

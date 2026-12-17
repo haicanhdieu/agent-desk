@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ids } from '@/mocks/dto/ids';
 import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
+import { scenarios } from '@/mocks/msw/scenarios';
 import { applyProjectSpace, PROJECT_SPACE_ROLES, type ProjectSpaceRole } from '@/mocks/msw/projectSpaceScenarios';
 import { applyShellScenario, FOREIGN } from '@/mocks/msw/shellScenarios';
 import { renderRoute } from '@/test/renderRoute';
@@ -91,9 +92,71 @@ describe('Back after the bare /desk redirect (TC-82.2)', () => {
   });
 });
 
+describe('the old Agents address lands on Connections (BR-18)', () => {
+  const connectionsPath = `${base(P1)}/desk/connections`;
+  const landed = async (url: string, seed?: () => void) => {
+    const rendered = await renderRoute(url, {
+      scenario: () => {
+        applyProjectSpace(mockDb, { role: 'owner' });
+        seed?.();
+      },
+    });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Connections' })).toBeInTheDocument();
+    expect(rendered.router.state.location.pathname).toBe(connectionsPath);
+    return rendered;
+  };
+  const searchOf = (router: { state: { location: { searchStr: string } } }) =>
+    new URLSearchParams(router.state.location.searchStr);
+
+  it('TC-18.1: /desk/agent with no tab lands on Connections', async () => {
+    await landed(`${base(P1)}/desk/agent`);
+    expect(screen.queryByText('Page not found')).not.toBeInTheDocument();
+  });
+
+  it('TC-18.4: /desk/agent?page=2 lands on Connections and drops the paging', async () => {
+    const { router } = await landed(`${base(P1)}/desk/agent?page=2&pageSize=10`);
+    expect(router.state.location.searchStr).not.toMatch(/page/);
+  });
+
+  it('TC-18.2: ?agent=<uuid> opens that agent in the edit form via ?edit=', async () => {
+    let agentId = '';
+    const { router } = await landed(`${base(P1)}/desk/agent`, () => {
+      scenarios.agents('perAgentModels');
+      agentId = mockDb.state.agents.find((a) => a.projectId === P1)?.id ?? '';
+    });
+    await router.navigate({ to: `${base(P1)}/desk/agent?agent=${agentId}` });
+    expect(await screen.findByRole('heading', { level: 2, name: 'Edit agent' })).toBeInTheDocument();
+    expect(searchOf(router).get('edit')).toBe(agentId);
+    expect(searchOf(router).has('agent')).toBe(false);
+  });
+
+  it('TC-18.3: ?agent=new opens the Add connector choices via ?add=new', async () => {
+    const { router } = await landed(`${base(P1)}/desk/agent?agent=new`);
+    expect(await screen.findByRole('complementary', { name: 'Add connector' })).toBeInTheDocument();
+    expect(searchOf(router).get('add')).toBe('new');
+  });
+
+  it('TC-18.6: ?agent=<not a uuid> lands on Connections with no pane and no error page', async () => {
+    await landed(`${base(P1)}/desk/agent?agent=notauuid`);
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+    expect(screen.queryByText('Page not found')).not.toBeInTheDocument();
+  });
+});
+
+describe.each(['member', 'viewer'] as const)('the old Agents address for a %s (BR-18, BR-2)', (role) => {
+  it.each(['new', ids.agent.invoicerApi])(
+    '?agent=%s shows the no-access page and does not redirect to Connections',
+    async (agent) => {
+      const { router } = await renderRoute(`${base(P1)}/desk/agent?agent=${agent}`, { scenario: asRole(role) });
+      expect(await screen.findByRole('heading', { name: "You don't have access" })).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe(`${base(P1)}/desk/agent`);
+      expect(screen.queryByRole('heading', { level: 1, name: 'Connections' })).not.toBeInTheDocument();
+    },
+  );
+});
+
 describe('the rest of /desk is untouched (BR-82)', () => {
   it.each([
-    ['agent', 'Agents'],
     ['setup', 'Workspace setup'],
     ['skills', 'Skills'],
     ['rules', 'Routing rules'],
@@ -123,5 +186,14 @@ describe('the rest of /desk is untouched (BR-82)', () => {
     );
     expect(await screen.findByLabelText('Run time limit')).toBeInTheDocument();
     await waitFor(() => expect(router.state.location.href).toBe(`${base(P1)}/desk/agent?tab=limits`));
+  });
+
+  it.each([
+    ['github', 'Repository and board'],
+    ['danger', 'Danger zone'],
+  ])('TC-20.1, TC-20.3: /desk/agent?tab=%s stays and opens %s', async (tab, title) => {
+    const { router } = await renderRoute(`${base(P1)}/desk/agent?tab=${tab}`, { scenario: asRole('owner') });
+    expect((await screen.findAllByRole('heading', { level: 1, name: title })).length).toBeGreaterThan(0);
+    await waitFor(() => expect(router.state.location.href).toBe(`${base(P1)}/desk/agent?tab=${tab}`));
   });
 });

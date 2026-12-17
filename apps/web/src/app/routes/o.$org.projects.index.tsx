@@ -145,7 +145,9 @@ function ProjectsPage() {
   const pagination = usePaginationProps({ page: data.page, pageSize: data.pageSize, total: data.total, busy, go });
   const orgPath = `/o/${encodeURIComponent(org)}`;
   const settingsHref = (id: string): string | undefined =>
-    can(access, 'agent:read', { projectId: id }) ? `${orgPath}/p/${encodeURIComponent(id)}/desk/agent` : undefined;
+    can(access, 'agent:read', { projectId: id })
+      ? `${orgPath}/p/${encodeURIComponent(id)}/desk/connections`
+      : undefined;
   // Connect (a repository) is the project's Connections page: only for roles that hold `connection:create` on that project.
   const connectHref = (id: string): string | undefined =>
     can(access, 'connection:create', { projectId: id })

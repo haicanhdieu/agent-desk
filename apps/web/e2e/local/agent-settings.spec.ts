@@ -504,7 +504,7 @@ test('TC-11.5 a typed model with a space shows a field error under the model fie
   const agent = await readAgent(page, projectId);
   expect(agent.model, 'saved model').toBe('sonnet');
   await expect(
-    page.getByRole('region', { name: 'Agents list' }).getByRole('listitem').filter({ hasText: agent.name }),
+    page.getByRole('region', { name: 'Connectors list' }).getByRole('listitem').filter({ hasText: agent.name }),
   ).toContainText('sonnet');
 });
 
@@ -523,7 +523,7 @@ test('TC-14.7 a new address with a new credential shows the new test result and 
   // The earlier result as the row shows it (reloaded), to be replaced by the new one.
   await openAgent(page, handle, projectId);
   const rowOf = () =>
-    page.getByRole('region', { name: 'Agents list' }).getByRole('listitem').filter({ hasText: agent.name });
+    page.getByRole('region', { name: 'Connectors list' }).getByRole('listitem').filter({ hasText: agent.name });
   const earlierRow = await rowOf().innerText();
 
   await pressEdit(page, handle, projectId);

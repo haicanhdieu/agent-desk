@@ -180,7 +180,8 @@ export {
 export { useDocumentTitle } from '@/components/useDocumentTitle';
 export { ProviderMark, type ProviderMarkProps } from '@/components/ProviderMark';
 export { AgentRow, type AgentRowProps } from '@/components/AgentRow';
-export { AgentList, type AgentListProps } from '@/components/AgentList';
+export { ProjectPluginList, type ProjectPluginListProps } from '@/components/ProjectPluginList';
+export { ProjectPluginPicker, type ProjectPluginPickerProps } from '@/components/ProjectPluginPicker';
 export { AgentStatus, AgentStatusMark, agentStatusText, type AgentStatusProps } from '@/components/AgentStatus';
 export { DeleteAgentDialog, type DeleteAgentDialogProps } from '@/components/DeleteAgentDialog';
 export {

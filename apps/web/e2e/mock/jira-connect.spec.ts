@@ -57,13 +57,13 @@ async function openConnections(page: Page): Promise<void> {
 }
 
 const jiraRow = (page: Page): Locator =>
-  page.getByRole('region', { name: 'Connections list' }).getByRole('listitem', { name: 'Jira connection' });
+  page.getByRole('region', { name: 'Connectors list' }).getByRole('listitem', { name: 'Jira connection' });
 
 async function openConnect(page: Page): Promise<Locator> {
   await openConnections(page);
-  await page.getByRole('button', { name: 'Add connection' }).first().click();
+  await page.getByRole('button', { name: 'Add connector' }).first().click();
   const pane = page.getByRole('complementary');
-  await expect(pane.getByRole('heading', { name: 'Add connection', level: 2, exact: true })).toBeVisible();
+  await expect(pane.getByRole('heading', { name: 'Add connector', level: 2, exact: true })).toBeVisible();
   // Click, not check: the pane moves on at once, so the radio is gone before a check could read it back.
   await pane.getByRole('radio', { name: 'Jira', exact: true }).click();
   await expect(pane.getByRole('heading', { level: 2 })).toContainText('Jira');

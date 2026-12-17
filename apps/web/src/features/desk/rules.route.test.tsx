@@ -504,7 +504,7 @@ describe('desk rules route', () => {
       );
       expect(within(form).getByRole('link', { name: 'Agent & settings' })).toHaveAttribute(
         'href',
-        `${base}/desk/agent`,
+        `${base}/desk/connections`,
       );
     });
 

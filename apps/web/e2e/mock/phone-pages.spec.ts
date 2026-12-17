@@ -470,15 +470,15 @@ test.describe('BR-65: Projects and the wizard at 390', () => {
     inside(await boxOf(page.getByRole('dialog', { name: 'Actions for invoicer-api' })), 390, 844);
   });
 
-  test('TC-28.4: More, Agent & settings opens the Agents destination with no tab in the address', async ({ page }) => {
+  test('TC-28.4: More, Agent & settings opens Connections with no tab in the address', async ({ page }) => {
     await page.goto(`/o/${ORG}/projects`);
     await page.getByRole('button', { name: 'More for invoicer-api' }).click();
     await page
       .getByRole('dialog', { name: 'Actions for invoicer-api' })
       .getByRole('link', { name: 'Agent & settings' })
       .click();
-    await expectAgentDestination(page, 'Agents');
-    await expect(page).toHaveURL(/\/desk\/agent$/);
+    await expectAgentDestination(page, 'Connections');
+    await expect(page).toHaveURL(/\/desk\/connections$/);
   });
 
   test('TC-65.38: the card switch-to-polling button saves Polling in place and stays on the projects list', async ({
@@ -797,7 +797,7 @@ test.describe('BR-65: the run page at 390', () => {
     await expect(page.getByRole('complementary', { name: 'Run context' }).getByText('Claude')).toBeVisible();
     await page.getByRole('radiogroup', { name: 'Run view switch' }).getByRole('radio', { name: 'Terminal' }).tap();
     await page.getByRole('link', { name: 'Replace credential' }).tap();
-    await expect(page).toHaveURL(new RegExp(`/desk/agent\\?agent=${agentListId(1)}$`));
+    await expect(page).toHaveURL(new RegExp(`/desk/connections\\?edit=${agentListId(1)}$`));
     await expect(page.getByRole('complementary', { name: 'Edit agent' })).toBeVisible();
 
     // "Connection details" and "Switch to polling" on a project's Runs, Ignored.
@@ -993,8 +993,8 @@ test.describe('BR-83: the run line on phone Routing rules', () => {
     await page.clock.setFixedTime(RULES_NOW);
     await seedAgents(page, 'perAgentModels');
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent`);
-    await expect(heading(page, 'Agents')).toBeVisible();
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/connections`);
+    await expect(heading(page, 'Connections')).toBeVisible();
     // The Given goes through the mock API route, as the rule form does; the link then reads the list fresh.
     await page.evaluate(
       async ({ projectId }) => {
@@ -1124,9 +1124,11 @@ test.describe('BR-65: Skills at 390', () => {
  * destinations are links in the Project menu drawer, which opens over the page and closes on navigation or Escape. The
  * scenario `manyAgents` lists 30 agents; `phoneLongAgentName` lists 30 with the third named with 256 characters.
  */
-const agentPath = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
+const agentPath = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
+/** Connections, then the destinations that keep their tab (the Agents destination is gone). */
+const DESTINATIONS = ['Connections', ...AGENT_DESTINATIONS] as const;
 
-const agentsList = (page: Page): Locator => page.getByRole('region', { name: 'Agents list' });
+const agentsList = (page: Page): Locator => page.getByRole('region', { name: 'Connectors list' });
 const agentRows = (page: Page): Locator => agentsList(page).getByRole('listitem');
 const agentPaneOf = (page: Page, name: 'Add agent' | 'Edit agent'): Locator =>
   page.getByRole('complementary', { name });
@@ -1138,7 +1140,7 @@ async function openAgentPage(page: Page, search = ''): Promise<void> {
   await expect(agentHeading(page)).toBeVisible();
 }
 
-/** The scrolling panel of a destination, named after the destination (Agents has its own list region). */
+/** The scrolling panel of a destination, named after the destination (Connections has its own list region). */
 const destinationArea = (page: Page, name: string): Locator => agentPanel(page, name);
 
 /** Opens a destination from the Project menu drawer, as a person does, and checks the fit with the drawer closed. */
@@ -1241,14 +1243,14 @@ test.describe('BR-65: Agent & settings at 390', () => {
     // The drawer holds the three Agent destinations and, for this owner, the Danger zone link too.
     const drawer = page.getByRole('dialog', { name: 'Main menu' });
     const menu = page.getByRole('navigation', { name: 'Project menu' });
-    for (const name of AGENT_DESTINATIONS) await expect(await agentLink(page, name)).toBeVisible();
+    for (const name of DESTINATIONS) await expect(await agentLink(page, name)).toBeVisible();
     await expect(menu.getByRole('list', { name: 'Configure' })).toBeVisible();
     await expect(menu.getByRole('list', { name: 'Danger zone' })).toBeVisible();
     await page.getByRole('button', { name: 'Close menu' }).click();
     await expect(drawer).toHaveCount(0);
 
-    await expectFillPageFits(page, [destinationArea(page, 'Agents')]);
-    for (const name of AGENT_DESTINATIONS) {
+    await expectFillPageFits(page, [destinationArea(page, 'Connections')]);
+    for (const name of DESTINATIONS) {
       await openDestination(page, name);
       await expectPhoneKeepsControls(page, () => [destinationArea(page, name)]);
     }
@@ -1273,7 +1275,7 @@ test.describe('BR-65: Agent & settings at 390', () => {
     await expect(confirm).toBeHidden();
   });
 
-  test('TC-65.28: a project admin reaches three destinations, no Danger zone, and ?tab=danger shows Agents', async ({
+  test('TC-65.28: a project admin reaches three destinations, no Danger zone, and ?tab=danger shows Connections', async ({
     page,
   }) => {
     await seedProjectSpace(page, { role: 'projectAdmin' });
@@ -1281,34 +1283,34 @@ test.describe('BR-65: Agent & settings at 390', () => {
     const drawer = page.getByRole('dialog', { name: 'Main menu' });
     const menu = page.getByRole('navigation', { name: 'Project menu' });
     await page.getByRole('button', { name: 'Open menu' }).click();
-    for (const name of ['Agents', 'Repository and board', 'Limits']) {
+    for (const name of ['Connections', 'Repository and board', 'Limits']) {
       await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
     }
     await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Close menu' }).click();
     await expect(drawer).toHaveCount(0);
 
-    for (const name of ['Agents', 'Repository and board', 'Limits']) {
+    for (const name of ['Connections', 'Repository and board', 'Limits']) {
       await openDestination(page, name);
       await expectPhoneKeepsControls(page, () => [destinationArea(page, name)]);
     }
     await saveLimits(page);
 
     await openAgentPage(page, '?tab=danger');
-    await expectAgentDestination(page, 'Agents');
+    await expectAgentDestination(page, 'Connections');
     await expect(page.getByRole('button', { name: 'Delete project', exact: true })).toHaveCount(0);
   });
 
-  test('TC-65.29: stacked rows keep everything the 1440 rows show; the 256-character name, pager and row menu fit', async ({
+  test('TC-65.29: stacked rows keep everything the 1440 rows show; the 256-character name and row menu fit', async ({
     page,
   }) => {
     await seedShell(page, 'phoneLongAgentName');
     await openAgentPage(page);
     await expect(longNamed(page)).toHaveCount(1);
-    await expectFillPageFits(page, [destinationArea(page, 'Agents')]);
+    await expectFillPageFits(page, [destinationArea(page, 'Connections')]);
 
-    // "Add agent" is usable: enabled and inside the 16px gutters.
-    const add = page.getByRole('button', { name: 'Add agent' });
+    // "Add connector" is usable: enabled and inside the 16px gutters.
+    const add = page.getByRole('button', { name: 'Add connector', exact: true });
     await add.scrollIntoViewIfNeeded();
     await expect(add).toBeEnabled();
     const addBox = await boxOf(add);
@@ -1336,24 +1338,13 @@ test.describe('BR-65: Agent & settings at 390', () => {
 
     // Everything the rows show at 390 is what they show at 1440.
     await agentsList(page).evaluate((el) => el.scrollTo(0, 0));
-    const phoneText = await agentRows(page).allInnerTexts();
+    // Only the agent rows: they are the ones this case is about (a connection row has its own cases).
+    const agentOnly = (): Locator => agentRows(page).filter({ has: page.locator('.model') });
+    const phoneText = await agentOnly().allInnerTexts();
     await page.setViewportSize({ width: 1440, height: 900 });
-    await expect(agentRows(page).first()).toBeVisible();
-    expect(await agentRows(page).allInnerTexts()).toEqual(phoneText);
+    await expect(agentOnly().first()).toBeVisible();
+    expect(await agentOnly().allInnerTexts()).toEqual(phoneText);
     await page.setViewportSize({ width: 390, height: 844 });
-
-    // Next page and back.
-    const pager = page.getByRole('navigation', { name: 'Pagination' });
-    await pager.scrollIntoViewIfNeeded();
-    const next = pager.getByRole('button', { name: 'Next' });
-    const nextBox = await boxOf(next);
-    expect(nextBox.x + nextBox.width).toBeLessThanOrEqual(390 + 1);
-    expect(nextBox.y + nextBox.height).toBeLessThanOrEqual(844 + 1);
-    await next.click();
-    await expect(agentRows(page)).toHaveCount(10);
-    await expectFillPageFits(page, [destinationArea(page, 'Agents')]);
-    await pager.getByRole('button', { name: 'Previous' }).click();
-    await expect(agentRows(page)).toHaveCount(20);
 
     // The long-named agent's row menu: all three entries, inside the window.
     await long.scrollIntoViewIfNeeded();
@@ -1389,7 +1380,7 @@ test.describe('BR-65: Agent & settings at 390', () => {
       expect(b.x).toBeGreaterThanOrEqual(-1);
       expect(b.x + b.width).toBeLessThanOrEqual(390 + 1);
     }
-    await expectFillPageFits(page, [destinationArea(page, 'Agents')]);
+    await expectFillPageFits(page, [destinationArea(page, 'Connections')]);
     await expectPhoneKeepsControls(page, () => [dialog]);
     await dialog.getByRole('button', { name: 'Delete agent', exact: true }).click();
     await expect(dialog).toBeHidden();
@@ -1400,10 +1391,15 @@ test.describe('BR-65: Agent & settings at 390', () => {
     page,
   }) => {
     await openAgentPage(page);
-    await page.getByRole('button', { name: 'Add agent' }).click();
+    await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+    // The choices, then the agent form of the plugin picked: both take the list place.
+    await expectAgentPaneInPlaceOfList(page, page.getByRole('complementary'), 390);
+    await page
+      .getByRole('complementary')
+      .getByRole('radio', { name: /^OpenCode/ })
+      .click();
     const pane = agentPaneOf(page, 'Add agent');
     await expectAgentPaneInPlaceOfList(page, pane, 390);
-    await pane.getByRole('radio', { name: 'OpenCode', exact: true }).check();
     await pane.getByRole('radio', { name: 'API endpoint and key', exact: true }).click();
     await pane.getByLabel('Name', { exact: true }).fill('OpenCode - Phone');
     await pane.getByLabel('API endpoint', { exact: true }).fill('https://llm.harbor-labs.example/v1');
@@ -1448,7 +1444,9 @@ test.describe('BR-65: Agent & settings at 390', () => {
   test('TC-65.34: ?tab=danger opens the Danger zone destination and the page is not wider than the window', async ({
     page,
   }) => {
-    await openAgentPage(page, '?tab=danger');
+    // The Danger zone keeps its tab on the desk/agent address; the Connections address has no tab.
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=danger`);
+    await expect(agentHeading(page)).toBeVisible();
     await expectAgentDestination(page, 'Delete project');
     await expectFillPageFits(page, [destinationArea(page, 'Danger zone')]);
   });

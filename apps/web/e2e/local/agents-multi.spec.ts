@@ -85,7 +85,7 @@ const COMING_SOON = [
   'kiro',
 ];
 
-const list = (page: Page) => page.getByRole('region', { name: 'Agents list' });
+const list = (page: Page) => page.getByRole('region', { name: 'Connectors list' });
 const rowOf = (page: Page, name: string) =>
   list(page)
     .getByRole('listitem')
@@ -197,8 +197,9 @@ test.describe('BR-6: a saved agent persists', () => {
     const { handle, projectId } = await signInAndStartProject(page);
     const name = `Claude - Work ${rand()}`;
     await openList(page, handle, projectId);
-    await page.getByRole('button', { name: 'Add agent', exact: true }).click();
-    await page.getByRole('radio', { name: 'Claude Code', exact: true }).check();
+    await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+    await page.getByRole('radio', { name: 'Claude Code', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible();
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
     await page.getByRole('textbox', { name: 'Account label' }).fill('Work');
     await page.getByRole('radio', { name: 'Subscription token' }).click();

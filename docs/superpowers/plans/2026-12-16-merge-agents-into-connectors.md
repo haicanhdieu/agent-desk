@@ -149,10 +149,10 @@ graph LR
 **Interfaces:**
 - Produces: the promoted components and props (`ProjectPluginList`, `ProjectPluginPicker`, `AgentPane` with `preselectedProvider` and `onBack`, `ConnectionRow` with `typeLabels`, `AgentRow` type chip, `FilterChip` group). Later tasks read their prop types from the promoted files.
 
-- [ ] **Step 1:** In the worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote merge-agents-into-connectors`. Never copy or retype a next file.
-- [ ] **Step 2:** On `CONFLICT=` lines, resolve the markers in those files only, then run `... promote merge-agents-into-connectors --finish`.
-- [ ] **Step 3:** Run the tests and stories of the touched files: `pnpm --filter @agentdesk/web exec vitest run apps/web/src/components/AgentRow` style per touched file with `-t` of its cases; confirm `pnpm --filter @agentdesk/web typecheck` has no new errors beyond callers the later tasks fix (list them in the PR).
-- [ ] **Step 4:** Commit `feat(web): promote merge-agents-into-connectors stories`.
+- [x] **Step 1:** In the worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote merge-agents-into-connectors`. Never copy or retype a next file.
+- [x] **Step 2:** On `CONFLICT=` lines, resolve the markers in those files only, then run `... promote merge-agents-into-connectors --finish`.
+- [x] **Step 3:** Run the tests and stories of the touched files: `pnpm --filter @agentdesk/web exec vitest run apps/web/src/components/AgentRow` style per touched file with `-t` of its cases; confirm `pnpm --filter @agentdesk/web typecheck` has no new errors beyond callers the later tasks fix (list them in the PR).
+- [x] **Step 4:** Commit `feat(web): promote merge-agents-into-connectors stories`.
 
 ### Task 2: Row model, filter and picker builder
 
@@ -175,11 +175,11 @@ graph LR
   - `matchesKinds(row: PluginRow, on: ProjectPluginKind[]): boolean`
   - `buildPickerChoices(plugins: AvailablePluginsDto, can: { agentUpdate: boolean; connectionCreate: boolean }): PickerChoice[]` (no login plugin)
 
-- [ ] **Step 1:** Write failing tests in `pluginRows.test.ts`: `kindSearchSchema` with empty, `bogus`, `['agent','bogus']`, repeated values; `resolveKinds(['agent'], ['repo','board'])` returns `['repo','board']`; `toggleKind(['agent'],'agent',...)` stays `['agent']`; repo-and-board row matches `['board']` and `['repo']` and not `['agent']`; sort of rows created board, repo, agent (BR-7, TC-7.1 to 7.3); `buildPickerChoices` drops agent plugins without `agentUpdate`, connectors without `connectionCreate`, and a login plugin present in the input (BR-9, BR-10).
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run apps/web/src/features/connections/pluginRows.test.ts` and see it fail.
-- [ ] **Step 3:** Implement the functions above in `pluginRows.ts`; row type comes from plugin capabilities (agent; `code` is repo; `board` is board).
-- [ ] **Step 4:** Run the same file; all cases pass.
-- [ ] **Step 5:** Commit `feat(web): add plugin row model for the connections page`.
+- [x] **Step 1:** Write failing tests in `pluginRows.test.ts`: `kindSearchSchema` with empty, `bogus`, `['agent','bogus']`, repeated values; `resolveKinds(['agent'], ['repo','board'])` returns `['repo','board']`; `toggleKind(['agent'],'agent',...)` stays `['agent']`; repo-and-board row matches `['board']` and `['repo']` and not `['agent']`; sort of rows created board, repo, agent (BR-7, TC-7.1 to 7.3); `buildPickerChoices` drops agent plugins without `agentUpdate`, connectors without `connectionCreate`, and a login plugin present in the input (BR-9, BR-10).
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec vitest run apps/web/src/features/connections/pluginRows.test.ts` and see it fail.
+- [x] **Step 3:** Implement the functions above in `pluginRows.ts`; row type comes from plugin capabilities (agent; `code` is repo; `board` is board).
+- [x] **Step 4:** Run the same file; all cases pass.
+- [x] **Step 5:** Commit `feat(web): add plugin row model for the connections page`.
 
 ### Task 3: List and picker components, exports
 
@@ -197,11 +197,11 @@ graph LR
 - Consumes: promoted components from Task 1.
 - Produces: `export { ProjectPluginList, ProjectPluginPicker, type ProjectPluginListProps, type ProjectPluginPickerProps } from './...'` in `index.ts`.
 
-- [ ] **Step 1:** Write tests: list renders type chips ("Agent", "Repository", "Board"), filter chips with `aria-pressed`, loading label "Loading connectors", one empty state with "Add connector" only when allowed, "No connectors of these kinds yet", per-source error with Retry beside loaded rows, region labelled "Connectors list" (BR-1, 5, 15, 16). Picker: one radio card per choice with logo, name and type chips; "Connector" group; none-enabled and failed copy (BR-9, 17).
-- [ ] **Step 2:** Run both files, see failures (fix only what the promoted components miss).
-- [ ] **Step 3:** Adjust the two components only where a test shows a gap; add the exports to `index.ts`.
-- [ ] **Step 4:** Run both files; pass.
-- [ ] **Step 5:** Commit `feat(web): test and export project plugin list and picker`.
+- [x] **Step 1:** Write tests: list renders type chips ("Agent", "Repository", "Board"), filter chips with `aria-pressed`, loading label "Loading connectors", one empty state with "Add connector" only when allowed, "No connectors of these kinds yet", per-source error with Retry beside loaded rows, region labelled "Connectors list" (BR-1, 5, 15, 16). Picker: one radio card per choice with logo, name and type chips; "Connector" group; none-enabled and failed copy (BR-9, 17).
+- [x] **Step 2:** Run both files, see failures (fix only what the promoted components miss).
+- [x] **Step 3:** Adjust the two components only where a test shows a gap; add the exports to `index.ts`.
+- [x] **Step 4:** Run both files; pass.
+- [x] **Step 5:** Commit `feat(web): test and export project plugin list and picker`.
 
 ### Task 4: Chrome and menu without Agents
 
@@ -220,11 +220,11 @@ graph LR
 **Interfaces:**
 - Produces: a project menu with no Agents entry; the Connections item and the three kept destinations (Repository and board, Limits, Delete project) unchanged.
 
-- [ ] **Step 1:** Update `nav.test.ts`, `routeChrome.test.ts`, `useShellData.test.tsx`, `ShellHost.test.tsx`: no "Agents" item; Connections present; three kept destinations listed (TC-1.2, 18.5, 20.4); `AGENT_ITEM_DESTINATIONS` has no agent destination.
-- [ ] **Step 2:** Run those files with `-t` of the changed cases; see them fail.
-- [ ] **Step 3:** Remove the Agents item and destination in `nav.ts`, `routeChrome.ts`, `useShellData.ts`.
-- [ ] **Step 4:** Run the same cases; pass.
-- [ ] **Step 5:** Commit `feat(web): remove the Agents menu item`.
+- [x] **Step 1:** Update `nav.test.ts`, `routeChrome.test.ts`, `useShellData.test.tsx`, `ShellHost.test.tsx`: no "Agents" item; Connections present; three kept destinations listed (TC-1.2, 18.5, 20.4); `AGENT_ITEM_DESTINATIONS` has no agent destination.
+- [x] **Step 2:** Run those files with `-t` of the changed cases; see them fail.
+- [x] **Step 3:** Remove the Agents item and destination in `nav.ts`, `routeChrome.ts`, `useShellData.ts`.
+- [x] **Step 4:** Run the same cases; pass.
+- [x] **Step 5:** Commit `feat(web): remove the Agents menu item`.
 
 ### Task 5: Connections route and page
 
@@ -242,11 +242,11 @@ graph LR
 - Consumes: Task 2 functions; Task 3 components; existing `useProjectPlugins`, `deskQueries.allAgents`, connection queries.
 - Produces: route `validateSearch` for `kind`, `add`, `edit`, `reconnect`, `connected`, `connectError`, `requestId`; `useAgentPane` taking `{ add?: string; edit?: string }` and a preselected provider (no `?agent=`). Tasks 6, 8, 9 build links against this search type.
 
-- [ ] **Step 1:** Write failing route cases in `connections.route.test.tsx` (real guard, MSW): one list with typed rows, no sections (BR-1); member sees no agent rows, no Agent chip, no agent request, no denial (BR-2, BR-14 with `?edit=`); no `?kind=` all on (BR-3); toggle off/on with request counts (agents read stops only when agent is off; connections read only when repo and board are both off) (BR-4); last chip stays (BR-5); `?kind=` kept on reload and Back, invalid ignored (BR-6); order (BR-7); one "Add connector" in the title row, none for viewer (BR-8); picker lists only permitted enabled plugins, no login plugin (BR-9, BR-10); agent plugin opens agent form with Back and no provider picker, connector plugin opens ConnectPane (BR-11); save closes the pane with toast, refused field keeps it open (BR-12); row actions, one pane at a time (BR-13); one source failed with Retry, both failed page error, loading (BR-15); empty states (BR-16); Unavailable rows, no plugin message (BR-17). Move the `deskAccess.route.test.tsx` agent cases here: 403 lacking role, other project 404, other org, admin on P1 gets nothing in P2.
-- [ ] **Step 2:** Run the cases by `-t`; see them fail.
-- [ ] **Step 3:** Implement search schema (using `kindSearchSchema`), the two reads (a hidden kind's query disabled), `ProjectConnections` with one Add button in the PageHeader title row, `ProjectPluginList`, one pane (last opened wins); update `useAgentPane` to `add`/`edit`.
-- [ ] **Step 4:** Run the cases; pass; run `pnpm --filter @agentdesk/web typecheck`.
-- [ ] **Step 5:** Commit `feat(web): one connector list with a type filter and one Add connector`.
+- [x] **Step 1:** Write failing route cases in `connections.route.test.tsx` (real guard, MSW): one list with typed rows, no sections (BR-1); member sees no agent rows, no Agent chip, no agent request, no denial (BR-2, BR-14 with `?edit=`); no `?kind=` all on (BR-3); toggle off/on with request counts (agents read stops only when agent is off; connections read only when repo and board are both off) (BR-4); last chip stays (BR-5); `?kind=` kept on reload and Back, invalid ignored (BR-6); order (BR-7); one "Add connector" in the title row, none for viewer (BR-8); picker lists only permitted enabled plugins, no login plugin (BR-9, BR-10); agent plugin opens agent form with Back and no provider picker, connector plugin opens ConnectPane (BR-11); save closes the pane with toast, refused field keeps it open (BR-12); row actions, one pane at a time (BR-13); one source failed with Retry, both failed page error, loading (BR-15); empty states (BR-16); Unavailable rows, no plugin message (BR-17). Move the `deskAccess.route.test.tsx` agent cases here: 403 lacking role, other project 404, other org, admin on P1 gets nothing in P2.
+- [x] **Step 2:** Run the cases by `-t`; see them fail.
+- [x] **Step 3:** Implement search schema (using `kindSearchSchema`), the two reads (a hidden kind's query disabled), `ProjectConnections` with one Add button in the PageHeader title row, `ProjectPluginList`, one pane (last opened wins); update `useAgentPane` to `add`/`edit`.
+- [x] **Step 4:** Run the cases; pass; run `pnpm --filter @agentdesk/web typecheck`.
+- [x] **Step 5:** Commit `feat(web): one connector list with a type filter and one Add connector`.
 
 ### Task 6: Old Agents address redirects
 
@@ -265,11 +265,11 @@ graph LR
 **Interfaces:**
 - Consumes: Task 5 search type. The Task 1 `DeskAgent.tsx` is already reduced; this task removes the Agents parts left in `DeskAgentPanels.tsx` and the route.
 
-- [ ] **Step 1:** Write failing cases in `bareRedirect.route.test.tsx`: `/desk/agent` with no tab, `?page=2`, `?agent=<uuid>` (to `?edit=`), `?agent=new` (to `?add=new`), `?agent=notauuid` (no pane, no error page) land on Connections (BR-18); `?tab=github|limits|danger` unchanged (TC-82.6, BR-20). Remove agent-list cases from `agent.route.test.tsx`, keep tab cases in `agent.tabs.route.test.tsx`.
-- [ ] **Step 2:** Run by `-t`; see them fail.
-- [ ] **Step 3:** Redirect in the route's `beforeLoad`; drop `agent`/`page`/`pageSize` search; remove the Agents destination code from the route and `DeskAgentPanels.tsx`; regenerate `routeTree.gen.ts` with the repo's generator.
-- [ ] **Step 4:** Run the cases; pass; typecheck.
-- [ ] **Step 5:** Commit `feat(web): redirect the Agents address to Connections`.
+- [x] **Step 1:** Write failing cases in `bareRedirect.route.test.tsx`: `/desk/agent` with no tab, `?page=2`, `?agent=<uuid>` (to `?edit=`), `?agent=new` (to `?add=new`), `?agent=notauuid` (no pane, no error page) land on Connections (BR-18); `?tab=github|limits|danger` unchanged (TC-82.6, BR-20). Remove agent-list cases from `agent.route.test.tsx`, keep tab cases in `agent.tabs.route.test.tsx`.
+- [x] **Step 2:** Run by `-t`; see them fail.
+- [x] **Step 3:** Redirect in the route's `beforeLoad`; drop `agent`/`page`/`pageSize` search; remove the Agents destination code from the route and `DeskAgentPanels.tsx`; regenerate `routeTree.gen.ts` with the repo's generator.
+- [x] **Step 4:** Run the cases; pass; typecheck.
+- [x] **Step 5:** Commit `feat(web): redirect the Agents address to Connections`.
 
 ### Task 7: Repoint project, setup and onboarding links
 
@@ -298,11 +298,11 @@ graph LR
 **Interfaces:**
 - Consumes: Task 5 search type. Produces: `projectPaths` links that land on `/desk/connections` (with `edit` where a link named an agent).
 
-- [ ] **Step 1:** Update tests to expect Connections paths: `frame.test.ts`, `checklist.test.ts`, `switchTarget.test.ts`, projects, setup, rules route tests (BR-19; TC-19.1 to 19.4, 19.6).
-- [ ] **Step 2:** Run by `-t`; see them fail.
-- [ ] **Step 3:** Repoint the links in the files above; mocks follow.
-- [ ] **Step 4:** Run; pass; typecheck.
-- [ ] **Step 5:** Commit `feat(web): point project, setup and onboarding links at Connections`.
+- [x] **Step 1:** Update tests to expect Connections paths: `frame.test.ts`, `checklist.test.ts`, `switchTarget.test.ts`, projects, setup, rules route tests (BR-19; TC-19.1 to 19.4, 19.6).
+- [x] **Step 2:** Run by `-t`; see them fail.
+- [x] **Step 3:** Repoint the links in the files above; mocks follow.
+- [x] **Step 4:** Run; pass; typecheck.
+- [x] **Step 5:** Commit `feat(web): point project, setup and onboarding links at Connections`.
 
 ### Task 8: Repoint run and audit links
 
@@ -327,11 +327,11 @@ graph LR
 **Interfaces:**
 - Consumes: Task 5 search type. Produces: run-detail "Replace credential" links to `/desk/connections?edit=<agentId>` (TC-19.5).
 
-- [ ] **Step 1:** Update the listed tests to expect the Connections link, including `?edit=<agentId>` for "Replace credential".
-- [ ] **Step 2:** Run by `-t`; see them fail.
-- [ ] **Step 3:** Repoint links in the routes and mocks.
-- [ ] **Step 4:** Run; pass; typecheck.
-- [ ] **Step 5:** Commit `feat(web): point run links at Connections`.
+- [x] **Step 1:** Update the listed tests to expect the Connections link, including `?edit=<agentId>` for "Replace credential".
+- [x] **Step 2:** Run by `-t`; see them fail.
+- [x] **Step 3:** Repoint links in the routes and mocks.
+- [x] **Step 4:** Run; pass; typecheck.
+- [x] **Step 5:** Commit `feat(web): point run links at Connections`.
 
 ### Task 9: Retire AgentList and ConnectionList
 
@@ -352,10 +352,10 @@ graph LR
 **Interfaces:**
 - Consumes: Tasks 5 and 6 leave no user of the two lists.
 
-- [ ] **Step 1:** Find remaining users of `AgentList` and `ConnectionList` with Serena `find_referencing_symbols`. If any remains (for example `Overview.tsx`, `mocks/dto/agents.ts`), keep that file reduced instead of deleting and say so in the PR.
-- [ ] **Step 2:** Delete unused files and remove their exports and story ids.
-- [ ] **Step 3:** Run `pnpm --filter @agentdesk/web typecheck` and `pnpm --filter @agentdesk/web exec vitest run src/provider-agnostic.test.ts -t "<its case names>"`.
-- [ ] **Step 4:** Commit `refactor(web): remove the retired agent and connection lists`.
+- [x] **Step 1:** Find remaining users of `AgentList` and `ConnectionList` with Serena `find_referencing_symbols`. If any remains (for example `Overview.tsx`, `mocks/dto/agents.ts`), keep that file reduced instead of deleting and say so in the PR.
+- [x] **Step 2:** Delete unused files and remove their exports and story ids.
+- [x] **Step 3:** Run `pnpm --filter @agentdesk/web typecheck` and `pnpm --filter @agentdesk/web exec vitest run src/provider-agnostic.test.ts -t "<its case names>"`.
+- [x] **Step 4:** Commit `refactor(web): remove the retired agent and connection lists`.
 
 ### Task 10: Mock e2e for the merged page
 
@@ -368,9 +368,9 @@ graph LR
 **Interfaces:**
 - Consumes: the merged page and redirects. Fixtures from `@/mocks`, MSW, fake provider, fake-board plugin.
 
-- [ ] **Step 1:** Write one spec grouped by flow covering mock cases: BR-1 (TC-1.1, 1.2), BR-3 (3.1, 3.2), BR-4 (4.1 to 4.5), BR-5 (5.1 to 5.3), BR-6 (6.1 to 6.5), BR-7 (7.1 to 7.3), BR-8 (8.1 to 8.4), BR-9 (9.1 to 9.6), BR-10 (10.1, 10.2), BR-11 (11.1 to 11.4), BR-12 (12.1 to 12.4), BR-13 (13.1 to 13.7), BR-15 (15.1 to 15.5), BR-16 (16.1 to 16.4), BR-18 (18.1 to 18.6), BR-19 (19.1 to 19.6). Use `test.describe` per BR and the TC id in each title. Role cases use personas with exactly the stated permissions (Q7 in spec).
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec playwright test e2e/mock/connectors-list.spec.ts -g "TC-"` per group (one `-g` per flow); all pass.
-- [ ] **Step 3:** Commit `test(web): add connectors list mock e2e`.
+- [x] **Step 1:** Write one spec grouped by flow covering mock cases: BR-1 (TC-1.1, 1.2), BR-3 (3.1, 3.2), BR-4 (4.1 to 4.5), BR-5 (5.1 to 5.3), BR-6 (6.1 to 6.5), BR-7 (7.1 to 7.3), BR-8 (8.1 to 8.4), BR-9 (9.1 to 9.6), BR-10 (10.1, 10.2), BR-11 (11.1 to 11.4), BR-12 (12.1 to 12.4), BR-13 (13.1 to 13.7), BR-15 (15.1 to 15.5), BR-16 (16.1 to 16.4), BR-18 (18.1 to 18.6), BR-19 (19.1 to 19.6). Use `test.describe` per BR and the TC id in each title. Role cases use personas with exactly the stated permissions (Q7 in spec).
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec playwright test e2e/mock/connectors-list.spec.ts -g "TC-"` per group (one `-g` per flow); all pass.
+- [x] **Step 3:** Commit `test(web): add connectors list mock e2e`.
 
 ### Task 11: Repoint mock e2e specs, group A
 
@@ -396,9 +396,9 @@ graph LR
 **Interfaces:**
 - Consumes: the merged page. Covers TC-20.x for `agent-tabs.spec.ts` (TC-55.1, 55.2, 56.1 to 56.4 kept).
 
-- [ ] **Step 1:** Change only the lines that open the Agents destination: agent flows now start at Connections (list row actions, "Add connector" then pick the agent plugin); `?tab=github|limits|danger` lines stay. Convert `agents-list.spec.ts` paging cases to the one-list behaviour or remove cases that the Task 10 spec now proves, saying which in the PR.
-- [ ] **Step 2:** Run each spec with `-g` of its changed cases; all pass.
-- [ ] **Step 3:** Commit `test(web): point agent mock e2e at Connections`.
+- [x] **Step 1:** Change only the lines that open the Agents destination: agent flows now start at Connections (list row actions, "Add connector" then pick the agent plugin); `?tab=github|limits|danger` lines stay. Convert `agents-list.spec.ts` paging cases to the one-list behaviour or remove cases that the Task 10 spec now proves, saying which in the PR.
+- [x] **Step 2:** Run each spec with `-g` of its changed cases; all pass.
+- [x] **Step 3:** Commit `test(web): point agent mock e2e at Connections`.
 
 ### Task 12: Repoint mock e2e specs, group B
 
@@ -426,9 +426,9 @@ graph LR
 **Interfaces:**
 - Consumes: the merged page. Covers TC-20.x via `side-nav.spec.ts` TC-82.6 (kept) and the three-destination sidebar.
 
-- [ ] **Step 1:** Change only the lines that open or assert the Agents destination or menu item (`side-nav.spec.ts`: no Agents entry, three destinations); keep the github, limits, danger lines.
-- [ ] **Step 2:** Run each spec with `-g` of its changed cases; all pass.
-- [ ] **Step 3:** Commit `test(web): point remaining mock e2e at Connections`.
+- [x] **Step 1:** Change only the lines that open or assert the Agents destination or menu item (`side-nav.spec.ts`: no Agents entry, three destinations); keep the github, limits, danger lines.
+- [x] **Step 2:** Run each spec with `-g` of its changed cases; all pass.
+- [x] **Step 3:** Commit `test(web): point remaining mock e2e at Connections`.
 
 ### Task 13: Local e2e, role cases
 
@@ -444,9 +444,9 @@ graph LR
 **Interfaces:**
 - Produces: any helper Task 14 needs in `helpers.ts` (path to Connections, "open Add connector").
 
-- [ ] **Step 1:** In `rbac-agents.spec.ts` add TC-2.1 to 2.5 (member, viewer, admin, project scope, other org), TC-14.1 to 14.6 (old `?agent=` link, `?edit=`, `?agent=new`, forged `GET` and `POST` agents give 403, bad id shows no pane), and the member picker case of BR-9; update `rbac-project-admin-desk.spec.ts` and `side-nav-project-access.spec.ts` for the removed Agents entry.
-- [ ] **Step 2:** With the stack up, run each spec with `-g` of the new cases (`pnpm --filter @agentdesk/web exec playwright test --config <local config> e2e/local/rbac-agents.spec.ts -g "TC-14"`, see `docs/runbooks/tests-and-e2e.md` 3a); all pass, or state that the stack could not start.
-- [ ] **Step 3:** Commit `test(web): add role e2e for the merged connections page`.
+- [x] **Step 1:** In `rbac-agents.spec.ts` add TC-2.1 to 2.5 (member, viewer, admin, project scope, other org), TC-14.1 to 14.6 (old `?agent=` link, `?edit=`, `?agent=new`, forged `GET` and `POST` agents give 403, bad id shows no pane), and the member picker case of BR-9; update `rbac-project-admin-desk.spec.ts` and `side-nav-project-access.spec.ts` for the removed Agents entry.
+- [x] **Step 2:** With the stack up, run each spec with `-g` of the new cases (`pnpm --filter @agentdesk/web exec playwright test --config <local config> e2e/local/rbac-agents.spec.ts -g "TC-14"`, see `docs/runbooks/tests-and-e2e.md` 3a); all pass, or state that the stack could not start.
+- [x] **Step 3:** Commit `test(web): add role e2e for the merged connections page`.
 
 ### Task 14: Local e2e, disabled plugins
 
@@ -462,6 +462,6 @@ graph LR
 **Interfaces:**
 - Consumes: helpers from Task 13.
 
-- [ ] **Step 1:** Add BR-17 cases TC-17.1 to 17.6 (org- and platform-disabled plugin: row "Unavailable", no Edit or Reconnect, out of the picker, "No plugins are available to connect.", state after reload) to `org-plugins.spec.ts` and `plugins.spec.ts`; repoint `resources-platform-unset.spec.ts` and `rule-model.spec.ts` to Connections.
-- [ ] **Step 2:** With the stack up run each with `-g` of the changed cases; all pass, or state that the stack could not start.
-- [ ] **Step 3:** Commit `test(web): cover disabled plugins on the connections page`.
+- [x] **Step 1:** Add BR-17 cases TC-17.1 to 17.6 (org- and platform-disabled plugin: row "Unavailable", no Edit or Reconnect, out of the picker, "No plugins are available to connect.", state after reload) to `org-plugins.spec.ts` and `plugins.spec.ts`; repoint `resources-platform-unset.spec.ts` and `rule-model.spec.ts` to Connections.
+- [x] **Step 2:** With the stack up run each with `-g` of the changed cases; all pass, or state that the stack could not start.
+- [x] **Step 3:** Commit `test(web): cover disabled plugins on the connections page`.

@@ -11,8 +11,8 @@ test('the project list More menu offers Runs and Agent & settings and an enabled
   await expect(menu.getByRole('button', { name: 'Delete project' })).toBeEnabled();
 
   await menu.getByRole('link', { name: 'Agent & settings' }).click();
-  await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${INVOICER_API}/desk/agent$`));
-  await expectAgentDestination(page, 'Agents');
+  await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${INVOICER_API}/desk/connections$`));
+  await expectAgentDestination(page, 'Connections');
 });
 
 test('Delete project in the project list More menu asks to confirm, then removes the row', async ({ page }) => {

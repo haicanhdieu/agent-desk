@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
 import { Banner, Button, Icon, Skeleton } from '@/ds';
 import type { AgentRowView } from '@/mocks/types';
@@ -37,9 +37,6 @@ export interface ProjectPluginListProps {
   onToggleKind: (kind: PluginKind) => void;
   /** One source failed to load: its rows are missing and the banner offers Retry. */
   failed?: 'agents' | 'connections' | undefined;
-  /** Whether the viewer may add any kind: the empty state then offers Add connector. */
-  canAdd: boolean;
-  onAdd: () => void;
   /** Whether the viewer may edit, test and delete agents (`agent:update`). */
   canManageAgents: boolean;
   /** Whether the viewer may reconnect and disconnect connections (`connection:create`). */
@@ -64,14 +61,16 @@ export interface ProjectPluginListProps {
   testingAgentId?: string | undefined;
   /** Stories only: render this connection's row menu open. */
   openMenuConnectionId?: string | undefined;
+  /** A banner shown first in the scroll region, such as the project's setup warning. */
+  banner?: ReactNode;
 }
 
 const SKELETON_ROWS = 3;
 
 /**
  * The project's connectors in one list: the filter bar (Show: Agent, Repository, Board), then the rows in kind order
- * (agents, repositories, boards), each row with its type. Add connector is the page header's action; the empty state
- * repeats it for a viewer who may add. One source failing keeps the other's rows and adds a banner with Retry.
+ * (agents, repositories, boards), each row with its type. Add connector is the page header's action only; the empty
+ * state does not repeat it. One source failing keeps the other's rows and adds a banner with Retry.
  * Names and labels render as text only.
  */
 export function ProjectPluginList({
@@ -82,8 +81,6 @@ export function ProjectPluginList({
   kinds,
   onToggleKind,
   failed,
-  canAdd,
-  onAdd,
   canManageAgents,
   canManageConnections,
   canMapUsers,
@@ -103,6 +100,7 @@ export function ProjectPluginList({
   unavailableAgentIds,
   testingAgentId,
   openMenuConnectionId,
+  banner,
 }: ProjectPluginListProps) {
   const listRef = useRef<HTMLUListElement>(null);
   const opened = useRef(false);
@@ -125,7 +123,11 @@ export function ProjectPluginList({
   const onCount = readable.filter((k) => kinds.has(k)).length;
   const shownAgents = kinds.has('agent') ? (agents ?? []) : [];
   const shownConnections = connections
-    .filter((c) => connectionKinds(c).some((k) => kinds.has(k)))
+    // A connection whose plugin is gone has no kinds: it shows as Unavailable whenever Repository or Board is on.
+    .filter((c) => {
+      const own = connectionKinds(c);
+      return own.length === 0 ? kinds.has('repo') || kinds.has('board') : own.some((k) => kinds.has(k));
+    })
     // A multi-kind row sits by its first kind; repo rows before board rows, today's order inside a kind.
     .map((c, i) => ({ c, i, rank: PLUGIN_KINDS.indexOf(connectionKinds(c)[0] ?? 'board') }))
     .sort((a, b) => a.rank - b.rank || a.i - b.i)
@@ -163,6 +165,7 @@ export function ProjectPluginList({
         </FilterChips>
       </header>
       <div className={styles.scroll} role="region" aria-label="Connectors list" tabIndex={0}>
+        {banner}
         {state === 'ready' && failed !== undefined && (
           <Banner
             tone="err"
@@ -202,13 +205,6 @@ export function ProjectPluginList({
             }
             headingLevel={2}
             body="Add a connector. Then pick this project's repository and board."
-            action={
-              canAdd ? (
-                <Button variant="primary" icon="plus" onClick={onAdd}>
-                  Add connector
-                </Button>
-              ) : undefined
-            }
           />
         )}
         {state === 'ready' && !none && (

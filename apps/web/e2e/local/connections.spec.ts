@@ -135,10 +135,10 @@ test.afterAll(async () => {
 
 /** Connections is a project page: the one project of the world holds the connection `Fake account 4`. */
 const connectionsUrl = (): string => `/o/${w().slug}/p/${w().projectId}/desk/connections`;
-const connected = (page: Page): Locator => page.getByRole('region', { name: 'Connections list' });
+const connected = (page: Page): Locator => page.getByRole('region', { name: 'Connectors list' });
 /** The pane beside the list: Add (all steps) or Reconnect. */
 const pane = (page: Page): Locator => page.getByRole('complementary');
-const addButton = (page: Page): Locator => page.getByRole('button', { name: 'Add connection', exact: true }).first();
+const addButton = (page: Page): Locator => page.getByRole('button', { name: 'Add connector', exact: true }).first();
 const rows = (page: Page, name: string): Locator =>
   connected(page).getByRole('listitem', { name: `${name} connection`, exact: true });
 
@@ -152,7 +152,7 @@ async function openConnections(page: Page): Promise<void> {
 async function openAdd(page: Page): Promise<Locator> {
   await openConnections(page);
   await addButton(page).click();
-  await expect(pane(page).getByRole('heading', { name: 'Add connection', level: 2, exact: true })).toBeVisible();
+  await expect(pane(page).getByRole('heading', { name: 'Add connector', level: 2, exact: true })).toBeVisible();
   return pane(page);
 }
 
@@ -197,7 +197,8 @@ test('TC-1.1: the Add pane has one choice per installed provider with its name a
   const { page } = w().admin;
   const added = await openAdd(page);
 
-  await expect(added.getByRole('radio')).toHaveCount(2);
+  // The choices list the enabled agent plugins (Claude Code, OpenAI Codex, OpenCode) and the installed connector plugins.
+  await expect(added.getByRole('radio')).toHaveCount(5);
   await expect(added.getByRole('radio', { name: 'Fake', exact: true })).toBeVisible();
   await expect(added.getByRole('radio', { name: 'Fake Board', exact: true })).toBeVisible();
   // The mark is decorative (a logo, or a monogram without one): the name beside it is what a person reads.

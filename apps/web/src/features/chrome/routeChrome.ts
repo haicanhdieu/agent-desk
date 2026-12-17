@@ -33,7 +33,7 @@ export type MenuItemKey =
   | 'orgMembers'
   | 'orgInvitations';
 
-/** The one menu item the Agent & settings route marks for each `?tab=` value. */
+/** The one menu item the Agent & settings route marks for each `?tab=` value. With no tab it marks `agent`, which has no menu item. */
 export function agentItemOf(tab: 'github' | 'limits' | 'danger' | undefined): MenuItemKey {
   switch (tab) {
     case 'github':

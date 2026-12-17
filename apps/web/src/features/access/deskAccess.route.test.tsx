@@ -15,7 +15,7 @@ import { renderRoute } from '@/test/renderRoute';
 const P1 = ids.project.invoicerApi;
 const P2 = ids.project.invoicerWeb;
 const desk = (project: string, tab: string) => `/o/acme/p/${project}/desk/${tab}`;
-const DESK_TABS = ['agent', 'setup', 'skills', 'rules'] as const;
+const DESK_TABS = ['connections', 'setup', 'skills', 'rules'] as const;
 const FORBIDDEN = { name: "You don't have access" } as const;
 
 /** Paths the app requests while a test runs (API calls only). */
@@ -97,7 +97,9 @@ describe.each(['owner', 'orgAdmin'] as const)('an %s', (role) => {
     await open(desk(P1, tab), role);
     // The shell's Project menu marks the page's own item current; the page replaces its first render once its data
     // has loaded, so it is polled rather than found once.
-    const item = { agent: 'Agents', setup: 'Workspace setup', skills: 'Skills', rules: 'Routing rules' }[tab];
+    const item = { connections: 'Connections', setup: 'Workspace setup', skills: 'Skills', rules: 'Routing rules' }[
+      tab
+    ];
     const nav = await screen.findByRole('navigation', { name: 'Project menu' });
     await waitFor(() => expect(within(nav).getByRole('link', { name: item })).toHaveAttribute('aria-current', 'page'));
     expect(screen.queryByRole('heading', FORBIDDEN)).not.toBeInTheDocument();
@@ -118,8 +120,21 @@ describe.each(['owner', 'orgAdmin'] as const)('an %s', (role) => {
 
 describe('an admin of one project', () => {
   it('opens the Desk of that project', async () => {
-    await open(desk(P1, 'agent'), 'projectAdmin');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Agents' })).toBeInTheDocument();
+    await open(desk(P1, 'connections'), 'projectAdmin');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Connections' })).toBeInTheDocument();
+  });
+
+  it('sees Page not found on the Connections of a project they do not administer and reads none of its agents', async () => {
+    await open(desk(P2, 'connections'), 'projectAdmin');
+    expect(await screen.findByText('Page not found')).toBeInTheDocument();
+    expect(deskCalls()).toEqual([]);
+  });
+
+  it('gets only their own project on Connections: an agent address of the other project is not read', async () => {
+    await open(desk(P1, 'connections'), 'projectAdmin');
+    await screen.findByRole('heading', { level: 1, name: 'Connections' });
+    await waitFor(() => expect(seen.some((p) => p === `/api/projects/${P1}/agents`)).toBe(true));
+    expect(seen.filter((p) => p.includes(P2))).toEqual([]);
   });
 
   it('sees Page not found on the Desk of a project they do not administer and requests none of its data', async () => {
@@ -144,7 +159,7 @@ describe('while access cannot be loaded', () => {
       },
     });
     expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { level: 1, name: 'Agents' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Connections' })).not.toBeInTheDocument();
     expect(deskCalls()).toEqual([]);
   });
 });
@@ -173,7 +188,7 @@ describe('Delete project in the project list row menu (project:delete is an org-
 
 describe('the Access group of the Desk side menu (BR-1)', () => {
   const openAs = (role: ProjectSpaceRole) =>
-    renderRoute(`/o/alice/p/${P1}/desk/agent`, { scenario: () => applyProjectSpace(mockDb, { role }) });
+    renderRoute(`/o/alice/p/${P1}/desk/connections`, { scenario: () => applyProjectSpace(mockDb, { role }) });
 
   it.each(['owner', 'admin', 'projectAdmin'] as const)('shows Members and Audit log to the %s', async (role) => {
     await openAs(role);
@@ -195,7 +210,7 @@ describe('the project pages in the app shell', () => {
     'desk/rules',
     'desk/skills',
     'desk/setup',
-    'desk/agent',
+    'desk/connections',
     'desk/members',
     'desk/audit',
   ] as const;
@@ -218,7 +233,6 @@ describe('the project pages in the app shell', () => {
       'Routing rules',
       'Skills',
       'Workspace setup',
-      'Agents',
       'Connections',
       'Repository and board',
       'Limits',
@@ -242,7 +256,9 @@ describe('the project pages in the app shell', () => {
   it('adminP1ViewerP2 sees the configuration items on P1 and Runs only on P2', async () => {
     await renderRoute(`/o/alice/p/${P1}/runs`, { scenario: () => applyShellScenario('adminP1ViewerP2') });
     await screen.findByRole('navigation', { name: 'Project menu' });
-    await waitFor(() => expect(links()).toEqual(expect.arrayContaining(['Agents', 'Repository and board', 'Limits'])));
+    await waitFor(() =>
+      expect(links()).toEqual(expect.arrayContaining(['Connections', 'Repository and board', 'Limits'])),
+    );
     cleanup();
     track();
     await renderRoute(`/o/alice/p/${P2}/runs`, { scenario: () => applyShellScenario('adminP1ViewerP2') });
@@ -251,7 +267,7 @@ describe('the project pages in the app shell', () => {
     expect(deskCalls()).toEqual([]);
   });
 
-  it.each(['rules', 'skills', 'setup', 'agent'])('a forbidden %s address keeps the Project menu', async (tab) => {
+  it.each(['rules', 'skills', 'setup', 'connections'])('a forbidden %s address keeps the Project menu', async (tab) => {
     await openAs(`desk/${tab}`, 'member');
     expect(await screen.findByRole('heading', FORBIDDEN)).toBeInTheDocument();
     expect(screen.getAllByRole('navigation', { name: 'Project menu' })).toHaveLength(1);
@@ -282,7 +298,7 @@ describe('the setup warning in the app shell', () => {
       endedAt: '2026-11-12T09:20:00.000Z',
     });
 
-  it.each(['desk/rules', 'desk/skills', 'desk/agent', 'desk/members'])(
+  it.each(['desk/rules', 'desk/skills', 'desk/agent?tab=limits', 'desk/members'])(
     '%s shows it inside main, once, with a link to Workspace setup',
     async (page) => {
       await renderRoute(`/o/alice/p/${P1}/${page}`, {

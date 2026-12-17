@@ -4,7 +4,7 @@ Set up Trello as a **board** for an Agent Desk that people reach over the intern
 
 ## No deployment key
 
-There is no server setting for Trello. The operator sets nothing: each project admin connects Trello with their own **API key**, **API token** and **API secret** in the Add connection pane, and those values are stored per connection in the SecretStore ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)). The old `TRELLO_API_KEY` and `TRELLO_API_SECRET` settings no longer exist.
+There is no server setting for Trello. The operator sets nothing: each project admin connects Trello with their own **API key**, **API token** and **API secret** in the Trello connect pane, and those values are stored per connection in the SecretStore ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)). The old `TRELLO_API_KEY` and `TRELLO_API_SECRET` settings no longer exist.
 
 | What a person wants to do            | Needs                                                                                                                                                        |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -60,13 +60,13 @@ You should see: an API key (a long string of letters and digits) on the **Trello
 
 ### 2.3 Allowed origin
 
-The Add connection pane shows the **allowed origin** of this Agent Desk (scheme and host, with a Copy button). Add that origin to the **Allowed origins** list of your app on the **Trello Auth** tab, so Trello accepts the token request from it [docs: authorization].
+The Trello connect pane shows the **allowed origin** of this Agent Desk (scheme and host, with a Copy button). Add that origin to the **Allowed origins** list of your app on the **Trello Auth** tab, so Trello accepts the token request from it [docs: authorization].
 
 ### 2.4 Copy the API key and the secret
 
 1. Copy the **API key** from the **Trello Auth** tab.
 2. Find the **secret** on the same tab. Trello says: "That's listed in the **Trello Auth** tab on your Power-Up management page" [docs: authorization]. Agent Desk uses it to check that a webhook really came from Trello: Trello signs each delivery with the app secret [docs: webhooks]. The secret is **not** the API token.
-3. In the Add connection pane, once you type the API key, **Create token on Trello** opens Trello's approval page for that key with read and write access and no expiry. Click **Allow** and copy the token Trello shows.
+3. In the Trello connect pane, once you type the API key, **Create token on Trello** opens Trello's approval page for that key with read and write access and no expiry. Click **Allow** and copy the token Trello shows.
 
 You should see: three values, the key (public), the token (private) and the secret (private).
 
@@ -87,12 +87,12 @@ You should see: a board with two lists, one card, and two members.
 
 ## 4. The values you enter
 
-Enter these yourself in the Add connection pane (section 6.1). Never paste them into an issue, a pull request, chat or an agent prompt ([security.md](../conventions/security.md)). They are stored per connection in the SecretStore and never shown again.
+Enter these yourself in the Trello connect pane (section 6.1). Never paste them into an issue, a pull request, chat or an agent prompt ([security.md](../conventions/security.md)). They are stored per connection in the SecretStore and never shown again.
 
 | Value      | Where to find it                                                                  | Secret?               |
 | ---------- | --------------------------------------------------------------------------------- | --------------------- |
 | API key    | Trello app admin, your app, **Trello Auth** tab, after **Generate a new API Key** | No (public by design) |
-| API token  | **Create token on Trello** in the Add connection pane                             | **Yes**               |
+| API token  | **Create token on Trello** in the Trello connect pane                             | **Yes**               |
 | API secret | Same **Trello Auth** tab                                                          | **Yes**               |
 
 ## 5. What the operator does
@@ -101,14 +101,14 @@ Enter these yourself in the Add connection pane (section 6.1). Never paste them 
 2. Check `PUBLIC_ORIGIN` equals `https://<your-agent-desk-host>` with no trailing slash. The callback URL and the signed text are built from it by joining strings.
 3. Restart the api and the worker.
 
-You should see: **Trello** in the Add connection pane on a project's **Connections** page (section 6).
+You should see: **Trello** in the **Add connector** picker on a project's **Connections** page (section 6).
 
 ## 6. Verify
 
 ### 6.1 Connect
 
 1. Sign in to Agent Desk as a project admin and open the project's **Connections**.
-2. Click **Add connection** and choose **Trello** in the pane.
+2. Click **Add connector** and choose **Trello** in the picker.
 3. The pane shows the allowed origin and three fields, each saying where to find it: **API key**, **API token** and **API secret** (masked). Fill them in with the values from section 4, and click **Connect**. Connecting creates no webhook.
 4. If Trello refuses, nothing is saved and the pane names the refused value (the API key, or the API token when the key alone is accepted). When it cannot tell, it says "key or token".
 
@@ -155,7 +155,7 @@ If not: section 7.
 
 | Symptom                                               | Cause                                                                                                                                                                                             | Fix                                                                                            |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| No **Trello** in the Add connection pane              | `trello-board` is not in `PROVIDER_PLUGINS`, or the api was not restarted                                                                                                                         | Operator fixes it (section 5)                                                                  |
+| No **Trello** in the **Add connector** picker         | `trello-board` is not in `PROVIDER_PLUGINS`, or the api was not restarted                                                                                                                         | Operator fixes it (section 5)                                                                  |
 | Connect says the API key or the API token was refused | Trello refused that value                                                                                                                                                                         | Re-copy the named value; a token equal to the secret is refused as the token                   |
 | Status **Needs reconnect**                            | Trello answered 401 or 403 (token revoked or wrong), or the connection has no key of its own                                                                                                      | Click **Reconnect** and enter all three values again                                           |
 | Comments only arrive after a delay                    | No webhook for that board: the board side is on Polling, the webhook was not created (6.2), or Trello could not reach the callback (it needs a `200` answer to `HEAD`) [docs: webhooks]           | Create the webhook as in 6.2 and check the callback URL is reachable                           |

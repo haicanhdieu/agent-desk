@@ -7,7 +7,7 @@ import { ProjectPluginPicker } from './ProjectPluginPicker';
 const connectors = ['github', 'gitlab', 'jira', 'trello'].flatMap((id) => providerFixtures.filter((p) => p.id === id));
 
 const meta = {
-  title: 'Next/merge-agents-into-connectors/Components/ProjectPluginPicker',
+  title: 'Components/ProjectPluginPicker',
   component: ProjectPluginPicker,
   args: {
     state: 'ready',

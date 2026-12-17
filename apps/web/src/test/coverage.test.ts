@@ -9,7 +9,50 @@ const canvas = JSON.parse(
 // Boards the product dropped on purpose and no longer draws. The connections page redesign replaces the
 // connect-with-credentials modal with a pane; the sign-in redesign (login provider plugins design, "Visual design")
 // drops the "Proof of concept." footer and the sample pane, so these boards have no story.
-const RETIRED_BOARDS = new Set(['ProjectConnectionsConnecting', 'SignInProofOfConcept']);
+// The merged Connections page replaces the Agents destination (list, add, edit, delete and phone boards).
+const RETIRED_BOARDS = new Set([
+  'ProjectConnectionsConnecting',
+  'SignInProofOfConcept',
+  'DeskAgentList',
+  'DeskAgentListEmpty',
+  'DeskAgentListError',
+  'DeskAgentListLoading',
+  'DeskAgentListPaged',
+  'DeskAgentListProjectAdmin',
+  'DeskAgentListReadOnly',
+  'DeskAgentListTesting',
+  'DeskAgentRowMenu',
+  'DeskAgentTestFailed',
+  'DeskAgentDefaultChanged',
+  'DeskAgentAdd',
+  'DeskAgentAddForm',
+  'DeskAgentAddCodex',
+  'DeskAgentAddOpenCode',
+  'DeskAgentAddFieldErrors',
+  'DeskAgentAddPartial',
+  'DeskAgentAddSaving',
+  'DeskAgentEdit',
+  'DeskAgentEditWork',
+  'DeskAgentEditCodex',
+  'DeskAgentEditOpenCode',
+  'DeskAgentEditAddressChanged',
+  'DeskAgentEditReplace',
+  'DeskAgentEditNoCredential',
+  'DeskAgentEditSaving',
+  'DeskAgentEditGone',
+  'DeskAgentEditModelFallback',
+  'DeskAgentEditModelLoading',
+  'DeskAgentDelete',
+  'DeskAgentDeleteBlocked',
+  'DeskAgentDeleteBlockedRuns',
+  'DeskAgentDeleteError',
+  'DeskAgentDeleting',
+  'DeskAgentPhone',
+  'DeskAgentAddPhone',
+  'DeskAgentEditPhone',
+  'DeskAgentRowMenuPhone',
+  'DeskAgentDeletePhone',
+]);
 const order = canvas.order.map((f) => f.replace(/\.dc\.html$/, '')).filter((board) => !RETIRED_BOARDS.has(board));
 
 type StoryModule = { default: { title: string; excludeStories?: unknown; includeStories?: unknown } } & Record<
@@ -25,8 +68,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 680 boards of canvas.json that are not retired, in order', () => {
-    expect(order).toHaveLength(680);
+  it('lists exactly the 641 boards of canvas.json that are not retired, in order', () => {
+    expect(order).toHaveLength(641);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 

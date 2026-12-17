@@ -891,7 +891,7 @@ test.describe('Manual webhook: connect, save the secret, pick the mode', () => {
   const connectionsUrl = (projectId: string): string => `/o/${w().slug}/p/${projectId}/desk/connections`;
   const fakeRow = (page: Page): Locator =>
     page
-      .getByRole('region', { name: 'Connections list' })
+      .getByRole('region', { name: 'Connectors list' })
       .getByRole('listitem', { name: 'Fake connection', exact: true });
   const SAVED_NOTE = 'A secret is saved. Enter or generate a new one to replace it.';
 
@@ -902,7 +902,7 @@ test.describe('Manual webhook: connect, save the secret, pick the mode', () => {
     projectIds.push(projectId);
     await page.goto(connectionsUrl(projectId));
     await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
-    await page.getByRole('button', { name: 'Add connection', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Add connector', exact: true }).first().click();
     // Click, not check: the pane moves on to the next step at once.
     await page.getByRole('complementary').getByRole('radio', { name: 'Fake', exact: true }).click();
     await fillAppInstall(page.getByRole('complementary'));

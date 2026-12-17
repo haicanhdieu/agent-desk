@@ -1,5 +1,5 @@
 import { Banner, Button, Dialog, Icon } from '@/ds';
-import styles from './AgentList.module.css';
+import styles from './DeleteAgentDialog.module.css';
 
 interface DeleteAgentDialogBase {
   name: string;

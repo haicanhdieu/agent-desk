@@ -226,8 +226,8 @@ describe('switching project drops drafts (BR-68)', () => {
   });
 });
 
-describe('switching project from Agent & settings (BR-68)', () => {
-  const agentsHeading = () => screen.findByRole('heading', { level: 1, name: 'Agents' });
+describe('switching project from Connections and settings (BR-68)', () => {
+  const connectionsHeading = () => screen.findByRole('heading', { level: 1, name: 'Connections' });
   const menuLink = (name: string) =>
     within(screen.getByRole('navigation', { name: 'Project menu' })).getByRole('link', { name });
   const selectedItem = () =>
@@ -237,17 +237,19 @@ describe('switching project from Agent & settings (BR-68)', () => {
       .map((a) => a.textContent);
 
   it('a typed token in the add pane is in no DOM node, no cache entry and no later request', async () => {
-    const { user, router, queryClient } = await renderRoute(`${at(P1, 'agent')}?agent=new`, { scenario: distinct });
+    const { user, router, queryClient } = await renderRoute(`${at(P1, 'connections')}?add=new`, {
+      scenario: distinct,
+    });
+    await user.click(await screen.findByRole('radio', { name: /Claude/ }));
     await screen.findByRole('heading', { level: 2, name: 'Add agent' });
-    await user.click(await screen.findByRole('radio', { name: 'Claude Code' }));
     await user.type(screen.getByLabelText('Subscription token'), FAKE_TOKEN);
     expect(screen.getByLabelText('Subscription token')).toHaveValue(FAKE_TOKEN);
     startLog();
 
-    await switchTo(router, at(P2, 'agent'));
+    await switchTo(router, at(P2, 'connections'));
 
-    await agentsHeading();
-    expect(selectedItem()).toEqual(['Agents']);
+    await connectionsHeading();
+    expect(selectedItem()).toEqual(['Connections']);
     expect(screen.queryByRole('heading', { level: 2, name: 'Add agent' })).toBeNull();
     expect(screen.queryByLabelText('Subscription token')).toBeNull();
     expect(router.state.location.search).toEqual({});
@@ -270,22 +272,24 @@ describe('switching project from Agent & settings (BR-68)', () => {
       ),
     ).not.toContain(FAKE_TOKEN);
     // Opening the pane and the sidebar items again shows only P2's saved values.
-    await user.click(screen.getByRole('button', { name: 'Add agent' }));
+    await user.click(screen.getByRole('button', { name: 'Add connector' }));
+    await user.click(await screen.findByRole('radio', { name: /Claude/ }));
     await screen.findByRole('heading', { level: 2, name: 'Add agent' });
-    await user.click(await screen.findByRole('radio', { name: 'Claude Code' }));
     expect(screen.getByLabelText('Subscription token')).toHaveValue('');
     expect(sentLog.join('\n')).not.toContain(FAKE_TOKEN);
     expect(sentLog.join('\n')).not.toContain(ids.agent.invoicerApi);
   });
 
   it('an edit pane of a P1 agent is closed on P2, which lists only its own agent', async () => {
-    const { router } = await renderRoute(`${at(P1, 'agent')}?agent=${ids.agent.invoicerApi}`, { scenario: distinct });
+    const { router } = await renderRoute(`${at(P1, 'connections')}?edit=${ids.agent.invoicerApi}`, {
+      scenario: distinct,
+    });
     await screen.findByRole('heading', { level: 2, name: 'Edit agent' });
     startLog();
 
-    await switchTo(router, at(P2, 'agent'));
+    await switchTo(router, at(P2, 'connections'));
 
-    await agentsHeading();
+    await connectionsHeading();
     expect(screen.queryByRole('heading', { level: 2, name: 'Edit agent' })).toBeNull();
     expect(screen.queryByText('Claude - invoicer-api')).toBeNull();
     await screen.findByText('Claude - invoicer-web');
@@ -301,8 +305,8 @@ describe('switching project from Agent & settings (BR-68)', () => {
     await user.type(timeout(), '5');
     expect(timeout()).toHaveValue('5');
 
-    await switchTo(router, at(P2, 'agent'));
-    await agentsHeading();
+    await switchTo(router, at(P2, 'connections'));
+    await connectionsHeading();
     await user.click(menuLink('Limits'));
 
     expect(timeout()).toHaveValue('2');
@@ -319,9 +323,9 @@ describe('switching project from Agent & settings (BR-68)', () => {
     expect(boardTrigger().getByRole('radio', { name: 'Polling' })).toBeChecked();
     expect(boardTrigger().getByRole('radio', { name: '5 min' })).toBeChecked();
 
-    await switchTo(router, at(P2, 'agent'));
-    await agentsHeading();
-    expect(selectedItem()).toEqual(['Agents']);
+    await switchTo(router, at(P2, 'connections'));
+    await connectionsHeading();
+    expect(selectedItem()).toEqual(['Connections']);
     await user.click(menuLink('Repository and board'));
 
     await screen.findByRole('radiogroup', { name: 'Board trigger mode' });
@@ -332,8 +336,8 @@ describe('switching project from Agent & settings (BR-68)', () => {
 
 describe('the project layout keeps the page for the same project (BR-68)', () => {
   it('changing only the search does not remount the page', async () => {
-    const { router } = await renderRoute(at(P1, 'agent'), { scenario: distinct });
-    const h1 = await screen.findByRole('heading', { level: 1, name: 'Agents' });
+    const { router } = await renderRoute(`${at(P1, 'agent')}?tab=github`, { scenario: distinct });
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Repository and board' });
     await act(async () => {
       await router.navigate({ to: at(P1, 'agent'), search: { tab: 'limits' } });
     });

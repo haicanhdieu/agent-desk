@@ -164,7 +164,7 @@ test.describe('BR-7: two agents of one provider', () => {
     const r2 = await ruleFor(page, handle, projectId, work.id);
 
     await openAgent(page, handle, projectId);
-    const list = page.getByRole('region', { name: 'Agents list' });
+    const list = page.getByRole('region', { name: 'Connectors list' });
     for (const [name, label, model] of [
       ['Claude - Personal', 'Personal', 'haiku'],
       ['Claude - Work', 'Work', 'opus'],
