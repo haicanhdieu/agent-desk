@@ -96,3 +96,95 @@ describe('waitReasonOf', () => {
     expect(waitReasonOf(raw)).toBeNull();
   });
 });
+
+describe('readActivity of a run with no state row', () => {
+  const emptyTx = (): Parameters<RunsService['readActivity']>[0] => {
+    const chain = { from: () => chain, where: () => chain, limit: () => Promise.resolve([]) };
+    return { select: () => chain } as unknown as Parameters<RunsService['readActivity']>[0];
+  };
+
+  it('returns a fresh object each call, so a caller that mutates one cannot change the next', async () => {
+    const first = await service.readActivity(emptyTx(), 'run1', 'p1');
+    first.tasks.push({
+      id: 't',
+      text: 'x',
+      status: 'running',
+      source: 'declared',
+      startedAt: null,
+      endedAt: null,
+    });
+    first.capReached = true;
+    const second = await service.readActivity(emptyTx(), 'run1', 'p1');
+    expect(second).not.toBe(first);
+    expect(second.tasks).toEqual([]);
+    expect(second.capReached).toBe(false);
+  });
+});
+
+describe('activityFieldsFor, the batched read of a project resync', () => {
+  const state = (runId: string, rev: number, caps: Record<string, string> = {}) => ({
+    runId,
+    projectId: 'p1',
+    capabilities: caps,
+    capReached: false,
+    rev,
+  });
+  const item = (runId: string, kind: string, itemId: string, text: string) => ({
+    runId,
+    projectId: 'p1',
+    kind,
+    itemId,
+    text,
+    status: 'running',
+    source: 'declared',
+    startedAt: null,
+    endedAt: null,
+    rev: 1,
+  });
+  /** A tx whose every select resolves to the next queued result, whatever the chain; it counts the selects. */
+  const queuedTx = (results: unknown[][]) => {
+    const select = vi.fn(() => {
+      const rows = results.shift() ?? [];
+      const chain: Record<string, unknown> = {};
+      for (const k of ['from', 'where', 'orderBy', 'limit']) chain[k] = () => chain;
+      chain.then = (resolve: (v: unknown[]) => unknown) => resolve(rows);
+      return chain;
+    });
+    return { tx: { select } as unknown as Parameters<RunsService['activityFieldsFor']>[0], select };
+  };
+
+  it('reads the summary and rev of every run in two queries, not three per run', async () => {
+    const { tx, select } = queuedTx([
+      [state('r1', 3, { tasks: 'reported' }), state('r2', 5, { subagents: 'reported' })],
+      [
+        item('r1', 'task', 't1', 'Fix the bug'),
+        item('r2', 'subagent', 's1', 'Explore'),
+        item('r2', 'background', 'b1', 'Build'),
+      ],
+    ]);
+    const out = await service.activityFieldsFor(tx, [
+      { id: 'r1', projectId: 'p1', status: 'running' },
+      { id: 'r2', projectId: 'p1', status: 'idle' },
+      { id: 'r3', projectId: 'p1', status: 'running' },
+    ]);
+    expect(select).toHaveBeenCalledTimes(2);
+    expect(out.get('r1')).toEqual({
+      activity: { currentTask: { text: 'Fix the bug', source: 'declared' }, activeHelpers: 0 },
+      activityRev: 3,
+    });
+    expect(out.get('r2')).toMatchObject({ activity: { activeHelpers: 2 }, activityRev: 5 });
+    expect(out.get('r3')).toEqual({ activity: null, activityRev: 0 });
+  });
+
+  it('gives null activity and rev 0 for a state row that reported nothing', async () => {
+    const { tx } = queuedTx([[state('r1', 0)], []]);
+    const out = await service.activityFieldsFor(tx, [{ id: 'r1', projectId: 'p1', status: 'running' }]);
+    expect(out.get('r1')).toEqual({ activity: null, activityRev: 0 });
+  });
+
+  it('makes no query for no runs', async () => {
+    const { tx, select } = queuedTx([]);
+    expect((await service.activityFieldsFor(tx, [])).size).toBe(0);
+    expect(select).not.toHaveBeenCalled();
+  });
+});

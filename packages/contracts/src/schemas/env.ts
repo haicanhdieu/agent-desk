@@ -49,8 +49,8 @@ export const RESERVED_ENV_PREFIXES: readonly string[] = [
   'CLAUDE_',
 ];
 
-export function isReservedEnvName(name: string): boolean {
-  return RESERVED_ENV_NAMES.includes(name) || RESERVED_ENV_PREFIXES.some((p) => name.startsWith(p));
+export function isReservedEnvName(name: string, reservedPrefixes: readonly string[] = RESERVED_ENV_PREFIXES): boolean {
+  return RESERVED_ENV_NAMES.includes(name) || reservedPrefixes.some((p) => name.startsWith(p));
 }
 
 export const EnvName = z

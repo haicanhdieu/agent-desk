@@ -18,6 +18,7 @@ import {
   sessionTranscriptFixtures,
 } from '@/mocks/dto/sessionRuns';
 import { mockDb } from '@/mocks/msw/db';
+import { setActivityScenario } from '@/mocks/msw/handlers';
 import { jsonResponse, routeHandler } from '@/mocks/msw/http';
 import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
@@ -660,7 +661,7 @@ describe('run detail route, pausing, pause reasons and resumed runs', () => {
     expect(await screen.findByText('Session ending…')).toBeInTheDocument();
     expect(screen.getByText('Ending…')).toBeInTheDocument();
     expect(screen.queryByText('The agent is waiting for your answer')).not.toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: 'Claude Code terminal' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'OpenCode terminal' })).not.toBeInTheDocument();
     expect(FakeWebSocket.instances).toHaveLength(0);
   });
 
@@ -1036,6 +1037,51 @@ describe('run detail, runs of the same ticket', () => {
     expect(q.get('pageSize')).toBe('100');
     expect(q.get('page')).toBe('1');
     expect(q.get('ticket')).toBe(dbRun(61).ticket.ref);
+  });
+});
+
+describe('run detail route, activity', () => {
+  const seed = () => mockDb.addRuns(sessionRunFixtures, sessionEventFixtures);
+  const activityCalls = (n: number) => mockDb.requests('GET', `/api/runs/${runId(n)}/activity`);
+
+  it("the chip shows from the run's summary before the activity GET answers", async () => {
+    setActivityScenario('loading');
+    seed();
+    dbRun(STOP_RUNNING_RUN).activity = {
+      currentTask: { text: 'Add the CSV export endpoint', source: 'declared' },
+      activeHelpers: 0,
+    };
+    await renderRoute(`${base}/runs/${STOP_RUNNING_RUN}`);
+    expect(
+      await within(runHeader()).findByRole('group', { name: 'Working on: Add the CSV export endpoint (Declared)' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Loading activity' })).toBeInTheDocument();
+  });
+
+  it('an idle run whose current task is observed shows no chip', async () => {
+    setActivityScenario('loading');
+    seed();
+    dbRun(STOP_IDLE_RUN).activity = {
+      currentTask: { text: 'Editing billing.ts', source: 'observed' },
+      activeHelpers: 1,
+    };
+    await renderRoute(`${base}/runs/${STOP_IDLE_RUN}`);
+    await screen.findByRole('status', { name: 'Loading activity' });
+    expect(within(runHeader()).queryByRole('group', { name: /^(Still on|Working on):/ })).not.toBeInTheDocument();
+  });
+
+  it('a failed activity GET shows the banner in the section only, and Retry refetches it', async () => {
+    setActivityScenario('error');
+    seed();
+    const { user } = await renderRoute(`${base}/runs/${STOP_RUNNING_RUN}`);
+    expect(await screen.findByText('Could not load activity')).toBeInTheDocument();
+    // The query's own retries have run out when the banner shows; Retry is one more request.
+    const before = activityCalls(STOP_RUNNING_RUN);
+    setActivityScenario('ready');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Review the billing migration')).toBeInTheDocument();
+    expect(activityCalls(STOP_RUNNING_RUN)).toBe(before + 1);
+    expect(screen.queryByText('Could not load activity')).not.toBeInTheDocument();
   });
 });
 

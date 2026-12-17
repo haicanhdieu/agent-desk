@@ -177,12 +177,12 @@ describe('toRunSummary', () => {
       now,
     );
     expect(idle.duration).toBe('11m');
-    expect(idle.statusNote).toBe('Waiting 3m. Auto-finish after 30m unattended');
+    expect(idle.statusNote).toBe('Waiting 3m. Pauses after 30m unattended');
     const tenMinutes = toRunSummary(
       run({ status: 'idle', startedAt: local(14, 9), finishedAt: null, idleSince: local(14, 17), idleEndSeconds: 600 }),
       now,
     );
-    expect(tenMinutes.statusNote).toBe('Waiting 3m. Auto-finish after 10m unattended');
+    expect(tenMinutes.statusNote).toBe('Waiting 3m. Pauses after 10m unattended');
     const failed = toRunSummary(run({ status: 'failed', failureReason: 'API authentication failed (401)' }), now);
     expect(failed.statusNote).toBe('API authentication failed (401)');
   });
@@ -230,6 +230,69 @@ describe('toRunSummary, agent state notes', () => {
       now,
     );
     expect(short.statusNote).toBe('Done 3m ago. Auto-finish after 15m unattended');
+  });
+});
+
+describe('toRunSummary, the task line of the run list', () => {
+  const task = (text: string, activeHelpers = 0) => ({
+    activity: { currentTask: { text, source: 'declared' as const }, activeHelpers },
+  });
+  const idle = { status: 'idle', startedAt: local(14, 9), finishedAt: null, idleSince: local(14, 17) } as const;
+  const note = (over: Partial<RunDto>) => toRunSummary(run({ finishedAt: null, ...over }), now);
+
+  it('a running run shows "Working on {task}" and keeps the background note (BR-24, BR-29)', () => {
+    const s = note({ status: 'running', waitingOn: 'background', ...task('Add the CSV export', 1) });
+    expect(s.taskNote).toBe('Working on Add the CSV export');
+    expect(s.statusNote).toBe('Waiting on background work');
+  });
+
+  it('a running run whose question was answered shows the task and no question (BR-26)', () => {
+    const s = note({ status: 'running', agentNote: 'Which format?', ...task('Add the CSV export') });
+    expect(s.taskNote).toBe('Working on Add the CSV export');
+  });
+
+  it('an idle run with a question and an active helper shows both (BR-25)', () => {
+    const s = note({ ...idle, agentNote: 'Which format?', ...task('Review the migration', 1) });
+    expect(s.taskNote).toBe('Needs you: Which format? (still on Review the migration)');
+    expect(s.statusNote).toBe('Waiting 3m. Pauses after 30m unattended');
+  });
+
+  it('an idle run with a question only shows the question, with no suffix (BR-25)', () => {
+    expect(note({ ...idle, agentNote: 'Which format?', ...task('Add the CSV export', 0) }).taskNote).toBe(
+      'Needs you: Which format?',
+    );
+    expect(note({ ...idle, agentNote: 'Which format?', activity: null }).taskNote).toBe('Needs you: Which format?');
+  });
+
+  it('an idle run with an active helper and no question shows "Still on {task}" (BR-30)', () => {
+    expect(note({ ...idle, agentNote: null, ...task('Review the migration', 1) }).taskNote).toBe(
+      'Still on Review the migration',
+    );
+  });
+
+  it('an idle run with a task and no helper and no question has no task line', () => {
+    expect(note({ ...idle, agentNote: null, ...task('Add the CSV export', 0) }).taskNote).toBeUndefined();
+  });
+
+  it.each(['queued', 'done', 'paused', 'succeeded', 'failed', 'cancelled'] as const)(
+    'a %s run has no task line',
+    (status) => {
+      expect(note({ status, agentNote: 'Which format?', ...task('Add the CSV export', 1) }).taskNote).toBeUndefined();
+    },
+  );
+
+  it('a run without activity shows no task line and the existing note unchanged (BR-29)', () => {
+    const s = note({ status: 'running', waitingOn: 'background', activity: null, agentNote: null });
+    expect(s.taskNote).toBeUndefined();
+    expect(s.statusNote).toBe('Waiting on background work');
+  });
+
+  it('cuts a long task to a short single line and keeps markup as plain text (BR-27)', () => {
+    const long = `<b>${'x'.repeat(300)}</b>`;
+    const s = note({ status: 'running', ...task(long) });
+    expect(s.taskNote).toHaveLength('Working on '.length + 120);
+    expect(s.taskNote?.endsWith('…')).toBe(true);
+    expect(s.taskNote?.startsWith('Working on <b>xxx')).toBe(true);
   });
 });
 

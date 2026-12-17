@@ -1,11 +1,56 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { runEntrypoint } from './harness.js';
+import { runEntrypoint as runWithLib } from './harness.js';
 
-const runnerDir = join(import.meta.dirname, '..');
+const runnerDir = join(import.meta.dirname, '..', '..', '..', 'plugins', 'codex-agent', 'runner');
+
+// The image layout (Dockerfile): images/runner/ holds the neutral files, and each plugins/<id>-agent/runner dir is
+// laid out as agents/<id>/. The entrypoint runs against that layout (same lib the image tests build).
+const imageRunner = join(import.meta.dirname, '..');
+const pluginsRoot = join(imageRunner, '..', '..', 'plugins');
+const makeImageLib = () => {
+  const lib = mkdtempSync(join(tmpdir(), 'lib-'));
+  for (const name of readdirSync(imageRunner)) {
+    if (name === 'agents' || name === 'node_modules' || name === 'test') continue;
+    if (statSync(join(imageRunner, name)).isDirectory()) symlinkSync(join(imageRunner, name), join(lib, name));
+    else cpSync(join(imageRunner, name), join(lib, name));
+  }
+  mkdirSync(join(lib, 'agents'), { recursive: true });
+  for (const e of readdirSync(join(imageRunner, 'agents'), { withFileTypes: true })) {
+    if (e.isFile()) cpSync(join(imageRunner, 'agents', e.name), join(lib, 'agents', e.name));
+  }
+  for (const n of readdirSync(pluginsRoot)) {
+    const dir = join(pluginsRoot, n, 'runner');
+    if (!/^[a-z][a-z0-9-]*-agent$/.test(n) || !existsSync(join(dir, 'runner.json'))) continue;
+    cpSync(dir, join(lib, 'agents', n.replace(/-agent$/, '')), {
+      recursive: true,
+      filter: (p) => !p.endsWith('/test'),
+    });
+  }
+  return lib;
+};
+let imageLib: string | undefined;
+const runEntrypoint = (
+  env: Record<string, string>,
+  repoFixture: Record<string, string>,
+  opts?: Parameters<typeof runWithLib>[2],
+) => {
+  imageLib ??= makeImageLib();
+  return runWithLib({ AGENTDESK_LIB_DIR: imageLib, ...env }, repoFixture, opts);
+};
 const stubs = join(import.meta.dirname, 'stubs');
 const GIT = { '.git/HEAD': 'ref: refs/heads/main' };
 // About 10 KB, unicode and an escaped newline inside a string (Review Focus 1).
@@ -215,7 +260,7 @@ describe('codex entrypoint', () => {
   });
 
   it('ships a managed hook config (requirements.toml) and does not bypass hook trust', () => {
-    const toml = readFileSync(join(runnerDir, 'agents', 'codex', 'managed-config.toml'), 'utf8');
+    const toml = readFileSync(join(runnerDir, 'managed-config.toml'), 'utf8');
     for (const event of [
       'SessionStart',
       'UserPromptSubmit',
@@ -228,6 +273,6 @@ describe('codex entrypoint', () => {
     }
     expect(toml).toContain('node /usr/local/lib/agentdesk/agents/codex/hook.mjs');
     expect(toml).toContain('managed_dir = "/usr/local/lib/agentdesk/agents/codex"');
-    expect(readFileSync(join(runnerDir, 'agents', 'codex', 'commands.sh'), 'utf8')).not.toContain('hook-trust');
+    expect(readFileSync(join(runnerDir, 'commands.sh'), 'utf8')).not.toContain('hook-trust');
   });
 });

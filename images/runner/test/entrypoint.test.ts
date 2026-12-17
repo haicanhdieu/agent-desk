@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -13,7 +15,52 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { runEntrypoint } from './harness.js';
+import { runEntrypoint as runWithLib } from './harness.js';
+
+// The image layout (Dockerfile): images/runner/agents/ holds the neutral files, and each plugins/<id>-agent/runner dir
+// is laid out as agents/<id>/. The tests run the entrypoint against that layout. Files are copied (a script that tests
+// whether it is the entry point must not run through a symlink); folders of tools are linked.
+const runnerRoot = join(import.meta.dirname, '..');
+const pluginsRoot = join(runnerRoot, '..', '..', 'plugins');
+const pluginRunnerDir = (id: string) => join(pluginsRoot, `${id}-agent`, 'runner');
+const pluginKinds = () =>
+  readdirSync(pluginsRoot)
+    .filter((n) => /^[a-z][a-z0-9-]*-agent$/.test(n) && existsSync(join(pluginsRoot, n, 'runner', 'runner.json')))
+    .map((n) => n.replace(/-agent$/, ''));
+// A lib dir: everything in the runner dir except agents/, test/ and node_modules, the neutral agents/ files, and one
+// agents/<kind> entry per kind (a folder path to link, or the files to write).
+const makeLib = (kinds: Record<string, string | Record<string, string>>) => {
+  // realpath: node resolves import.meta.url to the real path, and the scripts compare it with argv[1] to know they are
+  // the entry point, so a lib dir under macOS's /var symlink (-> /private/var) would never run main().
+  const lib = realpathSync(mkdtempSync(join(tmpdir(), 'lib-')));
+  for (const name of readdirSync(runnerRoot)) {
+    if (name === 'agents' || name === 'node_modules' || name === 'test') continue;
+    if (statSync(join(runnerRoot, name)).isDirectory()) symlinkSync(join(runnerRoot, name), join(lib, name));
+    else cpSync(join(runnerRoot, name), join(lib, name));
+  }
+  mkdirSync(join(lib, 'agents'), { recursive: true });
+  for (const e of readdirSync(join(runnerRoot, 'agents'), { withFileTypes: true })) {
+    if (e.isFile()) cpSync(join(runnerRoot, 'agents', e.name), join(lib, 'agents', e.name));
+  }
+  for (const [kind, source] of Object.entries(kinds)) {
+    if (typeof source === 'string') {
+      cpSync(source, join(lib, 'agents', kind), { recursive: true, filter: (p) => !p.endsWith('/test') });
+    } else {
+      mkdirSync(join(lib, 'agents', kind), { recursive: true });
+      for (const [name, content] of Object.entries(source)) writeFileSync(join(lib, 'agents', kind, name), content);
+    }
+  }
+  return lib;
+};
+let imageLib: string | undefined;
+const runEntrypoint = (
+  env: Record<string, string>,
+  repoFixture: Record<string, string>,
+  opts?: Parameters<typeof runWithLib>[2],
+) => {
+  imageLib ??= makeLib(Object.fromEntries(pluginKinds().map((k) => [k, pluginRunnerDir(k)])));
+  return runWithLib({ AGENTDESK_LIB_DIR: imageLib, ...env }, repoFixture, opts);
+};
 
 const START_CMD =
   'exec claude --permission-mode bypassPermissions ${AGENT_MODEL:+--model "$AGENT_MODEL"} ${AGENT_EFFORT:+--effort "$AGENT_EFFORT"} "$PROMPT"';
@@ -67,6 +114,26 @@ describe('entrypoint plugins phase', () => {
       ['plugin', 'install', 'superpowers@anthropic-plugin-directory'],
     ]);
     expect(r.stdout).toContain('agentdesk: plugin installed superpowers@anthropic-plugin-directory');
+    expect(started(r)).toBe(true);
+  });
+
+  it('keeps the onboarding and trust keys when the plugins phase has already written .claude.json (prepare runs after it)', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'home-'));
+    const r = await runEntrypoint(
+      {
+        HOME: home,
+        STUB_CLAUDE_WRITES_CONFIG: '1',
+        PLUGIN_MARKETPLACES: JSON.stringify({ 'anthropic-plugin-directory': 'builtin' }),
+      },
+      settings({ 'superpowers@anthropic-plugin-directory': true }),
+    );
+    expect(claudeCalls(r)).toEqual([['plugin', 'install', 'superpowers@anthropic-plugin-directory']]);
+    const cfg = JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8')) as {
+      hasCompletedOnboarding?: boolean;
+      projects?: Record<string, { hasTrustDialogAccepted?: boolean }>;
+    };
+    expect(cfg.hasCompletedOnboarding).toBe(true);
+    expect(Object.values(cfg.projects ?? {}).map((p) => p.hasTrustDialogAccepted)).toEqual([true]);
     expect(started(r)).toBe(true);
   });
 
@@ -978,7 +1045,7 @@ describe('entrypoint stop request and agent exit file', () => {
   it('runs the fixed session command through agentdesk-session and passes only that command', async () => {
     const r = await runEntrypoint({ STUB_TMUX_MODE: 'alive', AGENTDESK_RUN_DIR: runDirWith({ stop: '' }) }, {});
     const argv = tmuxCalls(r).find((c) => c.argv.includes('new-session'))?.argv ?? [];
-    expect(argv.slice(-2)).toEqual([join(import.meta.dirname, '..', 'bin', 'agentdesk-session'), START_CMD]);
+    expect(argv.slice(-2)).toEqual([join(imageLib ?? '', 'bin', 'agentdesk-session'), START_CMD]);
   });
 });
 
@@ -1087,19 +1154,10 @@ describe('entrypoint transcript flush', () => {
       return c.cmd;
     });
 
-  // A lib dir that links everything in the runner dir, with agents/claude/transcript.mjs replaced (or left out).
+  // A lib dir whose agents/claude links the claude plugin runner files, with transcript.mjs replaced (or left out).
   const libWith = (transcript: string | null) => {
-    const root = join(import.meta.dirname, '..');
-    const lib = mkdtempSync(join(tmpdir(), 'lib-'));
-    for (const name of readdirSync(root)) {
-      if (name !== 'agents' && name !== 'node_modules' && name !== 'test')
-        symlinkSync(join(root, name), join(lib, name));
-    }
-    mkdirSync(join(lib, 'agents', 'claude'), { recursive: true });
-    for (const name of readdirSync(join(root, 'agents', 'claude'))) {
-      if (name !== 'transcript.mjs')
-        symlinkSync(join(root, 'agents', 'claude', name), join(lib, 'agents', 'claude', name));
-    }
+    const lib = makeLib({ claude: pluginRunnerDir('claude') });
+    rmSync(join(lib, 'agents', 'claude', 'transcript.mjs'));
     if (transcript !== null) writeFileSync(join(lib, 'agents', 'claude', 'transcript.mjs'), transcript);
     return lib;
   };
@@ -1143,23 +1201,8 @@ describe('entrypoint transcript flush', () => {
 });
 
 describe('entrypoint kind-driven agent files (BR-52, BR-68)', () => {
-  const root = join(import.meta.dirname, '..');
-
-  // A lib dir that links everything in the runner dir except agents/, which holds only the given kind directories.
-  const kindLib = (kinds: Record<string, Record<string, string>>) => {
-    const lib = mkdtempSync(join(tmpdir(), 'kindlib-'));
-    for (const name of readdirSync(root)) {
-      if (name !== 'agents' && name !== 'node_modules' && name !== 'test')
-        symlinkSync(join(root, name), join(lib, name));
-    }
-    mkdirSync(join(lib, 'agents'), { recursive: true });
-    symlinkSync(join(root, 'agents', 'endpoint-guard.mjs'), join(lib, 'agents', 'endpoint-guard.mjs'));
-    for (const [kind, files] of Object.entries(kinds)) {
-      mkdirSync(join(lib, 'agents', kind), { recursive: true });
-      for (const [name, content] of Object.entries(files)) writeFileSync(join(lib, 'agents', kind, name), content);
-    }
-    return lib;
-  };
+  // A lib dir whose agents/ holds only the neutral files and the given kind directories.
+  const kindLib = (kinds: Record<string, Record<string, string>>) => makeLib(kinds);
   const stubCommands = (extra = '') =>
     `AGENT_START_CMD='exec stub-agent'\nAGENT_RESUME_CMD='exec stub-agent --resume'\n${extra}`;
   const dirs = () => {
@@ -1199,6 +1242,46 @@ describe('entrypoint kind-driven agent files (BR-52, BR-68)', () => {
     },
   );
 
+  it('accepts any kind whose agents/<kind>/ folder has a commands.sh, without a list in the entrypoint', async () => {
+    const lib = kindLib({ acme: { 'commands.sh': stubCommands() } });
+    const r = await runEntrypoint({ AGENT: 'acme', AGENTDESK_LIB_DIR: lib }, {});
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toContain('agentdesk: agent acme model default effort default endpoint default');
+  });
+
+  it('refuses a kind folder that has no commands.sh with exit 2 before anything is cloned', async () => {
+    const lib = kindLib({ acme: { 'prepare.sh': 'true\n' } });
+    const r = await runEntrypoint({ AGENT: 'acme', AGENTDESK_LIB_DIR: lib }, {});
+    expect(r.exitCode).toBe(2);
+    expect(r.calls.filter((c) => c.cmd === 'git')).toEqual([]);
+  });
+
+  it('runs the plugins.sh of the kind between plugins begin and plugins end, and nothing when the kind has none', async () => {
+    const withPlugins = kindLib({
+      acme: { 'commands.sh': stubCommands(), 'plugins.sh': 'echo "agentdesk: stub plugins ran"\n' },
+    });
+    const a = await runEntrypoint({ AGENT: 'acme', AGENTDESK_LIB_DIR: withPlugins }, {});
+    const begin = a.stdout.indexOf('agentdesk: plugins begin');
+    expect(begin).toBeGreaterThan(-1);
+    expect(a.stdout.indexOf('agentdesk: stub plugins ran')).toBeGreaterThan(begin);
+    expect(a.stdout.indexOf('agentdesk: stub plugins ran')).toBeLessThan(a.stdout.indexOf('agentdesk: plugins end'));
+    const without = kindLib({ codex: { 'commands.sh': stubCommands() } });
+    const b = await runEntrypoint(
+      { AGENT: 'codex', AGENTDESK_LIB_DIR: without, PLUGIN_MARKETPLACES: market },
+      settings({ 'superpowers@claude-plugins-official': true }),
+    );
+    expect(claudeCalls(b)).toEqual([]);
+    expect(b.stdout).toContain('agentdesk: plugins end');
+  });
+
+  it('writes no Claude onboarding file for a kind that has no prepare.sh', async () => {
+    const { home } = dirs();
+    const lib = kindLib({ codex: { 'commands.sh': stubCommands() } });
+    const r = await runEntrypoint({ AGENT: 'codex', HOME: home, AGENTDESK_LIB_DIR: lib }, {});
+    expect(r.exitCode).toBe(0);
+    expect(existsSync(join(home, '.claude.json'))).toBe(false);
+  });
+
   it('prints agentdesk: agent <kind> model <m> endpoint <origin> from agent_endpoint of the kind', async () => {
     const lib = kindLib({
       codex: {
@@ -1211,7 +1294,7 @@ describe('entrypoint kind-driven agent files (BR-52, BR-68)', () => {
   });
 
   it('opencode with an own endpoint prints the model without the inline provider prefix, and the key never (TC-52.4)', async () => {
-    const real = readFileSync(join(root, 'agents', 'opencode', 'commands.sh'), 'utf8');
+    const real = readFileSync(join(pluginRunnerDir('opencode'), 'commands.sh'), 'utf8');
     const lib = kindLib({
       opencode: {
         'commands.sh': `${real}\nAGENT_START_CMD='exec stub-agent'\nAGENT_RESUME_CMD='exec stub-agent --resume'\n`,

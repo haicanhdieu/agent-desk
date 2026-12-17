@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
-import { BUILTIN_PROVIDER_PACKAGES } from './providers/builtin';
+import { agentPluginId, type AgentManifest } from '@agentdesk/plugin-sdk';
+import { BUILTIN_AGENT_PACKAGES, BUILTIN_PROVIDER_PACKAGES } from './providers/builtin';
 import {
   ENDING_DEADLINE_SECONDS,
   RECONNECT_WINDOW_SECONDS,
@@ -37,6 +38,14 @@ const TolerationSchema = z.object({
   effect: z.enum(['NoSchedule', 'PreferNoSchedule', 'NoExecute']).optional(),
   tolerationSeconds: z.number().int().optional(),
 });
+
+/**
+ * The `PROVIDER_PLUGINS` default: the github connector plus one `<id>-agent` entry per agent manifest. The agent ids
+ * come from the packages the build ships, so adding an agent needs no edit here.
+ */
+export function defaultProviderPlugins(agents: readonly Pick<AgentManifest, 'id'>[]): string[] {
+  return ['github-code', 'github-board', ...agents.map((m) => agentPluginId(m))];
+}
 
 export const ConfigSchema = z
   .object({
@@ -102,7 +111,7 @@ export const ConfigSchema = z
     PROVIDER_PLUGINS: blankDefault(
       z
         .string()
-        .default('github-code,github-board,claude-agent,codex-agent,opencode-agent')
+        .default(defaultProviderPlugins(BUILTIN_AGENT_PACKAGES.map((p) => p.manifest)).join(','))
         .transform((v) =>
           v
             .split(',')

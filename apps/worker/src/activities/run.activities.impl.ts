@@ -94,6 +94,7 @@ import { setRunStatusTx } from './run-status.activity';
 import { createSessionActivities } from './session.activity';
 import { createTranscriptSink } from './transcript-store';
 import { createUsageSink } from './usage-store';
+import { createActivitySink } from './activity-store';
 import {
   type CommentKind,
   type FinishDetails,
@@ -1377,6 +1378,16 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       warn: (msg, fields) => log.warn(msg, fields),
       agents: agentRegistry,
     });
+    // Activity items go to run_activity (never run_events); the closure reads the secrets accumulated so far.
+    const activitySink = createActivitySink({
+      db,
+      redact: (text) => redact(text, secrets),
+      secrets: () => secrets,
+      notify: notifyRunStatus,
+      now: () => clock.now(),
+      warn: (msg, fields) => log.warn(msg, fields),
+    });
+    const activityCtx = { orgId: ctx.orgId, projectId: ctx.projectId, runId: ctx.runId };
     // A scrollback block is only durable once stored as one row, so `durable` never moves past an unfinished block and
     // a new pass re-reads it from its begin line. The block is per pass.
     let block: ScrollbackBlock | null = null;
@@ -1544,6 +1555,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           } else if (parsed.kind === 'usage' && parsed.usage) {
             // Token counts only: stored by the sink, never written to run_events.
             await usageSink.store(parsed.usage, secrets);
+          } else if (parsed.kind === 'activity' && parsed.line) {
+            // Redacted, capped and stored by the sink; a replayed or older line is a no-op there.
+            await activitySink.apply(activityCtx, parsed.line);
+          } else if (parsed.kind === 'activity-dropped') {
+            await activitySink.dropped(activityCtx);
           } else if (parsed.kind === 'text') {
             textTail.push(redact(line, secrets));
             if (textTail.length > TEXT_TAIL_LINES) textTail.shift();

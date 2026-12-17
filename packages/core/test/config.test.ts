@@ -2,7 +2,15 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { findWorkspaceRoot, parseConfig, parsePluginConfig, poolFromConfig } from '../src/config';
+import { agentPluginId } from '@agentdesk/plugin-sdk';
+import {
+  findWorkspaceRoot,
+  parseConfig,
+  parsePluginConfig,
+  poolFromConfig,
+  defaultProviderPlugins,
+} from '../src/config';
+import { BUILTIN_AGENT_PACKAGES } from '../src/providers/builtin';
 
 const base = {
   PUBLIC_ORIGIN: 'http://localhost:5173',
@@ -132,13 +140,21 @@ describe('plugin and setup config', () => {
 });
 
 describe('PROVIDER_PLUGINS', () => {
-  it('PROVIDER_PLUGINS defaults to the github connector and the three agents', () => {
+  it('PROVIDER_PLUGINS defaults to the github connector and every builtin agent', () => {
     expect(parseConfig(base).PROVIDER_PLUGINS).toEqual([
       'github-code',
       'github-board',
-      'claude-agent',
-      'codex-agent',
-      'opencode-agent',
+      ...BUILTIN_AGENT_PACKAGES.map((p) => agentPluginId(p.manifest)),
+    ]);
+    expect(parseConfig(base).PROVIDER_PLUGINS).toHaveLength(2 + BUILTIN_AGENT_PACKAGES.length);
+  });
+
+  it('the default derives the agent ids from the manifests it is given', () => {
+    expect(defaultProviderPlugins([{ id: 'vendor-x' }, { id: 'vendor-y' }])).toEqual([
+      'github-code',
+      'github-board',
+      'vendor-x-agent',
+      'vendor-y-agent',
     ]);
   });
 

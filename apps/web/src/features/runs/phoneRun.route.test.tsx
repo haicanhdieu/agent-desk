@@ -142,7 +142,7 @@ describe('phone run page, the extra keys', () => {
 describe('phone run page, no keys when the terminal is not open and writable (BR-69)', () => {
   it('TC-69.5: none while connecting', async () => {
     await openLive();
-    await screen.findByRole('group', { name: 'Claude Code terminal' });
+    await screen.findByRole('group', { name: 'OpenCode terminal' });
     expect(keysRow()).not.toBeInTheDocument();
   });
 
@@ -323,11 +323,11 @@ describe('run page, the terminal size in the bar (TC-65.7)', () => {
       reopenedAt: null,
     });
     act(() => stream.emit('status', status('paused', 900), 900));
-    await waitFor(() => expect(screen.queryByRole('group', { name: 'Claude Code terminal' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'OpenCode terminal' })).not.toBeInTheDocument());
     // The new terminal is not laid out yet (0 by 0), so it reports no size.
     FakeXterm.hostSize = { width: 0, height: 0 };
     act(() => stream.emit('status', status('running', 901), 901));
-    await screen.findByRole('group', { name: 'Claude Code terminal' });
+    await screen.findByRole('group', { name: 'OpenCode terminal' });
     expect(main).not.toHaveTextContent(/\d+×\d+/);
   });
 

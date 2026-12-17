@@ -1,7 +1,7 @@
 # 0110. Live view: terminal, SSE and transcript
 
 - Status: Accepted
-- Last verified: 2026-12-12 against fafedb82
+- Last verified: 2026-12-17 against 23c05950
 - Replaces: ADR-0014, ADR-0015, ADR-0027 (old numbers, for search)
 
 ## Scope
@@ -10,14 +10,14 @@ How people watch and drive a run: the browser terminal relayed to the pod, the S
 
 ## Access
 
-All project level; `packages/contracts/src/route-access.ts`. Tenant data touched: the run row, `run_events`, `run_transcript_entries`, setup-test rows and the pod's tmux session.
+All project level; `packages/contracts/src/route-access.ts`. Tenant data touched: the run row, `run_events`, `run_transcript_entries`, `run_activity`, `run_activity_state`, setup-test rows and the pod's tmux session.
 
 | Route                                                                                     | Permission                                                   |
 | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | `GET /api/runs/:runId/terminal`, `GET /api/setup-tests/:setupTestId/terminal` (WebSocket) | `terminal:attach` (`own`: the run owner or the test starter) |
 | `GET /api/runs/:runId/events`, `GET /api/projects/:projectId/events` (SSE)                | `run:read`                                                   |
 | `GET /api/setup-tests/:setupTestId/events` (SSE)                                          | `setup:read`                                                 |
-| `GET /api/runs/:runId/transcript`                                                         | `run:read`                                                   |
+| `GET /api/runs/:runId/transcript`, `GET /api/runs/:runId/activity`                        | `run:read`                                                   |
 
 ## Decision
 
@@ -35,9 +35,10 @@ All project level; `packages/contracts/src/route-access.ts`. Tenant data touched
 
 ### Live updates
 
-- Two run streams: `GET /api/runs/:runId/events` (an `event: status` frame, then the `run_events` backlog and live `event: event` frames) and `GET /api/projects/:projectId/events` (`event: run` with `{ runId, number, status, seq }`). `apps/api/src/sse/sse.controller.ts`, `packages/contracts/src/schemas/events.ts`
-- Event frames carry `id` = the event's `seq`; status frames carry none. The `after` query parameter wins over `Last-Event-ID`. A comment heartbeat goes out every 15 s. `apps/api/src/sse/sse.controller.ts`, `apps/api/src/sse/sse.service.ts`, `packages/core/src/config.ts`
-- Writers MUST call `pg_notify('run_status', {orgId, runId, seq})` inside the transaction that changed the run; Postgres delivers it on commit. Today that is `setRunStatus`, `endSession` (session ending started) and `endKeptSession`. `packages/db/src/notify.ts`, `apps/worker/src/activities/run-status.activity.ts`
+- Two run streams: `GET /api/runs/:runId/events` (an `event: status` frame, an `event: activity` snapshot, then the `run_events` backlog and live `event: event` frames) and `GET /api/projects/:projectId/events` (`event: run` with `{ runId, number, status, seq, agentNote, activity, activityRev }`). `apps/api/src/sse/sse.controller.ts`, `packages/contracts/src/schemas/events.ts`
+- Event frames carry `id` = the event's `seq`; status and activity frames carry none, so they never move `Last-Event-ID`. The `after` query parameter wins over `Last-Event-ID`. A comment heartbeat goes out every 15 s. `apps/api/src/sse/sse.controller.ts`, `apps/api/src/sse/sse.service.ts`, `packages/core/src/config.ts`
+- Writers MUST call `pg_notify('run_status', {orgId, runId, seq})` inside the transaction that changed the run; Postgres delivers it on commit. Today that is `setRunStatus`, `endSession` (session ending started), `endKeptSession` and the activity sink, when a line changed an item, a capability or `capReached`. `packages/db/src/notify.ts`, `apps/worker/src/activities/run-status.activity.ts`, `apps/worker/src/activities/activity-store.ts`, `apps/worker/src/activities/session.activity.ts`
+- The first `event: activity` frame on a stream is `{ mode: "snapshot", activity }`; later frames are `{ mode: "patch", rev, items, currentTask, capReached, capabilities }` with the current capabilities (a stream opened before the first report starts from `unknown`, which hides the items) and the items whose `rev` is newer than the last one sent, and nothing is sent when the `rev` was already sent. `GET /api/runs/:runId/activity` returns the same `AgentActivity` (`currentTask`, `tasks`, `subagents`, `background`, `capabilities`, `capReached`, `rev`); a capability with no stored state reads `unknown`. The project stream sends a `run` frame again when the agent note, the activity summary or `activityRev` changes. `apps/api/src/sse/sse.service.ts`, `packages/contracts/src/schemas/activity.ts`
 - Each api replica holds one `LISTEN run_status` connection. The payload is only a hint: subscribers are keyed by (org, id) and re-read under `withOrg`, and nothing from the payload reaches a client. A 30 s tick (`SSE_SAFETY_TICK_MS`) and every reconnect resync all streams. The same tick re-runs the route's access check for every open run and project stream, for the caller and target it was opened with; a stream that no longer passes is closed, and a check that errors closes it too (fail closed). `apps/api/src/sse/sse.service.ts` `apps/api/src/sse/run-status-listener.ts`
 - Setup-test streams poll the database every 1 s instead. `apps/api/src/setup/setup-test-stream.ts`
 - The web uses native `EventSource` and patches TanStack Query caches. `apps/web/src/features/runs/useRunEvents.ts`
@@ -45,8 +46,8 @@ All project level; `packages/contracts/src/route-access.ts`. Tenant data touched
 ### Transcript
 
 - The wire line is `agentdesk: transcript <base64 JSON>`, at most 12,000 base64 characters, and must pass `TranscriptWireEntry`: `id` `^[A-Za-z0-9._:-]{1,128}$`, optional `at`, `kind` `user|agent|tool|notice`, `text` at most 8,000 UTF-8 bytes, `tool` only for `kind: tool`, optional `truncated`. Anything else stays a plain line. `packages/contracts/src/schemas/transcript.ts`, `packages/core/src/kube/log-parser.ts`
-- One adapter per agent CLI, `images/runner/agents/<agent>/transcript.mjs` (claude, codex, opencode), reads the CLI's own session log and keeps its offsets on the run volume. Hooks call it, and the entrypoint flushes it after `session started` (5 s) and at session end (15 s). `images/runner/agents/claude/transcript.mjs`, `images/runner/agents/codex/transcript.mjs`, `images/runner/agents/opencode/transcript.mjs`, `images/runner/entrypoint.sh`
-- An adapter MUST skip what the person never saw (hidden reasoning, meta entries) and MUST NOT emit tool output; tool calls are summarised. `images/runner/agents/claude/transcript.mjs`
+- One adapter per agent CLI, `plugins/<id>-agent/runner/transcript.mjs` (claude, codex, opencode), reads the CLI's own session log and keeps its offsets on the run volume. Hooks call it, and the entrypoint flushes it after `session started` (5 s) and at session end (15 s). `plugins/claude-agent/runner/transcript.mjs`, `plugins/codex-agent/runner/transcript.mjs`, `plugins/opencode-agent/runner/transcript.mjs`, `images/runner/entrypoint.sh`
+- An adapter MUST skip what the person never saw (hidden reasoning, meta entries) and MUST NOT emit tool output; tool calls are summarised. `plugins/claude-agent/runner/transcript.mjs`
 - The worker redacts each entry with the run's secrets and inserts it under `withOrg` into `run_transcript_entries`, unique on `(run_id, source_id)` so a reconnect or resume never duplicates. At 20,000 entries per run one notice is stored and later entries are dropped. Entries never go to `run_events`, SSE or workflow history. `apps/worker/src/activities/transcript-store.ts`
 - The transcript is read-only plain text, paged by `before` and `limit` (1 to 500, default 200). The final tmux scrollback is still saved, redacted, next to it. `packages/contracts/src/schemas/transcript.ts`, `images/runner/entrypoint.sh`
 

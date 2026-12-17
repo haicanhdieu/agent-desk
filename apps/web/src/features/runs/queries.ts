@@ -1,5 +1,6 @@
 import {
   PR_STATES_MAX_REFS,
+  type AgentActivity,
   type Page,
   type PageQuery,
   type PrState,
@@ -143,6 +144,26 @@ export const runsQueries = {
       // instead of a skeleton for the retry delays; the person's Retry is the retry.
       retry: false,
     }),
+  /**
+   * The run's activity (current task, tasks, subagents, background jobs) as the API sends it. The key is the one the live
+   * patches write to (applyEvents): `['org', orgSlug, 'runs', runId, 'activity']`. A final run's activity does not change,
+   * and a live one arrives by stream, so a focus refetch is the only one.
+   */
+  activity: (org: string, runId: string) => {
+    const queryKey = ['org', org, 'runs', runId, 'activity'] as const;
+    return queryOptions({
+      queryKey,
+      // A live snapshot may land while this GET is in flight: a cached activity with a higher rev is newer than the
+      // response, so it stays (the stream's own frames apply the same rule).
+      queryFn: async ({ client }): Promise<AgentActivity> => {
+        const fetched = await api.runs.activity({ params: { runId } });
+        const cached = client.getQueryData<AgentActivity>(queryKey);
+        return cached !== undefined && cached.rev > fetched.rev ? cached : fetched;
+      },
+      refetchOnWindowFocus: true,
+    });
+  },
+
   ignored: (org: string, projectId: string, q: PageQuery) =>
     queryOptions({
       queryKey: [...projectKey(org, projectId), 'ignored', q.page, q.pageSize] as const,

@@ -37,8 +37,8 @@
 //   - PROMPT containing `--fake-fail`: exit 3 after the first turn (with the scrollback, then the runner's end line
 //     `agentdesk: session ended reason=agent_exit code=3`, so the workflow sees a crashed agent, not a lost pod);
 //     `--fake-pending`: never start (the pod stays Pending) until killed.
-//   - transcript (Part A): with FAKE_VOLUME_DIR set and the adapter file present (FAKE_TRANSCRIPT_ADAPTER, default the
-//     real images/runner/agents/claude/transcript.mjs; empty or missing means an old image: nothing is written or sent),
+//   - transcript (Part A): with FAKE_VOLUME_DIR set and the adapter file present (FAKE_TRANSCRIPT_ADAPTER, default
+//     $FAKE_AGENT_RUNNER_DIR/transcript.mjs; empty or missing means an old image: nothing is written or sent),
 //     the pod keeps a Claude-format session file under $FAKE_VOLUME_DIR/home/.claude/projects/<slug of
 //     $FAKE_VOLUME_DIR/workspace>/<session>.jsonl: the prompt as a `user` entry at a fresh start, each typed line as a
 //     `user` entry, and an `assistant` text "Fake agent reply <n>" at each turn end. It runs `<adapter> flush` (cwd the
@@ -67,8 +67,19 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { fileURLToPath } from 'node:url';
-import { appendEntry, replyEntry, toolResultEntry, usageEntry, userEntry } from './fake-claude-log.mjs';
+import { pathToFileURL } from 'node:url';
+
+// The agent plugin's runner dir (FAKE_AGENT_RUNNER_DIR, e.g. plugins/claude-agent/runner) holds the pieces the pod
+// borrows from the real agent: `transcript.mjs` (the adapter) and `fake/fake-claude-log.mjs` (builders for the agent's
+// session log). Unset or missing means an old image: no session log, nothing sent. There is no default path into the image.
+const runnerDir = process.env.FAKE_AGENT_RUNNER_DIR ?? '';
+const logLibPath = runnerDir === '' ? '' : join(runnerDir, 'fake', 'fake-claude-log.mjs');
+const noEntry = () => ({});
+const logLib =
+  logLibPath !== '' && existsSync(logLibPath)
+    ? await import(pathToFileURL(logLibPath).href)
+    : { appendEntry: () => {}, replyEntry: noEntry, toolResultEntry: noEntry, usageEntry: noEntry, userEntry: noEntry };
+const { appendEntry, replyEntry, toolResultEntry, usageEntry, userEntry } = logLib;
 
 const dir = process.argv[2];
 if (!dir) process.exit(64);
@@ -86,7 +97,7 @@ const maxLifeMs = Number.parseInt(process.env.FAKE_MAX_LIFE_MS ?? '', 10) || 60 
 const TICK_MS = 50;
 const adapterPath =
   process.env.FAKE_TRANSCRIPT_ADAPTER ??
-  fileURLToPath(new URL('../../../../images/runner/agents/claude/transcript.mjs', import.meta.url));
+  (logLibPath !== '' && existsSync(logLibPath) ? join(runnerDir, 'transcript.mjs') : '');
 // A resumed pod gets no prompt (the real job spec sets none), so the usage mode is kept on the volume.
 const usageFile = volumeDir === '' ? '' : volumeFile('usage-mode');
 const usageMode = resume
@@ -114,6 +125,82 @@ const transcriptOn =
 
 const b64 = (t) => Buffer.from(t, 'utf8').toString('base64');
 const log = (line) => appendFileSync(file('log'), `${line}\n`);
+
+// Run activity (a fresh pod only; a resumed pod reports none of its own). The prompt flag picks the scenario, written as
+// `agentdesk: activity <base64 JSON>` lines (wire shape: contracts ActivityWireLine) with one seq counter:
+//   --fake-activity              one running task, three subagents (two end at half the turn), one background job;
+//                                every item still open closes just before the turn-end state line
+//   --fake-activity-background   a task plus a helper "ABC" that is never closed: it outlives the main agent's Stop
+//   --fake-activity-no-subagents the capabilities are reported but only a task runs
+//   --fake-question              like no-subagents, for a turn that ends on a question with no helper
+//   --fake-question-helper       a task plus the helper, which is still running when the question is asked
+const activityMode =
+  resume || setupTest
+    ? ''
+    : prompt.includes('--fake-activity-background')
+      ? 'background'
+      : prompt.includes('--fake-activity-no-subagents')
+        ? 'no-subagents'
+        : prompt.includes('--fake-activity')
+          ? 'full'
+          : prompt.includes('--fake-question-helper')
+            ? 'question-helper'
+            : prompt.includes('--fake-question')
+              ? 'question'
+              : '';
+const HELPER_ID = 'fake-helper';
+const activityOpen = new Map(); // id -> { kind, text, source, startedAt }
+let activitySeq = 0;
+const activityOp = (kind, id, text, status, source) => {
+  activitySeq += 1;
+  const now = new Date().toISOString();
+  const known = activityOpen.get(id);
+  const startedAt = known?.startedAt ?? now;
+  if (status === 'running') activityOpen.set(id, { kind, text, source, startedAt });
+  else activityOpen.delete(id);
+  return {
+    kind,
+    id,
+    text,
+    status,
+    source,
+    seq: activitySeq,
+    startedAt,
+    ...(status === 'running' ? {} : { endedAt: now }),
+  };
+};
+const emitActivity = (ops, caps) =>
+  log(`agentdesk: activity ${b64(JSON.stringify({ v: 1, ...(caps ? { caps } : {}), ops }))}`);
+const closeActivity = (ids) =>
+  emitActivity(
+    ids.flatMap((id) => {
+      const o = activityOpen.get(id);
+      return o ? [activityOp(o.kind, id, o.text, 'completed', o.source)] : [];
+    }),
+  );
+let activityStarted = false;
+// Called as the first turn starts: opens the scenario's items and schedules the mid-turn endings.
+function startActivity() {
+  if (activityMode === '' || activityStarted) return;
+  activityStarted = true;
+  const ops = [activityOp('task', 'fake-task-1', 'Fake task', 'running', 'declared')];
+  if (activityMode === 'full') {
+    for (const n of [1, 2, 3])
+      ops.push(activityOp('subagent', `fake-sub-${n}`, `Fake subagent ${n}`, 'running', 'delegated'));
+    ops.push(activityOp('background', 'fake-bg-1', 'Fake background job', 'running', 'observed'));
+    setTimeout(() => closeActivity(['fake-sub-1', 'fake-sub-2']), turnMs / 2);
+  }
+  if (activityMode === 'background' || activityMode === 'question-helper') {
+    ops.push(activityOp('subagent', HELPER_ID, 'ABC', 'running', 'delegated'));
+  }
+  emitActivity(ops, { tasks: 'reported', subagents: 'reported', background: 'reported' });
+}
+// Called as the turn ends: everything still open closes, except a helper that outlives the main agent's Stop.
+function endActivity() {
+  const keepHelper = activityMode === 'background' || activityMode === 'question-helper';
+  const ids = [...activityOpen.keys()].filter((id) => !(keepHelper && id === HELPER_ID));
+  if (ids.length > 0) closeActivity(ids);
+}
 // Same rules as the launch line in images/runner/entrypoint.sh, so a line that passes here is one the runner prints:
 // the model and the address keep only the characters of a model id / address (letters, digits and . _ : / @ [ ] + -),
 // anything else becomes ?. The address is cut from the typed text (no URL parsing, so host case and a default port stay)
@@ -358,9 +445,12 @@ if (prompt.includes('--fake-pending')) {
     const slowEnd = prompt.includes('--fake-slow-end');
     const done = prompt.includes('--fake-done');
     const background = prompt.includes('--fake-background');
+    // A turn that ends while the helper still works is not a question: the run keeps running (ADR-0108).
     const endLine = done
       ? `agentdesk: state done declared ${b64('Fake agent finished')}`
-      : `agentdesk: state needs_input declared ${b64('Fake agent is waiting')}`;
+      : activityMode === 'background'
+        ? 'agentdesk: state waiting background'
+        : `agentdesk: state needs_input declared ${b64('Fake agent is waiting')}`;
     // A line typed while a turn is in progress queues one more turn after it (like a prompt typed mid-turn).
     const recordTurnEnd = (n) => {
       if (sessionPath === '') return;
@@ -410,6 +500,7 @@ if (prompt.includes('--fake-pending')) {
         return;
       }
       recordTurnEnd(nextTurnNo());
+      endActivity();
       log(endLine);
       if (fail) return finish(3, 'agent_exit');
       if (exitOk) return finish(0, 'agent_exit');
@@ -424,6 +515,7 @@ if (prompt.includes('--fake-pending')) {
         return;
       }
       log('agentdesk: state working');
+      startActivity();
       if (background) {
         log('agentdesk: state waiting background');
         turnTimer = setTimeout(() => {

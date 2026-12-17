@@ -591,8 +591,16 @@ describe('run reads', () => {
     });
   });
 
+  it('a run DTO and a list item carry activity null for a run that reported nothing', async () => {
+    const run = await insertRun();
+    expect((expectContract('runs.get', await get(`/api/runs/${run.id}`)) as RunDto).activity).toBeNull();
+    const list = expectContract('runs.list', await listRuns('')) as RunListResponse;
+    expect(list.items.find((i) => i.id === run.id)?.activity).toBeNull();
+  });
+
   it("other org's resources are 404", async () => {
     const run = await insertRun();
+    expect((await get(`/api/runs/${run.id}/activity`, bob)).statusCode).toBe(404);
     expect((await get(`/api/projects/${projectId}/runs/${run.number}`, bob)).statusCode).toBe(404);
     expect((await get(`/api/runs/${run.id}`, bob)).statusCode).toBe(404);
     expect((await get(`/api/runs/${run.id}/log`, bob)).statusCode).toBe(404);

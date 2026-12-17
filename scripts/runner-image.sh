@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keeps the local k3s runner image in step with images/runner. Run by `devbox run dev` (and by hand:
+# Keeps the local k3s runner image in step with the assembled runner context (images/runner + plugins/*-agent/runner). Run by `devbox run dev` (and by hand:
 # `devbox run runner-image`). It rebuilds and imports the image only when a file that goes into it changed, or when
 # the image is missing from k3s. Only acts for KUBE_MODE=kubeconfig with the local `agentdesk-k3s` container
 # (docs/runbooks/connect-github-app-local.md section 4); anything else is skipped so `dev` never blocks on it.
@@ -61,17 +61,16 @@ if ! command -v "$podman" >/dev/null 2>&1 || [ -z "$("$podman" ps --filter "name
   exit 0
 fi
 
-# xargs needs a real command, not a function; both print "<hash>  <file>" lines.
-if command -v sha256sum >/dev/null 2>&1; then sha=(sha256sum); else sha=(shasum -a 256); fi
-
-# Hash of everything the Dockerfile can copy: tracked and new files under images/runner, minus tests and the package
-# tooling files that are not part of the image. The path is hashed along with the content.
+# Everything the Dockerfile can copy is assembled by scripts/runner-context.mjs: images/runner plus each
+# plugins/*-agent/runner folder, minus tests. Its content hash is the stamp; the same folder is the build context.
+context="$(mktemp -d)"
+trap 'rm -rf "$context"' EXIT
 current="$(
-  git ls-files -z --cached --others --exclude-standard -- images/runner \
-    ':(exclude)images/runner/test' ':(exclude)images/runner/package.json' \
-    ':(exclude)images/runner/tsconfig.json' ':(exclude)images/runner/vitest.config.ts' |
-    while IFS= read -r -d '' f; do if [ -e "$f" ]; then printf '%s\0' "$f"; fi; done |
-    xargs -0 "${sha[@]}" | "${sha[@]}" | cut -c1-16
+  node --input-type=module -e '
+    const { assembleRunnerContext } = await import(process.argv[1]);
+    const { hash } = await assembleRunnerContext({ repoRoot: process.argv[2], outDir: process.argv[3] });
+    console.log(hash.slice(0, 16));
+  ' "file://$(cd "$(dirname "$0")" && pwd)/runner-context.mjs" "$root" "$context"
 )"
 
 in_k3s() {
@@ -83,10 +82,10 @@ if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$current" ] && in_k3s; then
   exit 0
 fi
 
-echo "runner-image: images/runner changed or image missing; rebuilding ($current)"
+echo "runner-image: runner context changed or image missing; rebuilding ($current)"
 # Fixed build tag: RUNNER_IMAGE may carry a registry port (localhost:5000/x), which is not valid inside a build tag.
 build_tag="localhost/agentdesk-runner-build:local"
-"$podman" build -q -t "$build_tag" images/runner >/dev/null
+"$podman" build -q -t "$build_tag" "$context" >/dev/null
 # k3s resolves the full normalized name, which a plain `podman build -t $image` does not create.
 "$podman" tag "$build_tag" "$ref"
 "$podman" save "$ref" | "$podman" exec -i "$k3s" ctr -n k8s.io images import - >/dev/null

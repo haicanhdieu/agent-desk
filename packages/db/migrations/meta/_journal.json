@@ -533,6 +533,20 @@
       "when": 1797341827155,
       "tag": "0076_run_failure_code_plugin_disabled",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1797470431787,
+      "tag": "0077_run_activity",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1797470451536,
+      "tag": "0078_agents_provider_no_default",
+      "breakpoints": true
     }
   ]
 }

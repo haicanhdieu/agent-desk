@@ -2,6 +2,8 @@ export { SecretField, type SecretFieldProps, type SecretFieldState, type Credent
 export { DataTable, type DataTableColumn } from './DataTable';
 export { FilterChip, FilterChips, type FilterChipProps } from './FilterChip';
 export { RunRow, TicketGroupRow, type RunRowProps } from './RunRow';
+export { CurrentTaskChip, SOURCE_LABEL, type CurrentTaskChipProps } from './CurrentTaskChip';
+export { RunActivity, type RunActivityProps } from './RunActivity';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { SkipLink } from './SkipLink';
 export { Brand, type BrandProps } from './Brand';

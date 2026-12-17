@@ -339,7 +339,7 @@ export const RunsPageLoading: Story = {
   ),
 };
 
-const linkedRun62Note = 'Waiting 3m. Auto-finish after 10m unattended';
+const linkedRun62Note = 'Waiting 3m. Pauses after 10m unattended';
 // The linked boards say the idle run ends after 10 minutes, as their prototype boards do.
 const linkedNeedsYouRun = {
   ...pagedNeedsYouRun,
@@ -942,4 +942,48 @@ export const RunsPhoneDrawer: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Open menu' }));
   },
+};
+
+// Run activity on the list: the task or question above the existing note.
+const taskNotes: Record<number, string> = {
+  61: 'Working on Add the CSV export endpoint',
+  62: 'Needs you: Should the export include voided invoices? (still on Review the billing migration)',
+};
+const taskGroups: TicketGroup[] = ticketGroups.map((g) => ({
+  ...g,
+  runs: g.runs.map((r) =>
+    taskNotes[r.id] ? { ...r, taskNote: taskNotes[r.id], statusNote: r.id === 62 ? linkedRun62Note : r.statusNote } : r,
+  ),
+}));
+/** A running run shows its task; a run that needs you shows the question and the task still in progress. */
+export const RunsWithTasks: Story = {
+  name: 'Runs, with task and question lines',
+  decorators: artboard(1000),
+  globals: viewport(1440, 1000),
+  render: () => <RunsScreen search={search} {...common} filter="all" counts={counts} groups={taskGroups} />,
+};
+/** A long task or question is cut to one line; the full text is the tooltip. */
+export const RunsTaskLongText: Story = {
+  name: 'Runs, long task line',
+  decorators: artboard(1000),
+  globals: viewport(1440, 1000),
+  render: () => (
+    <RunsScreen
+      search={search}
+      {...common}
+      filter="all"
+      counts={counts}
+      groups={taskGroups.map((g) => ({
+        ...g,
+        runs: g.runs.map((r) =>
+          r.id === 61
+            ? {
+                ...r,
+                taskNote: `Working on ${'Rewrite every invoice export path so that all totals agree to the cent. '.repeat(3)}`,
+              }
+            : r,
+        ),
+      }))}
+    />
+  ),
 };

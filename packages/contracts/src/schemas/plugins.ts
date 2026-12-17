@@ -42,6 +42,12 @@ export const AgentPluginDto = z.object({
     builtinModels: z.array(z.object({ id: z.string(), label: z.string() })),
     effortLevels: z.array(z.string()),
   }),
+  /** The repo folder the agent reads skills from; mirrors the manifest. */
+  skillFolder: z.string().min(1),
+  /** Env name prefixes the agent's CLI owns; mirrors the manifest. */
+  reservedEnvPrefixes: z.array(z.string().min(1)),
+  terminal: z.object({ themeRemap: z.string().min(1).optional() }).optional(),
+  agentPlugins: z.object({ settingsPath: z.string().min(1), defaultStores: z.array(z.string().min(1)) }).optional(),
 });
 export type AgentPluginDto = z.infer<typeof AgentPluginDto>;
 

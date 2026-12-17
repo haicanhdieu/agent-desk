@@ -867,6 +867,7 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'runs.closeSession': tenant(403),
   'runs.transcript': tenant(200),
   'runs.events': tenant('stream'),
+  'runs.activity': tenant(200),
   // anyone signed in reads their own access: empty for a member with no assignment, platformAdmin only with no active org
   'auth.methods': { none: 200, viewer: 200, pa: 200 },
   'me.access': { none: 200, viewer: 200, pa: 200 },

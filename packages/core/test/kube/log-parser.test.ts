@@ -214,3 +214,29 @@ describe('parseLogLine usage lines', () => {
     expect(parseLogLine(text)).toEqual({ kind: 'text', text });
   });
 });
+
+describe('parseLogLine activity lines', () => {
+  const op = { kind: 'task', id: 't1', text: 'Write tests', status: 'running', seq: 0 };
+  const encode = (value: unknown): string => Buffer.from(JSON.stringify(value), 'utf8').toString('base64');
+  const lineOf = (value: unknown): string => `agentdesk: activity ${encode(value)}`;
+
+  it('accepts a valid activity line', () => {
+    const wire = { v: 1, caps: { tasks: 'reported', subagents: 'reported', background: 'unsupported' }, ops: [op] };
+    expect(parseLogLine(lineOf(wire))).toEqual({ kind: 'activity', text: '', line: wire });
+  });
+
+  it('accepts a line with 20 ops and no caps', () => {
+    const wire = { v: 1, ops: Array.from({ length: 20 }, (_, i) => ({ ...op, id: `t${i}`, seq: i })) };
+    expect(parseLogLine(lineOf(wire)).kind).toBe('activity');
+  });
+
+  it.each([
+    ['bad base64 characters', 'agentdesk: activity !!!not-base64!!!'],
+    ['bad json', `agentdesk: activity ${Buffer.from('{nope', 'utf8').toString('base64')}`],
+    ['21 ops', lineOf({ v: 1, ops: Array.from({ length: 21 }, (_, i) => ({ ...op, id: `t${i}`, seq: i })) })],
+    ['wrong version', lineOf({ v: 2, ops: [] })],
+    ['over 8000 chars', `agentdesk: activity ${'A'.repeat(8004)}`],
+  ])('drops %s without throwing', (_name, line) => {
+    expect(parseLogLine(line)).toEqual({ kind: 'activity-dropped', text: '' });
+  });
+});

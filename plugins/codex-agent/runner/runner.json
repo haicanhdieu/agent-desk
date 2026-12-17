@@ -1,0 +1,17 @@
+{
+  "install": {
+    "package": "@openai/codex",
+    "version": "0.172.0",
+    "sha256": "40777b4155e19f2625bc39a74a94d7d24f84efe006dbdcc4a83fab25de8d7e79",
+    "bin": "codex"
+  },
+  "managedConfigs": [{ "file": "managed-config.toml", "target": "/etc/codex/requirements.toml" }],
+  "scripts": {
+    "hook": "hook.mjs",
+    "transcript": "transcript.mjs",
+    "activity": "activity.mjs",
+    "commands": "commands.sh",
+    "prepare": "prepare.sh"
+  },
+  "skillFolder": ".agents/skills"
+}

@@ -131,7 +131,7 @@ export function RulePane({
                 {
                   id: value.agentId,
                   label: value.agentLabel ?? value.agentId,
-                  provider: 'claude',
+                  provider: '',
                   needsCredential: true,
                 },
               ]

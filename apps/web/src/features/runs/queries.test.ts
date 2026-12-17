@@ -1,5 +1,5 @@
-import { PR_STATES_MAX_REFS } from '@agentdesk/contracts';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { PR_STATES_MAX_REFS, type AgentActivity } from '@agentdesk/contracts';
+import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,7 +8,9 @@ import { ids } from '@/mocks/dto/ids';
 import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
-import { prStateChunks, usePrStates } from './queries';
+import { runFixtures } from '@/mocks/dto/runs';
+import { setActivityScenario } from '@/mocks/msw/handlers';
+import { prStateChunks, runsQueries, usePrStates } from './queries';
 
 const org = 'alice';
 const projectId = ids.project.invoicerApi;
@@ -72,5 +74,46 @@ describe('usePrStates', () => {
     const { result } = renderHook(() => usePrStates(org, projectId, ['148']), { wrapper });
     await waitFor(() => expect(mockDb.requests('GET', `/api/projects/${projectId}/tickets/pr-states`)).toBe(1));
     expect(result.current.size).toBe(0);
+  });
+});
+
+describe('runsQueries.activity', () => {
+  const run = runFixtures.find((r) => r.number === 61);
+  if (!run) throw new Error('run 61 fixture missing');
+
+  it('is keyed under the org and the run, the key the live patches write', () => {
+    expect(runsQueries.activity(org, run.id).queryKey).toEqual(['org', org, 'runs', run.id, 'activity']);
+  });
+
+  it('loads the activity DTO as the API sends it, without mapping it', async () => {
+    setActivityScenario('ready');
+    const { result } = renderHook(() => useQuery(runsQueries.activity(org, run.id)), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toMatchObject({
+      currentTask: { source: 'declared' },
+      capabilities: { tasks: 'reported' },
+      rev: 7,
+    });
+  });
+
+  it('keeps a cached activity that is newer than the response (a snapshot that arrived while the GET was in flight)', async () => {
+    setActivityScenario('ready');
+    const client = createAppQueryClient({ retry: false });
+    const own = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children);
+    const { result } = renderHook(() => useQuery(runsQueries.activity(org, run.id)), { wrapper: own });
+    await waitFor(() => expect(result.current.data?.rev).toBe(7));
+    const current = result.current.data;
+    if (!current) throw new Error('activity not loaded');
+    const newer: AgentActivity = { ...current, rev: 9 };
+    client.setQueryData(runsQueries.activity(org, run.id).queryKey, newer);
+    const refetched = await result.current.refetch();
+    expect(refetched.data?.rev).toBe(9);
+  });
+
+  it('a failing GET is an error of this query only', async () => {
+    setActivityScenario('error');
+    const { result } = renderHook(() => useQuery(runsQueries.activity(org, run.id)), { wrapper });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBeUndefined();
   });
 });

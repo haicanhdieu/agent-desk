@@ -204,7 +204,7 @@ async function seed(modes: { board: Mode; code: Mode }, like?: Seed): Promise<Se
       .returning({ id: projects.id });
     const [a] = await tx
       .insert(agents)
-      .values({ orgId, projectId: p!.id, name: 'default', model: 'sonnet', isDefault: true })
+      .values({ orgId, projectId: p!.id, name: 'default', provider: 'claude', model: 'sonnet', isDefault: true })
       .returning({ id: agents.id });
     await tx.insert(rules).values({
       orgId,
@@ -280,7 +280,14 @@ async function seedSameOrg(first: Seed, modes: { board: Mode; code: Mode }): Pro
       .returning({ id: projects.id });
     const [a] = await tx
       .insert(agents)
-      .values({ orgId: first.orgId, projectId: p!.id, name: 'default', model: 'sonnet', isDefault: true })
+      .values({
+        orgId: first.orgId,
+        projectId: p!.id,
+        name: 'default',
+        provider: 'claude',
+        model: 'sonnet',
+        isDefault: true,
+      })
       .returning({ id: agents.id });
     await tx.insert(rules).values({
       orgId: first.orgId,

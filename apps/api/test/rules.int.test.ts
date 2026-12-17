@@ -192,7 +192,10 @@ describe('rule agent and model', () => {
   it('update moves a rule to another agent of the same project, together with its model', async () => {
     const pid = (await makeProject(t, alice, await installFake(t, alice))).projectId;
     const [second] = await withOrg(t.db, orgId, (tx) =>
-      tx.insert(agents).values({ orgId, projectId: pid, name: 'second', model: 'sonnet' }).returning({ id: agents.id }),
+      tx
+        .insert(agents)
+        .values({ orgId, projectId: pid, name: 'second', provider: 'claude', model: 'sonnet' })
+        .returning({ id: agents.id }),
     );
     if (!second) throw new Error('no agent');
     const made = expectContract(
@@ -259,8 +262,8 @@ describe('rule agent and model', () => {
       tx
         .insert(agents)
         .values([
-          { orgId, projectId: pid, name: 'rule-a', model: 'sonnet' },
-          { orgId, projectId: pid, name: 'rule-b', model: 'sonnet' },
+          { orgId, projectId: pid, name: 'rule-a', provider: 'claude', model: 'sonnet' },
+          { orgId, projectId: pid, name: 'rule-b', provider: 'claude', model: 'sonnet' },
         ])
         .returning({ id: agents.id }),
     );

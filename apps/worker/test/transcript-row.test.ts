@@ -19,11 +19,11 @@ describe('toTranscriptRow secret and NUL safety', () => {
     expect(toTranscriptRow(wire(cut), [], NOW).text).toBe(cut);
   });
 
-  it('drops the cut final token of a tool summary at its 200-char cap', () => {
+  it('drops the cut final token of a truncated tool summary', () => {
     const capped = `${'y '.repeat(95)}ghs_AAAAAAAAAA`.slice(0, 200);
-    expect(capped.length).toBe(200);
-    const row = toTranscriptRow({ id: 't:0', kind: 'tool', tool: 'Other', text: capped }, [], NOW);
+    const row = toTranscriptRow({ id: 't:0', kind: 'tool', tool: 'Other', text: capped, truncated: true }, [], NOW);
     expect(row.text).not.toContain('ghs_');
+    expect(row.truncated).toBe(true);
   });
 
   it('keeps a short tool summary whole', () => {
@@ -79,12 +79,6 @@ describe('toTranscriptRow secret and NUL safety', () => {
     const secret = 'topsecretvalue-1234567890';
     const row = toTranscriptRow(wire(`a ${secret} b`, { truncated: true }), [secret], NOW);
     expect(row.text).toBe('a *** b');
-  });
-
-  it('marks a cut tool summary truncated', () => {
-    const capped = `${'y '.repeat(95)}ghs_AAAAAAAAAA`.slice(0, 200);
-    const row = toTranscriptRow({ id: 't:0', kind: 'tool', tool: 'Other', text: capped }, [], NOW);
-    expect(row.truncated).toBe(true);
   });
 
   it('replaces a NUL character, which Postgres text rejects', () => {

@@ -2,14 +2,7 @@
 #   podman build -t agentdesk-runner:dev images/runner
 FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
 
-ARG CLAUDE_CODE_VERSION=2.1.323
-# Codex and OpenCode CLIs: exact versions from the spikes (packages/core/test/fixtures/agents/*/spike.json), never
-# latest, a tag or a range. The OpenCode sha256 is of its linux-arm64 platform binary (the install note in spike.json);
-# the build fails when the installed binary differs. Nothing else is installed for other agents.
-ARG CODEX_VERSION=0.172.0
-ARG OPENCODE_VERSION=2.4.4
-ARG OPENCODE_SHA256=e723c791a60d354708fffa446f2201548f0841fb62687dc30662bfdda44e761a
-# Pinned like Claude Code (security.md). The keyring checksum guards the apt repo's signing key.
+# Pinned (security.md). The keyring checksum guards the apt repo's signing key.
 ARG GH_VERSION=2.108.0
 
 RUN apt-get update \
@@ -21,20 +14,22 @@ RUN apt-get update \
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends "gh=${GH_VERSION}" \
- && rm -rf /var/lib/apt/lists/* \
- && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" "@opencode/cli@${OPENCODE_VERSION}" \
- && echo "${OPENCODE_SHA256}  $(npm root -g)/@opencode/cli/node_modules/@opencode/cli-linux-arm64/bin/opencode" | sha256sum -c - \
+ && rm -rf /var/lib/apt/lists/*
+# Agent CLIs (ADR-0105, ADR-0107): each plugin's runner dir has a runner.json naming the package and its exact version;
+# install-agents.mjs installs them from there (global, bins in /usr/local/bin). The build context is assembled by
+# scripts/runner-context.mjs: images/runner plus plugins/<id>-agent/ for each plugin that has a runner dir.
+COPY install-agents.mjs /tmp/agentdesk-build/install-agents.mjs
+COPY plugins/ /tmp/agentdesk-build/plugins/
+RUN node /tmp/agentdesk-build/install-agents.mjs /tmp/agentdesk-build/plugins /usr/local \
  && npm cache clean --force
 
 # uid 10001 matches the Job's securityContext.
 RUN groupadd -g 10001 runner \
  && useradd -u 10001 -g 10001 -m -d /home/runner -s /bin/bash runner \
- && mkdir -p /workspace /home/runner/.claude \
+ && mkdir -p /workspace \
  && chown -R 10001:10001 /workspace /home/runner
 
-COPY --chown=10001:10001 settings.json /home/runner/.claude/settings.json
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-COPY select-plugins.mjs /usr/local/lib/agentdesk/select-plugins.mjs
 # Plugin-declared CLI tools (e.g. glab) installed at pod start, and the wrapper linked on PATH as each tool (ADR 0107).
 COPY install-tools.mjs /usr/local/lib/agentdesk/install-tools.mjs
 COPY bin/agentdesk-tool /usr/local/lib/agentdesk/bin/agentdesk-tool
@@ -52,20 +47,34 @@ COPY bin/agentdesk-end /usr/local/lib/agentdesk/bin/agentdesk-end
 # Status protocol: agent-neutral declare command + the Claude Code adapter (hooks via managed settings,
 # which a repo's .claude/settings.json cannot override).
 COPY agentdesk-status.mjs /usr/local/lib/agentdesk/agentdesk-status.mjs
-# Per-kind agent files (commands.sh, prepare.sh, hook.mjs, transcript.mjs, managed config): the whole directory.
+# Agent-neutral files (activity-line.mjs, endpoint-guard.mjs) sit directly in agents/.
 COPY agents/ /usr/local/lib/agentdesk/agents/
-COPY agents/claude/managed-settings.json /etc/claude-code/managed-settings.json
-# Codex managed hooks (system requirements layer: a repo cannot override them and they run without the hook-trust step).
-COPY agents/codex/managed-config.toml /etc/codex/requirements.toml
-# OpenCode system config: /etc/opencode/opencode.json is read as the lowest-priority source (CLI 2.4.1), so a repo or the
-# inline config can override it; OPENCODE_DISABLE_AUTOUPDATE=1 is the update guard that is verified.
-COPY agents/opencode/managed-config.json /etc/opencode/opencode.json
+# Each plugin runner dir (commands.sh, prepare.sh, hook.mjs, transcript.mjs, ...) becomes agents/<id>/ (plugins/claude-agent
+# -> agents/claude), the layout the managed configs and the entrypoint name. Each runner.json managedConfigs entry is
+# copied to its target under /etc: Claude managed settings (a repo's .claude/settings.json cannot override them), the
+# Codex requirements layer (hooks run without the hook-trust step) and the lowest-priority OpenCode system config.
+RUN node -e ' \
+  const fs = require("node:fs"), path = require("node:path"); \
+  const root = "/tmp/agentdesk-build/plugins", lib = "/usr/local/lib/agentdesk/agents"; \
+  for (const d of fs.readdirSync(root)) { \
+    const m = /^([a-z][a-z0-9-]*)-agent$/.exec(d); \
+    if (!m) continue; \
+    const dir = path.join(root, d); \
+    const spec = JSON.parse(fs.readFileSync(path.join(dir, "runner.json"), "utf8")); \
+    fs.cpSync(dir, path.join(lib, m[1]), { recursive: true }); \
+    for (const c of spec.managedConfigs ?? []) { \
+      if (!/^[/]etc[/][A-Za-z0-9._/-]+$/.test(c.target) || c.target.includes("..") || !/^[A-Za-z0-9._-]+$/.test(c.file)) throw new Error("bad managedConfigs entry in " + d); \
+      fs.mkdirSync(path.dirname(c.target), { recursive: true }); \
+      fs.copyFileSync(path.join(dir, c.file), c.target); \
+    } \
+  }' \
+ && rm -rf /tmp/agentdesk-build
 RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/lib/agentdesk/git-credential-agentdesk \
     /usr/local/lib/agentdesk/bin/gh /usr/local/lib/agentdesk/bin/agentdesk-tool /usr/local/lib/agentdesk/hooks/prepare-commit-msg \
     /usr/local/lib/agentdesk/bin/agentdesk-attach \
     /usr/local/lib/agentdesk/bin/agentdesk-detach /usr/local/lib/agentdesk/bin/agentdesk-session \
     /usr/local/lib/agentdesk/bin/agentdesk-end \
- && chmod 0644 /usr/local/lib/agentdesk/select-plugins.mjs /usr/local/lib/agentdesk/install-tools.mjs /usr/local/lib/agentdesk/agentdesk-status.mjs \
+ && chmod 0644 /usr/local/lib/agentdesk/install-tools.mjs /usr/local/lib/agentdesk/agentdesk-status.mjs \
     /etc/claude-code/managed-settings.json /etc/codex/requirements.toml /etc/opencode/opencode.json \
  && find /usr/local/lib/agentdesk/agents -type d -exec chmod 0755 {} + -o -type f -exec chmod 0644 {} + \
  && chown -R root:root /usr/local/lib/agentdesk/agents \

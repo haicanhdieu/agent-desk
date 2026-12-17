@@ -43,26 +43,33 @@ function token(styles: CSSStyleDeclaration, name: string): string | undefined {
 }
 
 /**
- * OpenCode paints every cell with its own near-black background, which tmux hands the browser as palette colour 232
- * (#080808). Left alone it draws as a darker box inside the pane; it takes the terminal background instead. The
- * extended palette starts at colour 16, so colour 232 is entry 216. xterm has no background-only slot, so this also
- * applies when colour 232 is a foreground: text in that colour on the terminal background is invisible.
+ * An agent may paint every cell with its own near-black background, which tmux hands the browser as a 256-colour
+ * palette number (OpenCode: 232, #080808). Left alone it draws as a darker box inside the pane, so the agent's manifest
+ * names that number in `terminal.themeRemap` and it takes the terminal background instead. The extended palette starts
+ * at colour 16, so colour 232 is entry 216. xterm has no background-only slot, so this also applies when the colour is
+ * a foreground: text in that colour on the terminal background is invisible.
  */
-const OPENCODE_BACKGROUND_ENTRY = 232 - 16;
+const EXTENDED_ANSI_START = 16;
 
-/** xterm's theme from the tokens in effect on `el`; the colour 232 remap is only for OpenCode's terminal. */
-export function terminalTheme(el: Element, agentKind?: string | null): ITheme {
+/** The `extendedAnsi` index a manifest terminal hint names (a 256-colour palette number), or undefined. */
+function paletteEntryOf(themeRemap: string | null | undefined): number | undefined {
+  if (themeRemap === undefined || themeRemap === null || !/^\d{1,3}$/.test(themeRemap)) return undefined;
+  const number = Number(themeRemap);
+  return number >= EXTENDED_ANSI_START && number <= 255 ? number - EXTENDED_ANSI_START : undefined;
+}
+
+/** xterm's theme from the tokens in effect on `el`; the palette remap is only for an agent whose manifest names one (`terminal.themeRemap`). */
+export function terminalTheme(el: Element, themeRemap?: string | null): ITheme {
   const styles = getComputedStyle(el);
   const theme: ITheme = {};
   for (const [key, name] of Object.entries(TOKENS)) {
     const value = token(styles, name);
     if (value !== undefined) Object.assign(theme, { [key]: value });
   }
-  if (agentKind === 'opencode' && theme.background !== undefined) {
+  const entry = paletteEntryOf(themeRemap);
+  if (entry !== undefined && theme.background !== undefined) {
     // An empty entry is not a colour: xterm keeps its own palette colour there.
-    theme.extendedAnsi = Array.from({ length: OPENCODE_BACKGROUND_ENTRY + 1 }, (_, i) =>
-      i === OPENCODE_BACKGROUND_ENTRY ? (theme.background ?? '') : '',
-    );
+    theme.extendedAnsi = Array.from({ length: entry + 1 }, (_, i) => (i === entry ? (theme.background ?? '') : ''));
   }
   return theme;
 }

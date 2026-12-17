@@ -1,0 +1,11 @@
+{
+  "session_id": "s1",
+  "transcript_path": "/workspace/repo/.claude/t.jsonl",
+  "cwd": "/workspace/repo",
+  "hook_event_name": "SubagentStop",
+  "stop_hook_active": false,
+  "agent_id": "agent-a1",
+  "agent_type": "general-purpose",
+  "agent_transcript_path": "/workspace/repo/.claude/agent-a1.jsonl",
+  "last_assistant_message": "Found two gaps."
+}

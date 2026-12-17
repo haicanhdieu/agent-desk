@@ -1,5 +1,11 @@
-import { runAgentContractSuite } from '@agentdesk/plugin-sdk/testkit';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { runAgentContractSuite, runAgentRunnerContractSuite } from '@agentdesk/plugin-sdk/testkit';
+import { AgentRunnerSpec } from '@agentdesk/plugin-sdk';
+import { describe, expect, it } from 'vitest';
 import { opencodeAgent } from '../src';
+
+const runnerDir = join(import.meta.dirname, '..', 'runner');
 
 runAgentContractSuite(opencodeAgent, {
   transport: [
@@ -12,4 +18,27 @@ runAgentContractSuite(opencodeAgent, {
   ],
   credential: { type: 'api_key', value: 'sk-secret-key-123' },
   baseUrl: 'https://llm.example.com/v1',
+});
+
+runAgentRunnerContractSuite({ runnerDir });
+
+describe('opencode runner pin', () => {
+  it('runner.json installs the version the spike recorded', () => {
+    const spec = AgentRunnerSpec.parse(JSON.parse(readFileSync(join(runnerDir, 'runner.json'), 'utf8')));
+    const spike = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'spike.json'), 'utf8')) as {
+      pin: { package: string; version: string };
+    };
+    expect(spec.install.package).toBe(spike.pin.package);
+    expect(spec.install.version).toBe(spike.pin.version);
+    expect(spec.install.version).toBe('2.4.4');
+  });
+});
+
+describe('managed-config.todo', () => {
+  it('turns the experimental todo list on so the run reports its tasks', () => {
+    const config = JSON.parse(readFileSync(join(runnerDir, 'managed-config.json'), 'utf8')) as {
+      experimental?: { todo?: unknown };
+    };
+    expect(config.experimental?.todo).toBe(true);
+  });
 });

@@ -51,6 +51,8 @@ export interface RunTerminalAreaProps {
   onKey?(key: TerminalKey): void;
   /** Display name of the code host the agent pushes to (`ProviderDto.displayName`). */
   providerName?: string;
+  /** The run agent's manifest label (`capabilities.label`), named in the starting and resuming copy. */
+  agentLabel?: string;
 }
 
 /** One view tab: the "Transcript, coming in MVP" tab is removed. */
@@ -269,6 +271,7 @@ export function RunTerminalArea({
   label,
   onKey,
   providerName = DEFAULT_PROVIDER_NAME,
+  agentLabel = 'the agent',
 }: RunTerminalAreaProps) {
   const { run, connection } = data;
   const status = run.status;
@@ -296,8 +299,8 @@ export function RunTerminalArea({
           title={data.resuming ? 'Resuming the run' : 'Starting the agent'}
           body={
             data.resuming
-              ? 'Waiting for a slot, then starting the pod. The terminal opens here by itself when Claude Code is back. You can leave this page.'
-              : 'The terminal opens here by itself when Claude Code is ready, usually within a minute. You can leave this page; the run keeps going.'
+              ? `Waiting for a slot, then starting the pod. The terminal opens here by itself when ${agentLabel} is back. You can leave this page.`
+              : `The terminal opens here by itself when ${agentLabel} is ready, usually within a minute. You can leave this page; the run keeps going.`
           }
         >
           <StartupChecklist steps={data.startup ?? []} />

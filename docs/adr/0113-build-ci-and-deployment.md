@@ -1,7 +1,7 @@
 # 0113. Build, CI and deployment
 
 - Status: Accepted
-- Last verified: 2026-12-15 against 73093eca
+- Last verified: 2026-12-17 against 23c05950
 - Replaces: ADR-0016, ADR-0017, ADR-0018 (old numbers, for search)
 
 ## Scope
@@ -14,7 +14,7 @@ Container images, the runtime contract, configuration, CI and the coverage gate,
 
 - There are four images: `api`, `worker`, `web`, `runner`. They are built for `linux/arm64` only, smoke-tested in CI and not pushed anywhere. `.github/workflows/ci.yml`, `scripts/smoke-app-images.sh`
 - The `api`, `worker`, `web` and `runner` base images MUST be pinned by digest. `scripts/app-images.test.ts`, `images/runner/Dockerfile`
-- The runner's agent CLIs and `gh` MUST be pinned to exact versions. `images/runner/Dockerfile`
+- The runner's agent CLIs MUST be pinned to exact versions in each plugin's `runner.json`, and `gh` in the Dockerfile. `plugins/*/runner/runner.json`, `images/runner/Dockerfile`
 - `api` and `worker` run TypeScript source through `tsx`; there is no build output. `apps/api/Dockerfile`, `apps/worker/Dockerfile`
 - `web` is a Vite build served by unprivileged nginx on 8080, with SPA fallback and no API proxy. `apps/web/Dockerfile`, `apps/web/nginx.conf`
 

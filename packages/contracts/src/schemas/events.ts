@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PauseReason, RunStatus } from '../enums';
+import { RunActivitySummary } from './activity';
 import { AgentNote, WaitingOn } from './agent-state';
 import { Id, Timestamp } from './common';
 import { RunEventDto } from './runs';
@@ -32,5 +33,8 @@ export const ProjectRunEvent = z.object({
   number: z.number().int(),
   status: RunStatus,
   seq: z.number().int(),
+  agentNote: AgentNote.nullable(),
+  activity: RunActivitySummary.nullable(),
+  activityRev: z.number().int().min(0),
 });
 export type ProjectRunEvent = z.infer<typeof ProjectRunEvent>;

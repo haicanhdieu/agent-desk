@@ -7,3 +7,4 @@ export * from './plugins';
 export * from './skills';
 export * from './login';
 export * from './agent';
+export * from './runner-spec';

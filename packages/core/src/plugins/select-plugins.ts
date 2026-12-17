@@ -1,7 +1,8 @@
-// TS twin of images/runner/select-plugins.mjs: the plugins panel previews exactly what the runner will install.
-// Both are pinned by the shared fixture images/runner/test/fixtures/plugin-selection.json; change them together.
+// TS twin of plugins/claude-agent/runner/select-plugins.mjs: the plugins panel previews exactly what the runner will install.
+// Both are pinned by the shared fixture plugins/claude-agent/runner/test/fixtures/plugin-selection.json; change them together.
 //
 // The settings text is repo content, so it is untrusted: it is only parsed as JSON, never evaluated or interpolated.
+import type { AgentManifest } from '@agentdesk/plugin-sdk';
 import { z } from 'zod';
 
 const ID_PART = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -63,4 +64,23 @@ export function usableMarketplaces(configured: Record<string, string>): Record<s
     if (ID_PART.test(store) && source !== '' && !hasControlChar(source)) out[store] = source;
   }
   return out;
+}
+
+export interface AgentPluginStores {
+  agentId: string;
+  /** The repo file the agent keeps its plugin settings in (`enabledPlugins` lives there). */
+  settingsPath: string;
+  /** The plugin stores the agent's CLI starts with. */
+  defaultStores: string[];
+}
+
+/** What each agent manifest declares about the agent's own CLI plugins; an agent without the field has none. */
+export function agentPluginStores(
+  manifests: readonly Pick<AgentManifest, 'id' | 'agentPlugins'>[],
+): AgentPluginStores[] {
+  return manifests.flatMap((m) =>
+    m.agentPlugins
+      ? [{ agentId: m.id, settingsPath: m.agentPlugins.settingsPath, defaultStores: [...m.agentPlugins.defaultStores] }]
+      : [],
+  );
 }

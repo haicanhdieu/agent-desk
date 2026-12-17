@@ -1042,6 +1042,21 @@ export const screenStories = {
     title: 'Screens/Connections',
     exportName: 'ProjectConnectionsEditAgentForm',
   },
+  'runDetail.RunActivityRunning': { title: 'Screens/Run detail', exportName: 'RunActivityRunning' },
+  'runDetail.RunActivityDelegated': { title: 'Screens/Run detail', exportName: 'RunActivityDelegated' },
+  'runDetail.RunActivityObserved': { title: 'Screens/Run detail', exportName: 'RunActivityObserved' },
+  'runDetail.RunActivityLoading': { title: 'Screens/Run detail', exportName: 'RunActivityLoading' },
+  'runDetail.RunActivityError': { title: 'Screens/Run detail', exportName: 'RunActivityError' },
+  'runDetail.RunActivityEmpty': { title: 'Screens/Run detail', exportName: 'RunActivityEmpty' },
+  'runDetail.RunActivityStale': { title: 'Screens/Run detail', exportName: 'RunActivityStale' },
+  'runDetail.RunActivityCapReached': { title: 'Screens/Run detail', exportName: 'RunActivityCapReached' },
+  'runDetail.RunActivityLongText': { title: 'Screens/Run detail', exportName: 'RunActivityLongText' },
+  'runDetail.RunActivityCodex': { title: 'Screens/Run detail', exportName: 'RunActivityCodex' },
+  'runDetail.RunActivityLegacy': { title: 'Screens/Run detail', exportName: 'RunActivityLegacy' },
+  'runDetail.RunActivityIdleWithHelper': { title: 'Screens/Run detail', exportName: 'RunActivityIdleWithHelper' },
+  'runDetail.RunActivityFinished': { title: 'Screens/Run detail', exportName: 'RunActivityFinished' },
+  'runs.RunsWithTasks': { title: 'Screens/Runs', exportName: 'RunsWithTasks' },
+  'runs.RunsTaskLongText': { title: 'Screens/Runs', exportName: 'RunsTaskLongText' },
 } as const satisfies Record<string, BoardStory>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */

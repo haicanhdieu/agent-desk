@@ -101,7 +101,7 @@ export function Setup4({
                 {
                   id: draft.agentId,
                   label: draft.agentLabel ?? draft.agentId,
-                  provider: 'claude',
+                  provider: '',
                   needsCredential: true,
                 },
               ]

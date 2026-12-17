@@ -1,6 +1,13 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { runDetailPrMerged, runDetails, runUsageDetails, terminalByRun, transcriptFixtures } from '@/mocks';
+import {
+  activityFixtures,
+  runDetailPrMerged,
+  runDetails,
+  runUsageDetails,
+  terminalByRun,
+  transcriptFixtures,
+} from '@/mocks';
 import type { RunDetailKey } from '@/mocks';
 import { RunDetail as RunDetailScreen, waitNote } from './RunDetail';
 import { ProjectShellFrame } from './projectShellFrame';
@@ -420,7 +427,7 @@ describe('RunDetail per state', () => {
     expect(screen.getByText('Timer paused')).toBeInTheDocument();
     expect(screen.getByText('14:13:58')).toBeInTheDocument();
     expect(screen.getByText('14:44')).toBeInTheDocument();
-    expect(screen.getByText(/ends as succeeded after 30 minutes/)).toBeInTheDocument();
+    expect(screen.getByText(/pauses after 30 minutes/)).toBeInTheDocument();
     expect(screen.getByText('It holds 1 of 2 slots. Run 63 is queued behind it.')).toBeInTheDocument();
   });
 
@@ -1099,5 +1106,105 @@ describe('waitNote (#367)', () => {
     expect(waitNote('pool_unset', 1)).toBe('Blocked: platform capacity is not set');
     expect(waitNote('no_allocation_org', 1)).toBe('Blocked: no capacity allocated to this organization');
     expect(waitNote('no_allocation_project', 1)).toBe('Blocked: no capacity allocated to this project');
+  });
+});
+
+describe('RunDetail activity chip and retry', () => {
+  const ready = activityFixtures.running;
+  const observed = { ...ready, currentTask: { text: 'Editing billing.ts', source: 'observed' as const } };
+
+  it('an idle run whose current task is observed shows no chip', () => {
+    show('RunIdle', { data: { ...runDetails.RunIdle, activity: observed } });
+    expect(screen.queryByRole('group', { name: /^(Still on|Working on):/ })).not.toBeInTheDocument();
+  });
+
+  it('an idle run keeps a Still on chip for a declared task with an active helper', () => {
+    show('RunIdle', { data: { ...runDetails.RunIdle, activity: ready } });
+    expect(screen.getByRole('group', { name: 'Still on: Add the CSV export endpoint (Declared)' })).toBeInTheDocument();
+  });
+
+  it('a running run shows the Working on chip (BR-1)', () => {
+    show('RunRunning', { data: { ...runDetails.RunRunning, activity: ready } });
+    expect(
+      screen.getByRole('group', { name: 'Working on: Add the CSV export endpoint (Declared)' }),
+    ).toBeInTheDocument();
+  });
+
+  it('an idle run with no active helper shows no chip (BR-3)', () => {
+    show('RunIdle', { data: { ...runDetails.RunIdle, activity: { ...ready, activeHelpers: 0 } } });
+    expect(screen.queryByRole('group', { name: /^(Still on|Working on):/ })).not.toBeInTheDocument();
+  });
+
+  it('a succeeded run shows no chip (BR-4)', () => {
+    show('RunSucceeded', { data: { ...runDetails.RunSucceeded, activity: ready } });
+    expect(screen.queryByRole('group', { name: /^(Still on|Working on):/ })).not.toBeInTheDocument();
+  });
+
+  it('the side panel shows the Current task line while the run runs', () => {
+    show('RunRunning', { data: { ...runDetails.RunRunning, activity: ready } });
+    expect(screen.getByText(/^Current task/)).toBeInTheDocument();
+  });
+
+  it('the side panel shows the Current task line for an idle run with an active helper', () => {
+    show('RunIdle', { data: { ...runDetails.RunIdle, activity: ready } });
+    expect(screen.getByText(/^Current task/)).toBeInTheDocument();
+  });
+
+  it('the side panel shows no Current task line for an idle run with no active helper', () => {
+    show('RunIdle', { data: { ...runDetails.RunIdle, activity: { ...ready, activeHelpers: 0 } } });
+    expect(screen.queryByText(/^Current task/)).not.toBeInTheDocument();
+  });
+
+  it('the side panel shows no observed Current task line for an idle run', () => {
+    show('RunIdle', { data: { ...runDetails.RunIdle, activity: observed } });
+    expect(screen.queryByText(/^Current task/)).not.toBeInTheDocument();
+  });
+
+  it('a given chip is drawn as it is, ahead of the loaded activity', () => {
+    show('RunRunning', {
+      data: { ...runDetails.RunRunning, activity: { state: 'loading' } },
+      chip: { lead: 'Working on', text: 'Add the CSV export endpoint', source: 'declared' },
+    });
+    expect(
+      screen.getByRole('group', { name: 'Working on: Add the CSV export endpoint (Declared)' }),
+    ).toBeInTheDocument();
+  });
+
+  it('a null chip draws no chip even when the activity has a current task', () => {
+    show('RunRunning', { data: { ...runDetails.RunRunning, activity: ready }, chip: null });
+    expect(screen.queryByRole('group', { name: /^(Still on|Working on):/ })).not.toBeInTheDocument();
+  });
+
+  it('an activity error without a request id shows no Request suffix', () => {
+    show('RunRunning', {
+      data: {
+        ...runDetails.RunRunning,
+        activity: { state: 'error', message: 'The server did not answer.', requestId: '' },
+      },
+    });
+    expect(screen.getByText(/The server did not answer\./)).not.toHaveTextContent('Request');
+  });
+
+  it('an activity error with a request id shows it', () => {
+    show('RunRunning', {
+      data: {
+        ...runDetails.RunRunning,
+        activity: { state: 'error', message: 'The server did not answer.', requestId: 'req_7f3a91' },
+      },
+    });
+    expect(screen.getByText(/The server did not answer\./)).toHaveTextContent('Request req_7f3a91');
+  });
+
+  it('Retry on the activity error calls onRetryActivity', async () => {
+    const onRetryActivity = vi.fn();
+    show('RunRunning', {
+      data: {
+        ...runDetails.RunRunning,
+        activity: { state: 'error', message: 'The server did not answer.', requestId: '' },
+      },
+      onRetryActivity,
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetryActivity).toHaveBeenCalledTimes(1);
   });
 });

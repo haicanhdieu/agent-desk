@@ -10,6 +10,7 @@ import {
   TicketSide,
   TriggerSource,
 } from '../enums';
+import { RunActivitySummary } from './activity';
 import { AgentNote, WaitingOn } from './agent-state';
 import { AgentEffort } from './agents';
 import { Id, Timestamp } from './common';
@@ -76,6 +77,8 @@ export const RunDto = z.object({
   waitingOn: WaitingOn.nullable(),
   /** Latest one-line note from the agent, if any. */
   agentNote: AgentNote.nullable(),
+  /** What the agent is working on and how many helpers run; null when it reported nothing. */
+  activity: RunActivitySummary.nullable(),
   /** When the idle timer last stopped the pod; null otherwise. */
   pausedAt: Timestamp.nullable(),
   /** While a session is kept (paused or succeeded), when it is deleted; null otherwise. */

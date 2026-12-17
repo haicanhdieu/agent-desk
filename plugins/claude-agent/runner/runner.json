@@ -1,0 +1,18 @@
+{
+  "install": {
+    "package": "@anthropic-ai/claude-code",
+    "version": "2.1.323",
+    "sha256": "819a894d734d8788b5f9b26fab780e3ce68667630b9bedf48204304ee611261c",
+    "bin": "claude"
+  },
+  "managedConfigs": [{ "file": "managed-settings.json", "target": "/etc/claude-code/managed-settings.json" }],
+  "scripts": {
+    "hook": "hook.mjs",
+    "transcript": "transcript.mjs",
+    "activity": "activity.mjs",
+    "commands": "commands.sh",
+    "prepare": "prepare.sh",
+    "pluginsInstall": "plugins.sh"
+  },
+  "skillFolder": ".claude/skills"
+}

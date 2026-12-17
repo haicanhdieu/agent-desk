@@ -1,11 +1,12 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, open, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { z } from 'zod';
+import { findWorkspaceRoot } from '../config';
 import type { ResourceVector } from '../resources/types';
 import { assertSecretName } from '../secrets/secret-store';
 import {
@@ -29,6 +30,14 @@ import {
 import { cpuQuantityToMillicores, memoryQuantityToMiB } from './job-spec';
 
 const FAKE_POD = fileURLToPath(new URL('./fake-pod.mjs', import.meta.url));
+/**
+ * A relative FAKE_AGENT_RUNNER_DIR is from the repo root (.env.example), so it is resolved against the workspace root
+ * like FAKE_STATE_DIR: the api and the worker run from apps/*, where the raw value would point nowhere.
+ */
+function resolveRunnerDir(dir: string): string {
+  return isAbsolute(dir) ? dir : resolve(findWorkspaceRoot(process.cwd()) ?? process.cwd(), dir);
+}
+
 const FAKE_POD_FILE = 'fake-pod.mjs';
 const JOB_NAME = /^(run|setup-test)-[a-z0-9-]{1,60}$/;
 const RUN_JOB_NAME = /^run-[a-z0-9-]{1,60}$/;
@@ -357,6 +366,11 @@ export class FakeKubeGateway implements KubeGateway {
       env: {
         PATH: process.env.PATH ?? '',
         ...(this.opts.turnMs !== undefined ? { FAKE_TURN_MS: String(this.opts.turnMs) } : {}),
+        // The one variable the pod needs from this process: where the agent plugin's runner dir is. Never the whole
+        // process env. Before the Job env so the Job's own keys still win.
+        ...(process.env.FAKE_AGENT_RUNNER_DIR
+          ? { FAKE_AGENT_RUNNER_DIR: resolveRunnerDir(process.env.FAKE_AGENT_RUNNER_DIR) }
+          : {}),
         ...env,
         ...volumeEnv,
       },

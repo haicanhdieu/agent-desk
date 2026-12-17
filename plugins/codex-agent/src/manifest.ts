@@ -39,4 +39,6 @@ export const manifest: AgentManifest = {
     effortLevels: ['low', 'medium', 'high', 'xhigh'],
   },
   secretShapes: [],
+  skillFolder: '.agents/skills',
+  reservedEnvPrefixes: ['CODEX_'],
 };

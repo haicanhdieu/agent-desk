@@ -1,10 +1,11 @@
 import { EventEmitter } from 'node:events';
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
-import { listenRunStatus, runEvents, runs, withOrg, type Db, type RunStatusMessage } from '@agentdesk/db';
-import { RunStatus } from '@agentdesk/contracts';
+import { listenRunStatus, runEvents, runs, withOrg, type Db, type RunStatusMessage, type Tx } from '@agentdesk/db';
+import { RunStatus, type ProjectRunEvent } from '@agentdesk/contracts';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
+import { RunsService } from '../runs/runs.service';
 
 /** What the listener learned by re-reading a run after a notification. */
 export interface RunSnapshot {
@@ -17,6 +18,31 @@ export interface RunSnapshot {
   seq: number;
   exitCode: number | null;
   failureReason: string | null;
+  agentNote: ProjectRunEvent['agentNote'];
+  activity: ProjectRunEvent['activity'];
+  activityRev: number;
+}
+
+/**
+ * The run's activity summary and rev, read under the caller's `withOrg` transaction and filtered by project. `null`
+ * activity and rev 0 when the run reported nothing (no state row: every capability reads `unknown`).
+ */
+export async function readActivityFields(
+  runsService: RunsService,
+  tx: Tx,
+  runId: string,
+  projectId: string,
+): Promise<Pick<RunSnapshot, 'activity' | 'activityRev'>> {
+  const a = await runsService.readActivity(tx, runId, projectId);
+  const reported = Object.values(a.capabilities).some((c) => c !== 'unknown') || a.rev > 0;
+  if (!reported) return { activity: null, activityRev: 0 };
+  return {
+    activity: {
+      currentTask: a.currentTask,
+      activeHelpers: [...a.subagents, ...a.background].filter((i) => i.status === 'running').length,
+    },
+    activityRev: a.rev,
+  };
 }
 
 /**
@@ -63,6 +89,7 @@ export class RunStatusListener implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Inject(CONFIG) private readonly config: Config,
     @Inject(DB) private readonly db: Db,
+    @Inject(RunsService) private readonly runsService: RunsService,
   ) {
     this.emitter.setMaxListeners(0);
   }
@@ -218,6 +245,7 @@ export class RunStatusListener implements OnModuleInit, OnModuleDestroy {
             status: runs.status,
             exitCode: runs.exitCode,
             failureReason: runs.failureReason,
+            agentNote: runs.agentNote,
           })
           .from(runs)
           .where(eq(runs.id, msg.runId))
@@ -240,6 +268,9 @@ export class RunStatusListener implements OnModuleInit, OnModuleDestroy {
         seq: max?.m ?? 0,
         exitCode: run.exitCode,
         failureReason: run.failureReason,
+        agentNote: run.agentNote,
+        // Same transaction, same project filter: another project's rows never reach the frame.
+        ...(await readActivityFields(this.runsService, tx, run.id, run.projectId)),
       };
     });
     if (!snapshot || this.destroyed) return;

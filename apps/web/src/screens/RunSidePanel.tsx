@@ -15,7 +15,9 @@ import {
   SideRail,
   Stat,
   TicketSummary,
+  RunActivity,
 } from '@/components';
+import { showsCurrentTask } from '@/features/runs/activity.map';
 import type { RunDetailData } from '@/mocks';
 
 export interface RunSidePanelProps {
@@ -26,9 +28,18 @@ export interface RunSidePanelProps {
   links?: { skills?: string; rules?: string; setup?: string };
   /** The project's run limit per ticket; defaults to the board's 10. */
   maxRunsPerTicket?: number;
+  /** Retry on the Activity section's error banner. */
+  onRetryActivity?(): void;
 }
 
-export function RunSidePanel({ data, collapsed, onExpand, links, maxRunsPerTicket = 10 }: RunSidePanelProps) {
+export function RunSidePanel({
+  data,
+  collapsed,
+  onExpand,
+  links,
+  maxRunsPerTicket = 10,
+  onRetryActivity,
+}: RunSidePanelProps) {
   const { run } = data;
   const t = run.ticket;
   if (collapsed) {
@@ -127,8 +138,8 @@ export function RunSidePanel({ data, collapsed, onExpand, links, maxRunsPerTicke
             }
           />
           <Note>
-            With nobody attached it ends as succeeded after 30 minutes. Close this tab now and it ends at{' '}
-            <b>{data.idle.endsAt}</b>.
+            With nobody attached it pauses after {data.idle.endMinutes} minutes and can be resumed. Close this tab now
+            and it pauses at <b>{data.idle.endsAt}</b>.
           </Note>
           <Note>{data.idle.slotNote}</Note>
         </Section>
@@ -137,6 +148,13 @@ export function RunSidePanel({ data, collapsed, onExpand, links, maxRunsPerTicke
       <Section title="Run">
         <KeyValue items={kv} />
       </Section>
+      {data.activity && (
+        <RunActivity
+          activity={data.activity}
+          live={showsCurrentTask(run.status, data.activity)}
+          onRetry={onRetryActivity}
+        />
+      )}
       {data.finalPrompt !== undefined && (
         <RunPromptSection finalPrompt={data.finalPrompt} defaultOpen={data.promptOpen} />
       )}

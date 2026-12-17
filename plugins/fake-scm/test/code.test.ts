@@ -10,7 +10,7 @@ let t = Date.parse('2026-11-12T10:00:00Z');
 const now = () => new Date((t += 1000));
 const ORIGIN = 'http://localhost:3000';
 const ctx: ConnectionContext = { connectionId: 'c1', externalId: 'fake-org-a', config: {}, credential: {} };
-const target: RepoTarget = { repoPath: 'dev/demo' };
+const target: RepoTarget = { repoPath: 'dev/demo', skillFolders: ['.claude/skills'] };
 let dir: string;
 let store: FakeStore;
 let code: CodePart;
@@ -242,7 +242,11 @@ describe('fake code part: skills', () => {
       const a = await code.writeSkill(ctx, target, { name: 'fix', body: 'v1', message: 'a' });
       const b = await code.writeSkill(ctx, target, { name: 'fix', body: 'v1', message: 'b' });
       expect(a).not.toEqual(b);
-      const other = await code.writeSkill(ctx, { repoPath: 'dev/demo-2' }, { name: 'fix', body: 'v1', message: 'a' });
+      const other = await code.writeSkill(
+        ctx,
+        { ...target, repoPath: 'dev/demo-2' },
+        { name: 'fix', body: 'v1', message: 'a' },
+      );
       expect(other.kind).toBe('commit');
     });
   });

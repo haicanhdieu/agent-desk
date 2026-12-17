@@ -1,6 +1,6 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { ApplicationFailure, WorkflowNotFoundError, WorkflowUpdateFailedError, type Client } from '@temporalio/client';
-import { and, asc, desc, eq, inArray, lt, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import {
@@ -8,6 +8,8 @@ import {
   connections,
   inboundEvents,
   projects,
+  runActivity,
+  runActivityState,
   runEvents,
   runTranscriptEntries,
   runs,
@@ -17,6 +19,9 @@ import {
 } from '@agentdesk/db';
 import {
   ACTIVE_RUN_STATUSES,
+  ActivitySource,
+  ActivityStatus,
+  StoredCapability,
   AGENT_IDLE_END_SECONDS_DEFAULT,
   AGENT_PAUSED_KEEP_SECONDS_DEFAULT,
   AGENT_TIMEOUT_SECONDS_DEFAULT,
@@ -37,11 +42,15 @@ import {
   canResume,
   pageWindow,
   toPage,
+  type ActivityCapability,
+  type ActivityItem,
+  type AgentActivity,
   type IgnoredEventDto,
   type LinkedTicketDto,
   type Page,
   type PageQuery,
   type RunListItem,
+  type RunActivitySummary,
   type RunUsageDetail,
   type RunListQuery,
   type RunListFilter,
@@ -57,6 +66,7 @@ import {
   TASK_QUEUE,
   UPDATE,
   WORKFLOW,
+  deriveCurrentTask,
   runWorkflowId,
   toUsageSummary,
   type AgentRegistry,
@@ -104,6 +114,61 @@ interface ProjectLimits {
   stampedCodeProviders: ReadonlyMap<string, string>;
 }
 
+/** The activity of a run with no state row: nothing reported, and what the agent can report is not known. */
+const emptyActivity = (): AgentActivity => ({
+  currentTask: null,
+  tasks: [],
+  subagents: [],
+  background: [],
+  capabilities: { tasks: 'unknown', subagents: 'unknown', background: 'unknown' },
+  capReached: false,
+  rev: 0,
+});
+
+const capabilityOf = (stored: Record<string, string>, kind: string): ActivityCapability =>
+  StoredCapability.safeParse(stored[kind]).data ?? 'unknown';
+
+const toItem = (r: typeof runActivity.$inferSelect): ActivityItem => ({
+  id: r.itemId,
+  text: r.text,
+  status: ActivityStatus.parse(r.status),
+  source: ActivitySource.parse(r.source),
+  startedAt: r.startedAt?.toISOString() ?? null,
+  endedAt: r.endedAt?.toISOString() ?? null,
+});
+
+/** The run page's activity from one run's state row and item rows (already ordered). `focus` and `action` only feed the current task. */
+function buildActivity(
+  state: typeof runActivityState.$inferSelect,
+  rows: (typeof runActivity.$inferSelect)[],
+  runStatus: string,
+): AgentActivity {
+  const of = (kind: string): ActivityItem[] => rows.filter((r) => r.kind === kind).map(toItem);
+  const tasks = of('task');
+  const subagents = of('subagent');
+  const background = of('background');
+  const currentTask = deriveCurrentTask({
+    tasks,
+    subagents,
+    focus: of('focus')[0] ?? null,
+    action: of('action')[0] ?? null,
+    runStatus,
+  });
+  return {
+    currentTask,
+    tasks,
+    subagents,
+    background,
+    capabilities: {
+      tasks: capabilityOf(state.capabilities, 'tasks'),
+      subagents: capabilityOf(state.capabilities, 'subagents'),
+      background: capabilityOf(state.capabilities, 'background'),
+    },
+    capReached: state.capReached,
+    rev: state.rev,
+  };
+}
+
 @Injectable()
 export class RunsService {
   constructor(
@@ -118,9 +183,10 @@ export class RunsService {
     limits: ProjectLimits | undefined,
     usage: RunUsageDetail | null,
     queuePosition: number | null,
+    activity: RunActivitySummary | null,
   ): RunDto {
     return {
-      ...this.toBase(row, agent, limits, queuePosition),
+      ...this.toBase(row, agent, limits, queuePosition, activity),
       prompt: row.prompt,
       finalPrompt: row.finalPrompt,
       usage,
@@ -135,10 +201,11 @@ export class RunsService {
     ticketRunCount: number,
     usage: RunUsageDetail | null,
     queuePosition: number | null,
+    activity: RunActivitySummary | null,
     linkedTickets: LinkedTicketDto[] = [],
   ): RunListItem {
     return {
-      ...this.toBase(row, agent, limits, queuePosition),
+      ...this.toBase(row, agent, limits, queuePosition, activity),
       usage: usage === null ? null : toUsageSummary(usage),
       ticketRunCount,
       linkedTickets,
@@ -150,6 +217,7 @@ export class RunsService {
     agent: AgentInfo | undefined,
     limits: ProjectLimits | undefined,
     queuePosition: number | null,
+    activity: RunActivitySummary | null,
   ): Omit<RunListItem, 'ticketRunCount' | 'linkedTickets' | 'usage'> {
     const ticketSide = TicketSide.parse(row.ticketSide);
     // The run's own repository connection when it has started (its stamp), else the project's current one. The stamp has
@@ -159,6 +227,7 @@ export class RunsService {
       limits?.codeProvider ??
       UNKNOWN_PROVIDER;
     return {
+      activity,
       id: row.id,
       number: row.number,
       projectId: row.projectId,
@@ -315,7 +384,115 @@ export class RunsService {
     const agent = row.agentId === null ? undefined : (await this.agentsFor(tx, [row])).get(row.agentId);
     const limits = (await this.limitsFor(tx, [row])).get(row.projectId);
     const position = (await this.queuePositionsFor(tx, [row])).get(row.id) ?? null;
-    return this.toDto(row, agent, limits, (await usageFor(tx, [row.id])).get(row.id) ?? null, position);
+    const activity = (await this.activitySummariesFor(tx, [row])).get(row.id) ?? null;
+    return this.toDto(row, agent, limits, (await usageFor(tx, [row.id])).get(row.id) ?? null, position, activity);
+  }
+
+  /**
+   * The activity read of one run: its items by kind, the capabilities and the counter. The state row and every item
+   * are read by run and project, so a row written under another project never shows. No state row (a legacy run, or
+   * one that reported nothing) gives empty lists, every capability `unknown` and rev 0.
+   */
+  async readActivity(tx: Tx, runId: string, projectId: string): Promise<AgentActivity> {
+    const state = (
+      await tx
+        .select()
+        .from(runActivityState)
+        .where(and(eq(runActivityState.runId, runId), eq(runActivityState.projectId, projectId)))
+        .limit(1)
+    )[0];
+    if (!state) return emptyActivity();
+    const items = await tx
+      .select()
+      .from(runActivity)
+      .where(and(eq(runActivity.runId, runId), eq(runActivity.projectId, projectId)))
+      .orderBy(asc(runActivity.rev), asc(runActivity.itemId));
+    const status = (
+      await tx
+        .select({ status: runs.status })
+        .from(runs)
+        .where(and(eq(runs.id, runId), eq(runs.projectId, projectId)))
+        .limit(1)
+    )[0]?.status;
+    return buildActivity(state, items, status ?? 'unknown');
+  }
+
+  /**
+   * One batched read for a set of runs (two queries, whatever the count): each run's activity as the list, detail
+   * and project stream carry it, with its rev. Both queries filter by run and project. A run with no state row, or one
+   * whose every capability is `unknown` at rev 0, reported nothing: `null` activity and rev 0.
+   */
+  async activityFieldsFor(
+    tx: Tx,
+    rows: Pick<RunRow, 'id' | 'projectId' | 'status'>[],
+  ): Promise<Map<string, { activity: RunActivitySummary | null; activityRev: number }>> {
+    const out = new Map<string, { activity: RunActivitySummary | null; activityRev: number }>();
+    const reads = await this.activityReadsFor(tx, rows);
+    for (const r of rows) {
+      const read = reads.get(r.id);
+      out.set(
+        r.id,
+        read === undefined || !read.reported
+          ? { activity: null, activityRev: 0 }
+          : { activity: read.summary, activityRev: read.rev },
+      );
+    }
+    return out;
+  }
+
+  /** The list and detail summary of each run that reported activity; a run with no state row has no entry. */
+  private async activitySummariesFor(tx: Tx, rows: RunRow[]): Promise<Map<string, RunActivitySummary>> {
+    const out = new Map<string, RunActivitySummary>();
+    for (const [id, read] of await this.activityReadsFor(tx, rows)) out.set(id, read.summary);
+    return out;
+  }
+
+  private async activityReadsFor(
+    tx: Tx,
+    rows: Pick<RunRow, 'id' | 'projectId' | 'status'>[],
+  ): Promise<Map<string, { summary: RunActivitySummary; rev: number; reported: boolean }>> {
+    const out = new Map<string, { summary: RunActivitySummary; rev: number; reported: boolean }>();
+    if (rows.length === 0) return out;
+    const ids = rows.map((r) => r.id);
+    const projectIds = [...new Set(rows.map((r) => r.projectId))];
+    const states = await tx
+      .select()
+      .from(runActivityState)
+      .where(and(inArray(runActivityState.runId, ids), inArray(runActivityState.projectId, projectIds)));
+    const items = await tx
+      .select()
+      .from(runActivity)
+      .where(
+        and(
+          inArray(runActivity.runId, ids),
+          inArray(runActivity.projectId, projectIds),
+          // The summary needs only the running items (task, helper, background) and the focus and action lines.
+          or(eq(runActivity.status, 'running'), inArray(runActivity.kind, ['focus', 'action'])),
+        ),
+      )
+      .orderBy(asc(runActivity.rev), asc(runActivity.itemId));
+    for (const r of rows) {
+      const state = states.find((s) => s.runId === r.id && s.projectId === r.projectId);
+      if (!state) continue;
+      const own = items.filter((i) => i.runId === r.id && i.projectId === r.projectId);
+      const a = buildActivity(state, own, r.status);
+      out.set(r.id, {
+        summary: {
+          currentTask: a.currentTask,
+          activeHelpers: [...a.subagents, ...a.background].filter((i) => i.status === 'running').length,
+        },
+        rev: a.rev,
+        reported: Object.values(a.capabilities).some((c) => c !== 'unknown') || a.rev > 0,
+      });
+    }
+    return out;
+  }
+
+  async getActivity(org: OrgContext, runId: string): Promise<AgentActivity> {
+    return withOrg(this.db, org.orgId, async (tx) => {
+      const row = await this.loadRun(tx, runId);
+      return this.readActivity(tx, row.id, row.projectId);
+    });
   }
 
   /** Runs each ticket has had in the project, all statuses: one grouped query for the tickets on the page. */
@@ -350,6 +527,7 @@ export class RunsService {
       rows.map((r) => r.id),
     );
     const positions = await this.queuePositionsFor(tx, rows);
+    const activities = await this.activitySummariesFor(tx, rows);
     return rows.map((r) =>
       this.toListItem(
         r,
@@ -358,6 +536,7 @@ export class RunsService {
         counts.get(r.ticketRef) ?? 1,
         usage.get(r.id) ?? null,
         positions.get(r.id) ?? null,
+        activities.get(r.id) ?? null,
         linked.get(r.id) ?? [],
       ),
     );

@@ -15,7 +15,7 @@ describe('LiveTerminal', () => {
     expect(term.options.screenReaderMode).toBe(true);
     expect(term.options.disableStdin).toBe(false);
     expect(term.options.theme).toEqual(expect.any(Object));
-    expect(screen.getByRole('group', { name: 'Claude Code terminal' })).toContainElement(term.element ?? null);
+    expect(screen.getByRole('group', { name: 'Agent terminal' })).toContainElement(term.element ?? null);
     expect(onResize).toHaveBeenLastCalledWith({ cols: 120, rows: 40 });
   });
 
@@ -31,7 +31,7 @@ describe('LiveTerminal', () => {
   it('draws the colour OpenCode paints its background with as the terminal background', () => {
     document.documentElement.style.setProperty('--term', '#0f1216');
     try {
-      render(<LiveTerminal agentKind="opencode" />);
+      render(<LiveTerminal themeRemap="232" />);
     } finally {
       document.documentElement.style.removeProperty('--term');
     }
@@ -40,12 +40,12 @@ describe('LiveTerminal', () => {
     expect(ansi?.[215]).toBe(''); // the neighbours keep xterm's own palette (an unparsable entry falls back to it)
   });
 
-  it.each([['claude' as const], [undefined]])(
-    'keeps xterm colour 232 when the run agent is %s, not OpenCode',
-    (agentKind) => {
+  it.each([['claude'], [undefined]])(
+    'keeps xterm colour 232 when the run agent hint is %s, not a palette entry',
+    (themeRemap) => {
       document.documentElement.style.setProperty('--term', '#0f1216');
       try {
-        render(<LiveTerminal {...(agentKind !== undefined && { agentKind })} />);
+        render(<LiveTerminal {...(themeRemap !== undefined && { themeRemap })} />);
       } finally {
         document.documentElement.style.removeProperty('--term');
       }

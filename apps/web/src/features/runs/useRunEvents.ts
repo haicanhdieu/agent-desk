@@ -1,10 +1,10 @@
-import { RunEventMessage, RunStatusEvent } from '@agentdesk/contracts';
+import { RunActivityEvent, RunEventMessage, RunStatusEvent } from '@agentdesk/contracts';
 import { sseRunPath } from '@agentdesk/contracts/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import type { ConnectionState } from '@/components';
 import { resyncOrgAfterStreamError, urlOrgId } from '../auth/orgResync';
-import { applyRunEvent, applyRunStatus, lastSeqOf, markStreaming } from './applyEvents';
+import { applyActivityEvent, applyRunEvent, applyRunStatus, lastSeqOf, markStreaming } from './applyEvents';
 import { isFinal } from './map';
 import { runsQueries } from './queries';
 import { parseMessage, STREAM_MAX_ATTEMPTS, streamRetryDelay } from './sse';
@@ -30,9 +30,27 @@ export function useRunEvents(
   runId: string,
   enabled = true,
 ): ConnectionState {
+  return useRunEventsView(org, projectId, number, runId, enabled).connection;
+}
+
+/**
+ * The run stream's connection state plus `stale`: true only from a dropped connection until the next activity
+ * snapshot arrives. A quiet stream never sets it (no timer): a long silence is a run with nothing to report.
+ */
+export function useRunEventsView(
+  org: string,
+  projectId: string,
+  number: number,
+  runId: string,
+  enabled = true,
+): { connection: ConnectionState; stale: boolean } {
   const qc = useQueryClient();
   // Keyed by run so a stale state from the previous run never shows.
-  const [conn, setConn] = useState<{ runId: string; state: ConnectionState }>({ runId, state: 'reconnecting' });
+  const [conn, setConn] = useState<{ runId: string; state: ConnectionState; stale: boolean }>({
+    runId,
+    state: 'reconnecting',
+    stale: false,
+  });
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -43,7 +61,8 @@ export function useRunEvents(
     let attempts = 0;
     let done = false;
     const unmark = markStreaming(qc, runId);
-    const set = (state: ConnectionState) => setConn({ runId, state });
+    const set = (state: ConnectionState) => setConn((c) => ({ runId, state, stale: c.runId === runId && c.stale }));
+    const setStale = (stale: boolean) => setConn((c) => ({ ...c, runId, stale }));
     const seen = (seq: number) => {
       lastSeq = Math.max(lastSeq, seq);
     };
@@ -58,6 +77,7 @@ export function useRunEvents(
       es.addEventListener('error', () => {
         if (done) return;
         set('reconnecting');
+        setStale(true);
         if (es.readyState !== EventSource.CLOSED) return;
         es.close();
         if (attempts >= STREAM_MAX_ATTEMPTS) return;
@@ -73,6 +93,13 @@ export function useRunEvents(
         if (!e) return;
         seen(e.seq);
         qc.setQueryData(eventsKey, (list) => list && applyRunEvent(list, e));
+      });
+      es.addEventListener('activity', (ev) => {
+        const e = parseMessage(RunActivityEvent, ev);
+        if (!e) return;
+        applyActivityEvent(qc, org, runId, e);
+        // Every connection opens with a snapshot: it is what makes the shown activity current again.
+        if (e.mode === 'snapshot') setStale(false);
       });
       es.addEventListener('status', (ev) => {
         const e = parseMessage(RunStatusEvent, ev);
@@ -95,8 +122,10 @@ export function useRunEvents(
     };
   }, [qc, org, projectId, number, runId, enabled]);
 
-  if (!enabled) return 'ended';
-  return conn.runId === runId ? conn.state : 'reconnecting';
+  if (!enabled) return { connection: 'ended', stale: false };
+  return conn.runId === runId
+    ? { connection: conn.state, stale: conn.stale }
+    : { connection: 'reconnecting', stale: false };
 }
 
 /**

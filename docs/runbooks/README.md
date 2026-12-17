@@ -6,16 +6,18 @@ A runbook says **how to do one task**. Write it as numbered steps with commands 
 
 ## Local development
 
-| Runbook                                                    | Use it to…                                                                                                             |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| [local-dev.md](local-dev.md)                               | Start the stack with devbox, sign in, trigger a run through the fake provider, set the plugin env keys, stop and reset |
-| [tests-and-e2e.md](tests-and-e2e.md)                       | Run unit/integration tests, mocked e2e and full local e2e; debug failures                                              |
-| [storybook-and-parity.md](storybook-and-parity.md)         | Run Storybook; legacy screenshot comparison with the retired prototype                                                 |
-| [database-local.md](database-local.md)                     | Migrate, open psql, query under RLS, reset, add a migration                                                            |
-| [connect-github-app-local.md](connect-github-app-local.md) | Connect a project's own GitHub App and repo instead of the fake provider (optional)                                    |
-| [dev-workflow.md](dev-workflow.md)                         | Move a ticket across the board (Ready → In review → QA → Done); run `dev-build`, `dev-review`                          |
-| [agent-model-tiers.md](agent-model-tiers.md)               | Change which model each subagent tier (high, medium, low) uses for the whole team                                      |
-| [runner-pod.md](runner-pod.md)                             | Run the tests and the local e2e stack inside a runner pod (no Docker, no devbox)                                       |
+| Runbook                                                          | Use it to…                                                                                                             |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| [local-dev.md](local-dev.md)                                     | Start the stack with devbox, sign in, trigger a run through the fake provider, set the plugin env keys, stop and reset |
+| [tests-and-e2e.md](tests-and-e2e.md)                             | Run unit/integration tests, mocked e2e and full local e2e; debug failures                                              |
+| [storybook-and-parity.md](storybook-and-parity.md)               | Run Storybook; legacy screenshot comparison with the retired prototype                                                 |
+| [database-local.md](database-local.md)                           | Migrate, open psql, query under RLS, reset, add a migration                                                            |
+| [connect-github-app-local.md](connect-github-app-local.md)       | Connect a project's own GitHub App and repo instead of the fake provider (optional)                                    |
+| [dev-workflow.md](dev-workflow.md)                               | Move a ticket across the board (Ready → In review → QA → Done); run `dev-build`, `dev-review`                          |
+| [agent-model-tiers.md](agent-model-tiers.md)                     | Change which model each subagent tier (high, medium, low) uses for the whole team                                      |
+| [runner-pod.md](runner-pod.md)                                   | Run the tests and the local e2e stack inside a runner pod (no Docker, no devbox)                                       |
+| [build-an-agent-plugin.md](build-an-agent-plugin.md)             | Add an agent CLI as a plugin: package, runner folder, `runner.json`, contract suites                                   |
+| [recapture-activity-fixtures.md](recapture-activity-fixtures.md) | Replace the hand-written activity fixtures with captured ones; redo it when a CLI pin changes                          |
 
 ## Operations
 

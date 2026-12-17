@@ -97,6 +97,9 @@ export function setRunStatus(run: RunDto, status: RunStatus): void {
     number: run.number,
     status,
     seq,
+    agentNote: null,
+    activity: null,
+    activityRev: 0,
   });
 }
 

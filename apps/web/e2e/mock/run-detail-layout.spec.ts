@@ -74,7 +74,7 @@ test('the side panel scrolls on its own when its content is taller than the view
 test('a live terminal is not cut off at the bottom of a short viewport', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 500 });
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs/${IDLE_RUN}`);
-  const live = page.getByRole('group', { name: 'Claude Code terminal' });
+  const live = page.getByRole('group', { name: 'OpenCode terminal' });
   await expect(live).toBeVisible();
 
   const box = await live.boundingBox();

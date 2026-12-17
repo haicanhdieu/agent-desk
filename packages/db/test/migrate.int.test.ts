@@ -32,6 +32,8 @@ const APP_TABLES = [
   'provider_user_mappings',
   'terminal_leases',
   'org_plugin_settings',
+  'run_activity',
+  'run_activity_state',
 ];
 
 let env: TestPg;
@@ -957,14 +959,19 @@ describe('bootstrap and migrations', () => {
       return rows;
     }
 
-    it('duplicate (project_id, trigger_comment_id) fails with 23505', async () => {
+    // Self-contained: the group seeds its own project and the two runs the cases below read (c-1, c-2),
+    // so any case runs alone (-t) and in file order.
+    beforeAll(async () => {
       await seed();
       await inOrg((c) => insertRun(c, 'c-1'));
+      await inOrg((c) => insertRun(c, 'c-2'));
+    });
+
+    it('duplicate (project_id, trigger_comment_id) fails with 23505', async () => {
       await expect(inOrg((c) => insertRun(c, 'c-1'))).rejects.toMatchObject({ code: '23505' });
     });
 
     it('duplicate (project_id, number) fails with 23505 and numbers auto-increment', async () => {
-      await inOrg((c) => insertRun(c, 'c-2'));
       const rows = await query<{ number: number }>(
         env.adminUrl.replace(/\/[^/]*$/, '/agentdesk'),
         'select number from runs order by number',
@@ -1016,7 +1023,7 @@ describe('bootstrap and migrations', () => {
       let agentId = '';
       await inOrg(async (c) => {
         const a = await c.query<{ id: string }>(
-          `insert into agents (org_id, project_id, name, model) values ($1, $2, 'effort-agent', 'm') returning id`,
+          `insert into agents (org_id, project_id, name, model, provider) values ($1, $2, 'effort-agent', 'm', 'claude') returning id`,
           [orgId, projectId],
         );
         agentId = a.rows[0]?.id ?? '';
@@ -1071,8 +1078,8 @@ describe('bootstrap and migrations', () => {
         inOrg((c) =>
           c
             .query(
-              `insert into agents (org_id, project_id, name, model${extra ? ', ' + extra.split('=')[0] : ''})
-               values ($1, $2, 'a-${randomUUID()}', 'm'${extra ? ', ' + extra.split('=')[1] : ''})`,
+              `insert into agents (org_id, project_id, name, model, provider${extra ? ', ' + extra.split('=')[0] : ''})
+               values ($1, $2, 'a-${randomUUID()}', 'm', 'claude'${extra ? ', ' + extra.split('=')[1] : ''})`,
               [orgId, projectId],
             )
             .then(() => undefined),
@@ -1104,7 +1111,7 @@ describe('bootstrap and migrations', () => {
       beforeAll(async () => {
         await inOrg(async (c) => {
           const a = await c.query<{ id: string }>(
-            `insert into agents (org_id, project_id, name, model) values ($1, $2, 'a1', 'm') returning id`,
+            `insert into agents (org_id, project_id, name, model, provider) values ($1, $2, 'a1', 'm', 'claude') returning id`,
             [orgId, projectId],
           );
           agentId = a.rows[0]?.id ?? '';
@@ -1232,8 +1239,8 @@ describe('bootstrap and migrations', () => {
         inOrg((c) =>
           c
             .query(
-              `insert into agents (org_id, project_id, name, model${extra ? ', ' + extra.split('=')[0] : ''})
-               values ($1, $2, 'a-${randomUUID()}', 'm'${extra ? ', ' + extra.split('=')[1] : ''})`,
+              `insert into agents (org_id, project_id, name, model, provider${extra ? ', ' + extra.split('=')[0] : ''})
+               values ($1, $2, 'a-${randomUUID()}', 'm', 'claude'${extra ? ', ' + extra.split('=')[1] : ''})`,
               [orgId, projectId],
             )
             .then(() => undefined),
@@ -1267,8 +1274,8 @@ describe('bootstrap and migrations', () => {
         inOrg((c) =>
           c
             .query(
-              `insert into agents (org_id, project_id, name, model${extra ? ', ' + extra.split('=')[0] : ''})
-               values ($1, $2, $3, 'm'${extra ? ', ' + extra.split('=')[1] : ''})`,
+              `insert into agents (org_id, project_id, name, model, provider${extra ? ', ' + extra.split('=')[0] : ''})
+               values ($1, $2, $3, 'm', 'claude'${extra ? ', ' + extra.split('=')[1] : ''})`,
               [orgId, projectId, name],
             )
             .then(() => undefined),
@@ -1319,8 +1326,8 @@ describe('bootstrap and migrations', () => {
         inOrg((c) =>
           c
             .query(
-              `insert into agents (org_id, project_id, name, model, base_url)
-               values ($1, $2, 'a-${randomUUID()}', 'm', ${baseUrl})`,
+              `insert into agents (org_id, project_id, name, model, provider, base_url)
+               values ($1, $2, 'a-${randomUUID()}', 'm', 'claude', ${baseUrl})`,
               [orgId, projectId],
             )
             .then(() => undefined),
@@ -3753,5 +3760,231 @@ describe('migration 0072: provider tokens cleared from account rows', () => {
     expect(rows).toEqual([
       { access_token: null, refresh_token: null, id_token: null, password: 'hash', scope: 'read:user' },
     ]);
+  });
+});
+
+describe('migrations 0077 and 0078: run_activity tables and agents.provider default', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgId = randomUUID();
+  const otherOrgId = randomUUID();
+  let projectId = '';
+  let runId = '';
+  const owner = async <T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> =>
+    query<T>(old.ownerUrl, sql, params);
+  /** Runs statements as the table owner inside the org's RLS context (FORCE RLS binds the owner too). */
+  async function asOrg<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const r = await fn(client);
+      await client.query('commit');
+      return r;
+    } finally {
+      await client.end();
+    }
+  }
+  const code = async (p: Promise<unknown>): Promise<unknown> =>
+    p.then(
+      () => undefined,
+      (e: { code?: string }) => e.code,
+    );
+  const item = (c: pg.Client, over: Record<string, unknown> = {}) => {
+    const row: Record<string, unknown> = {
+      org_id: orgId,
+      project_id: projectId,
+      run_id: runId,
+      kind: 'task',
+      item_id: `i-${randomUUID()}`,
+      text: 'do it',
+      status: 'running',
+      source: 'declared',
+      src_seq: 1,
+      rev: 1,
+      ...over,
+    };
+    const keys = Object.keys(row);
+    return c.query(
+      `insert into run_activity (${keys.join(',')}) values (${keys.map((_, i) => `$${i + 1}`).join(',')})`,
+      keys.map((k) => row[k]),
+    );
+  };
+  const state = (c: pg.Client) =>
+    c.query(
+      `insert into run_activity_state (run_id, org_id, project_id, capabilities)
+       values ($1, $2, $3, '{"task":"reported"}')`,
+      [runId, orgId, projectId],
+    );
+  const providerDefault = async (): Promise<string | null> => {
+    const rows = await owner<{ column_default: string | null }>(
+      `select column_default from information_schema.columns where table_name = 'agents' and column_name = 'provider'`,
+    );
+    return rows[0]?.column_default ?? null;
+  };
+
+  beforeAll(async () => {
+    old = await startPgAt('0076_run_failure_code_plugin_disabled');
+    await owner(`insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [orgId]);
+    await asOrg(async (c) => {
+      const proj = await c.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+         values ($1, 'pre', '', null, null) returning id`,
+        [orgId],
+      );
+      projectId = proj.rows[0]?.id ?? '';
+      const conn = await c.query<{ id: string }>(
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'fake', '{"code":true,"board":true}', 'x', 'acct', $2) returning id`,
+        [orgId, projectId],
+      );
+      await c.query(
+        `update projects set repo_path = 'pre/p', board_path = 'pre/p', code_connection_id = $2, board_connection_id = $2 where id = $1`,
+        [projectId, conn.rows[0]?.id],
+      );
+      const run = await c.query<{ id: string }>(
+        `insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source)
+         values ($1, $2, '/fix', 'fix', '#9', 'issue', 'main', 'manual') returning id`,
+        [orgId, projectId],
+      );
+      runId = run.rows[0]?.id ?? '';
+      await c.query(`insert into agents (org_id, project_id, name, model) values ($1, $2, 'defaulted', 'm')`, [
+        orgId,
+        projectId,
+      ]);
+      await c.query(
+        `insert into agents (org_id, project_id, name, model, provider) values ($1, $2, 'explicit', 'm', 'codex')`,
+        [orgId, projectId],
+      );
+    });
+    await runMigrationsUpTo(old.ownerUrl, '0077_run_activity');
+  }, 180_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('0077 backfills nothing: the existing run has no activity row and no state row', async () => {
+    const act = await asOrg((c) => c.query('select 1 from run_activity'));
+    const st = await asOrg((c) => c.query('select 1 from run_activity_state'));
+    expect([act.rowCount, st.rowCount]).toEqual([0, 0]);
+  });
+
+  it('0077 kind check accepts focus and the other four kinds and rejects bogus (23514)', async () => {
+    for (const kind of ['task', 'subagent', 'background', 'focus', 'action']) {
+      await asOrg((c) => item(c, { kind }));
+    }
+    expect(await code(asOrg((c) => item(c, { kind: 'bogus' })))).toBe('23514');
+  });
+
+  it('0077 status, source and item_id checks reject values outside the contract (23514)', async () => {
+    for (const status of ['running', 'completed', 'failed', 'cancelled']) {
+      await asOrg((c) => item(c, { status }));
+    }
+    expect(await code(asOrg((c) => item(c, { status: 'bogus' })))).toBe('23514');
+    for (const source of ['declared', 'delegated', 'observed']) {
+      await asOrg((c) => item(c, { source }));
+    }
+    expect(await code(asOrg((c) => item(c, { source: 'bogus' })))).toBe('23514');
+    expect(await code(asOrg((c) => item(c, { item_id: 'has space' })))).toBe('23514');
+    expect(await code(asOrg((c) => item(c, { item_id: '' })))).toBe('23514');
+    expect(await code(asOrg((c) => item(c, { item_id: 'a'.repeat(129) })))).toBe('23514');
+    await asOrg((c) => item(c, { item_id: 'a'.repeat(128) }));
+  });
+
+  it('0077 primary key is (run_id, kind, item_id): a repeat is 23505, another kind with the same id is fine', async () => {
+    await asOrg((c) => item(c, { kind: 'subagent', item_id: 'same' }));
+    expect(await code(asOrg((c) => item(c, { kind: 'subagent', item_id: 'same' })))).toBe('23505');
+    await asOrg((c) => item(c, { kind: 'background', item_id: 'same' }));
+    const [pk] = await owner<{ def: string }>(
+      `select pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'run_activity'::regclass and contype = 'p'`,
+    );
+    expect(pk?.def).toBe('PRIMARY KEY (run_id, kind, item_id)');
+  });
+
+  it('0077 has the (run_id, rev) index for patch reads', async () => {
+    const rows = await owner<{ indexdef: string }>(
+      `select indexdef from pg_indexes where tablename = 'run_activity' and indexdef like '%(run_id, rev)%'`,
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  it('0077 forces RLS with an org_isolation policy and grants the app role the run_events privileges on both tables', async () => {
+    const rls = await owner<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }>(
+      `select relname, relrowsecurity, relforcerowsecurity from pg_class
+       where relname in ('run_activity','run_activity_state') order by 1`,
+    );
+    expect(rls).toEqual([
+      { relname: 'run_activity', relrowsecurity: true, relforcerowsecurity: true },
+      { relname: 'run_activity_state', relrowsecurity: true, relforcerowsecurity: true },
+    ]);
+    const pol = await owner<{ tablename: string; policyname: string }>(
+      `select tablename, policyname from pg_policies where tablename in ('run_activity','run_activity_state') order by 1`,
+    );
+    expect(pol).toEqual([
+      { tablename: 'run_activity', policyname: 'org_isolation' },
+      { tablename: 'run_activity_state', policyname: 'org_isolation' },
+    ]);
+    const grants = await owner<{ table_name: string; privilege_type: string }>(
+      `select table_name, privilege_type from information_schema.role_table_grants
+       where grantee = 'agentdesk_app' and table_name in ('run_activity','run_activity_state') order by 1, 2`,
+    );
+    for (const t of ['run_activity', 'run_activity_state']) {
+      expect(grants.filter((g) => g.table_name === t).map((g) => g.privilege_type)).toEqual([
+        'DELETE',
+        'INSERT',
+        'SELECT',
+        'UPDATE',
+      ]);
+    }
+  });
+
+  it('0077 the app role of org B cannot read or write org A activity rows', async () => {
+    const app = new pg.Client({ connectionString: old.appUrl });
+    await app.connect();
+    try {
+      await app.query('begin');
+      await app.query("select set_config('app.org_id', $1, true)", [otherOrgId]);
+      expect((await app.query('select 1 from run_activity')).rowCount).toBe(0);
+      expect(await code(item(app))).toBe('42501');
+      await app.query('rollback');
+    } finally {
+      await app.end();
+    }
+  });
+
+  it('0077 run_activity_state defaults rev 0, cap_reached false and dropped 0, and is one row per run', async () => {
+    await asOrg((c) => state(c));
+    const rows = await asOrg((c) => c.query('select rev, cap_reached, dropped, capabilities from run_activity_state'));
+    expect(rows.rows).toEqual([{ rev: '0', cap_reached: false, dropped: 0, capabilities: { task: 'reported' } }]);
+    expect(await code(asOrg((c) => state(c)))).toBe('23505');
+  });
+
+  it('0077 both tables cascade when the run is deleted', async () => {
+    await asOrg((c) => c.query('delete from runs where id = $1', [runId]));
+    const act = await asOrg((c) => c.query('select 1 from run_activity'));
+    const st = await asOrg((c) => c.query('select 1 from run_activity_state'));
+    expect([act.rowCount, st.rowCount]).toEqual([0, 0]);
+  });
+
+  it('0078 drops the agents.provider default and existing rows keep their value', async () => {
+    expect(await providerDefault()).toContain('claude');
+    await old.migrateRest();
+    expect(await providerDefault()).toBeNull();
+    const rows = await asOrg((c) => c.query('select name, provider from agents order by name'));
+    expect(rows.rows).toEqual([
+      { name: 'defaulted', provider: 'claude' },
+      { name: 'explicit', provider: 'codex' },
+    ]);
+    expect(
+      await code(
+        asOrg((c) =>
+          c.query(`insert into agents (org_id, project_id, name, model) values ($1, $2, 'no-provider', 'm')`, [
+            orgId,
+            projectId,
+          ]),
+        ),
+      ),
+    ).toBe('23502');
   });
 });

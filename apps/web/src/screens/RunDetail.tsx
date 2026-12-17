@@ -14,7 +14,15 @@ import {
   TicketRef,
   useMediaQuery,
 } from '@/ds';
-import { PageHeader, PopoverCard, type TermLine, type TerminalKey, type TranscriptProps } from '@/components';
+import {
+  CurrentTaskChip,
+  PageHeader,
+  PopoverCard,
+  type TermLine,
+  type TerminalKey,
+  type TranscriptProps,
+} from '@/components';
+import { mapRunChip, type ChipView } from '@/features/runs/activity.map';
 import { formatCores, formatGb } from '@/features/resources/format';
 import type { TicketRefProviderInfo } from '@/ds/TicketRef';
 import type { RunDetailData } from '@/mocks';
@@ -111,6 +119,8 @@ export interface RunDetailProps {
   data: RunDetailData;
   /** Provider refs for the header; without it the header shows the number-built ticket text. */
   refs?: RunDetailRefs;
+  /** The run agent's name (its manifest label) for the terminal's waiting copy; without it the copy says "the agent". */
+  agentLabel?: string;
   /** A queued run that waits for capacity: why, and its place in the queue. Without it no capacity notice shows. */
   waiting?: RunWaiting;
   /** Banners above the page header: the project's connections that need a person or are no longer installed. */
@@ -170,6 +180,10 @@ export interface RunDetailProps {
   onKey?(key: TerminalKey): void;
   /** The visible height in px (the on-screen keyboard shrinks it). The phone run view is sized to it. */
   viewportHeight?: number;
+  /** The header chip, computed by the route (`null`: none). Absent: derived from the loaded `data.activity`. */
+  chip?: ChipView | null;
+  /** Retry on the Activity section's error banner. */
+  onRetryActivity?(): void;
 }
 
 type RunView = 'terminal' | 'details';
@@ -198,6 +212,7 @@ const FINISH_HINT = 'Finish is available when the agent is waiting for you';
 export function RunDetail({
   data,
   refs,
+  agentLabel,
   waiting,
   notices,
   lines,
@@ -229,6 +244,8 @@ export function RunDetail({
   closing,
   onKey,
   viewportHeight,
+  chip: chipProp,
+  onRetryActivity,
 }: RunDetailProps) {
   const { run } = data;
   // Below 1024px the terminal and the context panel are two views of one page: both stay mounted (one socket, one
@@ -389,6 +406,11 @@ export function RunDetail({
       {data.failureStage === 'setup' ? 'Setup failed' : undefined}
     </StatusBadge>
   );
+  // BR-1 to BR-4: the route gives the chip (from the run's summary until the activity loads); without it the loaded
+  // activity decides, by the same rules.
+  const chipView =
+    chipProp === undefined ? mapRunChip({ status: run.status, activity: null }, data.activity) : chipProp;
+  const chip = chipView ? <CurrentTaskChip lead={chipView.lead} text={chipView.text} source={chipView.source} /> : null;
   const facts = (
     <>
       <span>
@@ -431,6 +453,7 @@ export function RunDetail({
       <div className={styles.runPane} hidden={narrow && view !== 'terminal'}>
         <RunTerminalArea
           data={data}
+          agentLabel={agentLabel}
           lines={lines}
           terminal={terminal}
           busy={busy}
@@ -451,6 +474,7 @@ export function RunDetail({
           onExpand={onTogglePanel}
           links={{ skills: links?.skills, rules: links?.rules, setup: links?.setup }}
           maxRunsPerTicket={maxRunsPerTicket}
+          onRetryActivity={onRetryActivity}
         />
       </div>
     </>
@@ -481,6 +505,7 @@ export function RunDetail({
         meta={
           <>
             {statusBadge}
+            {chip}
             {facts}
           </>
         }

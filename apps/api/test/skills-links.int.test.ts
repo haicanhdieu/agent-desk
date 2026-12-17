@@ -154,6 +154,26 @@ describe('skill symlinks: create', () => {
     expect(await store.readSkillFile(p.repoPath, CODEX, 'gone')).toBeNull();
     expect((await store.readSkillFile(p.repoPath, CODEX, 'keep'))?.body).toBe('unrelated');
   });
+
+  it('delete also removes the link in the folder of an agent that was removed after the skill was linked', async () => {
+    const p = await fresh();
+    const codex = await addAgent(p.projectId, 'codex', 'Codex');
+    await putSkill(p.projectId, 'stale');
+    expect(await store.readSkillFile(p.repoPath, CODEX, 'stale')).not.toBeNull();
+    const removed = await t.app.inject({
+      method: 'DELETE',
+      url: `/api/agents/${codex.id}`,
+      headers: { cookie: alice },
+    });
+    expect(removed.statusCode, removed.body).toBe(204);
+    const linkAt = (folder: string) =>
+      store.linkState(p.repoPath, `${folder}/stale.md`, `${contractLinkTarget(folder, 'stale')}.md`);
+    expect(await linkAt(CODEX)).toBe('linked');
+    expect((await send('DELETE', p.projectId, 'skills/stale')).statusCode).toBe(200);
+    // A dangling link reads as absent through readSkillFile, so look at the link itself.
+    expect(await linkAt(CODEX)).toBe('missing');
+    expect(await linkAt(CLAUDE)).toBe('missing');
+  });
 });
 
 describe('skill symlinks: detect and repair', () => {

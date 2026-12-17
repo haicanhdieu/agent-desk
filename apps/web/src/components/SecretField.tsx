@@ -43,7 +43,7 @@ export interface SecretFieldProps {
 }
 
 const typeName: Record<CredentialType, string> = {
-  oauth_token: 'Claude Code OAuth token',
+  oauth_token: 'OAuth token',
   api_key: 'API key',
   auth_json: 'Auth file',
 };

@@ -24,6 +24,8 @@ function pkg(id: string, contractVersion: string = CONTRACT_VERSION): AgentPacka
         effortLevels: [],
       },
       secretShapes: [],
+      skillFolder: '.claude/skills',
+      reservedEnvPrefixes: ['ANTHROPIC_'],
     },
     create: () => {
       throw new Error('not used');

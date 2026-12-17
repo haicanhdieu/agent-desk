@@ -15,13 +15,6 @@ export const TRANSCRIPT_LIMIT_SOURCE_ID = 'agentdesk:limit';
 const AT_MAX_AGE_MS = 31 * 24 * 60 * 60 * 1000;
 const AT_MAX_AHEAD_MS = 5 * 60 * 1000;
 const INSERT_ATTEMPTS = 3;
-/** The adapter's cap on a summary of a tool outside `UNCAPPED_TOOLS`; one this long may have been cut, without `truncated`. */
-const TOOL_SUMMARY_CAP = 200;
-/**
- * Tools whose summary the adapter does not cap at 200 chars (only the 8000-byte cap, which sets `truncated`). Mirrors
- * images/runner/agents/claude/transcript.mjs (OTHER_TOOL_SUMMARY_MAX); the worker cannot import from images/.
- */
-const UNCAPPED_TOOLS = new Set(['Bash', 'Edit', 'Write', 'Read']);
 
 export interface TranscriptRow {
   sourceId: string;
@@ -51,7 +44,7 @@ function secretFragmentStart(text: string, secrets: string[]): number {
  * secret (even one char: the entry is already marked cut), or an unfinished token pattern (a secret straddling the cut
  * cannot match a redaction pattern). Any other text, including one long unbroken token, stays whole.
  */
-function dropSecretTail(text: string, secrets: string[]): string {
+export function dropSecretTail(text: string, secrets: string[]): string {
   const start = Math.min(secretFragmentStart(text, secrets), unfinishedTokenStart(text));
   return start === text.length ? text : text.slice(0, start).trimEnd();
 }
@@ -62,9 +55,7 @@ function dropSecretTail(text: string, secrets: string[]): string {
  */
 function safeText(entry: TranscriptWireEntry, secrets: string[]): { text: string; cut: boolean } {
   let text = redact(entry.text, secrets);
-  const maybeCut =
-    entry.truncated === true ||
-    (entry.kind === 'tool' && !UNCAPPED_TOOLS.has(entry.tool ?? '') && entry.text.length >= TOOL_SUMMARY_CAP);
+  const maybeCut = entry.truncated === true;
   if (maybeCut) text = dropSecretTail(text, secrets);
   return { text: text.replaceAll('\u0000', '\uFFFD'), cut: maybeCut };
 }

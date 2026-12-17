@@ -119,6 +119,23 @@ describe('effectiveFor', () => {
     expect(b.agents.map((x) => x.id)).toEqual(['claude']);
   });
 
+  it("carries each agent's skill folder, reserved env prefixes, terminal hint and agent plugins", async () => {
+    const { service } = build({ plugins: 'claude-agent,opencode-agent' });
+    const { agents } = await service.effectiveFor(ORG_A);
+    const claude = agents.find((x) => x.id === 'claude');
+    expect(claude).toMatchObject({
+      skillFolder: '.claude/skills',
+      reservedEnvPrefixes: ['ANTHROPIC_', 'CLAUDE_'],
+      agentPlugins: { settingsPath: '.claude/settings.json' },
+    });
+    expect(claude).not.toHaveProperty('terminal');
+    expect(agents.find((x) => x.id === 'opencode')).toMatchObject({
+      skillFolder: '.opencode/skills',
+      reservedEnvPrefixes: ['OPENCODE_'],
+      terminal: { themeRemap: '232' },
+    });
+  });
+
   it('turns a connector capability off when only that capability plugin is disabled', async () => {
     const { service, availability } = build();
     await availability.setOrg(ORG_A, 'github-board', false, ADMIN);

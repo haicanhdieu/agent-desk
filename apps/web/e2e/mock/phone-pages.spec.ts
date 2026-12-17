@@ -708,7 +708,7 @@ test.describe('BR-65: the run page at 390', () => {
     page,
   }) => {
     await page.goto(runPath(IDLE_RUN));
-    const terminal = page.getByRole('group', { name: 'Claude Code terminal' });
+    const terminal = page.getByRole('group', { name: 'OpenCode terminal' });
     await expect(terminal).toContainText('agent-desk fake terminal');
     await terminal.tap();
     await page.keyboard.type('before details');
@@ -741,7 +741,7 @@ test.describe('BR-65: the run page at 390', () => {
 
   test('TC-65.8: the Cancel run confirm is full width and its buttons work', async ({ page }) => {
     await page.goto(runPath(IDLE_RUN));
-    await expect(page.getByRole('group', { name: 'Claude Code terminal' })).toContainText('agent-desk fake terminal');
+    await expect(page.getByRole('group', { name: 'OpenCode terminal' })).toContainText('agent-desk fake terminal');
     await runHeaderOf(page).getByRole('button', { name: 'Cancel run' }).tap();
     const confirm = page.getByRole('dialog', { name: /^Cancel run \d+\?$/ });
     await expect(confirm).toBeVisible();

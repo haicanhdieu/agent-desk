@@ -1,0 +1,76 @@
+# Build an agent plugin
+
+Add a new agent CLI (like Claude Code, Codex or OpenCode) as a plugin: its package, its runner folder and its tests. The rules are in [ADR-0105](../adr/0105-provider-plugins-and-connections.md) (plugin contract and runner layout), [ADR-0107](../adr/0107-run-sandbox-and-secrets.md) (the pod and the image), [ADR-0108](../adr/0108-run-lifecycle.md) (the line protocol, including the activity line) and [ADR-0111](../adr/0111-agents-models-prompts-usage.md) (agent behaviour).
+
+**Applies to:** a new `plugins/<id>-agent` package. Adding a dependency (a new package, a CLI, a CI action) needs human approval first ([AGENTS.md](../../AGENTS.md)).
+
+## 1. The package
+
+1. Create `plugins/<id>-agent` with the same files as `plugins/codex-agent`: `package.json` (`@agentdesk/plugin-<id>-agent`), `src/` (manifest and runtime), `test/contract.test.ts`, `tsconfig.json` and `vitest.config.ts`. The vitest `include` MUST list both `test/**/*.test.ts` and `runner/test/**/*.test.ts`.
+2. Import only `@agentdesk/plugin-sdk`, `zod` and Node built-ins (the plugin boundary check and lint enforce it).
+3. Add one line to `packages/core/src/providers/builtin.ts`, and name the plugin in `PROVIDER_PLUGINS`.
+4. In `test/contract.test.ts` call `runAgentContractSuite` and `runAgentRunnerContractSuite({ runnerDir })` from `@agentdesk/plugin-sdk/testkit`, as the other agent plugins do. The runner suite checks that `runner.json` parses, every file it names exists, the hook exits 0 on a malformed payload, activity lines parse, `seq` never goes backwards, a replay adds no new item, and nothing is written outside the state dir.
+
+## 2. The runner folder
+
+`plugins/<id>-agent/runner/` holds everything CLI-specific. The image knows no agent by name: `scripts/runner-context.mjs` copies each `plugins/<id>-agent/runner` into the build context and the Dockerfile lays it out as `agents/<id>/`.
+
+| File                      | Does                                                                                                               |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `runner.json`             | The manifest the image reads (below)                                                                               |
+| `commands.sh`             | Sourced by the entrypoint: how to launch and resume the CLI (must exist, it is the allowlist)                      |
+| `prepare.sh`              | Runs before the agent starts (config the CLI needs, such as the model)                                             |
+| `hook.mjs`                | Turns the CLI's hook or plugin events into `agentdesk: state ...` lines                                            |
+| `transcript.mjs`          | Reads the CLI's own session log into `agentdesk: transcript ...` lines                                             |
+| `activity.mjs` (optional) | Maps hook input to activity ops; the neutral `agents/activity-line.mjs` builds the `agentdesk: activity ...` lines |
+| a managed config          | The CLI's managed settings, so a repo cannot turn the hooks off; named in `managedConfigs`                         |
+
+### runner.json
+
+```json
+{
+  "install": { "package": "<npm package>", "version": "<exact version>", "bin": "<binary>" },
+  "managedConfigs": [{ "file": "<file in this folder>", "target": "/etc/<dir>/<file>" }],
+  "scripts": {
+    "hook": "hook.mjs",
+    "transcript": "transcript.mjs",
+    "activity": "activity.mjs",
+    "commands": "commands.sh",
+    "prepare": "prepare.sh"
+  },
+  "skillFolder": ".<dir>/skills"
+}
+```
+
+- `install.version` MUST be an exact version. `install.sha256` (optional) is the digest of the package tarball; `install-agents.mjs` refuses a mismatch. No built-in plugin sets it yet, so the version pin is the only check (open item).
+- `managedConfigs[].target` MUST be an absolute path under `/etc`; the Dockerfile refuses anything else.
+- Declare in `activity.mjs` which kinds the CLI can report (`tasks`, `subagents`, `background`: `reported` or `unsupported`). An agent that cannot report a kind says `unsupported`, which the worker stores and the API returns as such, so the page can tell it from an empty list.
+- The activity mapper MUST NOT put a shell command, tool output or file content on the wire; send ids, a short title and a status.
+
+## 3. Tests
+
+Test cases only, never a whole suite ([tests-and-e2e.md](tests-and-e2e.md)):
+
+```sh
+pnpm --filter @agentdesk/plugin-<id>-agent exec vitest run runner/test/<id>-hook.test.ts -t "<case>"
+pnpm --filter @agentdesk/plugin-<id>-agent exec vitest run test/contract.test.ts -t "<case>"
+```
+
+Write one test file per script (hook, transcript, usage if the CLI reports it, entrypoint, activity) under `runner/test/`, with recorded payloads under `runner/test/fixtures/`. Fixtures MUST be scrubbed (placeholders for ids, paths and text, no secrets). If a fixture is not captured from a live run, say so in a `README.md` beside it ([recapture-activity-fixtures.md](recapture-activity-fixtures.md)).
+
+## 4. Check the image context
+
+```sh
+node scripts/runner-context.mjs "$(mktemp -d)"
+```
+
+It prints a hash. The folder `plugins/<id>-agent` then appears in the context under `plugins/`.
+
+## Troubleshooting
+
+| Symptom                                       | Fix                                                                                            |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `agentdesk: unsupported agent` in the pod log | `agents/<id>/commands.sh` is missing from the image: check `commands.sh` and rebuild the image |
+| Build fails with `bad managedConfigs entry`   | `target` is not an absolute `/etc/...` path, or `file` has a character outside `A-Za-z0-9._-`  |
+| Build fails with `sha256 mismatch`            | The pinned version's tarball changed or the digest is wrong; re-compute it from `npm pack`     |
+| Agent never shows in the app                  | The plugin id (`<id>-agent`) is not in `PROVIDER_PLUGINS`, or its manifest major differs       |

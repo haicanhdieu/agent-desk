@@ -1,0 +1,30 @@
+[
+  {
+    "type": "session.tool.input.started",
+    "data": { "sessionID": "ses_002", "assistantMessageID": "msg_102", "id": "call_1", "name": "bash" }
+  },
+  {
+    "type": "session.tool.called",
+    "data": {
+      "sessionID": "ses_002",
+      "assistantMessageID": "msg_102",
+      "id": "call_1",
+      "input": { "command": "echo hi", "description": "say hi" },
+      "executed": false
+    }
+  },
+  {
+    "type": "session.tool.input.started",
+    "data": { "sessionID": "ses_002", "assistantMessageID": "msg_102", "id": "call_2", "name": "read" }
+  },
+  {
+    "type": "session.tool.called",
+    "data": {
+      "sessionID": "ses_002",
+      "assistantMessageID": "msg_102",
+      "id": "call_2",
+      "input": { "filePath": "/workspace/src/retry.ts" },
+      "executed": false
+    }
+  }
+]

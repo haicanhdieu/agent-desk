@@ -323,6 +323,8 @@ describe('run events refresh the figures', () => {
           failureReason: null,
           waitingOn: null,
           agentNote: null,
+          activity: null,
+          activityRev: 0,
           pausedAt: null,
           sessionExpiresAt: null,
           sessionEndingAt: null,

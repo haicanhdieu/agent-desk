@@ -182,13 +182,17 @@ describe('pr-gates.sh', () => {
   it('checks the runner image package and runs the tests that name a changed shell script', async () => {
     commit({
       'images/runner/entrypoint.sh': 'echo hi\n',
+      // stands in for the real assembler: writes a Dockerfile into the directory it is given
+      'scripts/runner-context.mjs':
+        "import { writeFileSync } from 'node:fs';\nwriteFileSync(process.argv[2] + '/Dockerfile', 'FROM scratch\\n');\n",
       'scripts/entry.test.ts': "it('drives it', () => { run('entrypoint.sh'); });\n",
     });
     const { log } = await calls();
     expect(log).toContain('pnpm --filter @agentdesk/runner lint');
     expect(log).toContain('pnpm exec vitest run --root scripts entry.test.ts');
     expect(log).toContain('pnpm exec tsc -p scripts');
-    expect(log).toContain('docker build -f images/runner/Dockerfile');
+    expect(log).toMatch(/docker build -f \S+\/Dockerfile -t agentdesk-runner:verify \S+\n/);
+    expect(log).not.toContain('docker build -f images/runner/Dockerfile');
   });
 
   it('picks only test files that name a changed script, and none from node_modules', async () => {

@@ -36,6 +36,21 @@ function inTable(ui: React.ReactNode) {
   );
 }
 
+describe('RunRow task note', () => {
+  it('shows the task note above the status note', () => {
+    inTable(
+      <RunRow
+        run={{ ...run, status: 'running', taskNote: 'Working on Add the CSV export', statusNote: 'Started 2m ago' }}
+        tree="none"
+        href="/runs/70"
+      />,
+    );
+    const task = screen.getByText('Working on Add the CSV export');
+    const status = screen.getByText('Started 2m ago');
+    expect(task.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
 describe('RunRow with provider refs', () => {
   it('shows "Open in Fake Board" and the ref as the provider gives it', () => {
     inTable(<RunRow run={run} tree="none" href="/runs/70" ticketRef="FB-12" ticketProvider={fakeBoard} />);

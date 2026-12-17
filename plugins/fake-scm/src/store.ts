@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   PluginError,
   PrStateSchema,
+  SKILL_STORE_FOLDER,
   WebhookSkipReasonSchema,
   type PluginErrorCode,
   type WebhookSkipReason,
@@ -98,12 +99,9 @@ export type StoredChangeRequest = z.infer<typeof StoredChangeRequest>;
 const SKILL_NAME = /^[a-z0-9-]+$/;
 // The folders an agent CLI loads skills from, as the GitHub plugin trusts them: a longer link chain is a loop.
 const MAX_SYMLINK_HOPS = 5;
-const KNOWN_SKILL_FOLDERS: readonly string[] = [
-  '.agent/skills',
-  '.claude/skills',
-  '.agents/skills',
-  '.opencode/skills',
-];
+/** A skill folder is the shared store or any folder named `skills`; the host's own folder names are not repeated here. */
+const isSkillFolder = (folder: string): boolean =>
+  folder === SKILL_STORE_FOLDER || folder.split('/').at(-1) === 'skills';
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
 
 /** A path segment or name that is not safe to put in a file path: the plugin's one error for it. */
@@ -526,7 +524,9 @@ export class FakeStore {
     const rel = `${realFolder}/${name}.md`;
     const real = await this.resolveLinks(repoPath, rel);
     // A SKILL file that is a link is followed only to a skill file of the same name in a skill folder.
-    const trusted = real === rel || (real !== null && KNOWN_SKILL_FOLDERS.some((r) => real === `${r}/${name}.md`));
+    const trusted =
+      real === rel ||
+      (real !== null && real.endsWith(`/${name}.md`) && isSkillFolder(real.slice(0, -`/${name}.md`.length)));
     if (real === null || !trusted) return null;
     return {
       file: this.path('skills', ...safeSegments(repoPath), ...safeSegments(real)),

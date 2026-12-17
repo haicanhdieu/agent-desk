@@ -13,7 +13,7 @@ interface Case {
 
 // The same file the runner's test reads, so the panel (this twin) and the pod cannot disagree.
 const fixturePath = fileURLToPath(
-  new URL('../../../images/runner/test/fixtures/plugin-selection.json', import.meta.url),
+  new URL('../../../plugins/claude-agent/runner/test/fixtures/plugin-selection.json', import.meta.url),
 );
 const cases = JSON.parse(readFileSync(fixturePath, 'utf8')) as Case[];
 

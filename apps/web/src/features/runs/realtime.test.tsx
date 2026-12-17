@@ -1,4 +1,4 @@
-import type { RunDto, RunEventDto } from '@agentdesk/contracts';
+import type { AgentActivity, RunDto, RunEventDto } from '@agentdesk/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -12,7 +12,7 @@ import { renderRoute } from '@/test/renderRoute';
 import { setPendingAction } from './pending';
 import { runsQueries } from './queries';
 import { PROJECT_STREAM_HIDDEN_MS, useProjectEvents } from './useProjectEvents';
-import { FINAL_LOG_RECHECK_MS, useFinalLogReload, useRunEvents } from './useRunEvents';
+import { FINAL_LOG_RECHECK_MS, useFinalLogReload, useRunEvents, useRunEventsView } from './useRunEvents';
 
 const orgResync = vi.hoisted(() => ({ resyncOrgAfterStreamError: vi.fn(() => Promise.resolve()) }));
 vi.mock('@/features/auth/orgResync', async (importOriginal) => ({
@@ -225,6 +225,83 @@ describe('useRunEvents', () => {
     expect(qc.getQueryData(runsQueries.detail(org, projectId, 61).queryKey)?.status).toBe('succeeded');
   });
 
+  describe('activity frames', () => {
+    const activityKey = ['org', org, 'runs', runId(61), 'activity'] as const;
+    const act1 = (rev: number, ids_: string[]) => ({
+      mode: 'snapshot',
+      activity: {
+        currentTask: null,
+        tasks: ids_.map((id) => ({
+          id,
+          text: id,
+          status: 'running',
+          source: 'declared',
+          startedAt: null,
+          endedAt: null,
+        })),
+        subagents: [],
+        background: [],
+        capabilities: { tasks: 'reported', subagents: 'reported', background: 'reported' },
+        capReached: false,
+        rev,
+      },
+    });
+    const mount = () => {
+      const qc = new QueryClient();
+      const hook = renderHook(() => useRunEventsView(org, projectId, 61, runId(61)), { wrapper: wrapperFor(qc) });
+      return { qc, hook, source: FakeEventSource.latest() };
+    };
+
+    it('a snapshot then the same snapshot after a reconnect shows each item once (BR-16)', () => {
+      const { qc, source } = mount();
+      act(() => {
+        source.open();
+        source.emit('activity', act1(1, ['a', 'b']));
+        source.fail();
+        source.open();
+        source.emit('activity', act1(1, ['a', 'b']));
+      });
+      expect(qc.getQueryData<AgentActivity>(activityKey)?.tasks.map((t) => t.id)).toEqual(['a', 'b']);
+    });
+
+    it('a reconnect sets stale and a new snapshot clears it', () => {
+      const { hook, source } = mount();
+      act(() => {
+        source.open();
+        source.emit('activity', act1(1, ['a']));
+      });
+      expect(hook.result.current.stale).toBe(false);
+      act(() => source.fail());
+      expect(hook.result.current.stale).toBe(true);
+      act(() => {
+        source.open();
+      });
+      expect(hook.result.current.stale).toBe(true);
+      act(() => source.emit('activity', act1(2, ['a'])));
+      expect(hook.result.current.stale).toBe(false);
+    });
+
+    it('silence for a long time does not set stale (TC-13.3)', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { hook, source } = mount();
+      act(() => {
+        source.open();
+        source.emit('activity', act1(1, ['a']));
+      });
+      act(() => vi.advanceTimersByTime(60 * 60_000));
+      expect(hook.result.current.stale).toBe(false);
+    });
+
+    it('a malformed activity frame is dropped', () => {
+      const { qc, source } = mount();
+      act(() => {
+        source.open();
+        source.emit('activity', { mode: 'patch', rev: 'x' });
+      });
+      expect(qc.getQueryData(activityKey)).toBeUndefined();
+    });
+  });
+
   it('closes the stream on unmount (no leaks)', () => {
     const qc = new QueryClient();
     const { unmount } = renderHook(() => useRunEvents(org, projectId, 61, runId(61)), { wrapper: wrapperFor(qc) });
@@ -391,6 +468,9 @@ describe('project events', () => {
         number: 61,
         status: 'idle',
         seq: 30,
+        agentNote: null,
+        activity: null,
+        activityRev: 0,
       });
     });
     const all = queryClient.getQueryData(

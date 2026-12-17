@@ -4,6 +4,7 @@ import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/pro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { findWorkspaceRoot } from '../../src/config';
 import { FakeKubeGateway, commandLine } from '../../src/kube/fake-gateway';
 import { buildRunJob, buildSetupTestJob, type ProjectEnvInput } from '../../src/kube/job-spec';
 import type { ExecSession } from '../../src/kube/gateway';
@@ -479,6 +480,87 @@ describe('FakeKubeGateway', () => {
     c.ac.abort();
     await c.done;
     await gw.deleteJob(name);
+  });
+
+  describe('FAKE_AGENT_RUNNER_DIR', () => {
+    // The pod process env is not exposed by the gateway, so read it from /proc like the commandLine case does.
+    const podProcessEnv = async (name: string): Promise<Record<string, string>> => {
+      const pid = await until(async () => {
+        const text = await readFile(join(dir, name, 'pid'), 'utf8').catch(() => '');
+        return text === '' ? undefined : text;
+      });
+      // /proc exists only on Linux; elsewhere (macOS) `ps eww` prints the command followed by NAME=value pairs.
+      const procRaw = await readFile(`/proc/${pid}/environ`, 'utf8').catch(() => null);
+      const entries =
+        procRaw !== null
+          ? procRaw.split('\0')
+          : spawnSync('ps', ['eww', '-p', pid.trim(), '-o', 'command='], { encoding: 'utf8' }).stdout.split(/\s+/);
+      return Object.fromEntries(
+        entries
+          .filter((e) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(e))
+          .map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)]),
+      );
+    };
+
+    it('forwards FAKE_AGENT_RUNNER_DIR to the pod when the process env sets it, and nothing else of it', async () => {
+      vi.stubEnv('FAKE_AGENT_RUNNER_DIR', '/runner-dir-from-test');
+      vi.stubEnv('AGENTDESK_LEAK_CHECK', 'leaked');
+      const id = runId();
+      const name = `run-${id}`;
+      try {
+        await gw.ensureJob(job(id, 'p'));
+        const env = await podProcessEnv(name);
+        expect(env.FAKE_AGENT_RUNNER_DIR).toBe('/runner-dir-from-test');
+        expect(env.AGENTDESK_LEAK_CHECK).toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+        await gw.deleteJob(name);
+      }
+    });
+
+    it('resolves a relative FAKE_AGENT_RUNNER_DIR against the workspace root, whatever the cwd', async () => {
+      vi.stubEnv('FAKE_AGENT_RUNNER_DIR', 'plugins/claude-agent/runner');
+      const root = findWorkspaceRoot(process.cwd());
+      const id = runId();
+      const name = `run-${id}`;
+      try {
+        await gw.ensureJob(job(id, 'p'));
+        const env = await podProcessEnv(name);
+        expect(root).not.toBeNull();
+        expect(env.FAKE_AGENT_RUNNER_DIR).toBe(join(root ?? '', 'plugins/claude-agent/runner'));
+      } finally {
+        vi.unstubAllEnvs();
+        await gw.deleteJob(name);
+      }
+    });
+
+    it('omits FAKE_AGENT_RUNNER_DIR from the pod when the process env does not set it', async () => {
+      vi.stubEnv('FAKE_AGENT_RUNNER_DIR', undefined);
+      const id = runId();
+      const name = `run-${id}`;
+      try {
+        await gw.ensureJob(job(id, 'p'));
+        const env = await podProcessEnv(name);
+        expect('FAKE_AGENT_RUNNER_DIR' in env).toBe(false);
+      } finally {
+        vi.unstubAllEnvs();
+        await gw.deleteJob(name);
+      }
+    });
+
+    it('lets the Job env win over the forwarded FAKE_AGENT_RUNNER_DIR', async () => {
+      vi.stubEnv('FAKE_AGENT_RUNNER_DIR', '/from-process');
+      const id = runId();
+      const name = `run-${id}`;
+      try {
+        await gw.ensureJob(job(id, 'p', { FAKE_AGENT_RUNNER_DIR: '/from-job' }));
+        const env = await podProcessEnv(name);
+        expect(env.FAKE_AGENT_RUNNER_DIR).toBe('/from-job');
+      } finally {
+        vi.unstubAllEnvs();
+        await gw.deleteJob(name);
+      }
+    });
   });
 
   it('a literal and a secretKeyRef E2E_ env var each make the pod log a hash line', async () => {

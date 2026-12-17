@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { mapUsage as claudeMap } from '../agents/claude/transcript.mjs';
-import { mapUsage as opencodeMap } from '../agents/opencode/transcript.mjs';
+import { mapUsage as claudeMap } from '../../../plugins/claude-agent/runner/transcript.mjs';
+import { mapUsage as opencodeMap } from '../../../plugins/opencode-agent/runner/transcript.mjs';
 import { mapUsage as stubMap } from './stubs/subset-usage-agent.mjs';
-import { expectConformingUsageMapper, usageCost } from './usage-conformance';
+import { expectConformingUsageMapper, usageCost } from '../../../packages/plugin-sdk/src/testkit/usage-conformance';
 
 const claudeStyle = {
   type: 'assistant',

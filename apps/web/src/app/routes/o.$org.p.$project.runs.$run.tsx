@@ -1,6 +1,6 @@
-import { can } from '@agentdesk/contracts';
+import { can, type AgentActivity } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
-import { useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useSuspenseQuery, type UseQueryResult } from '@tanstack/react-query';
 import { createFileRoute, notFound } from '@tanstack/react-router';
 import { lazy, Suspense, useCallback, useRef, useState, type ReactNode } from 'react';
 import { z } from 'zod';
@@ -14,6 +14,8 @@ import { BELOW_DESKTOP, Banner, Skeleton, useMediaQuery, useToast } from '@/ds';
 import { useAccess } from '@/features/access/guards';
 import { providersQuery } from '@/features/connections/queries';
 import { projectNoticesOf } from '@/features/projects/map';
+import { useProjectPlugins } from '@/features/projects/plugins';
+import { mapActivity, mapRunChip } from '@/features/runs/activity.map';
 import {
   scrollbackLines,
   scrollbackText,
@@ -29,10 +31,11 @@ import { useCancelRun, useCloseSession, useFinishRun, useResumeRun, useStopRun }
 import { useProjectPage } from '@/features/runs/page';
 import { runsQueries, usePrStates } from '@/features/runs/queries';
 import { transcriptConnection, transcriptItems, useTranscriptReload } from '@/features/runs/transcript';
-import { useFinalLogReload, useRunEvents } from '@/features/runs/useRunEvents';
+import { useFinalLogReload, useRunEventsView } from '@/features/runs/useRunEvents';
 import { useTerminal } from '@/features/runs/useTerminal';
 import { useVisualViewportHeight } from '@/features/runs/useVisualViewportHeight';
 import { TERMINAL_UNUSED_CLOSE_MS } from '@/features/runs/unusedWatch';
+import type { RunActivityView } from '@/mocks/types';
 import { RunDetail } from '@/screens';
 
 // xterm downloads only when a run detail shows a terminal.
@@ -70,6 +73,22 @@ export const Route = createFileRoute('/o/$org/p/$project/runs/$run')({
   component: RunDetailRoute,
 });
 
+/** The Activity section's state: loading, the mapped activity (marked stale while the stream reconnects) or an error. */
+function activityViewOf(
+  query: Pick<UseQueryResult<AgentActivity>, 'data' | 'error' | 'isError'>,
+  stale: boolean,
+  now: Date,
+): RunActivityView {
+  if (query.data !== undefined) {
+    const view = mapActivity(query.data, now);
+    return view.state === 'ready' ? { ...view, stale } : view;
+  }
+  if (!query.isError) return { state: 'loading' };
+  // Never an invented id: the section shows one only when the API gave it.
+  const requestId = query.error instanceof ApiError ? (query.error.requestId ?? '') : '';
+  return { state: 'error', message: 'The activity could not be loaded.', requestId };
+}
+
 function RunDetailRoute() {
   const { org, project: projectId, run } = Route.useParams();
   const number = Number(run);
@@ -91,12 +110,28 @@ function RunDetailRoute() {
     prRefsOf([dto.ticket, ...linkedTickets].map((t) => ({ kind: t.kind, number: numberOfRef(t.ref) }))),
   );
   // Live status and log while the run is not final.
-  const stream = useRunEvents(org, projectId, number, dto.id, !final);
+  const { connection: stream, stale } = useRunEventsView(org, projectId, number, dto.id, !final);
+  // The run's activity: its own request, so a failure shows in the Activity section only. The stream patches the same
+  // cache entry; `stale` marks it while the stream reconnects.
+  const activityQuery = useQuery(runsQueries.activity(org, dto.id));
+  const activityView = activityViewOf(activityQuery, stale, now);
+  // The chip comes from the run's summary until the activity arrives, so it shows before the GET answers.
+  const chip = mapRunChip({ status: dto.status, activity: dto.activity ?? null }, activityView);
   // Turned final while open: the run and its log (the final scrollback) reload.
   useFinalLogReload(org, projectId, number, final);
   // The live terminal, while the run is running or idle and its session is not ending (then the page says "Pausing"
   // and opens no socket; the run stream brings the park). The socket opens once the (lazy) terminal has mounted, so
   // no output arrives before there is a terminal to write it to.
+  // The terminal's colour hint comes from the run agent's manifest (`terminal.themeRemap`), never from its name.
+  // The terminal waits for the manifest to settle (answered or failed), so a late hint never disposes and reopens it.
+  const pluginsQuery = useProjectPlugins(projectId);
+  const manifestPending = pluginsQuery.isPending;
+  const pluginAgents = pluginsQuery.data?.agents;
+  const runAgent = pluginAgents?.find((p) => p.id === dto.agent.provider);
+  const themeRemap = runAgent?.terminal?.themeRemap;
+  // The terminal is named by the manifest's label ("Claude Code terminal"), never by an agent name written here.
+  const terminalLabel = runAgent ? `${runAgent.capabilities.label} terminal` : undefined;
+  const agentLabel = runAgent?.capabilities.label;
   const area = terminalArea(dto, events);
   const live = area === 'live';
   const pausing = area === 'pausing';
@@ -157,23 +192,26 @@ function RunDetailRoute() {
   const mayAttach = access !== undefined && can(access, 'terminal:attach', runTarget);
   const viewportHeight = useVisualViewportHeight(useMediaQuery(BELOW_DESKTOP));
   const onKey = useCallback((key: TerminalKey) => termRef.current?.sendKey(key), []);
-  const mapped = withDetailPrStates(
-    toRunDetail(
-      dto,
-      events,
-      page.dto,
-      ticketRuns.items,
-      now,
-      {
-        runs: paths.runs,
-        ...(page.desk.agent && { agent: paths.agent }),
-        ...(page.desk.connections && { connections: paths.connections }),
-        ...(page.desk.setup && { setup: paths.setup }),
-      },
-      linkedTickets,
+  const mapped = {
+    ...withDetailPrStates(
+      toRunDetail(
+        dto,
+        events,
+        page.dto,
+        ticketRuns.items,
+        now,
+        {
+          runs: paths.runs,
+          ...(page.desk.agent && { agent: paths.agent }),
+          ...(page.desk.connections && { connections: paths.connections }),
+          ...(page.desk.setup && { setup: paths.setup }),
+        },
+        linkedTickets,
+      ),
+      prStates,
     ),
-    prStates,
-  );
+    activity: activityView,
+  };
   // No pod (final, or paused): the terminal bar says so and the saved Transcript, or else the stored scrollback, shows.
   const stored = final || dto.status === 'paused';
   const scrollbackStored = stored ? scrollbackText(events) : undefined;
@@ -216,18 +254,22 @@ function RunDetailRoute() {
           ...(live && fitted?.runId === dto.id && { termSize: fitted.size }),
         };
   const scrollback = transcript ? undefined : scrollbackStored;
-  // Keyed by the scrollback event too, so a later (re-stored) scrollback opens a new terminal with it.
+  // Keyed by the scrollback event too, so a later (re-stored) scrollback opens a new terminal with it. Both keys carry
+  // the colour hint: it is fixed for a terminal's lifetime, and the manifest can arrive after the terminal opened.
   const scrollbackSeq = events.filter((e) => e.type === 'scrollback').at(-1)?.seq;
   let terminal: ReactNode;
   if (live && term.state === 'forbidden') {
     terminal = <Banner tone="err" flush live="polite" title="You can't open this terminal" />;
+  } else if ((live || scrollback !== undefined) && manifestPending) {
+    terminal = <TerminalLoading />;
   } else if (live) {
     terminal = (
       <Suspense fallback={<TerminalLoading />}>
         <LiveTerminal
-          key={`live:${dto.id}`}
+          key={`live:${dto.id}:${themeRemap ?? ''}`}
           ref={attachTerm}
-          agentKind={dto.agent.provider}
+          themeRemap={themeRemap}
+          {...(terminalLabel !== undefined && { 'aria-label': terminalLabel })}
           onData={term.onData}
           onResize={onTermResize}
         />
@@ -237,11 +279,12 @@ function RunDetailRoute() {
     terminal = (
       <Suspense fallback={<TerminalLoading />}>
         <LiveTerminal
-          key={`final:${dto.id}:${scrollbackSeq}`}
+          key={`final:${dto.id}:${scrollbackSeq}:${themeRemap ?? ''}`}
           ref={attachTerm}
           readOnly
           initial={scrollback}
-          agentKind={dto.agent.provider}
+          themeRemap={themeRemap}
+          {...(terminalLabel !== undefined && { 'aria-label': terminalLabel })}
         />
       </Suspense>
     );
@@ -284,6 +327,9 @@ function RunDetailRoute() {
   return (
     <RunDetail
       data={data}
+      agentLabel={agentLabel}
+      chip={chip}
+      onRetryActivity={() => void activityQuery.refetch()}
       {...(refs && { refs })}
       notices={notices}
       {...(waiting && { waiting })}

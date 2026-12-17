@@ -299,6 +299,7 @@ describe('BR-28: a project outside the caller scope is 404', () => {
     ['runs.stop', 'POST', `/api/runs/${runP2}/stop`, undefined],
     ['runs.closeSession', 'POST', `/api/runs/${runP2}/close-session`, undefined],
     ['runs.transcript', 'GET', `/api/runs/${runP2}/transcript`, undefined],
+    ['runs.activity', 'GET', `/api/runs/${runP2}/activity`, undefined],
     ['runs.events', 'GET', `/api/runs/${runP2}/events`, undefined],
     ['projectMembers.list', 'GET', `/api/projects/${p2}/members`, undefined],
     ['projectMembers.add', 'POST', `/api/projects/${p2}/members`, { userId: memUserId, roleId: memberRoleId }],

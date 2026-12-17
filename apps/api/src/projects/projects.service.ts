@@ -42,6 +42,7 @@ import {
 } from '@agentdesk/contracts';
 import type { OrgContext } from '../auth/org-context';
 import {
+  BUILTIN_AGENT_PACKAGES,
   SIGNAL,
   browserRepoUrl,
   credentialSecretName,
@@ -61,9 +62,11 @@ import {
   webhookReadyOf,
   type BoundConnection,
   type InstalledProvider,
+  type AgentRegistry,
   type PluginHost,
   type SecretStore,
 } from '@agentdesk/core';
+import { AGENT_REGISTRY } from '../plugins/plugins.module';
 import { recordAuditChange } from '../audit/audit-changes';
 import { writeAuditEntry } from '../audit/audit-entry';
 import { PluginUnavailableException } from '../common/plugin-unavailable';
@@ -402,6 +405,7 @@ export class ProjectsService {
     @Inject(SECRET_STORE) private readonly secrets: SecretStore,
     @Inject(TEMPORAL_CLIENT) private readonly temporal: Client,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(AGENT_REGISTRY) private readonly registry: AgentRegistry,
   ) {}
 
   /** One grouped query for all requested projects. needsYou = idle and paused runs (the `needs_you` list); running = live jobs (starting, running, idle, done; a paused run has no pod). */
@@ -873,16 +877,20 @@ export class ProjectsService {
         })
         .returning();
       if (!row) throw new Error('project insert returned no row');
-      // The placeholder default agent (no credential): the project's setup starts at the agent step.
-      await tx.insert(agents).values({
-        orgId: org.orgId,
-        projectId: row.id,
-        provider: 'claude',
-        name: 'Claude',
-        model: 'sonnet',
-        maxTurns: 50,
-        isDefault: true,
-      });
+      // The placeholder default agent (no credential): the project's setup starts at the agent step. It is the first
+      // installed agent plugin (with none installed, the first built-in one), so setup always has an agent to configure.
+      const placeholder = (this.registry.list()[0] ?? BUILTIN_AGENT_PACKAGES[0])?.manifest;
+      if (placeholder) {
+        await tx.insert(agents).values({
+          orgId: org.orgId,
+          projectId: row.id,
+          provider: placeholder.id,
+          name: 'Claude',
+          model: 'sonnet',
+          maxTurns: 50,
+          isDefault: true,
+        });
+      }
       return { row, ctx: await this.contextOf(tx, [row]) };
     });
     const dto = await this.dtoOf(created.row, created.ctx);

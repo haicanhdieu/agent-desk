@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Db } from '@agentdesk/db';
 import type { Config } from '../config/config.module';
+import type { RunsService } from '../runs/runs.service';
 import type { RunStatusListener } from './run-status-listener';
 import type { SseWriter } from './sse-writer';
 import { SseService } from './sse.service';
@@ -15,7 +16,7 @@ interface Internals {
 
 function build(): { svc: SseService; internals: Internals } {
   const config = { SSE_DRAIN_TIMEOUT_MS: 1000, SSE_SAFETY_TICK_MS: 60_000 } as Config;
-  const svc = new SseService({} as Db, config, {} as RunStatusListener);
+  const svc = new SseService({} as Db, config, {} as RunStatusListener, {} as RunsService);
   return { svc, internals: svc as unknown as Internals };
 }
 

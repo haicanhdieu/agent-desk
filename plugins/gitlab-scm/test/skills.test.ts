@@ -14,7 +14,7 @@ const ctx: ConnectionContext = {
   config: {},
   credential: { token: `glpat-${'a'.repeat(20)}` },
 };
-const target = { repoPath: 'acme/widgets', defaultBranch: 'main' };
+const target = { repoPath: 'acme/widgets', defaultBranch: 'main', skillFolders: ['.claude/skills'] };
 const FILE_URL = /repository\/files\/\.claude%2Fskills%2Freview%2FSKILL\.md\?.*ref=main/;
 const BLOB = '79f7bbd25901e8334750839545a9bd021f0e4c83';
 
@@ -49,6 +49,32 @@ const readExchanges: RecordedExchange[] = [
 ];
 
 describe('GitLab skills', () => {
+  it('searches the folders the host passes, with no built-in default folder', async () => {
+    const { code, sent } = setup([
+      {
+        method: 'GET',
+        url: /repository\/tree\?.*path=\.x-agent%2Fskills/,
+        status: 200,
+        body: json('repository.tree.json'),
+      },
+      {
+        method: 'GET',
+        url: /repository\/files\/\.x-agent%2Fskills%2Freview%2FSKILL\.md\?.*ref=main/,
+        status: 200,
+        body: json('repository.files.json'),
+      },
+    ]);
+    const skills = await code.listSkills(ctx, { ...target, skillFolders: ['.x-agent/skills'] });
+    expect(skills.map((s) => `${s.folder}:${s.name}`)).toEqual(['.x-agent/skills:review']);
+    expect(sent.some((s) => s.url.includes('.claude'))).toBe(false);
+  });
+
+  it('no folders passed by the host means nothing is searched', async () => {
+    const { code, sent } = setup([]);
+    expect(await code.listSkills(ctx, { repoPath: 'acme/widgets', defaultBranch: 'main' })).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
   it('lists the skill folders of the default folder', async () => {
     const { code } = setup(readExchanges);
     expect(await code.listSkills(ctx, target)).toEqual([

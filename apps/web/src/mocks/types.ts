@@ -44,6 +44,8 @@ export type RunSummary = {
   id: number;
   status: RunStatus;
   statusNote?: string;
+  /** The run list's task or question line, above `statusNote`: plain text, redacted by the worker, cut to one line. */
+  taskNote?: string;
   command: string;
   skill: string;
   agent: string;
@@ -148,8 +150,43 @@ export type AgentSettings = {
   autoResumeMax: number;
 };
 
+export type ActivitySource = 'declared' | 'delegated' | 'observed';
+export type ActivityItemStatus = 'running' | 'completed' | 'failed' | 'cancelled';
+export type ActivityItemView = {
+  id: string;
+  text: string;
+  status: ActivityItemStatus;
+  startedAt?: string;
+  endedAt?: string;
+};
+/** One kind of activity: `unsupported` is "not reported by this provider", never an empty list. */
+export type ActivityGroupView =
+  | {
+      supported: false;
+      /** A run from before the feature: the group reads as empty, not as unsupported. */ legacy?: true;
+    }
+  | { supported: true; items: ActivityItemView[] };
+export type RunActivityView =
+  | { state: 'loading' }
+  | { state: 'error'; message: string; requestId: string }
+  | {
+      state: 'ready';
+      /** From the DTO's `currentTask`; the web derives nothing. */
+      currentTask: { text: string; source: ActivitySource } | null;
+      /** Subagents and background jobs with a running status; drives "Still on" on an idle run. */
+      activeHelpers: number;
+      subagents: ActivityGroupView;
+      tasks: ActivityGroupView;
+      background: ActivityGroupView;
+      capReached: boolean;
+      /** The live stream is reconnecting: the activity stays, marked out of date. */
+      stale: boolean;
+    };
+
 export type RunDetailData = {
   run: RunSummary;
+  /** Absent: the run page draws no Activity section (a board that predates the feature). */
+  activity?: RunActivityView;
   usage?: RunUsageView;
   /** The Usage section starts collapsed. */
   usageCollapsed?: true;
@@ -164,7 +201,12 @@ export type RunDetailData = {
   pullRequest?: { ticket: Ticket; diffstat?: string };
   lifecycle?: { at: string; text: string }[];
   startup?: { label: string; detail?: string; at?: string; state: 'done' | 'active' | 'pending' }[];
-  idle?: { since: string; endsAt: string; slotNote: string };
+  idle?: {
+    since: string;
+    endsAt: string;
+    slotNote: string;
+    /** `idleEndSeconds` in whole minutes. */ endMinutes: number;
+  };
   /** What the agent said when it asked a question or declared the task done; untrusted, shown as plain text. */
   agentNote?: string;
   /**

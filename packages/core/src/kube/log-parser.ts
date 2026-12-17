@@ -1,4 +1,6 @@
 import {
+  ACTIVITY_CAPS,
+  ActivityWireLine,
   AgentState,
   AgentStateSource,
   TRANSCRIPT_WIRE_MAX_BASE64,
@@ -34,6 +36,8 @@ export type LogLineKind =
   | 'transcript'
   | 'usage'
   | 'pushed_branches'
+  | 'activity'
+  | 'activity-dropped'
   | 'text';
 
 export interface ParsedLogLine {
@@ -49,6 +53,8 @@ export interface ParsedLogLine {
   usage?: UsageWireEntry;
   /** Only for kind `pushed_branches` (ADR-0108); `text` is then empty. Plain ref names, at most 20. */
   pushedBranches?: string[];
+  /** Only for kind `activity`; `text` is then empty. A bad, oversized or schema-invalid line is `activity-dropped`. */
+  line?: ActivityWireLine;
   agent?: { state: AgentState; source?: AgentStateSource; waitingOn?: 'background'; note?: string };
 }
 
@@ -84,6 +90,10 @@ const TRANSCRIPT = /^agentdesk: transcript ([A-Za-z0-9+/]+={0,2})$/;
 
 const USAGE = /^agentdesk: usage ([A-Za-z0-9+/]+={0,2})$/;
 
+/** Anything after the prefix is claimed by the activity protocol, so a bad payload is dropped, never shown as text. */
+const ACTIVITY = /^agentdesk: activity (.*)$/;
+const ACTIVITY_BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
 const PUSHED = /^agentdesk: pushed ([A-Za-z0-9+/]+={0,2})$/;
 const PUSHED_MAX_BRANCHES = 20;
 const PUSHED_MAX_BASE64 = 8000;
@@ -106,6 +116,11 @@ export function parseLogLine(line: string): ParsedLogLine {
   if (usage) return { kind: 'usage', text: '', usage };
   const pushedBranches = parsePushed(trimmed);
   if (pushedBranches) return { kind: 'pushed_branches', text: '', pushedBranches };
+  const activityBody = ACTIVITY.exec(trimmed)?.[1];
+  if (activityBody !== undefined) {
+    const activity = parseActivity(activityBody);
+    return activity ? { kind: 'activity', text: '', line: activity } : { kind: 'activity-dropped', text: '' };
+  }
   const checkout = CHECKOUT.exec(trimmed);
   if (checkout?.[1]) return { kind: 'checkout', text: trimmed, sha: checkout[1] };
   const plugin = PLUGIN.exec(trimmed);
@@ -130,6 +145,17 @@ function parseTranscript(trimmed: string): TranscriptWireEntry | undefined {
   if (body === undefined || body.length > TRANSCRIPT_WIRE_MAX_BASE64 || body.length % 4 !== 0) return undefined;
   try {
     const parsed = TranscriptWireEntry.safeParse(JSON.parse(Buffer.from(body, 'base64').toString('utf8')));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The base64 body must be within the wire cap, whole, and decode to JSON that passes the contract; else plain text. */
+function parseActivity(body: string): ActivityWireLine | undefined {
+  if (body.length > ACTIVITY_CAPS.wireChars || body.length % 4 !== 0 || !ACTIVITY_BASE64.test(body)) return undefined;
+  try {
+    const parsed = ActivityWireLine.safeParse(JSON.parse(Buffer.from(body, 'base64').toString('utf8')));
     return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;

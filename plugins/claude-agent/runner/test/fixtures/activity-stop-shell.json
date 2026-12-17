@@ -1,0 +1,13 @@
+{
+  "session_id": "s1",
+  "transcript_path": "/workspace/repo/.claude/t.jsonl",
+  "cwd": "/workspace/repo",
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "Started a build.",
+  "background_tasks": [
+    { "type": "shell", "id": "bash-1", "status": "running", "command": "sleep 600 && curl -H token=SECRET x" },
+    { "type": "subagent", "id": "agent-a1", "status": "running" }
+  ],
+  "session_crons": []
+}

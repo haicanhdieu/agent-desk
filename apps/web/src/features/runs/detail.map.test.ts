@@ -749,6 +749,7 @@ describe('toRunDetail', () => {
     expect(d.idle).toEqual({
       since: '14:03:58',
       endsAt: '14:33',
+      endMinutes: 30,
       slotNote: `It holds one of your ${project.maxConcurrentRuns} slots. It ends on its own after 30 minutes with nobody attached.`,
     });
     expect(d.time).toBeUndefined();
@@ -759,6 +760,7 @@ describe('toRunDetail', () => {
     expect(d.idle).toEqual({
       since: '14:03:58',
       endsAt: '14:13',
+      endMinutes: 10,
       slotNote: `It holds one of your ${project.maxConcurrentRuns} slots. It ends on its own after 10 minutes with nobody attached.`,
     });
   });
