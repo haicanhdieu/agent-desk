@@ -38,4 +38,10 @@ export const claudeManifest: AgentManifest = {
   },
   pricing: { provider: 'anthropic' },
   secretShapes: ['sk-ant-[A-Za-z0-9_-]{10,}'],
+  skillFolder: '.claude/skills',
+  reservedEnvPrefixes: ['ANTHROPIC_', 'CLAUDE_'],
+  agentPlugins: {
+    settingsPath: '.claude/settings.json',
+    defaultStores: ['claude-plugins-official', 'anthropic-plugin-directory'],
+  },
 };

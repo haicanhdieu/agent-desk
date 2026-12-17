@@ -413,11 +413,11 @@ graph LR
 - Consumes: `AgentRunnerSpec`, manifest fields, `runAgentRunnerContractSuite` (Task 4).
 - Produces: a plugin runner dir whose `runner.json` follows `AgentRunnerSpec` (pinned Claude 2.1.323 install, config target paths, `scripts` hook, transcript, commands, prepare, pluginsInstall); `prepare.sh` holds the onboarding moved from `entrypoint.sh` lines 178-191; `plugins.sh` the Claude Code plugin install; the manifest sets `skillFolder`, `reservedEnvPrefixes`, `agentPlugins {settingsPath, defaultStores}`.
 
-- [ ] **Step 1:** Copy (not delete) the files from `images/runner/agents/claude/`, the claude tests, fixtures and stubs from `images/runner/test/`, and `packages/core/src/kube/fake-claude-log.mjs`; fix relative import paths. Task 14 and Task 16 delete the originals.
-- [ ] **Step 2:** Write `runner.json` from the Dockerfile ARG pins and `/etc/*` COPY lines; add a drift test that the pin equals the fixture README version.
-- [ ] **Step 3:** Update `manifest.ts` and `test/contract.test.ts` to assert the new fields and call `runAgentRunnerContractSuite`.
-- [ ] **Step 4:** Make the plugin's vitest `include` find `runner/test/**` (a test include only; never touch coverage config; if a coverage rule blocks it, stop and ask). Run each moved test file by case. Expected: PASS.
-- [ ] **Step 5:** Commit `refactor(claude-agent): move runner code into the plugin`.
+- [x] **Step 1:** Copy (not delete) the files from `images/runner/agents/claude/`, the claude tests, fixtures and stubs from `images/runner/test/`, and `packages/core/src/kube/fake-claude-log.mjs`; fix relative import paths. Task 14 and Task 16 delete the originals.
+- [x] **Step 2:** Write `runner.json` from the Dockerfile ARG pins and `/etc/*` COPY lines; add a drift test that the pin equals the fixture README version.
+- [x] **Step 3:** Update `manifest.ts` and `test/contract.test.ts` to assert the new fields and call `runAgentRunnerContractSuite`.
+- [x] **Step 4:** Make the plugin's vitest `include` find `runner/test/**` (a test include only; never touch coverage config; if a coverage rule blocks it, stop and ask). Run each moved test file by case. Expected: PASS.
+- [x] **Step 5:** Commit `refactor(claude-agent): move runner code into the plugin`.
 
 ---
 

@@ -1,4 +1,6 @@
-import { runAgentContractSuite } from '@agentdesk/plugin-sdk/testkit';
+import { join } from 'node:path';
+import { runAgentContractSuite, runAgentRunnerContractSuite } from '@agentdesk/plugin-sdk/testkit';
+import { describe, expect, it } from 'vitest';
 import { claudeAgent } from '../src';
 
 const models = (): Response =>
@@ -11,4 +13,19 @@ runAgentContractSuite(claudeAgent, {
   transport: { fetch: (() => Promise.resolve(models())) as typeof fetch },
   credential: { type: 'api_key', value: 'sk-ant-api03-abcdefghij0123456789' },
   baseUrl: 'https://gw.example.com',
+});
+
+runAgentRunnerContractSuite({ runnerDir: join(import.meta.dirname, '..', 'runner') });
+
+describe('claude manifest host fields', () => {
+  it('declares the skill folder, reserved env prefixes and plugin settings the host used to hard-code', () => {
+    expect(claudeAgent.manifest).toMatchObject({
+      skillFolder: '.claude/skills',
+      reservedEnvPrefixes: ['ANTHROPIC_', 'CLAUDE_'],
+      agentPlugins: {
+        settingsPath: '.claude/settings.json',
+        defaultStores: ['claude-plugins-official', 'anthropic-plugin-directory'],
+      },
+    });
+  });
 });
