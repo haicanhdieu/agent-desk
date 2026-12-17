@@ -123,7 +123,10 @@ function RunDetailRoute() {
   // and opens no socket; the run stream brings the park). The socket opens once the (lazy) terminal has mounted, so
   // no output arrives before there is a terminal to write it to.
   // The terminal's colour hint comes from the run agent's manifest (`terminal.themeRemap`), never from its name.
-  const pluginAgents = useProjectPlugins(projectId).data?.agents;
+  // The terminal waits for the manifest to settle (answered or failed), so a late hint never disposes and reopens it.
+  const pluginsQuery = useProjectPlugins(projectId);
+  const manifestPending = pluginsQuery.isPending;
+  const pluginAgents = pluginsQuery.data?.agents;
   const runAgent = pluginAgents?.find((p) => p.id === dto.agent.provider);
   const themeRemap = runAgent?.terminal?.themeRemap;
   const agentLabel = runAgent?.capabilities.label;
@@ -255,6 +258,8 @@ function RunDetailRoute() {
   let terminal: ReactNode;
   if (live && term.state === 'forbidden') {
     terminal = <Banner tone="err" flush live="polite" title="You can't open this terminal" />;
+  } else if ((live || scrollback !== undefined) && manifestPending) {
+    terminal = <TerminalLoading />;
   } else if (live) {
     terminal = (
       <Suspense fallback={<TerminalLoading />}>
