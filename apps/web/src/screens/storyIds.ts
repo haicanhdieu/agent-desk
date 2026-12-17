@@ -990,7 +990,6 @@ export const screenStories = {
   'orgSettings.OrgPluginsReadOnly': { title: 'Screens/OrgSettings', exportName: 'OrgPluginsReadOnly' },
   'orgSettings.OrgPluginsForbidden': { title: 'Screens/OrgSettings', exportName: 'OrgPluginsForbidden' },
   'orgSettings.OrgPluginsDisableConfirm': { title: 'Screens/OrgSettings', exportName: 'OrgPluginsDisableConfirm' },
-<<<<<<< HEAD
   'connections.ProjectConnectionsFilterAgent': {
     title: 'Screens/Connections',
     exportName: 'ProjectConnectionsFilterAgent',
@@ -1043,7 +1042,6 @@ export const screenStories = {
     title: 'Screens/Connections',
     exportName: 'ProjectConnectionsEditAgentForm',
   },
-=======
   'runDetail.RunActivityRunning': { title: 'Screens/Run detail', exportName: 'RunActivityRunning' },
   'runDetail.RunActivityDelegated': { title: 'Screens/Run detail', exportName: 'RunActivityDelegated' },
   'runDetail.RunActivityObserved': { title: 'Screens/Run detail', exportName: 'RunActivityObserved' },
@@ -1059,7 +1057,6 @@ export const screenStories = {
   'runDetail.RunActivityFinished': { title: 'Screens/Run detail', exportName: 'RunActivityFinished' },
   'runs.RunsWithTasks': { title: 'Screens/Runs', exportName: 'RunsWithTasks' },
   'runs.RunsTaskLongText': { title: 'Screens/Runs', exportName: 'RunsTaskLongText' },
->>>>>>> 7653b531 (feat(web): promote run-agent-activity next stories)
 } as const satisfies Record<string, BoardStory>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */
