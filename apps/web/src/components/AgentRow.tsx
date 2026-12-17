@@ -86,7 +86,7 @@ export function AgentRow({
             <Button size="sm" aria-label={`Edit ${agent.name}`} onClick={() => onEdit(agent)}>
               Edit
             </Button>
-            <span ref={moreRef}>
+            <span ref={moreRef} className={styles.menu}>
               <IconButton
                 icon="more"
                 aria-label={label}

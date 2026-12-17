@@ -171,6 +171,19 @@ describe('AgentRow', () => {
     expect(agent).not.toContain('border-bottom');
   });
 
+  it('pins the row menu to the top right corner on a phone, like a repository or board row', () => {
+    const phone = (file: string) => {
+      const css = readFileSync(resolve(__dirname, file), 'utf8');
+      const block =
+        /@media \(max-width: 639px\) \{([\s\S]*?)\n\}\n/.exec(css.slice(css.indexOf('Phone (BR-65)')))?.[1] ?? '';
+      return /\.menu\s*\{([^}]*)\}/.exec(block)?.[1].replace(/\s+/g, ' ').trim();
+    };
+    expect(phone('AgentRow.module.css')).toBeDefined();
+    expect(phone('AgentRow.module.css')).toBe(phone('ConnectionRow.module.css'));
+    renderRow(claudeWork);
+    expect(menu(claudeWork.name).parentElement?.className).toContain('menu');
+  });
+
   it('the menu has the three actions', async () => {
     renderRow(claudeWork);
     await userEvent.click(menu(claudeWork.name));
