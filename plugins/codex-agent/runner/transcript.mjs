@@ -116,15 +116,22 @@ export function mapEntry(row, prefix) {
             ? payload.input
             : '';
       let text = raw.slice(0, OTHER_TOOL_SUMMARY_MAX);
+      let cut = raw.length > OTHER_TOOL_SUMMARY_MAX;
       if (payload.name === 'shell' || payload.name === 'exec_command') {
         try {
           const args = JSON.parse(raw);
-          if (isRecord(args)) text = commandText(args.command ?? args.cmd) || text;
+          if (isRecord(args)) {
+            const command = commandText(args.command ?? args.cmd);
+            if (command !== '') {
+              text = command;
+              cut = false;
+            }
+          }
         } catch {
           // Not JSON: the raw text stays as the summary.
         }
       }
-      return make({ kind: 'tool', tool: payload.name.slice(0, 64), text });
+      return make({ kind: 'tool', tool: payload.name.slice(0, 64), text, ...(cut ? { truncated: true } : {}) });
     }
   }
   return [];

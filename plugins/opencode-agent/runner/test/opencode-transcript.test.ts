@@ -253,6 +253,23 @@ describe('opencode transcript adapter', () => {
     ]);
   });
 
+  it('marks a tool summary truncated only when it was cut at 200 chars', () => {
+    const tool = (input: unknown) =>
+      mapEntry(
+        {
+          id: 'm',
+          time: { created: 1, completed: 2 },
+          type: 'assistant',
+          content: [{ type: 'tool', id: 'c', name: 'shell', state: { status: 'completed', input } }],
+        },
+        SESSION,
+      )[0];
+    expect(tool({ command: 'a'.repeat(200) })?.truncated).toBeUndefined();
+    expect(tool({ command: 'a'.repeat(201) })?.truncated).toBe(true);
+    expect(tool({ command: 'a'.repeat(201) })?.text).toHaveLength(200);
+    expect(tool({ q: 'a'.repeat(300) })?.truncated).toBe(true);
+  });
+
   it('cuts a long text to 8000 bytes and marks it truncated', async () => {
     const row = JSON.stringify({
       info: {},

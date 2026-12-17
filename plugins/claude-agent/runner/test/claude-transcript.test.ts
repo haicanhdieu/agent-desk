@@ -105,6 +105,18 @@ describe('claude transcript adapter', () => {
     expect(run(201)[0]?.text).toBe(JSON.stringify(input(201)).slice(0, 200));
   });
 
+  it('marks an other tool summary truncated only when it was cut at 200 chars', () => {
+    const input = (n: number) => ({ q: 'a'.repeat(n - '{"q":""}'.length) });
+    const run = (n: number) =>
+      mapEntry({
+        type: 'assistant',
+        uuid: 'a1',
+        message: { content: [{ type: 'tool_use', name: 'Other', input: input(n) }] },
+      });
+    expect(run(200)[0]?.truncated).toBeUndefined();
+    expect(run(201)[0]?.truncated).toBe(true);
+  });
+
   it('cuts at 8000 bytes with truncated', () => {
     const encode = (t: string) => Buffer.from(JSON.stringify({ text: t })).toString('base64');
     expect(fitText('a'.repeat(8000), encode)).toEqual({ text: 'a'.repeat(8000), truncated: false });

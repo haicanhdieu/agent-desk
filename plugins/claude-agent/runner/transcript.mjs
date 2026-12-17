@@ -96,11 +96,18 @@ export function mapEntry(entry) {
       } else if (block.type === 'tool_use' && typeof block.name === 'string' && block.name !== '') {
         const input = isRecord(block.input) ? block.input : {};
         let text;
+        let cut = false;
         if (block.name === 'Bash') text = toolSummary(input.command);
         else if (block.name === 'Edit' || block.name === 'Write' || block.name === 'Read') {
           text = toolSummary(input.file_path);
-        } else text = JSON.stringify(input).slice(0, OTHER_TOOL_SUMMARY_MAX);
-        result.push(make(n, { kind: 'tool', tool: block.name.slice(0, 64), text }));
+        } else {
+          const whole = JSON.stringify(input);
+          text = whole.slice(0, OTHER_TOOL_SUMMARY_MAX);
+          cut = whole.length > OTHER_TOOL_SUMMARY_MAX;
+        }
+        result.push(
+          make(n, { kind: 'tool', tool: block.name.slice(0, 64), text, ...(cut ? { truncated: true } : {}) }),
+        );
       }
     });
     return result;

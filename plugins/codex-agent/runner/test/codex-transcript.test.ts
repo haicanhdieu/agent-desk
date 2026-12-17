@@ -86,6 +86,16 @@ describe('codex transcript adapter', () => {
     ).toEqual([{ id: `${p}:12`, at: '2026-01-01T00:00:09.000Z', kind: 'tool', tool: 'apply_patch', text: '{"a":1}' }]);
   });
 
+  it('marks a function call summary truncated only when it was cut at 200 chars', () => {
+    const call = (name: string, args: string) =>
+      mapEntry(JSON.parse(row(13, 'response_item', { type: 'function_call', name, arguments: args })), SESSION)[0];
+    expect(call('apply_patch', 'a'.repeat(200))?.truncated).toBeUndefined();
+    expect(call('apply_patch', 'a'.repeat(201))?.truncated).toBe(true);
+    const longCommand = JSON.stringify({ command: ['echo', 'b'.repeat(300)] });
+    expect(call('shell', longCommand)?.truncated).toBeUndefined();
+    expect(call('shell', longCommand)?.text).toBe(`echo ${'b'.repeat(300)}`);
+  });
+
   it('skips meta, reasoning, developer messages and unknown shapes', () => {
     const p = SESSION;
     for (const [type, payload] of [

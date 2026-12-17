@@ -81,15 +81,17 @@ export function rowsOf(text) {
   return [];
 }
 
-/** @param {unknown} part a tool part: { type: 'tool', id, name, state: { status, input, ... } } @returns {string} */
+/** @param {unknown} part a tool part: { type: 'tool', id, name, state: { status, input, ... } } @returns {{ text: string; cut: boolean }} */
 const toolText = (part) => {
   const input = isRecord(part) && isRecord(part.state) ? part.state.input : undefined;
-  if (input === undefined) return '';
-  if (isRecord(input) && typeof input.command === 'string') return input.command.slice(0, TOOL_SUMMARY_MAX);
+  if (input === undefined) return { text: '', cut: false };
+  /** @param {string} whole */
+  const capped = (whole) => ({ text: whole.slice(0, TOOL_SUMMARY_MAX), cut: whole.length > TOOL_SUMMARY_MAX });
+  if (isRecord(input) && typeof input.command === 'string') return capped(input.command);
   try {
-    return (JSON.stringify(input) ?? '').slice(0, TOOL_SUMMARY_MAX);
+    return capped(JSON.stringify(input) ?? '');
   } catch {
-    return '';
+    return { text: '', cut: false };
   }
 };
 
@@ -121,7 +123,15 @@ export function mapEntry(row, sessionId) {
     const entries = text.trim() === '' ? [] : [make('', { kind: 'agent', text })];
     parts.forEach((p, i) => {
       if (p.type === 'tool' && typeof p.name === 'string' && p.name !== '') {
-        entries.push(make(`:${i}`, { kind: 'tool', tool: p.name.slice(0, 64), text: toolText(p) }));
+        const { text: summary, cut } = toolText(p);
+        entries.push(
+          make(`:${i}`, {
+            kind: 'tool',
+            tool: p.name.slice(0, 64),
+            text: summary,
+            ...(cut ? { truncated: true } : {}),
+          }),
+        );
       }
     });
     return entries;
