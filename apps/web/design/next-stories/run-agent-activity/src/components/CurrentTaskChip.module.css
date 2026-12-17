@@ -1,0 +1,31 @@
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 420px;
+  font-size: var(--fs-12_5);
+  color: var(--text);
+  background: var(--cmd-bg);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  padding: 1px 10px;
+}
+.still {
+  color: var(--idle);
+}
+.lead {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.src {
+  color: var(--faint);
+  font-size: var(--fs-11_5);
+  white-space: nowrap;
+}

@@ -1,0 +1,734 @@
+{
+  "slug": "run-agent-activity",
+  "spec": "docs/superpowers/specs/2026-12-16-run-agent-activity-design.md",
+  "base": "5aa60e1caf43bd6cb371aa1dfbe099301ffb4f0d",
+  "files": [
+    {
+      "op": "add",
+      "product": "apps/web/src/components/CurrentTaskChip.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/CurrentTaskChip.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/CurrentTaskChip.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunActivity.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunActivity.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunActivity.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/RunRow.stories.tsx",
+      "baseBlob": "b08fd372ec3c587df5d75426eb2a1dd59813fab8",
+      "rewrites": [
+        {
+          "from": "./DataTable",
+          "to": "@/components/DataTable"
+        },
+        {
+          "from": "@/mocks/types",
+          "to": "../mocks/types"
+        },
+        {
+          "from": "@/mocks/dto/runs",
+          "to": "../mocks/dto/runs"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/RunRow.tsx",
+      "baseBlob": "f5f2da1546209b3dddde5e9e4269383835f10d9d",
+      "rewrites": [
+        {
+          "from": "./UsageCell",
+          "to": "@/components/UsageCell"
+        },
+        {
+          "from": "./RunList.module.css",
+          "to": "@/components/RunList.module.css"
+        },
+        {
+          "from": "@/mocks/types",
+          "to": "../mocks/types"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/components/index.ts",
+      "baseBlob": "16d55a2cf1090cfdbfad6a110e838e6bddd112ef",
+      "rewrites": [
+        {
+          "from": "./CapacityNote",
+          "to": "@/components/CapacityNote"
+        },
+        {
+          "from": "./ReviewChangesDialog",
+          "to": "@/components/ReviewChangesDialog"
+        },
+        {
+          "from": "./RunnerSizeFields",
+          "to": "@/components/RunnerSizeFields"
+        },
+        {
+          "from": "./AllocationForm",
+          "to": "@/components/AllocationForm"
+        },
+        {
+          "from": "./RangeSlider",
+          "to": "@/components/RangeSlider"
+        },
+        {
+          "from": "./AllocationTable",
+          "to": "@/components/AllocationTable"
+        },
+        {
+          "from": "./ResourceSummary",
+          "to": "@/components/ResourceSummary"
+        },
+        {
+          "from": "./ResourceMeter",
+          "to": "@/components/ResourceMeter"
+        },
+        {
+          "from": "./TerminalKeys",
+          "to": "@/components/TerminalKeys"
+        },
+        {
+          "from": "./PageHeader",
+          "to": "@/components/PageHeader"
+        },
+        {
+          "from": "./ProviderPicker",
+          "to": "@/components/ProviderPicker"
+        },
+        {
+          "from": "./AgentPane",
+          "to": "@/components/AgentPane"
+        },
+        {
+          "from": "./DeleteAgentDialog",
+          "to": "@/components/DeleteAgentDialog"
+        },
+        {
+          "from": "./AgentStatus",
+          "to": "@/components/AgentStatus"
+        },
+        {
+          "from": "./AgentList",
+          "to": "@/components/AgentList"
+        },
+        {
+          "from": "./AgentRow",
+          "to": "@/components/AgentRow"
+        },
+        {
+          "from": "./ProviderMark",
+          "to": "@/components/ProviderMark"
+        },
+        {
+          "from": "./useDocumentTitle",
+          "to": "@/components/useDocumentTitle"
+        },
+        {
+          "from": "./pageTitle",
+          "to": "@/components/pageTitle"
+        },
+        {
+          "from": "./PlatformMemberRow",
+          "to": "@/components/PlatformMemberRow"
+        },
+        {
+          "from": "./PlatformProjectRow",
+          "to": "@/components/PlatformProjectRow"
+        },
+        {
+          "from": "./EditOrgDialog",
+          "to": "@/components/EditOrgDialog"
+        },
+        {
+          "from": "./AssignmentDialog",
+          "to": "@/components/AssignmentDialog"
+        },
+        {
+          "from": "./SlugChangeConfirm",
+          "to": "@/components/SlugChangeConfirm"
+        },
+        {
+          "from": "./SuspendOrgDialog",
+          "to": "@/components/SuspendOrgDialog"
+        },
+        {
+          "from": "./PlatformOrgHeader",
+          "to": "@/components/PlatformOrgHeader"
+        },
+        {
+          "from": "./AddPlatformAdminDialog",
+          "to": "@/components/AddPlatformAdminDialog"
+        },
+        {
+          "from": "./OrgStatus",
+          "to": "@/components/OrgStatus"
+        },
+        {
+          "from": "./PlatformOrgRow",
+          "to": "@/components/PlatformOrgRow"
+        },
+        {
+          "from": "./PlatformAdminRow",
+          "to": "@/components/PlatformAdminRow"
+        },
+        {
+          "from": "./InvitationCard",
+          "to": "@/components/InvitationCard"
+        },
+        {
+          "from": "./AuditRow",
+          "to": "@/components/AuditRow"
+        },
+        {
+          "from": "./AddProjectMemberDialog",
+          "to": "@/components/AddProjectMemberDialog"
+        },
+        {
+          "from": "./AddMappingDialog",
+          "to": "@/components/AddMappingDialog"
+        },
+        {
+          "from": "./ProviderUserMappingRow",
+          "to": "@/components/ProviderUserMappingRow"
+        },
+        {
+          "from": "./ProviderUserPicker",
+          "to": "@/components/ProviderUserPicker"
+        },
+        {
+          "from": "./MemberPicker",
+          "to": "@/components/MemberPicker"
+        },
+        {
+          "from": "./ProjectMemberRow",
+          "to": "@/components/ProjectMemberRow"
+        },
+        {
+          "from": "./MemberRow",
+          "to": "@/components/MemberRow"
+        },
+        {
+          "from": "./ChangeRoleDialog",
+          "to": "@/components/ChangeRoleDialog"
+        },
+        {
+          "from": "./InvitationRow",
+          "to": "@/components/InvitationRow"
+        },
+        {
+          "from": "./InviteLink",
+          "to": "@/components/InviteLink"
+        },
+        {
+          "from": "./InviteDialog",
+          "to": "@/components/InviteDialog"
+        },
+        {
+          "from": "./ExpiryLabel",
+          "to": "@/components/ExpiryLabel"
+        },
+        {
+          "from": "./RouteStates",
+          "to": "@/components/RouteStates"
+        },
+        {
+          "from": "./Pagination",
+          "to": "@/components/Pagination"
+        },
+        {
+          "from": "./SkillPreview",
+          "to": "@/components/SkillPreview"
+        },
+        {
+          "from": "./SkillPreviewPane",
+          "to": "@/components/SkillPreviewPane"
+        },
+        {
+          "from": "./SkillDiff",
+          "to": "@/components/SkillDiff"
+        },
+        {
+          "from": "./VersionHistory",
+          "to": "@/components/VersionHistory"
+        },
+        {
+          "from": "./EnvEntryList",
+          "to": "@/components/EnvEntryList"
+        },
+        {
+          "from": "./SetupPhases",
+          "to": "@/components/SetupPhases"
+        },
+        {
+          "from": "./PluginList",
+          "to": "@/components/PluginList"
+        },
+        {
+          "from": "./WebhookConfigDialog",
+          "to": "@/components/WebhookConfigDialog"
+        },
+        {
+          "from": "./InfoTip",
+          "to": "@/components/InfoTip"
+        },
+        {
+          "from": "./CopyValue",
+          "to": "@/components/CopyValue"
+        },
+        {
+          "from": "./TriggerModeSetting",
+          "to": "@/components/TriggerModeSetting"
+        },
+        {
+          "from": "./RunFacts",
+          "to": "@/components/RunFacts"
+        },
+        {
+          "from": "./GitHubComment",
+          "to": "@/components/GitHubComment"
+        },
+        {
+          "from": "./IgnoredRow",
+          "to": "@/components/IgnoredRow"
+        },
+        {
+          "from": "./NeedsYouBanner",
+          "to": "@/components/NeedsYouBanner"
+        },
+        {
+          "from": "./SkillTemplatePreview",
+          "to": "@/components/SkillTemplatePreview"
+        },
+        {
+          "from": "./SkillTemplateCard",
+          "to": "@/components/SkillTemplateCard"
+        },
+        {
+          "from": "./FollowUpRule",
+          "to": "@/components/FollowUpRule"
+        },
+        {
+          "from": "./ProjectRow",
+          "to": "@/components/ProjectRow"
+        },
+        {
+          "from": "./StepCardGrid",
+          "to": "@/components/StepCardGrid"
+        },
+        {
+          "from": "./StepList",
+          "to": "@/components/StepList"
+        },
+        {
+          "from": "./SurfaceCard",
+          "to": "@/components/SurfaceCard"
+        },
+        {
+          "from": "./SidePane",
+          "to": "@/components/SidePane"
+        },
+        {
+          "from": "./ConfirmDeleteDialog",
+          "to": "@/components/ConfirmDeleteDialog"
+        },
+        {
+          "from": "./DangerZone",
+          "to": "@/components/DangerZone"
+        },
+        {
+          "from": "./SettingsSection",
+          "to": "@/components/SettingsSection"
+        },
+        {
+          "from": "./CodeBlock",
+          "to": "@/components/CodeBlock"
+        },
+        {
+          "from": "./CommitSummary",
+          "to": "@/components/CommitSummary"
+        },
+        {
+          "from": "./CommitBar",
+          "to": "@/components/CommitBar"
+        },
+        {
+          "from": "./SkillLinksPanel",
+          "to": "@/components/SkillLinksPanel"
+        },
+        {
+          "from": "./SkillList",
+          "to": "@/components/SkillList"
+        },
+        {
+          "from": "./GuardsCard",
+          "to": "@/components/GuardsCard"
+        },
+        {
+          "from": "./RuleRow",
+          "to": "@/components/RuleRow"
+        },
+        {
+          "from": "./RunUsage",
+          "to": "@/components/RunUsage"
+        },
+        {
+          "from": "./RunPromptSection",
+          "to": "@/components/RunPromptSection"
+        },
+        {
+          "from": "./PromptSystemPart",
+          "to": "@/components/PromptSystemPart"
+        },
+        {
+          "from": "./EffortPicker",
+          "to": "@/components/EffortPicker"
+        },
+        {
+          "from": "./ModelPicker",
+          "to": "@/components/ModelPicker"
+        },
+        {
+          "from": "./RuleForm",
+          "to": "@/components/RuleForm"
+        },
+        {
+          "from": "./RuleSentence",
+          "to": "@/components/RuleSentence"
+        },
+        {
+          "from": "./SetupLayout",
+          "to": "@/components/SetupLayout"
+        },
+        {
+          "from": "./Stepper",
+          "to": "@/components/Stepper"
+        },
+        {
+          "from": "./highlightMarkdown",
+          "to": "@/components/highlightMarkdown"
+        },
+        {
+          "from": "./CodeEditor",
+          "to": "@/components/CodeEditor"
+        },
+        {
+          "from": "./TicketSummary",
+          "to": "@/components/TicketSummary"
+        },
+        {
+          "from": "./ChainTimeline",
+          "to": "@/components/ChainTimeline"
+        },
+        {
+          "from": "./Meter",
+          "to": "@/components/Meter"
+        },
+        {
+          "from": "./KeyValue",
+          "to": "@/components/KeyValue"
+        },
+        {
+          "from": "./Section",
+          "to": "@/components/Section"
+        },
+        {
+          "from": "./SidePanel",
+          "to": "@/components/SidePanel"
+        },
+        {
+          "from": "./EventLog",
+          "to": "@/components/EventLog"
+        },
+        {
+          "from": "./StartupChecklist",
+          "to": "@/components/StartupChecklist"
+        },
+        {
+          "from": "./ConnectionIndicator",
+          "to": "@/components/ConnectionIndicator"
+        },
+        {
+          "from": "./terminalFind",
+          "to": "@/components/terminalFind"
+        },
+        {
+          "from": "./TerminalFindBar",
+          "to": "@/components/TerminalFindBar"
+        },
+        {
+          "from": "./TerminalBar",
+          "to": "@/components/TerminalBar"
+        },
+        {
+          "from": "./Transcript",
+          "to": "@/components/Transcript"
+        },
+        {
+          "from": "./Terminal",
+          "to": "@/components/Terminal"
+        },
+        {
+          "from": "./shellContext",
+          "to": "@/components/shellContext"
+        },
+        {
+          "from": "./AppShell",
+          "to": "@/components/AppShell"
+        },
+        {
+          "from": "./RepoBlock",
+          "to": "@/components/RepoBlock"
+        },
+        {
+          "from": "./SubNav",
+          "to": "@/components/SubNav"
+        },
+        {
+          "from": "./TopBar",
+          "to": "@/components/TopBar"
+        },
+        {
+          "from": "./AccountMenu",
+          "to": "@/components/AccountMenu"
+        },
+        {
+          "from": "./OnboardingChecklist",
+          "to": "@/components/OnboardingChecklist"
+        },
+        {
+          "from": "./OrgSwitch",
+          "to": "@/components/OrgSwitch"
+        },
+        {
+          "from": "./ProjectSwitch",
+          "to": "@/components/ProjectSwitch"
+        },
+        {
+          "from": "./Breadcrumb",
+          "to": "@/components/Breadcrumb"
+        },
+        {
+          "from": "./Brand",
+          "to": "@/components/Brand"
+        },
+        {
+          "from": "./SkipLink",
+          "to": "@/components/SkipLink"
+        },
+        {
+          "from": "./EmptyState",
+          "to": "@/components/EmptyState"
+        },
+        {
+          "from": "./FilterChip",
+          "to": "@/components/FilterChip"
+        },
+        {
+          "from": "./DataTable",
+          "to": "@/components/DataTable"
+        },
+        {
+          "from": "./SecretField",
+          "to": "@/components/SecretField"
+        }
+      ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/mocks/activity.ts",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/mocks/dto/runs.ts",
+      "baseBlob": "aa93d8d5041ed8807e042cdc136ff55c5b3fd8b5",
+      "rewrites": [
+        {
+          "from": "./ids",
+          "to": "@/mocks/dto/ids"
+        },
+        {
+          "from": "../runs",
+          "to": "@/mocks/runs"
+        },
+        {
+          "from": "../rules",
+          "to": "@/mocks/rules"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/mocks/types.ts",
+      "baseBlob": "cf7689729c4c65cf3231157d11a3ba4e2f9a9094",
+      "rewrites": []
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/RunDetail.tsx",
+      "baseBlob": "955d67ba3803a01894d0a29532f398b37cce7b9c",
+      "rewrites": [
+        {
+          "from": "./RunTerminalArea",
+          "to": "@/screens/RunTerminalArea"
+        },
+        {
+          "from": "./Screens.module.css",
+          "to": "@/screens/Screens.module.css"
+        },
+        {
+          "from": "@/components",
+          "to": "../components"
+        },
+        {
+          "from": "@/components/CurrentTaskChip",
+          "to": "../components/CurrentTaskChip"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/RunSidePanel.tsx",
+      "baseBlob": "5fed74ca074c6ca9dc3add47cad2eef574a241b6",
+      "rewrites": [
+        {
+          "from": "@/components",
+          "to": "../components"
+        },
+        {
+          "from": "@/components/RunActivity",
+          "to": "../components/RunActivity"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/Runs.tsx",
+      "baseBlob": "522ac603f8638b44aab3280c9e617d30e556c957",
+      "rewrites": [
+        {
+          "from": "./RunsPage",
+          "to": "@/screens/RunsPage"
+        },
+        {
+          "from": "./RunsPage",
+          "to": "@/screens/RunsPage"
+        },
+        {
+          "from": "./Screens.module.css",
+          "to": "@/screens/Screens.module.css"
+        },
+        {
+          "from": "@/components/RunRow",
+          "to": "../components/RunRow"
+        },
+        {
+          "from": "@/components",
+          "to": "../components"
+        },
+        {
+          "from": "@/mocks/types",
+          "to": "../mocks/types"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/runDetail.stories.tsx",
+      "baseBlob": "397318bf57af0f8729edc78958cc874f2da25c56",
+      "rewrites": [
+        {
+          "from": "./viewports",
+          "to": "@/screens/viewports"
+        },
+        {
+          "from": "./Screens.module.css",
+          "to": "@/screens/Screens.module.css"
+        },
+        {
+          "from": "./RunTerminalArea",
+          "to": "@/screens/RunTerminalArea"
+        },
+        {
+          "from": "./projectShellFrame",
+          "to": "@/screens/projectShellFrame"
+        },
+        {
+          "from": "@/mocks/dto/runs",
+          "to": "../mocks/dto/runs"
+        }
+      ],
+      "title": true
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/runs.stories.tsx",
+      "baseBlob": "b0da55ae0be7a75cae64d3082c45156a1588397b",
+      "rewrites": [
+        {
+          "from": "./viewports",
+          "to": "@/screens/viewports"
+        },
+        {
+          "from": "./Screens.module.css",
+          "to": "@/screens/Screens.module.css"
+        },
+        {
+          "from": "./projectShellFrame",
+          "to": "@/screens/projectShellFrame"
+        },
+        {
+          "from": "./orgShellFrame",
+          "to": "@/screens/orgShellFrame"
+        },
+        {
+          "from": "./RunsPage",
+          "to": "@/screens/RunsPage"
+        },
+        {
+          "from": "./RunsProblems",
+          "to": "@/screens/RunsProblems"
+        },
+        {
+          "from": "@/components",
+          "to": "../components"
+        },
+        {
+          "from": "@/mocks/types",
+          "to": "../mocks/types"
+        },
+        {
+          "from": "@/mocks/dto/runs",
+          "to": "../mocks/dto/runs"
+        }
+      ],
+      "title": true
+    }
+  ]
+}
