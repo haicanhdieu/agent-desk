@@ -1,9 +1,8 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { ORG_SUSPENDED_PROBLEM_TYPE, ProjectConnectionItemDto, RunListResponse } from '@agentdesk/contracts';
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
+import pg from 'pg';
 import { z } from 'zod';
 import {
   API,
@@ -35,7 +34,7 @@ import {
  *
  * "No run started" is read from the project's run list of the ticket (after reactivation, because a suspended org's own
  * routes are refused) and from the recorded intake outcome `ignored_org_suspended` in `inbound_events`, read through the
- * stack's psql (as run-model.spec.ts does; needs docker-compose on the PATH). The signed deliveries go to the public
+ * stack's Postgres over a direct connection (as run-model.spec.ts does; no docker-compose or psql needed). The signed deliveries go to the public
  * `POST /webhooks/fake` route the way a provider would send them, with the fake board's HMAC (FAKE_WEBHOOK_SECRET,
  * default `dev`). The fake board's tickets and comments are staged while the org is active: the dev routes are session
  * routes and are refused for a suspended org like any other.
@@ -186,8 +185,8 @@ async function deliver(
 
 const newDeliveryId = (): string => `e2e-${randomUUID()}`;
 
-const COMPOSE_FILE =
-  process.env['AGENTDESK_COMPOSE_FILE'] ?? fileURLToPath(new URL('../../../../docker-compose.yml', import.meta.url));
+const DATABASE_URL =
+  process.env['AGENTDESK_E2E_DATABASE_URL'] ?? 'postgres://postgres:postgres@localhost:54329/agentdesk';
 
 /**
  * The recorded `outcome` of every `inbound_events` row of a delivery id, through the stack's Postgres (as `devbox run
@@ -205,42 +204,18 @@ async function recordedOutcomesOfComment(commentId: string): Promise<string[]> {
 }
 
 async function inboundOutcomes(column: 'delivery_id' | 'comment_id', value: string): Promise<string[]> {
-  const child = spawn(
-    'docker-compose',
-    [
-      '-f',
-      COMPOSE_FILE,
-      'exec',
-      '-T',
-      'postgres',
-      'psql',
-      '-U',
-      'postgres',
-      '-d',
-      'agentdesk',
-      '-tA',
-      '-v',
-      'ON_ERROR_STOP=1',
-    ],
-    { stdio: ['pipe', 'pipe', 'pipe'] },
-  );
-  let stdout = '';
-  let stderr = '';
-  child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
-  child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
-  const exited = new Promise<number | null>((resolve, reject) => {
-    child.on('error', reject);
-    child.on('close', resolve);
-  });
-  child.stdin.end(
-    `\\set id ${value}\nSELECT outcome FROM inbound_events WHERE ${column} = :'id' ORDER BY received_at;\n`,
-  );
-  const code = await exited;
-  expect(code, `psql exit code: ${stderr}`).toBe(0);
-  return stdout
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l !== '');
+  // A direct connection to the stack's Postgres (no docker-compose or psql needed); the value is a bound parameter.
+  const client = new pg.Client({ connectionString: DATABASE_URL });
+  await client.connect();
+  try {
+    const result = await client.query<{ outcome: string }>(
+      `SELECT outcome FROM inbound_events WHERE ${column} = $1 ORDER BY received_at`,
+      [value],
+    );
+    return result.rows.map((r) => r.outcome);
+  } finally {
+    await client.end();
+  }
 }
 
 // ---- BR-39: a verified webhook for a suspended org starts nothing ----

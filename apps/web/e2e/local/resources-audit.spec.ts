@@ -2,10 +2,9 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
   AuditEntryDto,
   PlatformAuditEntryDto,
-  PlatformResourceAllocationsResponse,
   pageOf,
 } from '@agentdesk/contracts';
-import { API, ok, seedProjectLimits, setRunnerSize } from './helpers';
+import { API, findAllocationRow, ok, seedProjectLimits, setRunnerSize } from './helpers';
 import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Cast } from './rbac-cast';
 
 /*
@@ -79,12 +78,10 @@ test.describe('BR-22: a change of limits is in the audit', () => {
     const count = async (orgId: string) =>
       (await platformAudit(orgId)).filter((e) => e.action === 'resource_allocation.updated').length;
     const before = await Promise.all(orgs.map(count));
-    const list = PlatformResourceAllocationsResponse.parse(
-      await ok(await cast.pa.get('/api/platform/resource-allocations?pageSize=100'), 200, 'platform allocations'),
-    );
+    const versions = await Promise.all(orgs.map(async (orgId) => (await findAllocationRow(cast.pa, orgId))?.version ?? 0));
     const rows = orgs.map((orgId, i) => ({
       orgId,
-      version: list.items.find((r) => r.orgId === orgId)?.version ?? 0,
+      version: versions[i] ?? 0,
       limits: {
         cpu: { guaranteed: 0, maximum: 60_000 + i },
         memory: { guaranteed: 0, maximum: 120_000 + i },

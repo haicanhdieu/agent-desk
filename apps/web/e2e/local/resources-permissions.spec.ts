@@ -1,6 +1,6 @@
 import { expect, test, type APIResponse } from '@playwright/test';
-import { OrgResourcesSchema, PlatformResourceAllocationsResponse, ProjectResourcesSchema } from '@agentdesk/contracts';
-import { AMPLE_LIMITS, API, bareAdmin, deskAgentUrl, ok } from './helpers';
+import { OrgResourcesSchema, ProjectResourcesSchema } from '@agentdesk/contracts';
+import { AMPLE_LIMITS, API, bareAdmin, deskAgentUrl, findAllocationRow, ok } from './helpers';
 import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type Cast } from './rbac-cast';
 
 /*
@@ -79,10 +79,7 @@ test.describe('BR-1 and BR-30: the platform capacity page is for platform admins
 test.describe('BR-4: a setter writes only the level below it', () => {
   test('TC-4.3: an org admin cannot save platform allocations, and the org limits are unchanged', async () => {
     const before = await orgLimits();
-    const list = PlatformResourceAllocationsResponse.parse(
-      await ok(await cast.pa.get('/api/platform/resource-allocations?pageSize=100'), 200, 'platform allocations'),
-    );
-    const row = list.items.find((r) => r.orgId === cast.orgId);
+    const row = await findAllocationRow(cast.pa, cast.orgId);
     const res = await cast.d.api.put('/api/platform/resource-allocations', {
       data: { rows: [{ orgId: cast.orgId, version: row?.version ?? 0, limits: RAISED }] },
     });
