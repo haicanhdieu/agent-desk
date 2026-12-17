@@ -43,9 +43,9 @@ export const AgentPluginDto = z.object({
     effortLevels: z.array(z.string()),
   }),
   /** The repo folder the agent reads skills from; mirrors the manifest. */
-  skillFolder: z.string().min(1).optional(),
+  skillFolder: z.string().min(1),
   /** Env name prefixes the agent's CLI owns; mirrors the manifest. */
-  reservedEnvPrefixes: z.array(z.string().min(1)).optional(),
+  reservedEnvPrefixes: z.array(z.string().min(1)),
   terminal: z.object({ themeRemap: z.string().min(1).optional() }).optional(),
   agentPlugins: z.object({ settingsPath: z.string().min(1), defaultStores: z.array(z.string().min(1)) }).optional(),
 });

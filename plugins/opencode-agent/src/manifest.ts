@@ -44,4 +44,5 @@ export const manifest: AgentManifest = {
   secretShapes: [],
   skillFolder: '.opencode/skills',
   reservedEnvPrefixes: ['OPENCODE_'],
+  terminal: { themeRemap: '232' },
 };

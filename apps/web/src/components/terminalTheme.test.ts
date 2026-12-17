@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { terminalFont } from './terminalTheme';
+import { terminalFont, terminalTheme } from './terminalTheme';
 
 function elementWith(vars: Record<string, string>): HTMLElement {
   const el = document.createElement('div');
@@ -20,5 +20,22 @@ describe('terminalFont', () => {
 
   it('leaves the font to xterm when the tokens are not loaded', () => {
     expect(terminalFont(elementWith({}))).toEqual({});
+  });
+});
+
+describe('terminalTheme', () => {
+  const tokens = { '--term': '#101010' };
+
+  it('remaps the palette entry the manifest terminal hint names to the theme background', () => {
+    const theme = terminalTheme(elementWith(tokens), '232');
+    expect(theme.extendedAnsi?.[232 - 16]).toBe('#101010');
+  });
+
+  it('ignores a hint that is not a palette entry number', () => {
+    expect(terminalTheme(elementWith(tokens), 'dark').extendedAnsi).toBeUndefined();
+  });
+
+  it('leaves the palette alone without a hint', () => {
+    expect(terminalTheme(elementWith(tokens)).extendedAnsi).toBeUndefined();
   });
 });

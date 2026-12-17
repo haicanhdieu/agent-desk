@@ -897,11 +897,11 @@ graph LR
 
 - Consumes: manifest DTO fields (Task 5). Produces: `terminalTheme.ts` takes the manifest `terminal` hint instead of an opencode remap; defaults use the first enabled registry agent; UI copy naming Claude Code comes from the manifest label. Stays flagged and untouched: `agent-coming-soon.ts`, `providerLogos.ts`.
 
-- [ ] **Step 1:** Write failing cases: terminal theme from a hint, skill folders from the manifest, default agent from the registry, and a guard that web has no `images/runner/agents/` reference.
-- [ ] **Step 2:** Run by case. Expected: FAIL.
-- [ ] **Step 3:** Implement the replacements; existing stories keep working (name any story touched).
-- [ ] **Step 4:** Run the cases and the tests of touched screens by case; `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `refactor(web): agent names come from manifests`.
+- [x] **Step 1:** Write failing cases: terminal theme from a hint, skill folders from the manifest, default agent from the registry, and a guard that web has no `images/runner/agents/` reference.
+- [x] **Step 2:** Run by case. Expected: FAIL.
+- [x] **Step 3:** Implement the replacements; existing stories keep working (name any story touched).
+- [x] **Step 4:** Run the cases and the tests of touched screens by case; `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `refactor(web): agent names come from manifests`.
 
 ---
 

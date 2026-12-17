@@ -74,6 +74,7 @@ function DeskRulesPage() {
   const rights = useDeskRights(org, projectId);
   const agentList = useQuery({ ...deskQueries.allAgents(org, projectId), enabled: rights.agent });
   const agents = agentList.data?.items ?? [];
+  const plugins = useProjectPlugins(projectId).data?.agents ?? [];
   const agentsState = !rights.agent || agentList.isError ? 'locked' : agentList.data ? 'ready' : 'loading';
   const toggle = useToggleRule(org, projectId, {
     onError: (e) => toast.show(toastFromError(e)),
@@ -81,7 +82,7 @@ function DeskRulesPage() {
   const remove = useDeleteRule(org, projectId);
 
   const skillNames = skillsPage.items.map((s) => s.name);
-  const folders = agentsState === 'ready' ? skillFoldersOf(agents) : undefined;
+  const folders = agentsState === 'ready' ? skillFoldersOf(agents, plugins) : undefined;
   const rules = ruleDtos.map((r) =>
     toRule(r, agentsState === 'loading' ? undefined : agents, now, skillNames, folders),
   );

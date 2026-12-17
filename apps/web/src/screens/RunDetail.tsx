@@ -112,6 +112,8 @@ export interface RunDetailProps {
   data: RunDetailData;
   /** Provider refs for the header; without it the header shows the number-built ticket text. */
   refs?: RunDetailRefs;
+  /** The run agent's name (its manifest label) for the terminal's waiting copy; without it the copy says "the agent". */
+  agentLabel?: string;
   /** A queued run that waits for capacity: why, and its place in the queue. Without it no capacity notice shows. */
   waiting?: RunWaiting;
   /** Banners above the page header: the project's connections that need a person or are no longer installed. */
@@ -199,6 +201,7 @@ const FINISH_HINT = 'Finish is available when the agent is waiting for you';
 export function RunDetail({
   data,
   refs,
+  agentLabel,
   waiting,
   notices,
   lines,
@@ -444,6 +447,7 @@ export function RunDetail({
       <div className={styles.runPane} hidden={narrow && view !== 'terminal'}>
         <RunTerminalArea
           data={data}
+          agentLabel={agentLabel}
           lines={lines}
           terminal={terminal}
           busy={busy}

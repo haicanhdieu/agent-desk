@@ -42,6 +42,8 @@ const claude = AgentPluginDto.parse({
     ],
     effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
   },
+  skillFolder: '.claude/skills',
+  reservedEnvPrefixes: ['ANTHROPIC_', 'CLAUDE_'],
 });
 
 const codex = AgentPluginDto.parse({
@@ -72,6 +74,8 @@ const codex = AgentPluginDto.parse({
     ],
     effortLevels: ['low', 'medium', 'high', 'xhigh'],
   },
+  skillFolder: '.agents/skills',
+  reservedEnvPrefixes: ['CODEX_'],
 });
 
 const opencode = AgentPluginDto.parse({
@@ -105,6 +109,9 @@ const opencode = AgentPluginDto.parse({
     ],
     effortLevels: [],
   },
+  skillFolder: '.opencode/skills',
+  reservedEnvPrefixes: ['OPENCODE_'],
+  terminal: { themeRemap: '232' },
 });
 
 /** Every installed agent plugin's capability data; a picker lists the ones the plugin settings leave on. */

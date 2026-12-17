@@ -36,6 +36,8 @@ const agentPlugin = {
     builtinModels: [{ id: 'opus', label: 'opus' }],
     effortLevels: ['low', 'high'],
   },
+  skillFolder: '.claude/skills',
+  reservedEnvPrefixes: ['ANTHROPIC_', 'CLAUDE_'],
 };
 
 describe('plugin management schemas', () => {
@@ -69,6 +71,14 @@ describe('plugin management schemas', () => {
     expect(AgentPluginDto.safeParse(agentPlugin).success).toBe(true);
     expect(AgentPluginDto.safeParse({ ...agentPlugin, id: 'future-agent' }).success).toBe(true);
     expect(AgentPluginDto.safeParse({ ...agentPlugin, capabilities: { label: 'x' } }).success).toBe(false);
+  });
+
+  it('AgentPluginDto requires the skill folder and the reserved env prefixes', () => {
+    const { skillFolder: _skillFolder, ...withoutFolder } = agentPlugin;
+    const { reservedEnvPrefixes: _prefixes, ...withoutPrefixes } = agentPlugin;
+    expect(AgentPluginDto.safeParse(withoutFolder).success).toBe(false);
+    expect(AgentPluginDto.safeParse(withoutPrefixes).success).toBe(false);
+    expect(AgentPluginDto.safeParse({ ...agentPlugin, skillFolder: '' }).success).toBe(false);
   });
 
   it('AvailablePluginsDto holds connectors and agents', () => {

@@ -14,6 +14,7 @@ import { BELOW_DESKTOP, Banner, Skeleton, useMediaQuery, useToast } from '@/ds';
 import { useAccess } from '@/features/access/guards';
 import { providersQuery } from '@/features/connections/queries';
 import { projectNoticesOf } from '@/features/projects/map';
+import { useProjectPlugins } from '@/features/projects/plugins';
 import {
   scrollbackLines,
   scrollbackText,
@@ -97,6 +98,11 @@ function RunDetailRoute() {
   // The live terminal, while the run is running or idle and its session is not ending (then the page says "Pausing"
   // and opens no socket; the run stream brings the park). The socket opens once the (lazy) terminal has mounted, so
   // no output arrives before there is a terminal to write it to.
+  // The terminal's colour hint comes from the run agent's manifest (`terminal.themeRemap`), never from its name.
+  const pluginAgents = useProjectPlugins(projectId).data?.agents;
+  const runAgent = pluginAgents?.find((p) => p.id === dto.agent.provider);
+  const themeRemap = runAgent?.terminal?.themeRemap;
+  const agentLabel = runAgent?.capabilities.label;
   const area = terminalArea(dto, events);
   const live = area === 'live';
   const pausing = area === 'pausing';
@@ -227,7 +233,7 @@ function RunDetailRoute() {
         <LiveTerminal
           key={`live:${dto.id}`}
           ref={attachTerm}
-          agentKind={dto.agent.provider}
+          themeRemap={themeRemap}
           onData={term.onData}
           onResize={onTermResize}
         />
@@ -241,7 +247,7 @@ function RunDetailRoute() {
           ref={attachTerm}
           readOnly
           initial={scrollback}
-          agentKind={dto.agent.provider}
+          themeRemap={themeRemap}
         />
       </Suspense>
     );
@@ -284,6 +290,7 @@ function RunDetailRoute() {
   return (
     <RunDetail
       data={data}
+      agentLabel={agentLabel}
       {...(refs && { refs })}
       notices={notices}
       {...(waiting && { waiting })}

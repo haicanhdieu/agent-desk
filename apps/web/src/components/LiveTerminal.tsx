@@ -35,8 +35,8 @@ export interface LiveTerminalProps {
   initial?: string;
   /** No input (stdin disabled): a finished run's scrollback. Fixed for the component's lifetime. */
   readOnly?: boolean;
-  /** The run's agent: the terminal adapts to what that agent draws. Fixed for the component's lifetime. */
-  agentKind?: string | null;
+  /** The run agent's manifest terminal hint (`terminal.themeRemap`): the terminal adapts to what that agent draws. Fixed for the component's lifetime. */
+  themeRemap?: string | null;
   'aria-label'?: string;
   ref?: Ref<LiveTerminalHandle>;
 }
@@ -72,7 +72,7 @@ export default function LiveTerminal({
   onResize,
   initial,
   readOnly = false,
-  agentKind,
+  themeRemap,
   'aria-label': label = 'Claude Code terminal',
   ref,
 }: LiveTerminalProps) {
@@ -80,7 +80,7 @@ export default function LiveTerminal({
   const termRef = useRef<XTerm | null>(null);
   // The terminal is created once; these hold the props it reads later.
   const callbacks = useRef({ onData, onResize });
-  const opening = useRef({ initial, readOnly, agentKind });
+  const opening = useRef({ initial, readOnly, themeRemap });
 
   useEffect(() => {
     callbacks.current = { onData, onResize };
@@ -101,9 +101,9 @@ export default function LiveTerminal({
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return undefined;
-    const { initial: text, readOnly: noInput, agentKind: kind } = opening.current;
+    const { initial: text, readOnly: noInput, themeRemap: remap } = opening.current;
     const term = new XTerm({
-      theme: terminalTheme(host, kind),
+      theme: terminalTheme(host, remap),
       ...terminalFont(host),
       screenReaderMode: true,
       disableStdin: noInput,
