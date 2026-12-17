@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -39,6 +39,46 @@ const prepare = (env: Record<string, string>, existing?: string) => {
     json: existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : null,
   };
 };
+
+describe('claude prepare.sh (user settings)', () => {
+  // The image keeps the plugin's settings.json next to prepare.sh (agents/claude/); prepare.sh puts it in $HOME/.claude once.
+  const withSettings = (existing?: string) => {
+    const { dir } = scratch();
+    if (existing !== undefined) {
+      mkdirSync(join(dir, '.claude'), { recursive: true });
+      writeFileSync(join(dir, '.claude', 'settings.json'), existing);
+    }
+    const res = spawnSync('bash', ['-c', `set -euo pipefail; . "${join(runnerDir, 'prepare.sh')}"`], {
+      encoding: 'utf8',
+      env: { PATH, HOME: dir, REPO_DIR: join(dir, 'repo') },
+    });
+    const file = join(dir, '.claude', 'settings.json');
+    return { res, text: existsSync(file) ? readFileSync(file, 'utf8') : null };
+  };
+
+  it('installs the plugin settings.json into the home on a start without one', () => {
+    const { res, text } = withSettings();
+    expect(res.status).toBe(0);
+    expect(JSON.parse(text ?? 'null')).toEqual({ skipDangerousModePermissionPrompt: true });
+  });
+
+  it('adds the missing keys to settings the home already has (plugin install wrote it first) and keeps its own values', () => {
+    const added = withSettings('{"enabledPlugins":{"a@b":true}}');
+    expect(added.res.status).toBe(0);
+    expect(JSON.parse(added.text ?? 'null')).toEqual({
+      enabledPlugins: { 'a@b': true },
+      skipDangerousModePermissionPrompt: true,
+    });
+    const kept = withSettings('{"skipDangerousModePermissionPrompt":false}');
+    expect(JSON.parse(kept.text ?? 'null')).toEqual({ skipDangerousModePermissionPrompt: false });
+  });
+
+  it('leaves a settings file it cannot parse as it is', () => {
+    const { res, text } = withSettings('{nope');
+    expect(res.status).toBe(0);
+    expect(text).toBe('{nope');
+  });
+});
 
 describe('claude prepare.sh (onboarding)', () => {
   it('skips the first-run onboarding and trusts the repo folder', () => {

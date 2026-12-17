@@ -26,12 +26,10 @@ RUN node /tmp/agentdesk-build/install-agents.mjs /tmp/agentdesk-build/plugins /u
 # uid 10001 matches the Job's securityContext.
 RUN groupadd -g 10001 runner \
  && useradd -u 10001 -g 10001 -m -d /home/runner -s /bin/bash runner \
- && mkdir -p /workspace /home/runner/.claude \
+ && mkdir -p /workspace \
  && chown -R 10001:10001 /workspace /home/runner
 
-COPY --chown=10001:10001 settings.json /home/runner/.claude/settings.json
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-COPY select-plugins.mjs /usr/local/lib/agentdesk/select-plugins.mjs
 # Plugin-declared CLI tools (e.g. glab) installed at pod start, and the wrapper linked on PATH as each tool (ADR 0107).
 COPY install-tools.mjs /usr/local/lib/agentdesk/install-tools.mjs
 COPY bin/agentdesk-tool /usr/local/lib/agentdesk/bin/agentdesk-tool
@@ -76,7 +74,7 @@ RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/lib/agentdesk/git-credent
     /usr/local/lib/agentdesk/bin/agentdesk-attach \
     /usr/local/lib/agentdesk/bin/agentdesk-detach /usr/local/lib/agentdesk/bin/agentdesk-session \
     /usr/local/lib/agentdesk/bin/agentdesk-end \
- && chmod 0644 /usr/local/lib/agentdesk/select-plugins.mjs /usr/local/lib/agentdesk/install-tools.mjs /usr/local/lib/agentdesk/agentdesk-status.mjs \
+ && chmod 0644 /usr/local/lib/agentdesk/install-tools.mjs /usr/local/lib/agentdesk/agentdesk-status.mjs \
     /etc/claude-code/managed-settings.json /etc/codex/requirements.toml /etc/opencode/opencode.json \
  && find /usr/local/lib/agentdesk/agents -type d -exec chmod 0755 {} + -o -type f -exec chmod 0644 {} + \
  && chown -R root:root /usr/local/lib/agentdesk/agents \

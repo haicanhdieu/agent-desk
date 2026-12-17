@@ -21,6 +21,22 @@ function goalText(input) {
   return '';
 }
 
+// The goal after the call: `tool_response` is a JSON string or an object `{ goal: { objective, status } }`.
+function goalOf(response) {
+  let value = response;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return {};
+    }
+  }
+  return isRecord(value) && isRecord(value.goal) ? value.goal : {};
+}
+
+// Goal statuses that end the focus; any other status (active, paused, ...) leaves it running.
+const GOAL_END = { complete: 'completed', completed: 'completed', cancelled: 'cancelled', canceled: 'cancelled' };
+
 function drop(state) {
   state.dropped = (typeof state.dropped === 'number' ? state.dropped : 0) + 1;
   return [];
@@ -49,8 +65,22 @@ function toolUse(payload, state) {
   const tool = payload.tool_name;
   if (typeof tool !== 'string') return [];
   if (GOAL_TOOLS.has(tool)) {
-    const text = goalText(payload.tool_input);
-    // A goal is the declared current task (a `focus` item), never a `task` item.
+    const goal = goalOf(payload.tool_response);
+    const text = goalText(goal) || goalText(payload.tool_input);
+    const ended = typeof goal.status === 'string' ? GOAL_END[goal.status.toLowerCase()] : undefined;
+    // A goal is the declared current task (a `focus` item), never a `task` item. An ended goal needs no text.
+    if (ended) {
+      return [
+        {
+          kind: 'focus',
+          id: 'current',
+          ...(text ? { text } : {}),
+          status: ended,
+          source: 'declared',
+          endedAt: iso(state),
+        },
+      ];
+    }
     return text ? [{ kind: 'focus', id: 'current', text, status: 'running', source: 'declared' }] : [];
   }
   if (tool === 'update_plan') return drop(state);

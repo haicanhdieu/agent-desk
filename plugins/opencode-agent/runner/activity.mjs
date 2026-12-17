@@ -62,19 +62,35 @@ function report(state, item) {
   ];
 }
 
+// A todo has no id of its own, and its position moves when the agent writes a new list. Its id is a hash of the
+// session and the content (FNV-1a, 32 bit), so the same item keeps one id across updates of a list and an item of
+// a later list never reuses a finished item's id.
+function todoId(session, content, nth) {
+  let h = 0x811c9dc5;
+  for (const ch of `${session}\u0000${content}`) {
+    h = Math.imul(h ^ ch.codePointAt(0), 0x01000193) >>> 0;
+  }
+  return `todo-${h.toString(16).padStart(8, '0')}${nth > 0 ? `-${nth + 1}` : ''}`;
+}
+
 function mapTodos(todos, session, state) {
   if (!Array.isArray(todos)) return [];
   const ops = [];
-  todos.slice(0, MAX_TODOS).forEach((todo, index) => {
+  // The same text twice in one list is two items: the nth repeat gets a suffix.
+  const seen = new Map();
+  todos.slice(0, MAX_TODOS).forEach((todo) => {
     if (!isRecord(todo)) return;
     const status = TODO_STATUS[str(todo.status)];
+    const text = oneLine(todo.content);
+    const nth = seen.get(text) ?? 0;
+    seen.set(text, nth + 1);
     // A todo that is only planned has no status in the contract: it is reported when it starts or ends.
     if (!status) return;
     ops.push(
       ...report(state, {
         kind: 'task',
-        id: `todo-${index + 1}`,
-        text: oneLine(todo.content),
+        id: todoId(session, text, nth),
+        text,
         status,
         source: 'declared',
         session,

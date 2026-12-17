@@ -1,5 +1,5 @@
-// TS twin of images/runner/select-plugins.mjs: the plugins panel previews exactly what the runner will install.
-// Both are pinned by the shared fixture images/runner/test/fixtures/plugin-selection.json; change them together.
+// TS twin of plugins/claude-agent/runner/select-plugins.mjs: the plugins panel previews exactly what the runner will install.
+// Both are pinned by the shared fixture plugins/claude-agent/runner/test/fixtures/plugin-selection.json; change them together.
 //
 // The settings text is repo content, so it is untrusted: it is only parsed as JSON, never evaluated or interpolated.
 import type { AgentManifest } from '@agentdesk/plugin-sdk';

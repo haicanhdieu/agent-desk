@@ -4,6 +4,19 @@
 # A custom ANTHROPIC_API_KEY makes the TUI ask "use this API key?" on every new pod (it blocks the run, and no hook
 # fires for it). Claude remembers its answer as the key's last 20 characters in customApiKeyResponses.approved, so that
 # suffix is pre-approved here. Only a key made of the characters real keys use is accepted, so nothing odd reaches the JSON.
+# User-level Claude settings (skip the dangerous-mode prompt): settings.json sits next to this file (agents/claude/ in the
+# image). Its keys are added to $HOME/.claude/settings.json when missing, never overwritten: the plugins phase (or a
+# resume run) may have written that file already. A file that is not JSON is left alone.
+mkdir -p "$HOME/.claude"
+node -e '
+  const fs = require("node:fs");
+  const [src, dest] = process.argv.slice(1);
+  const base = JSON.parse(fs.readFileSync(src, "utf8"));
+  let current = {};
+  if (fs.existsSync(dest)) current = JSON.parse(fs.readFileSync(dest, "utf8"));
+  if (typeof current !== "object" || current === null || Array.isArray(current)) process.exit(0);
+  fs.writeFileSync(dest, JSON.stringify({ ...base, ...current }));
+' "$(dirname -- "${BASH_SOURCE[0]}")/settings.json" "$HOME/.claude/settings.json" || true
 api_key_approved=''
 api_key_suffix=''
 api_key="${ANTHROPIC_API_KEY:-}"

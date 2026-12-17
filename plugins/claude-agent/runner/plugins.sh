@@ -1,8 +1,8 @@
 # Sourced by entrypoint.sh in its plugins phase (ADR-0107). Needs LIB_DIR, REPO_DIR and the agent-neutral run_plugin_cmd
 # (runs a command with a time limit and prefixes its output with "plugin| " so it cannot forge a marker line).
-# The repo's enabledPlugins is untrusted: select-plugins.mjs validates it and prints strict tab-separated lines. Values
+# select-plugins.mjs sits next to this file (agents/claude/ in the image). The repo's enabledPlugins is untrusted: it validates it and prints strict tab-separated lines. Values
 # reach the claude CLI only as separate argv elements, and a failure only warns.
-selection="$(node "$LIB_DIR/select-plugins.mjs" "$REPO_DIR/.claude/settings.json" 2>/dev/null || true)"
+selection="$(node "$LIB_DIR/agents/claude/select-plugins.mjs" "$REPO_DIR/.claude/settings.json" 2>/dev/null || true)"
 registered=$'\n'
 failed_stores=$'\n'
 while IFS=$'\t' read -r kind plugin store source extra; do

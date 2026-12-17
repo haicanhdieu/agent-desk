@@ -83,6 +83,49 @@ describe('codex activity mapper (0.172.0 payloads)', () => {
     expect([...created, ...updated].some((o) => o.kind === 'task')).toBe(false);
   });
 
+  it('reads the goal objective from tool_response.goal when tool_input has none (JSON string or object)', () => {
+    const response = { goal: { objective: 'Ship the retry helper', status: 'active' } };
+    const asString = { ...tool('create_goal', {}), tool_response: JSON.stringify(response) };
+    const asObject = { ...tool('create_goal', {}), tool_response: response };
+    const expected = [
+      { kind: 'focus', id: 'current', text: 'Ship the retry helper', status: 'running', source: 'declared' },
+    ];
+    expect(mapCodexHook(asString, freshState())).toEqual(expected);
+    expect(mapCodexHook(asObject, freshState())).toEqual(expected);
+  });
+
+  it('a completed goal sends a non-running focus op, with or without an objective', () => {
+    const done = (response: unknown, input: Payload = {}) => ({
+      ...tool('update_goal', input),
+      tool_response: response,
+    });
+    const withText = mapCodexHook(
+      done(JSON.stringify({ goal: { objective: 'Ship the retry helper', status: 'complete' } })),
+      freshState(),
+    ) as Op[];
+    expect(withText).toEqual([
+      {
+        kind: 'focus',
+        id: 'current',
+        text: 'Ship the retry helper',
+        status: 'completed',
+        source: 'declared',
+        endedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]);
+    // update_goal {status:"complete"} carries no text anywhere: the running focus must still end.
+    const noText = mapCodexHook(done({ goal: { status: 'complete' } }, { status: 'complete' }), freshState()) as Op[];
+    expect(noText).toEqual([
+      { kind: 'focus', id: 'current', status: 'completed', source: 'declared', endedAt: '2026-01-01T00:00:00.000Z' },
+    ]);
+  });
+
+  it('a goal response that is not JSON or has no goal changes nothing', () => {
+    for (const response of ['not json', '[]', '{"goal":5}', null, 7]) {
+      expect(mapCodexHook({ ...tool('update_goal', {}), tool_response: response }, freshState())).toEqual([]);
+    }
+  });
+
   it('a plan payload and a background payload yield no op and are counted as dropped', async () => {
     const state = freshState() as Record<string, unknown>;
     expect(mapCodexHook(await pick('PostToolUse', 'update_plan'), state)).toEqual([]);

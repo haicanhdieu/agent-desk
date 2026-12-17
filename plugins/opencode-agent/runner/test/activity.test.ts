@@ -33,7 +33,7 @@ describe('opencode activity mapper (2.4.4 events)', () => {
     expect(first).toEqual([
       {
         kind: 'task',
-        id: 'todo-1',
+        id: 'todo-8693357f',
         text: 'Read the failing test',
         status: 'completed',
         source: 'declared',
@@ -42,7 +42,7 @@ describe('opencode activity mapper (2.4.4 events)', () => {
       },
       {
         kind: 'task',
-        id: 'todo-2',
+        id: 'todo-e09b4f90',
         text: 'Fix the retry helper',
         status: 'running',
         source: 'declared',
@@ -51,10 +51,45 @@ describe('opencode activity mapper (2.4.4 events)', () => {
     ]);
     // Only what changed goes out; the todo that was already running keeps its start time.
     expect(second?.map((o) => [o.id, o.status])).toEqual([
-      ['todo-2', 'completed'],
-      ['todo-3', 'running'],
+      ['todo-e09b4f90', 'completed'],
+      ['todo-3d1f01f8', 'running'],
     ]);
     expect(second?.[0]).toMatchObject({ startedAt: iso(T0), endedAt: iso(T0) });
+  });
+
+  it('a second todowrite list in the same process is tracked on its own, not under the first list ids', async () => {
+    const state = freshState();
+    const [, first] = mapAll(await fixture('activity-todowrite.json'), state);
+    const listB = (todos: unknown[]): Event => ({
+      type: 'session.tool.called',
+      data: { sessionID: 'ses_001', id: 'call_b', name: 'todowrite', input: { todos } },
+    });
+    state.clock.at = T0 + 60_000;
+    const started = mapOpenCodeEvent(
+      listB([{ content: 'Write the release notes', status: 'in_progress', priority: 'low' }]),
+      state,
+    ) as Op[];
+    // The first list's item 1 is completed; the new list's first item must still be reported as running.
+    expect(started).toHaveLength(1);
+    expect(started[0]).toMatchObject({
+      text: 'Write the release notes',
+      status: 'running',
+      startedAt: iso(T0 + 60_000),
+    });
+    expect(first?.map((o) => o.id)).not.toContain(started[0]?.id);
+    state.clock.at = T0 + 90_000;
+    const ended = mapOpenCodeEvent(
+      listB([{ content: 'Write the release notes', status: 'completed', priority: 'low' }]),
+      state,
+    ) as Op[];
+    // The completion carries its own start, not the first list's.
+    expect(ended).toHaveLength(1);
+    expect(ended[0]).toMatchObject({
+      id: started[0]?.id,
+      status: 'completed',
+      startedAt: iso(T0 + 60_000),
+      endedAt: iso(T0 + 90_000),
+    });
   });
 
   it('todowrite does not become an action row', async () => {
@@ -191,7 +226,7 @@ describe('opencode activity mapper (2.4.4 events)', () => {
     mapAll((await fixture('activity-todowrite.json')).slice(0, 2), state);
     state.clock.at = T0 + 3_000;
     const ops = mapOpenCodeEvent({ type: 'session.deleted', data: { sessionID: 'ses_001' } }, state) as Op[];
-    expect(ops.map((o) => o.id).sort()).toEqual(['bg-sh_001', 'sub-job_002', 'todo-2']);
+    expect(ops.map((o) => o.id).sort()).toEqual(['bg-sh_001', 'sub-job_002', 'todo-e09b4f90']);
     expect(ops.every((o) => o.status === 'cancelled' && o.endedAt === iso(T0 + 3_000))).toBe(true);
     expect(mapOpenCodeEvent({ type: 'session.deleted', data: { sessionID: 'ses_001' } }, state)).toEqual([]);
   });
@@ -254,11 +289,27 @@ describe('opencode status plugin activity lines', () => {
   it('the first activity line carries the caps and the declared tasks, with a seq on each op', async () => {
     await consume(feed(await fixture('activity-todowrite.json')), env);
     const lines = await activity();
-    expect(lines[0]?.caps).toEqual(OPENCODE_CAPS);
-    expect(lines[0]?.ops.map((o) => [o.id, o.source, typeof o.seq])).toEqual([
-      ['todo-1', 'declared', 'number'],
-      ['todo-2', 'declared', 'number'],
+    // The first event (the tool input start) maps to no op: it carries the caps alone, the todos follow.
+    expect(lines[0]).toMatchObject({ caps: OPENCODE_CAPS, ops: [] });
+    expect(lines[1]?.caps).toBeUndefined();
+    expect(lines[1]?.ops.map((o) => [o.id, o.source, typeof o.seq])).toEqual([
+      ['todo-8693357f', 'declared', 'number'],
+      ['todo-e09b4f90', 'declared', 'number'],
     ]);
+  });
+
+  it('a run with no tool or job event still reports the caps once, on the first event, and later lines omit them', async () => {
+    await consume(
+      feed([
+        { type: 'session.execution.started', data: { sessionID: 'ses_001' } },
+        ...(await fixture('activity-todowrite.json')),
+      ]),
+      env,
+    );
+    const lines = await activity();
+    expect(lines[0]).toMatchObject({ caps: OPENCODE_CAPS, ops: [] });
+    expect(lines.slice(1).length).toBeGreaterThan(0);
+    expect(lines.slice(1).every((l) => l.caps === undefined)).toBe(true);
   });
 
   it('state lines are unchanged and the end of an execution prints no activity line', async () => {
@@ -266,13 +317,17 @@ describe('opencode status plugin activity lines', () => {
     await consume(feed(await fixture('activity-jobs.json')), env);
     const before = (await activity()).length;
     await consume(feed([{ type: 'session.execution.succeeded', data: { sessionID: 'ses_001' } }]), env);
-    expect(await activity()).toHaveLength(before);
+    // A new stream sends its caps on its first event; the end of the execution adds no op line.
+    const added = (await activity()).slice(before);
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ caps: OPENCODE_CAPS, ops: [] });
     expect((await out()).filter((l) => l.startsWith('agentdesk: state '))[0]).toBe('agentdesk: state working');
   });
 
   it('malformed events do not stop the stream or print an activity line', async () => {
     await consume(feed([null, 'x', { type: 'session.tool.called', data: { input: { todos: 7 } } }]), env);
-    expect(await activity()).toEqual([]);
+    // Only the caps line of the first event: no op line.
+    expect((await activity()).map((l) => l.ops)).toEqual([[]]);
   });
 
   it('prints no activity line when the activity files are not installed', async () => {

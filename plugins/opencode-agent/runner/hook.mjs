@@ -84,13 +84,18 @@ const loadActivity = async (p) => {
     if (!existsSync(p.activity) || !existsSync(p.activityLine)) return undefined;
     const mapper = await import(pathToFileURL(p.activity).href);
     const builder = await import(pathToFileURL(p.activityLine).href);
-    const line = builder.createActivityLine({ stateDir: p.stateDir, caps: mapper.OPENCODE_CAPS });
+    const withCaps = builder.createActivityLine({ stateDir: p.stateDir, caps: mapper.OPENCODE_CAPS });
+    const plain = builder.createActivityLine({ stateDir: p.stateDir });
     // The mapper's state lives as long as the CLI: items it reported before a restart are reported again as new.
     /** @type {Record<string, unknown>} */
     const state = {};
+    // The caps go out once, on the first event, even when it maps to no op (a run may never call a tool or a job).
+    let capsSent = false;
     return (event) => {
       const ops = mapper.mapOpenCodeEvent(event, state);
-      return ops.length > 0 ? line.emit(ops) : [];
+      if (capsSent) return ops.length > 0 ? plain.emit(ops) : [];
+      capsSent = true;
+      return withCaps.emit(ops);
     };
   } catch {
     return undefined;
