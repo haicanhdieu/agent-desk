@@ -12,20 +12,10 @@
   color: var(--faint);
   font-size: var(--fs-11_5);
 }
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.scroll {
+  max-height: 280px;
+  overflow-y: auto;
   min-width: 0;
-}
-.groupHead {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: var(--fs-12);
-  color: var(--muted);
-  font-weight: 500;
 }
 .list {
   list-style: none;
@@ -45,17 +35,34 @@
   display: inline-flex;
   padding-top: 2px;
 }
-.run {
+.done {
+  color: var(--muted);
+}
+.running .itemText {
+  background: linear-gradient(90deg, var(--muted) 0%, var(--text) 50%, var(--muted) 100%);
+  background-size: 200% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: sweep 2s linear infinite;
+}
+.running .glyph {
   color: var(--run);
 }
-.ok {
-  color: var(--ok);
+@keyframes sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
 }
-.fail {
-  color: var(--fail);
-}
-.off {
-  color: var(--muted);
+@media (prefers-reduced-motion: reduce) {
+  .running .itemText {
+    animation: none;
+    background: none;
+    color: var(--text);
+  }
 }
 .itemText {
   min-width: 0;

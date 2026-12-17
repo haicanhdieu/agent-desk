@@ -101,8 +101,15 @@ describe('mapActivity, items', () => {
     expect(view.tasks).toEqual({
       supported: true,
       items: [
-        { id: 't1', text: 'Read the page', status: 'completed', startedAt: '14:02', endedAt: '14:03' },
-        { id: 't2', text: 'Write tests', status: 'running', startedAt: '10 Nov, 09:05' },
+        {
+          id: 't1',
+          text: 'Read the page',
+          status: 'completed',
+          startedAt: '14:02',
+          endedAt: '14:03',
+          startedMs: Date.parse(local(14, 2)),
+        },
+        { id: 't2', text: 'Write tests', status: 'running', startedAt: '10 Nov, 09:05', startedMs: Date.parse(old) },
       ],
     });
   });
