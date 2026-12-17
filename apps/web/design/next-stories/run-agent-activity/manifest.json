@@ -134,8 +134,12 @@
           "to": "@/components/AgentStatus"
         },
         {
-          "from": "./AgentList",
-          "to": "@/components/AgentList"
+          "from": "./ProjectPluginList",
+          "to": "@/components/ProjectPluginList"
+        },
+        {
+          "from": "./ProjectPluginPicker",
+          "to": "@/components/ProjectPluginPicker"
         },
         {
           "from": "./AgentRow",
