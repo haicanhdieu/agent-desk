@@ -1,14 +1,19 @@
 import { Inject, Injectable, Logger, NotFoundException, type OnModuleDestroy } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
-import { and, asc, eq, gt, inArray, notInArray, or, sql } from 'drizzle-orm';
-import { projects, runEvents, runs, withOrg, type Db } from '@agentdesk/db';
+import { and, asc, eq, gt, inArray, lte, notInArray, or, sql } from 'drizzle-orm';
+import { projects, runActivity, runEvents, runs, withOrg, type Db } from '@agentdesk/db';
 import {
+  ActivityKind,
+  ActivitySource,
+  ActivityStatus,
   FINAL_RUN_STATUSES,
   routeAccess,
   isSettled,
   ProjectRunEvent,
+  RunActivityEvent,
   RunEventMessage,
   RunStatus,
+  type AgentActivity,
   type RunStatusEvent,
   PauseReason,
   WaitingOn,
@@ -17,7 +22,8 @@ import { checkTenantAccess } from '../access/check-access';
 import type { OrgContext } from '../auth/org-context';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
-import { RunStatusListener } from './run-status-listener';
+import { RunsService } from '../runs/runs.service';
+import { RunStatusListener, readActivityFields } from './run-status-listener';
 import { SseWriter } from './sse-writer';
 import { statusFrameKey } from './status-key';
 
@@ -33,9 +39,16 @@ export interface SseHooks {
 }
 const isFinal = (s: string): boolean => (FINAL_RUN_STATUSES as readonly string[]).includes(s);
 
+type ActivityPatchItem = Extract<RunActivityEvent, { mode: 'patch' }>['items'][number];
+/** The list kinds a patch carries; `focus` and `action` only feed the current task. */
+const PatchKind = ActivityKind.extract(['task', 'subagent', 'background']);
+
 interface RunPage {
   status: RunStatusEvent;
   events: RunEventMessage[];
+  /** The run's activity at read time, and the list items whose rev is newer than the `activityAfter` the read was given. */
+  activity: AgentActivity;
+  activityChanged: ActivityPatchItem[];
 }
 
 @Injectable()
@@ -51,6 +64,7 @@ export class SseService implements OnModuleDestroy {
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(RunStatusListener) private readonly listener: RunStatusListener,
+    @Inject(RunsService) private readonly runsService: RunsService,
   ) {
     this.drainTimeoutMs = config.SSE_DRAIN_TIMEOUT_MS;
   }
@@ -149,7 +163,8 @@ export class SseService implements OnModuleDestroy {
     }
   }
 
-  private async readRun(orgId: string, runId: string, after: number): Promise<RunPage | null> {
+  /** `activityAfter` is the last activity rev sent on this stream, or -1 before the snapshot (no patch items then). */
+  private async readRun(orgId: string, runId: string, after: number, activityAfter: number): Promise<RunPage | null> {
     return withOrg(this.db, orgId, async (tx) => {
       // Run row first, events second: an event batch that the row reflects is always visible to the events read, so a
       // final status can never be sent before the events that led to it.
@@ -167,7 +182,35 @@ export class SseService implements OnModuleDestroy {
         .where(and(eq(runEvents.runId, runId), gt(runEvents.seq, after)))
         .orderBy(asc(runEvents.seq))
         .limit(BACKLOG_PAGE);
+      // Same transaction and the run's own project: the stream's access check already decided this caller may read it.
+      const activity = await this.runsService.readActivity(tx, run.id, run.projectId);
+      const changedRows =
+        activityAfter >= 0 && activity.rev > activityAfter
+          ? await tx
+              .select()
+              .from(runActivity)
+              .where(
+                and(
+                  eq(runActivity.runId, run.id),
+                  eq(runActivity.projectId, run.projectId),
+                  inArray(runActivity.kind, ['task', 'subagent', 'background']),
+                  gt(runActivity.rev, activityAfter),
+                  lte(runActivity.rev, activity.rev),
+                ),
+              )
+              .orderBy(asc(runActivity.rev), asc(runActivity.itemId))
+          : [];
       return {
+        activity,
+        activityChanged: changedRows.map((r) => ({
+          kind: PatchKind.parse(r.kind),
+          id: r.itemId,
+          text: r.text,
+          status: ActivityStatus.parse(r.status),
+          source: ActivitySource.parse(r.source),
+          startedAt: r.startedAt?.toISOString() ?? null,
+          endedAt: r.endedAt?.toISOString() ?? null,
+        })),
         status: {
           runId: run.id,
           number: run.number,
@@ -210,7 +253,7 @@ export class SseService implements OnModuleDestroy {
     let page: RunPage | null;
     const pageGen = gen;
     try {
-      page = await this.readRun(org.orgId, runId, after);
+      page = await this.readRun(org.orgId, runId, after, -1);
       if (!page) throw new NotFoundException('Run not found');
       await this.hooks.afterFirstRead?.(runId);
     } catch (err) {
@@ -225,6 +268,8 @@ export class SseService implements OnModuleDestroy {
     let lastSeq = after;
     let lastStatusKey = '';
     let initial = true;
+    // -1: no snapshot sent yet. A reconnect is a new stream, so it starts with a new snapshot.
+    let lastActivityRev = -1;
 
     const sendStatus = (s: RunStatusEvent): void => {
       const key = statusFrameKey(s);
@@ -234,8 +279,28 @@ export class SseService implements OnModuleDestroy {
       writer.event('status', s);
     };
 
+    // No `id:` on activity frames either: they never move Last-Event-ID. A rev already sent sends nothing.
+    const sendActivity = (p: RunPage): void => {
+      const a = p.activity;
+      if (lastActivityRev === -1) {
+        writer.event('activity', RunActivityEvent.parse({ mode: 'snapshot', activity: a }));
+      } else if (a.rev > lastActivityRev) {
+        writer.event(
+          'activity',
+          RunActivityEvent.parse({
+            mode: 'patch',
+            rev: a.rev,
+            items: p.activityChanged,
+            currentTask: a.currentTask,
+            capReached: a.capReached,
+          }),
+        );
+      } else return;
+      lastActivityRev = a.rev;
+    };
+
     const step = async (): Promise<void> => {
-      let cur: RunPage | null = page ?? (await this.readRun(org.orgId, runId, lastSeq));
+      let cur: RunPage | null = page ?? (await this.readRun(org.orgId, runId, lastSeq, lastActivityRev));
       page = null;
       if (!cur) {
         writer.end();
@@ -244,6 +309,7 @@ export class SseService implements OnModuleDestroy {
       if (initial) {
         initial = false;
         sendStatus({ ...cur.status, seq: Math.max(cur.status.seq, lastSeq) });
+        sendActivity(cur);
       }
       for (;;) {
         for (const e of cur.events) {
@@ -254,7 +320,7 @@ export class SseService implements OnModuleDestroy {
           if (writer.closed) return;
         }
         if (cur.events.length < BACKLOG_PAGE) break;
-        const next: RunPage | null = await this.readRun(org.orgId, runId, lastSeq);
+        const next: RunPage | null = await this.readRun(org.orgId, runId, lastSeq, lastActivityRev);
         if (!next) {
           writer.end();
           return;
@@ -262,6 +328,7 @@ export class SseService implements OnModuleDestroy {
         cur = next;
       }
       sendStatus({ ...cur.status, seq: Math.max(cur.status.seq, lastSeq) });
+      sendActivity(cur);
       if (isSettled(cur.status, new Date())) writer.end();
     };
 
@@ -289,29 +356,33 @@ export class SseService implements OnModuleDestroy {
 
   async streamProject(org: OrgContext, projectId: string, reply: FastifyReply): Promise<void> {
     let started = false;
-    const lastFrame = new Map<string, { status: RunStatus; seq: number }>();
-    const emit = (runId: string, number: number, status: RunStatus, seq: number): void => {
+    const lastFrame = new Map<string, { status: RunStatus; seq: number; activityRev: number; key: string }>();
+    const emit = (f: ProjectRunEvent): void => {
+      const { runId, status, seq, activityRev } = f;
+      // What a client shows besides status and seq: a duplicate of all of it sends no frame.
+      const key = JSON.stringify([f.agentNote, f.activity, activityRev]);
       const prev = lastFrame.get(runId);
       if (prev) {
-        if (prev.status === status && prev.seq === seq) return;
+        if (prev.status === status && prev.seq === seq && prev.key === key) return;
         // A stale resync must never overwrite a fresher frame.
-        if (prev.seq > seq) return;
+        if (prev.seq > seq || (prev.seq === seq && prev.activityRev > activityRev)) return;
         // A final run never comes back, except a succeeded one re-opened from its kept session.
         if (isFinal(prev.status) && !isFinal(status) && !(prev.status === 'succeeded' && status === 'queued')) return;
       }
-      lastFrame.set(runId, { status, seq });
-      writer.event('run', ProjectRunEvent.parse({ runId, number, status, seq }));
+      lastFrame.set(runId, { status, seq, activityRev, key });
+      writer.event('run', ProjectRunEvent.parse(f));
     };
     // After a LISTEN reconnect notifications may have been missed: re-send the state of the project's unfinished runs.
     const resync = async (): Promise<void> => {
       const seenOpen = [...lastFrame].filter(([, f]) => !isFinal(f.status)).map(([id]) => id);
       try {
-        const rows = await withOrg(this.db, org.orgId, (tx) =>
-          tx
+        const rows = await withOrg(this.db, org.orgId, async (tx) => {
+          const found = await tx
             .select({
               id: runs.id,
               number: runs.number,
               status: runs.status,
+              agentNote: runs.agentNote,
               seq: sql<number>`(select coalesce(max(seq), 0)::int from run_events where run_events.run_id = runs.id)`,
             })
             .from(runs)
@@ -327,10 +398,24 @@ export class SseService implements OnModuleDestroy {
                 ),
               ),
             )
-            .limit(RESYNC_LIMIT),
-        );
+            .limit(RESYNC_LIMIT);
+          const out = [];
+          for (const r of found)
+            out.push({ ...r, ...(await readActivityFields(this.runsService, tx, r.id, projectId)) });
+          return out;
+        });
         if (writer.closed) return;
-        for (const r of rows) emit(r.id, r.number, RunStatus.parse(r.status), r.seq);
+        for (const r of rows) {
+          emit({
+            runId: r.id,
+            number: r.number,
+            status: RunStatus.parse(r.status),
+            seq: r.seq,
+            agentNote: r.agentNote,
+            activity: r.activity,
+            activityRev: r.activityRev,
+          });
+        }
       } catch (err) {
         this.log.warn(`project resync failed: ${err instanceof Error ? err.message : 'unknown'}`);
       }
@@ -339,8 +424,17 @@ export class SseService implements OnModuleDestroy {
       reply,
       this.listener.onProject(org.orgId, projectId, (s) => {
         if (!started || writer.closed) return;
-        if (s) emit(s.runId, s.number, s.status, s.seq);
-        else void resync();
+        if (s) {
+          emit({
+            runId: s.runId,
+            number: s.number,
+            status: s.status,
+            seq: s.seq,
+            agentNote: s.agentNote,
+            activity: s.activity,
+            activityRev: s.activityRev,
+          });
+        } else void resync();
       }),
       this.canStillRead(org, 'projects.events', { projectId }),
     );

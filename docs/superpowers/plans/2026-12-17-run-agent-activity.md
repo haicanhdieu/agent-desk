@@ -756,11 +756,11 @@ graph LR
 - Consumes: `RunsService.readActivity` (Task 20), `RunActivityEvent`, `ProjectRunEvent` (Task 2).
 - Produces: the run stream sends `event: activity` (no `id:`) as a full snapshot after `status`, then patches of items with `rev` newer than last sent; reconnect sends a new snapshot, `Last-Event-ID` and `after` untouched. The project stream's snapshot re-read (under `withOrg`) fills `agentNote`, `activity`, `activityRev`; frame dedup includes them; a duplicate rev emits no frame.
 
-- [ ] **Step 1:** Write failing cases: initial snapshot then a patch with a newer rev; no frame for a duplicate rev; project frame on an activity write; access recheck unchanged (403/404 for a user without access to the stream).
-- [ ] **Step 2:** Run by case. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run the cases. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): stream run activity over SSE`.
+- [x] **Step 1:** Write failing cases: initial snapshot then a patch with a newer rev; no frame for a duplicate rev; project frame on an activity write; access recheck unchanged (403/404 for a user without access to the stream).
+- [x] **Step 2:** Run by case. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run the cases. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): stream run activity over SSE`.
 
 ---
 

@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { connect, type AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createParser, type EventSourceMessage } from 'eventsource-parser';
-import { eq, sql } from 'drizzle-orm';
-import { notifyRunStatus, runEvents, runs, withOrg } from '@agentdesk/db';
-import { ProjectRunEvent, RunEventMessage, RunStatusEvent } from '@agentdesk/contracts';
+import { and, eq, sql } from 'drizzle-orm';
+import { notifyRunStatus, runActivity, runActivityState, runEvents, runs, withOrg } from '@agentdesk/db';
+import { ProjectRunEvent, RunActivityEvent, RunEventMessage, RunStatusEvent } from '@agentdesk/contracts';
 import { RunStatusListener } from '../src/sse/run-status-listener';
 import { SseService } from '../src/sse/sse.service';
 import { createTestApp, type TestApp } from './helpers/app';
@@ -320,7 +320,7 @@ describe('run events stream', () => {
     await addEvents(aliceOrg, runId, 2);
     const s = await open(`/api/runs/${runId}/events`, alice);
     await s.closed;
-    expect(s.messages.map((m) => m.event)).toEqual(['status', 'event', 'event']);
+    expect(s.messages.map((m) => m.event)).toEqual(['status', 'activity', 'event', 'event']);
   });
 
   it("returns 404 problem+json for another org's run, and 401 without a session", async () => {
@@ -386,7 +386,15 @@ describe('project events stream', () => {
       expect(runsSeen).toHaveLength(1);
       const number = (await withOrg(t.db, aliceOrg, (tx) => tx.select().from(runs).where(eq(runs.id, runId))))[0]
         ?.number;
-      expect(runsSeen[0]).toEqual({ runId, number, status: 'idle', seq });
+      expect(runsSeen[0]).toEqual({
+        runId,
+        number,
+        status: 'idle',
+        seq,
+        agentNote: null,
+        activity: null,
+        activityRev: 0,
+      });
     } finally {
       s.abort();
     }
@@ -691,5 +699,176 @@ describe('org query param on the streams (N-6)', () => {
       run.abort();
       project.abort();
     }
+  });
+});
+
+type ActivityRow = { kind: string; itemId: string; text: string; status: string; source: string };
+
+/** Stand-in for the worker's activity sink: upsert items and the state row at `rev`, then NOTIFY run_status. */
+async function writeActivity(
+  orgId: string,
+  projectId: string,
+  runId: string,
+  rev: number,
+  items: ActivityRow[],
+  opts: { notifyOrg?: string } = {},
+): Promise<void> {
+  await withOrg(t.db, orgId, async (tx) => {
+    const updated = await tx
+      .update(runActivityState)
+      .set({ rev })
+      .where(eq(runActivityState.runId, runId))
+      .returning({ runId: runActivityState.runId });
+    if (updated.length === 0) {
+      await tx.insert(runActivityState).values({
+        runId,
+        orgId,
+        projectId,
+        rev,
+        capabilities: { tasks: 'reported', subagents: 'reported', background: 'reported' },
+        capReached: false,
+      });
+    }
+    for (const i of items) {
+      const done = await tx
+        .update(runActivity)
+        .set({ text: i.text, status: i.status, rev, srcSeq: rev })
+        .where(and(eq(runActivity.runId, runId), eq(runActivity.kind, i.kind), eq(runActivity.itemId, i.itemId)))
+        .returning({ id: runActivity.itemId });
+      if (done.length === 0) {
+        await tx.insert(runActivity).values({ ...i, orgId, projectId, runId, rev, srcSeq: rev, startedAt: new Date() });
+      }
+    }
+    await notifyRunStatus(tx, { orgId: opts.notifyOrg ?? orgId, runId, seq: 0 });
+  });
+}
+
+const activityFrames = (s: Stream): RunActivityEvent[] =>
+  ofType(s.messages, 'activity').map((m) => RunActivityEvent.parse(JSON.parse(m.data)));
+
+describe('run activity frames', () => {
+  const task = (itemId: string, text: string, status = 'running'): ActivityRow => ({
+    kind: 'task',
+    itemId,
+    text,
+    status,
+    source: 'declared',
+  });
+
+  it('sends a snapshot after status, then a patch of only the items newer than the last sent rev', async () => {
+    const runId = await insertRun(aliceOrg, aliceProject);
+    await writeActivity(aliceOrg, aliceProject, runId, 1, [task('t1', 'Write the tests')]);
+    const s = await open(`/api/runs/${runId}/events`, alice);
+    try {
+      await s.waitFor((m) => ofType(m, 'activity').length >= 1);
+      const order = s.messages.map((m) => m.event).filter((e) => e === 'status' || e === 'activity');
+      expect(order).toEqual(['status', 'activity']);
+      expect(ofType(s.messages, 'activity')[0]?.id).toBeUndefined();
+      const [snap] = activityFrames(s);
+      expect(snap?.mode).toBe('snapshot');
+      if (snap?.mode !== 'snapshot') throw new Error('not a snapshot');
+      expect(snap.activity.rev).toBe(1);
+      expect(snap.activity.tasks.map((i) => i.id)).toEqual(['t1']);
+
+      await writeActivity(aliceOrg, aliceProject, runId, 2, [task('t2', 'Fix the bug')]);
+      await s.waitFor((m) => ofType(m, 'activity').length >= 2);
+      const patch = activityFrames(s)[1];
+      expect(patch?.mode).toBe('patch');
+      if (patch?.mode !== 'patch') throw new Error('not a patch');
+      expect(patch.rev).toBe(2);
+      expect(patch.items.map((i) => [i.kind, i.id])).toEqual([['task', 't2']]);
+      expect(ofType(s.messages, 'activity')[1]?.id).toBeUndefined();
+    } finally {
+      s.abort();
+    }
+  });
+
+  it('sends no frame for a duplicate rev, and a new snapshot on reconnect', async () => {
+    const runId = await insertRun(aliceOrg, aliceProject);
+    await writeActivity(aliceOrg, aliceProject, runId, 1, [task('t1', 'One')]);
+    const s = await open(`/api/runs/${runId}/events`, alice);
+    try {
+      await s.waitFor((m) => ofType(m, 'activity').length >= 1);
+      await withOrg(t.db, aliceOrg, (tx) => notifyRunStatus(tx, { orgId: aliceOrg, runId, seq: 0 }));
+      await commit(aliceOrg, runId, 'idle');
+      await s.waitFor((m) => ofType(m, 'status').some((x) => x.data.includes('"idle"')));
+      await sleep(200);
+      expect(activityFrames(s)).toHaveLength(1);
+    } finally {
+      s.abort();
+    }
+    const again = await open(`/api/runs/${runId}/events`, alice, { 'last-event-id': '1' });
+    try {
+      await again.waitFor((m) => ofType(m, 'activity').length >= 1);
+      expect(activityFrames(again)[0]?.mode).toBe('snapshot');
+    } finally {
+      again.abort();
+    }
+  });
+
+  it('sends an empty snapshot with unknown capabilities for a run that reported nothing', async () => {
+    const runId = await insertRun(aliceOrg, aliceProject);
+    const s = await open(`/api/runs/${runId}/events`, alice);
+    try {
+      await s.waitFor((m) => ofType(m, 'activity').length >= 1);
+      const [snap] = activityFrames(s);
+      if (snap?.mode !== 'snapshot') throw new Error('not a snapshot');
+      expect(snap.activity).toMatchObject({ rev: 0, tasks: [], capabilities: { tasks: 'unknown' } });
+    } finally {
+      s.abort();
+    }
+  });
+
+  it('a project frame follows an activity write, carries the summary and rev, and repeats nothing for a duplicate', async () => {
+    const runId = await insertRun(aliceOrg, aliceProject);
+    const s = await open(`/api/projects/${aliceProject}/events`, alice);
+    try {
+      await sleep(100);
+      await writeActivity(aliceOrg, aliceProject, runId, 1, [
+        task('t1', 'Fix the bug'),
+        { kind: 'subagent', itemId: 's1', text: 'Explore', status: 'running', source: 'delegated' },
+      ]);
+      await s.waitFor((m) => ofType(m, 'run').length >= 1);
+      const first = ProjectRunEvent.parse(JSON.parse(ofType(s.messages, 'run')[0]?.data ?? ''));
+      expect(first).toMatchObject({
+        runId,
+        activityRev: 1,
+        activity: { currentTask: { text: 'Fix the bug', source: 'declared' }, activeHelpers: 1 },
+      });
+      await withOrg(t.db, aliceOrg, (tx) => notifyRunStatus(tx, { orgId: aliceOrg, runId, seq: 0 }));
+      await sleep(300);
+      expect(ofType(s.messages, 'run')).toHaveLength(1);
+      await writeActivity(aliceOrg, aliceProject, runId, 2, [task('t1', 'Fix the bug', 'completed')]);
+      await s.waitFor((m) => ofType(m, 'run').length >= 2);
+      const second = ProjectRunEvent.parse(JSON.parse(ofType(s.messages, 'run')[1]?.data ?? ''));
+      expect(second.activityRev).toBe(2);
+    } finally {
+      s.abort();
+    }
+  });
+
+  it("never sends another org's or another project's activity on a stream", async () => {
+    const other = (await makeProject(t, alice, await installFake(t, alice))).projectId;
+    const mine = await insertRun(aliceOrg, aliceProject);
+    const foreign = await insertRun(bobOrg, bobProject);
+    const sameOrgOtherProject = await insertRun(aliceOrg, other);
+    const run = await open(`/api/runs/${mine}/events`, alice);
+    const project = await open(`/api/projects/${aliceProject}/events`, alice);
+    try {
+      await run.waitFor((m) => ofType(m, 'activity').length >= 1);
+      await writeActivity(bobOrg, bobProject, foreign, 1, [task('t1', 'Bob secret')]);
+      await writeActivity(aliceOrg, other, sameOrgOtherProject, 1, [task('t1', 'P2 secret')]);
+      // Forged: alice's org id naming bob's run.
+      await writeActivity(bobOrg, bobProject, foreign, 2, [task('t2', 'Bob secret 2')], { notifyOrg: aliceOrg });
+      await sleep(400);
+      expect(activityFrames(run)).toHaveLength(1);
+      expect(ofType(project.messages, 'run')).toHaveLength(0);
+      expect(run.raw + project.raw).not.toContain('secret');
+    } finally {
+      run.abort();
+      project.abort();
+    }
+    // The access check is unchanged: another org's run and an out-of-scope project stay 404.
+    expect((await fetch(`${base}/api/runs/${foreign}/events`, { headers: { cookie: alice } })).status).toBe(404);
   });
 });
