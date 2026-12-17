@@ -20,6 +20,15 @@ export const AgentRunnerSpec = z.object({
       .regex(/^[0-9a-f]{64}$/, 'sha256 must be 64 lowercase hex characters')
       .optional(),
     bin: z.string().min(1),
+    /** Files that must exist after the install with this digest; a path is relative to the install prefix. */
+    verify: z
+      .array(
+        z.object({
+          path: RunnerFile,
+          sha256: z.string().regex(/^[0-9a-f]{64}$/, 'sha256 must be 64 lowercase hex characters'),
+        }),
+      )
+      .optional(),
   }),
   managedConfigs: z.array(z.object({ file: RunnerFile, target: z.string().min(1) })),
   scripts: z.object({

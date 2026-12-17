@@ -92,6 +92,22 @@ describe('AgentRunnerSpec', () => {
     }
   });
 
+  it('accepts an install verify list of relative paths with a sha256', () => {
+    const verify = [{ path: 'lib/node_modules/@vendor/cli/bin/vendor', sha256: SHA }];
+    expect(AgentRunnerSpec.safeParse({ ...validSpec, install: { ...validSpec.install, verify } }).success).toBe(true);
+  });
+
+  it('rejects an install verify entry with an absolute or climbing path or a bad sha256', () => {
+    for (const entry of [
+      { path: '/usr/bin/vendor', sha256: SHA },
+      { path: '../vendor', sha256: SHA },
+      { path: 'bin/vendor', sha256: 'abc' },
+    ]) {
+      const install = { ...validSpec.install, verify: [entry] };
+      expect(AgentRunnerSpec.safeParse({ ...validSpec, install }).success).toBe(false);
+    }
+  });
+
   it('rejects a script path that leaves the runner dir', () => {
     for (const hook of ['../hook.mjs', '/etc/hook.mjs']) {
       expect(AgentRunnerSpec.safeParse({ ...validSpec, scripts: { ...validSpec.scripts, hook } }).success).toBe(false);

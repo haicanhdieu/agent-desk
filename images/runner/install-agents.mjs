@@ -1,5 +1,6 @@
 // Installs each agent CLI named by a plugin's runner.json (ADR-0105/0107): pinned version, optional sha256 of the
-// package tarball. Usage: node install-agents.mjs <pluginsRunnerRoot> <outDir>
+// package tarball, optional install.verify list ({ path relative to <outDir>, sha256 }) checked after the install.
+// Usage: node install-agents.mjs <pluginsRunnerRoot> <outDir>
 // <pluginsRunnerRoot> holds one folder per plugin with a runner.json in it (the build context's plugins/ folder).
 // The CLIs are installed globally under <outDir> (bins in <outDir>/bin). Test seam: AGENTDESK_NPM (the npm binary).
 // A failure prints one short line (no tool output) and exits 1; nothing is installed after the first failure.
@@ -33,7 +34,42 @@ function readInstall(dir, name) {
   if (i.sha256 !== undefined && (typeof i.sha256 !== 'string' || !SHA256.test(i.sha256))) {
     return fail(`${name}: bad sha256`);
   }
-  return { name, spec: `${i.package}@${i.version}`, sha256: i.sha256 };
+  const verify = i.verify === undefined ? [] : i.verify;
+  if (!Array.isArray(verify)) return fail(`${name}: bad verify`);
+  for (const v of verify) {
+    const ok =
+      v &&
+      typeof v.path === 'string' &&
+      v.path !== '' &&
+      !v.path.startsWith('/') &&
+      !v.path.split('/').includes('..') &&
+      typeof v.sha256 === 'string' &&
+      SHA256.test(v.sha256);
+    if (!ok) return fail(`${name}: bad verify`);
+  }
+  return { name, spec: `${i.package}@${i.version}`, pkg: i.package, sha256: i.sha256, verify };
+}
+
+// Checks each installed file against its pinned digest. A mismatch or a missing file removes the package again, so a
+// failed build leaves nothing of it behind, then fails.
+function verifyInstalled(npm, outDir, item) {
+  for (const v of item.verify) {
+    let digest;
+    try {
+      digest = createHash('sha256')
+        .update(readFileSync(join(outDir, v.path)))
+        .digest('hex');
+    } catch {
+      digest = null;
+    }
+    if (digest === v.sha256) continue;
+    try {
+      execFileSync(npm, ['uninstall', '--global', '--prefix', outDir, item.pkg], { stdio: 'ignore' });
+    } catch {
+      // the build fails below either way
+    }
+    return fail(`${item.name}: verify mismatch for ${v.path}`);
+  }
 }
 
 function installOne(npm, outDir, item) {
@@ -70,4 +106,5 @@ for (const item of items) {
   } catch {
     fail(`${item.name}: install failed`);
   }
+  verifyInstalled(npm, outDir, item);
 }
