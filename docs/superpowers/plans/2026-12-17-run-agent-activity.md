@@ -937,9 +937,9 @@ graph LR
 
 - Covers: BR-5 (TC-5.1 to 5.3), BR-6 (TC-6.1, 6.2), BR-9 (TC-9.1 to 9.3), BR-10 (TC-10.1, 10.2), BR-24 (TC-24.1, 24.2), BR-25 (TC-25.1, 25.2), BR-28.1 (TC-28.1). Uses the fake pod flags from Task 16 and `FAKE_AGENT_RUNNER_DIR` pointing to `plugins/claude-agent/runner`; `e2e-local.ts` is changed only to wire that variable. Each case uses a fresh org and project and cancels its runs in `afterEach`; waits use `expect.poll`. TC-9.3 uses "the control that pauses the run" and asserts Paused (spec Q2).
 
-- [ ] **Step 1:** Write the spec.
-- [ ] **Step 2:** With the stack up (`devbox run dev`), run `pnpm --filter @agentdesk/web exec playwright test e2e/local/run-activity.spec.ts -g "TC-5.1"` and each other case by `-g`. Expected: PASS. If the stack cannot start, say so in the PR and list the specs as written but not run.
-- [ ] **Step 3:** Commit `test(web): local e2e for run activity`.
+- [x] **Step 1:** Write the spec.
+- [x] **Step 2:** With the stack up (`devbox run dev`), run `pnpm --filter @agentdesk/web exec playwright test e2e/local/run-activity.spec.ts -g "TC-5.1"` and each other case by `-g`. Expected: PASS. If the stack cannot start, say so in the PR and list the specs as written but not run.
+- [x] **Step 3:** Commit `test(web): local e2e for run activity`.
 
 ---
 

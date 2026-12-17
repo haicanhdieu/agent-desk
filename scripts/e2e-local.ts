@@ -59,6 +59,11 @@ const PRICE_SYNC_TIMEOUT_MS = 90_000;
 /** The fake cluster's state dir (the stack's FAKE_STATE_DIR); the fake price source reads `price-source.json` there. */
 const FAKE_STATE_DIR =
   process.env['E2E_FAKE_STATE_DIR'] ?? fileURLToPath(new URL('../.agentdesk/fake', import.meta.url));
+/**
+ * The agent plugin's runner dir the fake pod loads its transcript adapter and session-log builders from
+ * (FAKE_AGENT_RUNNER_DIR, from the stack's `.env`; the gateway forwards it to every fake pod). There is no default path.
+ */
+const FAKE_AGENT_RUNNER_DIR = process.env['FAKE_AGENT_RUNNER_DIR'] ?? '';
 const IDLE_TIMEOUT_MS = 30_000;
 const FINAL_TIMEOUT_MS = 30_000;
 
@@ -1044,6 +1049,12 @@ async function main(): Promise<number> {
   if (!ready?.ok) {
     console.error(`e2e-local: ${BASE}/readyz is not ready; start the stack with \`pnpm dev\` first`);
     return 1;
+  }
+  if (FAKE_AGENT_RUNNER_DIR === '' || !existsSync(join(FAKE_AGENT_RUNNER_DIR, 'transcript.mjs'))) {
+    console.warn(
+      'e2e-local: FAKE_AGENT_RUNNER_DIR is not set to a runner dir (set it to plugins/claude-agent/runner in .env and restart the stack); ' +
+        'fake pods send no transcript or usage, so the usage scenarios fail',
+    );
   }
 
   const scenarios: [string, (name: string) => Promise<void>][] = [
