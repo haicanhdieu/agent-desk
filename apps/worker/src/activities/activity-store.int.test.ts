@@ -165,7 +165,7 @@ describe('activity sink', () => {
         [
           op({ kind: 'task', id: 'a', seq: 1, text: `use ${SECRET.slice(0, 10)}…` }),
           op({ kind: 'task', id: 'b', seq: 2, text: `use ghs_AB…` }),
-          op({ kind: 'task', id: 'c', seq: 3, text: 'plain words…' }),
+          op({ kind: 'task', id: 'c', seq: 3, text: 'plain text…' }),
         ],
         reported,
       ),
@@ -173,7 +173,7 @@ describe('activity sink', () => {
     const byId = Object.fromEntries((await rowsOf(ctx.runId)).map((r) => [r.itemId, r.text]));
     expect(byId['a']).toBe('use…');
     expect(byId['b']).toBe('use…');
-    expect(byId['c']).toBe('plain words…');
+    expect(byId['c']).toBe('plain text…');
   });
 
   it('stores one focus and one action row per run: any id but current is dropped', async () => {
