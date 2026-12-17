@@ -175,7 +175,7 @@ describe('plugin queries: organization and project', () => {
     await waitFor(() => expect(result.current.project.isSuccess && result.current.wizard.isSuccess).toBe(true));
     for (const answer of [result.current.project.data, result.current.wizard.data]) {
       expect(idsOf(answer?.agents)).toEqual(['claude']);
-      expect(idsOf(answer?.connectors)).toEqual(['github', 'trello']);
+      expect(idsOf(answer?.connectors)).toEqual(['github', 'trello', 'fake', 'fake-board']);
       expect(answer?.agents[0]?.capabilities.credentialTypes.length).toBeGreaterThan(0);
     }
   });
