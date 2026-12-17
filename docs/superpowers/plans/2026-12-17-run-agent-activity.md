@@ -918,9 +918,9 @@ graph LR
 
 - Covers: BR-1 (TC-1.1, 1.2), BR-3 (TC-3.1, 3.2), BR-11 (TC-11.1 to 11.4), BR-13 (TC-13.1 to 13.3), BR-15 (TC-15.1 to 15.3), BR-22 (TC-22.1 to 22.3), BR-31 (TC-31.1 to 31.3). Per the spec's Q4, TC-15 asserts the numbers and the word "active". BR-2, 4, 21, 26, 27, 29, 30 are "Not e2e" and proved in Task 23.
 
-- [ ] **Step 1:** Write the specs using the MSW scenarios and `FakeEventSource` pushes (no new helper under `apps/web/e2e/`).
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec playwright test e2e/mock/run-activity.spec.ts -g "TC-1.1"` and then each remaining case by `-g`, and the list spec. Expected: PASS.
-- [ ] **Step 3:** Commit `test(web): mock e2e for run activity`.
+- [x] **Step 1:** Write the specs using the MSW scenarios and `FakeEventSource` pushes (no new helper under `apps/web/e2e/`).
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec playwright test e2e/mock/run-activity.spec.ts -g "TC-1.1"` and then each remaining case by `-g`, and the list spec. Expected: PASS.
+- [x] **Step 3:** Commit `test(web): mock e2e for run activity`.
 
 ---
 
