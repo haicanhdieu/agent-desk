@@ -45,6 +45,7 @@ import {
   usablePodReason,
   runVolumeName,
   ConnectionUnavailableError,
+  PodEnvInvalidError,
   ProviderReauthRequiredError,
   type AgentRegistry,
   type BoundCode,
@@ -550,6 +551,38 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   };
 
   /**
+   * What the board plugin hands the pod so the agent reads the ticket itself, as it changes during the run (ADR 0107).
+   * Empty when the project has no board of its own (a board on the code connection is read with the workspace token),
+   * or when the board connection needs a reconnect or has no plugin: the run still starts, and the agent finds the
+   * board unreadable. The values are secrets and stay inside the calling activity.
+   */
+  const boardPodEnvOf = async (orgId: string, d: RunDetails): Promise<Record<string, string>> => {
+    if (d.boardConnectionId === null || d.boardConnectionId === d.codeConnectionId) return {};
+    let bound: Awaited<ReturnType<typeof deps.host.load>>;
+    try {
+      bound = await deps.host.load(orgId, d.boardConnectionId);
+    } catch (err) {
+      if (err instanceof ProviderReauthRequiredError || err instanceof ConnectionUnavailableError) return {};
+      throw err;
+    }
+    if (!bound) return {};
+    try {
+      return await bound.boardPodEnv();
+    } catch (err) {
+      // A connection that needs a reconnect, or whose plugin is gone, adds nothing: the run still starts.
+      if (err instanceof ProviderReauthRequiredError || err instanceof ConnectionUnavailableError) return {};
+      // The plugin's own answer is wrong (a malformed name): retrying never clears it. No value is in the message.
+      if (err instanceof PodEnvInvalidError) {
+        throw ApplicationFailure.nonRetryable(
+          'the board plugin gave a pod variable with a malformed name',
+          'BoardEnvInvalid',
+        );
+      }
+      throw err;
+    }
+  };
+
+  /**
    * A plugin failure as the activity error it should be. A rejected credential (reauth) or a plugin that is gone never
    * clears by retrying, so those fail for good; everything else keeps the redacted, retryable form.
    */
@@ -883,11 +916,24 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       // plain values into the Job env.
       const projectEnv = await loadProjectEnv(db, deps.secrets, { orgId: ctx.orgId, projectId: ctx.projectId });
       known = [...known, ...secretValues(projectEnv.secrets)];
+      // The board's own credentials (ADR 0107): the agent reads the ticket and its comments itself, as they change.
+      const boardEnv = await boardPodEnvOf(ctx.orgId, d);
+      known = [...known, ...secretValues(boardEnv)];
       const secretData: Record<string, string> = {
         [REPO_URL_KEY]: repoUrl,
         [WORKSPACE_TOKEN_KEY]: token,
         ...cred,
       };
+      // A board variable must not overwrite a platform key either (a project secret of the same name clashes below).
+      for (const key of Object.keys(boardEnv)) {
+        if (Object.hasOwn(secretData, key)) {
+          throw ApplicationFailure.nonRetryable(
+            `board variable ${key} clashes with a platform variable; the board plugin must use another name`,
+            'BoardEnvClash',
+          );
+        }
+      }
+      Object.assign(secretData, boardEnv);
       // A project secret must not overwrite a platform key of the run Secret (it would swap the agent credential).
       for (const key of Object.keys(projectEnv.secrets)) {
         if (Object.hasOwn(secretData, key)) throw new ProjectEnvClashError(key);
@@ -900,7 +946,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       // surviving pod holds it and the redaction list is built from the Secret); platform keys are not touched.
       const existing = (await kube.readSecret(name)) ?? {};
       const missing = Object.fromEntries(
-        Object.entries(projectEnv.secrets).filter(([key]) => !Object.hasOwn(existing, key)),
+        Object.entries({ ...projectEnv.secrets, ...boardEnv }).filter(([key]) => !Object.hasOwn(existing, key)),
       );
       if (Object.keys(missing).length > 0) await kube.replaceSecretData(name, missing);
       const prompt = buildPrompt({
@@ -927,7 +973,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         image: deps.config.RUNNER_IMAGE,
         prompt,
         checkoutRef: d.checkoutRef,
-        credentialEnvKeys: Object.keys(cred),
+        // The credential keys and the board variables become env only through secretKeyRef (never envFrom).
+        credentialEnvKeys: [...Object.keys(cred), ...Object.keys(boardEnv)],
         gitUsername: codeHost.gitCredentialUsername(),
         gitHost: new URL(repoUrl).host,
         cliTokenEnvName: codeHost.cliTokenEnvName(),

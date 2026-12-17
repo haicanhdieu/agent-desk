@@ -46,6 +46,8 @@ export interface ContractReport {
 
 const TRANSPORT_MARKER = 'transport-text-must-not-leak';
 const HEX64 = /^[0-9a-f]{64}$/;
+/** The shape of a pod variable name the host accepts from `podEnv` (`POD_ENV_NAME` in `packages/core/src/providers/host.ts`). */
+const POD_ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
 const major = (v: string): string => v.split('.')[0] ?? '';
 
 /** JSON-like data only: no class instances (Buffer, Date, Map), functions or symbols, at any depth. */
@@ -102,6 +104,14 @@ function probes(rt: ProviderRuntime, f: ContractFixtures): Probe[] {
   if (rt.board) {
     const board = rt.board;
     out.push({ label: 'board.listBoards', schema: z.array(BoardInfoSchema), run: () => board.listBoards(ctx) });
+    if (board.podEnv) {
+      // The host refuses any other name (it becomes a pod env var), so a plugin that hands one fails here first.
+      out.push({
+        label: 'board.podEnv',
+        schema: z.record(z.string().regex(POD_ENV_NAME), z.string()),
+        run: async () => board.podEnv?.(ctx),
+      });
+    }
     if (boardPath) {
       out.push({
         label: 'board.pollEvents',

@@ -48,6 +48,7 @@ interface Overrides {
   runnerTools?: RunnerTool[];
   directory?: DirectoryPart;
   webhookAdmin?: WebhookAdminPart;
+  podEnv?: () => Record<string, string>;
 }
 
 function stubPackage(o: Overrides = {}): ProviderPackage {
@@ -102,6 +103,7 @@ function stubPackage(o: Overrides = {}): ProviderPackage {
             return (o.getTicket ? o.getTicket() : ticket) as Promise<Ticket>;
           },
           comment: () => Promise.resolve({ commentId: 'c' }),
+          ...(o.podEnv ? { podEnv: o.podEnv } : {}),
         },
         code: {
           listRepos: () =>
@@ -286,6 +288,16 @@ describe('runContractChecks', () => {
     expect(failed(report)).toContain('PluginError only: board.getTicket');
   });
 
+  it('a board podEnv with upper-case names passes, and one with a name the host refuses fails (#532)', async () => {
+    const good = stubPackage({ podEnv: () => ({ STUB_TOKEN: 'v1' }) });
+    const ok = await runContractChecks({ pkg: good, deps, fixtures });
+    expect(failed(ok)).toEqual([]);
+    expect(ok.checks.map((c) => c.name)).toContain('output parses: board.podEnv');
+    const bad = stubPackage({ podEnv: () => ({ 'bad name': 'v1' }) });
+    const report = await runContractChecks({ pkg: bad, deps, fixtures });
+    expect(failed(report)).toContain('output parses: board.podEnv');
+  });
+
   it('a runner tool with an http URL fails', async () => {
     const pkg = stubPackage({
       runnerTools: [
@@ -446,8 +458,8 @@ describe('webhookSetup', () => {
     expect(failed(report)).toContain('manifest parses');
   });
 
-  it('the SDK contract version is 2.6.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.6.0');
+  it('the SDK contract version is 2.7.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.7.0');
   });
 
   it('issuedSecret with usesSecret is recorded', async () => {

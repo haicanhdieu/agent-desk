@@ -1,7 +1,7 @@
 # 0105. Provider plugins and connections
 
 - Status: Accepted
-- Last verified: 2026-12-16 against ecca6daf
+- Last verified: 2026-12-17 against 6a13d389
 - Replaces: ADR-0005 (adapter seams), ADR-0039 (connections part), ADR-0045, ADR-0047 (connections side), ADR-0051, ADR-0052, ADR-0054 (credentials)
 
 ## Scope
@@ -26,7 +26,7 @@ How a plugin is built and named: provider (connector) plugins (GitHub, GitLab, J
 **Registry and versioning**
 
 - `PROVIDER_PLUGINS` lists the installed plugin ids in one namespace: connector capabilities (`<provider>-code`, `<provider>-board`) and agents (`claude-agent`, `codex-agent`, `opencode-agent`). The default is `github-code,github-board,claude-agent,codex-agent,opencode-agent`. An unknown id, or an id offered by more than one package, stops boot. A provider whose capabilities are all unlisted is left out, and so is an agent not listed. `packages/core/src/config.ts`, `packages/core/src/providers/registry.ts`, `packages/core/src/agents/registry.ts`, `packages/core/src/plugins/ids.ts`
-- `CONTRACT_VERSION` is semver, currently 2.6.0 (2.5.0 added the login plugin contract, 2.6.0 the agent plugin contract). The registries leave out, with a warning log, a connector or agent plugin whose manifest major differs. Within a major, changes MUST be additive only (new optional methods or fields). Removing, renaming or making something required is a major bump. Each manifest declares the `contractVersion` it was built for. `packages/plugin-sdk/src/version.ts`
+- `CONTRACT_VERSION` is semver, currently 2.7.0 (2.5.0 added the login plugin contract, 2.6.0 the agent plugin contract, 2.7.0 the optional `podEnv` on the board part: the variables a run pod needs to read its board, whose names the host checks for shape and the worker for clashes before writing them into the run Secret, [0107](0107-run-sandbox-and-secrets.md)). The registries leave out, with a warning log, a connector or agent plugin whose manifest major differs. Within a major, changes MUST be additive only (new optional methods or fields). Removing, renaming or making something required is a major bump. Each manifest declares the `contractVersion` it was built for. `packages/plugin-sdk/src/version.ts`
 - Deprecated `registerWebhook` and `registerWebhookTarget` stay in the type so older plugins still load. The host never calls them. `packages/plugin-sdk/src/plugins.ts`
 - Each plugin MUST run the SDK test kit against recorded fixtures (the fake runs it against its own local store). An SDK change MUST update the test kit and the fake plugin. `packages/plugin-sdk/src/testkit`, `plugins/fake-scm/test/contract.test.ts`
 

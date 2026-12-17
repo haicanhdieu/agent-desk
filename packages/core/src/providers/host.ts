@@ -15,7 +15,12 @@ import type { Clock } from '../clock';
 import type { PluginAvailability } from '../plugins/availability';
 import type { SecretStore } from '../secrets/secret-store';
 import { connectSetupSecretName, connectionSecretName, connectionWebhookSecretName, isExpiring } from './credential';
-import { ConnectionUnavailableError, ProviderReauthRequiredError, translatePluginError } from './errors';
+import {
+  ConnectionUnavailableError,
+  PodEnvInvalidError,
+  ProviderReauthRequiredError,
+  translatePluginError,
+} from './errors';
 import type { InstalledProvider, ProviderRegistry } from './registry';
 
 /** The key of `connections.config` that holds the non-secret values a plugin asks to show (App ID, slug, ...). */
@@ -54,6 +59,13 @@ export interface BoundConnection {
   provider: InstalledProvider | null;
   code(): BoundCode;
   board(): BoundBoard;
+  /**
+   * The environment variables the board plugin hands a run pod so the agent reads the board itself, built from this
+   * connection's credential. `{}` when the connection has no board or the plugin hands over nothing. Values are
+   * secrets: callers put them in the run Secret only. Throws PodEnvInvalidError for a malformed name, and
+   * ProviderReauthRequiredError when the plugin reports the credential needs reauth.
+   */
+  boardPodEnv(): Promise<Record<string, string>>;
   /** Null when the plugin offers no user directory (or is not installed). */
   directory(): BoundDirectory | null;
   check(): Promise<'ok' | 'reauth' | 'unavailable'>;
@@ -91,6 +103,9 @@ export interface PluginHost {
   /** True when the plugin's manifest declares `webhookSetup.managed`: the desk creates and removes the webhook itself. */
   isManagedWebhook(providerId: string): boolean;
 }
+
+/** A pod variable name a board plugin may ask for: upper-case letters, digits and underscores, starting with a letter. */
+const POD_ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
 
 /** Methods of the code and board parts that take no connection context first: bound as they are. */
 const NO_CONTEXT = new Set(['gitCredentialUsername', 'cliTokenEnvName', 'cliName', 'checkoutRef', 'commitIdentity']);
@@ -207,6 +222,19 @@ export function createPluginHost(d: {
         const part = provider?.capabilities.board ? provider.runtime().board : undefined;
         if (!part) throw new ConnectionUnavailableError('no installed plugin serves the board for this connection');
         return bindPart(row, part, ctx);
+      },
+      async boardPodEnv() {
+        const part = provider?.capabilities.board ? provider.runtime().board : undefined;
+        let env: Record<string, string>;
+        try {
+          env = part?.podEnv?.(ctx) ?? {};
+        } catch (e) {
+          return fail(row, e, []);
+        }
+        for (const name of Object.keys(env)) {
+          if (!POD_ENV_NAME.test(name)) throw new PodEnvInvalidError();
+        }
+        return env;
       },
       directory() {
         const part = provider?.capabilities.directory ? provider.runtime().directory : undefined;

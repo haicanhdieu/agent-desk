@@ -93,6 +93,13 @@ export interface BoardPart {
   pollEvents(ctx: ConnectionContext, i: { boardPath: string; cursor: PollCursor }): Promise<PollResult>;
   getTicket(ctx: ConnectionContext, i: { boardPath: string; ref: string }): Promise<Ticket>;
   comment(ctx: ConnectionContext, i: { boardPath: string; ref: string; text: string }): Promise<{ commentId: string }>;
+  /**
+   * What the run pod needs to read the board itself: environment variables (names of upper-case letters, digits and
+   * underscores) built from the connection's credential, so the agent can read the ticket as it changes during the
+   * run. The host puts the values in the run Secret only. Return only what the board's own API needs, never a login
+   * or refresh secret; `{}` when the credential is incomplete. Omit it when the pod needs no board access.
+   */
+  podEnv?(ctx: ConnectionContext): Record<string, string>;
 }
 
 export interface CodePart {

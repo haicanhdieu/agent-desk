@@ -167,11 +167,12 @@ const launchLine = () => {
 const logIdentity = () => {
   if (authorName !== '' && authorEmail !== '') log(`agentdesk: git identity ${authorName} ${authorEmail}`);
 };
-// A test seam for project env: the hash of each E2E_ variable (never the value), and the raw value of one variable only
+// A test seam for project env: the hash of each E2E_ variable and of FAKE_BOARD_TOKEN (never the value), and the raw value of one variable only
 // when the prompt names it. The value is data: hashed or printed, never executed.
 const logEnv = () => {
   for (const [name, value] of Object.entries(process.env)) {
-    if (!name.startsWith('E2E_')) continue;
+    // FAKE_BOARD_TOKEN is what the fake board plugin hands the pod (ADR 0107): proof it arrived, never its value.
+    if (!name.startsWith('E2E_') && name !== 'FAKE_BOARD_TOKEN') continue;
     log(
       `agentdesk: env ${name} ${createHash('sha256')
         .update(value ?? '')
