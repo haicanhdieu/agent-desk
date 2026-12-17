@@ -41,6 +41,8 @@ describe('RunRow task note', () => {
     inTable(
       <RunRow
         run={{ ...run, status: 'running', taskNote: 'Working on Add the CSV export', statusNote: 'Started 2m ago' }}
+        tree="none"
+        href="/runs/70"
       />,
     );
     const task = screen.getByText('Working on Add the CSV export');
