@@ -417,9 +417,41 @@ export class RunsService {
     return buildActivity(state, items, status ?? 'unknown');
   }
 
+  /**
+   * One batched read for a set of runs (two queries, whatever the count): each run's activity as the list, detail
+   * and project stream carry it, with its rev. Both queries filter by run and project. A run with no state row, or one
+   * whose every capability is `unknown` at rev 0, reported nothing: `null` activity and rev 0.
+   */
+  async activityFieldsFor(
+    tx: Tx,
+    rows: Pick<RunRow, 'id' | 'projectId' | 'status'>[],
+  ): Promise<Map<string, { activity: RunActivitySummary | null; activityRev: number }>> {
+    const out = new Map<string, { activity: RunActivitySummary | null; activityRev: number }>();
+    const reads = await this.activityReadsFor(tx, rows);
+    for (const r of rows) {
+      const read = reads.get(r.id);
+      out.set(
+        r.id,
+        read === undefined || !read.reported
+          ? { activity: null, activityRev: 0 }
+          : { activity: read.summary, activityRev: read.rev },
+      );
+    }
+    return out;
+  }
+
   /** The list and detail summary of each run that reported activity; a run with no state row has no entry. */
   private async activitySummariesFor(tx: Tx, rows: RunRow[]): Promise<Map<string, RunActivitySummary>> {
     const out = new Map<string, RunActivitySummary>();
+    for (const [id, read] of await this.activityReadsFor(tx, rows)) out.set(id, read.summary);
+    return out;
+  }
+
+  private async activityReadsFor(
+    tx: Tx,
+    rows: Pick<RunRow, 'id' | 'projectId' | 'status'>[],
+  ): Promise<Map<string, { summary: RunActivitySummary; rev: number; reported: boolean }>> {
+    const out = new Map<string, { summary: RunActivitySummary; rev: number; reported: boolean }>();
     if (rows.length === 0) return out;
     const ids = rows.map((r) => r.id);
     const projectIds = [...new Set(rows.map((r) => r.projectId))];
@@ -445,8 +477,12 @@ export class RunsService {
       const own = items.filter((i) => i.runId === r.id && i.projectId === r.projectId);
       const a = buildActivity(state, own, r.status);
       out.set(r.id, {
-        currentTask: a.currentTask,
-        activeHelpers: [...a.subagents, ...a.background].filter((i) => i.status === 'running').length,
+        summary: {
+          currentTask: a.currentTask,
+          activeHelpers: [...a.subagents, ...a.background].filter((i) => i.status === 'running').length,
+        },
+        rev: a.rev,
+        reported: Object.values(a.capabilities).some((c) => c !== 'unknown') || a.rev > 0,
       });
     }
     return out;

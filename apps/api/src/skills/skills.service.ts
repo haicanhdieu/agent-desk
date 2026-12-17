@@ -213,7 +213,12 @@ export class SkillsService {
   ): Promise<DeleteSkillResponse> {
     const { host, project } = await this.codeHostFor(org, projectId);
     try {
-      return await host.deleteSkill(project, name, message ?? `Delete skill ${name}`);
+      // A delete clears the links in every agent folder the registry knows, not only the configured agents': an agent
+      // removed since the skill was linked would otherwise leave a dangling link behind.
+      const linkFolders = [
+        ...new Set([...(project.linkFolders ?? []), ...this.registry.list().map((p) => p.manifest.skillFolder)]),
+      ];
+      return await host.deleteSkill({ ...project, linkFolders }, name, message ?? `Delete skill ${name}`);
     } catch (err) {
       throw mapSkillError(err);
     }

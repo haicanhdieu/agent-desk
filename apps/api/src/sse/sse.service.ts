@@ -23,7 +23,7 @@ import type { OrgContext } from '../auth/org-context';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
 import { RunsService } from '../runs/runs.service';
-import { RunStatusListener, readActivityFields } from './run-status-listener';
+import { RunStatusListener } from './run-status-listener';
 import { SseWriter } from './sse-writer';
 import { statusFrameKey } from './status-key';
 
@@ -400,10 +400,12 @@ export class SseService implements OnModuleDestroy {
               ),
             )
             .limit(RESYNC_LIMIT);
-          const out = [];
-          for (const r of found)
-            out.push({ ...r, ...(await readActivityFields(this.runsService, tx, r.id, projectId)) });
-          return out;
+          // One batched read for every run of the resync, not one per run.
+          const fields = await this.runsService.activityFieldsFor(
+            tx,
+            found.map((r) => ({ id: r.id, projectId, status: r.status })),
+          );
+          return found.map((r) => ({ ...r, ...(fields.get(r.id) ?? { activity: null, activityRev: 0 }) }));
         });
         if (writer.closed) return;
         for (const r of rows) {

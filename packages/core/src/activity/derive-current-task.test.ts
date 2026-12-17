@@ -62,4 +62,12 @@ describe('deriveCurrentTask', () => {
     expect(deriveCurrentTask({ ...base, focus: item('f', 'Old goal', 'cancelled') })).toBeNull();
     expect(deriveCurrentTask({ ...base, action: item('x', 'Old action', 'cancelled') })).toBeNull();
   });
+
+  it('caps the delegated text of many long helpers at the text limit with an ellipsis', () => {
+    const subagents = Array.from({ length: 30 }, (_, n) => item(`s${n}`, `${'d'.repeat(150)}${n}`));
+    const out = deriveCurrentTask({ ...base, subagents });
+    expect(out?.source).toBe('delegated');
+    expect([...(out?.text ?? '')].length).toBeLessThanOrEqual(200);
+    expect(out?.text.endsWith('…')).toBe(true);
+  });
 });

@@ -4,6 +4,7 @@ import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/pro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { findWorkspaceRoot } from '../../src/config';
 import { FakeKubeGateway, commandLine } from '../../src/kube/fake-gateway';
 import { buildRunJob, buildSetupTestJob, type ProjectEnvInput } from '../../src/kube/job-spec';
 import type { ExecSession } from '../../src/kube/gateway';
@@ -511,6 +512,22 @@ describe('FakeKubeGateway', () => {
         const env = await podProcessEnv(name);
         expect(env.FAKE_AGENT_RUNNER_DIR).toBe('/runner-dir-from-test');
         expect(env.AGENTDESK_LEAK_CHECK).toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+        await gw.deleteJob(name);
+      }
+    });
+
+    it('resolves a relative FAKE_AGENT_RUNNER_DIR against the workspace root, whatever the cwd', async () => {
+      vi.stubEnv('FAKE_AGENT_RUNNER_DIR', 'plugins/claude-agent/runner');
+      const root = findWorkspaceRoot(process.cwd());
+      const id = runId();
+      const name = `run-${id}`;
+      try {
+        await gw.ensureJob(job(id, 'p'));
+        const env = await podProcessEnv(name);
+        expect(root).not.toBeNull();
+        expect(env.FAKE_AGENT_RUNNER_DIR).toBe(join(root ?? '', 'plugins/claude-agent/runner'));
       } finally {
         vi.unstubAllEnvs();
         await gw.deleteJob(name);

@@ -692,6 +692,11 @@ describe('fake-pod.mjs', () => {
       expect(subs.map((id) => last(id)?.status).sort()).toEqual(['completed', 'completed', 'running']);
     });
 
+    it('--fake-activity reports the background job as observed, like the real mappers', async () => {
+      await run('--fake-activity');
+      expect(ops().find((o) => o.kind === 'background')?.source).toBe('observed');
+    });
+
     it('--fake-activity closes every item before the turn-end state line', async () => {
       await run('--fake-activity');
       advance(TURN_MS);

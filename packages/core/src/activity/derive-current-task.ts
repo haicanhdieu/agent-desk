@@ -1,4 +1,4 @@
-import type { ActivityItem, ActivitySource } from '@agentdesk/contracts';
+import { ACTIVITY_CAPS, type ActivityItem, type ActivitySource } from '@agentdesk/contracts';
 
 export interface DeriveCurrentTaskInput {
   tasks: ActivityItem[];
@@ -6,6 +6,12 @@ export interface DeriveCurrentTaskInput {
   focus: ActivityItem | null;
   action: ActivityItem | null;
   runStatus: string;
+}
+
+function capText(text: string): string {
+  const chars = [...text];
+  if (chars.length <= ACTIVITY_CAPS.textChars) return text;
+  return `${chars.slice(0, ACTIVITY_CAPS.textChars - 1).join('')}…`;
 }
 
 /**
@@ -19,7 +25,7 @@ export function deriveCurrentTask(input: DeriveCurrentTaskInput): { text: string
     (input.focus && input.focus.status !== 'cancelled' ? input.focus : null);
   if (declared) return { text: declared.text, source: 'declared' };
   const helpers = input.subagents.filter((s) => s.status === 'running');
-  if (helpers.length > 0) return { text: helpers.map((s) => s.text).join(', '), source: 'delegated' };
+  if (helpers.length > 0) return { text: capText(helpers.map((s) => s.text).join(', ')), source: 'delegated' };
   if (input.action && input.action.status !== 'cancelled' && input.runStatus === 'running')
     return { text: input.action.text, source: 'observed' };
   return null;

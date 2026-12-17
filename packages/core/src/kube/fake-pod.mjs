@@ -187,7 +187,7 @@ function startActivity() {
   if (activityMode === 'full') {
     for (const n of [1, 2, 3])
       ops.push(activityOp('subagent', `fake-sub-${n}`, `Fake subagent ${n}`, 'running', 'delegated'));
-    ops.push(activityOp('background', 'fake-bg-1', 'Fake background job', 'running', 'delegated'));
+    ops.push(activityOp('background', 'fake-bg-1', 'Fake background job', 'running', 'observed'));
     setTimeout(() => closeActivity(['fake-sub-1', 'fake-sub-2']), turnMs / 2);
   }
   if (activityMode === 'background' || activityMode === 'question-helper') {
