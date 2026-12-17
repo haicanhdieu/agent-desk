@@ -24,9 +24,10 @@ const calls = (log: string): Call[] =>
     .map((l) => JSON.parse(l) as Call);
 
 /** Sources the kind's prepare.sh the way entrypoint.sh does (REPO_DIR and HOME set, output discarded). */
-const prepare = (env: Record<string, string>) => {
+const prepare = (env: Record<string, string>, existing?: string) => {
   const { dir } = scratch();
   const repo = join(dir, 'repo');
+  if (existing !== undefined) writeFileSync(join(dir, '.claude.json'), existing);
   const res = spawnSync('bash', ['-c', `set -euo pipefail; . "${join(runnerDir, 'prepare.sh')}"`], {
     encoding: 'utf8',
     env: { PATH, HOME: dir, REPO_DIR: repo, ...env },
@@ -42,6 +43,19 @@ const prepare = (env: Record<string, string>) => {
 describe('claude prepare.sh (onboarding)', () => {
   it('skips the first-run onboarding and trusts the repo folder', () => {
     const { res, repo, json } = prepare({});
+    expect(res.status).toBe(0);
+    expect(json).toEqual({ hasCompletedOnboarding: true, projects: { [repo]: { hasTrustDialogAccepted: true } } });
+  });
+
+  it('leaves an existing .claude.json unchanged on a resume run', () => {
+    const existing = '{"hasCompletedOnboarding": true, "projects": {}, "savedByClaude": 1}';
+    const { res, json } = prepare({ RUN_MODE: 'resume' }, existing);
+    expect(res.status).toBe(0);
+    expect(json).toEqual(JSON.parse(existing));
+  });
+
+  it('still writes .claude.json on a fresh start over a reused home', () => {
+    const { res, repo, json } = prepare({}, '{"stale": true}');
     expect(res.status).toBe(0);
     expect(json).toEqual({ hasCompletedOnboarding: true, projects: { [repo]: { hasTrustDialogAccepted: true } } });
   });

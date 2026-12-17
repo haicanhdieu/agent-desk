@@ -10,6 +10,9 @@ if [ -n "$api_key" ] && [[ "$api_key" =~ ^[A-Za-z0-9_-]+$ ]]; then
   api_key_approved=", \"customApiKeyResponses\": {\"approved\": [\"${api_key: -20}\"], \"rejected\": []}"
 fi
 unset api_key
-cat > "$HOME/.claude.json" <<JSON
+# A resume run keeps the file Claude saved on the volume (its own state and conversation settings); only a fresh start writes it.
+if [ "${RUN_MODE:-}" != resume ]; then
+  cat > "$HOME/.claude.json" <<JSON
 {"hasCompletedOnboarding": true, "projects": {"$REPO_DIR": {"hasTrustDialogAccepted": true}}$api_key_approved}
 JSON
+fi
