@@ -165,7 +165,12 @@ describe('codex hook.mjs activity lines', () => {
 
   it('a plan payload prints no activity line', async () => {
     feed(JSON.stringify(await pick('PostToolUse', 'update_plan')));
-    expect(await activityLines()).toEqual([]);
+    const lines = await activityLines();
+    // The plan is unsupported for Codex: no line carries an op. The first hook of a run still
+    // sends the capabilities (a caps-only line).
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.every((l) => l.ops.length === 0)).toBe(true);
+    expect(lines[0]?.caps).toBeDefined();
   });
 
   it('malformed input exits 0 and prints nothing', async () => {
