@@ -87,16 +87,19 @@ test.describe('BR-19: the add choices follow the plugin settings', () => {
     await openConnections(page);
     await page.getByRole('button', { name: 'Add connector', exact: true }).click();
 
-    const look = (name: string) =>
-      pane(page)
-        .getByText(name, { exact: true })
-        .evaluate((el) => {
-          const s = getComputedStyle(el);
-          return { background: s.backgroundColor, color: s.color, border: s.borderTopColor, size: s.fontSize };
-        });
-    const agent = await look('Agent');
-    expect(await look('Repository')).toEqual(agent);
-    expect(await look('Board')).toEqual(agent);
+    // Each chip is read inside its own row, so other plugins' chips of the same name do not clash.
+    const look = (chip: Locator) =>
+      chip.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { background: s.backgroundColor, color: s.color, border: s.borderTopColor, size: s.fontSize };
+      });
+    const agent = await look(pane(page).getByText('Agent', { exact: true }));
+    const repository = pane(page)
+      .getByRole('list', { name: 'Capabilities of GitHub' })
+      .getByText('Repository', { exact: true });
+    const board = pane(page).getByRole('list', { name: 'Capabilities of Trello' }).getByText('Board', { exact: true });
+    expect(await look(repository)).toEqual(agent);
+    expect(await look(board)).toEqual(agent);
   });
 
   test('TC-19.2: with no plugin on, the add pane shows its empty state', async ({ page }) => {
