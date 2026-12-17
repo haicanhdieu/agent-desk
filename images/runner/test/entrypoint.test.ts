@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -29,7 +30,9 @@ const pluginKinds = () =>
 // A lib dir: everything in the runner dir except agents/, test/ and node_modules, the neutral agents/ files, and one
 // agents/<kind> entry per kind (a folder path to link, or the files to write).
 const makeLib = (kinds: Record<string, string | Record<string, string>>) => {
-  const lib = mkdtempSync(join(tmpdir(), 'lib-'));
+  // realpath: node resolves import.meta.url to the real path, and the scripts compare it with argv[1] to know they are
+  // the entry point, so a lib dir under macOS's /var symlink (-> /private/var) would never run main().
+  const lib = realpathSync(mkdtempSync(join(tmpdir(), 'lib-')));
   for (const name of readdirSync(runnerRoot)) {
     if (name === 'agents' || name === 'node_modules' || name === 'test') continue;
     if (statSync(join(runnerRoot, name)).isDirectory()) symlinkSync(join(runnerRoot, name), join(lib, name));

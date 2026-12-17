@@ -488,11 +488,15 @@ describe('FakeKubeGateway', () => {
         const text = await readFile(join(dir, name, 'pid'), 'utf8').catch(() => '');
         return text === '' ? undefined : text;
       });
-      const raw = await readFile(`/proc/${pid}/environ`, 'utf8');
+      // /proc exists only on Linux; elsewhere (macOS) `ps eww` prints the command followed by NAME=value pairs.
+      const procRaw = await readFile(`/proc/${pid}/environ`, 'utf8').catch(() => null);
+      const entries =
+        procRaw !== null
+          ? procRaw.split('\0')
+          : spawnSync('ps', ['eww', '-p', pid.trim(), '-o', 'command='], { encoding: 'utf8' }).stdout.split(/\s+/);
       return Object.fromEntries(
-        raw
-          .split('\0')
-          .filter((e) => e.includes('='))
+        entries
+          .filter((e) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(e))
           .map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)]),
       );
     };

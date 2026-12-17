@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { appendFile, mkdir, mkdtemp, readFile, utimes, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, realpath, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -23,7 +23,8 @@ let stateDir: string;
 let out: string;
 
 beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), 'claude-transcript-'));
+  // realpath: on macOS tmpdir() is under the /var symlink, but the runner encodes the real cwd into the project dir name.
+  home = await realpath(await mkdtemp(join(tmpdir(), 'claude-transcript-')));
   stateDir = join(home, '.agentdesk');
   out = join(home, 'out.log');
 });
