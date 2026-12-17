@@ -35,6 +35,21 @@ describe('ProjectPluginPicker', () => {
     expect(screen.getAllByText('Agent').length).toBeGreaterThan(0);
   });
 
+  it('shows the Agent kind chip in the same default tone as the Repository and Board chips', () => {
+    setup();
+    const agentChip = screen.getAllByText('Agent')[0]!.closest('.lbl');
+    const repoChip = screen.getAllByText('Repository')[0]!.closest('.lbl');
+    expect(agentChip).not.toHaveClass('idle');
+    expect(repoChip).not.toHaveClass('idle');
+  });
+
+  it('centers every radio against its logo and name', () => {
+    setup();
+    for (const radio of screen.getAllByRole('radio')) {
+      expect(radio.closest('.radio-card')).toHaveClass('rc-centered');
+    }
+  });
+
   it('reports the plugin picked with its kind', async () => {
     const { onChange } = setup();
     await userEvent.click(screen.getAllByRole('radio')[0]!);

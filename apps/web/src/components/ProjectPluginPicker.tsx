@@ -94,7 +94,8 @@ export function ProjectPluginPicker({
                 <span className={styles.name}>{p.displayName}</span>
               </span>
             }
-            aside={<LabelChip name="Agent" tone="idle" />}
+            centered
+            aside={<LabelChip name="Agent" />}
           />
         ))}
         {shownConnectors.map((p) => (
@@ -110,6 +111,7 @@ export function ProjectPluginPicker({
                 <span className={styles.name}>{p.displayName}</span>
               </span>
             }
+            centered
             aside={<CapabilityChips capabilities={p.capabilities} providerName={p.displayName} />}
           />
         ))}
