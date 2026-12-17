@@ -39,3 +39,13 @@ command = "node /usr/local/lib/agentdesk/agents/codex/hook.mjs"
 [[hooks.Stop.hooks]]
 type = "command"
 command = "node /usr/local/lib/agentdesk/agents/codex/hook.mjs"
+
+[[hooks.SubagentStart]]
+[[hooks.SubagentStart.hooks]]
+type = "command"
+command = "node /usr/local/lib/agentdesk/agents/codex/hook.mjs"
+
+[[hooks.SubagentStop]]
+[[hooks.SubagentStop.hooks]]
+type = "command"
+command = "node /usr/local/lib/agentdesk/agents/codex/hook.mjs"

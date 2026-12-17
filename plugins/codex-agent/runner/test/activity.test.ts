@@ -174,3 +174,23 @@ describe('codex hook.mjs activity lines', () => {
     expect(await activityLines()).toEqual([]);
   });
 });
+
+describe('codex managed-config.toml subagent hooks', () => {
+  const hookCommand = 'command = "node /usr/local/lib/agentdesk/agents/codex/hook.mjs"';
+  const section = async (event: string): Promise<string> => {
+    const text = await readFile(join(import.meta.dirname, '..', 'managed-config.toml'), 'utf8');
+    const blocks = text.split(/\n(?=\[\[hooks\.\w+\]\])/);
+    return blocks.find((b) => b.startsWith(`[[hooks.${event}]]`)) ?? '';
+  };
+
+  it.each(['SubagentStart', 'SubagentStop'])(
+    '%s runs the same hook command as Stop, with no matcher',
+    async (event) => {
+      const block = await section(event);
+      expect(block).toContain(`[[hooks.${event}.hooks]]`);
+      expect(block).toContain(hookCommand);
+      expect(block).not.toContain('matcher');
+      expect(await section('Stop')).toContain(hookCommand);
+    },
+  );
+});
