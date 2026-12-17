@@ -114,6 +114,13 @@ test.describe('BR-19: the add choices follow the plugin settings', () => {
     const connection = page.getByRole('listitem', { name: 'GitHub connection' });
     const repository = await look(connection.getByText('Repository', { exact: true }));
     expect(repository).toEqual(agent);
+
+    // The reference is the picker's Agent chip, which always used the default tone. The old list rows used the idle
+    // tone, so this fails on the old code even though both list chips were equal then.
+    await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+    const picker = await look(pane(page).getByText('Agent', { exact: true }));
+    expect(agent).toEqual(picker);
+    expect(repository).toEqual(picker);
   });
 
   test('TC-19.2: with no plugin on, the add pane shows its empty state', async ({ page }) => {
