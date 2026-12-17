@@ -733,11 +733,11 @@ graph LR
 - Consumes: `deriveCurrentTask` (Task 2), tables (Task 3), `routes.runs.activity` (Task 2).
 - Produces: `RunsService.getActivity(session, runId): Promise<AgentActivity>` and `RunsService.readActivity(tx, runId, projectId): Promise<AgentActivity>` (reused by Task 21); `RunDto.activity` from a lateral read of `run_activity` for one run filtered by `project_id`; no state row gives empty lists, every capability `unknown`, `currentTask` null and `RunDto.activity` null.
 
-- [ ] **Step 1:** Write failing integration cases through the real guard and `withOrg`: allowed (200 with all fields); 403 for a role without `run:read`; 404 for another project's run and for another org's run, same body as a missing run; project admin on P1 gets nothing of P2; legacy run returns `unknown` and null (BR-22); a run whose runner sent `unsupported` returns `unsupported`; list matrix in `runs.int.test.ts` (403, 404, cross-org, cross-project) and `expectContract` for `RunDto.activity`.
-- [ ] **Step 2:** Run by case. Expected: FAIL.
-- [ ] **Step 3:** Implement controller route, service reads; permission check before any id lookup.
-- [ ] **Step 4:** Run the cases; `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): run activity route and RunDto.activity`.
+- [x] **Step 1:** Write failing integration cases through the real guard and `withOrg`: allowed (200 with all fields); 403 for a role without `run:read`; 404 for another project's run and for another org's run, same body as a missing run; project admin on P1 gets nothing of P2; legacy run returns `unknown` and null (BR-22); a run whose runner sent `unsupported` returns `unsupported`; list matrix in `runs.int.test.ts` (403, 404, cross-org, cross-project) and `expectContract` for `RunDto.activity`.
+- [x] **Step 2:** Run by case. Expected: FAIL.
+- [x] **Step 3:** Implement controller route, service reads; permission check before any id lookup.
+- [x] **Step 4:** Run the cases; `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): run activity route and RunDto.activity`.
 
 ---
 

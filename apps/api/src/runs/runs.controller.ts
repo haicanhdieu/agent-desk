@@ -1,6 +1,7 @@
 import { Controller, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
 import {
   routes,
+  type AgentActivity,
   type IgnoredEventDto,
   type Page,
   type PageQuery,
@@ -83,6 +84,11 @@ export class RunsController {
     @Query(TranscriptQuery) q: RunTranscriptQuery,
   ): Promise<RunTranscriptResponse> {
     return this.service.transcript(org, p.runId, q);
+  }
+
+  @Get(routePath(routes.runs.activity))
+  activity(@CurrentOrg() org: OrgContext, @Param(RunParam) p: { runId: string }): Promise<AgentActivity> {
+    return this.service.getActivity(org, p.runId);
   }
 
   @Post(routePath(routes.runs.stop))
