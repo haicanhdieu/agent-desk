@@ -28,7 +28,7 @@ async function pressKeysOnTheOnlyTab(page: Page, name: string): Promise<void> {
 test.describe('BR-81: arrow keys on run terminal view tabs', () => {
   test('TC-81.1: on a live run the one Terminal tab keeps focus, selection and view', async ({ page }) => {
     await page.goto(runUrl(IDLE_RUN));
-    const terminal = page.getByRole('group', { name: 'Claude Code terminal' });
+    const terminal = page.getByRole('group', { name: 'OpenCode terminal' });
     await expect(terminal).toBeVisible();
     await pressKeysOnTheOnlyTab(page, 'Terminal');
     await expect(terminal).toBeVisible();
@@ -43,7 +43,7 @@ test.describe('BR-81: arrow keys on run terminal view tabs', () => {
 
   test('TC-81.3: Left and Right inside the terminal are not taken by the tab list', async ({ page }) => {
     await page.goto(runUrl(IDLE_RUN));
-    const terminal = page.getByRole('group', { name: 'Claude Code terminal' });
+    const terminal = page.getByRole('group', { name: 'OpenCode terminal' });
     await expect(terminal).toContainText('agent-desk fake terminal');
     await terminal.click();
     await page.keyboard.press('ArrowLeft');

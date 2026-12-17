@@ -31,7 +31,7 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, timezoneId: 'U
 
 const KEY_NAMES = ['Esc', 'Tab', 'Left arrow', 'Up arrow', 'Down arrow', 'Right arrow', 'Ctrl-C', 'Enter'];
 const runUrl = (number: number, org = ORG) => `/o/${org}/p/${INVOICER_API}/runs/${number}`;
-const terminal = (page: Page) => page.getByRole('group', { name: 'Claude Code terminal' });
+const terminal = (page: Page) => page.getByRole('group', { name: 'OpenCode terminal' });
 const keyRow = (page: Page) => page.getByRole('group', { name: 'Terminal keys' });
 const keyButton = (page: Page, name: string) => keyRow(page).getByRole('button', { name, exact: true });
 

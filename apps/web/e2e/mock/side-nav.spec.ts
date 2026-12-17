@@ -1762,7 +1762,7 @@ test.describe('BR-39: collapse and expand', () => {
     page,
   }) => {
     await page.goto(runUrl(IDLE_RUN));
-    const terminal = page.getByRole('group', { name: 'Claude Code terminal' });
+    const terminal = page.getByRole('group', { name: 'OpenCode terminal' });
     await expect(terminal).toContainText('agent-desk fake terminal');
     await expect(page.getByText('Live', { exact: true })).toBeVisible();
     await terminal.evaluate((el) => el.setAttribute('data-keep', 'same'));
@@ -2045,7 +2045,7 @@ test('Review Focus 5: the Cancel run confirm survives a resize across 1024, Keep
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(runUrl(IDLE_RUN));
-  const terminal = page.getByRole('group', { name: 'Claude Code terminal' });
+  const terminal = page.getByRole('group', { name: 'OpenCode terminal' });
   await expect(terminal).toContainText('agent-desk fake terminal');
   await terminal.evaluate((el) => el.setAttribute('data-keep', 'same'));
   await runHeader(page).getByRole('button', { name: 'Cancel run' }).click();

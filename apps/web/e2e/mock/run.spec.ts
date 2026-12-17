@@ -100,7 +100,7 @@ async function countWebSockets(page: Page): Promise<() => Promise<number>> {
 test('a live idle run opens a terminal socket (control for the pausing run)', async ({ page }) => {
   const sockets = await countWebSockets(page);
   await page.goto(runUrl(IDLE_RUN));
-  await expect(page.getByRole('group', { name: 'Claude Code terminal' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'OpenCode terminal' })).toBeVisible();
   await expect.poll(sockets).toBeGreaterThan(0);
 });
 
@@ -143,7 +143,7 @@ async function recordTerminalFrames(page: Page): Promise<() => Promise<string[]>
 test('in a live run terminal Enter sends a CR and Shift+Enter sends ESC CR (a newline), not a CR', async ({ page }) => {
   const frames = await recordTerminalFrames(page);
   await page.goto(runUrl(IDLE_RUN));
-  const terminal = page.getByRole('group', { name: 'Claude Code terminal' });
+  const terminal = page.getByRole('group', { name: 'OpenCode terminal' });
   await expect(terminal).toContainText('agent-desk fake terminal');
   await terminal.click();
 
@@ -163,7 +163,7 @@ test('the run terminal prints Claude Code glyphs and uses a font stack that cove
   page,
 }) => {
   await page.goto(runUrl(IDLE_RUN));
-  const terminal = page.getByRole('group', { name: 'Claude Code terminal' });
+  const terminal = page.getByRole('group', { name: 'OpenCode terminal' });
   await expect(terminal).toContainText('agent-desk fake terminal');
 
   // Smoke check only: screen reader mode puts the text in the page whatever the renderer draws, so this does not
@@ -297,7 +297,7 @@ test('in a live run terminal Ctrl+C copies the selected text and sends nothing; 
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const frames = await recordTerminalFrames(page);
   await page.goto(runUrl(IDLE_RUN));
-  const terminal = page.getByRole('group', { name: 'Claude Code terminal' });
+  const terminal = page.getByRole('group', { name: 'OpenCode terminal' });
   await expect(terminal).toContainText('agent-desk fake terminal');
   await terminal.click();
 
@@ -337,7 +337,7 @@ test('in a live run terminal an OSC 52 sequence sets the clipboard, decoded as U
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await recordTerminalFrames(page);
   await page.goto(runUrl(IDLE_RUN));
-  const terminal = page.getByRole('group', { name: 'Claude Code terminal' });
+  const terminal = page.getByRole('group', { name: 'OpenCode terminal' });
   await expect(terminal).toContainText('agent-desk fake terminal');
   await page.evaluate(() => navigator.clipboard.writeText('stale'));
 
@@ -370,7 +370,7 @@ test('in a live run terminal an OSC 52 sequence with no user gesture leaves the 
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await recordTerminalFrames(page);
   await page.goto(runUrl(IDLE_RUN));
-  const terminal = page.getByRole('group', { name: 'Claude Code terminal' });
+  const terminal = page.getByRole('group', { name: 'OpenCode terminal' });
   await expect(terminal).toContainText('agent-desk fake terminal');
   await page.evaluate(() => navigator.clipboard.writeText('stale'));
 
@@ -391,7 +391,7 @@ const OPENCODE_SCREEN =
 async function showOpenCodeScreen(page: Page) {
   const frames = await recordTerminalFrames(page);
   await page.goto(runUrl(IDLE_RUN));
-  const terminal = page.getByRole('group', { name: 'Claude Code terminal' });
+  const terminal = page.getByRole('group', { name: 'OpenCode terminal' });
   await expect(terminal).toContainText('agent-desk fake terminal');
   await printInTerminal(page, OPENCODE_SCREEN);
   await expect(terminal).toContainText('selectable opencode text here');
