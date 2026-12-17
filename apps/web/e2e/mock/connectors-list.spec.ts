@@ -521,8 +521,9 @@ test.describe('BR-11: picking a plugin opens its form', () => {
     const form = await pick(page, 'Claude');
     await expect(form.getByRole('heading', { level: 2 })).toContainText('Add agent');
     // The plugin's logo and name sit in the form's fixed Provider field.
-    await expect(form.getByText(/^Claude/).first()).toBeVisible();
-    await expect(form.locator('svg').first()).toBeVisible();
+    const providerField = form.locator('[class*="providerStatic"]');
+    await expect(providerField).toContainText('Claude');
+    await expect(providerField.locator('svg').first()).toBeVisible();
     await expect(form.getByLabel('Name', { exact: true })).toBeVisible();
     await expect(form.getByRole('button', { name: 'Back to the choices' })).toBeVisible();
     await expect(form.getByRole('radio', { name: /OpenAI Codex|Codex/ })).toHaveCount(0);
@@ -813,6 +814,7 @@ test.describe('BR-16: empty state', () => {
     await expect(title).toBeVisible();
     await expect(title).not.toHaveText('No connectors yet');
     await expect(addButtons(page)).toHaveCount(1);
+    await expect(addButtons(page)).toBeVisible();
   });
 
   test('TC-16.4: with two kinds on and none of them the empty state says no connectors of these kinds', async ({

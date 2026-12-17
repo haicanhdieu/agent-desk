@@ -13,7 +13,6 @@ const all = new Set<PluginKind>(PLUGIN_KINDS);
 function setup(props: Partial<ProjectPluginListProps> = {}) {
   const handlers = {
     onToggleKind: vi.fn(),
-    onAdd: vi.fn(),
     onEditAgent: vi.fn(),
     onTestAgent: vi.fn(),
     onSetDefaultAgent: vi.fn(),
@@ -29,7 +28,6 @@ function setup(props: Partial<ProjectPluginListProps> = {}) {
       connections={[jiraBoardOnly, githubBoth, githubRepositoryOnly]}
       providers={providerFixtures}
       kinds={all}
-      canAdd
       canManageAgents
       canManageConnections
       canMapUsers
@@ -112,15 +110,8 @@ describe('ProjectPluginList', () => {
     expect(screen.getByRole('status', { name: 'Loading connectors' })).toHaveAttribute('aria-busy', 'true');
   });
 
-  it('shows the empty state without its own Add connector button when the viewer may add', () => {
-    const h = setup({ agents: [], connections: [], canAdd: true });
-    expect(screen.getByText('No connectors yet')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add connector' })).toBeNull();
-    expect(h.onAdd).not.toHaveBeenCalled();
-  });
-
-  it('offers no Add connector in the empty state without permission', () => {
-    setup({ agents: [], connections: [], canAdd: false });
+  it('shows the empty state without its own Add connector button', () => {
+    setup({ agents: [], connections: [] });
     expect(screen.getByText('No connectors yet')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add connector' })).toBeNull();
   });

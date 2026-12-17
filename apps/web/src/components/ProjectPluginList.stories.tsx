@@ -22,8 +22,6 @@ const meta = {
     providers: providerFixtures,
     kinds: all,
     onToggleKind: fn(),
-    canAdd: true,
-    onAdd: fn(),
     canManageAgents: true,
     canManageConnections: true,
     canMapUsers: true,
@@ -87,7 +85,7 @@ export const RepositoryOnly: Story = { args: { kinds: new Set<PluginKind>(['repo
 export const BoardOnly: Story = { args: { kinds: new Set<PluginKind>(['board']) } };
 export const Loading: Story = { args: { state: 'loading' } };
 export const Empty: Story = { args: { agents: [], connections: [] } };
-export const EmptyReadOnly: Story = { args: { agents: [], connections: [], canAdd: false } };
+export const EmptyReadOnly: Story = { args: { agents: [], connections: [] } };
 /** Filtered to one kind with no rows of it: the filter stays. */
 export const EmptyAfterFilter: Story = { args: { agents: [], kinds: new Set<PluginKind>(['agent']) } };
 export const AgentsFailed: Story = { args: { agents: undefined, failed: 'agents', requestId: 'req_01JD7Q3M8V2K' } };

@@ -37,9 +37,6 @@ export interface ProjectPluginListProps {
   onToggleKind: (kind: PluginKind) => void;
   /** One source failed to load: its rows are missing and the banner offers Retry. */
   failed?: 'agents' | 'connections' | undefined;
-  /** Whether the viewer may add any kind. The page header offers Add connector; the list draws no button of its own. */
-  canAdd: boolean;
-  onAdd: () => void;
   /** Whether the viewer may edit, test and delete agents (`agent:update`). */
   canManageAgents: boolean;
   /** Whether the viewer may reconnect and disconnect connections (`connection:create`). */

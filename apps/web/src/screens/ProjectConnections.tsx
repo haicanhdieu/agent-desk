@@ -17,6 +17,9 @@ export type ConnectorsPane =
   | { kind: 'agent'; content: ReactNode };
 
 export interface ProjectConnectionsProps extends ProjectPluginListProps {
+  /** Whether the viewer may add any kind. The page header offers Add connector; the list draws no button of its own. */
+  canAdd: boolean;
+  onAdd: () => void;
   /** The pane beside the list; none: closed. */
   pane?: ConnectorsPane | undefined;
   /** The layer over the page: the disconnect, delete or webhook dialog. */
@@ -30,10 +33,10 @@ export interface ProjectConnectionsProps extends ProjectPluginListProps {
  * `?edit=`, `?reconnect=`) and the save flows. Add connector shows only for a viewer who may add a kind, once the
  * list is ready. A user without `connection:read` never sees this screen.
  */
-export function ProjectConnections({ pane, children, ...list }: ProjectConnectionsProps) {
+export function ProjectConnections({ pane, children, canAdd, onAdd, ...list }: ProjectConnectionsProps) {
   const add =
-    list.canAdd && list.state === 'ready' ? (
-      <Button variant="primary" icon="plus" onClick={list.onAdd}>
+    canAdd && list.state === 'ready' ? (
+      <Button variant="primary" icon="plus" onClick={onAdd}>
         Add connector
       </Button>
     ) : undefined;

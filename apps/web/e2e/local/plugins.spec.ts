@@ -573,8 +573,9 @@ test.describe('plugin enforcement on runs, audit and writes', () => {
       await expect(row.getByRole('button', { name: /^Edit/ })).toHaveCount(0);
       const menu = row.getByRole('button', { name: /^Actions for / });
       if ((await menu.count()) > 0) await menu.click();
-      await expect(page.getByRole('menuitem', { name: /^Edit/ })).toHaveCount(0);
-      await expect(page.getByRole('menuitem', { name: /^Reconnect/ })).toHaveCount(0);
+      // The menu actions are buttons (ConnectionRow), so check them as buttons, not menu items.
+      await expect(row.getByRole('button', { name: /^Edit/ })).toHaveCount(0);
+      await expect(row.getByRole('button', { name: /^Reconnect/ })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(0);
     });
 

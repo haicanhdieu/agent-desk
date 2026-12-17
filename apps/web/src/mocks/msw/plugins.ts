@@ -86,8 +86,8 @@ export async function updateOrgPlugin(orgId: string, pluginId: string, enabled: 
 }
 
 /**
- * A connector the plugin settings fixture lists follows its switches; one it does not list (Trello, the managed and the
- * managed providers) is installed with no setting anywhere, so it is on, unless the platform has no plugins at all. The
+ * A connector the plugin settings fixture lists follows its switches; one it does not list (Trello and the managed
+ * providers) is installed with no setting anywhere, so it is on, unless the platform has no plugins at all. The
  * fake test providers are never offered.
  */
 function installedConnectorOn(id: string, has: (kind: PluginSettingDto['kind'], id: string) => boolean): boolean {
