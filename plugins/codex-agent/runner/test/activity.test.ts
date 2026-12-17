@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { CODEX_CAPS, mapCodexHook } from '../activity.mjs';
 
 const hook = join(import.meta.dirname, '..', 'hook.mjs');
-const fixtureFile = join(import.meta.dirname, 'fixtures', 'activity-0.172.0', 'events.jsonl');
+const fixtureFile = join(import.meta.dirname, 'fixtures', 'activity-events.jsonl');
 
 type Payload = Record<string, unknown>;
 type Op = Record<string, unknown>;
