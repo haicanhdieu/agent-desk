@@ -5,14 +5,29 @@
 # fires for it). Claude remembers its answer as the key's last 20 characters in customApiKeyResponses.approved, so that
 # suffix is pre-approved here. Only a key made of the characters real keys use is accepted, so nothing odd reaches the JSON.
 api_key_approved=''
+api_key_suffix=''
 api_key="${ANTHROPIC_API_KEY:-}"
 if [ -n "$api_key" ] && [[ "$api_key" =~ ^[A-Za-z0-9_-]+$ ]]; then
-  api_key_approved=", \"customApiKeyResponses\": {\"approved\": [\"${api_key: -20}\"], \"rejected\": []}"
+  api_key_suffix="${api_key: -20}"
+  api_key_approved=", \"customApiKeyResponses\": {\"approved\": [\"$api_key_suffix\"], \"rejected\": []}"
 fi
 unset api_key
 # A resume run keeps the file Claude saved on the volume (its own state and conversation settings); only a fresh start writes it.
+# If the key changed since that file was saved, only the key's approved suffix is added to it.
 if [ "${RUN_MODE:-}" != resume ]; then
   cat > "$HOME/.claude.json" <<JSON
 {"hasCompletedOnboarding": true, "projects": {"$REPO_DIR": {"hasTrustDialogAccepted": true}}$api_key_approved}
 JSON
+elif [ -n "$api_key_suffix" ] && [ -f "$HOME/.claude.json" ]; then
+  node -e '
+    const fs = require("node:fs");
+    const [file, suffix] = process.argv.slice(1);
+    const json = JSON.parse(fs.readFileSync(file, "utf8"));
+    const answers = json.customApiKeyResponses ?? { approved: [], rejected: [] };
+    const approved = Array.isArray(answers.approved) ? answers.approved : [];
+    if (!approved.includes(suffix)) {
+      json.customApiKeyResponses = { ...answers, approved: [...approved, suffix] };
+      fs.writeFileSync(file, JSON.stringify(json));
+    }
+  ' "$HOME/.claude.json" "$api_key_suffix" || true
 fi

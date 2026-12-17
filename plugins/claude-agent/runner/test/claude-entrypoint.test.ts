@@ -54,6 +54,18 @@ describe('claude prepare.sh (onboarding)', () => {
     expect(json).toEqual(JSON.parse(existing));
   });
 
+  it('adds the approved suffix of a changed API key to the saved file on a resume run, keeping the rest', () => {
+    const key = 'sk-ant-api03-abcdefghij0123456789-_XYZ';
+    const existing =
+      '{"savedByClaude": 1, "customApiKeyResponses": {"approved": ["oldoldoldoldoldold12"], "rejected": []}}';
+    const { res, json } = prepare({ RUN_MODE: 'resume', ANTHROPIC_API_KEY: key }, existing);
+    expect(res.status).toBe(0);
+    expect(json).toEqual({
+      savedByClaude: 1,
+      customApiKeyResponses: { approved: ['oldoldoldoldoldold12', key.slice(-20)], rejected: [] },
+    });
+  });
+
   it('still writes .claude.json on a fresh start over a reused home', () => {
     const { res, repo, json } = prepare({}, '{"stale": true}');
     expect(res.status).toBe(0);

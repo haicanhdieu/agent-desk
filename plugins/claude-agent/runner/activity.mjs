@@ -115,24 +115,43 @@ function mapStop(payload, state, now) {
   const entries = Array.isArray(payload.background_tasks) ? payload.background_tasks : [];
   const bg = bag(state, 'bg');
   const ops = [];
+  const listed = new Set();
   entries.forEach((entry, index) => {
     // Helpers are reported by SubagentStart/Stop; only shell jobs become background items. The command never goes out.
     if (!isRecord(entry) || entry.type !== 'shell') return;
     const id = validId(entry.id ?? entry.task_id) ?? `shell-${index + 1}`;
     const item = bg[id] ?? { startedAt: iso(now) };
     bg[id] = item;
+    listed.add(id);
     const running = entry.status === 'running';
     if (!running) item.endedAt ??= iso(now);
+    item.text = oneLine(entry.description) || 'Background shell';
     ops.push({
       kind: 'background',
       id,
-      text: oneLine(entry.description) || 'Background shell',
+      text: item.text,
       status: running ? 'running' : 'completed',
       source: 'observed',
       startedAt: item.startedAt,
       ...(running ? {} : { endedAt: item.endedAt }),
     });
   });
+  // A job that was running and is gone from the latest list has ended: the list holds only what is still known.
+  if (Array.isArray(payload.background_tasks)) {
+    for (const [id, item] of Object.entries(bg)) {
+      if (listed.has(id) || item.endedAt) continue;
+      item.endedAt = iso(now);
+      ops.push({
+        kind: 'background',
+        id,
+        text: item.text || 'Background shell',
+        status: 'completed',
+        source: 'observed',
+        startedAt: item.startedAt,
+        endedAt: item.endedAt,
+      });
+    }
+  }
   return ops;
 }
 

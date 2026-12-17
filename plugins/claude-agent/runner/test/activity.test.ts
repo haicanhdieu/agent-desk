@@ -118,6 +118,23 @@ describe('claude activity mapper', () => {
     expect(JSON.stringify(ops)).not.toContain('command');
   });
 
+  it('closes a shell job that is gone from a later Stop, once', () => {
+    const state = {};
+    map('activity-stop-shell', state);
+    const later = { ...fixture('activity-stop-shell'), background_tasks: [] };
+    const ops = mapClaudeHook(later, state, T0 + 5000) as Op[];
+    expect(ops).toHaveLength(1);
+    expect(ops[0]).toMatchObject({ kind: 'background', id: 'bash-1', status: 'completed', text: 'Background shell' });
+    expect(mapClaudeHook(later, state, T0 + 9000)).toEqual([]);
+  });
+
+  it('a Stop with no background_tasks list closes nothing', () => {
+    const state = {};
+    map('activity-stop-shell', state);
+    const { background_tasks: _gone, ...rest } = fixture('activity-stop-shell');
+    expect(mapClaudeHook(rest, state, T0 + 5000)).toEqual([]);
+  });
+
   it('a Stop with a running helper emits no close op for any kind', () => {
     const state = {};
     map('activity-subagent-start', state);

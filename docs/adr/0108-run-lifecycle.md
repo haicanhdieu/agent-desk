@@ -1,7 +1,7 @@
 # 0108. Run lifecycle
 
 - Status: Accepted
-- Last verified: 2026-12-17 against 300bb0d4
+- Last verified: 2026-12-17 against b3b07f5b
 - Replaces: ADR-0009, ADR-0020, ADR-0021 (time limit part), ADR-0022, ADR-0023, ADR-0024, ADR-0025, ADR-0029, ADR-0030, ADR-0032 (old numbers, for search)
 
 ## Scope
@@ -36,7 +36,7 @@ Project level, `run:update` and `run:cancel` are `own`-able (the run owner); `pa
 - Other lines: `session started`, `session ended reason=<stop_request|agent_exit|session_gone|signal> code=<n>`, final scrollback markers, checkout, plugin and setup markers, `pushed <base64 branch list>` (at most 20 plain names), `transcript` and `usage`. Plugin and setup output is prefixed so it cannot form a marker. `packages/core/src/kube/log-parser.ts`, `images/runner/entrypoint.sh`
 - Per-CLI adapters (claude, codex, opencode), one runner folder per agent plugin, turn the CLI's hooks into state lines. The agent declares its outcome with `agentdesk-status done|needs_input "<summary>"`; a declaration wins over background work. `plugins/claude-agent/runner/hook.mjs`, `plugins/codex-agent/runner/hook.mjs`, `plugins/opencode-agent/runner/hook.mjs`, `images/runner/agentdesk-status.mjs`
 - Activity line: `agentdesk: activity <base64 JSON>`, JSON `{ v: 1, caps?, ops[] }` (at most 20 ops, 8,000 base64 characters per line). An op is `{ kind, id, text?, status, source?, seq, startedAt?, endedAt? }`; kinds `task`, `subagent`, `background`, `focus`, `action`; statuses `running`, `completed`, `failed`, `cancelled`. `caps` says per kind (`tasks`, `subagents`, `background`) whether the agent `reported` it or it is `unsupported`. Anything after the `activity ` prefix that fails the schema is counted and dropped, never shown as text. A plugin's `activity.mjs` maps hook input to ops; the neutral `images/runner/agents/activity-line.mjs` assigns `seq`, keeps it on the run volume across a resume, cuts text to 200 characters and splits lines. `packages/contracts/src/schemas/activity.ts`, `packages/core/src/kube/log-parser.ts`, `images/runner/agents/activity-line.mjs`
-- The worker stores each activity line in one `withOrg` transaction: text is redacted, stripped of control characters and cut to 200 characters; an op whose `seq` is not newer than the stored `src_seq` changes nothing, and a closed item is never reopened; at most 100 items per kind, after which `capReached` is set. The command a tool ran is never sent. `apps/worker/src/activities/activity-store.ts`
+- The worker stores each activity line in one `withOrg` transaction: text is redacted, stripped of control characters and cut to 200 characters; text the runner cut (it ends in `…`) also loses a trailing fragment that could start a secret; an op whose `seq` is not newer than the stored `src_seq` changes nothing, and a closed item is never reopened, except `focus` and `action`, which are one row per run with the id `current` (any other id is dropped) and which a later non-final op reopens after a pause; at most 100 items per kind, after which `capReached` is set. The command a tool ran is never sent. `apps/worker/src/activities/activity-store.ts`
 - Closing rule: a status write to `paused` or to any final status cancels the run's items still `running`, in the same transaction, and bumps the activity `rev`. `apps/worker/src/activities/run-status.activity.ts`
 - If no hook has fired 300 s after start, the entrypoint prints `state needs_input startup -` once. `images/runner/entrypoint.sh`
 
