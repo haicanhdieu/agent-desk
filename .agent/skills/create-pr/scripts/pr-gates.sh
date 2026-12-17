@@ -158,7 +158,12 @@ printf '%s\n' "$files" | grep -E '^images/runner/' | grep -qvE '^images/runner/(
 if [ -n "$images" ]; then
   if docker ps >/dev/null 2>&1; then
     for app in $images; do
-      if [ "$app" = runner ]; then ctx=images/runner; df=images/runner/Dockerfile; else ctx=.; df=apps/$app/Dockerfile; fi
+      if [ "$app" = runner ]; then
+        # the runner image builds from the assembled context (images/runner plus each plugin's runner folder); $out is removed on exit
+        ctx=$(mktemp -d "$out/runner-ctx.XXXXXX")
+        if node scripts/runner-context.mjs "$ctx" >/dev/null; then df="$ctx/Dockerfile"
+        else echo "FAIL: could not assemble the runner image context"; fail=1; continue; fi
+      else ctx=.; df=apps/$app/Dockerfile; fi
       builds+=("$app.image|docker build -f $df -t agentdesk-$app:verify $ctx" "$app.smoke|env IMAGE_TAG=verify bash scripts/smoke-app-images.sh $app")
     done
   elif [ "$runner_pod" = yes ]; then
