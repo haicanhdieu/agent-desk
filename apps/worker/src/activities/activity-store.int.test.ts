@@ -155,6 +155,17 @@ describe('activity sink', () => {
     expect(byId['c']).toBe('z'.repeat(200));
   });
 
+  it('redacts a secret that has a NUL or a control character inside it', async () => {
+    const ctx = await seedRun();
+    const s = sink();
+    const split = `${SECRET.slice(0, 8)}\u0000${SECRET.slice(8, 14)}\u0007${SECRET.slice(14)}`;
+    await s.apply(ctx, wire([op({ kind: 'task', id: 'a', seq: 1, text: `use ${split} now` })], reported));
+    const [row] = await rowsOf(ctx.runId);
+    expect(row?.text).toBe('use *** now');
+    expect(row?.text).not.toContain(SECRET);
+    expect(row?.text).not.toContain('\u0000');
+  });
+
   it('stores markup verbatim as plain text', async () => {
     const ctx = await seedRun();
     await sink().apply(

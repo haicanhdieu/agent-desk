@@ -135,6 +135,32 @@ describe('opencode activity mapper (2.4.4 events)', () => {
     ]);
   });
 
+  it('the action text never carries the command or the url, which can hold a token', async () => {
+    const events = [
+      { type: 'session.tool.input.started', data: { sessionID: 'ses_002', id: 'c1', name: 'bash' } },
+      {
+        type: 'session.tool.called',
+        data: {
+          sessionID: 'ses_002',
+          id: 'c1',
+          input: { command: 'curl -H "Authorization: Bearer abc123SECRET" https://api.example.test' },
+        },
+      },
+      { type: 'session.tool.input.started', data: { sessionID: 'ses_002', id: 'c2', name: 'webfetch' } },
+      {
+        type: 'session.tool.called',
+        data: { sessionID: 'ses_002', id: 'c2', input: { url: 'https://api.example.test/x?token=abc123SECRET' } },
+      },
+    ];
+    const state = freshState();
+    const first = mapAll(events.slice(0, 2), state).flat();
+    state.clock.at = T0 + 2_000;
+    const second = mapAll(events.slice(2), state).flat();
+    expect(first.map((o) => o.text)).toEqual(['bash']);
+    expect(second.map((o) => o.text)).toEqual(['webfetch']);
+    expect(JSON.stringify([first, second])).not.toContain('abc123SECRET');
+  });
+
   it('a repeated or late running job update reports nothing and does not revive a finished job', async () => {
     const state = freshState();
     const events = await fixture('activity-jobs.json');

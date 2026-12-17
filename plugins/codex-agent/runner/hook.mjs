@@ -97,6 +97,16 @@ try {
 }
 if (!input || typeof input !== 'object' || Array.isArray(input)) process.exit(0);
 
+// Hooks of one run can overlap: take the state lock (released at exit) so the read-then-rename of state.json and
+// activity-state.json cannot lose an update. Best effort: without the line builder module or past the wait, go on.
+try {
+  const { acquireLock } = await loadActivityLine();
+  const release = acquireLock(join(stateDir, 'hook.lock'));
+  process.on('exit', release);
+} catch {
+  // no lock: the hook still runs
+}
+
 const state = readState();
 let last = typeof state.last === 'string' ? state.last : undefined;
 let declared = state.declared;
@@ -158,18 +168,21 @@ try {
   } catch {
     // no saved activity state yet
   }
+  const { capsSent, ...mapState } = activityState;
   const before = JSON.stringify(activityState);
-  const ops = mapCodexHook(input, activityState);
-  if (JSON.stringify(activityState) !== before) {
+  const ops = mapCodexHook(input, mapState);
+  // The first line of the run carries the capabilities, even when this event has no op.
+  if (ops.length > 0 || !capsSent) {
+    const { createActivityLine } = await loadActivityLine();
+    const lines = createActivityLine({ stateDir, caps: capsSent ? undefined : CODEX_CAPS }).emit(ops);
+    if (lines.length > 0) appendFileSync(out, `${lines.join('\n')}\n`);
+  }
+  const nextState = { ...mapState, capsSent: true };
+  if (JSON.stringify(nextState) !== before) {
     mkdirSync(stateDir, { recursive: true });
     const tmp = `${activityFile}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(activityState));
+    writeFileSync(tmp, JSON.stringify(nextState));
     renameSync(tmp, activityFile);
-  }
-  if (ops.length > 0) {
-    const { createActivityLine } = await loadActivityLine();
-    const lines = createActivityLine({ stateDir, caps: CODEX_CAPS }).emit(ops);
-    if (lines.length > 0) appendFileSync(out, `${lines.join('\n')}\n`);
   }
 } catch {
   // Activity is best effort: a failure here is not a hook failure.

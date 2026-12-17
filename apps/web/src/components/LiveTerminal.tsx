@@ -35,7 +35,7 @@ export interface LiveTerminalProps {
   initial?: string;
   /** No input (stdin disabled): a finished run's scrollback. Fixed for the component's lifetime. */
   readOnly?: boolean;
-  /** The run agent's manifest terminal hint (`terminal.themeRemap`): the terminal adapts to what that agent draws. Fixed for the component's lifetime. */
+  /** The run agent's manifest terminal hint (`terminal.themeRemap`): the terminal adapts to what that agent draws. Fixed for the component's lifetime: a caller keys the terminal by it so a hint that arrives later opens a new terminal. */
   themeRemap?: string | null;
   'aria-label'?: string;
   ref?: Ref<LiveTerminalHandle>;

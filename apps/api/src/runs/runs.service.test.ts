@@ -96,3 +96,27 @@ describe('waitReasonOf', () => {
     expect(waitReasonOf(raw)).toBeNull();
   });
 });
+
+describe('readActivity of a run with no state row', () => {
+  const emptyTx = (): Parameters<RunsService['readActivity']>[0] => {
+    const chain = { from: () => chain, where: () => chain, limit: () => Promise.resolve([]) };
+    return { select: () => chain } as unknown as Parameters<RunsService['readActivity']>[0];
+  };
+
+  it('returns a fresh object each call, so a caller that mutates one cannot change the next', async () => {
+    const first = await service.readActivity(emptyTx(), 'run1', 'p1');
+    first.tasks.push({
+      id: 't',
+      text: 'x',
+      status: 'running',
+      source: 'declared',
+      startedAt: null,
+      endedAt: null,
+    });
+    first.capReached = true;
+    const second = await service.readActivity(emptyTx(), 'run1', 'p1');
+    expect(second).not.toBe(first);
+    expect(second.tasks).toEqual([]);
+    expect(second.capReached).toBe(false);
+  });
+});

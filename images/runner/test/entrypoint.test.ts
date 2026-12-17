@@ -114,6 +114,26 @@ describe('entrypoint plugins phase', () => {
     expect(started(r)).toBe(true);
   });
 
+  it('keeps the onboarding and trust keys when the plugins phase has already written .claude.json (prepare runs after it)', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'home-'));
+    const r = await runEntrypoint(
+      {
+        HOME: home,
+        STUB_CLAUDE_WRITES_CONFIG: '1',
+        PLUGIN_MARKETPLACES: JSON.stringify({ 'anthropic-plugin-directory': 'builtin' }),
+      },
+      settings({ 'superpowers@anthropic-plugin-directory': true }),
+    );
+    expect(claudeCalls(r)).toEqual([['plugin', 'install', 'superpowers@anthropic-plugin-directory']]);
+    const cfg = JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8')) as {
+      hasCompletedOnboarding?: boolean;
+      projects?: Record<string, { hasTrustDialogAccepted?: boolean }>;
+    };
+    expect(cfg.hasCompletedOnboarding).toBe(true);
+    expect(Object.values(cfg.projects ?? {}).map((p) => p.hasTrustDialogAccepted)).toEqual([true]);
+    expect(started(r)).toBe(true);
+  });
+
   it('skips unapproved store', async () => {
     const r = await runEntrypoint({ PLUGIN_MARKETPLACES: market }, settings({ 'evil@rogue-store': true }));
     expect(r.stdout).toContain('agentdesk: plugin skipped evil@rogue-store (store not approved)');

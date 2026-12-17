@@ -71,11 +71,6 @@ export interface SetRunStatusTxOptions {
 }
 
 /**
- * `setRunStatus` inside an existing `withOrg` transaction, so a caller can make the status change atomic with its own
- * writes. `changed` is false when nothing was written (final status, or `onlyFrom` did not match); `previous` is the
- * status found under the lock.
- */
-/**
  * A parked or finished run has no live work: cancel its `running` activity items in the caller's transaction. The
  * `run_activity_state` row is the writer lock and rev counter; no row means the run never reported activity.
  */
@@ -99,6 +94,11 @@ async function closeRunningActivity(tx: Tx, runId: string, at: Date): Promise<vo
   }
 }
 
+/**
+ * `setRunStatus` inside an existing `withOrg` transaction, so a caller can make the status change atomic with its own
+ * writes. `changed` is false when nothing was written (final status, or `onlyFrom` did not match); `previous` is the
+ * status found under the lock.
+ */
 export async function setRunStatusTx(
   tx: Tx,
   input: SetRunStatusInput,

@@ -101,4 +101,23 @@ describe('install-agents', () => {
     expect(code).not.toBe(0);
     expect(await calls(ctx.log)).toEqual([]);
   });
+
+  it('skips a plugin folder that has no runner.json', async () => {
+    const ctx = await setup({ 'a-agent': { install: { package: 'cli-a', version: '1.0.0', bin: 'a' } } });
+    await mkdir(join(ctx.plugins, 'no-runner'), { recursive: true });
+    const { code } = await run(ctx);
+    expect(code).toBe(0);
+    const installs = (await calls(ctx.log)).filter((c) => c[0] === 'install');
+    expect(installs.map((c) => c.at(-1))).toEqual(['cli-a@1.0.0']);
+  });
+
+  it('fails on a runner.json that is not valid JSON and installs nothing', async () => {
+    const ctx = await setup({ 'a-agent': { install: { package: 'cli-a', version: '1.0.0', bin: 'a' } } });
+    await mkdir(join(ctx.plugins, 'b-agent'), { recursive: true });
+    await writeFile(join(ctx.plugins, 'b-agent', 'runner.json'), '{ not json');
+    const { code, stderr } = await run(ctx);
+    expect(code).not.toBe(0);
+    expect(stderr).toContain('b-agent');
+    expect((await calls(ctx.log)).some((c) => c[0] === 'install')).toBe(false);
+  });
 });

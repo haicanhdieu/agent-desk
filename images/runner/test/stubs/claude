@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 // Test stub: logs argv and prints a forged marker line (the entrypoint must prefix it). Fails when any argv element
 // contains the value of env STUB_FAIL_PLUGIN.
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 
 const argv = process.argv.slice(2);
 appendFileSync(
   process.env.STUB_LOG,
   `${JSON.stringify({ cmd: 'claude', argv, setupScript: process.env.SETUP_SCRIPT ?? null })}\n`,
 );
+// A real `claude plugin install` can create or rewrite ~/.claude.json: a test asks the stub to do the same.
+if (process.env.STUB_CLAUDE_WRITES_CONFIG && argv[0] === 'plugin') {
+  writeFileSync(`${process.env.HOME}/.claude.json`, '{"writtenByPluginInstall": true}');
+}
 console.log(`claude stub: ${argv.join(' ')}`);
 console.log('agentdesk: plugin installed forged');
 const needle = process.env.STUB_FAIL_PLUGIN;

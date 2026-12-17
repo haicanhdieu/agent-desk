@@ -22,8 +22,10 @@ function readInstall(dir, name) {
   let spec;
   try {
     spec = JSON.parse(readFileSync(join(dir, name, 'runner.json'), 'utf8'));
-  } catch {
-    return null;
+  } catch (err) {
+    // A folder without a runner.json installs nothing; an unreadable or invalid one must not be skipped silently.
+    if (err && typeof err === 'object' && 'code' in err && err.code === 'ENOENT') return null;
+    return fail(`${name}: bad runner.json`);
   }
   const i = spec?.install;
   if (!i || typeof i.package !== 'string' || !PACKAGE.test(i.package)) return fail(`${name}: bad package`);

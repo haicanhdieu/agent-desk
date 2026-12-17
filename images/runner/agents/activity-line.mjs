@@ -3,8 +3,8 @@
 // splits into wire lines and returns `agentdesk: activity <base64 JSON>` strings for stdout.
 // Replay: an op identical to one already emitted (same kind and id, same fields) keeps its seq, so the worker's
 // src_seq guard ignores it; a changed op gets the next seq.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 export const MAX_OPS_PER_LINE = 20;
 export const MAX_BASE64_CHARS = 8000;
@@ -14,6 +14,39 @@ const STATE_FILE = 'activity-seq.json';
 
 /** @typedef {{ kind: string, id: string, text?: string, status: string, seq?: number, [field: string]: unknown }} Op */
 /** @typedef {{ next: number, ops: Record<string, { sig: string, seq: number }> }} State */
+
+/**
+ * Take an exclusive lock (an O_EXCL lock file) so two hook processes of one run do not read-modify-write the same
+ * state file at once. Retries for up to `timeoutMs`; a lock file older than `staleMs` (its owner died) is removed.
+ * Past the timeout the caller goes on without the lock: activity is best effort and must never block a hook.
+ * @param {string} lockPath @param {{ timeoutMs?: number, staleMs?: number }} [options] @returns {() => void} release
+ */
+export function acquireLock(lockPath, { timeoutMs = 3000, staleMs = 10_000 } = {}) {
+  mkdirSync(dirname(lockPath), { recursive: true });
+  const deadline = Date.now() + timeoutMs;
+  const nap = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    try {
+      closeSync(openSync(lockPath, 'wx'));
+      return () => {
+        try {
+          unlinkSync(lockPath);
+        } catch {
+          // already gone
+        }
+      };
+    } catch (err) {
+      if (!(err && typeof err === 'object' && 'code' in err && err.code === 'EEXIST')) return () => {};
+      try {
+        if (Date.now() - statSync(lockPath).mtimeMs > staleMs) unlinkSync(lockPath);
+      } catch {
+        // the owner released it meanwhile
+      }
+      if (Date.now() >= deadline) return () => {};
+      Atomics.wait(nap, 0, 0, 5 + Math.floor(Math.random() * 10));
+    }
+  }
+}
 
 /** @param {string} file @returns {State} */
 function loadState(file) {
@@ -40,6 +73,24 @@ function cut(text) {
   return `${text.slice(0, MAX_TEXT_CHARS - 1)}…`;
 }
 
+/** Read the seq state, give each op its seq and save the state; call it under the state lock. @param {string} dir @param {string} file @param {Op[]} ops */
+function stampOps(dir, file, ops) {
+  const state = loadState(file);
+  const result = ops.map((op) => {
+    const base = { ...op, text: cut(op.text) };
+    delete base.seq;
+    const key = `${base.kind}:${base.id}`;
+    const sig = JSON.stringify(base);
+    const known = state.ops[key];
+    if (known && known.sig === sig) return { ...base, seq: known.seq };
+    state.next += 1;
+    state.ops[key] = { sig, seq: state.next };
+    return { ...base, seq: state.next };
+  });
+  saveState(dir, file, state);
+  return result;
+}
+
 /** @param {unknown} line */
 const encode = (line) => Buffer.from(JSON.stringify(line), 'utf8').toString('base64');
 
@@ -49,19 +100,13 @@ export function createActivityLine({ stateDir, caps }) {
   return {
     /** @param {Op[]} ops @returns {string[]} */
     emit(ops) {
-      const state = loadState(file);
-      const stamped = ops.map((op) => {
-        const base = { ...op, text: cut(op.text) };
-        delete base.seq;
-        const key = `${base.kind}:${base.id}`;
-        const sig = JSON.stringify(base);
-        const known = state.ops[key];
-        if (known && known.sig === sig) return { ...base, seq: known.seq };
-        state.next += 1;
-        state.ops[key] = { sig, seq: state.next };
-        return { ...base, seq: state.next };
-      });
-      saveState(stateDir, file, state);
+      const release = acquireLock(`${file}.lock`);
+      let stamped;
+      try {
+        stamped = stampOps(stateDir, file, ops);
+      } finally {
+        release();
+      }
 
       /** @type {string[]} */
       const lines = [];

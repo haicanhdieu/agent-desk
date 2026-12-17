@@ -249,7 +249,8 @@ function RunDetailRoute() {
           ...(live && fitted?.runId === dto.id && { termSize: fitted.size }),
         };
   const scrollback = transcript ? undefined : scrollbackStored;
-  // Keyed by the scrollback event too, so a later (re-stored) scrollback opens a new terminal with it.
+  // Keyed by the scrollback event too, so a later (re-stored) scrollback opens a new terminal with it. Both keys carry
+  // the colour hint: it is fixed for a terminal's lifetime, and the manifest can arrive after the terminal opened.
   const scrollbackSeq = events.filter((e) => e.type === 'scrollback').at(-1)?.seq;
   let terminal: ReactNode;
   if (live && term.state === 'forbidden') {
@@ -258,7 +259,7 @@ function RunDetailRoute() {
     terminal = (
       <Suspense fallback={<TerminalLoading />}>
         <LiveTerminal
-          key={`live:${dto.id}`}
+          key={`live:${dto.id}:${themeRemap ?? ''}`}
           ref={attachTerm}
           themeRemap={themeRemap}
           onData={term.onData}
@@ -270,7 +271,7 @@ function RunDetailRoute() {
     terminal = (
       <Suspense fallback={<TerminalLoading />}>
         <LiveTerminal
-          key={`final:${dto.id}:${scrollbackSeq}`}
+          key={`final:${dto.id}:${scrollbackSeq}:${themeRemap ?? ''}`}
           ref={attachTerm}
           readOnly
           initial={scrollback}

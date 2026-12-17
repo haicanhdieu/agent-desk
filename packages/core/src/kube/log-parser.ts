@@ -151,7 +151,7 @@ function parseTranscript(trimmed: string): TranscriptWireEntry | undefined {
   }
 }
 
-/** A JSON array of at most 20 plain branch names; anything else is plain text (sandbox output is untrusted). */
+/** The base64 body must be within the wire cap, whole, and decode to JSON that passes the contract; else plain text. */
 function parseActivity(body: string): ActivityWireLine | undefined {
   if (body.length > ACTIVITY_CAPS.wireChars || body.length % 4 !== 0 || !ACTIVITY_BASE64.test(body)) return undefined;
   try {
@@ -162,6 +162,7 @@ function parseActivity(body: string): ActivityWireLine | undefined {
   }
 }
 
+/** A JSON array of at most 20 plain branch names; anything else is plain text (sandbox output is untrusted). */
 function parsePushed(trimmed: string): string[] | undefined {
   const body = PUSHED.exec(trimmed)?.[1];
   if (body === undefined || body.length > PUSHED_MAX_BASE64 || body.length % 4 !== 0) return undefined;

@@ -29,7 +29,8 @@ const bag = (state, key) => {
 // The one line a person reads for the latest tool call: the tool and the most telling argument.
 const actionText = (name, input) => {
   const detail = isRecord(input)
-    ? oneLine(input.description ?? input.file_path ?? input.command ?? input.pattern ?? input.url ?? input.query)
+    ? // Never the command or the url: raw command text can hold a token.
+      oneLine(input.description ?? input.file_path ?? input.pattern ?? input.query)
     : '';
   const cut = detail.length > DETAIL_MAX ? `${detail.slice(0, DETAIL_MAX - 1)}…` : detail;
   return cut ? `${name}: ${cut}` : name;

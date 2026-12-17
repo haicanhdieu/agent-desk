@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -79,5 +80,30 @@ describe('activity-line', () => {
     expect(throttle(3000, 1000)).toBe(true);
     expect(throttle(1000, null)).toBe(true);
     expect(throttle(1200, 1000, 100)).toBe(true);
+  });
+
+  it('gives every concurrent writer process its own seq', async () => {
+    const dir = stateDir();
+    const lineModule = new URL('../agents/activity-line.mjs', import.meta.url).href;
+    const code = `const { createActivityLine } = await import(process.argv[1]);
+const w = createActivityLine({ stateDir: process.argv[2] });
+const seqs = [];
+for (let i = 0; i < 25; i++) {
+  const [line] = w.emit([{ kind: 'task', id: process.argv[3] + '-' + i, text: 'x', status: 'running' }]);
+  seqs.push(JSON.parse(Buffer.from(line.slice('agentdesk: activity '.length), 'base64').toString()).ops[0].seq);
+}
+console.log(JSON.stringify(seqs));`;
+    const runOne = (n: number) =>
+      new Promise<number[]>((resolve, reject) => {
+        execFile(
+          process.execPath,
+          ['--input-type=module', '-e', code, lineModule, dir, String(n)],
+          { timeout: 30_000 },
+          (err, stdout) => (err ? reject(err) : resolve(JSON.parse(stdout) as number[])),
+        );
+      });
+    const all = (await Promise.all(Array.from({ length: 8 }, (_, n) => runOne(n)))).flat();
+    expect(all).toHaveLength(200);
+    expect(new Set(all).size).toBe(200);
   });
 });

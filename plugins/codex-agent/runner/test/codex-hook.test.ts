@@ -1,6 +1,6 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -56,7 +56,16 @@ const declare = async (state: string, summary: string) => {
 };
 
 const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
-const lines = async () => (existsSync(out) ? (await readFile(out, 'utf8')).split('\n').filter(Boolean) : []);
+const rawLines = async () => (existsSync(out) ? (await readFile(out, 'utf8')).split('\n').filter(Boolean) : []);
+const ACTIVITY = 'agentdesk: activity ';
+/** The status lines; the activity lines have their own cases below. */
+const lines = async () => (await rawLines()).filter((l) => !l.startsWith(ACTIVITY));
+const activityLines = async () =>
+  (await rawLines())
+    .filter((l) => l.startsWith(ACTIVITY))
+    .map(
+      (l) => JSON.parse(Buffer.from(l.slice(ACTIVITY.length), 'base64').toString('utf8')) as Record<string, unknown>,
+    );
 
 describe('codex hook: recorded spike events map to the Claude hook statuses', () => {
   it('SessionStart and SessionEnd print nothing', async () => {
@@ -171,5 +180,51 @@ describe('codex hook pushed branches (ADR-0108)', () => {
     await declareWith(['a b', 5]);
     await send('Stop');
     expect((await lines()).filter((l) => l.startsWith('agentdesk: pushed'))).toEqual([]);
+  });
+});
+
+describe('codex hook activity step', () => {
+  const postToolUse = JSON.stringify({
+    hook_event_name: 'PostToolUse',
+    tool_name: 'Bash',
+    tool_input: { command: 'ls' },
+  });
+
+  it('the first hook of a run sends a caps-only line even when it has no op, and later hooks send none', async () => {
+    expect(feed(postToolUse).status).toBe(0);
+    const first = await activityLines();
+    expect(first).toHaveLength(1);
+    expect(first[0]).toEqual({
+      v: 1,
+      caps: { tasks: 'unsupported', subagents: 'reported', background: 'unsupported' },
+      ops: [],
+    });
+    feed(postToolUse);
+    expect(await activityLines()).toHaveLength(1);
+  });
+});
+
+describe('codex hook state lock', () => {
+  it('waits for the state lock held by another hook process, then writes', async () => {
+    await mkdir(stateDir, { recursive: true });
+    const lock = join(stateDir, 'hook.lock');
+    await writeFile(lock, '');
+    const child = spawn(process.execPath, [hook], {
+      env: {
+        PATH: process.env.PATH,
+        HOME: root,
+        AGENTDESK_STATE_DIR: stateDir,
+        AGENTDESK_STATUS_OUT: out,
+        AGENTDESK_RUN_DIR: join(root, 'run'),
+      },
+    });
+    const done = new Promise<number | null>((resolve) => child.on('close', resolve));
+    child.stdin.end(JSON.stringify({ hook_event_name: 'UserPromptSubmit' }));
+    await new Promise((r) => setTimeout(r, 400));
+    expect(await lines()).toEqual([]);
+    await rm(lock);
+    expect(await done).toBe(0);
+    expect(await lines()).toEqual(['agentdesk: state working']);
+    expect(existsSync(lock)).toBe(false);
   });
 });

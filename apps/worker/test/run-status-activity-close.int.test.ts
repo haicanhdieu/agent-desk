@@ -120,3 +120,20 @@ describe('setRunStatus closes running activity', () => {
     expect(rows.find((r) => r.itemId === 'a')?.endedAt?.toISOString()).toBe(T0);
   });
 });
+
+describe('setRunStatus closes only its own run', () => {
+  it('leaves the running items of another run alone when run A closes', async () => {
+    const runA = await seedRun();
+    const runB = await seedRun();
+    await setRunStatus(db, { orgId: ORG, runId: runA, status: 'paused', at: T0 });
+    const a = await items(runA);
+    expect(a.filter((r) => r.itemId !== 'done').every((r) => r.status === 'cancelled')).toBe(true);
+    const b = await items(runB);
+    expect(b.filter((r) => r.status === 'running').map((r) => r.itemId)).toEqual(['a', 'b']);
+    expect(b.every((r) => r.rev === 5)).toBe(true);
+    const stateB = await withOrg(db, ORG, (tx) =>
+      tx.select().from(runActivityState).where(eq(runActivityState.runId, runB)),
+    );
+    expect(stateB[0]?.rev).toBe(5);
+  });
+});

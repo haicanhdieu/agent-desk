@@ -1,6 +1,6 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { ApplicationFailure, WorkflowNotFoundError, WorkflowUpdateFailedError, type Client } from '@temporalio/client';
-import { and, asc, desc, eq, inArray, lt, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import {
@@ -115,7 +115,7 @@ interface ProjectLimits {
 }
 
 /** The activity of a run with no state row: nothing reported, and what the agent can report is not known. */
-const EMPTY_ACTIVITY: AgentActivity = {
+const emptyActivity = (): AgentActivity => ({
   currentTask: null,
   tasks: [],
   subagents: [],
@@ -123,7 +123,7 @@ const EMPTY_ACTIVITY: AgentActivity = {
   capabilities: { tasks: 'unknown', subagents: 'unknown', background: 'unknown' },
   capReached: false,
   rev: 0,
-};
+});
 
 const capabilityOf = (stored: Record<string, string>, kind: string): ActivityCapability =>
   StoredCapability.safeParse(stored[kind]).data ?? 'unknown';
@@ -401,7 +401,7 @@ export class RunsService {
         .where(and(eq(runActivityState.runId, runId), eq(runActivityState.projectId, projectId)))
         .limit(1)
     )[0];
-    if (!state) return EMPTY_ACTIVITY;
+    if (!state) return emptyActivity();
     const items = await tx
       .select()
       .from(runActivity)
@@ -430,7 +430,14 @@ export class RunsService {
     const items = await tx
       .select()
       .from(runActivity)
-      .where(and(inArray(runActivity.runId, ids), inArray(runActivity.projectId, projectIds)))
+      .where(
+        and(
+          inArray(runActivity.runId, ids),
+          inArray(runActivity.projectId, projectIds),
+          // The summary needs only the running items (task, helper, background) and the focus and action lines.
+          or(eq(runActivity.status, 'running'), inArray(runActivity.kind, ['focus', 'action'])),
+        ),
+      )
       .orderBy(asc(runActivity.rev), asc(runActivity.itemId));
     for (const r of rows) {
       const state = states.find((s) => s.runId === r.id && s.projectId === r.projectId);

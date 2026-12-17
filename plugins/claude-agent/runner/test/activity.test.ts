@@ -87,10 +87,27 @@ describe('claude activity mapper', () => {
     expect(map('activity-pre-bash', state, T0 + 2000)).toHaveLength(1);
   });
 
-  it('the action text is one line with no newline from the command', () => {
-    const payload = { ...fixture('activity-pre-bash'), tool_input: { command: 'a\nb\tc' } };
+  it('the action text is one line with no newline from the description', () => {
+    const payload = { ...fixture('activity-pre-bash'), tool_input: { description: 'a\nb\tc' } };
     const [op] = mapClaudeHook(payload, {}, T0) as Op[];
     expect(op?.text).toBe('Bash: a b c');
+  });
+
+  it('the action text never carries the command or the url, which can hold a token', () => {
+    const withCommand = {
+      ...fixture('activity-pre-bash'),
+      tool_input: { command: 'curl -H "Authorization: Bearer abc123SECRET" https://api.example.test' },
+    };
+    const withUrl = {
+      ...fixture('activity-pre-bash'),
+      tool_name: 'WebFetch',
+      tool_input: { url: 'https://api.example.test/x?token=abc123SECRET' },
+    };
+    const [a] = mapClaudeHook(withCommand, {}, T0) as Op[];
+    const [b] = mapClaudeHook(withUrl, {}, T0) as Op[];
+    expect(a?.text).toBe('Bash');
+    expect(b?.text).toBe('WebFetch');
+    expect(JSON.stringify([a, b])).not.toContain('abc123SECRET');
   });
 
   it('Stop maps shell background entries only, with no command and no close op', () => {

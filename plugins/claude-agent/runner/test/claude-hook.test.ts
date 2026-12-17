@@ -1,6 +1,6 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -273,5 +273,41 @@ describe('claude hook pushed branches (ADR-0108)', () => {
       `agentdesk: state done declared ${b64('Fixed it')}`,
       `agentdesk: state done declared ${b64('Fixed it')}`,
     ]);
+  });
+});
+
+describe('claude hook state lock', () => {
+  it('waits for the state lock held by another hook process, then writes', async () => {
+    await mkdir(stateDir, { recursive: true });
+    const lock = join(stateDir, 'hook.lock');
+    await writeFile(lock, '');
+    const child = spawn(process.execPath, [hook], {
+      env: {
+        PATH: process.env.PATH,
+        HOME: root,
+        AGENTDESK_STATE_DIR: stateDir,
+        AGENTDESK_STATUS_OUT: out,
+        AGENTDESK_RUN_DIR: join(root, 'run'),
+        AGENTDESK_ACTIVITY_LINE: join(
+          import.meta.dirname,
+          '..',
+          '..',
+          '..',
+          '..',
+          'images',
+          'runner',
+          'agents',
+          'activity-line.mjs',
+        ),
+      },
+    });
+    const done = new Promise<number | null>((resolve) => child.on('close', resolve));
+    child.stdin.end(JSON.stringify({ hook_event_name: 'UserPromptSubmit' }));
+    await new Promise((r) => setTimeout(r, 400));
+    expect(await lines()).toEqual([]);
+    await rm(lock);
+    expect(await done).toBe(0);
+    expect((await lines()).filter((l) => !l.startsWith('agentdesk: activity '))).toEqual(['agentdesk: state working']);
+    expect(existsSync(lock)).toBe(false);
   });
 });

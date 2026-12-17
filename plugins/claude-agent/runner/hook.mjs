@@ -120,6 +120,16 @@ try {
 }
 if (!input || typeof input !== 'object' || Array.isArray(input)) process.exit(0);
 
+// Hooks of one run can overlap: take the state lock (released at exit) so the read-then-rename of state.json and
+// activity-map.json cannot lose an update. Best effort: without the line builder module or past the wait, go on.
+try {
+  const { acquireLock } = await import(pathToFileURL(lineBuilder).href);
+  const release = acquireLock(join(stateDir, 'hook.lock'));
+  process.on('exit', release);
+} catch {
+  // no lock: the hook still runs
+}
+
 const state = readState();
 let last = typeof state.last === 'string' ? state.last : undefined;
 let declared = state.declared;

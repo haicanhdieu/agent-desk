@@ -11,6 +11,8 @@ const SKIP = new Set(['node_modules', 'test', 'coverage', '.DS_Store']);
 const AGENT_DIR = /^[a-z][a-z0-9-]*-agent$/;
 
 const keep = (src) => !SKIP.has(src.split('/').pop());
+// The fake pod runs a plugin's `fake` folder from the repo (FAKE_AGENT_RUNNER_DIR); the image never needs it.
+const keepPlugin = (src) => keep(src) && src.split('/').pop() !== 'fake';
 
 function files(dir, base = dir) {
   const out = [];
@@ -33,7 +35,7 @@ export async function assembleRunnerContext({ repoRoot, outDir }) {
       if (!e.isDirectory() || !AGENT_DIR.test(e.name) || !existsSync(runner) || !statSync(runner).isDirectory()) {
         continue;
       }
-      cpSync(runner, join(outDir, 'plugins', e.name), { recursive: true, filter: keep });
+      cpSync(runner, join(outDir, 'plugins', e.name), { recursive: true, filter: keepPlugin });
     }
   }
   const hash = createHash('sha256');

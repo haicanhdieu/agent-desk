@@ -19,6 +19,7 @@ function repo() {
   put('plugins/a-agent/runner/runner.json', '{}');
   put('plugins/a-agent/runner/hook.mjs', 'one');
   put('plugins/a-agent/src/manifest.ts', 'not runner code');
+  put('plugins/a-agent/runner/fake/fake-a-log.mjs', 'the fake pod runs this, the image does not');
   put('plugins/b-agent/runner/runner.json', '{}');
   put('plugins/not-an-agent-dir/runner/runner.json', '{}');
   return { root, put };
@@ -38,6 +39,7 @@ describe('runner-context', () => {
     expect(existsSync(join(dest, 'node_modules'))).toBe(false);
     expect(existsSync(join(dest, 'test'))).toBe(false);
     expect(existsSync(join(dest, 'plugins/a-agent/src'))).toBe(false);
+    expect(existsSync(join(dest, 'plugins/a-agent/fake'))).toBe(false);
     expect(existsSync(join(dest, 'plugins/not-an-agent-dir'))).toBe(false);
   });
 
