@@ -92,7 +92,8 @@ export function RunActivity({ activity, live, onRetry }: RunActivityProps) {
             </Button>
           }
         >
-          {activity.message} Request {activity.requestId}
+          {activity.message}
+          {activity.requestId !== '' && ` Request ${activity.requestId}`}
         </Banner>
       </Section>
     );

@@ -861,11 +861,11 @@ graph LR
 
 - Consumes: `runsQueries.activity`, `mapActivity`, `mapRunChip`, live view (Tasks 23, 24), promoted `CurrentTaskChip`, `RunActivity`, `RunRow.taskNote` (Task 1). Produces: the header chip, the Activity section (loading, empty, error with Retry and request id, stale, cap, finished) and the run list task line show real data; the GET failing shows an error banner in the section only.
 
-- [ ] **Step 1:** Write failing route tests: `runsQueries.activity(org, run).queryKey` equals the key `applyEvents` writes (`['org', orgSlug, 'runs', runId, 'activity']`); the chip and section render from the query; a failing GET shows the banner and Retry refetches; a text node holds markup text; list rows show `taskNote` above the status note; legacy run shows no chip and "No activity reported yet".
-- [ ] **Step 2:** Run by case. Expected: FAIL.
-- [ ] **Step 3:** Wire the two route components and the story-host mock.
-- [ ] **Step 4:** Run the cases; `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): show run activity on the run page and list`.
+- [x] **Step 1:** Write failing route tests: `runsQueries.activity(org, run).queryKey` equals the key `applyEvents` writes (`['org', orgSlug, 'runs', runId, 'activity']`); the chip and section render from the query; a failing GET shows the banner and Retry refetches; a text node holds markup text; list rows show `taskNote` above the status note; legacy run shows no chip and "No activity reported yet".
+- [x] **Step 2:** Run by case. Expected: FAIL.
+- [x] **Step 3:** Wire the two route components and the story-host mock.
+- [x] **Step 4:** Run the cases; `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): show run activity on the run page and list`.
 
 ---
 

@@ -1,6 +1,6 @@
-import { can } from '@agentdesk/contracts';
+import { can, type AgentActivity } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
-import { useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useSuspenseQuery, type UseQueryResult } from '@tanstack/react-query';
 import { createFileRoute, notFound } from '@tanstack/react-router';
 import { lazy, Suspense, useCallback, useRef, useState, type ReactNode } from 'react';
 import { z } from 'zod';
@@ -15,6 +15,7 @@ import { useAccess } from '@/features/access/guards';
 import { providersQuery } from '@/features/connections/queries';
 import { projectNoticesOf } from '@/features/projects/map';
 import { useProjectPlugins } from '@/features/projects/plugins';
+import { mapActivity, mapRunChip } from '@/features/runs/activity.map';
 import {
   scrollbackLines,
   scrollbackText,
@@ -30,10 +31,11 @@ import { useCancelRun, useCloseSession, useFinishRun, useResumeRun, useStopRun }
 import { useProjectPage } from '@/features/runs/page';
 import { runsQueries, usePrStates } from '@/features/runs/queries';
 import { transcriptConnection, transcriptItems, useTranscriptReload } from '@/features/runs/transcript';
-import { useFinalLogReload, useRunEvents } from '@/features/runs/useRunEvents';
+import { useFinalLogReload, useRunEventsView } from '@/features/runs/useRunEvents';
 import { useTerminal } from '@/features/runs/useTerminal';
 import { useVisualViewportHeight } from '@/features/runs/useVisualViewportHeight';
 import { TERMINAL_UNUSED_CLOSE_MS } from '@/features/runs/unusedWatch';
+import type { RunActivityView } from '@/mocks/types';
 import { RunDetail } from '@/screens';
 
 // xterm downloads only when a run detail shows a terminal.
@@ -71,6 +73,22 @@ export const Route = createFileRoute('/o/$org/p/$project/runs/$run')({
   component: RunDetailRoute,
 });
 
+/** The Activity section's state: loading, the mapped activity (marked stale while the stream reconnects) or an error. */
+function activityViewOf(
+  query: Pick<UseQueryResult<AgentActivity>, 'data' | 'error' | 'isError'>,
+  stale: boolean,
+  now: Date,
+): RunActivityView {
+  if (query.data !== undefined) {
+    const view = mapActivity(query.data, now);
+    return view.state === 'ready' ? { ...view, stale } : view;
+  }
+  if (!query.isError) return { state: 'loading' };
+  // Never an invented id: the section shows one only when the API gave it.
+  const requestId = query.error instanceof ApiError ? (query.error.requestId ?? '') : '';
+  return { state: 'error', message: 'The activity could not be loaded.', requestId };
+}
+
 function RunDetailRoute() {
   const { org, project: projectId, run } = Route.useParams();
   const number = Number(run);
@@ -92,7 +110,13 @@ function RunDetailRoute() {
     prRefsOf([dto.ticket, ...linkedTickets].map((t) => ({ kind: t.kind, number: numberOfRef(t.ref) }))),
   );
   // Live status and log while the run is not final.
-  const stream = useRunEvents(org, projectId, number, dto.id, !final);
+  const { connection: stream, stale } = useRunEventsView(org, projectId, number, dto.id, !final);
+  // The run's activity: its own request, so a failure shows in the Activity section only. The stream patches the same
+  // cache entry; `stale` marks it while the stream reconnects.
+  const activityQuery = useQuery(runsQueries.activity(org, dto.id));
+  const activityView = activityViewOf(activityQuery, stale, now);
+  // The chip comes from the run's summary until the activity arrives, so it shows before the GET answers.
+  const chip = mapRunChip({ status: dto.status, activity: dto.activity ?? null }, activityView);
   // Turned final while open: the run and its log (the final scrollback) reload.
   useFinalLogReload(org, projectId, number, final);
   // The live terminal, while the run is running or idle and its session is not ending (then the page says "Pausing"
@@ -163,23 +187,26 @@ function RunDetailRoute() {
   const mayAttach = access !== undefined && can(access, 'terminal:attach', runTarget);
   const viewportHeight = useVisualViewportHeight(useMediaQuery(BELOW_DESKTOP));
   const onKey = useCallback((key: TerminalKey) => termRef.current?.sendKey(key), []);
-  const mapped = withDetailPrStates(
-    toRunDetail(
-      dto,
-      events,
-      page.dto,
-      ticketRuns.items,
-      now,
-      {
-        runs: paths.runs,
-        ...(page.desk.agent && { agent: paths.agent }),
-        ...(page.desk.connections && { connections: paths.connections }),
-        ...(page.desk.setup && { setup: paths.setup }),
-      },
-      linkedTickets,
+  const mapped = {
+    ...withDetailPrStates(
+      toRunDetail(
+        dto,
+        events,
+        page.dto,
+        ticketRuns.items,
+        now,
+        {
+          runs: paths.runs,
+          ...(page.desk.agent && { agent: paths.agent }),
+          ...(page.desk.connections && { connections: paths.connections }),
+          ...(page.desk.setup && { setup: paths.setup }),
+        },
+        linkedTickets,
+      ),
+      prStates,
     ),
-    prStates,
-  );
+    activity: activityView,
+  };
   // No pod (final, or paused): the terminal bar says so and the saved Transcript, or else the stored scrollback, shows.
   const stored = final || dto.status === 'paused';
   const scrollbackStored = stored ? scrollbackText(events) : undefined;
@@ -291,6 +318,8 @@ function RunDetailRoute() {
     <RunDetail
       data={data}
       agentLabel={agentLabel}
+      chip={chip}
+      onRetryActivity={() => void activityQuery.refetch()}
       {...(refs && { refs })}
       notices={notices}
       {...(waiting && { waiting })}

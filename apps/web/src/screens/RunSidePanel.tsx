@@ -27,9 +27,18 @@ export interface RunSidePanelProps {
   links?: { skills?: string; rules?: string; setup?: string };
   /** The project's run limit per ticket; defaults to the board's 10. */
   maxRunsPerTicket?: number;
+  /** Retry on the Activity section's error banner. */
+  onRetryActivity?(): void;
 }
 
-export function RunSidePanel({ data, collapsed, onExpand, links, maxRunsPerTicket = 10 }: RunSidePanelProps) {
+export function RunSidePanel({
+  data,
+  collapsed,
+  onExpand,
+  links,
+  maxRunsPerTicket = 10,
+  onRetryActivity,
+}: RunSidePanelProps) {
   const { run } = data;
   const t = run.ticket;
   if (collapsed) {
@@ -139,7 +148,11 @@ export function RunSidePanel({ data, collapsed, onExpand, links, maxRunsPerTicke
         <KeyValue items={kv} />
       </Section>
       {data.activity && (
-        <RunActivity activity={data.activity} live={run.status === 'running' || run.status === 'idle'} />
+        <RunActivity
+          activity={data.activity}
+          live={run.status === 'running' || run.status === 'idle'}
+          onRetry={onRetryActivity}
+        />
       )}
       {data.finalPrompt !== undefined && (
         <RunPromptSection finalPrompt={data.finalPrompt} defaultOpen={data.promptOpen} />

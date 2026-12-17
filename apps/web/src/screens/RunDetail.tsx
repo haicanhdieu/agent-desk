@@ -16,6 +16,7 @@ import {
 } from '@/ds';
 import { CurrentTaskChip } from '@/components/CurrentTaskChip';
 import { PageHeader, PopoverCard, type TermLine, type TerminalKey, type TranscriptProps } from '@/components';
+import { mapRunChip, type ChipView } from '@/features/runs/activity.map';
 import { formatCores, formatGb } from '@/features/resources/format';
 import type { TicketRefProviderInfo } from '@/ds/TicketRef';
 import type { RunDetailData } from '../mocks/types';
@@ -173,6 +174,10 @@ export interface RunDetailProps {
   onKey?(key: TerminalKey): void;
   /** The visible height in px (the on-screen keyboard shrinks it). The phone run view is sized to it. */
   viewportHeight?: number;
+  /** The header chip, computed by the route (`null`: none). Absent: derived from the loaded `data.activity`. */
+  chip?: ChipView | null;
+  /** Retry on the Activity section's error banner. */
+  onRetryActivity?(): void;
 }
 
 type RunView = 'terminal' | 'details';
@@ -233,6 +238,8 @@ export function RunDetail({
   closing,
   onKey,
   viewportHeight,
+  chip: chipProp,
+  onRetryActivity,
 }: RunDetailProps) {
   const { run } = data;
   // Below 1024px the terminal and the context panel are two views of one page: both stay mounted (one socket, one
@@ -393,18 +400,11 @@ export function RunDetail({
       {data.failureStage === 'setup' ? 'Setup failed' : undefined}
     </StatusBadge>
   );
-  // BR-1 to BR-4: the chip shows while running, or idle with an active helper; never on paused or final runs.
-  const act = data.activity?.state === 'ready' ? data.activity : undefined;
-  const chipLead =
-    run.status === 'running'
-      ? 'Working on'
-      : run.status === 'idle' && (act?.activeHelpers ?? 0) > 0
-        ? 'Still on'
-        : null;
-  const chip =
-    act?.currentTask && chipLead ? (
-      <CurrentTaskChip lead={chipLead} text={act.currentTask.text} source={act.currentTask.source} />
-    ) : null;
+  // BR-1 to BR-4: the route gives the chip (from the run's summary until the activity loads); without it the loaded
+  // activity decides, by the same rules.
+  const chipView =
+    chipProp === undefined ? mapRunChip({ status: run.status, activity: null }, data.activity) : chipProp;
+  const chip = chipView ? <CurrentTaskChip lead={chipView.lead} text={chipView.text} source={chipView.source} /> : null;
   const facts = (
     <>
       <span>
@@ -468,6 +468,7 @@ export function RunDetail({
           onExpand={onTogglePanel}
           links={{ skills: links?.skills, rules: links?.rules, setup: links?.setup }}
           maxRunsPerTicket={maxRunsPerTicket}
+          onRetryActivity={onRetryActivity}
         />
       </div>
     </>
