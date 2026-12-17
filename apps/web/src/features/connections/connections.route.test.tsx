@@ -117,7 +117,7 @@ describe('project Connections page: one list of connectors', () => {
     expect(screen.queryByRole('region', { name: 'Available plugins' })).toBeNull();
   });
 
-  it('BR-2, BR-14: a member sees connections only, no Agent chip, no agent request, no denial', async () => {
+  it('BR-2, BR-14: a reader without agent:read sees connections only, no Agent chip, no agent request, no denial', async () => {
     // A seat that reads connections and not agents (a fixture role, not a built-in one).
     await open('owner', `${PATH}?edit=${agentId('Claude - Personal')}`, () => asReader());
     const list = await connectorsList();
@@ -247,6 +247,40 @@ describe('project Connections page: one list of connectors', () => {
     expect(await screen.findByText('Agent saved')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: 'Add agent' })).toBeNull());
     expect(await screen.findByText('Claude - Fresh')).toBeInTheDocument();
+    expect(searchOf(router).has('add')).toBe(false);
+  });
+
+  it('BR-12: the secret of a saved agent is in no query or mutation cache entry, nor in the page after the pane closes', async () => {
+    const secret = 'sk-ant-oat01-cache-check-0123456789';
+    const { user, queryClient } = await open('owner', `${PATH}?add=claude`);
+    await screen.findByRole('heading', { level: 2, name: 'Add agent' });
+    await user.type(screen.getByLabelText('Name'), 'Claude - Cache');
+    await user.type(screen.getByLabelText('Account label'), 'Cache');
+    await user.type(screen.getByLabelText('Subscription token'), secret);
+    await user.click(screen.getByRole('button', { name: 'Save agent' }));
+    expect(await screen.findByText('Agent saved')).toBeInTheDocument();
+    const queries = JSON.stringify(
+      queryClient
+        .getQueryCache()
+        .getAll()
+        .map((q) => q.state.data),
+    );
+    const mutations = JSON.stringify(
+      queryClient
+        .getMutationCache()
+        .getAll()
+        .map((m) => [m.state, m.options.mutationKey]),
+    );
+    expect(queries).not.toContain(secret);
+    expect(mutations).not.toContain(secret);
+    expect(document.body.innerHTML).not.toContain(secret);
+  });
+
+  it('TC-62.5: Escape closes the agent pane and removes add from the address', async () => {
+    const { user, router } = await open('owner', `${PATH}?add=claude`);
+    await screen.findByRole('heading', { level: 2, name: 'Add agent' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: 'Add agent' })).toBeNull());
     expect(searchOf(router).has('add')).toBe(false);
   });
 

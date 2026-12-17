@@ -2,7 +2,7 @@ import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts
 import { ProviderId } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute, Outlet, useChildMatches, useRouter, useRouterState } from '@tanstack/react-router';
+import { createFileRoute, Outlet, useChildMatches, useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { toastFromError } from '@/app/boundaries';
@@ -104,10 +104,7 @@ function ConnectionsRoute() {
   const readable = readableKinds({ agentRead: canReadAgents, connectionRead: canReadConnections });
   // The address holds plain text (see `searchParams.ts`): `?kind=repo,board`. `parseSearch` joins a repeated `kind`
   // into one list, so `?kind=repo&kind=board` reads as `repo,board`; invalid values are dropped.
-  const requested = useRouterState({
-    select: (s) => new URLSearchParams(s.location.searchStr).getAll('kind').join(','),
-  });
-  const on = resolveKinds(kindSearchSchema.parse(requested.split(',')), readable);
+  const on = resolveKinds(kindSearchSchema.parse((search.kind ?? '').split(',')), readable);
   // A hidden kind's read is off: agents only while Agent is on, connections only while Repository or Board is.
   const wantAgents = on.includes('agent');
   const wantConnections = on.includes('repo') || on.includes('board') || search.reconnect !== undefined;

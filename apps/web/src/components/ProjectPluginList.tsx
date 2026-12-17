@@ -69,8 +69,8 @@ const SKELETON_ROWS = 3;
 
 /**
  * The project's connectors in one list: the filter bar (Show: Agent, Repository, Board), then the rows in kind order
- * (agents, repositories, boards), each row with its type. Add connector is the page header's action; the empty state
- * repeats it for a viewer who may add. One source failing keeps the other's rows and adds a banner with Retry.
+ * (agents, repositories, boards), each row with its type. Add connector is the page header's action only; the empty
+ * state does not repeat it. One source failing keeps the other's rows and adds a banner with Retry.
  * Names and labels render as text only.
  */
 export function ProjectPluginList({
