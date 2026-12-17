@@ -75,6 +75,13 @@ describe('DEFAULT_TICKET_PROMPT_TEMPLATE (BR-13)', () => {
     expect(t.toLowerCase()).not.toContain('github');
     expect(t.split('\n')).toHaveLength(5);
   });
+
+  it('sends a board ticket to the board with its own credentials, and re-reads it while working (#532)', () => {
+    const t = DEFAULT_TICKET_PROMPT_TEMPLATE;
+    expect(t).toContain('read it again as you work');
+    expect(t).toContain("for a ticket on a board use the board's own API with the credentials in your environment");
+    expect(t).toContain('Never start a comment with a slash');
+  });
 });
 
 describe('prompt constants', () => {

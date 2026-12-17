@@ -118,5 +118,12 @@ export function createBoardPart(client: TrelloClient): BoardPart {
       const res = await client.request(auth, 'POST', `/cards/${found.id}/actions/comments`, { body: { text } });
       return { commentId: client.parse(CreatedComment, res.data).id };
     },
+
+    // The key and token the person configured on the connection: the pod reads the card (text, comments, changes made
+    // during the run) with them. Trello's token has no refresh secret, so nothing else leaves the host.
+    podEnv(ctx) {
+      const { apiKey, token } = ctx.credential;
+      return apiKey && token ? { TRELLO_API_KEY: apiKey, TRELLO_TOKEN: token } : {};
+    },
   };
 }

@@ -144,6 +144,29 @@ describe('plugin host bind', () => {
     expect(() => bound.board()).toThrow(ConnectionUnavailableError);
   });
 
+  it('boardPodEnv gives what the board plugin hands the pod from the bound credential only (#532)', async () => {
+    const secrets = new MemorySecretStore();
+    await secrets.put(connectionSecretName(ORG, CONN), { token: 'mine' });
+    await secrets.put(connectionSecretName(ORG, OTHER_CONN), { token: 'theirs' });
+    const board = { podEnv: (ctx: ConnectionContext) => ({ BOARD_TOKEN: ctx.credential.token ?? '' }) };
+    const { host } = setup({ board: board as unknown as ProviderRuntime['board'] }, secrets);
+    const bound = await host.bind(row());
+    expect(bound.boardPodEnv()).toEqual({ BOARD_TOKEN: 'mine' });
+  });
+
+  it('boardPodEnv is empty for a board plugin that hands the pod nothing, and for a connection with no board', async () => {
+    const withBoard = setup({ board: {} as unknown as ProviderRuntime['board'] });
+    expect((await withBoard.host.bind(row())).boardPodEnv()).toEqual({});
+    const none = setup({});
+    expect((await none.host.bind(row())).boardPodEnv()).toEqual({});
+  });
+
+  it('boardPodEnv refuses a variable name that is not upper-case letters, digits and underscores', async () => {
+    const board = { podEnv: () => ({ 'bad name': 'value-123456' }) };
+    const { host } = setup({ board: board as unknown as ProviderRuntime['board'] });
+    await expect(host.bind(row()).then((b) => b.boardPodEnv())).rejects.toThrow(ConnectionUnavailableError);
+  });
+
   it('a connection of a provider that is not installed binds with no provider and refuses code()', async () => {
     const { host } = setup({ code: codePart({}) });
     const bound = await host.bind(row({ provider: 'gone' }));

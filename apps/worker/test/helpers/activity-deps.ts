@@ -107,6 +107,8 @@ export interface RunHostOptions {
   runnerTools?: () => unknown[];
   /** The CLI the plugin names in the prompt (default `gh`). */
   cliName?: () => string;
+  /** What the board plugin hands the run pod for one board connection (default: nothing). */
+  boardPodEnv?: (connectionId: string) => Record<string, string>;
 }
 
 /**
@@ -144,6 +146,7 @@ export function runPluginHost(o: RunHostOptions): PluginHost {
     },
   } as unknown as Runtime['code'];
   const board = {
+    podEnv: (ctx: { connectionId: string }) => o.boardPodEnv?.(ctx.connectionId) ?? {},
     comment: async (ctx: { connectionId: string }, i: { boardPath: string; ref: string; text: string }) => {
       o.onBoardComment?.({ connectionId: ctx.connectionId, boardPath: i.boardPath, ref: i.ref });
       return { commentId: await o.store.postBotComment(i.boardPath, i.ref, i.text) };

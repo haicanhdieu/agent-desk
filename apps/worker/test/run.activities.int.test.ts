@@ -142,6 +142,8 @@ let pluginRunnerTools: {
 }[] = [];
 let mintFailure: Error | null = null;
 let pluginCli = 'gh';
+/** What the stub board plugin hands the pod, by board connection id. */
+let pluginBoardEnv: Record<string, Record<string, string>> = {};
 
 /** A real plugin host over the stub `fake` provider (see `runPluginHost`), recording what the run asked of it. */
 function pluginHost(mint?: () => { token: string; expiresAt: string }): PluginHost {
@@ -163,6 +165,7 @@ function pluginHost(mint?: () => { token: string; expiresAt: string }): PluginHo
     onChangeRequestComment: (c) => seen.changeRequestComments.push(c),
     runnerTools: () => pluginRunnerTools,
     cliName: () => pluginCli,
+    boardPodEnv: (connectionId) => pluginBoardEnv[connectionId] ?? {},
   });
 }
 
@@ -2932,6 +2935,7 @@ describe('run activities on the plugin host', () => {
     foundChangeRequests = {};
     pluginRunnerTools = [];
     pluginCli = 'gh';
+    pluginBoardEnv = {};
     mintFailure = null;
   };
   beforeEach(resetStub);
@@ -3071,6 +3075,127 @@ describe('run activities on the plugin host', () => {
     expect(JSON.parse(env?.AGENTDESK_RUNNER_TOOLS ?? 'null')).toEqual(pluginRunnerTools);
     await acts.deleteJob(ctx);
     await acts.deleteRunVolume(ctx);
+  });
+
+  describe('the board connection credentials reach the run pod (#532)', () => {
+    const KEY = 'board-api-key-1234567';
+    const TOKEN = 'board-token-abcdefghij';
+    const jobs: unknown[] = [];
+    const capturing = () =>
+      wrapKube({
+        ensureJob: async (j) => {
+          jobs.push(j);
+          return kube.ensureJob(j);
+        },
+      });
+    const grant = () => {
+      pluginBoardEnv = { [boardConnection]: { BOARD_API_KEY: KEY, BOARD_TOKEN: TOKEN } };
+    };
+    afterEach(() => {
+      jobs.length = 0;
+    });
+
+    it('are keys of the run Secret read through secretKeyRef, never envFrom or a literal value', async () => {
+      grant();
+      const runId = await seedSplitRun('board', 'FB-40');
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps({ kube: capturing() }));
+      await acts.createRunSecretAndJob(ctx);
+      expect(await kube.readSecret(`run-${runId}`)).toMatchObject({ BOARD_API_KEY: KEY, BOARD_TOKEN: TOKEN });
+      expect(await kube.podEnv(`run-${runId}`)).toMatchObject({ BOARD_API_KEY: KEY, BOARD_TOKEN: TOKEN });
+      const json = JSON.stringify(jobs);
+      expect(json).toContain('"secretKeyRef"');
+      expect(json).not.toContain('envFrom');
+      expect(json).not.toContain(KEY);
+      expect(json).not.toContain(TOKEN);
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+    });
+
+    it('reach a code-side run of the same project too', async () => {
+      grant();
+      const runId = await seedSplitRun('code', '12');
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(ctx);
+      expect(await kube.podEnv(`run-${runId}`)).toMatchObject({ BOARD_TOKEN: TOKEN });
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+    });
+
+    it('a plugin that hands the pod nothing adds no key to the run Secret', async () => {
+      const runId = await seedSplitRun('board', 'FB-41');
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(ctx);
+      expect(Object.keys((await kube.readSecret(`run-${runId}`)) ?? {}).sort()).toEqual([
+        'CLAUDE_CODE_OAUTH_TOKEN',
+        'REPO_CLONE_URL',
+        'workspace-token',
+      ]);
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+    });
+
+    it('a Job-create failure leaks neither value, and leaves no Secret', async () => {
+      grant();
+      const runId = await seedSplitRun('board', 'FB-42');
+      const failing = wrapKube({
+        ensureJob: async () => {
+          throw new Error(`apply failed ${KEY} ${TOKEN}`);
+        },
+      });
+      const err = await createRunActivities(deps({ kube: failing }))
+        .createRunSecretAndJob(await ctxFor(runId))
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect((err as Error).message).not.toContain(KEY);
+      expect((err as Error).message).not.toContain(TOKEN);
+      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+    });
+
+    it('a project secret named like a board variable fails non-retryably, naming the variable only', async () => {
+      grant();
+      const id = await asOwner(async (c) => {
+        const r = await c.query<{ id: string }>(
+          `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
+           values ($1, $2, 'BOARD_TOKEN', 'secret', null, 10, 'tester') returning id`,
+          [ORG, splitProject],
+        );
+        return r.rows[0]?.id ?? '';
+      });
+      await secrets.put(projectEnvSecretName(ORG, id), { value: 'project-secret-value-1' });
+      try {
+        const runId = await seedSplitRun('board', 'FB-43');
+        const err = await createRunActivities(deps())
+          .createRunSecretAndJob(await ctxFor(runId))
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(ApplicationFailure);
+        expect((err as ApplicationFailure).nonRetryable).toBe(true);
+        expect((err as Error).message).toContain('BOARD_TOKEN');
+        expect((err as Error).message).not.toContain(TOKEN);
+        expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+      } finally {
+        await asOwner((c) => c.query('delete from project_env_vars where id = $1', [id]));
+        await secrets.delete(projectEnvSecretName(ORG, id));
+      }
+    });
+
+    it('a board connection the run cannot load or bind starts the run without board variables', async () => {
+      grant();
+      const runId = await seedSplitRun('board', 'FB-44');
+      const ctx = await ctxFor(runId);
+      const base = pluginHost();
+      const host: PluginHost = {
+        ...base,
+        load: async (orgId, connectionId) => (connectionId === boardConnection ? null : base.load(orgId, connectionId)),
+      };
+      const acts = createRunActivities(deps({ host }));
+      await acts.createRunSecretAndJob(ctx);
+      expect((await kube.readSecret(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+    });
   });
 
   it('reauth fails the activity non-retryably and creates no Secret', async () => {
@@ -3250,6 +3375,25 @@ describe('run activities on the plugin host', () => {
         { connectionId: codeConnection, repoPath: 'dev/demo' },
         { connectionId: other.code, repoPath: other.repoPath },
       ]);
+      for (const ctx of [first, second]) {
+        await acts.deleteJob(ctx);
+        await acts.deleteRunVolume(ctx);
+      }
+    });
+
+    it("#532: a run gets the board credentials of its own project only, never another project's", async () => {
+      const other = await secondProject('second-board-env');
+      pluginBoardEnv = {
+        [boardConnection]: { BOARD_TOKEN: 'first-board-token-1111' },
+        [other.board]: { BOARD_TOKEN: 'second-board-token-2222' },
+      };
+      const acts = createRunActivities(deps());
+      const first = await ctxFor(await seedSplitRun('board', 'FB-36'));
+      const second = await ctxFor(await runIn(other.id, 'board', 'FB-37'));
+      await acts.createRunSecretAndJob(first);
+      await acts.createRunSecretAndJob(second);
+      expect((await kube.readSecret(`run-${first.runId}`))?.BOARD_TOKEN).toBe('first-board-token-1111');
+      expect((await kube.readSecret(`run-${second.runId}`))?.BOARD_TOKEN).toBe('second-board-token-2222');
       for (const ctx of [first, second]) {
         await acts.deleteJob(ctx);
         await acts.deleteRunVolume(ctx);
