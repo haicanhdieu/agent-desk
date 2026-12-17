@@ -64,10 +64,11 @@ function report(state, item) {
 
 // A todo has no id of its own, and its position moves when the agent writes a new list. Its id is a hash of the
 // session and the content (FNV-1a, 32 bit), so the same item keeps one id across updates of a list and an item of
-// a later list never reuses a finished item's id.
-function todoId(session, content, nth) {
+// a later list never reuses a finished item's id: an item that comes back running after it finished is a new run of
+// that text and takes the next run number.
+function todoId(session, content, nth, run = 0) {
   let h = 0x811c9dc5;
-  for (const ch of `${session}\u0000${content}`) {
+  for (const ch of `${session}\u0000${content}${run > 0 ? `\u0000run${run}` : ''}`) {
     h = Math.imul(h ^ ch.codePointAt(0), 0x01000193) >>> 0;
   }
   return `todo-${h.toString(16).padStart(8, '0')}${nth > 0 ? `-${nth + 1}` : ''}`;
@@ -86,10 +87,15 @@ function mapTodos(todos, session, state) {
     seen.set(text, nth + 1);
     // A todo that is only planned has no status in the contract: it is reported when it starts or ends.
     if (!status) return;
+    const runs = bag(state, 'todoRuns');
+    const runKey = `${session}\u0000${text}\u0000${nth}`;
+    let run = typeof runs[runKey] === 'number' ? runs[runKey] : 0;
+    const known = bag(state, 'items')[todoId(session, text, nth, run)];
+    if (known && known.status !== 'running' && status === 'running') runs[runKey] = ++run;
     ops.push(
       ...report(state, {
         kind: 'task',
-        id: todoId(session, text, nth),
+        id: todoId(session, text, nth, run),
         text,
         status,
         source: 'declared',

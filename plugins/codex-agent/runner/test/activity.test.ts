@@ -120,6 +120,17 @@ describe('codex activity mapper (0.172.0 payloads)', () => {
     ]);
   });
 
+  it('a goal status that is an inherited object key is not an ended goal', () => {
+    for (const status of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      const ops = mapCodexHook(
+        { ...tool('update_goal', {}), tool_response: { goal: { objective: 'Ship it', status } } },
+        freshState(),
+      ) as Op[];
+      expect(ops.filter((o) => o.status !== 'running')).toEqual([]);
+      for (const o of ops) expect(typeof o.status).toBe('string');
+    }
+  });
+
   it('a goal response that is not JSON or has no goal changes nothing', () => {
     for (const response of ['not json', '[]', '{"goal":5}', null, 7]) {
       expect(mapCodexHook({ ...tool('update_goal', {}), tool_response: response }, freshState())).toEqual([]);

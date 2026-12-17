@@ -35,7 +35,12 @@ function goalOf(response) {
 }
 
 // Goal statuses that end the focus; any other status (active, paused, ...) leaves it running.
-const GOAL_END = { complete: 'completed', completed: 'completed', cancelled: 'cancelled', canceled: 'cancelled' };
+const GOAL_END = new Map([
+  ['complete', 'completed'],
+  ['completed', 'completed'],
+  ['cancelled', 'cancelled'],
+  ['canceled', 'cancelled'],
+]);
 
 function drop(state) {
   state.dropped = (typeof state.dropped === 'number' ? state.dropped : 0) + 1;
@@ -67,7 +72,7 @@ function toolUse(payload, state) {
   if (GOAL_TOOLS.has(tool)) {
     const goal = goalOf(payload.tool_response);
     const text = goalText(goal) || goalText(payload.tool_input);
-    const ended = typeof goal.status === 'string' ? GOAL_END[goal.status.toLowerCase()] : undefined;
+    const ended = typeof goal.status === 'string' ? GOAL_END.get(goal.status.toLowerCase()) : undefined;
     // A goal is the declared current task (a `focus` item), never a `task` item. An ended goal needs no text.
     if (ended) {
       return [

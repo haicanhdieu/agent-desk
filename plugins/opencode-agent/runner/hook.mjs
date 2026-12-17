@@ -94,8 +94,10 @@ const loadActivity = async (p) => {
     return (event) => {
       const ops = mapper.mapOpenCodeEvent(event, state);
       if (capsSent) return ops.length > 0 ? plain.emit(ops) : [];
+      // Set only once the caps line was built: a failed first emit leaves them for the next event.
+      const lines = withCaps.emit(ops);
       capsSent = true;
-      return withCaps.emit(ops);
+      return lines;
     };
   } catch {
     return undefined;

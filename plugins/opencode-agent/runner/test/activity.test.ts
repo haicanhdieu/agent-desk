@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -90,6 +90,30 @@ describe('opencode activity mapper (2.4.4 events)', () => {
       startedAt: iso(T0 + 60_000),
       endedAt: iso(T0 + 90_000),
     });
+  });
+
+  it('the same text in a later list of the same session is a new item, not the finished one', () => {
+    const state = freshState();
+    const list = (status: string): Event => ({
+      type: 'session.tool.called',
+      data: {
+        sessionID: 'ses_001',
+        id: 'call_x',
+        name: 'todowrite',
+        input: { todos: [{ content: 'Run tests', status, priority: 'low' }] },
+      },
+    });
+    const [firstRun] = [mapOpenCodeEvent(list('in_progress'), state) as Op[]];
+    state.clock.at = T0 + 30_000;
+    const [done] = [mapOpenCodeEvent(list('completed'), state) as Op[]];
+    expect(done?.[0]).toMatchObject({ id: firstRun[0]?.id, status: 'completed' });
+    // A repeat of the finished list stays silent.
+    expect(mapOpenCodeEvent(list('completed'), state)).toEqual([]);
+    state.clock.at = T0 + 60_000;
+    const again = mapOpenCodeEvent(list('in_progress'), state) as Op[];
+    expect(again).toHaveLength(1);
+    expect(again[0]).toMatchObject({ text: 'Run tests', status: 'running', startedAt: iso(T0 + 60_000) });
+    expect(again[0]?.id).not.toBe(firstRun[0]?.id);
   });
 
   it('todowrite does not become an action row', async () => {
@@ -309,6 +333,22 @@ describe('opencode status plugin activity lines', () => {
     const lines = await activity();
     expect(lines[0]).toMatchObject({ caps: OPENCODE_CAPS, ops: [] });
     expect(lines.slice(1).length).toBeGreaterThan(0);
+    expect(lines.slice(1).every((l) => l.caps === undefined)).toBe(true);
+  });
+
+  it('when the first emit fails, the next event still sends the caps', async () => {
+    // The state dir is a file at first, so the first emit throws; it is removed before the second event.
+    await mkdir(root, { recursive: true });
+    await writeFile(env.AGENTDESK_STATE_DIR!, 'not a dir');
+    async function* events(): AsyncGenerator<unknown> {
+      yield { type: 'session.execution.started', data: { sessionID: 'ses_001' } };
+      await rm(env.AGENTDESK_STATE_DIR!, { force: true });
+      yield* await fixture('activity-todowrite.json');
+    }
+    await consume(events(), env);
+    const lines = await activity();
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines[0]).toMatchObject({ caps: OPENCODE_CAPS });
     expect(lines.slice(1).every((l) => l.caps === undefined)).toBe(true);
   });
 
