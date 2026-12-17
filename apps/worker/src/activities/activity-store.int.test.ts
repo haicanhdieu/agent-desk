@@ -193,7 +193,7 @@ describe('activity sink', () => {
     expect((await stateOf(ctx.runId))?.dropped).toBe(3);
   });
 
-  it('reopens focus and action after a pause when the resumed run restarts its seq', async () => {
+  it('reopens focus and action after a pause on a newer seq, and ignores a replayed one', async () => {
     const ctx = await seedRun();
     const s = sink();
     await s.apply(
@@ -206,16 +206,28 @@ describe('activity sink', () => {
     await withOrg(db, ORG, (tx) =>
       tx.update(runActivity).set({ status: 'cancelled', endedAt: T0 }).where(eq(runActivity.runId, ctx.runId)),
     );
+    // A replayed line (seq not newer) leaves the closed rows closed.
     await s.apply(
       ctx,
       wire([
-        op({ kind: 'focus', id: 'current', seq: 1, text: 'New goal' }),
-        op({ kind: 'action', id: 'current', seq: 2, text: 'New action' }),
+        op({ kind: 'focus', id: 'current', seq: 50, text: 'Replayed goal' }),
+        op({ kind: 'action', id: 'current', seq: 51, text: 'Replayed action' }),
+      ]),
+    );
+    const replayed = Object.fromEntries((await rowsOf(ctx.runId)).map((r) => [r.kind, r]));
+    expect(replayed['focus']).toMatchObject({ status: 'cancelled', text: 'Old goal', srcSeq: 50 });
+    expect(replayed['action']).toMatchObject({ status: 'cancelled', text: 'Old action', srcSeq: 51 });
+    // The seq continues after a resume, so the next line is newer and reopens them.
+    await s.apply(
+      ctx,
+      wire([
+        op({ kind: 'focus', id: 'current', seq: 52, text: 'New goal' }),
+        op({ kind: 'action', id: 'current', seq: 53, text: 'New action' }),
       ]),
     );
     const byKind = Object.fromEntries((await rowsOf(ctx.runId)).map((r) => [r.kind, r]));
-    expect(byKind['focus']).toMatchObject({ status: 'running', text: 'New goal', srcSeq: 1, endedAt: null });
-    expect(byKind['action']).toMatchObject({ status: 'running', text: 'New action', srcSeq: 2, endedAt: null });
+    expect(byKind['focus']).toMatchObject({ status: 'running', text: 'New goal', srcSeq: 52, endedAt: null });
+    expect(byKind['action']).toMatchObject({ status: 'running', text: 'New action', srcSeq: 53, endedAt: null });
   });
 
   it('redacts a secret that has a NUL or a control character inside it', async () => {

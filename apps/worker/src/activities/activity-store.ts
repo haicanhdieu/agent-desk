@@ -135,13 +135,10 @@ export function createActivitySink(deps: {
         .from(runActivity)
         .where(and(eq(runActivity.runId, ctx.runId), eq(runActivity.kind, o.kind), eq(runActivity.itemId, o.id)));
       if (row) {
-        // A replayed or older op changes nothing; a closed item (paused run) is never reopened. The exception is the
-        // singleton focus and action rows: a resumed run restarts its seq, and the latest line is all they hold.
-        const reopen = SINGLETON_KINDS.has(o.kind) && row.status !== 'running' && !terminal;
-        if (!reopen) {
-          if (o.seq <= row.srcSeq) return;
-          if (row.status !== 'running' && !terminal) return;
-        }
+        // A replayed or older op changes nothing (the runner keeps its seq on the run volume across a resume). A closed
+        // item is never reopened, except the singleton focus and action rows, which a newer non-final op reopens.
+        if (o.seq <= row.srcSeq) return;
+        if (row.status !== 'running' && !terminal && !SINGLETON_KINDS.has(o.kind)) return;
         await tx
           .update(runActivity)
           .set({

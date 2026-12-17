@@ -1556,7 +1556,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
             // Token counts only: stored by the sink, never written to run_events.
             await usageSink.store(parsed.usage, secrets);
           } else if (parsed.kind === 'activity' && parsed.line) {
-            // Redacted, capped and stored by the sink; a replayed line is a no-op there.
+            // Redacted, capped and stored by the sink; a replayed or older line is a no-op there.
             await activitySink.apply(activityCtx, parsed.line);
           } else if (parsed.kind === 'activity-dropped') {
             await activitySink.dropped(activityCtx);
