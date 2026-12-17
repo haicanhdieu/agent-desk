@@ -15,7 +15,12 @@ import type { Clock } from '../clock';
 import type { PluginAvailability } from '../plugins/availability';
 import type { SecretStore } from '../secrets/secret-store';
 import { connectSetupSecretName, connectionSecretName, connectionWebhookSecretName, isExpiring } from './credential';
-import { ConnectionUnavailableError, ProviderReauthRequiredError, translatePluginError } from './errors';
+import {
+  ConnectionUnavailableError,
+  PodEnvInvalidError,
+  ProviderReauthRequiredError,
+  translatePluginError,
+} from './errors';
 import type { InstalledProvider, ProviderRegistry } from './registry';
 
 /** The key of `connections.config` that holds the non-secret values a plugin asks to show (App ID, slug, ...). */
@@ -59,7 +64,7 @@ export interface BoundConnection {
    * connection's credential. `{}` when the connection has no board or the plugin hands over nothing. Values are
    * secrets: callers put them in the run Secret only. Throws ConnectionUnavailableError for a malformed name.
    */
-  boardPodEnv(): Record<string, string>;
+  boardPodEnv(): Promise<Record<string, string>>;
   /** Null when the plugin offers no user directory (or is not installed). */
   directory(): BoundDirectory | null;
   check(): Promise<'ok' | 'reauth' | 'unavailable'>;
@@ -217,13 +222,16 @@ export function createPluginHost(d: {
         if (!part) throw new ConnectionUnavailableError('no installed plugin serves the board for this connection');
         return bindPart(row, part, ctx);
       },
-      boardPodEnv() {
+      async boardPodEnv() {
         const part = provider?.capabilities.board ? provider.runtime().board : undefined;
-        const env = part?.podEnv?.(ctx) ?? {};
+        let env: Record<string, string>;
+        try {
+          env = part?.podEnv?.(ctx) ?? {};
+        } catch (e) {
+          return fail(row, e, []);
+        }
         for (const name of Object.keys(env)) {
-          if (!POD_ENV_NAME.test(name)) {
-            throw new ConnectionUnavailableError('the board plugin gave a pod variable with a malformed name');
-          }
+          if (!POD_ENV_NAME.test(name)) throw new PodEnvInvalidError();
         }
         return env;
       },

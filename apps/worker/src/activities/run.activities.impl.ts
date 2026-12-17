@@ -45,6 +45,7 @@ import {
   usablePodReason,
   runVolumeName,
   ConnectionUnavailableError,
+  PodEnvInvalidError,
   ProviderReauthRequiredError,
   type AgentRegistry,
   type BoundCode,
@@ -566,10 +567,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     }
     if (!bound) return {};
     try {
-      return bound.boardPodEnv();
+      return await bound.boardPodEnv();
     } catch (err) {
+      // A connection that needs a reconnect, or whose plugin is gone, adds nothing: the run still starts.
+      if (err instanceof ProviderReauthRequiredError || err instanceof ConnectionUnavailableError) return {};
       // The plugin's own answer is wrong (a malformed name): retrying never clears it. No value is in the message.
-      if (err instanceof ConnectionUnavailableError) {
+      if (err instanceof PodEnvInvalidError) {
         throw ApplicationFailure.nonRetryable(
           'the board plugin gave a pod variable with a malformed name',
           'BoardEnvInvalid',

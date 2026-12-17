@@ -13,6 +13,7 @@ import {
 import { MemorySecretStore } from '../../src/secrets/memory-secret-store';
 import {
   ConnectionUnavailableError,
+  PodEnvInvalidError,
   ProviderReauthRequiredError,
   ProviderUnavailableError,
   SkillBranchExistsError,
@@ -151,20 +152,38 @@ describe('plugin host bind', () => {
     const board = { podEnv: (ctx: ConnectionContext) => ({ BOARD_TOKEN: ctx.credential.token ?? '' }) };
     const { host } = setup({ board: board as unknown as ProviderRuntime['board'] }, secrets);
     const bound = await host.bind(row());
-    expect(bound.boardPodEnv()).toEqual({ BOARD_TOKEN: 'mine' });
+    expect(await bound.boardPodEnv()).toEqual({ BOARD_TOKEN: 'mine' });
   });
 
   it('boardPodEnv is empty for a board plugin that hands the pod nothing, and for a connection with no board', async () => {
     const withBoard = setup({ board: {} as unknown as ProviderRuntime['board'] });
-    expect((await withBoard.host.bind(row())).boardPodEnv()).toEqual({});
+    expect(await (await withBoard.host.bind(row())).boardPodEnv()).toEqual({});
     const none = setup({});
-    expect((await none.host.bind(row())).boardPodEnv()).toEqual({});
+    expect(await (await none.host.bind(row())).boardPodEnv()).toEqual({});
   });
 
   it('boardPodEnv refuses a variable name that is not upper-case letters, digits and underscores', async () => {
     const board = { podEnv: () => ({ 'bad name': 'value-123456' }) };
     const { host } = setup({ board: board as unknown as ProviderRuntime['board'] });
-    await expect(host.bind(row()).then((b) => b.boardPodEnv())).rejects.toThrow(ConnectionUnavailableError);
+    const err = await host
+      .bind(row())
+      .then((b) => b.boardPodEnv())
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PodEnvInvalidError);
+    expect(err).not.toBeInstanceOf(ConnectionUnavailableError);
+    expect((err as Error).message).not.toContain('value-123456');
+  });
+
+  it('boardPodEnv turns a plugin failure like any other part call: reauth marks the row revoked', async () => {
+    const board = {
+      podEnv: () => {
+        throw new PluginError('reauth');
+      },
+    };
+    const { host, updates } = setup({ board: board as unknown as ProviderRuntime['board'] });
+    const bound = await host.bind(row());
+    await expect(bound.boardPodEnv()).rejects.toBeInstanceOf(ProviderReauthRequiredError);
+    expect(updates).toEqual([{ status: 'revoked' }]);
   });
 
   it('a connection of a provider that is not installed binds with no provider and refuses code()', async () => {

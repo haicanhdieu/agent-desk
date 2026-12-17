@@ -27,6 +27,14 @@ export class ConnectionUnavailableError extends Error {
   }
 }
 
+/** A board plugin answered `podEnv` with a variable name the pod cannot take. The message never holds a value. */
+export class PodEnvInvalidError extends Error {
+  constructor(message = 'the board plugin gave a pod variable with a malformed name') {
+    super(message);
+    this.name = 'PodEnvInvalidError';
+  }
+}
+
 /** The skill name a bound call was made for: the first string argument, or the first `name` field of an object one. */
 function skillNameOf(args: readonly unknown[]): string {
   for (const a of args) {
