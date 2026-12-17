@@ -1,7 +1,7 @@
 # 0111. Agents, models, prompts and usage
 
 - Status: Accepted
-- Last verified: 2026-12-16 against 687979dc5a5c1ebd50f499e5ef4eadc63501b60c
+- Last verified: 2026-12-17 against 300bb0d4
 - Replaces: ADR-0026, ADR-0040, ADR-0041, ADR-0048 (old numbers, for search)
 
 ## Scope
@@ -24,10 +24,11 @@ The source of truth is `packages/contracts/src/route-access.ts`.
 
 ### Agent plugins
 
-- An agent is a plugin ([0105](0105-provider-plugins-and-connections.md)): `claude`, `codex` and `opencode`, packages `plugins/claude-agent`, `plugins/codex-agent` and `plugins/opencode-agent`, each with a runner folder. There is no kind enum: an agent's `provider` is the plugin's manifest id, a string, and code looks the package up with `AgentRegistry.get(id)`. The api registry holds the ones named in `PROVIDER_PLUGINS`. `packages/core/src/agents/registry.ts`, `packages/core/src/providers/builtin.ts`, `images/runner/agents`
+- An agent is a plugin ([0105](0105-provider-plugins-and-connections.md)): `claude`, `codex` and `opencode`, packages `plugins/claude-agent`, `plugins/codex-agent` and `plugins/opencode-agent`, each with its own `runner/` folder. There is no kind enum: an agent's `provider` is the plugin's manifest id, a string, and code looks the package up with `AgentRegistry.get(id)`. The api registry holds the ones named in `PROVIDER_PLUGINS`. `packages/core/src/agents/registry.ts`, `packages/core/src/providers/builtin.ts`, `plugins/claude-agent/runner`, `plugins/codex-agent/runner`, `plugins/opencode-agent/runner`
+- The runner folder owns everything CLI-specific: the managed config, the hook that turns CLI events into status lines, the transcript and activity mappers, `commands.sh` (launch) and `prepare.sh`. The image keeps only neutral code (`agents/activity-line.mjs`, `agents/endpoint-guard.mjs`). What an agent reports as activity is declared by the mapper's capabilities: Claude and OpenCode report tasks, subagents and background jobs; Codex reports subagents only (its tasks and background are `unsupported`). `plugins/*-agent/runner/activity.mjs`, `images/runner/agents/activity-line.mjs`
 - The manifest `capabilities` say what an agent accepts: credential types, API address, max turns, optional credential, optional model, effort levels, built-in model names. UI and API MUST follow them, and the web reads them from the effective plugin list, not from a constant. `packages/plugin-sdk/src/agent.ts`, `apps/api/src/plugins/plugins.service.ts`
 - The plugin runtime owns the model list, the credential env name, the launch env and the connection check. Codex takes no API address. OpenCode requires one for an `api_key` credential and refuses one for `auth_json`. `packages/plugin-sdk/src/agent.ts`, `plugins/opencode-agent/src/adapter.ts`
-- Claude and Codex get the model as a CLI flag. OpenCode has no flag, so `prepare.sh` writes it to the OpenCode config file. `images/runner/agents/opencode/prepare.sh`
+- Claude and Codex get the model as a CLI flag. OpenCode has no flag, so `prepare.sh` writes it to the OpenCode config file. `plugins/opencode-agent/runner/prepare.sh`
 - An API address MUST be public `https` with no credentials, query or fragment. `packages/contracts/src/schemas/agents.ts`
 - The API's outbound calls for model lists and connection checks MUST go through `guardedGetJson`: https only, no localhost or blocked IPs (checked again at connect time), no redirects, 5 s, 1 MB. `packages/core/src/net/guarded-http.ts`
 - Upstream bodies and credentials MUST NOT reach errors or logs. `apps/api/src/agents/agents.service.ts`
@@ -75,9 +76,11 @@ Plugins keep provider detail out of the rest of the code. The guarded fetch and 
 ## Consequences and known gaps
 
 - Cost is an estimate. Tiered and batch rates are ignored, and the worker reuses a price version for up to 5 minutes.
+- OpenCode's todo list is read only because its managed config sets `experimental.todo`, a flag of the pinned CLI version that is awaiting the owner's approval. `plugins/opencode-agent/runner/managed-config.json`
+- The recorded activity fixtures are hand-written to each CLI's documented shapes, not captured from a live run ([recapture-activity-fixtures.md](../runbooks/recapture-activity-fixtures.md)).
 - Only the Claude plugin manifest declares a price provider (`pricing.provider`), so Codex and OpenCode usage is never priced. The Codex runner prints no usage lines at all.
 - A rule's model is not checked against the plugin of the agent the rule runs with.
-- A new agent needs a plugin package, a line in `builtin.ts` (core imports no other plugin package), a runner folder and a pinned CLI in the runner image. Nothing in contracts or the web needs a new kind constant, but the plugin must be named in `PROVIDER_PLUGINS`, and a platform or org switch can turn it off ([0114](0114-plugin-availability.md)).
+- A new agent needs a plugin package, a line in `builtin.ts` (core imports no other plugin package), a `runner/` folder with a `runner.json` that pins its CLI ([build-an-agent-plugin.md](../runbooks/build-an-agent-plugin.md)). Nothing in contracts or the web needs a new kind constant, but the plugin must be named in `PROVIDER_PLUGINS`, and a platform or org switch can turn it off ([0114](0114-plugin-availability.md)).
 
 ## Related
 

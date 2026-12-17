@@ -980,6 +980,6 @@ graph LR
 
 - Produces: the plugin author standard (runner layout, `runner.json`, contract suite) and the fixture re-capture steps; ADR rules rewritten in place (0105 plugin runner contract; 0107 build and managed config paths; 0108 activity line and closing rule; 0110 access row, `event: activity`, notify writers; 0111 runner folder owns mapping and config). No amendment logs, no spec or plan links.
 
-- [ ] **Step 1:** Verify each claim against the code on the branch, then rewrite the rules and refresh each `Last verified` line; report any ADR versus code conflict to the human.
-- [ ] **Step 2:** Index both runbooks in the README; check links with the repo's docs check by file.
-- [ ] **Step 3:** Commit `docs: agent plugin standard and run activity ADRs`.
+- [x] **Step 1:** Verify each claim against the code on the branch, then rewrite the rules and refresh each `Last verified` line; report any ADR versus code conflict to the human.
+- [x] **Step 2:** Index both runbooks in the README; check links with the repo's docs check by file.
+- [x] **Step 3:** Commit `docs: agent plugin standard and run activity ADRs`.
