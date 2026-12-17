@@ -13,6 +13,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { CAPS, mapClaudeHook } from './activity.mjs';
 import { transcriptStep } from './transcript.mjs';
 
 // Twice the stored cap (AGENT_NOTE_MAX in contracts): the worker redacts the full text, then cuts to 500.
@@ -75,6 +77,40 @@ const noteArg = (raw) => {
   const note = toNote(raw);
   return note ? Buffer.from(note, 'utf8').toString('base64') : '-';
 };
+
+// The neutral line builder sits next to the plugin dirs in the image; a test points AGENTDESK_ACTIVITY_LINE at it.
+const lineBuilder =
+  process.env.AGENTDESK_ACTIVITY_LINE || join(fileURLToPath(new URL('.', import.meta.url)), '..', 'activity-line.mjs');
+const activityFile = join(stateDir, 'activity-map.json');
+
+async function activityStep(payload) {
+  const saved = (() => {
+    try {
+      const parsed = JSON.parse(readFileSync(activityFile, 'utf8'));
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  })();
+  const { capsSent, ...mapState } = saved;
+  const ops = mapClaudeHook(payload, mapState);
+  // The first line of the run carries the capabilities, even when this event has no op.
+  if (ops.length === 0 && capsSent) {
+    writeActivityState({ ...mapState, capsSent });
+    return;
+  }
+  const { createActivityLine } = await import(pathToFileURL(lineBuilder).href);
+  const lines = createActivityLine({ stateDir, caps: capsSent ? undefined : CAPS }).emit(ops);
+  if (lines.length > 0) appendFileSync(out, `${lines.join('\n')}\n`);
+  writeActivityState({ ...mapState, capsSent: true });
+}
+
+function writeActivityState(state) {
+  mkdirSync(stateDir, { recursive: true });
+  const tmp = `${activityFile}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(state));
+  renameSync(tmp, activityFile);
+}
 
 let input;
 try {
@@ -145,6 +181,13 @@ switch (input.hook_event_name) {
 // PreToolUse fires on every tool call: leave the disk alone when nothing changed.
 const next = snapshot();
 if (next !== initial) writeState(next);
+// Also report what the agent works on (tasks, helpers, background jobs, the latest tool call). Like the transcript
+// step below it never changes the status above or the exit code: a missing line builder or a bad file is dropped.
+try {
+  await activityStep(input);
+} catch {
+  // activity is best effort
+}
 // Also send the conversation entries written since the last hook. A failure here never changes the status above.
 try {
   transcriptStep(input);

@@ -506,11 +506,11 @@ graph LR
 - Consumes: `createActivityLine` (Task 6), `ActivityWireLine` (Task 2).
 - Produces: `mapClaudeHook(payload: unknown, state): ActivityOp[]` in `activity.mjs`: SubagentStart/Stop to `subagent` ops; PostToolUse `TaskCreate|TaskUpdate` to `task` ops (declared); `Agent` to subagent description; PreToolUse to the single `action` row (throttled 2 s); `Stop` emits no close op for any kind; `Stop.background_tasks` subagent entries ignored, shell entries become `background` items with no `command` on the wire. First line `caps`: all three `reported`. `runner.json` sets `scripts.activity`.
 
-- [ ] **Step 1:** Write failing `it.each` cases over real payload fixtures (Claude 2.1.323, scrubbed, README with version and capture date): each branch above, an unknown payload and an empty-type `SubagentStop` produce no op, a malformed payload exits 0, Stop with a running helper emits no close, seq replay idempotent (BR-9, BR-17, BR-24).
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/claude-agent exec vitest run runner/test/activity.test.ts`. Expected: FAIL.
-- [ ] **Step 3:** Implement `activity.mjs`, wire it into `hook.mjs`, add `scripts.activity`. Hook input is data only, never a shell.
-- [ ] **Step 4:** Run the cases and the contract suite case. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(claude-agent): report run activity`.
+- [x] **Step 1:** Write failing `it.each` cases over real payload fixtures (Claude 2.1.323, scrubbed, README with version and capture date): each branch above, an unknown payload and an empty-type `SubagentStop` produce no op, a malformed payload exits 0, Stop with a running helper emits no close, seq replay idempotent (BR-9, BR-17, BR-24).
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/claude-agent exec vitest run runner/test/activity.test.ts`. Expected: FAIL.
+- [x] **Step 3:** Implement `activity.mjs`, wire it into `hook.mjs`, add `scripts.activity`. Hook input is data only, never a shell.
+- [x] **Step 4:** Run the cases and the contract suite case. Expected: PASS.
+- [x] **Step 5:** Commit `feat(claude-agent): report run activity`.
 
 ---
 
