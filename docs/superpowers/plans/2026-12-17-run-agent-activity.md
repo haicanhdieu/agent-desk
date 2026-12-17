@@ -376,11 +376,11 @@ graph LR
 - Produces:
   - `parseLogLine` returns `{kind: 'activity'; line: ActivityWireLine}` for `agentdesk: activity <base64>`; a malformed, oversized (over 8000 chars) or schema-invalid payload returns `{kind: 'activity-dropped'}` and never throws.
 
-- [ ] **Step 1:** Write failing cases: parser accepts a valid line, drops bad base64, bad JSON, 21 ops and over-8000 chars (BR-17).
-- [ ] **Step 2:** Run the file by case. Expected: FAIL.
-- [ ] **Step 3:** Implement the parser change (no `index.ts` change).
-- [ ] **Step 4:** Run the cases; `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): parse activity log lines`.
+- [x] **Step 1:** Write failing cases: parser accepts a valid line, drops bad base64, bad JSON, 21 ops and over-8000 chars (BR-17).
+- [x] **Step 2:** Run the file by case. Expected: FAIL.
+- [x] **Step 3:** Implement the parser change (no `index.ts` change).
+- [x] **Step 4:** Run the cases; `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): parse activity log lines`.
 
 ---
 
