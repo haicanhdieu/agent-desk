@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const css = readFileSync(new URL('./RunList.module.css', import.meta.url), 'utf8');
+const css = readFileSync(resolve(__dirname, 'RunList.module.css'), 'utf8');
 
 const ruleOf = (selector: string): string => {
   const m = new RegExp(`${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(css);
