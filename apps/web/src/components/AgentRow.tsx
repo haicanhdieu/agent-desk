@@ -63,7 +63,7 @@ export function AgentRow({
           <span className={styles.name} title={agent.name}>
             {agent.name}
           </span>
-          {typeLabel !== undefined && <LabelChip name={typeLabel} tone="idle" />}
+          {typeLabel !== undefined && <LabelChip name={typeLabel} />}
           {agent.isDefault && <LabelChip name="Default" />}
         </div>
         <span className={styles.detail}>{agent.detail}</span>

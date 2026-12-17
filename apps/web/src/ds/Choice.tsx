@@ -40,6 +40,8 @@ export interface RadioCardProps {
   /** Description in --faint instead of --muted (setup repo and credential cards). */
   faintDescription?: boolean;
   disabled?: boolean;
+  /** Vertically center the control with the title and aside (single-row cards such as the plugin picker). */
+  centered?: boolean;
 }
 
 export function RadioCard({
@@ -52,12 +54,13 @@ export function RadioCard({
   aside,
   faintDescription,
   disabled,
+  centered,
 }: RadioCardProps) {
   const id = useId();
   const titleId = `${id}-title`;
   const descId = `${id}-desc`;
   return (
-    <div className={cx(styles['radio-card'], checked && styles.on)}>
+    <div className={cx(styles['radio-card'], checked && styles.on, centered && styles['rc-centered'])}>
       <label className={styles['rc-label']}>
         <span className={styles.choice}>
           <input

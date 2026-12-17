@@ -29,6 +29,11 @@ function renderRow(agent: AgentRowView, props: Partial<AgentRowProps> = {}) {
 const menu = (name: string) => screen.getByRole('button', { name: `Actions for ${name}` });
 
 describe('AgentRow', () => {
+  it('renders the kind chip in the neutral tone, not the idle one', () => {
+    renderRow(claudeDefault, { typeLabel: 'Agent' });
+    expect(screen.getByText('Agent').className).not.toMatch(/idle/);
+  });
+
   it('keeps the provider name next to the logo, with the unchanged accessible names', () => {
     const { container } = renderRow(claudeWork);
     expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');

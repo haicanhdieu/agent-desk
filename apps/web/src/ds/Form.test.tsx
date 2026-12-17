@@ -261,6 +261,16 @@ describe('Checkbox / RadioCard', () => {
     expect(screen.getByRole('radio', { name: /acme\/web/ })).toBeInTheDocument();
   });
 
+  it('RadioCard centered puts the control on the vertical middle of the card', () => {
+    render(<RadioCard type="radio" name="p" checked={false} onChange={() => {}} title="Plugin" centered />);
+    expect(screen.getByRole('radio').closest('.radio-card')).toHaveClass('rc-centered');
+  });
+
+  it('RadioCard keeps the top alignment unless centered', () => {
+    render(<RadioCard type="radio" name="p" checked={false} onChange={() => {}} title="Plugin" />);
+    expect(screen.getByRole('radio').closest('.radio-card')).not.toHaveClass('rc-centered');
+  });
+
   it('RadioCard checkbox type renders a checkbox', () => {
     render(<RadioCard type="checkbox" name="s" checked onChange={() => {}} title="Skill" />);
     expect(screen.getByRole('checkbox')).toBeChecked();

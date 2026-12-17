@@ -322,6 +322,13 @@ select.input {
 .rc-label .choice {
   margin-top: 2px;
 }
+.radio-card.rc-centered,
+.radio-card.rc-centered .rc-label {
+  align-items: center;
+}
+.radio-card.rc-centered .rc-label .choice {
+  margin-top: 0;
+}
 .rc-body {
   display: flex;
   flex-direction: column;

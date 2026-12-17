@@ -81,6 +81,49 @@ test.describe('BR-19: the add choices follow the plugin settings', () => {
     }
   });
 
+  test('TC-19.4: the Agent kind chip uses the same default tone as the Repository and Board chips', async ({
+    page,
+  }) => {
+    await openConnections(page);
+    await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+
+    // Each chip is read inside its own row, so other plugins' chips of the same name do not clash.
+    const look = (chip: Locator) =>
+      chip.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { background: s.backgroundColor, color: s.color, border: s.borderTopColor, size: s.fontSize };
+      });
+    const agent = await look(pane(page).getByText('Agent', { exact: true }));
+    const repository = pane(page)
+      .getByRole('list', { name: 'Capabilities of GitHub' })
+      .getByText('Repository', { exact: true });
+    const board = pane(page).getByRole('list', { name: 'Capabilities of Trello' }).getByText('Board', { exact: true });
+    expect(await look(repository)).toEqual(agent);
+    expect(await look(board)).toEqual(agent);
+  });
+
+  test('TC-19.5: the kind chips in the Connections list share one neutral tone', async ({ page }) => {
+    await openConnections(page);
+
+    const look = (chip: Locator) =>
+      chip.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { background: s.backgroundColor, color: s.color, border: s.borderTopColor, size: s.fontSize };
+      });
+    const agent = await look(agentRow(page, 'Claude - Personal').getByText('Agent', { exact: true }));
+    const connection = page.getByRole('listitem', { name: 'GitHub connection' });
+    // The row says "Repository" twice: the kind chip beside the name (first in the title line) and the capability chip.
+    const repository = await look(connection.getByText('Repository', { exact: true }).first());
+    expect(repository).toEqual(agent);
+
+    // The reference is the picker's Agent chip, which always used the default tone. The old list rows used the idle
+    // tone, so this fails on the old code even though both list chips were equal then.
+    await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+    const picker = await look(pane(page).getByText('Agent', { exact: true }));
+    expect(agent).toEqual(picker);
+    expect(repository).toEqual(picker);
+  });
+
   test('TC-19.2: with no plugin on, the add pane shows its empty state', async ({ page }) => {
     await openConnections(page, 'empty');
     await page.getByRole('button', { name: 'Add connector', exact: true }).click();
