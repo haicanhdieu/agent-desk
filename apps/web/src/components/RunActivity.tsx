@@ -72,13 +72,16 @@ function ActivityList({ items }: { items: FlatItem[] }) {
 
 /** What a kind with no list says: the provider does not report it, or the run predates the feature. */
 function KindNote({ title, group }: { title: string; group: ActivityGroupView }) {
-  if (group.supported) return null;
+  if (group.supported && group.items.length > 0) return null;
+  const text = group.supported
+    ? 'None yet'
+    : group.legacy
+      ? 'No activity reported yet'
+      : 'Not reported by this provider';
   return (
     <div className={styles.kindNote}>
       <span>{title}</span>
-      <span className={styles.empty}>
-        {group.legacy ? 'No activity reported yet' : 'Not reported by this provider'}
-      </span>
+      <span className={styles.empty}>{text}</span>
     </div>
   );
 }
@@ -138,10 +141,15 @@ export function RunActivity({ activity, live, onRetry }: RunActivityProps) {
           {subagents.length} {subagents.length === 1 ? 'subagent' : 'subagents'}, {active} active
         </span>
       )}
-      <KindNote title="Subagents" group={activity.subagents} />
-      <KindNote title="Tasks" group={activity.tasks} />
-      <KindNote title="Background" group={activity.background} />
-      {empty && <span className={styles.empty}>No activity reported yet</span>}
+      {empty ? (
+        <span className={styles.empty}>No activity reported yet</span>
+      ) : (
+        <>
+          <KindNote title="Subagents" group={activity.subagents} />
+          <KindNote title="Tasks" group={activity.tasks} />
+          <KindNote title="Background" group={activity.background} />
+        </>
+      )}
       {items.length > 0 && (
         <div className={styles.scroll}>
           <ActivityList items={items} />

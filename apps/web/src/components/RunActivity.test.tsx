@@ -72,6 +72,23 @@ describe('RunActivity single list', () => {
     expect(screen.getByText('No activity reported yet')).toBeInTheDocument();
   });
 
+  it('says "None yet" above the list for a supported kind with no items, and no count line for it', () => {
+    render(
+      <RunActivity
+        live
+        activity={ready({
+          tasks: { supported: true, items: [{ id: 't1', text: 'Write tests', status: 'running', startedMs: 1 }] },
+        })}
+      />,
+    );
+    expect(screen.getByText('Subagents')).toBeInTheDocument();
+    expect(screen.getByText('Background')).toBeInTheDocument();
+    expect(screen.getAllByText('None yet')).toHaveLength(2);
+    expect(screen.queryByText('Tasks')).not.toBeInTheDocument();
+    expect(screen.queryByText(/subagents?, \d+ active/)).not.toBeInTheDocument();
+    expect(rows().map((r) => r.getAttribute('data-kind'))).toEqual(['task']);
+  });
+
   it('keeps the subagent count line above the single list', () => {
     render(
       <RunActivity

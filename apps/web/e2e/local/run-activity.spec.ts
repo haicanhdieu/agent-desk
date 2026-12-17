@@ -21,8 +21,8 @@ import {
  * running task) is recorded by a MutationObserver on the open page (`watchAll`) instead of being polled for.
  *
  * Not written: TC-6.2. It needs a run whose provider supports tasks and whose Tasks group stays empty, and no fake-pod
- * flag starts without a task (every `--fake-activity*` variant opens "Fake task"). An empty supported kind shows
- * no row in the single Activity list; TC-5.3 covers that for subagents.
+ * flag starts without a task (every `--fake-activity*` variant opens "Fake task"). The "None yet" text of an empty
+ * supported group is covered by TC-5.3 on the Subagents group.
  */
 test.describe.configure({ timeout: 240_000 });
 
@@ -121,14 +121,14 @@ test.describe('BR-5: subagent counts', () => {
     await expect(activitySection(page).getByText('3 subagents, 0 active')).toBeVisible();
   });
 
-  test('TC-5.3: a provider that supports subagents but ran none shows no subagent row and no count line', async ({
+  test('TC-5.3: a provider that supports subagents but ran none shows "None yet" and no count line', async ({
     page,
   }) => {
     const s = await startRun(page, '--fake-activity-no-subagents');
     await openRun(page, s);
     await waitForStatus(page, s.runId, 'idle');
     const activity = activitySection(page);
-    await expect(activity.locator('[data-kind="subagent"]')).toHaveCount(0);
+    await expect(activity).toContainText('None yet');
     await expect(activity).not.toContainText('Not reported by this provider');
     await expect(activity.getByText(/\d+ subagents?, \d+ active/)).toHaveCount(0);
   });
