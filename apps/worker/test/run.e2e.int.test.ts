@@ -78,8 +78,8 @@ beforeAll(async () => {
     [projectId, conn.rows[0]?.id],
   );
   await c.query(
-    `insert into agents (id, org_id, project_id, name, model, credential_secret_name, credential_type)
-     values ($1, $2, $3, 'claude', 'sonnet', $4, 'api_key')`,
+    `insert into agents (id, org_id, project_id, name, provider, model, credential_secret_name, credential_type)
+     values ($1, $2, $3, 'claude', 'claude', 'sonnet', $4, 'api_key')`,
     [AGENT, ORG, projectId, `org-${ORG}-agent-${AGENT}`],
   );
   await c.query('commit');

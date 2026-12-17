@@ -445,7 +445,7 @@ async function seed(
       .where(eq(projects.id, p!.id));
     const [a] = await tx
       .insert(agents)
-      .values({ orgId, projectId: p!.id, name: 'default', model: 'sonnet' })
+      .values({ orgId, projectId: p!.id, name: 'default', provider: 'claude', model: 'sonnet' })
       .returning({ id: agents.id });
     await tx.insert(rules).values({
       orgId,

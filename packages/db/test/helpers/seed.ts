@@ -86,7 +86,7 @@ export async function seedOrg(
     };
     const { projectId, connectionId } = await seedProject('demo', o.repoPath, o.externalId, null);
     const agentId = await one(
-      `insert into agents (org_id, project_id, name, model) values ($1, $2, 'a1', 'm') returning id`,
+      `insert into agents (org_id, project_id, name, provider, model) values ($1, $2, 'a1', 'claude', 'm') returning id`,
       [orgId, projectId],
     );
     const ruleId = await one(

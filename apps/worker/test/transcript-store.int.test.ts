@@ -101,9 +101,9 @@ beforeAll(async () => {
     );
     const pid = proj.rows[0]?.id ?? '';
     await cl.query(
-      `insert into agents (id, org_id, project_id, name, model, credential_secret_name, credential_type, max_turns,
+      `insert into agents (id, org_id, project_id, name, provider, model, credential_secret_name, credential_type, max_turns,
          timeout_seconds)
-       values ($1, $2, $3, 'claude', 'sonnet', 'cred', 'oauth_token', 25, 900)`,
+       values ($1, $2, $3, 'claude', 'claude', 'sonnet', 'cred', 'oauth_token', 25, 900)`,
       [AGENT, ORG, pid],
     );
     return pid;

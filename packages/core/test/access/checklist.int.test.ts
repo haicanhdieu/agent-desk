@@ -84,6 +84,7 @@ async function addAgent(
       orgId,
       projectId,
       name: `a-${randomUUID()}`,
+      provider: 'claude',
       model: 'm',
       credentialSecretName: credential,
       isDefault: o.isDefault ?? true,

@@ -68,9 +68,9 @@ async function newOrg(): Promise<void> {
     );
     projectId = proj.rows[0]?.id ?? '';
     const ag = await cl.query<{ id: string }>(
-      `insert into agents (org_id, project_id, name, model, credential_secret_name, credential_type, max_turns,
+      `insert into agents (org_id, project_id, name, provider, model, credential_secret_name, credential_type, max_turns,
          timeout_seconds)
-       values ($1, $2, 'claude', 'sonnet', 'cred', 'oauth_token', 25, 900) returning id`,
+       values ($1, $2, 'claude', 'claude', 'sonnet', 'cred', 'oauth_token', 25, 900) returning id`,
       [org, projectId],
     );
     agentId = ag.rows[0]?.id ?? '';

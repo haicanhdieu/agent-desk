@@ -63,8 +63,8 @@ async function seedProject(
       [projectId, k.rows[0]?.id, `dev/demo-${Math.random()}`],
     );
     const agent = await c.query<{ id: string }>(
-      `insert into agents (org_id, project_id, name, model)
-       values ($1, $2, 'claude', 'sonnet') returning id`,
+      `insert into agents (org_id, project_id, name, provider, model)
+       values ($1, $2, 'claude', 'claude', 'sonnet') returning id`,
       [ORG, projectId],
     );
     return { projectId, agentId: agent.rows[0]?.id ?? '' };

@@ -26,6 +26,13 @@ beforeAll(async () => {
     providerUserId: 'seed-p',
     userId: a.userId,
   });
+  // The RLS loop reads at least one row per table as org A: one activity item and its state row.
+  await withOrg(db, ORG_A, async (tx) => {
+    await tx.execute(sql`insert into run_activity (org_id, project_id, run_id, kind, item_id, text, status, source, src_seq, rev)
+      values (${ORG_A}, ${a.projectId}, ${a.runId}, 'task', 'seed', 'x', 'running', 'declared', 1, 1)`);
+    await tx.execute(sql`insert into run_activity_state (org_id, project_id, run_id, capabilities)
+      values (${ORG_A}, ${a.projectId}, ${a.runId}, '{"task":"reported"}')`);
+  });
 });
 
 afterAll(async () => {
@@ -42,8 +49,8 @@ const inserts: Record<string, (tx: Tx, orgId: string) => Promise<unknown>> = {
     tx.execute(sql`insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
       values (${o}, 'p', ${`r/${Math.random()}`}, ${a.connectionId}, ${a.connectionId})`),
   agents: (tx, o) =>
-    tx.execute(sql`insert into agents (org_id, project_id, name, model)
-      values (${o}, ${a.projectId}, ${`n-${Math.random()}`}, 'm')`),
+    tx.execute(sql`insert into agents (org_id, project_id, name, model, provider)
+      values (${o}, ${a.projectId}, ${`n-${Math.random()}`}, 'm', 'claude')`),
   rules: (tx, o) =>
     tx.execute(sql`insert into rules (org_id, project_id, command, agent_id, skill_name)
       values (${o}, ${a.projectId}, ${`/c${Math.random()}`}, ${a.agentId}, 's')`),
@@ -59,6 +66,12 @@ const inserts: Record<string, (tx: Tx, orgId: string) => Promise<unknown>> = {
     tx.execute(sql`insert into run_usage_entries (org_id, run_id, source_id, model, input_tokens, output_tokens,
       price_input, price_output, price_cache_read, price_cache_write, price_cache_write_long, price_as_of, price_source)
       values (${o}, ${a.runId}, ${`u-${Math.random()}`}, 'm', 1, 2, 3, 15, 0.3, 3.75, 6, now(), 'litellm')`),
+  run_activity: (tx, o) =>
+    tx.execute(sql`insert into run_activity (org_id, project_id, run_id, kind, item_id, text, status, source, src_seq, rev)
+      values (${o}, ${a.projectId}, ${a.runId}, 'task', ${`i-${Math.random()}`}, 'x', 'running', 'declared', 1, 1)`),
+  run_activity_state: (tx, o) =>
+    tx.execute(sql`insert into run_activity_state (org_id, project_id, run_id, capabilities)
+      values (${o}, ${a.projectId}, ${a.runId}, '{"task":"reported"}')`),
   inbound_events: (tx, o) =>
     tx.execute(sql`insert into inbound_events (org_id, provider, channel, delivery_id, outcome)
       values (${o}, 'fake', 'webhook', ${`d-${Math.random()}`}, 'accepted')`),
@@ -655,8 +668,8 @@ describe('agent configuration columns (two orgs)', () => {
   it('the one-default index is per project: org B may have its own default, a second in one project is refused (23505)', async () => {
     await withOrg(db, ORG_A, (tx) => tx.execute(sql`update agents set is_default = true where id = ${a.agentId}`));
     const err = await withOrg(db, ORG_A, (tx) =>
-      tx.execute(sql`insert into agents (org_id, project_id, name, model, is_default)
-        values (${ORG_A}, ${a.projectId}, 'second default', 'm', true)`),
+      tx.execute(sql`insert into agents (org_id, project_id, name, model, provider, is_default)
+        values (${ORG_A}, ${a.projectId}, 'second default', 'm', 'claude', true)`),
     ).then(
       () => undefined,
       (e: unknown) => e,
@@ -667,10 +680,10 @@ describe('agent configuration columns (two orgs)', () => {
   it('the case-insensitive name key is per project and org A cannot write org B limits', async () => {
     const dup = await withOrg(db, ORG_A, async (tx) => {
       await tx.execute(
-        sql`insert into agents (org_id, project_id, name, model) values (${ORG_A}, ${a.projectId}, 'Zed', 'm')`,
+        sql`insert into agents (org_id, project_id, name, model, provider) values (${ORG_A}, ${a.projectId}, 'Zed', 'm', 'claude')`,
       );
       await tx.execute(
-        sql`insert into agents (org_id, project_id, name, model) values (${ORG_A}, ${a.projectId}, 'zED', 'm')`,
+        sql`insert into agents (org_id, project_id, name, model, provider) values (${ORG_A}, ${a.projectId}, 'zED', 'm', 'claude')`,
       );
     }).then(
       () => undefined,

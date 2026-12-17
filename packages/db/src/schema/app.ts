@@ -198,7 +198,7 @@ export const agents = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
-    provider: text('provider').notNull().default('claude'),
+    provider: text('provider').notNull(),
     model: text('model').notNull(),
     /** Custom API address (https, up to 2048 characters); null means the provider's own. */
     baseUrl: text('base_url'),
@@ -538,6 +538,62 @@ export const runTranscriptEntries = pgTable(
     check('run_transcript_entries_kind_check', sql`${t.kind} in ('user','agent','tool','notice')`),
     orgPolicy(),
   ],
+);
+
+/**
+ * What the agent is doing, one row per item of a run: a task, subagent or background job, plus the single declared
+ * current task (`focus`) and the single observed action (`action`), both with item id `current`. `src_seq` makes an
+ * op idempotent (ignored when its seq is at most this value); `rev` is the per-run counter SSE patches are cut by.
+ */
+export const runActivity = pgTable(
+  'run_activity',
+  {
+    orgId: uuid('org_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => runs.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    itemId: text('item_id').notNull(),
+    /** Redacted, at most 200 characters. */
+    text: text('text').notNull(),
+    status: text('status').notNull(),
+    source: text('source').notNull(),
+    srcSeq: bigint('src_seq', { mode: 'number' }).notNull(),
+    startedAt: ts('started_at'),
+    endedAt: ts('ended_at'),
+    rev: bigint('rev', { mode: 'number' }).notNull(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'run_activity_pkey', columns: [t.runId, t.kind, t.itemId] }),
+    index('run_activity_org_idx').on(t.orgId),
+    index('run_activity_run_rev_idx').on(t.runId, t.rev),
+    // Literals mirror ActivityKind, ActivityStatus and ActivitySource in @agentdesk/contracts (db cannot import contracts).
+    check('run_activity_kind_check', sql`${t.kind} in ('task','subagent','background','focus','action')`),
+    check('run_activity_status_check', sql`${t.status} in ('running','completed','failed','cancelled')`),
+    check('run_activity_source_check', sql`${t.source} in ('declared','delegated','observed')`),
+    check('run_activity_item_id_check', sql`${t.itemId} ~ '^[A-Za-z0-9._:-]{1,128}$'`),
+    orgPolicy(),
+  ],
+);
+
+/** One row per run that reported activity: the writer lock and counter (`rev`), the kinds the provider reports, and the cap flags. */
+export const runActivityState = pgTable(
+  'run_activity_state',
+  {
+    runId: uuid('run_id')
+      .primaryKey()
+      .references(() => runs.id, { onDelete: 'cascade' }),
+    orgId: uuid('org_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    rev: bigint('rev', { mode: 'number' }).notNull().default(0),
+    /** Per kind `reported` or `unsupported`; `unknown` is derived by the API and never stored. */
+    capabilities: jsonb('capabilities').$type<Record<string, 'reported' | 'unsupported'>>().notNull(),
+    capReached: boolean('cap_reached').notNull().default(false),
+    dropped: integer('dropped').notNull().default(0),
+  },
+  (t) => [index('run_activity_state_org_idx').on(t.orgId), orgPolicy()],
 );
 
 /**

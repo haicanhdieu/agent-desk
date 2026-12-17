@@ -170,7 +170,14 @@ async function seed(
       .where(eq(projects.id, p!.id));
     const [a] = await tx
       .insert(agents)
-      .values({ orgId, projectId: p!.id, name: 'default', model: over.agentModel ?? 'sonnet', isDefault: true })
+      .values({
+        orgId,
+        projectId: p!.id,
+        name: 'default',
+        provider: 'claude',
+        model: over.agentModel ?? 'sonnet',
+        isDefault: true,
+      })
       .returning({ id: agents.id });
     await tx.insert(rules).values({
       orgId,
@@ -524,7 +531,7 @@ describe('processTicketEvent: agent resolution (BR-26, BR-34, BR-36, BR-37, BR-4
     withOrg(db, s.orgId, async (tx) => {
       const [a] = await tx
         .insert(agents)
-        .values({ orgId: s.orgId, projectId: s.projectId, name, model, isDefault: false })
+        .values({ orgId: s.orgId, projectId: s.projectId, name, provider: 'claude', model, isDefault: false })
         .returning({ id: agents.id });
       return a!.id;
     });
@@ -613,7 +620,14 @@ describe('processTicketEvent: agent resolution (BR-26, BR-34, BR-36, BR-37, BR-4
         .returning({ id: projects.id });
       const [a] = await tx
         .insert(agents)
-        .values({ orgId: s.orgId, projectId: np!.id, name: 'sibling-agent', model: 'haiku', isDefault: true })
+        .values({
+          orgId: s.orgId,
+          projectId: np!.id,
+          name: 'sibling-agent',
+          provider: 'claude',
+          model: 'haiku',
+          isDefault: true,
+        })
         .returning({ id: agents.id });
       return a!.id;
     });

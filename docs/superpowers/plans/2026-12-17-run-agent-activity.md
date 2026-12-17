@@ -272,11 +272,11 @@ graph LR
 
 - Produces Drizzle tables `runActivity` and `runActivityState` exactly as the spec's "Data model" (PK `(run_id, kind, item_id)`; kind CHECK `task|subagent|background|focus|action`; status and source CHECKs; index `(run_id, rev)`; RLS `org_isolation`, FORCE, GRANT as migration 0019; both cascade on run delete; `run_activity_state` `capabilities jsonb`, `cap_reached boolean default false`, `dropped integer default 0`, `rev bigint default 0`). `agents.provider` has no default.
 
-- [ ] **Step 1:** Write failing integration cases: `migrate.int.test.ts` (0077 backfills nothing; kind CHECK accepts `focus` and rejects `bogus`; 0078 drops the default and existing rows keep their value); `rls.int.test.ts` insert map and `tenant-isolation-catalog.int.test.ts` list both tables (org A cannot read or write org B as `agentdesk_app`).
-- [ ] **Step 2:** Run each by case. Expected: FAIL.
-- [ ] **Step 3:** Edit `schema/app.ts`, generate migrations with the repo's drizzle flow, hand-write RLS statements as 0019 does. Never edit an applied migration.
-- [ ] **Step 4:** Run the three test files by case. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(db): run_activity tables and drop agents.provider default`.
+- [x] **Step 1:** Write failing integration cases: `migrate.int.test.ts` (0077 backfills nothing; kind CHECK accepts `focus` and rejects `bogus`; 0078 drops the default and existing rows keep their value); `rls.int.test.ts` insert map and `tenant-isolation-catalog.int.test.ts` list both tables (org A cannot read or write org B as `agentdesk_app`).
+- [x] **Step 2:** Run each by case. Expected: FAIL.
+- [x] **Step 3:** Edit `schema/app.ts`, generate migrations with the repo's drizzle flow, hand-write RLS statements as 0019 does. Never edit an applied migration.
+- [x] **Step 4:** Run the three test files by case. Expected: PASS.
+- [x] **Step 5:** Commit `feat(db): run_activity tables and drop agents.provider default`.
 
 ---
 
