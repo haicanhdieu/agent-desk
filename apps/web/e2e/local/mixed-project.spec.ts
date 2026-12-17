@@ -1,4 +1,4 @@
-import { randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import {
   expect,
   test,
@@ -66,6 +66,8 @@ let TAG = randomBytes(3).toString('hex');
 const TRIGGER = '/mx-run';
 const RUNNER = { cpuMillicores: 500, memoryMiB: 1024 };
 const BOARD_PATH = 'dev/demo';
+/** The key typed into the board connection; the fake board hands it to the run pod (ADR 0107). */
+const boardKey = (): string => `fake-secret-mxkey${TAG}`;
 const DATABASE_URL =
   process.env['AGENTDESK_E2E_DATABASE_URL'] ?? 'postgres://postgres:postgres@localhost:54329/agentdesk';
 
@@ -150,7 +152,7 @@ test.beforeAll(async ({ browser, request }) => {
     const { projectId, code, board } = await createProjectWith(owner.page, {
       connect: { method: 'app', account: accountNo() },
       repo: REPO_P1,
-      board: { path: BOARD_PATH, fields: { email: `mx-${TAG}@board.test` } },
+      board: { path: BOARD_PATH, fields: { email: `mx-${TAG}@board.test`, apiKey: boardKey() } },
       triggerMode: 'webhook',
       codeTriggerMode: 'webhook',
     });
@@ -247,6 +249,25 @@ test.describe('BR-12: a command comment on a board of another provider starts a 
     await expect
       .poll(async () => (await postedOn(BOARD_PATH, ticketRef)).some((t) => STARTED.test(t)), { timeout: 60_000 })
       .toBe(true);
+  });
+});
+
+test.describe('BR-12 (#532): the run pod reads the board with the board connection credential', () => {
+  test('a run started from the board has the board connection key in its pod, and the key is never logged', async () => {
+    const { run } = await startBoardRun();
+    const expected = createHash('sha256').update(boardKey()).digest('hex').slice(0, 12);
+    const seen: { lines: string[] } = { lines: [] };
+    await expect
+      .poll(
+        async () => {
+          seen.lines = await podLogLines(run.id);
+          return seen.lines.some((l) => l.startsWith('agentdesk: env FAKE_BOARD_TOKEN '));
+        },
+        { timeout: 60_000 },
+      )
+      .toBe(true);
+    expect(seen.lines).toContain(`agentdesk: env FAKE_BOARD_TOKEN ${expected}`);
+    expect(seen.lines.join('\n')).not.toContain(boardKey());
   });
 });
 

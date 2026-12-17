@@ -21,6 +21,21 @@ beforeEach(async () => {
   board = createBoardPart(store);
 });
 
+describe('fake board part: podEnv (#532)', () => {
+  it('hands the pod the connection key, or the pasted token, as FAKE_BOARD_TOKEN', () => {
+    expect(board.podEnv?.({ ...ctx, credential: { apiKey: 'fake-secret-k1' } })).toEqual({
+      FAKE_BOARD_TOKEN: 'fake-secret-k1',
+    });
+    expect(board.podEnv?.({ ...ctx, credential: { token: 'fake-secret-t1' } })).toEqual({
+      FAKE_BOARD_TOKEN: 'fake-secret-t1',
+    });
+  });
+
+  it('hands the pod nothing when the connection holds no credential', () => {
+    expect(board.podEnv?.(ctx)).toEqual({});
+  });
+});
+
 function events(res: PollResult) {
   if (res.kind !== 'events') throw new Error('expected events');
   return res;
