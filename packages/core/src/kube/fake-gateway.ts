@@ -357,6 +357,9 @@ export class FakeKubeGateway implements KubeGateway {
       env: {
         PATH: process.env.PATH ?? '',
         ...(this.opts.turnMs !== undefined ? { FAKE_TURN_MS: String(this.opts.turnMs) } : {}),
+        // The one variable the pod needs from this process: where the agent plugin's runner dir is. Never the whole
+        // process env. Before the Job env so the Job's own keys still win.
+        ...(process.env.FAKE_AGENT_RUNNER_DIR ? { FAKE_AGENT_RUNNER_DIR: process.env.FAKE_AGENT_RUNNER_DIR } : {}),
         ...env,
         ...volumeEnv,
       },

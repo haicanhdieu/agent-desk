@@ -481,6 +481,67 @@ describe('FakeKubeGateway', () => {
     await gw.deleteJob(name);
   });
 
+  describe('FAKE_AGENT_RUNNER_DIR', () => {
+    // The pod process env is not exposed by the gateway, so read it from /proc like the commandLine case does.
+    const podProcessEnv = async (name: string): Promise<Record<string, string>> => {
+      const pid = await until(async () => {
+        const text = await readFile(join(dir, name, 'pid'), 'utf8').catch(() => '');
+        return text === '' ? undefined : text;
+      });
+      const raw = await readFile(`/proc/${pid}/environ`, 'utf8');
+      return Object.fromEntries(
+        raw
+          .split('\0')
+          .filter((e) => e.includes('='))
+          .map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)]),
+      );
+    };
+
+    it('forwards FAKE_AGENT_RUNNER_DIR to the pod when the process env sets it, and nothing else of it', async () => {
+      vi.stubEnv('FAKE_AGENT_RUNNER_DIR', '/runner-dir-from-test');
+      vi.stubEnv('AGENTDESK_LEAK_CHECK', 'leaked');
+      const id = runId();
+      const name = `run-${id}`;
+      try {
+        await gw.ensureJob(job(id, 'p'));
+        const env = await podProcessEnv(name);
+        expect(env.FAKE_AGENT_RUNNER_DIR).toBe('/runner-dir-from-test');
+        expect(env.AGENTDESK_LEAK_CHECK).toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+        await gw.deleteJob(name);
+      }
+    });
+
+    it('omits FAKE_AGENT_RUNNER_DIR from the pod when the process env does not set it', async () => {
+      vi.stubEnv('FAKE_AGENT_RUNNER_DIR', undefined);
+      const id = runId();
+      const name = `run-${id}`;
+      try {
+        await gw.ensureJob(job(id, 'p'));
+        const env = await podProcessEnv(name);
+        expect('FAKE_AGENT_RUNNER_DIR' in env).toBe(false);
+      } finally {
+        vi.unstubAllEnvs();
+        await gw.deleteJob(name);
+      }
+    });
+
+    it('lets the Job env win over the forwarded FAKE_AGENT_RUNNER_DIR', async () => {
+      vi.stubEnv('FAKE_AGENT_RUNNER_DIR', '/from-process');
+      const id = runId();
+      const name = `run-${id}`;
+      try {
+        await gw.ensureJob(job(id, 'p', { FAKE_AGENT_RUNNER_DIR: '/from-job' }));
+        const env = await podProcessEnv(name);
+        expect(env.FAKE_AGENT_RUNNER_DIR).toBe('/from-job');
+      } finally {
+        vi.unstubAllEnvs();
+        await gw.deleteJob(name);
+      }
+    });
+  });
+
   it('a literal and a secretKeyRef E2E_ env var each make the pod log a hash line', async () => {
     const id = runId();
     const name = `run-${id}`;
