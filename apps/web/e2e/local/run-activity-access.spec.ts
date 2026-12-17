@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { expect, test, type APIResponse } from '@playwright/test';
 import { AgentActivity, PlatformMemberDto, RunListResponse, pageOf } from '@agentdesk/contracts';
-import { API, ok, revoke, runOf } from './helpers';
-import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Cast } from './rbac-cast';
+import { API, ok, postFakeComment, revoke, runOf } from './helpers';
+import { REPO_P2, buildCast, disposeCast, disposeSecondOrg, providerUserOf, secondOrg, type Cast } from './rbac-cast';
 
 /*
  * Local end-to-end for access to a run's activity (BR-19, BR-20, BR-28: TC-19.1, TC-19.2, TC-20.1, TC-20.2, TC-20.3,
@@ -125,8 +125,52 @@ test.describe('BR-28: the run list needs run:read on the project', () => {
     expect(text).not.toContain(rc);
   });
 
+  // The case's task "XYZ": the fake pod names its running work itself, so the P2 run is started with the scenario whose
+  // task "Fake task" and helper "ABC" stay on the run while it is Running.
   test('TC-28.3: a member of P1 only gets no row of the P2 run on the P1 list and 404 for the P2 list', async () => {
-    const { c, p1, p2, rp2, rc } = cast;
+    const { c, o, p1, p2, rp2, rc, slug } = cast;
+    const number = randomInt(100_000, 1_000_000_000);
+    await ok(
+      await o.api.post('/dev/fake/tickets', {
+        data: { repoPath: REPO_P2, number, kind: 'pr', title: 'rbac activity' },
+      }),
+      201,
+      'fake ticket',
+    );
+    const comment = await postFakeComment(o.api, {
+      side: 'code',
+      repoPath: REPO_P2,
+      ticketRef: String(number),
+      projectId: p2,
+      authorId: providerUserOf(o).providerUserId,
+      authorHandle: o.handle,
+      body: '/rbac-run --fake-activity-background',
+    });
+    expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
+    const running = comment.runId ?? '';
+    try {
+      // The run works in P2: its helper is open and the run reads Running.
+      await expect
+        .poll(
+          async () => {
+            const res = await o.api.get(`/api/runs/${running}/activity`);
+            if (res.status() !== 200) return false;
+            const activity = AgentActivity.parse(await res.json());
+            return activity.subagents.some((s) => s.text === 'ABC' && s.status === 'running');
+          },
+          { timeout: 60_000, intervals: [200, 500, 1000] },
+        )
+        .toBe(true);
+      expect((await runOf(o.page, running)).status).toBe('running');
+
+      await c.page.goto(`/o/${slug}/p/${p1}/runs`);
+      await expect(c.page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
+      await expect(c.page.getByRole('row')).not.toHaveCount(0);
+      await expect(c.page.locator('body')).not.toContainText('Fake task');
+      await expect(c.page.locator('body')).not.toContainText('ABC');
+    } finally {
+      await o.api.post(`/api/runs/${running}/cancel`).catch(() => null);
+    }
     const own = RunListResponse.parse(
       await ok(await c.api.get(`/api/projects/${p1}/runs?pageSize=100`), 200, 'P1 list'),
     );

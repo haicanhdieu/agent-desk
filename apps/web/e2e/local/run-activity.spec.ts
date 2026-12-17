@@ -199,12 +199,18 @@ test.describe('BR-9: items close', () => {
 
 test.describe('BR-10: reload and finished run', () => {
   test('TC-10.1: a reload shows the same task and subagent rows with the same text and statuses', async ({ page }) => {
-    const s = await startRun(page, '--fake-activity');
+    // The rows are noted while the run is still working: the helper "ABC" keeps the run Running after the main agent
+    // stops, so the rows hold still (the plain scenario's rows change until the turn ends). The fake pod has no flag
+    // for two task rows; this run shows one task row and one subagent row.
+    const s = await startRun(page, '--fake-activity-background');
     await openRun(page, s);
-    await waitForStatus(page, s.runId, 'idle');
-    const rowTexts = async () =>
-      (await activitySection(page).getByRole('listitem').allInnerTexts()).map((t) => t.trim());
-    await expect.poll(async () => (await rowTexts()).length).toBeGreaterThan(0);
+    await waitForMainAgentStop(s.runId);
+    const rows = activitySection(page).getByRole('listitem');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: 'ABC' })).toContainText('Running');
+    await expect(rows.filter({ hasText: 'Fake task' })).toContainText('Completed');
+    expect((await runOf(page, s.runId)).status).toBe('running');
+    const rowTexts = async () => (await rows.allInnerTexts()).map((t) => t.trim());
     const before = await rowTexts();
     await page.reload();
     await expect(runHeader(page)).toBeVisible();

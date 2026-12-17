@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { INVOICER_API, ORG, STOP_RUNNING_RUN } from './mock';
+import { INVOICER_API, ORG, STOP_DONE_RUN, STOP_RUNNING_RUN } from './mock';
 
 // The run page's activity: the header chip, the Activity section of the side panel and its live changes (BR-1, 3, 11,
 // 13, 15, 22, 31). The activity GET is answered in the page (as `answerJson` does) so a case can hold it, fail it and
@@ -7,6 +7,7 @@ import { INVOICER_API, ORG, STOP_RUNNING_RUN } from './mock';
 // the app parses (RunActivityEvent), as runs-paging.spec.ts does for the project stream.
 
 const RUN = `/o/${ORG}/p/${INVOICER_API}/runs/${STOP_RUNNING_RUN}`;
+const FINISHED_RUN = `/o/${ORG}/p/${INVOICER_API}/runs/${STOP_DONE_RUN}`;
 const T0 = '2026-11-19T14:00:00.000Z';
 const T1 = '2026-11-19T14:05:00.000Z';
 
@@ -100,8 +101,8 @@ async function setAnswer(page: Page, answer: Answer): Promise<void> {
 
 const RUN_STREAM = String.raw`^/api/runs/[^/]+/events$`;
 
-/** Waits for the run's open event stream, then delivers one frame on it: an `activity` message or a dropped connection. */
-async function deliver(page: Page, frame: { event: 'activity'; data: unknown } | { event: 'drop' }): Promise<void> {
+/** Waits until the run's event stream is open (a closed source does not count). */
+async function streamOpen(page: Page): Promise<void> {
   await expect
     .poll(() =>
       page.evaluate((source) => {
@@ -111,6 +112,14 @@ async function deliver(page: Page, frame: { event: 'activity'; data: unknown } |
       }, RUN_STREAM),
     )
     .toBeGreaterThan(0);
+}
+
+/**
+ * Waits for the run's open event stream, then delivers one frame on it: an `activity` message, or a dropped connection
+ * (the source that reports the error is closed first, so the app reconnects on a new source).
+ */
+async function deliver(page: Page, frame: { event: 'activity'; data: unknown } | { event: 'drop' }): Promise<void> {
+  await streamOpen(page);
   await page.evaluate(
     ([source, f]) => {
       const all: EventSource[] = Reflect.get(window, '__eventSources');
@@ -118,8 +127,10 @@ async function deliver(page: Page, frame: { event: 'activity'; data: unknown } |
         (s) => new RegExp(source).test(new URL(s.url, location.href).pathname) && s.readyState !== 2,
       );
       if (!stream) throw new Error('the run event stream is not open');
-      if (f.event === 'drop') stream.dispatchEvent(new Event('error'));
-      else stream.dispatchEvent(new MessageEvent('activity', { data: JSON.stringify(f.data) }));
+      if (f.event === 'drop') {
+        stream.close();
+        stream.dispatchEvent(new Event('error'));
+      } else stream.dispatchEvent(new MessageEvent('activity', { data: JSON.stringify(f.data) }));
     },
     [RUN_STREAM, frame] as const,
   );
@@ -132,9 +143,9 @@ const patch = (
   currentTask: Activity['currentTask'],
 ) => ({ event: 'activity', data: { mode: 'patch', rev, items, currentTask, capReached: false } }) as const;
 
-async function open(page: Page, a: Activity): Promise<void> {
+async function open(page: Page, a: Activity, run: string = RUN): Promise<void> {
   await serveActivity(page, { kind: 'json', body: a });
-  await page.goto(RUN);
+  await page.goto(run);
 }
 
 const chip = (page: Page): Locator => page.getByRole('group', { name: /^(Working on|Still on): / });
@@ -186,6 +197,8 @@ test.describe('BR-3: the observed action in the header chip', () => {
       activity({
         currentTask: { text: 'Write tests', source: 'declared' },
         tasks: [item('t1', 'Write tests', 'running')],
+        // The latest tool action, which the declared task outranks in the chip.
+        background: [item('a1', 'Reading README', 'running', 'observed')],
       }),
     );
     const c = chip(page);
@@ -270,7 +283,7 @@ test.describe('BR-13: the activity while the stream reconnects', () => {
   test('TC-13.3: a live stream with no event for a while shows no note', async ({ page }) => {
     await open(page, two());
     await expect(page.getByText('Read the docs')).toBeVisible();
-    await page.waitForTimeout(3_000);
+    await streamOpen(page);
     await expect(page.getByText(NOTE)).toHaveCount(0);
   });
 });
@@ -330,6 +343,7 @@ test.describe('BR-22: a run from before the feature', () => {
     await open(
       page,
       activity({ capabilities: { tasks: 'unknown', subagents: 'unknown', background: 'unknown' }, rev: 0 }),
+      FINISHED_RUN,
     );
     await expect(page.getByText('No activity reported yet')).toHaveCount(3);
     await expect(page.getByText('Could not load activity')).toHaveCount(0);
