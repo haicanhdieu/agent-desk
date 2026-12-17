@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ActivityWireLine } from '@agentdesk/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // fake-pod.mjs is a script the FakeKubeGateway spawns; fake-gateway.test.ts covers it end to end as a subprocess. Here
@@ -32,6 +33,7 @@ const POD_ENV = [
   'FAKE_VOLUME_DIR',
   'FAKE_MAX_LIFE_MS',
   'FAKE_TRANSCRIPT_ADAPTER',
+  'FAKE_AGENT_RUNNER_DIR',
   'AGENT_MODEL',
   'AGENT_EFFORT',
   'ANTHROPIC_BASE_URL',
@@ -645,13 +647,121 @@ describe('fake-pod.mjs', () => {
       expect(logLines().slice(-2)).toEqual(['agentdesk: final scrollback begin', 'agentdesk: final scrollback end']);
     });
   });
+  describe('activity flags', () => {
+    type Wire = ReturnType<typeof ActivityWireLine.parse>;
+    type Op = Wire['ops'][number];
+    const wiresOf = (): Wire[] =>
+      logLines()
+        .filter((l) => l.startsWith('agentdesk: activity '))
+        .map((l) =>
+          ActivityWireLine.parse(
+            JSON.parse(Buffer.from(l.slice('agentdesk: activity '.length), 'base64').toString('utf8')),
+          ),
+        );
+    const ops = (): Op[] => wiresOf().flatMap((w) => w.ops);
+    // The last op written for an item is its state.
+    const last = (id: string): Op | undefined =>
+      ops()
+        .filter((o) => o.id === id)
+        .at(-1);
+    const openIds = (): string[] => [...new Set(ops().map((o) => o.id))].filter((id) => last(id)?.status === 'running');
+    const run = async (flag: string): Promise<void> => boot({ PROMPT: `work ${flag}` });
+
+    it('--fake-activity emits parseable lines with every capability reported and rising seq', async () => {
+      await run('--fake-activity');
+      const [first] = wiresOf();
+      expect(first?.caps).toEqual({ tasks: 'reported', subagents: 'reported', background: 'reported' });
+      const seqs = ops().map((o) => o.seq);
+      expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+      expect(new Set(seqs).size).toBe(seqs.length);
+    });
+
+    it('--fake-activity runs one task, three subagents and a background job, two subagents end mid-turn', async () => {
+      await run('--fake-activity');
+      expect(ops().filter((o) => o.kind === 'task' && o.status === 'running')).toHaveLength(1);
+      expect(ops().filter((o) => o.kind === 'subagent')).toHaveLength(3);
+      expect(ops().filter((o) => o.kind === 'background' && o.status === 'running')).toHaveLength(1);
+      advance(TURN_MS / 2);
+      const subs = [
+        ...new Set(
+          ops()
+            .filter((o) => o.kind === 'subagent')
+            .map((o) => o.id),
+        ),
+      ];
+      expect(subs.map((id) => last(id)?.status).sort()).toEqual(['completed', 'completed', 'running']);
+    });
+
+    it('--fake-activity closes every item before the turn-end state line', async () => {
+      await run('--fake-activity');
+      advance(TURN_MS);
+      expect(openIds()).toEqual([]);
+      const lines = logLines();
+      const lastActivity = lines
+        .map((l, i) => (l.startsWith('agentdesk: activity ') ? i : -1))
+        .reduce((a, b) => Math.max(a, b));
+      expect(lastActivity).toBeLessThan(lines.indexOf(NEEDS_INPUT));
+    });
+
+    it('--fake-activity-background keeps a helper running past the turn end and never closes it', async () => {
+      await run('--fake-activity-background');
+      advance(TURN_MS);
+      expect(logLines()).toContain(NEEDS_INPUT);
+      expect(last('fake-helper')).toMatchObject({ kind: 'subagent', text: 'ABC', status: 'running' });
+      expect(ops().some((o) => o.id === 'fake-helper' && o.status !== 'running')).toBe(false);
+      expect(
+        ops()
+          .filter((o) => o.kind === 'task')
+          .at(-1)?.status,
+      ).toBe('completed');
+    });
+
+    it('--fake-activity-no-subagents reports the capability but starts no subagent', async () => {
+      await run('--fake-activity-no-subagents');
+      expect(wiresOf()[0]?.caps?.subagents).toBe('reported');
+      expect(ops().filter((o) => o.kind === 'subagent')).toEqual([]);
+      expect(ops().filter((o) => o.kind === 'task').length).toBeGreaterThan(0);
+    });
+
+    it('--fake-question ends the turn on a question with no helper running', async () => {
+      await run('--fake-question');
+      advance(TURN_MS);
+      expect(logLines()).toContain(NEEDS_INPUT);
+      expect(openIds()).toEqual([]);
+    });
+
+    it('--fake-question-helper ends the turn on a question while a helper still runs', async () => {
+      await run('--fake-question-helper');
+      advance(TURN_MS);
+      expect(logLines()).toContain(NEEDS_INPUT);
+      expect(last('fake-helper')?.status).toBe('running');
+    });
+
+    it('no activity flag writes no activity line', async () => {
+      await boot({ PROMPT: 'plain' });
+      advance(TURN_MS);
+      expect(wiresOf()).toEqual([]);
+    });
+
+    it('a resumed pod writes no activity line of its own', async () => {
+      const env = { PROMPT: 'work --fake-activity', FAKE_VOLUME_DIR: join(dir, 'vol') };
+      await boot(env);
+      advance(TURN_MS);
+      const before = wiresOf().length;
+      vi.clearAllTimers();
+      await boot({ ...env, RUN_MODE: 'resume' });
+      advance(TURN_MS);
+      expect(wiresOf()).toHaveLength(before);
+    });
+  });
+
   describe('transcript through the real adapter', () => {
-    const ADAPTER = fileURLToPath(new URL('../../../../images/runner/agents/claude/transcript.mjs', import.meta.url));
+    const RUNNER_DIR = fileURLToPath(new URL('../../../../plugins/claude-agent/runner', import.meta.url));
     const PROMPT = 'Write the report';
     const vol = (): string => join(dir, 'vol');
     const tEnv = (extra: Record<string, string> = {}): Record<string, string> => ({
       FAKE_VOLUME_DIR: vol(),
-      FAKE_TRANSCRIPT_ADAPTER: ADAPTER,
+      FAKE_AGENT_RUNNER_DIR: RUNNER_DIR,
       PROMPT,
       ...extra,
     });
@@ -711,6 +821,13 @@ describe('fake-pod.mjs', () => {
         .map((l, i) => (l.startsWith('agentdesk: transcript ') ? i : -1))
         .reduce((a, b) => Math.max(a, b));
       expect(lastWire).toBeLessThan(lines.indexOf('agentdesk: final scrollback begin'));
+    });
+
+    it('no runner dir sends nothing: there is no default path into the image', async () => {
+      await boot(tEnv({ FAKE_AGENT_RUNNER_DIR: '' }));
+      advance(TURN_MS);
+      expect(wires()).toEqual([]);
+      expect(existsSync(join(vol(), 'home'))).toBe(false);
     });
 
     it('no adapter file, an empty variable or --fake-no-transcript sends nothing', async () => {

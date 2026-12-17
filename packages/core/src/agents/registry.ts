@@ -1,10 +1,22 @@
-import { CONTRACT_VERSION, agentPluginId, type AgentPackage } from '@agentdesk/plugin-sdk';
+import { CONTRACT_VERSION, agentPluginId, type AgentManifest, type AgentPackage } from '@agentdesk/plugin-sdk';
 
 const major = (v: string): string => v.split('.')[0] ?? '';
+
+/** The manifest fields the host reads about an installed agent. */
+export type AgentHostInfo = Pick<
+  AgentManifest,
+  'id' | 'skillFolder' | 'reservedEnvPrefixes' | 'terminal' | 'agentPlugins'
+>;
 
 export interface AgentRegistry {
   get(id: string): AgentPackage | undefined;
   list(): AgentPackage[];
+  /** `skillFolder`, `reservedEnvPrefixes`, `terminal` and `agentPlugins` of one installed agent. */
+  info(id: string): AgentHostInfo | undefined;
+  /** The distinct skill folders of the installed agents, in install order. */
+  skillFolders(): string[];
+  /** The distinct reserved env prefixes of the installed agents, in install order. */
+  reservedEnvPrefixes(): string[];
 }
 
 /**
@@ -37,8 +49,22 @@ export function createAgentRegistry(i: {
       'no agent plugin installed (none is named in PROVIDER_PLUGINS, or each was left out above): every run will fail with plugin_disabled',
     );
   }
+  const manifests = (): AgentManifest[] => [...installed.values()].map((p) => p.manifest);
   return {
     get: (id) => installed.get(id),
     list: () => [...installed.values()],
+    info: (id) => {
+      const m = installed.get(id)?.manifest;
+      if (m === undefined) return undefined;
+      return {
+        id: m.id,
+        skillFolder: m.skillFolder,
+        reservedEnvPrefixes: m.reservedEnvPrefixes,
+        terminal: m.terminal,
+        agentPlugins: m.agentPlugins,
+      };
+    },
+    skillFolders: () => [...new Set(manifests().map((m) => m.skillFolder))],
+    reservedEnvPrefixes: () => [...new Set(manifests().flatMap((m) => m.reservedEnvPrefixes))],
   };
 }

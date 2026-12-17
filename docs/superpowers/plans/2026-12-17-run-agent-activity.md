@@ -632,11 +632,11 @@ graph LR
 - Consumes: manifest fields (Task 4), `plugins/claude-agent/runner/fake/fake-claude-log.mjs` (Task 8), `createActivityLine` shape (Task 6).
 - Produces: `AgentRegistry` exposes `skillFolder`, `reservedEnvPrefixes`, `terminal`, `agentPlugins` per agent; `PROVIDER_PLUGINS` default derived from `BUILTIN_*`; `select-plugins.ts` reads stores from `manifest.agentPlugins`; `fake-pod.mjs` loads the runner dir named by `FAKE_AGENT_RUNNER_DIR` (no default path into `images/`) and gains flags `--fake-activity` (one running task, subagents and a background job upserted, items close at turn end) and `--fake-activity-background` (a helper outliving the main agent Stop), and variants `--fake-activity-no-subagents`, `--fake-question` and `--fake-question-helper` (Agent call: the spec's Q6 lists these as assumed by e2e). No `index.ts` change. Existing core tests that imported the moved fixtures now import from the plugin test dirs.
 
-- [ ] **Step 1:** Write failing cases: `fake-pod.test.ts` each flag emits parseable `agentdesk: activity` lines and `--fake-activity-background` emits no close at Stop; core config default derivation; select-plugins reads the manifest; an isolation guard test that core and web files do not reference `images/runner/agents/`.
-- [ ] **Step 2:** Run by case. Expected: FAIL.
-- [ ] **Step 3:** Implement; repoint the tests that used `packages/core/test/fixtures/agents/*`; delete the moved files.
-- [ ] **Step 4:** Run the changed and touched core cases; `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `refactor(core): derive agent config from plugins and add fake activity`.
+- [x] **Step 1:** Write failing cases: `fake-pod.test.ts` each flag emits parseable `agentdesk: activity` lines and `--fake-activity-background` emits no close at Stop; core config default derivation; select-plugins reads the manifest; an isolation guard test that core and web files do not reference `images/runner/agents/`.
+- [x] **Step 2:** Run by case. Expected: FAIL.
+- [x] **Step 3:** Implement; repoint the tests that used `packages/core/test/fixtures/agents/*`; delete the moved files.
+- [x] **Step 4:** Run the changed and touched core cases; `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `refactor(core): derive agent config from plugins and add fake activity`.
 
 ---
 
