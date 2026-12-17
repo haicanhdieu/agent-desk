@@ -46,7 +46,7 @@ If a connection shows it needs reconnect (for example one made before this chang
 ## 4. Real Claude runs (local k3s)
 
 1. **Rootful Podman.** k3s needs cpuset cgroups, so a rootless Podman machine fails with `failed to find cpuset cgroup (v2)`. Run `podman machine stop && podman machine set --rootful && podman machine start`. The rootful store has its own images and volumes; switching back restores the old ones.
-2. **Runner image.** `podman build -t agentdesk-runner:dev images/runner`.
+2. **Runner image.** The image builds from an assembled context, not from `images/runner` alone (the Dockerfile copies `plugins/*-agent/runner`): `ctx=$(mktemp -d) && node scripts/runner-context.mjs "$ctx" && podman build -t agentdesk-runner:dev "$ctx"`. Or run `devbox run runner-image`, which builds and imports it for you.
 3. **Cluster.**
 
 ```sh
@@ -77,7 +77,7 @@ podman save docker.io/library/agentdesk-runner:dev | podman exec -i agentdesk-k3
 
 **Always point `KUBECONFIG` at the dedicated file.** If it is empty, the client may use your current kubectl context, which can be a shared or production cluster. Runs execute untrusted repo code with `bypassPermissions`.
 
-`devbox run dev` rebuilds and re-imports the runner image on its own when `images/runner` changed (`devbox run runner-image` does it by hand). Running pods keep the old image; start a new run to use the new one.
+`devbox run dev` rebuilds and re-imports the runner image on its own when `images/runner` or a `plugins/*-agent/runner` folder changed (`devbox run runner-image` does it by hand). Running pods keep the old image; start a new run to use the new one.
 
 ## 5. Clean up
 

@@ -8,7 +8,7 @@ Platform admins live in the `platform_admins` table ([ADR-0103](../adr/0103-iden
 
 - Postgres 18 and Temporal reachable from where the api and worker run.
 - A Kubernetes cluster for the run pods.
-- Images built for the four components: `apps/api/Dockerfile`, `apps/worker/Dockerfile`, `apps/web/Dockerfile` (build from the repository root, for example `docker build -f apps/api/Dockerfile .`) and `images/runner/`. CI builds them in the `images / build` job and checks them with `scripts/smoke-app-images.sh <api|worker|web|runner>`.
+- Images built for the four components: `apps/api/Dockerfile`, `apps/worker/Dockerfile`, `apps/web/Dockerfile` (build from the repository root, for example `docker build -f apps/api/Dockerfile .`) and the runner image (`images/runner/`, built from the context that `node scripts/runner-context.mjs <dir>` assembles with `plugins/*-agent/runner`). CI builds them in the `images / build` job and checks them with `scripts/smoke-app-images.sh <api|worker|web|runner>`.
 
 ## 2. Configure
 
