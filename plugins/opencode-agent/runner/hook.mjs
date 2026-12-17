@@ -20,6 +20,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 // Twice the stored cap (AGENT_NOTE_MAX in contracts): the worker redacts the full text, then cuts to 500.
 const NOTE_MAX = 1000;
@@ -65,7 +66,35 @@ const paths = (env) => {
     hookSeen: join(env.AGENTDESK_RUN_DIR || '/run/agentdesk', 'hook-seen'),
     sessionsFile: join(stateDir, 'sessions.json'),
     transcript: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'opencode', 'transcript.mjs'),
+    // This file is copied alone into OpenCode's plugin folder, so the mapper and the neutral line builder are loaded
+    // from the image's agent folder (plugin runner.json scripts.activity, images/runner/agents/activity-line.mjs).
+    activity: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'opencode', 'activity.mjs'),
+    activityLine: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'activity-line.mjs'),
   };
+};
+
+/**
+ * Loads the activity mapper and the line builder once. Without them (not installed, or broken) activity is off and the
+ * status lines are unaffected.
+ * @param {{ activity: string, activityLine: string, stateDir: string }} p
+ * @returns {Promise<((event: unknown) => string[]) | undefined>}
+ */
+const loadActivity = async (p) => {
+  try {
+    if (!existsSync(p.activity) || !existsSync(p.activityLine)) return undefined;
+    const mapper = await import(pathToFileURL(p.activity).href);
+    const builder = await import(pathToFileURL(p.activityLine).href);
+    const line = builder.createActivityLine({ stateDir: p.stateDir, caps: mapper.OPENCODE_CAPS });
+    // The mapper's state lives as long as the CLI: items it reported before a restart are reported again as new.
+    /** @type {Record<string, unknown>} */
+    const state = {};
+    return (event) => {
+      const ops = mapper.mapOpenCodeEvent(event, state);
+      return ops.length > 0 ? line.emit(ops) : [];
+    };
+  } catch {
+    return undefined;
+  }
 };
 
 /** @param {string} file @returns {Record<string, unknown>} */
@@ -226,7 +255,15 @@ export async function consume(events, env = process.env) {
     saveSessions();
   };
 
+  const activityLines = await loadActivity(p);
   for await (const event of events) {
+    // Activity lines (tasks, subagents, background jobs, current action). Never changes a status line or the loop.
+    try {
+      const lines = activityLines ? activityLines(event) : [];
+      if (lines.length > 0) appendFileSync(p.out, `${lines.join('\n')}\n`);
+    } catch {
+      // Best effort.
+    }
     try {
       if (!isRecord(event) || typeof event.type !== 'string') continue;
       const data = isRecord(event.data) ? event.data : {};

@@ -554,11 +554,11 @@ graph LR
 
 - Produces: `mapOpenCodeEvent(event, state): ActivityOp[]`: job events to `background`, `todowrite` to declared `task` ops (BR-23), tool events to the throttled `action`; caps all `reported`.
 
-- [ ] **Step 1:** Write failing cases from the 2.4.4 fixtures: todowrite becomes declared tasks, job start and end, tool action throttled with an injected clock, malformed exits 0, session end emits closing ops, Stop-equivalent closes nothing.
-- [ ] **Step 2:** Run by case. Expected: FAIL.
-- [ ] **Step 3:** Implement, wire in `hook.mjs`, set `scripts.activity`.
-- [ ] **Step 4:** Run the cases. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(opencode-agent): report run activity`.
+- [x] **Step 1:** Write failing cases from the 2.4.4 fixtures: todowrite becomes declared tasks, job start and end, tool action throttled with an injected clock, malformed exits 0, session end emits closing ops, Stop-equivalent closes nothing.
+- [x] **Step 2:** Run by case. Expected: FAIL.
+- [x] **Step 3:** Implement, wire in `hook.mjs`, set `scripts.activity`.
+- [x] **Step 4:** Run the cases. Expected: PASS.
+- [x] **Step 5:** Commit `feat(opencode-agent): report run activity`.
 
 ---
 
