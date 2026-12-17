@@ -85,6 +85,20 @@ describe('EnvName', () => {
   });
 });
 
+describe('isReservedEnvName with a passed prefix list', () => {
+  it('refuses a name that starts with a prefix in the list', () => {
+    expect(isReservedEnvName('VENDOR_KEY', ['VENDOR_'])).toBe(true);
+  });
+
+  it('accepts a prefix not in the list, with no claude literal needed', () => {
+    expect(isReservedEnvName('CLAUDE_KEY', ['VENDOR_'])).toBe(false);
+  });
+
+  it('still refuses the reserved names whatever the list', () => {
+    expect(isReservedEnvName('GITHUB_TOKEN', [])).toBe(true);
+  });
+});
+
 describe('EnvName messages', () => {
   const msgs = (v: string) => EnvName.safeParse(v).error?.issues.map((i) => i.message);
 

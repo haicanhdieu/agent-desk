@@ -325,11 +325,11 @@ graph LR
 
 - Produces: `skill-store.ts` validators take the folder names as an argument (`skillFolders: readonly string[]`) instead of the literal `AGENT_SKILL_FOLDER`; `env.ts` reserved-prefix validator takes `reservedPrefixes: readonly string[]`; the plugins DTO exposes the manifest fields `skillFolder`, `reservedEnvPrefixes`, `terminal`, `agentPlugins` (optional where the SDK's are optional). These edits add no export, so `index.ts` is not touched.
 
-- [ ] **Step 1:** Write failing cases in the two test files: a folder or prefix not in the passed list is rejected, one in the list accepted; no `claude` literal needed to pass. Add a plugins DTO parse case with the new fields.
-- [ ] **Step 2:** Run each by case. Expected: FAIL.
-- [ ] **Step 3:** Change the signatures; keep callers compiling by passing the old literals in a temporary local const in each caller that does not yet get the manifest (callers are replaced in Tasks 17, 22, 26; the temporary const lives in the validator's default argument).
-- [ ] **Step 4:** Run the cases and `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `refactor(contracts): skill folders and env prefixes come from manifests`.
+- [x] **Step 1:** Write failing cases in the two test files: a folder or prefix not in the passed list is rejected, one in the list accepted; no `claude` literal needed to pass. Add a plugins DTO parse case with the new fields.
+- [x] **Step 2:** Run each by case. Expected: FAIL.
+- [x] **Step 3:** Change the signatures; keep callers compiling by passing the old literals in a temporary local const in each caller that does not yet get the manifest (callers are replaced in Tasks 17, 22, 26; the temporary const lives in the validator's default argument).
+- [x] **Step 4:** Run the cases and `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `refactor(contracts): skill folders and env prefixes come from manifests`.
 
 ---
 

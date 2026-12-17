@@ -19,24 +19,33 @@ const AGENT_SKILL_FOLDER: Readonly<Record<string, string>> = {
  * `.agents/skills` and `.claude/skills`. An id with no folder of its own uses the generic folder. When a skill name is
  * in several, the first folder wins.
  */
-export function skillFolders(kind: string): string[] {
+export function skillFolders(
+  kind: string,
+  folderByKind: Readonly<Record<string, string>> = AGENT_SKILL_FOLDER,
+): string[] {
   // The shared store comes first: new skills are created there, and a skill in it wins over a same-named one in a
   // provider folder. The provider folders stay after it so skills that predate the shared store keep working.
-  const folders = [SKILL_STORE_FOLDER, skillLinkFolder(kind)];
+  const folders = [SKILL_STORE_FOLDER, skillLinkFolder(kind, folderByKind)];
   if (kind !== 'claude') folders.push(SKILL_FOLDER_GENERIC);
   // OpenCode (2.4.4, checked against the CLI) also loads `.claude/skills`, after `.opencode` and `.agents`.
-  if (kind === 'opencode') folders.push(skillLinkFolder('claude'));
+  if (kind === 'opencode') folders.push(skillLinkFolder('claude', folderByKind));
   return [...new Set(folders)];
 }
 
 /** The folder the agent's CLI loads skills from: where its symlinks to the shared skills live. */
-export function skillLinkFolder(kind: string): string {
-  return AGENT_SKILL_FOLDER[kind] ?? SKILL_FOLDER_GENERIC;
+export function skillLinkFolder(
+  kind: string,
+  folderByKind: Readonly<Record<string, string>> = AGENT_SKILL_FOLDER,
+): string {
+  return folderByKind[kind] ?? SKILL_FOLDER_GENERIC;
 }
 
 /** The folders to link shared skills into for these agent plugin ids: one per folder, however many agents share it. */
-export function skillLinkFolders(kinds: readonly string[]): string[] {
-  return [...new Set(kinds.map(skillLinkFolder))];
+export function skillLinkFolders(
+  kinds: readonly string[],
+  folderByKind: Readonly<Record<string, string>> = AGENT_SKILL_FOLDER,
+): string[] {
+  return [...new Set(kinds.map((kind) => skillLinkFolder(kind, folderByKind)))];
 }
 
 /**
