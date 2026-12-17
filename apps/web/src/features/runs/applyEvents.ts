@@ -1,6 +1,9 @@
 import {
   RunListFilter,
+  type ActivityItem,
+  type AgentActivity,
   type ProjectDto,
+  type RunActivityEvent,
   type ProjectRunEvent,
   type RunEventDto,
   type RunStatus,
@@ -56,6 +59,8 @@ function patched<T extends RunCore>(run: T, e: StatusChange): T {
     ...('waitingOn' in e && { waitingOn: e.waitingOn, agentNote: e.agentNote }),
     // Likewise the kept session (ADR 0108): set when the run parks, cleared when it resumes.
     ...('pausedAt' in e && { pausedAt: e.pausedAt, sessionExpiresAt: e.sessionExpiresAt }),
+    // The project stream carries the note and the one-line activity; the run stream's full change has its own note.
+    ...('activityRev' in e && { agentNote: e.agentNote, activity: e.activity }),
     // While the idle timer ends the live session, and why a run parked; the project stream does not carry them.
     ...('sessionEndingAt' in e && {
       sessionEndingAt: e.sessionEndingAt,
@@ -150,6 +155,55 @@ const leavesFinal = (from: RunStatus, to: RunStatus): boolean =>
  * the run's previous status is unknown.
  * A final status ends a pending cancel or finish (its note goes) after the patch.
  */
+/** The key `runsQueries.activity` builds; kept here as a tuple so the live patches land on the fetched query. */
+const activityKey = (org: string, runId: string) => ['org', org, 'runs', runId, 'activity'] as const;
+
+/** `items` put into `list` by id: a known id is replaced where it stands, a new one is added at the end. */
+function mergeItems(list: ActivityItem[], items: ActivityItem[]): ActivityItem[] {
+  const next = [...list];
+  for (const item of items) {
+    const at = next.findIndex((x) => x.id === item.id);
+    if (at === -1) next.push(item);
+    else next[at] = item;
+  }
+  return next;
+}
+
+/**
+ * Applies a run-stream activity frame to the cached activity, with no refetch. A snapshot replaces it; a patch merges
+ * its items by id. A frame older than the cached `rev` (a replay after a reconnect) changes nothing, and a patch at the
+ * cached `rev` is already applied, so each item shows once. A patch with nothing cached waits for the snapshot that
+ * opens every stream.
+ */
+export function applyActivityEvent(qc: QueryClient, org: string, runId: string, e: RunActivityEvent): void {
+  qc.setQueryData<AgentActivity>(activityKey(org, runId), (cached) => {
+    if (e.mode === 'snapshot') {
+      return cached !== undefined && e.activity.rev < cached.rev ? cached : e.activity;
+    }
+    if (cached === undefined || e.rev <= cached.rev) return cached;
+    const of = (kind: 'task' | 'subagent' | 'background'): ActivityItem[] =>
+      e.items
+        .filter((i) => i.kind === kind)
+        .map((i) => ({
+          id: i.id,
+          text: i.text,
+          status: i.status,
+          source: i.source,
+          startedAt: i.startedAt,
+          endedAt: i.endedAt,
+        }));
+    return {
+      ...cached,
+      tasks: mergeItems(cached.tasks, of('task')),
+      subagents: mergeItems(cached.subagents, of('subagent')),
+      background: mergeItems(cached.background, of('background')),
+      currentTask: e.currentTask,
+      capReached: e.capReached,
+      rev: e.rev,
+    };
+  });
+}
+
 export function applyRunStatus(qc: QueryClient, org: string, projectId: string, e: StatusChange): void {
   const before = cachedRun(qc, org, projectId, e);
   // The two streams deliver the same changes at different times: a change at or before one already applied (a

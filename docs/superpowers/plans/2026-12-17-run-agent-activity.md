@@ -835,11 +835,11 @@ graph LR
 - Consumes: the fixed activity query key `['org', orgSlug, 'runs', runId, 'activity']` (an interface fixed in the plan's Global Constraints, not an import: Task 23 builds the same tuple in `runsQueries.activity`; this task keeps it in one local const in `applyEvents.ts`), `RunActivityEvent`, `ProjectRunEvent` (Task 2).
 - Produces: `applyActivityEvent(qc, orgSlug, runId, event)` applies a snapshot or patch with `setQueryData`, deduped by rev, no refetch per event; project-stream frames update `RunDto.activity`, `agentNote`; the run view exposes `stale: boolean` true only while the stream is reconnecting (no timer).
 
-- [ ] **Step 1:** Write failing cases: duplicate rev shows each item once (BR-16); a patch updates an item in place; reconnect (FakeEventSource close) sets stale and a new snapshot clears it; silence for a long time does not set stale (TC-13.3).
-- [ ] **Step 2:** Run by case. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run the cases. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): live run activity`.
+- [x] **Step 1:** Write failing cases: duplicate rev shows each item once (BR-16); a patch updates an item in place; reconnect (FakeEventSource close) sets stale and a new snapshot clears it; silence for a long time does not set stale (TC-13.3).
+- [x] **Step 2:** Run by case. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run the cases. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): live run activity`.
 
 ---
 
