@@ -661,7 +661,7 @@ describe('run detail route, pausing, pause reasons and resumed runs', () => {
     expect(await screen.findByText('Session ending…')).toBeInTheDocument();
     expect(screen.getByText('Ending…')).toBeInTheDocument();
     expect(screen.queryByText('The agent is waiting for your answer')).not.toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: 'Claude Code terminal' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'OpenCode terminal' })).not.toBeInTheDocument();
     expect(FakeWebSocket.instances).toHaveLength(0);
   });
 

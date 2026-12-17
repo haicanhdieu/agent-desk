@@ -659,7 +659,7 @@ describe('run detail terminal', () => {
     act(() => term?.type('yes\r'));
     expect(ws.binaryFrames().map(decode)).toEqual(['yes\r']);
     expect(ws.textFrames().map((f) => JSON.parse(f))).toEqual([{ type: 'resize', cols: 80, rows: 24 }]);
-    expect(screen.getByRole('group', { name: 'Claude Code terminal' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'OpenCode terminal' })).toBeInTheDocument();
   });
 
   // The remap needs a terminal background token, which jsdom has no stylesheet for.
