@@ -19,6 +19,7 @@ import {
   dateTime,
   duration,
   formatDuration,
+  idleEndMinutes,
   idleEndsAt,
   idleSlotNote,
   isFinal,
@@ -689,7 +690,7 @@ export function toRunDetail(
         idle: {
           since: clockSeconds(run.idleSince),
           endsAt: idleEndsAt(run.idleSince, run.idleEndSeconds),
-          endMinutes: Math.round(run.idleEndSeconds / 60),
+          endMinutes: idleEndMinutes(run.idleEndSeconds),
           slotNote: idleSlotNote(project.maxConcurrentRuns, undefined, run.idleEndSeconds),
         },
       }),

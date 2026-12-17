@@ -1,5 +1,7 @@
 import {
   ACTIVE_RUN_STATUSES,
+  type ActivityItem,
+  type AgentActivity,
   INVITATION_EXPIRY_SECONDS,
   ORG_HEADER,
   ORG_MISMATCH_PROBLEM_TYPE,
@@ -666,6 +668,103 @@ const withTicketRunCount = (
     ticketRunCount: projectRuns.filter((r) => r.ticket.ref === run.ticket.ref).length,
   };
 };
+
+/**
+ * What `runs.activity` answers (BR-11, BR-12, BR-21, BR-22, BR-31): `legacy` is a run from before the feature (no state
+ * row: empty lists, every capability unknown); `ready` and `stale` (the stream is the web's to mark stale, the GET is
+ * the same) list items of every kind; `empty` is a supporting provider that reported nothing; `unsupported` is a Codex
+ * run (no plan, no background, unnamed subagents, a goal as the declared task); `cap-reached` sets the cap flag;
+ * `error` answers 500; `loading` never answers. A reset puts it back to `legacy`.
+ */
+export type ActivityScenario =
+  'legacy' | 'ready' | 'stale' | 'empty' | 'unsupported' | 'cap-reached' | 'error' | 'loading';
+let activityScenario: ActivityScenario = 'legacy';
+export function setActivityScenario(scenario: ActivityScenario): void {
+  activityScenario = scenario;
+}
+mockDb.onReset(() => {
+  activityScenario = 'legacy';
+});
+
+const activityItem = (
+  id: string,
+  text: string,
+  status: ActivityItem['status'],
+  startedAt: string,
+  endedAt: string | null = null,
+): ActivityItem => ({ id, text, status, source: 'declared', startedAt, endedAt });
+
+const activityReady = (): AgentActivity => ({
+  currentTask: { text: 'Add the CSV export endpoint', source: 'declared' },
+  subagents: [
+    activityItem('sa-1', 'Review the billing migration', 'running', '2026-11-12T14:06:00.000Z'),
+    activityItem(
+      'sa-2',
+      'Check the invoice totals',
+      'completed',
+      '2026-11-12T14:04:00.000Z',
+      '2026-11-12T14:08:00.000Z',
+    ),
+  ],
+  tasks: [
+    activityItem('t-1', 'Read the billing page', 'completed', '2026-11-12T14:02:00.000Z', '2026-11-12T14:03:00.000Z'),
+    activityItem('t-2', 'Add the CSV export endpoint', 'running', '2026-11-12T14:03:00.000Z'),
+  ],
+  background: [activityItem('bg-1', 'Run the billing test suite', 'running', '2026-11-12T14:10:00.000Z')],
+  capabilities: { tasks: 'reported', subagents: 'reported', background: 'reported' },
+  capReached: false,
+  rev: 7,
+});
+
+function activityDto(scenario: ActivityScenario): AgentActivity {
+  switch (scenario) {
+    case 'ready':
+    case 'stale':
+      return activityReady();
+    case 'cap-reached':
+      return { ...activityReady(), capReached: true };
+    case 'empty':
+      return {
+        currentTask: null,
+        tasks: [],
+        subagents: [],
+        background: [],
+        capabilities: { tasks: 'reported', subagents: 'reported', background: 'reported' },
+        capReached: false,
+        rev: 1,
+      };
+    case 'unsupported':
+      return {
+        currentTask: { text: 'Make the invoice export a CSV', source: 'declared' },
+        tasks: [],
+        subagents: [
+          activityItem('c-1', '', 'running', '2026-11-12T14:06:00.000Z'),
+          activityItem('c-2', '', 'completed', '2026-11-12T14:04:00.000Z', '2026-11-12T14:08:00.000Z'),
+        ],
+        background: [],
+        capabilities: { tasks: 'unsupported', subagents: 'reported', background: 'unsupported' },
+        capReached: false,
+        rev: 4,
+      };
+    default:
+      return {
+        currentTask: null,
+        tasks: [],
+        subagents: [],
+        background: [],
+        capabilities: { tasks: 'unknown', subagents: 'unknown', background: 'unknown' },
+        capReached: false,
+        rev: 0,
+      };
+  }
+}
+
+function activityAnswer(): AgentActivity | Promise<never> {
+  if (activityScenario === 'loading') return new Promise<never>(() => undefined);
+  if (activityScenario === 'error')
+    throw new Problem({ status: 500, title: 'Internal server error', type: 'internal' });
+  return activityDto(activityScenario);
+}
 
 function runOf(runId: string): MockRun {
   const run = db().runs.find((r) => r.id === runId);
@@ -1513,18 +1612,9 @@ const impl: Impl = {
   },
   'runs.get': ({ params }) => toDto(withAgentIdleEnd(runOf(params.runId))),
   'runs.log': ({ params }) => ({ items: db().runEvents[runOf(params.runId).id] ?? [] }),
-  // Stub until task 23 serves the mock store's activity.
   'runs.activity': ({ params }) => {
     runOf(params.runId);
-    return {
-      currentTask: null,
-      tasks: [],
-      subagents: [],
-      background: [],
-      capabilities: { tasks: 'unknown', subagents: 'unknown', background: 'unknown' },
-      capReached: false,
-      rev: 0,
-    };
+    return activityAnswer();
   },
   'runs.cancel': async ({ params }) => {
     const { user } = session();

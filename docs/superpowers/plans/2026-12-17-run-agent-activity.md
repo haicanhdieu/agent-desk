@@ -810,11 +810,11 @@ graph LR
 - Consumes: `AgentActivity`, `RunDto` (Task 2), promoted view types in `mocks/activity.ts` (Task 1).
 - Produces: `runsQueries.activity(orgSlug, runId)` (key starts `['org', orgSlug, ...]`); `mapActivity(dto: AgentActivity, now: Date): RunActivityView` (copy by capability: `unsupported` gives "Not reported by this provider", `unknown` "No activity reported yet", reported and empty "None yet"; "Subagent N" for unnamed; counts "N subagents, M active"); `mapRunChip(run, activity): ChipView|null` (chip rules BR-1 to BR-4, BR-25); `taskNote` for the list in `map.ts` (BR-25, 26, 27, 29, 30) and the idle copy "Pauses after {X}m unattended"; `detail.map.ts` maps `idle.endMinutes`; an MSW handler for the new GET with scenarios loading, empty, error, unsupported, stale, cap-reached.
 
-- [ ] **Step 1:** Write failing `it.each` cases for each rule above, incl. BR-22 over the three capability values per kind, markup text as a text node, and the contract test parsing the DTO fixtures.
-- [ ] **Step 2:** Run each file by case. Expected: FAIL.
-- [ ] **Step 3:** Implement mappers, query and handler. Web derives nothing: `currentTask` comes from the DTO.
-- [ ] **Step 4:** Run the cases; `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): run activity query and mappers`.
+- [x] **Step 1:** Write failing `it.each` cases for each rule above, incl. BR-22 over the three capability values per kind, markup text as a text node, and the contract test parsing the DTO fixtures.
+- [x] **Step 2:** Run each file by case. Expected: FAIL.
+- [x] **Step 3:** Implement mappers, query and handler. Web derives nothing: `currentTask` comes from the DTO.
+- [x] **Step 4:** Run the cases; `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): run activity query and mappers`.
 
 ---
 

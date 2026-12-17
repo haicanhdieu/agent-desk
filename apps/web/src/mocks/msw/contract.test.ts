@@ -1,5 +1,6 @@
 import {
   AccessDto,
+  AgentActivity,
   PROMPT_PREVIEW_VALUES,
   PromptPreviewResponse,
   PromptTemplateDto,
@@ -97,7 +98,7 @@ import { environmentFixtures, pluginFixtures, setupScriptFixtures } from '../dto
 import { skillFixtures } from '../dto/skills';
 import { mockDb } from './db';
 import { applyMockLists } from './e2eLists';
-import { routeHandlers } from './handlers';
+import { routeHandlers, setActivityScenario } from './handlers';
 import { linkedTicketsFor } from './linkedTickets';
 import { seedPlatformAdmins, withLastWorkingAdmin } from './platformAdmins';
 import { scenarios } from './scenarios';
@@ -2519,6 +2520,97 @@ describe('run usage in the mock API', () => {
       expect(i.usage === null || !('models' in i.usage)).toBe(true);
       expect(i.usage === null || !('priceSource' in i.usage)).toBe(true);
     }
+  });
+});
+
+describe('run activity in the mock API', () => {
+  const activityOf = async (number = 61) => {
+    const run = await api.runs.byNumber({ params: { projectId: P, number } });
+    return api.runs.activity({ params: { runId: run.id } });
+  };
+
+  it('answers a run that predates the feature with empty lists and unknown capabilities (BR-22)', async () => {
+    mockDb.reset();
+    const a = AgentActivity.parse(await activityOf());
+    expect(a).toMatchObject({
+      currentTask: null,
+      tasks: [],
+      subagents: [],
+      background: [],
+      capabilities: { tasks: 'unknown', subagents: 'unknown', background: 'unknown' },
+      capReached: false,
+    });
+  });
+
+  it.each(['ready', 'stale'] as const)(
+    'the %s scenario lists items of every kind and a declared current task',
+    async (name) => {
+      mockDb.reset();
+      setActivityScenario(name);
+      const a = AgentActivity.parse(await activityOf());
+      expect(a.currentTask).toMatchObject({ source: 'declared' });
+      expect(a.capabilities).toEqual({ tasks: 'reported', subagents: 'reported', background: 'reported' });
+      expect([a.tasks.length, a.subagents.length, a.background.length].every((n) => n > 0)).toBe(true);
+      expect(a.subagents.some((s) => s.status === 'running')).toBe(true);
+      expect(a.capReached).toBe(false);
+    },
+  );
+
+  it('the empty scenario is reported with nothing in it (BR-21)', async () => {
+    mockDb.reset();
+    setActivityScenario('empty');
+    const a = AgentActivity.parse(await activityOf());
+    expect(a).toMatchObject({
+      currentTask: null,
+      tasks: [],
+      subagents: [],
+      background: [],
+      capabilities: { tasks: 'reported', subagents: 'reported', background: 'reported' },
+    });
+  });
+
+  it('the unsupported scenario is a Codex run: plan and background not reported, subagents unnamed (BR-31)', async () => {
+    mockDb.reset();
+    setActivityScenario('unsupported');
+    const a = AgentActivity.parse(await activityOf());
+    expect(a.capabilities).toEqual({ tasks: 'unsupported', subagents: 'reported', background: 'unsupported' });
+    expect(a.tasks).toEqual([]);
+    expect(a.background).toEqual([]);
+    expect(a.subagents.length).toBeGreaterThan(0);
+    expect(a.subagents.every((s) => s.text === '')).toBe(true);
+    expect(a.currentTask).toMatchObject({ source: 'declared' });
+  });
+
+  it('the cap-reached scenario sets capReached (BR-12)', async () => {
+    mockDb.reset();
+    setActivityScenario('cap-reached');
+    expect(AgentActivity.parse(await activityOf())).toMatchObject({ capReached: true });
+  });
+
+  it('the error scenario answers 500 with a request id (BR-11)', async () => {
+    mockDb.reset();
+    setActivityScenario('error');
+    const e = await rejection(activityOf());
+    expect(e.status).toBe(500);
+    expect(e.requestId).toMatch(/^req-mock-/);
+  });
+
+  it('the loading scenario never answers (BR-11)', async () => {
+    mockDb.reset();
+    setActivityScenario('loading');
+    const outcome = await Promise.race([
+      activityOf().then(() => 'answered'),
+      new Promise<string>((resolve) => setTimeout(() => resolve('pending'), 100)),
+    ]);
+    expect(outcome).toBe('pending');
+  });
+
+  it('a reset puts the scenario back and an unknown run is a 404', async () => {
+    setActivityScenario('error');
+    mockDb.reset();
+    expect(AgentActivity.parse(await activityOf())).toMatchObject({ rev: 0 });
+    const e = await rejection(api.runs.activity({ params: { runId: '00000000-0000-4000-8000-000000000000' } }));
+    expect(e.status).toBe(404);
   });
 });
 

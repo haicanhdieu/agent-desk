@@ -47,7 +47,7 @@ export const dateTime = (iso: string): string => {
 };
 
 /** Local "HH:mm" for a time on `now`'s calendar day, otherwise "13 Nov, 09:05". */
-const clockOrDateTime = (iso: string, now: Date): string =>
+export const clockOrDateTime = (iso: string, now: Date): string =>
   new Date(iso).toDateString() === now.toDateString() ? clockTime(iso) : dateTime(iso);
 
 /**
@@ -89,7 +89,7 @@ const labelColor = (color: string) => (/^[0-9a-f]{6}$/i.test(color) ? `#${color.
 export const isFinal = (status: RunCore['status']) => FINAL_RUN_STATUSES.some((s) => s === status);
 
 /** An agent's idle end in whole minutes (the form edits it in minutes). */
-const idleEndMinutes = (idleEndSeconds: number): number => Math.round(idleEndSeconds / 60);
+export const idleEndMinutes = (idleEndSeconds: number): number => Math.round(idleEndSeconds / 60);
 
 function statusNote(dto: RunCore, now: Date): string | undefined {
   switch (dto.status) {
@@ -98,7 +98,7 @@ function statusNote(dto: RunCore, now: Date): string | undefined {
     case 'idle': {
       if (!dto.idleSince) return undefined;
       const waited = Math.max(0, Math.floor((now.getTime() - Date.parse(dto.idleSince)) / MIN));
-      return `Waiting ${waited}m. Auto-finish after ${idleEndMinutes(dto.idleEndSeconds)}m unattended`;
+      return `Waiting ${waited}m. Pauses after ${idleEndMinutes(dto.idleEndSeconds)}m unattended`;
     }
     case 'running':
       return dto.waitingOn === 'background' ? 'Waiting on background work' : undefined;
@@ -130,16 +130,39 @@ export function duration(dto: RunCore, now: Date): string | undefined {
   return formatDuration(now.getTime() - start);
 }
 
+/** The longest task or question the run list draws; the worker already redacted and cut the text. */
+const TASK_NOTE_MAX = 120;
+
+const cut = (text: string): string => (text.length > TASK_NOTE_MAX ? `${text.slice(0, TASK_NOTE_MAX - 1)}…` : text);
+
+/**
+ * The run list's task line above `statusNote` (BR-24 to BR-27, BR-30): "Working on {task}" while running; on an idle run
+ * "Needs you: {question}", with " (still on {task})" while a helper works, or "Still on {task}" with no question.
+ * Nothing otherwise, so the existing note stands alone. The text is the DTO's (web derives no task) and stays plain.
+ */
+export function taskNote(dto: Pick<RunCore, 'status' | 'agentNote' | 'activity'>): string | undefined {
+  const task = dto.activity?.currentTask?.text;
+  const helping = (dto.activity?.activeHelpers ?? 0) > 0;
+  if (dto.status === 'running') return task === undefined ? undefined : `Working on ${cut(task)}`;
+  if (dto.status !== 'idle') return undefined;
+  const still = helping && task !== undefined ? cut(task) : undefined;
+  if (dto.agentNote !== null)
+    return `Needs you: ${cut(dto.agentNote)}${still === undefined ? '' : ` (still on ${still})`}`;
+  return still === undefined ? undefined : `Still on ${still}`;
+}
+
 /** A pending cancel or finish ("Cancelling…") shows instead of the derived note. */
 export function toRunSummary(dto: RunCore & { statusNote?: string }, now: Date): RunSummary {
   const login = dto.triggeredBy ?? '—';
   const note = dto.statusNote ?? statusNote(dto, now);
+  const task = taskNote(dto);
   const time = duration(dto, now);
   const labels: Label[] = dto.ticket.labels.map((l) => ({ name: l.name, color: labelColor(l.color) }));
   return {
     id: dto.number,
     status: dto.status,
     ...(note !== undefined && { statusNote: note }),
+    ...(task !== undefined && { taskNote: task }),
     command: dto.command === '' ? '' : `/${dto.command}`,
     skill: dto.skillName ?? 'Custom prompt',
     agent: dto.agent.name,
