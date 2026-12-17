@@ -88,6 +88,14 @@
   color: var(--faint);
   margin-top: 2px;
 }
+.taskNote {
+  font-size: var(--fs-12);
+  color: var(--text);
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ticketTitle {
   font-size: var(--fs-12);
   color: var(--faint);

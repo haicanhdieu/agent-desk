@@ -129,7 +129,12 @@ const runDetailsBase: Record<BaseKey, RunDetailData> = {
         here: true,
       },
     ],
-    idle: { since: '14:13:58', endsAt: '14:44', slotNote: 'It holds 1 of 2 slots. Run 63 is queued behind it.' },
+    idle: {
+      since: '14:13:58',
+      endsAt: '14:44',
+      endMinutes: 30,
+      slotNote: 'It holds 1 of 2 slots. Run 63 is queued behind it.',
+    },
     connection: { state: 'live', label: 'Live, attached as kim-hale' },
     termSize: '132×44',
   },

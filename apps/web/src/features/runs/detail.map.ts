@@ -689,6 +689,7 @@ export function toRunDetail(
         idle: {
           since: clockSeconds(run.idleSince),
           endsAt: idleEndsAt(run.idleSince, run.idleEndSeconds),
+          endMinutes: Math.round(run.idleEndSeconds / 60),
           slotNote: idleSlotNote(project.maxConcurrentRuns, undefined, run.idleEndSeconds),
         },
       }),

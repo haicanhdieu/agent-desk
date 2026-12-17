@@ -205,11 +205,11 @@ graph LR
 
 - Produces: `CurrentTaskChip`, `RunActivity` components and the story view data in `apps/web/src/mocks/activity.ts`; `RunDetailData.idle.endMinutes` required (promotion makes it required and reads it from `idleEndSeconds`); `RunRow` optional `taskNote`; a real CSS class for the run list task line (replaces the drawing's inline token styles). Later web tasks read these from the promoted files.
 
-- [ ] **Step 1:** Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote run-agent-activity` in the worktree. Never copy or retype a next file.
-- [ ] **Step 2:** On `CONFLICT=` lines, resolve the markers in those files only, then run `next-stories.mjs promote run-agent-activity --finish`.
-- [ ] **Step 3:** Make `idle.endMinutes` required in `apps/web/src/mocks/types.ts` and the promoted `RunDetail`/`RunSidePanel` (drop the 30 fallback); replace the inline token styles of the run list task line with a CSS-module class using tokens only.
-- [ ] **Step 4:** Run `pnpm --filter @agentdesk/web exec vitest run src/screens/runDetail.test.tsx src/screens/runs.test.tsx src/components/RunRow.test.tsx` (name the cases touched with `-t`) and the story tests of the touched files; `pnpm typecheck` for web. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): promote run activity stories`.
+- [x] **Step 1:** Run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote run-agent-activity` in the worktree. Never copy or retype a next file.
+- [x] **Step 2:** On `CONFLICT=` lines, resolve the markers in those files only, then run `next-stories.mjs promote run-agent-activity --finish`.
+- [x] **Step 3:** Make `idle.endMinutes` required in `apps/web/src/mocks/types.ts` and the promoted `RunDetail`/`RunSidePanel` (drop the 30 fallback); replace the inline token styles of the run list task line with a CSS-module class using tokens only.
+- [x] **Step 4:** Run `pnpm --filter @agentdesk/web exec vitest run src/screens/runDetail.test.tsx src/screens/runs.test.tsx src/components/RunRow.test.tsx` (name the cases touched with `-t`) and the story tests of the touched files; `pnpm typecheck` for web. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): promote run activity stories`.
 
 ---
 

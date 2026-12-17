@@ -122,6 +122,11 @@ export function RunRow({ run, tree, href, actions, ticketRef, ticketProvider, ch
       </td>
       <td data-label="Status">
         <StatusBadge status={run.status} variant={idle ? 'pill' : 'text'} />
+        {run.taskNote && (
+          <div className={styles.taskNote} title={run.taskNote}>
+            {run.taskNote}
+          </div>
+        )}
         {run.statusNote && <div className={styles.note}>{run.statusNote}</div>}
       </td>
       <td data-label="Ticket">

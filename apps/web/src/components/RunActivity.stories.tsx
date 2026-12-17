@@ -3,7 +3,7 @@ import { activityFixtures } from '../mocks/activity';
 import { RunActivity } from './RunActivity';
 
 const meta = {
-  title: 'Next/run-agent-activity/Components/RunActivity',
+  title: 'Components/RunActivity',
   component: RunActivity,
   args: { activity: activityFixtures.running, live: true },
   // The panel is 344px wide.

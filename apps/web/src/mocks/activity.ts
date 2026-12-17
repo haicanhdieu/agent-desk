@@ -2,7 +2,13 @@ import type { ActivityItemView, RunActivityView } from './types';
 
 type Ready = Extract<RunActivityView, { state: 'ready' }>;
 
-const task = (id: string, text: string, status: ActivityItemView['status'], startedAt: string, endedAt?: string): ActivityItemView => ({
+const task = (
+  id: string,
+  text: string,
+  status: ActivityItemView['status'],
+  startedAt: string,
+  endedAt?: string,
+): ActivityItemView => ({
   id,
   text,
   status,
@@ -72,7 +78,10 @@ export const activityFixtures = {
   } as RunActivityView,
   /** Tasks list unsupported, the others reported (partial capabilities). */
   tasksUnsupported: { ...base, tasks: { supported: false } } as RunActivityView,
-  delegated: { ...base, currentTask: { text: 'Review the billing migration, Check the invoice totals', source: 'delegated' } } as RunActivityView,
+  delegated: {
+    ...base,
+    currentTask: { text: 'Review the billing migration, Check the invoice totals', source: 'delegated' },
+  } as RunActivityView,
   observed: {
     ...base,
     activeHelpers: 0,
@@ -122,10 +131,7 @@ export const activityFixtures = {
     currentTask: { text: 'Make the invoice export a CSV', source: 'declared' },
     subagents: {
       supported: true,
-      items: [
-        task('c-1', 'Subagent 1', 'running', '14:06'),
-        task('c-2', 'Subagent 2', 'completed', '14:04', '14:08'),
-      ],
+      items: [task('c-1', 'Subagent 1', 'running', '14:06'), task('c-2', 'Subagent 2', 'completed', '14:04', '14:08')],
     },
     tasks: { supported: false },
     background: { supported: false },

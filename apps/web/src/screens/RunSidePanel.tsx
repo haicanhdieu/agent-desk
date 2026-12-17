@@ -16,7 +16,8 @@ import {
   Stat,
   TicketSummary,
 } from '@/components';
-import type { RunDetailData } from '@/mocks';
+import { RunActivity } from '@/components/RunActivity';
+import type { RunDetailData } from '../mocks/types';
 
 export interface RunSidePanelProps {
   data: RunDetailData;
@@ -127,8 +128,8 @@ export function RunSidePanel({ data, collapsed, onExpand, links, maxRunsPerTicke
             }
           />
           <Note>
-            With nobody attached it ends as succeeded after 30 minutes. Close this tab now and it ends at{' '}
-            <b>{data.idle.endsAt}</b>.
+            With nobody attached it pauses after {data.idle.endMinutes} minutes and can be resumed. Close this tab now
+            and it pauses at <b>{data.idle.endsAt}</b>.
           </Note>
           <Note>{data.idle.slotNote}</Note>
         </Section>
@@ -137,6 +138,9 @@ export function RunSidePanel({ data, collapsed, onExpand, links, maxRunsPerTicke
       <Section title="Run">
         <KeyValue items={kv} />
       </Section>
+      {data.activity && (
+        <RunActivity activity={data.activity} live={run.status === 'running' || run.status === 'idle'} />
+      )}
       {data.finalPrompt !== undefined && (
         <RunPromptSection finalPrompt={data.finalPrompt} defaultOpen={data.promptOpen} />
       )}

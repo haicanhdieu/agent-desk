@@ -14,10 +14,11 @@ import {
   TicketRef,
   useMediaQuery,
 } from '@/ds';
+import { CurrentTaskChip } from '@/components/CurrentTaskChip';
 import { PageHeader, PopoverCard, type TermLine, type TerminalKey, type TranscriptProps } from '@/components';
 import { formatCores, formatGb } from '@/features/resources/format';
 import type { TicketRefProviderInfo } from '@/ds/TicketRef';
-import type { RunDetailData } from '@/mocks';
+import type { RunDetailData } from '../mocks/types';
 import styles from './Screens.module.css';
 import { RunSidePanel } from './RunSidePanel';
 import { RunTerminalArea } from './RunTerminalArea';
@@ -389,6 +390,18 @@ export function RunDetail({
       {data.failureStage === 'setup' ? 'Setup failed' : undefined}
     </StatusBadge>
   );
+  // BR-1 to BR-4: the chip shows while running, or idle with an active helper; never on paused or final runs.
+  const act = data.activity?.state === 'ready' ? data.activity : undefined;
+  const chipLead =
+    run.status === 'running'
+      ? 'Working on'
+      : run.status === 'idle' && (act?.activeHelpers ?? 0) > 0
+        ? 'Still on'
+        : null;
+  const chip =
+    act?.currentTask && chipLead ? (
+      <CurrentTaskChip lead={chipLead} text={act.currentTask.text} source={act.currentTask.source} />
+    ) : null;
   const facts = (
     <>
       <span>
@@ -481,6 +494,7 @@ export function RunDetail({
         meta={
           <>
             {statusBadge}
+            {chip}
             {facts}
           </>
         }
