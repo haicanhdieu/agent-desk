@@ -114,6 +114,12 @@ describe('mapActivity, items', () => {
     });
   });
 
+  it('gives an unparseable start time no startedMs, so the item sorts last', () => {
+    const view = ready(mapActivity(dto({ tasks: [item({ id: 't1', text: 'Odd', startedAt: 'not a date' })] }), now));
+    if (!view.tasks.supported) throw new Error('tasks should be supported');
+    expect(view.tasks.items[0]).not.toHaveProperty('startedMs');
+  });
+
   it('shows markup as it came, for a text node to render (BR-14)', () => {
     const text = '<img src=x onerror=alert(1)> [link](http://x.test) **bold**';
     const view = ready(mapActivity(dto({ background: [item({ id: 'b1', text })] }), now));

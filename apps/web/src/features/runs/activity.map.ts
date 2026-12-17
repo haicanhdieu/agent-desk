@@ -21,7 +21,8 @@ function itemView(item: ActivityItem, now: Date, nameless?: string): ActivityIte
     text: item.text.trim() === '' && nameless !== undefined ? nameless : item.text,
     status: item.status,
     ...(item.startedAt !== null && { startedAt: clockOrDateTime(item.startedAt, now) }),
-    ...(item.startedAt !== null && { startedMs: Date.parse(item.startedAt) }),
+    ...(item.startedAt !== null &&
+      !Number.isNaN(Date.parse(item.startedAt)) && { startedMs: Date.parse(item.startedAt) }),
     ...(item.endedAt !== null && { endedAt: clockOrDateTime(item.endedAt, now) }),
   };
 }

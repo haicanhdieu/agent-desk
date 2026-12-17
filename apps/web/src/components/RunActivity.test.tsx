@@ -67,8 +67,47 @@ describe('RunActivity single list', () => {
     expect(done.querySelector('svg')).not.toBeNull();
   });
 
-  it('says no activity was reported when there are no items, even if a kind is unsupported', () => {
-    render(<RunActivity live activity={ready({ tasks: { supported: false } })} />);
+  it('says no activity was reported when every kind is supported and empty', () => {
+    render(<RunActivity live activity={ready()} />);
     expect(screen.getByText('No activity reported yet')).toBeInTheDocument();
+  });
+
+  it('keeps the subagent count line above the single list', () => {
+    render(
+      <RunActivity
+        live
+        activity={ready({
+          subagents: {
+            supported: true,
+            items: [
+              { id: 's1', text: 'A', status: 'completed', startedMs: 1 },
+              { id: 's2', text: 'B', status: 'running', startedMs: 2 },
+              { id: 's3', text: 'C', status: 'completed', startedMs: 3 },
+            ],
+          },
+        })}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('3 subagents, 1 active');
+  });
+
+  it('shows no count line when there are no subagents', () => {
+    render(<RunActivity live activity={ready()} />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('says which kinds the provider does not report, and which have no history yet', () => {
+    render(
+      <RunActivity
+        live
+        activity={ready({
+          tasks: { supported: false },
+          background: { supported: false },
+          subagents: { supported: false, legacy: true },
+        })}
+      />,
+    );
+    expect(screen.getAllByText('Not reported by this provider')).toHaveLength(2);
+    expect(screen.getAllByText('No activity reported yet')).toHaveLength(1);
   });
 });

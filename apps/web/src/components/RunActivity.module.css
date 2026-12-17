@@ -75,6 +75,12 @@
   color: var(--faint);
   font-size: var(--fs-11_5);
 }
+.kindNote {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-12_5);
+}
 .empty {
   color: var(--faint);
   font-size: var(--fs-12_5);

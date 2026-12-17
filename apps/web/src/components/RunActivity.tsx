@@ -70,6 +70,19 @@ function ActivityList({ items }: { items: FlatItem[] }) {
   );
 }
 
+/** What a kind with no list says: the provider does not report it, or the run predates the feature. */
+function KindNote({ title, group }: { title: string; group: ActivityGroupView }) {
+  if (group.supported) return null;
+  return (
+    <div className={styles.kindNote}>
+      <span>{title}</span>
+      <span className={styles.empty}>
+        {group.legacy ? 'No activity reported yet' : 'Not reported by this provider'}
+      </span>
+    </div>
+  );
+}
+
 export interface RunActivityProps {
   activity: RunActivityView;
   /** The run is still going: the Current task line shows; a finished or paused run shows history only. */
@@ -107,7 +120,10 @@ export function RunActivity({ activity, live, onRetry }: RunActivityProps) {
     );
   }
   const items = flatten(activity);
-  const empty = !activity.currentTask && items.length === 0;
+  const kinds = [activity.subagents, activity.tasks, activity.background];
+  const empty = !activity.currentTask && kinds.every((g) => g.supported && g.items.length === 0);
+  const subagents = activity.subagents.supported ? activity.subagents.items : [];
+  const active = subagents.filter((i) => i.status === 'running').length;
   return (
     <Section title="Activity">
       {activity.stale && <Note>May be out of date while reconnecting</Note>}
@@ -117,14 +133,19 @@ export function RunActivity({ activity, live, onRetry }: RunActivityProps) {
           <span className={styles.currentText}>{activity.currentTask.text}</span>
         </div>
       )}
-      {empty ? (
-        <span className={styles.empty}>No activity reported yet</span>
-      ) : (
-        items.length > 0 && (
-          <div className={styles.scroll}>
-            <ActivityList items={items} />
-          </div>
-        )
+      {subagents.length > 0 && (
+        <span role="status" className={styles.empty}>
+          {subagents.length} {subagents.length === 1 ? 'subagent' : 'subagents'}, {active} active
+        </span>
+      )}
+      <KindNote title="Subagents" group={activity.subagents} />
+      <KindNote title="Tasks" group={activity.tasks} />
+      <KindNote title="Background" group={activity.background} />
+      {empty && <span className={styles.empty}>No activity reported yet</span>}
+      {items.length > 0 && (
+        <div className={styles.scroll}>
+          <ActivityList items={items} />
+        </div>
       )}
       {activity.capReached && <Note>More items are not shown</Note>}
     </Section>
