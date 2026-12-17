@@ -5,62 +5,83 @@ import { Note } from '@/components/RunFacts';
 import { Section } from '@/components/Section';
 import styles from './RunActivity.module.css';
 
-/** A class from the CSS module; an absent class (the module is typed as optional keys) is no class. */
-const tone = (name: string): string => styles[name] ?? '';
+type ActivityKind = 'subagent' | 'task' | 'background';
 
-const STATUS: Record<ActivityItemStatus, { label: string; icon: IconName; tone: string }> = {
-  running: { label: 'Running', icon: 'clock', tone: tone('run') },
-  completed: { label: 'Completed', icon: 'check', tone: tone('ok') },
-  failed: { label: 'Failed', icon: 'x', tone: tone('fail') },
-  cancelled: { label: 'Cancelled', icon: 'pause', tone: tone('off') },
+const STATUS: Record<ActivityItemStatus, { label: string }> = {
+  running: { label: 'Running' },
+  completed: { label: 'Completed' },
+  failed: { label: 'Failed' },
+  cancelled: { label: 'Cancelled' },
 };
 
-const UNSUPPORTED = 'Not reported by this provider';
+const KIND_ICON: Record<ActivityKind, IconName> = { subagent: 'bot', task: 'rule', background: 'terminal' };
+
+interface FlatItem {
+  item: ActivityItemView;
+  kind: ActivityKind;
+}
+
+/** Every reported item of every kind in one list, latest start first; items with no start time keep their order last. */
+function flatten(activity: Extract<RunActivityView, { state: 'ready' }>): FlatItem[] {
+  const groups: [ActivityKind, ActivityGroupView][] = [
+    ['subagent', activity.subagents],
+    ['task', activity.tasks],
+    ['background', activity.background],
+  ];
+  const all = groups.flatMap(([kind, g]) => (g.supported ? g.items.map((item) => ({ item, kind })) : []));
+  return all
+    .map((f, n) => ({ f, n }))
+    .sort((a, b) => (b.f.item.startedMs ?? -Infinity) - (a.f.item.startedMs ?? -Infinity) || a.n - b.n)
+    .map(({ f }) => f);
+}
 
 function times(item: ActivityItemView): string | null {
   if (!item.startedAt) return null;
   return item.endedAt ? `${item.startedAt} to ${item.endedAt}` : `since ${item.startedAt}`;
 }
 
-function Group({ title, name, group }: { title: string; name: string; group: ActivityGroupView }) {
-  const items = group.supported ? group.items : [];
-  const active = items.filter((i) => i.status === 'running').length;
+function ActivityList({ items }: { items: FlatItem[] }) {
   return (
-    <div className={styles.group}>
-      <div className={styles.groupHead}>
-        <span>{title}</span>
-        {group.supported && items.length > 0 && name === 'subagents' && (
-          <span role="status">
-            {items.length} {items.length === 1 ? 'subagent' : 'subagents'}, {active} active
-          </span>
-        )}
-      </div>
-      {!group.supported ? (
-        <span className={styles.empty}>{group.legacy ? 'No activity reported yet' : UNSUPPORTED}</span>
-      ) : items.length === 0 ? (
-        <span className={styles.empty}>None yet</span>
-      ) : (
-        <ul className={styles.list} aria-label={title}>
-          {items.map((item) => {
-            const s = STATUS[item.status];
-            const when = times(item);
-            return (
-              <li key={item.id} className={styles.item}>
-                <span className={`${styles.glyph} ${s.tone}`} aria-hidden="true">
-                  <Icon name={s.icon} size={13} />
-                </span>
-                <span className={styles.itemText} title={item.text}>
-                  {item.text}
-                </span>
-                <span className={styles.itemMeta}>
-                  {s.label}
-                  {when && ` · ${when}`}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+    <ul className={styles.list} aria-label="Activity">
+      {items.map(({ item, kind }) => {
+        const when = times(item);
+        const running = item.status === 'running';
+        return (
+          <li
+            key={`${kind}:${item.id}`}
+            className={`${styles.item} ${running ? styles.running : styles.done}`}
+            data-kind={kind}
+            data-status={item.status}
+          >
+            <span className={styles.glyph} aria-hidden="true">
+              <Icon name={KIND_ICON[kind]} size={13} />
+            </span>
+            <span className={styles.itemText} title={item.text}>
+              {item.text}
+            </span>
+            <span className={styles.itemMeta}>
+              {STATUS[item.status].label}
+              {when && ` · ${when}`}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** What a kind with no list says: the provider does not report it, or the run predates the feature. */
+function KindNote({ title, group }: { title: string; group: ActivityGroupView }) {
+  if (group.supported && group.items.length > 0) return null;
+  const text = group.supported
+    ? 'None yet'
+    : group.legacy
+      ? 'No activity reported yet'
+      : 'Not reported by this provider';
+  return (
+    <div className={styles.kindNote}>
+      <span>{title}</span>
+      <span className={styles.empty}>{text}</span>
     </div>
   );
 }
@@ -101,8 +122,11 @@ export function RunActivity({ activity, live, onRetry }: RunActivityProps) {
       </Section>
     );
   }
+  const items = flatten(activity);
   const kinds = [activity.subagents, activity.tasks, activity.background];
   const empty = !activity.currentTask && kinds.every((g) => g.supported && g.items.length === 0);
+  const subagents = activity.subagents.supported ? activity.subagents.items : [];
+  const active = subagents.filter((i) => i.status === 'running').length;
   return (
     <Section title="Activity">
       {activity.stale && <Note>May be out of date while reconnecting</Note>}
@@ -112,14 +136,24 @@ export function RunActivity({ activity, live, onRetry }: RunActivityProps) {
           <span className={styles.currentText}>{activity.currentTask.text}</span>
         </div>
       )}
+      {subagents.length > 0 && (
+        <span role="status" className={styles.empty}>
+          {subagents.length} {subagents.length === 1 ? 'subagent' : 'subagents'}, {active} active
+        </span>
+      )}
       {empty ? (
         <span className={styles.empty}>No activity reported yet</span>
       ) : (
         <>
-          <Group title="Subagents" name="subagents" group={activity.subagents} />
-          <Group title="Tasks" name="tasks" group={activity.tasks} />
-          <Group title="Background" name="background" group={activity.background} />
+          <KindNote title="Subagents" group={activity.subagents} />
+          <KindNote title="Tasks" group={activity.tasks} />
+          <KindNote title="Background" group={activity.background} />
         </>
+      )}
+      {items.length > 0 && (
+        <div className={styles.scroll}>
+          <ActivityList items={items} />
+        </div>
       )}
       {activity.capReached && <Note>More items are not shown</Note>}
     </Section>

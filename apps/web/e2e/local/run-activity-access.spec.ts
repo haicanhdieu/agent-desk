@@ -75,9 +75,7 @@ test.describe('BR-19: refused without run:read', () => {
     await v.page.goto(`/o/${slug}/p/${p1}/runs/${run.number}`);
     await v.page.waitForLoadState('networkidle');
     await expect(v.page.getByRole('heading', { name: 'Activity' })).toHaveCount(0);
-    await expect(v.page.getByRole('list', { name: 'Tasks' })).toHaveCount(0);
-    await expect(v.page.getByRole('list', { name: 'Subagents' })).toHaveCount(0);
-    await expect(v.page.getByRole('list', { name: 'Background' })).toHaveCount(0);
+    await expect(v.page.getByRole('list', { name: 'Activity' })).toHaveCount(0);
     await expect(v.page.getByText(/^Working on/)).toHaveCount(0);
   });
 });

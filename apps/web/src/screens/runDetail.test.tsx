@@ -855,6 +855,23 @@ describe('RunDetail usage boards', () => {
     expect(screen.getAllByText(/Estimate at public API rates/)).toHaveLength(1);
   });
 
+  it('shows the Usage section above the Activity section', () => {
+    const activity = {
+      state: 'ready' as const,
+      currentTask: null,
+      activeHelpers: 0,
+      subagents: { supported: true as const, items: [{ id: 's1', text: 'Explore repo', status: 'running' as const }] },
+      tasks: { supported: true as const, items: [] },
+      background: { supported: true as const, items: [] },
+      capReached: false,
+      stale: false,
+    };
+    render(<RunDetail data={{ ...runUsageDetails.RunSucceededUsage, activity }} lines={terminalByRun[60]} />);
+    const usage = screen.getByText('Usage', { selector: 'span, div, h2, h3' });
+    const act = screen.getByText('Activity', { selector: 'span, div, h2, h3' });
+    expect(usage.compareDocumentPosition(act) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('truncates a long model name and keeps it in the title', () => {
     render(<RunDetail data={runUsageDetails.RunSucceededUsageUnpriced} lines={terminalByRun[60]} />);
     const usage = runUsageDetails.RunSucceededUsageUnpriced.usage;

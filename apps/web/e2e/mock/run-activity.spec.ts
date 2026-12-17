@@ -267,7 +267,7 @@ test.describe('BR-13: the activity while the stream reconnects', () => {
     await deliver(page, { event: 'drop' });
     await expect(page.getByText(NOTE)).toBeVisible();
     await expect(page.getByText('Write tests', { exact: true }).first()).toBeVisible();
-    await expect(page.getByRole('list', { name: 'Tasks' }).getByRole('listitem')).toHaveCount(2);
+    await expect(page.getByRole('list', { name: 'Activity' }).locator('[data-kind="task"]')).toHaveCount(2);
   });
 
   test('TC-13.2: the reconnect snapshot removes the note and shows each item once', async ({ page }) => {
@@ -277,7 +277,7 @@ test.describe('BR-13: the activity while the stream reconnects', () => {
     await expect(page.getByText(NOTE)).toBeVisible();
     await deliver(page, snapshot({ ...two(), rev: 2 }));
     await expect(page.getByText(NOTE)).toHaveCount(0);
-    await expect(page.getByRole('list', { name: 'Tasks' }).getByRole('listitem')).toHaveCount(2);
+    await expect(page.getByRole('list', { name: 'Activity' }).locator('[data-kind="task"]')).toHaveCount(2);
     await expect(page.getByText('Read the docs')).toHaveCount(1);
   });
 
@@ -293,13 +293,13 @@ test.describe('BR-13: the activity while the stream reconnects', () => {
 });
 
 test.describe('BR-15: live changes without a reload', () => {
-  const subagents = (page: Page) => page.getByRole('list', { name: 'Subagents' });
+  const subagents = (page: Page) => page.getByRole('list', { name: 'Activity' }).locator('[data-kind="subagent"]');
 
   test('TC-15.1: a started subagent appears as Running and the count shows 1 and 1 active', async ({ page }) => {
     await open(page, activity());
     await expect(page.getByText('No activity reported yet')).toBeVisible();
     await deliver(page, patch(2, [{ ...item('sa1', 'Review diff', 'running', 'delegated'), kind: 'subagent' }], null));
-    const row = subagents(page).getByRole('listitem').filter({ hasText: 'Review diff' });
+    const row = subagents(page).filter({ hasText: 'Review diff' });
     await expect(row).toContainText('Running');
     await expect(page.getByRole('status').filter({ hasText: 'active' })).toHaveText(/1 subagent, 1 active/);
   });
@@ -314,7 +314,7 @@ test.describe('BR-15: live changes without a reload', () => {
       page,
       patch(3, [{ ...item('sa1', 'Review diff', 'completed', 'delegated'), kind: 'subagent' }], null),
     );
-    const row = subagents(page).getByRole('listitem').filter({ hasText: 'Review diff' });
+    const row = subagents(page).filter({ hasText: 'Review diff' });
     await expect(row).toContainText(/Completed · .+ to .+/);
     await expect(page.getByRole('status').filter({ hasText: 'active' })).toHaveText(/1 subagent, 0 active/);
   });
@@ -380,10 +380,10 @@ test.describe('BR-31: a Codex-like run', () => {
   }) => {
     await open(page, codex(true));
     await expect(page.getByText('Not reported by this provider')).toHaveCount(2);
-    await expect(page.getByRole('list', { name: 'Tasks' })).toHaveCount(0);
-    await expect(page.getByRole('list', { name: 'Background' })).toHaveCount(0);
-    const list = page.getByRole('list', { name: 'Subagents' });
-    await expect(list.getByRole('listitem')).toHaveCount(2);
+    const list = page.getByRole('list', { name: 'Activity' });
+    await expect(list.locator('[data-kind="task"]')).toHaveCount(0);
+    await expect(list.locator('[data-kind="background"]')).toHaveCount(0);
+    await expect(list.locator('[data-kind="subagent"]')).toHaveCount(2);
     await expect(list).toContainText('Subagent 1');
     await expect(list).toContainText('Subagent 2');
   });
@@ -395,7 +395,7 @@ test.describe('BR-31: a Codex-like run', () => {
     await expect(page.getByRole('group', { name: 'Working on: Ship the fix (Declared)' })).toBeVisible();
     await expect(page.getByText('Current task · Declared')).toBeVisible();
     await expect(page.getByText('Ship the fix', { exact: true })).toHaveCount(2);
-    await expect(page.getByRole('list', { name: 'Tasks' })).toHaveCount(0);
+    await expect(page.getByRole('list', { name: 'Activity' }).locator('[data-kind="task"]')).toHaveCount(0);
   });
 
   test('TC-31.3: with no goal Tasks and Background still read "Not reported by this provider" and name no provider', async ({

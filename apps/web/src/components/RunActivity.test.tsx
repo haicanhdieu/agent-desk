@@ -15,40 +15,116 @@ const ready = (over: Partial<Extract<RunActivityView, { state: 'ready' }>> = {})
   ...over,
 });
 
-/** The group's own block: its head carries the title, its body the list or the empty line. */
-const groupOf = (title: string): HTMLElement => {
-  const head = screen.getByText(title);
-  const group = head.closest('div')?.parentElement;
-  if (!group) throw new Error(`no group for ${title}`);
-  return group;
-};
+const rows = (): HTMLElement[] => within(screen.getByRole('list', { name: 'Activity' })).getAllByRole('listitem');
 
-describe('RunActivity groups', () => {
-  // TC-6.2 at the lowest layer: no fake-pod flag gives a supported but empty Tasks group.
-  it('shows None yet in the Tasks group when the run reported that group empty', () => {
+describe('RunActivity single list', () => {
+  it('shows every kind in one list without group headings, latest first', () => {
     render(
       <RunActivity
         live
         activity={ready({
-          subagents: { supported: true, items: [{ id: 's1', text: 'Explore repo', status: 'running' }] },
+          subagents: {
+            supported: true,
+            items: [{ id: 's1', text: 'Explore repo', status: 'completed', startedAt: '10:00', startedMs: 1000 }],
+          },
+          tasks: {
+            supported: true,
+            items: [{ id: 't1', text: 'Write tests', status: 'running', startedAt: '10:05', startedMs: 3000 }],
+          },
+          background: {
+            supported: true,
+            items: [{ id: 'b1', text: 'Watch build', status: 'failed', startedAt: '10:02', startedMs: 2000 }],
+          },
         })}
       />,
     );
-    expect(within(groupOf('Tasks')).getByText('None yet')).toBeInTheDocument();
-    expect(within(groupOf('Tasks')).queryByText('Not reported by this provider')).not.toBeInTheDocument();
+    expect(screen.queryByText('Subagents')).not.toBeInTheDocument();
+    expect(screen.queryByText('Tasks')).not.toBeInTheDocument();
+    expect(screen.queryByText('Background')).not.toBeInTheDocument();
+    expect(rows().map((r) => r.getAttribute('data-kind'))).toEqual(['task', 'background', 'subagent']);
+    expect(rows()[0]).toHaveTextContent('Write tests');
   });
 
-  it('shows Not reported by this provider, not None yet, for a group the provider cannot report', () => {
+  it('marks finished items done and running items running, each with a type icon', () => {
     render(
       <RunActivity
         live
         activity={ready({
-          subagents: { supported: true, items: [{ id: 's1', text: 'Explore repo', status: 'running' }] },
-          tasks: { supported: false },
+          subagents: {
+            supported: true,
+            items: [
+              { id: 's1', text: 'Explore repo', status: 'completed', startedMs: 1 },
+              { id: 's2', text: 'Review diff', status: 'running', startedMs: 2 },
+            ],
+          },
         })}
       />,
     );
-    expect(within(groupOf('Tasks')).getByText('Not reported by this provider')).toBeInTheDocument();
-    expect(within(groupOf('Tasks')).queryByText('None yet')).not.toBeInTheDocument();
+    const [running, done] = rows();
+    expect(running).toHaveAttribute('data-status', 'running');
+    expect(done).toHaveAttribute('data-status', 'completed');
+    expect(running.querySelector('svg')).not.toBeNull();
+    expect(done.querySelector('svg')).not.toBeNull();
+  });
+
+  it('says no activity was reported when every kind is supported and empty', () => {
+    render(<RunActivity live activity={ready()} />);
+    expect(screen.getByText('No activity reported yet')).toBeInTheDocument();
+  });
+
+  it('says "None yet" above the list for a supported kind with no items, and no count line for it', () => {
+    render(
+      <RunActivity
+        live
+        activity={ready({
+          tasks: { supported: true, items: [{ id: 't1', text: 'Write tests', status: 'running', startedMs: 1 }] },
+        })}
+      />,
+    );
+    expect(screen.getByText('Subagents')).toBeInTheDocument();
+    expect(screen.getByText('Background')).toBeInTheDocument();
+    expect(screen.getAllByText('None yet')).toHaveLength(2);
+    expect(screen.queryByText('Tasks')).not.toBeInTheDocument();
+    expect(screen.queryByText(/subagents?, \d+ active/)).not.toBeInTheDocument();
+    expect(rows().map((r) => r.getAttribute('data-kind'))).toEqual(['task']);
+  });
+
+  it('keeps the subagent count line above the single list', () => {
+    render(
+      <RunActivity
+        live
+        activity={ready({
+          subagents: {
+            supported: true,
+            items: [
+              { id: 's1', text: 'A', status: 'completed', startedMs: 1 },
+              { id: 's2', text: 'B', status: 'running', startedMs: 2 },
+              { id: 's3', text: 'C', status: 'completed', startedMs: 3 },
+            ],
+          },
+        })}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('3 subagents, 1 active');
+  });
+
+  it('shows no count line when there are no subagents', () => {
+    render(<RunActivity live activity={ready()} />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('says which kinds the provider does not report, and which have no history yet', () => {
+    render(
+      <RunActivity
+        live
+        activity={ready({
+          tasks: { supported: false },
+          background: { supported: false },
+          subagents: { supported: false, legacy: true },
+        })}
+      />,
+    );
+    expect(screen.getAllByText('Not reported by this provider')).toHaveLength(2);
+    expect(screen.getAllByText('No activity reported yet')).toHaveLength(1);
   });
 });

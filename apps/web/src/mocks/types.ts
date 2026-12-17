@@ -158,6 +158,8 @@ export type ActivityItemView = {
   status: ActivityItemStatus;
   startedAt?: string;
   endedAt?: string;
+  /** The start time in epoch milliseconds: the single activity list sorts by it, latest first. */
+  startedMs?: number;
 };
 /** One kind of activity: `unsupported` is "not reported by this provider", never an empty list. */
 export type ActivityGroupView =

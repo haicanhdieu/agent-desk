@@ -148,13 +148,6 @@ export function RunSidePanel({
       <Section title="Run">
         <KeyValue items={kv} />
       </Section>
-      {data.activity && (
-        <RunActivity
-          activity={data.activity}
-          live={showsCurrentTask(run.status, data.activity)}
-          onRetry={onRetryActivity}
-        />
-      )}
       {data.finalPrompt !== undefined && (
         <RunPromptSection finalPrompt={data.finalPrompt} defaultOpen={data.promptOpen} />
       )}
@@ -185,6 +178,13 @@ export function RunSidePanel({
           usage={data.usage}
           initialOpen={!data.usageCollapsed}
           initialModelsOpen={!data.usageModelsCollapsed}
+        />
+      )}
+      {data.activity && (
+        <RunActivity
+          activity={data.activity}
+          live={showsCurrentTask(run.status, data.activity)}
+          onRetry={onRetryActivity}
         />
       )}
       <Section
