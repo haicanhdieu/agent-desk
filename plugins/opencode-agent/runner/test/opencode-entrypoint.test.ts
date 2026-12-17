@@ -1,11 +1,56 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { runEntrypoint } from './harness.js';
+import { runEntrypoint as runWithLib } from '../../../../images/runner/test/harness.js';
 
 const runnerDir = join(import.meta.dirname, '..');
+
+// The image layout (Dockerfile): images/runner/ holds the neutral files, and each plugins/<id>-agent/runner dir is
+// laid out as agents/<id>/. The entrypoint runs against that layout (same lib the image tests build).
+const imageRunner = join(import.meta.dirname, '..', '..', '..', '..', 'images', 'runner');
+const pluginsRoot = join(imageRunner, '..', '..', 'plugins');
+const makeImageLib = () => {
+  const lib = mkdtempSync(join(tmpdir(), 'lib-'));
+  for (const name of readdirSync(imageRunner)) {
+    if (name === 'agents' || name === 'node_modules' || name === 'test') continue;
+    if (statSync(join(imageRunner, name)).isDirectory()) symlinkSync(join(imageRunner, name), join(lib, name));
+    else cpSync(join(imageRunner, name), join(lib, name));
+  }
+  mkdirSync(join(lib, 'agents'), { recursive: true });
+  for (const e of readdirSync(join(imageRunner, 'agents'), { withFileTypes: true })) {
+    if (e.isFile()) cpSync(join(imageRunner, 'agents', e.name), join(lib, 'agents', e.name));
+  }
+  for (const n of readdirSync(pluginsRoot)) {
+    const dir = join(pluginsRoot, n, 'runner');
+    if (!/^[a-z][a-z0-9-]*-agent$/.test(n) || !existsSync(join(dir, 'runner.json'))) continue;
+    cpSync(dir, join(lib, 'agents', n.replace(/-agent$/, '')), {
+      recursive: true,
+      filter: (p) => !p.endsWith('/test'),
+    });
+  }
+  return lib;
+};
+let imageLib: string | undefined;
+const runEntrypoint = (
+  env: Record<string, string>,
+  repoFixture: Record<string, string>,
+  opts?: Parameters<typeof runWithLib>[2],
+) => {
+  imageLib ??= makeImageLib();
+  return runWithLib({ AGENTDESK_LIB_DIR: imageLib, ...env }, repoFixture, opts);
+};
 const stubs = join(import.meta.dirname, 'stubs');
 const GIT = { '.git/HEAD': 'ref: refs/heads/main' };
 // About 10 KB, unicode and an escaped newline inside a string.
@@ -71,7 +116,7 @@ describe('opencode entrypoint', () => {
     const home = newHome();
     await runEntrypoint(baseEnv(home), {});
     const file = join(home, '.config', 'opencode', 'plugins', 'agentdesk-status.js');
-    expect(readFileSync(file, 'utf8')).toBe(readFileSync(join(runnerDir, 'agents', 'opencode', 'hook.mjs'), 'utf8'));
+    expect(readFileSync(file, 'utf8')).toBe(readFileSync(join(runnerDir, 'hook.mjs'), 'utf8'));
     const xdg = join(home, 'xdg');
     await runEntrypoint({ ...baseEnv(home), XDG_CONFIG_HOME: xdg }, {});
     expect(existsSync(join(xdg, 'opencode', 'plugins', 'agentdesk-status.js'))).toBe(true);
@@ -301,14 +346,15 @@ describe('opencode entrypoint', () => {
   });
 
   it('ships a managed config the image installs under /etc/opencode, and the plugin source', () => {
-    const managed = JSON.parse(
-      readFileSync(join(runnerDir, 'agents', 'opencode', 'managed-config.json'), 'utf8'),
-    ) as Record<string, unknown>;
+    const managed = JSON.parse(readFileSync(join(runnerDir, 'managed-config.json'), 'utf8')) as Record<string, unknown>;
     // `update` and `share` are the real config keys of CLI 2.4.1 (`autoupdate` is a dropped legacy name).
     expect(managed).toMatchObject({ update: 'disable', share: 'disabled' });
     expect(managed).not.toHaveProperty('autoupdate');
-    const docker = readFileSync(join(runnerDir, 'Dockerfile'), 'utf8');
-    expect(docker).toContain('COPY agents/opencode/managed-config.json /etc/opencode/opencode.json');
+    const docker = readFileSync(join(imageRunner, 'Dockerfile'), 'utf8');
+    const spec = JSON.parse(readFileSync(join(runnerDir, 'runner.json'), 'utf8')) as {
+      managedConfigs: { file: string; target: string }[];
+    };
+    expect(spec.managedConfigs).toContainEqual({ file: 'managed-config.json', target: '/etc/opencode/opencode.json' });
     expect(docker).toContain('/etc/opencode/opencode.json');
   });
 });
