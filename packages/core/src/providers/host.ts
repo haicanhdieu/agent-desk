@@ -62,7 +62,8 @@ export interface BoundConnection {
   /**
    * The environment variables the board plugin hands a run pod so the agent reads the board itself, built from this
    * connection's credential. `{}` when the connection has no board or the plugin hands over nothing. Values are
-   * secrets: callers put them in the run Secret only. Throws PodEnvInvalidError for a malformed name, and\n   * ProviderReauthRequiredError when the plugin reports the credential needs reauth.
+   * secrets: callers put them in the run Secret only. Throws PodEnvInvalidError for a malformed name, and
+   * ProviderReauthRequiredError when the plugin reports the credential needs reauth.
    */
   boardPodEnv(): Promise<Record<string, string>>;
   /** Null when the plugin offers no user directory (or is not installed). */
