@@ -17,30 +17,44 @@ node -e '
   if (typeof current !== "object" || current === null || Array.isArray(current)) process.exit(0);
   fs.writeFileSync(dest, JSON.stringify({ ...base, ...current }));
 ' "$(dirname -- "${BASH_SOURCE[0]}")/settings.json" "$HOME/.claude/settings.json" || true
-api_key_approved=''
 api_key_suffix=''
 api_key="${ANTHROPIC_API_KEY:-}"
 if [ -n "$api_key" ] && [[ "$api_key" =~ ^[A-Za-z0-9_-]+$ ]]; then
   api_key_suffix="${api_key: -20}"
-  api_key_approved=", \"customApiKeyResponses\": {\"approved\": [\"$api_key_suffix\"], \"rejected\": []}"
 fi
 unset api_key
-# A resume run keeps the file Claude saved on the volume (its own state and conversation settings); only a fresh start writes it.
-# If the key changed since that file was saved, only the key's approved suffix is added to it.
-if [ "${RUN_MODE:-}" != resume ]; then
-  cat > "$HOME/.claude.json" <<JSON
-{"hasCompletedOnboarding": true, "projects": {"$REPO_DIR": {"hasTrustDialogAccepted": true}}$api_key_approved}
-JSON
-elif [ -n "$api_key_suffix" ] && [ -f "$HOME/.claude.json" ]; then
+# Never replace the file: this runs after the plugins and setup phases, which write to it (`claude mcp add --scope user`,
+# `claude plugin install`). A fresh start adds the onboarding keys to what is there (a file that is not a JSON object is
+# replaced, or the run would block on the first-run screens). A resume run keeps the file Claude saved on the volume and
+# only adds the approved suffix of a changed key.
+write_claude_json() {
   node -e '
     const fs = require("node:fs");
-    const [file, suffix] = process.argv.slice(1);
-    const json = JSON.parse(fs.readFileSync(file, "utf8"));
-    const answers = json.customApiKeyResponses ?? { approved: [], rejected: [] };
-    const approved = Array.isArray(answers.approved) ? answers.approved : [];
-    if (!approved.includes(suffix)) {
-      json.customApiKeyResponses = { ...answers, approved: [...approved, suffix] };
-      fs.writeFileSync(file, JSON.stringify(json));
+    const [file, repo, suffix, mode] = process.argv.slice(1);
+    const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+    let json = {};
+    try {
+      const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (isObject(saved)) json = saved;
+    } catch (e) {
+      if (mode === "resume") throw e;
     }
-  ' "$HOME/.claude.json" "$api_key_suffix" || true
+    const before = JSON.stringify(json);
+    if (mode !== "resume") {
+      json.hasCompletedOnboarding = true;
+      const projects = isObject(json.projects) ? json.projects : {};
+      json.projects = { ...projects, [repo]: { ...projects[repo], hasTrustDialogAccepted: true } };
+    }
+    if (suffix !== "") {
+      const answers = json.customApiKeyResponses ?? { approved: [], rejected: [] };
+      const approved = Array.isArray(answers.approved) ? answers.approved : [];
+      if (!approved.includes(suffix)) json.customApiKeyResponses = { ...answers, approved: [...approved, suffix] };
+    }
+    if (JSON.stringify(json) !== before) fs.writeFileSync(file, JSON.stringify(json));
+  ' "$HOME/.claude.json" "$REPO_DIR" "$api_key_suffix" "${RUN_MODE:-}"
+}
+if [ "${RUN_MODE:-}" != resume ]; then
+  write_claude_json
+elif [ -n "$api_key_suffix" ] && [ -f "$HOME/.claude.json" ]; then
+  write_claude_json || true
 fi
