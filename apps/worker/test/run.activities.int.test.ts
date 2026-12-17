@@ -3196,6 +3196,35 @@ describe('run activities on the plugin host', () => {
       await acts.deleteJob(ctx);
       await acts.deleteRunVolume(ctx);
     });
+
+    it('a board variable with a malformed name fails the start non-retryably, naming no value, and creates no Secret', async () => {
+      pluginBoardEnv = { [boardConnection]: { 'bad name': TOKEN } };
+      const runId = await seedSplitRun('board', 'FB-45');
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps({ kube: capturing() }));
+      const err = await acts.createRunSecretAndJob(ctx).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect((err as ApplicationFailure).nonRetryable).toBe(true);
+      expect((err as ApplicationFailure).type).toBe('BoardEnvInvalid');
+      expect((err as ApplicationFailure).message).not.toContain(TOKEN);
+      expect(jobs).toEqual([]);
+      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+    });
+
+    it('a board variable named like a platform key fails non-retryably with a message that blames the board plugin', async () => {
+      pluginBoardEnv = { [boardConnection]: { REPO_CLONE_URL: TOKEN } };
+      const runId = await seedSplitRun('board', 'FB-46');
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps({ kube: capturing() }));
+      const err = await acts.createRunSecretAndJob(ctx).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect((err as ApplicationFailure).nonRetryable).toBe(true);
+      expect((err as ApplicationFailure).message).toContain('REPO_CLONE_URL');
+      expect((err as ApplicationFailure).message).toContain('board');
+      expect((err as ApplicationFailure).message).not.toContain('project env');
+      expect((err as ApplicationFailure).message).not.toContain(TOKEN);
+      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+    });
   });
 
   it('reauth fails the activity non-retryably and creates no Secret', async () => {

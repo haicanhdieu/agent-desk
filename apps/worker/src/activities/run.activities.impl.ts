@@ -557,10 +557,24 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
    */
   const boardPodEnvOf = async (orgId: string, d: RunDetails): Promise<Record<string, string>> => {
     if (d.boardConnectionId === null || d.boardConnectionId === d.codeConnectionId) return {};
+    let bound: Awaited<ReturnType<typeof deps.host.load>>;
     try {
-      return (await deps.host.load(orgId, d.boardConnectionId))?.boardPodEnv() ?? {};
+      bound = await deps.host.load(orgId, d.boardConnectionId);
     } catch (err) {
       if (err instanceof ProviderReauthRequiredError || err instanceof ConnectionUnavailableError) return {};
+      throw err;
+    }
+    if (!bound) return {};
+    try {
+      return bound.boardPodEnv();
+    } catch (err) {
+      // The plugin's own answer is wrong (a malformed name): retrying never clears it. No value is in the message.
+      if (err instanceof ConnectionUnavailableError) {
+        throw ApplicationFailure.nonRetryable(
+          'the board plugin gave a pod variable with a malformed name',
+          'BoardEnvInvalid',
+        );
+      }
       throw err;
     }
   };
@@ -909,7 +923,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       };
       // A board variable must not overwrite a platform key either (a project secret of the same name clashes below).
       for (const key of Object.keys(boardEnv)) {
-        if (Object.hasOwn(secretData, key)) throw new ProjectEnvClashError(key);
+        if (Object.hasOwn(secretData, key)) {
+          throw ApplicationFailure.nonRetryable(
+            `board variable ${key} clashes with a platform variable; the board plugin must use another name`,
+            'BoardEnvClash',
+          );
+        }
       }
       Object.assign(secretData, boardEnv);
       // A project secret must not overwrite a platform key of the run Secret (it would swap the agent credential).
