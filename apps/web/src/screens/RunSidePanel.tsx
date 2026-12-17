@@ -148,7 +148,6 @@ export function RunSidePanel({
       <Section title="Run">
         <KeyValue items={kv} />
       </Section>
-
       {data.finalPrompt !== undefined && (
         <RunPromptSection finalPrompt={data.finalPrompt} defaultOpen={data.promptOpen} />
       )}
