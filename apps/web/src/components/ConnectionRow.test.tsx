@@ -17,6 +17,19 @@ const github = provider('github');
 const { githubWorking, jiraWorking, jiraNeedsReconnect, trelloUnavailable } = connectionShowcase;
 
 describe('ConnectionRow', () => {
+  it('renders the kind chips in the neutral tone, not the idle one', () => {
+    render(
+      <ConnectionRow
+        connection={githubWorking}
+        provider={github}
+        canManage
+        onReconnect={vi.fn()}
+        typeLabels={['Source']}
+      />,
+    );
+    expect(screen.getByText('Source').className).not.toMatch(/idle/);
+  });
+
   it('shows "Needs reconnect" with the message and a Reconnect button only when canManage', async () => {
     const onReconnect = vi.fn();
     const { rerender } = render(

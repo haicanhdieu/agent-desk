@@ -232,6 +232,25 @@ function CardsDemo() {
 }
 export const RadioCards: Story = { render: () => <CardsDemo /> };
 
+export const RadioCardsCentered: Story = {
+  render: () => (
+    <>
+      {['Claude', 'GitHub'].map((n) => (
+        <RadioCard
+          key={n}
+          type="radio"
+          name="plugin"
+          checked={n === 'Claude'}
+          onChange={() => {}}
+          title={n}
+          centered
+          aside={<Button size="sm">Preview</Button>}
+        />
+      ))}
+    </>
+  ),
+};
+
 function LabelsDemo() {
   const [labels, setLabels] = useState(['user-story']);
   return (

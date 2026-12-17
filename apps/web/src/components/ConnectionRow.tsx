@@ -92,7 +92,7 @@ export function ConnectionRow({
         <div className={styles.titleLine}>
           <b className={styles.name}>{name}</b>
           {typeLabels?.map((t) => (
-            <LabelChip key={t} name={t} tone="idle" />
+            <LabelChip key={t} name={t} />
           ))}
           <span className={styles.account} data-label="Account">
             {connection.accountName}
