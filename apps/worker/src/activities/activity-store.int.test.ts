@@ -166,6 +166,24 @@ describe('activity sink', () => {
     expect(row?.text).not.toContain('\u0000');
   });
 
+  it('redacts a secret that has a tab inside it', async () => {
+    const ctx = await seedRun();
+    const tabSecret = `${SECRET.slice(0, 8)}\t${SECRET.slice(8)}`;
+    const s = createActivitySink({
+      db,
+      redact: (text) => redact(text, [tabSecret]),
+      notify: async (_tx, msg) => {
+        notified.push(msg);
+      },
+      now: () => clock,
+      warn: (msg, fields) => warnings.push({ msg, fields }),
+    });
+    await s.apply(ctx, wire([op({ kind: 'task', id: 'a', seq: 1, text: `use ${tabSecret} now` })], reported));
+    const [row] = await rowsOf(ctx.runId);
+    expect(row?.text).toBe('use *** now');
+    expect(row?.text).not.toContain(SECRET.slice(8));
+  });
+
   it('stores markup verbatim as plain text', async () => {
     const ctx = await seedRun();
     await sink().apply(

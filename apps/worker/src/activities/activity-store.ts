@@ -63,8 +63,9 @@ export function createActivitySink(deps: {
   dropped(ctx: ActivityContext): Promise<void>;
 } {
   const clean = (text: string): string =>
-    // Controls go first (a NUL inside a secret would hide it from the redaction), then redact, then cut.
-    [...deps.redact(stripControls(text))].slice(0, ACTIVITY_CAPS.textChars).join('');
+    // Redact the raw text first (a secret may hold a tab or newline), strip controls, redact again
+    // (a NUL inside a secret hid it until now), then cut.
+    [...deps.redact(stripControls(deps.redact(text)))].slice(0, ACTIVITY_CAPS.textChars).join('');
 
   const ensureState = async (tx: Tx, ctx: ActivityContext): Promise<void> => {
     await tx

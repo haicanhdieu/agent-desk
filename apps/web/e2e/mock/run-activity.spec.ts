@@ -197,7 +197,8 @@ test.describe('BR-3: the observed action in the header chip', () => {
       activity({
         currentTask: { text: 'Write tests', source: 'declared' },
         tasks: [item('t1', 'Write tests', 'running')],
-        // The latest tool action, which the declared task outranks in the chip.
+        // Stand-in for the observed latest tool action (the product never lists it in background: buildActivity
+        // feeds the action only into currentTask). The declared task outranks it in the chip.
         background: [item('a1', 'Reading README', 'running', 'observed')],
       }),
     );
@@ -281,9 +282,12 @@ test.describe('BR-13: the activity while the stream reconnects', () => {
   });
 
   test('TC-13.3: a live stream with no event for a while shows no note', async ({ page }) => {
+    await page.clock.install();
     await open(page, two());
     await expect(page.getByText('Read the docs')).toBeVisible();
     await streamOpen(page);
+    // About a minute passes with no stream event: a timer-based stale flag would show the note by now.
+    await page.clock.fastForward('01:00');
     await expect(page.getByText(NOTE)).toHaveCount(0);
   });
 });
