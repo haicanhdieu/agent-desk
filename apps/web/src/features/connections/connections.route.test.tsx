@@ -273,6 +273,7 @@ describe('project Connections page: one list of connectors', () => {
     );
     expect(queries).not.toContain(secret);
     expect(mutations).not.toContain(secret);
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: 'Add agent' })).toBeNull());
     expect(document.body.innerHTML).not.toContain(secret);
   });
 
