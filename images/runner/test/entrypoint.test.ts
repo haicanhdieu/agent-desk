@@ -137,6 +137,24 @@ describe('entrypoint plugins phase', () => {
     expect(started(r)).toBe(true);
   });
 
+  it('keeps an MCP server the setup script registered in .claude.json', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'home-'));
+    const r = await runEntrypoint(
+      {
+        HOME: home,
+        SETUP_SCRIPT: `printf '%s' '{"mcpServers":{"serena":{"command":"node"}}}' > "$HOME/.claude.json"`,
+      },
+      {},
+    );
+    const cfg = JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8')) as {
+      mcpServers?: Record<string, unknown>;
+      hasCompletedOnboarding?: boolean;
+    };
+    expect(cfg.mcpServers).toEqual({ serena: { command: 'node' } });
+    expect(cfg.hasCompletedOnboarding).toBe(true);
+    expect(started(r)).toBe(true);
+  });
+
   it('skips unapproved store', async () => {
     const r = await runEntrypoint({ PLUGIN_MARKETPLACES: market }, settings({ 'evil@rogue-store': true }));
     expect(r.stdout).toContain('agentdesk: plugin skipped evil@rogue-store (store not approved)');

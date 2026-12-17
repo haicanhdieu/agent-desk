@@ -106,8 +106,23 @@ describe('claude prepare.sh (onboarding)', () => {
     });
   });
 
-  it('still writes .claude.json on a fresh start over a reused home', () => {
-    const { res, repo, json } = prepare({}, '{"stale": true}');
+  it('keeps what the setup script and plugin phase wrote on a fresh start, and adds the onboarding keys', () => {
+    const existing = JSON.stringify({
+      hasCompletedOnboarding: false,
+      mcpServers: { serena: { command: 'node' } },
+      projects: { '/other': { mcpServers: {} } },
+    });
+    const { res, repo, json } = prepare({}, existing);
+    expect(res.status).toBe(0);
+    expect(json).toEqual({
+      hasCompletedOnboarding: true,
+      mcpServers: { serena: { command: 'node' } },
+      projects: { '/other': { mcpServers: {} }, [repo]: { hasTrustDialogAccepted: true } },
+    });
+  });
+
+  it('replaces a .claude.json it cannot parse on a fresh start', () => {
+    const { res, repo, json } = prepare({}, 'not json');
     expect(res.status).toBe(0);
     expect(json).toEqual({ hasCompletedOnboarding: true, projects: { [repo]: { hasTrustDialogAccepted: true } } });
   });
