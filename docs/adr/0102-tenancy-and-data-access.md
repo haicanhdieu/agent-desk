@@ -1,7 +1,7 @@
 # 0102. Tenancy and data access
 
 - Status: Accepted
-- Last verified: 2026-12-17 against b1c40733
+- Last verified: 2026-12-17 against 975cedc8
 - Replaces: ADR-0006, ADR-0007, ADR-0044 (table side), ADR-0048 (table side), ADR-0037 (table side), ADR-0040 §7 (price tables)
 
 ## Scope
