@@ -955,9 +955,9 @@ graph LR
 
 - Covers: BR-19 (TC-19.1, 19.2), BR-20 (TC-20.1 to 20.3), BR-28 (TC-28.2, 28.3), modelled on `rbac-denials.spec.ts`. TC-19.2 asserts 403 and that no activity items or chip show (spec Q1); TC-28.2 asserts 403 for the list request (spec Q5). A lower role case is included.
 
-- [ ] **Step 1:** Write the spec.
-- [ ] **Step 2:** With the stack up, run `pnpm --filter @agentdesk/web exec playwright test e2e/local/run-activity-access.spec.ts -g "TC-19.1"` and the other cases by `-g`. Expected: PASS (or the stack note as in Task 28).
-- [ ] **Step 3:** Commit `test(web): local e2e for activity access`.
+- [x] **Step 1:** Write the spec.
+- [x] **Step 2:** With the stack up, run `pnpm --filter @agentdesk/web exec playwright test e2e/local/run-activity-access.spec.ts -g "TC-19.1"` and the other cases by `-g`. Expected: PASS (or the stack note as in Task 28).
+- [x] **Step 3:** Commit `test(web): local e2e for activity access`.
 
 ---
 
