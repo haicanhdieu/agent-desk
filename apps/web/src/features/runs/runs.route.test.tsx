@@ -1247,9 +1247,29 @@ describe('runs route, in the app shell', () => {
     const source = FakeEventSource.matching(`/api/projects/${projectId}/events`).at(-1);
     if (!source) throw new Error('no project stream');
     act(() => source.open());
-    act(() => source.emit('run', { runId: ids.run(1, 62), number: 62, status: 'succeeded', seq: 90 }));
+    act(() =>
+      source.emit('run', {
+        runId: ids.run(1, 62),
+        number: 62,
+        status: 'succeeded',
+        seq: 90,
+        agentNote: null,
+        activity: null,
+        activityRev: 0,
+      }),
+    );
     await waitFor(() => expect(within(runsLink()).getByText(/^1/)).toBeInTheDocument());
-    act(() => source.emit('run', { runId: ids.run(1, 64), number: 64, status: 'succeeded', seq: 91 }));
+    act(() =>
+      source.emit('run', {
+        runId: ids.run(1, 64),
+        number: 64,
+        status: 'succeeded',
+        seq: 91,
+        agentNote: null,
+        activity: null,
+        activityRev: 0,
+      }),
+    );
     await waitFor(() => expect(within(runsLink()).queryByText(/^\d+$/)).not.toBeInTheDocument());
   });
 
