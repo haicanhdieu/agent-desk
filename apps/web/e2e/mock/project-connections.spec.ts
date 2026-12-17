@@ -1616,7 +1616,8 @@ test.describe('BR-49: the Connections page contents', () => {
         .locator('svg')
         .first()
         .boundingBox();
-      return box ? Math.round(box.width) : null;
+      if (!box) throw new Error('status glyph not laid out');
+      return Math.round(box.width);
     };
     expect(await glyph(agentRow)).toBe(await glyph(connectionRow));
 
