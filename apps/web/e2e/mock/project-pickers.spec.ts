@@ -81,6 +81,24 @@ test.describe('BR-19: the add choices follow the plugin settings', () => {
     }
   });
 
+  test('TC-19.4: the Agent kind chip uses the same default tone as the Repository and Board chips', async ({
+    page,
+  }) => {
+    await openConnections(page);
+    await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+
+    const look = (name: string) =>
+      pane(page)
+        .getByText(name, { exact: true })
+        .evaluate((el) => {
+          const s = getComputedStyle(el);
+          return { background: s.backgroundColor, color: s.color, border: s.borderTopColor, size: s.fontSize };
+        });
+    const agent = await look('Agent');
+    expect(await look('Repository')).toEqual(agent);
+    expect(await look('Board')).toEqual(agent);
+  });
+
   test('TC-19.2: with no plugin on, the add pane shows its empty state', async ({ page }) => {
     await openConnections(page, 'empty');
     await page.getByRole('button', { name: 'Add connector', exact: true }).click();
