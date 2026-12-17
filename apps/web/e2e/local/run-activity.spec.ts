@@ -69,10 +69,13 @@ const chip = (page: Page): Locator => page.getByRole('group', { name: /^(Working
 const listRow = (page: Page, s: Started): Locator =>
   page.getByRole('row').filter({ has: page.getByRole('link', { name: `Run ${s.number}`, exact: true }) });
 
-/** Waits until the pod's log shows the main agent stopped (the turn-end state line). */
+/**
+ * Waits until the pod's log shows the main agent stopped while a helper still works: in the background scenario the
+ * turn-end state line is `waiting background`, not `needs_input`.
+ */
 async function waitForMainAgentStop(runId: string): Promise<void> {
   await expect
-    .poll(async () => (await podLogLines(runId)).some((l) => l.startsWith('agentdesk: state needs_input')), {
+    .poll(async () => (await podLogLines(runId)).some((l) => l.startsWith('agentdesk: state waiting background')), {
       timeout: 60_000,
       intervals: [200, 500, 1000],
     })
@@ -172,7 +175,8 @@ test.describe('BR-9: items close', () => {
   test('TC-9.3: pausing the run closes the running subagent and removes the header chip', async ({ page }) => {
     const s = await startRun(page, '--fake-activity-background');
     await openRun(page, s);
-    await waitForStatus(page, s.runId, 'idle');
+    // The helper keeps the run Running (BR-24), so the run never goes idle: wait for the main agent to stop instead.
+    await waitForMainAgentStop(s.runId);
     const terminal = page.getByRole('group', { name: 'Claude Code terminal' });
     await expect(terminal).toContainText('Fake Claude Code', { timeout: 15_000 });
     // Each typed line queues one more 2 s turn, so the run shows Running while the helper stays open.
