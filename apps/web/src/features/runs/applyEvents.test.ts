@@ -65,6 +65,9 @@ const status = (n: number, s: RunDto['status'], seq = 20) => ({
   seq,
   exitCode: s === 'succeeded' ? 0 : null,
   failureReason: null,
+  agentNote: null,
+  activity: null,
+  activityRev: 0,
 });
 
 describe('applyRunEvent', () => {
@@ -105,7 +108,15 @@ describe('applyRunStatus, agent state', () => {
   it('a project stream event (no agent state) leaves them alone', () => {
     const qc = seeded();
     applyRunStatus(qc, org, projectId, { ...status(61, 'running'), waitingOn: 'background', agentNote: null });
-    applyRunStatus(qc, org, projectId, { runId: ids.run(1, 61), number: 61, status: 'running', seq: 22 });
+    applyRunStatus(qc, org, projectId, {
+      runId: ids.run(1, 61),
+      number: 61,
+      status: 'running',
+      seq: 22,
+      agentNote: null,
+      activity: null,
+      activityRev: 0,
+    });
     expect(qc.getQueryData(runsQueries.detail(org, projectId, 61).queryKey)?.waitingOn).toBe('background');
   });
 
@@ -213,6 +224,9 @@ describe('applyRunStatus', () => {
       number: 61,
       status: 'idle',
       seq: 20,
+      agentNote: null,
+      activity: null,
+      activityRev: 0,
     });
     expect(qc.getQueryData(projectsQueries.detail(org, projectId).queryKey)?.counts).toEqual({
       needsYou: 2,
@@ -229,6 +243,9 @@ describe('applyRunStatus', () => {
       number: 99,
       status: 'queued',
       seq: 2,
+      agentNote: null,
+      activity: null,
+      activityRev: 0,
     });
     expect(qc.getQueryState(projectsQueries.detail(org, projectId).queryKey)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(L('all').queryKey)?.isInvalidated).toBe(true);
@@ -242,8 +259,24 @@ describe('applyRunStatus', () => {
     applyRunStatus(qc, org, projectId, status(61, 'idle', 20));
     applyRunStatus(qc, org, projectId, status(61, 'succeeded', 22));
     expect(counts()).toEqual({ needsYou: 1, running: 1, queued: 1 });
-    applyRunStatus(qc, org, projectId, { runId: ids.run(1, 61), number: 61, status: 'idle', seq: 20 });
-    applyRunStatus(qc, org, projectId, { runId: ids.run(1, 61), number: 61, status: 'succeeded', seq: 22 });
+    applyRunStatus(qc, org, projectId, {
+      runId: ids.run(1, 61),
+      number: 61,
+      status: 'idle',
+      seq: 20,
+      agentNote: null,
+      activity: null,
+      activityRev: 0,
+    });
+    applyRunStatus(qc, org, projectId, {
+      runId: ids.run(1, 61),
+      number: 61,
+      status: 'succeeded',
+      seq: 22,
+      agentNote: null,
+      activity: null,
+      activityRev: 0,
+    });
     const detail = qc.getQueryData(runsQueries.detail(org, projectId, 61).queryKey);
     expect(detail?.status).toBe('succeeded');
     expect(detail?.finishedAt).not.toBeNull();
@@ -258,7 +291,15 @@ describe('applyRunStatus', () => {
   });
 
   describe('a thin project-stream change and the full run-stream change of the same seq', () => {
-    const thin = (s: RunDto['status'], seq: number) => ({ runId: ids.run(1, 61), number: 61, status: s, seq });
+    const thin = (s: RunDto['status'], seq: number) => ({
+      runId: ids.run(1, 61),
+      number: 61,
+      status: s,
+      seq,
+      agentNote: null,
+      activity: null,
+      activityRev: 0,
+    });
     const full = (s: RunDto['status'], seq: number, extra: Record<string, unknown> = {}) => ({
       ...status(61, s, seq),
       waitingOn: null,
@@ -317,14 +358,38 @@ describe('applyRunStatus', () => {
   it('a resume takes a succeeded run back to queued: applied, finish time cleared, counts move', () => {
     const qc = seeded();
     qc.setQueryData(runsQueries.detail(org, projectId, 60).queryKey, run(60));
-    applyRunStatus(qc, org, projectId, { runId: ids.run(1, 60), number: 60, status: 'queued', seq: 40 });
+    applyRunStatus(qc, org, projectId, {
+      runId: ids.run(1, 60),
+      number: 60,
+      status: 'queued',
+      seq: 40,
+      agentNote: null,
+      activity: null,
+      activityRev: 0,
+    });
     const detail = qc.getQueryData(runsQueries.detail(org, projectId, 60).queryKey);
     expect(detail?.status).toBe('queued');
     expect(detail?.finishedAt).toBeNull();
     expect(qc.getQueryData(projectsQueries.detail(org, projectId).queryKey)?.counts.queued).toBe(2);
     // Anything else out of a final status is still dropped.
-    applyRunStatus(qc, org, projectId, { runId: ids.run(1, 60), number: 60, status: 'succeeded', seq: 41 });
-    applyRunStatus(qc, org, projectId, { runId: ids.run(1, 60), number: 60, status: 'idle', seq: 42 });
+    applyRunStatus(qc, org, projectId, {
+      runId: ids.run(1, 60),
+      number: 60,
+      status: 'succeeded',
+      seq: 41,
+      agentNote: null,
+      activity: null,
+      activityRev: 0,
+    });
+    applyRunStatus(qc, org, projectId, {
+      runId: ids.run(1, 60),
+      number: 60,
+      status: 'idle',
+      seq: 42,
+      agentNote: null,
+      activity: null,
+      activityRev: 0,
+    });
     expect(qc.getQueryData(runsQueries.detail(org, projectId, 60).queryKey)?.status).toBe('succeeded');
   });
 
@@ -377,7 +442,15 @@ describe('applyRunStatus', () => {
     applyRunStatus(qc, org, projectId, withSession(30, '2026-11-12T14:30:00.000Z', null));
     expect(qc.getQueryData(key)).toMatchObject({ status: 'running', sessionEndingAt: '2026-11-12T14:30:00.000Z' });
     // The project stream does not carry them.
-    applyRunStatus(qc, org, projectId, { runId: ids.run(1, 61), number: 61, status: 'running', seq: 31 });
+    applyRunStatus(qc, org, projectId, {
+      runId: ids.run(1, 61),
+      number: 61,
+      status: 'running',
+      seq: 31,
+      agentNote: null,
+      activity: null,
+      activityRev: 0,
+    });
     expect(qc.getQueryData(key)?.sessionEndingAt).toBe('2026-11-12T14:30:00.000Z');
     // Parked: the ending is over and the reason is known.
     applyRunStatus(qc, org, projectId, { ...withSession(32, null, 'pod_lost'), status: 'paused' });
@@ -395,7 +468,15 @@ describe('applyRunStatus', () => {
       pausedAt: '2026-11-12T14:30:00.000Z',
       sessionExpiresAt: '2026-11-19T14:30:00.000Z',
     });
-    applyRunStatus(qc, org, projectId, { runId: ids.run(1, 61), number: 61, status: 'paused', seq: 31 });
+    applyRunStatus(qc, org, projectId, {
+      runId: ids.run(1, 61),
+      number: 61,
+      status: 'paused',
+      seq: 31,
+      agentNote: null,
+      activity: null,
+      activityRev: 0,
+    });
     expect(qc.getQueryData(runsQueries.detail(org, projectId, 61).queryKey)?.pausedAt).toBe('2026-11-12T14:30:00.000Z');
   });
 
@@ -440,7 +521,15 @@ describe('applyRunStatus', () => {
     const qc = seeded();
     const ticketList = L('all', '12').queryKey;
     qc.setQueryData(ticketList, listOf());
-    applyRunStatus(qc, org, projectId, { runId: ids.run(1, 99), number: 99, status: 'queued', seq: 2 });
+    applyRunStatus(qc, org, projectId, {
+      runId: ids.run(1, 99),
+      number: 99,
+      status: 'queued',
+      seq: 2,
+      agentNote: null,
+      activity: null,
+      activityRev: 0,
+    });
     expect(qc.getQueryState(ticketList)?.isInvalidated).toBe(true);
   });
 

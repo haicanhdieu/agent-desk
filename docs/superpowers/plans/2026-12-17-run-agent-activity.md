@@ -244,11 +244,11 @@ graph LR
   - `RunDto.activity: {currentTask: {text,source}|null; activeHelpers: number}|null`; `ProjectRunEvent` gains `agentNote: string|null`, `activity` (same shape), `activityRev: number`
   - `routes.runs.activity` (`GET /api/runs/:runId/activity`, responds `AgentActivity`); doc comment on `routes.runs.events` lists the `activity` frame; `routeAccess['runs.activity'] = project('run:read','runId')`
 
-- [ ] **Step 1:** In `activity.test.ts` write failing cases: `it.each` pins each cap constant and the id regex; `ActivityKind` accepts `focus` and `action`; `capabilities` accept `unknown` for `AgentActivity` but `ActivityWireLine.caps` rejects it; `AgentActivity` rejects a `focus` key; a line with 21 ops fails; `RunDto.activity` accepts null. In `derive-current-task.test.ts`: `it.each` pins the order declared, delegated, observed, the focus item as declared, and the observed action hidden unless `running`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/activity.test.ts` and `pnpm --filter @agentdesk/core exec vitest run src/activity/derive-current-task.test.ts`. Expected: FAIL (module missing).
-- [ ] **Step 3:** Implement `activity.ts` and `deriveCurrentTask` per the Interfaces block; add the `runs.ts`, `events.ts`, `routes.ts`, `route-access.ts`, `index.ts` edits.
-- [ ] **Step 4:** Add a `route-access` case that `runs.activity` has an entry (the existing exhaustive route-access test must pass). Run the activity test file and the route-access test file by case. Expected: PASS. `pnpm typecheck`.
-- [ ] **Step 5:** Commit `feat(contracts): run activity schemas, route and deriveCurrentTask`.
+- [x] **Step 1:** In `activity.test.ts` write failing cases: `it.each` pins each cap constant and the id regex; `ActivityKind` accepts `focus` and `action`; `capabilities` accept `unknown` for `AgentActivity` but `ActivityWireLine.caps` rejects it; `AgentActivity` rejects a `focus` key; a line with 21 ops fails; `RunDto.activity` accepts null. In `derive-current-task.test.ts`: `it.each` pins the order declared, delegated, observed, the focus item as declared, and the observed action hidden unless `running`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/contracts exec vitest run src/schemas/activity.test.ts` and `pnpm --filter @agentdesk/core exec vitest run src/activity/derive-current-task.test.ts`. Expected: FAIL (module missing).
+- [x] **Step 3:** Implement `activity.ts` and `deriveCurrentTask` per the Interfaces block; add the `runs.ts`, `events.ts`, `routes.ts`, `route-access.ts`, `index.ts` edits.
+- [x] **Step 4:** Add a `route-access` case that `runs.activity` has an entry (the existing exhaustive route-access test must pass). Run the activity test file and the route-access test file by case. Expected: PASS. `pnpm typecheck`.
+- [x] **Step 5:** Commit `feat(contracts): run activity schemas, route and deriveCurrentTask`.
 
 ---
 

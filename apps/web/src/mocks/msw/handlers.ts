@@ -1513,6 +1513,19 @@ const impl: Impl = {
   },
   'runs.get': ({ params }) => toDto(withAgentIdleEnd(runOf(params.runId))),
   'runs.log': ({ params }) => ({ items: db().runEvents[runOf(params.runId).id] ?? [] }),
+  // Stub until task 23 serves the mock store's activity.
+  'runs.activity': ({ params }) => {
+    runOf(params.runId);
+    return {
+      currentTask: null,
+      tasks: [],
+      subagents: [],
+      background: [],
+      capabilities: { tasks: 'unknown', subagents: 'unknown', background: 'unknown' },
+      capReached: false,
+      rev: 0,
+    };
+  },
   'runs.cancel': async ({ params }) => {
     const { user } = session();
     const run = runOf(params.runId);

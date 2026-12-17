@@ -121,6 +121,7 @@ import {
   UpdateEnvSecretRequest,
   UpdateEnvVarRequest,
 } from './schemas/env';
+import { AgentActivity } from './schemas/activity';
 import { RunStatusEvent, ProjectRunEvent } from './schemas/events';
 import { RunTranscriptQuery, RunTranscriptResponse } from './schemas/transcript';
 import { RunDto, RunListQuery, RunListResponse, RunLogResponse, RunStatsDto, RunStatsQuery } from './schemas/runs';
@@ -642,7 +643,8 @@ export const routes = {
       query: RunTranscriptQuery,
       response: RunTranscriptResponse,
     },
-    /** SSE (text/event-stream): `event: status` (RunStatusEvent) then `event: event` (RunEventMessage) frames. */
+    activity: { method: 'GET', path: '/api/runs/:runId/activity', params: runParams, response: AgentActivity },
+    /** SSE (text/event-stream): `event: status` (RunStatusEvent), `event: event` (RunEventMessage) and `event: activity` (RunActivityEvent) frames. */
     events: {
       method: 'GET',
       path: '/api/runs/:runId/events',

@@ -159,6 +159,8 @@ export class RunsService {
       limits?.codeProvider ??
       UNKNOWN_PROVIDER;
     return {
+      // Stub until task 20 reads the run_activity summary.
+      activity: null,
       id: row.id,
       number: row.number,
       projectId: row.projectId,

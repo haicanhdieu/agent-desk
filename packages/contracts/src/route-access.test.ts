@@ -81,6 +81,7 @@ const expected: Record<RouteKey, RouteAccess> = {
   'runs.closeSession': project('run:update', 'runId'),
   'runs.transcript': project('run:read', 'runId'),
   'runs.events': project('run:read', 'runId'),
+  'runs.activity': project('run:read', 'runId'),
   'runs.terminal': project('terminal:attach', 'runId'),
   'auth.methods': { scope: 'public' },
   'me.access': { scope: 'self' },
@@ -173,9 +174,13 @@ const expected: Record<RouteKey, RouteAccess> = {
 const flat = flattenRoutes(routes);
 
 describe('routeAccess', () => {
-  it('matches the approved permission map for all 148 keys', () => {
-    expect(Object.keys(expected)).toHaveLength(148);
+  it('matches the approved permission map for all 149 keys', () => {
+    expect(Object.keys(expected)).toHaveLength(149);
     expect(routeAccess).toEqual(expected);
+  });
+
+  it('runs.activity is project run:read on the run id', () => {
+    expect(routeAccess['runs.activity']).toEqual(project('run:read', 'runId'));
   });
 
   it('covers exactly the route table keys', () => {

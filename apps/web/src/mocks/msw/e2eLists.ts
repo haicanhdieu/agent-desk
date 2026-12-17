@@ -149,6 +149,7 @@ function runOf(spec: RunSpec): RunDto {
     idleSince: status === 'idle' ? new Date(spec.queuedAt + 8 * minute).toISOString() : null,
     waitingOn: null,
     agentNote: null,
+    activity: null,
     pausedAt: null,
     sessionExpiresAt: null,
     sessionEndingAt: null,

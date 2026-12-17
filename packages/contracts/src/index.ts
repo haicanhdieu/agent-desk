@@ -26,6 +26,7 @@ export * from './schemas/rules';
 export * from './schemas/run-reply';
 export * from './schemas/agent-state';
 export * from './schemas/resources';
+export * from './schemas/activity';
 export * from './schemas/runs';
 export * from './schemas/usage';
 export * from './schemas/events';

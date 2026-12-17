@@ -103,6 +103,7 @@ export const routeAccess: Record<RouteKey, RouteAccess> = {
   'runs.closeSession': project('run:update', 'runId'),
   'runs.transcript': project('run:read', 'runId'),
   'runs.events': project('run:read', 'runId'),
+  'runs.activity': project('run:read', 'runId'),
   'runs.terminal': project('terminal:attach', 'runId'),
   'auth.methods': { scope: 'public' },
   'me.access': { scope: 'self' },
