@@ -920,9 +920,15 @@
   border-top: 1px solid var(--line);
   background: var(--bg);
 }
-/* The Limits bar: its contents start where the fields start (there is no intro column to step over, #365). */
+/* The Limits bar: its contents start where the fields start. Side by side, the fields sit in the content column of
+   each section (after the subject column and the gap); stacked (720px and under), they start at the panel's edge. */
 .agentSaveBarSettings {
   justify-content: flex-start;
+}
+@media (min-width: 721px) {
+  .agentSaveBarSettings .agentSaveBarContent {
+    padding-left: calc(var(--settings-intro-column, 260px) + var(--settings-gap, 32px));
+  }
 }
 .agentSaveBarContent {
   flex: 1 1 auto;
