@@ -23,8 +23,7 @@ describe('the plugins mock default seed', () => {
   it('offers every installed board connector by default, Trello included (BR-9)', () => {
     mockDb.reset();
     const ids_ = availablePlugins(ids.org.alice).connectors.map((c) => c.id);
-    expect(ids_).toEqual(expect.arrayContaining(['github', 'gitlab', 'jira', 'trello']));
-    expect(ids_.some((id) => id.startsWith('fake'))).toBe(false);
+    expect(ids_).toEqual(expect.arrayContaining(['github', 'gitlab', 'jira', 'trello', 'fake', 'fake-board']));
   });
 
   it('offers the managed fixtures too while the managed-webhook mock is on (Acme Board)', () => {

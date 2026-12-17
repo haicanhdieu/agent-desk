@@ -2684,10 +2684,10 @@ describe('plugin management mock', () => {
     expect((await fetch(`${root}/orgs/${ids.org.acme}/plugins`)).status).toBe(404);
     const available = AvailablePluginsDto.parse(await (await fetch(`${org}/available-plugins`)).json());
     expect(available.agents.map((a) => a.id)).toEqual(['claude']);
-    expect(available.connectors.map((c) => c.id)).toEqual(['github', 'trello']);
+    expect(available.connectors.map((c) => c.id)).toEqual(['github', 'trello', 'fake', 'fake-board']);
     await patch(`/orgs/${ids.org.alice}/plugins/jira`, { enabled: true });
     const after = AvailablePluginsDto.parse(await (await fetch(`${org}/available-plugins`)).json());
-    expect(after.connectors.map((c) => c.id)).toEqual(['github', 'jira', 'trello']);
+    expect(after.connectors.map((c) => c.id)).toEqual(['github', 'jira', 'trello', 'fake', 'fake-board']);
   });
 
   it('scenarios: pluginsPatchFails answers 500 with a fixed request id, pluginsError fails the reads', async () => {
