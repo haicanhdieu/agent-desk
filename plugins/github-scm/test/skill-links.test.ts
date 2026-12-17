@@ -237,7 +237,10 @@ describe('deleteSkill with agent links', () => {
       ...treeCommit(sourceOf('delete', 'deploy')),
       openPull(),
     ]);
-    await expect(codeOf(t.fetch).deleteSkill(conn, target, { name: 'deploy', message: 'rm' })).resolves.toMatchObject({
+    const withOpencode = { ...target, linkFolders: [...target.linkFolders, '.opencode/skills'] };
+    await expect(
+      codeOf(t.fetch).deleteSkill(conn, withOpencode, { name: 'deploy', message: 'rm' }),
+    ).resolves.toMatchObject({
       kind: 'change_request',
       sourceBranch: sourceOf('delete', 'deploy'),
     });

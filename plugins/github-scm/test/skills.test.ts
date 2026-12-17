@@ -55,7 +55,7 @@ const conn: ConnectionContext = {
   config: { appId: '123' },
   credential: { privateKey: PEM },
 };
-const target: RepoTarget = { repoPath: 'acme/widgets' };
+const target: RepoTarget = { repoPath: 'acme/widgets', skillFolders: ['.claude/skills'] };
 const mint: RecordedExchange = {
   method: 'POST',
   url: `${API}/app/installations/4242/access_tokens`,
@@ -112,6 +112,27 @@ describe('listSkills', () => {
       skillFolders: ['.claude/skills', '.agents/skills'],
     });
     expect(skills.map((s) => `${s.folder}:${s.name}`)).toEqual(['.claude/skills:deploy', '.agents/skills:lint']);
+  });
+
+  it('searches the folders the host passes, with no built-in default folder', async () => {
+    const custom = `${REPO}/contents/.x-agent/skills`;
+    const t = spied([
+      mint,
+      ex('GET', custom, 200, [{ name: 'deploy', type: 'dir' }]),
+      ex('GET', `${custom}/deploy/SKILL.md`, 200, fixture('contents.skill-file.json')),
+    ]);
+    const skills = await codeOf(t.fetch).listSkills(conn, {
+      repoPath: 'acme/widgets',
+      skillFolders: ['.x-agent/skills'],
+    });
+    expect(skills.map((s) => `${s.folder}:${s.name}`)).toEqual(['.x-agent/skills:deploy']);
+    expect(t.seen.some((s) => s.url.includes('.claude'))).toBe(false);
+  });
+
+  it('no folders passed by the host means nothing is searched', async () => {
+    const t = spied([]);
+    await expect(codeOf(t.fetch).listSkills(conn, { repoPath: 'acme/widgets' })).resolves.toEqual([]);
+    expect(t.seen).toEqual([]);
   });
 
   it('a missing folder has no skills', async () => {

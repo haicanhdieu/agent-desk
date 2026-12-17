@@ -19,20 +19,6 @@ export type SkillStore = Pick<
 >;
 
 const SKILL_NAME = /^[a-z0-9-]+$/;
-/** The folder searched when the host names none (the Claude agent's). */
-const DEFAULT_SKILL_FOLDERS: readonly string[] = ['.claude/skills'];
-/**
- * Every skill folder an agent kind loads. A SKILL.md link may only lead into one of these or the project's own. The
- * list repeats the contracts' agent table because a plugin may not import contracts.
- */
-const KNOWN_SKILL_FOLDERS: readonly string[] = [
-  SKILL_STORE_FOLDER,
-  '.claude/skills',
-  '.agents/skills',
-  '.opencode/skills',
-];
-/** The folders agents load skills from: where the symlinks to the shared store live (the known folders but the store). */
-const LINK_FOLDERS: readonly string[] = KNOWN_SKILL_FOLDERS.filter((f) => f !== SKILL_STORE_FOLDER);
 /** What a link folder that is a symlink leads to: the shared store, somewhere else, or (null) it is a real folder. */
 type FolderLink = 'store' | 'other' | null;
 /** How a folder symlink reads for every skill: a link to the store is linked, any other is a taken path. */
@@ -180,7 +166,7 @@ interface FoundSkill {
 }
 
 export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillStore {
-  const foldersOf = (t: RepoTarget): readonly string[] => t.skillFolders ?? DEFAULT_SKILL_FOLDERS;
+  const foldersOf = (t: RepoTarget): readonly string[] => t.skillFolders ?? [];
   const notFound = (): PluginError => new PluginError('not_found', { reason: 'skill_not_found' });
   const contentsUrl = (t: RepoTarget, path: string): string => {
     const { owner, repo } = splitRepoPath(t.repoPath);
@@ -261,10 +247,10 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
     }
     const parsed = found ? FileResponse.safeParse(found.data) : null;
     // A link to a whole skill folder is trusted (above). A link to a single SKILL.md may only lead to this skill's
-    // SKILL.md inside a skill folder (the project's own, or a known one). Any other file it reaches (a workflow,
+    // SKILL.md inside a skill folder (the store, or one the host named). Any other file it reaches (a workflow,
     // CODEOWNERS, a SKILL.md of another skill or outside the skill folders) must not be read, edited or deleted as if it
     // were this skill.
-    const roots = [...foldersOf(t), ...KNOWN_SKILL_FOLDERS];
+    const roots = [SKILL_STORE_FOLDER, ...foldersOf(t), ...(t.linkFolders ?? [])];
     const at = found?.path;
     const inSkillFolder = at !== undefined && (at === viaFolder || roots.some((r) => at === skillPath(r, name)));
     if (!found || !parsed?.success || !inSkillFolder) return null;
@@ -638,7 +624,7 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
         // a file, a folder or a link elsewhere at those paths is not ours.
         const head = await headOf(ctx, t);
         const changes: TreeChange[] = [{ path: current.path, remove: true }];
-        for (const folder of LINK_FOLDERS) {
+        for (const folder of t.linkFolders ?? []) {
           // A folder that is itself a link is left alone: removing through it would change the store's own folder.
           if ((await folderLink(ctx, t, folder)) === null && (await linkState(ctx, t, folder, name)) === 'linked') {
             changes.push({ path: `${folder}/${name}`, remove: true });

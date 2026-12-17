@@ -663,11 +663,11 @@ graph LR
 
 - Consumes: `skillFolders` in the SDK skill-store context (Task 4). Produces: no hard-coded folder literal in these files.
 
-- [ ] **Step 1:** Write failing cases in each skills test: a folder list `['.x-agent/skills']` passed by the host is used and no `.claude` literal appears.
-- [ ] **Step 2:** Run by case. Expected: FAIL.
-- [ ] **Step 3:** Replace the literals with the passed folders.
-- [ ] **Step 4:** Run the cases. Expected: PASS.
-- [ ] **Step 5:** Commit `refactor(scm): skill folders come from the host`.
+- [x] **Step 1:** Write failing cases in each skills test: a folder list `['.x-agent/skills']` passed by the host is used and no `.claude` literal appears.
+- [x] **Step 2:** Run by case. Expected: FAIL.
+- [x] **Step 3:** Replace the literals with the passed folders.
+- [x] **Step 4:** Run the cases. Expected: PASS.
+- [x] **Step 5:** Commit `refactor(scm): skill folders come from the host`.
 
 ---
 

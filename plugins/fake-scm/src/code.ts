@@ -16,12 +16,12 @@ import { FAKE_REPOS, FakeStore, formatTicketRef, parseTicketNumber, sha1 } from 
 
 const TOKEN_TTL_MS = 60 * 60 * 1000;
 const FAKE_LOGIN = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
-const DEFAULT_SKILL_FOLDERS: readonly string[] = ['.claude/skills'];
 
 type CodeDeps = Pick<PluginDeps, 'now' | 'publicOrigin'>;
 
+/** The folders the host passes; none passed, none searched. */
 function skillFoldersOf(t: RepoTarget): readonly string[] {
-  return t.skillFolders ?? DEFAULT_SKILL_FOLDERS;
+  return t.skillFolders ?? [];
 }
 
 function skillDescription(body: string): string {

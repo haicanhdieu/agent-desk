@@ -19,8 +19,6 @@ export type SkillStore = Pick<
 >;
 
 const SKILL_NAME = /^[a-z0-9-]+$/;
-/** The folders agents load skills from, where links to the shared store live. */
-const LINK_FOLDERS: readonly string[] = ['.claude/skills', '.agents/skills', '.opencode/skills'];
 /** What a link folder that is a symlink leads to: the shared store, somewhere else, or (null) it is a real folder. */
 type FolderLink = 'store' | 'other' | null;
 /** How a folder symlink reads for every skill: a link to the store is linked, any other is a taken path. */
@@ -29,8 +27,6 @@ const FOLDER_LINK_STATE = { store: 'linked', other: 'conflict' } as const;
 const MANY_LINKS = 'several_skills';
 /** The git mode of a symlink in a tree. */
 const SYMLINK_MODE = '120000';
-/** The folder searched when the host names none (the Claude agent's). */
-const DEFAULT_SKILL_FOLDERS: readonly string[] = ['.claude/skills'];
 /** How many skills a list reads at once: enough to hide latency, few enough to stay clear of rate limits. */
 const LIST_SKILLS_CONCURRENCY = 8;
 const SAFE_REF = /^[A-Za-z0-9._/+@-]+$/;
@@ -140,7 +136,7 @@ interface FileAction {
 
 /** The repository files API as a skill store: each skill is `<folder>/<name>/SKILL.md`, its sha the file's blob id. */
 export function createSkillStore(deps: PluginDeps, client: GitlabClient, git: GitRunner = execGit): SkillStore {
-  const foldersOf = (t: RepoTarget): readonly string[] => t.skillFolders ?? DEFAULT_SKILL_FOLDERS;
+  const foldersOf = (t: RepoTarget): readonly string[] => t.skillFolders ?? [];
   const notFound = (): PluginError => new PluginError('not_found', { reason: 'skill_not_found' });
   const filesUrl = (t: RepoTarget, path: string): string =>
     `/projects/${projectSegment(t.repoPath)}/repository/files/${encodeURIComponent(path)}`;
@@ -463,7 +459,7 @@ export function createSkillStore(deps: PluginDeps, client: GitlabClient, git: Gi
         // The shared skill and the links to it go in one commit. Only a link that resolves to this skill is removed:
         // a file, a folder or a link elsewhere at those paths is not ours.
         const changes: GitChange[] = [{ path: current.path, remove: true }];
-        for (const folder of LINK_FOLDERS) {
+        for (const folder of t.linkFolders ?? []) {
           const { entries, link } = await folderInfo(ctx, t, folder);
           // A folder that is itself a link is left alone: removing through it would change the store's own folder.
           if (link === null && (await linkStateIn(ctx, t, folder, name, entries)) === 'linked') {
