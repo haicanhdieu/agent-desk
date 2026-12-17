@@ -102,6 +102,20 @@ test.describe('BR-19: the add choices follow the plugin settings', () => {
     expect(await look(board)).toEqual(agent);
   });
 
+  test('TC-19.5: the kind chips in the Connections list share one neutral tone', async ({ page }) => {
+    await openConnections(page);
+
+    const look = (chip: Locator) =>
+      chip.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { background: s.backgroundColor, color: s.color, border: s.borderTopColor, size: s.fontSize };
+      });
+    const agent = await look(agentRow(page, 'Claude - Personal').getByText('Agent', { exact: true }));
+    const connection = page.getByRole('listitem', { name: 'GitHub connection' });
+    const repository = await look(connection.getByText('Repository', { exact: true }));
+    expect(repository).toEqual(agent);
+  });
+
   test('TC-19.2: with no plugin on, the add pane shows its empty state', async ({ page }) => {
     await openConnections(page, 'empty');
     await page.getByRole('button', { name: 'Add connector', exact: true }).click();
