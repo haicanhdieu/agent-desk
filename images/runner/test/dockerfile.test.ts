@@ -1,3 +1,4 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -62,21 +63,32 @@ describe('runner Dockerfile', () => {
 describe('runner Dockerfile agent CLIs (BR-52)', () => {
   const read = async () => readFile(dockerfile, 'utf8');
   const joined = async () => (await read()).replace(/\\\n/g, ' ');
+  const pluginsDir = join(import.meta.dirname, '..', '..', '..', 'plugins');
+  const runnerJsons = () =>
+    readdirSync(pluginsDir)
+      .filter((n) => /^[a-z][a-z0-9-]*-agent$/.test(n) && existsSync(join(pluginsDir, n, 'runner', 'runner.json')))
+      .map((n) => ({
+        id: n.replace(/-agent$/, ''),
+        spec: JSON.parse(readFileSync(join(pluginsDir, n, 'runner', 'runner.json'), 'utf8')) as {
+          install: { package: string; version: string };
+          managedConfigs: { file: string; target: string }[];
+        },
+      }));
 
-  it('pins @openai/codex to an exact version', async () => {
+  it('installs the agent CLIs from the plugin runner.json files with install-agents.mjs, not from ARG pins', async () => {
     const text = await read();
-    expect(text).toMatch(/^ARG CODEX_VERSION=\d+\.\d+\.\d+$/m);
-    expect(text).toContain('"@openai/codex@${CODEX_VERSION}"');
+    const j = await joined();
+    expect(text).toContain('COPY install-agents.mjs ');
+    expect(text).toMatch(/COPY plugins\/ /);
+    expect(j).toMatch(/RUN [^\n]*node [^\n]*install-agents\.mjs [^\n]*plugins /);
+    expect(text).not.toMatch(/^ARG (CLAUDE_CODE|CODEX|OPENCODE)_/m);
+    for (const { spec } of runnerJsons()) expect(text).not.toContain(spec.install.package);
   });
 
-  it('pins @opencode/cli to an exact version with a sha256 checked at build time', async () => {
-    const text = await read();
-    expect(text).toMatch(/^ARG OPENCODE_VERSION=\d+\.\d+\.\d+$/m);
-    expect(text).toMatch(/^ARG OPENCODE_SHA256=[0-9a-f]{64}$/m);
-    expect(text).toContain('"@opencode/cli@${OPENCODE_VERSION}"');
-    const line =
-      (await joined()).split('\n').find((l) => l.includes('OPENCODE_SHA256') && l.includes('sha256sum')) ?? '';
-    expect(line).toContain('sha256sum -c -');
+  it('every plugin runner.json pins an exact CLI version (drift)', () => {
+    const all = runnerJsons();
+    expect(all.map((a) => a.id).sort()).toEqual(['claude', 'codex', 'opencode']);
+    for (const { spec } of all) expect(spec.install.version).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
   it('uses no latest, tag or range for the agent CLIs, no opencode-ai and nothing of Antigravity', async () => {
@@ -88,18 +100,24 @@ describe('runner Dockerfile agent CLIs (BR-52)', () => {
     expect(text).not.toMatch(/antigravity/i);
   });
 
-  it('copies the whole agents/ directory and sets modes in one loop', async () => {
+  it('lays each plugin runner dir out as agents/<id>/ and sets modes in one loop', async () => {
     const text = await read();
-    expect(text).toContain('COPY agents/ /usr/local/lib/agentdesk/agents/');
-    expect(text).not.toMatch(/^COPY agents\/claude\/(hook|transcript|commands)/m);
     const j = await joined();
+    expect(text).toContain('COPY agents/ /usr/local/lib/agentdesk/agents/');
+    expect(text).not.toMatch(/^COPY agents\/(claude|codex|opencode)\//m);
+    expect(j).toContain('/usr/local/lib/agentdesk/agents/');
     expect(j).toMatch(/find \/usr\/local\/lib\/agentdesk\/agents[^\n]*chmod/);
-    expect(j).toMatch(/agents\/claude\/managed-settings\.json|\/etc\/claude-code\/managed-settings\.json/);
   });
 
-  it('installs the Codex managed hook config as /etc/codex/requirements.toml', async () => {
-    const text = await read();
-    expect(text).toContain('COPY agents/codex/managed-config.toml /etc/codex/requirements.toml');
-    expect(await joined()).toContain('/etc/codex/requirements.toml');
+  it('copies each runner.json managed config to its target, and the targets are the ones the CLIs read', async () => {
+    const j = await joined();
+    expect(j).toContain('managedConfigs');
+    const targets = Object.fromEntries(runnerJsons().map((a) => [a.id, a.spec.managedConfigs.map((m) => m.target)]));
+    expect(targets).toEqual({
+      claude: ['/etc/claude-code/managed-settings.json'],
+      codex: ['/etc/codex/requirements.toml'],
+      opencode: ['/etc/opencode/opencode.json'],
+    });
+    expect(j).toContain('/etc/claude-code/managed-settings.json');
   });
 });

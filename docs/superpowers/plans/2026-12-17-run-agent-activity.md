@@ -583,10 +583,10 @@ graph LR
 - Consumes: `install-agents.mjs`, assembled context layout (Task 6), plugin `runner.json` files.
 - Produces: Dockerfile installs each CLI via `install-agents.mjs` from `runner.json` (ARG pins removed) and copies managed configs to the `runner.json` target paths; `entrypoint.sh` builds the kind allowlist from `agents/$AGENT/` and calls the plugin `prepare.sh` and `plugins.sh`; `select-plugins.mjs` is generic via `manifest.agentPlugins`; `settings.json` moves with claude. Old tests under `images/runner/test/` that moved to plugins are removed with the folders.
 
-- [ ] **Step 1:** Update `dockerfile.test.ts` (drift test reads `runner.json` pins) and `entrypoint.test.ts` to the new layout first; run them. Expected: FAIL.
-- [ ] **Step 2:** Edit Dockerfile, entrypoint, select-plugins, settings; delete the old folders and the tests that moved.
-- [ ] **Step 3:** Run both test files by case (no npm network). Expected: PASS.
-- [ ] **Step 4:** Commit `refactor(runner): build the image from plugin runner dirs`.
+- [x] **Step 1:** Update `dockerfile.test.ts` (drift test reads `runner.json` pins) and `entrypoint.test.ts` to the new layout first; run them. Expected: FAIL.
+- [x] **Step 2:** Edit Dockerfile, entrypoint, select-plugins, settings; delete the old folders and the tests that moved.
+- [x] **Step 3:** Run both test files by case (no npm network). Expected: PASS.
+- [x] **Step 4:** Commit `refactor(runner): build the image from plugin runner dirs`.
 
 ---
 

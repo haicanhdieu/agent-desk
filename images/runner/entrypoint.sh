@@ -2,8 +2,8 @@
 # Runner entrypoint (ADR-0107). Env: REPO_CLONE_URL (holds a token), GH_TOKEN (same token, set by the
 # provider adapter so `gh` works), CHECKOUT_REF, PROMPT, BOT_NAME, BOT_EMAIL, PLUGIN_MARKETPLACES (JSON
 # {store: source}, optional), SETUP_SCRIPT (optional), SETUP_TIMEOUT_SECONDS (digits, else 600), RUN_MODE (`setup_test`
-# opens an idle shell instead of the agent; `resume` continues a saved session on the run volume), AGENT (fixed list,
-# default claude), RESUME_NOTE (optional, resume only: untrusted ticket text; written to $HOME/.agentdesk/resume-note.txt and never put in a command line, the first prompt is a fixed frame that names the file),
+# opens an idle shell instead of the agent; `resume` continues a saved session on the run volume), AGENT (a folder
+# under agents/ with a commands.sh, default claude), RESUME_NOTE (optional, resume only: untrusted ticket text; written to $HOME/.agentdesk/resume-note.txt and never put in a command line, the first prompt is a fixed frame that names the file),
 # AGENT_CREDENTIAL_FILE (optional secret, a pasted credentials file; only prepare.sh of the kind reads it, then it is unset),
 # AGENT_CREDENTIAL_VERSION (optional, non-secret), AGENT_MODEL (optional, passed to the agent as --model), ANTHROPIC_BASE_URL (optional custom API
 # address, only its origin is printed; resolved again at pod start and refused when non-public, exit 80), and CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. AGENTDESK_REPO_DIR, AGENTDESK_LIB_DIR,
@@ -30,16 +30,14 @@ export PATH="$HOME/.agentdesk/bin:$PATH"
 # The one place agentdesk-status and the hooks read state from; the job spec and the image set it, this is the fallback.
 export AGENTDESK_STATE_DIR="${AGENTDESK_STATE_DIR:-$HOME/.agentdesk}"
 
-# The agent name picks a command file from a fixed list; the value is never used as a path.
-case "${AGENT:-claude}" in
-  claude) AGENT_DIR=claude ;;
-  codex) AGENT_DIR=codex ;;
-  opencode) AGENT_DIR=opencode ;;
-  *)
-    echo 'agentdesk: unsupported agent' >&2
-    exit 2
-    ;;
-esac
+# The agent kind is a folder name under $LIB_DIR/agents/ (one folder per plugin runner dir, laid out by the Dockerfile):
+# the allowlist is "has agents/<kind>/commands.sh". The value must look like a folder name and is never used as a path
+# otherwise.
+AGENT_DIR="${AGENT:-claude}"
+if [[ ! "$AGENT_DIR" =~ ^[a-z][a-z0-9-]*$ ]] || [ ! -f "$LIB_DIR/agents/$AGENT_DIR/commands.sh" ]; then
+  echo 'agentdesk: unsupported agent' >&2
+  exit 2
+fi
 # shellcheck source=/dev/null
 . "$LIB_DIR/agents/$AGENT_DIR/commands.sh"
 
@@ -175,25 +173,10 @@ else
   rm -f "$AGENTDESK_STATE_DIR/branches-baseline.tmp"
 fi
 
-# Skip Claude Code's first-run onboarding and folder-trust prompts. (`claude plugin ...` with stdin closed needs no
-# further pre-accept keys on the pinned version; see ADR 0107.)
-# A custom ANTHROPIC_API_KEY makes the TUI ask "use this API key?" on every new pod (it blocks the run, and no hook
-# fires for it). Claude remembers its answer as the key's last 20 characters in customApiKeyResponses.approved, so that
-# suffix is pre-approved here. Only a key made of the characters real keys use is accepted, so nothing odd reaches the JSON.
-api_key_approved=''
-api_key="${ANTHROPIC_API_KEY:-}"
-if [ -n "$api_key" ] && [[ "$api_key" =~ ^[A-Za-z0-9_-]+$ ]]; then
-  api_key_approved=", \"customApiKeyResponses\": {\"approved\": [\"${api_key: -20}\"], \"rejected\": []}"
-fi
-unset api_key
-cat > "$HOME/.claude.json" <<JSON
-{"hasCompletedOnboarding": true, "projects": {"$REPO_DIR": {"hasTrustDialogAccepted": true}}$api_key_approved}
-JSON
-
-# Plugins phase (ADR-0107). The repo's enabledPlugins is untrusted: select-plugins.mjs validates it
-# and prints strict tab-separated lines. Values reach the claude CLI only as separate argv elements, and a failure
-# only warns. Plugin output is prefixed with "plugin| " (read line by line, so a partial last line cannot join a
-# marker line).
+# Plugins phase (ADR-0107): the kind's optional plugins.sh installs the agent's own plugins (Claude Code plugins for
+# claude). It is sourced here and needs LIB_DIR, REPO_DIR and run_plugin_cmd. The repo's settings are untrusted: the kind
+# validates them, passes values to its CLI only as separate argv elements, and a failure only warns. Plugin output is
+# prefixed with "plugin| " (read line by line, so a partial last line cannot join a marker line).
 # prefix_lines PREFIX: copies stdin to stdout line by line (a final line without a newline is kept, CR is stripped),
 # each line starting with PREFIX, so piped command output cannot form a marker line. (A process that writes to
 # /proc/1/fd/1 directly bypasses the prefix; the worker takes the last result marker, not the first.)
@@ -214,36 +197,10 @@ run_plugin_cmd() {
 }
 
 echo 'agentdesk: plugins begin'
-selection="$(node "$LIB_DIR/select-plugins.mjs" "$REPO_DIR/.claude/settings.json" 2>/dev/null || true)"
-registered=$'\n'
-failed_stores=$'\n'
-while IFS=$'\t' read -r kind plugin store source extra; do
-  case "$kind" in
-    skip)
-      if [ -n "$plugin" ] && [ -z "${store:-}" ]; then
-        echo "agentdesk: plugin skipped $plugin (store not approved)"
-      fi
-      ;;
-    install)
-      if [ -z "$plugin" ] || [ -z "${store:-}" ] || [ -z "${source:-}" ] || [ -n "${extra:-}" ]; then continue; fi
-      id="$plugin@$store"
-      if [[ "$registered" != *$'\n'"$store"$'\n'* ]]; then
-        registered+="$store"$'\n'
-        # A store built in to the CLI (source "builtin", e.g. anthropic-plugin-directory) has nothing to register.
-        if [ "$source" != 'builtin' ] && ! run_plugin_cmd claude plugin marketplace add "$source"; then
-          failed_stores+="$store"$'\n'
-        fi
-      fi
-      if [[ "$failed_stores" == *$'\n'"$store"$'\n'* ]]; then
-        echo "agentdesk: plugin failed $id"
-      elif run_plugin_cmd claude plugin install "$id"; then
-        echo "agentdesk: plugin installed $id"
-      else
-        echo "agentdesk: plugin failed $id"
-      fi
-      ;;
-  esac
-done <<< "$selection"
+if [ -f "$LIB_DIR/agents/$AGENT_DIR/plugins.sh" ]; then
+  # shellcheck source=/dev/null
+  . "$LIB_DIR/agents/$AGENT_DIR/plugins.sh"
+fi
 echo 'agentdesk: plugins end'
 
 # Runner tools phase (ADR 0107): CLI tools the connection plugins declare, installed into $HOME/.agentdesk/tools before
