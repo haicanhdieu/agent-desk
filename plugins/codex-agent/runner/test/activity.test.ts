@@ -7,20 +7,41 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { CODEX_CAPS, mapCodexHook } from '../activity.mjs';
 
 const hook = join(import.meta.dirname, '..', 'hook.mjs');
-const fixtureFile = join(import.meta.dirname, 'fixtures', 'activity-events.jsonl');
 
 type Payload = Record<string, unknown>;
 type Op = Record<string, unknown>;
 
-const events = async (): Promise<Payload[]> =>
-  (await readFile(fixtureFile, 'utf8'))
-    .split('\n')
-    .filter(Boolean)
-    .map((l) => JSON.parse(l) as Payload);
+// Hook inputs shaped for Codex 0.172.0 (the pin in runner.json). Hand-built from the documented hook input, not
+// recorded from a live CLI; scrubbed placeholder ids. Re-capture by hand with an installed CLI when the pin changes.
+const base = {
+  session_id: '00000000-0000-7000-8000-000000000008',
+  turn_id: '00000000-0000-7000-8000-000000000009',
+  cwd: '/workspace',
+  model: 'gpt-test-1',
+  permission_mode: 'bypassPermissions',
+};
+const tool = (tool_name: string, tool_input: Payload): Payload => ({
+  ...base,
+  hook_event_name: 'PostToolUse',
+  tool_name,
+  tool_use_id: `call_${tool_name}`,
+  tool_input,
+  tool_response: '{}',
+});
+const recordedEvents: Payload[] = [
+  { ...base, hook_event_name: 'SubagentStart', agent_id: 'agent-0001', agent_type: 'default' },
+  { ...base, hook_event_name: 'SubagentStart', agent_id: 'agent-0002', agent_type: 'default' },
+  { ...base, hook_event_name: 'SubagentStop', agent_id: 'agent-0001', agent_type: 'default' },
+  tool('create_goal', { objective: 'Fix the flaky login test' }),
+  tool('update_goal', { objective: 'Fix the flaky login test and its retry helper' }),
+  tool('update_plan', { plan: [{ step: 'Read the test', status: 'in_progress' }] }),
+  tool('background_job', { command: 'npm test' }),
+  { ...base, hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: 'Done' },
+];
 
-const pick = async (name: string, tool?: string): Promise<Payload> => {
-  const found = (await events()).find((e) => e.hook_event_name === name && (!tool || e.tool_name === tool));
-  if (!found) throw new Error(`fixture has no ${name} ${tool ?? ''}`);
+const pick = async (name: string, toolName?: string): Promise<Payload> => {
+  const found = recordedEvents.find((e) => e.hook_event_name === name && (!toolName || e.tool_name === toolName));
+  if (!found) throw new Error(`fixture has no ${name} ${toolName ?? ''}`);
   return found;
 };
 
