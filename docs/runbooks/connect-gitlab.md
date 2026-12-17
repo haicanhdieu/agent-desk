@@ -53,7 +53,7 @@ When the GitLab project is both the board and the code connection, Agent Desk ta
 
 You need an Agent Desk account that may create connections (`connection:create`).
 
-1. Open a project's **Connections** page (`https://<your-agent-desk-host>/o/<your-org-slug>/p/<project-id>/desk/connections`). Select **Add connection**, and in the pane that opens choose **GitLab**.
+1. Open a project's **Connections** page (`https://<your-agent-desk-host>/o/<your-org-slug>/p/<project-id>/desk/connections`). Select **Add connector**, and in the picker that opens choose **GitLab**.
 2. Choose **Bot account** or **Personal access token**, select **Continue**, paste the token, and select **Connect**.
 
 What you should see: a **Connected GitLab.** toast and a connection row. It is named after the project or group path (a project or group token) or the username (a service account or personal token). The row shows the token kind, its scopes and its expiry (or "Never").

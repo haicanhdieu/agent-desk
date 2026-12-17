@@ -30,11 +30,11 @@ Do this on a throwaway site, not a real company site. Agent Desk will post comme
 
 1. Sign in as a project admin. Open the project, then **Connections**: `https://<your-agent-desk-host>/o/<org-slug>/p/<project-id>/desk/connections`. [code: `connections.service.ts:503`]
 
-   You should see: an **Add connection** button; **Jira** is in the pane it opens. [code: `apps/web/src/screens/ProjectConnections.tsx`]
+   You should see: an **Add connector** button; **Jira** is one of the plugins in the **Add connector** picker it opens. [code: `apps/web/src/screens/ProjectConnections.tsx`]
 
    If not: `jira-board` is not in `PROVIDER_PLUGINS`, or the api was not restarted.
 
-2. Click **Add connection** and choose **Jira**. The pane is titled **Connect Jira**. Choose **Use an Atlassian API token**, click **Continue**, then fill **Jira site** (`https://<name>.atlassian.net`), **Account email** and **API token**, and click **Connect**. [code: `ConnectPane.tsx`; `manifest.ts` `jiraManifest`]
+2. Click **Add connector** and choose **Jira** in the picker. The pane is titled **Connect Jira**. Choose **Use an Atlassian API token**, click **Continue**, then fill **Jira site** (`https://<name>.atlassian.net`), **Account email** and **API token**, and click **Connect**. [code: `ConnectPane.tsx`; `manifest.ts` `jiraManifest`]
 
    You should see: a Jira connection named after the site host. [code: `connect.ts` `createConnectPart`]
 
