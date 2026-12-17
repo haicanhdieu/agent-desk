@@ -4,7 +4,9 @@
   gap: 12px;
   align-items: center;
   padding: 14px 16px;
-  border-bottom: 1px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-10);
+  background: var(--panel);
 }
 .body {
   display: flex;
@@ -22,7 +24,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
+  font-weight: 600;
+  font-size: var(--fs-15);
   min-width: 0;
 }
 .detail {

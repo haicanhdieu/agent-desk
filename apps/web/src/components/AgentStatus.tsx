@@ -9,7 +9,7 @@ export function AgentStatusMark({ tone, text, busy }: { tone: AgentStatusTone; t
   const known = Object.hasOwn(GLYPHS, tone) ? tone : 'off';
   return (
     <span className={styles.status} aria-busy={busy || undefined}>
-      <InlineStatus tone={known} icon={<Icon name={busy ? 'refresh' : GLYPHS[known]} size={14} />}>
+      <InlineStatus tone={known} icon={<Icon name={busy ? 'refresh' : GLYPHS[known]} size={12} />}>
         {text}
       </InlineStatus>
     </span>
