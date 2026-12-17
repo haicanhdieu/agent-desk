@@ -36,7 +36,7 @@ import {
 import { userMappingsQuery } from '@/features/connections/userMappings.queries';
 import { useAgentPane, useAgentRowActions, useAgentTester } from '@/features/desk/agent.pane';
 import { toAgentRowView } from '@/features/desk/agents.map';
-import { projectPaths, useDeskFrame } from '@/features/desk/frame';
+import { projectPaths, useDeskWarning } from '@/features/desk/frame';
 import { SetupWarningBanner } from '@/screens/DeskFrame';
 import { deskQueries } from '@/features/desk/queries';
 import { useProjectPlugins } from '@/features/projects/plugins';
@@ -91,7 +91,8 @@ function ConnectionsRoute() {
   const search = Route.useSearch();
   const toast = useToast();
   const now = useNow();
-  const frame = useDeskFrame(org, projectId, now);
+  // Not `useDeskFrame`: its connection read suspends, and one failing read must not blank this page.
+  const warning = useDeskWarning(org, projectId);
   const router = useRouter();
   const target = { projectId };
   const canManage = useCan(org, 'connection:create', target);
@@ -530,7 +531,7 @@ function ConnectionsRoute() {
         />
       )}
       <ProjectConnections
-        banner={frame.warning && <SetupWarningBanner warning={frame.warning} />}
+        banner={warning && <SetupWarningBanner warning={warning} />}
         state={state}
         agents={agentRows}
         providers={providers.data ?? []}
