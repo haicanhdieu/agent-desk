@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -47,7 +47,8 @@ valid() { printf '%s\\n' "$1" | grep -Eq '^[a-z0-9][a-z0-9._/-]*(:[A-Za-z0-9._-]
 # A tag destination may carry a registry port (host:5000/name:tag), but never a digest.
 ref_ok() { printf '%s\\n' "$1" | grep -Eq '^[a-z0-9][a-z0-9._-]*(:[0-9]+)?(/[a-z0-9._-]+)*(:[A-Za-z0-9._-]+)?$'; }
 case "$1" in
-  build) [ "$2" = -q ] && [ "$3" = -t ] && ! valid "$4" && { echo "invalid tag $4" >&2; exit 125; } ;;
+  build) for a in "$@"; do ctx="$a"; done; echo "$ctx" > "${dir}/ctxdir"; (cd "$ctx" && find . -type f | sort) > "${dir}/ctxfiles"
+    [ "$2" = -q ] && [ "$3" = -t ] && ! valid "$4" && { echo "invalid tag $4" >&2; exit 125; } ;;
   tag) { valid "$2" && ref_ok "$3"; } || { echo "invalid tag $3" >&2; exit 125; } ;;
   ps) echo agentdesk-k3s ;;
   save) echo "$2" > "${dir}/saved"; echo image-bytes ;;
@@ -164,6 +165,28 @@ describe('scripts/runner-image.sh', () => {
       expect(built()).toBe(false);
     },
   );
+
+  it('builds from the assembled context with plugin runner dirs, and removes the temp dir afterwards', () => {
+    mkdirSync(join(dir, 'plugins/claude-agent/runner'), { recursive: true });
+    writeFileSync(join(dir, 'plugins/claude-agent/runner/install.mjs'), '// install\n');
+    git('add', '-A');
+    expect(run().status).toBe(0);
+    const files = readFileSync(join(dir, 'ctxfiles'), 'utf8');
+    expect(files).toContain('./Dockerfile');
+    expect(files).toContain('./plugins/claude-agent/install.mjs');
+    expect(files).not.toContain('a.test.ts');
+    expect(existsSync(readFileSync(join(dir, 'ctxdir'), 'utf8').trim())).toBe(false);
+  });
+
+  it('rebuilds when a plugin runner file changes', () => {
+    mkdirSync(join(dir, 'plugins/claude-agent/runner'), { recursive: true });
+    writeFileSync(join(dir, 'plugins/claude-agent/runner/install.mjs'), '// install\n');
+    run();
+    writeFileSync(join(dir, 'plugins/claude-agent/runner/install.mjs'), '// changed\n');
+    writeFileSync(calls, '');
+    run();
+    expect(built()).toBe(true);
+  });
 
   it('does nothing outside KUBE_MODE=kubeconfig', () => {
     const r = run({ KUBE_MODE: 'fake' });
