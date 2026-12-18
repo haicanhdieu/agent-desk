@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import pg from 'pg';
-import { agents, projects, rules as rulesTable, runs, withOrg } from '@agentdesk/db';
+import { ScheduleAlreadyRunning } from '@temporalio/client';
+import { agents, connections, projects, rules as rulesTable, runs, withOrg } from '@agentdesk/db';
 import { createHash } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { renderPromptTemplate } from '@agentdesk/core';
 import { DEFAULT_TICKET_PROMPT_TEMPLATE, PROMPT_PREVIEW_VALUES, type Page, type RuleDto } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
-import { createOrg, inviteAndLogin } from './helpers/auth';
+import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
@@ -980,5 +981,319 @@ describe('rule effort', () => {
       (await create({ ...promptRule, trigger: { ...promptRule.trigger, command: 'p-out' }, effort: 'low' }, pid, admin))
         .statusCode,
     ).toBe(404);
+  });
+});
+
+describe('spawners: schedule kind, owner, paused, next run and Run now', () => {
+  const newProject = async (): Promise<string> => (await makeProject(t, alice, await installFake(t, alice))).projectId;
+  const sched = (name: string, over: object = {}) => ({
+    kind: 'prompt',
+    name,
+    trigger: { type: 'schedule', cron: '0 9 * * 1', timeZone: 'Asia/Saigon' },
+    prompt: 'Update the docs',
+    enabled: true,
+    ...over,
+  });
+  const cmd = (command: string, over: object = {}) => ({
+    ...promptRule,
+    trigger: { type: 'command', command, labelFilter: [], target: 'issue' },
+    ...over,
+  });
+  const rowOf = (id: string) =>
+    withOrg(t.db, orgId, async (tx) => (await tx.select().from(rulesTable).where(eq(rulesTable.id, id)))[0]);
+  const make = async (pid: string, payload: object, cookie = alice): Promise<RuleDto> =>
+    expectContract('rules.create', await create(payload, pid, cookie)) as RuleDto;
+  const runNow = (id: string, cookie?: string) =>
+    t.app.inject({
+      method: 'POST',
+      url: `/api/rules/${id}/runs`,
+      ...(cookie === undefined ? {} : { headers: { cookie } }),
+    });
+  const runsOf = (ruleId: string) =>
+    withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.ruleId, ruleId)));
+  const revokeConnection = (pid: string) =>
+    withOrg(t.db, orgId, async (tx) => {
+      const [p] = await tx.select({ c: projects.codeConnectionId }).from(projects).where(eq(projects.id, pid));
+      if (!p?.c) throw new Error('no code connection');
+      await tx.update(connections).set({ status: 'revoked' }).where(eq(connections.id, p.c));
+    });
+  const restoreConnection = (pid: string) =>
+    withOrg(t.db, orgId, async (tx) => {
+      const [p] = await tx.select({ c: projects.codeConnectionId }).from(projects).where(eq(projects.id, pid));
+      if (!p?.c) throw new Error('no code connection');
+      await tx.update(connections).set({ status: 'active' }).where(eq(connections.id, p.c));
+    });
+
+  beforeEach(() => {
+    t.temporal.reset();
+  });
+
+  it('BR-3: a command spawner reads as a command trigger named after its command, and triggerType filters', async () => {
+    const pid = await newProject();
+    const c = await make(pid, cmd('list-me'));
+    const s = await make(pid, sched('Weekly docs'));
+    expect(c).toMatchObject({ name: 'list-me', trigger: { type: 'command', command: 'list-me' } });
+    const only = async (q: string) =>
+      (expectContract('rules.list', await list(pid, alice, q)) as Page<RuleDto>).items.map((r) => r.id);
+    expect(await only('?triggerType=schedule')).toEqual([s.id]);
+    expect(await only('?triggerType=command')).toEqual([c.id]);
+    expect((await only('')).sort()).toEqual([c.id, s.id].sort());
+  });
+
+  it.each([
+    ['a malformed cron', { cron: '0 9 * *', timeZone: 'Asia/Saigon' }, '/trigger/cron'],
+    ['a gap of 14 minutes', { cron: '*/14 * * * *', timeZone: 'Asia/Saigon' }, '/trigger/cron'],
+    ['shell characters', { cron: '0 9 * * 1; ls', timeZone: 'Asia/Saigon' }, '/trigger/cron'],
+    ['a bad zone', { cron: '0 9 * * 1', timeZone: 'Mars/Base' }, '/trigger/timeZone'],
+  ])('BR-11, BR-13: %s is 400 on %s', async (_what, trigger, pointer) => {
+    const res = await create(sched('Bad schedule', { trigger: { type: 'schedule', ...trigger } }), await newProject());
+    expect(res.statusCode).toBe(400);
+    expect(errorsOf(res).map((e) => e.pointer)).toEqual([pointer]);
+  });
+
+  it('a schedule spawner stores trigger_type schedule, trigger_config and a null old command', async () => {
+    const pid = await newProject();
+    const made = await make(pid, sched('Stored schedule'));
+    expect(made).toMatchObject({
+      name: 'Stored schedule',
+      trigger: { type: 'schedule', cron: '0 9 * * 1', timeZone: 'Asia/Saigon' },
+      paused: null,
+    });
+    expect(await rowOf(made.id)).toMatchObject({
+      triggerType: 'schedule',
+      triggerConfig: { cron: '0 9 * * 1', timeZone: 'Asia/Saigon' },
+      command: null,
+    });
+  });
+
+  it('BR-6, BR-8: an empty command spawner name becomes the command; a duplicate name in any case is 409 on /name', async () => {
+    const pid = await newProject();
+    expect((await make(pid, cmd('plain-cmd', { name: '' }))).name).toBe('plain-cmd');
+    await make(pid, sched('Nightly docs'));
+    const dup = await create(sched('nightly DOCS'), pid);
+    expect(dup.statusCode).toBe(409);
+    expect(errorsOf(dup)).toEqual([{ pointer: '/name', detail: 'Name already used' }]);
+    const dupCmd = await create(cmd('another', { name: 'NIGHTLY docs' }), pid);
+    expect(dupCmd.statusCode).toBe(409);
+    expect(errorsOf(dupCmd)).toEqual([{ pointer: '/name', detail: 'Name already used' }]);
+  });
+
+  it('BR-15: switching the trigger type keeps the id and leaves only the chosen type in trigger_config', async () => {
+    const pid = await newProject();
+    const made = await make(pid, sched('Switcher'));
+    const toCommand = await patch(made.id, {
+      trigger: { type: 'command', command: 'switched', labelFilter: ['a'], target: 'pr' },
+    });
+    expect(expectContract('rules.update', toCommand)).toMatchObject({
+      id: made.id,
+      trigger: { type: 'command', command: 'switched', labelFilter: ['a'], target: 'pr' },
+    });
+    expect(await rowOf(made.id)).toMatchObject({
+      triggerType: 'command',
+      triggerConfig: { command: 'switched', target: 'pr', labelFilter: ['a'] },
+      command: 'switched',
+    });
+    const back = await patch(made.id, { trigger: { type: 'schedule', cron: '30 8 * * *', timeZone: 'UTC' } });
+    expect(expectContract('rules.update', back)).toMatchObject({
+      id: made.id,
+      trigger: { type: 'schedule', cron: '30 8 * * *', timeZone: 'UTC' },
+    });
+    expect(await rowOf(made.id)).toMatchObject({
+      triggerType: 'schedule',
+      triggerConfig: { cron: '30 8 * * *', timeZone: 'UTC' },
+      command: null,
+    });
+  });
+
+  it('next run: set for an On schedule spawner, null when Off or for a command spawner', async () => {
+    const pid = await newProject();
+    const on = await make(pid, sched('Next on'));
+    const off = await make(pid, sched('Next off', { enabled: false }));
+    const c = await make(pid, cmd('next-cmd'));
+    expect(on.stats.nextRunAt).not.toBeNull();
+    expect(new Date(on.stats.nextRunAt ?? '').getTime()).toBeGreaterThan(Date.now());
+    const rows = await allRules(pid);
+    expect(rows.find((r) => r.id === on.id)?.stats.nextRunAt).toBe(on.stats.nextRunAt);
+    expect(rows.find((r) => r.id === off.id)?.stats.nextRunAt).toBeNull();
+    expect(rows.find((r) => r.id === c.id)?.stats.nextRunAt).toBeNull();
+  });
+
+  it('BR-28, BR-29: paused is derived per reason and clears when the cause is fixed', async () => {
+    const pid = await newProject();
+    const made = await make(pid, sched('Pausable'));
+    const c = await make(pid, cmd('pausable-cmd'));
+    const pausedOf = async (id: string) => (await allRules(pid)).find((r) => r.id === id)?.paused;
+    expect(await pausedOf(made.id)).toBeNull();
+
+    await revokeConnection(pid);
+    expect(await pausedOf(made.id)).toEqual({ reason: 'connection' });
+    expect(await pausedOf(c.id)).toEqual({ reason: 'connection' });
+    expect((await allRules(pid)).find((r) => r.id === made.id)?.stats.nextRunAt).toBeNull();
+    await restoreConnection(pid);
+    expect(await pausedOf(made.id)).toBeNull();
+
+    // A viewer holds no run:create, so a spawner they own cannot start runs.
+    await inviteAndLogin(t, orgId, 'spawner-owner-viewer', 'viewer', { type: 'org' });
+    const viewerId = await userIdOf(t, 'spawner-owner-viewer');
+    await withOrg(t.db, orgId, (tx) =>
+      tx.update(rulesTable).set({ ownerUserId: viewerId }).where(eq(rulesTable.id, made.id)),
+    );
+    expect(await pausedOf(made.id)).toEqual({ reason: 'owner_cannot_run' });
+    expect(await pausedOf(c.id)).toBeNull();
+    // BR-30: an admin who can run saves it and becomes the owner; Paused clears.
+    const saved = await patch(made.id, { enabled: true });
+    expect(expectContract('rules.update', saved)).toMatchObject({ paused: null });
+    expect(await pausedOf(made.id)).toBeNull();
+  });
+
+  it('BR-30: create and update set the owner to the caller, and another admin edit moves it', async () => {
+    const pid = await newProject();
+    const aliceId = await userIdOf(t, 'alice');
+    const made = await make(pid, sched('Owned'));
+    expect((await rowOf(made.id))?.ownerUserId).toBe(aliceId);
+    const c = await make(pid, cmd('owned-cmd'));
+    expect((await rowOf(c.id))?.ownerUserId).toBe(aliceId);
+
+    const other = await inviteAndLogin(t, orgId, 'spawner-second-admin', 'admin', { type: 'org' });
+    const otherId = await userIdOf(t, 'spawner-second-admin');
+    expectContract('rules.update', await patch(made.id, { enabled: false }, other));
+    expect((await rowOf(made.id))?.ownerUserId).toBe(otherId);
+    expectContract('rules.update', await patch(made.id, { enabled: true }));
+    expect((await rowOf(made.id))?.ownerUserId).toBe(aliceId);
+  });
+
+  it('schedule sync follows the spawner: create, edit, toggle, switch and delete', async () => {
+    const pid = await newProject();
+    t.temporal.reset();
+    const calls = () => t.temporal.calls.map((c) => `${c.kind}:${c.scheduleId}`);
+
+    const off = await make(pid, sched('Sync off', { enabled: false }));
+    expect(calls()).toEqual([]);
+
+    const on = await make(pid, sched('Sync on'));
+    const id = `spawn-${on.id}`;
+    expect(calls()).toEqual([`scheduleCreate:${id}`]);
+    const created = t.temporal.callsOfKind('scheduleCreate')[0]?.args[0] as {
+      spec: { cronExpressions: string[]; timezone: string };
+    };
+    expect(created.spec).toEqual({ cronExpressions: ['0 9 * * 1'], timezone: 'Asia/Saigon' });
+
+    t.temporal.reset();
+    t.temporal.scheduleCreateError = new ScheduleAlreadyRunning('exists', id);
+    expectContract(
+      'rules.update',
+      await patch(on.id, { trigger: { type: 'schedule', cron: '0 10 * * 1', timeZone: 'UTC' } }),
+    );
+    expect(calls()).toEqual([`scheduleUpdate:${id}`]);
+
+    t.temporal.reset();
+    expectContract('rules.update', await patch(on.id, { enabled: false }));
+    expect(calls()).toEqual([`scheduleDelete:${id}`]);
+    t.temporal.reset();
+    expectContract('rules.update', await patch(on.id, { enabled: true }));
+    expect(calls()).toEqual([`scheduleCreate:${id}`]);
+    t.temporal.reset();
+    expectContract(
+      'rules.update',
+      await patch(on.id, { trigger: { type: 'command', command: 'sync-cmd', labelFilter: [], target: 'any' } }),
+    );
+    expect(calls()).toEqual([`scheduleDelete:${id}`]);
+
+    t.temporal.reset();
+    expectContract('rules.update', await patch(off.id, { name: 'Sync off renamed' }));
+    expect((await make(pid, cmd('sync-cmd-2'))).id).toBeTruthy();
+    expect(calls()).toEqual([]);
+
+    const gone = await make(pid, sched('Sync gone'));
+    t.temporal.reset();
+    const del = await t.app.inject({ method: 'DELETE', url: `/api/rules/${gone.id}`, headers: { cookie: alice } });
+    expect(del.statusCode).toBe(204);
+    expect(calls()).toEqual([`scheduleDelete:spawn-${gone.id}`]);
+  });
+
+  it('a Temporal failure does not fail the save', async () => {
+    const pid = await newProject();
+    t.temporal.failing = true;
+    const res = await create(sched('Failing sync'), pid);
+    expect(res.statusCode).toBe(201);
+    const made = expectContract('rules.create', res) as RuleDto;
+    expect(expectContract('rules.update', await patch(made.id, { enabled: false }))).toMatchObject({ enabled: false });
+    expect(await rowOf(made.id)).toMatchObject({ enabled: false });
+  });
+
+  it('BR-31: Run now on an Off spawner starts one ticketless manual run owned by the caller', async () => {
+    const pid = await newProject();
+    const made = await make(pid, sched('Run now off', { enabled: false }));
+    const res = await runNow(made.id, alice);
+    expect(res.statusCode).toBe(202);
+    const { runId } = expectContract('rules.runNow', res) as { runId: string };
+    const rows = await runsOf(made.id);
+    expect(rows.map((r) => r.id)).toEqual([runId]);
+    expect(rows[0]).toMatchObject({
+      ownerUserId: await userIdOf(t, 'alice'),
+      triggerSource: 'manual',
+      triggerType: 'schedule',
+      ticketRef: null,
+      ruleName: 'Run now off',
+    });
+    expect(rows[0]?.triggerConfig).toEqual({ cron: '0 9 * * 1', timeZone: 'Asia/Saigon' });
+    expect(t.temporal.callsOfKind('start').map((c) => c.workflowId)).toContain(`run-${runId}`);
+  });
+
+  it('BR-32: Run now while a run from the spawner is active is 409 with the message', async () => {
+    const pid = await newProject();
+    const made = await make(pid, sched('Run now busy'));
+    expect((await runNow(made.id, alice)).statusCode).toBe(202);
+    const again = await runNow(made.id, alice);
+    expect(again.statusCode).toBe(409);
+    expect((again.json() as { detail: string }).detail).toBe('A run from this spawner is still going.');
+    expect(await runsOf(made.id)).toHaveLength(1);
+  });
+
+  it('BR-33: Run now while Paused is 409 with the reason and starts nothing', async () => {
+    const pid = await newProject();
+    const made = await make(pid, sched('Run now paused'));
+    await revokeConnection(pid);
+    const res = await runNow(made.id, alice);
+    expect(res.statusCode).toBe(409);
+    expect(errorsOf(res)).toEqual([{ pointer: '/paused/reason', detail: 'connection' }]);
+    expect(await runsOf(made.id)).toHaveLength(0);
+  });
+
+  it('BR-34: Run now on a command spawner is 422', async () => {
+    const c = await make(await newProject(), cmd('run-now-cmd'));
+    const res = await runNow(c.id, alice);
+    expect(res.statusCode).toBe(422);
+    expect(await runsOf(c.id)).toHaveLength(0);
+  });
+
+  it('BR-35, BR-36: Run now is 403 without run:create, 401 signed out, 404 cross-org and out of project scope', async () => {
+    const pid = await newProject();
+    const other = await newProject();
+    const made = await make(pid, sched('Run now guarded'));
+    const viewer = await inviteAndLogin(t, orgId, 'spawner-runnow-viewer', 'viewer', { type: 'org' });
+    expect((await runNow(made.id, viewer)).statusCode).toBe(403);
+    expect((await runNow(made.id)).statusCode).toBe(401);
+    expect((await runNow(made.id, bob)).statusCode).toBe(404);
+    const admin = await inviteAndLogin(t, orgId, 'spawner-runnow-admin', 'admin', {
+      type: 'project',
+      projectIds: [other],
+    });
+    expect((await runNow(made.id, admin)).statusCode).toBe(404);
+    expect(await runsOf(made.id)).toHaveLength(0);
+    const own = await make(other, sched('Run now own project'), admin);
+    expect((await runNow(own.id, admin)).statusCode).toBe(202);
+  });
+
+  it('BR-35: a member cannot create, edit, toggle or delete a schedule spawner', async () => {
+    const pid = await newProject();
+    const made = await make(pid, sched('Member blocked'));
+    const member = await inviteAndLogin(t, orgId, 'spawner-blocked-member', 'member', { type: 'org' });
+    expect((await create(sched('Member made'), pid, member)).statusCode).toBe(403);
+    expect((await patch(made.id, { enabled: false }, member)).statusCode).toBe(403);
+    expect(
+      (await t.app.inject({ method: 'DELETE', url: `/api/rules/${made.id}`, headers: { cookie: member } })).statusCode,
+    ).toBe(403);
+    expect((await allRules(pid)).find((r) => r.id === made.id)).toEqual(made);
   });
 });

@@ -1,16 +1,11 @@
-import {
-  ConflictException,
-  Inject,
-  Injectable,
-  Logger,
-  NotFoundException,
-  NotImplementedException,
-} from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { Client } from '@temporalio/client';
 import { and, asc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { agents, projects, rules, runs, withOrg, type Db, type Tx } from '@agentdesk/db';
 import {
   DEFAULT_TICKET_PROMPT_TEMPLATE,
   PROMPT_PREVIEW_VALUES,
+  nextFireTimes,
   pageWindow,
   parseTriggerConfig,
   toPage,
@@ -20,15 +15,21 @@ import {
   type PromptPreviewDto,
   type CreateRuleRequest,
   type RuleDto,
-  type SpawnerTrigger,
+  type RunNowResponse,
+  type SpawnerPausedReason,
   type TriggerConfig,
   type UpdateRuleRequest,
 } from '@agentdesk/contracts';
 import {
   loadTicketPromptTemplate,
+  processSpawnerFiring,
   renderPromptTemplate,
   SkillNotFoundError,
+  spawnerPauseReason,
+  startRunWorkflow,
   type AgentRegistry,
+  type PluginHost,
+  type SpawnerFiringDeps,
 } from '@agentdesk/core';
 import { recordAuditChange } from '../audit/audit-changes';
 import type { OrgContext } from '../auth/org-context';
@@ -36,7 +37,10 @@ import { DB } from '../db/db.module';
 import { foreignKeyViolationConstraint, isUniqueViolation, uniqueViolationConstraint } from '../common/pg-errors';
 import { ConflictProblemException, UnprocessableProblemException } from '../common/zod-validation';
 import { AGENT_REGISTRY } from '../plugins/plugins.module';
+import { PLUGIN_HOST } from '../providers/plugin-host.module';
 import { SkillsService } from '../skills/skills.service';
+import { TEMPORAL_CLIENT } from '../temporal/temporal-client.module';
+import { SpawnerSchedules } from './spawner-schedules';
 
 type RuleRow = typeof rules.$inferSelect;
 
@@ -46,9 +50,33 @@ const RULE_NAME_KEY = 'rules_project_name_lower_key';
 
 const WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** Placeholder until Task 7 builds schedule spawners. */
-function assertCommandTrigger(t: SpawnerTrigger | undefined): void {
-  if (t?.type === 'schedule') throw new NotImplementedException('Scheduled spawners are not implemented yet');
+/** The text a Paused spawner gives when Run now is refused (the reason code rides in the error pointer). */
+const PAUSE_DETAIL: Record<SpawnerPausedReason, string> = {
+  org_suspended: 'The organization is suspended.',
+  connection: "The project's connection needs attention.",
+  owner_cannot_run: 'The spawner owner can no longer start runs.',
+};
+
+/**
+ * The old trigger columns, still written for the previous app version and read by no new code. A schedule spawner has
+ * no command: the column is null and `target` / `label_filter` keep their defaults.
+ */
+function legacyColumns(
+  t: TriggerConfig,
+): Pick<typeof rules.$inferInsert, 'command' | 'labelFilter' | 'target'> | { command: null } {
+  return t.type === 'command'
+    ? { command: t.command, labelFilter: t.labelFilter, target: t.target }
+    : { command: null };
+}
+
+/** The command of a command spawner; '' for a schedule one (it is named by its own name). */
+function commandOf(t: TriggerConfig): string {
+  return t.type === 'command' ? t.command : '';
+}
+
+/** True while the spawner has a Temporal Schedule: schedule kind and On. */
+function hasSchedule(trigger: TriggerConfig | null, enabled: boolean): boolean {
+  return trigger?.type === 'schedule' && enabled;
 }
 
 /** 409 for a unique violation: a taken name points at /name, anything else (a command, old or new key) at the command. */
@@ -64,12 +92,89 @@ function duplicateOf(err: unknown): ConflictProblemException {
 @Injectable()
 export class RulesService {
   private readonly log = new Logger(RulesService.name);
+  private readonly firing: SpawnerFiringDeps;
 
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(SkillsService) private readonly skills: SkillsService,
     @Inject(AGENT_REGISTRY) private readonly registry: AgentRegistry,
-  ) {}
+    @Inject(PLUGIN_HOST) private readonly host: PluginHost,
+    @Inject(TEMPORAL_CLIENT) temporal: Client,
+    @Inject(SpawnerSchedules) private readonly schedules: SpawnerSchedules,
+  ) {
+    const log = {
+      warn: (obj: object, msg: string) => this.log.warn(`${msg} ${JSON.stringify(obj)}`),
+      info: (obj: object, msg: string) => this.log.log(`${msg} ${JSON.stringify(obj)}`),
+    };
+    this.firing = {
+      db,
+      host,
+      log,
+      startRun: async (orgId, runId) => void (await startRunWorkflow(temporal.workflow, db, orgId, runId, log)),
+    };
+  }
+
+  /** Schedule sync is best effort: a Temporal failure never fails the save (the firing re-reads the row). */
+  private async bestEffort(what: string, spawnerId: string, fn: () => Promise<void>): Promise<void> {
+    try {
+      await fn();
+    } catch (err) {
+      this.log.warn(`${what} failed for spawner ${spawnerId}: ${err instanceof Error ? err.name : 'unknown error'}`);
+    }
+  }
+
+  /**
+   * Makes the Temporal Schedule match the saved spawner, after commit. No call when it had none and has none (an Off
+   * spawner edited, a command spawner saved).
+   */
+  private async syncSchedule(
+    org: OrgContext,
+    saved: Pick<RuleDto, 'id' | 'projectId' | 'enabled' | 'trigger'>,
+    hadSchedule: boolean,
+  ): Promise<void> {
+    if (!hadSchedule && !hasSchedule(saved.trigger, saved.enabled)) return;
+    const trigger = saved.trigger;
+    await this.bestEffort('sync schedule', saved.id, () =>
+      this.schedules.sync({
+        orgId: org.orgId,
+        projectId: saved.projectId,
+        spawnerId: saved.id,
+        triggerType: trigger.type,
+        enabled: saved.enabled,
+        cron: trigger.type === 'schedule' ? trigger.cron : null,
+        timeZone: trigger.type === 'schedule' ? trigger.timeZone : null,
+      }),
+    );
+  }
+
+  /**
+   * Why each spawner cannot start a run now, or null. Derived on every read. The org, connection and owner access are
+   * read once per distinct project and owner, not once per row.
+   */
+  private async pausedFor(
+    tx: Tx,
+    items: { row: RuleRow; trigger: TriggerConfig }[],
+  ): Promise<Map<string, SpawnerPausedReason | null>> {
+    const cache = new Map<string, SpawnerPausedReason | null>();
+    const out = new Map<string, SpawnerPausedReason | null>();
+    for (const { row, trigger } of items) {
+      const key = `${row.projectId}|${trigger.type}|${trigger.type === 'schedule' ? (row.ownerUserId ?? '') : ''}`;
+      if (!cache.has(key)) {
+        cache.set(
+          key,
+          await spawnerPauseReason(tx, {
+            orgId: row.orgId,
+            projectId: row.projectId,
+            triggerType: trigger.type,
+            ownerUserId: row.ownerUserId,
+            registry: this.host.registry,
+          }),
+        );
+      }
+      out.set(row.id, cache.get(key) ?? null);
+    }
+    return out;
+  }
 
   private async statsFor(tx: Tx, ruleIds: string[]): Promise<Map<string, { runs30d: number; lastRunAt: Date | null }>> {
     const out = new Map<string, { runs30d: number; lastRunAt: Date | null }>();
@@ -126,7 +231,13 @@ export class RulesService {
     row: RuleRow,
     trigger: TriggerConfig,
     stats: { runs30d: number; lastRunAt: Date | null } | undefined,
+    paused: SpawnerPausedReason | null,
   ): RuleDto {
+    // The next fire of a schedule spawner that is On and not Paused.
+    const nextRun =
+      trigger.type === 'schedule' && row.enabled && paused === null
+        ? nextFireTimes(trigger.cron, trigger.timeZone, { now: new Date(), count: 1 })[0]
+        : undefined;
     return {
       id: row.id,
       projectId: row.projectId,
@@ -140,8 +251,12 @@ export class RulesService {
       skillName: row.skillName,
       prompt: row.prompt,
       enabled: row.enabled,
-      paused: null,
-      stats: { runs30d: stats?.runs30d ?? 0, lastRunAt: stats?.lastRunAt?.toISOString() ?? null, nextRunAt: null },
+      paused: paused === null ? null : { reason: paused },
+      stats: {
+        runs30d: stats?.runs30d ?? 0,
+        lastRunAt: stats?.lastRunAt?.toISOString() ?? null,
+        nextRunAt: nextRun?.toISOString() ?? null,
+      },
     };
   }
 
@@ -166,7 +281,8 @@ export class RulesService {
   private async dtoOf(tx: Tx, row: RuleRow): Promise<RuleDto> {
     const trigger = this.readTrigger(row);
     if (!trigger) throw new NotFoundException('Rule not found');
-    return this.toDto(row, trigger, (await this.statsFor(tx, [row.id])).get(row.id));
+    const paused = (await this.pausedFor(tx, [{ row, trigger }])).get(row.id) ?? null;
+    return this.toDto(row, trigger, (await this.statsFor(tx, [row.id])).get(row.id), paused);
   }
 
   /** 422 pointing at /skillName unless the skill exists in the project's repository. */
@@ -266,11 +382,13 @@ export class RulesService {
         tx,
         rows.map((r) => r.id),
       );
+      const items = rows.flatMap((row) => {
+        const trigger = this.readTrigger(row);
+        return trigger ? [{ row, trigger }] : [];
+      });
+      const paused = await this.pausedFor(tx, items);
       return toPage(
-        rows.flatMap((r) => {
-          const trigger = this.readTrigger(r);
-          return trigger ? [this.toDto(r, trigger, stats.get(r.id))] : [];
-        }),
+        items.map(({ row, trigger }) => this.toDto(row, trigger, stats.get(row.id), paused.get(row.id) ?? null)),
         counted?.total ?? 0,
         q,
       );
@@ -278,12 +396,10 @@ export class RulesService {
   }
 
   async create(org: OrgContext, projectId: string, body: CreateRuleRequest): Promise<RuleDto> {
-    if (body.trigger.type !== 'command')
-      throw new NotImplementedException('Scheduled spawners are not implemented yet');
     const trigger = body.trigger;
     if (body.kind === 'skill') await this.assertSkillExists(org, projectId, body.skillName);
     try {
-      return await withOrg(this.db, org.orgId, async (tx) => {
+      const saved = await withOrg(this.db, org.orgId, async (tx) => {
         const agentId = await this.resolveAgent(tx, projectId, body.agentId);
         await this.assertEffortSupported(tx, projectId, agentId, body.effort ?? null);
         const [row] = await tx
@@ -291,13 +407,13 @@ export class RulesService {
           .values({
             orgId: org.orgId,
             projectId,
-            // The trigger lives in trigger_type and trigger_config; the old columns are still written for the
-            // previous app version and read by no new code.
-            name: body.name === undefined || body.name === '' ? trigger.command : body.name,
+            // The trigger lives in trigger_type and trigger_config; the old columns are written for the previous app
+            // version and read by no new code.
+            name: body.name === undefined || body.name === '' ? commandOf(trigger) : body.name,
             ...triggerConfigColumns(trigger),
-            command: trigger.command,
-            labelFilter: trigger.labelFilter,
-            target: trigger.target,
+            ...legacyColumns(trigger),
+            // The saver owns the spawner: a schedule runs as them.
+            ownerUserId: org.userId,
             agentId,
             model: body.model ?? null,
             effort: body.effort ?? null,
@@ -309,6 +425,8 @@ export class RulesService {
         if (!row) throw new Error('rule insert returned no row');
         return this.dtoOf(tx, row);
       });
+      await this.syncSchedule(org, saved, false);
+      return saved;
     } catch (err) {
       if (isUniqueViolation(err)) throw duplicateOf(err);
       // The agent was deleted between the lookup and the write (23503): a conflict, not a server error.
@@ -338,20 +456,16 @@ export class RulesService {
     if (kind === 'skill' && body.skillName !== undefined && body.skillName !== existing.skillName) {
       await this.assertSkillExists(org, existing.projectId, body.skillName);
     }
-    const set: Partial<typeof rules.$inferInsert> = {};
-    assertCommandTrigger(body.trigger);
-    if (body.trigger?.type === 'command') {
-      Object.assign(set, triggerConfigColumns(body.trigger));
-      // The old columns are still written for the previous app version and read by no new code.
-      set.command = body.trigger.command;
-      set.labelFilter = body.trigger.labelFilter;
-      set.target = body.trigger.target;
+    // Every successful save, form or toggle, makes the caller the owner (a schedule runs as them).
+    const set: Partial<typeof rules.$inferInsert> = { ownerUserId: org.userId };
+    if (body.trigger !== undefined) {
+      // A type switch replaces trigger_config whole: the other type's settings are gone.
+      Object.assign(set, triggerConfigColumns(body.trigger), legacyColumns(body.trigger));
     }
     if (body.name !== undefined) {
-      const command = body.trigger?.type === 'command' ? body.trigger.command : null;
-      // An empty name falls back to the command, as on create.
-      set.name =
-        body.name !== '' ? body.name : (command ?? (existingTrigger.type === 'command' ? existingTrigger.command : ''));
+      // An empty name falls back to the command (or, for a schedule, keeps the name), as on create.
+      const trigger = body.trigger ?? existingTrigger;
+      set.name = body.name !== '' ? body.name : trigger.type === 'command' ? trigger.command : (existing.name ?? '');
     }
     if (kind === 'skill' && body.skillName !== undefined) {
       set.skillName = body.skillName;
@@ -365,10 +479,12 @@ export class RulesService {
     if (body.model !== undefined) set.model = body.model;
     if (body.effort !== undefined) set.effort = body.effort;
     try {
-      return await withOrg(this.db, org.orgId, async (tx) => {
+      let hadSchedule = false;
+      const saved = await withOrg(this.db, org.orgId, async (tx) => {
         // FOR UPDATE: the audit row records the old values read here, so a concurrent edit must wait for this one.
         const locked = (await tx.select().from(rules).where(eq(rules.id, ruleId)).limit(1).for('update'))[0];
         if (!locked) throw new NotFoundException('Rule not found');
+        hadSchedule = hasSchedule(this.readTrigger(locked), locked.enabled);
         if (body.agentId !== undefined) set.agentId = await this.resolveAgent(tx, existing.projectId, body.agentId);
         // The agent and effort the rule ends up with, after the patch, must fit together.
         if (body.agentId !== undefined || body.effort !== undefined) {
@@ -379,15 +495,14 @@ export class RulesService {
             set.effort !== undefined ? set.effort : locked.effort,
           );
         }
-        const row =
-          Object.keys(set).length === 0
-            ? (await tx.select().from(rules).where(eq(rules.id, ruleId)))[0]
-            : (await tx.update(rules).set(set).where(eq(rules.id, ruleId)).returning())[0];
+        const [row] = await tx.update(rules).set(set).where(eq(rules.id, ruleId)).returning();
         if (!row) throw new NotFoundException('Rule not found');
         // The audit row gets the old and new values from here (allowlisted by the audit interceptor, no prompt text).
         recordAuditChange(this.auditView(locked), this.auditView(row));
         return this.dtoOf(tx, row);
       });
+      await this.syncSchedule(org, saved, hadSchedule);
+      return saved;
     } catch (err) {
       if (isUniqueViolation(err)) throw duplicateOf(err);
       // The agent was deleted between the lookup and the write (23503): a conflict, not a server error.
@@ -398,12 +513,68 @@ export class RulesService {
   }
 
   async remove(org: OrgContext, ruleId: string): Promise<void> {
-    await withOrg(this.db, org.orgId, async (tx) => {
-      const deleted = await tx
+    const deleted = await withOrg(this.db, org.orgId, async (tx) => {
+      const gone = await tx
         .delete(rules)
         .where(and(eq(rules.id, ruleId)))
-        .returning({ id: rules.id });
-      if (deleted.length === 0) throw new NotFoundException('Rule not found');
+        .returning({ id: rules.id, triggerType: rules.triggerType });
+      if (gone.length === 0) throw new NotFoundException('Rule not found');
+      return gone[0];
     });
+    // A command spawner never had a schedule: no call.
+    if (deleted?.triggerType === 'schedule') {
+      await this.bestEffort('delete schedule', ruleId, () => this.schedules.remove(ruleId));
+    }
+  }
+
+  /**
+   * Run now: starts a ticketless run of a schedule spawner at once, owned by the caller, whether it is On or Off. The
+   * firing intake takes the spawner's row lock, so a press and a tick never start two runs.
+   */
+  async runNow(org: OrgContext, ruleId: string): Promise<RunNowResponse> {
+    const row = await withOrg(
+      this.db,
+      org.orgId,
+      async (tx) =>
+        (
+          await tx
+            .select({ projectId: rules.projectId, triggerType: rules.triggerType })
+            .from(rules)
+            .where(eq(rules.id, ruleId))
+            .limit(1)
+        )[0],
+    );
+    if (!row) throw new NotFoundException('Rule not found');
+    if (row.triggerType !== 'schedule') {
+      throw new UnprocessableProblemException('Only a scheduled spawner can run now', [
+        { pointer: '/trigger/type', detail: 'A command spawner starts from a ticket comment.' },
+      ]);
+    }
+    const outcome = await processSpawnerFiring(this.firing, {
+      orgId: org.orgId,
+      projectId: row.projectId,
+      spawnerId: ruleId,
+      scheduledFor: null,
+      source: 'manual',
+      actorUserId: org.userId,
+    });
+    switch (outcome.outcome) {
+      case 'started':
+        return { runId: outcome.runId };
+      case 'paused':
+        throw new ConflictProblemException(PAUSE_DETAIL[outcome.reason], [
+          { pointer: '/paused/reason', detail: outcome.reason },
+        ]);
+      case 'skipped':
+        if (outcome.reason === 'gone') throw new NotFoundException('Rule not found');
+        if (outcome.reason === 'not_schedule') {
+          throw new UnprocessableProblemException('Only a scheduled spawner can run now', [
+            { pointer: '/trigger/type', detail: 'A command spawner starts from a ticket comment.' },
+          ]);
+        }
+        throw new ConflictException('A run from this spawner is still going.');
+      case 'duplicate':
+        throw new ConflictException('A run from this spawner is still going.');
+    }
   }
 }

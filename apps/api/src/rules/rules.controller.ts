@@ -1,16 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  Inject,
-  NotImplementedException,
-  Param,
-  Patch,
-  Post,
-  Query,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
 import {
   routes,
   type CreateRuleRequest,
@@ -77,10 +65,10 @@ export class RulesController {
     return this.service.remove(org, p.ruleId);
   }
 
-  /** Placeholder until Task 7 starts the run. */
+  /** Run now: starts a run of a schedule spawner at once (202), 409 while one is active or the spawner is Paused. */
   @Post(routePath(routes.rules.runNow))
   @HttpCode(202)
-  runNow(@Param(RuleParam) _p: { ruleId: string }): Promise<RunNowResponse> {
-    throw new NotImplementedException('Run now is not implemented yet');
+  runNow(@CurrentOrg() org: OrgContext, @Param(RuleParam) p: { ruleId: string }): Promise<RunNowResponse> {
+    return this.service.runNow(org, p.ruleId);
   }
 }
