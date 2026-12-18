@@ -1,0 +1,31 @@
+import { Canvas, Meta } from '@storybook/addon-docs/blocks';
+import * as Prototype from './prototype/RunnersPrototype.stories';
+
+<Meta title="Next/runners/Overview" />
+
+# Runners: clickable prototype
+
+The planned UI for [#550](https://github.com/haicanhdieu/agent-desk/issues/550), named runners per project, as one
+flow you can click through. It keeps what you change until you reload the page.
+
+Things to try:
+
+1. On **Runners**, pick a runner in the list and switch between **General**, **Environment** and **Setup script**.
+2. Change a name, description or size, tick **Use as the project default**, and press **Save changes**.
+3. Press **New runner** or **Duplicate**, then **Delete runner**: the default runner and a runner a spawner picks are refused.
+4. Add, change or remove a variable or a secret on **Environment**, or save the script on **Setup script**.
+5. Open **Spawners** in the project menu, press **New spawner** or open a spawner, pick a runner under **Where** and save.
+   The runner's "Used by" count on Runners changes with it.
+6. Under **Where**, follow **Open … on Runners** to jump to that runner.
+
+<Canvas of={Prototype.RunnersPrototype} layout="fullscreen" />
+
+## Spawners with Where
+
+The same prototype, opened on the **Spawners** board. Press **New spawner** or a spawner's row to open the form, pick a
+runner under **Where** and save. **Runners** in the project menu takes you back with the counts changed.
+
+<Canvas of={Prototype.SpawnersPrototype} layout="fullscreen" />
+
+Each state is also drawn on its own under **Next/runners/Screens** and **Next/runners/Components**. The spec is
+`docs/superpowers/specs/2026-12-18-runners-design.md` and the build plan is `docs/superpowers/plans/2026-12-18-runners.md`.

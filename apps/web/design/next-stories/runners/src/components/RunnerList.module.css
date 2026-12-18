@@ -1,0 +1,89 @@
+/* The runner column beside the pane: the Skills list's layout (Composites .skills). */
+.list {
+  width: 300px;
+  flex: 0 0 300px;
+  border-right: 1px solid var(--line);
+  padding: 16px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /* The column fits the window; only the runner list scrolls (.items). */
+  min-height: 0;
+  overflow: hidden;
+}
+.list > * {
+  flex-shrink: 0;
+}
+.nav {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 1;
+  min-height: 0;
+}
+.items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.items > * {
+  flex-shrink: 0;
+}
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: var(--radius-8);
+  color: var(--text);
+}
+.row:hover {
+  background: var(--raised);
+  text-decoration: none;
+}
+.row.active {
+  background: var(--raised);
+}
+.top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  font-size: var(--fs-13);
+}
+.top > :not(.name) {
+  flex-shrink: 0;
+}
+.meta {
+  font-size: var(--fs-12_5);
+  color: var(--muted);
+}
+.usage {
+  font-size: var(--fs-12);
+  color: var(--faint);
+}
+
+/* Phone (BR-65): the list is a bordered box above the pane, capped in height; only its items scroll. */
+@media (max-width: 639px) {
+  .list {
+    width: 100%;
+    flex: 0 0 auto;
+    max-height: 190px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-8);
+    padding: 6px;
+  }
+}

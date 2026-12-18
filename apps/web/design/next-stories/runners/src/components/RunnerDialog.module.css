@@ -1,0 +1,13 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.text {
+  margin: 0;
+}
+
+/* The source runner's name in the Duplicate title may be one long word. */
+.title {
+  overflow-wrap: anywhere;
+}

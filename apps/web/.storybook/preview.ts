@@ -34,7 +34,9 @@ const preview: Preview = {
     controls: { matchers: { color: /(background|color)$/i, date: /Date$/i } },
     viewport: { options: viewportOptions },
     options: {
-      storySort: { order: ['Introduction', 'Foundations', 'Primitives', 'Components', 'Screens', 'Next'] },
+      storySort: {
+        order: ['Introduction', 'Foundations', 'Primitives', 'Components', 'Screens', 'Next', ['*', ['Overview', '*']]],
+      },
     },
   },
 };

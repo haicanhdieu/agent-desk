@@ -1,0 +1,169 @@
+import type { RuleDto, RunDto, RunnerSize, SetupTestStatus } from '@agentdesk/contracts';
+import { ruleFixtures } from '@/mocks/dto/rules';
+import { ids, MOCK_NOW } from '@/mocks/dto/ids';
+
+// Runner DTO fixtures (Runners spec, Architecture > API). The contract does not exist yet: these local types follow
+// the spec's `RunnerDto`, `RuleDto.runnerId/runnerName` and `RunDto.runner` until `packages/contracts` has them.
+
+/** The raw setup fields `setupWarningOf` reads, per runner (`RunnerDto.setupState`). */
+export interface RunnerSetupStateFixture {
+  /** null: no script, or an empty one. */
+  version: number | null;
+  lastTest: {
+    status: SetupTestStatus;
+    exitCode: number | null;
+    finishedAt: string | null;
+    matchesCurrentScript: boolean;
+  } | null;
+}
+
+/** `RunnerDto` as the spec defines it: counts only, no spawner names. */
+export interface RunnerDtoFixture {
+  id: string;
+  projectId: string;
+  name: string;
+  description: string | null;
+  isDefault: boolean;
+  /** null: the platform default size. */
+  size: RunnerSize | null;
+  effectiveSize: RunnerSize;
+  aboveMaximum: boolean;
+  variables: number;
+  secrets: number;
+  setupState: RunnerSetupStateFixture;
+  /** `rules`: spawners whose runs start on it (the default runner also counts the ones on Project default). */
+  usage: { rules: number; blockingRuns: number };
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** `RuleDto` with the two fields Runners adds. */
+export type RuleWithRunnerFixture = RuleDto & { runnerId: string | null; runnerName: string | null };
+
+/** `RunDto.runner`: null for a run from before the upgrade, `id` null once its runner is deleted. */
+export type RunRunnerFixture = { id: string | null; name: string } | null;
+
+const uuid = (n: number) => `a9200000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+export const runnerIds = {
+  default: uuid(1),
+  largeBuild: uuid(2),
+  triage: uuid(3),
+  nightly: uuid(4),
+  gpu: uuid(5),
+  /** A runner deleted after its runs ended. */
+  deleted: uuid(9),
+} as const;
+
+const CORE = 1000;
+const GB = 1024;
+const size = (cores: number, gb: number): RunnerSize => ({ cpuMillicores: cores * CORE, memoryMiB: gb * GB });
+/** The platform default size (a runner whose `size` is null). */
+export const PLATFORM_DEFAULT_SIZE = size(1, 2);
+/** invoicer-api's project maximum in these fixtures. */
+export const PROJECT_MAXIMUM = size(8, 32);
+
+const finished = (minutesAgo: number) => new Date(Date.parse(MOCK_NOW) - minutesAgo * 60_000).toISOString();
+const passed = (version: number, matches = true): RunnerSetupStateFixture => ({
+  version,
+  lastTest: { status: 'passed', exitCode: 0, finishedAt: finished(90), matchesCurrentScript: matches },
+});
+
+const runner = (over: Partial<RunnerDtoFixture> & Pick<RunnerDtoFixture, 'id' | 'name'>): RunnerDtoFixture => ({
+  projectId: ids.project.invoicerApi,
+  description: null,
+  isDefault: false,
+  size: null,
+  effectiveSize: over.size ?? PLATFORM_DEFAULT_SIZE,
+  aboveMaximum: false,
+  variables: 0,
+  secrets: 0,
+  setupState: { version: null, lastTest: null },
+  usage: { rules: 0, blockingRuns: 0 },
+  createdAt: '2026-11-01T09:00:00.000Z',
+  updatedAt: '2026-11-10T09:00:00.000Z',
+  ...over,
+});
+
+/** invoicer-api's runners in API order: the default first, then by name. */
+export const runnerFixtures: RunnerDtoFixture[] = [
+  runner({
+    id: runnerIds.default,
+    name: 'Default',
+    isDefault: true,
+    size: size(2, 4),
+    effectiveSize: size(2, 4),
+    variables: 3,
+    secrets: 2,
+    setupState: passed(5),
+    // 4 spawners on Project default (r3 to r6) and r2, which names it.
+    usage: { rules: 5, blockingRuns: 1 },
+  }),
+  runner({
+    id: runnerIds.gpu,
+    name: 'GPU experiments',
+    description: 'Model evaluation jobs. Larger than the project allows since the maximum was lowered.',
+    size: size(12, 48),
+    effectiveSize: size(12, 48),
+    aboveMaximum: true,
+    variables: 1,
+    secrets: 1,
+    setupState: { version: 1, lastTest: null },
+  }),
+  runner({
+    id: runnerIds.largeBuild,
+    name: 'Large build',
+    description: 'Full .NET build and the e2e suite.',
+    size: size(4, 8),
+    effectiveSize: size(4, 8),
+    variables: 2,
+    secrets: 1,
+    setupState: passed(2),
+    usage: { rules: 1, blockingRuns: 0 },
+  }),
+  runner({
+    id: runnerIds.nightly,
+    name: 'Nightly dependency check',
+    variables: 1,
+    secrets: 0,
+    setupState: {
+      version: 3,
+      lastTest: { status: 'failed', exitCode: 1, finishedAt: finished(300), matchesCurrentScript: true },
+    },
+  }),
+  runner({
+    id: runnerIds.triage,
+    name: 'Triage',
+    description: 'Light jobs that only read the ticket.',
+    size: size(0.5, 1),
+    effectiveSize: size(0.5, 1),
+    setupState: { version: null, lastTest: null },
+  }),
+];
+
+/** A runner with a name long enough to need an ellipsis in the list. */
+export const longNameRunnerFixture: RunnerDtoFixture = runner({
+  id: uuid(6),
+  name: 'Nightly full regression with browser matrix and load',
+  size: size(2, 4),
+  effectiveSize: size(2, 4),
+  variables: 12,
+  secrets: 4,
+  setupState: passed(14, false),
+});
+
+/** The rules of mocks/dto/rules.ts with a runner each: r1 on Large build, r2 naming the default runner, the rest on Project default. */
+export const ruleRunnerFixtures: RuleWithRunnerFixture[] = ruleFixtures.map((rule) => {
+  if (rule.id === ids.rule.r1) return { ...rule, runnerId: runnerIds.largeBuild, runnerName: 'Large build' };
+  if (rule.id === ids.rule.r2) return { ...rule, runnerId: runnerIds.default, runnerName: 'Default' };
+  return { ...rule, runnerId: null, runnerName: null };
+});
+
+/** `RunDto.runner` for each run-detail case: linked, the runner since deleted, and a run from before the upgrade. */
+export const runRunnerFixtures = {
+  linked: { id: runnerIds.largeBuild, name: 'Large build' },
+  deleted: { id: null, name: 'Old build box' },
+  preUpgrade: null,
+} satisfies Record<string, RunRunnerFixture>;
+
+/** A run as the API will send it once `RunDto` carries `runner`. */
+export type RunWithRunnerFixture = RunDto & { runner: RunRunnerFixture };

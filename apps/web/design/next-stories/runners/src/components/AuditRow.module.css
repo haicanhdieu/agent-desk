@@ -1,0 +1,106 @@
+.when {
+  font-size: var(--fs-13);
+  color: var(--muted);
+  white-space: nowrap;
+  width: 140px;
+}
+.who {
+  font-size: var(--fs-13);
+  white-space: nowrap;
+  width: 220px;
+}
+.gone {
+  color: var(--muted);
+}
+.tag {
+  font-size: var(--fs-12);
+  color: var(--faint);
+  margin-left: 6px;
+}
+.whatCell {
+  max-width: 0;
+}
+.what {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-13);
+}
+.what b {
+  font-weight: 600;
+}
+.target {
+  color: var(--muted);
+}
+.note {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 2px;
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+
+/* Phone (BR-65, TC-65.17, TC-65.18): a row is a card (DataTable cards); the time and the actor keep their label and
+   wrap, and the sentence (with its note) takes its own full-width line under the "What" label. */
+@media (max-width: 639px) {
+  tr > td.when,
+  tr > td.who {
+    width: auto;
+    white-space: normal;
+  }
+  tr > td.whatCell {
+    flex-wrap: wrap;
+  }
+  .what,
+  .note,
+  .toggle,
+  .changes {
+    flex: 1 1 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Change details: a toggle under the sentence opens a Field / Old value / New value table. Values wrap. */
+.toggle {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-12);
+  color: var(--muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.toggle:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.changes {
+  white-space: normal;
+}
+.changeTable {
+  margin-top: 6px;
+  border-collapse: collapse;
+  font-size: var(--fs-12);
+  width: 100%;
+  table-layout: fixed;
+}
+.changeTable th,
+.changeTable td {
+  padding: 4px 8px 4px 0;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.changeTable th {
+  color: var(--muted);
+  font-weight: 600;
+}
