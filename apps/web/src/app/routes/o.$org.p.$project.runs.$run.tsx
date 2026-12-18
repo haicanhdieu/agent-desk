@@ -1,4 +1,4 @@
-import { can, type AgentActivity } from '@agentdesk/contracts';
+import { can, type AgentActivity, type RunListItem } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useInfiniteQuery, useQuery, useSuspenseQuery, type UseQueryResult } from '@tanstack/react-query';
 import { createFileRoute, notFound } from '@tanstack/react-router';
@@ -26,7 +26,7 @@ import {
   waitingOf,
   withDetailPrStates,
 } from '@/features/runs/detail.map';
-import { isFinal, numberOfRef, prRefsOf, runRefsOf, sideNoticesOf, ticketOf } from '@/features/runs/map';
+import { isFinal, numberOfRef, prRefsOf, runRefsOf, sideNoticesOf } from '@/features/runs/map';
 import { useCancelRun, useCloseSession, useFinishRun, useResumeRun, useStopRun } from '@/features/runs/mutations';
 import { useProjectPage } from '@/features/runs/page';
 import { runsQueries, usePrStates } from '@/features/runs/queries';
@@ -47,6 +47,8 @@ const UNUSED_HOURS = TERMINAL_UNUSED_CLOSE_MS / (60 * 60 * 1000);
 const INACTIVE_BODY = `Nobody used this page for ${UNUSED_HOURS} hours, so the terminal was closed and the run can pause when it is idle. The agent keeps working; tmux holds the session. Reconnect to attach to the terminal again.`;
 
 /** `$run` is the per-project run number. */
+const NO_RUNS: RunListItem[] = [];
+
 const RunParam = z.string().regex(/^[1-9]\d{0,8}$/);
 
 export const Route = createFileRoute('/o/$org/p/$project/runs/$run')({
@@ -64,10 +66,12 @@ export const Route = createFileRoute('/o/$org/p/$project/runs/$run')({
     });
     await Promise.all([
       queryClient.ensureQueryData(runsQueries.events(org, project, number, isFinal(dto.status))),
-      // The chain: every run on the same ticket.
-      queryClient.ensureQueryData(
-        runsQueries.list(org, project, { filter: 'all', ticket: ticketOf(dto).ref, ...WHOLE_SET }),
-      ),
+      // The chain: every run on the same ticket. A ticketless run (a spawner's) has no chain to load.
+      dto.ticket === null
+        ? undefined
+        : queryClient.ensureQueryData(
+            runsQueries.list(org, project, { filter: 'all', ticket: dto.ticket.ref, ...WHOLE_SET }),
+          ),
     ]);
   },
   component: RunDetailRoute,
@@ -98,16 +102,19 @@ function RunDetailRoute() {
   const { data: dto } = useSuspenseQuery(runsQueries.detail(org, projectId, number));
   const final = isFinal(dto.status);
   const { data: events } = useSuspenseQuery(runsQueries.events(org, projectId, number, final));
-  const { data: ticketRuns } = useSuspenseQuery(
-    runsQueries.list(org, projectId, { filter: 'all', ticket: ticketOf(dto).ref, ...WHOLE_SET }),
-  );
+  // The chain: only a run with a ticket has one (the loader already holds it). A ticketless run asks for nothing.
+  const { data: ticketRuns } = useQuery({
+    ...runsQueries.list(org, projectId, { filter: 'all', ticket: dto.ticket?.ref, ...WHOLE_SET }),
+    enabled: dto.ticket !== null,
+  });
+  const ticketRunItems = ticketRuns?.items ?? NO_RUNS;
   // The PR's live state: a separate, non-blocking request in the component (never the loader); neutral until it lands.
   // The ticket's linked tickets come with this run's entry in the list; their PRs are asked for too.
-  const linkedTickets = ticketRuns.items.find((r) => r.id === dto.id)?.linkedTickets ?? [];
+  const linkedTickets = ticketRunItems.find((r) => r.id === dto.id)?.linkedTickets ?? [];
   const prStates = usePrStates(
     org,
     projectId,
-    prRefsOf([ticketOf(dto), ...linkedTickets].map((t) => ({ kind: t.kind, number: numberOfRef(t.ref) }))),
+    prRefsOf([dto.ticket, ...linkedTickets].map((t) => t && { kind: t.kind, number: numberOfRef(t.ref) })),
   );
   // Live status and log while the run is not final.
   const { connection: stream, stale } = useRunEventsView(org, projectId, number, dto.id, !final);
@@ -198,7 +205,7 @@ function RunDetailRoute() {
         dto,
         events,
         page.dto,
-        ticketRuns.items,
+        ticketRunItems,
         now,
         {
           runs: paths.runs,
@@ -290,7 +297,7 @@ function RunDetailRoute() {
     );
   }
   const waiting = waitingOf(dto);
-  const ticket = `${ticketOf(dto).kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(ticketOf(dto).ref)}`;
+  const ticket = dto.ticket && `${dto.ticket.kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(dto.ticket.ref)}`;
   // A run that is still going cannot report back through a connection that needs a person or lost its plugin: the
   // page says so. A finished run has nothing left to report, so it shows none.
   const providers = useQuery(providersQuery(org));
@@ -353,8 +360,9 @@ function RunDetailRoute() {
       cancelConfirmOpen={confirmingCancel && !final}
       cancelBody={
         <>
-          The pod is stopped now. Work the agent has not pushed is lost. A &quot;cancelled&quot; comment is posted on{' '}
-          {ticket}.
+          The pod is stopped now. Work the agent has not pushed is lost.
+          {/* A ticketless run has no ticket to comment on. */}
+          {ticket !== null && <> A &quot;cancelled&quot; comment is posted on {ticket}.</>}
         </>
       }
       {...(mayCancel && { onCancel: () => setConfirmingCancel(true) })}

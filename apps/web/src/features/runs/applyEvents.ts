@@ -11,7 +11,7 @@ import {
 } from '@agentdesk/contracts';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { projectsQueries } from '../projects/queries';
-import { isFinal, ticketOf } from './map';
+import { isFinal } from './map';
 import { clearPendingAction } from './pending';
 import { runStatsKey, runsKey, runsQueries, type RunCore, type RunList } from './queries';
 
@@ -136,7 +136,7 @@ function mayChangeMembership(
   to: RunStatus,
 ): boolean {
   if (before === undefined) return matches(scope.filter, to);
-  if (scope.ticket !== undefined && scope.ticket !== ticketOf(before).ref) return false;
+  if (scope.ticket !== undefined && scope.ticket !== before.ticket?.ref) return false;
   return matches(scope.filter, to) !== matches(scope.filter, before.status);
 }
 
