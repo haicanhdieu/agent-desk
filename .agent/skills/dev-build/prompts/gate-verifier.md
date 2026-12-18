@@ -14,7 +14,9 @@ No gate is ever skipped, shortened, or replaced by another one (unit tests for e
 
 **Three states, not two.** Every selected test ends as one of: `passed`, `failed`, or `blocked` (it did not run because an earlier test in the same file failed, or the file stopped at its first failure). A `failed` test is a result. A `blocked` test is not run again by itself: it runs again with its serial group after the fix. Report blocked tests under `BLOCKED:` with the failure that blocked them.
 
-**One command per test only after a kill.** Only a test that lost its result because the process was killed (exit 137, a crash, a restart) is run again, and then alone: once per head, with nothing else heavy running. A test that is killed again when run alone on a fresh stack goes to the Advisor, as today. It is never waived and never reported as passed.
+**The memory guard.** In a runner pod every heavy command of part A runs as `bash {MAIN}/scripts/mem-guard.sh run auto <command>` (step 3b), and `verify.sh`, `pr-gates.sh` and `pod-lock.sh` use the same guard by themselves. It waits for free memory, stops a command before the pod fills (the pod would be killed whole, exit 137), and tries it once more with one worker. Exit 75 with a `MEMGUARD:` line means "stopped for memory twice, no result": never a failed test, never passed. Treat those tests as killed (next rule) and copy every `MEMGUARD:` line into `MEMORY`. The guard never stops Serena for good; as its last resort it may restart it (`MEMGUARD: restarted Serena (freed ~N MiB)`). **A Serena call that fails right after that line is retried after a few seconds: Serena is not gone.** Never stop or restart Serena yourself, and never raise or ask for a bigger memory limit.
+
+**One command per test only after a kill.** Only a test that lost its result because the process was killed (exit 137, a `MEMGUARD` exit 75, a crash, a restart) is run again, and then alone: once per head, with nothing else heavy running. A test that is killed again when run alone on a fresh stack goes to the Advisor, as today. It is never waived and never reported as passed.
 
 **Green.** The gate is green only when every selected test has a real `passed` line. `failed` and `blocked` both keep the gate red.
 
@@ -41,22 +43,28 @@ First, from {CHECKOUT}, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-loc
    - List every test first: per listed line, `pnpm --filter @agentdesk/web exec playwright test --list <spec, relative to apps/web> -g "<pattern>"`. Copy the output: this is the TEST LIST. Each test in it must get a passed or failed line on HEAD; none may be left without one.
    - Run nothing else heavy while the e2e runs (no typecheck, lint, unit tests, `verify.sh` or a second stack). Keep `E2E_WORKERS=1` (a runner pod sets it in `scripts/runner-env.sh`; set it yourself in any runner pod).
    - Run one playwright command per listed line (one spec and its pattern).
-   - A command that ends before every test it selected has a result (exit 137, "Killed", out of memory, browser or worker crash, the pod restarted, a global timeout) gave no result for those tests. Do not report them as not run. Free memory (stop processes you started that the run does not need; check `mem_headroom_mib` again), then run each test that lost its result to the kill on its own, one command per test (not tests that are `blocked` by an earlier failure): `playwright test <spec> -g "<exact title from the TEST LIST, regex characters escaped>$"`. If headroom is still low, restart the stack you started (down, then up) between tests. Keep going case by case until every test in the TEST LIST has a result (`passed`, `failed` or `blocked`).
+   - In a runner pod, put `bash {MAIN}/scripts/mem-guard.sh run auto` in front of the stack start, the mock build and every playwright command of steps 4 and 5, and end every playwright command with `--workers=1` (the `--list` commands need neither). `bash {MAIN}/scripts/mem-guard.sh status` prints the pod's used and free memory. Elsewhere the prefix does nothing: leave it out.
+   - A command that ends before every test it selected has a result (exit 137, "Killed", `MEMGUARD` with exit 75, out of memory, browser or worker crash, the pod restarted, a global timeout) gave no result for those tests. Do not report them as not run. Free memory (stop processes you started that the run does not need; check `mem_headroom_mib` again), then run each test that lost its result to the kill on its own, one command per test (not tests that are `blocked` by an earlier failure): `playwright test <spec> -g "<exact title from the TEST LIST, regex characters escaped>$"`. If headroom is still low, restart the stack you started (down, then up) between tests. Keep going case by case until every test in the TEST LIST has a result (`passed`, `failed` or `blocked`).
    - Only a single test that still dies from memory when run alone, on a freshly restarted stack, twice, may be reported as ENV_ISSUE, with the env:detect memory lines of both tries. Every other test still runs.
 
-   Before step 4, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh --hold` from the checkout. In a runner pod it waits until no other install or test runs, then keeps the turn while your stack is up; waiting is not a failure, so run it in the background when it may outlast your tool's timeout, and wait for its exit (see **Wait for your own jobs**). Elsewhere it does nothing. While you hold it, run your commands as written, never through `pod-lock.sh` and never `verify.sh`: they would wait for your own hold. After you stop the stack (and on every early reply, once `--hold` has run), run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh --release`, before part B.
+   Before step 4, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh --hold` from the checkout. In a runner pod it waits until no other install or test runs, then keeps the turn while your stack is up; waiting is not a failure, so run it in the background when it may outlast your tool's timeout, and wait for its exit (see **Wait for your own jobs**). Elsewhere it does nothing. While you hold it, run your commands as written (with the memory guard prefix of step 3b, which takes no lock), never through `pod-lock.sh` and never `verify.sh`: they would wait for your own hold. After you stop the stack (and on every early reply, once `--hold` has run), run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh --release`, before part B.
 
 4. Mock specs (under apps/web/e2e/mock/), if any are listed (one command per listed line; step 3b if a command ends early):
 
    ```sh
    pnpm --filter @agentdesk/web exec vite build --mode mock
    pnpm --filter @agentdesk/web exec playwright test <one listed mock spec, relative to apps/web> -g "<its pattern>"
+   # runner pod:
+   bash {MAIN}/scripts/mem-guard.sh run auto pnpm --filter @agentdesk/web exec vite build --mode mock
+   bash {MAIN}/scripts/mem-guard.sh run auto pnpm --filter @agentdesk/web exec playwright test <one listed mock spec, relative to apps/web> -g "<its pattern>" --workers=1
    ```
 
-5. Local specs (under apps/web/e2e/local/), if any are listed: start the stack from THIS checkout as the runbook for your mode says (devbox: `devbox run dev-bg`, then wait until `devbox services ls` shows api and web Ready; runner pod: `scripts/runner-stack.sh up`, then `scripts/runner-stack.sh status`). Use the extra env the runbook names for the tests you run (short idle times, reconnect window). Then, one command per listed line (step 3b if a command ends early):
+5. Local specs (under apps/web/e2e/local/), if any are listed: start the stack from THIS checkout as the runbook for your mode says (devbox: `devbox run dev-bg`, then wait until `devbox services ls` shows api and web Ready; runner pod: `bash {MAIN}/scripts/mem-guard.sh run auto bash scripts/runner-stack.sh up`, then `scripts/runner-stack.sh status`). Use the extra env the runbook names for the tests you run (short idle times, reconnect window). Then, one command per listed line (step 3b if a command ends early):
 
    ```sh
    pnpm --filter @agentdesk/web exec playwright test <one listed local spec, relative to apps/web> -g "<its pattern>"
+   # runner pod:
+   bash {MAIN}/scripts/mem-guard.sh run auto pnpm --filter @agentdesk/web exec playwright test <one listed local spec, relative to apps/web> -g "<its pattern>" --workers=1
    ```
 
    If the stack does not start, debug the start like any failure: read its logs (devbox process logs; `.agentdesk/runner-stack/logs/` in a runner pod), check the runbook's troubleshooting table, fix the local setup of this checkout (missing deps, `.env` copied from `.env.example`, playwright browser install, running migrations; never a tracked file) and try again, up to 3 starts. Never stop or reset a stack or database that another checkout started; if one holds the ports, report `ENV_BLOCKED` with the evidence. Stop the stack you started when you are done (`devbox run stop` or `scripts/runner-stack.sh down`).
@@ -76,10 +84,10 @@ With the hold released (part A, step 3b) and nothing else running, from {MAIN}:
 
 ```sh
 bash {MAIN}/.agent/skills/dev-build/scripts/verify.sh {CHECKOUT} {BASE} [--since {SINCE}] [--red {RED}] > {VERIFY_LOG} 2>&1; echo "exit=$?"
-grep -E '^(HEAD|SCOPE|PACKAGES|SELECTED|UNCOVERED|LEFT TO CI|COMMAND|EXIT|FAIL|TIMING|REUSED|TREE CLEAN AFTER|VERIFY):' {VERIFY_LOG}
+grep -E '^(HEAD|SCOPE|PACKAGES|SELECTED|UNCOVERED|LEFT TO CI|COMMAND|EXIT|FAIL|MEMGUARD|TIMING|REUSED|TREE CLEAN AFTER|VERIFY):' {VERIFY_LOG}
 ```
 
-With {FINAL} `yes`, run `bash {MAIN}/.agent/skills/create-pr/scripts/pr-gates.sh {CHECKOUT} {BASE} > {VERIFY_LOG} 2>&1; echo "exit=$?"` instead (no `--e2e`; part A already ran the e2e on this head); same log, same `grep`. Otherwise pass `--since {SINCE}` only when {SINCE} is not `none`, and `--red {RED}` only when {RED} is not `none`. It runs `fix`, then lint and typecheck per touched package, then the tests the picker selects for the change (never a whole package), and takes several minutes: run it in the background and wait for its exit (see **Wait for your own jobs**). Never wrap it in `pod-lock.sh` (it takes the lock itself), never run its commands again yourself, and never substitute the full `pnpm test`. Do not debug or fix a failure: copy the failing command's whole block (`COMMAND`, `EXIT`, `OUTPUT`) from the log verbatim. An integration test it calls unavailable (no container engine) is a failure, not passed.
+With {FINAL} `yes`, run `bash {MAIN}/.agent/skills/create-pr/scripts/pr-gates.sh {CHECKOUT} {BASE} > {VERIFY_LOG} 2>&1; echo "exit=$?"` instead (no `--e2e`; part A already ran the e2e on this head); same log, same `grep`. Otherwise pass `--since {SINCE}` only when {SINCE} is not `none`, and `--red {RED}` only when {RED} is not `none`. It runs `fix`, then lint and typecheck per touched package, then the tests the picker selects for the change (never a whole package), and takes several minutes: run it in the background and wait for its exit (see **Wait for your own jobs**). Never wrap it in `pod-lock.sh` (it takes the lock itself), never run its commands again yourself, and never substitute the full `pnpm test`. Do not debug or fix a failure: copy the failing command's whole block (`COMMAND`, `EXIT`, `OUTPUT`) from the log verbatim. An integration test it calls unavailable (no container engine) is a failure, not passed. `VERIFY: MEMGUARD` (exit 75) means the memory guard stopped a job twice and nothing else was red: not a failure and not passed. Run the same command once more, with nothing else running; report both results, and a second `VERIFY: MEMGUARD` as it is.
 
 ## C. Regression check (bug only)
 
@@ -100,8 +108,8 @@ HEAD: <git rev-parse HEAD, before part A>
 ENV: <the env:detect mode= and tests= lines; the stack start command(s) and whether api/web were Ready>
 SPECS: <the list from step 2, or the sentence from step 2>
 SKIP GREP: <output of the grep in step 2, or "empty">
-MEMORY: <mem_limit_mib and mem_headroom_mib from step 3b; each command that ended early, why, and
-  how you split the rest (one test per command, stack restarts); or "no early end">
+MEMORY: <mem_limit_mib and mem_headroom_mib from step 3b; every MEMGUARD: line, verbatim; each command that ended
+  early, why, and how you split the rest (one test per command, stack restarts); or "no early end">
 TEST LIST: <the --list output from step 3b, verbatim, with its total count; or "no specs">
 NOT RUN: <every TEST LIST title killed twice with no result on HEAD; must be "none">
 BLOCKED: <each test title -> the failed test that blocked it; or "none">

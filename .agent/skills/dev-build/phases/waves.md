@@ -10,7 +10,7 @@ Everything in [SKILL.md](../SKILL.md), [reference/decisions.md](../reference/dec
 
 Waves come from a script, never from a model. Once they are computed, add one ledger line per task not done yet: `ledger.sh task <ledger> <t> <<'EOF'` with its title ([SKILL.md](../SKILL.md#rules-that-hold-in-every-phase)); a phase 4 `fix-<k>` gets its line when you spawn it.
 
-**`K`, the builders at once.** From `bash <main checkout>/scripts/detect-env.sh` (needs only bash; `pnpm env:detect` runs the same script but fails when pnpm is not on your PATH, and a failed run is not an "unknown" limit: use the script): `K = 3` when `mode` is not `runner-pod`, or `mem_limit_mib` is 4096 or more; else `K = 2` (an `unknown` limit on a pod is 2). Never raise it: whether 3 builders fit under 4 GiB is unverified (spec V2, V7).
+**`K`, the builders at once.** From `bash <main checkout>/scripts/detect-env.sh` (needs only bash; `pnpm env:detect` runs the same script but fails when pnpm is not on your PATH, and a failed run is not an "unknown" limit: use the script): `K = 3` when `mode` is not `runner-pod`. On a runner pod it follows `mem_limit_mib`: `K = 1` under 6144, `K = 2` from 6144, `K = 3` from 8192 (an `unknown` limit on a pod is 1). Never raise it, and never ask for a bigger pod: the limit is the project's setting. Measured, not guessed: in run 300 a 4 GiB pod was OOM-killed with 2 builders at once (the agent, Serena and the rest hold about 2.1 GiB before any builder runs a test); whether 3 builders fit under 8 GiB is unverified, so watch the watchdog's `MEM:` line there.
 
 **Plan task source.** Keep the run state under the checkout's git dir, never in the tree:
 

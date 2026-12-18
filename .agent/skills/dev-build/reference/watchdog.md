@@ -24,7 +24,8 @@ A tick fires only when your turn has ended. With subagents running, end your tur
 1. **`KILLED: <shell>`**: done already, its log did not grow since the last tick. The agent that owns it is told by the harness and reports "killed, no result". A killed shell of your own: run its step again, as its phase says.
 2. **`IDLE: <agent>`**: its transcript did not grow and it waits for nothing. Ask the Advisor now, per agent ([below](#idle-subagent)). Never decide it yourself and never leave it for the next tick.
 3. **Check the `finished` count:** an agent you still wait for that is neither working, waiting nor idle has ended with no reply you accepted. Handle it as idle.
-4. **Progress summary:** send it on every tick, also when nothing changed, as plain text in the terminal (never an issue comment, never a question). At most 10 lines, this form:
+4. **`MEM:` and `TOP:`** (a pod with a memory limit): used and limit in MiB, the peak, how often the limit was hit (`max`) and how many processes the kernel killed (`oom_kill`), then the 5 largest processes. The watchdog only reads memory; it stops and restarts nothing for it. Over 85% used, or an `oom_kill` count that grew since the last tick: start no extra builder this tick and put the `MEM:` line in the summary. Never stop Serena or any agent to make room ([SKILL.md, Memory on a runner pod](../SKILL.md#memory-on-a-runner-pod)).
+5. **Progress summary:** send it on every tick, also when nothing changed, as plain text in the terminal (never an issue comment, never a question). At most 10 lines, this form:
 
    ```text
    #<n> · <phase, wave> · <HH:MM>

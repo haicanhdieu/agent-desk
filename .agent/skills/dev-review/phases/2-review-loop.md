@@ -42,7 +42,7 @@ For the stop after request 5: follow [Blocked](../reference/blocked.md). The com
 
 ## 2b. Receive the review
 
-Spawn the **Receiver** with `ROUND` = 1 to 4, `REVIEW_URL`, `REVIEW_FILE` (the review body you saved to the scratchpad) and `VERIFY_LOG` (a scratchpad path). It follows `superpowers:receiving-code-review`: it checks each issue against the code, fixes what holds, pushes back with evidence on what doesn't, commits, runs the gate, pushes, and posts one **Fixes** comment.
+Spawn the **Receiver** with `ROUND` = 1 to 4, `REVIEW_URL`, `REVIEW_FILE` (the review body you saved to the scratchpad) and `VERIFY_LOG` (a scratchpad path; on a runner pod under the git dir, [SKILL.md](../SKILL.md) Scratchpad). It follows `superpowers:receiving-code-review`: it checks each issue against the code, fixes what holds, pushes back with evidence on what doesn't, commits, runs the gate, pushes, and posts one **Fixes** comment.
 
 **`STATUS: blocked`** (an unclear issue, two valid fixes, a gate it can't get green): ask the [Advisor](../reference/decisions.md), then spawn the Receiver again with the ruling. It keeps the same `ROUND`.
 
@@ -50,7 +50,7 @@ Spawn the **Receiver** with `ROUND` = 1 to 4, `REVIEW_URL`, `REVIEW_FILE` (the r
 
 1. `SKILLS` lists `superpowers:receiving-code-review`, plus `superpowers:test-driven-development` if it fixed any bug or behavior.
 2. The PR head (`gh pr view <pr> --json headRefOid`) equals `git -C <worktree> rev-parse HEAD` and its `HEAD`; the tree is clean.
-3. `VERIFY_LOG` has `VERIFY: PASS`, no `FAIL:` line, and its `HEAD:` line equals that head. With no code change (everything declined), no log is needed and the head must be unchanged.
+3. `VERIFY_LOG` has `VERIFY: PASS`, no `FAIL:` line (`VERIFY: MEMGUARD` is no result, not a pass: [SKILL.md](../SKILL.md) Memory on a runner pod), and its `HEAD:` line equals that head. With no code change (everything declined), no log is needed and the head must be unchanged.
 4. Nothing was weakened. This must print nothing:
    `git -C <worktree> diff <LAST_SHA>..HEAD | grep -nE '^\+.*(@ts-ignore|@ts-expect-error|eslint-disable|\.skip\(|\.only\(|(v8|c8|istanbul) ignore)'`
    Also read `git -C <worktree> diff --stat <LAST_SHA>..HEAD` for deleted tests and touched thresholds, baselines or configs. A hit goes back to the Receiver once with the line quoted in `NOTE`.
