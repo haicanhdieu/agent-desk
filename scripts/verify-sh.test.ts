@@ -68,6 +68,8 @@ const env = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => {
     STUB_STATE: state,
     VERIFY_LOCK_DIR: join(dir, 'lock'),
     GIT_CONFIG_GLOBAL: '/dev/null',
+    // No real memory guard unless a test gives one: it would read this machine's memory.
+    MEM_GUARD: join(dir, 'no-mem-guard.sh'),
     ...extra,
   };
 };
@@ -234,6 +236,35 @@ describe('verify.sh test scope', { timeout: 60_000 }, () => {
     commitFiles({ 'packages/a/x.int.test.ts': spec('int case') }, 'int');
     expect(verifyOut().code).toBe(0);
     expect(tests()).toEqual(['--filter @agentdesk/a exec vitest run x.int.test.ts --passWithNoTests -t int case$']);
+  });
+
+  it('runs fix and every job under the memory guard, each with its own label', () => {
+    commitFiles({ 'packages/a/a.test.ts': spec('a case') }, 'one');
+    const guard = join(dir, 'mem-guard.sh');
+    writeFileSync(guard, 'echo "$1 $2 $3 $4" >> "$STUB_STATE/guard"\nshift 5\n"$@"\n');
+    const r = verifyOut([], { MEM_GUARD: guard });
+    expect(r.code).toBe(0);
+    expect(readFileSync(join(state, 'guard'), 'utf8').split('\n').filter(Boolean).sort()).toEqual(
+      [
+        'run --label verify-fix --retry-low',
+        'run --label packages_a.lint --retry-low',
+        'run --label packages_a.typecheck --retry-low',
+        'run --label packages_b.lint --retry-low',
+        'run --label packages_b.typecheck --retry-low',
+        'run --label packages_a.test --retry-low',
+      ].sort(),
+    );
+    expect(tests()).toEqual(['--filter @agentdesk/a exec vitest run a.test.ts --passWithNoTests -t a case$']);
+  });
+
+  it('a job the guard stops (exit 76) fails the run with a MEMGUARD line', () => {
+    commitFiles({ 'packages/a/a.test.ts': spec('a case') }, 'one');
+    const guard = join(dir, 'mem-guard.sh');
+    writeFileSync(guard, 'case "$3" in *.test) exit 76 ;; esac\nshift 5\n"$@"\n');
+    const r = verifyOut([], { MEM_GUARD: guard });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/^MEMGUARD: packages_a\.test stopped \(exit 76, retryable\)$/m);
+    expect(r.out).toMatch(/^VERIFY: FAIL$/m);
   });
 
   it('writes one gate record row with the head, scope, counts, seconds per job and exit', () => {

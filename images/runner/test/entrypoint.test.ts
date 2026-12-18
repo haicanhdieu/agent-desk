@@ -142,7 +142,7 @@ describe('entrypoint plugins phase', () => {
     const r = await runEntrypoint(
       {
         HOME: home,
-        SETUP_SCRIPT: `printf '%s' '{"mcpServers":{"serena":{"command":"node"}}}' > "$HOME/.claude.json"`,
+        SETUP_SCRIPT: `printf '%s' '{"mcpServers":{"example":{"command":"node"}}}' > "$HOME/.claude.json"`,
       },
       {},
     );
@@ -150,7 +150,7 @@ describe('entrypoint plugins phase', () => {
       mcpServers?: Record<string, unknown>;
       hasCompletedOnboarding?: boolean;
     };
-    expect(cfg.mcpServers).toEqual({ serena: { command: 'node' } });
+    expect(cfg.mcpServers).toEqual({ example: { command: 'node' } });
     expect(cfg.hasCompletedOnboarding).toBe(true);
     expect(started(r)).toBe(true);
   });

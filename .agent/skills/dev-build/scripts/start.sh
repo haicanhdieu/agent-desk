@@ -13,8 +13,9 @@
 # repo checkout itself (a pod that has one clean tree): it must have no changes,
 # untracked files included (ignored ones are fine; exit 3), the branch is cut with `git switch -c` from fresh origin/main
 # (resume: tracks the remote branch), deps install with --frozen-lockfile. The
-# start.sh turns --in-place on itself when scripts/detect-env.sh says mode=runner-pod (the pod's one Serena server
-# is rooted on this checkout, so a run worktree there is invisible to it); elsewhere pass --in-place by hand or not.
+# start.sh turns --in-place on itself when scripts/detect-env.sh says mode=runner-pod (the pod has one checkout on its
+# volume with node_modules installed; a second worktree would need a second install the pod's memory cannot spare);
+# elsewhere pass --in-place by hand or not.
 # --touches lists the files the run edits; if one is under .agent/skills/dev-build/
 # the run falls back to a worktree (the checkout holds the scripts that are running).
 #
@@ -67,7 +68,7 @@ detect="$lib/../../../../scripts/detect-env.sh"
 env_mode=unknown
 [ ! -f "$detect" ] || env_mode=$(bash "$detect" 2>/dev/null | sed -n 's/^mode=//p')
 if [ "$in_place" = 0 ] && [ "$env_mode" = runner-pod ]; then
-  echo "runner pod: working in place on $root (Serena's server is rooted here)" >&2
+  echo "runner pod: working in place on $root" >&2
   in_place=1
 fi
 
@@ -76,7 +77,7 @@ if [ "$in_place" = 1 ]; then
     *.agent/skills/dev-build/*)
       echo "not in place: the run touches $root/.agent/skills/dev-build/, which holds the running scripts; using a run worktree" >&2
       if [ "$env_mode" = runner-pod ]; then
-        echo "WARNING: this is a runner pod. Serena's server may be rooted on $root, not the run worktree: a builder uses Serena there only if it reports the worktree's path as its project." >&2
+        echo "WARNING: this is a runner pod. The run worktree gets its own install, and its gates run there, not on $root." >&2
       fi
       in_place=0
       ;;

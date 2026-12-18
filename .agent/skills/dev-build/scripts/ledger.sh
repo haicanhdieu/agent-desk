@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# The run's ledger: one short markdown file in the machine's temp folder that every agent of a dev-build or
-# dev-review run reads first and keeps current. Sections: Rules (binding), Now, Tasks, Checks, Notes (max 5).
-# Every write takes the `ledger` lock (lock.sh), so builders in one wave can write at the same time.
+# The run's ledger: one short markdown file that every agent of a dev-build or dev-review run reads first and keeps
+# current. Sections: Rules (binding), Now, Tasks, Checks, Notes (max 5). Every write takes the `ledger` lock (lock.sh),
+# so builders in one wave can write at the same time.
+#
+# It lives on disk that outlives the pod's processes, never in /tmp (an OOM kill restarts the pod and wipes /tmp):
+# <git common dir of this checkout>/dev-build/runs/<owner-repo>/<issue|pr>-<n>.md, or under $DEV_RUN_STATE_DIR when
+# set. Next to it, <issue|pr>-<n>.d/ holds the run's other state (findings, verify logs, decisions): `state` prints it.
 #
 #   ledger.sh path  <owner/repo> <issue|pr> <n>                 print the ledger's path
+#   ledger.sh state <file>                                      make and print the run's state folder (STATE=, IDLE_MIN=,
+#                                                               then one FILE=<name> line per file in it, oldest first)
 #   ledger.sh init  <file> <ref> <kind> <branch> [pr]           create it unless it exists (NEW=yes|no)
 #   ledger.sh set   <file> <kind|branch|pr> <value>             change one field of the title line
 #   ledger.sh rule  <file> <R|D> <source>     < text            add a rule (R) or decision (D); prints its id
@@ -17,6 +23,8 @@
 # Free text (rule, title, reason, note) comes on stdin and is never run by a shell: newlines become spaces, and
 # empty or over 240 characters is refused. <kind> is bug, feature, review or unknown; <branch> may be - (none yet).
 # Exit: 0 ok, 2 bad input, 3 no ledger, 4 no such task.
+# IDLE_MIN is the minutes since the ledger, its watchdog state or a state file last changed: a live run's watchdog
+# writes every 15 minutes, so 20 or more on a ledger whose run is not done means the run that wrote it died.
 set -euo pipefail
 
 die() { echo "ledger: $2" >&2; exit "$1"; }
@@ -28,14 +36,37 @@ if [ "$cmd" = path ]; then
   [[ $2 =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die 2 "bad repo: $2"
   [[ $3 =~ ^(issue|pr)$ ]] || die 2 "bad kind: $3"
   [[ $4 =~ ^[0-9]+$ ]] || die 2 "bad number: $4"
-  base=${TMPDIR:-/tmp}
-  echo "${base%/}/agent-desk-ledgers/${2/\//-}/$3-$4.md"
+  base=${DEV_RUN_STATE_DIR:-}
+  if [ -z "$base" ]; then
+    common=$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) ||
+      die 2 "not in a git checkout and DEV_RUN_STATE_DIR is not set: no persistent place for the ledger"
+    base=$common/dev-build/runs
+  fi
+  echo "${base%/}/${2/\//-}/$3-$4.md"
   exit 0
 fi
 
 file=${2:-}
 [ -n "$file" ] || die 2 "usage: ledger.sh <command> <file> …"
 now=$(date -u +%Y-%m-%dT%H:%MZ)
+
+if [ "$cmd" = state ]; then
+  [ $# -eq 2 ] || die 2 "usage: state <file>"
+  [ -f "$file" ] || die 3 "no ledger at $file"
+  state=${file%.md}.d
+  mkdir -p "$state"
+  mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
+  newest=$(mtime "$file")
+  for f in "$file.watchdog.json" "$state"/*; do
+    [ -f "$f" ] || continue
+    t=$(mtime "$f"); [ "$t" -le "$newest" ] || newest=$t
+  done
+  echo "STATE=$state"
+  echo "IDLE_MIN=$(( ($(date +%s) - newest) / 60 ))"
+  for f in "$state"/*; do if [ -f "$f" ]; then printf '%s\t%s\n' "$(mtime "$f")" "$(basename "$f")"; fi; done |
+    sort -n | while IFS="$(printf '\t')" read -r _ name; do echo "FILE=$name"; done
+  exit 0
+fi
 
 # Reads stdin into one trimmed line, or dies.
 text_in() {

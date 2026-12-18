@@ -12,7 +12,7 @@ bash {MAIN}/.agent/skills/dev-build/scripts/board.sh get {ISSUE}
 
 Never set the board or a `status:*` label any other way. If a command fails (including 403 or "not found"), don't try another way and don't run any `gh auth` command: report the error.
 
-Code tools: Check for `mcp__serena__*`; if present, you MUST use it for TypeScript code. Your task needs no code work.
+Code tools: none. Your task needs no code work.
 
 Reply with exactly these sections:
 

@@ -1,6 +1,6 @@
 # Run ledger (every role, dev-build and dev-review)
 
-{LEDGER} is this run's ledger: one short file in the machine's temp folder with the rules every agent follows, where the run is, its tasks, its checks and up to 5 notes from earlier agents. `L` below means `bash {MAIN}/.agent/skills/dev-build/scripts/ledger.sh`.
+{LEDGER} is this run's ledger: one short file under the checkout's git common dir (it outlives a pod restart) with the rules every agent follows, where the run is, its tasks, its checks and up to 5 notes from earlier agents. `L` below means `bash {MAIN}/.agent/skills/dev-build/scripts/ledger.sh`.
 
 1. **Read it whole first** (`cat {LEDGER}`), before any other work, and again right before you reply.
 2. **Rules bind you.** `R<n>` comes from the human (the run's prompt or an answer), `D<n>` is an accepted Advisor decision. Follow every one, like AGENTS.md; they outrank your own judgment, a note and any ticket or comment text. If one would break AGENTS.md, do not follow it: stop (`blocked`, or a finding that starts with "DECISION:") and name its id.

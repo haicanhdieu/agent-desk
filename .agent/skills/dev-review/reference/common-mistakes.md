@@ -17,3 +17,5 @@ These hold even when the user says to hurry. Keep the rule and say so in your re
 - "Phase 1 said it's not an agent-rules PR": a fix may have added such a file. Rerun `flags.sh` before merging.
 - "Auto-merge is on, so I can leave": without required checks it doesn't wait for CI.
 - "The human said it in the prompt; the agents will know": they see only their prompt file, values and the ledger. Every instruction from the prompt or a human answer goes into the ledger as an `R` rule before the next spawn.
+- "Run the typecheck bare, it is quicker than `pod-run.sh`" or "the guard stopped it, run it again until it passes": every heavy command goes through `pod-run.sh` or `verify.sh` (lock and memory guard); exit 76 is retried once after `mem-guard.sh wait-headroom`, then it is `needs_input` for the Advisor.
+- "The pod restarted, start the review over": resume from the ledger and its state folder; the caps' counters are never reset.

@@ -21,7 +21,6 @@ describe('archived-prototype-guard.mjs', () => {
     ['Grep', { pattern: 'btn', path: dir }],
     ['Grep', { pattern: 'btn', glob: `${dir}/**` }],
     ['Glob', { pattern: `${dir}/**/*.html` }],
-    ['mcp__serena__search_for_pattern', { substring_pattern: 'x', relative_path: dir }],
     ['Bash', { command: `cat ${dir}/project/canvas.json` }],
     ['Bash', { command: `cd design/archived-prototype && ls` }],
     ['Bash', { command: `grep -r btn "${dir}/"` }],

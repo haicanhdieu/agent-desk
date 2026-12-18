@@ -7,14 +7,21 @@
 #
 # A runner pod has no devbox (docs/runbooks/runner-pod.md): fix is scripts/fix-changed.mjs, and every command goes
 # through dev-build's pod-lock.sh, which loads scripts/runner-env.sh (pnpm, memory caps) and runs one heavy command at a
-# time. Elsewhere fix and install go through devbox when it is there. Exits with the command's code; 2 = bad input.
+# time. Elsewhere fix and install go through devbox when it is there.
+#
+# Every command also runs under the repo's memory guard (scripts/mem-guard.sh run --label pod-run-<what> --retry-low),
+# inside the lock, so it cannot push the pod past its fixed memory limit; MEM_GUARD overrides the guard's path, and
+# without the guard the command runs as before. Exits with the command's code; 76 = the guard stopped it (retryable:
+# wait for headroom, run it once more, then report); 2 = bad input.
 set -euo pipefail
 
-usage() { sed -n '2,10p' "$0" >&2; exit 2; }
+usage() { sed -n '2,14p' "$0" >&2; exit 2; }
 [ $# -ge 2 ] || usage
 wt=$1 what=$2
 shift 2
-lock=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/../../dev-build/scripts/pod-lock.sh # before cd
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) # before cd
+lock=$here/../../dev-build/scripts/pod-lock.sh
+guard=${MEM_GUARD-$here/../../../../scripts/mem-guard.sh}
 cd "$wt" || exit 2
 
 # Read all of its output: under pipefail an early `grep -q` kills it with SIGPIPE and the pod is not seen.
@@ -34,4 +41,5 @@ case $what in
   run) [ $# -gt 0 ] || usage ;;
   *) usage ;;
 esac
+if [ -n "$guard" ] && [ -f "$guard" ]; then set -- bash "$guard" run --label "pod-run-$what" --retry-low -- "$@"; fi
 exec bash "$lock" "$@"

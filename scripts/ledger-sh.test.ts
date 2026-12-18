@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -21,11 +21,16 @@ afterEach(() => {
 const env = (): NodeJS.ProcessEnv => {
   const inherited = { ...process.env };
   delete inherited['AGENTDESK_LOCK_HELD_LEDGER'];
-  return { ...inherited, TMPDIR: dir, AGENTDESK_LOCK_POLL: '0.05' };
+  delete inherited['DEV_RUN_STATE_DIR'];
+  return { ...inherited, TMPDIR: dir, DEV_RUN_STATE_DIR: join(dir, 'runs'), AGENTDESK_LOCK_POLL: '0.05' };
 };
 
-const ledger = (args: string[], input = ''): { code: number | null; out: string; err: string } => {
-  const r = spawnSync('bash', [ledgerSh, ...args], { env: env(), input, encoding: 'utf8' });
+const ledger = (
+  args: string[],
+  input = '',
+  extra: NodeJS.ProcessEnv = {},
+): { code: number | null; out: string; err: string } => {
+  const r = spawnSync('bash', [ledgerSh, ...args], { env: { ...env(), ...extra }, input, encoding: 'utf8' });
   return { code: r.status, out: r.stdout, err: r.stderr };
 };
 
@@ -43,13 +48,51 @@ const init = (): void => {
 };
 
 describe('ledger.sh', () => {
-  it('path: one file per repo and issue or PR under TMPDIR', () => {
+  it('path: one file per repo and issue or PR under DEV_RUN_STATE_DIR', () => {
     const r = ledger(['path', 'haicanhdieu/agent-desk', 'issue', '385']);
     expect(r.code).toBe(0);
-    expect(r.out.trim()).toBe(join(dir, 'agent-desk-ledgers', 'haicanhdieu-agent-desk', 'issue-385.md'));
+    expect(r.out.trim()).toBe(join(dir, 'runs', 'haicanhdieu-agent-desk', 'issue-385.md'));
     expect(ledger(['path', 'a/b', 'pr', '12']).out.trim()).toMatch(/a-b\/pr-12\.md$/);
     expect(ledger(['path', 'a/b;rm', 'issue', '1']).code).toBe(2);
     expect(ledger(['path', 'a/b', 'issue', '1x']).code).toBe(2);
+  });
+
+  it('path: defaults to the git common dir, never TMPDIR, so a pod restart keeps the ledger', () => {
+    const common = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
+      cwd: __dirname,
+      encoding: 'utf8',
+    }).stdout.trim();
+    const r = ledger(['path', 'a/b', 'issue', '7'], '', { DEV_RUN_STATE_DIR: '' });
+    expect(r.code).toBe(0);
+    expect(r.out.trim()).toBe(join(common, 'dev-build', 'runs', 'a-b', 'issue-7.md'));
+    expect(r.out).not.toContain(dir);
+  });
+
+  it('state: makes the folder next to the ledger and lists its files oldest first', () => {
+    expect(ledger(['state', file]).code).toBe(3);
+    init();
+    const state = join(dir, 'issue-385.d');
+    const first = ledger(['state', file]);
+    expect(first.code).toBe(0);
+    expect(first.out).toBe(`STATE=${state}\nIDLE_MIN=0\n`);
+    expect(existsSync(state)).toBe(true);
+    writeFileSync(join(state, 'findings-r1.md'), 'x');
+    writeFileSync(join(state, 'verify-r1.log'), 'x');
+    const old = new Date(Date.now() - 3600_000);
+    utimesSync(join(state, 'verify-r1.log'), old, old);
+    expect(ledger(['state', file]).out).toBe(`STATE=${state}\nIDLE_MIN=0\nFILE=verify-r1.log\nFILE=findings-r1.md\n`);
+  });
+
+  it('state: IDLE_MIN counts from the newest of the ledger, its watchdog state and the state files', () => {
+    init();
+    const old = new Date(Date.now() - 45 * 60_000);
+    utimesSync(file, old, old);
+    expect(ledger(['state', file]).out).toContain('IDLE_MIN=45\n');
+    const watchdog = `${file}.watchdog.json`;
+    writeFileSync(watchdog, '{}');
+    const recent = new Date(Date.now() - 5 * 60_000);
+    utimesSync(watchdog, recent, recent);
+    expect(ledger(['state', file]).out).toContain('IDLE_MIN=5\n');
   });
 
   it('init: writes the template once and never overwrites', () => {

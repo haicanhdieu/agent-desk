@@ -33,6 +33,7 @@ export async function runEntrypoint(
     AGENTDESK_REPO_DIR: join(dir, 'repo'),
     AGENTDESK_LIB_DIR: runnerDir,
     AGENTDESK_RUN_DIR: join(dir, 'run'), // the stop and agent-exit files; a test passes its own to pre-create them
+    AGENTDESK_CGROUP_DIR: join(dir, 'cgroup'), // none: the memory caps never follow the machine that runs the test
     REPO_CLONE_URL: 'https://example.invalid/o/r.git',
     PROMPT: 'do the thing',
     AGENTDESK_GUARD_RESOLVE: JSON.stringify({ '*': ['93.184.216.34'] }), // every name resolves to a public address: no DNS

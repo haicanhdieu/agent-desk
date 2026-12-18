@@ -46,10 +46,19 @@ const run = (
   mode: string,
   minSeconds = '0',
   extra: string[] = [],
+  env: NodeJS.ProcessEnv = {},
 ): { code: number | null; out: string; err: string } => {
   const r = spawnSync('node', [watchdog, mode, ledger, ...extra, '--tasks', tasks], {
     encoding: 'utf8',
-    env: { ...process.env, TMPDIR: dir, WATCHDOG_MIN_SECONDS: minSeconds, WATCHDOG_GRACE_MS: '300' },
+    env: {
+      ...process.env,
+      TMPDIR: dir,
+      WATCHDOG_MIN_SECONDS: minSeconds,
+      WATCHDOG_GRACE_MS: '300',
+      // No real guard in a test unless it says so: it would read this machine's memory.
+      MEM_GUARD: join(dir, 'no-mem-guard.sh'),
+      ...env,
+    },
   });
   return { code: r.status, out: r.stdout, err: r.stderr };
 };
@@ -246,6 +255,30 @@ describe('watchdog.mjs', () => {
     expect(out).toMatch(/^NOT DONE: 3$/m);
     expect(out).toMatch(/^BLOCKED: 2$/m);
     expect(out).toMatch(/^CHECKS: gates: green \(ok\), PR opened \(open\)$/m);
+  });
+
+  it('appends the mem-guard tick to every start and tick', () => {
+    const guard = join(dir, 'mem-guard.sh');
+    writeFileSync(
+      guard,
+      'echo "$1" >> "$(dirname "$0")/guard.calls"\necho "used 2100MiB / max 4096MiB, peak 3900MiB"\necho "1234 node 1400MiB"\n',
+    );
+    const started = run('start', '0', [], { MEM_GUARD: guard }).out;
+    expect(started).toMatch(/^MEMORY: used 2100MiB \/ max 4096MiB, peak 3900MiB\n {2}1234 node 1400MiB$/m);
+    expect(run('tick', '0', [], { MEM_GUARD: guard }).out).toMatch(/^MEMORY: used 2100MiB/m);
+    expect(readFileSync(join(dir, 'guard.calls'), 'utf8')).toBe('tick\ntick\n');
+  });
+
+  it('says why there is no memory line when mem-guard is missing or fails, and still reports', () => {
+    const missing = run('tick');
+    expect(missing.code).toBe(0);
+    expect(missing.out).toMatch(/^MEMORY: unavailable \(scripts\/mem-guard\.sh not found\)$/m);
+    expect(missing.out).toMatch(/^DO NOW: /m);
+    const guard = join(dir, 'mem-guard.sh');
+    writeFileSync(guard, 'exit 9\n');
+    const failed = run('tick', '0', [], { MEM_GUARD: guard });
+    expect(failed.code).toBe(0);
+    expect(failed.out).toMatch(/^MEMORY: unavailable \(mem-guard\.sh tick exit 9\)$/m);
   });
 
   it('refuses bad arguments and a missing tasks folder', () => {

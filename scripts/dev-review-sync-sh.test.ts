@@ -122,7 +122,7 @@ afterEach(() => {
 });
 
 describe('dev-review sync.sh on a runner pod', () => {
-  it('works in place on the main checkout, so Serena sees the PR', () => {
+  it("works in place on the main checkout, the pod's one installed tree", () => {
     const head = pushPr();
     const result = run(true);
     expect(result.status, result.stderr).toBe(0);
@@ -163,8 +163,7 @@ describe('dev-review sync.sh on a runner pod', () => {
     ['.agent/models.json'],
     ['.agent/skills/dev-review/scripts/flags-extra.sh'],
     ['.claude/settings.json'],
-    ['.serena/project.yml'],
-    ['scripts/serena-search-guard.mjs'],
+    ['scripts/test-scope-guard.mjs'],
     ['apps/api/AGENTS.md'],
     ['CLAUDE.md'],
     ['.mcp.json'],

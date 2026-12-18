@@ -19,6 +19,10 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "The test passes, so the rule is met" / "The e2e fails but the code looks right": the rule is the truth; code and tests are both under suspicion.
 - "The rule is outdated; adjust the case or the test": never edit a rule to fit code. Advisor, then a human.
 - "Hit the memory cap; list the rest as not run": red gates. Tests a kill left without a result run again alone, once per head; tests blocked by a failure in their file run again with the file after the fix.
+- "The pod has 4 GiB; 2 builders fit" / "Raise the memory limit": `K` comes from `mem-guard.sh limit` (1 under 6 GiB), and the limit is the user's, fixed. Two builders OOM-killed a 4 GiB pod in QA run 300.
+- "A quick typecheck in the builder saves a gates round": builders never run typecheck, lint, a build, e2e or the stack. Only the Gate verifier does, alone, under the memory guard.
+- "The guard stopped it (exit 76); retry until it fits": wait for headroom and retry once; a second stop is `needs_input` for the Advisor. Never loop, never skip.
+- "The pod restarted; I remember where we were, I'll rebuild the findings": resume from the ledger and its state folder ([phase 1](../phases/1-triage.md) resume check). Run state never lives in the scratchpad or `/tmp`.
 - "The Advisor ruled, just do what it says": check MUST ESCALATE and open its top source. Post the decision on the issue and list it in the PR.
 - "A check is stuck / the agent keeps failing; I'll stop and report": ask the Advisor first. Only `needs_human` stops.
 - "The plan has 10 phases; open 10 PRs" / "Open a sub-PR per wave": one PR to `main` per run, from the run's one branch; CI runs once, on it.
@@ -49,7 +53,7 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "`git add -A` (or `git commit -a`, or a plain `git commit`) is quicker for this task": it takes other builders' half-written files. A task commits only through `commit-task.sh`, which commits its owned paths only.
 - "Run `devbox run fix` (or `fix-changed.mjs` without `--paths`) mid-wave": it formats and re-stages every changed file, other builders' too. `commit-task.sh` formats the task's own paths; whole-tree `fix` runs in phase 4 only.
 - "The builder needs one more file; let it edit it": never outside ownership. It replies `NEEDS_FILES`; you extend ownership, wait, park it to a solo wave, or ask the Advisor ([waves.md](../phases/waves.md)).
-- "`rename_symbol` is the clean way to do this rename, mid-wave": it rewrites callers other tasks may own. Only in a solo wave or phase 4.
+- "A search-and-replace across files is the clean way to do this rename, mid-wave": it rewrites callers other tasks may own. Only in a solo wave or phase 4.
 - "Clean up that stray file" / "stash, restore or discard to get a clean tree": never another task's paths, never the whole tree. Park a task's paths with `commit-task.sh --stash`, a stray path by name, and hand it to its task.
 - "Amend the task commit to fix it": never amend. A re-spawn adds another commit with the same `Task: <t>` trailer.
 - "The human said it in the prompt; the agents will know": they see only their prompt file, values and the ledger. Every instruction from the prompt or a human answer goes into the ledger as an `R` rule before the next spawn.

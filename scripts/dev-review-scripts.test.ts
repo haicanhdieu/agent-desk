@@ -37,6 +37,8 @@ const env = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => {
     PATH: `${join(dir, 'bin')}:${process.env['PATH'] ?? ''}`,
     VERIFY_LOCK_DIR: join(dir, 'lock'),
     GIT_CONFIG_GLOBAL: '/dev/null',
+    // No real memory guard unless a test gives one: it would read this machine's memory.
+    MEM_GUARD: join(dir, 'no-mem-guard.sh'),
     ...extra,
   };
 };
@@ -209,6 +211,27 @@ describe('dev-review pod-run.sh', () => {
   it('exits with the command’s code', () => {
     onPod();
     expect(sh(podRun, [repo, 'run', 'false']).status).toBe(1);
+  });
+
+  it.each([
+    [['fix'], 'run --label pod-run-fix --retry-low -- node scripts/fix-changed.mjs'],
+    [['run', 'pnpm', 'typecheck'], 'run --label pod-run-run --retry-low -- pnpm typecheck'],
+  ])('runs %j under the memory guard when there is one', (args, want) => {
+    onPod();
+    const guard = join(dir, 'mem-guard.sh');
+    writeFileSync(guard, `echo "$*" >> "${join(dir, 'guard.log')}"\nshift 5\n"$@"\n`);
+    const result = sh(podRun, [repo, ...args], { MEM_GUARD: guard });
+    expect(result.status, result.stderr).toBe(0);
+    expect(log('guard.log')).toBe(`${want}\n`);
+    expect(log('cmd.log')).toBe(`${want.split(' -- ')[1]}\n`);
+  });
+
+  it('passes the guard’s exit 76 through, so the agent can wait and retry once', () => {
+    onPod();
+    const guard = join(dir, 'mem-guard.sh');
+    writeFileSync(guard, 'exit 76\n');
+    expect(sh(podRun, [repo, 'run', 'pnpm', 'typecheck'], { MEM_GUARD: guard }).status).toBe(76);
+    expect(log('cmd.log')).toBe('');
   });
 
   it.each([[[]], [['nope']], [['run']]])('rejects %j', (args) => {

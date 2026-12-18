@@ -1,6 +1,6 @@
 # Watchdog
 
-Every run has one, from its first minute to its last. Every 15 minutes it kills hung shells, finds idle subagents and makes you tell the user where the run is. `watchdog.mjs` does the looking and the killing; you act on what it prints.
+Every run has one, from its first minute to its last. Every 15 minutes it kills hung shells, finds idle subagents, shows the pod's memory and makes you tell the user where the run is. Its state (`<ledger>.watchdog.json`) sits next to the ledger, on the volume, so it outlives a pod restart. `watchdog.mjs` does the looking and the killing; you act on what it prints.
 
 ## Start
 
@@ -32,9 +32,10 @@ A tick fires only when your turn has ended. With subagents running, end your tur
    In progress: <agent → task, one per running agent>
    Remaining: <tasks, then phases left>
    Watchdog: <killed shells, idle agents and the ruling (or "Advisor asked"); or "all healthy">
+   Memory: <used / max, peak, from the report's MEMORY line; or "unavailable">
    ```
 
-   Take it from the report's `NOW`, `DONE`, `NOT DONE`, `BLOCKED` and `CHECKS` lines and the agents you have running.
+   Take it from the report's `NOW`, `DONE`, `NOT DONE`, `BLOCKED`, `CHECKS` and `MEMORY` lines and the agents you have running. `MEMORY` is `scripts/mem-guard.sh tick` (used, max, peak and the top processes); a peak near max, or a run of exit-76 stops, means fewer heavy things at once: start no new builder until the running ones return. `MEMORY: unavailable` changes nothing else.
 
 ## Idle subagent
 
