@@ -1,5 +1,5 @@
 import { inflateSync } from 'node:zlib';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   CRASHED_RUN,
   ENDING_RUN,
@@ -14,6 +14,7 @@ import {
   SCRIPTED_RUN,
   USAGE_RUNS,
   runHeader,
+  seedLists,
 } from './mock';
 
 // The scripted run takes about 16 s from queued to idle (mock.ts).
@@ -187,6 +188,183 @@ test('the run terminal prints Claude Code glyphs and uses a font stack that cove
   expect(stacks.term).toContain('DejaVu Sans Mono');
   expect(stacks.term).toContain('Apple Symbols');
   expect(stacks.ui).not.toContain('DejaVu Sans Mono');
+});
+
+/*
+ * Spawner runs on the Runs page and the run page (spec 2026-12-17-spawners-design, ## E2E requirements: BR-6 TC-6.4,
+ * BR-20 TC-20.2 and 20.3, BR-24, BR-39). The fixtures of src/mocks/dto/runs.ts stand for the spec's Givens:
+ *   run 67 = the schedule run, frozen name "Weekly report" (a name no spawner has now, so it is also BR-39's "Nightly docs");
+ *   run 68 = the Run now run, frozen name "Monday report" (the spawner of the fixtures, = the spec's "Nightly docs");
+ *   run 60 = a comment run on an issue; its command code-build is the nameless command spawner "/code-build" (= the
+ *   spec's nameless command spawner, see spawners.spec.ts); its commenter is kim-hale.
+ * The owner of the schedule run is the fixture's kim-hale, where the spec's Given says "Alex Admin".
+ * The browser mock also holds a lifecycle run 67 and 68 (ENDING_RUN, CRASHED_RUN); the spawner runs are found by the
+ * "Spawned by" text, never by the number alone. The mock keeps its store in the page, so a case that changes a spawner
+ * goes on to the Runs page through the nav and never reloads.
+ */
+test.describe('spawner runs', () => {
+  test.use({ timezoneId: 'Asia/Saigon', locale: 'en-US' });
+
+  const PROJECT = `/o/${ORG}/p/${INVOICER_API}`;
+  const OWNER = 'kim-hale';
+  const SKILLS = ['update-wiki', 'code-build', 'code-e2e'];
+  /** 2026-12-17 08:00 in Asia/Saigon. */
+  const NOW = new Date('2026-12-17T01:00:00.000Z');
+
+  /** The run row whose Run cell and text match: the group header of a spawner has no Run cell. */
+  const runRow = (page: Page, run: number, text?: string): Locator => {
+    const row = page.getByRole('row').filter({ hasText: `Run ${run}` });
+    return text === undefined ? row : row.filter({ hasText: text });
+  };
+  const cell = (row: Locator, label: string): Locator => row.locator(`td[data-label="${label}"]`);
+
+  async function openRuns(page: Page): Promise<void> {
+    await page.clock.setFixedTime(NOW);
+    await seedLists(page, { skills: SKILLS });
+    await page.goto(`${PROJECT}/runs`);
+    await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
+  }
+
+  /** Narrows the list to the runs with this number: the fixtures hold far more runs than one page. */
+  async function searchRun(page: Page, number: number): Promise<void> {
+    await page.getByRole('searchbox', { name: 'Search runs' }).fill(`#${number}`);
+  }
+
+  async function openSpawners(page: Page): Promise<void> {
+    await page.clock.setFixedTime(NOW);
+    await seedLists(page, { skills: SKILLS });
+    await page.goto(`${PROJECT}/desk/spawners`);
+    await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
+  }
+
+  /** In the app, not by a reload: the mock store lives in the page. */
+  async function goToRuns(page: Page): Promise<void> {
+    await page.getByRole('link', { name: 'Runs', exact: true }).first().click();
+    await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
+  }
+
+  async function deleteSpawner(page: Page, name: string): Promise<void> {
+    await page.getByRole('button', { name: `More actions for ${name}` }).click();
+    await page
+      .getByRole('dialog', { name: `Actions for ${name}` })
+      .getByRole('button', { name: 'Delete' })
+      .click();
+    await page
+      .getByRole('dialog', { name: `Delete the spawner ${name}?` })
+      .getByRole('button', { name: 'Delete spawner' })
+      .click();
+    await expect(page.getByRole('button', { name: `Edit spawner ${name}` })).toHaveCount(0);
+  }
+
+  test('TC-6.4: the run of a command spawner with no name shows its command in the Spawner column', async ({
+    page,
+  }) => {
+    await openRuns(page);
+    await searchRun(page, 60);
+    const row = runRow(page, 60);
+    await expect(row).toBeVisible();
+    await expect(cell(row, 'Spawner')).toContainText('code-build');
+  });
+
+  test('TC-20.2: the runs of a deleted scheduled spawner stay listed with "Spawned by <name>"', async ({ page }) => {
+    await openSpawners(page);
+    await deleteSpawner(page, 'Monday report');
+    await goToRuns(page);
+
+    await searchRun(page, 67);
+    await expect(runRow(page, 67, 'Spawned by Weekly report')).toBeVisible();
+    await searchRun(page, 68);
+    await expect(runRow(page, 68, 'Spawned by Monday report')).toBeVisible();
+  });
+
+  test('TC-20.3: the run of a deleted command spawner stays listed with its command', async ({ page }) => {
+    await openSpawners(page);
+    await deleteSpawner(page, '/code-build');
+    await goToRuns(page);
+
+    await searchRun(page, 60);
+    const row = runRow(page, 60);
+    await expect(row).toBeVisible();
+    await expect(cell(row, 'Spawner')).toContainText('code-build');
+  });
+
+  test('TC-24.1: a schedule run shows the clock and "Spawned by <name>" where a ticket would be, with no provider link', async ({
+    page,
+  }) => {
+    await openRuns(page);
+    await searchRun(page, 67);
+    const row = runRow(page, 67, 'Spawned by Weekly report');
+    await expect(row).toBeVisible();
+    await expect(cell(row, 'Ticket').locator('svg').first()).toBeVisible();
+    // Neither the run's row nor its spawner's group header has a link out to the provider.
+    const spawned = page.getByRole('row').filter({ hasText: 'Spawned by Weekly report' });
+    await expect(spawned.getByRole('link', { name: /^Open in / })).toHaveCount(0);
+  });
+
+  test('TC-24.2: a schedule run shows the clock and "Schedule · <owner>" in Triggered by', async ({ page }) => {
+    await openRuns(page);
+    await searchRun(page, 67);
+    const triggered = cell(runRow(page, 67, 'Spawned by Weekly report'), 'Triggered by');
+    await expect(triggered).toContainText(`Schedule · ${OWNER}`);
+    await expect(triggered.locator('svg').first()).toBeVisible();
+  });
+
+  test('TC-24.3: the run page shows the spawner in place of the ticket and Schedule · <owner>, with no chain', async ({
+    page,
+  }) => {
+    await page.goto(`${PROJECT}/runs/67`);
+    const main = page.getByRole('main');
+    await expect(main.getByText('Spawned by', { exact: true }).first()).toBeVisible();
+    await expect(main.getByText('Weekly report').first()).toBeVisible();
+    await expect(main.getByText(`Schedule · ${OWNER}`)).toBeVisible();
+    await expect(main.getByText('Chain on this ticket')).toHaveCount(0);
+  });
+
+  test('TC-24.4: a comment run shows its ticket and command, and the commenter, not Schedule', async ({ page }) => {
+    await openRuns(page);
+    await searchRun(page, 60);
+    const row = runRow(page, 60);
+    await expect(cell(row, 'Spawner')).toContainText('code-build');
+    await expect(cell(row, 'Triggered by')).toContainText(OWNER);
+    await expect(cell(row, 'Triggered by')).not.toContainText('Schedule');
+    await expect(page.getByText('Export invoices as CSV from the billing page').first()).toBeVisible();
+
+    await page.goto(`${PROJECT}/runs/60`);
+    const main = page.getByRole('main');
+    await expect(main.getByText('Export invoices as CSV from the billing page').first()).toBeVisible();
+    await expect(main.getByText(OWNER).first()).toBeVisible();
+    await expect(main.getByText('Schedule ·')).toHaveCount(0);
+  });
+
+  test('TC-39.1: a run keeps the name its spawner had when it started, in the list', async ({ page }) => {
+    await openRuns(page);
+    await searchRun(page, 67);
+    await expect(runRow(page, 67, 'Spawned by Weekly report')).toBeVisible();
+  });
+
+  test('TC-39.2: a run keeps that name on its page', async ({ page }) => {
+    await page.goto(`${PROJECT}/runs/67`);
+    const main = page.getByRole('main');
+    await expect(main.getByText('Spawned by', { exact: true }).first()).toBeVisible();
+    await expect(main.getByText('Weekly report').first()).toBeVisible();
+  });
+
+  test('TC-39.3: renaming a spawner changes its row, not the name its past runs were spawned with', async ({
+    page,
+  }) => {
+    await openSpawners(page);
+    await page.getByRole('button', { name: 'Edit spawner Monday report' }).click();
+    const pane = page.getByRole('complementary', { name: 'Edit spawner' });
+    await pane.getByLabel('Name', { exact: true }).fill('Docs nightly');
+    await pane.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByRole('button', { name: 'Edit spawner Docs nightly' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit spawner Monday report' })).toHaveCount(0);
+
+    await goToRuns(page);
+    await searchRun(page, 68);
+    await expect(runRow(page, 68, 'Spawned by Monday report')).toBeVisible();
+    await expect(page.getByText('Spawned by Docs nightly')).toHaveCount(0);
+  });
 });
 
 test('a run whose session is ending says so, shows the loading Transcript and opens no socket', async ({ page }) => {

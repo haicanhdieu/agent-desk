@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { AUDIT_MOCK_NOW } from '../../src/mocks/dto/audit';
 import type { ProjectSpaceRole, ProjectSpaceScenario } from '../../src/mocks/msw/projectSpaceScenarios';
-import { INVOICER_API, ORG, seedProjectSpace } from './mock';
+import { INVOICER_API, ORG, answerJson, seedProjectSpace } from './mock';
 
 /*
  * Project admin space: the project Settings → Audit log page (access, entries, states, invitation entries per viewer).
@@ -296,5 +296,41 @@ test.describe('issue 397: a project entry with recorded changes', () => {
     await expect(table.getByRole('cell')).toHaveText(['Role', 'Member', 'Admin']);
     // an entry that records no old value (a member added) has no toggle
     await expect(rowOf(page, 'Mira Chen').first().getByRole('button')).toHaveCount(0);
+  });
+});
+
+test.describe('BR-40: audit entries name "spawner"', () => {
+  test('TC-40.5: a spawner change reads "spawner", and no entry says "routing rule"', async ({ page }) => {
+    // The audit fixtures hold no spawner entry, so the page is given the two the API records for one.
+    const alice = { userId: 'user-alice', name: 'Alice Doe', handle: 'alice' };
+    const entry = (n: number, minutesAgo: number, action: string) => ({
+      id: `b5000000-0000-4000-8000-0000000009${n}0`,
+      at: new Date(Date.parse(AUDIT_MOCK_NOW) - minutesAgo * 60_000).toISOString(),
+      actor: alice,
+      actorKind: 'member',
+      action,
+      target: { type: 'rule', id: 'e0000000-0000-4000-8000-000000000007', label: 'Monday report' },
+      changes: [],
+      projects: [],
+    });
+    await seedProjectSpace(page, { role: 'projectAdmin' });
+    await answerJson(page, [
+      {
+        path: `/api/projects/${P}/audit$`,
+        body: {
+          items: [entry(1, 2, 'PATCH rules.update'), entry(2, 5, 'POST rules.runNow')],
+          page: 1,
+          pageSize: 20,
+          total: 2,
+        },
+      },
+    ]);
+    await page.clock.setFixedTime(new Date(AUDIT_MOCK_NOW));
+    await page.goto(AUDIT);
+    await loaded(page);
+
+    await expect(whatOf(rowOf(page, 'updated spawner'))).toContainText('Alice Doe updated spawner Monday report');
+    await expect(whatOf(rowOf(page, 'ran spawner'))).toContainText('Alice Doe ran spawner Monday report');
+    await expect(page.getByText(/routing rule/i)).toHaveCount(0);
   });
 });

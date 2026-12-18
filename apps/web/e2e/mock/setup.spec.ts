@@ -113,7 +113,9 @@ test('a failing setup test warns on the Ready step and does not block going to r
   await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/[0-9a-f-]+/runs$`));
 });
 
-test('skipping the workspace, skills and first spawner steps still finishes setup', async ({ page }) => {
+test('TC-40.4: skipping the workspace, skills and first spawner steps still finishes setup, and Ready says no spawner yet', async ({
+  page,
+}) => {
   await openAgentStep(page);
   await page.getByRole('radio', { name: 'Claude Code' }).check();
   await page.getByRole('textbox', { name: 'Token' }).fill('sk-ant-oat01-e2e-not-a-real-token');
@@ -166,6 +168,48 @@ test('the Ready step of a mixed project shows a trigger row per side and a liste
   await expect(listening).toContainText('Board: Webhook set up, no comment yet.');
   await expect(listening).toContainText('Repository: last checked');
   await expect(listening).toContainText('(polling)');
+});
+
+/** From a new wizard to step 5, the first spawner: the agent is added, the workspace and skill steps are skipped. */
+async function openSpawnerStep(page: Page) {
+  await openAgentStep(page);
+  await page.getByRole('radio', { name: 'Claude Code' }).check();
+  await page.getByRole('textbox', { name: 'Token' }).fill('sk-ant-oat01-e2e-not-a-real-token');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('Step 3 of 5, optional')).toBeVisible();
+  await page.getByRole('button', { name: 'Skip' }).click();
+  await expect(page.getByText('Step 4 of 5, optional')).toBeVisible();
+  await page.getByRole('button', { name: 'Skip' }).click();
+  await expect(page.getByRole('heading', { name: 'Add your first spawner', level: 1 })).toBeVisible();
+}
+
+test.describe('BR-40: setup says spawner', () => {
+  test('TC-40.1: the spawner step says spawner, never routing rule', async ({ page }) => {
+    await openSpawnerStep(page);
+    await expect(page.getByText('Also add the follow-up spawner')).toBeVisible();
+    await expect(page.getByText(/routing rule/i)).toHaveCount(0);
+  });
+
+  test('TC-40.2: the step fixes When to By command, with no switch to On a schedule', async ({ page }) => {
+    await openSpawnerStep(page);
+    await expect(page.getByRole('textbox', { name: 'Command' })).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'On a schedule' })).toHaveCount(0);
+    await expect(page.getByRole('radio', { name: 'By command' })).toHaveCount(0);
+  });
+
+  test('TC-40.3: the spawner the step creates is listed under By command', async ({ page }) => {
+    await openSpawnerStep(page);
+    await page.getByRole('textbox', { name: 'Command' }).fill('update-wiki');
+    await page.getByRole('button', { name: 'Save spawners and finish' }).click();
+    await expect(page).toHaveURL(/\/new\/ready\?project=/);
+
+    await page.getByRole('link', { name: 'Go to runs' }).click();
+    await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/[0-9a-f-]+/runs$`));
+    await page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: 'Spawners' }).click();
+    await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
+    await page.getByRole('tab', { name: 'By command', exact: true }).click();
+    await expect(page.getByRole('button', { name: /^Edit spawner .*update-wiki/ })).toBeVisible();
+  });
 });
 
 const collapseMenu = (page: Page) => page.getByRole('button', { name: 'Collapse menu' });
