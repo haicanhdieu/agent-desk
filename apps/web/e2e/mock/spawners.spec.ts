@@ -154,7 +154,7 @@ test('create a spawner, then edit it', async ({ page }) => {
 
   const created = page.getByRole('button', { name: 'Edit spawner /code-docs' });
   await expect(created).toBeVisible();
-  await expect(created).toContainText('run code-build with the project default agent');
+  await expect(created).toContainText('run skill code-build with the project default agent');
 
   await created.click();
   await expect(page.getByRole('textbox', { name: 'Command' })).toHaveValue('code-docs');
