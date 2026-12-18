@@ -41,6 +41,21 @@
       "rewrites": []
     },
     {
+      "op": "add",
+      "product": "apps/web/src/components/DeleteRuleDialog.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/DeleteRuleDialog.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/DeleteRuleDialog.tsx",
+      "rewrites": []
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/components/FollowUpRule.stories.tsx",
       "baseBlob": "943f06d47e4b82b54d87f43cc6bdc66b57ef6919",
@@ -86,6 +101,26 @@
       ]
     },
     {
+      "op": "add",
+      "product": "apps/web/src/components/NextRuns.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/NextRuns.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/NextRuns.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RuleForm.module.css",
+      "rewrites": []
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/components/RuleForm.stories.tsx",
       "baseBlob": "443cbbe014ee768e0d0e2214e067aeb2ba64ba78",
@@ -123,6 +158,11 @@
           "to": "@/components/EffortPicker"
         }
       ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RuleRow.module.css",
+      "rewrites": []
     },
     {
       "op": "clone",
@@ -290,6 +330,21 @@
           "to": "../mocks/types"
         }
       ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ScheduleFields.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/ScheduleFields.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/SidePane.module.css",
+      "rewrites": []
     },
     {
       "op": "clone",
@@ -1001,6 +1056,11 @@
           "to": "../components/ChainTimeline"
         }
       ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/screens/DeskRules.module.css",
+      "rewrites": []
     },
     {
       "op": "clone",

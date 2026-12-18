@@ -1,0 +1,23 @@
+/* The row's first line: the kind icon (decorative) and the spawner's name. */
+.head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+  color: var(--muted);
+}
+.name {
+  font-size: var(--fs-14);
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Under a disabled Run now: why it cannot start a run. */
+.menuHelp {
+  max-width: 220px;
+  padding: 0 8px 4px;
+  font-size: var(--fs-12);
+  color: var(--faint);
+}

@@ -59,7 +59,7 @@ const columns = [
   { key: 'run', header: 'Run', width: 110 },
   { key: 'status', header: 'Status' },
   { key: 'ticket', header: 'Ticket' },
-  { key: 'rule', header: 'Routing rule' },
+  { key: 'rule', header: 'Spawner' },
   { key: 'by', header: 'Triggered by' },
   { key: 'started', header: 'Started' },
   { key: 'duration', header: 'Duration' },
@@ -138,7 +138,7 @@ export function Runs({
             headingLevel={2}
             body={
               filter === 'all'
-                ? 'Search looks at ticket numbers, titles and labels, run numbers, routing rule commands and who triggered the run.'
+                ? 'Search looks at ticket numbers, titles and labels, run numbers, spawner names and commands, and who triggered the run.'
                 : 'Only runs in this status view are searched. Try another view, or clear the search.'
             }
             action={
@@ -170,7 +170,7 @@ export function Runs({
               {grouped
                 ? shown.flatMap((g) => [
                     <TicketGroupRow
-                      key={`g${g.ticket.kind}:${g.ticket.number}`}
+                      key={g.ticket ? `g${g.ticket.kind}:${g.ticket.number}` : `s${g.spawnerName ?? ''}`}
                       group={g}
                       colSpan={columns.length}
                       {...groupRefsOf?.(g)}

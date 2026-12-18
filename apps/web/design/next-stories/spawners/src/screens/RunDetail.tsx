@@ -286,8 +286,8 @@ export function RunDetail({
           cancelBody ?? (
             <>
               The pod is stopped now. Work the agent has not pushed is lost; branch{' '}
-              <span className="mono">ad/139-rate-limit-webhooks</span> has no pushes yet. A &quot;cancelled&quot;
-              comment is posted on issue #{t.number}.
+              <span className="mono">ad/139-rate-limit-webhooks</span> has no pushes yet.
+              {t && <> A &quot;cancelled&quot; comment is posted on issue #{t.number}.</>}
             </>
           )
         }
@@ -349,9 +349,11 @@ export function RunDetail({
           </Button>
         )
       ) : ended || parked ? (
-        <Button icon="external" href={t.href} target="_blank" rel="noopener noreferrer">
-          {t.kind === 'pr' ? 'View PR' : 'View issue'}
-        </Button>
+        t && (
+          <Button icon="external" href={t.href} target="_blank" rel="noopener noreferrer">
+            {t.kind === 'pr' ? 'View PR' : 'View issue'}
+          </Button>
+        )
       ) : (
         <>
           {/* Disabled like the board unless the run needs you or is done; the title explains why. */}
@@ -414,11 +416,18 @@ export function RunDetail({
   const facts = (
     <>
       <span>
-        <CommandChip>{run.command}</CommandChip> on{' '}
-        {refs ? (
-          <TicketRef refText={refs.ticketRef} kind={t.kind} provider={refs.ticketProvider} prState={t.prState} />
+        {!t ? (
+          // A ticketless run (a schedule or Run now): the spawner's name, frozen when the run started.
+          <>Spawned by {run.spawnerName}</>
         ) : (
-          <TicketRef kind={t.kind} number={t.number} prState={t.prState} />
+          <>
+            <CommandChip>{run.command}</CommandChip> on{' '}
+            {refs ? (
+              <TicketRef refText={refs.ticketRef} kind={t.kind} provider={refs.ticketProvider} prState={t.prState} />
+            ) : (
+              <TicketRef kind={t.kind} number={t.number} prState={t.prState} />
+            )}
+          </>
         )}
         {refs?.changeRequest && (
           <>
@@ -427,7 +436,7 @@ export function RunDetail({
           </>
         )}
       </span>
-      {refs && t.href && (
+      {refs && t?.href && (
         <a href={t.href} target="_blank" rel="noopener noreferrer">
           Open in {refs.ticketProvider.displayName}
         </a>

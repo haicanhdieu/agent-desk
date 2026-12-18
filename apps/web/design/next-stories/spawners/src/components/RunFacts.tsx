@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Avatar, CommandChip } from '@/ds';
+import { Avatar, CommandChip, Icon } from '@/ds';
 import type { Actor } from '../mocks/types';
 import styles from './RunFacts.module.css';
 
@@ -36,16 +36,25 @@ export interface ActorRefProps {
   actor: Actor;
   note?: string;
   noteHref?: string;
+  /** A schedule firing started the run: the clock and "Schedule · <owner>" in place of the avatar. */
+  schedule?: boolean;
 }
 
 /** Avatar and login, plus a faint link to the triggering comment. */
-export function ActorRef({ actor, note, noteHref }: ActorRefProps) {
+export function ActorRef({ actor, note, noteHref, schedule }: ActorRefProps) {
   return (
     <>
-      <span className={styles.actor}>
-        <Avatar size="sm" kind={actor.bot ? 'bot' : 'user'} initials={actor.initials} />
-        {actor.login}
-      </span>{' '}
+      {schedule ? (
+        <span className={styles.actor}>
+          <Icon name="clock" size={14} />
+          Schedule · {actor.login}
+        </span>
+      ) : (
+        <span className={styles.actor}>
+          <Avatar size="sm" kind={actor.bot ? 'bot' : 'user'} initials={actor.initials} />
+          {actor.login}
+        </span>
+      )}{' '}
       {note &&
         (noteHref ? (
           <a className={styles.actorNote} href={noteHref}>

@@ -647,3 +647,34 @@ export const RunActivityLegacy: Story = activityRun('legacy');
 export const RunActivityIdleWithHelper: Story = activityRun('idleWithHelper', 'RunIdle');
 /** A finished run: no chip, items closed, history only. */
 export const RunActivityFinished: Story = activityRun('finished', 'RunSucceeded');
+
+/** BR-24: a run a schedule started: the header and the side panel say "Spawned by <name>" in place of a ticket, Triggered
+ * by shows "Schedule · <owner>", and there is no ticket chain. */
+const scheduledRun = {
+  ...runDetails.RunSucceeded,
+  rule: '',
+  chain: [],
+  run: {
+    ...runDetails.RunSucceeded.run,
+    command: '',
+    skill: 'update-wiki',
+    ticket: null,
+    spawnerName: 'Weekly wiki update',
+    triggerSource: 'schedule' as const,
+    triggeredBy: { login: 'Kim Hale', initials: 'KH' },
+  },
+};
+export const RunScheduled: Story = {
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: { data: scheduledRun, lines: terminalByRun[60] },
+};
+/** BR-31: a Run now run: Spawned by <name>, Triggered by the person who pressed it. */
+export const RunRunNow: Story = {
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: {
+    data: { ...scheduledRun, run: { ...scheduledRun.run, triggerSource: undefined } },
+    lines: terminalByRun[60],
+  },
+};

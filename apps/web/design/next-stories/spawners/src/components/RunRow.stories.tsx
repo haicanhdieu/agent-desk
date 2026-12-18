@@ -39,7 +39,7 @@ const columns = [
   { key: 'run', header: 'Run' },
   { key: 'status', header: 'Status' },
   { key: 'ticket', header: 'Ticket' },
-  { key: 'rule', header: 'Routing rule' },
+  { key: 'rule', header: 'Spawner' },
   { key: 'by', header: 'Triggered by' },
   { key: 'started', header: 'Started' },
   { key: 'dur', header: 'Duration' },
@@ -463,4 +463,54 @@ export const TaskLongText: Story = {
     tree: 'last',
     href: '#',
   },
+};
+
+/** BR-24: a run a schedule started: "Spawned by <name>" with the clock in place of the ticket, no Open in provider link,
+ * and Triggered by "Schedule · <owner>". */
+export const ScheduledRun: Story = {
+  args: {
+    run: {
+      ...base,
+      id: 64,
+      command: '',
+      ticket: null,
+      spawnerName: 'Weekly wiki update',
+      triggerSource: 'schedule',
+      skill: 'update-wiki',
+    },
+    tree: 'none',
+    href: '#',
+  },
+};
+/** BR-31: a Run now run: no ticket, Spawned by <name>, Triggered by the person who pressed it. */
+export const RunNowRun: Story = {
+  args: {
+    run: { ...base, id: 65, status: 'running', command: '', ticket: null, spawnerName: 'Weekly wiki update' },
+    tree: 'none',
+    href: '#',
+  },
+};
+/** Grouped list: a spawner's ticketless runs under one header, with no ticket count and nothing to open. */
+export const GroupHeaderSpawner: Story = {
+  args: { run: base, tree: 'last', href: '#' },
+  render: () => (
+    <>
+      <TicketGroupRow
+        group={{ ticket: null, spawnerName: 'Weekly wiki update', runsUsed: 0, runsMax: 0, runs: [] }}
+        colSpan={9}
+      />
+      <RunRow
+        run={{
+          ...base,
+          id: 64,
+          command: '',
+          ticket: null,
+          spawnerName: 'Weekly wiki update',
+          triggerSource: 'schedule',
+        }}
+        tree="last"
+        href="#"
+      />
+    </>
+  ),
 };

@@ -1,4 +1,9 @@
-export { SecretField, type SecretFieldProps, type SecretFieldState, type CredentialType } from '@/components/SecretField';
+export {
+  SecretField,
+  type SecretFieldProps,
+  type SecretFieldState,
+  type CredentialType,
+} from '@/components/SecretField';
 export { DataTable, type DataTableColumn } from '@/components/DataTable';
 export { FilterChip, FilterChips, type FilterChipProps } from '@/components/FilterChip';
 export { RunRow, TicketGroupRow, type RunRowProps } from './RunRow';
@@ -50,7 +55,11 @@ export { Transcript, type TranscriptItem, type TranscriptProps } from '@/compone
 export { TerminalBar, type TerminalBarProps } from '@/components/TerminalBar';
 export { TerminalFindBar, type TerminalFindBarProps } from '@/components/TerminalFindBar';
 export { findMatches, logText, type TermMatch } from '@/components/terminalFind';
-export { ConnectionIndicator, type ConnectionState, type ConnectionIndicatorProps } from '@/components/ConnectionIndicator';
+export {
+  ConnectionIndicator,
+  type ConnectionState,
+  type ConnectionIndicatorProps,
+} from '@/components/ConnectionIndicator';
 export { StartupChecklist, type StartupStep } from '@/components/StartupChecklist';
 export { EventLog, type EventLogProps } from '@/components/EventLog';
 export { SidePanel, SideRail, type SideRailProps } from '@/components/SidePanel';
@@ -63,8 +72,22 @@ export { CodeEditor, type CodeEditorProps } from '@/components/CodeEditor';
 export { highlightMarkdown, highlightShell, type MdSpan } from '@/components/highlightMarkdown';
 export { Stepper, type StepperProps } from '@/components/Stepper';
 export { SetupLayout, type SetupLayoutProps } from '@/components/SetupLayout';
-export { RuleSentence, promptFirstLine, type RuleDraft, type RuleKind, type RuleTarget } from './RuleSentence';
-export { RuleForm, PROMPT_MAX, type RuleFormProps } from './RuleForm';
+export {
+  RuleSentence,
+  promptFirstLine,
+  scheduleWords,
+  spawnerName,
+  type RuleDraft,
+  type RuleKind,
+  type RuleTarget,
+  type ScheduleDraft,
+  type ScheduleRepeats,
+  type SpawnerTrigger,
+  type Weekday,
+} from './RuleSentence';
+export { RuleForm, RuleEnabledSwitch, PROMPT_MAX, type RuleFormProps } from './RuleForm';
+export { ScheduleFields, type ScheduleFieldsProps } from './ScheduleFields';
+export { NextRuns, type NextRunsProps, type NextRunsState } from './NextRuns';
 export {
   ModelPicker,
   toModelList,
@@ -139,7 +162,12 @@ export {
 } from '@/components/Pagination';
 export { RouteSkeleton, RouteLoadError, type RouteLoadErrorProps } from '@/components/RouteStates';
 export { ExpiryLabel } from '@/components/ExpiryLabel';
-export { InviteDialog, type InviteDialogProps, type InviteDialogStep, type InviteDialogValues } from '@/components/InviteDialog';
+export {
+  InviteDialog,
+  type InviteDialogProps,
+  type InviteDialogStep,
+  type InviteDialogValues,
+} from '@/components/InviteDialog';
 export { InviteLink, type InviteLinkProps } from '@/components/InviteLink';
 export { InvitationRow, type InvitationRowProps } from '@/components/InvitationRow';
 export { ChangeRoleDialog, type ChangeRoleDialogProps } from '@/components/ChangeRoleDialog';
@@ -186,6 +214,7 @@ export { ProjectPluginList, type ProjectPluginListProps } from '@/components/Pro
 export { ProjectPluginPicker, type ProjectPluginPickerProps } from '@/components/ProjectPluginPicker';
 export { AgentStatus, AgentStatusMark, agentStatusText, type AgentStatusProps } from '@/components/AgentStatus';
 export { DeleteAgentDialog, type DeleteAgentDialogProps } from './DeleteAgentDialog';
+export { DeleteRuleDialog, type DeleteRuleDialogProps } from './DeleteRuleDialog';
 export {
   AgentPane,
   type AgentPaneProps,
@@ -209,5 +238,9 @@ export {
 export { RangeSlider, type RangeSliderProps, type RangeSliderValue } from '@/components/RangeSlider';
 export { AllocationForm, type AllocationFormProps, type AllocationValue } from '@/components/AllocationForm';
 export { RunnerSizeFields, type RunnerSizeFieldsProps } from '@/components/RunnerSizeFields';
-export { ReviewChangesDialog, type ReviewChange, type ReviewChangesDialogProps } from '@/components/ReviewChangesDialog';
+export {
+  ReviewChangesDialog,
+  type ReviewChange,
+  type ReviewChangesDialogProps,
+} from '@/components/ReviewChangesDialog';
 export { CapacityNote, type CapacityNoteProps } from '@/components/CapacityNote';

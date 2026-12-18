@@ -72,19 +72,19 @@ export function Setup4({
       steps={setupSteps({ repo, credential: credentialDetail, skills: skills.join(', '), withWorkspace: true })}
       current={3}
       stepLabel="Step 5 of 5, optional"
-      title="Add your first rule"
-      intro="A rule turns a comment command into a run. We filled in the one most people start with."
+      title="Add your first spawner"
+      intro="A spawner turns a comment command into a run. We filled in the one most people start with."
       footer={{
         back: backHref,
         skip: skipHref,
         onSkip,
         next: onContinue
           ? {
-              label: 'Save rules and finish',
+              label: 'Save spawners and finish',
               onClick: () => onContinue({ rule: draft, followUp: follow }),
               pending: saving,
             }
-          : { label: 'Save rules and finish', href: nextHref },
+          : { label: 'Save spawners and finish', href: nextHref },
       }}
       aside={
         <GuardsCard maxRunsPerTicket={maxRunsPerTicket} changeHref={agentSettingsHref} ignoredHref={ignoredHref} />
@@ -110,6 +110,8 @@ export function Setup4({
         modelField={modelList && { list: modelList, help: 'Default model is the one picked in step 2.' }}
         agentLocked
         spacious
+        commandOnly
+        headingLevel={2}
         onChange={setDraft}
         errors={errors}
         promptPreview={promptPreview}

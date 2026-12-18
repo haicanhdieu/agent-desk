@@ -52,6 +52,9 @@ export const Actors: Story = {
         <ActorRef actor={bot} note="comment by run 60" noteHref="#" />
       </div>
       <div>
+        <ActorRef actor={user} schedule />
+      </div>
+      <div>
         <RuleText rule="/code-build on issues labelled user-story" command="/code-build" />
       </div>
       <div>

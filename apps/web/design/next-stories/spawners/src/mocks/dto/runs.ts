@@ -56,6 +56,8 @@ const linkedRefsOf = (ticket: Ticket): string[] | undefined => {
 };
 
 function fromSummary(r: RunSummary): MockRun {
+  // RunDto.ticket becomes nullable with the contracts change; until then the board runs mapped here all have a ticket.
+  if (!r.ticket) throw new Error(`run ${r.id} has no ticket: ticketless DTO fixtures wait for the contracts change`);
   const command = r.command.replace(/^\//, '');
   const queued = r.status === 'queued';
   const final = failure[r.status];

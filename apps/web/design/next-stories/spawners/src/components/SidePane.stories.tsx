@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Button } from '@/ds';
 import { SidePane } from './SidePane';
 import { ruleAgentOptions } from '../mocks';
-import { RuleForm } from './RuleForm';
+import { RuleEnabledSwitch, RuleForm } from './RuleForm';
 
 const meta = {
   title: 'Next/spawners/Components/SidePane',
@@ -21,7 +21,7 @@ type Story = StoryObj<typeof meta>;
 
 export const EditRule: Story = {
   args: {
-    title: 'Edit rule',
+    title: 'Edit spawner',
     onClose: () => {},
     children: (
       <RuleForm
@@ -43,15 +43,28 @@ export const EditRule: Story = {
     footer: (
       <div style={{ display: 'flex', gap: 8 }}>
         <Button variant="danger" icon="trash">
-          Delete rule
+          Delete spawner
         </Button>
         <span style={{ flex: 1 }} />
         <Button variant="ghost">Cancel</Button>
-        <Button variant="primary">Save rule</Button>
+        <Button variant="primary">Save changes</Button>
       </div>
     ),
   },
 };
 export const Narrow: Story = {
   args: { title: 'Details', width: 360, onClose: () => {}, children: <p className="muted">Content</p> },
+};
+/** Header actions before Close: the spawner pane's On/Off switch. */
+export const WithHeaderActions: Story = {
+  args: {
+    title: 'Edit spawner',
+    onClose: () => {},
+    actions: <RuleEnabledSwitch checked onChange={() => {}} />,
+    children: <p className="muted">Content</p>,
+  },
+};
+/** The switch turned Off in the draft: it saves with the form (BR-16). */
+export const WithHeaderActionsOff: Story = {
+  args: { ...WithHeaderActions.args, actions: <RuleEnabledSwitch checked={false} onChange={() => {}} /> },
 };

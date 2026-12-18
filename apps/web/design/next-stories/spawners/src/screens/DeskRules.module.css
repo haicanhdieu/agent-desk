@@ -1,0 +1,5 @@
+/* The tab strip under the page header: pinned, with the list's side padding. */
+.tabs {
+  flex: 0 0 auto;
+  padding: 0 28px 12px;
+}
