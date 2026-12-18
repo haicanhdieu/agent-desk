@@ -1,11 +1,11 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { connections, deskFrame, rules, skills } from '@/mocks';
+import { connections, deskFrame, pausedRules, rules, scheduledRules, skills } from '@/mocks';
 import { useState, type ReactElement } from 'react';
 import { DeskSkills } from './DeskSkills';
 import { ProjectShellFrame } from './projectShellFrame';
 import { expectShellOwnedPage, headerActions } from '@/test/shellAssert';
-import { DeskRules } from './DeskRules';
+import { DeskRules, RulePane } from './DeskRules';
 import { DeskAgent } from './DeskAgent';
 import { vi } from 'vitest';
 import { toModelList, type PaginationProps } from '@/components';
@@ -324,34 +324,38 @@ describe('DeskRules', () => {
   it('lists rules and guards in a single main', () => {
     render(<DeskRules frame={deskFrame} rules={rules} {...base} />);
     expect(screen.getAllByRole('main')).toHaveLength(1);
-    expect(screen.getByRole('heading', { level: 1, name: 'Routing rules' })).toBeInTheDocument();
-    expect(screen.getAllByRole('switch', { name: /^Enable rule \// })).toHaveLength(rules.length);
+    expect(screen.getByRole('heading', { level: 1, name: 'Spawners' })).toBeInTheDocument();
+    expect(screen.getAllByRole('switch', { name: /^Enable spawner \// })).toHaveLength(rules.length);
     expect(screen.getByRole('heading', { name: 'Guards on every rule' })).toBeInTheDocument();
     expect(screen.queryByRole('complementary')).toBeNull();
   });
 
   it('the header is pinned outside the list, and the list is a focusable named scroll area (BR-61)', () => {
     render(<DeskRules frame={deskFrame} rules={rules} {...base} />);
-    const scroll = screen.getByRole('region', { name: 'Rules list' });
+    const scroll = screen.getByRole('region', { name: 'Spawners list' });
     expect(scroll).toHaveAttribute('tabindex', '0');
-    expect(scroll.contains(screen.getByRole('heading', { level: 1, name: 'Routing rules' }))).toBe(false);
-    expect(scroll.contains(screen.getAllByRole('button', { name: 'New rule' })[0])).toBe(false);
-    expect(within(scroll).getAllByRole('switch', { name: /^Enable rule \// })).toHaveLength(rules.length);
+    expect(scroll.contains(screen.getByRole('heading', { level: 1, name: 'Spawners' }))).toBe(false);
+    expect(scroll.contains(screen.getAllByRole('button', { name: 'New spawner' })[0])).toBe(false);
+    expect(within(scroll).getAllByRole('switch', { name: /^Enable spawner \// })).toHaveLength(rules.length);
   });
 
-  it('empty rules shows the empty state', () => {
-    render(<DeskRules frame={deskFrame} rules={[]} {...base} />);
-    expect(screen.getByRole('heading', { name: /No routing rules/ })).toBeInTheDocument();
+  it.each([
+    ['all', 'No spawners yet'],
+    ['command', 'No command spawners'],
+    ['schedule', 'No scheduled spawners'],
+  ] as const)('empty %s tab shows its own empty state', (tab, title) => {
+    render(<DeskRules frame={deskFrame} rules={[]} tab={tab} {...base} />);
+    expect(screen.getByRole('heading', { level: 2, name: title })).toBeInTheDocument();
     expect(screen.queryAllByRole('switch')).toHaveLength(0);
   });
 
   it('toggling a rule calls onToggle(id, next)', async () => {
     const onToggle = vi.fn();
     render(<DeskRules frame={deskFrame} rules={rules} {...base} onToggle={onToggle} />);
-    const sw = screen.getAllByRole('switch', { name: /^Enable rule \// });
+    const sw = screen.getAllByRole('switch', { name: /^Enable spawner \// });
     await userEvent.click(sw[0]);
     expect(onToggle).toHaveBeenLastCalledWith('r1', false);
-    await userEvent.click(screen.getByRole('switch', { name: 'Enable rule /qa-e2e' }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Enable spawner /qa-e2e' }));
     expect(onToggle).toHaveBeenLastCalledWith('r5', true);
   });
 
@@ -361,7 +365,7 @@ describe('DeskRules', () => {
     rerender(<DeskRules frame={deskFrame} rules={rules} {...base} editingId="r2" />);
     expect(screen.getByRole('main')).toHaveAttribute('data-pane-open', 'true');
     // The list stays in the page (hidden by the layout), so focus can return to its opener.
-    expect(screen.getByRole('button', { name: 'Edit rule /code-review' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit spawner /code-review' })).toBeInTheDocument();
   });
 
   it('closing the pane returns focus to the control that opened it (TC-65.36)', async () => {
@@ -380,27 +384,136 @@ describe('DeskRules', () => {
       );
     }
     render(<Host />);
-    const opener = screen.getByRole('button', { name: 'Edit rule /code-review' });
+    const opener = screen.getByRole('button', { name: 'Edit spawner /code-review' });
     await userEvent.click(opener);
-    expect(screen.getByRole('complementary', { name: 'Edit rule' })).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Edit spawner' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('complementary')).toBeNull();
     expect(opener).toHaveFocus();
   });
 
-  it('editingId opens the Edit rule pane and marks that row selected', () => {
+  it('editingId opens the Edit spawner pane and marks that row selected', () => {
     render(<DeskRules frame={deskFrame} rules={rules} {...base} editingId="r2" />);
-    const pane = screen.getByRole('complementary', { name: 'Edit rule' });
+    const pane = screen.getByRole('complementary', { name: 'Edit spawner' });
     expect(within(pane).getByLabelText('Command')).toHaveValue('code-review');
-    expect(within(pane).getByRole('button', { name: 'Delete rule' })).toBeInTheDocument();
+    expect(within(pane).getByRole('button', { name: 'Delete spawner' })).toBeInTheDocument();
     expect(within(pane).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-    expect(within(pane).getByRole('button', { name: 'Save rule' })).toBeInTheDocument();
+    expect(within(pane).getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
     expect(within(pane).getByText(/Saving does not touch the repo/)).toBeInTheDocument();
     const selected = document.querySelectorAll('[aria-current="true"]');
     expect(selected).toHaveLength(1);
     expect(
-      within(selected[0] as HTMLElement).getByRole('button', { name: 'Edit rule /code-review' }),
+      within(selected[0] as HTMLElement).getByRole('button', { name: 'Edit spawner /code-review' }),
     ).toBeInTheDocument();
+  });
+
+  it('BR-43: the edit pane puts Delete spawner, a danger button with a trash icon, left of Cancel', () => {
+    render(<DeskRules frame={deskFrame} rules={rules} {...base} editingId="r2" />);
+    const pane = screen.getByRole('complementary', { name: 'Edit spawner' });
+    const del = within(pane).getByRole('button', { name: 'Delete spawner' });
+    expect(del.className).toMatch(/danger/);
+    expect(del.querySelector('svg')).not.toBeNull();
+    const cancel = within(pane).getByRole('button', { name: 'Cancel' });
+    expect(del.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('BR-18, BR-43: the new pane has Cancel and Save spawner and no Delete spawner', () => {
+    const noop = () => undefined;
+    const draft = { command: '', target: 'any' as const, labels: [], skill: '', agentId: null, enabled: true };
+    render(
+      <DeskRules
+        frame={deskFrame}
+        rules={rules}
+        {...base}
+        form={
+          <RulePane
+            title="New spawner"
+            value={draft}
+            skills={skillNames}
+            onChange={noop}
+            onClose={noop}
+            onSave={noop}
+          />
+        }
+      />,
+    );
+    const pane = screen.getByRole('complementary', { name: 'New spawner' });
+    expect(within(pane).queryByRole('button', { name: 'Delete spawner' })).toBeNull();
+    expect(within(pane).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(within(pane).getByRole('button', { name: 'Save spawner' })).toBeInTheDocument();
+  });
+
+  it('BR-16: the header switch is part of the draft, saved with the form and dropped by Cancel', async () => {
+    const onSave = vi.fn();
+    const onClose = vi.fn();
+    render(<DeskRules frame={deskFrame} rules={rules} {...base} editingId="r2" onSave={onSave} onClose={onClose} />);
+    const pane = screen.getByRole('complementary', { name: 'Edit spawner' });
+    const enabled = within(pane).getByRole('switch', { name: 'Enabled' });
+    expect(enabled).toHaveAttribute('aria-checked', 'true');
+    await userEvent.click(enabled);
+    expect(enabled).toHaveAttribute('aria-checked', 'false');
+    // The list's own switch has not moved: nothing was saved yet.
+    expect(screen.getByRole('switch', { name: 'Enable spawner /code-review' })).toHaveAttribute('aria-checked', 'true');
+    await userEvent.click(within(pane).getByRole('button', { name: 'Save changes' }));
+    expect(onSave).toHaveBeenCalledWith('r2', expect.objectContaining({ enabled: false }));
+    await userEvent.click(within(pane).getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('BR-19: the delete dialog names the spawner, Keep it changes nothing and focus returns to the opener', async () => {
+    const onDelete = vi.fn();
+    function Host() {
+      const [asking, setAsking] = useState(false);
+      return (
+        <DeskRules
+          frame={deskFrame}
+          rules={rules}
+          {...base}
+          editingId="r2"
+          onDelete={() => setAsking(true)}
+          confirmDelete={
+            asking ? { state: 'confirm', name: '/code-review', onKeep: () => setAsking(false), onDelete } : undefined
+          }
+        />
+      );
+    }
+    render(<Host />);
+    const opener = within(screen.getByRole('complementary', { name: 'Edit spawner' })).getByRole('button', {
+      name: 'Delete spawner',
+    });
+    await userEvent.click(opener);
+    const dialog = screen.getByRole('dialog', { name: 'Delete the spawner /code-review?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep it' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(screen.getByRole('complementary', { name: 'Edit spawner' })).toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  it('Run now is offered on a scheduled spawner and is busy while it is on its way', async () => {
+    const onRunNow = vi.fn();
+    const { rerender } = render(<DeskRules frame={deskFrame} rules={scheduledRules} {...base} onRunNow={onRunNow} />);
+    await userEvent.click(screen.getByRole('button', { name: 'More actions for Weekly wiki update' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Run now' }));
+    expect(onRunNow).toHaveBeenCalledWith('s1');
+    rerender(<DeskRules frame={deskFrame} rules={scheduledRules} {...base} onRunNow={onRunNow} runNowPendingId="s1" />);
+    await userEvent.click(screen.getByRole('button', { name: 'More actions for Weekly wiki update' }));
+    const pending = screen.getByRole('button', { name: 'Run now' });
+    expect(pending).toBeDisabled();
+    expect(pending).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('Run now is disabled with the reason while the spawner is Paused', async () => {
+    const onRunNow = vi.fn();
+    render(<DeskRules frame={deskFrame} rules={pausedRules.slice(0, 1)} {...base} onRunNow={onRunNow} />);
+    expect(screen.getByText('Paused: A connection needs reconnecting')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'More actions for Weekly wiki update 1' }));
+    const runNow = screen.getByRole('button', { name: 'Run now' });
+    expect(runNow).toBeDisabled();
+    expect(runNow).toHaveAccessibleDescription('A connection needs reconnecting');
+    await userEvent.click(runNow);
+    expect(onRunNow).not.toHaveBeenCalled();
   });
 
   it('the pane shows the default model help with a link to Agent & settings', () => {
@@ -414,7 +527,7 @@ describe('DeskRules', () => {
         modelField={{ list, defaultModel: 'opus', settingsHref: '/o/acme/p/p1/desk/agent' }}
       />,
     );
-    const pane = screen.getByRole('complementary', { name: 'Edit rule' });
+    const pane = screen.getByRole('complementary', { name: 'Edit spawner' });
     expect(within(pane).getByRole('combobox', { name: 'Model' })).toBeInTheDocument();
     expect(within(pane).getByText(/Default model is/)).toHaveTextContent(
       'Default model is opus, set on Agent & settings.',
@@ -427,7 +540,7 @@ describe('DeskRules', () => {
 
   it('the pane edits a draft locally and the sentence follows', async () => {
     render(<DeskRules frame={deskFrame} rules={rules} {...base} editingId="r2" />);
-    const pane = screen.getByRole('complementary', { name: 'Edit rule' });
+    const pane = screen.getByRole('complementary', { name: 'Edit spawner' });
     const cmd = screen.getByLabelText('Command');
     await userEvent.clear(cmd);
     await userEvent.type(cmd, 'cr');
@@ -435,7 +548,7 @@ describe('DeskRules', () => {
     expect(within(pane).getAllByText('/cr').length).toBeGreaterThan(0);
   });
 
-  it('the More menu offers Edit and Delete for that rule', async () => {
+  it('the More menu offers Edit and Delete for that spawner', async () => {
     const onEdit = vi.fn();
     const onDelete = vi.fn();
     render(<DeskRules frame={deskFrame} rules={rules} {...base} onEdit={onEdit} onDelete={onDelete} />);
@@ -473,7 +586,7 @@ describe('DeskAgent', () => {
     expect(screen.queryByRole('heading', { level: 2, name: 'Limits' })).toBeNull();
   });
 
-  // #365: the standard Desk page header (Routing rules, Workspace setup): the page title first, the destination's
+  // #365: the standard Desk page header (Spawners, Workspace setup): the page title first, the destination's
   // supporting line as one full-width row under it, then the content. No destination draws an intro column any more.
   it('#365: GitHub keeps its description in the page header and draws no section heading', () => {
     render(<DeskAgent {...base} tab="github" />);
@@ -1112,7 +1225,7 @@ describe('Desk lists with pagination', () => {
     const lastRule = screen.getAllByText(rules[rules.length - 1].command)[0];
     const nav = screen.getByRole('navigation', { name: 'Pagination' });
     const guards = screen.getByRole('heading', { name: 'Guards on every rule' });
-    const scroll = screen.getByRole('region', { name: 'Rules list' });
+    const scroll = screen.getByRole('region', { name: 'Spawners list' });
     expect(scroll).toContainElement(lastRule);
     expect(scroll).toContainElement(guards);
     expect(lastRule.compareDocumentPosition(guards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -1121,11 +1234,11 @@ describe('Desk lists with pagination', () => {
     expect(nav.compareDocumentPosition(guards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('DeskRules with no rules shows No routing rules yet and no control', () => {
+  it('DeskRules with no spawners shows No spawners yet and no control', () => {
     render(
       <DeskRules frame={deskFrame} rules={[]} skills={skillNames} maxRunsPerTicket={10} pagination={pagination(0)} />,
     );
-    expect(screen.getByRole('heading', { level: 2, name: 'No routing rules yet' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'No spawners yet' })).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Pagination' })).toBeNull();
   });
 
@@ -1265,21 +1378,21 @@ describe('DeskAgent and DeskRules in the shell', () => {
     expect(actionRow()).toBeNull();
   });
 
-  it('Routing rules: one h1 with the help line and New rule in the header, the warning first in the scroll area', () => {
+  it('Spawners: one h1 with the help line and New spawner in the header, the warning first in the scroll area', () => {
     rulesInShell({ frame: warned });
-    const main = expectShellOwnedPage('Routing rules', { menu });
+    const main = expectShellOwnedPage('Spawners', { menu });
     const header = screen.getByRole('heading', { level: 1 }).closest('header')!;
-    expect(within(header).getByText(/A comment whose first line is a command/)).toBeInTheDocument();
-    expect(within(headerActions(main)).getByRole('button', { name: 'New rule' })).toBeInTheDocument();
+    expect(within(header).getByText(/A spawner starts runs: when a command is posted on a ticket/)).toBeInTheDocument();
+    expect(within(headerActions(main)).getByRole('button', { name: 'New spawner' })).toBeInTheDocument();
     expect(within(header).queryByText(warning.title)).toBeNull();
-    const scroll = screen.getByRole('region', { name: 'Rules list' });
+    const scroll = screen.getByRole('region', { name: 'Spawners list' });
     expect(scroll.firstElementChild).toContainElement(screen.getByText(warning.title));
     expect(within(main).getAllByText(warning.title)).toHaveLength(1);
   });
 
-  it('Routing rules: empty has one New rule button, and an open pane is beside the column', () => {
+  it('Spawners: empty has one New spawner button, and an open pane is beside the column', () => {
     const { unmount } = rulesInShell({ rules: [] });
-    expect(screen.getAllByRole('button', { name: 'New rule' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'New spawner' })).toHaveLength(1);
     unmount();
     rulesInShell({ editingId: rules[0]!.id });
     const side = within(screen.getByRole('main')).getByRole('complementary');

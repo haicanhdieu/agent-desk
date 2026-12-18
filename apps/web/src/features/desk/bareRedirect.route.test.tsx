@@ -159,7 +159,7 @@ describe('the rest of /desk is untouched (BR-82)', () => {
   it.each([
     ['setup', 'Workspace setup'],
     ['skills', 'Skills'],
-    ['rules', 'Routing rules'],
+    ['rules', 'Spawners'],
     ['members', 'Members'],
     ['audit', 'Audit log'],
   ])('TC-82.5: /desk/%s opens %s, not Runs', async (page, title) => {

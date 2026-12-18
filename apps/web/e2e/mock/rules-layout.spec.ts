@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { INVOICER_API, ORG, seedLists } from './mock';
 
-// The Routing rules page fits the viewport: the page itself never scrolls, and the open rule pane keeps its header and
+// The Spawners page fits the viewport: the page itself never scrolls, and the open rule pane keeps its header and
 // footer in view while only its body scrolls.
 
 const RULES = `/o/${ORG}/p/${INVOICER_API}/desk/rules`;
@@ -19,10 +19,10 @@ test('the rule pane keeps its header and footer in view; only its body scrolls, 
   // Shorter than the pane's form, so the body has to scroll.
   await page.setViewportSize({ width: 1280, height: 420 });
   await page.goto(RULES);
-  await page.getByRole('button', { name: 'Edit rule /code-build' }).click();
-  const pane = page.getByRole('complementary', { name: 'Edit rule' });
-  const header = pane.getByRole('heading', { name: 'Edit rule' });
-  const save = pane.getByRole('button', { name: 'Save rule' });
+  await page.getByRole('button', { name: 'Edit spawner /code-build' }).click();
+  const pane = page.getByRole('complementary', { name: 'Edit spawner' });
+  const header = pane.getByRole('heading', { name: 'Edit spawner' });
+  const save = pane.getByRole('button', { name: 'Save changes' });
   await expect(save).toBeVisible();
 
   // The page does not grow with the pane, and the top bar stays put.
@@ -52,16 +52,16 @@ test('the rule pane keeps its header and footer in view; only its body scrolls, 
   expect((await box(save)).y).toBe(foot0.y);
 });
 
-// BR-61 / TC-61.7: at 1280x420 the Routing rules header, "New rule" and the pager stay in view while the list scrolls.
-test('TC-61.7: the Routing rules header, New rule and the pager stay in view; the list scrolls, not the page', async ({
+// BR-61 / TC-61.7: at 1280x420 the Spawners header, "New spawner" and the pager stay in view while the list scrolls.
+test('TC-61.7: the Spawners header, New spawner and the pager stay in view; the list scrolls, not the page', async ({
   page,
 }) => {
   // More rules than one page, so the pager shows.
   await seedLists(page, { rules: 45 });
   await page.setViewportSize({ width: 1280, height: 420 });
   await page.goto(RULES);
-  const header = page.getByRole('heading', { level: 1, name: 'Routing rules' });
-  const newRule = page.getByRole('button', { name: 'New rule' });
+  const header = page.getByRole('heading', { level: 1, name: 'Spawners' });
+  const newRule = page.getByRole('button', { name: 'New spawner' });
   const pager = page.getByRole('navigation', { name: 'Pagination' });
   await expect(newRule).toBeVisible();
   await expect(pager).toBeVisible();
@@ -73,7 +73,7 @@ test('TC-61.7: the Routing rules header, New rule and the pager stay in view; th
   const pager0 = await box(pager);
   expect(pager0.y + pager0.height).toBeLessThanOrEqual(o.inner);
 
-  // Scroll whatever scrolls in the main area: the header, New rule and the pager do not move.
+  // Scroll whatever scrolls in the main area: the header, New spawner and the pager do not move.
   const scrolled = await page.getByRole('main').evaluate((main) => {
     const found = Array.from(main.querySelectorAll<HTMLElement>('*')).find(
       (n) => getComputedStyle(n).overflowY === 'auto' && n.scrollHeight > n.clientHeight,
@@ -92,18 +92,18 @@ test('TC-61.7: the Routing rules header, New rule and the pager stay in view; th
 });
 
 // TC-6.4 (ADR-0101, page fit with the shell): at 1280x420 and at the 240 px window the page does not scroll,
-// scrolling the side menu moves no header, "New rule" or pager, and the 120 px scroll area holds.
+// scrolling the side menu moves no header, "New spawner" or pager, and the 120 px scroll area holds.
 for (const height of [420, 240]) {
-  test(`sidebar TC-6.4: scrolling the Project menu at 1280x${height} moves no Routing rules header, New rule or pager`, async ({
+  test(`sidebar TC-6.4: scrolling the Project menu at 1280x${height} moves no Spawners header, New spawner or pager`, async ({
     page,
   }) => {
     await seedLists(page, { rules: 45 });
     await page.setViewportSize({ width: 1280, height });
     await page.goto(RULES);
-    const header = page.getByRole('heading', { level: 1, name: 'Routing rules' });
-    const newRule = page.getByRole('button', { name: 'New rule' });
+    const header = page.getByRole('heading', { level: 1, name: 'Spawners' });
+    const newRule = page.getByRole('button', { name: 'New spawner' });
     const pager = page.getByRole('navigation', { name: 'Pagination' });
-    const list = page.getByRole('region', { name: 'Rules list' });
+    const list = page.getByRole('region', { name: 'Spawners list' });
     await expect(newRule).toBeVisible();
     await expect(pager).toBeVisible();
     // Measure once the fonts are in: a late font swap resizes the header and the button, and would read as the menu moving them.

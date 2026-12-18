@@ -84,10 +84,67 @@ describe('Runs', () => {
     expect(screen.queryByText('Rate-limit the public webhook endpoint')).not.toBeInTheDocument();
   });
 
-  it('has a Routing rule column header and no Skill column', () => {
+  it('has a Spawner column header and no Skill column', () => {
     render(<Runs {...base} filter="all" />);
-    expect(screen.getByRole('columnheader', { name: 'Routing rule' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Spawner' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Routing rule' })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Skill' })).not.toBeInTheDocument();
+  });
+
+  it('the search help for all runs names spawner names and commands', () => {
+    render(<Runs {...base} groups={[]} filter="all" search={{ value: 'zzz', applied: 'zzz', onChange: vi.fn() }} />);
+    expect(screen.getByText(/run numbers, spawner names and commands, and who triggered the run/)).toBeInTheDocument();
+    expect(screen.queryByText(/routing rule/i)).not.toBeInTheDocument();
+  });
+
+  describe('a run with no ticket (BR-24)', () => {
+    const scheduled = {
+      ...runs.find((r) => r.id === 61)!,
+      id: 91,
+      command: '',
+      ticket: null,
+      spawnerName: 'Weekly wiki update',
+      triggerSource: 'schedule' as const,
+      triggeredBy: { login: 'Mai Tran' },
+    };
+    const manual = {
+      ...runs.find((r) => r.id === 61)!,
+      id: 92,
+      command: '',
+      ticket: null,
+      spawnerName: scheduled.spawnerName,
+      triggeredBy: scheduled.triggeredBy,
+    };
+    const groups = [
+      { ticket: null, spawnerName: 'Weekly wiki update', runsUsed: 0, runsMax: 0, runs: [scheduled, manual] },
+    ];
+
+    it('groups the runs under Spawned by <name> with no ticket link, count or open-in link', () => {
+      render(<Runs {...base} groups={groups} filter="all" />);
+      const header = screen.getAllByText('Spawned by')[0].closest('tr')!;
+      expect(header.className).toMatch(/grp/);
+      expect(within(header).getByText('Weekly wiki update')).toBeInTheDocument();
+      expect(within(header).queryByRole('link')).toBeNull();
+      expect(within(header).queryByText(/of \d+ runs/)).toBeNull();
+    });
+
+    it('a row shows Spawned by <name> in the Ticket cell and the name in the Spawner cell', () => {
+      render(<Runs {...base} groups={groups} filter="all" />);
+      const row = screen.getByRole('link', { name: 'Run 91' }).closest('tr')!;
+      expect(within(row).getByText('Spawned by')).toBeInTheDocument();
+      expect(within(row).getByTitle('Weekly wiki update')).toBeInTheDocument();
+      expect(within(row).getAllByText('Weekly wiki update').length).toBeGreaterThan(0);
+      expect(within(row).queryByText(/^#\d+/)).toBeNull();
+    });
+
+    it('Triggered by reads Schedule · <owner> for a schedule run and the person for a Run now run', () => {
+      render(<Runs {...base} groups={groups} filter="all" />);
+      const sched = screen.getByRole('link', { name: 'Run 91' }).closest('tr')!;
+      expect(within(sched).getByText('Schedule · Mai Tran')).toBeInTheDocument();
+      const now = screen.getByRole('link', { name: 'Run 92' }).closest('tr')!;
+      expect(within(now).getByText('Mai Tran')).toBeInTheDocument();
+      expect(within(now).queryByText(/Schedule ·/)).toBeNull();
+    });
   });
 
   it('has a Usage column header after Duration and shows each row cell from the fixture', () => {

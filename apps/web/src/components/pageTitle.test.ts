@@ -41,6 +41,13 @@ describe('pageTitle', () => {
     );
   });
 
+  it('titles the project Spawners page', () => {
+    expect(DESK_CRUMB.rules).toBe('Spawners');
+    expect(pageTitle({ crumbs: [{ label: DESK_CRUMB.rules }], scope: 'invoicer-api' })).toBe(
+      'Spawners · invoicer-api · Agent Desk',
+    );
+  });
+
   it('is just the product with no crumbs and no scope', () => {
     expect(pageTitle({ crumbs: NO_PAGE_CRUMBS })).toBe('Agent Desk');
   });

@@ -569,7 +569,7 @@ test.describe('BR-65: Projects and the wizard at 390', () => {
     ]);
     // The wizard project has no repository (BR-22), so there is nowhere to commit skills: the step moves on by Skip.
     await page.getByRole('button', { name: 'Skip' }).click();
-    await expect(heading(page, 'Add your first rule')).toBeVisible();
+    await expect(heading(page, 'Add your first spawner')).toBeVisible();
   });
 
   test('TC-65.5: the rule step and the Ready step fit and Go to runs opens Runs', async ({ page }) => {
@@ -580,8 +580,8 @@ test.describe('BR-65: Projects and the wizard at 390', () => {
     await page.getByRole('button', { name: 'Save and continue' }).click();
     // The wizard project has no repository (BR-22), so there is nowhere to commit skills: the step moves on by Skip.
     await page.getByRole('button', { name: 'Skip' }).click();
-    await expect(heading(page, 'Add your first rule')).toBeVisible();
-    const finish = page.getByRole('button', { name: 'Save rules and finish' });
+    await expect(heading(page, 'Add your first spawner')).toBeVisible();
+    const finish = page.getByRole('button', { name: 'Save spawners and finish' });
     await expectUsable(page, [finish]);
     await finish.click();
     await expect(heading(page, 'Trigger your first run from GitHub')).toBeVisible();
@@ -808,7 +808,7 @@ test.describe('BR-65: the run page at 390', () => {
 });
 
 /*
- * Routing rules and Skills at 390 (TC-65.10, TC-65.11, TC-65.36, TC-83.1 to TC-83.3). Both pages fill the window: the
+ * Spawners and Skills at 390 (TC-65.10, TC-65.11, TC-65.36, TC-83.1 to TC-83.3). Both pages fill the window: the
  * page itself never scrolls, the list, the pane body or the editor column does, so the fit also reads the scroll areas.
  */
 const rulesPath = `/o/${ORG}/p/${INVOICER_API}/desk/rules`;
@@ -817,7 +817,7 @@ const skillsPath = `/o/${ORG}/p/${INVOICER_API}/desk/skills`;
 const RULES_NOW = new Date('2026-11-13T09:00:00.000Z');
 
 const ruleButton = (page: Page, command: string): Locator =>
-  page.getByRole('button', { name: `Edit rule /${command}` });
+  page.getByRole('button', { name: `Edit spawner /${command}` });
 const ruleRowOf = (page: Page, command: string): Locator =>
   ruleButton(page, command).locator('xpath=ancestor::div[contains(@class, "ruleRow")][1]');
 const runLineOf = (row: Locator): Locator => row.locator('[class*="stats"]');
@@ -837,7 +837,7 @@ async function expectFillPageFits(page: Page, areas: Locator[]): Promise<void> {
   }
 }
 
-const paneOf = (page: Page, name: 'New rule' | 'Edit rule'): Locator => page.getByRole('complementary', { name });
+const paneOf = (page: Page, name: 'New spawner' | 'Edit spawner'): Locator => page.getByRole('complementary', { name });
 const paneBodyOf = (pane: Locator): Locator => pane.locator('[class*="paneBody"]');
 
 /** The pane is open in place of the list: full content width, footer reachable, the list hidden. */
@@ -846,8 +846,8 @@ async function expectPaneInPlaceOfList(page: Page, pane: Locator, width: number)
   const box = await boxOf(pane);
   expect(box.x).toBeLessThanOrEqual(1);
   expect(box.width).toBeGreaterThanOrEqual(width - 1);
-  await expect(page.getByRole('region', { name: 'Rules list' })).toBeHidden();
-  for (const name of ['Close', 'Cancel', 'Save rule']) {
+  await expect(page.getByRole('region', { name: 'Spawners list' })).toBeHidden();
+  for (const name of ['Close', 'Cancel', /^Save (spawner|changes)$/]) {
     const control = pane.getByRole('button', { name, exact: true });
     await control.scrollIntoViewIfNeeded();
     const b = await boxOf(control);
@@ -859,7 +859,7 @@ async function expectPaneInPlaceOfList(page: Page, pane: Locator, width: number)
   await expectFillPageFits(page, [paneBodyOf(pane)]);
 }
 
-test.describe('BR-65: Routing rules at 390', () => {
+test.describe('BR-65: Spawners at 390', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test('TC-65.10: the rule pane takes the place of the list; "With agent" and every footer button work', async ({
@@ -867,11 +867,11 @@ test.describe('BR-65: Routing rules at 390', () => {
   }) => {
     await seedAgents(page, 'perAgentModels');
     await page.goto(rulesPath);
-    await expect(heading(page, 'Routing rules')).toBeVisible();
-    await expectFillPageFits(page, [page.getByRole('region', { name: 'Rules list' })]);
+    await expect(heading(page, 'Spawners')).toBeVisible();
+    await expectFillPageFits(page, [page.getByRole('region', { name: 'Spawners list' })]);
 
-    await page.getByRole('button', { name: 'New rule' }).click();
-    const created = paneOf(page, 'New rule');
+    await page.getByRole('button', { name: 'New spawner' }).click();
+    const created = paneOf(page, 'New spawner');
     await expectPaneInPlaceOfList(page, created, 390);
     const agent = created.getByLabel('With agent');
     await agent.scrollIntoViewIfNeeded();
@@ -879,24 +879,24 @@ test.describe('BR-65: Routing rules at 390', () => {
     await expect(agent.locator('option:checked')).toHaveText('Codex');
     await created.getByRole('button', { name: 'Close' }).click();
     await expect(created).toBeHidden();
-    await expect(page.getByRole('region', { name: 'Rules list' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Spawners list' })).toBeVisible();
 
     await ruleButton(page, 'code-review').click();
-    await expectPaneInPlaceOfList(page, paneOf(page, 'Edit rule'), 390);
-    await expect(paneOf(page, 'Edit rule').getByRole('button', { name: 'Delete rule' })).toBeVisible();
+    await expectPaneInPlaceOfList(page, paneOf(page, 'Edit spawner'), 390);
+    await expect(paneOf(page, 'Edit spawner').getByRole('button', { name: 'Delete spawner' })).toBeVisible();
   });
 
   test('TC-65.36: at 390 and 1023 the pane replaces the list and focus returns; at 1024 the list keeps a width', async ({
     page,
   }) => {
     await page.goto(rulesPath);
-    await expect(heading(page, 'Routing rules')).toBeVisible();
+    await expect(heading(page, 'Spawners')).toBeVisible();
     for (const width of [390, 1023]) {
       await page.setViewportSize({ width, height: 844 });
       await ruleButton(page, 'code-build').click();
-      await expectPaneInPlaceOfList(page, paneOf(page, 'Edit rule'), width);
-      await paneOf(page, 'Edit rule').getByRole('button', { name: 'Close' }).click();
-      await expect(paneOf(page, 'Edit rule')).toBeHidden();
+      await expectPaneInPlaceOfList(page, paneOf(page, 'Edit spawner'), width);
+      await paneOf(page, 'Edit spawner').getByRole('button', { name: 'Close' }).click();
+      await expect(paneOf(page, 'Edit spawner')).toBeHidden();
       await expect(ruleButton(page, 'code-build')).toBeFocused();
     }
 
@@ -906,8 +906,8 @@ test.describe('BR-65: Routing rules at 390', () => {
     if (await expand.isVisible()) await expand.click();
     await expect(page.getByRole('button', { name: 'Collapse menu' })).toBeVisible();
     await ruleButton(page, 'code-build').click();
-    await expect(paneOf(page, 'Edit rule')).toBeVisible();
-    const list = page.getByRole('region', { name: 'Rules list' });
+    await expect(paneOf(page, 'Edit spawner')).toBeVisible();
+    const list = page.getByRole('region', { name: 'Spawners list' });
     await expect(list).toBeVisible();
     expect((await boxOf(list)).width).toBeGreaterThan(0);
     const commands = ['code-build', 'code-review', 'code-e2e'];
@@ -926,12 +926,12 @@ test.describe('BR-65: Routing rules at 390', () => {
       for (const part of parts) boxes.push(await boxOf(part));
       boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(overlaps(a, b)).toBe(false)));
     }
-    await paneOf(page, 'Edit rule').getByRole('button', { name: 'Close' }).click();
-    await expect(paneOf(page, 'Edit rule')).toBeHidden();
+    await paneOf(page, 'Edit spawner').getByRole('button', { name: 'Close' }).click();
+    await expect(paneOf(page, 'Edit spawner')).toBeHidden();
   });
 });
 
-test.describe('BR-83: the run line on phone Routing rules', () => {
+test.describe('BR-83: the run line on phone Spawners', () => {
   /** Run lines of the rules of the first page, by command, read at the current width. */
   async function runLines(page: Page, commands: string[]): Promise<string[]> {
     const lines: string[] = [];
@@ -946,7 +946,7 @@ test.describe('BR-83: the run line on phone Routing rules', () => {
     await page.clock.setFixedTime(RULES_NOW);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(rulesPath);
-    await expect(heading(page, 'Routing rules')).toBeVisible();
+    await expect(heading(page, 'Spawners')).toBeVisible();
     const wide = await runLines(page, COMMANDS);
     expect(wide.some((l) => /^\d+ runs? in 30 days/.test(l))).toBe(true);
     expect(wide).toContain('Never ran');
@@ -960,7 +960,7 @@ test.describe('BR-83: the run line on phone Routing rules', () => {
     await page.clock.setFixedTime(RULES_NOW);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(rulesPath);
-    await expect(heading(page, 'Routing rules')).toBeVisible();
+    await expect(heading(page, 'Spawners')).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     for (const command of COMMANDS) {
       const row = ruleRowOf(page, command);
@@ -1022,7 +1022,7 @@ test.describe('BR-83: the run line on phone Routing rules', () => {
     );
     // At 390 the Project menu lives in the drawer: open it, then follow the Routing rules link.
     await (await agentLink(page, 'Routing rules')).click();
-    await expect(heading(page, 'Routing rules')).toBeVisible();
+    await expect(heading(page, 'Spawners')).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
 
     await expect(ruleButton(page, 'with-work')).toContainText('with Claude - Work');

@@ -64,10 +64,10 @@ test('sign in with GitHub, set up a project in five steps and land on its runs',
   await page.getByRole('button', { name: 'Skip' }).click();
 
   // Step 5: the first rule (prefilled /code-build plus the /code-review follow-up).
-  await expect(page.getByRole('heading', { name: 'Add your first rule', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add your first spawner', level: 1 })).toBeVisible();
   await expect(page.getByText('Step 5 of 5')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Command' })).toHaveValue('code-build');
-  await page.getByRole('button', { name: 'Save rules and finish' }).click();
+  await page.getByRole('button', { name: 'Save spawners and finish' }).click();
 
   // Ready: the summary of what was set up.
   await expect(page.getByRole('heading', { name: 'Trigger your first run from GitHub', level: 1 })).toBeVisible();
@@ -105,7 +105,7 @@ test('a failing setup test warns on the Ready step and does not block going to r
   await page.getByRole('button', { name: 'Save and continue' }).click();
 
   await page.getByRole('button', { name: 'Skip' }).click();
-  await page.getByRole('button', { name: 'Save rules and finish' }).click();
+  await page.getByRole('button', { name: 'Save spawners and finish' }).click();
 
   await expect(page.getByRole('heading', { name: 'Trigger your first run from GitHub', level: 1 })).toBeVisible();
   await expect(page.getByText('The last workspace setup test failed')).toBeVisible();
@@ -113,7 +113,7 @@ test('a failing setup test warns on the Ready step and does not block going to r
   await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/[0-9a-f-]+/runs$`));
 });
 
-test('skipping the workspace, skills and first rule steps still finishes setup', async ({ page }) => {
+test('skipping the workspace, skills and first spawner steps still finishes setup', async ({ page }) => {
   await openAgentStep(page);
   await page.getByRole('radio', { name: 'Claude Code' }).check();
   await page.getByRole('textbox', { name: 'Token' }).fill('sk-ant-oat01-e2e-not-a-real-token');
@@ -129,10 +129,10 @@ test('skipping the workspace, skills and first rule steps still finishes setup',
 
   // Ready, with no rule: an empty state that points to adding one.
   await expect(page).toHaveURL(/\/new\/ready\?project=/);
-  await expect(page.getByRole('heading', { name: 'Add a rule to trigger runs', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add a spawner to trigger runs', level: 1 })).toBeVisible();
   await expect(page.getByText('Project ready')).toBeVisible();
-  await expect(page.getByText('No rule yet')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Add a rule' })).toBeVisible();
+  await expect(page.getByText('No spawner yet')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Add a spawner' })).toBeVisible();
   await page.getByRole('link', { name: 'Go to runs' }).click();
   await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/[0-9a-f-]+/runs$`));
 });
@@ -313,7 +313,7 @@ test.describe('BR-37: Exit setup', () => {
     await page.getByRole('button', { name: 'Save and continue' }).click();
     // The new project has no repository yet, so the templates cannot be committed: skip them.
     await page.getByRole('button', { name: 'Skip' }).click();
-    await page.getByRole('button', { name: 'Save rules and finish' }).click();
+    await page.getByRole('button', { name: 'Save spawners and finish' }).click();
     await expect(page.getByText('Project ready')).toBeVisible();
     await expect(page.getByText(/^Step \d of 5/)).toHaveCount(0);
     await expect(exitSetup(page)).toHaveCount(1);

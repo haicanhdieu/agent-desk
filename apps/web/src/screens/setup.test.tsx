@@ -667,8 +667,23 @@ describe('Setup4', () => {
     const { container } = render(s4);
     const p = container.querySelector('p[class*="sentence"]');
     expect(p).toHaveTextContent(
-      'When a comment starting with /code-build is posted on an issue labelled user-story, run skill code-build with agent Claude.',
+      'When /code-build is posted on an issue labelled user-story, run skill code-build with agent Claude.',
     );
+  });
+  it('says spawner, not routing rule, and names the step "Add your first spawner" (BR-40)', () => {
+    render(s4);
+    expect(screen.getByRole('heading', { level: 1, name: 'Add your first spawner' })).toBeInTheDocument();
+    expect(
+      screen.getByText('A spawner turns a comment command into a run. We filled in the one most people start with.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/routing rule/i)).toBeNull();
+  });
+  it('keeps the spawner By command: no When choice, no On a schedule', () => {
+    render(s4);
+    expect(screen.queryByRole('radio', { name: 'On a schedule' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'By command' })).toBeNull();
+    expect(screen.getByLabelText('Command')).toBeInTheDocument();
+    expect(screen.queryByText('Repeats')).toBeNull();
   });
   it('stepper step 3 detail lists both skills, as on the board', () => {
     render(s4);
@@ -676,12 +691,12 @@ describe('Setup4', () => {
   });
   it('follow-up strip toggles and guards card is labelled', async () => {
     render(s4);
-    const t = screen.getByRole('switch', { name: 'Also add code-review rule' });
+    const t = screen.getByRole('switch', { name: 'Also add code-review spawner' });
     expect(t).toHaveAttribute('aria-checked', 'true');
     await userEvent.click(t);
     expect(t).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByRole('region', { name: 'Guards on every rule' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Save rules and finish' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Save spawners and finish' })).toBeInTheDocument();
   });
   it('marks the step optional and Skip calls onSkip', async () => {
     const onSkip = vi.fn();
@@ -708,7 +723,7 @@ describe('Setup4', () => {
 });
 
 describe('SetupReady', () => {
-  it('without a rule, shows an empty state with a link to add one instead of a command', () => {
+  it('without a spawner, shows an empty state with a link to add one instead of a command', () => {
     render(
       <SetupReady
         projectName="invoicer-api"
@@ -718,8 +733,9 @@ describe('SetupReady', () => {
         rulesHref="/o/alice/p/p1/desk/rules"
       />,
     );
-    expect(screen.getByText('No rule yet')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Add a rule' })).toHaveAttribute('href', '/o/alice/p/p1/desk/rules');
+    expect(screen.getByRole('heading', { level: 1, name: 'Add a spawner to trigger runs' })).toBeInTheDocument();
+    expect(screen.getByText('No spawner yet')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Add a spawner' })).toHaveAttribute('href', '/o/alice/p/p1/desk/rules');
     expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Go to runs' })).toBeInTheDocument();
   });
@@ -779,7 +795,7 @@ describe('Setup2 credential callback', () => {
 });
 
 describe('SetupReady without rule:create', () => {
-  it('hides the Add a rule action but keeps the empty state', () => {
+  it('hides the Add a spawner action but keeps the empty state', () => {
     render(
       <SetupReady
         projectName="invoicer-api"
@@ -790,8 +806,8 @@ describe('SetupReady without rule:create', () => {
         canAddRule={false}
       />,
     );
-    expect(screen.getByText('No rule yet')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Add a rule' })).toBeNull();
+    expect(screen.getByText('No spawner yet')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Add a spawner' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Go to runs' })).toBeInTheDocument();
   });
 });

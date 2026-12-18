@@ -57,6 +57,61 @@ describe('RunDetail page header', () => {
   });
 });
 
+describe('RunDetail without a ticket (BR-24)', () => {
+  const ticketless = (k: RunDetailKey, spawnerName = 'Weekly wiki update') => {
+    const data = runDetails[k];
+    return {
+      ...data,
+      run: { ...data.run, command: '', ticket: null, spawnerName, triggerSource: 'schedule' as const },
+    };
+  };
+
+  it('the header reads Spawned by <name> in place of the command on a ticket', () => {
+    render(<RunDetail data={ticketless('RunRunning')} lines={linesFor('RunRunning')} />);
+    const header = screen.getByRole('heading', { level: 1 }).closest('header')!;
+    expect(within(header).getByText('Spawned by Weekly wiki update')).toBeInTheDocument();
+  });
+
+  it('the side panel has a Spawned by section and fact with the no-ticket note, and no Ticket or chain section', () => {
+    render(<RunDetail data={ticketless('RunRunning')} lines={linesFor('RunRunning')} />);
+    expect(screen.getByText("No ticket. The run works on the repository's default branch.")).toBeInTheDocument();
+    expect(screen.getAllByText('Spawned by').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Weekly wiki update').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Ticket')).not.toBeInTheDocument();
+    expect(screen.queryByText('Chain on this ticket')).not.toBeInTheDocument();
+  });
+
+  it('Triggered by shows the schedule word for a schedule run', () => {
+    render(<RunDetail data={ticketless('RunRunning')} lines={linesFor('RunRunning')} />);
+    expect(screen.getByText(/Schedule/)).toBeInTheDocument();
+  });
+
+  it('an ended run offers no View issue or View PR', () => {
+    render(<RunDetail data={ticketless('RunSucceeded')} lines={linesFor('RunSucceeded')} />);
+    expect(screen.queryByRole('link', { name: 'View issue' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'View PR' })).not.toBeInTheDocument();
+  });
+
+  it('the cancel popover does not mention a ticket comment, and a run on a ticket still does', () => {
+    const { unmount } = render(
+      <RunDetail
+        data={ticketless('RunRunning')}
+        lines={linesFor('RunRunning')}
+        cancelConfirmOpen
+        onCancelClose={noop}
+      />,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Cancel run 61?' });
+    expect(within(dialog).getByText(/The pod is stopped now/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/comment is posted/)).not.toBeInTheDocument();
+    unmount();
+    show('RunRunning', { cancelConfirmOpen: true, onCancelClose: noop });
+    expect(
+      within(screen.getByRole('dialog', { name: 'Cancel run 61?' })).getByText(/comment is posted/),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('RunDetail without action handlers (a viewer, or a member on another person run)', () => {
   const bare = (k: RunDetailKey) => render(<RunDetailScreen data={runDetails[k]} lines={linesFor(k)} />);
 

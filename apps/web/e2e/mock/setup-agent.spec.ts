@@ -405,10 +405,10 @@ test.describe('BR-64: no step asks for a Claude credential', () => {
     await noClaudeCredential();
     // The wizard project has no repository (BR-22), so there is nowhere to commit skills: the step is skipped.
     await page.getByRole('button', { name: 'Skip' }).click();
-    await expect(page.getByRole('heading', { name: 'Add your first rule', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Add your first spawner', level: 1 })).toBeVisible();
     await noClaudeCredential();
     await expect(page.getByLabel('With agent').locator('option:checked')).toHaveText('Project default (OpenAI Codex)');
-    await page.getByRole('button', { name: 'Save rules and finish' }).click();
+    await page.getByRole('button', { name: 'Save spawners and finish' }).click();
     await expect(page.getByRole('heading', { name: 'Trigger your first run from GitHub', level: 1 })).toBeVisible();
     await noClaudeCredential();
 
