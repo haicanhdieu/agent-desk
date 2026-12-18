@@ -244,6 +244,22 @@ async function orgEntries(cookie: string, id = orgId): Promise<AuditEntryDto[]> 
 
 describe('target labels of run, project, rule and agent rows', () => {
   it('names a project, agent, rule and run target in the project feed', async () => {
+    // Make the changes this case reads, so it passes alone and in any order of the file's cases.
+    const renamed = await send('PATCH', `/api/projects/${p1}`, p1admin, { name: 'Renamed By Audit' });
+    expect(renamed.statusCode, renamed.body).toBeLessThan(300);
+    const agentRenamed = await send('PATCH', `/api/agents/${agentId}`, p1admin, { name: 'Audited agent' });
+    expect(agentRenamed.statusCode, agentRenamed.body).toBeLessThan(300);
+    const createdRule = await send('POST', `/api/projects/${p1}/rules`, p1admin, {
+      kind: 'prompt',
+      trigger: { type: 'command', command: 'target-label-rule', labelFilter: [], target: 'issue' },
+      prompt: 'p',
+      enabled: true,
+    });
+    expect(createdRule.statusCode, createdRule.body).toBeLessThan(300);
+    const ruleOff = await send('PATCH', `/api/rules/${createdRule.json<{ id: string }>().id}`, p1admin, {
+      enabled: false,
+    });
+    expect(ruleOff.statusCode, ruleOff.body).toBeLessThan(300);
     const entries = await projectEntries(p1, p1admin);
     const projectName = (await send('GET', `/api/projects/${p1}`, p1admin)).json<{ name: string }>().name;
     expect(entries.find((e) => e.action === 'PATCH projects.update')?.target).toMatchObject({
@@ -256,8 +272,8 @@ describe('target labels of run, project, rule and agent rows', () => {
     });
     // Other tests of this file also change rules; pick the entry for the rule created above (its name is its command).
     expect(
-      entries.find((e) => e.action === 'PATCH rules.update' && e.target?.label === 'audited-rule')?.target,
-    ).toMatchObject({ type: 'rules', label: 'audited-rule' });
+      entries.find((e) => e.action === 'PATCH rules.update' && e.target?.label === 'target-label-rule')?.target,
+    ).toMatchObject({ type: 'rules', label: 'target-label-rule' });
     const runId = await withOrg(t.db, orgId, async (tx) => {
       const [row] = await tx
         .insert(runs)

@@ -23,6 +23,11 @@ export interface RuleRowProps {
   runNowPending?: boolean;
 }
 
+/** The actions menu's height in px: its padding, each action's line with its gap, and the Paused reason under Run now. */
+const MENU_PADDING = 12;
+const MENU_ITEM = 28;
+const MENU_HELP = 40;
+
 export function RuleRow({
   rule,
   stats,
@@ -35,14 +40,19 @@ export function RuleRow({
   onRunNow,
   runNowPending,
 }: RuleRowProps) {
-  const { menuAt, open, moreRef, toggleMenu, closeMenu } = useRowMenu();
+  const scheduled = rule.trigger === 'schedule';
+  const runNow = scheduled ? onRunNow : undefined;
+  // Padding and gaps plus one line per action (Run now adds its reason when the spawner is Paused): a menu that would
+  // run off the bottom of the viewport opens upward.
+  const menuItems = (runNow ? 1 : 0) + (onSelect ? 1 : 0) + (onDelete ? 1 : 0);
+  const { menuAt, open, moreRef, toggleMenu, closeMenu } = useRowMenu(
+    MENU_PADDING + menuItems * MENU_ITEM + (runNow && paused ? MENU_HELP : 0),
+  );
   const pick = (action: (() => void) | undefined) => () => {
     closeMenu();
     action?.();
   };
-  const scheduled = rule.trigger === 'schedule';
   const name = spawnerName(rule);
-  const runNow = scheduled ? onRunNow : undefined;
   const runNowHelpId = useId();
 
   const sentence = (
@@ -94,7 +104,14 @@ export function RuleRow({
           open={open}
           label={`Actions for ${name}`}
           onClose={closeMenu}
-          style={{ position: 'fixed', top: menuAt?.top, right: menuAt?.right, padding: 6, gap: 2 }}
+          style={{
+            position: 'fixed',
+            top: menuAt?.top,
+            bottom: menuAt?.bottom,
+            right: menuAt?.right,
+            padding: 6,
+            gap: 2,
+          }}
         >
           {runNow && (
             <>

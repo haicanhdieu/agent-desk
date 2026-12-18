@@ -45,10 +45,10 @@ describe('runs route', () => {
   it('lists every run grouped by ticket, newest group first, with counts on the chips', async () => {
     await renderRoute(`${base}/runs`);
     expect(await screen.findByRole('heading', { level: 1, name: 'Runs' })).toBeInTheDocument();
-    expect(runNumbers().sort((a, b) => a - b)).toEqual([52, 54, 55, 56, 57, 60, 61, 62, 63, 64, 65, 66, 67, 68]);
-    // Groups by newest run: the two spawners' ticketless runs (68, 67), #152 (66), #151 (65), #150 (64), #151 (63),
+    expect(runNumbers().sort((a, b) => a - b)).toEqual([52, 54, 55, 56, 57, 60, 61, 62, 63, 64, 65, 66, 175, 176]);
+    // Groups by newest run: the two spawners' ticketless runs (176, 175), #152 (66), #151 (65), #150 (64), #151 (63),
     // #142 with its PR #148 (60, 62), #139 (61), ...
-    expect(runNumbers().slice(0, 8)).toEqual([68, 67, 66, 65, 64, 63, 60, 62]);
+    expect(runNumbers().slice(0, 8)).toEqual([176, 175, 66, 65, 64, 63, 60, 62]);
     expect(screen.getByRole('link', { name: 'Run 62' })).toHaveAttribute('href', `${base}/runs/62`);
     expect(within(chips()).getByRole('link', { name: /^All/ })).toHaveTextContent('14');
     expect(within(chips()).getByRole('link', { name: /^All/ })).toHaveAttribute('aria-current', 'page');
@@ -70,18 +70,18 @@ describe('runs route', () => {
       if (!row) throw new Error(`no row for run ${n}`);
       return row;
     };
-    const scheduled = rowOf(67);
+    const scheduled = rowOf(175);
     expect(scheduled).toHaveTextContent('Spawned by Weekly report');
     expect(scheduled).toHaveTextContent('Schedule · kim-hale');
     expect(within(scheduled).queryByRole('link', { name: /^Open in / })).not.toBeInTheDocument();
-    const manual = rowOf(68);
+    const manual = rowOf(176);
     expect(manual).toHaveTextContent('Spawned by Monday report');
     expect(manual).toHaveTextContent('kim-hale');
     expect(manual).not.toHaveTextContent('Schedule ·');
   });
 
   it('BR-24: the run page of a schedule run is headed "Spawned by <name>", with no ticket link and no chain', async () => {
-    await renderRoute(`${base}/runs/67`);
+    await renderRoute(`${base}/runs/175`);
     expect((await screen.findAllByText(/Spawned by.*Weekly report/)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Schedule · kim-hale/).length).toBeGreaterThan(0);
     expect(screen.queryByRole('link', { name: 'View issue' })).not.toBeInTheDocument();
@@ -90,11 +90,11 @@ describe('runs route', () => {
 
   it('BR-24: cancelling a ticketless run says nothing about a ticket comment', async () => {
     mockDb.state.runs = mockDb.state.runs.map((r) =>
-      r.number === 67 ? { ...r, status: 'running', startedAt: r.queuedAt, finishedAt: null } : r,
+      r.number === 175 ? { ...r, status: 'running', startedAt: r.queuedAt, finishedAt: null } : r,
     );
-    const { user } = await renderRoute(`${base}/runs/67`);
+    const { user } = await renderRoute(`${base}/runs/175`);
     await user.click(await screen.findByRole('button', { name: 'Cancel run' }));
-    const dialog = screen.getByRole('dialog', { name: 'Cancel run 67?' });
+    const dialog = screen.getByRole('dialog', { name: 'Cancel run 175?' });
     expect(dialog).toHaveTextContent('Work the agent has not pushed is lost.');
     expect(dialog).not.toHaveTextContent('comment');
   });
@@ -111,7 +111,7 @@ describe('runs route', () => {
     };
 
     it('feeds the chips, the Today line and the banner, whatever the list holds', async () => {
-      mockDb.state.runs = mockDb.state.runs.filter((r) => ![64, 65, 66, 67, 68].includes(r.number));
+      mockDb.state.runs = mockDb.state.runs.filter((r) => ![64, 65, 66, 175, 176].includes(r.number));
       server.use(http.get(`*${runsApi}/stats`, () => HttpResponse.json(stats)));
       await renderRoute(`${base}/runs`);
       await screen.findByRole('heading', { level: 1, name: 'Runs' });
@@ -246,7 +246,7 @@ describe('runs route', () => {
       const again = await renderRoute(`${base}/runs`);
       await screen.findByRole('heading', { level: 1, name: 'Runs' });
       expect(again.router.state.location.search).toEqual({});
-      expect(runNumbers()).toHaveLength(12);
+      expect(runNumbers()).toHaveLength(14);
     });
 
     it('keeps another project out of the remembered view', async () => {
@@ -293,7 +293,7 @@ describe('runs route', () => {
   it('?filter=bogus falls back to all', async () => {
     const { router } = await renderRoute(`${base}/runs?filter=bogus`);
     await screen.findByRole('heading', { level: 1, name: 'Runs' });
-    expect(runNumbers()).toHaveLength(12);
+    expect(runNumbers()).toHaveLength(14);
     expect(within(chips()).getByRole('link', { name: /^All/ })).toHaveAttribute('aria-current', 'page');
     expect(router.state.location.search).toEqual({});
   });
@@ -526,8 +526,8 @@ describe('runs route', () => {
       await renderRoute(`${base}/runs`);
       await screen.findByRole('heading', { level: 1, name: 'Runs' });
       expect(runNumbers()).toHaveLength(20);
-      expect(within(chips()).getByRole('link', { name: /^All/ })).toHaveTextContent('134');
-      expect(within(chips()).getByRole('link', { name: /^Ended/ })).toHaveTextContent(String(8 + 122));
+      expect(within(chips()).getByRole('link', { name: /^All/ })).toHaveTextContent('136');
+      expect(within(chips()).getByRole('link', { name: /^Ended/ })).toHaveTextContent(String(10 + 122));
       expect(queries.map((q) => new URLSearchParams(q).get('pageSize'))).toEqual(['20']);
     });
 
@@ -587,7 +587,7 @@ describe('runs route', () => {
       await user.click(screen.getAllByRole('button', { name: 'Clear search' })[0] as HTMLElement);
       await waitFor(() => expect(router.state.location.search).toEqual({}));
       expect(searchBox()).toHaveValue('');
-      await waitFor(() => expect(runNumbers()).toHaveLength(12));
+      await waitFor(() => expect(runNumbers()).toHaveLength(14));
     });
 
     it('an empty search result shows the query, apart from the status-filter empty state', async () => {

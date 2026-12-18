@@ -402,10 +402,11 @@ export function mockListHandlers(lists: MockLists): RequestHandler[] {
   }
   for (const f of lists.fail ?? []) {
     const def = flatRoutes[f.route];
-    if (def?.method !== 'GET') continue;
+    if (def === undefined) continue;
     let failed = 0;
+    // Any method: a failed save (PATCH) or delete (DELETE) is as testable as a failed read.
     handlers.push(
-      http.get(def.path, () => {
+      http[holdMethod[def.method]](def.path, () => {
         if (f.times !== undefined && failed >= f.times) return undefined;
         failed += 1;
         return problemResponse({ status: 500, title: 'Internal server error', type: 'internal' });

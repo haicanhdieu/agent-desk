@@ -840,8 +840,8 @@ describe('withPrStates', () => {
 });
 
 describe('ticketless runs (BR-24, BR-39)', () => {
-  const schedule = runFixtures.find((r) => r.number === 67);
-  const manual = runFixtures.find((r) => r.number === 68);
+  const schedule = runFixtures.find((r) => r.number === 175);
+  const manual = runFixtures.find((r) => r.number === 176);
   if (!schedule || !manual) throw new Error('ticketless run fixtures missing');
   const item = (r: RunDto): RunListItem => ({ ...r, ticketRunCount: 0, linkedTickets: [] });
 

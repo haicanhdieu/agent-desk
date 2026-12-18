@@ -354,12 +354,16 @@ describe('desk skills route', () => {
     if (!template) throw new Error('no seeded rule');
     mockDb.state.rules = [
       ...mockDb.state.rules.filter((r) => r.projectId !== projectId),
-      ...Array.from({ length: 25 }, (_, i) => ({
-        ...template,
-        id: ids.created(600 + i),
-        command: `rule-${String(i + 1).padStart(2, '0')}`,
-        skillName: i === 22 ? 'code-e2e' : 'code-build',
-      })),
+      ...Array.from({ length: 25 }, (_, i) => {
+        const command = `rule-${String(i + 1).padStart(2, '0')}`;
+        return {
+          ...template,
+          id: ids.created(600 + i),
+          name: command,
+          trigger: { type: 'command' as const, command, labelFilter: [], target: 'issue' as const },
+          skillName: i === 22 ? 'code-e2e' : 'code-build',
+        };
+      }),
     ];
     const reads: string[] = [];
     const listener = ({ request }: { request: Request }) => {

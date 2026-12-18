@@ -340,7 +340,7 @@ describe('BR-65: phone card labels', () => {
       null,
       'Status',
       'Ticket',
-      'Rule',
+      'Spawner',
       'Triggered by',
       'Started',
       'Duration',

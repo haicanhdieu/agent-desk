@@ -286,6 +286,29 @@ describe('mockListHandlers', () => {
       expect(body.requestId).toMatch(/^req-mock-/);
     }
   });
+
+  it('fail on a write route (rules.update, rules.remove) answers 500 once and lets the route answer after', async () => {
+    const lists: MockLists = {
+      fail: [
+        { route: 'rules.update', times: 1 },
+        { route: 'rules.remove', times: 1 },
+      ],
+    };
+    server.use(...mockListHandlers(lists));
+    const id = '00000000-0000-4000-8000-000000000001';
+    const patch = () =>
+      fetch(api(`/api/rules/${id}`), {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ enabled: false }),
+      });
+    const first = await patch();
+    expect(first.status).toBe(500);
+    expect(((await first.json()) as { requestId: string }).requestId).toMatch(/^req-mock-/);
+    expect((await patch()).status).not.toBe(500);
+    expect((await fetch(api(`/api/rules/${id}`), { method: 'DELETE' })).status).toBe(500);
+    expect((await fetch(api(`/api/rules/${id}`), { method: 'DELETE' })).status).not.toBe(500);
+  });
 });
 
 describe('parseMockLists', () => {

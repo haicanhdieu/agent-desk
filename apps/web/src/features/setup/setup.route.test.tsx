@@ -241,7 +241,7 @@ describe('setup flow', () => {
     expect(projectRow(created.id).setupStep).toBe('rules');
 
     // Step rules: the first rule and the follow-up rule.
-    await user.click(await screen.findByRole('button', { name: 'Save rules and finish' }));
+    await user.click(await screen.findByRole('button', { name: 'Save spawners and finish' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/ready`));
     const rules = mockDb.state.rules.filter((r) => r.projectId === created.id);
     expect(
@@ -265,11 +265,15 @@ describe('setup flow', () => {
     if (!template) throw new Error('no seeded rule');
     mockDb.state.rules = [
       ...mockDb.state.rules.filter((r) => r.projectId !== id),
-      ...Array.from({ length: 21 }, (_, i) => ({
-        ...template,
-        id: ids.created(700 + i),
-        command: i === 20 ? 'code-build' : `rule-${String(i + 1).padStart(2, '0')}`,
-      })),
+      ...Array.from({ length: 21 }, (_, i) => {
+        const command = i === 20 ? 'code-build' : `rule-${String(i + 1).padStart(2, '0')}`;
+        return {
+          ...template,
+          id: ids.created(700 + i),
+          name: command,
+          trigger: { type: 'command' as const, command, labelFilter: [], target: 'issue' as const },
+        };
+      }),
     ];
     const posts: unknown[] = [];
     const listener = ({ request }: { request: Request }) => {
@@ -282,12 +286,14 @@ describe('setup flow', () => {
     server.events.on('request:start', listener);
     try {
       const { router, user } = await renderRoute(`${base}/rules?project=${id}`);
-      await user.click(await screen.findByRole('button', { name: 'Save rules and finish' }));
+      await user.click(await screen.findByRole('button', { name: 'Save spawners and finish' }));
       await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/ready`));
     } finally {
       server.events.removeListener('request:start', listener);
     }
-    expect(posts).not.toContainEqual(expect.objectContaining({ command: 'code-build' }));
+    expect(posts).not.toContainEqual(
+      expect.objectContaining({ trigger: expect.objectContaining({ command: 'code-build' }) }),
+    );
     expect(mockDb.state.rules.filter((r) => r.projectId === id && r.name === 'code-build')).toHaveLength(1);
   });
 
@@ -357,7 +363,7 @@ describe('setup flow', () => {
     await user.clear(screen.getByLabelText('Command'));
     await user.type(screen.getByLabelText('Command'), 'summarize');
     await user.type(screen.getByLabelText('Prompt'), 'Triage this issue.');
-    await user.click(screen.getByRole('button', { name: 'Save rules and finish' }));
+    await user.click(screen.getByRole('button', { name: 'Save spawners and finish' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/ready`));
     const rules = mockDb.state.rules.filter((r) => r.projectId === id && r.name === 'summarize');
     expect(rules.map((r) => [r.name, r.kind, r.prompt])).toEqual([['summarize', 'prompt', 'Triage this issue.']]);
@@ -553,7 +559,7 @@ describe('setup warnings on the Ready step', () => {
     const id = ids.project.docsSite;
     projectRow(id).setupStep = 'ready';
     await renderRoute(`${base}/ready?project=${id}`);
-    await screen.findByRole('heading', { name: 'Add a rule to trigger runs' });
+    await screen.findByRole('heading', { name: 'Add a spawner to trigger runs' });
     await waitFor(() => expect(mockDb.requests('GET', `/api/projects/${id}/setup-script`)).toBeGreaterThan(0));
     expect(
       screen.queryByText(/workspace setup test failed|changed since the last passing|has not passed a test/),
@@ -837,7 +843,7 @@ describe('setup agent step and step 4 model wiring', () => {
     await user.clear(screen.getByLabelText('Command'));
     await user.type(screen.getByLabelText('Command'), 'pick-model');
     await user.selectOptions(modelSelect('Model'), 'claude-sonnet-4-5-20250929');
-    await user.click(screen.getByRole('button', { name: 'Save rules and finish' }));
+    await user.click(screen.getByRole('button', { name: 'Save spawners and finish' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/ready`));
     const rule = mockDb.state.rules.find((r) => r.projectId === id && r.name === 'pick-model');
     expect(rule?.model).toBe('claude-sonnet-4-5-20250929');
@@ -849,7 +855,7 @@ describe('setup agent step and step 4 model wiring', () => {
     expect(await screen.findByLabelText('With agent')).toHaveDisplayValue('Project default (Claude)');
     await user.clear(screen.getByLabelText('Command'));
     await user.type(screen.getByLabelText('Command'), 'on-default');
-    await user.click(screen.getByRole('button', { name: 'Save rules and finish' }));
+    await user.click(screen.getByRole('button', { name: 'Save spawners and finish' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/ready`));
     expect(mockDb.state.rules.find((r) => r.projectId === id && r.name === 'on-default')?.agentId).toBeNull();
   });
@@ -860,7 +866,7 @@ describe('setup agent step and step 4 model wiring', () => {
     await screen.findByText('Default model is the one picked in step 2.');
     await user.clear(screen.getByLabelText('Command'));
     await user.type(screen.getByLabelText('Command'), 'no-model');
-    await user.click(screen.getByRole('button', { name: 'Save rules and finish' }));
+    await user.click(screen.getByRole('button', { name: 'Save spawners and finish' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/ready`));
     expect(mockDb.state.rules.find((r) => r.projectId === id && r.name === 'no-model')?.model).toBeNull();
   });
@@ -871,7 +877,7 @@ describe('setup agent step and step 4 model wiring', () => {
     const { router, user } = await renderRoute(`${base}/rules?project=${id}`);
     await waitFor(() => expect(optionsOf('Model')).toContain('Other model…'));
     await user.selectOptions(modelSelect('Model'), 'Other model…');
-    await user.click(screen.getByRole('button', { name: 'Save rules and finish' }));
+    await user.click(screen.getByRole('button', { name: 'Save spawners and finish' }));
     expect(await screen.findByText('Enter a model name.')).toBeInTheDocument();
     stop();
     expect(sent).toEqual([]);
@@ -884,7 +890,7 @@ describe('setup agent step and step 4 model wiring', () => {
     await screen.findByText('Default model is the one picked in step 2.');
     await user.clear(screen.getByLabelText('Command'));
     await user.type(screen.getByLabelText('Command'), 'first-rule');
-    await user.click(screen.getByRole('button', { name: 'Save rules and finish' }));
+    await user.click(screen.getByRole('button', { name: 'Save spawners and finish' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/ready`));
     const follow = mockDb.state.rules.find((r) => r.projectId === id && r.name === 'code-review');
     expect(follow).toBeDefined();

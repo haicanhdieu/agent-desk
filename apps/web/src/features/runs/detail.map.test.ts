@@ -926,8 +926,8 @@ describe('toRunDetail', () => {
 });
 
 describe('toRunDetail, a ticketless run (BR-24, BR-39)', () => {
-  const schedule = runFixtures.find((r) => r.number === 67);
-  const manual = runFixtures.find((r) => r.number === 68);
+  const schedule = runFixtures.find((r) => r.number === 175);
+  const manual = runFixtures.find((r) => r.number === 176);
   if (!schedule || !manual) throw new Error('ticketless run fixtures missing');
   const ticketless = (r: RunDto, over: Partial<RunDto> = {}) =>
     detail({ ...r, status: 'running', startedAt: local(14, 5, 10), finishedAt: null, ...over }, [], []);

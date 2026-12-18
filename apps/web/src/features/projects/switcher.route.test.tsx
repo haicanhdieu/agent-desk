@@ -359,10 +359,10 @@ describe('the switcher keeps the page (BR-48 to BR-52)', () => {
       .getAttribute('href');
 
   it('BR-51: from Spawners the other project opens on its Spawners, with no search', async () => {
-    const { user } = await renderRoute(`${at(P1, 'rules')}?rule=new`, { scenario: distinct });
+    const { user } = await renderRoute(`${at(P1, 'spawners')}?spawner=new`, { scenario: distinct });
     await screen.findByRole('heading', { level: 1, name: 'Spawners' });
     const menu = await openSwitcher(user);
-    expect(href(menu, 'invoicer-web')).toBe(at(P2, 'rules'));
+    expect(href(menu, 'invoicer-web')).toBe(at(P2, 'spawners'));
   });
 
   it.each([

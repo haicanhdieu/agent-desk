@@ -235,7 +235,7 @@ describe('RuleForm agent selector', () => {
     render(<Stateful agentLocked agents={[]} value={{ ...draft, agentId: 'a1', agentLabel: 'Claude - Personal' }} />);
     expect(agentSelect()).toBeDisabled();
     expect(agentSelect()).toHaveDisplayValue('Claude - Personal');
-    expect(agentSelect()).toHaveAccessibleDescription('You can’t see the agent list. This rule keeps its agent.');
+    expect(agentSelect()).toHaveAccessibleDescription('You can’t see the agent list. This spawner keeps its agent.');
   });
 
   it('shows a deleted agent as unavailable with its fixed text', () => {

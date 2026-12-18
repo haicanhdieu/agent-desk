@@ -917,10 +917,10 @@ describe('rule agent', () => {
     });
     await screen.findByRole('heading', { level: 1, name: 'Spawners' });
     expect(
-      screen.getByText('Claude - New has no working credential. Runs from this rule will fail.'),
+      screen.getByText('Claude - New has no working credential. Runs from this spawner will fail.'),
     ).toBeInTheDocument();
     expect(
-      screen.getAllByText('Claude - Work has no working credential. Runs from this rule will fail.').length,
+      screen.getAllByText('Claude - Work has no working credential. Runs from this spawner will fail.').length,
     ).toBeGreaterThan(0);
     expect(screen.queryByText(/OpenCode - No sign-in has no working credential/)).toBeNull();
   });
