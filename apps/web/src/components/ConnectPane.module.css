@@ -4,6 +4,14 @@
   gap: 14px;
   margin: 0;
 }
+/* Back (or Cancel) on the left, the primary action on the right, wrapping on a narrow pane. */
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .choices {
   display: flex;
   flex-direction: column;

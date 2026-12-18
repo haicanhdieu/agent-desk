@@ -276,7 +276,7 @@ function ConnectPaneBody({
       title={<PaneTitle mode={mode} provider={provider} />}
       onClose={onClose}
       footer={
-        <>
+        <div className={styles.footer}>
           {onBack && mode === 'add' ? (
             <Button variant="ghost" icon="chevron-left" disabled={saving} onClick={onBack}>
               Back to the choices
@@ -289,7 +289,7 @@ function ConnectPaneBody({
           <Button variant="primary" disabled={saving} aria-busy={saving || undefined} onClick={submit}>
             {saving ? busy : primary}
           </Button>
-        </>
+        </div>
       }
     >
       <form

@@ -35,8 +35,23 @@ function setup(over: Partial<AgentPaneProps> = {}) {
   render(<AgentPane {...props} />);
   return props;
 }
+
 const pick = (name: string) => userEvent.click(screen.getByRole('radio', { name }));
 const type = (label: string, text: string) => userEvent.type(screen.getByLabelText(label), text);
+
+describe('AgentPane footer navigation', () => {
+  it('#549: Back to the choices sits first in the footer and Save agent last, not above the form', () => {
+    setup({ preselectedProvider: 'claude', onBack: vi.fn() });
+    const back = screen.getByRole('button', { name: 'Back to the choices' });
+    const save = screen.getByRole('button', { name: 'Save agent' });
+    expect(document.querySelector('form')).not.toContainElement(back);
+    const footer = back.parentElement;
+    expect(footer?.className).toMatch(/footer/);
+    expect(footer).toContainElement(save);
+    expect(footer?.firstElementChild).toBe(back);
+    expect(footer?.lastElementChild).toBe(save);
+  });
+});
 
 describe('AgentPane add', () => {
   it('without a provider shows only the picker and the hint', () => {
