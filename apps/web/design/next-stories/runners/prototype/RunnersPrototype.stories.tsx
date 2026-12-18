@@ -13,8 +13,15 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Start on Runners with the default runner open. Use the project menu to go to Spawners and back. */
+/** Starts on Runners with the default runner open. Use the project menu to go to Spawners and back. */
 export const RunnersPrototype: Story = {
   name: 'Runners and Spawners, clickable',
+  globals: viewport(1440, 900),
+};
+
+/** The same prototype, started on the Spawners board: New spawner or a row opens the form with Where. */
+export const SpawnersPrototype: Story = {
+  name: 'Spawners with Where, clickable',
+  args: { start: 'spawners' },
   globals: viewport(1440, 900),
 };

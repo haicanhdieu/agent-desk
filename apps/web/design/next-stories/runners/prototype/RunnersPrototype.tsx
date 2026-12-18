@@ -166,8 +166,8 @@ const menuFor = (page: Page) => {
 };
 
 /** The Runners page (list, General, Environment, Setup script, New, Duplicate, Delete) and the Spawners board with Where. */
-export function RunnersPrototype() {
-  const [page, setPage] = useState<Page>('runners');
+export function RunnersPrototype({ start = 'runners' }: { start?: Page }) {
+  const [page, setPage] = useState<Page>(start);
   const [runners, setRunners] = useState<ProtoRunner[]>(startRunners);
   const [activeId, setActiveId] = useState<string>(runnerIds.default);
   const [tab, setTab] = useState<RunnerPaneTab>('general');
