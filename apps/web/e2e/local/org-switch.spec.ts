@@ -260,7 +260,7 @@ async function switchInOtherTab(u: Person): Promise<Page> {
 async function openRuleInA(page: Page, a: OrgSetup) {
   await page.goto(`/o/${a.org.slug}/p/${a.projectId}/desk/spawners`);
   await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible(FIRST_HEADING);
-  await page.getByRole('button', { name: `Edit rule /${a.command}` }).click();
+  await page.getByRole('button', { name: `Edit spawner /${a.command}` }).click();
   await expect(page.getByRole('heading', { name: 'Edit spawner' })).toBeVisible();
   await expect(page.getByLabel('Prompt', { exact: true })).toHaveValue(a.prompt);
 }

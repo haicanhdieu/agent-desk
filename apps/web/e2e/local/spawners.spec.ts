@@ -285,8 +285,14 @@ test.describe('BR-31: Run now on a scheduled spawner', () => {
       await expect(d.page.getByText('Spawned by', { exact: true }).first()).toBeVisible();
       await expect(d.page.getByText('Schedule ·')).toHaveCount(0);
       // Triggered by names admin B (the presser), from the cast, and not the owner who saved the spawner.
-      await expect(d.page.getByRole('main').getByText(d.handle).first()).toBeVisible();
-      await expect(d.page.getByRole('main').getByText(o.handle)).toHaveCount(0);
+      // The cell ends with the handle (after the avatar initials): match it whole, not as a part of a longer text.
+      await expect(
+        d.page
+          .getByRole('main')
+          .getByText(new RegExp(`${d.handle}$`))
+          .first(),
+      ).toBeVisible();
+      await expect(d.page.getByRole('main').getByText(new RegExp(`${o.handle}$`))).toHaveCount(0);
     } finally {
       if (cast) await disposeCast(cast);
     }

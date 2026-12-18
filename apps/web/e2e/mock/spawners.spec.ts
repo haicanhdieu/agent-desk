@@ -854,6 +854,7 @@ test.describe('BR-15: switching the trigger type on edit', () => {
     }, WIKI_ID);
     await expect(page).toHaveURL(new RegExp(`/desk/spawners\\?spawner=${WIKI_ID}`));
     await expect(pane(page).getByRole('radio', { name: 'On a schedule' })).toBeChecked();
+    await expect(nameField(pane(page))).toHaveValue(WIKI);
   });
 
   test('TC-15.3: the command settings are dropped once saved as scheduled', async ({ page }) => {

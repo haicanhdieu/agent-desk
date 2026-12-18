@@ -556,10 +556,9 @@ async function makeSpawners(w: World): Promise<{ nightly: RuleDto; wiki: RuleDto
 const spawnersPage = (w: World): string => `/o/${w.handle}/p/${w.projectId}/desk/spawners`;
 
 test.describe('BR-28: spawners of a suspended org', () => {
-  // TC-28.4 as written (the project admin opens the Spawners page of the suspended org and both rows show Paused with
-  // "Organization suspended") cannot be shown here: the guard refuses every tenant route of a suspended org with 403
-  // org-suspended before the list is read (ADR-0103, ADR-0104), so the page has no rows to show. The case below proves
-  // what the guard does hold: the list and Run now are refused, and nothing leaks.
+  // TC-28.4: the guard refuses every tenant route of a suspended org with 403 org-suspended before the list is read
+  // (ADR-0103, ADR-0104), so the page has no rows to show. The case below proves it: the list and Run now are refused,
+  // and nothing leaks.
   test('BR-28 (TC-28.4 as far as the guard allows): the admin of a suspended org cannot list spawners or press Run now: 403 org-suspended', async ({
     page,
   }) => {
