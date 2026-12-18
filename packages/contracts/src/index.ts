@@ -6,6 +6,7 @@ export * from './net';
 export * from './org-context';
 export * from './problem';
 export * from './routes';
+export * from './schedule';
 export * from './slug';
 export * from './schemas/common';
 export * from './schemas/access';
