@@ -340,9 +340,12 @@ describe('setup flow', () => {
     await user.click(await screen.findByRole('button', { name: 'Skip' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/ready`));
     expect(projectRow(id).setupStep).toBe('ready');
-    expect(await screen.findByText('No rule yet')).toBeInTheDocument();
+    expect(await screen.findByText('No spawner yet')).toBeInTheDocument();
     expect(screen.queryByText('/code-build', { selector: 'pre' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Add a rule' })).toHaveAttribute('href', `/o/alice/p/${id}/desk/rules`);
+    expect(screen.getByRole('link', { name: 'Add a spawner' })).toHaveAttribute(
+      'href',
+      `/o/alice/p/${id}/desk/spawners`,
+    );
   });
 
   it('the first rule can be a custom prompt and saves with kind prompt', async () => {

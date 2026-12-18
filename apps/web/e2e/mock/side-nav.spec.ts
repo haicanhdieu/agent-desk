@@ -525,7 +525,7 @@ const projectMenu = (page: Page): Locator => page.getByRole('navigation', { name
 const runsUrl = (project = P1) => `/o/${ORG}/p/${project}/runs`;
 const deskUrl = (page: string, project = P1) => `/o/${ORG}/p/${project}/desk/${page}`;
 const WARNING = 'The setup script has not passed a test yet';
-const CONFIGURE = ['Routing rules', 'Skills', 'Workspace setup', 'Connections', 'Repository and board', 'Limits'];
+const CONFIGURE = ['Spawners', 'Skills', 'Workspace setup', 'Connections', 'Repository and board', 'Limits'];
 const ACCESS = ['Members', 'Audit log'];
 const OWNER_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Delete project', 'Open repository'];
 /** Each Agent destination has its own h1; other menu items keep their name. */
@@ -557,18 +557,18 @@ test.describe('BR-4: "All projects" in the project menu', () => {
     await expect(projectMenu(page)).toHaveCount(0);
   });
 
-  test('TC-4.2: from the Routing rules address, "All projects" opens Projects and Back returns to Routing rules', async ({
+  test('TC-4.2: from the Spawners address, "All projects" opens Projects and Back returns to Spawners', async ({
     page,
   }) => {
     await seedProjectSpace(page, { role: 'owner' });
-    await page.goto(deskUrl('rules'));
-    await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
+    await page.goto(deskUrl('spawners'));
+    await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
     await projectMenu(page).getByRole('link', { name: 'All projects' }).click();
     await expect(page).toHaveURL(new RegExp(`/o/${ORG}/projects$`));
     await expect(orgMenu(page)).toBeVisible();
     await page.goBack();
-    await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${P1}/desk/rules$`));
-    await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${P1}/desk/spawners$`));
+    await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
     await expect(projectMenu(page)).toBeVisible();
   });
 });
@@ -590,22 +590,22 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
     return { h1, banner: await box(text) };
   }
 
-  test('TC-9.1: on Routing rules the banner is below the h1 and does not overlap it', async ({ page }) => {
+  test('TC-9.1: on Spawners the banner is below the h1 and does not overlap it', async ({ page }) => {
     await seedProjectSpace(page, { role: 'owner' });
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(deskUrl('rules'));
+    await page.goto(deskUrl('spawners'));
     const m = await measureWithBanner(page);
     expect(m.banner.y).toBeGreaterThanOrEqual(m.h1.y + m.h1.height);
   });
 
-  test('TC-9.2: the h1 of Routing rules is at the same position with and without the banner', async ({ page }) => {
+  test('TC-9.2: the h1 of Spawners is at the same position with and without the banner', async ({ page }) => {
     await seedProjectSpace(page, { role: 'owner' });
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(deskUrl('rules', P1));
+    await page.goto(deskUrl('spawners', P1));
     const withBanner = await measureWithBanner(page);
     // The project that has no setup script (the setup warning comes from the seeded fixtures, so a reload keeps it).
-    await page.goto(deskUrl('rules', P2));
-    await expect(page.getByRole('heading', { level: 1, name: 'Routing rules' })).toBeVisible();
+    await page.goto(deskUrl('spawners', P2));
+    await expect(page.getByRole('heading', { level: 1, name: 'Spawners' })).toBeVisible();
     await expect(page.getByText(WARNING)).toHaveCount(0);
     const without = await measureH1(page);
     expect(Math.abs(without.y - withBanner.h1.y)).toBeLessThanOrEqual(1);
@@ -673,10 +673,7 @@ test.describe('BR-22: the project menu by role', () => {
       const text = await menu.innerText();
       const at = (needle: string) => text.indexOf(needle);
       // The repository block is the last "Repository": the Configure item "Repository and board" comes earlier.
-      const order = [
-        ...['Runs', 'Configure', 'Routing rules', 'Access', 'Members'].map(at),
-        text.lastIndexOf('Repository'),
-      ];
+      const order = [...['Runs', 'Configure', 'Spawners', 'Access', 'Members'].map(at), text.lastIndexOf('Repository')];
       expect(order.every((i) => i >= 0)).toBe(true);
       expect([...order].sort((a, b) => a - b)).toEqual(order);
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
@@ -781,7 +778,7 @@ test.describe('BR-25: the needs you badge', () => {
   test('TC-25.1: with one run that needs a person, the Runs item shows 1 labelled "needs you"', async ({ page }) => {
     // Replaces every run of invoicer-api with one idle run, the only one that needs a person.
     await seedLists(page, { needsYou: 1 });
-    await page.goto(deskUrl('rules'));
+    await page.goto(deskUrl('spawners'));
     const runs = projectMenu(page).getByRole('link', { name: /^Runs/ });
     await expect(runs).toContainText('1');
     await expect(runs).toHaveAccessibleName(/1 needs you/);
@@ -888,7 +885,7 @@ test('TC-27.2: the top bar has no repository button or link on Runs, a run page 
   const pages: [string, () => Promise<void>][] = [
     [runsUrl(), () => expect(projectMenu(page)).toBeVisible()],
     [`${runsUrl()}/${IDLE_RUN}`, () => expect(page.getByText('Triggered by')).toBeVisible()],
-    [deskUrl('rules'), () => expect(projectMenu(page)).toBeVisible()],
+    [deskUrl('spawners'), () => expect(projectMenu(page)).toBeVisible()],
   ];
   for (const [url, loaded] of pages) {
     await page.goto(url);
@@ -1032,7 +1029,7 @@ test.describe('Agent & settings in the shell', () => {
 
 test.describe('BR-6: the side menu and the page fit', () => {
   for (const height of [420, 240]) {
-    test(`TC-6.4: at 1280x${height} Agent & settings and Routing rules do not scroll as a page when the menu scrolls`, async ({
+    test(`TC-6.4: at 1280x${height} Agent & settings and Spawners do not scroll as a page when the menu scrolls`, async ({
       page,
     }) => {
       await seedAgents(page, 'manyAgents');
@@ -1040,7 +1037,7 @@ test.describe('BR-6: the side menu and the page fit', () => {
       await page.setViewportSize({ width: 1280, height });
       for (const [url, h1] of [
         [deskUrl('connections'), 'Connections'],
-        [deskUrl('rules'), 'Routing rules'],
+        [deskUrl('spawners'), 'Spawners'],
       ] as const) {
         await page.goto(url);
         const heading = page.getByRole('heading', { level: 1, name: h1 });
@@ -1077,7 +1074,7 @@ test.describe('Review Focus 3: long names do not widen the page', () => {
   }) => {
     await seedShell(page, 'longNames');
     await page.setViewportSize({ width: 1440, height: 900 });
-    for (const url of [runsUrl(), deskUrl('rules'), deskUrl('connections')]) {
+    for (const url of [runsUrl(), deskUrl('spawners'), deskUrl('connections')]) {
       await page.goto(url);
       await expect(projectMenu(page)).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
@@ -1160,12 +1157,12 @@ test.describe('BR-29, BR-82: the bare project URL and the bare /desk URL', () =>
     }
   });
 
-  test('TC-82.5: unknown project and /desk/nope are not found; /desk/rules opens Routing rules', async ({ page }) => {
+  test('TC-82.5: unknown project and /desk/nope are not found; /desk/spawners opens Spawners', async ({ page }) => {
     await seedProjectSpace(page, { role: 'owner' });
     await page.goto(bareDesk('0badc0de-0000-4000-8000-00000000abcd'));
     await expect(notFound(page)).toBeVisible();
-    await page.goto(deskUrl('rules'));
-    await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
+    await page.goto(deskUrl('spawners'));
+    await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
     await expect(runsH1(page)).toHaveCount(0);
     await page.goto(deskUrl('nope'));
     await expect(notFound(page)).toBeVisible();
@@ -1272,11 +1269,9 @@ test.describe('The project switcher', () => {
       await expect(page).toHaveURL(new RegExp(`/o/${ORG}/projects$`));
     });
 
-    test('TC-50.2: an org owner on Routing rules picks "All projects" and the Projects page opens', async ({
-      page,
-    }) => {
+    test('TC-50.2: an org owner on Spawners picks "All projects" and the Projects page opens', async ({ page }) => {
       await seedProjectSpace(page, { role: 'owner' });
-      await page.goto(deskUrl('rules'));
+      await page.goto(deskUrl('spawners'));
       const menu = await openSwitcher(page);
       await menu.getByRole('link', { name: 'All projects' }).click();
       await expect(page).toHaveURL(new RegExp(`/o/${ORG}/projects$`));
@@ -1295,12 +1290,12 @@ test.describe('The project switcher', () => {
       await expect(page.getByRole('heading', { name: 'Skills', level: 1 })).toBeVisible();
     });
 
-    test('TC-51.2: an admin of P1 and viewer of P2 on P1 Routing rules lands on P2 Runs, with no forbidden state', async ({
+    test('TC-51.2: an admin of P1 and viewer of P2 on P1 Spawners lands on P2 Runs, with no forbidden state', async ({
       page,
     }) => {
       await seedShell(page, 'adminP1ViewerP2');
-      await page.goto(deskUrl('rules'));
-      await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
+      await page.goto(deskUrl('spawners'));
+      await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
       await switchTo(page, 'invoicer-web');
       await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${P2}/runs$`));
       await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
@@ -1555,14 +1550,14 @@ test.describe('The project switcher', () => {
       page,
     }) => {
       await seedShell(page, 'distinctProjects');
-      await page.goto(`${deskUrl('rules')}?rule=new`);
+      await page.goto(`${deskUrl('spawners')}?spawner=new`);
       const select = page.getByRole('combobox', { name: 'With agent' });
       await expect(select.locator('option')).toHaveCount(3);
       await select.selectOption({ label: 'Codex - invoicer-api' });
       await expect(select).toHaveValue(agentListId(900));
 
       await switchTo(page, 'invoicer-web');
-      await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${P2}/desk/rules$`));
+      await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${P2}/desk/spawners$`));
       await expect(page.getByRole('complementary')).toHaveCount(0);
       await page.getByRole('button', { name: 'New rule' }).click();
       await expect(page.getByRole('complementary', { name: 'New rule' })).toBeVisible();
@@ -1747,11 +1742,8 @@ test.describe('BR-39: collapse and expand', () => {
   test('TC-39.3: on a project Desk page the menu goes to the strip and back (the /invitations half is not covered here)', async ({
     page,
   }) => {
-    await page.goto(deskUrl('rules'));
-    await expect(projectMenu(page).getByRole('link', { name: 'Routing rules' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    await page.goto(deskUrl('spawners'));
+    await expect(projectMenu(page).getByRole('link', { name: 'Spawners' })).toHaveAttribute('aria-current', 'page');
     await roundTrip(page, projectMenu(page));
   });
 
@@ -1782,12 +1774,12 @@ test.describe('BR-39: collapse and expand', () => {
 test.describe('BR-40: the collapse choice lasts until a reload', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('TC-40.1: collapsed on org Projects, it stays collapsed on Members, a project page and Routing rules', async ({
+  test('TC-40.1: collapsed on org Projects, it stays collapsed on Members, a project page and Spawners', async ({
     page,
   }) => {
     await page.goto(`/o/${ORG}/projects`);
     await collapseButton(page).click();
-    for (const path of [`/o/${ORG}/settings/members`, runsUrl(), deskUrl('rules')]) {
+    for (const path of [`/o/${ORG}/settings/members`, runsUrl(), deskUrl('spawners')]) {
       await goClient(page, path);
       await expect(expandButton(page)).toBeVisible();
       await expect(collapseButton(page)).toHaveCount(0);
@@ -1798,7 +1790,7 @@ test.describe('BR-40: the collapse choice lasts until a reload', () => {
     await page.goto(`/o/${ORG}/projects`);
     await collapseButton(page).click();
     await expandButton(page).click();
-    for (const path of [`/o/${ORG}/settings/members`, deskUrl('rules')]) {
+    for (const path of [`/o/${ORG}/settings/members`, deskUrl('spawners')]) {
       await goClient(page, path);
       await expect(collapseButton(page)).toBeVisible();
       await expect(expandButton(page)).toHaveCount(0);
@@ -2118,14 +2110,14 @@ test.describe('BR-1, BR-2, BR-3: the top bar, the sign-in page and the deeper sc
     }
   });
 
-  test('TC-1.2: on Routing rules and platform Organizations the top bar has no section link, tab, run action or repository button, and the side menu is present', async ({
+  test('TC-1.2: on Spawners and platform Organizations the top bar has no section link, tab, run action or repository button, and the side menu is present', async ({
     page,
   }) => {
     await seedPlatform(page, PLATFORM_OWNER);
     const SECTION =
       /^(Projects|Org settings|Project settings|Desk|Organizations|Platform admins|Audit log|Open repository)$/;
     for (const [path, menu] of [
-      [deskUrl('rules'), 'Project menu'],
+      [deskUrl('spawners'), 'Project menu'],
       ['/platform/orgs', 'Platform menu'],
     ] as const) {
       await openAsPlatformOwner(page, path);
@@ -2272,7 +2264,7 @@ test.describe('BR-7: the current item', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     for (const { heading, item, path } of [
       { heading: 'Runs', item: 'Runs', path: 'runs' },
-      { heading: 'Routing rules', item: 'Routing rules', path: 'desk/rules' },
+      { heading: 'Spawners', item: 'Spawners', path: 'desk/spawners' },
       { heading: 'Skills', item: 'Skills', path: 'desk/skills' },
       { heading: 'Workspace setup', item: 'Workspace setup', path: 'desk/setup' },
       { heading: 'Connections', item: 'Connections', path: 'desk/connections' },
@@ -2314,7 +2306,7 @@ test.describe('BR-8: one page header', () => {
       [orgUrl('projects'), 'Projects'],
       [orgUrl('settings/members'), 'Members'],
       [runsUrl(), 'Runs'],
-      [deskUrl('rules'), 'Routing rules'],
+      [deskUrl('spawners'), 'Spawners'],
       [deskUrl('skills'), 'Skills'],
       [deskUrl('setup'), 'Workspace setup'],
       [deskUrl('connections'), 'Connections'],
@@ -2384,7 +2376,7 @@ test.describe('BR-8: one page header', () => {
   test('TC-8.4 (c): a crashing page has exactly one h1, "Something went wrong"', async ({ page }) => {
     await holdReads(page, { rules: 'crash' });
     await seedProjectSpace(page, { role: 'owner' });
-    await page.goto(deskUrl('rules'));
+    await page.goto(deskUrl('spawners'));
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
     await expect(page.getByRole('heading', { level: 1, name: 'Something went wrong' })).toBeVisible();
   });
@@ -2402,7 +2394,7 @@ test.describe('BR-10: no old crumbs; the document title', () => {
       ...['settings/members', 'settings/invitations', 'settings/audit', 'settings/general'].map(
         (p) => [orgUrl(p), 'Organization menu', ['Settings']] as const,
       ),
-      ...['desk/rules', 'desk/skills', 'desk/setup', 'desk/connections', 'desk/members', 'desk/audit'].map(
+      ...['desk/spawners', 'desk/skills', 'desk/setup', 'desk/connections', 'desk/members', 'desk/audit'].map(
         (p) => [`/o/${ORG}/p/${P1}/${p}`, 'Project menu', ['Configure', 'Access']] as const,
       ),
     ];
@@ -2421,14 +2413,14 @@ test.describe('BR-10: no old crumbs; the document title', () => {
     }
   });
 
-  test('TC-10.2: the titles are "Members · Alice · Agent Desk" and "Routing rules · invoicer-api · Agent Desk"', async ({
+  test('TC-10.2: the titles are "Members · Alice · Agent Desk" and "Spawners · invoicer-api · Agent Desk"', async ({
     page,
   }) => {
     await seedProjectSpace(page, { role: 'owner' });
     await page.goto(orgUrl('settings/members'));
     await expect(page).toHaveTitle('Members · Alice · Agent Desk');
-    await page.goto(deskUrl('rules'));
-    await expect(page).toHaveTitle('Routing rules · invoicer-api · Agent Desk');
+    await page.goto(deskUrl('spawners'));
+    await expect(page).toHaveTitle('Spawners · invoicer-api · Agent Desk');
   });
 
   test('TC-10.3: the title of run 62 holds none of the ticket marker text, which shows as plain text', async ({

@@ -273,7 +273,7 @@ const pendingMain = () =>
     { timeout: 3000 },
   );
 const sideMenu = () => screen.getByRole('navigation', { name: /^(Organization|Project) menu$/ });
-const GATED = /^(Members|Invitations|Audit log|General|Rules|Skills|Agent|Setup|Routing rules)/;
+const GATED = /^(Members|Invitations|Audit log|General|Rules|Skills|Agent|Setup|Spawners)/;
 
 describe.each([
   ['an org page', ORG_PAGE, 'Projects', 'Organization menu'],

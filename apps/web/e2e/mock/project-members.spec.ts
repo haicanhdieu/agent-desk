@@ -37,14 +37,7 @@ test.describe('BR-1: Members and Audit log in the side menu', () => {
       await seedProjectSpace(page, { role });
       await page.goto(`/o/${ORG}/p/${P}/runs`);
       const menu = sideMenu(page);
-      for (const name of [
-        'Routing rules',
-        'Skills',
-        'Workspace setup',
-        'Connections',
-        'Repository and board',
-        'Limits',
-      ]) {
+      for (const name of ['Spawners', 'Skills', 'Workspace setup', 'Connections', 'Repository and board', 'Limits']) {
         await expect(menu.getByRole('link', { name })).toBeVisible();
       }
       const danger = menu.getByRole('link', { name: 'Delete project', exact: true });
@@ -65,7 +58,7 @@ test.describe('BR-1: Members and Audit log in the side menu', () => {
       await page.goto(`/o/${ORG}/p/${P}/runs`);
       const main = sideMenu(page);
       await expect(main.getByRole('link', { name: /^Runs/ })).toBeVisible();
-      await expect(main.getByRole('link', { name: 'Routing rules' })).toHaveCount(0);
+      await expect(main.getByRole('link', { name: 'Spawners' })).toHaveCount(0);
       for (const name of ADMIN_AGENT_DESTINATIONS) {
         await expect(main.getByRole('link', { name, exact: true })).toHaveCount(0);
       }

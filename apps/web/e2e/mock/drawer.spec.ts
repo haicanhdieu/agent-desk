@@ -139,7 +139,7 @@ test.describe('BR-61: drawer content and picking', () => {
     expect(desktop).toEqual([
       'All projects',
       'Runs',
-      'Routing rules',
+      'Spawners',
       'Skills',
       'Workspace setup',
       'Connections',

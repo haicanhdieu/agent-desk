@@ -60,6 +60,7 @@ const QUALIFIER_NOUN: Record<string, string> = {
 /** Route keys whose noun is not their group's (`me` is the invitations group by default). */
 const KEY_NOUN: Record<string, string> = {
   'me.unlink': 'linked account',
+  'rules.runNow': 'spawner',
   'projectConnections.webhookConfigurationReplace': 'connection webhook',
   'projectConnections.webhookCreate': 'connection webhook',
   'projectConnections.webhookRemove': 'connection webhook',
@@ -67,6 +68,7 @@ const KEY_NOUN: Record<string, string> = {
 
 /** Route keys whose verb reads better than the generic past tense (removing a project's connection is disconnecting it). */
 const KEY_PAST: Record<string, string> = {
+  'rules.runNow': 'ran',
   'projectConnections.remove': 'disconnected',
   'projectConnections.webhookConfigurationReplace': 'configured',
   'projectConnections.webhookCreate': 'created',
@@ -84,7 +86,7 @@ const GROUP_NOUN: Record<string, string> = {
   agents: 'agent',
   agent: 'agent',
   skills: 'skill',
-  rules: 'routing rule',
+  rules: 'spawner',
   setupScript: 'setup script',
   projectEnv: 'environment variable',
   setupTests: 'setup test',

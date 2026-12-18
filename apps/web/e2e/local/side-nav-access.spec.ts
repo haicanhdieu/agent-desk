@@ -107,9 +107,9 @@ async function openOrgAs(who: Actor, path = 'projects'): Promise<Page> {
 }
 
 test.describe('BR-12: error pages keep the shell', () => {
-  test('TC-12.1: a member on Routing rules sees "You don\'t have access" in the main with the project menu and no current item', async () => {
+  test('TC-12.1: a member on Spawners sees "You don\'t have access" in the main with the project menu and no current item', async () => {
     const page = cast.b.page;
-    await page.goto(projectUrl(cast.p1, 'desk/rules'));
+    await page.goto(projectUrl(cast.p1, 'desk/spawners'));
 
     await expect(noAccess(page)).toBeVisible(FIRST);
     await expect(bar(page)).toBeVisible();
@@ -187,14 +187,14 @@ test.describe('BR-13: an inaccessible name appears nowhere', () => {
     await appearsNowhere(page, secondNames.org, secondNames.project, secondNames.repo);
   });
 
-  test("TC-13.2: P2's name and repository appear nowhere for an admin of P1 only, on its Runs and Routing rules addresses", async () => {
+  test("TC-13.2: P2's name and repository appear nowhere for an admin of P1 only, on its Runs and Spawners addresses", async () => {
     const page = cast.a.page;
 
     await page.goto(projectUrl(cast.p2, 'runs'));
     await expect(notFound(page)).toBeVisible(FIRST);
     await appearsNowhere(page, p2Names.project, p2Names.repo);
 
-    await page.goto(projectUrl(cast.p2, 'desk/rules'));
+    await page.goto(projectUrl(cast.p2, 'desk/spawners'));
     await expect(notFound(page)).toBeVisible(FIRST);
     await appearsNowhere(page, p2Names.project, p2Names.repo);
   });

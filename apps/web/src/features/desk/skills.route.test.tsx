@@ -134,7 +134,7 @@ describe('desk skills route', () => {
     await renderRoute(`${base}/skills`);
     const menu = await screen.findByRole('navigation', { name: 'Project menu' });
     expect(within(menu).getByRole('link', { name: /Skills/ })).toHaveAttribute('href', `${base}/skills`);
-    expect(within(menu).getByRole('link', { name: /Routing rules/ })).toHaveAttribute('href', `${base}/rules`);
+    expect(within(menu).getByRole('link', { name: /Spawners/ })).toHaveAttribute('href', `${base}/spawners`);
     expect(within(menu).getByRole('link', { name: 'Connections' })).toHaveAttribute('href', `${base}/connections`);
     expect(within(menu).queryByRole('link', { name: 'Agents' })).toBeNull();
     expect(within(menu).getByRole('link', { name: 'Repository and board' })).toHaveAttribute(
@@ -150,14 +150,14 @@ describe('desk skills route', () => {
     expect(within(menu).getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/o/alice/projects');
   });
 
-  it('lists Routing rules first in the Configure group of the Project menu', async () => {
+  it('lists Spawners first in the Configure group of the Project menu', async () => {
     await renderRoute(`${base}/skills`);
     const menu = await screen.findByRole('navigation', { name: 'Project menu' });
     const labels = within(menu)
       .getAllByRole('link')
       .map((a) => a.textContent?.trim());
-    const rules = labels.indexOf('Routing rules');
-    expect(labels.slice(rules, rules + 2)).toEqual(['Routing rules', 'Skills']);
+    const rules = labels.indexOf('Spawners');
+    expect(labels.slice(rules, rules + 2)).toEqual(['Spawners', 'Skills']);
   });
 
   it('?skill=code-review opens that skill', async () => {

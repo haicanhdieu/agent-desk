@@ -32,7 +32,7 @@ test('a saved change to 2 is shown again after leaving the page', async ({ page 
   await expect(page.getByText('Limits saved')).toBeVisible();
 
   // Leave by link (a reload would reseed the mock store) and come back: the saved value is read from the agent.
-  await page.getByRole('link', { name: 'Routing rules' }).click();
+  await page.getByRole('link', { name: 'Spawners' }).click();
   await openAgentDestination(page, 'Limits');
   await expect(field(page)).toHaveValue('2');
 });
@@ -48,7 +48,7 @@ test('12 is refused with "Automatic resumes must be between 0 and 10", the field
   await expect(page.getByText('Limits saved')).toHaveCount(0);
 
   // Nothing was saved: leave by link (a reload would reseed the mock store) and come back, the agent still has 5.
-  await page.getByRole('link', { name: 'Routing rules' }).click();
+  await page.getByRole('link', { name: 'Spawners' }).click();
   await openAgentDestination(page, 'Limits');
   await expect(field(page)).toHaveValue('5');
 });

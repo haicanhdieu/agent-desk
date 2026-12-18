@@ -192,7 +192,7 @@ describe('projectMenuModel', () => {
   const repo = { owner: 'acme', name: 'api', branch: 'main', repoUrl: 'https://example.test/acme/api' };
   const projectLinks = {
     Runs: `${paths(P1)}/runs`,
-    'Routing rules': `${paths(P1)}/desk/rules`,
+    Spawners: `${paths(P1)}/desk/spawners`,
     Skills: `${paths(P1)}/desk/skills`,
     'Workspace setup': `${paths(P1)}/desk/setup`,
     Connections: `${paths(P1)}/desk/connections`,
@@ -219,7 +219,7 @@ describe('projectMenuModel', () => {
     const m = menu(tenantAccessFixtures.owner, P1, { repo });
     expect(m.groups.map((g) => [g.heading, g.items?.map((i) => i.label)])).toEqual([
       [undefined, ['Runs']],
-      ['Configure', ['Routing rules', 'Skills', 'Workspace setup', 'Connections', 'Repository and board', 'Limits']],
+      ['Configure', ['Spawners', 'Skills', 'Workspace setup', 'Connections', 'Repository and board', 'Limits']],
       ['Access', ['Members', 'Audit log']],
       ['Danger zone', ['Delete project']],
     ]);
@@ -238,7 +238,7 @@ describe('projectMenuModel', () => {
     expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Access', 'Danger zone']);
     expect(labels(m.groups)).toEqual([
       'Runs',
-      'Routing rules',
+      'Spawners',
       'Skills',
       'Workspace setup',
       'Connections',
@@ -257,7 +257,7 @@ describe('projectMenuModel', () => {
     expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Access']);
     expect(labels(m.groups)).toEqual([
       'Runs',
-      'Routing rules',
+      'Spawners',
       'Skills',
       'Workspace setup',
       'Connections',
@@ -302,7 +302,7 @@ describe('projectMenuModel', () => {
   });
 
   it.each([
-    ['rule:read', ['Routing rules'], 'Configure'],
+    ['rule:read', ['Spawners'], 'Configure'],
     ['skill:read', ['Skills'], 'Configure'],
     ['setup:read', ['Workspace setup'], 'Configure'],
     ['agent:read', ['Limits'], 'Configure'],
