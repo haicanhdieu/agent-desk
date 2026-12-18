@@ -539,7 +539,7 @@ describe('projects route first-run checklist', () => {
     );
     expect(within(row('Add a rule')).getByRole('link', { name: 'Start' })).toHaveAttribute(
       'href',
-      `/o/acme/p/${ids.project.invoicerApi}/desk/rules`,
+      `/o/acme/p/${ids.project.invoicerApi}/desk/spawners`,
     );
   });
 
@@ -549,9 +549,11 @@ describe('projects route first-run checklist', () => {
     });
     await screen.findByRole('heading', { name: 'Get started' });
     const start = within(row('Add a rule')).getByRole('link', { name: 'Start' });
-    expect(start).toHaveAttribute('href', `/o/acme/p/${ids.project.invoicerApi}/desk/rules`);
+    expect(start).toHaveAttribute('href', `/o/acme/p/${ids.project.invoicerApi}/desk/spawners`);
     await user.click(start);
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/o/acme/p/${ids.project.invoicerApi}/desk/rules`));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/o/acme/p/${ids.project.invoicerApi}/desk/spawners`),
+    );
   });
 
   it('TC-16.1 BR-16: a complete checklist shows no card', async () => {
