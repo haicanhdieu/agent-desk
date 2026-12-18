@@ -90,10 +90,14 @@ async function allowIssueFollowUp(page: Page, projectId: string): Promise<void> 
   const { items } = pageOf(RuleDto).parse(
     await ok(await page.request.get(`/api/projects/${projectId}/rules?pageSize=100`), 200, 'rules'),
   );
-  const rule = items.find((r) => r.command === 'code-review');
+  const rule = items.find((r) => r.trigger.type === 'command' && r.trigger.command === 'code-review');
   expect(rule, 'the /code-review follow-up rule from the setup').toBeTruthy();
-  if (rule === undefined || rule.target === 'any') return;
-  await ok(await page.request.patch(`/api/rules/${rule.id}`, { data: { target: 'any' } }), 200, 'widen rule target');
+  if (rule === undefined || rule.trigger.type !== 'command' || rule.trigger.target === 'any') return;
+  await ok(
+    await page.request.patch(`/api/rules/${rule.id}`, { data: { trigger: { ...rule.trigger, target: 'any' } } }),
+    200,
+    'widen rule target',
+  );
 }
 
 async function promptOfNewRun(

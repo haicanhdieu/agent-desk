@@ -26,7 +26,7 @@ import {
   waitingOf,
   withDetailPrStates,
 } from '@/features/runs/detail.map';
-import { isFinal, numberOfRef, prRefsOf, runRefsOf, sideNoticesOf } from '@/features/runs/map';
+import { isFinal, numberOfRef, prRefsOf, runRefsOf, sideNoticesOf, ticketOf } from '@/features/runs/map';
 import { useCancelRun, useCloseSession, useFinishRun, useResumeRun, useStopRun } from '@/features/runs/mutations';
 import { useProjectPage } from '@/features/runs/page';
 import { runsQueries, usePrStates } from '@/features/runs/queries';
@@ -66,7 +66,7 @@ export const Route = createFileRoute('/o/$org/p/$project/runs/$run')({
       queryClient.ensureQueryData(runsQueries.events(org, project, number, isFinal(dto.status))),
       // The chain: every run on the same ticket.
       queryClient.ensureQueryData(
-        runsQueries.list(org, project, { filter: 'all', ticket: dto.ticket.ref, ...WHOLE_SET }),
+        runsQueries.list(org, project, { filter: 'all', ticket: ticketOf(dto).ref, ...WHOLE_SET }),
       ),
     ]);
   },
@@ -99,7 +99,7 @@ function RunDetailRoute() {
   const final = isFinal(dto.status);
   const { data: events } = useSuspenseQuery(runsQueries.events(org, projectId, number, final));
   const { data: ticketRuns } = useSuspenseQuery(
-    runsQueries.list(org, projectId, { filter: 'all', ticket: dto.ticket.ref, ...WHOLE_SET }),
+    runsQueries.list(org, projectId, { filter: 'all', ticket: ticketOf(dto).ref, ...WHOLE_SET }),
   );
   // The PR's live state: a separate, non-blocking request in the component (never the loader); neutral until it lands.
   // The ticket's linked tickets come with this run's entry in the list; their PRs are asked for too.
@@ -107,7 +107,7 @@ function RunDetailRoute() {
   const prStates = usePrStates(
     org,
     projectId,
-    prRefsOf([dto.ticket, ...linkedTickets].map((t) => ({ kind: t.kind, number: numberOfRef(t.ref) }))),
+    prRefsOf([ticketOf(dto), ...linkedTickets].map((t) => ({ kind: t.kind, number: numberOfRef(t.ref) }))),
   );
   // Live status and log while the run is not final.
   const { connection: stream, stale } = useRunEventsView(org, projectId, number, dto.id, !final);
@@ -290,7 +290,7 @@ function RunDetailRoute() {
     );
   }
   const waiting = waitingOf(dto);
-  const ticket = `${dto.ticket.kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(dto.ticket.ref)}`;
+  const ticket = `${ticketOf(dto).kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(ticketOf(dto).ref)}`;
   // A run that is still going cannot report back through a connection that needs a person or lost its plugin: the
   // page says so. A finished run has nothing left to report, so it shows none.
   const providers = useQuery(providersQuery(org));

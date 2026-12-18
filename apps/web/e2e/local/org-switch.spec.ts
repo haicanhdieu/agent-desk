@@ -59,7 +59,12 @@ async function projectWithRule(
   const rule = RuleDto.parse(
     await ok(
       await api.post(`/api/projects/${project.id}/rules`, {
-        data: { command, labelFilter: [], target: 'any', enabled: true, kind: 'prompt', prompt },
+        data: {
+          trigger: { type: 'command', command, labelFilter: [], target: 'any' },
+          enabled: true,
+          kind: 'prompt',
+          prompt,
+        },
         headers,
       }),
       201,

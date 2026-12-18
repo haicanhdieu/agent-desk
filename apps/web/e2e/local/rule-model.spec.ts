@@ -183,7 +183,13 @@ async function createRule(page: Page, projectId: string, command: string, model:
   const rule = RuleDto.parse(
     await ok(
       await page.request.post(`/api/projects/${projectId}/rules`, {
-        data: { kind: 'skill', command, labelFilter: [], target: 'issue', enabled: true, skillName, model },
+        data: {
+          kind: 'skill',
+          trigger: { type: 'command', command, labelFilter: [], target: 'issue' },
+          enabled: true,
+          skillName,
+          model,
+        },
       }),
       201,
       'create rule',
@@ -197,7 +203,7 @@ async function listRuleCommands(page: Page, projectId: string): Promise<string[]
   const { items: rules } = pageOf(RuleDto).parse(
     await ok(await page.request.get(`/api/projects/${projectId}/rules?pageSize=100`), 200, 'rules'),
   );
-  return rules.map((r) => r.command);
+  return rules.map((r) => r.name);
 }
 
 /** Types the command on the open new-rule form. */

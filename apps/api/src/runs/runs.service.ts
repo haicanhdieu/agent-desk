@@ -244,6 +244,8 @@ export class RunsService {
         model: row.model ?? agent?.model ?? 'unknown',
         provider: RunDto.shape.agent.shape.provider.parse(agent?.provider ?? null),
       },
+      // Placeholder: Task 7 reads the spawner name from the run's rule.
+      spawnerName: null,
       ticket: {
         ref: row.ticketRef,
         kind: TicketKind.parse(row.ticketKind),

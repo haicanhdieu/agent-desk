@@ -657,9 +657,7 @@ describe('checklist refresh after a step completes', () => {
       result.current.mutateAsync({
         body: {
           kind: 'prompt',
-          command: 'triage',
-          labelFilter: [],
-          target: 'issue',
+          trigger: { type: 'command', command: 'triage', labelFilter: [], target: 'issue' },
           enabled: true,
           prompt: 'Triage it',
         },
@@ -677,7 +675,14 @@ describe('checklist refresh after a step completes', () => {
     await act(() =>
       result.current.mutateAsync({
         project,
-        rules: [{ kind: 'prompt', command: 'wizard', labelFilter: [], target: 'any', enabled: true, prompt: 'Do it' }],
+        rules: [
+          {
+            kind: 'prompt',
+            trigger: { type: 'command', command: 'wizard', labelFilter: [], target: 'any' },
+            enabled: true,
+            prompt: 'Do it',
+          },
+        ],
       }),
     );
     await refetchedPast(count, before);
@@ -726,9 +731,7 @@ describe('checklist is not refetched when a write does not complete a step', () 
   const P1 = ids.project.invoicerApi;
   const promptRule = (command: string): CreateRuleRequest => ({
     kind: 'prompt',
-    command,
-    labelFilter: [],
-    target: 'any',
+    trigger: { type: 'command', command, labelFilter: [], target: 'any' },
     enabled: true,
     prompt: 'Do it',
   });

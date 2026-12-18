@@ -123,9 +123,7 @@ async function setup(browser: Browser): Promise<void> {
     await ok(
       await owner.request.post(`/api/projects/${projectId}/rules`, {
         data: {
-          command: 'e2e-run',
-          labelFilter: [],
-          target: 'any',
+          trigger: { type: 'command', command: 'e2e-run', labelFilter: [], target: 'any' },
           enabled: true,
           kind: 'prompt',
           prompt: 'Reply with one short sentence.',

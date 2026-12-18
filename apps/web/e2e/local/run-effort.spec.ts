@@ -22,7 +22,7 @@ async function followUpRule(page: Page, projectId: string): Promise<RuleDto> {
   const rules = pageOf(RuleDto).parse(
     await ok(await page.request.get(`/api/projects/${projectId}/rules?pageSize=100`), 200, 'rules'),
   ).items;
-  const rule = rules.find((r) => r.command === FOLLOW_UP);
+  const rule = rules.find((r) => r.trigger.type === 'command' && r.trigger.command === FOLLOW_UP);
   if (!rule) throw new Error(`the /${FOLLOW_UP} rule from the setup is missing`);
   return rule;
 }

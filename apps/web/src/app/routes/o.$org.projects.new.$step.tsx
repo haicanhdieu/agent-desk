@@ -413,9 +413,9 @@ function SkillsStep({ org, projectId }: { org: string; projectId: string }) {
 }
 
 const RULE_POINTERS = {
-  '/command': 'command',
-  '/labelFilter': 'labels',
-  '/target': 'target',
+  '/trigger/command': 'command',
+  '/trigger/labelFilter': 'labels',
+  '/trigger/target': 'target',
   '/skillName': 'skill',
   '/prompt': 'prompt',
   '/model': 'model',
@@ -466,9 +466,12 @@ function RulesStep({ org, projectId }: { org: string; projectId: string }) {
       prompt?: string;
     }): CreateRuleRequest => {
       const common = {
-        command: d.command.replace(/^\//, ''),
-        labelFilter: d.labels,
-        target: d.target,
+        trigger: {
+          type: 'command',
+          command: d.command.replace(/^\//, ''),
+          labelFilter: d.labels,
+          target: d.target,
+        } as const,
         enabled: d.enabled,
         model: d.model == null ? null : d.model.trim(),
       };
@@ -537,7 +540,8 @@ function ReadyStep({ org, projectId }: { org: string; projectId: string }) {
   const warning = useSetupWarning(org, projectId, useCan(org, 'setup:read', { projectId }));
   const canAddRule = useCan(org, 'rule:create', { projectId });
   const first = rules[0];
-  const label = first?.labelFilter[0];
+  const firstCommand = first?.trigger.type === 'command' ? first.trigger : undefined;
+  const label = firstCommand?.labelFilter[0];
   const skillList = skills.items.map((s) => s.name).join(', ');
   const sides = readySidesOf(project, connection, now);
   const summary = [
@@ -556,7 +560,7 @@ function ReadyStep({ org, projectId }: { org: string; projectId: string }) {
           : rules.map((r, i) => (
               <span key={r.id}>
                 {i > 0 && '; '}
-                <CommandChip>/{r.command}</CommandChip> {ruleWhere(r)}
+                <CommandChip>/{r.trigger.type === 'command' ? r.trigger.command : r.name}</CommandChip> {ruleWhere(r)}
               </span>
             )),
     },
@@ -567,7 +571,7 @@ function ReadyStep({ org, projectId }: { org: string; projectId: string }) {
       projectName={project.name}
       repo={project.repoPath ?? ''}
       label={label ? { name: label } : undefined}
-      command={first ? `/${first.command}` : undefined}
+      command={firstCommand ? `/${firstCommand.command}` : undefined}
       summary={summary}
       lastEvent={sides?.lastEvent ?? lastEvent(connection, now)}
       {...(sides && { triggers: sides.triggers })}

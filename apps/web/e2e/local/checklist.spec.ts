@@ -76,9 +76,7 @@ async function addRule(o: Owner, projectId: string): Promise<void> {
     await ok(
       await o.api.post(`/api/projects/${projectId}/rules`, {
         data: {
-          command: 'checklist-run',
-          labelFilter: [],
-          target: 'any',
+          trigger: { type: 'command', command: 'checklist-run', labelFilter: [], target: 'any' },
           enabled: true,
           kind: 'prompt',
           prompt: 'Reply with one short sentence.',

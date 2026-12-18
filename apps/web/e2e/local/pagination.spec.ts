@@ -183,7 +183,12 @@ test.describe('BR-20: paging through a list while no rows change', () => {
     for (const command of created) {
       await ok(
         await page.request.post(`/api/projects/${projectId}/rules`, {
-          data: { kind: 'prompt', command, labelFilter: [], target: 'any', enabled: true, prompt: 'Say hello.' },
+          data: {
+            kind: 'prompt',
+            trigger: { type: 'command', command, labelFilter: [], target: 'any' },
+            enabled: true,
+            prompt: 'Say hello.',
+          },
         }),
         201,
         'create rule',
@@ -410,7 +415,12 @@ test.describe('Shared fake skills repo: paging and setup writes one after anothe
       for (const command of commands) {
         await ok(
           await page.request.post(`/api/projects/${projectId}/rules`, {
-            data: { kind: 'prompt', command, labelFilter: [], target: 'any', enabled: true, prompt: 'Say hello.' },
+            data: {
+              kind: 'prompt',
+              trigger: { type: 'command', command, labelFilter: [], target: 'any' },
+              enabled: true,
+              prompt: 'Say hello.',
+            },
           }),
           201,
           'create rule',
@@ -421,8 +431,14 @@ test.describe('Shared fake skills repo: paging and setup writes one after anothe
       const onRequest = (request: { method(): string; url(): string; postData(): string | null }) => {
         if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/rules')) return;
         const body: unknown = JSON.parse(request.postData() ?? '{}');
-        if (typeof body === 'object' && body !== null && 'command' in body && typeof body.command === 'string') {
-          created.push(body.command);
+        const trigger = typeof body === 'object' && body !== null && 'trigger' in body ? body.trigger : null;
+        if (
+          typeof trigger === 'object' &&
+          trigger !== null &&
+          'command' in trigger &&
+          typeof trigger.command === 'string'
+        ) {
+          created.push(trigger.command);
         }
       };
       page.on('request', onRequest);
@@ -438,7 +454,9 @@ test.describe('Shared fake skills repo: paging and setup writes one after anothe
       const rules = pageOf(RuleDto).parse(
         await ok(await page.request.get(`/api/projects/${projectId}/rules?page=1&pageSize=100`), 200, 'rules'),
       );
-      expect(rules.items.filter((r) => r.command === 'code-build')).toHaveLength(1);
+      expect(
+        rules.items.filter((r) => r.trigger.type === 'command' && r.trigger.command === 'code-build'),
+      ).toHaveLength(1);
     });
 
     test('TC-34.3: step 4 still adds a template that is not in the repo', async ({ page }) => {

@@ -16,9 +16,8 @@ const skill: SkillDto = {
 const rule = (command: string, skillName: string, enabled = true): RuleDto => ({
   id: `00000000-0000-4000-8000-${command.padStart(12, '0').slice(-12)}`,
   projectId: '00000000-0000-4000-8000-000000000001',
-  command,
-  labelFilter: [],
-  target: 'any',
+  name: command,
+  trigger: { type: 'command', command, labelFilter: [], target: 'any' },
   agentId: '00000000-0000-4000-8000-000000000002',
   model: null,
   effort: null,
@@ -26,7 +25,8 @@ const rule = (command: string, skillName: string, enabled = true): RuleDto => ({
   skillName,
   prompt: null,
   enabled,
-  stats: { runs30d: 0, lastRunAt: null },
+  paused: null,
+  stats: { runs30d: 0, lastRunAt: null, nextRunAt: null },
 });
 
 describe('ruleSummary', () => {
@@ -106,7 +106,10 @@ describe('ruleStats', () => {
 
 describe('toRule', () => {
   it('maps the DTO to the screen rule with the agent name and stats', () => {
-    const dto = { ...rule('code-build', 'code-build'), labelFilter: ['user-story'], target: 'issue' as const };
+    const dto: RuleDto = {
+      ...rule('code-build', 'code-build'),
+      trigger: { type: 'command', command: 'code-build', labelFilter: ['user-story'], target: 'issue' },
+    };
     expect(toRule(dto, [agent], now, ['code-build'])).toEqual({
       kind: 'skill',
       id: dto.id,
@@ -216,7 +219,7 @@ describe('toRule agent', () => {
     ],
   ])('warns for %s: %s', (_, a, warns) => {
     const warning = toRule(named(a), [agent, a], now).warning;
-    if (warns) expect(warning).toBe(`${a.name} has no working credential. Runs from this rule will fail.`);
+    if (warns) expect(warning).toBe(`${a.name} has no working credential. Runs from this spawner will fail.`);
     else expect(warning).toBeUndefined();
   });
 

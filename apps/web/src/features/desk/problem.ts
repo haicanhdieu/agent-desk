@@ -10,7 +10,13 @@ export const GENERIC_FORM_ERROR = 'Something went wrong. Try again.';
 
 /** The field a JSON Pointer names: the pointer itself, else its first segment (`/labelFilter/0` → `/labelFilter`). */
 function fieldOf(pointer: string, map: Record<string, string>): string | undefined {
-  return map[pointer] ?? map[`/${pointer.split('/')[1] ?? ''}`];
+  // The longest mapped prefix wins, so a nested pointer (/trigger/labelFilter/0) still reaches its field.
+  const parts = pointer.split('/').slice(1);
+  for (let n = parts.length; n > 0; n--) {
+    const field = map[`/${parts.slice(0, n).join('/')}`];
+    if (field !== undefined) return field;
+  }
+  return undefined;
 }
 
 /**

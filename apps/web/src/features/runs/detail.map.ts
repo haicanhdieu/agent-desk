@@ -26,6 +26,7 @@ import {
   linkedTicketOf,
   numberOfRef,
   safeHref,
+  ticketOf,
   toRunSummary,
   withPrState,
 } from './map';
@@ -291,8 +292,8 @@ function chain(run: RunCore, ticketRuns: RunCore[], runsHref: string, now: Date)
       const here = r.number === run.number;
       return {
         runId: r.number,
-        command: `/${r.command}`,
-        ticket: { kind: r.ticket.kind, number: numberOfRef(r.ticket.ref) },
+        command: `/${r.command ?? ''}`,
+        ticket: { kind: ticketOf(r).kind, number: numberOfRef(ticketOf(r).ref) },
         note: here ? 'This run' : chainNote(r, now),
         status: r.status,
         ...(here ? { here: true } : { href: `${runsHref}/${r.number}` }),
@@ -333,11 +334,12 @@ function setupEndNote(run: RunCore, took: string, links: RunDetailLinks): EndNot
       ? 'the setup script failed'
       : `the setup script exited with code ${run.exitCode}`;
   const version = run.setupScriptVersion === null ? 'The setup script' : `Setup version ${run.setupScriptVersion}`;
-  const href = safeHref(run.ticket.url);
-  const ticket = `${run.ticket.kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(run.ticket.ref)}`;
+  const t = ticketOf(run);
+  const href = safeHref(t.url);
+  const ticket = `${t.kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(t.ref)}`;
   return {
     title: `Setup failed after ${took}: ${cause}`,
-    body: `The agent did not start. ${version} failed. Fix the script and test it, then comment the command again on the ${run.ticket.kind === 'pr' ? 'PR' : 'issue'}.`,
+    body: `The agent did not start. ${version} failed. Fix the script and test it, then comment the command again on the ${t.kind === 'pr' ? 'PR' : 'issue'}.`,
     actions: [
       ...(links.setup ? [{ label: 'Open workspace setup', href: links.setup, icon: 'terminal' as const }] : []),
       ...(href ? [{ label: `Open ${ticket}`, href, icon: 'external' as const }] : []),
@@ -387,8 +389,9 @@ function endNote(
       };
     }
     case 'failed': {
-      const href = safeHref(run.ticket.url);
-      const ticket = `${run.ticket.kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(run.ticket.ref)}`;
+      const t = ticketOf(run);
+      const href = safeHref(t.url);
+      const ticket = `${t.kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(t.ref)}`;
       return {
         title: run.failureReason ? `Failed after ${took}: ${run.failureReason}` : `Failed after ${took}`,
         body: run.exitCode === null ? '' : `Claude Code exited with code ${run.exitCode}.`,

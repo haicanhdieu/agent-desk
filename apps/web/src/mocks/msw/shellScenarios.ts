@@ -303,6 +303,7 @@ const seeders: Record<ShellScenario, () => void> = {
     applyOnboardingScenario('singleOrg');
     const run = state().runs.find((r) => r.projectId === P1 && r.number === 62);
     if (!run) throw new Error('run 62 fixture missing');
+    if (!run.ticket) throw new Error('run 62 fixture has no ticket');
     run.ticket.title = MARKER_TEXT;
     run.args = MARKER_TEXT;
   },

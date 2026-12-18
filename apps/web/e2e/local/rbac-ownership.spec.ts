@@ -113,9 +113,7 @@ const skillBody = (name: string): string => `---\nname: ${name}\ndescription: Ow
 async function createRule(c: Cast): Promise<RuleDto> {
   const res = await c.o.api.post(`/api/projects/${c.p1}/rules`, {
     data: {
-      command: `rbac-r-${randomBytes(3).toString('hex')}`,
-      labelFilter: [],
-      target: 'any',
+      trigger: { type: 'command', command: `rbac-r-${randomBytes(3).toString('hex')}`, labelFilter: [], target: 'any' },
       enabled: true,
       kind: 'prompt',
       prompt: 'Answer in one word.',
@@ -262,9 +260,7 @@ test.describe('BR-33: a member is refused every edit area', () => {
     await expect403(
       await b.api.post(`/api/projects/${p1}/rules`, {
         data: {
-          command: 'rbac-member-rule',
-          labelFilter: [],
-          target: 'any',
+          trigger: { type: 'command', command: 'rbac-member-rule', labelFilter: [], target: 'any' },
           enabled: true,
           kind: 'prompt',
           prompt: 'A rule from a member.',

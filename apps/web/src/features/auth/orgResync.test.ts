@@ -98,7 +98,7 @@ describe('org resync', () => {
     await user.click(within(edit).getByRole('button', { name: 'Save rule' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Edit rule' })).toBeNull());
     expect(writes).toHaveLength(2);
-    expect(mockDb.state.rules.find((r) => r.id === ids.rule.r2)?.command).toBe('review');
+    expect(mockDb.state.rules.find((r) => r.id === ids.rule.r2)?.trigger).toMatchObject({ command: 'review' });
   });
 
   it('a second 409 after the resync shows the normal error and does not loop', async () => {

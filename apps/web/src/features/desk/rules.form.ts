@@ -1,10 +1,9 @@
 import {
   AgentModelId,
   CreateRuleRequest,
-  type CreatePromptRuleRequest,
-  type CreateSkillRuleRequest,
   type RuleDto,
   type RuleKind,
+  type RuleTarget,
   type UpdateRuleRequest,
 } from '@agentdesk/contracts';
 import { revalidateLogic, useField, useForm, useStore, type ValidationErrorMap } from '@tanstack/react-form';
@@ -16,20 +15,24 @@ import { useSaveRule } from './mutations';
 // submit and then on every change. Server problems land on the field their JSON Pointer names, else in a form banner.
 
 /**
- * The form's own view of the two contract branches: both kinds' fields live side by side, so switching kind keeps what
- * was typed. `toCreateRequest` narrows it to one branch.
+ * The form's own view of a command spawner: both kinds' fields live side by side, so switching kind keeps what was
+ * typed. `toCreateRequest` narrows it to one branch and wraps the command fields in the `trigger` union.
  */
-export type RuleValues = Omit<CreateSkillRuleRequest, 'kind' | 'skillName' | 'agentId' | 'model' | 'effort'> &
-  Pick<CreateSkillRuleRequest, 'skillName'> &
-  Pick<CreatePromptRuleRequest, 'prompt'> & {
-    kind: RuleKind;
-    /** null follows the project's default agent. */
-    agentId: string | null;
-    /** null follows the agent's default model; '' is an unfinished Other model… (not saveable). */
-    model: string | null;
-    /** null follows the agent's default effort. */
-    effort: string | null;
-  };
+export interface RuleValues {
+  kind: RuleKind;
+  command: string;
+  labelFilter: string[];
+  target: RuleTarget;
+  skillName: string;
+  prompt: string;
+  enabled: boolean;
+  /** null follows the project's default agent. */
+  agentId: string | null;
+  /** null follows the agent's default model; '' is an unfinished Other model… (not saveable). */
+  model: string | null;
+  /** null follows the agent's default effort. */
+  effort: string | null;
+}
 type ValueField = Exclude<keyof RuleValues, 'enabled' | 'kind'>;
 /** The fields RuleForm shows as a field with a message; `agentId` has none (its message joins the banner). */
 type ScreenValueField = Exclude<ValueField, 'agentId'>;
@@ -40,9 +43,7 @@ const modelOf = (model: string | null) => (model === null ? null : model.trim())
 /** The create request for the current kind; the other kind's field is dropped. */
 export function toCreateRequest(v: RuleValues): CreateRuleRequest {
   const common = {
-    command: v.command,
-    labelFilter: v.labelFilter,
-    target: v.target,
+    trigger: { type: 'command', command: v.command, labelFilter: v.labelFilter, target: v.target } as const,
     enabled: v.enabled,
     // No agentId is Project default: the API stores null and the rule follows the default agent.
     ...(v.agentId !== null && { agentId: v.agentId }),
@@ -70,9 +71,9 @@ export type RuleFieldErrors = Partial<Record<ScreenField, string>>;
 
 /** problem+json pointers into the rule request body. */
 export const RULE_POINTERS: Record<string, ValueField> = {
-  '/command': 'command',
-  '/labelFilter': 'labelFilter',
-  '/target': 'target',
+  '/trigger/command': 'command',
+  '/trigger/labelFilter': 'labelFilter',
+  '/trigger/target': 'target',
   '/skillName': 'skillName',
   '/prompt': 'prompt',
   '/model': 'model',
@@ -126,7 +127,8 @@ export function validateRule(value: RuleValues) {
   if (result.success) return undefined;
   const fields: Partial<Record<ScreenValueField, string>> = {};
   for (const issue of result.error.issues) {
-    const name = issue.path[0];
+    // The command fields live under `trigger` in the request.
+    const name = issue.path[0] === 'trigger' ? issue.path[1] : issue.path[0];
     if (!isValueField(name) || name in fields) continue;
     fields[name] = name === 'model' && value.model?.trim() === '' ? MODEL_REQUIRED : issue.message;
   }
@@ -142,9 +144,14 @@ export function changedFields(base: RuleValues, value: RuleValues): UpdateRuleRe
   if (value.kind === 'skill') {
     if (switched || value.skillName !== base.skillName) body.skillName = value.skillName;
   } else if (switched || value.prompt !== base.prompt) body.prompt = value.prompt;
-  if (value.command !== base.command) body.command = value.command;
-  if (JSON.stringify(value.labelFilter) !== JSON.stringify(base.labelFilter)) body.labelFilter = value.labelFilter;
-  if (value.target !== base.target) body.target = value.target;
+  // The trigger is sent whole when any of its fields changed.
+  if (
+    value.command !== base.command ||
+    JSON.stringify(value.labelFilter) !== JSON.stringify(base.labelFilter) ||
+    value.target !== base.target
+  ) {
+    body.trigger = { type: 'command', command: value.command, labelFilter: value.labelFilter, target: value.target };
+  }
   if (value.enabled !== base.enabled) body.enabled = value.enabled;
   if (value.agentId !== base.agentId) body.agentId = value.agentId;
   if (modelOf(value.model) !== base.model) body.model = modelOf(value.model);
@@ -167,9 +174,10 @@ export function useRuleForm(org: string, projectId: string, { initial, defaultSk
   const [formError, setFormError] = useState<string>();
   const defaultValues: RuleValues = {
     kind: initial?.kind ?? 'skill',
-    command: initial?.command ?? '',
-    labelFilter: initial?.labelFilter ?? [],
-    target: initial?.target ?? 'issue',
+    // Placeholder until Task 12: only a command spawner is edited here.
+    command: initial?.trigger.type === 'command' ? initial.trigger.command : '',
+    labelFilter: initial?.trigger.type === 'command' ? initial.trigger.labelFilter : [],
+    target: initial?.trigger.type === 'command' ? initial.trigger.target : 'issue',
     skillName: initial?.skillName ?? defaultSkill,
     prompt: initial?.prompt ?? '',
     enabled: initial?.enabled ?? true,

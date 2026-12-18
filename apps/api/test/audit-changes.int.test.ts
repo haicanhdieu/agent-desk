@@ -143,9 +143,7 @@ describe('recorded old and new values', () => {
   it('PATCH rules.update records the enabled flag but never the prompt text', async () => {
     const created = await send('POST', `/api/projects/${p1}/rules`, p1admin, {
       kind: 'prompt',
-      command: 'audited-rule',
-      labelFilter: [],
-      target: 'issue',
+      trigger: { type: 'command', command: 'audited-rule', labelFilter: [], target: 'issue' },
       prompt: 'old prompt text',
       enabled: true,
     });

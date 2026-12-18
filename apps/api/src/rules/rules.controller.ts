@@ -1,11 +1,24 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  NotImplementedException,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import {
   routes,
   type CreateRuleRequest,
+  type ListRulesQuery,
   type Page,
-  type PageQuery,
   type PromptPreviewDto,
   type RuleDto,
+  type RunNowResponse,
   type UpdateRuleRequest,
 } from '@agentdesk/contracts';
 import { CurrentOrg, type OrgContext } from '../auth/org-context';
@@ -27,7 +40,7 @@ export class RulesController {
   list(
     @CurrentOrg() org: OrgContext,
     @Param(ProjectParam) p: { projectId: string },
-    @Query(ListQuery) q: PageQuery,
+    @Query(ListQuery) q: ListRulesQuery,
   ): Promise<Page<RuleDto>> {
     return this.service.list(org, p.projectId, q);
   }
@@ -62,5 +75,12 @@ export class RulesController {
   @HttpCode(204)
   remove(@CurrentOrg() org: OrgContext, @Param(RuleParam) p: { ruleId: string }): Promise<void> {
     return this.service.remove(org, p.ruleId);
+  }
+
+  /** Placeholder until Task 7 starts the run. */
+  @Post(routePath(routes.rules.runNow))
+  @HttpCode(202)
+  runNow(@Param(RuleParam) _p: { ruleId: string }): Promise<RunNowResponse> {
+    throw new NotImplementedException('Run now is not implemented yet');
   }
 }

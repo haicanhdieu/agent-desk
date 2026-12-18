@@ -101,9 +101,7 @@ test.beforeAll(async ({ browser, request }) => {
       await ok(
         await api.post(`/api/projects/${projectId}/rules`, {
           data: {
-            command: TRIGGER.slice(1),
-            labelFilter: [],
-            target: 'any',
+            trigger: { type: 'command', command: TRIGGER.slice(1), labelFilter: [], target: 'any' },
             enabled: true,
             kind: 'prompt',
             prompt: 'Reply with one short sentence.',

@@ -709,9 +709,7 @@ describe('MSW handler semantics', () => {
       params: { projectId: P },
       body: {
         kind: 'skill',
-        command: 'docs-fix',
-        labelFilter: [],
-        target: 'any',
+        trigger: { type: 'command', command: 'docs-fix', labelFilter: [], target: 'any' },
         skillName: 'code-build',
         enabled: true,
       },
@@ -723,18 +721,19 @@ describe('MSW handler semantics', () => {
         params: { projectId: P },
         body: {
           kind: 'skill',
-          command: 'code-build',
-          labelFilter: [],
-          target: 'issue',
+          trigger: { type: 'command', command: 'code-build', labelFilter: [], target: 'issue' },
           skillName: 'code-build',
           enabled: true,
         },
       }),
     );
     expect(dup.status).toBe(409);
-    expect(dup.errors).toEqual([{ pointer: '/command', detail: expect.stringContaining('code-build') }]);
+    expect(dup.errors).toEqual([{ pointer: '/trigger/command', detail: expect.stringContaining('code-build') }]);
     const renamed = await rejection(
-      api.rules.update({ params: { ruleId: created.id }, body: { command: 'code-review' } }),
+      api.rules.update({
+        params: { ruleId: created.id },
+        body: { trigger: { type: 'command', command: 'code-review', labelFilter: [], target: 'any' } },
+      }),
     );
     expect(renamed.status).toBe(409);
     await expect(api.rules.update({ params: { ruleId: created.id }, body: { enabled: false } })).resolves.toMatchObject(
@@ -749,7 +748,12 @@ describe('MSW handler semantics', () => {
   it('creates a prompt rule and serves the prompt preview', async () => {
     const created = await api.rules.create({
       params: { projectId: P },
-      body: { kind: 'prompt', command: 'sweep', labelFilter: [], target: 'issue', prompt: 'Sweep it.', enabled: true },
+      body: {
+        kind: 'prompt',
+        trigger: { type: 'command', command: 'sweep', labelFilter: [], target: 'issue' },
+        prompt: 'Sweep it.',
+        enabled: true,
+      },
     });
     expect(created).toMatchObject({ kind: 'prompt', prompt: 'Sweep it.', skillName: null });
     const switched = await api.rules.update({
@@ -770,9 +774,7 @@ describe('MSW handler semantics', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         kind: 'skill',
-        command: 'Bad Command',
-        labelFilter: [],
-        target: 'any',
+        trigger: { type: 'command', command: 'Bad Command', labelFilter: [], target: 'any' },
         skillName: 'x',
         enabled: true,
       }),
@@ -1942,7 +1944,7 @@ describe('runs.list linkedTickets follow the API rules', () => {
     const i2 = mk('issue', 5, 1);
     const pr = mk('pr', 10, 2, [5]);
     expect(linkedTicketsFor(pr, [i1, i2, pr])).toEqual([
-      { ref: '5', kind: 'issue', title: 'issue 5', url: i2.ticket.url, labels: [], ticketRunCount: 2 },
+      { ref: '5', kind: 'issue', title: 'issue 5', url: i2.ticket?.url ?? '', labels: [], ticketRunCount: 2 },
     ]);
   });
 

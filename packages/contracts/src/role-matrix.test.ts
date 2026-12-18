@@ -103,6 +103,7 @@ const MATRIX: Record<RouteKey, Row> = {
   'rules.update': ADMINS,
   'rules.promptPreview': ADMINS,
   'rules.remove': ADMINS,
+  'rules.runNow': MEMBER_PLUS,
   'setupScript.get': ADMINS,
   'setupScript.put': ADMINS,
   'setupScript.versions': ADMINS,
@@ -336,7 +337,7 @@ describe('role matrix over routeAccess', () => {
     );
     expect(desk.length).toBeGreaterThan(20);
     for (const key of ['member', 'viewer'] as const) {
-      for (const k of desk.filter((d) => d !== 'setupTests.terminal')) {
+      for (const k of desk.filter((d) => d !== 'setupTests.terminal' && d !== 'rules.runNow')) {
         expect(resultOf(routeAccess[k], accessOf(key)), `${key} ${k}`).toBe('no');
       }
     }

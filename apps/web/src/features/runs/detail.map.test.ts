@@ -834,7 +834,7 @@ describe('toRunDetail', () => {
     });
 
     it('failed: an unsafe ticket url gives no ticket action', () => {
-      const r = ended({ status: 'failed', ticket: { ...base.ticket, url: 'javascript:alert(1)' } });
+      const r = ended({ status: 'failed', ticket: base.ticket && { ...base.ticket, url: 'javascript:alert(1)' } });
       expect(detail(r).endNote?.actions).toEqual([]);
     });
 

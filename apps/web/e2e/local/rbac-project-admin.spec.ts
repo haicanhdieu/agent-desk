@@ -144,9 +144,7 @@ async function expectStillActive(who: Actor, runId: string, what: string): Promi
 }
 
 const ruleBody = (command: string, prompt: string) => ({
-  command,
-  labelFilter: [],
-  target: 'any',
+  trigger: { type: 'command', command, labelFilter: [], target: 'any' },
   enabled: true,
   kind: 'prompt',
   prompt,

@@ -217,13 +217,11 @@ test('TC-42.2: a rule of P1 cannot name an agent of P2: 422 on /agentId and no r
   const rulesOf = async (): Promise<RuleDto[]> =>
     pageOf(RuleDto).parse(await ok(await d.api.get(`/api/projects/${p1}/rules?pageSize=100`), 200, 'rules')).items;
   const before = await rulesOf();
-  const existing = RuleDto.parse(before.find((r) => r.command === 'rbac-run'));
+  const existing = RuleDto.parse(before.find((r) => r.trigger.type === 'command' && r.trigger.command === 'rbac-run'));
 
   const created = await d.api.post(`/api/projects/${p1}/rules`, {
     data: {
-      command: `cross-${rand()}`,
-      labelFilter: [],
-      target: 'any',
+      trigger: { type: 'command', command: `cross-${rand()}`, labelFilter: [], target: 'any' },
       enabled: true,
       kind: 'prompt',
       prompt: 'Reply with one short sentence.',

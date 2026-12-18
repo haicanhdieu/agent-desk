@@ -116,7 +116,7 @@ describe('runs list', () => {
     await insertRun({ ticketRef: 'abc' }, pid);
     await insertRun({ ticketRef: 'def' }, pid);
     const res = expectContract('runs.list', await listRuns('?ticket=abc', pid)) as RunListResponse;
-    expect(res.items.map((r) => r.ticket.ref)).toEqual(['abc']);
+    expect(res.items.map((r) => r.ticket?.ref)).toEqual(['abc']);
     expect((await listRuns('', pid, bob)).statusCode).toBe(404);
   });
 
@@ -185,7 +185,7 @@ describe('runs list', () => {
     await insertRun({ status: 'failed', ticketRef: 'U' }, pid);
     const res = await pageOf('?filter=ended&ticket=T', pid);
     expect(res.total).toBe(2);
-    expect(res.items.map((r) => r.ticket.ref)).toEqual(['T', 'T']);
+    expect(res.items.map((r) => r.ticket?.ref)).toEqual(['T', 'T']);
     expect((await pageOf('?filter=ended', pid)).total).toBe(3);
   });
 
@@ -325,8 +325,8 @@ describe('runs.stats', () => {
     await insertRun({ ticketRef: 'T', status: 'queued' }, pid);
     await insertRun({ ticketRef: 'U', status: 'queued' }, pid);
     const res = expectContract('runs.list', await listRuns('?filter=queued', pid)) as RunListResponse;
-    const byTicket = new Map(res.items.map((r) => [r.ticket.ref, r.ticketRunCount]));
-    expect(res.items.filter((r) => r.ticket.ref === 'T').map((r) => r.ticketRunCount)).toEqual([3, 3]);
+    const byTicket = new Map(res.items.map((r) => [r.ticket?.ref, r.ticketRunCount]));
+    expect(res.items.filter((r) => r.ticket?.ref === 'T').map((r) => r.ticketRunCount)).toEqual([3, 3]);
     expect(byTicket.get('U')).toBe(1);
   });
 });
@@ -342,7 +342,7 @@ describe('run reads', () => {
       costUsd: 1.25,
       ticket: { ref: '#7', title: 'Title' },
     });
-    expect('number' in dto.ticket).toBe(false);
+    expect('number' in (dto.ticket ?? {})).toBe(false);
     expect(dto.failureStage).toBeNull();
     expect(dto.setupScriptVersion).toBeNull();
     const byNum = expectContract('runs.byNumber', await get(`/api/projects/${projectId}/runs/${run.number}`)) as RunDto;
@@ -1672,7 +1672,7 @@ describe('runs list linkedTickets', () => {
     const list = await items(pid, '?pageSize=2&page=1');
     expect(list).toHaveLength(2);
     for (const item of list) {
-      expect(item.ticket.kind).toBe('pr');
+      expect(item.ticket?.kind).toBe('pr');
       expect(item.linkedTickets[0]?.ref).toBe('#142');
     }
   });

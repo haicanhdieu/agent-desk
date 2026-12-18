@@ -1,13 +1,12 @@
-import type { RuleDto, TicketKind } from '@agentdesk/contracts';
+import type { CommandTriggerConfig, RuleDto, TicketKind } from '@agentdesk/contracts';
 import type { Ticket, TicketEvent } from '@agentdesk/plugin-sdk';
 import { isDeskAuthor } from './desk-author';
 import { parseCommand } from './parse-command';
 
 /** The slice of a rule the router reads. Structural, so a parsed DB row or a RuleDto both fit. */
-export type RuleRow = Pick<
-  RuleDto,
-  'id' | 'command' | 'labelFilter' | 'target' | 'agentId' | 'model' | 'effort' | 'skillName' | 'prompt' | 'enabled'
->;
+// Placeholder: Task 4 (core) replaces this flat shape with the trigger_config shape.
+export type RuleRow = Pick<RuleDto, 'id' | 'agentId' | 'model' | 'effort' | 'skillName' | 'prompt' | 'enabled'> &
+  Pick<CommandTriggerConfig, 'command' | 'labelFilter' | 'target'>;
 
 export type IgnoredOutcome =
   | 'ignored_no_command'

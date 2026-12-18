@@ -7,16 +7,15 @@ import { ids } from './ids';
 const rule = (
   id: string,
   command: string,
-  target: RuleDto['target'],
+  target: Extract<RuleDto['trigger'], { type: 'command' }>['target'],
   labelFilter: string[],
   enabled: boolean,
-  stats: RuleDto['stats'],
+  stats: Omit<RuleDto['stats'], 'nextRunAt'>,
 ): RuleDto => ({
   id,
   projectId: ids.project.invoicerApi,
-  command,
-  labelFilter,
-  target,
+  name: command,
+  trigger: { type: 'command', command, labelFilter, target },
   agentId: ids.agent.invoicerApi,
   model: null,
   effort: null,
@@ -24,7 +23,8 @@ const rule = (
   skillName: command,
   prompt: null,
   enabled,
-  stats,
+  paused: null,
+  stats: { ...stats, nextRunAt: null },
 });
 
 /** The custom prompt rule of mocks/rules.ts (r6): no skill, the prompt as written. */

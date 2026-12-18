@@ -68,7 +68,12 @@ describe('Desk configuration access by role', () => {
       'rules.create',
       'POST',
       `/api/projects/${p1}/rules`,
-      { kind: 'prompt', command: 'new', labelFilter: [], target: 'issue', prompt: 'p', enabled: true },
+      {
+        kind: 'prompt',
+        trigger: { type: 'command', command: 'new', labelFilter: [], target: 'issue' },
+        prompt: 'p',
+        enabled: true,
+      },
     ],
     ['rules.update', 'PATCH', `/api/rules/${ruleId}`, { enabled: false }],
     ['rules.remove', 'DELETE', `/api/rules/${ruleId}`],
@@ -295,9 +300,7 @@ describe('Desk configuration access by role', () => {
       expect(put.statusCode).toBe(200);
       const rule = await send('POST', `/api/projects/${p1}/rules`, cookie[who], {
         kind: 'prompt',
-        command: `from-${who}`,
-        labelFilter: [],
-        target: 'issue',
+        trigger: { type: 'command', command: `from-${who}`, labelFilter: [], target: 'issue' },
         prompt: 'p',
         enabled: true,
       });
@@ -336,9 +339,7 @@ describe('Desk configuration access by role', () => {
       }
       const rule = await send('POST', `/api/projects/${p1}/rules`, cookie.p1admin, {
         kind: 'prompt',
-        command: 'from-p1admin',
-        labelFilter: [],
-        target: 'issue',
+        trigger: { type: 'command', command: 'from-p1admin', labelFilter: [], target: 'issue' },
         prompt: 'p',
         enabled: true,
       });

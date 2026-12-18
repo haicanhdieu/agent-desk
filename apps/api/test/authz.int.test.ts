@@ -749,9 +749,7 @@ describe('permission and project scope', () => {
       t.temporal.reset();
       const res = await send('POST', `/api/projects/${p1}/rules`, vw, {
         kind: 'prompt',
-        command: 'new-one',
-        labelFilter: [],
-        target: 'issue',
+        trigger: { type: 'command', command: 'new-one', labelFilter: [], target: 'issue' },
         prompt: 'p',
         enabled: true,
       });
@@ -838,6 +836,7 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'rules.update': tenant(403),
   'rules.promptPreview': tenant(403),
   'rules.remove': tenant(403),
+  'rules.runNow': tenant(403),
   'setupScript.get': tenant(403),
   'setupScript.put': tenant(403),
   'setupScript.versions': tenant(403),
@@ -1183,9 +1182,7 @@ describe('denial table over every route, stream and terminal', () => {
     const agentId = (await send('GET', `/api/projects/${p1}/agent`)).json<{ id: string }>().id;
     const rule = await send('POST', `/api/projects/${p1}/rules`, {
       kind: 'prompt',
-      command: 'seeded',
-      labelFilter: [],
-      target: 'issue',
+      trigger: { type: 'command', command: 'seeded', labelFilter: [], target: 'issue' },
       prompt: 'p',
       enabled: true,
     });
@@ -1289,9 +1286,7 @@ describe('denial table over every route, stream and terminal', () => {
       'skills.put': { body: '---\ndescription: Denied\n---\nDenied.\n', message: 'denied' },
       'rules.create': {
         kind: 'prompt',
-        command: 'denied-rule',
-        labelFilter: [],
-        target: 'issue',
+        trigger: { type: 'command', command: 'denied-rule', labelFilter: [], target: 'issue' },
         prompt: 'denied',
         enabled: true,
       },

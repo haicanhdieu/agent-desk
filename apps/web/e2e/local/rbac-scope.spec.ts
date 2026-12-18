@@ -74,7 +74,7 @@ async function expectNotFound(res: APIResponse, what: string, leaks: string[]): 
  */
 async function p2Leaks(c: Cast): Promise<{ leaks: string[]; run: RunDto }> {
   const run = await runOf(c.o.page, c.rp2);
-  return { leaks: [c.p2, c.rp2, REPO_P2, 'demo-2', run.ticket.title, run.ticket.ref], run };
+  return { leaks: [c.p2, c.rp2, REPO_P2, 'demo-2', run.ticket?.title ?? '', run.ticket?.ref ?? ''], run };
 }
 
 async function agentOf(who: Actor, projectId: string): Promise<AgentDto> {
@@ -152,7 +152,7 @@ test.describe('BR-28: an out-of-scope project is 404, its terminal closes 4403',
     ).items;
     expect(rules.length, 'P2 has a rule for the 404 body to leak').toBeGreaterThan(0);
     const { leaks } = await p2Leaks(cast);
-    const ruleLeaks = rules.flatMap((r) => [r.command, ...(r.prompt ? [r.prompt] : [])]);
+    const ruleLeaks = rules.flatMap((r) => [r.name, ...(r.prompt ? [r.prompt] : [])]);
 
     await expectNotFound(await a.api.get(`/api/projects/${p2}/rules`), 'rules.list P2', [...leaks, ...ruleLeaks]);
     await expectNotFound(await a.api.get(`/api/projects/${p2}/skills`), 'skills.list P2', [...leaks, ...ruleLeaks]);

@@ -1394,17 +1394,30 @@ export async function ruleWithAgent(
   request: APIRequestContext,
   handle: string,
   projectId: string,
-  body: { command: string; agentId?: string; model?: string | null; target?: RuleDto['target'] },
+  body: {
+    command: string;
+    agentId?: string;
+    model?: string | null;
+    target?: Extract<RuleDto['trigger'], { type: 'command' }>['target'];
+  },
 ): Promise<RuleDto> {
   const { items } = pageOf(RuleDto).parse(
     await ok(await request.get(`/api/projects/${projectId}/rules?pageSize=100`), 200, 'rules'),
   );
   const skillName = items.find((r) => r.skillName !== null)?.skillName;
   expect(skillName, `a skill rule from the setup to borrow its skill (${handle})`).toBeTruthy();
+  const { command, target, ...rest } = body;
   return RuleDto.parse(
     await ok(
       await request.post(`/api/projects/${projectId}/rules`, {
-        data: { kind: 'skill', labelFilter: [], target: 'issue', enabled: true, skillName, model: null, ...body },
+        data: {
+          kind: 'skill',
+          trigger: { type: 'command', command, labelFilter: [], target: target ?? 'issue' },
+          enabled: true,
+          skillName,
+          model: null,
+          ...rest,
+        },
       }),
       201,
       'create rule',

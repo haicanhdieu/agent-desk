@@ -616,9 +616,14 @@ function ruleOf(ruleId: string) {
 }
 
 function assertUniqueCommand(projectId: string, command: string, exceptId?: string) {
-  if (db().rules.some((r) => r.projectId === projectId && r.command === command && r.id !== exceptId)) {
+  if (
+    db().rules.some(
+      (r) =>
+        r.projectId === projectId && r.trigger.type === 'command' && r.trigger.command === command && r.id !== exceptId,
+    )
+  ) {
     throw conflict('Rule already exists', [
-      { pointer: '/command', detail: `A rule for /${command} already exists in this project.` },
+      { pointer: '/trigger/command', detail: `A rule for /${command} already exists in this project.` },
     ]);
   }
 }
@@ -665,7 +670,7 @@ const withTicketRunCount = (
     ...dto,
     usage: dto.usage ? usageSummary(dto.usage) : null,
     linkedTickets: linkedTicketsFor(run, projectRuns),
-    ticketRunCount: projectRuns.filter((r) => r.ticket.ref === run.ticket.ref).length,
+    ticketRunCount: projectRuns.filter((r) => r.ticket !== null && r.ticket.ref === run.ticket?.ref).length,
   };
 };
 
@@ -803,7 +808,7 @@ function matchesSearch(run: MockRun, projectRuns: readonly MockRun[], q: string 
   if (text === undefined || text === '') return true;
   const digits = /^#?(\d{1,9})$/.exec(text)?.[1];
   const tickets: { ref: string; title: string; labels: { name: string }[] }[] = [
-    run.ticket,
+    ...(run.ticket === null ? [] : [run.ticket]),
     ...linkedTicketsFor(run, projectRuns),
   ];
   if (digits !== undefined) {
@@ -1510,16 +1515,16 @@ const impl: Impl = {
     ),
   'rules.create': ({ params, body }) => {
     const projectId = projectRow(params.projectId).id;
-    assertUniqueCommand(projectId, body.command);
-    const { kind, command, labelFilter, target, enabled } = body;
+    if (body.trigger.type === 'command') assertUniqueCommand(projectId, body.trigger.command);
+    const { kind, trigger, enabled } = body;
     // As the API: no agent means the rule follows the project's default agent (null).
     const agentId = body.agentId ?? null;
     const rule: RuleDto = {
       id: mockDb.nextId(),
       projectId,
-      command,
-      labelFilter,
-      target,
+      // Placeholder until Task 11 mocks spawners: a command spawner is named by its command.
+      name: body.name || (trigger.type === 'command' ? trigger.command : ''),
+      trigger,
       agentId,
       model: body.model ?? null,
       effort: body.effort ?? null,
@@ -1527,18 +1532,18 @@ const impl: Impl = {
       skillName: body.kind === 'skill' ? body.skillName : null,
       prompt: body.kind === 'prompt' ? body.prompt : null,
       enabled,
-      stats: { runs30d: 0, lastRunAt: null },
+      paused: null,
+      stats: { runs30d: 0, lastRunAt: null, nextRunAt: null },
     };
     db().rules.push(rule);
     return rule;
   },
   'rules.update': ({ params, body }) => {
     const rule = ruleOf(params.ruleId);
-    if (body.command !== undefined) assertUniqueCommand(rule.projectId, body.command, rule.id);
-    const { command, labelFilter, target, enabled, kind, skillName, prompt } = body;
-    if (command !== undefined) rule.command = command;
-    if (labelFilter !== undefined) rule.labelFilter = labelFilter;
-    if (target !== undefined) rule.target = target;
+    if (body.trigger?.type === 'command') assertUniqueCommand(rule.projectId, body.trigger.command, rule.id);
+    const { trigger, enabled, kind, skillName, prompt } = body;
+    if (trigger !== undefined) rule.trigger = trigger;
+    if (body.name !== undefined) rule.name = body.name;
     if (enabled !== undefined) rule.enabled = enabled;
     if (body.agentId !== undefined) rule.agentId = body.agentId;
     if (body.model !== undefined) rule.model = body.model;
@@ -1556,6 +1561,10 @@ const impl: Impl = {
   },
   'rules.promptPreview': ({ params }) =>
     promptPreviewFixture(projectRow(params.projectId).repoPath ?? 'the repository'),
+  // Placeholder until Task 11 mocks Run now.
+  'rules.runNow': () => {
+    throw new Error('Run now is not mocked yet: replaced by Task 11');
+  },
   'rules.remove': ({ params }) => {
     const rule = ruleOf(params.ruleId);
     db().rules = db().rules.filter((r) => r.id !== rule.id);
@@ -1567,7 +1576,7 @@ const impl: Impl = {
     const matching = db()
       .runs.filter((r) => r.projectId === projectId)
       .filter((r) => matchesFilter(query.filter, r.status))
-      .filter((r) => query.ticket === undefined || r.ticket.ref === query.ticket)
+      .filter((r) => query.ticket === undefined || r.ticket?.ref === query.ticket)
       .filter((r) =>
         matchesSearch(
           r,

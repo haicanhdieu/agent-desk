@@ -176,9 +176,7 @@ test.describe('BR-25: the total is below the guarantees', () => {
         await ok(
           await page.request.post(`/api/projects/${project.id}/rules`, {
             data: {
-              command: 'e2e-run',
-              labelFilter: [],
-              target: 'any',
+              trigger: { type: 'command', command: 'e2e-run', labelFilter: [], target: 'any' },
               enabled: true,
               kind: 'prompt',
               prompt: 'Reply with one short sentence.',

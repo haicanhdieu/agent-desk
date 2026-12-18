@@ -95,9 +95,7 @@ async function giveAgent(page: Page, projectId: string, command = 'code-build'):
   await ok(
     await page.request.post(`/api/projects/${projectId}/rules`, {
       data: {
-        command,
-        labelFilter: [],
-        target: 'any',
+        trigger: { type: 'command', command, labelFilter: [], target: 'any' },
         enabled: true,
         kind: 'prompt',
         prompt: 'Reply with one short sentence.',

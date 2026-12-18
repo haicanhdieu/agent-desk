@@ -116,6 +116,7 @@ function runOf(spec: RunSpec): RunDto {
     projectId: ids.project.invoicerApi,
     ruleId: null,
     command: 'code-build',
+    spawnerName: null,
     ruleKind: 'skill',
     skillName: 'code-build',
     prompt: null,
@@ -229,12 +230,12 @@ function generateRules(spec: number | string[]): RuleDto[] {
   const total = typeof spec === 'number' ? spec : spec.length;
   return Array.from({ length: total }, (_, i): RuleDto => {
     const n = i + 1;
+    const command = Array.isArray(spec) ? (spec[i] ?? `code-task-${two(n)}`) : `code-task-${two(n)}`;
     return {
       id: `e1000000-0000-4000-8000-${pad12(n)}`,
       projectId: ids.project.invoicerApi,
-      command: Array.isArray(spec) ? (spec[i] ?? `code-task-${two(n)}`) : `code-task-${two(n)}`,
-      labelFilter: [],
-      target: n % 2 === 0 ? 'pr' : 'issue',
+      name: command,
+      trigger: { type: 'command', command, labelFilter: [], target: n % 2 === 0 ? 'pr' : 'issue' },
       agentId: ids.agent.invoicerApi,
       model: null,
       effort: null,
@@ -242,7 +243,8 @@ function generateRules(spec: number | string[]): RuleDto[] {
       skillName: `skill-${two(n)}`,
       prompt: null,
       enabled: n % 3 !== 0,
-      stats: { runs30d: n, lastRunAt: null },
+      paused: null,
+      stats: { runs30d: n, lastRunAt: null, nextRunAt: null },
     };
   });
 }

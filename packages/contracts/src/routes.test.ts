@@ -114,9 +114,7 @@ describe('login method routes', () => {
 });
 
 const validRule = {
-  command: 'review',
-  labelFilter: [],
-  target: 'pr',
+  trigger: { type: 'command', command: 'review', labelFilter: [], target: 'pr' },
   kind: 'skill',
   skillName: 'review',
   enabled: true,
@@ -179,7 +177,7 @@ describe('contracts', () => {
       method: 'POST',
       path: '/api/projects/:projectId/connection/poll',
     });
-    expect(Object.keys(flat)).toHaveLength(149);
+    expect(Object.keys(flat)).toHaveLength(150);
     expect(flat['providers.list']).toMatchObject({ method: 'GET', path: '/api/providers' });
     expect(flat['projectConnections.connect']).toMatchObject({
       method: 'POST',
@@ -210,7 +208,9 @@ describe('contracts', () => {
     expect(UpdateProjectRequest.safeParse({ pollIntervalSeconds: 600 }).success).toBe(true);
   });
   it('rule command must be lowercase slug without slash', () => {
-    expect(CreateRuleRequest.safeParse({ ...validRule, command: '/Review' }).success).toBe(false);
+    expect(
+      CreateRuleRequest.safeParse({ ...validRule, trigger: { ...validRule.trigger, command: '/Review' } }).success,
+    ).toBe(false);
     expect(CreateRuleRequest.safeParse(validRule).success).toBe(true);
   });
 });
@@ -382,6 +382,23 @@ describe('contract boundaries', () => {
     expect(RunListResponse.safeParse({ items: [], nextCursor: null }).success).toBe(false);
   });
 
+  it('keeps the rules paths and adds runNow as POST /api/rules/:ruleId/runs (BR-33)', () => {
+    const flat = flattenRoutes(routes);
+    expect(flat['rules.list']).toMatchObject({ method: 'GET', path: '/api/projects/:projectId/rules' });
+    expect(flat['rules.create']).toMatchObject({ method: 'POST', path: '/api/projects/:projectId/rules' });
+    expect(flat['rules.update']).toMatchObject({ method: 'PATCH', path: '/api/rules/:ruleId' });
+    expect(flat['rules.remove']).toMatchObject({ method: 'DELETE', path: '/api/rules/:ruleId' });
+    expect(flat['rules.runNow']).toMatchObject({ method: 'POST', path: '/api/rules/:ruleId/runs' });
+    expect(flat['rules.runNow']?.response.safeParse({ runId: '11111111-1111-4111-8111-111111111111' }).success).toBe(
+      true,
+    );
+  });
+  it('rules.list takes a page query plus an optional triggerType', () => {
+    const q = routes.rules.list.query;
+    expect(q.safeParse({ triggerType: 'schedule' }).success).toBe(true);
+    expect(q.safeParse({}).success).toBe(true);
+    expect(q.safeParse({ triggerType: 'webhook' }).success).toBe(false);
+  });
   it('registers rules.promptPreview under the project rules path', () => {
     const r = flattenRoutes(routes)['rules.promptPreview'];
     expect(r?.method).toBe('GET');

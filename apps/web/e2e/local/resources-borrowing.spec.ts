@@ -129,9 +129,7 @@ async function newProject(org: Org, size: RunnerSize, limits?: AllocationLimits)
     await ok(
       await org.owner.api.post(`/api/projects/${dto.id}/rules`, {
         data: {
-          command: 'e2e-run',
-          labelFilter: [],
-          target: 'any',
+          trigger: { type: 'command', command: 'e2e-run', labelFilter: [], target: 'any' },
           enabled: true,
           kind: 'prompt',
           prompt: 'Reply with one short sentence.',

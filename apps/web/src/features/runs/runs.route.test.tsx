@@ -327,7 +327,7 @@ describe('runs route', () => {
 
   it('?q=12 stays a plain number-like string in hrefs and URL, and narrows the list', async () => {
     mockDb.state.runs = mockDb.state.runs.map((r) =>
-      r.number === 55 || r.number === 57 ? { ...r, ticket: { ...r.ticket, ref: ticket12Ref } } : r,
+      r.number === 55 || r.number === 57 ? { ...r, ticket: r.ticket && { ...r.ticket, ref: ticket12Ref } } : r,
     );
     const { router, user } = await renderRoute(`${base}/runs?q=12`);
     await screen.findByRole('heading', { level: 1, name: 'Runs' });
@@ -471,13 +471,13 @@ describe('runs route', () => {
         ...template,
         id: ids.run(1, 100 + i),
         number: 100 + i,
-        ticket: { ...template.ticket, ref: String(500 + i) },
+        ticket: template.ticket && { ...template.ticket, ref: String(500 + i) },
       }));
       const old = [1, 2].map((n) => ({
         ...template,
         id: ids.run(1, n),
         number: n,
-        ticket: { ...template.ticket, ref: ticket12Ref },
+        ticket: template.ticket && { ...template.ticket, ref: ticket12Ref },
       }));
       mockDb.state.runs = [...mockDb.state.runs, ...extra, ...old];
     }
@@ -519,7 +519,7 @@ describe('runs route', () => {
 
     it('typing updates the list once after a pause, puts q in the URL and resets the page', async () => {
       mockDb.state.runs = mockDb.state.runs.map((r) =>
-        r.number === 64 ? { ...r, ticket: { ...r.ticket, title: 'Zebra crossing fix' } } : r,
+        r.number === 64 ? { ...r, ticket: r.ticket && { ...r.ticket, title: 'Zebra crossing fix' } } : r,
       );
       const queries = captureRunListQueries();
       const { user, router } = await renderRoute(`${base}/runs?page=2`);
@@ -587,7 +587,7 @@ describe('runs route', () => {
             number: n,
             status: opts.status ?? 'succeeded',
             queuedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString(),
-            ticket: { ...template.ticket, ref },
+            ticket: template.ticket && { ...template.ticket, ref },
           };
         }),
       ];

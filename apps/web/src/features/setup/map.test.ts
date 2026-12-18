@@ -1,10 +1,11 @@
-import type { AgentDto, ProjectConnectionDto, TriggerSideDto } from '@agentdesk/contracts';
+import type { AgentDto, ProjectConnectionDto, RuleDto, TriggerSideDto } from '@agentdesk/contracts';
 import { describe, expect, it } from 'vitest';
 import { agentsFixture } from '@/mocks/dto/agents';
 import { setupConnections } from '@/mocks/dto/boards';
 import { agentPluginDtos } from '@/mocks/dto/plugins';
 import { providerFixtures } from '@/mocks/dto/providers';
-import { credentialDetail, readySidesOf, triggerModesFor } from './map';
+import { ruleFixtures } from '@/mocks/dto/rules';
+import { credentialDetail, readySidesOf, ruleWhere, triggerModesFor } from './map';
 
 const base = agentsFixture[0];
 if (!base) throw new Error('agent fixture missing');
@@ -137,4 +138,25 @@ describe('readySidesOf', () => {
       expect(out?.lastEvent.sides[1]).toEqual({ label: 'Repository', text: 'Webhook set up, no comment yet' });
     },
   );
+});
+
+describe('ruleWhere', () => {
+  const ruleOf = (trigger: RuleDto['trigger']): RuleDto => {
+    const first = ruleFixtures[0];
+    if (!first) throw new Error('rule fixture missing');
+    return { ...first, trigger };
+  };
+
+  it('reads the target and labels from the rule trigger', () => {
+    expect(
+      ruleWhere(ruleOf({ type: 'command', command: 'code-build', target: 'issue', labelFilter: ['user-story'] })),
+    ).toBe('on issues labelled user-story');
+    expect(ruleWhere(ruleOf({ type: 'command', command: 'code-review', target: 'pr', labelFilter: [] }))).toBe(
+      'on pull requests',
+    );
+  });
+
+  it('says nothing for a schedule trigger, which has no target or labels', () => {
+    expect(ruleWhere(ruleOf({ type: 'schedule', cron: '0 9 * * 1-5', timeZone: 'UTC' }))).toBe('');
+  });
 });

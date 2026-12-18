@@ -70,8 +70,11 @@ export type RuleKind = z.infer<typeof RuleKind>;
 export const RuleTarget = z.enum(['issue', 'pr', 'any']);
 export type RuleTarget = z.infer<typeof RuleTarget>;
 
-export const TriggerSource = z.enum(['webhook', 'polling', 'manual']);
+export const TriggerSource = z.enum(['webhook', 'polling', 'manual', 'schedule']);
 export type TriggerSource = z.infer<typeof TriggerSource>;
+
+export const SpawnerTriggerType = z.enum(['command', 'schedule']);
+export type SpawnerTriggerType = z.infer<typeof SpawnerTriggerType>;
 
 export const SetupStep = z.enum(['agent', 'setup', 'skills', 'rules', 'ready']);
 export type SetupStep = z.infer<typeof SetupStep>;

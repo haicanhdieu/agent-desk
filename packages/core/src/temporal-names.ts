@@ -15,6 +15,8 @@ export const WORKFLOW = {
   priceSync: 'PriceSyncWorkflow',
   /** Registers and re-checks the delivery hooks of the Webhook sides of one connection. */
   webhookCheck: 'WebhookCheckWorkflow',
+  /** One firing of a schedule spawner: starts its run when its Temporal Schedule fires. */
+  spawnerFire: 'SpawnerFireWorkflow',
 } as const;
 
 export const SIGNAL = {
@@ -102,6 +104,8 @@ export const webhookCheckWorkflowId = (connectionId: string): string => `webhook
 /** The one-off poll when a side switches from Polling to Webhook. */
 export const pollFinalWorkflowId = (projectId: string, side: 'board' | 'code'): string =>
   `poll-final-${projectId}-${side}`;
+/** The Temporal Schedule of one schedule spawner. */
+export const spawnScheduleId = (spawnerId: string): string => `spawn-${spawnerId}`;
 export const OUTBOX_SWEEP_SCHEDULE_ID = 'outbox-sweep';
 export const RECONCILE_SCHEDULE_ID = 'reconcile-daily';
 export const PRICE_SYNC_SCHEDULE_ID = 'price-sync';

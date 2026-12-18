@@ -46,7 +46,7 @@ describe('ticket refs as the provider gives them (the DTO has no ticket number)'
   });
 
   it('a run summary of a fake-board ticket takes its number from the ref FB-12', () => {
-    const s = toRunSummary(run({ ticket: { ...base.ticket, ref: 'FB-12' } }), now);
+    const s = toRunSummary(run({ ticket: base.ticket && { ...base.ticket, ref: 'FB-12' } }), now);
     expect(s.ticket.number).toBe(12);
   });
 });
@@ -192,7 +192,7 @@ describe('toRunSummary', () => {
       login: 'agent-desk[bot]',
       bot: true,
     });
-    const js = toRunSummary(run({ ticket: { ...base.ticket, url: 'javascript:alert(1)' } }), now);
+    const js = toRunSummary(run({ ticket: base.ticket && { ...base.ticket, url: 'javascript:alert(1)' } }), now);
     expect(js.ticket.href).toBe('');
     expect(safeHref('http://example.test/x')).toBe('http://example.test/x');
     expect(safeHref('//evil.test')).toBe('');
@@ -201,7 +201,7 @@ describe('toRunSummary', () => {
 
   it('drops label colours that are not hex', () => {
     const s = toRunSummary(
-      run({ ticket: { ...base.ticket, labels: [{ name: 'x', color: 'red;background:url(x)' }] } }),
+      run({ ticket: base.ticket && { ...base.ticket, labels: [{ name: 'x', color: 'red;background:url(x)' }] } }),
       now,
     );
     expect(s.ticket.labels).toEqual([{ name: 'x', color: '' }]);
@@ -301,7 +301,7 @@ describe('groupByTicket', () => {
     toRunSummary(
       run({
         number,
-        ticket: { ...base.ticket, ref: `#${ticketNumber}` },
+        ticket: base.ticket && { ...base.ticket, ref: `#${ticketNumber}` },
       }),
       now,
     );
@@ -316,7 +316,7 @@ describe('groupByTicket', () => {
   });
 
   it('takes runsUsed from the server ticket counts, even when fewer runs are on the list', () => {
-    const t12 = { ...base.ticket, ref: '#12' };
+    const t12 = base.ticket && { ...base.ticket, ref: '#12' };
     const queued = run({ number: 9, ticket: t12, status: 'queued', startedAt: null, finishedAt: null });
     const used = ticketRunCounts([{ ...queued, ticketRunCount: 9, linkedTickets: [] }]);
     const groups = groupByTicket([toRunSummary(queued, now)], 10, used);
@@ -333,7 +333,7 @@ describe('groupByTicket', () => {
 
 describe('runRefsOf, mixed projects', () => {
   const board = {
-    ticket: { ...base.ticket, ref: 'FB-12', kind: 'issue' as const },
+    ticket: base.ticket && { ...base.ticket, ref: 'FB-12', kind: 'issue' as const },
     ticketProvider: 'fake-board' as const,
   };
   const cr = { ref: '#7', url: 'https://fake.example.com/r/7', provider: 'fake' as const };
@@ -361,7 +361,7 @@ describe('runRefsOf, mixed projects', () => {
     const pr = { ref: '#7', url: 'https://fake.example.com/r/7' };
     const refs = runRefsOf(
       run({
-        ticket: { ...base.ticket, ...pr, kind: 'pr' },
+        ticket: base.ticket && { ...base.ticket, ...pr, kind: 'pr' },
         ticketProvider: 'fake',
         changeRequest: { ...pr, provider: 'fake' },
       }),
@@ -374,7 +374,7 @@ describe('runRefsOf, mixed projects', () => {
     const prOnly = toRunSummary(
       run({
         number: 20,
-        ticket: { ...base.ticket, ref: '#7', kind: 'pr' },
+        ticket: base.ticket && { ...base.ticket, ref: '#7', kind: 'pr' },
         ticketProvider: 'fake',
         changeRequest: null,
       }),
@@ -389,7 +389,7 @@ describe('runRefsOf, mixed projects', () => {
 
 describe('listRefsOf, the runs list refs', () => {
   const board = {
-    ticket: { ...base.ticket, ref: 'FB-12', kind: 'issue' as const },
+    ticket: base.ticket && { ...base.ticket, ref: 'FB-12', kind: 'issue' as const },
     ticketProvider: 'fake-board' as const,
   };
   const cr = { ref: '#7', url: 'https://fake.example.com/r/7', provider: 'fake' as const };
@@ -418,7 +418,7 @@ describe('listRefsOf, the runs list refs', () => {
   it('a change-request-only group uses its own provider words', () => {
     const r = run({
       number: 20,
-      ticket: { ...base.ticket, ref: '#7', kind: 'pr' },
+      ticket: base.ticket && { ...base.ticket, ref: '#7', kind: 'pr' },
       ticketProvider: 'fake',
       changeRequest: null,
     });
@@ -447,7 +447,7 @@ describe('groupByTicket, linked tickets', () => {
     ...over,
   });
   const sum = (number: number, kind: 'issue' | 'pr', ticketNumber: number) =>
-    toRunSummary(run({ number, ticket: { ...base.ticket, kind, ref: `#${ticketNumber}` } }), now);
+    toRunSummary(run({ number, ticket: base.ticket && { ...base.ticket, kind, ref: `#${ticketNumber}` } }), now);
   const links = (...pairs: [number, LinkedTicketDto[]][]) => new Map(pairs);
 
   it('puts runs of an issue and its linked PR under one group, each with its own run count', () => {
@@ -573,7 +573,7 @@ describe('listRefsOf, a group led by a ticket with no run on the page', () => {
   it("does not borrow a change-request run's ref as the ticket ref", () => {
     const pr = run({
       number: 62,
-      ticket: { ...base.ticket, ref: 'pr-13', kind: 'pr' },
+      ticket: base.ticket && { ...base.ticket, ref: 'pr-13', kind: 'pr' },
       ticketProvider: 'fake',
       changeRequest: null,
     });
@@ -632,7 +632,7 @@ describe('chainNoteOf unlimited', () => {
 describe('ticketRunCounts', () => {
   it('maps each ticket key to the server ticketRunCount', () => {
     const item = (number: number, ticketNumber: number, ticketRunCount: number): RunListItem => ({
-      ...run({ number, ticket: { ...base.ticket, ref: `#${ticketNumber}` } }),
+      ...run({ number, ticket: base.ticket && { ...base.ticket, ref: `#${ticketNumber}` } }),
       ticketRunCount,
       linkedTickets: [],
     });
@@ -803,9 +803,12 @@ describe('withPrStates', () => {
     ['133', 'open'],
   ]);
   const summary = toRunSummary(base, now);
-  const row = (kind: 'pr' | 'issue', number: number) => ({ ...summary, ticket: { ...summary.ticket, kind, number } });
+  const row = (kind: 'pr' | 'issue', number: number) => ({
+    ...summary,
+    ticket: summary.ticket && { ...summary.ticket, kind, number },
+  });
   const group = (kind: 'pr' | 'issue', number: number, runs: ReturnType<typeof row>[]): TicketGroup => ({
-    ticket: { ...summary.ticket, kind, number },
+    ticket: summary.ticket && { ...summary.ticket, kind, number },
     runsUsed: runs.length,
     runsMax: 5,
     runs,

@@ -8,6 +8,7 @@ import {
   type ProviderDto,
   type RunListItem,
   type RunStatsDto,
+  type TicketDto,
 } from '@agentdesk/contracts';
 import { providerDisplayName } from '../projects/map';
 import type { TicketKind, TicketRefProviderInfo } from '@/ds/TicketRef';
@@ -121,6 +122,12 @@ function statusNote(dto: RunCore, now: Date): string | undefined {
   }
 }
 
+/** A run's ticket. A ticketless run (a spawner's run) is drawn by Task 14; until then it is an error. */
+export function ticketOf(run: { ticket: TicketDto | null }): TicketDto {
+  if (run.ticket === null) throw new Error('ticketless run: replaced by Task 14');
+  return run.ticket;
+}
+
 /** Final runs: start to finish. Paused runs: start to the pause. Runs still going: start to now. Queued runs: none. */
 export function duration(dto: RunCore, now: Date): string | undefined {
   if (!dto.startedAt) return undefined;
@@ -157,23 +164,24 @@ export function toRunSummary(dto: RunCore & { statusNote?: string }, now: Date):
   const note = dto.statusNote ?? statusNote(dto, now);
   const task = taskNote(dto);
   const time = duration(dto, now);
-  const labels: Label[] = dto.ticket.labels.map((l) => ({ name: l.name, color: labelColor(l.color) }));
+  const ticket = ticketOf(dto);
+  const labels: Label[] = ticket.labels.map((l) => ({ name: l.name, color: labelColor(l.color) }));
   return {
     id: dto.number,
     status: dto.status,
     ...(note !== undefined && { statusNote: note }),
     ...(task !== undefined && { taskNote: task }),
-    command: dto.command === '' ? '' : `/${dto.command}`,
+    command: dto.command === null || dto.command === '' ? '' : `/${dto.command}`,
     skill: dto.skillName ?? 'Custom prompt',
     agent: dto.agent.name,
     model: dto.agent.model,
     ...(dto.effort !== null && { effort: dto.effort }),
     ticket: {
-      kind: dto.ticket.kind,
-      number: numberOfRef(dto.ticket.ref),
-      title: dto.ticket.title,
+      kind: ticket.kind,
+      number: numberOfRef(ticket.ref),
+      title: ticket.title,
       labels,
-      href: safeHref(dto.ticket.url),
+      href: safeHref(ticket.url),
     },
     triggeredBy: { login, bot: login.endsWith('[bot]') },
     startedAt: clockOrDateTime(dto.startedAt ?? dto.queuedAt, now),
@@ -201,7 +209,7 @@ const refKey = (t: { kind: TicketKind; ref: string }): string =>
 /** Runs each ticket has had, by ticket key, as the server counted them (`ticketRunCount`, all statuses). */
 export function ticketRunCounts(items: RunListItem[]): Map<string, number> {
   const used = new Map<string, number>();
-  for (const r of items) used.set(refKey(r.ticket), r.ticketRunCount);
+  for (const r of items) used.set(refKey(ticketOf(r)), r.ticketRunCount);
   return used;
 }
 
@@ -241,9 +249,10 @@ export function runRefsOf(
   const cr = run.changeRequest;
   const crProvider = cr && infoOf(cr.provider);
   // A run started on a pull request has that pull request as its ticket: one ref, not two.
-  const repeated = cr !== null && run.ticket.kind === 'pr' && run.ticket.ref === cr.ref;
+  const ticket = ticketOf(run);
+  const repeated = cr !== null && ticket.kind === 'pr' && ticket.ref === cr.ref;
   return {
-    ticketRef: run.ticket.ref,
+    ticketRef: ticket.ref,
     ticketProvider,
     changeRequest: cr && crProvider && !repeated ? { ref: cr.ref, url: cr.url, provider: crProvider } : null,
   };

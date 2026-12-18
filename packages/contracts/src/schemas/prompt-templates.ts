@@ -44,6 +44,13 @@ export const DEFAULT_TICKET_PROMPT_TEMPLATE = [
   'Before you end a turn, run `agentdesk-status done "<one-line summary>"` if the task is complete, or `agentdesk-status needs_input "<your question>"` if you need an answer from the human.',
 ].join('\n');
 
+/** The prompt of a scheduled run: no ticket exists, so it names only the repository. */
+export const DEFAULT_SCHEDULE_PROMPT_TEMPLATE = [
+  'Repository: {{repository}}. This run was started by a schedule and has no ticket. Work in the checked-out repository.',
+  'RULE: RAM is capped (/sys/fs/cgroup/memory.max); exceeding it kills the pod. You MUST check memory before heavy tasks and order parallel work to fit, and MUST kill unused processes and shells and delete temp files.',
+  'Before you end a turn, run `agentdesk-status done "<one-line summary>"` if the task is complete, or `agentdesk-status needs_input "<your question>"` if you need an answer from the human.',
+].join('\n');
+
 export type TemplateValidation =
   | { ok: true }
   | { ok: false; reason: 'blank' | 'too_long' | 'missing_placeholders'; missing: PromptPlaceholderToken[] };

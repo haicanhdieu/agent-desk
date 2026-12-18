@@ -134,9 +134,7 @@ test.describe('BR-1: owner can do every action', () => {
 
     const created = await o.api.post(`/api/projects/${p1}/rules`, {
       data: {
-        command: 'rbac-extra',
-        labelFilter: [],
-        target: 'any',
+        trigger: { type: 'command', command: 'rbac-extra', labelFilter: [], target: 'any' },
         enabled: true,
         kind: 'prompt',
         prompt: 'Answer in one word.',
@@ -261,7 +259,7 @@ test.describe('BR-4: viewer writes are refused and change nothing', () => {
 
   test('TC-4.2: a viewer cannot update a rule', async () => {
     const { v, o, p1 } = cast;
-    const before = (await rulesOf(o, p1)).find((r) => r.command === 'rbac-run');
+    const before = (await rulesOf(o, p1)).find((r) => r.trigger.type === 'command' && r.trigger.command === 'rbac-run');
     expect(before, 'the P1 rule').toBeTruthy();
 
     await expect403(

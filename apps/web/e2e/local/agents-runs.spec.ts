@@ -390,11 +390,11 @@ test.describe('BR-41: a Claude Code agent with no credential', () => {
     await expect(page.getByText('the agent has no credential set').first()).toBeVisible();
     // The ticket: the comment the app posted there.
     const posted = (await postedComments(page)).filter(
-      (c) => c.ticketNumber === Number.parseInt(run.ticket.ref.replace(/^#/, ''), 10),
+      (c) => c.ticketNumber === Number.parseInt((run.ticket?.ref ?? '').replace(/^#/, ''), 10),
     );
     expect(
       posted.map((c) => c.body).join('\n'),
-      `comments on ticket ${Number.parseInt(run.ticket.ref.replace(/^#/, ''), 10)}`,
+      `comments on ticket ${Number.parseInt((run.ticket?.ref ?? '').replace(/^#/, ''), 10)}`,
     ).toContain('the agent has no credential set');
   });
 });
@@ -473,7 +473,7 @@ async function expectNowhere(
   const log = await (await page.request.get(`/api/runs/${runId}/log`)).text();
   const lifecycle = await lifecycleTexts(page, runId);
   const comments = (await postedComments(page)).filter(
-    (c) => c.ticketNumber === Number.parseInt(run.ticket.ref.replace(/^#/, ''), 10),
+    (c) => c.ticketNumber === Number.parseInt((run.ticket?.ref ?? '').replace(/^#/, ''), 10),
   );
   const podLog = (await podLogLines(runId)).join('\n');
   const everything = [

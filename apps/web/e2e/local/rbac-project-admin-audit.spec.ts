@@ -69,7 +69,7 @@ async function removeRules(o: Actor, projectId: string, matches: (command: strin
     const rules = pageOf(RuleDto).parse(
       await ok(await o.api.get(`/api/projects/${projectId}/rules?pageSize=100`), 200, 'rules'),
     ).items;
-    for (const r of rules.filter((x) => matches(x.command))) await quietly(() => o.api.delete(`/api/rules/${r.id}`));
+    for (const r of rules.filter((x) => matches(x.name))) await quietly(() => o.api.delete(`/api/rules/${r.id}`));
   });
 }
 
@@ -176,9 +176,7 @@ const CREDENTIAL_PREFIX = 'sk-ant-e2e-';
 const POLLING = { triggerMode: 'polling', pollIntervalSeconds: 1800 };
 
 const ruleBody = (command: string) => ({
-  command,
-  labelFilter: [],
-  target: 'any',
+  trigger: { type: 'command', command, labelFilter: [], target: 'any' },
   enabled: true,
   kind: 'prompt',
   prompt: 'Answer in two words.',

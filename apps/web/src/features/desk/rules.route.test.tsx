@@ -102,7 +102,12 @@ describe('desk rules route', () => {
   });
 
   it('rule content is rendered as text', async () => {
-    ruleRow(ids.rule.r2).labelFilter = ['<img src=x onerror=alert(1)>'];
+    ruleRow(ids.rule.r2).trigger = {
+      type: 'command',
+      command: 'code-review',
+      target: 'pr',
+      labelFilter: ['<img src=x onerror=alert(1)>'],
+    };
     await renderRoute(rulesPage);
     expect(await screen.findByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
     expect(document.querySelector('img')).toBeNull();
@@ -237,9 +242,8 @@ describe('desk rules route', () => {
       await user.click(within(form).getByRole('button', { name: 'Save rule' }));
 
       await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
-      expect(projectRules().find((r) => r.command === 'ship-it')).toMatchObject({
-        target: 'issue',
-        labelFilter: [],
+      expect(projectRules().find((r) => r.name === 'ship-it')).toMatchObject({
+        trigger: { type: 'command', target: 'issue', labelFilter: [] },
         skillName: 'code-build',
         enabled: true,
       });
@@ -310,7 +314,7 @@ describe('desk rules route', () => {
       await user.click(toggleFor('code-review'));
       await waitFor(() => expect(ruleRow(ids.rule.r2).enabled).toBe(false));
       await user.click(within(edit).getByRole('button', { name: 'Save rule' }));
-      await waitFor(() => expect(ruleRow(ids.rule.r2).command).toBe('code-review-x'));
+      await waitFor(() => expect(ruleRow(ids.rule.r2).trigger).toMatchObject({ command: 'code-review-x' }));
       expect(ruleRow(ids.rule.r2).enabled).toBe(false);
       await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
       expect(toggleFor('code-review-x')).toHaveAttribute('aria-checked', 'false');
@@ -347,7 +351,7 @@ describe('desk rules route', () => {
       await user.click(within(form).getByRole('button', { name: 'Save rule' }));
 
       await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
-      expect(projectRules().find((r) => r.command === 'sweep')).toMatchObject({
+      expect(projectRules().find((r) => r.name === 'sweep')).toMatchObject({
         kind: 'prompt',
         prompt: 'Sweep the stale branches',
         skillName: null,
@@ -424,7 +428,7 @@ describe('desk rules route', () => {
       await user.type(within(form).getByLabelText('Prompt'), 'Do the thing');
       await user.click(within(form).getByRole('button', { name: 'Save rule' }));
       await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
-      expect(projectRules().find((r) => r.command === 'no-preview')).toMatchObject({ kind: 'prompt' });
+      expect(projectRules().find((r) => r.name === 'no-preview')).toMatchObject({ kind: 'prompt' });
     });
 
     const menuButton = (name: 'Edit' | 'Delete') =>
@@ -516,7 +520,7 @@ describe('desk rules route', () => {
       await user.type(within(form).getByRole('textbox', { name: 'Model name' }), '  my-gateway-model ');
       await user.click(within(form).getByRole('button', { name: 'Save rule' }));
       await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
-      const saved = projectRules().find((r) => r.command === 'typed-model');
+      const saved = projectRules().find((r) => r.name === 'typed-model');
       expect(saved?.model).toBe('my-gateway-model');
 
       await user.click(screen.getByRole('button', { name: 'Edit rule /typed-model' }));
@@ -531,7 +535,7 @@ describe('desk rules route', () => {
       await user.type(within(form).getByLabelText('Command'), 'follows-default');
       await user.click(within(form).getByRole('button', { name: 'Save rule' }));
       await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
-      expect(projectRules().find((r) => r.command === 'follows-default')).toMatchObject({
+      expect(projectRules().find((r) => r.name === 'follows-default')).toMatchObject({
         model: null,
         agentId: null,
       });

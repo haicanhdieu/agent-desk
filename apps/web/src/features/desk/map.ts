@@ -16,9 +16,14 @@ export function ruleSummary(skillName: string, rules: RuleDto[]): string {
   return off === using.length ? `${count}, off` : `${count}, ${off} off`;
 }
 
+/** The command of a command spawner; a schedule spawner has none, so its name stands in (replaced by Task 12). */
+function commandOf(dto: RuleDto): string {
+  return dto.trigger.type === 'command' ? dto.trigger.command : dto.name;
+}
+
 /** Commands ("/code-e2e") of the rules that use the skill, for the delete warning. */
 export function rulesUsing(skillName: string, rules: RuleDto[]): string[] {
-  return rules.filter((r) => r.skillName === skillName).map((r) => `/${r.command}`);
+  return rules.filter((r) => r.skillName === skillName).map((r) => `/${commandOf(r)}`);
 }
 
 /**
@@ -60,7 +65,7 @@ export function skillFileHref(baseUrl: string | null | undefined, skillPath: str
 }
 
 /** "14 runs in 30 days · last 2 min ago", or "Never ran" when the rule has no run at all. Pass `useNow()`. */
-export function ruleStats(stats: RuleDto['stats'], now: Date): string {
+export function ruleStats(stats: Pick<RuleDto['stats'], 'runs30d' | 'lastRunAt'>, now: Date): string {
   if (stats.lastRunAt === null) return stats.runs30d === 0 ? 'Never ran' : `${plural(stats.runs30d, 'run')} in 30 days`;
   return `${plural(stats.runs30d, 'run')} in 30 days · last ${relativeTime(stats.lastRunAt, now)}`;
 }
@@ -104,16 +109,16 @@ export function toRule(
   const agent = dto.agentId === null ? undefined : agents?.find((a) => a.id === dto.agentId);
   const warning = [
     missing &&
-      `Skill ${dto.skillName} is not in ${folders ? folders.map((f) => `${f}/`).join(' or ') : "the project's skill folders"} on main. Comments with /${dto.command} are ignored until you add it or pick another skill.`,
+      `Skill ${dto.skillName} is not in ${folders ? folders.map((f) => `${f}/`).join(' or ') : "the project's skill folders"} on main. Comments with /${commandOf(dto)} are ignored until you add it or pick another skill.`,
     agent && ruleAgentWarning(toRuleAgentOption(agent)),
   ]
     .filter((w): w is string => typeof w === 'string')
     .join(' ');
   return {
     id: dto.id,
-    command: dto.command,
-    target: dto.target,
-    labels: dto.labelFilter,
+    command: commandOf(dto),
+    target: dto.trigger.type === 'command' ? dto.trigger.target : 'any',
+    labels: dto.trigger.type === 'command' ? dto.trigger.labelFilter : [],
     skill: dto.skillName ?? '',
     kind: dto.kind,
     ...(dto.prompt !== null && { prompt: dto.prompt }),

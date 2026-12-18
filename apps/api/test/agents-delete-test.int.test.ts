@@ -248,9 +248,7 @@ describe('delete (BR-27 to BR-31, BR-66)', () => {
         remove(a.id, w.owner),
         call('POST', `/api/projects/${w.projectId}/rules`, w.owner, {
           kind: 'prompt',
-          command: `race${i}`,
-          labelFilter: [],
-          target: 'issue',
+          trigger: { type: 'command', command: `race${i}`, labelFilter: [], target: 'issue' },
           prompt: 'p',
           enabled: true,
           agentId: a.id,
@@ -320,9 +318,7 @@ describe('delete (BR-27 to BR-31, BR-66)', () => {
       () =>
         call('POST', `/api/projects/${w.projectId}/rules`, w.owner, {
           kind: 'prompt',
-          command: 'goneonce',
-          labelFilter: [],
-          target: 'issue',
+          trigger: { type: 'command', command: 'goneonce', labelFilter: [], target: 'issue' },
           prompt: 'p',
           enabled: true,
           agentId: a.id,
@@ -338,9 +334,7 @@ describe('delete (BR-27 to BR-31, BR-66)', () => {
     const a = await makeAgent(t, w.owner, w.projectId, { name: 'Gone on patch' });
     const made = await call('POST', `/api/projects/${w.projectId}/rules`, w.owner, {
       kind: 'prompt',
-      command: 'gonepatch',
-      labelFilter: [],
-      target: 'issue',
+      trigger: { type: 'command', command: 'gonepatch', labelFilter: [], target: 'issue' },
       prompt: 'p',
       enabled: true,
     });

@@ -36,6 +36,18 @@ describe('fieldErrorsFromProblem', () => {
     });
   });
 
+  it('maps a nested pointer by its longest known prefix (/trigger/labelFilter/0 → labels)', () => {
+    const nested = { '/trigger/command': 'command', '/trigger/labelFilter': 'labels', '/trigger': 'trigger' };
+    const e = conflict([
+      { pointer: '/trigger/labelFilter/0', detail: 'Too long.' },
+      { pointer: '/trigger/command', detail: 'Taken.' },
+      { pointer: '/trigger/other', detail: 'Odd.' },
+    ]);
+    expect(fieldErrorsFromProblem(e, nested)).toEqual({
+      fields: { labels: 'Too long.', command: 'Taken.', trigger: 'Odd.' },
+    });
+  });
+
   it('an unknown pointer becomes the form message, with the problem detail first', () => {
     const e = conflict([{ pointer: '/agentId', detail: 'Agent is gone.' }], 'The rule was not saved.');
     expect(fieldErrorsFromProblem(e, MAP)).toEqual({

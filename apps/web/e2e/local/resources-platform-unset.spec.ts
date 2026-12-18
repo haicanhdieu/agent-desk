@@ -111,9 +111,7 @@ async function tenantWithRun(browser: Browser, repo: string): Promise<{ tenant: 
     await ok(
       await owner.api.post(`/api/projects/${project.id}/rules`, {
         data: {
-          command: 'unset-run',
-          labelFilter: [],
-          target: 'any',
+          trigger: { type: 'command', command: 'unset-run', labelFilter: [], target: 'any' },
           enabled: true,
           kind: 'prompt',
           prompt: 'Reply with one short sentence.',

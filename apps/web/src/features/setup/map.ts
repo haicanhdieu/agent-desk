@@ -117,5 +117,8 @@ export const agentSummary = (agent: AgentDto, maxConcurrentRuns: number | null):
 const WHERE = { issue: 'on issues', pr: 'on pull requests', any: 'on issues and pull requests' } as const;
 
 /** SetupReady rules row text after the command, e.g. "on issues labelled user-story". */
-export const ruleWhere = (rule: RuleDto): string =>
-  `${WHERE[rule.target]}${rule.labelFilter.length > 0 ? ` labelled ${rule.labelFilter.join(', ')}` : ''}`;
+export const ruleWhere = (rule: RuleDto): string => {
+  const t = rule.trigger;
+  if (t.type !== 'command') return '';
+  return `${WHERE[t.target]}${t.labelFilter.length > 0 ? ` labelled ${t.labelFilter.join(', ')}` : ''}`;
+};

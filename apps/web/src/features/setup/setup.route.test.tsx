@@ -244,7 +244,9 @@ describe('setup flow', () => {
     await user.click(await screen.findByRole('button', { name: 'Save rules and finish' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/ready`));
     const rules = mockDb.state.rules.filter((r) => r.projectId === created.id);
-    expect(rules.map((r) => [r.command, r.kind, r.target, r.skillName])).toEqual([
+    expect(
+      rules.map((r) => [r.name, r.kind, r.trigger.type === 'command' ? r.trigger.target : null, r.skillName]),
+    ).toEqual([
       ['code-build', 'skill', 'issue', 'code-build'],
       ['code-review', 'skill', 'pr', 'code-review'],
     ]);
@@ -286,7 +288,7 @@ describe('setup flow', () => {
       server.events.removeListener('request:start', listener);
     }
     expect(posts).not.toContainEqual(expect.objectContaining({ command: 'code-build' }));
-    expect(mockDb.state.rules.filter((r) => r.projectId === id && r.command === 'code-build')).toHaveLength(1);
+    expect(mockDb.state.rules.filter((r) => r.projectId === id && r.name === 'code-build')).toHaveLength(1);
   });
 
   it('BR-72: the rules step guards link Change to the Limits tab and Runs, Ignored to the Ignored filter', async () => {
@@ -354,8 +356,8 @@ describe('setup flow', () => {
     await user.type(screen.getByLabelText('Prompt'), 'Triage this issue.');
     await user.click(screen.getByRole('button', { name: 'Save rules and finish' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/ready`));
-    const rules = mockDb.state.rules.filter((r) => r.projectId === id && r.command === 'summarize');
-    expect(rules.map((r) => [r.command, r.kind, r.prompt])).toEqual([['summarize', 'prompt', 'Triage this issue.']]);
+    const rules = mockDb.state.rules.filter((r) => r.projectId === id && r.name === 'summarize');
+    expect(rules.map((r) => [r.name, r.kind, r.prompt])).toEqual([['summarize', 'prompt', 'Triage this issue.']]);
   });
 
   it('a reload of a later step resumes at the step the server has', async () => {
@@ -834,7 +836,7 @@ describe('setup agent step and step 4 model wiring', () => {
     await user.selectOptions(modelSelect('Model'), 'claude-sonnet-4-5-20250929');
     await user.click(screen.getByRole('button', { name: 'Save rules and finish' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/ready`));
-    const rule = mockDb.state.rules.find((r) => r.projectId === id && r.command === 'pick-model');
+    const rule = mockDb.state.rules.find((r) => r.projectId === id && r.name === 'pick-model');
     expect(rule?.model).toBe('claude-sonnet-4-5-20250929');
   });
 
@@ -846,7 +848,7 @@ describe('setup agent step and step 4 model wiring', () => {
     await user.type(screen.getByLabelText('Command'), 'on-default');
     await user.click(screen.getByRole('button', { name: 'Save rules and finish' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/ready`));
-    expect(mockDb.state.rules.find((r) => r.projectId === id && r.command === 'on-default')?.agentId).toBeNull();
+    expect(mockDb.state.rules.find((r) => r.projectId === id && r.name === 'on-default')?.agentId).toBeNull();
   });
 
   it('step 4 with Default model saves model null', async () => {
@@ -857,7 +859,7 @@ describe('setup agent step and step 4 model wiring', () => {
     await user.type(screen.getByLabelText('Command'), 'no-model');
     await user.click(screen.getByRole('button', { name: 'Save rules and finish' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/ready`));
-    expect(mockDb.state.rules.find((r) => r.projectId === id && r.command === 'no-model')?.model).toBeNull();
+    expect(mockDb.state.rules.find((r) => r.projectId === id && r.name === 'no-model')?.model).toBeNull();
   });
 
   it('step 4 with an empty Other model… shows "Enter a model name." and saves nothing', async () => {
@@ -881,7 +883,7 @@ describe('setup agent step and step 4 model wiring', () => {
     await user.type(screen.getByLabelText('Command'), 'first-rule');
     await user.click(screen.getByRole('button', { name: 'Save rules and finish' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/ready`));
-    const follow = mockDb.state.rules.find((r) => r.projectId === id && r.command === 'code-review');
+    const follow = mockDb.state.rules.find((r) => r.projectId === id && r.name === 'code-review');
     expect(follow).toBeDefined();
     expect(follow?.model).toBeNull();
   });

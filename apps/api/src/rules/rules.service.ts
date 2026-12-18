@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException, NotImplementedException } from '@nestjs/common';
 import { and, asc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { agents, projects, rules, runs, withOrg, type Db, type Tx } from '@agentdesk/db';
 import {
@@ -8,10 +8,11 @@ import {
   pageWindow,
   toPage,
   type Page,
-  type PageQuery,
+  type ListRulesQuery,
   type PromptPreviewDto,
   type CreateRuleRequest,
   type RuleDto,
+  type SpawnerTrigger,
   type UpdateRuleRequest,
 } from '@agentdesk/contracts';
 import {
@@ -35,9 +36,14 @@ const RULE_AGENT_FK = 'rules_agent_id_agents_id_fk';
 
 const WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** Placeholder until Task 7 builds schedule spawners. */
+function assertCommandTrigger(t: SpawnerTrigger | undefined): void {
+  if (t?.type === 'schedule') throw new NotImplementedException('Scheduled spawners are not implemented yet');
+}
+
 function duplicateCommand(): ConflictProblemException {
   return new ConflictProblemException('Command already used', [
-    { pointer: '/command', detail: 'Command already used' },
+    { pointer: '/trigger/command', detail: 'Command already used' },
   ]);
 }
 
@@ -73,9 +79,14 @@ export class RulesService {
     return {
       id: row.id,
       projectId: row.projectId,
-      command: row.command,
-      labelFilter: row.labelFilter,
-      target: RuleTarget.parse(row.target),
+      // Placeholder until Task 3 reads name and trigger from trigger_config.
+      name: row.command,
+      trigger: {
+        type: 'command',
+        command: row.command,
+        target: RuleTarget.parse(row.target),
+        labelFilter: row.labelFilter,
+      },
       agentId: row.agentId,
       model: row.model,
       effort: row.effort,
@@ -83,7 +94,8 @@ export class RulesService {
       skillName: row.skillName,
       prompt: row.prompt,
       enabled: row.enabled,
-      stats: { runs30d: stats?.runs30d ?? 0, lastRunAt: stats?.lastRunAt?.toISOString() ?? null },
+      paused: null,
+      stats: { runs30d: stats?.runs30d ?? 0, lastRunAt: stats?.lastRunAt?.toISOString() ?? null, nextRunAt: null },
     };
   }
 
@@ -174,19 +186,21 @@ export class RulesService {
     ]);
   }
 
-  list(org: OrgContext, projectId: string, q: PageQuery): Promise<Page<RuleDto>> {
+  list(org: OrgContext, projectId: string, q: ListRulesQuery): Promise<Page<RuleDto>> {
     return withOrg(this.db, org.orgId, async (tx) => {
       const project = (await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)))[0];
       if (!project) throw new NotFoundException('Project not found');
       const { limit, offset } = pageWindow(q);
+      // Placeholder until Task 7: every stored spawner is a command spawner, so a schedule filter matches none.
+      const scope = and(eq(rules.projectId, projectId), q.triggerType === 'schedule' ? sql`false` : undefined);
       const [counted] = await tx
         .select({ total: sql<number>`count(*)::int` })
         .from(rules)
-        .where(eq(rules.projectId, projectId));
+        .where(scope);
       const rows = await tx
         .select()
         .from(rules)
-        .where(eq(rules.projectId, projectId))
+        .where(scope)
         .orderBy(asc(rules.createdAt), asc(rules.id))
         .limit(limit)
         .offset(offset);
@@ -203,6 +217,9 @@ export class RulesService {
   }
 
   async create(org: OrgContext, projectId: string, body: CreateRuleRequest): Promise<RuleDto> {
+    if (body.trigger.type !== 'command')
+      throw new NotImplementedException('Scheduled spawners are not implemented yet');
+    const trigger = body.trigger;
     if (body.kind === 'skill') await this.assertSkillExists(org, projectId, body.skillName);
     try {
       return await withOrg(this.db, org.orgId, async (tx) => {
@@ -213,9 +230,9 @@ export class RulesService {
           .values({
             orgId: org.orgId,
             projectId,
-            command: body.command,
-            labelFilter: body.labelFilter,
-            target: body.target,
+            command: trigger.command,
+            labelFilter: trigger.labelFilter,
+            target: trigger.target,
             agentId,
             model: body.model ?? null,
             effort: body.effort ?? null,
@@ -255,9 +272,12 @@ export class RulesService {
       await this.assertSkillExists(org, existing.projectId, body.skillName);
     }
     const set: Partial<typeof rules.$inferInsert> = {};
-    if (body.command !== undefined) set.command = body.command;
-    if (body.labelFilter !== undefined) set.labelFilter = body.labelFilter;
-    if (body.target !== undefined) set.target = body.target;
+    assertCommandTrigger(body.trigger);
+    if (body.trigger?.type === 'command') {
+      set.command = body.trigger.command;
+      set.labelFilter = body.trigger.labelFilter;
+      set.target = body.trigger.target;
+    }
     if (kind === 'skill' && body.skillName !== undefined) {
       set.skillName = body.skillName;
       set.prompt = null;

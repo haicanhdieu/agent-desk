@@ -245,7 +245,7 @@ test.describe('BR-12: a command comment on a board of another provider starts a 
     expect(run.projectId, 'the run is in the project').toBe(world.projectId);
     expect(run.ownerUserId, 'the run is owned by the member').toBe(world.mem.userId);
     expect(run.ticketProvider, 'the ticket is on the board provider').toBe('fake-board');
-    expect(run.ticket.ref, 'the ticket ref as the board gives it').toBe(ticketRef);
+    expect(run.ticket?.ref, 'the ticket ref as the board gives it').toBe(ticketRef);
     await expect
       .poll(async () => (await postedOn(BOARD_PATH, ticketRef)).some((t) => STARTED.test(t)), { timeout: 60_000 })
       .toBe(true);
@@ -392,9 +392,7 @@ async function makeRunnable(page: Page, orgId: string, projectId: string): Promi
     await ok(
       await api.post(`/api/projects/${projectId}/rules`, {
         data: {
-          command: TRIGGER.slice(1),
-          labelFilter: [],
-          target: 'any',
+          trigger: { type: 'command', command: TRIGGER.slice(1), labelFilter: [], target: 'any' },
           enabled: true,
           kind: 'prompt',
           prompt: 'Reply with one short sentence.',
