@@ -1,11 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import {
-  OrgResourcesSchema,
-  PlatformResourceAllocationsResponse,
-  PlatformResourcePoolSchema,
-  type AllocationLimits,
-} from '@agentdesk/contracts';
+import { OrgResourcesSchema, PlatformResourcePoolSchema, type AllocationLimits } from '@agentdesk/contracts';
 import {
   exclusivePlatform,
   API,
@@ -15,6 +10,7 @@ import {
   ok,
   platformAdminContext,
   ensureGuaranteeRoom,
+  findAllocationRow,
 } from './helpers';
 
 exclusivePlatform();
@@ -43,10 +39,7 @@ test.afterAll(async () => {
 const tag = (): string => randomBytes(4).toString('hex');
 
 async function row(orgId: string) {
-  const list = PlatformResourceAllocationsResponse.parse(
-    await ok(await pa.get('/api/platform/resource-allocations?pageSize=100'), 200, 'platform allocations'),
-  );
-  const found = list.items.find((r) => r.orgId === orgId);
+  const found = await findAllocationRow(pa, orgId);
   expect(found, `org ${orgId} is in the allocation list`).toBeTruthy();
   return found as NonNullable<typeof found>;
 }

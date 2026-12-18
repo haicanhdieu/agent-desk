@@ -58,9 +58,10 @@ test.describe('BR-18: a disabled plugin stays readable', () => {
   test('TC-18.2: a connection on a disabled plugin reads Unavailable and says its settings are kept', async ({
     page,
   }) => {
-    await openConnections(page);
+    // The `empty` scenario has no plugin at all, so the seeded Fake connection's plugin is off and its row reads so
+    // (in `mixed` the Fake providers follow no setting and stay on).
+    await openConnections(page, 'empty');
 
-    // The seeded Fake connection's plugin has no enabled setting, so its row reads as turned off.
     const row = page.getByRole('listitem', { name: 'Fake connection' });
     await expect(row).toContainText('Unavailable');
     await expect(row).toContainText('Fake is turned off. Existing settings are kept.');
@@ -75,7 +76,10 @@ test.describe('BR-19: the add choices follow the plugin settings', () => {
     await expect(pane(page).getByRole('radio', { name: /Claude/ })).toBeVisible();
     await expect(pane(page).getByRole('radio', { name: /GitHub/ })).toBeVisible();
     await expect(pane(page).getByRole('radio', { name: /Trello/ })).toBeVisible();
-    await expect(pane(page).getByRole('radio')).toHaveCount(3);
+    // The Fake and Fake Board test providers have no plugin setting, so the mock catalog offers them too.
+    await expect(pane(page).getByRole('radio', { name: 'Fake', exact: true })).toBeVisible();
+    await expect(pane(page).getByRole('radio', { name: 'Fake Board', exact: true })).toBeVisible();
+    await expect(pane(page).getByRole('radio')).toHaveCount(5);
     for (const off of ['Codex', 'OpenCode', 'Jira', 'GitLab']) {
       await expect(pane(page).getByRole('radio', { name: new RegExp(off) })).toHaveCount(0);
     }

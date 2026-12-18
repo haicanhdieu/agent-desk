@@ -3,13 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import {
-  AgentDto,
-  PlatformResourceAllocationsResponse,
-  PlatformResourcePoolSchema,
-  RuleDto,
-  type AllocationLimits,
-} from '@agentdesk/contracts';
+import { AgentDto, PlatformResourcePoolSchema, RuleDto, type AllocationLimits } from '@agentdesk/contracts';
 import {
   AMPLE_LIMITS,
   API,
@@ -27,6 +21,7 @@ import {
   setRunnerSize,
   signInAs,
   waitForStatus,
+  findAllocationRow,
 } from './helpers';
 import { createFakeProject } from './rbac-cast';
 
@@ -171,10 +166,7 @@ async function tenantWithRun(browser: Browser, repo: string): Promise<{ tenant: 
 }
 
 async function orgRow(orgId: string) {
-  const list = PlatformResourceAllocationsResponse.parse(
-    await ok(await pa.get('/api/platform/resource-allocations?pageSize=100'), 200, 'platform allocations'),
-  );
-  const found = list.items.find((r) => r.orgId === orgId);
+  const found = await findAllocationRow(pa, orgId);
   expect(found, `org ${orgId} is in the allocation list`).toBeTruthy();
   return found as NonNullable<typeof found>;
 }

@@ -21,6 +21,7 @@ import {
   type AllocationLimits,
   AgentDto,
   PlatformResourceAllocationsResponse,
+  type PlatformOrgAllocationRow,
   PlatformResourcePoolSchema,
   type RunnerSize,
   type ProviderId,
@@ -296,11 +297,15 @@ export const AMPLE_LIMITS: AllocationLimits = {
   memory: { guaranteed: 0, maximum: 131_072 },
 };
 
-/** Sets an org's platform limits through the platform route (as a platform admin), reading its current version first. */
-export async function seedOrgLimits(pa: APIRequestContext, orgId: string, limits: AllocationLimits): Promise<void> {
-  // The platform list is paged and has no read by org id: walk its pages until this org's row (and its current version).
+/**
+ * An org's row of the platform allocation list, or undefined when the org is not listed. The list is paged (sorted by
+ * name) and has no read by org id, and a stack that has run many specs holds more orgs than one page: walk the pages.
+ */
+export async function findAllocationRow(
+  pa: APIRequestContext,
+  orgId: string,
+): Promise<PlatformOrgAllocationRow | undefined> {
   const pageSize = 100;
-  let version = 0;
   for (let page = 1; ; page++) {
     const list = PlatformResourceAllocationsResponse.parse(
       await ok(
@@ -310,12 +315,14 @@ export async function seedOrgLimits(pa: APIRequestContext, orgId: string, limits
       ),
     );
     const row = list.items.find((r) => r.orgId === orgId);
-    if (row) {
-      version = row.version;
-      break;
-    }
-    if (list.items.length < pageSize) break;
+    if (row) return row;
+    if (list.items.length < pageSize) return undefined;
   }
+}
+
+/** Sets an org's platform limits through the platform route (as a platform admin), reading its current version first. */
+export async function seedOrgLimits(pa: APIRequestContext, orgId: string, limits: AllocationLimits): Promise<void> {
+  const version = (await findAllocationRow(pa, orgId))?.version ?? 0;
   await ok(
     await pa.put('/api/platform/resource-allocations', {
       data: { rows: [{ orgId, version, limits }] },

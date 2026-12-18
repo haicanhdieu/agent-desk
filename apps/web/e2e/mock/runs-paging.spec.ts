@@ -482,7 +482,15 @@ test.describe('BR-36: a live status change', () => {
           (s) => new URL(s.url, location.href).pathname === `/api/projects/${projectId}/events` && s.readyState !== 2,
         );
         if (!stream) throw new Error('the project event stream is not open');
-        const data = JSON.stringify({ runId, number: 30, status: 'failed', seq: 1000 });
+        const data = JSON.stringify({
+          runId,
+          number: 30,
+          status: 'failed',
+          seq: 1000,
+          agentNote: null,
+          activity: null,
+          activityRev: 0,
+        });
         stream.dispatchEvent(new MessageEvent('run', { data }));
       },
       [INVOICER_API, 'd1000000-0000-4000-8000-000000000030'] as const,

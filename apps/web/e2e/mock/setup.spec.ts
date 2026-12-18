@@ -11,7 +11,7 @@ import { ORG, answerJson, seedShell, startSignedOut } from './mock';
 async function createProject(page: Page, name = 'demo') {
   await page.getByRole('textbox', { name: 'Project name' }).fill(name);
   await page.getByRole('button', { name: 'Create project' }).click();
-  await expect(page).toHaveURL(/\/p\/[0-9a-f-]+\/desk\/agent\?tab=github$/);
+  await expect(page).toHaveURL(/\/p\/[0-9a-f-]+\/desk\/connections$/);
 }
 
 async function resumeSetup(page: Page, name = 'demo') {
