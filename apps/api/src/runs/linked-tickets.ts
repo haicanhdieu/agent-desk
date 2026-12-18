@@ -102,6 +102,8 @@ export async function newestSnapshots(tx: Tx, projectId: string, refs: string[])
     .where(and(eq(runs.projectId, projectId), inArray(runs.ticketRef, unique)))
     .orderBy(runs.ticketRef, desc(runs.queuedAt), desc(runs.id));
   for (const f of found) {
+    // The IN filter leaves only runs with a ticket; the columns are nullable for ticketless runs.
+    if (f.ref === null || f.kind === null) continue;
     out.set(f.ref, {
       ref: f.ref,
       kind: TicketKind.parse(f.kind),
@@ -156,6 +158,11 @@ export function assembleLinkedTickets(
 
   const out = new Map<string, LinkedTicketDto[]>();
   for (const row of rows) {
+    // A ticketless run (a schedule or Run now run) links to nothing.
+    if (row.ticketRef === null) {
+      out.set(row.id, []);
+      continue;
+    }
     if (row.ticketKind === 'pr') {
       const lead = row.linkedIssueRefs.length > 0 ? leadByPr.get(row.ticketRef) : undefined;
       out.set(

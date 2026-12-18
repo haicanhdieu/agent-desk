@@ -8,6 +8,7 @@ import {
   ProviderId,
   RunStatus,
   TicketKind,
+  parseRunTriggerConfig,
   toAgentNote,
   type AgentState,
   type AllocationLimits,
@@ -282,14 +283,16 @@ export class ScrollbackBlock {
 interface RunDetails {
   number: number;
   status: RunStatus;
-  command: string;
+  /** The command from the run's `trigger_config` snapshot; null for a schedule or Run now run, or with no snapshot. */
+  command: string | null;
   skillName: string | null;
   prompt: string | null;
   /** The ticket prompt template snapshotted at intake; null means the built-in default. */
   promptTemplate: string | null;
   ticketUrl: string | null;
-  ticketRef: string;
-  ticketKind: TicketKind;
+  /** Null for a ticketless run (a schedule or Run now run). */
+  ticketRef: string | null;
+  ticketKind: TicketKind | null;
   checkoutRef: string;
   args: string;
   outbox: Record<string, unknown>;
@@ -376,6 +379,20 @@ export function newestUpdate(rows: readonly { updatedAt: Date }[]): number | und
   return rows.length === 0 ? undefined : Math.max(...rows.map((r) => r.updatedAt.getTime()));
 }
 
+/**
+ * The command a run was started with, read from its `trigger_config` snapshot (the old `command` column is never
+ * read). Null for a schedule or Run now run, and for a row with no or an unreadable snapshot.
+ */
+function commandOf(triggerType: string, triggerConfig: unknown): string | null {
+  if (triggerConfig === null) return null;
+  try {
+    const trigger = parseRunTriggerConfig(triggerType, triggerConfig);
+    return trigger.type === 'command' ? trigger.command : null;
+  } catch {
+    return null;
+  }
+}
+
 function credentialSecretKeys(
   adapter: { credentialEnv(type: CredentialType): string | null },
   stored: { type: CredentialType; value: string } | null,
@@ -432,7 +449,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       .select({
         number: runs.number,
         status: runs.status,
-        command: runs.command,
+        triggerType: runs.triggerType,
+        triggerConfig: runs.triggerConfig,
         skillName: runs.skillName,
         prompt: runs.prompt,
         promptTemplate: runs.promptTemplate,
@@ -488,13 +506,13 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     return {
       number: r.number,
       status: RunStatus.parse(r.status),
-      command: r.command,
+      command: commandOf(r.triggerType, r.triggerConfig),
       skillName: r.skillName,
       prompt: r.prompt,
       promptTemplate: r.promptTemplate,
       ticketUrl: r.ticketUrl,
       ticketRef: r.ticketRef,
-      ticketKind: TicketKind.parse(r.ticketKind),
+      ticketKind: r.ticketKind === null ? null : TicketKind.parse(r.ticketKind),
       checkoutRef: r.checkoutRef,
       args: r.args ?? '',
       outbox: r.outbox,
@@ -950,6 +968,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         Object.entries({ ...projectEnv.secrets, ...boardEnv }).filter(([key]) => !Object.hasOwn(existing, key)),
       );
       if (Object.keys(missing).length > 0) await kube.replaceSecretData(name, missing);
+      // Placeholder: the ticketless prompt (a schedule or Run now run) is not built here yet.
+      if (d.ticketRef === null || d.ticketKind === null) {
+        throw ApplicationFailure.nonRetryable('a ticketless run has no ticket prompt yet');
+      }
       const prompt = buildPrompt({
         ...promptSourceOf(d),
         ticketKind: d.ticketKind,
@@ -1063,11 +1085,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   ) {
     const link = runLink(ctx, d);
     if (kind === 'queued') {
-      return `Agent Desk queued run #${d.number} (\`/${oneLine(d.command)}\`): every execution slot for this project is in use. It will start as soon as one is free.\n\nFollow it here: ${link}`;
+      return `Agent Desk queued run #${d.number} (\`/${oneLine(d.command ?? '')}\`): every execution slot for this project is in use. It will start as soon as one is free.\n\nFollow it here: ${link}`;
     }
     if (kind === 'start') {
       const via = d.prompt !== null ? 'custom prompt' : `skill \`${oneLine(d.skillName ?? '')}\``;
-      return `Agent Desk started run #${d.number} (\`/${oneLine(d.command)}\`, ${via}).\n\nFollow it here: ${link}`;
+      return `Agent Desk started run #${d.number} (\`/${oneLine(d.command ?? '')}\`, ${via}).\n\nFollow it here: ${link}`;
     }
     if (kind === 'paused') {
       return `Agent Desk run #${d.number} is paused: the agent is waiting for an answer, and its pod was stopped after the idle time.\n\n${REPLY_HINT}\n\nOr resume it here: ${link}`;
@@ -1116,6 +1138,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const d = await mustDetails(ctx.orgId, ctx.runId);
     // A suspended organization's tickets get nothing from its runs.
     if (d.orgStatus === 'suspended') return;
+    // A ticketless run (a schedule or Run now run) has no ticket to comment on, in any comment kind (BR-23).
+    if (d.ticketRef === null) return;
+    const ticketRef = d.ticketRef;
     // The finish comment names the end status, so a re-opened run that ends differently posts again; the same status
     // does not. Marker without a status (written before statuses were recorded) counts as posted.
     const status = kind === 'finish' ? (fd?.status ?? d.status) : undefined;
@@ -1139,14 +1164,14 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       // The result goes where the ticket came from: the board connection, or the change request on the code one.
       if (d.ticketSide === 'code') {
         const code = await codeOf(ctx.orgId, d);
-        ({ commentId } = await code.commentOnChangeRequest({ repoPath: d.repoPath, ref: d.ticketRef, text }));
+        ({ commentId } = await code.commentOnChangeRequest({ repoPath: d.repoPath, ref: ticketRef, text }));
       } else {
         if (d.boardConnectionId === null) {
           throw ApplicationFailure.nonRetryable('the board connection of the project was not found');
         }
         const connection = await deps.host.load(ctx.orgId, d.boardConnectionId);
         if (!connection) throw ApplicationFailure.nonRetryable('the board connection of the project was not found');
-        ({ commentId } = await connection.board().comment({ boardPath: d.boardPath, ref: d.ticketRef, text }));
+        ({ commentId } = await connection.board().comment({ boardPath: d.boardPath, ref: ticketRef, text }));
       }
     } catch (err) {
       throw pluginFailure(err, secrets, `post ${kind} comment`);

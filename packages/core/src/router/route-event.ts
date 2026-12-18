@@ -1,12 +1,17 @@
-import type { CommandTriggerConfig, RuleDto, TicketKind } from '@agentdesk/contracts';
+import type { RuleDto, TicketKind, TriggerConfig } from '@agentdesk/contracts';
 import type { Ticket, TicketEvent } from '@agentdesk/plugin-sdk';
 import { isDeskAuthor } from './desk-author';
 import { parseCommand } from './parse-command';
 
 /** The slice of a rule the router reads. Structural, so a parsed DB row or a RuleDto both fit. */
 // Placeholder: Task 4 (core) replaces this flat shape with the trigger_config shape.
-export type RuleRow = Pick<RuleDto, 'id' | 'agentId' | 'model' | 'effort' | 'skillName' | 'prompt' | 'enabled'> &
-  Pick<CommandTriggerConfig, 'command' | 'labelFilter' | 'target'>;
+export type RuleRow = Pick<
+  RuleDto,
+  'id' | 'name' | 'agentId' | 'model' | 'effort' | 'skillName' | 'prompt' | 'enabled'
+> & {
+  /** The parsed `trigger_config` of the row; only a command trigger can match a comment. */
+  trigger: TriggerConfig;
+};
 
 export type IgnoredOutcome =
   | 'ignored_no_command'
@@ -72,8 +77,11 @@ export async function routeEvent(input: RouteInput): Promise<RouteDecision> {
   const owner = await input.owner();
   if (owner.kind === 'ignored') return ignored(owner.outcome, owner.detail);
 
-  const rule = rules.find((r) => r.command === parsed.command);
-  if (!rule) return ignored('ignored_no_rule', `no rule for /${parsed.command}`);
+  const matched = rules.flatMap((r) =>
+    r.trigger.type === 'command' && r.trigger.command === parsed.command ? [{ rule: r, trigger: r.trigger }] : [],
+  )[0];
+  if (!matched) return ignored('ignored_no_rule', `no rule for /${parsed.command}`);
+  const { rule, trigger } = matched;
   if (!rule.enabled) return ignored('ignored_rule_disabled', `rule for /${parsed.command} is disabled`);
 
   let fetched: Promise<Ticket> | undefined;
@@ -81,18 +89,18 @@ export async function routeEvent(input: RouteInput): Promise<RouteDecision> {
 
   let ticket: Ticket | null = null;
   let kind: TicketKind | undefined = event.ticketKind;
-  if (kind === undefined || rule.labelFilter.length > 0) {
+  if (kind === undefined || trigger.labelFilter.length > 0) {
     ticket = await getTicket();
     kind ??= ticket.kind;
   }
 
-  if (rule.target !== 'any' && rule.target !== kind) {
-    return ignored('ignored_target', `rule targets ${rule.target}, ticket is ${kind}`);
+  if (trigger.target !== 'any' && trigger.target !== kind) {
+    return ignored('ignored_target', `rule targets ${trigger.target}, ticket is ${kind}`);
   }
 
-  if (rule.labelFilter.length > 0) {
+  if (trigger.labelFilter.length > 0) {
     const have = new Set((ticket?.labels ?? []).map((l) => l.name.toLowerCase()));
-    const missing = rule.labelFilter.filter((l) => !have.has(l.toLowerCase()));
+    const missing = trigger.labelFilter.filter((l) => !have.has(l.toLowerCase()));
     if (missing.length > 0) return ignored('ignored_labels', `missing labels: ${missing.join(', ')}`);
   }
 
@@ -102,7 +110,7 @@ export async function routeEvent(input: RouteInput): Promise<RouteDecision> {
   }
   if (rule.prompt !== null) {
     if (counts.activeRuleIdsOnTicket.includes(rule.id)) {
-      return ignored('ignored_active_run', `rule /${rule.command} already has an active run on this ticket`);
+      return ignored('ignored_active_run', `rule /${trigger.command} already has an active run on this ticket`);
     }
   } else if (rule.skillName !== null && counts.activeSkillsOnTicket.includes(rule.skillName)) {
     return ignored('ignored_active_run', `skill ${rule.skillName} already has an active run on this ticket`);

@@ -107,7 +107,13 @@ export class AuditService {
         ruleIds.length === 0
           ? []
           : await tx
-              .select({ id: rules.id, command: rules.command, projectId: rules.projectId })
+              // The label is the name; a null name reads as the command from trigger_config.
+              .select({
+                id: rules.id,
+                name: rules.name,
+                command: sql<string | null>`${rules.triggerConfig}->>'command'`,
+                projectId: rules.projectId,
+              })
               .from(rules)
               .where(and(eq(rules.orgId, orgId), inArray(rules.id, ruleIds)));
       const agentTargets =
@@ -138,7 +144,9 @@ export class AuditService {
         invitationEmails: new Map(emails.map((e) => [e.id, e.email])),
         targetLabels: new Map([
           ...runTargets.map((t) => [`runs:${t.id}`, { label: `#${t.number}`, projectId: t.projectId }] as const),
-          ...ruleTargets.map((t) => [`rules:${t.id}`, { label: t.command, projectId: t.projectId }] as const),
+          ...ruleTargets.map(
+            (t) => [`rules:${t.id}`, { label: t.name ?? t.command ?? '', projectId: t.projectId }] as const,
+          ),
           ...agentTargets.map((t) => [`agents:${t.id}`, { label: t.name, projectId: t.projectId }] as const),
         ]),
         roleNames: new Map((await loadAllRoles(tx)).map((r) => [r.key, r.name])),

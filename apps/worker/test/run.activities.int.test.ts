@@ -103,9 +103,10 @@ async function asOwner<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
 async function seedRun(args: string, status = 'starting'): Promise<string> {
   return asOwner(async (c) => {
     const r = await c.query<{ id: string }>(
-      `insert into runs (org_id, project_id, agent_id, command, skill_name, ticket_ref, ticket_kind, ticket_number,
-         checkout_ref, args, status, trigger_source, ticket_url)
-       values ($1, $2, $3, 'fix', 'fix', '7', 'issue', 7, 'main', $4, $5, 'manual', '${TICKET_URL}') returning id`,
+      `insert into runs (org_id, project_id, agent_id, command, trigger_type, trigger_config, skill_name, ticket_ref,
+         ticket_kind, ticket_number, checkout_ref, args, status, trigger_source, ticket_url)
+       values ($1, $2, $3, 'fix', 'command', '{"command":"fix"}'::jsonb, 'fix', '7', 'issue', 7, 'main', $4, $5,
+         'manual', '${TICKET_URL}') returning id`,
       [ORG, projectId, AGENT, args, status],
     );
     const id = r.rows[0]?.id;
@@ -117,9 +118,10 @@ async function seedRun(args: string, status = 'starting'): Promise<string> {
 async function seedPromptRun(prompt: string, args: string, ruleId: string | null = null): Promise<string> {
   return asOwner(async (c) => {
     const r = await c.query<{ id: string }>(
-      `insert into runs (org_id, project_id, agent_id, command, skill_name, prompt, rule_id, ticket_ref, ticket_kind,
-         ticket_number, checkout_ref, args, status, trigger_source, ticket_url)
-       values ($1, $2, $3, 'fix', null, $4, $6, '#7', 'issue', 7, 'main', $5, 'starting', 'manual', '${TICKET_URL}') returning id`,
+      `insert into runs (org_id, project_id, agent_id, command, trigger_type, trigger_config, skill_name, prompt, rule_id,
+         ticket_ref, ticket_kind, ticket_number, checkout_ref, args, status, trigger_source, ticket_url)
+       values ($1, $2, $3, 'fix', 'command', '{"command":"fix"}'::jsonb, null, $4, $6, '#7', 'issue', 7, 'main', $5,
+         'starting', 'manual', '${TICKET_URL}') returning id`,
       [ORG, projectId, AGENT, prompt, args, ruleId],
     );
     const id = r.rows[0]?.id;
@@ -1288,8 +1290,9 @@ describe('createRunSecretAndJob prompt', () => {
   it("uses the prompt copied onto the run, not the rule's current text", async () => {
     const ruleId = await asOwner(async (c) => {
       const r = await c.query<{ id: string }>(
-        `insert into rules (org_id, project_id, command, agent_id, skill_name, prompt)
-         values ($1, $2, 'edited-later', $3, null, 'old') returning id`,
+        `insert into rules (org_id, project_id, name, command, trigger_type, trigger_config, agent_id, skill_name, prompt)
+         values ($1, $2, 'edited-later', 'edited-later', 'command',
+           '{"command":"edited-later","target":"any","labelFilter":[]}'::jsonb, $3, null, 'old') returning id`,
         [ORG, projectId, AGENT],
       );
       return r.rows[0]?.id ?? '';
@@ -2897,6 +2900,51 @@ describe('postComment', () => {
     expect(body).toContain('(`/fix`, custom prompt)');
     expect(body).not.toContain('skill');
   });
+
+  it('the queued and start comments take the command from trigger_config, not the old column', async () => {
+    const runId = await seedRun('x');
+    await asOwner((c) =>
+      c.query(
+        `update runs set command = 'old-column', trigger_config = '{"command":"from-config"}'::jsonb where id = $1`,
+        [runId],
+      ),
+    );
+    const ctx = await ctxFor(runId);
+    const before = (await store.listPosted()).length;
+    await createRunActivities(deps()).postComment(ctx, 'queued');
+    await createRunActivities(deps()).postComment(ctx, 'start');
+    const bodies = (await store.listPosted()).slice(before).map((p) => p.body);
+    expect(bodies).toHaveLength(2);
+    for (const body of bodies) {
+      expect(body).toContain('`/from-config`');
+      expect(body).not.toContain('old-column');
+    }
+  });
+
+  it.each(['queued', 'start', 'paused', 'reply_failed', 'question', 'finish'] as const)(
+    'BR-23: a ticketless run (schedule or Run now) gets no %s comment and no outbox marker',
+    async (kind) => {
+      for (const source of ['schedule', 'manual'] as const) {
+        const runId = await asOwner(async (c) => {
+          const r = await c.query<{ id: string }>(
+            `insert into runs (org_id, project_id, agent_id, trigger_type, trigger_config, skill_name, ticket_side,
+               checkout_ref, status, trigger_source, rule_name)
+             values ($1, $2, $3, 'schedule', '{"cron":"0 9 * * 1","timeZone":"UTC"}'::jsonb, 'fix', 'code', 'main',
+               'starting', $4, 'Nightly') returning id`,
+            [ORG, projectId, AGENT, source],
+          );
+          const id = r.rows[0]?.id;
+          if (!id) throw new Error('seed failed');
+          return id;
+        });
+        const ctx = await ctxFor(runId);
+        const before = (await store.listPosted()).length;
+        await createRunActivities(deps()).postComment(ctx, kind, { status: 'succeeded' });
+        expect((await store.listPosted()).length).toBe(before);
+        expect(Object.keys((await load(runId)).run?.outbox ?? {})).toEqual([]);
+      }
+    },
+  );
 });
 
 describe('run activities on the plugin host', () => {
@@ -2949,9 +2997,10 @@ describe('run activities on the plugin host', () => {
   const seedSplitRun = (side: 'board' | 'code', ticketRef: string): Promise<string> =>
     asOwner(async (c) => {
       const r = await c.query<{ id: string }>(
-        `insert into runs (org_id, project_id, agent_id, command, skill_name, ticket_ref, ticket_kind, ticket_number,
-           checkout_ref, args, status, trigger_source, ticket_side, ticket_url)
-         values ($1, $2, $3, 'fix', 'fix', $4, $5, $6, 'main', 'x', 'starting', 'manual', $7, '${TICKET_URL}') returning id`,
+        `insert into runs (org_id, project_id, agent_id, command, trigger_type, trigger_config, skill_name, ticket_ref,
+           ticket_kind, ticket_number, checkout_ref, args, status, trigger_source, ticket_side, ticket_url)
+         values ($1, $2, $3, 'fix', 'command', '{"command":"fix"}'::jsonb, 'fix', $4, $5, $6, 'main', 'x', 'starting',
+           'manual', $7, '${TICKET_URL}') returning id`,
         [ORG, splitProject, AGENT, ticketRef, side === 'code' ? 'pr' : 'issue', side === 'code' ? 12 : null, side],
       );
       return r.rows[0]?.id ?? '';
@@ -3533,9 +3582,10 @@ describe('run activities on the plugin host', () => {
     const runIn = (project: string, side: 'board' | 'code', ticketRef: string): Promise<string> =>
       asOwner(async (c) => {
         const r = await c.query<{ id: string }>(
-          `insert into runs (org_id, project_id, agent_id, command, skill_name, ticket_ref, ticket_kind, ticket_number,
-             checkout_ref, args, status, trigger_source, ticket_side, ticket_url)
-           values ($1, $2, $3, 'fix', 'fix', $4, $5, $6, 'main', 'x', 'starting', 'manual', $7, '${TICKET_URL}') returning id`,
+          `insert into runs (org_id, project_id, agent_id, command, trigger_type, trigger_config, skill_name, ticket_ref,
+             ticket_kind, ticket_number, checkout_ref, args, status, trigger_source, ticket_side, ticket_url)
+           values ($1, $2, $3, 'fix', 'command', '{"command":"fix"}'::jsonb, 'fix', $4, $5, $6, 'main', 'x', 'starting',
+             'manual', $7, '${TICKET_URL}') returning id`,
           [ORG, project, AGENT, ticketRef, side === 'code' ? 'pr' : 'issue', side === 'code' ? 12 : null, side],
         );
         return r.rows[0]?.id ?? '';
@@ -4500,9 +4550,10 @@ describe('per-kind credentials and the run own agent', () => {
   async function seedRunFor(agentId: string, model: string | null, status = 'starting'): Promise<string> {
     return asOwner(async (c) => {
       const r = await c.query<{ id: string }>(
-        `insert into runs (org_id, project_id, agent_id, model, command, skill_name, ticket_ref, ticket_kind,
-           ticket_number, checkout_ref, args, status, trigger_source, ticket_url)
-         values ($1, $2, $3, $4, 'fix', 'fix', '7', 'issue', 7, 'main', 'x', $5, 'manual', '${TICKET_URL}') returning id`,
+        `insert into runs (org_id, project_id, agent_id, model, command, trigger_type, trigger_config, skill_name,
+           ticket_ref, ticket_kind, ticket_number, checkout_ref, args, status, trigger_source, ticket_url)
+         values ($1, $2, $3, $4, 'fix', 'command', '{"command":"fix"}'::jsonb, 'fix', '7', 'issue', 7, 'main', 'x', $5,
+           'manual', '${TICKET_URL}') returning id`,
         [ORG, projectId, agentId, model, status],
       );
       return r.rows[0]?.id ?? '';

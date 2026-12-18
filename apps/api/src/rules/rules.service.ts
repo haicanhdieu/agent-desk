@@ -1,18 +1,27 @@
-import { ConflictException, Inject, Injectable, NotFoundException, NotImplementedException } from '@nestjs/common';
-import { and, asc, eq, gte, inArray, sql } from 'drizzle-orm';
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  NotImplementedException,
+} from '@nestjs/common';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { agents, projects, rules, runs, withOrg, type Db, type Tx } from '@agentdesk/db';
 import {
   DEFAULT_TICKET_PROMPT_TEMPLATE,
   PROMPT_PREVIEW_VALUES,
-  RuleTarget,
   pageWindow,
+  parseTriggerConfig,
   toPage,
+  triggerConfigColumns,
   type Page,
   type ListRulesQuery,
   type PromptPreviewDto,
   type CreateRuleRequest,
   type RuleDto,
   type SpawnerTrigger,
+  type TriggerConfig,
   type UpdateRuleRequest,
 } from '@agentdesk/contracts';
 import {
@@ -24,7 +33,7 @@ import {
 import { recordAuditChange } from '../audit/audit-changes';
 import type { OrgContext } from '../auth/org-context';
 import { DB } from '../db/db.module';
-import { foreignKeyViolationConstraint, isUniqueViolation } from '../common/pg-errors';
+import { foreignKeyViolationConstraint, isUniqueViolation, uniqueViolationConstraint } from '../common/pg-errors';
 import { ConflictProblemException, UnprocessableProblemException } from '../common/zod-validation';
 import { AGENT_REGISTRY } from '../plugins/plugins.module';
 import { SkillsService } from '../skills/skills.service';
@@ -33,6 +42,7 @@ type RuleRow = typeof rules.$inferSelect;
 
 /** The rules -> agents foreign key (packages/db migration 0000): the one 23503 that means the agent was deleted. */
 const RULE_AGENT_FK = 'rules_agent_id_agents_id_fk';
+const RULE_NAME_KEY = 'rules_project_name_lower_key';
 
 const WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -41,7 +51,11 @@ function assertCommandTrigger(t: SpawnerTrigger | undefined): void {
   if (t?.type === 'schedule') throw new NotImplementedException('Scheduled spawners are not implemented yet');
 }
 
-function duplicateCommand(): ConflictProblemException {
+/** 409 for a unique violation: a taken name points at /name, anything else (a command, old or new key) at the command. */
+function duplicateOf(err: unknown): ConflictProblemException {
+  if (uniqueViolationConstraint(err) === RULE_NAME_KEY) {
+    return new ConflictProblemException('Name already used', [{ pointer: '/name', detail: 'Name already used' }]);
+  }
   return new ConflictProblemException('Command already used', [
     { pointer: '/trigger/command', detail: 'Command already used' },
   ]);
@@ -49,6 +63,8 @@ function duplicateCommand(): ConflictProblemException {
 
 @Injectable()
 export class RulesService {
+  private readonly log = new Logger(RulesService.name);
+
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(SkillsService) private readonly skills: SkillsService,
@@ -75,18 +91,48 @@ export class RulesService {
     return out;
   }
 
-  private toDto(row: RuleRow, stats: { runs30d: number; lastRunAt: Date | null } | undefined): RuleDto {
+  /**
+   * The trigger of a row, parsed from `trigger_type` and `trigger_config` (the old columns are never read). Null for
+   * a row whose `trigger_config` is null (written by the previous app version after the backfill) or unreadable: such
+   * a row is left out of the list with a warning.
+   */
+  private readTrigger(row: RuleRow): TriggerConfig | null {
+    if (row.triggerConfig === null) {
+      this.log.warn(`spawner ${row.id} left out: no trigger_config`);
+      return null;
+    }
+    try {
+      return parseTriggerConfig(row.triggerType, row.triggerConfig);
+    } catch {
+      this.log.warn(`spawner ${row.id} left out: unreadable trigger_config`);
+      return null;
+    }
+  }
+
+  /** Name, trigger and the other fields an audit row records for a spawner (never prompt text). */
+  private auditView(row: RuleRow): Record<string, unknown> {
+    return {
+      name: row.name,
+      trigger: this.readTrigger(row),
+      enabled: row.enabled,
+      kind: row.prompt !== null ? 'prompt' : 'skill',
+      skillName: row.skillName,
+      model: row.model,
+      effort: row.effort,
+    };
+  }
+
+  private toDto(
+    row: RuleRow,
+    trigger: TriggerConfig,
+    stats: { runs30d: number; lastRunAt: Date | null } | undefined,
+  ): RuleDto {
     return {
       id: row.id,
       projectId: row.projectId,
-      // Placeholder until Task 3 reads name and trigger from trigger_config.
-      name: row.command,
-      trigger: {
-        type: 'command',
-        command: row.command,
-        target: RuleTarget.parse(row.target),
-        labelFilter: row.labelFilter,
-      },
+      // A null name (a row written before the backfill) reads as the command.
+      name: row.name ?? (trigger.type === 'command' ? trigger.command : ''),
+      trigger,
       agentId: row.agentId,
       model: row.model,
       effort: row.effort,
@@ -118,7 +164,9 @@ export class RulesService {
   }
 
   private async dtoOf(tx: Tx, row: RuleRow): Promise<RuleDto> {
-    return this.toDto(row, (await this.statsFor(tx, [row.id])).get(row.id));
+    const trigger = this.readTrigger(row);
+    if (!trigger) throw new NotFoundException('Rule not found');
+    return this.toDto(row, trigger, (await this.statsFor(tx, [row.id])).get(row.id));
   }
 
   /** 422 pointing at /skillName unless the skill exists in the project's repository. */
@@ -191,12 +239,22 @@ export class RulesService {
       const project = (await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)))[0];
       if (!project) throw new NotFoundException('Project not found');
       const { limit, offset } = pageWindow(q);
-      // Placeholder until Task 7: every stored spawner is a command spawner, so a schedule filter matches none.
-      const scope = and(eq(rules.projectId, projectId), q.triggerType === 'schedule' ? sql`false` : undefined);
+      // A row with a null trigger_config is left out (and counted out), so a page and its total agree.
+      const scope = and(
+        eq(rules.projectId, projectId),
+        isNotNull(rules.triggerConfig),
+        q.triggerType === undefined ? undefined : eq(rules.triggerType, q.triggerType),
+      );
       const [counted] = await tx
         .select({ total: sql<number>`count(*)::int` })
         .from(rules)
         .where(scope);
+      const [pending] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(rules)
+        .where(and(eq(rules.projectId, projectId), isNull(rules.triggerConfig)));
+      if (pending && pending.n > 0)
+        this.log.warn(`project ${projectId}: ${pending.n} spawner(s) left out: no trigger_config`);
       const rows = await tx
         .select()
         .from(rules)
@@ -209,7 +267,10 @@ export class RulesService {
         rows.map((r) => r.id),
       );
       return toPage(
-        rows.map((r) => this.toDto(r, stats.get(r.id))),
+        rows.flatMap((r) => {
+          const trigger = this.readTrigger(r);
+          return trigger ? [this.toDto(r, trigger, stats.get(r.id))] : [];
+        }),
         counted?.total ?? 0,
         q,
       );
@@ -230,6 +291,10 @@ export class RulesService {
           .values({
             orgId: org.orgId,
             projectId,
+            // The trigger lives in trigger_type and trigger_config; the old columns are still written for the
+            // previous app version and read by no new code.
+            name: body.name === undefined || body.name === '' ? trigger.command : body.name,
+            ...triggerConfigColumns(trigger),
             command: trigger.command,
             labelFilter: trigger.labelFilter,
             target: trigger.target,
@@ -245,7 +310,7 @@ export class RulesService {
         return this.dtoOf(tx, row);
       });
     } catch (err) {
-      if (isUniqueViolation(err)) throw duplicateCommand();
+      if (isUniqueViolation(err)) throw duplicateOf(err);
       // The agent was deleted between the lookup and the write (23503): a conflict, not a server error.
       if (foreignKeyViolationConstraint(err) === RULE_AGENT_FK)
         throw new ConflictException('The agent was deleted. Choose another agent.');
@@ -260,6 +325,8 @@ export class RulesService {
       async (tx) => (await tx.select().from(rules).where(eq(rules.id, ruleId)).limit(1))[0],
     );
     if (!existing) throw new NotFoundException('Rule not found');
+    const existingTrigger = this.readTrigger(existing);
+    if (!existingTrigger) throw new NotFoundException('Rule not found');
     const existingKind = existing.prompt !== null ? 'prompt' : 'skill';
     const kind = body.kind ?? existingKind;
     const mismatch = (pointer: string): UnprocessableProblemException =>
@@ -274,9 +341,17 @@ export class RulesService {
     const set: Partial<typeof rules.$inferInsert> = {};
     assertCommandTrigger(body.trigger);
     if (body.trigger?.type === 'command') {
+      Object.assign(set, triggerConfigColumns(body.trigger));
+      // The old columns are still written for the previous app version and read by no new code.
       set.command = body.trigger.command;
       set.labelFilter = body.trigger.labelFilter;
       set.target = body.trigger.target;
+    }
+    if (body.name !== undefined) {
+      const command = body.trigger?.type === 'command' ? body.trigger.command : null;
+      // An empty name falls back to the command, as on create.
+      set.name =
+        body.name !== '' ? body.name : (command ?? (existingTrigger.type === 'command' ? existingTrigger.command : ''));
     }
     if (kind === 'skill' && body.skillName !== undefined) {
       set.skillName = body.skillName;
@@ -310,12 +385,11 @@ export class RulesService {
             : (await tx.update(rules).set(set).where(eq(rules.id, ruleId)).returning())[0];
         if (!row) throw new NotFoundException('Rule not found');
         // The audit row gets the old and new values from here (allowlisted by the audit interceptor, no prompt text).
-        const kindOf = (r: { prompt: string | null }): string => (r.prompt !== null ? 'prompt' : 'skill');
-        recordAuditChange({ ...locked, kind: kindOf(locked) }, { ...row, kind: kindOf(row) });
+        recordAuditChange(this.auditView(locked), this.auditView(row));
         return this.dtoOf(tx, row);
       });
     } catch (err) {
-      if (isUniqueViolation(err)) throw duplicateCommand();
+      if (isUniqueViolation(err)) throw duplicateOf(err);
       // The agent was deleted between the lookup and the write (23503): a conflict, not a server error.
       if (foreignKeyViolationConstraint(err) === RULE_AGENT_FK)
         throw new ConflictException('The agent was deleted. Choose another agent.');

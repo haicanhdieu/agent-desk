@@ -3486,13 +3486,13 @@ describe('migrations 0062 and 0063: provider user mappings, and OAuth connection
 });
 
 describe('applied migrations are immutable', () => {
-  it('every migration up to 0046 still has the checksum it had when it was applied', async () => {
+  it('every migration in the checksum list still has the checksum it had when it was applied', async () => {
     const list = await readFile(new URL('./applied-migrations.sha256', import.meta.url), 'utf8');
     const expected = list
       .trim()
       .split('\n')
       .map((line) => line.split(/\s+/) as [string, string]);
-    expect(expected).toHaveLength(47);
+    expect(expected).toHaveLength(48);
     for (const [sha, file] of expected) {
       const body = await readFile(new URL(`../migrations/${file}`, import.meta.url));
       expect([file, createHash('sha256').update(body).digest('hex')]).toEqual([file, sha]);
@@ -3986,5 +3986,245 @@ describe('migrations 0077 and 0078: run_activity tables and agents.provider defa
         ),
       ),
     ).toBe('23502');
+  });
+});
+
+describe('migration 0079: spawner trigger_type and trigger_config, ticketless runs', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgId = randomUUID();
+  const otherOrgId = randomUUID();
+  let projectId = '';
+  let legacyRuleId = '';
+  let ruleId = '';
+  const owner = async <T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> =>
+    query<T>(old.ownerUrl, sql, params);
+  /** Runs statements as the table owner inside the org's RLS context (FORCE RLS binds the owner too). */
+  async function asOrg<T>(fn: (c: pg.Client) => Promise<T>, org = orgId): Promise<T> {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [org]);
+      const r = await fn(client);
+      await client.query('commit');
+      return r;
+    } finally {
+      await client.end();
+    }
+  }
+  const code = async (p: Promise<unknown>): Promise<unknown> =>
+    p.then(
+      () => undefined,
+      (e: { code?: string }) => e.code,
+    );
+  const insertRow = (c: pg.Client, table: string, row: Record<string, unknown>) => {
+    const keys = Object.keys(row);
+    return c.query<{ id: string }>(
+      `insert into ${table} (${keys.join(',')}) values (${keys.map((_, i) => `$${i + 1}`).join(',')}) returning id`,
+      keys.map((k) => row[k]),
+    );
+  };
+  const commandRule =
+    (over: Record<string, unknown> = {}) =>
+    (c: pg.Client) =>
+      insertRow(c, 'rules', {
+        org_id: orgId,
+        project_id: projectId,
+        name: `r-${randomUUID()}`,
+        skill_name: 'fix',
+        trigger_type: 'command',
+        trigger_config: { command: `/c-${randomUUID()}`, target: 'any', labelFilter: [] },
+        ...over,
+      });
+  const scheduleRule =
+    (over: Record<string, unknown> = {}) =>
+    (c: pg.Client) =>
+      insertRow(c, 'rules', {
+        org_id: orgId,
+        project_id: projectId,
+        name: `s-${randomUUID()}`,
+        skill_name: 'fix',
+        trigger_type: 'schedule',
+        trigger_config: { cron: '0 9 * * 1', timeZone: 'Asia/Saigon' },
+        ...over,
+      });
+  const run =
+    (over: Record<string, unknown> = {}) =>
+    (c: pg.Client) =>
+      insertRow(c, 'runs', {
+        org_id: orgId,
+        project_id: projectId,
+        checkout_ref: 'main',
+        trigger_source: 'manual',
+        ...over,
+      });
+  const ticketed = { ticket_ref: '#1', ticket_kind: 'issue' };
+
+  beforeAll(async () => {
+    old = await startPgAt('0078_agents_provider_no_default');
+    await owner(`insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [orgId]);
+    await owner(`insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [otherOrgId]);
+    await asOrg(async (c) => {
+      const proj = await c.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+         values ($1, 'pre', '', null, null) returning id`,
+        [orgId],
+      );
+      projectId = proj.rows[0]?.id ?? '';
+      const rule = await c.query<{ id: string }>(
+        `insert into rules (org_id, project_id, command, skill_name) values ($1, $2, '/old', 'fix') returning id`,
+        [orgId, projectId],
+      );
+      legacyRuleId = rule.rows[0]?.id ?? '';
+      await c.query(
+        `insert into runs (org_id, project_id, rule_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source)
+         values ($1, $2, $3, '/old', 'fix', '#9', 'issue', 'main', 'webhook')`,
+        [orgId, projectId, legacyRuleId],
+      );
+    });
+    await old.migrateRest();
+    ruleId = (await asOrg(scheduleRule())).rows[0]?.id ?? '';
+  }, 180_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('keeps the rows the previous version wrote: no trigger_config, no name, trigger_type command', async () => {
+    const [rule] = (
+      await asOrg((c) =>
+        c.query('select name, trigger_type, trigger_config, owner_user_id from rules where id = $1', [legacyRuleId]),
+      )
+    ).rows;
+    expect(rule).toEqual({ name: null, trigger_type: 'command', trigger_config: null, owner_user_id: null });
+    const [r] = (
+      await asOrg((c) =>
+        c.query('select trigger_type, trigger_config, rule_name from runs where rule_id = $1', [legacyRuleId]),
+      )
+    ).rows;
+    expect(r).toEqual({ trigger_type: 'command', trigger_config: null, rule_name: null });
+  });
+
+  it('still accepts a rule written the old way, with command and no trigger_config or name', async () => {
+    await asOrg((c) =>
+      insertRow(c, 'rules', { org_id: orgId, project_id: projectId, command: '/legacy2', skill_name: 'fix' }),
+    );
+  });
+
+  it('rules_trigger_type_check rejects an unknown type (23514) and accepts command and schedule', async () => {
+    expect(await code(asOrg(commandRule({ trigger_type: 'cron' })))).toBe('23514');
+    await asOrg(commandRule());
+    await asOrg(scheduleRule());
+  });
+
+  it('rules_trigger_config_check rejects an extra key, a wrong JSON type and target all on new rows (23514)', async () => {
+    const base = { command: '/x', target: 'any', labelFilter: [] };
+    expect(await code(asOrg(commandRule({ trigger_config: { ...base, extra: 1 } })))).toBe('23514');
+    expect(await code(asOrg(commandRule({ trigger_config: { ...base, command: 5 } })))).toBe('23514');
+    expect(await code(asOrg(commandRule({ trigger_config: { ...base, labelFilter: 'docs' } })))).toBe('23514');
+    expect(await code(asOrg(commandRule({ trigger_config: { ...base, target: 'all' } })))).toBe('23514');
+    expect(await code(asOrg(commandRule({ trigger_config: { target: 'any', labelFilter: [] } })))).toBe('23514');
+    expect(await code(asOrg(scheduleRule({ trigger_config: { cron: '0 9 * * 1' } })))).toBe('23514');
+    expect(await code(asOrg(scheduleRule({ trigger_config: { cron: '0 9 * * 1', timeZone: 3 } })))).toBe('23514');
+    expect(await code(asOrg(scheduleRule({ trigger_config: { cron: '0 9 * * 1', timeZone: 'UTC', x: 1 } })))).toBe(
+      '23514',
+    );
+    // A command shape under the schedule type is also refused.
+    expect(await code(asOrg(scheduleRule({ trigger_config: base })))).toBe('23514');
+  });
+
+  it('rules_project_trigger_command_key rejects a second command spawner with the same command and allows two schedule spawners', async () => {
+    const cfg = { command: '/same', target: 'any', labelFilter: [] };
+    await asOrg(commandRule({ trigger_config: cfg }));
+    expect(await code(asOrg(commandRule({ trigger_config: cfg })))).toBe('23505');
+    await asOrg(scheduleRule());
+    await asOrg(scheduleRule());
+  });
+
+  it('rules_project_name_lower_key rejects a name that differs only by case (23505) and allows a null name twice', async () => {
+    await asOrg(commandRule({ name: 'Nightly' }));
+    expect(await code(asOrg(commandRule({ name: 'nightly' })))).toBe('23505');
+    await asOrg((c) =>
+      insertRow(c, 'rules', { org_id: orgId, project_id: projectId, command: '/n1', skill_name: 'fix' }),
+    );
+    await asOrg((c) =>
+      insertRow(c, 'rules', { org_id: orgId, project_id: projectId, command: '/n2', skill_name: 'fix' }),
+    );
+  });
+
+  it('rules.owner_user_id is a nullable FK to user with an index', async () => {
+    expect(await code(asOrg(scheduleRule({ owner_user_id: 'no-such-user' })))).toBe('23503');
+    const idx = await owner<{ indexname: string }>(
+      `select indexname from pg_indexes where tablename = 'rules' and indexname = 'rules_owner_user_idx'`,
+    );
+    expect(idx).toHaveLength(1);
+  });
+
+  it('runs_trigger_config_check rejects a scheduledFor with milliseconds or an offset (23514)', async () => {
+    const sched = { cron: '0 9 * * 1', timeZone: 'UTC' };
+    const at = (scheduledFor: string) =>
+      run({ trigger_source: 'schedule', trigger_type: 'schedule', trigger_config: { ...sched, scheduledFor } });
+    expect(await code(asOrg(at('2026-12-21T02:00:00.000Z')))).toBe('23514');
+    expect(await code(asOrg(at('2026-12-21T09:00:00+07:00')))).toBe('23514');
+    await asOrg(at('2026-12-21T02:00:00Z'));
+    expect(
+      await code(asOrg(run({ trigger_type: 'command', trigger_config: { command: '/x', extra: 1 }, ...ticketed }))),
+    ).toBe('23514');
+    expect(
+      await code(asOrg(run({ trigger_type: 'command', trigger_config: { command: '/x', args: 3 }, ...ticketed }))),
+    ).toBe('23514');
+    await asOrg(run({ trigger_type: 'command', trigger_config: { command: '/x', args: '--full' }, ...ticketed }));
+  });
+
+  it('runs_rule_scheduled_for_key rejects a second run for the same spawner and scheduledFor and allows two Run now runs', async () => {
+    const fire = (scheduledFor?: string) =>
+      run({
+        rule_id: ruleId,
+        trigger_source: scheduledFor ? 'schedule' : 'manual',
+        trigger_type: 'schedule',
+        trigger_config: { cron: '0 9 * * 1', timeZone: 'UTC', ...(scheduledFor ? { scheduledFor } : {}) },
+      });
+    await asOrg(fire('2030-01-01T00:00:00Z'));
+    expect(await code(asOrg(fire('2030-01-01T00:00:00Z')))).toBe('23505');
+    await asOrg(fire('2030-01-01T00:15:00Z'));
+    await asOrg(fire());
+    await asOrg(fire());
+  });
+
+  it('runs_ticket_check rejects a webhook or polling run with a null ticket and accepts schedule and manual', async () => {
+    expect(await code(asOrg(run({ trigger_source: 'webhook' })))).toBe('23514');
+    expect(await code(asOrg(run({ trigger_source: 'polling' })))).toBe('23514');
+    expect(await code(asOrg(run({ trigger_source: 'manual', ticket_ref: '#1' })))).toBe('23514');
+    await asOrg(run({ trigger_source: 'schedule' }));
+    const [row] = (await asOrg(run({ trigger_source: 'manual', rule_name: 'Nightly' }))).rows;
+    const read = await asOrg((c) =>
+      c.query('select ticket_ref, ticket_kind, command, rule_name from runs where id = $1', [row?.id]),
+    );
+    expect(read.rows).toEqual([{ ticket_ref: null, ticket_kind: null, command: null, rule_name: 'Nightly' }]);
+  });
+
+  it('runs_trigger_source_check accepts schedule and still rejects an unknown source', async () => {
+    await asOrg(run({ trigger_source: 'schedule' }));
+    expect(await code(asOrg(run({ trigger_source: 'cron', ...ticketed })))).toBe('23514');
+  });
+
+  it('adds both config checks NOT VALID and changes no row', async () => {
+    const rows = await owner<{ conname: string; convalidated: boolean }>(
+      `select conname, convalidated from pg_constraint
+       where conname in ('rules_trigger_config_check','runs_trigger_config_check') order by 1`,
+    );
+    expect(rows).toEqual([
+      { conname: 'rules_trigger_config_check', convalidated: false },
+      { conname: 'runs_trigger_config_check', convalidated: false },
+    ]);
+    const [rule] = (await asOrg((c) => c.query('select name, trigger_config from rules where id = $1', [legacyRuleId])))
+      .rows;
+    expect(rule).toEqual({ name: null, trigger_config: null });
+  });
+
+  it('org B cannot read org A spawners or ticketless runs', async () => {
+    const rules = await asOrg((c) => c.query('select 1 from rules'), otherOrgId);
+    const runs = await asOrg((c) => c.query('select 1 from runs'), otherOrgId);
+    expect([rules.rowCount, runs.rowCount]).toEqual([0, 0]);
   });
 });

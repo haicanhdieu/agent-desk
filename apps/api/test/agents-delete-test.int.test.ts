@@ -92,7 +92,17 @@ const agentRow = (orgId: string, id: string) => rowsOf(orgId, sql`select * from 
 const insertRule = (w: World, agentId: string | null, command: string) =>
   rowsOf(
     w.orgId,
-    sql`insert into rules (org_id, project_id, agent_id, command, prompt, target) values (${w.orgId}, ${w.projectId}, ${agentId}, ${command}, 'p', 'issue')`,
+    sql`insert into rules (org_id, project_id, agent_id, name, command, trigger_type, trigger_config, prompt, target)
+      values (${w.orgId}, ${w.projectId}, ${agentId}, ${command}, ${command}, 'command',
+        ${JSON.stringify({ command, target: 'issue', labelFilter: [] })}::jsonb, 'p', 'issue')`,
+  );
+
+const insertScheduleRule = (w: World, agentId: string | null, name: string) =>
+  rowsOf(
+    w.orgId,
+    sql`insert into rules (org_id, project_id, agent_id, name, trigger_type, trigger_config, prompt)
+      values (${w.orgId}, ${w.projectId}, ${agentId}, ${name}, 'schedule',
+        ${JSON.stringify({ cron: '0 9 * * 1', timeZone: 'Asia/Saigon' })}::jsonb, 'p')`,
   );
 const insertRun = (w: World, agentId: string, status: string, expires: ReturnType<typeof sql>, name = 'Queued name') =>
   rowsOf(
@@ -165,7 +175,7 @@ describe('delete (BR-27 to BR-31, BR-66)', () => {
     expect(res.statusCode).toBe(409);
     const text = detailOf(res);
     expect(text).toBe(
-      '7 rules name it: /cmd1, /cmd2, /cmd3, /cmd4, /cmd5 and 2 more. Point it at another agent first, then delete.',
+      '7 spawners name it: /cmd1, /cmd2, /cmd3, /cmd4, /cmd5 and 2 more. Point it at another agent first, then delete.',
     );
     expect(await agentRow(w.orgId, a.id)).toHaveLength(1);
     const left = await rowsOf(w.orgId, sql`select count(*)::int as n from rules where agent_id = ${a.id}`);
@@ -178,7 +188,23 @@ describe('delete (BR-27 to BR-31, BR-66)', () => {
     await insertRule(w, a.id, 'fix');
     const res = await remove(a.id, w.owner);
     expect(res.statusCode).toBe(409);
-    expect(detailOf(res)).toBe('1 rule names it: /fix. Point it at another agent first, then delete.');
+    expect(detailOf(res)).toBe('1 spawner names it: /fix. Point it at another agent first, then delete.');
+  });
+
+  it('BR-38: refuses an agent a schedule spawner names and lists its name, beside command spawners by command', async () => {
+    const w = await world();
+    const a = await makeAgent(t, w.owner, w.projectId, { name: 'Named by schedule' });
+    await insertScheduleRule(w, a.id, 'Nightly docs');
+    const only = await remove(a.id, w.owner);
+    expect(only.statusCode).toBe(409);
+    expect(detailOf(only)).toBe('1 spawner names it: Nightly docs. Point it at another agent first, then delete.');
+    await insertRule(w, a.id, 'fix');
+    const both = await remove(a.id, w.owner);
+    expect(both.statusCode).toBe(409);
+    expect(detailOf(both)).toBe(
+      '2 spawners name it: /fix, Nightly docs. Point it at another agent first, then delete.',
+    );
+    expect(await rowsOf(w.orgId, sql`select 1 from agents where id = ${a.id}`)).toHaveLength(1);
   });
 
   it.each([

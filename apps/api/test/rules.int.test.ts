@@ -166,6 +166,89 @@ describe('rules', () => {
   });
 });
 
+describe('command spawners read and write trigger_config', () => {
+  let pid = '';
+  const rowOf = (id: string) =>
+    withOrg(t.db, orgId, async (tx) => (await tx.select().from(rulesTable).where(eq(rulesTable.id, id)))[0]);
+  const cmdRule = (command: string, over: object = {}) => ({
+    ...promptRule,
+    trigger: { type: 'command', command, labelFilter: ['docs'], target: 'pr' },
+    ...over,
+  });
+
+  beforeAll(async () => {
+    pid = (await makeProject(t, alice, await installFake(t, alice))).projectId;
+  });
+
+  it('create writes trigger_type, trigger_config, the name and the old columns', async () => {
+    const made = expectContract(
+      'rules.create',
+      await create(cmdRule('wiki', { name: '  Docs wiki ' }), pid),
+    ) as RuleDto;
+    expect(made).toMatchObject({ name: 'Docs wiki', trigger: { type: 'command', command: 'wiki', target: 'pr' } });
+    expect(await rowOf(made.id)).toMatchObject({
+      name: 'Docs wiki',
+      triggerType: 'command',
+      triggerConfig: { command: 'wiki', target: 'pr', labelFilter: ['docs'] },
+      command: 'wiki',
+      target: 'pr',
+      labelFilter: ['docs'],
+    });
+    const unnamed = expectContract('rules.create', await create(cmdRule('plain'), pid)) as RuleDto;
+    expect(unnamed.name).toBe('plain');
+    expect(await rowOf(unnamed.id)).toMatchObject({ name: 'plain' });
+  });
+
+  it('update rewrites trigger_config, the old columns and the name', async () => {
+    const made = expectContract('rules.create', await create(cmdRule('before'), pid)) as RuleDto;
+    const res = await patch(made.id, {
+      name: 'After',
+      trigger: { type: 'command', command: 'after', labelFilter: [], target: 'issue' },
+    });
+    expect(expectContract('rules.update', res)).toMatchObject({
+      name: 'After',
+      trigger: { type: 'command', command: 'after', labelFilter: [], target: 'issue' },
+    });
+    expect(await rowOf(made.id)).toMatchObject({
+      name: 'After',
+      triggerConfig: { command: 'after', target: 'issue', labelFilter: [] },
+      command: 'after',
+      target: 'issue',
+      labelFilter: [],
+    });
+  });
+
+  it('a duplicate command is 409 on /trigger/command and a duplicate name 409 on /name, ignoring case', async () => {
+    expectContract('rules.create', await create(cmdRule('dup-a', { name: 'Same' }), pid));
+    const sameCommand = await create(cmdRule('dup-a', { name: 'Other' }), pid);
+    expect(sameCommand.statusCode).toBe(409);
+    expect(errorsOf(sameCommand)).toEqual([{ pointer: '/trigger/command', detail: 'Command already used' }]);
+    const sameName = await create(cmdRule('dup-b', { name: 'sAME' }), pid);
+    expect(sameName.statusCode).toBe(409);
+    expect(errorsOf(sameName)).toEqual([{ pointer: '/name', detail: 'Name already used' }]);
+  });
+
+  it('a row with no name reads as its command, and one with no trigger_config is left out of the list', async () => {
+    await withOrg(t.db, orgId, async (tx) => {
+      await tx.insert(rulesTable).values([
+        {
+          orgId,
+          projectId: pid,
+          command: 'nameless',
+          triggerType: 'command',
+          triggerConfig: { command: 'nameless', target: 'any', labelFilter: [] },
+          prompt: 'p',
+        },
+        { orgId, projectId: pid, command: 'unfilled', prompt: 'p' },
+      ]);
+    });
+    const page = expectContract('rules.list', await list(pid, alice, '?pageSize=100')) as Page<RuleDto>;
+    expect(page.items.find((r) => commandOf(r) === 'nameless')?.name).toBe('nameless');
+    expect(page.items.some((r) => commandOf(r) === 'unfilled')).toBe(false);
+    expect(page.total).toBe(page.items.length);
+  });
+});
+
 describe('rule agent and model', () => {
   const agentOf = async (id: string): Promise<string> =>
     (
@@ -599,6 +682,13 @@ describe('paged rules', () => {
         Array.from({ length: count }, (_, i) => ({
           orgId: org,
           projectId: pid,
+          name: `r${String(i + 1).padStart(2, '0')}`,
+          triggerType: 'command',
+          triggerConfig: {
+            command: `r${String(i + 1).padStart(2, '0')}`,
+            target: 'issue' as const,
+            labelFilter: [],
+          },
           command: `r${String(i + 1).padStart(2, '0')}`,
           labelFilter: [],
           target: 'issue',
@@ -853,7 +943,12 @@ describe('rule effort', () => {
     const [legacy] = await withOrg(t.db, orgId, (tx) =>
       tx
         .insert(rulesTable)
-        .values({ ...rest, command: 'legacy-2' })
+        .values({
+          ...rest,
+          name: 'legacy-2',
+          command: 'legacy-2',
+          triggerConfig: { command: 'legacy-2', target: 'issue', labelFilter: [] },
+        })
         .returning({ id: rulesTable.id }),
     );
     expect((await allRules(pid)).find((r) => r.id === legacy?.id)?.effort).toBeNull();

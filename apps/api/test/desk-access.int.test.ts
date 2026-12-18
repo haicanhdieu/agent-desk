@@ -161,7 +161,17 @@ describe('Desk configuration access by role', () => {
     ruleId = await withOrg(t.db, orgA, async (tx) => {
       const [row] = await tx
         .insert(rulesTable)
-        .values({ orgId: orgA, projectId: p1, agentId, command: 'seeded', prompt: 'p', target: 'issue' })
+        .values({
+          orgId: orgA,
+          projectId: p1,
+          agentId,
+          name: 'seeded',
+          command: 'seeded',
+          prompt: 'p',
+          target: 'issue',
+          triggerType: 'command',
+          triggerConfig: { command: 'seeded', target: 'issue', labelFilter: [] },
+        })
         .returning({ id: rulesTable.id });
       if (!row) throw new Error('no rule');
       return row.id;

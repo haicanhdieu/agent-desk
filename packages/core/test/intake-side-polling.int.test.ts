@@ -209,6 +209,9 @@ async function seed(modes: { board: Mode; code: Mode }, like?: Seed): Promise<Se
     await tx.insert(rules).values({
       orgId,
       projectId: p!.id,
+      name: 'code-review',
+      triggerType: 'command',
+      triggerConfig: { command: 'code-review', target: 'any', labelFilter: [] },
       command: 'code-review',
       skillName: 'code-review',
       agentId: a!.id,
@@ -292,6 +295,9 @@ async function seedSameOrg(first: Seed, modes: { board: Mode; code: Mode }): Pro
     await tx.insert(rules).values({
       orgId: first.orgId,
       projectId: p!.id,
+      name: 'code-review',
+      triggerType: 'command',
+      triggerConfig: { command: 'code-review', target: 'any', labelFilter: [] },
       command: 'code-review',
       skillName: 'code-review',
       agentId: a!.id,

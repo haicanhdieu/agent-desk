@@ -43,7 +43,8 @@ function runMatches(q: string): SQL {
   if (n !== undefined) return sql`${runs.number} = ${n}`;
   const command = q.replace(/^\/+/, '');
   return or(
-    command === '' ? undefined : contains(sql`${runs.command}`, command),
+    // The command lives in the trigger snapshot; a ticketless or schedule run has none (null never matches).
+    command === '' ? undefined : contains(sql`(${runs.triggerConfig}->>'command')`, command),
     contains(sql`${runs.triggeredBy}`, q),
   ) as SQL;
 }

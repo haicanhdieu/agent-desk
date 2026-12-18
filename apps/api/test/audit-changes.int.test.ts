@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { auditLog, connections, runs, withOrg } from '@agentdesk/db';
+import { auditLog, connections, rules, runs, withOrg } from '@agentdesk/db';
 import type { AuditEntryDto, Page } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
@@ -167,6 +167,56 @@ describe('recorded old and new values', () => {
     expect(JSON.stringify(stored)).not.toContain('old prompt text');
   });
 
+  it('PATCH rules.update records the name and each changed trigger field, labels the target by name, never the prompt', async () => {
+    const created = await send('POST', `/api/projects/${p1}/rules`, p1admin, {
+      kind: 'prompt',
+      name: 'Old name',
+      trigger: { type: 'command', command: 'trig-audit', labelFilter: ['bug'], target: 'issue' },
+      prompt: 'secret ticket text',
+      enabled: true,
+    });
+    expect(created.statusCode, created.body).toBeLessThan(300);
+    const ruleId = created.json<{ id: string }>().id;
+    const res = await send('PATCH', `/api/rules/${ruleId}`, p1admin, {
+      name: 'New name',
+      trigger: { type: 'command', command: 'trig-audit', labelFilter: [], target: 'pr' },
+      prompt: 'other ticket text',
+    });
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    const row = (await projectEntries(p1, p1admin)).find(
+      (e) => e.action === 'PATCH rules.update' && e.changes.some((c) => c.field === 'name'),
+    );
+    expect(row?.changes).toEqual([
+      { field: 'name', from: 'Old name', to: 'New name' },
+      { field: 'target', from: 'issue', to: 'pr' },
+      { field: 'labelFilter', from: 'bug', to: null },
+    ]);
+    expect(row?.target).toMatchObject({ type: 'rules', label: 'New name' });
+    expect(JSON.stringify(row)).not.toContain('ticket text');
+  });
+
+  it('the audit target of a rule with no name reads as its command from trigger_config', async () => {
+    const [made] = await withOrg(t.db, orgId, (tx) =>
+      tx
+        .insert(rules)
+        .values({
+          orgId,
+          projectId: p1,
+          command: 'old-column-audit',
+          triggerType: 'command',
+          triggerConfig: { command: 'unnamed-audit', target: 'any', labelFilter: [] },
+          prompt: 'p',
+        })
+        .returning({ id: rules.id }),
+    );
+    const res = await send('PATCH', `/api/rules/${made?.id}`, p1admin, { enabled: false });
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    const row = (await projectEntries(p1, p1admin)).find(
+      (e) => e.action === 'PATCH rules.update' && e.target?.label === 'unnamed-audit',
+    );
+    expect(row?.target).toMatchObject({ type: 'rules', label: 'unnamed-audit' });
+  });
+
   it('an update that sends no value change leaves the row without changes (nothing is guessed)', async () => {
     const res = await send('PATCH', `/api/projects/${p1}`, p1admin, { name: 'Renamed By Audit' });
     expect(res.statusCode, res.body).toBeLessThan(300);
@@ -204,10 +254,10 @@ describe('target labels of run, project, rule and agent rows', () => {
       type: 'agents',
       label: 'Audited agent',
     });
-    expect(entries.find((e) => e.action === 'PATCH rules.update')?.target).toMatchObject({
-      type: 'rules',
-      label: 'audited-rule',
-    });
+    // Other tests of this file also change rules; pick the entry for the rule created above (its name is its command).
+    expect(
+      entries.find((e) => e.action === 'PATCH rules.update' && e.target?.label === 'audited-rule')?.target,
+    ).toMatchObject({ type: 'rules', label: 'audited-rule' });
     const runId = await withOrg(t.db, orgId, async (tx) => {
       const [row] = await tx
         .insert(runs)

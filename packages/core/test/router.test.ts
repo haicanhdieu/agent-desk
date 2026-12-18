@@ -1,24 +1,38 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Ticket, TicketEvent } from '@agentdesk/plugin-sdk';
-import { DEFAULT_TICKET_PROMPT_TEMPLATE, PROMPT_PREVIEW_VALUES } from '@agentdesk/contracts';
+import {
+  DEFAULT_TICKET_PROMPT_TEMPLATE,
+  PROMPT_PREVIEW_VALUES,
+  type CommandTriggerConfig,
+  type TriggerConfig,
+} from '@agentdesk/contracts';
 import { buildPrompt, promptSourceOf, renderPromptTemplate } from '../src/router/prompt';
 import { parseCommand } from '../src/router/parse-command';
 import { parseReply } from '../src/router/parse-reply';
 import { routeEvent, type OwnerCheck, type RouteInput, type RuleRow } from '../src/router/route-event';
 
-const rule = (over: Partial<RuleRow> = {}): RuleRow => ({
-  id: 'r1',
-  command: 'code-review',
-  labelFilter: [],
-  target: 'any',
-  agentId: 'a1',
-  model: null,
-  effort: null,
-  skillName: 'code-review',
-  prompt: null,
-  enabled: true,
-  ...over,
-});
+const rule = (
+  over: Partial<Omit<RuleRow, 'trigger'>> & Partial<CommandTriggerConfig> & { trigger?: TriggerConfig } = {},
+): RuleRow => {
+  const { command, labelFilter, target, trigger, ...rest } = over;
+  return {
+    id: 'r1',
+    name: 'code-review',
+    agentId: 'a1',
+    model: null,
+    effort: null,
+    skillName: 'code-review',
+    prompt: null,
+    enabled: true,
+    ...rest,
+    trigger: trigger ?? {
+      type: 'command',
+      command: command ?? 'code-review',
+      labelFilter: labelFilter ?? [],
+      target: target ?? 'any',
+    },
+  };
+};
 
 const event = (over: Partial<TicketEvent> = {}): TicketEvent => ({
   deliveryId: 'd1',
@@ -162,6 +176,17 @@ describe('routeEvent', () => {
   it('ignores a disabled rule', async () => {
     const d = await routeEvent(input({ rules: [rule({ enabled: false })] }).base);
     expect(d).toMatchObject({ outcome: 'ignored_rule_disabled' });
+  });
+
+  it('a schedule spawner never matches a comment, even one named like its name', async () => {
+    const schedule = rule({ name: 'code-review', trigger: { type: 'schedule', cron: '0 9 * * 1', timeZone: 'UTC' } });
+    const d = await routeEvent(input({ rules: [schedule] }).base);
+    expect(d).toMatchObject({ outcome: 'ignored_no_rule' });
+  });
+
+  it('a command spawner matches by its trigger command, not its name', async () => {
+    const d = await routeEvent(input({ rules: [rule({ name: 'Nightly review', command: 'code-review' })] }).base);
+    expect(d).toMatchObject({ kind: 'run', rule: { id: 'r1' } });
   });
 
   it('matches the rule by command and reports it when disabled', async () => {

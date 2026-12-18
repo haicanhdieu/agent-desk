@@ -95,7 +95,17 @@ async function addAgent(
 }
 
 async function addRule(tx: Tx, orgId: string, projectId: string, agentId: string): Promise<void> {
-  await tx.insert(rules).values({ orgId, projectId, agentId, command: `c-${randomUUID()}`, prompt: 'do it' });
+  const command = `c-${randomUUID()}`;
+  await tx.insert(rules).values({
+    orgId,
+    projectId,
+    agentId,
+    name: command,
+    triggerType: 'command',
+    triggerConfig: { command, target: 'any', labelFilter: [] },
+    command,
+    prompt: 'do it',
+  });
 }
 
 const done = (c: { steps: { key: string; done: boolean }[] }): boolean[] => c.steps.map((s) => s.done);

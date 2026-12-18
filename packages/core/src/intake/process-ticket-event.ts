@@ -13,7 +13,13 @@ import {
   type Db,
   type Tx,
 } from '@agentdesk/db';
-import { RuleTarget, type ProviderId, type RunReply, type TicketSide } from '@agentdesk/contracts';
+import {
+  parseTriggerConfig,
+  runTriggerConfigColumns,
+  type ProviderId,
+  type RunReply,
+  type TicketSide,
+} from '@agentdesk/contracts';
 import type { Clock } from '../clock';
 import { isDeskAuthor } from '../router/desk-author';
 import { parseCommand } from '../router/parse-command';
@@ -565,6 +571,48 @@ function personalBoardEvent(event: IntakeTicketEvent, proj: ProjectContext): Int
   return event.authorIsDesk === true ? { ...event, authorIsDesk: false } : event;
 }
 
+/**
+ * The project's command spawners that can match this comment, read from `trigger_type` and `trigger_config` (the
+ * `rules_project_trigger_command_key` index serves the command lookup). A row with a null or unreadable
+ * `trigger_config` (written by the previous app version after the backfill) is skipped with a warning.
+ */
+async function loadCommandRules(deps: IntakeDeps, tx: Tx, projectId: string, body: string): Promise<RuleRow[]> {
+  const parsed = parseCommand(body);
+  if (!parsed) return [];
+  const rows = await tx
+    .select()
+    .from(rules)
+    .where(
+      and(
+        eq(rules.projectId, projectId),
+        eq(rules.triggerType, 'command'),
+        sql`(${rules.triggerConfig} is null or ${rules.triggerConfig}->>'command' = ${parsed.command})`,
+      ),
+    );
+  return rows.flatMap((r): RuleRow[] => {
+    try {
+      if (r.triggerConfig === null) throw new Error('no trigger_config');
+      const trigger = parseTriggerConfig(r.triggerType, r.triggerConfig);
+      return [
+        {
+          id: r.id,
+          name: r.name ?? (trigger.type === 'command' ? trigger.command : ''),
+          agentId: r.agentId,
+          model: r.model,
+          effort: r.effort,
+          skillName: r.skillName,
+          prompt: r.prompt,
+          enabled: r.enabled,
+          trigger,
+        },
+      ];
+    } catch (err) {
+      deps.log?.warn({ ruleId: r.id, projectId, err: err instanceof Error ? err.name : 'unknown' }, 'spawner skipped');
+      return [];
+    }
+  });
+}
+
 async function decideInTx(
   deps: IntakeDeps,
   tx: Tx,
@@ -659,19 +707,7 @@ async function decideInTx(
         : Promise.reject(prefetched.err)
       : withTimeout(fetchBySide(deps, proj, event.side, event.ticketRef), deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS));
 
-  const ruleRows = await tx.select().from(rules).where(eq(rules.projectId, projectId));
-  const ruleList: RuleRow[] = ruleRows.map((r) => ({
-    id: r.id,
-    command: r.command,
-    labelFilter: r.labelFilter,
-    target: RuleTarget.parse(r.target),
-    agentId: r.agentId,
-    model: r.model,
-    effort: r.effort,
-    skillName: r.skillName,
-    prompt: r.prompt,
-    enabled: r.enabled,
-  }));
+  const ruleList = await loadCommandRules(deps, tx, projectId, event.body);
 
   const onTicket = and(
     eq(runs.projectId, projectId),
@@ -807,6 +843,13 @@ async function decideInTx(
           agentName: agent.name,
           model: runModel,
           effort: decision.rule.effort ?? null,
+          // The trigger snapshot is what new code reads; the old command and args columns are still written.
+          ...runTriggerConfigColumns({
+            type: 'command',
+            command: decision.command,
+            ...(decision.args === '' ? {} : { args: decision.args }),
+          }),
+          ruleName: decision.rule.name,
           command: decision.command,
           skillName: decision.rule.skillName,
           prompt: decision.rule.prompt,

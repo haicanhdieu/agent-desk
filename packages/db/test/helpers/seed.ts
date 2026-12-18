@@ -89,16 +89,39 @@ export async function seedOrg(
       `insert into agents (org_id, project_id, name, provider, model) values ($1, $2, 'a1', 'claude', 'm') returning id`,
       [orgId, projectId],
     );
-    const ruleId = await one(
-      `insert into rules (org_id, project_id, command, agent_id, skill_name)
-       values ($1, $2, '/fix', $3, 'fix') returning id`,
-      [orgId, projectId, agentId],
-    );
-    const runId = await one(
-      `insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source)
-       values ($1, $2, '/fix', 'fix', '#1', 'issue', 'main', 'manual') returning id`,
-      [orgId, projectId],
-    );
+    // Upgrade tests seed a database that predates trigger_config (migration 0079): write only the old columns there.
+    const triggers =
+      (
+        await client.query(
+          `select 1 from information_schema.columns
+           where table_name = 'rules' and column_name = 'trigger_config'`,
+        )
+      ).rowCount === 1;
+    const ruleId = triggers
+      ? await one(
+          `insert into rules (org_id, project_id, name, trigger_type, trigger_config, command, agent_id, skill_name)
+           values ($1, $2, '/fix', 'command', '{"command":"/fix","target":"any","labelFilter":[]}'::jsonb, '/fix', $3, 'fix')
+           returning id`,
+          [orgId, projectId, agentId],
+        )
+      : await one(
+          `insert into rules (org_id, project_id, command, agent_id, skill_name)
+           values ($1, $2, '/fix', $3, 'fix') returning id`,
+          [orgId, projectId, agentId],
+        );
+    const runId = triggers
+      ? await one(
+          `insert into runs (org_id, project_id, command, trigger_type, trigger_config, skill_name, ticket_ref, ticket_kind,
+                             checkout_ref, trigger_source)
+           values ($1, $2, '/fix', 'command', '{"command":"/fix"}'::jsonb, 'fix', '#1', 'issue', 'main', 'manual')
+           returning id`,
+          [orgId, projectId],
+        )
+      : await one(
+          `insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source)
+           values ($1, $2, '/fix', 'fix', '#1', 'issue', 'main', 'manual') returning id`,
+          [orgId, projectId],
+        );
     await client.query(`insert into run_events (org_id, run_id, seq, type) values ($1, $2, 1, 'status')`, [
       orgId,
       runId,
@@ -220,9 +243,10 @@ export async function seedRun(
     await client.query('begin');
     await client.query(`select set_config('app.org_id', $1, true)`, [s.orgId]);
     const r = await client.query<{ id: string }>(
-      `insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source,
-                         workflow_id, queued_at)
-       values ($1, $2, '/fix', 'fix', $3, 'issue', 'main', 'manual', $4, now() - make_interval(secs => $5::int))
+      `insert into runs (org_id, project_id, command, trigger_config, skill_name, ticket_ref, ticket_kind, checkout_ref,
+                         trigger_source, workflow_id, queued_at)
+       values ($1, $2, '/fix', '{"command":"/fix"}'::jsonb, 'fix', $3, 'issue', 'main', 'manual', $4,
+               now() - make_interval(secs => $5::int))
        returning id`,
       [s.orgId, s.projectId, o.ticketRef, o.workflowId, o.ageSeconds],
     );
