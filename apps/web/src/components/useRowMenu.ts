@@ -36,8 +36,13 @@ export function useRowMenu(menuHeight?: number) {
         armed = true;
       });
     });
+    // The menu is placed in viewport coordinates, so it only drifts when the More button moved: a scroll that left it
+    // where it was (a late one from the click's own scroll-into-view) keeps the menu, and its items, mounted.
+    const placedTop = moreRef.current?.getBoundingClientRect().top;
     const onScroll = () => {
-      if (armed) close();
+      if (!armed) return;
+      const top = moreRef.current?.getBoundingClientRect().top;
+      if (placedTop === undefined || top !== placedTop) close();
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('scroll', onScroll, true);
