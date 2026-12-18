@@ -20,6 +20,7 @@ import {
 } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import type { BoardPart, CodePart, ProviderRuntime, Ticket } from '@agentdesk/plugin-sdk';
+import { DEFAULT_SCHEDULE_PROMPT_TEMPLATE } from '@agentdesk/contracts';
 import {
   copyRoleTemplates,
   createPluginHost,
@@ -27,13 +28,17 @@ import {
   isUniqueViolation,
   MemorySecretStore,
   OWNER_UNDETECTED_NOTICE,
+  processSpawnerFiring,
   processTicketEvent,
+  spawnerPauseReason,
   startRunWorkflow,
   stubProviderPackage,
   sweepOutbox,
   type DeliverReply,
   type IntakeDeps,
   type IntakeTicketEvent as TicketEvent,
+  type SpawnerFiringDeps,
+  type SpawnerFiringInput,
   type WorkflowStarter,
 } from '../src';
 import { botTriggerEvent } from './fixtures/bot-comment';
@@ -529,6 +534,389 @@ async function setOrgStatus(orgId: string, status: 'active' | 'suspended'): Prom
     [orgId, status],
   );
 }
+
+describe('processSpawnerFiring', () => {
+  const CRON = '0 9 * * *';
+  const ZONE = 'Asia/Saigon';
+  const T0 = new Date('2026-11-12T02:00:00.000Z');
+  const T1 = new Date('2026-11-13T02:00:00.000Z');
+
+  function spawnerHarness(opts: { installed?: boolean } = {}) {
+    const startRun = vi.fn(async (_orgId: string, _runId: string) => {});
+    const warn = vi.fn();
+    const info = vi.fn();
+    const code = {
+      checkoutRef: (t: { kind: string; ref: string; defaultBranch?: string }) =>
+        t.kind === 'pr' ? `refs/pull/${t.ref}/head` : (t.defaultBranch ?? 'main'),
+    } as unknown as CodePart;
+    const host = makeHost({ board: {} as BoardPart, code }, opts.installed ?? true);
+    const deps: SpawnerFiringDeps = { db, host, startRun, log: { warn, info } };
+    return { deps, startRun, warn, info };
+  }
+
+  async function addSpawner(
+    s: Seed,
+    over: {
+      name?: string;
+      enabled?: boolean;
+      owner?: string | null;
+      type?: 'schedule' | 'command';
+      noConfig?: boolean;
+      prompt?: string;
+    } = {},
+  ): Promise<string> {
+    const type = over.type ?? 'schedule';
+    const name = over.name ?? `Nightly ${randomUUID().slice(0, 8)}`;
+    const [row] = await withOrg(db, s.orgId, (tx) =>
+      tx
+        .insert(rules)
+        .values({
+          orgId: s.orgId,
+          projectId: s.projectId,
+          name,
+          triggerType: type,
+          triggerConfig: over.noConfig
+            ? null
+            : type === 'schedule'
+              ? { cron: CRON, timeZone: ZONE }
+              : { command: `cmd-${randomUUID().slice(0, 8)}`, target: 'any', labelFilter: [] },
+          command: null,
+          ownerUserId: over.owner === undefined ? s.ownerId : over.owner,
+          ...(over.prompt !== undefined ? { skillName: null, prompt: over.prompt } : { skillName: 'update-docs' }),
+          enabled: over.enabled ?? true,
+        })
+        .returning({ id: rules.id }),
+    );
+    return row!.id;
+  }
+
+  const fire = (
+    h: ReturnType<typeof spawnerHarness>,
+    s: Seed,
+    spawnerId: string,
+    over: Partial<SpawnerFiringInput> = {},
+  ) =>
+    processSpawnerFiring(h.deps, {
+      orgId: s.orgId,
+      projectId: s.projectId,
+      spawnerId,
+      scheduledFor: T0,
+      source: 'schedule',
+      ...over,
+    });
+
+  const grant = (s: Seed, userId: string, role: 'member' | 'viewer') =>
+    withOrg(db, s.orgId, (tx) =>
+      tx
+        .insert(roleAssignments)
+        .values({ orgId: s.orgId, userId, roleId: s.roleIds[role]!, scopeType: 'project', projectId: s.projectId }),
+    );
+
+  const finishRuns = (s: Seed) =>
+    withOrg(db, s.orgId, (tx) => tx.update(runs).set({ status: 'succeeded' }).where(eq(runs.projectId, s.projectId)));
+
+  it('BR-23, BR-26: starts a ticketless run on the default branch, with the trigger snapshot and frozen names', async () => {
+    const s = await seed();
+    await withOrg(db, s.orgId, (tx) =>
+      tx.update(projects).set({ defaultBranch: 'develop' }).where(eq(projects.id, s.projectId)),
+    );
+    const id = await addSpawner(s, { name: 'Nightly docs' });
+    const h = spawnerHarness();
+
+    const r = await fire(h, s, id);
+
+    expect(r).toEqual({ outcome: 'started', runId: expect.any(String) });
+    const [run] = await runsOf(s);
+    expect(run).toMatchObject({
+      id: (r as { runId: string }).runId,
+      orgId: s.orgId,
+      projectId: s.projectId,
+      ruleId: id,
+      ruleName: 'Nightly docs',
+      triggerSource: 'schedule',
+      triggerType: 'schedule',
+      triggerConfig: { cron: CRON, timeZone: ZONE, scheduledFor: '2026-11-12T02:00:00Z' },
+      command: null,
+      args: null,
+      ticketRef: null,
+      ticketKind: null,
+      ticketTitle: null,
+      ticketUrl: null,
+      ticketSide: 'code',
+      ticketLabels: [],
+      checkoutRef: 'develop',
+      status: 'queued',
+      ownerUserId: s.ownerId,
+      triggeredBy: s.author,
+      triggeredByExternalId: null,
+      skillName: 'update-docs',
+      prompt: null,
+      promptTemplate: DEFAULT_SCHEDULE_PROMPT_TEMPLATE,
+      agentName: 'default',
+      model: 'sonnet',
+    });
+    expect(h.startRun).toHaveBeenCalledTimes(1);
+    expect(h.startRun).toHaveBeenCalledWith(s.orgId, run!.id);
+  });
+
+  it('BR-23: a custom-prompt spawner copies its prompt onto the run', async () => {
+    const s = await seed();
+    const id = await addSpawner(s, { prompt: 'Tidy the docs.' });
+    await fire(spawnerHarness(), s, id);
+    expect(await runsOf(s)).toMatchObject([{ skillName: null, prompt: 'Tidy the docs.' }]);
+  });
+
+  it('BR-29: the run keeps the spawner name and the person name when they change afterwards', async () => {
+    const s = await seed();
+    const id = await addSpawner(s, { name: 'Before' });
+    await fire(spawnerHarness(), s, id);
+    await withOrg(db, s.orgId, (tx) => tx.update(rules).set({ name: 'After' }).where(eq(rules.id, id)));
+    await admin.query(`update "user" set name = 'Renamed' where id = $1`, [s.ownerId]);
+    expect(await runsOf(s)).toMatchObject([{ ruleName: 'Before', triggerConfig: { cron: CRON } }]);
+    expect((await runsOf(s))[0]!.triggeredBy).toBe(s.author);
+  });
+
+  it('logs the outcome with ids only', async () => {
+    const s = await seed();
+    const id = await addSpawner(s);
+    const h = spawnerHarness();
+    await fire(h, s, id);
+    expect(h.info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgId: s.orgId,
+        projectId: s.projectId,
+        spawnerId: id,
+        scheduledFor: '2026-11-12T02:00:00Z',
+        outcome: 'started',
+      }),
+      'spawner fired',
+    );
+    await fire(h, s, id, { scheduledFor: T1 });
+    expect(h.info).toHaveBeenCalledWith(
+      expect.objectContaining({ spawnerId: id, outcome: 'skipped', reason: 'active_run' }),
+      'spawner firing skipped',
+    );
+  });
+
+  describe('skips (BR-25, BR-32)', () => {
+    it('an Off spawner starts nothing and is not caught up later', async () => {
+      const s = await seed();
+      const id = await addSpawner(s, { enabled: false });
+      const h = spawnerHarness();
+      expect(await fire(h, s, id)).toEqual({ outcome: 'skipped', reason: 'off' });
+      expect(await runsOf(s)).toHaveLength(0);
+      expect(h.startRun).not.toHaveBeenCalled();
+    });
+
+    it('a command spawner is not a schedule', async () => {
+      const s = await seed();
+      const id = await addSpawner(s, { type: 'command' });
+      expect(await fire(spawnerHarness(), s, id)).toEqual({ outcome: 'skipped', reason: 'not_schedule' });
+      expect(await runsOf(s)).toHaveLength(0);
+    });
+
+    it('a spawner that is gone, or has no trigger_config, is skipped as gone', async () => {
+      const s = await seed();
+      const noConfig = await addSpawner(s, { noConfig: true });
+      const h = spawnerHarness();
+      expect(await fire(h, s, randomUUID())).toEqual({ outcome: 'skipped', reason: 'gone' });
+      expect(await fire(h, s, noConfig)).toEqual({ outcome: 'skipped', reason: 'gone' });
+      expect(await runsOf(s)).toHaveLength(0);
+    });
+
+    it('a project that is gone is skipped as gone', async () => {
+      const s = await seed();
+      const id = await addSpawner(s);
+      expect(await fire(spawnerHarness(), s, id, { projectId: randomUUID() })).toEqual({
+        outcome: 'skipped',
+        reason: 'gone',
+      });
+    });
+
+    it('a spawner of org A never creates a run in org B', async () => {
+      const a = await seed();
+      const b = await seed();
+      const id = await addSpawner(a);
+      const h = spawnerHarness();
+      expect(await fire(h, b, id, { projectId: a.projectId })).toEqual({ outcome: 'skipped', reason: 'gone' });
+      expect(await fire(h, b, id)).toEqual({ outcome: 'skipped', reason: 'gone' });
+      expect(await runsOf(a)).toHaveLength(0);
+      expect(await runsOf(b)).toHaveLength(0);
+      expect(h.startRun).not.toHaveBeenCalled();
+    });
+
+    it('BR-30: a run of the spawner that is not final skips the next firing; a final one does not', async () => {
+      const s = await seed();
+      const id = await addSpawner(s);
+      const h = spawnerHarness();
+      expect((await fire(h, s, id)).outcome).toBe('started');
+      expect(await fire(h, s, id, { scheduledFor: T1 })).toEqual({ outcome: 'skipped', reason: 'active_run' });
+      expect(await runsOf(s)).toHaveLength(1);
+      await finishRuns(s);
+      expect((await fire(h, s, id, { scheduledFor: T1 })).outcome).toBe('started');
+      expect(await runsOf(s)).toHaveLength(2);
+    });
+  });
+
+  describe('paused (BR-28), each starts nothing', () => {
+    it.each([
+      ['org suspended', 'org_suspended'],
+      ['connection needs reconnecting', 'connection'],
+      ['owner removed from the project', 'owner_cannot_run'],
+      ['owner without run:create', 'owner_cannot_run'],
+      ['owner removed from the spawner', 'owner_cannot_run'],
+      ['plugin not installed', 'connection'],
+    ] as const)('%s', async (cause, reason) => {
+      const s = await seed({
+        ...(cause === 'connection needs reconnecting' ? { connectionStatus: 'revoked' } : {}),
+        ...(cause === 'owner without run:create' ? { role: 'viewer' as const } : {}),
+        ...(cause === 'owner removed from the project' ? { role: 'none' as const } : {}),
+      });
+      const id = await addSpawner(s, { owner: cause === 'owner removed from the spawner' ? null : s.ownerId });
+      if (cause === 'org suspended') await setOrgStatus(s.orgId, 'suspended');
+      const h = spawnerHarness({ installed: cause !== 'plugin not installed' });
+
+      expect(await fire(h, s, id)).toEqual({ outcome: 'paused', reason });
+
+      expect(await runsOf(s)).toHaveLength(0);
+      expect(h.startRun).not.toHaveBeenCalled();
+    });
+
+    it('clears when the cause is fixed: the next firing starts a run', async () => {
+      const s = await seed();
+      const id = await addSpawner(s);
+      await setOrgStatus(s.orgId, 'suspended');
+      const h = spawnerHarness();
+      expect(await fire(h, s, id)).toEqual({ outcome: 'paused', reason: 'org_suspended' });
+      await setOrgStatus(s.orgId, 'active');
+      expect((await fire(h, s, id, { scheduledFor: T1 })).outcome).toBe('started');
+    });
+
+    it('an owner with run:create gets a run owned by them, not by the person who saved the project', async () => {
+      const s = await seed({ role: 'none' });
+      const other = await makeUser(`bob-${randomUUID().slice(0, 8)}`);
+      await grant(s, other, 'member');
+      const id = await addSpawner(s, { owner: other });
+      expect((await fire(spawnerHarness(), s, id)).outcome).toBe('started');
+      expect(await runsOf(s)).toMatchObject([{ ownerUserId: other }]);
+    });
+
+    it('spawnerPauseReason: the owner is not checked for a command spawner', async () => {
+      const s = await seed({ role: 'none' });
+      const h = spawnerHarness();
+      const reasonFor = (triggerType: 'command' | 'schedule') =>
+        withOrg(db, s.orgId, (tx) =>
+          spawnerPauseReason(tx, {
+            orgId: s.orgId,
+            projectId: s.projectId,
+            triggerType,
+            ownerUserId: s.ownerId,
+            registry: h.deps.host.registry,
+          }),
+        );
+      expect(await reasonFor('command')).toBeNull();
+      expect(await reasonFor('schedule')).toBe('owner_cannot_run');
+    });
+  });
+
+  describe('once per firing (BR-27)', () => {
+    it('the same scheduledFor twice gives one run and outcome duplicate', async () => {
+      const s = await seed();
+      const id = await addSpawner(s);
+      const h = spawnerHarness();
+      expect((await fire(h, s, id)).outcome).toBe('started');
+      expect(await fire(h, s, id)).toEqual({ outcome: 'duplicate' });
+      await finishRuns(s);
+      expect(await fire(h, s, id)).toEqual({ outcome: 'duplicate' });
+      expect(await runsOf(s)).toHaveLength(1);
+      expect(h.startRun).toHaveBeenCalledTimes(1);
+    });
+
+    it('a firing and a Run now at once give one run (row lock)', async () => {
+      const s = await seed();
+      const id = await addSpawner(s);
+      const h = spawnerHarness();
+      const results = await Promise.all([
+        fire(h, s, id),
+        fire(h, s, id, { source: 'manual', scheduledFor: null, actorUserId: s.ownerId }),
+      ]);
+      expect(results.map((r) => r.outcome).sort()).toEqual(['skipped', 'started']);
+      expect(await runsOf(s)).toHaveLength(1);
+      expect(h.startRun).toHaveBeenCalledTimes(1);
+    });
+
+    it('two equal firings at once give one run', async () => {
+      const s = await seed();
+      const id = await addSpawner(s);
+      const h = spawnerHarness();
+      const results = await Promise.all([fire(h, s, id), fire(h, s, id)]);
+      expect(results.map((r) => r.outcome).sort()).toEqual(['duplicate', 'started']);
+      expect(await runsOf(s)).toHaveLength(1);
+    });
+  });
+
+  describe('Run now (BR-33)', () => {
+    const manual = (s: Seed, actorUserId: string): Partial<SpawnerFiringInput> => ({
+      source: 'manual',
+      scheduledFor: null,
+      actorUserId,
+    });
+
+    it('on an Off spawner starts a run owned by the presser, with no scheduledFor', async () => {
+      const s = await seed();
+      const presser = await makeUser(`carol-${randomUUID().slice(0, 8)}`);
+      await grant(s, presser, 'member');
+      const id = await addSpawner(s, { enabled: false });
+      const h = spawnerHarness();
+
+      const r = await fire(h, s, id, manual(s, presser));
+
+      expect(r.outcome).toBe('started');
+      const [run] = await runsOf(s);
+      expect(run).toMatchObject({
+        triggerSource: 'manual',
+        triggerType: 'schedule',
+        ownerUserId: presser,
+        triggeredBy: expect.stringContaining('carol-'),
+        ruleName: expect.any(String),
+      });
+      expect(run!.triggerConfig).toEqual({ cron: CRON, timeZone: ZONE });
+    });
+
+    it('a second Run now after the first ended is not a duplicate', async () => {
+      const s = await seed();
+      const id = await addSpawner(s);
+      const h = spawnerHarness();
+      expect((await fire(h, s, id, manual(s, s.ownerId))).outcome).toBe('started');
+      expect(await fire(h, s, id, manual(s, s.ownerId))).toEqual({ outcome: 'skipped', reason: 'active_run' });
+      await finishRuns(s);
+      expect((await fire(h, s, id, manual(s, s.ownerId))).outcome).toBe('started');
+      expect(await runsOf(s)).toHaveLength(2);
+    });
+
+    it('the presser replaces the owner: a presser without run:create is paused, whatever the owner holds', async () => {
+      const s = await seed();
+      const viewer = await makeUser(`dave-${randomUUID().slice(0, 8)}`);
+      await grant(s, viewer, 'viewer');
+      const id = await addSpawner(s);
+      expect(await fire(spawnerHarness(), s, id, manual(s, viewer))).toEqual({
+        outcome: 'paused',
+        reason: 'owner_cannot_run',
+      });
+      expect(await runsOf(s)).toHaveLength(0);
+    });
+
+    it('is still paused by a suspended org', async () => {
+      const s = await seed();
+      const id = await addSpawner(s);
+      await setOrgStatus(s.orgId, 'suspended');
+      expect(await fire(spawnerHarness(), s, id, manual(s, s.ownerId))).toEqual({
+        outcome: 'paused',
+        reason: 'org_suspended',
+      });
+    });
+  });
+});
 
 describe('processTicketEvent: agent resolution (BR-26, BR-34, BR-36, BR-37, BR-42)', () => {
   const setRuleAgent = (s: Seed, agentId: string | null) =>

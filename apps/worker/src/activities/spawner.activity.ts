@@ -1,6 +1,7 @@
 import {
   processSpawnerFiring,
   startRunWorkflow,
+  type PluginHost,
   type ReplyUpdater,
   type SpawnerFiringOutcome,
   type WorkflowStarter,
@@ -22,6 +23,7 @@ export interface SpawnerActivities {
 
 export interface SpawnerDeps {
   db: Db;
+  host: PluginHost;
   starter: WorkflowStarter & ReplyUpdater;
   log?: ReconcileLogger;
 }
@@ -34,6 +36,7 @@ export function fireSpawner(deps: SpawnerDeps, input: FireSpawnerInput): Promise
   return processSpawnerFiring(
     {
       db: deps.db,
+      host: deps.host,
       startRun: async (orgId, runId) => void (await startRunWorkflow(deps.starter, deps.db, orgId, runId, log)),
       ...(log ? { log } : {}),
     },

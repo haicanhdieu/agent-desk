@@ -81,7 +81,10 @@ export function createActivities(deps: ActivityDeps): Activities {
       'vector' in input ? requestSlot(deps.gate, input, deps.log) : requestProjectSlot(deps.gate, input, deps.log),
     pollOnce: (input) => pollOnce(pollDeps, input),
     fireSpawner: (input) =>
-      fireSpawner({ db: deps.db, starter: deps.starter, ...(deps.log ? { log: deps.log } : {}) }, input),
+      fireSpawner(
+        { db: deps.db, host: deps.host, starter: deps.starter, ...(deps.log ? { log: deps.log } : {}) },
+        input,
+      ),
     pausePollSchedule: (input) => pausePollSchedule(pollDeps, input),
     resumePollSchedule: (input) => resumePollSchedule(pollDeps, input),
     listUncheckedWebhookPaths: (input) => listUncheckedWebhookPaths(webhookCheckLists, input),

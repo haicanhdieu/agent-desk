@@ -1,8 +1,15 @@
-import type { TicketKind } from '@agentdesk/contracts';
+import { DEFAULT_SCHEDULE_PROMPT_TEMPLATE, type TicketKind } from '@agentdesk/contracts';
 
 export type PromptSource = { skillName: string } | { customPrompt: string };
 
-export type PromptInput = PromptSource & {
+/** A run started by a spawner with no ticket (a schedule or Run now): it works on the repository. */
+export type TicketlessPromptInput = PromptSource & {
+  ticket: null;
+  repository: string;
+};
+
+export type TicketPromptInput = PromptSource & {
+  ticket?: undefined;
   ticketKind: TicketKind;
   /** The ticket reference exactly as the provider writes it (`#7`, `!5`); never a parsed number. */
   ticketRef: string;
@@ -14,6 +21,8 @@ export type PromptInput = PromptSource & {
   /** Untrusted user text; the prompt is passed to the runner as data (env var), never through a shell. */
   args: string;
 };
+
+export type PromptInput = TicketPromptInput | TicketlessPromptInput;
 
 /** Collapses line terminators so an interpolated value can never add lines to the template. */
 const oneLine = (v: string): string => v.replace(/[\r\n\u2028\u2029]+/g, ' ');
@@ -44,6 +53,7 @@ export function renderPromptTemplate(
 
 /** The skill line or the custom prompt text, a newline, then the rendered template. */
 export function buildPrompt(p: PromptInput): string {
+  if (p.ticket === null) return buildTicketlessPrompt(p);
   const kind = p.ticketKind === 'pr' ? 'pull request' : 'issue';
   // A project with no repository has an empty repo path: the line then names no repository.
   const where = p.repoPath === '' ? '' : ` in ${oneLine(p.repoPath)}`;
@@ -52,5 +62,17 @@ export function buildPrompt(p: PromptInput): string {
       ? p.customPrompt
       : `Use the skill "${oneLine(p.skillName)}" on ${kind} ${oneLine(p.ticketRef)}${where}.`;
   const body = renderPromptTemplate(p.template, { ticketUrl: p.ticketUrl, repository: p.repoPath, userArgs: p.args });
+  return `${first}\n${body}`;
+}
+
+/** The skill line (or custom prompt) of a ticketless run, then the schedule template; no ticket template is read. */
+function buildTicketlessPrompt(p: TicketlessPromptInput): string {
+  const where = p.repository === '' ? '' : ` in ${oneLine(p.repository)}`;
+  const first = 'customPrompt' in p ? p.customPrompt : `Use the skill "${oneLine(p.skillName)}"${where}.`;
+  const body = renderPromptTemplate(DEFAULT_SCHEDULE_PROMPT_TEMPLATE, {
+    ticketUrl: '',
+    repository: p.repository,
+    userArgs: '',
+  });
   return `${first}\n${body}`;
 }
