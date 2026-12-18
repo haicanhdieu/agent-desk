@@ -1,10 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import {
-  OrgResourcesSchema,
-  PlatformResourcePoolSchema,
-  type AllocationLimits,
-} from '@agentdesk/contracts';
+import { OrgResourcesSchema, PlatformResourcePoolSchema, type AllocationLimits } from '@agentdesk/contracts';
 import {
   exclusivePlatform,
   API,

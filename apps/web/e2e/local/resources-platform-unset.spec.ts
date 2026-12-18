@@ -3,12 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import {
-  AgentDto,
-  PlatformResourcePoolSchema,
-  RuleDto,
-  type AllocationLimits,
-} from '@agentdesk/contracts';
+import { AgentDto, PlatformResourcePoolSchema, RuleDto, type AllocationLimits } from '@agentdesk/contracts';
 import {
   AMPLE_LIMITS,
   API,

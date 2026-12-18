@@ -487,7 +487,9 @@ test.describe('BR-10: no login plugin', () => {
     const choices = pane(page);
     // The mock catalog also offers the Fake test providers (they follow no setting, so they are on); with no logo, their
     // label starts with the monogram of the avatar.
-    const known = [...agentPluginDtos, ...providerFixtures].map((p) => p.displayName).concat(['FAFake', 'FBFake Board']);
+    const known = [...agentPluginDtos, ...providerFixtures]
+      .map((p) => p.displayName)
+      .concat(['FAFake', 'FBFake Board']);
     const shown = await choices
       .getByRole('radio')
       .evaluateAll((els) => els.map((el) => el.closest('label')?.textContent?.trim() ?? ''));
