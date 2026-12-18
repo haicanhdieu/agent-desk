@@ -35,7 +35,6 @@ const SKILLS = ['update-wiki', 'code-build', 'code-e2e'];
 const MONDAY = 'Monday report';
 const CLEANUP = 'Nightly cleanup';
 const WIKI = 'Update the wiki';
-const PAUSED_ORG = 'Weekly dependency audit';
 const PAUSED_CONNECTION = 'Daily triage sweep';
 const PAUSED_OWNER = 'Friday release notes';
 const MONDAY_ID = 'e0000000-0000-4000-8000-000000000007';
@@ -251,6 +250,10 @@ test.describe('BR-2: /desk/rules redirects to /desk/spawners', () => {
     const p = pane(page);
     await expect(p.getByRole('heading', { name: 'Edit spawner' })).toBeVisible();
     await expect(nameField(p)).toHaveValue(MONDAY);
+    // The new address itself opens the same spawner.
+    await page.goto(`${SPAWNERS}?spawner=${MONDAY_ID}`);
+    await expect(pane(page).getByRole('heading', { name: 'Edit spawner' })).toBeVisible();
+    await expect(nameField(pane(page))).toHaveValue(MONDAY);
   });
 
   test('TC-2.3: the page of the list is kept', async ({ page }) => {
@@ -430,6 +433,8 @@ test.describe('BR-7: a scheduled spawner needs a name', () => {
     await saveButton(p).click();
     await expect(p.getByText('Give the spawner a name.')).toBeVisible();
     await invalid(nameField(p));
+    await expect(pane(page)).toBeVisible();
+    await expect(atField(p)).toHaveValue('09:00');
     await expectNotSaved(page, before);
   });
 
@@ -842,8 +847,12 @@ test.describe('BR-15: switching the trigger type on edit', () => {
     await fillSchedule(p, { repeats: 'Daily', time: '09:00' });
     await saveButton(p).click();
     await expect(pane(page)).toHaveCount(0);
-    await rowButton(page, WIKI).click();
-    await expect(page).toHaveURL(new RegExp(`spawner=${WIKI_ID}`));
+    // Open the address itself (the mock store lives in the page, so it is a history navigation, not a reload).
+    await page.evaluate((id) => {
+      window.history.pushState({}, '', `${window.location.pathname}?spawner=${id}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }, WIKI_ID);
+    await expect(page).toHaveURL(new RegExp(`/desk/spawners\\?spawner=${WIKI_ID}`));
     await expect(pane(page).getByRole('radio', { name: 'On a schedule' })).toBeChecked();
   });
 
@@ -857,6 +866,8 @@ test.describe('BR-15: switching the trigger type on edit', () => {
     const again = await openSpawner(page, WIKI);
     await again.getByRole('radio', { name: 'By command' }).check();
     await expect(commandField(again)).toHaveValue('');
+    await expect(sentence(again)).not.toContainText('labelled');
+    await expect(again.getByPlaceholder('Add label')).toHaveValue('');
   });
 
   test('TC-15.4: the schedule settings are dropped once saved as a command spawner', async ({ page }) => {
@@ -1104,7 +1115,9 @@ test.describe('BR-21: the content of a row', () => {
     await expect(rowSwitch(page, MONDAY)).toBeVisible();
     await expect(row.getByText('Scheduled', { exact: true })).toBeAttached();
     await expect(row.getByText(MONDAY, { exact: true })).toBeVisible();
-    await expect(rowButton(page, MONDAY)).toContainText('On Mondays at 09:00 Asia/Saigon, run code-build with');
+    await expect(rowButton(page, MONDAY)).toContainText(
+      'On Mondays at 09:00 Asia/Saigon, run skill code-build with Claude',
+    );
     await expect(statOf(page, MONDAY)).toContainText(/^Next run/);
   });
 
@@ -1175,15 +1188,58 @@ test.describe('BR-22: tabs', () => {
   });
 });
 
+/** A suspended organization: the guard refuses the list with 403, so the page shows no spawner rows. */
+async function openSuspended(page: Page): Promise<void> {
+  await answerRequest(page, {
+    method: 'GET',
+    path: '/api/projects/[^/]+/rules$',
+    times: 50,
+    problem: { status: 403, title: 'Forbidden' },
+  });
+  await page.clock.setFixedTime(NOW);
+  await seedLists(page, { skills: SKILLS });
+  await page.goto(SPAWNERS);
+  await expect(page.getByRole('heading', { name: "You don't have access", level: 1 })).toBeVisible();
+}
+
 test.describe('BR-28 and BR-29: Paused', () => {
+  test('TC-28.2: a command spawner Paused for a connection shows "A connection needs reconnecting"', async ({
+    page,
+  }) => {
+    // Fixture: the "update-wiki" command spawner comes back Paused, reason connection (the seed has none).
+    await page.addInitScript(() => {
+      const original = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const res = await original(input, init);
+        const req = input instanceof Request ? input : undefined;
+        const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
+        const url = new URL(req ? req.url : String(input), window.location.href);
+        if (method !== 'GET' || !/\/api\/projects\/[^/]+\/rules$/.test(url.pathname) || !res.ok) return res;
+        const body = (await res.json()) as { items: { trigger: { type: string; command?: string } }[] };
+        const items = body.items.map((r) =>
+          r.trigger.type === 'command' && r.trigger.command === 'update-wiki'
+            ? { ...r, paused: { reason: 'connection' } }
+            : r,
+        );
+        return new Response(JSON.stringify({ ...body, items }), {
+          status: res.status,
+          headers: { 'content-type': 'application/json' },
+        });
+      };
+    });
+    await open(page);
+    await expect(rowOf(page, WIKI)).toContainText('Paused: A connection needs reconnecting');
+  });
+
   test('TC-28.1: a connection that needs reconnecting', async ({ page }) => {
     await open(page);
     await expect(rowOf(page, PAUSED_CONNECTION)).toContainText('Paused: A connection needs reconnecting');
   });
 
-  test('TC-28.3: an organization that is suspended', async ({ page }) => {
-    await open(page);
-    await expect(rowOf(page, PAUSED_ORG)).toContainText('Paused: Organization suspended');
+  test('TC-28.3: an organization that is suspended shows no rows', async ({ page }) => {
+    await openSuspended(page);
+    await expect(rows(page)).toHaveCount(0);
+    await expect(page.getByText('Organization suspended')).toHaveCount(0);
   });
 
   test('TC-29.1: an owner who can no longer start runs', async ({ page }) => {
@@ -1203,7 +1259,6 @@ test.describe('BR-33 and BR-34: Run now', () => {
   const paused: [string, string, string][] = [
     ['TC-33.1', PAUSED_CONNECTION, 'A connection needs reconnecting'],
     ['TC-33.2', PAUSED_OWNER, 'Owner can no longer start runs'],
-    ['TC-33.3', PAUSED_ORG, 'Organization suspended'],
   ];
   for (const [id, name, reason] of paused) {
     test(`${id}: Run now is disabled on "${name}" with "${reason}"`, async ({ page }) => {
@@ -1213,6 +1268,12 @@ test.describe('BR-33 and BR-34: Run now', () => {
       await expect(moreMenu(page, name).getByText(reason)).toBeVisible();
     });
   }
+
+  test('TC-33.3: a suspended organization shows no row, so Run now cannot be reached', async ({ page }) => {
+    await openSuspended(page);
+    await expect(rows(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^More actions for / })).toHaveCount(0);
+  });
 
   test('TC-33.4: Run now is enabled on a spawner that is not paused', async ({ page }) => {
     await open(page);

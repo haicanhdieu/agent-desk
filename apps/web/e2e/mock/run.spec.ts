@@ -217,6 +217,9 @@ test.describe('spawner runs', () => {
     return text === undefined ? row : row.filter({ hasText: text });
   };
   const cell = (row: Locator, label: string): Locator => row.locator(`td[data-label="${label}"]`);
+  /** The clock icon: it has no text of its own (decorative), so it is told by its drawing (the circle and the hands). */
+  const CLOCK = 'svg:has(path[d="M12 7v5l3 2"])';
+  const AVATAR = '[class*="avatar"]';
 
   async function openRuns(page: Page): Promise<void> {
     await page.clock.setFixedTime(NOW);
@@ -299,7 +302,7 @@ test.describe('spawner runs', () => {
     await searchRun(page, 175);
     const row = runRow(page, 175, 'Spawned by Weekly report');
     await expect(row).toBeVisible();
-    await expect(cell(row, 'Ticket').locator('svg').first()).toBeVisible();
+    await expect(cell(row, 'Ticket').locator(CLOCK)).toBeVisible();
     // Neither the run's row nor its spawner's group header has a link out to the provider.
     const spawned = page.getByRole('row').filter({ hasText: 'Spawned by Weekly report' });
     await expect(spawned.getByRole('link', { name: /^Open in / })).toHaveCount(0);
@@ -310,7 +313,7 @@ test.describe('spawner runs', () => {
     await searchRun(page, 175);
     const triggered = cell(runRow(page, 175, 'Spawned by Weekly report'), 'Triggered by');
     await expect(triggered).toContainText(`Schedule · ${OWNER}`);
-    await expect(triggered.locator('svg').first()).toBeVisible();
+    await expect(triggered.locator(CLOCK)).toBeVisible();
   });
 
   test('TC-24.3: the run page shows the spawner in place of the ticket and Schedule · <owner>, with no chain', async ({
@@ -331,6 +334,8 @@ test.describe('spawner runs', () => {
     await expect(cell(row, 'Spawner')).toContainText('code-build');
     await expect(cell(row, 'Triggered by')).toContainText(OWNER);
     await expect(cell(row, 'Triggered by')).not.toContainText('Schedule');
+    await expect(cell(row, 'Triggered by').locator(AVATAR)).toBeVisible();
+    await expect(cell(row, 'Triggered by').locator(CLOCK)).toHaveCount(0);
     await expect(page.getByText('Export invoices as CSV from the billing page').first()).toBeVisible();
 
     await page.goto(`${PROJECT}/runs/60`);

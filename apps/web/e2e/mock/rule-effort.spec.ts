@@ -137,6 +137,8 @@ test.describe('BR-42: Effort follows the agent kind', () => {
     await agentSelect(page).selectOption({ label: CODEX });
     await expect(effortSelect(page).locator('option:checked')).toHaveText('Default');
     await expect(options(effortSelect(page)).filter({ hasText: /^max$/ })).toHaveCount(0);
+    // The list is Codex's own (the seed's effortLevels), after the Default choice.
+    await expect(options(effortSelect(page))).toHaveText(['Default', 'low', 'medium', 'high', 'xhigh']);
   });
 
   test('TC-42.6: Claude high, then Codex (which lists high): Effort stays high and saves', async ({ page }) => {

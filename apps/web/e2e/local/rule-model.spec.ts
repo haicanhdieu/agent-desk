@@ -4,7 +4,7 @@ import { RuleDto, pageOf } from '@agentdesk/contracts';
 import { API, continueAgentStep, ok, readAgent, signInAndCreateProject, signInAndStartProject } from './helpers';
 
 /*
- * Local end-to-end for the rule form's Model field (Desk → Routing rules) and the setup wizard's Agent step (BR-19,
+ * Local end-to-end for the rule form's Model field (Desk → Spawners) and the setup wizard's Agent step (BR-19,
  * 21, 24, 25, 26, 27, 29). The stack runs with AGENT_MODELS_SOURCE=builtin (.env.example), so every model list is the
  * fallback opus, sonnet, haiku with the reason "disabled". Every test signs in as a new dev-login user and creates its
  * own project, so the tests do not depend on each other and leave nothing shared behind. A token typed here is never
@@ -129,18 +129,18 @@ test('TC-21.2 the Agent step keeps Other model… with vendor/model and the addr
   await expectCredentialSet(page, handle, projectId);
 });
 
-// ---- Rule form on Desk → Routing rules ----
+// ---- Rule form on Desk → Spawners ----
 
 const modelSelect = (page: Page) => page.getByRole('combobox', { name: 'Model', exact: true });
 const modelNameInput = (page: Page) => page.getByRole('textbox', { name: 'Model name' });
-const ruleRow = (page: Page, command: string) => page.getByRole('button', { name: `Edit rule /${command}` });
+const ruleRow = (page: Page, command: string) => page.getByRole('button', { name: `Edit spawner /${command}` });
 
 /** The Model picker has left its loading state once the whole list is there. */
 async function waitForRuleList(page: Page) {
   await expect(modelSelect(page).locator('option')).toHaveText([DEFAULT, ...BUILTIN, OTHER]);
 }
 
-/** Desk → Routing rules, with nothing open. Going to the address is a full reload. */
+/** Desk → Spawners, with nothing open. Going to the address is a full reload. */
 async function openRules(page: Page, handle: string, projectId: string) {
   await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
   await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
@@ -156,7 +156,7 @@ async function openNewRule(page: Page, handle: string, projectId: string) {
 /** Opens a saved rule from its row. */
 async function openRule(page: Page, command: string) {
   await ruleRow(page, command).click();
-  await expect(page.getByRole('heading', { name: 'Edit rule' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Edit spawner' })).toBeVisible();
   await waitForRuleList(page);
 }
 
@@ -211,7 +211,7 @@ async function fillCommand(page: Page, command: string) {
   await page.getByRole('textbox', { name: 'Command' }).fill(command);
 }
 
-/** Clicks Save rule on an open form; a saved rule closes the pane. */
+/** Clicks Save spawner on an open form; a saved rule closes the pane. */
 async function clickSave(page: Page) {
   await page.getByRole('button', { name: 'Save spawner' }).click();
 }

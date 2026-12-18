@@ -332,8 +332,8 @@ test.describe('BR-8: a page that failed to load, after Retry', () => {
 
     // The standard: the h1 of another loaded page, reached from the same menu.
     const runsTitle = (await h1.textContent()) ?? '';
-    await projectMenu(page).getByRole('link', { name: 'Routing rules' }).click();
-    await expect(page).toHaveURL(/\/rules(\?|$)/);
+    await projectMenu(page).getByRole('link', { name: 'Spawners' }).click();
+    await expect(page).toHaveURL(/\/spawners(\?|$)/);
     const other = main.getByRole('heading', { level: 1 });
     // Wait for the Rules page to replace the Runs heading before measuring.
     await expect(other).not.toHaveText(runsTitle);

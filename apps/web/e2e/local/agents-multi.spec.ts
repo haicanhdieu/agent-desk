@@ -570,7 +570,7 @@ test.describe('BR-29: an agent a rule names', () => {
     expect(text).toContain(`/${command}`);
 
     await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
-    await expect(page.getByRole('button', { name: `Edit rule /${command}` })).toContainText(`with ${b.name}`);
+    await expect(page.getByRole('button', { name: `Edit spawner /${command}` })).toContainText(`with ${b.name}`);
     const rules = pageOf(RuleDto).parse(
       await ok(await page.request.get(`/api/projects/${projectId}/rules`), 200, 'rules'),
     );
@@ -689,13 +689,13 @@ test.describe('BR-33: a rule keeps its agent', () => {
     await page.getByRole('combobox', { name: 'Skill', exact: true }).selectOption('code-review');
     await page.getByLabel('With agent').selectOption({ label: codex.name });
     await page.getByRole('button', { name: 'Save spawner' }).click();
-    const row = page.getByRole('button', { name: `Edit rule /${command}` });
+    const row = page.getByRole('button', { name: `Edit spawner /${command}` });
     await expect(row).toBeVisible();
 
     await page.reload();
     await expect(row).toContainText(`with ${codex.name}`);
     await row.click();
-    await expect(page.getByRole('heading', { name: 'Edit rule' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Edit spawner' })).toBeVisible();
     await expect(page.getByLabel('With agent').locator('option:checked')).toHaveText(codex.name);
   });
 });

@@ -209,7 +209,7 @@ test.describe('BR-26, BR-34, BR-36: a default change affects new runs only', () 
 
     // TC-34.1 steps 1: the row and the reopened rule.
     await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
-    const row = page.getByRole('button', { name: `Edit rule /${command}` });
+    const row = page.getByRole('button', { name: `Edit spawner /${command}` });
     await expect(row).toContainText('with the project default agent');
     await row.click();
     await expect(page.getByLabel('With agent').locator('option:checked')).toHaveText(/^Project default/);
@@ -227,7 +227,7 @@ test.describe('BR-26, BR-34, BR-36: a default change affects new runs only', () 
 
       // TC-34.1: the rule still shows Project default.
       await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
-      await expect(page.getByRole('button', { name: `Edit rule /${command}` })).toContainText(
+      await expect(page.getByRole('button', { name: `Edit spawner /${command}` })).toContainText(
         'with the project default agent',
       );
 
@@ -258,10 +258,10 @@ test.describe('BR-37: a queued run keeps its agent', () => {
       expect((await runOf(page, runId)).agent.id).toBe(a.id);
       // Step 1: edit the rule in its form to name B.
       await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
-      await page.getByRole('button', { name: `Edit rule /${command}` }).click();
+      await page.getByRole('button', { name: `Edit spawner /${command}` }).click();
       await page.getByLabel('With agent').selectOption({ label: b.name });
       await page.getByRole('button', { name: 'Save spawner' }).click();
-      await expect(page.getByRole('button', { name: `Edit rule /${command}` })).toContainText(`with ${b.name}`);
+      await expect(page.getByRole('button', { name: `Edit spawner /${command}` })).toContainText(`with ${b.name}`);
       const saved = pageOf(RuleDto).parse(
         await ok(await page.request.get(`/api/projects/${projectId}/rules?pageSize=100`), 200, 'rules'),
       );

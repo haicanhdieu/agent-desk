@@ -61,7 +61,7 @@ Surface: UI (Spawners page, form, list, run pages, setup). It is the outermost s
 | BR-25 | state-transition | When a scheduled spawner's time comes while its last run is still active, no new run starts and next run moves to the following time. |
 | BR-26 | state-transition | When a scheduled spawner is Off, its times pass with no run, and turning it On later starts no catch-up run. |
 | BR-27 | side-effect | When the same fire time is delivered twice, only one run exists for it. |
-| BR-28 | state-transition | When a project connection needs reconnecting or the org is suspended, the spawner row shows Paused with that reason, and firings and comments start no run; when the cause is fixed, Paused clears. |
+| BR-28 | state-transition | When a project connection needs reconnecting, the spawner row shows Paused with that reason, and firings and comments start no run; when the cause is fixed, Paused clears. When the org is suspended, firings and comments start no run, and the page shows no rows (the guard refuses every tenant route with 403). |
 | BR-29 | permission | When the person who last saved or turned on a scheduled spawner no longer holds run:create on the project, its firings start no run and the row shows Paused "Owner can no longer start runs". |
 | BR-30 | state-transition | When an admin with run:create saves or turns on a spawner Paused for its owner, they become the owner and Paused clears. |
 | BR-31 | state-transition | When an admin presses Run now on a scheduled spawner row (On or Off), a run starts at once, owned by the presser, shown with "Spawned by <name>", Triggered by showing the presser as for any person-started run, and a success toast. |
@@ -898,7 +898,7 @@ Surface: UI (Spawners page, form, list, run pages, setup). It is the outermost s
 | BR-25 | state-transition | When a scheduled spawner's time comes while its last run is still active, no new run starts and next run moves to the following time. | spec §Business rules › Rules |
 | BR-26 | state-transition | When a scheduled spawner is Off, its times pass with no run, and turning it On later starts no catch-up run. | spec §Business rules › Rules |
 | BR-27 | side-effect | When the same fire time is delivered twice, only one run exists for it. | spec §Business rules › Rules |
-| BR-28 | state-transition | When a project connection needs reconnecting or the org is suspended, the spawner row shows Paused with that reason, and firings and comments start no run; when the cause is fixed, Paused clears. | spec §Business rules › Rules |
+| BR-28 | state-transition | When a project connection needs reconnecting, the spawner row shows Paused with that reason, and firings and comments start no run; when the cause is fixed, Paused clears. When the org is suspended, firings and comments start no run, and the page shows no rows (the guard refuses every tenant route with 403). | spec §Business rules › Rules |
 | BR-29 | permission | When the person who last saved or turned on a scheduled spawner no longer holds run:create on the project, its firings start no run and the row shows Paused "Owner can no longer start runs". | spec §Business rules › Rules |
 | BR-30 | state-transition | When an admin with run:create saves or turns on a spawner Paused for its owner, they become the owner and Paused clears. | spec §Business rules › Rules |
 | BR-31 | state-transition | When an admin presses Run now on a scheduled spawner row (On or Off), a run starts at once, owned by the presser, shown with "Spawned by <name>", Triggered by showing the presser as for any person-started run, and a success toast. | spec §Business rules › Rules |
@@ -1182,8 +1182,8 @@ The firing half is not e2e (needs a real fire time); proved by core int (spec ##
 | ---- | ---- | --- | ----- | ----- | -------- |
 | TC-28.1 | state | mock | Fixture: scheduled spawner "Nightly docs" Paused, reason connection | 1. Open the Spawners page | The row shows Paused with "A connection needs reconnecting" |
 | TC-28.2 | state | mock | Fixture: By command spawner "update-wiki" Paused, reason connection | 1. Open the Spawners page | The row shows Paused with "A connection needs reconnecting" (both kinds) |
-| TC-28.3 | state | mock | Fixture: scheduled spawner Paused, reason org suspended | 1. Open the Spawners page | The row shows Paused with "Organization suspended" |
-| TC-28.4 | state | local | Scheduled "Nightly docs" and By command "update-wiki" exist; a platform admin suspends the org | 1. As the project admin, open the Spawners page | Both rows show Paused with "Organization suspended" |
+| TC-28.3 | state | mock | Fixture: the organization is suspended, so the Spawners list answers 403 | 1. Open the Spawners page | No spawner rows show, and no row shows "Organization suspended" |
+| TC-28.4 | state | local | Scheduled "Nightly docs" and By command "update-wiki" exist; a platform admin suspends the org | 1. As the project admin, open the Spawners page | The list is refused with 403 and no rows show |
 | TC-28.5 | negative | local | State of TC-28.4; trusted mapped commenter as in TC-3.1 | 1. Post `/update-wiki` on an issue labelled docs 2. Open the Runs page | No run appears for that comment |
 | TC-28.6 | state | local | State of TC-28.4 | 1. The platform admin lifts the suspension 2. Open the Spawners page | Paused is gone from both rows |
 
@@ -1222,7 +1222,7 @@ Not e2e: the owner's `run:create` is server-derived; proved by api int `rules.in
 | ---- | ---- | --- | ----- | ----- | -------- |
 | TC-33.1 | negative | mock | Fixture: "Nightly docs" Paused, reason connection | 1. Click "More actions for Nightly docs" | Run now is disabled, with help text "A connection needs reconnecting" |
 | TC-33.2 | negative | mock | Fixture: "Nightly docs" Paused, reason owner cannot run | 1. Open its More menu | Run now is disabled, with help text "Owner can no longer start runs" |
-| TC-33.3 | negative | mock | Fixture: "Nightly docs" Paused, reason org suspended | 1. Open its More menu | Run now is disabled, with help text "Organization suspended" |
+| TC-33.3 | negative | mock | Fixture: the organization is suspended, so the Spawners list answers 403 | 1. Open the Spawners page | No row and no More menu show, so Run now cannot be reached |
 | TC-33.4 | positive | mock | Fixture: "Nightly docs" not paused | 1. Open its More menu | Run now is enabled |
 
 #### BR-34: No Run now on command rows

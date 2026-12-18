@@ -182,13 +182,13 @@ test.describe('BR-3: a command spawner starts runs from comments', () => {
     const [run] = await runsOnTicket(page.request, w.projectId, ticket);
     expect(run?.command).toBe('update-wiki');
     expect(run?.ticket, 'the issue is the run ticket').not.toBeNull();
-    expect(run?.triggeredBy, 'the run says who triggered it').toBeTruthy();
 
     await page.goto(runsUrl(w.handle, w.projectId));
     await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
     const row = page.getByRole('row').filter({ hasText: `e2e issue ${ticket}` });
     await expect(row).toContainText('update-wiki');
-    await expect(row).toContainText(run?.triggeredBy ?? '');
+    // The commenter is the signed-in person the fake account is mapped to: their name is what the world was made with.
+    await expect(row.locator('td[data-label="Triggered by"]')).toContainText(w.handle);
   });
 
   test('TC-3.2: the spawner is listed under By command with the slash icon and its command as its name', async ({
@@ -284,6 +284,9 @@ test.describe('BR-31: Run now on a scheduled spawner', () => {
       await d.page.goto(`/o/${slug}/p/${p1}/runs/${run?.id ?? ''}`);
       await expect(d.page.getByText('Spawned by', { exact: true }).first()).toBeVisible();
       await expect(d.page.getByText('Schedule ·')).toHaveCount(0);
+      // Triggered by names admin B (the presser), from the cast, and not the owner who saved the spawner.
+      await expect(d.page.getByRole('main').getByText(d.handle).first()).toBeVisible();
+      await expect(d.page.getByRole('main').getByText(o.handle)).toHaveCount(0);
     } finally {
       if (cast) await disposeCast(cast);
     }

@@ -751,7 +751,7 @@ test.describe('BR-26: an org viewer who is also admin on P1', () => {
       await page.goto(runsUrl);
       await expect(page.locator(`a[href="${runsUrl}/${run.number}"]`).first()).toBeVisible();
       await expect(main.getByRole('link', { name: /^Runs/ })).toBeVisible();
-      await expect(main.getByRole('link', { name: 'Routing rules' })).toHaveCount(0);
+      await expect(main.getByRole('link', { name: 'Spawners' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Finish run' })).toHaveCount(0);
       await page.goto(`${runsUrl}/${run.number}`);
       await expect(page.getByText('Triggered by')).toBeVisible();

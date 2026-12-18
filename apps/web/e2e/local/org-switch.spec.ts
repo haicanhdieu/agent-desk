@@ -261,7 +261,7 @@ async function openRuleInA(page: Page, a: OrgSetup) {
   await page.goto(`/o/${a.org.slug}/p/${a.projectId}/desk/spawners`);
   await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible(FIRST_HEADING);
   await page.getByRole('button', { name: `Edit rule /${a.command}` }).click();
-  await expect(page.getByRole('heading', { name: 'Edit rule' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Edit spawner' })).toBeVisible();
   await expect(page.getByLabel('Prompt', { exact: true })).toHaveValue(a.prompt);
 }
 
@@ -329,7 +329,7 @@ test('TC-11.3: saving again after the refusal applies the change to A only', asy
     );
     await pageA.getByRole('button', { name: 'Save spawner' }).click();
     expect((await saved).status(), 'second save status').toBe(200);
-    await expect(pageA.getByRole('heading', { name: 'Edit rule' })).toHaveCount(0);
+    await expect(pageA.getByRole('heading', { name: 'Edit spawner' })).toHaveCount(0);
 
     expect(await promptOf(scope, browser, u.handle, u.a)).toBe(changed);
     expect(await promptOf(scope, browser, u.handle, u.b)).toBe(u.b.prompt);
