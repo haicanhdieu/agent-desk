@@ -27,10 +27,10 @@ const DEFAULT_OPTION = `Project default (${PERSONAL})`;
 
 const agentSelect = (page: Page) => page.getByLabel('With agent');
 const modelSelect = (page: Page) => page.getByLabel('Model', { exact: true });
-const rowOf = (page: Page, command: string) => page.getByRole('button', { name: `Edit rule /${command}` });
+const rowOf = (page: Page, command: string) => page.getByRole('button', { name: `Edit spawner /${command}` });
 /** The row's body: the sentence button and, beside it, the credential warning. */
 const bodyOf = (page: Page, command: string) => rowOf(page, command).locator('..');
-const warning = (name: string) => `${name} has no working credential. Runs from this rule will fail.`;
+const warning = (name: string) => `${name} has no working credential. Runs from this spawner will fail.`;
 
 async function openRules(page: Page): Promise<void> {
   await page.goto(rulesPage);
@@ -81,10 +81,8 @@ async function createRuleOn(page: Page, command: string, agentName: string): Pro
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           kind: 'skill',
-          command: cmd,
+          trigger: { type: 'command', command: cmd, labelFilter: [], target: 'issue' },
           skillName: 'code-build',
-          labelFilter: [],
-          target: 'issue',
           enabled: true,
           agentId: agent.id,
         }),
@@ -97,7 +95,7 @@ async function createRuleOn(page: Page, command: string, agentName: string): Pro
 
 /**
  * Opens the project list, which reads neither the rules nor the project's agents (so neither list is cached yet), runs
- * the Given of a warning case through the API, then goes to the project and follows the "Routing rules" link:
+ * the Given of a warning case through the API, then goes to the project and follows the "Spawners" link:
  * client-side, so the store is kept and the lists are read fresh. (Connections reads the agents, so an agent made behind
  * its back would not show there until a refetch.)
  */
@@ -107,11 +105,11 @@ async function openRulesAfter(page: Page, given: () => Promise<void>): Promise<v
   await given();
   await page.getByRole('link', { name: 'invoicer-api', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
-  await page.getByRole('link', { name: 'Routing rules' }).click();
+  await page.getByRole('link', { name: 'Spawners', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
 }
 
-test.describe('BR-32: the rule form lists the project default first, then every agent', () => {
+test.describe('BR-32: the spawner form lists the project default first, then every agent', () => {
   test('TC-32.1: "With agent" opens with Project default (<name>), then each agent by name, and its help', async ({
     page,
   }) => {
@@ -125,7 +123,7 @@ test.describe('BR-32: the rule form lists the project default first, then every 
   });
 });
 
-test.describe('BR-33: a rule keeps the agent it was saved with', () => {
+test.describe('BR-33: a spawner keeps the agent it was saved with', () => {
   test('TC-33.1: a rule saved with the Codex agent reads "with Codex" and the reopened form shows it', async ({
     page,
   }) => {
@@ -135,7 +133,7 @@ test.describe('BR-33: a rule keeps the agent it was saved with', () => {
     await saveRule(page, 'code-docs');
     await expect(rowOf(page, 'code-docs')).toContainText(`with ${CODEX}`);
     await rowOf(page, 'code-docs').click();
-    await expect(page.getByRole('heading', { name: 'Edit rule' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Edit spawner' })).toBeVisible();
     await expect(agentSelect(page).locator('option:checked')).toHaveText(CODEX);
   });
 });
@@ -164,13 +162,13 @@ test.describe('BR-40: another agent resets Model, and a rule keeps its own model
     await modelSelect(page).selectOption('gpt-5-mini');
     await saveRule(page, 'code-docs');
     await rowOf(page, 'code-docs').click();
-    await expect(page.getByRole('heading', { name: 'Edit rule' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Edit spawner' })).toBeVisible();
     await expect(agentSelect(page).locator('option:checked')).toHaveText(CODEX);
     await expect(modelSelect(page).locator('option:checked')).toHaveText('gpt-5-mini');
   });
 });
 
-test.describe('BR-41: a rule whose agent has no credential warns, unless the agent runs without one', () => {
+test.describe('BR-41: a spawner whose agent has no credential warns, unless the agent runs without one', () => {
   test('TC-41.1: a rule naming a Claude Code agent with no credential shows the warning', async ({ page }) => {
     await seedAgents(page, 'perAgentModels');
     await openRulesAfter(page, () => createRuleOn(page, 'no-claude', 'Claude - New'));
@@ -196,7 +194,7 @@ test.describe('BR-41: a rule whose agent has no credential warns, unless the age
   });
 });
 
-test.describe("BR-42: the rule form offers only this project's agents", () => {
+test.describe("BR-42: the spawner form offers only this project's agents", () => {
   test('TC-42.1: an agent of project P2 is not offered in the rule form of P1', async ({ page }) => {
     await seedAgents(page, 'perAgentModels');
     await openRules(page);

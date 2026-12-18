@@ -355,7 +355,7 @@ test.describe('BR-65: entry, invitation and error pages at 390', () => {
     await expect(missing.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible();
     await missing.context().close();
 
-    const rules = `/o/${ORG}/p/${INVOICER_API}/desk/rules`;
+    const rules = `/o/${ORG}/p/${INVOICER_API}/desk/spawners`;
     const failed = await fresh(async (p) => {
       await holdReads(p, { rules: 'fail' });
       await seedProjectSpace(p, { role: 'owner' });
@@ -811,7 +811,7 @@ test.describe('BR-65: the run page at 390', () => {
  * Spawners and Skills at 390 (TC-65.10, TC-65.11, TC-65.36, TC-83.1 to TC-83.3). Both pages fill the window: the
  * page itself never scrolls, the list, the pane body or the editor column does, so the fit also reads the scroll areas.
  */
-const rulesPath = `/o/${ORG}/p/${INVOICER_API}/desk/rules`;
+const rulesPath = `/o/${ORG}/p/${INVOICER_API}/desk/spawners`;
 const skillsPath = `/o/${ORG}/p/${INVOICER_API}/desk/skills`;
 /** Fixed clock of the run lines: the rules' last runs are on 12 Nov 2026. */
 const RULES_NOW = new Date('2026-11-13T09:00:00.000Z');
@@ -931,6 +931,24 @@ test.describe('BR-65: Spawners at 390', () => {
   });
 });
 
+test.describe('BR-43: the footer of a spawner at 390', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('TC-43.3: the pane shows "Delete spawner" in its footer', async ({ page }) => {
+    await page.goto(rulesPath);
+    await expect(heading(page, 'Spawners')).toBeVisible();
+    await page.getByRole('button', { name: 'Edit spawner Monday report' }).click();
+    const edit = paneOf(page, 'Edit spawner');
+    await expect(edit).toBeVisible();
+    const del = edit.getByRole('button', { name: 'Delete spawner' });
+    await del.scrollIntoViewIfNeeded();
+    await expect(del).toBeVisible();
+    const box = await boxOf(del);
+    expect(box.x).toBeGreaterThanOrEqual(-1);
+    expect(box.x + box.width).toBeLessThanOrEqual(391);
+  });
+});
+
 test.describe('BR-83: the run line on phone Spawners', () => {
   /** Run lines of the rules of the first page, by command, read at the current width. */
   async function runLines(page: Page, commands: string[]): Promise<string[]> {
@@ -1007,10 +1025,8 @@ test.describe('BR-83: the run line on phone Spawners', () => {
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
               kind: 'skill',
-              command,
+              trigger: { type: 'command', command, labelFilter: [], target: 'issue' },
               skillName: 'code-build',
-              labelFilter: [],
-              target: 'issue',
               enabled: true,
               agentId: agent.id,
             }),
@@ -1020,15 +1036,15 @@ test.describe('BR-83: the run line on phone Spawners', () => {
       },
       { projectId: INVOICER_API },
     );
-    // At 390 the Project menu lives in the drawer: open it, then follow the Routing rules link.
-    await (await agentLink(page, 'Routing rules')).click();
+    // At 390 the Project menu lives in the drawer: open it, then follow the Spawners link.
+    await (await agentLink(page, 'Spawners')).click();
     await expect(heading(page, 'Spawners')).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
 
     await expect(ruleButton(page, 'with-work')).toContainText('with Claude - Work');
     await expect(ruleButton(page, 'qa-e2e')).toContainText('with the project default agent');
     const warned = ruleRowOf(page, 'with-new');
-    await expect(warned).toContainText('Claude - New has no working credential. Runs from this rule will fail.');
+    await expect(warned).toContainText('Claude - New has no working credential. Runs from this spawner will fail.');
     for (const command of ['with-work', 'qa-e2e', 'with-new']) {
       const row = ruleRowOf(page, command);
       await row.scrollIntoViewIfNeeded();

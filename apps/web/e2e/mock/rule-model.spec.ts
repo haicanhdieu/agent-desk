@@ -8,6 +8,7 @@ import {
   OTHER,
   options,
   nameProjectAndResumeSetup,
+  seedAgents,
   setAgentModels,
 } from './mock';
 
@@ -43,7 +44,7 @@ async function openWizardRulesStep(page: Page) {
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Save and continue' }).click();
   await page.getByRole('button', { name: 'Skip' }).click();
-  await expect(page.getByRole('heading', { name: 'Add your first rule', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add your first spawner', level: 1 })).toBeVisible();
 }
 
 const live = (ids: string[]) => ({ [INVOICER_API_AGENT]: { kind: 'live' as const, ids } });
@@ -60,10 +61,10 @@ test.describe('BR-22 With agent lists the agent by name only', () => {
   test('TC-22.2 on an existing rule With agent reads Claude with no suffix', async ({ page }) => {
     await openRules(page);
     await page
-      .getByRole('button', { name: /^Edit rule \// })
+      .getByRole('button', { name: /^Edit spawner \// })
       .first()
       .click();
-    await expect(page.getByRole('heading', { name: 'Edit rule' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Edit spawner' })).toBeVisible();
     await expect(options(agentSelect(page))).toHaveText([PROJECT_DEFAULT, 'Claude']);
     await expect(page.getByText('(opus)')).toHaveCount(0);
   });
@@ -118,7 +119,7 @@ test.describe('BR-29 an invalid typed model shows an error on the Model field an
     await expect(modelNameInput(page)).toHaveAccessibleDescription(message);
     // The rule is not saved: the pane stays open and no row exists.
     await expect(page.getByRole('heading', { name: 'New spawner' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Edit rule /code-docs' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Edit spawner /code-docs' })).toHaveCount(0);
   }
 
   test('TC-29.3 201 characters show an error on the Model field', async ({ page }) => {
@@ -140,8 +141,46 @@ test.describe('BR-29 an invalid typed model shows an error on the Model field an
   });
 });
 
+/*
+ * BR-41 (spawners spec): TC-41.1 is TC-23.1, TC-41.2 is TC-24.1 to TC-24.4, TC-41.5 is TC-29.3 and TC-41.6 is TC-29.5.
+ * The boundary saves and the agent change are here.
+ */
+test.describe('BR-41: Model in the Who section', () => {
+  const SAVED = 'Edit spawner /code-docs';
+
+  test('TC-41.3: a typed model of 1 character saves', async ({ page }) => {
+    await openNewRule(page);
+    await saveTypedModel(page, 'a');
+    await expect(page.getByRole('button', { name: SAVED })).toBeVisible();
+  });
+
+  test('TC-41.4: a typed model of 200 characters saves', async ({ page }) => {
+    await openNewRule(page);
+    await saveTypedModel(page, 'a'.repeat(200));
+    await expect(page.getByRole('button', { name: SAVED })).toBeVisible();
+  });
+
+  test('TC-41.7: picking another agent puts Model back on Default model', async ({ page }) => {
+    await seedAgents(page, 'perAgentModels');
+    await openNewRule(page);
+    await agentSelect(page).selectOption({ label: 'Claude - Personal' });
+    await modelSelect(page).selectOption('claude-sonnet-4-5');
+    await expect(modelSelect(page).locator('option:checked')).toHaveText('claude-sonnet-4-5');
+    await agentSelect(page).selectOption({ label: 'Codex' });
+    await expect(modelSelect(page).locator('option:checked')).toHaveText(DEFAULT);
+  });
+
+  test('TC-41.8: Default model names the default model of the agent, set on Agent & settings', async ({ page }) => {
+    await seedAgents(page, 'perAgentModels');
+    await openNewRule(page);
+    await agentSelect(page).selectOption({ label: 'Codex' });
+    await expect(modelSelect(page).locator('option:checked')).toHaveText(DEFAULT);
+    await expect(page.getByText('Default model of Codex is gpt-5-codex, set on Agent & settings.')).toBeVisible();
+  });
+});
+
 test.describe('BR-30 (changed by issue #294) a rule that names a model reads "with Claude(model)"', () => {
-  const ROW = 'Edit rule /code-docs';
+  const ROW = 'Edit spawner /code-docs';
 
   /** Saves a rule through the form: command code-docs, skill code-build, and the given model (a listed name or Default). */
   async function createRule(page: Page, model: string) {
@@ -169,9 +208,9 @@ test.describe('BR-30 (changed by issue #294) a rule that names a model reads "wi
     // The rule is open again: its Model field shows the saved model, so the model is known to the form.
     await expect(modelSelect(page)).toHaveValue('haiku');
     // Issue #294 changed BR-30: the form's slots sentence shows the selected model after the agent name.
-    const sentence = page.getByText(/^When a comment starting with/);
+    const sentence = page.getByText(/^When \/code-docs is posted on an issue/);
     await expect(sentence).toHaveText(
-      'When a comment starting with /code-docs is posted on an issue, run skill code-build with agent Claude(haiku).',
+      'When /code-docs is posted on an issue, run skill code-build with agent Claude(haiku).',
     );
   });
 

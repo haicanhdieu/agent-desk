@@ -1,10 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { INVOICER_API, ORG, seedLists } from './mock';
 
-// The Spawners page fits the viewport: the page itself never scrolls, and the open rule pane keeps its header and
+// The Spawners page fits the viewport: the page itself never scrolls, and the open spawner pane keeps its header and
 // footer in view while only its body scrolls.
 
-const RULES = `/o/${ORG}/p/${INVOICER_API}/desk/rules`;
+const RULES = `/o/${ORG}/p/${INVOICER_API}/desk/spawners`;
 
 const pageScroll = (page: Page) =>
   page.evaluate(() => ({ scroll: document.documentElement.scrollHeight, inner: window.innerHeight }));
@@ -15,7 +15,7 @@ const box = async (loc: Locator) => {
   return b;
 };
 
-test('the rule pane keeps its header and footer in view; only its body scrolls, not the page', async ({ page }) => {
+test('the spawner pane keeps its header and footer in view; only its body scrolls, not the page', async ({ page }) => {
   // Shorter than the pane's form, so the body has to scroll.
   await page.setViewportSize({ width: 1280, height: 420 });
   await page.goto(RULES);
@@ -56,7 +56,7 @@ test('the rule pane keeps its header and footer in view; only its body scrolls, 
 test('TC-61.7: the Spawners header, New spawner and the pager stay in view; the list scrolls, not the page', async ({
   page,
 }) => {
-  // More rules than one page, so the pager shows.
+  // More spawners than one page, so the pager shows.
   await seedLists(page, { rules: 45 });
   await page.setViewportSize({ width: 1280, height: 420 });
   await page.goto(RULES);
