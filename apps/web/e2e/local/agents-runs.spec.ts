@@ -260,7 +260,7 @@ test.describe('BR-37: a queued run keeps its agent', () => {
       await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
       await page.getByRole('button', { name: `Edit spawner /${command}` }).click();
       await page.getByLabel('With agent').selectOption({ label: b.name });
-      await page.getByRole('button', { name: 'Save spawner' }).click();
+      await page.getByRole('button', { name: 'Save changes' }).click();
       await expect(page.getByRole('button', { name: `Edit spawner /${command}` })).toContainText(`with ${b.name}`);
       const saved = pageOf(RuleDto).parse(
         await ok(await page.request.get(`/api/projects/${projectId}/rules?pageSize=100`), 200, 'rules'),

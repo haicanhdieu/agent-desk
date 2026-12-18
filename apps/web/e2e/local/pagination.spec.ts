@@ -446,7 +446,7 @@ test.describe('Shared fake skills repo: paging and setup writes one after anothe
       page.on('request', onRequest);
       try {
         await expect(page.getByRole('textbox', { name: 'Command' }).first()).toHaveValue('code-build');
-        await page.getByRole('button', { name: 'Save rules and finish' }).click();
+        await page.getByRole('button', { name: 'Save spawners and finish' }).click();
         await expect(page).toHaveURL(/\/new\/ready\?project=/, { timeout: 30_000 });
       } finally {
         page.off('request', onRequest);

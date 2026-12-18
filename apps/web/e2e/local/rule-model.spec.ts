@@ -213,18 +213,18 @@ async function fillCommand(page: Page, command: string) {
 
 /** Clicks Save spawner on an open form; a saved rule closes the pane. */
 async function clickSave(page: Page) {
-  await page.getByRole('button', { name: 'Save spawner' }).click();
+  await page.getByRole('button', { name: /^Save (spawner|changes)$/ }).click();
 }
 
 async function expectSaved(page: Page) {
-  await expect(page.getByRole('heading', { name: /^(New|Edit) rule$/ })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /^(New|Edit) spawner$/ })).toHaveCount(0);
 }
 
 /** The error on the Model field: the typed-name input is invalid and described by the message; the pane stays open. */
 async function expectModelFieldError(page: Page) {
   await expect(modelNameInput(page)).toHaveAttribute('aria-invalid', 'true');
   await expect(modelNameInput(page)).toHaveAccessibleDescription(MODEL_FORMAT);
-  await expect(page.getByRole('heading', { name: /^(New|Edit) rule$/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^(New|Edit) spawner$/ })).toBeVisible();
 }
 
 test('TC-24.5 with live lists off, the rule form lists Default model, opus, sonnet, haiku, Other model… and says why', async ({
