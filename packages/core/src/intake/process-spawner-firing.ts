@@ -54,8 +54,6 @@ export interface SpawnerFiringDeps {
   log?: IntakeLogger;
 }
 
-/** The statuses a run no longer changes from (the set the ticket intake counts as not active). */
-
 /** The project's code side: what a ticketless run needs and what the connection check reads. */
 async function loadCodeSide(tx: Tx, projectId: string) {
   const [row] = await tx

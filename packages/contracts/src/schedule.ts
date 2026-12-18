@@ -103,12 +103,13 @@ export function parseCron(expr: string): CronFields | null {
 const IANA_NAME = /^[A-Z][A-Za-z0-9_+-]*(\/[A-Z][A-Za-z0-9_+-]*)*$/;
 
 export function isTimeZone(tz: string): boolean {
-  // Intl alone also takes offsets ("+05:00") and any letter case; Temporal's server loads the IANA name as is
-  // (case-sensitive), so only a name whose every segment starts with a capital letter can pass.
+  // Intl alone also takes offsets ("+05:00") and any letter case. Intl reports a name in its canonical spelling, so a
+  // name that differs from it only by letter case ("America/New_york") is rejected. An alias ("Asia/Ho_Chi_Minh"
+  // resolves to "Asia/Saigon") differs by more than case and is accepted when each part starts with a capital.
   if (!IANA_NAME.test(tz)) return false;
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return true;
+    const resolved = new Intl.DateTimeFormat('en-US', { timeZone: tz }).resolvedOptions().timeZone;
+    return resolved === tz || resolved.toLowerCase() !== tz.toLowerCase() || tz === 'UTC';
   } catch {
     return false;
   }

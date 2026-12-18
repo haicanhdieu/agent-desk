@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { presetToCron, type SchedulePreset } from '../schedule';
-import { CreateRuleRequest, RuleDto, UpdateRuleRequest, parseTriggerConfig, triggerConfigColumns } from './rules';
+import {
+  CreateRuleRequest,
+  RuleDto,
+  ScheduleTriggerConfig,
+  UpdateRuleRequest,
+  parseTriggerConfig,
+  triggerConfigColumns,
+} from './rules';
 
 const cmd = { type: 'command', command: 'triage', labelFilter: [], target: 'any' };
 const base = { trigger: cmd, enabled: true };
@@ -169,6 +176,14 @@ const scheduleReq = (over: Record<string, unknown> = {}, trig: Record<string, un
   kind: 'prompt',
   prompt: 'Do it.',
   ...over,
+});
+
+describe('ScheduleTriggerConfig field length', () => {
+  it.each(['cron', 'timeZone'] as const)('a 101-character %s fails and 100 passes', (field) => {
+    const cfg = { cron: '0 9 * * 1-5', timeZone: 'Europe/Berlin' };
+    expect(ScheduleTriggerConfig.safeParse({ ...cfg, [field]: 'x'.repeat(100) }).success).toBe(true);
+    expect(ScheduleTriggerConfig.safeParse({ ...cfg, [field]: 'x'.repeat(101) }).success).toBe(false);
+  });
 });
 
 const PRESETS: SchedulePreset[] = [

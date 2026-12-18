@@ -197,7 +197,17 @@ describe('isTimeZone', () => {
     expect(isTimeZone('Asia/Ho_Chi_Minh')).toBe(true);
   });
 
-  it.each(['+05:00', '-08:00', 'asia/saigon', 'utc', 'Asia/saigon', ' UTC'])('rejects %s', (tz) => {
+  it.each([
+    '+05:00',
+    '-08:00',
+    'asia/saigon',
+    'utc',
+    'Asia/saigon',
+    ' UTC',
+    'AMERICA/NEW_YORK',
+    'America/New_york',
+    'Utc',
+  ])('rejects %s', (tz) => {
     expect(isTimeZone(tz)).toBe(false);
   });
 });
