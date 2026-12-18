@@ -1,0 +1,6 @@
+/* The header's controls, right of the title: the actions, then Close. */
+.headActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}

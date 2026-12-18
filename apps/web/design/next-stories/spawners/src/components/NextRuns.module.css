@@ -1,0 +1,39 @@
+.nextRuns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-10);
+  background: var(--panel);
+}
+.title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--fs-13);
+  font-weight: 500;
+  color: var(--muted);
+}
+.zone {
+  font-weight: 400;
+  color: var(--faint);
+}
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.time {
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+.hint {
+  margin: 0;
+  font-size: var(--fs-12_5);
+  color: var(--faint);
+}

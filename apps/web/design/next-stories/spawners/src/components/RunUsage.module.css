@@ -1,0 +1,141 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.body[hidden] {
+  display: none;
+}
+.split {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px 10px;
+  font-size: var(--fs-13);
+  align-items: baseline;
+  container-type: inline-size;
+}
+.split > div {
+  display: contents;
+}
+.split dt {
+  color: var(--muted);
+}
+.split dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.total dt {
+  color: var(--text);
+}
+.total dd {
+  font-weight: 600;
+}
+.hint {
+  font-size: var(--fs-12);
+}
+.cost dt,
+.cost dd {
+  padding-top: 6px;
+}
+.cost dt {
+  position: relative;
+}
+.info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* A 24px hit area around the 13px icon; the negative margin keeps the row height unchanged. */
+  min-width: 24px;
+  min-height: 24px;
+  margin: -6px -4px -6px -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-4);
+  background: none;
+  color: inherit;
+  cursor: help;
+  vertical-align: -2px;
+}
+.tooltip {
+  position: absolute;
+  left: 0;
+  /* Opens below the label: the side panel scrolls, so content below is reachable, while content above the top edge would be clipped. */
+  top: calc(100% + 6px);
+  width: min(280px, 100cqw);
+  max-width: 100cqw;
+  overflow-wrap: anywhere;
+  padding: 8px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-6);
+  background: var(--panel);
+  box-shadow: var(--shadow-pop);
+  color: var(--muted);
+  font-size: var(--fs-12_5);
+  font-weight: 400;
+  line-height: 1.4;
+  z-index: 6;
+}
+.tooltip::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 6px;
+}
+.atLeast {
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: var(--fs-13);
+}
+.reasoning {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  padding-left: 12px;
+  font-size: var(--fs-12_5);
+}
+.models-h {
+  margin-top: 2px;
+}
+.table {
+  table-layout: fixed;
+  width: 100%;
+  border-collapse: collapse;
+}
+.table[hidden] {
+  display: none;
+}
+.table th,
+.table td {
+  padding: 6px 0;
+  text-align: right;
+  font-size: var(--fs-12_5);
+}
+.table thead th {
+  padding: 0 0 6px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.table thead th:first-child,
+.table tbody th {
+  text-align: left;
+  padding-right: 8px;
+}
+.table .tokens {
+  width: 84px;
+}
+.table .costCol {
+  width: 72px;
+}
+.table tbody th {
+  font-family: var(--mono);
+  font-weight: 400;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
