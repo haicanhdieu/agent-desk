@@ -1,7 +1,7 @@
-<!-- dev-plan: kind=spec id=spawners rev=5 hash=16ea6e806e11 source=issue#541 -->
+<!-- dev-plan: kind=spec id=spawners rev=6 hash=770385de8fd3 source=issue#541 -->
 # Spawners design
 
-Status: draft. Sensitive paths: migrations (`0079_spawners.sql` on `rules` and `runs` columns, constraints and indexes; `0080_spawners_trigger_config_backfill.sql` data backfill), auth/access control (route access for the new `:spawnerId` param, run ownership checked at each firing), RLS/`withOrg` (new firing intake queries, RLS test extended), webhook intake routing (`route-event.ts` matches command spawners only).
+Status: draft. Sensitive paths: migrations (`0079_spawners.sql` on `rules` and `runs` columns, constraints and indexes; `0080_spawners_trigger_config_backfill.sql` data backfill), auth/access control (route access for the new Run now route, run ownership checked at each firing), RLS/`withOrg` (new firing intake queries, RLS test extended), webhook intake routing (`route-event.ts` matches command spawners only).
 Source: issue #541
 
 ## Summary
@@ -81,7 +81,7 @@ Surface: UI (Spawners page, form, list, run pages, setup). It is the outermost s
 ### Not observable
 
 - The Temporal Schedule `spawn-{spawnerId}` exists only while the spawner is schedule kind and On (one idempotent sync); its effect is covered by BR-23, BR-25, BR-26.
-- API paths move to `/spawners` with no `/rules` API alias; the route group key `rules`, the `rule:*` permission ids and the audit action ids stay. The web redirect covers bookmarks (BR-2).
+- API paths stay as today under `/rules` with `:ruleId`, so they match the route group key `rules`, the `rule:*` permission ids and the audit action ids, which all stay; the only new path is Run now, `POST /api/rules/:ruleId/runs`. Only the web page moves to `/desk/spawners`, and its redirect covers bookmarks (BR-2).
 - Project delete removes its spawner schedules before the rows cascade. No rule covers it.
 - DB constraints: `trigger_type` is `command` or `schedule` on `rules` and `runs`; `trigger_config` holds only the keys of its type (`rules_trigger_config_check`, `runs_trigger_config_check`); partial unique (project, `trigger_config->>'command'`) for command spawners; `runs` ticket columns null only for `schedule` and `manual` runs; partial unique (rule_id, `trigger_config->>'scheduledFor'`) for schedule runs. Cron grammar, the 15-minute gap and the zone are checked by the contracts schema only. Their effect shows in BR-9, BR-11, BR-27.
 - Setup step id `rules` is unchanged; BR-40 covers the copy.
@@ -143,7 +143,7 @@ Surface: UI (Spawners page, form, list, run pages, setup). It is the outermost s
 - Every rule becomes a command spawner with the same id, name = command, same behaviour.
 - Rollout (`docs/conventions/database.md` §5, expand -> migrate -> contract): this release adds `trigger_type`, `trigger_config` and `rules.name` and backfills them in a separate migration (0080); the old columns `rules.command`, `rules.target`, `rules.label_filter`, `runs.command` and `runs.args` are still written for command spawners and command runs so the previous app version keeps working during rollout, and are read nowhere by new code. A follow-up release (a separate later PR) validates the checks, sets `trigger_config` and `rules.name` not null and drops those old columns and `rules_project_command_key`.
 - Rollout rows: a row the previous app version writes after 0080 (null `trigger_config` and null `name`) is skipped by routing and the firing intake with a warning log and left out of the list; `RunDto.command` reads null for such a run, and a null name reads as the command. The follow-up release re-runs the idempotent 0080 fill before it sets `trigger_config` and `rules.name` not null.
-- `/desk/rules` (with `?rule=`) redirects to `/desk/spawners`. API `/rules` paths are gone; the web app is the only client.
+- `/desk/rules` (with `?rule=`) redirects to `/desk/spawners`. The API paths are unchanged (`/rules`, `:ruleId`); Run now is added under them.
 - Setup step id `rules` is kept and its copy renamed; "routing rule" text is renamed everywhere (DeleteAgentDialog, Skills delete warning, audit noun).
 - Old runs show their command as today; "Spawned by <name>" where a run has no command.
 - Existing command spawners: no owner change (their runs are owned by the commenter, as today).
@@ -169,7 +169,7 @@ flowchart LR
         SP["Spawners page, form, runs 'Spawned by'"]:::changed
     end
     subgraph api["apps/api"]
-        RC["rules module: /spawners routes, Run now"]:::changed
+        RC["rules module: /rules routes, Run now"]:::changed
         SS["spawner-schedules.ts (schedule sync)"]:::new
     end
     subgraph core["packages/core"]
@@ -202,10 +202,10 @@ flowchart LR
     classDef changed fill:#fff4e0,stroke:#b26a00
 ```
 
-- contracts: spawner schemas (`packages/contracts/src/schemas/rules.ts`, file kept) with the `TriggerConfig` union, the run snapshot `RunTriggerConfig` (`schemas/runs.ts`), route table (`routes.ts`), route access (`route-access.ts`, new param `spawnerId`), `TriggerSource` gains `schedule` (`enums.ts`), `RunDto` ticket nullable plus `spawnerName`, new cron helper `packages/contracts/src/schedule.ts`, new built-in schedule prompt template (`schemas/prompt-templates.ts`).
+- contracts: spawner schemas (`packages/contracts/src/schemas/rules.ts`, file kept) with the `TriggerConfig` union, the run snapshot `RunTriggerConfig` (`schemas/runs.ts`), route table (`routes.ts`), route access (`route-access.ts`, new `rules.runNow` entry), `TriggerSource` gains `schedule` (`enums.ts`), `RunDto` ticket nullable plus `spawnerName`, new cron helper `packages/contracts/src/schedule.ts`, new built-in schedule prompt template (`schemas/prompt-templates.ts`).
 - db: migration `0079_spawners.sql` on `rules` and `runs` (schema), migration `0080_spawners_trigger_config_backfill.sql` (data backfill); `packages/db/src/schema/app.ts`.
 - core: firing intake `packages/core/src/intake/process-spawner-firing.ts` (lock row, guards, freeze, insert); `buildPrompt` takes a ticketless input (`router/prompt.ts`); `spawnScheduleId` in `temporal-names.ts`; `route-event.ts` only matches command spawners, looked up by `trigger_config->>'command'`.
-- api: `apps/api/src/rules/` keeps the module; new `spawner-schedules.ts` (Temporal schedule sync, like `projects/project-schedules.ts`); controller paths renamed; Run now handler; `access/target-resolver.ts` resolves `spawnerId`; runs services tolerate a null ticket.
+- api: `apps/api/src/rules/` keeps the module; new `spawner-schedules.ts` (Temporal schedule sync, like `projects/project-schedules.ts`); controller paths unchanged; Run now handler; runs services tolerate a null ticket.
 - worker: `workflows/spawner.workflow.ts` and `activities/spawner.activity.ts`; `run.activities.impl.ts` skips the ticket comment when the run has no ticket.
 - web: rename, form, list, runs "Spawned by" (see UI and Storybook).
 - Layering follows apps -> core -> db -> contracts, and web -> contracts only (AGENTS.md rule 2, `docs/conventions/architecture.md`). Contracts first (AGENTS.md rule 1).
@@ -270,18 +270,18 @@ RLS: unchanged (`orgPolicy()` already covers `runs`). No new table.
 
 | Method | Path | Who may call it | Request | Response | Contract |
 | ------ | ---- | --------------- | ------- | -------- | -------- |
-| GET | `/api/projects/:projectId/spawners` | `rule:read`, project | query `PageQuery` + optional `triggerType` (`command` \| `schedule`) | 200 page of `RuleDto` | `routes.rules`, `ListRulesQuery` |
-| POST | `/api/projects/:projectId/spawners` | `rule:create`, project | `CreateRuleRequest` | 201 `RuleDto`; 409 command or name taken; 422 skill/agent/effort/model; 400 schedule (pointer `/trigger/cron` or `/trigger/timeZone`) | `routes.rules` |
-| PATCH | `/api/spawners/:spawnerId` | `rule:update`, project | `UpdateRuleRequest` | 200 `RuleDto`; same errors as create | `routes.rules` |
-| DELETE | `/api/spawners/:spawnerId` | `rule:delete`, project | none | 204 | `routes.rules` |
-| GET | `/api/projects/:projectId/spawners/prompt-preview` | `rule:read`, project | as today | 200 `PromptPreviewDto` (gains the schedule lines) | `routes.rules` |
-| POST | `/api/spawners/:spawnerId/runs` | `run:create`, project | none | 202 `{ runId }`; 422 when the spawner is command kind; 409 when a run from it is active; 409 with the reason when Paused; allowed when Off | `routes.rules` |
+| GET | `/api/projects/:projectId/rules` | `rule:read`, project | query `PageQuery` + optional `triggerType` (`command` \| `schedule`) | 200 page of `RuleDto` | `routes.rules`, `ListRulesQuery` |
+| POST | `/api/projects/:projectId/rules` | `rule:create`, project | `CreateRuleRequest` | 201 `RuleDto`; 409 command or name taken; 422 skill/agent/effort/model; 400 schedule (pointer `/trigger/cron` or `/trigger/timeZone`) | `routes.rules` |
+| PATCH | `/api/rules/:ruleId` | `rule:update`, project | `UpdateRuleRequest` | 200 `RuleDto`; same errors as create | `routes.rules` |
+| DELETE | `/api/rules/:ruleId` | `rule:delete`, project | none | 204 | `routes.rules` |
+| GET | `/api/projects/:projectId/rules/prompt-preview` | `rule:read`, project | as today | 200 `PromptPreviewDto` (gains the schedule lines) | `routes.rules` |
+| POST | `/api/rules/:ruleId/runs` (new) | `run:create`, project | none | 202 `{ runId }`; 422 when the spawner is command kind; 409 when a run from it is active; 409 with the reason when Paused; allowed when Off | `routes.rules` |
 
 - `RuleDto` gains `name`, `trigger: { type: 'command', command, target, labelFilter } | { type: 'schedule', cron, timeZone }` (in place of the top-level `command`, `target` and `labelFilter`; read from `trigger_type` and `trigger_config`), `paused: { reason: 'org_suspended' | 'connection' | 'owner_cannot_run' } | null`, `stats.nextRunAt` (null unless enabled, schedule kind and not paused).
 - Create/Update request: carries the same `trigger` union (discriminated on `trigger.type`: command `{ command, target, labelFilter }` | schedule `{ cron, timeZone }`) on top of the skill/prompt union. The schedule refine checks cron grammar, the 15-minute gap and the IANA zone through the helper; failure is 400 with a pointer (`/trigger/cron` or `/trigger/timeZone`).
 - `RunDto`: `ticket: TicketDto.nullable()`, `command: string | null` (read from `trigger_config.command`), `spawnerName: string | null`; no other new field; `TriggerSource` gains `schedule`.
-- Path param `:spawnerId`; route-access `ProjectParam` gains `spawnerId`; the resolver maps it through `rules` to its project (`apps/api/src/access/target-resolver.ts`). Guard order per ADR-0104; another org's spawner is 404.
-- The route group key stays `rules` and the permission ids stay `rule:*`, so audit action ids (`${method} ${route.key}`, `apps/api/src/audit/audit.interceptor.ts`) and role seeds do not change (ADR-0104). The old `/rules` API paths are removed with no alias.
+- Path param stays `:ruleId`; `ProjectParam` and the resolver (`apps/api/src/access/target-resolver.ts`) are unchanged, and Run now resolves `ruleId` the same way as update and delete. Guard order per ADR-0104; another org's spawner is 404.
+- The route group key stays `rules` and the permission ids stay `rule:*`, so audit action ids (`${method} ${route.key}`, `apps/api/src/audit/audit.interceptor.ts`) and role seeds do not change (ADR-0104). The API paths keep the `rules` name for the same reason: renaming the paths while the permission ids and group key stay `rules` would leave the API half renamed, and renaming those too is outside issue #541. The UI alone says spawner.
 - On every successful create and update (form save or toggle), `owner_user_id` is set to the caller (Agent call, see below).
 - No WebSocket or webhook change: new runs reach the web through the existing runs SSE (ADR-0110) with `RunDto` (ticket may be null).
 
@@ -289,7 +289,7 @@ Naming: every path follows `docs/conventions/backend.md` §12 (filters in the qu
 
 ### Folder structure
 
-Every path was checked on disk at e72b004 (each M exists, each A's folder exists and the file does not, the R source exists). The list includes every file that calls the old `/api/.../rules` paths or the `/desk/rules` web path, and every test that inserts into `rules` (every new write sets `name`, and new code reads the trigger only from `trigger_type` and `trigger_config`), plus every file the ui-ux and testing areas name (new `ScheduleFields`, `NextRuns`, `DeleteRuleDialog` and their stories, `SidePane` and its story, `agents.service.ts`, `apps/worker/test/schedules.test.ts`, the local e2e specs `rbac-project-admin-desk.spec.ts` and `platform-suspend-runs.spec.ts`). New files sit beside their siblings (backend.md §1-2 for `apps/api/src/rules`, database.md for migrations, frontend.md for `apps/web`; worker workflows and activities in their folders and registered in their `index.ts`). Web component and module file names (`RuleForm`, `RuleRow`, `rules.form.ts`, `DeskRules.tsx`) are kept and only copy and paths change (Agent call, see below).
+Every path was checked on disk at e72b004 (each M exists, each A's folder exists and the file does not, the R source exists). The list includes every file that sends a rule create or update body or reads a rule DTO's `command`, `target` or `labelFilter` (they move to the `trigger` union), every file that uses the `/desk/rules` web path, and every test that inserts into `rules` (every new write sets `name`, and new code reads the trigger only from `trigger_type` and `trigger_config`), plus every file the ui-ux and testing areas name (new `ScheduleFields`, `NextRuns`, `DeleteRuleDialog` and their stories, `SidePane` and its story, `agents.service.ts`, `apps/worker/test/schedules.test.ts`, the local e2e specs `rbac-project-admin-desk.spec.ts` and `platform-suspend-runs.spec.ts`). New files sit beside their siblings (backend.md §1-2 for `apps/api/src/rules`, database.md for migrations, frontend.md for `apps/web`; worker workflows and activities in their folders and registered in their `index.ts`). Web component and module file names (`RuleForm`, `RuleRow`, `rules.form.ts`, `DeskRules.tsx`) are kept and only copy and the web path change (Agent call, see below).
 
 ```text
 packages/contracts/
@@ -307,12 +307,10 @@ packages/contracts/
     │   ├── audit.test.ts             # M  audit fields name, triggerType, cron, timeZone
     │   ├── prompt-templates.ts       # M  DEFAULT_SCHEDULE_PROMPT_TEMPLATE ({{repository}} only)
     │   └── prompt-templates.test.ts  # M  schedule template placeholders
-    ├── routes.ts                     # M  rules group paths -> /spawners, :spawnerId, list query, runs (Run now) entry
-    ├── routes.test.ts                # M  new paths
-    ├── route-access.ts               # M  ProjectParam + 'spawnerId'; rules.* entries on spawnerId; rules.runNow -> run:create
-    ├── route-access.test.ts          # M  new param and entry
-    └── client/
-        └── api.test.ts               # M  params ruleId -> spawnerId
+    ├── routes.ts                     # M  rules group: list query triggerType, runNow entry POST /api/rules/:ruleId/runs; other paths unchanged
+    ├── routes.test.ts                # M  runNow path, flattened count
+    ├── route-access.ts               # M  rules.runNow -> run:create on ruleId
+    └── route-access.test.ts          # M  runNow entry
 ```
 
 ```text
@@ -360,13 +358,11 @@ apps/api/
 │   ├── rules/
 │   │   ├── spawner-schedules.ts        # A  Temporal schedule sync/remove for spawn-{id}
 │   │   ├── spawner-schedules.test.ts   # A  schedule options builder (spec, tz, SKIP, args)
-│   │   ├── rules.controller.ts         # M  /spawners paths, :spawnerId, Run now handler
+│   │   ├── rules.controller.ts         # M  Run now handler (POST :ruleId/runs); other paths unchanged
 │   │   └── rules.service.ts            # M  trigger union <-> trigger_type/trigger_config (old command/target/label_filter still written for command spawners), name, owner = caller, paused, nextRunAt, sync after commit, Run now
 │   ├── app.module.ts                   # M  register SpawnerSchedules provider
 │   ├── agents/
 │   │   └── agents.service.ts           # M  agent delete refusal lists schedule spawners by name (a schedule spawner has no command)
-│   ├── access/
-│   │   └── target-resolver.ts          # M  resolve spawnerId through rules -> project
 │   ├── projects/
 │   │   └── projects.service.ts         # M  remove spawner schedules on project delete
 │   ├── audit/
@@ -383,18 +379,17 @@ apps/api/
     ├── rules.int.test.ts               # M  spawner CRUD, schedule sync, Run now, 409s
     ├── runs.int.test.ts                # M  ticketless run in list and detail
     ├── projects.int.test.ts            # M  project delete removes spawner schedules
-    ├── agents-delete-test.int.test.ts  # M  /spawners path, rules inserts carry name, trigger_type and trigger_config
+    ├── agents-delete-test.int.test.ts  # M  rule create bodies carry the trigger union; rules inserts carry name, trigger_type and trigger_config
     ├── agents-multi.int.test.ts        # M  rules inserts carry name, trigger_type and trigger_config
-    ├── agents-opencode.int.test.ts     # M  /spawners path
-    ├── audit-changes.int.test.ts       # M  /spawners path
-    ├── audit-tagging.int.test.ts       # M  /spawners path
-    ├── authz.int.test.ts               # M  /spawners paths, spawnerId
-    ├── checklist.int.test.ts           # M  /spawners path
-    ├── desk-access.int.test.ts         # M  /spawners path
-    ├── dev-fake.int.test.ts            # M  /spawners path
-    ├── scope.int.test.ts               # M  /spawners path
-    ├── upgrade.int.test.ts             # M  /spawners path
-    └── webhooks.int.test.ts            # M  /spawners path
+    ├── agents-opencode.int.test.ts     # M  rule create bodies carry the trigger union
+    ├── audit-changes.int.test.ts       # M  rule create bodies carry the trigger union
+    ├── audit-tagging.int.test.ts       # M  rule create bodies carry the trigger union
+    ├── authz.int.test.ts               # M  rule create bodies carry the trigger union; Run now route in the access matrix
+    ├── checklist.int.test.ts           # M  rule create bodies carry the trigger union
+    ├── desk-access.int.test.ts         # M  rule create bodies carry the trigger union
+    ├── dev-fake.int.test.ts            # M  rule create bodies carry the trigger union
+    ├── scope.int.test.ts               # M  rule create bodies carry the trigger union
+    └── webhooks.int.test.ts            # M  rule create bodies carry the trigger union
 ```
 
 ```text
@@ -475,7 +470,7 @@ apps/web/
 │   │   ├── desk/
 │   │   │   ├── map.ts                               # M  RuleDto -> row view (kind, next run, paused)
 │   │   │   ├── map.test.ts                          # M  mapping cases, trigger union
-│   │   │   ├── mutations.ts                         # M  /spawners client calls, Run now mutation
+│   │   │   ├── mutations.ts                         # M  trigger union in create/update bodies, Run now mutation
 │   │   │   ├── problem.ts                           # M  nested /trigger pointers map to their fields
 │   │   │   ├── problem.test.ts                      # M  nested /trigger pointers
 │   │   │   ├── queries.ts                           # M  list query with triggerType
@@ -507,9 +502,9 @@ apps/web/
 │   │   ├── access/
 │   │   │   └── deskAccess.route.test.tsx            # M  /desk/spawners
 │   │   ├── auth/
-│   │   │   └── orgResync.test.ts                    # M  /spawners handler path
+│   │   │   └── orgResync.test.ts                    # M  /desk/spawners page path; trigger union fixtures
 │   │   ├── projects/
-│   │   │   └── projects.route.test.tsx              # M  /spawners handler path
+│   │   │   └── projects.route.test.tsx              # M  /desk/spawners link; trigger union fixtures
 │   │   └── setup/
 │   │       ├── map.ts                               # M  rules row text from the trigger union
 │   │       ├── map.test.ts                          # M  trigger union cases
@@ -527,10 +522,9 @@ apps/web/
 │       ├── shellMenus.tsx                           # M  label "Spawners", path
 │       ├── mocks.test.ts                            # M  fixtures
 │       └── msw/
-│           ├── handlers.ts                          # M  /spawners handlers, Run now (202, 409)
+│           ├── handlers.ts                          # M  rules handlers take the trigger union, Run now (202, 409)
 │           ├── db.ts                                # M  spawner store
-│           ├── contract.test.ts                     # M  fixtures parse with contracts, /spawners
-│           ├── holdScenarios.test.ts                # M  /spawners path
+│           ├── contract.test.ts                     # M  fixtures parse with contracts, Run now handler
 │           ├── agentScenarios.ts                    # M  spawner fixtures
 │           ├── e2eLists.ts                          # M  spawner lists
 │           └── e2eLists.test.ts                     # M  spawner lists with the trigger union
@@ -541,7 +535,7 @@ apps/web/
     │   ├── side-nav.spec.ts                         # M  label and path
     │   ├── side-nav-states.spec.ts                  # M  path
     │   ├── agent-tabs.spec.ts                       # M  path
-    │   ├── agents-delete.spec.ts                    # M  /spawners API path
+    │   ├── agents-delete.spec.ts                    # M  trigger union body, refusal copy
     │   ├── checklist.spec.ts                        # M  path
     │   ├── desk-default.spec.ts                     # M  path
     │   ├── lists-paging.spec.ts                     # M  paths
@@ -555,7 +549,7 @@ apps/web/
     │   └── project-audit.spec.ts                    # M  audit noun
     └── local/
         ├── spawners.spec.ts                         # A  command spawner still runs; Run now ticketless run; 409; agent delete refused
-        ├── helpers.ts                               # M  /spawners API path
+        ├── helpers.ts                               # M  rule create body with the trigger union
         ├── agents-multi.spec.ts                     # M  paths
         ├── agents-runs.spec.ts                      # M  paths
         ├── checklist.spec.ts                        # M  path
@@ -656,8 +650,8 @@ Screens and components this changes:
 
 - New route `o.$org.p.$project.desk.spawners.tsx` (`/desk/spawners`): same guard (`rule:read`, project), same loader, chrome `item: 'rules'`, crumb "Spawners". Search: `page`, `spawner` (`new` | uuid), `tab` (`all` | `command` | `schedule`; bad input falls back to `all`), validated with Zod with a fallback and kept in the URL (frontend.md §2, §4).
 - `o.$org.p.$project.desk.rules.tsx` becomes a `beforeLoad` redirect to `/desk/spawners` with `replace: true`, mapping `?rule=` to `?spawner=` and keeping `page` (pattern of `desk.index.tsx`).
-- Nav label "Routing rules" -> "Spawners" (`features/chrome/nav.ts`, `pageTitle.ts` DESK_CRUMB, `mocks/shellMenus.tsx`); icon `rule` kept; `projectPaths().rules` points at `/desk/spawners`. Chrome key `rules` and `rights.rules` stay. Web API client paths in `features/desk` move to `/api/projects/:projectId/spawners`.
-- Web-internal names (`RuleForm`, `RuleRow`, `RuleSentence`, `DeskRules` files and hooks) stay; only visible copy and API paths change (Agent call, see below).
+- Nav label "Routing rules" -> "Spawners" (`features/chrome/nav.ts`, `pageTitle.ts` DESK_CRUMB, `mocks/shellMenus.tsx`); icon `rule` kept; `projectPaths().rules` points at `/desk/spawners`. Chrome key `rules` and `rights.rules` stay. Web API client paths in `features/desk` stay on `/rules`; the Run now call is added.
+- Web-internal names (`RuleForm`, `RuleRow`, `RuleSentence`, `DeskRules` files and hooks) stay; only visible copy and the web path change (the API paths stay `/rules`).
 - Reused: SidePane, Field, Select, SegmentedControl, TextInput (type time/number), PrefixInput, LabelInput, TextArea, Toggle, Tabs, Dialog, Banner, InlineStatus, Popover, Pagination, EmptyState, PageHeader, ModelPicker, EffortPicker, PromptSystemPart, GuardsCard, Icon (`rule`, `clock`, `play`).
 - Reused unchanged: `ModelPicker` and `EffortPicker` in the Who section; their existing stories stay. The pane footer's `Button variant="danger" icon="trash"` for Delete spawner, on the left, with its label changed from "Delete rule".
 - Changed: `RuleForm` (sections When/What/Who with section headings, Name field, trigger type, Enabled field removed), `RuleSentence` (schedule wording, requirement sentence order; the sentence holds no spawner name), `RuleRow` (kind icon, name in bold before the sentence, schedule stat, paused reason, Run now in menu), `DeskRules` (title, tabs, empty per tab, header switch, footer labels, delete confirm), `SidePane` (optional header actions slot for the switch), `RunRow` / `RunFacts.RuleText` (spawner name for ticketless runs; Triggered by "Schedule · <owner>"), `ActorRef` in `RunSidePanel` (schedule variant), `RunSidePanel` ("Rule" fact renamed "Spawned by"; a "Spawned by" section in place of Ticket; collapsed rail), `RunDetail` (header and cancel popover for ticketless runs), `NeedsYouBanner` (ticketless run), Runs list column, grouping and search help, Setup4/SetupReady/FollowUpRule copy, Skills delete warning and DeleteAgentDialog banner wording, audit noun (`describeAction.ts` `rules: 'routing rule'` -> `'spawner'`).
@@ -795,7 +789,7 @@ Each behaviour is proved at the lowest layer that proves it (`docs/conventions/t
 | BR-42 | Effort lists only the kind's levels, disabled with none, kept on agent change when the new kind takes the level, else Default | unit + component + integration + e2e | existing tests kept, relabelled BR-42: `EffortPicker.test.tsx` (levels, disabled with no levels); `apps/web/src/components/RuleForm.test.tsx` 'keeps an effort the newly picked agent supports' (Claude low/high/max -> Codex low/high keeps `high`) and 'clears an effort the newly picked agent does not support' (`max` -> Codex, or any -> OpenCode, gives Default/null); api int 422 via `assertEffortSupported`; no new case, and they stay green after the form moves into the spawner pane; `apps/web/e2e/mock/rule-effort.spec.ts` relabelled, TC-1.1..1.4 kept (Claude levels only, OpenCode disables Effort and saves no effort, OpenCode clears the level and switching back shows Default), plus the Agent call case below | mock |
 | BR-43 | Footer left: Delete spawner as a danger button on edit, nothing on create | component + e2e | `apps/web/src/screens/desk.test.tsx` (edit pane: Delete spawner with danger variant on the left; new pane: no Delete), updated from the 'Delete rule' case; `spawners.spec.ts` (edit pane footer and new pane); `apps/web/e2e/mock/phone-pages.spec.ts` 'Delete rule' relabelled | mock |
 | — | One idempotent schedule sync: create On -> scheduleCreate `spawn-{id}` with cron, tz, overlap SKIP, action SpawnerFireWorkflow; create Off -> no call; edit On -> scheduleUpdate; toggle Off -> scheduleDelete; toggle On -> scheduleCreate (owner moves to caller); switch to By command -> scheduleDelete; delete -> scheduleDelete; command spawner create/edit/delete -> no schedule call; never schedulePause/Unpause; create meeting ScheduleAlreadyRunning -> update; update meeting ScheduleNotFoundError -> create; delete meeting ScheduleNotFoundError -> 204; `failing = true` -> save still 200/201 and row saved | integration + unit | `rules.int.test.ts` with `FakeTemporalClient`; schedule options builder unit like `scheduleDefinitions` in `apps/worker/test/schedules.test.ts` | — |
-| — | API paths under `/spawners`, no `/rules` path; every route has a routeAccess entry with group key `rules`; old `/rules` path answers 404 | contract + integration | `packages/contracts/src/routes.test.ts`; `rules.int.test.ts` | — |
+| — | API paths stay under `/rules`; Run now is `POST /api/rules/:ruleId/runs`; every route has a routeAccess entry with group key `rules` | contract + integration | `packages/contracts/src/routes.test.ts`; `rules.int.test.ts` | — |
 | — | Project delete calls scheduleDelete for each scheduled spawner | integration | api int with `FakeTemporalClient` | — |
 | — | Schedule spawner never matches a comment | unit | `packages/core/test/router.test.ts` | — |
 | — | DB constraints: `rules_trigger_type_check` and `rules_trigger_config_check` reject an unknown type, an extra key, a wrong JSON type and a bad target; `rules_project_trigger_command_key` rejects a duplicate command spawner and allows two schedule spawners; `runs_trigger_config_check` rejects a bad `scheduledFor` format; `runs_rule_scheduled_for_key` rejects a second run for the same firing; runs ticket columns accept null only for `schedule`/`manual` while old webhook/polling rows still need them; `trigger_source` accepts `schedule`; the 0080 backfill gives every existing rule and run `trigger_config` from its old columns and is idempotent when run twice; `applied-migrations.sha256` unchanged except the new files' lines | integration | `packages/db/test/migrate.int.test.ts` | — |
@@ -816,13 +810,13 @@ Each behaviour is proved at the lowest layer that proves it (`docs/conventions/t
 - Provider: existing fake provider / `FakeStore`; scheduled runs need no ticket fetch, and the fake records comments so no comment can be asserted.
 - Kubernetes: existing `FakeKubeGateway` / fake pod in local e2e.
 - Web fixtures: `apps/web/src/mocks/dto/rules.ts`, `mocks/rules.ts`, `@/mocks/paged.ts` gain a scheduled spawner (`trigger` schedule with cron and zone, nextRunAt), an Off one and a Paused one (each reason), parsed with the contracts schema (`mocks/msw/contract.test.ts`). `mocks/dto/runs.ts` gains a schedule run and a manual run with a null ticket and a frozen spawner name.
-- MSW `apps/web/src/mocks/msw/handlers.ts`: handlers move to `/spawners` paths, accept the `trigger` union, add a Run now handler (202 and a 409 variant), and answer 409 on a duplicate command or name.
+- MSW `apps/web/src/mocks/msw/handlers.ts`: handlers keep the `/rules` paths, accept the `trigger` union, add a Run now handler (202 and a 409 variant), and answer 409 on a duplicate command or name.
 - Local e2e seed: project from the `apps/web/e2e/local/helpers.ts` wizard helpers; spawners created through the API.
 - Determinism: the helper and the preview inject `now` and pass the zone, never the machine zone (testing.md §5); the fire time for dedupe comes from Temporal's scheduled start time and tests pass a fixed one; local e2e uses Run now, never a wall-clock firing, and polls with `expect.poll`; the dev-server parity case compares times computed from the same `now` the schedule reports. Schedule tests against the local dev server delete their schedules in each test (as `schedules.test.ts`).
 
 ### Security tests
 
-- Every new or changed route (`/spawners` list, create, update, delete, prompt-preview, Run now): allowed, member 403, cross-org 404, admin on P1 gets 404 on P2, signed out 401, through the real guard (`rules.int.test.ts` `rules: permission` pattern); Run now also checks `run:create`.
+- Every new or changed route (rules list, create, update, delete, prompt-preview, Run now): allowed, member 403, cross-org 404, admin on P1 gets 404 on P2, signed out 401, through the real guard (`rules.int.test.ts` `rules: permission` pattern); Run now also checks `run:create`.
 - Firing runs under the spawner's org and project only: a spawner of org A never creates a run in org B; firing for a gone spawner, a gone project or a suspended org starts nothing (core int).
 - Owner check is fail-closed: an owner removed from the project or stripped of `run:create` gets no run (core int).
 - Untrusted text (rule 6): name and cron never reach a shell, prompt interpolation or k8s spec; shell characters in cron are 400 at the schema.
@@ -854,7 +848,7 @@ Each behaviour is proved at the lowest layer that proves it (`docs/conventions/t
 - Agent call: Run now calls the same core firing function in-process from the API with source `manual`, owner = caller, no `scheduledFor` in the run's `trigger_config` (architecture: one intake path for both).
 - Agent call: a ticketless run uses a new built-in `DEFAULT_SCHEDULE_PROMPT_TEMPLATE` with `{{repository}}` only, and the project's custom ticket template is not used (architecture: the custom template needs `{{ticket_url}}`).
 - Agent call: schedule sync after commit is best effort; a missing schedule heals on the next save (architecture: existing `bestEffort` pattern in `projects.service.ts`).
-- Agent call: web-internal names (`RuleForm`, `RuleRow`, `RuleSentence`, `DeskRules` files and hooks) stay; only visible copy and API paths change (ui-ux: AGENTS.md minimal diff; T4 keeps internal ids).
+- Agent call: web-internal names (`RuleForm`, `RuleRow`, `RuleSentence`, `DeskRules` files and hooks) stay; only visible copy and the web path change (ui-ux: AGENTS.md minimal diff; internal ids and API paths stay `rules`).
 - Agent call: the setup step keeps a command spawner only, with By command fixed and no type switch (ui-ux: setup pre-fills a command and the requirement only relabels the step).
 - Agent call: summary sentences for the other presets read "Every hour at :15", "Every day at 09:00", "On weekdays at 09:00", "On schedule 0 9 * * 1 (Asia/Saigon)" (ui-ux: the requirement gives only the command and Weekly examples).
 - Agent call: a schedule firing writes `triggered_by` = the owner's `user.name` frozen at intake, a Run now run writes the presser's `user.name`, `RunDto` gains no field and `triggered_by_external_id` stays null (architecture: answer to the Triggered by spec gap; the same freeze as `spawner_name`, never an email).
