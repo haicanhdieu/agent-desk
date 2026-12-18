@@ -11,6 +11,7 @@ import {
 import type { Db } from '@agentdesk/db';
 import { restoreGate } from './gate-restore.activity';
 import { pausePollSchedule, pollOnce, resumePollSchedule, type PollDeps, type PollScheduleOps } from './poll.activity';
+import { fireSpawner } from './spawner.activity';
 import { syncModelPrices } from './price-sync.activity';
 import { reconcile, startLostWebhookChecks, type ReconcileLogger, type ReconcileTemporal } from './reconcile.activity';
 import { setRunStatus, type SetRunStatusInput } from './run-status.activity';
@@ -79,6 +80,11 @@ export function createActivities(deps: ActivityDeps): Activities {
     requestSlot: (input: RequestSlotInput | ProjectSlotInput) =>
       'vector' in input ? requestSlot(deps.gate, input, deps.log) : requestProjectSlot(deps.gate, input, deps.log),
     pollOnce: (input) => pollOnce(pollDeps, input),
+    fireSpawner: (input) =>
+      fireSpawner(
+        { db: deps.db, host: deps.host, starter: deps.starter, ...(deps.log ? { log: deps.log } : {}) },
+        input,
+      ),
     pausePollSchedule: (input) => pausePollSchedule(pollDeps, input),
     resumePollSchedule: (input) => resumePollSchedule(pollDeps, input),
     listUncheckedWebhookPaths: (input) => listUncheckedWebhookPaths(webhookCheckLists, input),

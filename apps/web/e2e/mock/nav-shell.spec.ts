@@ -107,7 +107,7 @@ test.describe('tab names', () => {
     await page.goto(`/o/acme/p/${INVOICER_API}/runs`);
     const projectMenu = page.getByRole('navigation', { name: 'Project menu' });
     await expect(projectMenu.getByRole('link', { name: /^Runs/ })).toBeVisible();
-    await expect(projectMenu.getByRole('link', { name: 'Routing rules', exact: true })).toBeVisible();
+    await expect(projectMenu.getByRole('link', { name: 'Spawners', exact: true })).toBeVisible();
     await expect(projectMenu.getByRole('link', { name: 'Project settings', exact: true })).toHaveCount(0);
     await expect(projectMenu.getByRole('link', { name: 'Settings', exact: true })).toHaveCount(0);
     await expect(page.getByRole('navigation', { name: 'Project sections' })).toHaveCount(0);

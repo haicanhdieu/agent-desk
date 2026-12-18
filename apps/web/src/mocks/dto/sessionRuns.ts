@@ -80,7 +80,7 @@ const session = (number: number, ticket: Ticket, over: Partial<RunDto>): RunDto 
     id: ids.run(1, number),
     number,
     ticket: {
-      ...base.ticket,
+      labels: base.ticket?.labels ?? [],
       ref: String(ref),
       kind: ticket.kind,
       title: ticket.title,

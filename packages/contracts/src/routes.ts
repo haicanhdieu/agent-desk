@@ -85,7 +85,14 @@ import {
   ProjectDto,
   UpdateProjectRequest,
 } from './schemas/projects';
-import { CreateRuleRequest, PromptPreviewDto, RuleDto, UpdateRuleRequest } from './schemas/rules';
+import {
+  CreateRuleRequest,
+  ListRulesQuery,
+  PromptPreviewDto,
+  RuleDto,
+  RunNowResponse,
+  UpdateRuleRequest,
+} from './schemas/rules';
 import {
   OrgResourceAllocationsResponse,
   OrgResourcesSchema,
@@ -464,7 +471,7 @@ export const routes = {
       method: 'GET',
       path: '/api/projects/:projectId/rules',
       params: projectParams,
-      query: PageQuery,
+      query: ListRulesQuery,
       response: pageOf(RuleDto),
     },
     create: {
@@ -488,6 +495,12 @@ export const routes = {
       response: PromptPreviewDto,
     },
     remove: { method: 'DELETE', path: '/api/rules/:ruleId', params: ruleParams, response: empty },
+    runNow: {
+      method: 'POST',
+      path: '/api/rules/:ruleId/runs',
+      params: ruleParams,
+      response: RunNowResponse,
+    },
   },
   setupScript: {
     get: {

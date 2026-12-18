@@ -204,9 +204,9 @@ describe('switching project drops drafts (BR-68)', () => {
     expect(screen.queryByText('Unsaved changes')).toBeNull();
   });
 
-  it('an unsaved rule agent pick of P1 is not carried to the rule pane of P2', async () => {
+  it('an unsaved spawner agent pick of P1 is not carried to the spawner pane of P2', async () => {
     const { user, router } = await renderRoute(`${at(P1, 'rules')}?rule=new`, { scenario: distinct });
-    const form = await screen.findByRole('complementary', { name: 'New rule' });
+    const form = await screen.findByRole('complementary', { name: 'New spawner' });
     const select = (root: HTMLElement) => within(root).getByRole('combobox', { name: 'With agent' });
     await waitFor(() => expect(within(select(form)).getAllByRole('option').length).toBeGreaterThan(1));
     const mine = mockDb.state.agents.find((a) => a.projectId === P1);
@@ -215,11 +215,11 @@ describe('switching project drops drafts (BR-68)', () => {
     expect(select(form)).toHaveValue(mine.id);
 
     await switchTo(router, at(P2, 'rules'));
-    await screen.findByRole('heading', { level: 1, name: 'Routing rules' });
+    await screen.findByRole('heading', { level: 1, name: 'Spawners' });
     expect(screen.queryByRole('complementary')).toBeNull();
     await switchTo(router, `${at(P2, 'rules')}?rule=new`);
 
-    const again = await screen.findByRole('complementary', { name: 'New rule' });
+    const again = await screen.findByRole('complementary', { name: 'New spawner' });
     await waitFor(() => expect(within(select(again)).getAllByRole('option').length).toBeGreaterThan(1));
     expect(select(again)).toHaveValue('');
     expect(document.body.innerHTML).not.toContain(mine.id);
@@ -358,11 +358,11 @@ describe('the switcher keeps the page (BR-48 to BR-52)', () => {
       .getByRole('link', { name: new RegExp(name) })
       .getAttribute('href');
 
-  it('BR-51: from Routing rules the other project opens on its Routing rules, with no search', async () => {
-    const { user } = await renderRoute(`${at(P1, 'rules')}?rule=new`, { scenario: distinct });
-    await screen.findByRole('heading', { level: 1, name: 'Routing rules' });
+  it('BR-51: from Spawners the other project opens on its Spawners, with no search', async () => {
+    const { user } = await renderRoute(`${at(P1, 'spawners')}?spawner=new`, { scenario: distinct });
+    await screen.findByRole('heading', { level: 1, name: 'Spawners' });
     const menu = await openSwitcher(user);
-    expect(href(menu, 'invoicer-web')).toBe(at(P2, 'rules'));
+    expect(href(menu, 'invoicer-web')).toBe(at(P2, 'spawners'));
   });
 
   it.each([
@@ -386,7 +386,7 @@ describe('the switcher keeps the page (BR-48 to BR-52)', () => {
 
   it('BR-51: where the person may not open the page on the target, the target opens on Runs', async () => {
     const { user } = await renderRoute(at(P1, 'rules'), { scenario: () => applyShellScenario('adminP1ViewerP2') });
-    await screen.findByRole('heading', { level: 1, name: 'Routing rules' });
+    await screen.findByRole('heading', { level: 1, name: 'Spawners' });
     const menu = await openSwitcher(user);
     expect(href(menu, 'invoicer-web')).toBe(`/o/alice/p/${P2}/runs`);
   });

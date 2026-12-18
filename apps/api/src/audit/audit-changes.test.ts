@@ -12,6 +12,55 @@ describe('changedFields', () => {
     });
   });
 
+  it('a spawner change records name, trigger type and the flattened trigger fields, never prompt text', () => {
+    const base = { enabled: true, kind: 'prompt', skillName: null, model: null, effort: null, prompt: 'ticket text' };
+    const from = {
+      ...base,
+      name: 'Nightly',
+      trigger: { type: 'command', command: 'fix', target: 'any', labelFilter: ['bug'] },
+    };
+    const to = {
+      ...base,
+      name: 'Weekly',
+      prompt: 'other ticket text',
+      trigger: { type: 'schedule', cron: '0 9 * * 1', timeZone: 'Asia/Saigon' },
+    };
+    const changed = changedFields('PATCH rules.update', from, to);
+    expect(changed).toEqual({
+      from: {
+        name: 'Nightly',
+        triggerType: 'command',
+        command: 'fix',
+        labelFilter: 'bug',
+        target: 'any',
+        cron: null,
+        timeZone: null,
+      },
+      to: {
+        name: 'Weekly',
+        triggerType: 'schedule',
+        command: null,
+        labelFilter: null,
+        target: null,
+        cron: '0 9 * * 1',
+        timeZone: 'Asia/Saigon',
+      },
+    });
+    expect(JSON.stringify(changed)).not.toContain('ticket text');
+  });
+
+  it('a schedule edit records the cron and the zone old and new, and nothing for an unchanged trigger', () => {
+    const at = (cron: string, timeZone: string) => ({
+      name: 'S',
+      trigger: { type: 'schedule', cron, timeZone },
+    });
+    expect(changedFields('PATCH rules.update', at('0 9 * * 1', 'UTC'), at('30 9 * * 1', 'Asia/Saigon'))).toEqual({
+      from: { cron: '0 9 * * 1', timeZone: 'UTC' },
+      to: { cron: '30 9 * * 1', timeZone: 'Asia/Saigon' },
+    });
+    expect(changedFields('PATCH rules.update', at('0 9 * * 1', 'UTC'), at('0 9 * * 1', 'UTC'))).toBeNull();
+  });
+
   it('code-side fields are diffed', () => {
     const from = { triggerMode: 'polling', codeTriggerMode: 'polling', codePollIntervalSeconds: 600 };
     const to = { triggerMode: 'polling', codeTriggerMode: 'webhook', codePollIntervalSeconds: 1800 };

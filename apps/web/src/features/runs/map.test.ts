@@ -46,8 +46,8 @@ describe('ticket refs as the provider gives them (the DTO has no ticket number)'
   });
 
   it('a run summary of a fake-board ticket takes its number from the ref FB-12', () => {
-    const s = toRunSummary(run({ ticket: { ...base.ticket, ref: 'FB-12' } }), now);
-    expect(s.ticket.number).toBe(12);
+    const s = toRunSummary(run({ ticket: base.ticket && { ...base.ticket, ref: 'FB-12' } }), now);
+    expect(s.ticket?.number).toBe(12);
   });
 });
 
@@ -192,8 +192,8 @@ describe('toRunSummary', () => {
       login: 'agent-desk[bot]',
       bot: true,
     });
-    const js = toRunSummary(run({ ticket: { ...base.ticket, url: 'javascript:alert(1)' } }), now);
-    expect(js.ticket.href).toBe('');
+    const js = toRunSummary(run({ ticket: base.ticket && { ...base.ticket, url: 'javascript:alert(1)' } }), now);
+    expect(js.ticket?.href).toBe('');
     expect(safeHref('http://example.test/x')).toBe('http://example.test/x');
     expect(safeHref('//evil.test')).toBe('');
     expect(safeHref('not a url')).toBe('');
@@ -201,10 +201,10 @@ describe('toRunSummary', () => {
 
   it('drops label colours that are not hex', () => {
     const s = toRunSummary(
-      run({ ticket: { ...base.ticket, labels: [{ name: 'x', color: 'red;background:url(x)' }] } }),
+      run({ ticket: base.ticket && { ...base.ticket, labels: [{ name: 'x', color: 'red;background:url(x)' }] } }),
       now,
     );
-    expect(s.ticket.labels).toEqual([{ name: 'x', color: '' }]);
+    expect(s.ticket?.labels).toEqual([{ name: 'x', color: '' }]);
   });
 });
 
@@ -301,7 +301,7 @@ describe('groupByTicket', () => {
     toRunSummary(
       run({
         number,
-        ticket: { ...base.ticket, ref: `#${ticketNumber}` },
+        ticket: base.ticket && { ...base.ticket, ref: `#${ticketNumber}` },
       }),
       now,
     );
@@ -309,14 +309,14 @@ describe('groupByTicket', () => {
   it('groups runs of one ticket, oldest first, with runsUsed and runsMax', () => {
     const groups = groupByTicket([summary(14, 12), summary(9, 12)], 10);
     expect(groups).toHaveLength(1);
-    expect(groups[0]?.ticket.number).toBe(12);
+    expect(groups[0]?.ticket?.number).toBe(12);
     expect(groups[0]?.runs.map((r) => r.id)).toEqual([9, 14]);
     expect(groups[0]?.runsUsed).toBe(2);
     expect(groups[0]?.runsMax).toBe(10);
   });
 
   it('takes runsUsed from the server ticket counts, even when fewer runs are on the list', () => {
-    const t12 = { ...base.ticket, ref: '#12' };
+    const t12 = base.ticket && { ...base.ticket, ref: '#12' };
     const queued = run({ number: 9, ticket: t12, status: 'queued', startedAt: null, finishedAt: null });
     const used = ticketRunCounts([{ ...queued, ticketRunCount: 9, linkedTickets: [] }]);
     const groups = groupByTicket([toRunSummary(queued, now)], 10, used);
@@ -327,13 +327,13 @@ describe('groupByTicket', () => {
 
   it('orders groups by their newest run', () => {
     const groups = groupByTicket([summary(3, 5), summary(8, 6), summary(10, 5)], 10);
-    expect(groups.map((g) => g.ticket.number)).toEqual([5, 6]);
+    expect(groups.map((g) => g.ticket?.number)).toEqual([5, 6]);
   });
 });
 
 describe('runRefsOf, mixed projects', () => {
   const board = {
-    ticket: { ...base.ticket, ref: 'FB-12', kind: 'issue' as const },
+    ticket: base.ticket && { ...base.ticket, ref: 'FB-12', kind: 'issue' as const },
     ticketProvider: 'fake-board' as const,
   };
   const cr = { ref: '#7', url: 'https://fake.example.com/r/7', provider: 'fake' as const };
@@ -361,7 +361,7 @@ describe('runRefsOf, mixed projects', () => {
     const pr = { ref: '#7', url: 'https://fake.example.com/r/7' };
     const refs = runRefsOf(
       run({
-        ticket: { ...base.ticket, ...pr, kind: 'pr' },
+        ticket: base.ticket && { ...base.ticket, ...pr, kind: 'pr' },
         ticketProvider: 'fake',
         changeRequest: { ...pr, provider: 'fake' },
       }),
@@ -374,7 +374,7 @@ describe('runRefsOf, mixed projects', () => {
     const prOnly = toRunSummary(
       run({
         number: 20,
-        ticket: { ...base.ticket, ref: '#7', kind: 'pr' },
+        ticket: base.ticket && { ...base.ticket, ref: '#7', kind: 'pr' },
         ticketProvider: 'fake',
         changeRequest: null,
       }),
@@ -383,13 +383,13 @@ describe('runRefsOf, mixed projects', () => {
     const onBoard = toRunSummary(run({ number: 21, ...board, changeRequest: cr }), now);
     const groups = groupByTicket([prOnly, onBoard], 10);
     expect(groups.map((g) => g.runs.map((r) => r.id))).toEqual([[21], [20]]);
-    expect(groups.map((g) => g.ticket.kind)).toEqual(['issue', 'pr']);
+    expect(groups.map((g) => g.ticket?.kind)).toEqual(['issue', 'pr']);
   });
 });
 
 describe('listRefsOf, the runs list refs', () => {
   const board = {
-    ticket: { ...base.ticket, ref: 'FB-12', kind: 'issue' as const },
+    ticket: base.ticket && { ...base.ticket, ref: 'FB-12', kind: 'issue' as const },
     ticketProvider: 'fake-board' as const,
   };
   const cr = { ref: '#7', url: 'https://fake.example.com/r/7', provider: 'fake' as const };
@@ -418,7 +418,7 @@ describe('listRefsOf, the runs list refs', () => {
   it('a change-request-only group uses its own provider words', () => {
     const r = run({
       number: 20,
-      ticket: { ...base.ticket, ref: '#7', kind: 'pr' },
+      ticket: base.ticket && { ...base.ticket, ref: '#7', kind: 'pr' },
       ticketProvider: 'fake',
       changeRequest: null,
     });
@@ -447,7 +447,7 @@ describe('groupByTicket, linked tickets', () => {
     ...over,
   });
   const sum = (number: number, kind: 'issue' | 'pr', ticketNumber: number) =>
-    toRunSummary(run({ number, ticket: { ...base.ticket, kind, ref: `#${ticketNumber}` } }), now);
+    toRunSummary(run({ number, ticket: base.ticket && { ...base.ticket, kind, ref: `#${ticketNumber}` } }), now);
   const links = (...pairs: [number, LinkedTicketDto[]][]) => new Map(pairs);
 
   it('puts runs of an issue and its linked PR under one group, each with its own run count', () => {
@@ -458,7 +458,7 @@ describe('groupByTicket, linked tickets', () => {
       links([60, [entry('pr', 148)]], [62, [entry('issue', 142)]]),
     );
     expect(groups).toHaveLength(1);
-    expect(groups[0]?.ticket.number).toBe(142);
+    expect(groups[0]?.ticket?.number).toBe(142);
     expect(groups[0]?.runsUsed).toBe(1);
     expect(groups[0]?.linked).toEqual([{ ticket: { kind: 'pr', number: 148 }, runsUsed: 1 }]);
     expect(groups[0]?.chainNote).toBe('Issue #142 (1 of 10 runs) → PR #148 (1 of 10 runs)');
@@ -481,7 +481,7 @@ describe('groupByTicket, linked tickets', () => {
 
   it("a page with only the issue's runs shows the merged header with the PR counts", () => {
     const groups = groupByTicket([sum(60, 'issue', 142)], 10, undefined, links([60, [entry('pr', 148, 4)]]));
-    expect(groups[0]?.ticket.number).toBe(142);
+    expect(groups[0]?.ticket?.number).toBe(142);
     expect(groups[0]?.linked).toEqual([{ ticket: { kind: 'pr', number: 148 }, runsUsed: 4 }]);
     expect(groups[0]?.chainNote).toBe('Issue #142 (1 of 10 runs) → PR #148 (4 of 10 runs)');
   });
@@ -504,13 +504,13 @@ describe('groupByTicket, linked tickets', () => {
       undefined,
       links([60, [entry('pr', 148)]], [62, [entry('issue', 142)]]),
     );
-    expect(groups.map((g) => g.ticket.number)).toEqual([5, 142]);
+    expect(groups.map((g) => g.ticket?.number)).toEqual([5, 142]);
     expect(groups[1]?.runs.map((r) => r.id)).toEqual([60, 62]);
   });
 
   it('an unlinked PR keeps its own group with no chain note', () => {
     const groups = groupByTicket([sum(62, 'pr', 148)], 10, undefined, links([62, []]));
-    expect(groups[0]?.ticket.kind).toBe('pr');
+    expect(groups[0]?.ticket?.kind).toBe('pr');
     expect(groups[0]?.chainNote).toBeUndefined();
     expect(groups[0]?.linked ?? []).toEqual([]);
   });
@@ -527,7 +527,7 @@ describe('groupByTicket, linked tickets', () => {
       undefined,
       links([62, [entry('issue', 150), entry('issue', 142)]]),
     );
-    expect(groups[0]?.ticket.number).toBe(142);
+    expect(groups[0]?.ticket?.number).toBe(142);
   });
 
   it('a PR run with [] keeps its own group, even when another run of the PR is merged; the two group keys differ', () => {
@@ -538,7 +538,7 @@ describe('groupByTicket, linked tickets', () => {
       undefined,
       links([62, merged], [40, []]),
     );
-    expect(groups.map((g) => `${g.ticket.kind}:${g.ticket.number}`).sort()).toEqual(['issue:142', 'pr:148']);
+    expect(groups.map((g) => `${g.ticket?.kind}:${g.ticket?.number}`).sort()).toEqual(['issue:142', 'pr:148']);
     expect(groupKeyOf(sum(62, 'pr', 148), merged)).not.toBe(groupKeyOf(sum(40, 'pr', 148), []));
   });
 
@@ -564,8 +564,8 @@ describe('groupByTicket, linked tickets', () => {
   it('a lead taken from linked tickets goes through safeHref and labelColor', () => {
     const bad = entry('issue', 142, 1, { url: 'javascript:alert(1)', labels: [{ name: 'x', color: 'red' }] });
     const groups = groupByTicket([sum(62, 'pr', 148)], 10, undefined, links([62, [bad]]));
-    expect(groups[0]?.ticket.href).toBe('');
-    expect(groups[0]?.ticket.labels).toEqual([{ name: 'x', color: '' }]);
+    expect(groups[0]?.ticket?.href).toBe('');
+    expect(groups[0]?.ticket?.labels).toEqual([{ name: 'x', color: '' }]);
   });
 });
 
@@ -573,7 +573,7 @@ describe('listRefsOf, a group led by a ticket with no run on the page', () => {
   it("does not borrow a change-request run's ref as the ticket ref", () => {
     const pr = run({
       number: 62,
-      ticket: { ...base.ticket, ref: 'pr-13', kind: 'pr' },
+      ticket: base.ticket && { ...base.ticket, ref: 'pr-13', kind: 'pr' },
       ticketProvider: 'fake',
       changeRequest: null,
     });
@@ -587,7 +587,7 @@ describe('listRefsOf, a group led by a ticket with no run on the page', () => {
     };
     const [group] = groupByTicket([toRunSummary(pr, now)], 10, undefined, new Map([[62, [linkedIssue]]]));
     if (!group) throw new Error('no group');
-    expect(group.ticket.kind).toBe('issue');
+    expect(group.ticket?.kind).toBe('issue');
     expect(
       listRefsOf([{ ...pr, ticketRunCount: 1, linkedTickets: [linkedIssue] }], providerFixtures).groupRefsOf(group),
     ).toEqual({});
@@ -632,13 +632,13 @@ describe('chainNoteOf unlimited', () => {
 describe('ticketRunCounts', () => {
   it('maps each ticket key to the server ticketRunCount', () => {
     const item = (number: number, ticketNumber: number, ticketRunCount: number): RunListItem => ({
-      ...run({ number, ticket: { ...base.ticket, ref: `#${ticketNumber}` } }),
+      ...run({ number, ticket: base.ticket && { ...base.ticket, ref: `#${ticketNumber}` } }),
       ticketRunCount,
       linkedTickets: [],
     });
     const counts = ticketRunCounts([item(1, 5, 3), item(2, 5, 3), item(3, 6, 1)]);
-    expect(counts.get(`${base.ticket.kind}:5`)).toBe(3);
-    expect(counts.get(`${base.ticket.kind}:6`)).toBe(1);
+    expect(counts.get(`${base.ticket?.kind}:5`)).toBe(3);
+    expect(counts.get(`${base.ticket?.kind}:6`)).toBe(1);
   });
 });
 
@@ -803,9 +803,12 @@ describe('withPrStates', () => {
     ['133', 'open'],
   ]);
   const summary = toRunSummary(base, now);
-  const row = (kind: 'pr' | 'issue', number: number) => ({ ...summary, ticket: { ...summary.ticket, kind, number } });
+  const row = (kind: 'pr' | 'issue', number: number) => ({
+    ...summary,
+    ticket: summary.ticket && { ...summary.ticket, kind, number },
+  });
   const group = (kind: 'pr' | 'issue', number: number, runs: ReturnType<typeof row>[]): TicketGroup => ({
-    ticket: { ...summary.ticket, kind, number },
+    ticket: summary.ticket && { ...summary.ticket, kind, number },
     runsUsed: runs.length,
     runsMax: 5,
     runs,
@@ -813,8 +816,8 @@ describe('withPrStates', () => {
 
   it('a PR-led group gives its header and rows the state', () => {
     const [g] = withPrStates([group('pr', 148, [row('pr', 148)])], states);
-    expect(g?.ticket.prState).toBe('merged');
-    expect(g?.runs[0]?.ticket.prState).toBe('merged');
+    expect(g?.ticket?.prState).toBe('merged');
+    expect(g?.runs[0]?.ticket?.prState).toBe('merged');
   });
 
   it('a merged group keeps its issue header and its chain note, and colours the PR rows', () => {
@@ -827,12 +830,74 @@ describe('withPrStates', () => {
     expect('prState' in (g?.ticket ?? {})).toBe(false);
     expect(g?.chainNote).toBe('2 of 5 runs on #142, 1 on PR #148');
     expect(g?.linked).toEqual(merged.linked);
-    expect(g?.runs.map((r) => r.ticket.prState)).toEqual([undefined, 'merged']);
+    expect(g?.runs.map((r) => r.ticket?.prState)).toEqual([undefined, 'merged']);
   });
 
   it('two rows of one PR get the same state', () => {
     const [g] = withPrStates([group('pr', 133, [row('pr', 133), row('pr', 133)])], states);
-    expect(g?.runs.map((r) => r.ticket.prState)).toEqual(['open', 'open']);
+    expect(g?.runs.map((r) => r.ticket?.prState)).toEqual(['open', 'open']);
+  });
+});
+
+describe('ticketless runs (BR-24, BR-39)', () => {
+  const schedule = runFixtures.find((r) => r.number === 175);
+  const manual = runFixtures.find((r) => r.number === 176);
+  if (!schedule || !manual) throw new Error('ticketless run fixtures missing');
+  const item = (r: RunDto): RunListItem => ({ ...r, ticketRunCount: 0, linkedTickets: [] });
+
+  it('a schedule run has no ticket, its frozen spawner name, a Schedule source and the owner as the actor', () => {
+    const s = toRunSummary(schedule, now);
+    expect(s.ticket).toBeNull();
+    expect(s.spawnerName).toBe(schedule.spawnerName);
+    expect(s.spawnerName).toBeTruthy();
+    expect(s.command).toBe('');
+    expect(s.triggerSource).toBe('schedule');
+    expect(s.triggeredBy).toEqual({ login: 'kim-hale', bot: false });
+  });
+
+  it('a Run now run has no ticket and the spawner name, but no schedule source', () => {
+    const s = toRunSummary(manual, now);
+    expect(s.ticket).toBeNull();
+    expect(s.spawnerName).toBe(manual.spawnerName);
+    expect(s.triggerSource).toBeUndefined();
+  });
+
+  it('a renamed spawner keeps the name each run was spawned with, in a group of its own', () => {
+    const old = toRunSummary({ ...schedule, number: 70, spawnerName: 'Old name' }, now);
+    const renamed = toRunSummary({ ...schedule, number: 71, spawnerName: 'New name' }, now);
+    const groups = groupByTicket([old, renamed], 10);
+    expect(groups.map((g) => g.spawnerName)).toEqual(['New name', 'Old name']);
+    expect(groups.every((g) => g.ticket === null)).toBe(true);
+  });
+
+  it('the ticketless runs of one spawner share a group with no count and no limit, oldest first', () => {
+    const a = toRunSummary({ ...schedule, number: 70 }, now);
+    const b = toRunSummary({ ...schedule, number: 71 }, now);
+    const [group, ...rest] = groupByTicket([b, a], 10);
+    expect(rest).toEqual([]);
+    expect(group).toMatchObject({ ticket: null, spawnerName: schedule.spawnerName, runsUsed: 0, runsMax: 0 });
+    expect(group?.runs.map((r) => r.id)).toEqual([70, 71]);
+  });
+
+  it('ticketless runs and ticketed runs group apart', () => {
+    const groups = groupByTicket([toRunSummary(base, now), toRunSummary(schedule, now)], 10);
+    expect(groups.map((g) => g.ticket?.number ?? null)).toEqual([null, 142]);
+  });
+
+  it('a ticketless run counts toward no ticket and has no provider refs', () => {
+    expect(ticketRunCounts([item(schedule)]).size).toBe(0);
+    expect(runRefsOf(schedule, providerFixtures)).toBeUndefined();
+    const [group] = groupByTicket([toRunSummary(schedule, now)], 10);
+    if (!group) throw new Error('no group');
+    const refs = listRefsOf([item(schedule)], providerFixtures);
+    expect(refs.groupRefsOf(group)).toEqual({});
+  });
+
+  it('withPrStates leaves a ticketless group and its rows without a ticket', () => {
+    const groups = groupByTicket([toRunSummary(schedule, now)], 10);
+    const [g] = withPrStates(groups, new Map([['148', 'merged']]));
+    expect(g?.ticket).toBeNull();
+    expect(g?.runs[0]?.ticket).toBeNull();
   });
 });
 

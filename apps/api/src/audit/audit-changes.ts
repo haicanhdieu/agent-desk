@@ -23,7 +23,20 @@ export const AUDIT_CHANGE_ALLOWLIST: Readonly<Record<string, readonly AuditChang
     'idleEndSeconds',
     'autoResumeMax',
   ],
-  'PATCH rules.update': ['command', 'labelFilter', 'target', 'enabled', 'kind', 'skillName', 'model', 'effort'],
+  'PATCH rules.update': [
+    'name',
+    'triggerType',
+    'command',
+    'target',
+    'labelFilter',
+    'cron',
+    'timeZone',
+    'enabled',
+    'kind',
+    'skillName',
+    'model',
+    'effort',
+  ],
   'PATCH agents.update': ['name', 'accountLabel', 'model', 'maxTurns'],
   // typed entries whose writers already record before and after (numbers only)
   'project.runner_size.updated': ['cpuMillicores', 'memoryMiB'],
@@ -86,6 +99,21 @@ function scalar(v: unknown): ChangeValue | undefined {
   return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : undefined;
 }
 
+/** A spawner carries its trigger as one object; the audit lists its type and each setting as a field of its own. */
+function flatTrigger(v: Record<string, unknown>): Record<string, unknown> {
+  const t = v['trigger'];
+  if (!isRecord(t)) return v;
+  return {
+    ...v,
+    triggerType: t['type'],
+    command: t['command'],
+    target: t['target'],
+    labelFilter: t['labelFilter'],
+    cron: t['cron'],
+    timeZone: t['timeZone'],
+  };
+}
+
 /**
  * The allowlisted fields of `action` whose value differs between `from` and `to`, scalars and lists of strings only (a
  * cleared value or an empty list is null); null when nothing changed or the action has no allowlist. Both sides were recorded by the writer, never read
@@ -98,10 +126,11 @@ export function changedFields(
 ): { from: FieldValues; to: FieldValues } | null {
   const allowed = AUDIT_CHANGE_ALLOWLIST[action];
   if (allowed === undefined) return null;
+  const [was, now] = action === 'PATCH rules.update' ? [flatTrigger(from), flatTrigger(to)] : [from, to];
   const out = { from: {} as FieldValues, to: {} as FieldValues };
   for (const field of allowed) {
-    const before = scalar(from[field]);
-    const after = scalar(to[field]);
+    const before = scalar(was[field]);
+    const after = scalar(now[field]);
     if (before === undefined || after === undefined || before === after) continue;
     out.from[field] = before;
     out.to[field] = after;

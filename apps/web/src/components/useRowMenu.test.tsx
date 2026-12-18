@@ -69,6 +69,39 @@ describe('useRowMenu', () => {
     expect(result.current.open).toBe(false);
   });
 
+  it('a late scroll that left the More button where it was does not close the menu, one that moved it does', async () => {
+    const { result } = renderHook(() => useRowMenu());
+    let top = 500;
+    const el = document.createElement('span');
+    el.getBoundingClientRect = () => ({
+      top,
+      bottom: top + 30,
+      right: 900,
+      left: 0,
+      x: 0,
+      y: top,
+      width: 0,
+      height: 0,
+      toJSON: () => ({}),
+    });
+    result.current.moreRef.current = el;
+    act(() => result.current.toggleMenu());
+    // A scroll event of the click's own scroll-into-view can arrive after the frames on a slow page: the menu is still
+    // placed right, so it stays open (closing it detached the items from under a click).
+    await act(async () => {
+      await frames();
+    });
+    act(() => {
+      document.dispatchEvent(new Event('scroll'));
+    });
+    expect(result.current.open).toBe(true);
+    top = 420;
+    act(() => {
+      document.dispatchEvent(new Event('scroll'));
+    });
+    expect(result.current.open).toBe(false);
+  });
+
   it('a resize or an outside press still closes the menu at once', () => {
     const { result } = renderHook(() => useRowMenu());
     act(() => result.current.toggleMenu());

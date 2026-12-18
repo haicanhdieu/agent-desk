@@ -62,8 +62,8 @@ async function expectAgentStepOf(page: Page, project: { id: string; name: string
 }
 
 async function expectRuleStepOf(page: Page, project: { id: string; name: string }): Promise<void> {
-  await expect(page).toHaveURL(new RegExp(`/o/acme/p/${project.id}/desk/rules$`));
-  await expect(page.getByRole('heading', { level: 1, name: 'Routing rules' })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/o/acme/p/${project.id}/desk/spawners$`));
+  await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
   await expect(currentProject(page, project.name)).toBeVisible();
 }
 

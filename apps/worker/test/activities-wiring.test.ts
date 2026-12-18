@@ -14,6 +14,7 @@ describe('createActivities', () => {
       'sweepOutbox',
       'reconcile',
       'syncModelPrices',
+      'fireSpawner',
       'loadRun',
       'followPodLogs',
       'parkRun',

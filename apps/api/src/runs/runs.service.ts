@@ -41,6 +41,7 @@ import {
   WaitingOn,
   canResume,
   pageWindow,
+  parseRunTriggerConfig,
   toPage,
   type ActivityCapability,
   type ActivityItem,
@@ -85,6 +86,25 @@ export const LOG_CAP = 5000;
 const UNKNOWN_PROVIDER = 'unknown';
 
 const isFinal = (status: string): boolean => (FINAL_RUN_STATUSES as readonly string[]).includes(status);
+
+/**
+ * The command a run was started with, read from its `trigger_config` snapshot (the old `command` column is never read).
+ * Null for a schedule run, a Run now run, and a row with no snapshot yet (written by the previous app version).
+ */
+function commandOf(row: RunRow): string | null {
+  if (row.triggerConfig === null) return null;
+  try {
+    const trigger = parseRunTriggerConfig(row.triggerType, row.triggerConfig);
+    return trigger.type === 'command' ? trigger.command : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The ticket refs of the runs that have a ticket; a ticketless run has none. */
+function ticketRefsOf(rows: RunRow[]): string[] {
+  return rows.flatMap((r) => (r.ticketRef === null ? [] : [r.ticketRef]));
+}
 
 /** The stored `runs.wait_reason` code as a `WaitReason`; null when there is none or the code is not one we know. */
 export function waitReasonOf(raw: string | null): WaitReason | null {
@@ -232,7 +252,7 @@ export class RunsService {
       number: row.number,
       projectId: row.projectId,
       ruleId: row.ruleId,
-      command: row.command,
+      command: commandOf(row),
       ruleKind: row.prompt !== null ? 'prompt' : 'skill',
       skillName: row.skillName,
       effort: row.effort,
@@ -244,13 +264,19 @@ export class RunsService {
         model: row.model ?? agent?.model ?? 'unknown',
         provider: RunDto.shape.agent.shape.provider.parse(agent?.provider ?? null),
       },
-      ticket: {
-        ref: row.ticketRef,
-        kind: TicketKind.parse(row.ticketKind),
-        title: row.ticketTitle ?? '',
-        url: row.ticketUrl ?? '',
-        labels: row.ticketLabels,
-      },
+      // Frozen at intake (survives a rename or delete of the spawner); null on older runs.
+      spawnerName: row.ruleName,
+      // A ticketless run (a schedule or Run now run) has no ticket.
+      ticket:
+        row.ticketRef === null || row.ticketKind === null
+          ? null
+          : {
+              ref: row.ticketRef,
+              kind: TicketKind.parse(row.ticketKind),
+              title: row.ticketTitle ?? '',
+              url: row.ticketUrl ?? '',
+              labels: row.ticketLabels,
+            },
       args: row.args,
       status: RunStatus.parse(row.status),
       triggerSource: TriggerSource.parse(row.triggerSource),
@@ -505,7 +531,7 @@ export class RunsService {
       .from(runs)
       .where(and(eq(runs.projectId, projectId), inArray(runs.ticketRef, unique)))
       .groupBy(runs.ticketRef);
-    for (const f of found) out.set(f.ref, f.n);
+    for (const f of found) if (f.ref !== null) out.set(f.ref, f.n);
     return out;
   }
 
@@ -515,11 +541,11 @@ export class RunsService {
     const links = await newestLinks(
       tx,
       projectId,
-      rows.filter((r) => r.ticketKind === 'pr').map((r) => r.ticketRef),
-      rows.filter((r) => r.ticketKind !== 'pr').map((r) => r.ticketRef),
+      ticketRefsOf(rows.filter((r) => r.ticketKind === 'pr')),
+      ticketRefsOf(rows.filter((r) => r.ticketKind !== 'pr')),
     );
     const linkedRefs = links.flatMap((l) => [l.ref, ...l.refs]);
-    const counts = await this.ticketRunCountsFor(tx, projectId, [...rows.map((r) => r.ticketRef), ...linkedRefs]);
+    const counts = await this.ticketRunCountsFor(tx, projectId, [...ticketRefsOf(rows), ...linkedRefs]);
     const snapshots = await newestSnapshots(tx, projectId, linkedRefs);
     const linked = assembleLinkedTickets(rows, links, counts, snapshots);
     const usage = await usageFor(
@@ -533,7 +559,7 @@ export class RunsService {
         r,
         r.agentId === null ? undefined : ag.get(r.agentId),
         limits.get(r.projectId),
-        counts.get(r.ticketRef) ?? 1,
+        (r.ticketRef === null ? undefined : counts.get(r.ticketRef)) ?? 1,
         usage.get(r.id) ?? null,
         positions.get(r.id) ?? null,
         activities.get(r.id) ?? null,

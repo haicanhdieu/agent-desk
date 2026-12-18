@@ -28,6 +28,7 @@ import { HealthController } from './health/health.controller';
 import { PluginsModule } from './plugins/plugins.module';
 import { PluginHostModule } from './providers/plugin-host.module';
 import { ProjectSchedules } from './projects/project-schedules';
+import { SpawnerSchedules } from './rules/spawner-schedules';
 import { ProjectsController } from './projects/projects.controller';
 import { ProjectsService } from './projects/projects.service';
 import { RunsController } from './runs/runs.controller';
@@ -87,6 +88,7 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
     ManagedWebhooksService,
     { provide: CLOCK, useValue: systemClock },
     ProjectSchedules,
+    SpawnerSchedules,
     ProjectsService,
     agentHttpProvider,
     AgentsService,

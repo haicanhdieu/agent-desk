@@ -1,6 +1,12 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHmac, randomInt, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { ORG_SUSPENDED_PROBLEM_TYPE, ProjectConnectionItemDto, RunListResponse } from '@agentdesk/contracts';
+import {
+  ORG_SUSPENDED_PROBLEM_TYPE,
+  ProjectConnectionItemDto,
+  RuleDto,
+  RunListResponse,
+  pageOf,
+} from '@agentdesk/contracts';
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
 import pg from 'pg';
 import { z } from 'zod';
@@ -124,6 +130,9 @@ const WEBHOOK_SECRET = process.env['FAKE_WEBHOOK_SECRET'] ?? 'dev';
 interface Staged {
   ticketNumber: number;
   commentId: string;
+  /** The command comment the delivery carries. */
+  body: string;
+  ticketKind: 'issue' | 'pr';
 }
 
 /** Puts a comment on the fake board (poll mode: stored, not delivered) so a signed delivery can name it; the org must be active. */
@@ -147,7 +156,27 @@ async function stageComment(w: World, ticketNumber: number, body = '/code-review
 /** A new pull request on the fake board with a staged `/code-review` comment (the org must be active). */
 async function stageTicket(w: World): Promise<Staged> {
   const ticketNumber = await addFakeTicket(w.owner, 'pr');
-  return { ticketNumber, commentId: await stageComment(w, ticketNumber) };
+  return { ticketNumber, commentId: await stageComment(w, ticketNumber), body: '/code-review', ticketKind: 'pr' };
+}
+
+/** A new issue labelled docs with a staged `/update-wiki` comment: the comment a command spawner answers (the org must be active). */
+async function stageSpawnerTicket(w: World): Promise<Staged> {
+  const ticketNumber = randomInt(100_000, 1_000_000_000);
+  await ok(
+    await w.owner.request.post('/dev/fake/tickets', {
+      data: {
+        repoPath: REPO,
+        number: ticketNumber,
+        kind: 'issue',
+        title: `e2e issue ${ticketNumber}`,
+        labels: ['docs'],
+      },
+    }),
+    201,
+    'fake ticket',
+  );
+  const body = '/update-wiki';
+  return { ticketNumber, commentId: await stageComment(w, ticketNumber, body), body, ticketKind: 'issue' };
 }
 
 /** Sends the comment as a webhook delivery to `POST /webhooks/fake`; `signWith` is the HMAC secret (a wrong one gives a bad signature). */
@@ -164,8 +193,8 @@ async function deliver(
       commentId: staged.commentId,
       repoPath: REPO,
       ticketRef: String(staged.ticketNumber),
-      ticketKind: 'pr',
-      body: '/code-review',
+      ticketKind: staged.ticketKind,
+      body: staged.body,
       author: w.account.providerLogin,
       authorId: w.account.providerUserId,
       authorKind: 'user',
@@ -459,7 +488,12 @@ test.describe('BR-42: reactivation', () => {
     expect(await recordedOutcomesOfComment(missed.commentId)).toEqual(['ignored_org_suspended']);
 
     // Step 3: a new comment on the same ticket starts a run on the fake pod.
-    const fresh: Staged = { ticketNumber: missed.ticketNumber, commentId: await stageComment(w, missed.ticketNumber) };
+    const fresh: Staged = {
+      ticketNumber: missed.ticketNumber,
+      commentId: await stageComment(w, missed.ticketNumber),
+      body: '/code-review',
+      ticketKind: 'pr',
+    };
     const freshDelivery = newDeliveryId();
     const res = await deliver(request, w, fresh, freshDelivery);
     const text = await res.text();
@@ -477,3 +511,106 @@ test.describe('BR-42: reactivation', () => {
     }
   });
 });
+
+// ---- BR-28 (spawners): a suspended org's spawners start nothing and show no Paused once it is lifted ----
+
+/** "Nightly docs" (scheduled) and "update-wiki" (By command, issue, label docs) on the world's project, made while the org is active. */
+async function makeSpawners(w: World): Promise<{ nightly: RuleDto; wiki: RuleDto }> {
+  const { items } = pageOf(RuleDto).parse(
+    await ok(await w.owner.request.get(`/api/projects/${w.projectId}/rules?pageSize=100`), 200, 'rules'),
+  );
+  const skillName = items.find((r) => r.skillName !== null)?.skillName;
+  expect(skillName, 'a skill rule from the setup to borrow its skill').toBeTruthy();
+  const make = async (data: object, what: string): Promise<RuleDto> =>
+    RuleDto.parse(await ok(await w.owner.request.post(`/api/projects/${w.projectId}/rules`, { data }), 201, what));
+  const nightly = await make(
+    {
+      name: 'Nightly docs',
+      trigger: { type: 'schedule', cron: '0 9 * * 1', timeZone: 'Asia/Saigon' },
+      enabled: true,
+      kind: 'skill',
+      skillName,
+    },
+    'create scheduled spawner',
+  );
+  const wiki = await make(
+    {
+      trigger: { type: 'command', command: 'update-wiki', labelFilter: ['docs'], target: 'issue' },
+      enabled: true,
+      kind: 'skill',
+      skillName,
+    },
+    'create command spawner',
+  );
+  return { nightly, wiki };
+}
+
+const spawnersPage = (w: World): string => `/o/${w.handle}/p/${w.projectId}/desk/spawners`;
+
+test.describe('BR-28: spawners of a suspended org', () => {
+  // TC-28.4: the guard refuses every tenant route of a suspended org with 403 org-suspended before the list is read
+  // (ADR-0103, ADR-0104), so the page has no rows to show. The case below proves it: the list and Run now are refused,
+  // and nothing leaks.
+  test('BR-28 (TC-28.4 as far as the guard allows): the admin of a suspended org cannot list spawners or press Run now: 403 org-suspended', async ({
+    page,
+  }) => {
+    const w = await newWorld(page);
+    const { nightly } = await makeSpawners(w);
+    await suspend(w.orgId, w.reason);
+
+    await expectSuspendedRefusal(await page.request.get(`/api/projects/${w.projectId}/rules?pageSize=100`), [
+      w.reason,
+      'Nightly docs',
+      'update-wiki',
+    ]);
+    await expectSuspendedRefusal(await page.request.post(`/api/rules/${nightly.id}/runs`), [w.reason, 'Nightly docs']);
+
+    await reactivateOrg(pa, w.orgId, 'e2e check');
+    expect(await runsOnProject(w), 'Run now started nothing').toEqual([]);
+  });
+
+  test('TC-28.5: a /update-wiki comment on an issue labelled docs starts no run while the org is suspended', async ({
+    page,
+    request,
+  }) => {
+    const w = await newWorld(page);
+    await makeSpawners(w);
+    const staged = await stageSpawnerTicket(w);
+    await suspend(w.orgId, w.reason);
+
+    const deliveryId = newDeliveryId();
+    const res = await deliver(request, w, staged, deliveryId);
+    const text = await res.text();
+    expect(res.status(), text).toBe(200);
+    expect(JSON.parse(text), text).toEqual({ outcome: 'ignored' });
+    await expect.poll(() => recordedOutcomes(deliveryId)).toEqual(['ignored_org_suspended']);
+
+    await reactivateOrg(pa, w.orgId, 'e2e check');
+    expect(await runsOnTicket(w, staged.ticketNumber)).toEqual([]);
+    await w.owner.goto(`/o/${w.handle}/p/${w.projectId}/runs`);
+    await expect(w.owner.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
+    await expect(w.owner.getByText(`e2e issue ${staged.ticketNumber}`)).toHaveCount(0);
+  });
+
+  test('TC-28.6: after the suspension is lifted the Spawners page lists both spawners with no Paused', async ({
+    page,
+  }) => {
+    const w = await newWorld(page);
+    await makeSpawners(w);
+    await suspend(w.orgId, w.reason);
+
+    // Step 1: the platform admin lifts the suspension. Step 2: the admin opens the Spawners page.
+    await reactivateOrg(pa, w.orgId, 'e2e check');
+    await page.goto(spawnersPage(w));
+    await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Edit spawner Nightly docs' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Edit spawner .*update-wiki$/ })).toBeVisible();
+    await expect(page.getByText(/Paused/)).toHaveCount(0);
+  });
+});
+
+/** Every run of the project (read as the owner of an active org). */
+async function runsOnProject(w: World) {
+  const res = await w.owner.request.get(`/api/projects/${w.projectId}/runs?pageSize=100`);
+  return RunListResponse.parse(await ok(res, 200, 'runs of the project')).items;
+}

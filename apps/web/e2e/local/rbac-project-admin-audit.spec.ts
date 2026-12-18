@@ -69,7 +69,7 @@ async function removeRules(o: Actor, projectId: string, matches: (command: strin
     const rules = pageOf(RuleDto).parse(
       await ok(await o.api.get(`/api/projects/${projectId}/rules?pageSize=100`), 200, 'rules'),
     ).items;
-    for (const r of rules.filter((x) => matches(x.command))) await quietly(() => o.api.delete(`/api/rules/${r.id}`));
+    for (const r of rules.filter((x) => matches(x.name))) await quietly(() => o.api.delete(`/api/rules/${r.id}`));
   });
 }
 
@@ -95,7 +95,7 @@ const PHRASE: Record<string, string> = {
   'PATCH projects.update': 'updated a project',
   'PUT agents.put': 'updated an agent',
   'PUT agents.putCredential': 'updated a credential',
-  'POST rules.create': 'created a routing rule',
+  'POST rules.create': 'created a spawner',
   'PUT skills.put': 'updated a skill',
   'PUT setupScript.put': 'updated a setup script',
   'POST setupTests.create': 'created a setup test',
@@ -176,9 +176,7 @@ const CREDENTIAL_PREFIX = 'sk-ant-e2e-';
 const POLLING = { triggerMode: 'polling', pollIntervalSeconds: 1800 };
 
 const ruleBody = (command: string) => ({
-  command,
-  labelFilter: [],
-  target: 'any',
+  trigger: { type: 'command', command, labelFilter: [], target: 'any' },
   enabled: true,
   kind: 'prompt',
   prompt: 'Answer in two words.',
@@ -361,7 +359,7 @@ test.describe('BR-18: project changes are audited', () => {
     expect(JSON.stringify(await orgEntries(o, cast.orgId)), 'org audit API').not.toContain(value);
   });
 
-  test('TC-18.4: A creates a routing rule on P1; the POST rules.create entry shows', async () => {
+  test('TC-18.4: A creates a spawner on P1; the POST rules.create entry shows', async () => {
     const { a, o, p1 } = cast;
     const command = `audit-r-${hex()}`;
     try {

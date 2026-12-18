@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CreatePromptTemplateRequest,
+  DEFAULT_SCHEDULE_PROMPT_TEMPLATE,
   DEFAULT_TICKET_PROMPT_TEMPLATE,
   PROMPT_PLACEHOLDERS,
   PROMPT_PREVIEW_VALUES,
@@ -89,6 +90,23 @@ describe('DEFAULT_TICKET_PROMPT_TEMPLATE (BR-13)', () => {
     const t = DEFAULT_TICKET_PROMPT_TEMPLATE;
     expect(t).not.toContain('the credentials in your environment');
     expect(t).toContain('if your environment gives none for that board, say so in your report and do not guess');
+  });
+});
+
+describe('DEFAULT_SCHEDULE_PROMPT_TEMPLATE', () => {
+  const t = DEFAULT_SCHEDULE_PROMPT_TEMPLATE;
+  it('uses the repository placeholder only and has no ticket line', () => {
+    expect(t).toContain('{{repository}}');
+    expect(t.match(/\{\{[a-z_]+\}\}/g)).toEqual(['{{repository}}']);
+    expect(t).not.toContain('{{ticket_url}}');
+    expect(t).not.toContain('{{user_args}}');
+    expect(t).not.toContain('report back on the ticket');
+    expect(t).not.toContain('Ticket:');
+  });
+  it('keeps the RAM and agentdesk-status lines', () => {
+    expect(t).toContain('/sys/fs/cgroup/memory.max');
+    expect(t).toContain('agentdesk-status done');
+    expect(t).toContain('agentdesk-status needs_input');
   });
 });
 

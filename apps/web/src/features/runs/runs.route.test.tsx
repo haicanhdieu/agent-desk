@@ -45,11 +45,12 @@ describe('runs route', () => {
   it('lists every run grouped by ticket, newest group first, with counts on the chips', async () => {
     await renderRoute(`${base}/runs`);
     expect(await screen.findByRole('heading', { level: 1, name: 'Runs' })).toBeInTheDocument();
-    expect(runNumbers().sort((a, b) => a - b)).toEqual([52, 54, 55, 56, 57, 60, 61, 62, 63, 64, 65, 66]);
-    // Groups by newest run: #152 (66), #151 (65), #150 (64), #151 (63), #142 with its PR #148 (60, 62), #139 (61), ...
-    expect(runNumbers().slice(0, 6)).toEqual([66, 65, 64, 63, 60, 62]);
+    expect(runNumbers().sort((a, b) => a - b)).toEqual([52, 54, 55, 56, 57, 60, 61, 62, 63, 64, 65, 66, 175, 176]);
+    // Groups by newest run: the two spawners' ticketless runs (176, 175), #152 (66), #151 (65), #150 (64), #151 (63),
+    // #142 with its PR #148 (60, 62), #139 (61), ...
+    expect(runNumbers().slice(0, 8)).toEqual([176, 175, 66, 65, 64, 63, 60, 62]);
     expect(screen.getByRole('link', { name: 'Run 62' })).toHaveAttribute('href', `${base}/runs/62`);
-    expect(within(chips()).getByRole('link', { name: /^All/ })).toHaveTextContent('12');
+    expect(within(chips()).getByRole('link', { name: /^All/ })).toHaveTextContent('14');
     expect(within(chips()).getByRole('link', { name: /^All/ })).toHaveAttribute('aria-current', 'page');
     expect(within(chips()).getByRole('link', { name: /^Needs you/ })).toHaveAttribute(
       'href',
@@ -59,6 +60,43 @@ describe('runs route', () => {
     expect(screen.getByText('Run 62 needs you.')).toBeInTheDocument();
     expect(screen.getByText('Waiting for a slot')).toBeInTheDocument();
     expect(screen.getByText('2 of 2')).toBeInTheDocument();
+  });
+
+  it('BR-24, BR-39: a schedule run shows "Spawned by <name>" in place of a ticket and "Schedule · <owner>"; a Run now run shows the person', async () => {
+    await renderRoute(`${base}/runs`);
+    await screen.findByRole('heading', { level: 1, name: 'Runs' });
+    const rowOf = (n: number) => {
+      const row = screen.getByRole('link', { name: `Run ${n}` }).closest('tr');
+      if (!row) throw new Error(`no row for run ${n}`);
+      return row;
+    };
+    const scheduled = rowOf(175);
+    expect(scheduled).toHaveTextContent('Spawned by Weekly report');
+    expect(scheduled).toHaveTextContent('Schedule · kim-hale');
+    expect(within(scheduled).queryByRole('link', { name: /^Open in / })).not.toBeInTheDocument();
+    const manual = rowOf(176);
+    expect(manual).toHaveTextContent('Spawned by Monday report');
+    expect(manual).toHaveTextContent('kim-hale');
+    expect(manual).not.toHaveTextContent('Schedule ·');
+  });
+
+  it('BR-24: the run page of a schedule run is headed "Spawned by <name>", with no ticket link and no chain', async () => {
+    await renderRoute(`${base}/runs/175`);
+    expect((await screen.findAllByText(/Spawned by.*Weekly report/)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Schedule · kim-hale/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('link', { name: 'View issue' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'View PR' })).not.toBeInTheDocument();
+  });
+
+  it('BR-24: cancelling a ticketless run says nothing about a ticket comment', async () => {
+    mockDb.state.runs = mockDb.state.runs.map((r) =>
+      r.number === 175 ? { ...r, status: 'running', startedAt: r.queuedAt, finishedAt: null } : r,
+    );
+    const { user } = await renderRoute(`${base}/runs/175`);
+    await user.click(await screen.findByRole('button', { name: 'Cancel run' }));
+    const dialog = screen.getByRole('dialog', { name: 'Cancel run 175?' });
+    expect(dialog).toHaveTextContent('Work the agent has not pushed is lost.');
+    expect(dialog).not.toHaveTextContent('comment');
   });
 
   describe('numbers served by runs.stats', () => {
@@ -73,7 +111,7 @@ describe('runs route', () => {
     };
 
     it('feeds the chips, the Today line and the banner, whatever the list holds', async () => {
-      mockDb.state.runs = mockDb.state.runs.filter((r) => ![64, 65, 66].includes(r.number));
+      mockDb.state.runs = mockDb.state.runs.filter((r) => ![64, 65, 66, 175, 176].includes(r.number));
       server.use(http.get(`*${runsApi}/stats`, () => HttpResponse.json(stats)));
       await renderRoute(`${base}/runs`);
       await screen.findByRole('heading', { level: 1, name: 'Runs' });
@@ -208,7 +246,7 @@ describe('runs route', () => {
       const again = await renderRoute(`${base}/runs`);
       await screen.findByRole('heading', { level: 1, name: 'Runs' });
       expect(again.router.state.location.search).toEqual({});
-      expect(runNumbers()).toHaveLength(12);
+      expect(runNumbers()).toHaveLength(14);
     });
 
     it('keeps another project out of the remembered view', async () => {
@@ -255,7 +293,7 @@ describe('runs route', () => {
   it('?filter=bogus falls back to all', async () => {
     const { router } = await renderRoute(`${base}/runs?filter=bogus`);
     await screen.findByRole('heading', { level: 1, name: 'Runs' });
-    expect(runNumbers()).toHaveLength(12);
+    expect(runNumbers()).toHaveLength(14);
     expect(within(chips()).getByRole('link', { name: /^All/ })).toHaveAttribute('aria-current', 'page');
     expect(router.state.location.search).toEqual({});
   });
@@ -305,15 +343,15 @@ describe('runs route', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/o/alice/projects'));
   });
 
-  it('the Project menu opens Routing rules first in Configure, not Skills', async () => {
+  it('BR-1: the Project menu opens Spawners first in Configure, not Skills', async () => {
     await renderRoute(`${base}/runs`);
     await screen.findByRole('heading', { level: 1, name: 'Runs' });
     const menu = screen.getByRole('navigation', { name: 'Project menu' });
     const labels = within(menu)
       .getAllByRole('link')
       .map((a) => a.textContent?.trim());
-    expect(labels.indexOf('Routing rules')).toBe(labels.indexOf('Runs2 needs you') + 1);
-    expect(within(menu).getByRole('link', { name: 'Routing rules' })).toHaveAttribute('href', `${base}/desk/rules`);
+    expect(labels.indexOf('Spawners')).toBe(labels.indexOf('Runs2 needs you') + 1);
+    expect(within(menu).getByRole('link', { name: 'Spawners' })).toHaveAttribute('href', `${base}/desk/spawners`);
   });
 
   it('clicking a filter chip gives a clean URL that the route reads back', async () => {
@@ -327,7 +365,7 @@ describe('runs route', () => {
 
   it('?q=12 stays a plain number-like string in hrefs and URL, and narrows the list', async () => {
     mockDb.state.runs = mockDb.state.runs.map((r) =>
-      r.number === 55 || r.number === 57 ? { ...r, ticket: { ...r.ticket, ref: ticket12Ref } } : r,
+      r.number === 55 || r.number === 57 ? { ...r, ticket: r.ticket && { ...r.ticket, ref: ticket12Ref } } : r,
     );
     const { router, user } = await renderRoute(`${base}/runs?q=12`);
     await screen.findByRole('heading', { level: 1, name: 'Runs' });
@@ -471,13 +509,13 @@ describe('runs route', () => {
         ...template,
         id: ids.run(1, 100 + i),
         number: 100 + i,
-        ticket: { ...template.ticket, ref: String(500 + i) },
+        ticket: template.ticket && { ...template.ticket, ref: String(500 + i) },
       }));
       const old = [1, 2].map((n) => ({
         ...template,
         id: ids.run(1, n),
         number: n,
-        ticket: { ...template.ticket, ref: ticket12Ref },
+        ticket: template.ticket && { ...template.ticket, ref: ticket12Ref },
       }));
       mockDb.state.runs = [...mockDb.state.runs, ...extra, ...old];
     }
@@ -488,8 +526,8 @@ describe('runs route', () => {
       await renderRoute(`${base}/runs`);
       await screen.findByRole('heading', { level: 1, name: 'Runs' });
       expect(runNumbers()).toHaveLength(20);
-      expect(within(chips()).getByRole('link', { name: /^All/ })).toHaveTextContent('134');
-      expect(within(chips()).getByRole('link', { name: /^Ended/ })).toHaveTextContent(String(8 + 122));
+      expect(within(chips()).getByRole('link', { name: /^All/ })).toHaveTextContent('136');
+      expect(within(chips()).getByRole('link', { name: /^Ended/ })).toHaveTextContent(String(10 + 122));
       expect(queries.map((q) => new URLSearchParams(q).get('pageSize'))).toEqual(['20']);
     });
 
@@ -519,7 +557,7 @@ describe('runs route', () => {
 
     it('typing updates the list once after a pause, puts q in the URL and resets the page', async () => {
       mockDb.state.runs = mockDb.state.runs.map((r) =>
-        r.number === 64 ? { ...r, ticket: { ...r.ticket, title: 'Zebra crossing fix' } } : r,
+        r.number === 64 ? { ...r, ticket: r.ticket && { ...r.ticket, title: 'Zebra crossing fix' } } : r,
       );
       const queries = captureRunListQueries();
       const { user, router } = await renderRoute(`${base}/runs?page=2`);
@@ -549,7 +587,7 @@ describe('runs route', () => {
       await user.click(screen.getAllByRole('button', { name: 'Clear search' })[0] as HTMLElement);
       await waitFor(() => expect(router.state.location.search).toEqual({}));
       expect(searchBox()).toHaveValue('');
-      await waitFor(() => expect(runNumbers()).toHaveLength(12));
+      await waitFor(() => expect(runNumbers()).toHaveLength(14));
     });
 
     it('an empty search result shows the query, apart from the status-filter empty state', async () => {
@@ -587,7 +625,7 @@ describe('runs route', () => {
             number: n,
             status: opts.status ?? 'succeeded',
             queuedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString(),
-            ticket: { ...template.ticket, ref },
+            ticket: template.ticket && { ...template.ticket, ref },
           };
         }),
       ];

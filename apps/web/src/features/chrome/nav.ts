@@ -97,7 +97,7 @@ export function projectMenuModel(i: {
     const rights = deskRightsOf(i.access, i.projectId);
     const current: MenuItemKey | undefined = i.item;
     const configure = [
-      rights.rules && item('rules', current, 'Routing rules', paths.rules, 'rule'),
+      rights.rules && item('rules', current, 'Spawners', paths.rules, 'rule'),
       rights.skills && item('skills', current, 'Skills', paths.skills, 'skill-file'),
       rights.setup && item('setup', current, 'Workspace setup', paths.setup, 'terminal'),
       rights.connections && item('connections', current, 'Connections', paths.connections, 'key'),

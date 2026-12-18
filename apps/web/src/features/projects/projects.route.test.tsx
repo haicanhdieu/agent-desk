@@ -539,7 +539,7 @@ describe('projects route first-run checklist', () => {
     );
     expect(within(row('Add a rule')).getByRole('link', { name: 'Start' })).toHaveAttribute(
       'href',
-      `/o/acme/p/${ids.project.invoicerApi}/desk/rules`,
+      `/o/acme/p/${ids.project.invoicerApi}/desk/spawners`,
     );
   });
 
@@ -549,9 +549,11 @@ describe('projects route first-run checklist', () => {
     });
     await screen.findByRole('heading', { name: 'Get started' });
     const start = within(row('Add a rule')).getByRole('link', { name: 'Start' });
-    expect(start).toHaveAttribute('href', `/o/acme/p/${ids.project.invoicerApi}/desk/rules`);
+    expect(start).toHaveAttribute('href', `/o/acme/p/${ids.project.invoicerApi}/desk/spawners`);
     await user.click(start);
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/o/acme/p/${ids.project.invoicerApi}/desk/rules`));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/o/acme/p/${ids.project.invoicerApi}/desk/spawners`),
+    );
   });
 
   it('TC-16.1 BR-16: a complete checklist shows no card', async () => {
@@ -657,9 +659,7 @@ describe('checklist refresh after a step completes', () => {
       result.current.mutateAsync({
         body: {
           kind: 'prompt',
-          command: 'triage',
-          labelFilter: [],
-          target: 'issue',
+          trigger: { type: 'command', command: 'triage', labelFilter: [], target: 'issue' },
           enabled: true,
           prompt: 'Triage it',
         },
@@ -677,7 +677,14 @@ describe('checklist refresh after a step completes', () => {
     await act(() =>
       result.current.mutateAsync({
         project,
-        rules: [{ kind: 'prompt', command: 'wizard', labelFilter: [], target: 'any', enabled: true, prompt: 'Do it' }],
+        rules: [
+          {
+            kind: 'prompt',
+            trigger: { type: 'command', command: 'wizard', labelFilter: [], target: 'any' },
+            enabled: true,
+            prompt: 'Do it',
+          },
+        ],
       }),
     );
     await refetchedPast(count, before);
@@ -726,9 +733,7 @@ describe('checklist is not refetched when a write does not complete a step', () 
   const P1 = ids.project.invoicerApi;
   const promptRule = (command: string): CreateRuleRequest => ({
     kind: 'prompt',
-    command,
-    labelFilter: [],
-    target: 'any',
+    trigger: { type: 'command', command, labelFilter: [], target: 'any' },
     enabled: true,
     prompt: 'Do it',
   });

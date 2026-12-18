@@ -247,7 +247,8 @@ describe('toAuditRow: what, actions without a dedicated sentence (TC-20.7)', () 
       entry({ action: 'PATCH projects.update', target: { type: 'projects', id: 'p', label: 'Harbor' } }),
       ' updated project Harbor',
     ],
-    ['PATCH rules.update', entry({ action: 'PATCH rules.update' }), ' updated a routing rule'],
+    ['PATCH rules.update', entry({ action: 'PATCH rules.update' }), ' updated a spawner'],
+    ['POST rules.runNow', entry({ action: 'POST rules.runNow' }), ' ran a spawner'],
     ['POST orgs.create', entry({ action: 'POST orgs.create' }), ' created an organization'],
     [
       'assignment.granted',

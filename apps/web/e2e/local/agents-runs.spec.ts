@@ -208,8 +208,8 @@ test.describe('BR-26, BR-34, BR-36: a default change affects new runs only', () 
     const command = await ruleFor(page, handle, projectId);
 
     // TC-34.1 steps 1: the row and the reopened rule.
-    await page.goto(`/o/${handle}/p/${projectId}/desk/rules`);
-    const row = page.getByRole('button', { name: `Edit rule /${command}` });
+    await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
+    const row = page.getByRole('button', { name: `Edit spawner /${command}` });
     await expect(row).toContainText('with the project default agent');
     await row.click();
     await expect(page.getByLabel('With agent').locator('option:checked')).toHaveText(/^Project default/);
@@ -226,8 +226,8 @@ test.describe('BR-26, BR-34, BR-36: a default change affects new runs only', () 
       await expect(page.getByText('Default agent changed. New runs only.', { exact: true })).toBeVisible();
 
       // TC-34.1: the rule still shows Project default.
-      await page.goto(`/o/${handle}/p/${projectId}/desk/rules`);
-      await expect(page.getByRole('button', { name: `Edit rule /${command}` })).toContainText(
+      await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
+      await expect(page.getByRole('button', { name: `Edit spawner /${command}` })).toContainText(
         'with the project default agent',
       );
 
@@ -257,11 +257,11 @@ test.describe('BR-37: a queued run keeps its agent', () => {
     try {
       expect((await runOf(page, runId)).agent.id).toBe(a.id);
       // Step 1: edit the rule in its form to name B.
-      await page.goto(`/o/${handle}/p/${projectId}/desk/rules`);
-      await page.getByRole('button', { name: `Edit rule /${command}` }).click();
+      await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
+      await page.getByRole('button', { name: `Edit spawner /${command}` }).click();
       await page.getByLabel('With agent').selectOption({ label: b.name });
-      await page.getByRole('button', { name: 'Save rule' }).click();
-      await expect(page.getByRole('button', { name: `Edit rule /${command}` })).toContainText(`with ${b.name}`);
+      await page.getByRole('button', { name: 'Save spawner' }).click();
+      await expect(page.getByRole('button', { name: `Edit spawner /${command}` })).toContainText(`with ${b.name}`);
       const saved = pageOf(RuleDto).parse(
         await ok(await page.request.get(`/api/projects/${projectId}/rules?pageSize=100`), 200, 'rules'),
       );
@@ -390,11 +390,11 @@ test.describe('BR-41: a Claude Code agent with no credential', () => {
     await expect(page.getByText('the agent has no credential set').first()).toBeVisible();
     // The ticket: the comment the app posted there.
     const posted = (await postedComments(page)).filter(
-      (c) => c.ticketNumber === Number.parseInt(run.ticket.ref.replace(/^#/, ''), 10),
+      (c) => c.ticketNumber === Number.parseInt((run.ticket?.ref ?? '').replace(/^#/, ''), 10),
     );
     expect(
       posted.map((c) => c.body).join('\n'),
-      `comments on ticket ${Number.parseInt(run.ticket.ref.replace(/^#/, ''), 10)}`,
+      `comments on ticket ${Number.parseInt((run.ticket?.ref ?? '').replace(/^#/, ''), 10)}`,
     ).toContain('the agent has no credential set');
   });
 });
@@ -473,7 +473,7 @@ async function expectNowhere(
   const log = await (await page.request.get(`/api/runs/${runId}/log`)).text();
   const lifecycle = await lifecycleTexts(page, runId);
   const comments = (await postedComments(page)).filter(
-    (c) => c.ticketNumber === Number.parseInt(run.ticket.ref.replace(/^#/, ''), 10),
+    (c) => c.ticketNumber === Number.parseInt((run.ticket?.ref ?? '').replace(/^#/, ''), 10),
   );
   const podLog = (await podLogLines(runId)).join('\n');
   const everything = [

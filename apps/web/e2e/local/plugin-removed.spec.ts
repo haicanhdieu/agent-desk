@@ -151,9 +151,7 @@ test.describe('BR-6: a removed provider plugin', () => {
       await ok(
         await admin.request.post(`/api/projects/${projectId}/rules`, {
           data: {
-            command: 'code-build',
-            labelFilter: [],
-            target: 'any',
+            trigger: { type: 'command', command: 'code-build', labelFilter: [], target: 'any' },
             enabled: true,
             kind: 'prompt',
             prompt: 'Reply with one short sentence.',

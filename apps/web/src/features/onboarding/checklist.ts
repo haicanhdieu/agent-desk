@@ -30,7 +30,7 @@ export function toChecklistSteps(dto: OrgChecklistDto, org: string): ChecklistSt
     connect_code_host: project === null ? wizard : `${project}/desk/connections`,
     create_project: wizard,
     add_agent: project === null ? wizard : `${project}/desk/connections`,
-    add_rule: project === null ? wizard : `${project}/desk/rules`,
+    add_rule: project === null ? wizard : `${project}/desk/spawners`,
   };
   return dto.steps.map((s) => ({ key: s.key, label: LABELS[s.key], done: s.done, href: hrefs[s.key] }));
 }

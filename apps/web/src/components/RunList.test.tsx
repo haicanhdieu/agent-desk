@@ -238,6 +238,7 @@ describe('TicketGroupRow', () => {
   });
 
   it('renders no external link when the ticket href is empty (untrusted URL dropped)', () => {
+    if (group.ticket === null) throw new Error('the group has a lead ticket');
     inTable(<TicketGroupRow group={{ ...group, ticket: { ...group.ticket, href: '' } }} colSpan={8} />);
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(screen.getByText('2 of 10 runs')).toBeInTheDocument();
@@ -339,7 +340,7 @@ describe('BR-65: phone card labels', () => {
       null,
       'Status',
       'Ticket',
-      'Rule',
+      'Spawner',
       'Triggered by',
       'Started',
       'Duration',

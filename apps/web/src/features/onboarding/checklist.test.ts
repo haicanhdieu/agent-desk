@@ -47,7 +47,7 @@ describe('toChecklistSteps', () => {
       `/o/acme/p/${P}/desk/connections`,
       '/o/acme/projects/new/repo',
       `/o/acme/p/${P}/desk/connections`,
-      `/o/acme/p/${P}/desk/rules`,
+      `/o/acme/p/${P}/desk/spawners`,
     ]);
   });
 

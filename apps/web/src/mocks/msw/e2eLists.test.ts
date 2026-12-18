@@ -51,7 +51,7 @@ describe('applyMockLists', () => {
   it('ticketSize 3 puts positions 19 to 21 (newest first) on one ticket', () => {
     applyMockLists({ runs: { total: 30, ticketSize: 3 } });
     const newestFirst = [...invoicerRuns()].sort((a, b) => b.number - a.number);
-    const ref = (position: number) => newestFirst[position - 1]?.ticket.ref;
+    const ref = (position: number) => newestFirst[position - 1]?.ticket?.ref;
     expect(ref(19)).toBe(ref(20));
     expect(ref(20)).toBe(ref(21));
     expect(ref(18)).not.toBe(ref(19));
@@ -80,7 +80,7 @@ describe('applyMockLists', () => {
   it('skills and rules can be given by name: the lists hold exactly those names in that order', () => {
     applyMockLists({ skills: ['aa-1', 'code-build'], rules: ['code-task-a', 'code-build'] });
     expect(mockDb.state.skills[projectId]?.map((s) => s.name)).toEqual(['aa-1', 'code-build']);
-    expect(mockDb.state.rules.filter((r) => r.projectId === projectId).map((r) => r.command)).toEqual([
+    expect(mockDb.state.rules.filter((r) => r.projectId === projectId).map((r) => r.name)).toEqual([
       'code-task-a',
       'code-build',
     ]);
@@ -92,12 +92,12 @@ const refNum = (t: { ref: string }): number => Number(t.ref.replace(/^\D+/, ''))
 describe('ticketRuns', () => {
   const byNumber = () => [...invoicerRuns()].sort((a, b) => a.number - b.number);
   const lead = (n: number) => {
-    const run = byNumber().find((r) => r.ticket.kind === 'issue' && refNum(r.ticket) === n);
+    const run = byNumber().find((r) => r.ticket?.kind === 'issue' && refNum(r.ticket) === n);
     if (!run) throw new Error(`no issue ${n}`);
     return run;
   };
   const linksOf = (kind: 'issue' | 'pr', n: number) => {
-    const run = [...byNumber()].reverse().find((r) => r.ticket.kind === kind && refNum(r.ticket) === n);
+    const run = [...byNumber()].reverse().find((r) => r.ticket?.kind === kind && refNum(r.ticket) === n);
     if (!run) throw new Error(`no ${kind} ${n}`);
     return linkedTicketsFor(run, invoicerRuns()).map((t) => `${t.kind}:${refNum(t)}`);
   };
@@ -112,7 +112,10 @@ describe('ticketRuns', () => {
     });
     const runs = byNumber();
     expect(runs.map((r) => r.number)).toEqual([1, 2, 3, 4, 5]);
-    expect(runs.slice(0, 2).map((r) => `${r.ticket.kind}:${refNum(r.ticket)}`)).toEqual(['issue:7', 'pr:8']);
+    expect(runs.slice(0, 2).map((r) => `${r.ticket?.kind}:${refNum({ ref: r.ticket?.ref ?? '' })}`)).toEqual([
+      'issue:7',
+      'pr:8',
+    ]);
     const oldestGenerated = Math.min(...runs.slice(2).map((r) => Date.parse(r.queuedAt)));
     const newestTicketRun = Math.max(...runs.slice(0, 2).map((r) => Date.parse(r.queuedAt)));
     expect(newestTicketRun).toBeLessThan(oldestGenerated);
@@ -197,7 +200,7 @@ describe('ticketRuns', () => {
     ]);
     const pageOf = (kind: 'issue' | 'pr', n: number) => {
       const newestFirst = [...byNumber()].reverse();
-      const at = newestFirst.findIndex((r) => r.ticket.kind === kind && refNum(r.ticket) === n);
+      const at = newestFirst.findIndex((r) => r.ticket?.kind === kind && refNum(r.ticket) === n);
       return Math.floor(at / 20) + 1;
     };
     expect([pageOf('pr', 9), pageOf('pr', 8), pageOf('issue', 7)]).toEqual([1, 2, 2]);
@@ -282,6 +285,29 @@ describe('mockListHandlers', () => {
       expect(body.title).toBe('Internal server error');
       expect(body.requestId).toMatch(/^req-mock-/);
     }
+  });
+
+  it('fail on a write route (rules.update, rules.remove) answers 500 once and lets the route answer after', async () => {
+    const lists: MockLists = {
+      fail: [
+        { route: 'rules.update', times: 1 },
+        { route: 'rules.remove', times: 1 },
+      ],
+    };
+    server.use(...mockListHandlers(lists));
+    const id = '00000000-0000-4000-8000-000000000001';
+    const patch = () =>
+      fetch(api(`/api/rules/${id}`), {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ enabled: false }),
+      });
+    const first = await patch();
+    expect(first.status).toBe(500);
+    expect(((await first.json()) as { requestId: string }).requestId).toMatch(/^req-mock-/);
+    expect((await patch()).status).not.toBe(500);
+    expect((await fetch(api(`/api/rules/${id}`), { method: 'DELETE' })).status).toBe(500);
+    expect((await fetch(api(`/api/rules/${id}`), { method: 'DELETE' })).status).not.toBe(500);
   });
 });
 

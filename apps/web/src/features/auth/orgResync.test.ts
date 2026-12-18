@@ -18,7 +18,7 @@ import {
 } from './orgResync';
 
 const projectId = ids.project.invoicerApi;
-const rulesPage = `/o/alice/p/${projectId}/desk/rules`;
+const rulesPage = `/o/alice/p/${projectId}/desk/spawners`;
 
 const mismatch = () =>
   HttpResponse.json(
@@ -54,8 +54,8 @@ describe('org resync', () => {
     );
     const setActive = countRequests('/organization/set-active', 'POST');
     await renderRoute(rulesPage);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Routing rules' })).toBeInTheDocument();
-    expect(screen.getAllByRole('switch', { name: /^Enable rule \// }).length).toBeGreaterThan(0);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Spawners' })).toBeInTheDocument();
+    expect(screen.getAllByRole('switch', { name: /^Enable spawner \// }).length).toBeGreaterThan(0);
     expect(hits).toBe(2);
     expect(setActive).toHaveLength(1);
     expect(await setActive[0]?.json()).toMatchObject({ organizationId: ids.org.alice });
@@ -70,14 +70,14 @@ describe('org resync', () => {
       }),
     );
     await renderRoute(rulesPage);
-    await screen.findByRole('heading', { level: 1, name: 'Routing rules' });
+    await screen.findByRole('heading', { level: 1, name: 'Spawners' });
     expect(seen.length).toBeGreaterThan(0);
     expect(new Set(seen)).toEqual(new Set([ids.org.alice]));
   });
 
   it('a write that gets 409 is sent once, shows the switched message and keeps the input', async () => {
-    const { user } = await renderRoute(`${rulesPage}?rule=${ids.rule.r2}`);
-    const edit = await screen.findByRole('complementary', { name: 'Edit rule' });
+    const { user } = await renderRoute(`${rulesPage}?spawner=${ids.rule.r2}`);
+    const edit = await screen.findByRole('complementary', { name: 'Edit spawner' });
     const before = structuredClone(mockDb.state.rules.find((r) => r.id === ids.rule.r2));
     // Another tab switched the session to acme.
     mockDb.setActiveOrg(ids.org.acme);
@@ -86,7 +86,7 @@ describe('org resync', () => {
     const command = within(edit).getByLabelText('Command');
     await user.clear(command);
     await user.type(command, 'review');
-    await user.click(within(edit).getByRole('button', { name: 'Save rule' }));
+    await user.click(within(edit).getByRole('button', { name: 'Save changes' }));
 
     expect(await within(edit).findByText(ORG_SWITCHED_MESSAGE)).toBeInTheDocument();
     expect(within(edit).getByLabelText('Command')).toHaveValue('review');
@@ -95,10 +95,10 @@ describe('org resync', () => {
     expect(mockDb.state.rules.find((r) => r.id === ids.rule.r2)).toEqual(before);
     // The resync made the URL org active again: the retry goes through.
     await waitFor(() => expect(mockDb.auth.activeOrganizationId).toBe(ids.org.alice));
-    await user.click(within(edit).getByRole('button', { name: 'Save rule' }));
-    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Edit rule' })).toBeNull());
+    await user.click(within(edit).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Edit spawner' })).toBeNull());
     expect(writes).toHaveLength(2);
-    expect(mockDb.state.rules.find((r) => r.id === ids.rule.r2)?.command).toBe('review');
+    expect(mockDb.state.rules.find((r) => r.id === ids.rule.r2)?.trigger).toMatchObject({ command: 'review' });
   });
 
   it('a second 409 after the resync shows the normal error and does not loop', async () => {
@@ -115,7 +115,7 @@ describe('org resync', () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(hits).toBe(2);
     expect(setActive).toHaveLength(1);
-    expect(screen.queryByRole('heading', { level: 1, name: 'Routing rules' })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Spawners' })).toBeNull();
   });
 
   it('a route that keeps answering 409 while other requests succeed resyncs once, not in a loop', async () => {
@@ -141,7 +141,7 @@ describe('org resync', () => {
   it('a mismatch long after the previous resync resyncs again', async () => {
     const setActive = countRequests('/organization/set-active', 'POST');
     const { queryClient, router } = await renderRoute(rulesPage);
-    await screen.findByRole('heading', { level: 1, name: 'Routing rules' });
+    await screen.findByRole('heading', { level: 1, name: 'Spawners' });
     vi.useFakeTimers({ toFake: ['Date'] }); // only the clock the resync bound reads
     for (const n of [1, 2]) {
       vi.advanceTimersByTime(60_000); // past the bound of the previous resync
@@ -150,17 +150,17 @@ describe('org resync', () => {
       void router.invalidate();
       await waitFor(() => expect(setActive).toHaveLength(n));
       await waitFor(() => expect(mockDb.auth.activeOrganizationId).toBe(ids.org.alice));
-      expect(await screen.findByRole('heading', { level: 1, name: 'Routing rules' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { level: 1, name: 'Spawners' })).toBeInTheDocument();
     }
   });
 
   it('a write 409, an unrelated read, another switch and a later read resync again', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    const { user } = await renderRoute(`${rulesPage}?rule=${ids.rule.r2}`);
-    const edit = await screen.findByRole('complementary', { name: 'Edit rule' });
+    const { user } = await renderRoute(`${rulesPage}?spawner=${ids.rule.r2}`);
+    const edit = await screen.findByRole('complementary', { name: 'Edit spawner' });
     const setActive = countRequests('/organization/set-active', 'POST');
     mockDb.setActiveOrg(ids.org.acme); // tab B switched
-    await user.click(within(edit).getByRole('button', { name: 'Save rule' }));
+    await user.click(within(edit).getByRole('button', { name: 'Save changes' }));
     expect(await within(edit).findByText(ORG_SWITCHED_MESSAGE)).toBeInTheDocument();
     await waitFor(() => expect(setActive).toHaveLength(1));
     await waitFor(() => expect(mockDb.auth.activeOrganizationId).toBe(ids.org.alice));
@@ -175,7 +175,7 @@ describe('org resync', () => {
   it('a stream error resyncs only when the session org is not the URL org', async () => {
     const setActive = countRequests('/organization/set-active', 'POST');
     await renderRoute(rulesPage);
-    await screen.findByRole('heading', { level: 1, name: 'Routing rules' });
+    await screen.findByRole('heading', { level: 1, name: 'Spawners' });
     await resyncOrgAfterStreamError();
     expect(setActive).toHaveLength(0);
     mockDb.setActiveOrg(ids.org.acme);
@@ -193,7 +193,7 @@ describe('org resync', () => {
       }),
     );
     await renderRoute(rulesPage);
-    await screen.findByRole('heading', { level: 1, name: 'Routing rules' });
+    await screen.findByRole('heading', { level: 1, name: 'Spawners' });
     const setActive = countRequests('/organization/set-active', 'POST');
     const results = await Promise.allSettled([
       api.projects.list(),

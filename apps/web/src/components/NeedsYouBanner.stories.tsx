@@ -4,6 +4,8 @@ import { NeedsYouBanner } from './NeedsYouBanner';
 
 const run62 = runs.find((r) => r.id === 62);
 if (!run62) throw new Error('mock run 62 is missing');
+const ticket62 = run62.ticket;
+if (!ticket62) throw new Error('mock run 62 has no ticket');
 
 const meta = {
   title: 'Components/NeedsYouBanner',
@@ -37,7 +39,7 @@ export const ReadOnly: Story = { args: { ...Default.args, onFinish: undefined } 
 export const NoTicketLink: Story = {
   args: {
     ...Default.args,
-    run: { ...run62, ticket: { ...run62.ticket, href: '' } },
+    run: { ...run62, ticket: { ...ticket62, href: '' } },
   },
 };
 

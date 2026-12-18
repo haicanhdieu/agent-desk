@@ -1,12 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { INVOICER_API, ORG, seedLists, USAGE_RUNS } from './mock';
 
-/** The routing rule command of run 65 (src/mocks/dto/runs.ts), long enough to be truncated in the Run List. */
+/** The spawner command of run 65 (src/mocks/dto/runs.ts), long enough to be truncated in the Run List. */
 const LONG_COMMAND = 'code-build-with-a-very-long-routing-rule-command-name-that-overflows-the-cell';
 
 /**
  * The browser mock adds runs 67-120 (lifecycle, session, auto-resume and usage fixtures) newer than the base fixtures,
- * and the Run List shows 20 runs a page, so the base fixture runs sit on a later page: the long routing rule command
+ * and the Run List shows 20 runs a page, so the base fixture runs sit on a later page: the long spawner command
  * run on page 3, runs 52-64 on page 4. Only the first, last and nearby page buttons exist, so jump with Go to page.
  */
 async function openRunsPage(page: Page, n: number): Promise<void> {
@@ -148,9 +148,9 @@ test.describe('the group row external link', () => {
   }
 });
 
-test('the Run List shows the routing rule command in a Routing rule column instead of Skill', async ({ page }) => {
+test('the Run List shows the spawner command in a Spawner column instead of Skill', async ({ page }) => {
   await openRunsPage(page, 4);
-  await expect(page.getByRole('columnheader', { name: 'Routing rule' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Spawner' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Skill' })).toHaveCount(0);
 
   const rowOf = (n: number) => page.getByRole('row').filter({ has: page.getByRole('link', { name: `Run ${n}` }) });
@@ -159,9 +159,7 @@ test('the Run List shows the routing rule command in a Routing rule column inste
   await expect(rowOf(52).getByText('/triage', { exact: true })).toBeVisible();
 });
 
-test('a long routing rule command is truncated in the Run List and its full value is in the title', async ({
-  page,
-}) => {
+test('a long spawner command is truncated in the Run List and its full value is in the title', async ({ page }) => {
   await openRunsPage(page, 3);
   const longCommand = `/${LONG_COMMAND}`;
   const cell = page.getByText(longCommand, { exact: true });

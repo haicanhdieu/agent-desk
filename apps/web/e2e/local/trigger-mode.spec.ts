@@ -208,9 +208,7 @@ async function makeRunnable(projectId: string): Promise<void> {
     await ok(
       await api.post(`/api/projects/${projectId}/rules`, {
         data: {
-          command: TRIGGER.slice(1),
-          labelFilter: [],
-          target: 'any',
+          trigger: { type: 'command', command: TRIGGER.slice(1), labelFilter: [], target: 'any' },
           enabled: true,
           kind: 'prompt',
           prompt: 'Reply with one short sentence.',
@@ -316,7 +314,7 @@ async function runsFor(projectId: string, ticket: number | string): Promise<RunL
   const list = RunListResponse.parse(
     await ok(await w().page.request.get(`/api/projects/${projectId}/runs?filter=all&pageSize=100`), 200, 'run list'),
   );
-  const mine = list.items.filter((r) => r.ticket.ref.replace(/^#/, '') === String(ticket));
+  const mine = list.items.filter((r) => r.ticket?.ref.replace(/^#/, '') === String(ticket));
   for (const r of mine) started.push(r.id);
   return mine;
 }

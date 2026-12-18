@@ -27,6 +27,18 @@ export function TicketGroupRow({
 }) {
   const { ticket } = group;
   const merged = (group.linked?.length ?? 0) > 0;
+  if (!ticket) {
+    // The ticketless runs of one spawner (a schedule or Run now): no ticket, no per-ticket count, nothing to open.
+    return (
+      <tr className={styles.grp}>
+        <td colSpan={colSpan}>
+          <div className={styles.grpRow}>
+            <SpawnedBy name={group.spawnerName} />
+          </div>
+        </td>
+      </tr>
+    );
+  }
   return (
     <tr className={styles.grp}>
       <td colSpan={colSpan}>
@@ -73,6 +85,18 @@ export function TicketGroupRow({
         </div>
       </td>
     </tr>
+  );
+}
+
+/** In place of a ticket: the clock and "Spawned by <name>", the name frozen when the run started. */
+function SpawnedBy({ name }: { name?: string }) {
+  return (
+    <span className={styles.actorRow}>
+      <Icon name="clock" size={13} />
+      <span>
+        Spawned by <b>{name ?? 'a spawner'}</b>
+      </span>
+    </span>
   );
 }
 
@@ -130,7 +154,9 @@ export function RunRow({ run, tree, href, actions, ticketRef, ticketProvider, ch
         {run.statusNote && <div className={styles.note}>{run.statusNote}</div>}
       </td>
       <td data-label="Ticket">
-        {ticketProvider ? (
+        {!ticket ? (
+          <SpawnedBy name={run.spawnerName} />
+        ) : ticketProvider ? (
           <span className={styles.actorRow}>
             <TicketRef
               refText={ticketRef ?? `#${ticket.number}`}
@@ -156,27 +182,41 @@ export function RunRow({ run, tree, href, actions, ticketRef, ticketProvider, ch
           />
         )}
         {/* Grouped runs already sit under a header that shows the title. */}
-        {tree === 'none' && (
+        {ticket && tree === 'none' && (
           <div className={styles.ticketTitle} title={ticket.title}>
             {ticket.title}
           </div>
         )}
       </td>
-      <td className={styles.rule} data-label="Rule">
-        {run.command ? <span title={run.command}>{run.command}</span> : <span className={styles.faint}>—</span>}
+      <td className={styles.rule} data-label="Spawner">
+        {run.command ? (
+          <span title={run.command}>{run.command}</span>
+        ) : run.spawnerName ? (
+          <span title={run.spawnerName}>{run.spawnerName}</span>
+        ) : (
+          <span className={styles.faint}>—</span>
+        )}
         <div className={styles.agentLine} title={`${run.agent} · ${run.model}`}>
           {run.agent} · {run.model}
         </div>
       </td>
       <td className={styles.actor} data-label="Triggered by">
-        <span className={styles.actorRow}>
-          <Avatar
-            size="sm"
-            kind={triggeredBy.bot ? 'bot' : 'user'}
-            initials={triggeredBy.initials ?? initialsOf(triggeredBy.login)}
-          />
-          {triggeredBy.login}
-        </span>
+        {run.triggerSource === 'schedule' ? (
+          // BR-24: a schedule firing; the visible word names the decorative clock.
+          <span className={styles.actorRow}>
+            <Icon name="clock" size={14} />
+            Schedule · {triggeredBy.login}
+          </span>
+        ) : (
+          <span className={styles.actorRow}>
+            <Avatar
+              size="sm"
+              kind={triggeredBy.bot ? 'bot' : 'user'}
+              initials={triggeredBy.initials ?? initialsOf(triggeredBy.login)}
+            />
+            {triggeredBy.login}
+          </span>
+        )}
       </td>
       <td className={`${styles.num} ${styles.muted}`} data-label="Started">
         {run.startedAt}

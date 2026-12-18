@@ -61,6 +61,11 @@ describe('AuditChange', () => {
       expect(AUDIT_CHANGE_FIELDS).toContain(field);
     }
   });
+  it('spawner audit fields include triggerType, cron, timeZone, name, command, target and labelFilter', () => {
+    for (const field of ['triggerType', 'cron', 'timeZone', 'name', 'command', 'target', 'labelFilter']) {
+      expect(AUDIT_CHANGE_FIELDS).toContain(field);
+    }
+  });
   it('rejects a field outside the allowlist', () => {
     expect(AuditChange.safeParse({ field: 'email', from: 'a', to: 'b' }).success).toBe(false);
   });

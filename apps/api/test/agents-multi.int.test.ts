@@ -243,13 +243,15 @@ describe('create and default (BR-6, BR-62)', () => {
     await makeAgent(t, w.owner, w.projectId, { name: 'alpha' });
     await rowsOf(
       w.orgId,
-      sql`insert into rules (org_id, project_id, agent_id, command, prompt, target) values (${w.orgId}, ${w.projectId}, ${zed.id}, 'r1', 'p', 'issue')`,
+      sql`insert into rules (org_id, project_id, agent_id, name, command, trigger_type, trigger_config, prompt, target)
+        values (${w.orgId}, ${w.projectId}, ${zed.id}, 'r1', 'r1', 'command',
+          '{"command":"r1","target":"issue","labelFilter":[]}'::jsonb, 'p', 'issue')`,
     );
     await rowsOf(
       w.orgId,
-      sql`insert into runs (org_id, project_id, agent_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source, status) values
-        (${w.orgId}, ${w.projectId}, ${zed.id}, 'fix', 'fix', '1', 'issue', 'refs/heads/main', 'webhook', 'queued'),
-        (${w.orgId}, ${w.projectId}, ${zed.id}, 'fix', 'fix', '2', 'issue', 'refs/heads/main', 'webhook', 'succeeded')`,
+      sql`insert into runs (org_id, project_id, agent_id, command, trigger_type, trigger_config, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source, status) values
+        (${w.orgId}, ${w.projectId}, ${zed.id}, 'fix', 'command', '{"command":"fix"}'::jsonb, 'fix', '1', 'issue', 'refs/heads/main', 'webhook', 'queued'),
+        (${w.orgId}, ${w.projectId}, ${zed.id}, 'fix', 'command', '{"command":"fix"}'::jsonb, 'fix', '2', 'issue', 'refs/heads/main', 'webhook', 'succeeded')`,
     );
     const list = await listAgents(w.owner, w.projectId);
     expect(list.items.map((a) => a.name)).toEqual(['Claude', 'alpha', 'Zed']);

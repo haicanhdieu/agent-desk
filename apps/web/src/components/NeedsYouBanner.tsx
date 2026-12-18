@@ -23,13 +23,20 @@ export function NeedsYouBanner({ run, askedAgo, slotNote, href, onFinish }: Need
       iconColor="var(--idle)"
       title={
         <span className={styles.nyLead}>
-          <b>Run {run.id} needs you.</b> <span className="mono">{run.skill}</span> on{' '}
-          <TicketRef
-            kind={run.ticket.kind}
-            number={run.ticket.number}
-            href={run.ticket.href}
-            prState={run.ticket.prState}
-          />{' '}
+          <b>Run {run.id} needs you.</b> <span className="mono">{run.skill}</span>{' '}
+          {run.ticket ? (
+            <>
+              on{' '}
+              <TicketRef
+                kind={run.ticket.kind}
+                number={run.ticket.number}
+                href={run.ticket.href}
+                prState={run.ticket.prState}
+              />{' '}
+            </>
+          ) : (
+            run.spawnerName && <>spawned by {run.spawnerName} </>
+          )}
           asked a question {askedAgo}.
         </span>
       }

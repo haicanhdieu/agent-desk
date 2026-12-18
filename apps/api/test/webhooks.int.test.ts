@@ -237,7 +237,12 @@ describe('Jira signed deliveries', () => {
       method: 'POST',
       url: `/api/projects/${jProject}/rules`,
       headers: { cookie },
-      payload: { command: 'fix', labelFilter: [], target: 'any', kind: 'prompt', prompt: 'Fix it', enabled: true },
+      payload: {
+        trigger: { type: 'command', command: 'fix', labelFilter: [], target: 'any' },
+        kind: 'prompt',
+        prompt: 'Fix it',
+        enabled: true,
+      },
     });
     if (rule.statusCode !== 201) throw new Error(`rule create failed: ${rule.body}`);
     // The commenter is the Atlassian account an admin mapped to the org owner.
@@ -436,7 +441,12 @@ beforeAll(async () => {
     method: 'POST',
     url: `/api/projects/${projectId}/rules`,
     headers: { cookie: alice },
-    payload: { command: 'fix', labelFilter: [], target: 'any', kind: 'skill', skillName: 'fix', enabled: true },
+    payload: {
+      trigger: { type: 'command', command: 'fix', labelFilter: [], target: 'any' },
+      kind: 'skill',
+      skillName: 'fix',
+      enabled: true,
+    },
   });
   if (rule.statusCode !== 201) throw new Error(`rule create failed: ${rule.body}`);
   await new FakeStore(stateDir).addTicket({ repoPath, number: 7, kind: 'issue', title: 'Broken', labels: [] });
@@ -629,7 +639,12 @@ describe('POST /webhooks/:provider', () => {
       method: 'POST',
       url: `/api/projects/${projectB.projectId}/rules`,
       headers: { cookie: aliceB },
-      payload: { command: 'fix', labelFilter: [], target: 'any', kind: 'skill', skillName: 'fix', enabled: true },
+      payload: {
+        trigger: { type: 'command', command: 'fix', labelFilter: [], target: 'any' },
+        kind: 'skill',
+        skillName: 'fix',
+        enabled: true,
+      },
     });
     expect(rule.statusCode).toBe(201);
 
@@ -706,7 +721,12 @@ describe('POST /webhooks/:provider', () => {
       method: 'POST',
       url: `/api/projects/${devProjectId}/rules`,
       headers: { cookie: alice },
-      payload: { command: 'fix', labelFilter: [], target: 'any', kind: 'skill', skillName: 'fix', enabled: true },
+      payload: {
+        trigger: { type: 'command', command: 'fix', labelFilter: [], target: 'any' },
+        kind: 'skill',
+        skillName: 'fix',
+        enabled: true,
+      },
     });
     expect(rule.statusCode).toBe(201);
     await new FakeStore(stateDir).addTicket({
@@ -804,7 +824,12 @@ describe('POST /webhooks/:provider', () => {
       method: 'POST',
       url: `/api/projects/${projectId}/rules`,
       headers: { cookie: alice },
-      payload: { command: 'lbl', labelFilter: ['bug'], target: 'any', kind: 'skill', skillName: 'fix', enabled: true },
+      payload: {
+        trigger: { type: 'command', command: 'lbl', labelFilter: ['bug'], target: 'any' },
+        kind: 'skill',
+        skillName: 'fix',
+        enabled: true,
+      },
     });
     expect(rule.statusCode).toBe(201);
     // ticket 4040 does not exist on the fake board, so fetching its labels fails
@@ -818,7 +843,12 @@ describe('POST /webhooks/:provider', () => {
       method: 'POST',
       url: '/api/projects/' + projectId + '/rules',
       headers: { cookie: alice },
-      payload: { command: 'other', labelFilter: [], target: 'any', kind: 'skill', skillName: 'fix', enabled: true },
+      payload: {
+        trigger: { type: 'command', command: 'other', labelFilter: [], target: 'any' },
+        kind: 'skill',
+        skillName: 'fix',
+        enabled: true,
+      },
     });
     expect(res.statusCode).toBe(201);
   });
@@ -1154,7 +1184,12 @@ describe('POST /webhooks/:provider/:orgId/:connectionId', () => {
       method: 'POST',
       url: `/api/projects/${projectB.projectId}/rules`,
       headers: { cookie: aliceB },
-      payload: { command: 'fix', labelFilter: [], target: 'any', kind: 'skill', skillName: 'fix', enabled: true },
+      payload: {
+        trigger: { type: 'command', command: 'fix', labelFilter: [], target: 'any' },
+        kind: 'skill',
+        skillName: 'fix',
+        enabled: true,
+      },
     });
     expect(rule.statusCode).toBe(201);
     try {
@@ -1192,7 +1227,12 @@ describe('POST /webhooks/:provider/:orgId/:connectionId', () => {
       method: 'POST',
       url: `/api/projects/${projectP2.projectId}/rules`,
       headers: { cookie: alice },
-      payload: { command: 'fix', labelFilter: [], target: 'any', kind: 'skill', skillName: 'fix', enabled: true },
+      payload: {
+        trigger: { type: 'command', command: 'fix', labelFilter: [], target: 'any' },
+        kind: 'skill',
+        skillName: 'fix',
+        enabled: true,
+      },
     });
     expect(rule.statusCode).toBe(201);
     try {
@@ -1423,7 +1463,12 @@ describe('run owner by webhook', () => {
         method: 'POST',
         url: `/api/projects/${p.projectId}/rules`,
         headers: { cookie },
-        payload: { command, labelFilter: [], target: 'any', kind: 'skill', skillName: command, enabled: true },
+        payload: {
+          trigger: { type: 'command', command, labelFilter: [], target: 'any' },
+          kind: 'skill',
+          skillName: command,
+          enabled: true,
+        },
       });
       if (rule.statusCode !== 201) throw new Error(`rule create failed: ${rule.body}`);
     }
@@ -1772,7 +1817,12 @@ describe('Trello board on the intake route (managed webhook)', () => {
       method: 'POST',
       url: `/api/projects/${projectId}/rules`,
       headers: { cookie: alice },
-      payload: { command: 'fix', labelFilter: [], target: 'any', kind: 'skill', skillName: 'fix', enabled: true },
+      payload: {
+        trigger: { type: 'command', command: 'fix', labelFilter: [], target: 'any' },
+        kind: 'skill',
+        skillName: 'fix',
+        enabled: true,
+      },
     });
     if (rule.statusCode !== 201) throw new Error(`rule create failed: ${rule.body}`);
     return { projectId, connectionId: connection.id, secret };
@@ -2037,7 +2087,12 @@ describe('GitLab signed deliveries', () => {
       method: 'POST',
       url: `/api/projects/${glProject}/rules`,
       headers: { cookie },
-      payload: { command: 'fix', labelFilter: [], target: 'any', kind: 'prompt', prompt: 'Fix it', enabled: true },
+      payload: {
+        trigger: { type: 'command', command: 'fix', labelFilter: [], target: 'any' },
+        kind: 'prompt',
+        prompt: 'Fix it',
+        enabled: true,
+      },
     });
     if (rule.statusCode !== 201) throw new Error(`rule create failed: ${rule.body}`);
     // A mapped Developer: GitLab user 1 (john_smith, Developer) is the org owner's own person.

@@ -120,7 +120,7 @@ function deleteRefusal(agent: AgentDto): string | undefined {
   const ruleCount = Math.max(rules.length, agent.usage.rules);
   if (ruleCount > 0) {
     const shown = rules
-      .map((r) => `/${r.command}`)
+      .map((r) => (r.trigger.type === 'command' ? `/${r.trigger.command}` : r.name))
       .sort()
       .slice(0, 5);
     const more = ruleCount - shown.length;

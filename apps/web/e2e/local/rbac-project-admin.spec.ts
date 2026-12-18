@@ -144,9 +144,7 @@ async function expectStillActive(who: Actor, runId: string, what: string): Promi
 }
 
 const ruleBody = (command: string, prompt: string) => ({
-  command,
-  labelFilter: [],
-  target: 'any',
+  trigger: { type: 'command', command, labelFilter: [], target: 'any' },
   enabled: true,
   kind: 'prompt',
   prompt,
@@ -495,11 +493,11 @@ test.describe('BR-2: member and viewer get Forbidden on Members and Audit log', 
 test.describe('BR-3: an admin of P1 only gets not found on P2', () => {
   test("TC-3.2: A typing P2's Settings URL sees not found and nothing of P2", async () => {
     const p2 = await projectOf(cast.o, cast.p2);
-    await cast.a.page.goto(`/o/${cast.slug}/p/${cast.p2}/desk/rules`);
+    await cast.a.page.goto(`/o/${cast.slug}/p/${cast.p2}/desk/spawners`);
     await expect(notFound(cast.a.page)).toBeVisible();
     await expect(cast.a.page.locator('body')).not.toContainText(repoPathOf(p2));
     await expect(cast.a.page.locator('body')).not.toContainText(p2.name);
-    await expect(cast.a.page.getByRole('heading', { name: 'Routing rules' })).toHaveCount(0);
+    await expect(cast.a.page.getByRole('heading', { name: 'Spawners' })).toHaveCount(0);
   });
 
   test("TC-3.3: A typing P2's Members URL sees not found and none of P2's people", async () => {
@@ -753,7 +751,7 @@ test.describe('BR-26: an org viewer who is also admin on P1', () => {
       await page.goto(runsUrl);
       await expect(page.locator(`a[href="${runsUrl}/${run.number}"]`).first()).toBeVisible();
       await expect(main.getByRole('link', { name: /^Runs/ })).toBeVisible();
-      await expect(main.getByRole('link', { name: 'Routing rules' })).toHaveCount(0);
+      await expect(main.getByRole('link', { name: 'Spawners' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Finish run' })).toHaveCount(0);
       await page.goto(`${runsUrl}/${run.number}`);
       await expect(page.getByText('Triggered by')).toBeVisible();

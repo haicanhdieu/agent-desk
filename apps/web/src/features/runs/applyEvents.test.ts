@@ -314,7 +314,7 @@ describe('applyRunStatus', () => {
 
   it('reads the filter and ticket from the key: a run entering needs_you invalidates only the list of its own ticket', () => {
     const qc = seeded();
-    const mine = L('needs_you', run(63).ticket.ref).queryKey;
+    const mine = L('needs_you', run(63).ticket?.ref).queryKey;
     const other = L('needs_you', 'not-this-ticket').queryKey;
     qc.setQueryData(mine, listOf());
     qc.setQueryData(other, listOf());

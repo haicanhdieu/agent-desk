@@ -1,22 +1,31 @@
-import type { PromptPreviewDto, RuleDto } from '@agentdesk/contracts';
+import { nextFireTimes, type PromptPreviewDto, type RuleDto } from '@agentdesk/contracts';
 import { TRIAGE_PROMPT } from '../rules';
-import { ids } from './ids';
+import { ids, MOCK_NOW } from './ids';
+
+/** Ids of the spawner fixtures (rule ids continue after ids.rule.r6). */
+export const spawnerIds = {
+  s1: 'e0000000-0000-4000-8000-000000000007',
+  s2: 'e0000000-0000-4000-8000-000000000008',
+  s3: 'e0000000-0000-4000-8000-000000000009',
+  s4: 'e0000000-0000-4000-8000-000000000010',
+  s5: 'e0000000-0000-4000-8000-000000000011',
+  s6: 'e0000000-0000-4000-8000-000000000012',
+} as const;
 
 // Mirrors mocks/rules.ts (DeskRulesAgent). docs-update points at a skill that is not in the repo (warning derived client
 // side); qa-e2e is turned off.
 const rule = (
   id: string,
   command: string,
-  target: RuleDto['target'],
+  target: Extract<RuleDto['trigger'], { type: 'command' }>['target'],
   labelFilter: string[],
   enabled: boolean,
-  stats: RuleDto['stats'],
+  stats: Omit<RuleDto['stats'], 'nextRunAt'>,
 ): RuleDto => ({
   id,
   projectId: ids.project.invoicerApi,
-  command,
-  labelFilter,
-  target,
+  name: command,
+  trigger: { type: 'command', command, labelFilter, target },
   agentId: ids.agent.invoicerApi,
   model: null,
   effort: null,
@@ -24,7 +33,8 @@ const rule = (
   skillName: command,
   prompt: null,
   enabled,
-  stats,
+  paused: null,
+  stats: { ...stats, nextRunAt: null },
 });
 
 /** The custom prompt rule of mocks/rules.ts (r6): no skill, the prompt as written. */
@@ -34,6 +44,40 @@ const triage: RuleDto = {
   skillName: null,
   prompt: TRIAGE_PROMPT,
 };
+
+/** A schedule spawner: On and unpaused it has a next run (computed from the fixture clock), otherwise none. */
+const schedule = (
+  id: string,
+  name: string,
+  cron: string,
+  state: { enabled?: boolean; paused?: NonNullable<RuleDto['paused']>['reason'] } = {},
+): RuleDto => {
+  const enabled = state.enabled ?? true;
+  const paused = state.paused ? { reason: state.paused } : null;
+  const [next] = nextFireTimes(cron, 'Asia/Saigon', { now: new Date(MOCK_NOW), count: 1 });
+  return {
+    id,
+    projectId: ids.project.invoicerApi,
+    name,
+    trigger: { type: 'schedule', cron, timeZone: 'Asia/Saigon' },
+    agentId: ids.agent.invoicerApi,
+    model: null,
+    effort: null,
+    kind: 'skill',
+    skillName: 'code-build',
+    prompt: null,
+    enabled,
+    paused,
+    stats: {
+      runs30d: 0,
+      lastRunAt: null,
+      nextRunAt: enabled && !paused && next ? next.toISOString() : null,
+    },
+  };
+};
+
+// No agent of its own: it follows the project's default agent (TC-21.2's Given).
+const scheduled: RuleDto = { ...schedule(spawnerIds.s1, 'Monday report', '0 9 * * 1'), agentId: null };
 
 export const ruleFixtures: RuleDto[] = [
   rule(ids.rule.r1, 'code-build', 'issue', ['user-story'], true, {
@@ -49,6 +93,16 @@ export const ruleFixtures: RuleDto[] = [
     agentId: null,
   },
   triage,
+  scheduled,
+  schedule(spawnerIds.s2, 'Nightly cleanup', '0 2 * * *', { enabled: false }),
+  schedule(spawnerIds.s3, 'Weekly dependency audit', '0 10 * * 3', { paused: 'org_suspended' }),
+  schedule(spawnerIds.s4, 'Daily triage sweep', '30 8 * * 1-5', { paused: 'connection' }),
+  schedule(spawnerIds.s5, 'Friday release notes', '0 16 * * 5', { paused: 'owner_cannot_run' }),
+  // A command spawner with its own name: the name is not the command.
+  {
+    ...rule(spawnerIds.s6, 'update-wiki', 'any', [], true, { runs30d: 2, lastRunAt: '2026-11-10T09:00:00.000Z' }),
+    name: 'Update the wiki',
+  },
 ];
 
 /** What `rules.promptPreview` answers for a project: the lines Agent Desk appends, with the repo filled in. */

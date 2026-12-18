@@ -1,24 +1,39 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Ticket, TicketEvent } from '@agentdesk/plugin-sdk';
-import { DEFAULT_TICKET_PROMPT_TEMPLATE, PROMPT_PREVIEW_VALUES } from '@agentdesk/contracts';
+import {
+  DEFAULT_SCHEDULE_PROMPT_TEMPLATE,
+  DEFAULT_TICKET_PROMPT_TEMPLATE,
+  PROMPT_PREVIEW_VALUES,
+  type CommandTriggerConfig,
+  type TriggerConfig,
+} from '@agentdesk/contracts';
 import { buildPrompt, promptSourceOf, renderPromptTemplate } from '../src/router/prompt';
 import { parseCommand } from '../src/router/parse-command';
 import { parseReply } from '../src/router/parse-reply';
 import { routeEvent, type OwnerCheck, type RouteInput, type RuleRow } from '../src/router/route-event';
 
-const rule = (over: Partial<RuleRow> = {}): RuleRow => ({
-  id: 'r1',
-  command: 'code-review',
-  labelFilter: [],
-  target: 'any',
-  agentId: 'a1',
-  model: null,
-  effort: null,
-  skillName: 'code-review',
-  prompt: null,
-  enabled: true,
-  ...over,
-});
+const rule = (
+  over: Partial<Omit<RuleRow, 'trigger'>> & Partial<CommandTriggerConfig> & { trigger?: TriggerConfig } = {},
+): RuleRow => {
+  const { command, labelFilter, target, trigger, ...rest } = over;
+  return {
+    id: 'r1',
+    name: 'code-review',
+    agentId: 'a1',
+    model: null,
+    effort: null,
+    skillName: 'code-review',
+    prompt: null,
+    enabled: true,
+    ...rest,
+    trigger: trigger ?? {
+      type: 'command',
+      command: command ?? 'code-review',
+      labelFilter: labelFilter ?? [],
+      target: target ?? 'any',
+    },
+  };
+};
 
 const event = (over: Partial<TicketEvent> = {}): TicketEvent => ({
   deliveryId: 'd1',
@@ -162,6 +177,17 @@ describe('routeEvent', () => {
   it('ignores a disabled rule', async () => {
     const d = await routeEvent(input({ rules: [rule({ enabled: false })] }).base);
     expect(d).toMatchObject({ outcome: 'ignored_rule_disabled' });
+  });
+
+  it('a schedule spawner never matches a comment, even one named like its name', async () => {
+    const schedule = rule({ name: 'code-review', trigger: { type: 'schedule', cron: '0 9 * * 1', timeZone: 'UTC' } });
+    const d = await routeEvent(input({ rules: [schedule] }).base);
+    expect(d).toMatchObject({ outcome: 'ignored_no_rule' });
+  });
+
+  it('a command spawner matches by its trigger command, not its name', async () => {
+    const d = await routeEvent(input({ rules: [rule({ name: 'Nightly review', command: 'code-review' })] }).base);
+    expect(d).toMatchObject({ kind: 'run', rule: { id: 'r1' } });
   });
 
   it('matches the rule by command and reports it when disabled', async () => {
@@ -473,6 +499,49 @@ describe('buildPrompt', () => {
   it('renders args literally and on one line in the template', () => {
     const out = buildPrompt({ ...baseInput, skillName: 's', args: 'see {{ticket_url}} $&\nnext' });
     expect(out).toContain('Args: see {{ticket_url}} $& next');
+  });
+
+  describe('a ticketless run (BR-23)', () => {
+    const ticketless = { ticket: null, repository: 'acme/app' } as const;
+
+    it('puts the skill line first, with no ticket in it, then the schedule template', () => {
+      const out = buildPrompt({ ...ticketless, skillName: 'update-docs' });
+      const lines = out.split('\n');
+      expect(lines[0]).toBe('Use the skill "update-docs" in acme/app.');
+      expect(lines.slice(1).join('\n')).toBe(
+        renderPromptTemplate(DEFAULT_SCHEDULE_PROMPT_TEMPLATE, {
+          ticketUrl: '',
+          repository: 'acme/app',
+          userArgs: '',
+        }),
+      );
+      expect(out).toContain('Repository: acme/app. This run was started by a schedule and has no ticket.');
+    });
+
+    it('names no ticket, issue or pull request anywhere in the skill line', () => {
+      const first = buildPrompt({ ...ticketless, skillName: 's' }).split('\n')[0] ?? '';
+      expect(first).not.toMatch(/issue|pull request|#\d/);
+    });
+
+    it('puts a custom prompt as written first, then the schedule template', () => {
+      const out = buildPrompt({ ...ticketless, customPrompt: 'Tidy the docs.\nOpen a PR.' });
+      expect(out.split('\n').slice(0, 2)).toEqual(['Tidy the docs.', 'Open a PR.']);
+      expect(out).toContain('has no ticket');
+    });
+
+    it('uses the schedule template, never the ticket one', () => {
+      const out = buildPrompt({ ...ticketless, skillName: 's' });
+      expect(out).not.toContain('Ticket:');
+      expect(out).not.toContain('Arguments from the user');
+      expect(out).not.toContain('{{');
+    });
+
+    it('keeps the skill line to one line and drops the repository part when there is none', () => {
+      expect(buildPrompt({ ticket: null, repository: 'x\ny/z', skillName: 'a\nb' }).split('\n')[0]).toBe(
+        'Use the skill "a b" in x y/z.',
+      );
+      expect(buildPrompt({ ticket: null, repository: '', skillName: 's' }).split('\n')[0]).toBe('Use the skill "s".');
+    });
   });
 });
 

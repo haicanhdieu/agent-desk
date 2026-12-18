@@ -326,7 +326,7 @@ test.describe('BR-60: links land on the right destination', () => {
   });
 
   test('TC-60.5: "Change" for runs per ticket on Routing rules opens Limits', async ({ page }) => {
-    await page.goto(`${projectBase}/desk/rules`);
+    await page.goto(`${projectBase}/desk/spawners`);
     await page.getByRole('link', { name: 'Change', exact: true }).click();
     await expectAgentDestination(page, 'Limits');
     await expect(page.getByLabel('Runs per ticket')).toBeVisible();
@@ -335,7 +335,7 @@ test.describe('BR-60: links land on the right destination', () => {
   test('TC-60.7: the navigation link, the project Settings link and the checklist item open Connections', async ({
     page,
   }) => {
-    await page.goto(`${projectBase}/desk/rules`);
+    await page.goto(`${projectBase}/desk/spawners`);
     await (await agentLink(page, 'Connections')).click();
     await expect(page).toHaveURL(/\/desk\/connections$/);
     await expect(connectionsHeading(page)).toBeVisible();

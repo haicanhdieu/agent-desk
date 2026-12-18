@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
@@ -10,7 +11,9 @@ import {
   RECONCILE_SCHEDULE_ID,
   TASK_QUEUE,
   WORKFLOW,
+  spawnScheduleId,
 } from '@agentdesk/core';
+import { nextFireTimes, presetToCron, type SchedulePreset } from '@agentdesk/contracts';
 import { ensureSchedules, scheduleDefinitions } from '../src/schedules';
 
 let env: TestWorkflowEnvironment;
@@ -88,6 +91,44 @@ describe('worker wiring', () => {
     const run = await runBundle(`${TASK_QUEUE}-bundle-after-schedule`);
     expect(run.calls).toEqual(['sweep', 'reconcile']);
   });
+});
+
+describe('spawner schedules', () => {
+  const presets: SchedulePreset[] = [
+    { repeats: 'hourly', minute: 20 },
+    { repeats: 'daily', time: '09:30' },
+    { repeats: 'weekdays', time: '08:15' },
+    { repeats: 'weekly', day: 3, time: '17:45' },
+    { repeats: 'custom', cron: '*/20 * * * *' },
+  ];
+  const zones = ['Asia/Saigon', 'America/New_York'];
+
+  it.each(presets.flatMap((p) => zones.map((zone) => [presetToCron(p), zone] as const)))(
+    'BR-12: cron %s in %s reports the fire times nextFireTimes computes',
+    async (cron, zone) => {
+      const spawnerId = randomUUID();
+      const handle = await env.client.schedule.create({
+        scheduleId: spawnScheduleId(spawnerId),
+        spec: { cronExpressions: [cron], timezone: zone },
+        policies: { overlap: 'SKIP' },
+        action: {
+          type: 'startWorkflow',
+          workflowType: WORKFLOW.spawnerFire,
+          taskQueue: TASK_QUEUE,
+          args: [{ orgId: 'o1', projectId: 'p1', spawnerId }],
+        },
+      });
+      try {
+        // Taken after create, so a fire boundary between the two cannot shift the list.
+        const now = new Date();
+        const reported = (await handle.describe()).info.nextActionTimes.slice(0, 5);
+        expect(reported).toHaveLength(5);
+        expect(reported).toEqual(nextFireTimes(cron, zone, { now, count: 5 }));
+      } finally {
+        await handle.delete();
+      }
+    },
+  );
 });
 
 async function waitUntil(condition: () => Promise<boolean>): Promise<void> {

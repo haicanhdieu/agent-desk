@@ -303,13 +303,13 @@ describe('the defining facts', () => {
   it('markerTicket: run 62 carries a unique marker and HTML-like text in its ticket title and its comment', async () => {
     apply('markerTicket');
     const run = await api.runs.byNumber({ params: { projectId: P1, number: 62 } });
-    expect(run.ticket.title).toContain(MARKER);
-    expect(run.ticket.title).toMatch(/<[a-z]+/);
+    expect(run.ticket?.title).toContain(MARKER);
+    expect(run.ticket?.title).toMatch(/<[a-z]+/);
     expect(run.args).toContain(MARKER);
     expect(run.args).toMatch(/<[a-z]+/);
     // No other run carries it.
     const others = (await api.runs.list({ params: { projectId: P1 }, query: {} })).items.filter((r) => r.number !== 62);
-    expect(others.some((r) => r.ticket.title.includes(MARKER))).toBe(false);
+    expect(others.some((r) => r.ticket?.title.includes(MARKER))).toBe(false);
   });
 
   it('memberOwnsRuns: member of invoicer-api who owns its runs; memberOthersRuns: the same, the runs are someone else’s', async () => {

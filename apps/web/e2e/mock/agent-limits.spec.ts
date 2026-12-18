@@ -124,7 +124,7 @@ test('End idle runs after is editable, saved, and shown again after leaving the 
   await expect(page.getByText('Limits saved')).toBeVisible();
 
   // Leave by link (a reload would reseed the mock store) and come back: the saved value is read from the agent.
-  await page.getByRole('link', { name: 'Routing rules' }).click();
+  await page.getByRole('link', { name: 'Spawners' }).click();
   await openAgentDestination(page, 'Limits');
   await expect(idleField(page)).toHaveValue('90');
 });

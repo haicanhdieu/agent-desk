@@ -73,7 +73,9 @@ async function setRuleModel(page: Page, ruleId: string, model: string | null) {
 
 /** The setup's follow-up rule (/code-review, pull requests): the rule a `/code-review` comment triggers. */
 async function followUpRule(page: Page, projectId: string): Promise<RuleDto> {
-  const rule = (await listRules(page, projectId)).find((r) => r.command === FOLLOW_UP);
+  const rule = (await listRules(page, projectId)).find(
+    (r) => r.trigger.type === 'command' && r.trigger.command === FOLLOW_UP,
+  );
   if (!rule) throw new Error(`the /${FOLLOW_UP} rule from the setup is missing`);
   return rule;
 }
@@ -86,7 +88,13 @@ async function addRuleWithModel(page: Page, projectId: string, model: string): P
   const rule = RuleDto.parse(
     await ok(
       await page.request.post(`/api/projects/${projectId}/rules`, {
-        data: { kind: 'skill', command, labelFilter: [], target: 'pr', enabled: true, skillName, model },
+        data: {
+          kind: 'skill',
+          trigger: { type: 'command', command, labelFilter: [], target: 'pr' },
+          enabled: true,
+          skillName,
+          model,
+        },
       }),
       201,
       'create rule',

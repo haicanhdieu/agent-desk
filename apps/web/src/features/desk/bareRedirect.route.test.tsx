@@ -156,16 +156,18 @@ describe.each(['member', 'viewer'] as const)('the old Agents address for a %s (B
 });
 
 describe('the rest of /desk is untouched (BR-82)', () => {
+  // /desk/rules is the old bookmark: it lands on /desk/spawners (BR-2).
   it.each([
-    ['setup', 'Workspace setup'],
-    ['skills', 'Skills'],
-    ['rules', 'Routing rules'],
-    ['members', 'Members'],
-    ['audit', 'Audit log'],
-  ])('TC-82.5: /desk/%s opens %s, not Runs', async (page, title) => {
+    ['setup', 'setup', 'Workspace setup'],
+    ['skills', 'skills', 'Skills'],
+    ['rules', 'spawners', 'Spawners'],
+    ['spawners', 'spawners', 'Spawners'],
+    ['members', 'members', 'Members'],
+    ['audit', 'audit', 'Audit log'],
+  ])('TC-82.5: /desk/%s opens %s, not Runs', async (page, landed, title) => {
     const { router } = await renderRoute(`${base(P1)}/desk/${page}`, { scenario: asRole('owner') });
     expect((await screen.findAllByRole('heading', { name: title })).length).toBeGreaterThan(0);
-    expect(router.state.location.pathname).toBe(`${base(P1)}/desk/${page}`);
+    expect(router.state.location.pathname).toBe(`${base(P1)}/desk/${landed}`);
   });
 
   it('TC-82.5: an unknown /desk/<x> is Page not found', async () => {

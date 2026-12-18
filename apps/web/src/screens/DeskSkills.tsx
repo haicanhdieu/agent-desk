@@ -442,7 +442,7 @@ export function DeskSkills({
           warning={
             rulesUsing.length > 0 ? (
               <>
-                {rulesUsing.length === 1 ? 'Rule' : 'Rules'}{' '}
+                {rulesUsing.length === 1 ? 'Spawner' : 'Spawners'}{' '}
                 {rulesUsing.map((c, i) => (
                   <span key={c}>
                     {i > 0 && ', '}

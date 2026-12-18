@@ -834,7 +834,7 @@ describe('toRunDetail', () => {
     });
 
     it('failed: an unsafe ticket url gives no ticket action', () => {
-      const r = ended({ status: 'failed', ticket: { ...base.ticket, url: 'javascript:alert(1)' } });
+      const r = ended({ status: 'failed', ticket: base.ticket && { ...base.ticket, url: 'javascript:alert(1)' } });
       expect(detail(r).endNote?.actions).toEqual([]);
     });
 
@@ -922,6 +922,71 @@ describe('toRunDetail', () => {
     it('active runs have no end note', () => {
       expect(detail(running).endNote).toBeUndefined();
     });
+  });
+});
+
+describe('toRunDetail, a ticketless run (BR-24, BR-39)', () => {
+  const schedule = runFixtures.find((r) => r.number === 175);
+  const manual = runFixtures.find((r) => r.number === 176);
+  if (!schedule || !manual) throw new Error('ticketless run fixtures missing');
+  const ticketless = (r: RunDto, over: Partial<RunDto> = {}) =>
+    detail({ ...r, status: 'running', startedAt: local(14, 5, 10), finishedAt: null, ...over }, [], []);
+
+  it('a schedule run has no ticket, the frozen spawner name and the Schedule source', () => {
+    const d = ticketless(schedule, { spawnerName: 'Name when it ran' });
+    expect(d.run.ticket).toBeNull();
+    expect(d.run.spawnerName).toBe('Name when it ran');
+    expect(d.run.triggerSource).toBe('schedule');
+    expect(d.run.triggeredBy.login).toBe('kim-hale');
+  });
+
+  it('a schedule run carries no comment trigger note and no command rule', () => {
+    const d = ticketless(schedule);
+    expect(d.triggerNote).toBe('');
+    expect(d.rule).toBe('');
+  });
+
+  it('a Run now run has no Schedule source', () => {
+    const d = ticketless(manual);
+    expect(d.run.ticket).toBeNull();
+    expect(d.run.triggerSource).toBeUndefined();
+    expect(d.triggerNote).toBe('');
+  });
+
+  it('has no chain, because the chain is the runs of one ticket', () => {
+    expect(ticketless(schedule).chain).toEqual([]);
+  });
+
+  it('a failed ticketless run offers no Open ticket action', () => {
+    const d = detail(
+      { ...schedule, status: 'failed', startedAt: local(14, 5, 10), finishedAt: local(14, 9, 0), exitCode: 1 },
+      [],
+      [],
+    );
+    expect(d.endNote?.actions.map((a) => a.label)).toEqual([]);
+  });
+
+  it('a ticketless run that failed in setup tells the person to run it again, not to comment on a ticket', () => {
+    const d = detail(
+      {
+        ...schedule,
+        status: 'failed',
+        startedAt: null,
+        finishedAt: local(14, 9, 0),
+        failureStage: 'setup',
+        setupScriptVersion: 3,
+        exitCode: 1,
+      },
+      [],
+      [],
+    );
+    expect(d.endNote?.body).not.toMatch(/comment|issue|PR/);
+    expect(d.endNote?.actions.map((a) => a.label)).not.toContain('Open issue #0');
+  });
+
+  it('withDetailPrStates leaves a ticketless run without a ticket', () => {
+    const d = ticketless(schedule);
+    expect(withDetailPrStates(d, new Map([['148', 'merged']])).run.ticket).toBeNull();
   });
 });
 
@@ -1094,6 +1159,7 @@ describe('withDetailPrStates', () => {
   ]);
   const data = (ticket: { kind: 'pr' | 'issue'; number: number }) => {
     const d = detail(run({ status: 'running' }));
+    if (d.run.ticket === null) throw new Error('fixture run has no ticket');
     return {
       ...d,
       run: { ...d.run, ticket: { ...d.run.ticket, ...ticket } },
@@ -1108,7 +1174,7 @@ describe('withDetailPrStates', () => {
 
   it('sets the run ticket, the PR chain steps and the Pull request ticket; issues stay unchanged', () => {
     const out = withDetailPrStates(data({ kind: 'pr', number: 148 }), states);
-    expect(out.run.ticket.prState).toBe('merged');
+    expect(out.run.ticket?.prState).toBe('merged');
     expect(out.chain[1]?.ticket?.prState).toBe('merged');
     expect(out.chain[0]?.ticket).toEqual({ kind: 'issue', number: 142 });
     expect(out.chain[2]?.ticket).toBeUndefined();
@@ -1117,7 +1183,7 @@ describe('withDetailPrStates', () => {
 
   it('an issue run stays unchanged', () => {
     const out = withDetailPrStates(data({ kind: 'issue', number: 142 }), states);
-    expect(out.run.ticket.prState).toBeUndefined();
+    expect(out.run.ticket?.prState).toBeUndefined();
   });
 });
 

@@ -181,9 +181,7 @@ async function setUpProject(
     await ok(
       await who.api.post(`/api/projects/${project.id}/rules`, {
         data: {
-          command: 'rbac-run',
-          labelFilter: [],
-          target: 'any',
+          trigger: { type: 'command', command: 'rbac-run', labelFilter: [], target: 'any' },
           enabled: true,
           kind: 'prompt',
           prompt: 'Reply with one short sentence.',

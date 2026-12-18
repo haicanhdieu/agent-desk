@@ -427,8 +427,8 @@ export const RunsPagedLinkedPrOnly: Story = {
       {...linkedPagedCommon}
       groups={linkedGroups.pagedPrOnly}
       pagination={pagination(4, 63)}
-      refsOf={(r) => githubRefs(r.ticket)}
-      groupRefsOf={(g) => githubRefs(g.ticket)}
+      refsOf={(r) => (r.ticket ? githubRefs(r.ticket) : {})}
+      groupRefsOf={(g) => (g.ticket ? githubRefs(g.ticket) : {})}
     />
   ),
 };
@@ -728,7 +728,11 @@ const withNotices = (menu: ProjectShellFrameProps['menu'], notices: ReactNode, h
       <section aria-label="Run results" className={styles.scroll}>
         <DataTable columns={noticeColumns}>
           {ticketGroups.flatMap((g) => [
-            <TicketGroupRow key={`g${g.ticket.kind}:${g.ticket.number}`} group={g} colSpan={noticeColumns.length} />,
+            <TicketGroupRow
+              key={g.ticket === null ? `g:${g.spawnerName ?? ''}` : `g${g.ticket.kind}:${g.ticket.number}`}
+              group={g}
+              colSpan={noticeColumns.length}
+            />,
             ...g.runs.map((r, i) => (
               <RunRow key={r.id} run={r} tree={i === g.runs.length - 1 ? 'last' : 'mid'} href={`/runs/${r.id}`} />
             )),
@@ -984,6 +988,63 @@ export const RunsTaskLongText: Story = {
             : r,
         ),
       }))}
+    />
+  ),
+};
+
+/** BR-24, BR-31: a spawner's ticketless runs (a schedule firing and a Run now) as one group: "Spawned by <name>" with the
+ * clock in place of the ticket, Triggered by "Schedule · <owner>" or the person who pressed Run now. */
+const spawnerGroup: TicketGroup = {
+  ticket: null,
+  spawnerName: 'Weekly wiki update',
+  runsUsed: 0,
+  runsMax: 0,
+  runs: [
+    {
+      ...runs[0]!,
+      id: 66,
+      status: 'running',
+      command: '',
+      skill: 'update-wiki',
+      ticket: null,
+      spawnerName: 'Weekly wiki update',
+      triggeredBy: { login: 'Kim Hale', initials: 'KH' },
+    },
+    {
+      ...runs[0]!,
+      id: 64,
+      status: 'succeeded',
+      command: '',
+      skill: 'update-wiki',
+      ticket: null,
+      spawnerName: 'Weekly wiki update',
+      triggerSource: 'schedule',
+      triggeredBy: { login: 'Kim Hale', initials: 'KH' },
+    },
+  ],
+};
+
+export const RunsSpawned: Story = {
+  name: 'Runs, spawned by a schedule and Run now',
+  decorators: artboard(1000),
+  globals: viewport(1440, 1000),
+  render: () => (
+    <RunsScreen search={search} {...common} filter="all" counts={counts} groups={[spawnerGroup, ...ticketGroups]} />
+  ),
+};
+
+export const RunsSpawnedUngrouped: Story = {
+  name: 'Runs, ungrouped, spawned runs',
+  decorators: artboard(1000),
+  globals: viewport(1440, 1000),
+  render: () => (
+    <RunsScreen
+      search={search}
+      {...common}
+      filter="all"
+      counts={counts}
+      grouped={false}
+      groups={[spawnerGroup, ...ticketGroups]}
     />
   ),
 };

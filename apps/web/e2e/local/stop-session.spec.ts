@@ -55,7 +55,7 @@ async function startRun(page: Page, flags = ''): Promise<Started> {
     projectId,
     runId,
     number: run.number,
-    ticketNumber: Number.parseInt(run.ticket.ref.replace(/^#/, ''), 10),
+    ticketNumber: Number.parseInt((run.ticket?.ref ?? '').replace(/^#/, ''), 10),
   };
 }
 

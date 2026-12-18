@@ -6,6 +6,7 @@ import {
   RuleKind,
   RunListFilter,
   RunStatus,
+  SpawnerTriggerType,
   TicketKind,
   TicketSide,
   TriggerSource,
@@ -27,6 +28,58 @@ export const TicketDto = z.object({
 });
 export type TicketDto = z.infer<typeof TicketDto>;
 
+/** The command trigger snapshot frozen on a run (the jsonb of `runs.trigger_config`; no `type` key). */
+export const CommandRunTriggerConfig = z.strictObject({ command: z.string(), args: z.string().optional() });
+export type CommandRunTriggerConfig = z.infer<typeof CommandRunTriggerConfig>;
+
+/** The schedule trigger snapshot frozen on a run; `scheduledFor` is absent for Run now. */
+export const ScheduleRunTriggerConfig = z.strictObject({
+  cron: z.string(),
+  timeZone: z.string(),
+  scheduledFor: z
+    .string()
+    .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/)
+    .optional(),
+});
+export type ScheduleRunTriggerConfig = z.infer<typeof ScheduleRunTriggerConfig>;
+
+export const RunTriggerConfig = z.discriminatedUnion('type', [
+  CommandRunTriggerConfig.extend({ type: z.literal('command') }),
+  ScheduleRunTriggerConfig.extend({ type: z.literal('schedule') }),
+]);
+export type RunTriggerConfig = z.infer<typeof RunTriggerConfig>;
+
+/** Reads a stored run's `trigger_type` and `trigger_config`; throws a ZodError on a bad row. */
+export function parseRunTriggerConfig(type: string, config: unknown): RunTriggerConfig {
+  const body = typeof config === 'object' && config !== null && !Array.isArray(config) ? config : {};
+  return RunTriggerConfig.parse({ ...body, type });
+}
+
+/** The two columns to write for a run's trigger snapshot. */
+export function runTriggerConfigColumns(t: RunTriggerConfig): {
+  triggerType: SpawnerTriggerType;
+  triggerConfig: CommandRunTriggerConfig | ScheduleRunTriggerConfig;
+} {
+  if (t.type === 'command') {
+    return {
+      triggerType: 'command',
+      triggerConfig: t.args === undefined ? { command: t.command } : { command: t.command, args: t.args },
+    };
+  }
+  return {
+    triggerType: 'schedule',
+    triggerConfig:
+      t.scheduledFor === undefined
+        ? { cron: t.cron, timeZone: t.timeZone }
+        : { cron: t.cron, timeZone: t.timeZone, scheduledFor: t.scheduledFor },
+  };
+}
+
+/** A fire time as stored in `scheduledFor`: UTC, whole seconds. */
+export function toScheduledFor(d: Date): string {
+  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
 export const FailureStage = z.enum(['setup', 'agent']);
 export type FailureStage = z.infer<typeof FailureStage>;
 
@@ -39,7 +92,10 @@ export const RunDto = z.object({
   number: z.number().int(),
   projectId: Id,
   ruleId: Id.nullable(),
-  command: z.string(),
+  /** The command that started the run, read from its trigger config; null for a run a schedule or Run now started. */
+  command: z.string().nullable(),
+  /** The spawner's name frozen on the run; null for a run no spawner started. */
+  spawnerName: z.string().nullable(),
   ruleKind: RuleKind,
   skillName: z.string().nullable(),
   prompt: z.string().nullable(),
@@ -48,7 +104,8 @@ export const RunDto = z.object({
   agent: z.object({ id: Id.nullable(), name: z.string(), model: z.string(), provider: ProviderId.nullable() }),
   /** The reasoning effort frozen on the run when it was routed; null when the rule set none. */
   effort: AgentEffort.nullable(),
-  ticket: TicketDto,
+  /** The ticket the run works on; null for a run a spawner started on a schedule or by Run now. */
+  ticket: TicketDto.nullable(),
   args: z.string().nullable(),
   status: RunStatus,
   triggerSource: TriggerSource,

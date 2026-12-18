@@ -46,7 +46,7 @@ async function waitingRun(page: Page) {
     projectId,
     runId,
     number: run.number,
-    ticket: Number.parseInt(run.ticket.ref.replace(/^#/, ''), 10),
+    ticket: Number.parseInt((run.ticket?.ref ?? '').replace(/^#/, ''), 10),
   };
 }
 
@@ -219,7 +219,7 @@ test('TC-8.3: a linked MEMBER with the viewer role cannot answer', async ({ brow
     await post(o.page, {
       projectId: p1,
       repoPath: REPO_P1,
-      ticket: Number.parseInt(run.ticket.ref.replace(/^#/, ''), 10),
+      ticket: Number.parseInt((run.ticket?.ref ?? '').replace(/^#/, ''), 10),
       body: '/reply Viewer-marker',
       author: providerUserOf(v).providerLogin,
       authorId: providerUserOf(v).providerUserId,

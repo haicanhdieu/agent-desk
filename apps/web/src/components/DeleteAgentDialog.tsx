@@ -50,10 +50,10 @@ export function DeleteAgentDialog(props: DeleteAgentDialogProps) {
       }
     >
       <div className={styles.dialogBody}>
-        <p className={styles.dialogText}>Rules and runs stop using it. Run history keeps its name.</p>
+        <p className={styles.dialogText}>Spawners and runs stop using it. Run history keeps its name.</p>
         {props.state === 'blockedRules' && (
-          <Banner tone="warn" icon={<Icon name="warning" size={16} />} title="A routing rule uses this agent">
-            {`${props.rule.count} ${props.rule.count === 1 ? 'rule names' : 'rules name'} it: ${props.rule.command}. Point it at another agent first, then delete.`}
+          <Banner tone="warn" icon={<Icon name="warning" size={16} />} title="A spawner uses this agent">
+            {`${props.rule.count} ${props.rule.count === 1 ? 'spawner names' : 'spawners name'} it: ${props.rule.command}. Point it at another agent first, then delete.`}
           </Banner>
         )}
         {props.state === 'blocked' && (

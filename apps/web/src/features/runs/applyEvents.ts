@@ -136,7 +136,7 @@ function mayChangeMembership(
   to: RunStatus,
 ): boolean {
   if (before === undefined) return matches(scope.filter, to);
-  if (scope.ticket !== undefined && scope.ticket !== before.ticket.ref) return false;
+  if (scope.ticket !== undefined && scope.ticket !== before.ticket?.ref) return false;
   return matches(scope.filter, to) !== matches(scope.filter, before.status);
 }
 

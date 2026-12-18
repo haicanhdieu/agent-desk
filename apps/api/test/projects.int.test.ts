@@ -970,6 +970,35 @@ describe('projects', () => {
       expect(get.statusCode).toBe(404);
     });
 
+    it('BR-25: deletes the schedule of each schedule spawner, and none for a command spawner', async () => {
+      const p = (await createProject({})).json() as ProjectDto;
+      const orgId = await aliceOrgId();
+      const ids: string[] = [];
+      for (const name of ['nightly', 'weekly']) {
+        const row = await asOrg(
+          orgId,
+          `insert into rules (org_id, project_id, name, trigger_type, trigger_config, prompt)
+           values ($1, $2, $3, 'schedule', '{"cron":"0 9 * * 1","timeZone":"Asia/Saigon"}'::jsonb, 'p') returning id`,
+          [orgId, p.id, name],
+        );
+        ids.push(String(row.rows[0]?.id));
+      }
+      const command = await asOrg(
+        orgId,
+        `insert into rules (org_id, project_id, name, command, trigger_type, trigger_config, prompt, target)
+         values ($1, $2, 'fix', 'fix', 'command', '{"command":"fix","target":"issue","labelFilter":[]}'::jsonb, 'p', 'issue')
+         returning id`,
+        [orgId, p.id],
+      );
+      t.temporal.reset();
+      const res = await t.app.inject({ method: 'DELETE', url: `/api/projects/${p.id}`, headers: { cookie: alice } });
+      expect(res.statusCode).toBe(204);
+      const deleted = t.temporal.callsOfKind('scheduleDelete').map((c) => c.scheduleId);
+      expect(deleted).toContain(`spawn-${ids[0]}`);
+      expect(deleted).toContain(`spawn-${ids[1]}`);
+      expect(deleted).not.toContain(`spawn-${String(command.rows[0]?.id)}`);
+    });
+
     describe('env entries', () => {
       async function seedEnv(projectId: string): Promise<{ secretIds: string[]; names: string[] }> {
         const orgId = await aliceOrgId();

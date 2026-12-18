@@ -15,7 +15,8 @@ export function projectPaths(org: string, projectId: string) {
     projects: `${orgPath}/projects`,
     runs: `${projectPath}/runs`,
     skills: `${projectPath}/desk/skills`,
-    rules: `${projectPath}/desk/rules`,
+    /** The Spawners page (the key keeps the old "rules" name; `/desk/rules` redirects here). */
+    rules: `${projectPath}/desk/spawners`,
     agent: `${projectPath}/desk/agent`,
     /** The Repository and board tab of Agent & settings. */
     repositoryAndBoard: `${projectPath}/desk/agent?tab=github`,

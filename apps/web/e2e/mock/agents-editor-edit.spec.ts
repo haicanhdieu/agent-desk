@@ -713,16 +713,16 @@ test.describe('BR-68: OpenCode with no login in the rule form', () => {
     await saveAgent(pane).click();
     await expect(toast(page, 'Agent saved')).toBeVisible();
 
-    await page.getByRole('link', { name: 'Routing rules' }).click();
-    await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
-    await page.getByRole('button', { name: 'New rule' }).click();
+    await page.getByRole('link', { name: 'Spawners' }).click();
+    await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
+    await page.getByRole('button', { name: 'New spawner' }).click();
     const agent = page.getByLabel('With agent');
     await expect(agent.locator('option', { hasText: 'OpenCode - Free' })).toHaveText('OpenCode - Free');
     await agent.selectOption({ label: 'OpenCode - Free' });
     await page.getByRole('textbox', { name: 'Command' }).fill('free-run');
     await page.getByRole('combobox', { name: 'Skill', exact: true }).selectOption('code-build');
-    await page.getByRole('button', { name: 'Save rule' }).click();
-    await expect(page.getByRole('button', { name: 'Edit rule /free-run' })).toContainText('with OpenCode - Free');
+    await page.getByRole('button', { name: 'Save spawner' }).click();
+    await expect(page.getByRole('button', { name: 'Edit spawner /free-run' })).toContainText('with OpenCode - Free');
     await expect(page.getByText('has no working credential')).toHaveCount(0);
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Banner, Button, Icon } from '@/ds';
+import { Banner, Button, Icon, TabPanel, Tabs } from '@/ds';
 import {
   EmptyState,
   PageHeader,
@@ -13,15 +13,52 @@ import {
   type PromptPreview,
   type RuleDraft,
   type RuleFormProps,
+  DeleteRuleDialog,
+  RuleEnabledSwitch,
+  type DeleteRuleDialogProps,
 } from '@/components';
 import type { Rule } from '@/mocks/types';
 import styles from './Screens.module.css';
+import own from './DeskRules.module.css';
 import { SetupWarningBanner, type DeskFrameData } from './DeskFrame';
+
+/** The Spawners page's tabs; the list query filters by trigger kind, the tab is kept in the URL. */
+export type SpawnerTab = 'all' | 'command' | 'schedule';
+
+const TABS: { value: SpawnerTab; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'command', label: 'By command' },
+  { value: 'schedule', label: 'Scheduled' },
+];
+
+const EMPTY: Record<SpawnerTab, { title: string; body: string }> = {
+  all: {
+    title: 'No spawners yet',
+    body: 'A spawner starts runs when a command like /code-build is posted on a ticket, or on a schedule. Add one to start runs.',
+  },
+  command: {
+    title: 'No command spawners',
+    body: 'A command spawner starts a run when a comment on a ticket starts with its command.',
+  },
+  schedule: {
+    title: 'No scheduled spawners',
+    body: 'A scheduled spawner starts a run on the default branch at the times you pick, with no ticket.',
+  },
+};
 
 export interface DeskRulesProps {
   /** The project, its connection and the setup warning. */
   frame: DeskFrameData;
   rules: Rule[];
+  /** The tab whose spawners `rules` holds; defaults to All. */
+  tab?: SpawnerTab;
+  onTab?(tab: SpawnerTab): void;
+  /** The delete confirm, open while it is wanted (footer Delete spawner or the row's Delete). */
+  confirmDelete?: DeleteRuleDialogProps;
+  /** Run now on a scheduled row; absent hides it (no rule:update on the project). */
+  onRunNow?(id: string): void;
+  /** The spawner whose Run now is on its way. */
+  runNowPendingId?: string;
   /** The paging control pinned under the scrolling list; not drawn without rules. */
   pagination?: PaginationProps;
   /** Skill names offered in the rule form. */
@@ -46,7 +83,7 @@ export interface DeskRulesProps {
 }
 
 export interface RulePaneProps {
-  title: 'Edit rule' | 'New rule';
+  title: 'Edit spawner' | 'New spawner';
   value: RuleDraft;
   skills: string[];
   /** The repo folders the skills come from, in order (see `RuleFormProps.skillFolders`). */
@@ -71,6 +108,10 @@ export interface RulePaneProps {
   defaultEffortLevels?: RuleFormProps['defaultEffortLevels'];
   /** `loading`: the agent list is still coming. */
   agentsState?: RuleFormProps['agentsState'];
+  /** The Time zone list, the browser's zone and the draft's Next runs (see `RuleFormProps`). */
+  timeZones?: RuleFormProps['timeZones'];
+  defaultTimeZone?: RuleFormProps['defaultTimeZone'];
+  nextRuns?: RuleFormProps['nextRuns'];
 }
 
 /** The rule side pane: the rule form with Delete, Cancel and Save. Controlled: the caller owns the draft. */
@@ -92,17 +133,21 @@ export function RulePane({
   defaultAgentName,
   defaultEffortLevels,
   agentsState,
+  timeZones,
+  defaultTimeZone,
+  nextRuns,
 }: RulePaneProps) {
   return (
     <SidePane
       title={title}
       onClose={onClose}
+      actions={<RuleEnabledSwitch checked={value.enabled} onChange={(enabled) => onChange({ ...value, enabled })} />}
       footer={
         <div className={styles.paneFootStack}>
           <div className={styles.paneActions}>
             {onDelete && (
               <Button variant="danger" icon="trash" onClick={onDelete}>
-                Delete rule
+                Delete spawner
               </Button>
             )}
             <span className={styles.grow} />
@@ -110,11 +155,12 @@ export function RulePane({
               Cancel
             </Button>
             <Button variant="primary" disabled={saving} aria-busy={saving || undefined} onClick={onSave}>
-              Save rule
+              {title === 'New spawner' ? 'Save spawner' : 'Save changes'}
             </Button>
           </div>
           <p className={`faint ${styles.helpLine}`}>
-            Saving does not touch the repo. Rules apply to comments posted after you save.
+            Saving does not touch the repo. Spawners apply to comments posted after you save, or from the next scheduled
+            time.
           </p>
         </div>
       }
@@ -155,6 +201,9 @@ export function RulePane({
         onChange={onChange}
         errors={errors}
         promptPreview={promptPreview}
+        timeZones={timeZones}
+        defaultTimeZone={defaultTimeZone}
+        nextRuns={nextRuns}
       />
     </SidePane>
   );
@@ -179,6 +228,10 @@ function LocalRulePane({
   onDelete?(): void;
 }) {
   const [draft, setDraft] = useState<RuleDraft>({
+    name: rule.name,
+    trigger: rule.trigger,
+    schedule: rule.schedule,
+    effort: rule.effort,
     command: rule.command,
     target: rule.target,
     labels: rule.labels,
@@ -192,7 +245,7 @@ function LocalRulePane({
   });
   return (
     <RulePane
-      title="Edit rule"
+      title="Edit spawner"
       value={draft}
       skills={skills}
       promptPreview={promptPreview}
@@ -208,6 +261,11 @@ function LocalRulePane({
 export function DeskRules({
   frame,
   rules,
+  tab = 'all',
+  onTab,
+  confirmDelete,
+  onRunNow,
+  runNowPendingId,
   pagination,
   skills,
   editingId,
@@ -236,7 +294,7 @@ export function DeskRules({
   const remember = () => {
     if (document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
   };
-  const helpLine = 'A comment whose first line is a command starts a run when it matches a rule. One rule per command.';
+  const helpLine = 'A spawner starts runs: when a command is posted on a ticket, or on a schedule.';
   const newRule = (
     <Button
       variant="primary"
@@ -246,43 +304,43 @@ export function DeskRules({
         onCreate?.();
       }}
     >
-      New rule
+      New spawner
     </Button>
   );
   const column = (
     <div className={`${styles.rulesCol} ${styles.shellSplitCol}`}>
-      <PageHeader
-        title="Routing rules"
-        meta={<span className={styles.helpLine13}>{helpLine}</span>}
-        actions={newRule}
-      />
-      <div className={styles.rulesScroll} role="region" aria-label="Rules list" tabIndex={0}>
+      <PageHeader title="Spawners" meta={<span className={styles.helpLine13}>{helpLine}</span>} actions={newRule} />
+      <div className={own.tabs}>
+        <Tabs tabs={TABS} value={tab} onChange={(next) => onTab?.(next)} label="Spawner kind" idPrefix="spawners" />
+      </div>
+      <div className={styles.rulesScroll} role="region" aria-label="Spawners list" tabIndex={0}>
         {frame.warning && <SetupWarningBanner warning={frame.warning} />}
-        {rules.length === 0 ? (
-          <EmptyState
-            title="No routing rules yet"
-            headingLevel={2}
-            body="A rule maps a command in a comment, like /code-build, to a skill. Add one to let comments start runs."
-          />
-        ) : (
-          <div className={styles.ruleList}>
-            {rules.map((r) => (
-              <RuleRow
-                key={r.id}
-                rule={r}
-                stats={r.stats}
-                warning={r.warning}
-                selected={r.id === editingId}
-                onToggle={(next) => onToggle?.(r.id, next)}
-                onSelect={() => {
-                  remember();
-                  onEdit?.(r.id);
-                }}
-                onDelete={onDelete && (() => onDelete(r.id))}
-              />
-            ))}
-          </div>
-        )}
+        <TabPanel value={tab} active={tab} idPrefix="spawners">
+          {rules.length === 0 ? (
+            <EmptyState title={EMPTY[tab].title} headingLevel={2} body={EMPTY[tab].body} />
+          ) : (
+            <div className={styles.ruleList}>
+              {rules.map((r) => (
+                <RuleRow
+                  key={r.id}
+                  rule={r}
+                  stats={r.stats}
+                  warning={r.warning}
+                  paused={r.paused}
+                  selected={r.id === editingId}
+                  onToggle={(next) => onToggle?.(r.id, next)}
+                  onSelect={() => {
+                    remember();
+                    onEdit?.(r.id);
+                  }}
+                  onDelete={onDelete && (() => onDelete(r.id))}
+                  onRunNow={onRunNow && (() => onRunNow(r.id))}
+                  runNowPending={r.id === runNowPendingId}
+                />
+              ))}
+            </div>
+          )}
+        </TabPanel>
         {rules.length > 0 && pagination && (
           <div className={styles.rulesFoot}>
             <Pagination {...pagination} />
@@ -314,6 +372,7 @@ export function DeskRules({
     <main id="main" className={styles.shellSplitMain} data-pane-open={paneOpen || undefined}>
       {column}
       {pane}
+      {confirmDelete && <DeleteRuleDialog {...confirmDelete} />}
     </main>
   );
 }

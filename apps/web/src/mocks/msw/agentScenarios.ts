@@ -77,7 +77,13 @@ export function applyAgentScenario(name: AgentScenario): void {
       const workId = idOf('Claude - Work');
       const template = ruleFixtures[0];
       if (template) {
-        mockDb.state.rules.push({ ...template, id: mockDb.nextId(), command: 'fix', agentId: workId });
+        mockDb.state.rules.push({
+          ...template,
+          id: mockDb.nextId(),
+          name: 'fix',
+          trigger: { type: 'command', command: 'fix', labelFilter: [], target: 'issue' },
+          agentId: workId,
+        });
       }
       const codex = mockDb.state.agents.find((a) => a.id === idOf('Codex'));
       const runTemplate = mockDb.state.runs[0];

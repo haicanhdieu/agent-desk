@@ -83,9 +83,7 @@ describe('interceptor rows', () => {
     ok(
       await send('POST', `/api/projects/${p1}/rules`, p1admin, {
         kind: 'prompt',
-        command: 'tagged',
-        labelFilter: [],
-        target: 'issue',
+        trigger: { type: 'command', command: 'tagged', labelFilter: [], target: 'issue' },
         prompt: 'p',
         enabled: true,
       }),

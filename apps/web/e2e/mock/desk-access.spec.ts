@@ -157,7 +157,7 @@ for (const role of ['member', 'viewer'] as const) {
       const seen = await open(page, role, `/o/acme/p/${P1}/runs`);
       const menu = page.getByRole('navigation', { name: 'Project menu' });
       await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
-      await expect(menu.getByRole('link', { name: 'Routing rules' })).toHaveCount(0);
+      await expect(menu.getByRole('link', { name: 'Spawners' })).toHaveCount(0);
       for (const name of ADMIN_AGENT_DESTINATIONS) {
         await expect(menu.getByRole('link', { name, exact: true })).toHaveCount(0);
       }
@@ -186,7 +186,7 @@ test.describe('an admin', () => {
     test(`opens the Desk ${tab} page by direct URL`, async ({ page }) => {
       await open(page, 'orgAdmin', `/o/acme/p/${P1}/desk/${tab}`);
       await expect(
-        page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: 'Routing rules' }),
+        page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: 'Spawners' }),
       ).toBeVisible();
       await expect(forbidden(page)).toHaveCount(0);
     });

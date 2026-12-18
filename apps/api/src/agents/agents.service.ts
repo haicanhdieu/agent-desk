@@ -90,7 +90,7 @@ function modelsErrorKind(err: unknown): string {
 
 /** The most bytes of a pasted credentials file (a Codex auth.json or an OpenCode export). */
 const AUTH_JSON_MAX_BYTES = 65536;
-/** The most rule commands a refused delete lists. */
+/** The most spawner commands and names a refused delete lists. */
 const RULE_LIST_MAX = 5;
 const DEFAULT_KEY = 'agents_project_default_key';
 
@@ -407,20 +407,30 @@ export class AgentsService {
         }
         if (row.isDefault) throw new ConflictException('Set another agent as default first');
         const named = await tx
-          .select({ command: rules.command })
+          .select({
+            triggerType: rules.triggerType,
+            name: rules.name,
+            command: sql<string | null>`${rules.triggerConfig}->>'command'`,
+          })
           .from(rules)
           .where(and(eq(rules.projectId, row.projectId), eq(rules.agentId, agentId)))
-          .orderBy(asc(rules.command))
+          // Command spawners first, by command; then the rest, by name.
+          .orderBy(asc(rules.triggerType), asc(sql`coalesce(${rules.triggerConfig}->>'command', ${rules.name})`))
           .limit(RULE_LIST_MAX + 1);
         if (named.length > 0) {
           const [total] = await tx
             .select({ n: count() })
             .from(rules)
             .where(and(eq(rules.projectId, row.projectId), eq(rules.agentId, agentId)));
-          const shown = named.slice(0, RULE_LIST_MAX).map((r) => `/${r.command}`);
+          // A command spawner is listed by its command (from trigger_config), a schedule spawner by its name (BR-38).
+          const shown = named
+            .slice(0, RULE_LIST_MAX)
+            .map((r) =>
+              r.triggerType === 'command' && r.command !== null ? `/${r.command}` : (r.name ?? '(unnamed)'),
+            );
           const more = (total?.n ?? named.length) - shown.length;
           throw new ConflictException(
-            `${total?.n ?? named.length} ${(total?.n ?? named.length) === 1 ? 'rule names' : 'rules name'} it: ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}. Point it at another agent first, then delete.`,
+            `${total?.n ?? named.length} ${(total?.n ?? named.length) === 1 ? 'spawner names' : 'spawners name'} it: ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}. Point it at another agent first, then delete.`,
           );
         }
         const [busy] = await tx

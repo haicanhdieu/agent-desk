@@ -157,24 +157,32 @@ export function toRunSummary(dto: RunCore & { statusNote?: string }, now: Date):
   const note = dto.statusNote ?? statusNote(dto, now);
   const task = taskNote(dto);
   const time = duration(dto, now);
-  const labels: Label[] = dto.ticket.labels.map((l) => ({ name: l.name, color: labelColor(l.color) }));
+  const ticket = dto.ticket;
   return {
     id: dto.number,
     status: dto.status,
     ...(note !== undefined && { statusNote: note }),
     ...(task !== undefined && { taskNote: task }),
-    command: dto.command === '' ? '' : `/${dto.command}`,
+    command: dto.command === null || dto.command === '' ? '' : `/${dto.command}`,
     skill: dto.skillName ?? 'Custom prompt',
     agent: dto.agent.name,
     model: dto.agent.model,
     ...(dto.effort !== null && { effort: dto.effort }),
-    ticket: {
-      kind: dto.ticket.kind,
-      number: numberOfRef(dto.ticket.ref),
-      title: dto.ticket.title,
-      labels,
-      href: safeHref(dto.ticket.url),
-    },
+    // null: a run a schedule or Run now started, with no ticket.
+    ticket:
+      ticket === null
+        ? null
+        : {
+            kind: ticket.kind,
+            number: numberOfRef(ticket.ref),
+            title: ticket.title,
+            labels: ticket.labels.map((l): Label => ({ name: l.name, color: labelColor(l.color) })),
+            href: safeHref(ticket.url),
+          },
+    // The name the spawner had when the run started: a rename never reaches past runs (BR-39).
+    ...(dto.spawnerName !== null && { spawnerName: dto.spawnerName }),
+    // A schedule firing shows "Schedule · <owner>" (BR-24); the owner's name is the run's `triggeredBy`.
+    ...(dto.triggerSource === 'schedule' && { triggerSource: 'schedule' as const }),
     triggeredBy: { login, bot: login.endsWith('[bot]') },
     startedAt: clockOrDateTime(dto.startedAt ?? dto.queuedAt, now),
     ...(time !== undefined && { duration: time }),
@@ -201,7 +209,7 @@ const refKey = (t: { kind: TicketKind; ref: string }): string =>
 /** Runs each ticket has had, by ticket key, as the server counted them (`ticketRunCount`, all statuses). */
 export function ticketRunCounts(items: RunListItem[]): Map<string, number> {
   const used = new Map<string, number>();
-  for (const r of items) used.set(refKey(r.ticket), r.ticketRunCount);
+  for (const r of items) if (r.ticket !== null) used.set(refKey(r.ticket), r.ticketRunCount);
   return used;
 }
 
@@ -237,13 +245,15 @@ export function runRefsOf(
     return p && { displayName: p.displayName, changeRequestLabel: p.changeRequestLabel };
   };
   const ticketProvider = infoOf(run.ticketProvider);
-  if (!ticketProvider) return undefined;
+  // A ticketless run (a spawner's) has no ticket ref to draw.
+  const ticket = run.ticket;
+  if (!ticketProvider || ticket === null) return undefined;
   const cr = run.changeRequest;
   const crProvider = cr && infoOf(cr.provider);
   // A run started on a pull request has that pull request as its ticket: one ref, not two.
-  const repeated = cr !== null && run.ticket.kind === 'pr' && run.ticket.ref === cr.ref;
+  const repeated = cr !== null && ticket.kind === 'pr' && ticket.ref === cr.ref;
   return {
-    ticketRef: run.ticket.ref,
+    ticketRef: ticket.ref,
     ticketProvider,
     changeRequest: cr && crProvider && !repeated ? { ref: cr.ref, url: cr.url, provider: crProvider } : null,
   };
@@ -273,9 +283,9 @@ export function listRefsOf(
         : {};
     },
     groupRefsOf: (group) => {
-      const lead = group.runs.find(
-        (r) => r.ticket.kind === group.ticket.kind && r.ticket.number === group.ticket.number,
-      );
+      const head = group.ticket;
+      if (head === null) return {};
+      const lead = group.runs.find((r) => r.ticket?.kind === head.kind && r.ticket.number === head.number);
       const refs = lead && refsOfNumber(lead.id);
       return refs ? { ticketRef: refs.ticketRef, ticketProvider: refs.ticketProvider } : {};
     },
@@ -287,11 +297,21 @@ export function linkedTicketsByRun(items: RunListItem[]): Map<number, LinkedTick
   return new Map(items.map((r) => [r.number, r.linkedTickets]));
 }
 
+/** A run with a ticket: the ones a ticket group is made of. */
+type TicketedRun = RunSummary & { ticket: Ticket };
+
+const hasTicket = (run: RunSummary): run is TicketedRun => run.ticket !== null;
+
 /**
  * Group identity: for a PR run, `issue:<n>` of the lowest-numbered issue in its own linked tickets; otherwise the
- * run's own ticket key. Entries of kind pr never decide a group.
+ * run's own ticket key. Entries of kind pr never decide a group. A ticketless run is keyed by its spawner name.
  */
-export function groupKeyOf(run: Pick<RunSummary, 'ticket'>, linked: readonly LinkedTicketDto[]): string {
+export function groupKeyOf(
+  run: Pick<RunSummary, 'ticket' | 'spawnerName'>,
+  linked: readonly LinkedTicketDto[],
+): string {
+  // A ticketless run groups by the spawner name it was started with (BR-39).
+  if (run.ticket === null) return `spawner:${run.spawnerName ?? ''}`;
   if (run.ticket.kind !== 'pr') return ticketKey(run.ticket);
   const issues = linked.filter((t) => t.kind === 'issue').map((t) => numberOfRef(t.ref));
   return issues.length > 0 ? ticketKey({ kind: 'issue', number: Math.min(...issues) }) : ticketKey(run.ticket);
@@ -327,9 +347,14 @@ export function groupByTicket(
   used?: ReadonlyMap<string, number>,
   linked?: ReadonlyMap<number, readonly LinkedTicketDto[]>,
 ): TicketGroup[] {
-  const buckets = new Map<string, RunSummary[]>();
+  const buckets = new Map<string, TicketedRun[]>();
+  const spawned = new Map<string, RunSummary[]>();
   for (const run of runs) {
     const key = groupKeyOf(run, linked?.get(run.id) ?? []);
+    if (!hasTicket(run)) {
+      spawned.set(key, [...(spawned.get(key) ?? []), run]);
+      continue;
+    }
     const bucket = buckets.get(key);
     if (bucket) bucket.push(run);
     else buckets.set(key, [run]);
@@ -370,8 +395,16 @@ export function groupByTicket(
       }),
     };
   });
+  // The ticketless runs of one spawner: no ticket, so no per-ticket count and no limit.
+  const spawnerGroups = [...spawned.values()].map((bucket): TicketGroup => ({
+    ticket: null,
+    ...(bucket[0]?.spawnerName !== undefined && { spawnerName: bucket[0].spawnerName }),
+    runsUsed: 0,
+    runsMax: 0,
+    runs: [...bucket].sort((a, b) => a.id - b.id),
+  }));
   const newest = (g: TicketGroup) => Math.max(...g.runs.map((r) => r.id));
-  return groups.sort((a, b) => newest(b) - newest(a));
+  return [...groups, ...spawnerGroups].sort((a, b) => newest(b) - newest(a));
 }
 
 const sameLocalDay = (a: Date, b: Date) =>
@@ -541,9 +574,10 @@ export function toConnectionWarning(
 }
 
 /** Ticket numbers of the PR tickets among `tickets`, as refs; issues are never asked. */
-export function prRefsOf(tickets: Iterable<{ kind: TicketKind; number: number }>): string[] {
+export function prRefsOf(tickets: Iterable<{ kind: TicketKind; number: number } | null>): string[] {
   const refs: string[] = [];
-  for (const t of tickets) if (t.kind === 'pr') refs.push(String(t.number));
+  // A ticketless run (a spawner's) has no ticket, so no PR to ask about.
+  for (const t of tickets) if (t !== null && t.kind === 'pr') refs.push(String(t.number));
   return refs;
 }
 
@@ -551,8 +585,17 @@ export function prRefsOf(tickets: Iterable<{ kind: TicketKind; number: number }>
 export function withPrState<T extends { kind: TicketKind; number: number }>(
   ticket: T,
   states: ReadonlyMap<string, PrState>,
-): T & { prState?: PrState } {
-  if (ticket.kind !== 'pr') return ticket;
+): T & { prState?: PrState };
+/** A ticketless run has no ticket: null stays null. */
+export function withPrState<T extends { kind: TicketKind; number: number }>(
+  ticket: T | null,
+  states: ReadonlyMap<string, PrState>,
+): (T & { prState?: PrState }) | null;
+export function withPrState<T extends { kind: TicketKind; number: number }>(
+  ticket: T | null,
+  states: ReadonlyMap<string, PrState>,
+): (T & { prState?: PrState }) | null {
+  if (ticket === null || ticket.kind !== 'pr') return ticket;
   const prState = states.get(String(ticket.number));
   return prState === undefined ? ticket : { ...ticket, prState };
 }

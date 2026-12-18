@@ -22,10 +22,10 @@ A project admin makes a spawner that starts runs from a ticket command (as today
 | Actor | May do |
 | ----- | ------ |
 | Project or org owner/admin (`rule:read`, `rule:create`, `rule:update`, `rule:delete`, project level) | Lists, creates, edits, deletes and turns spawners On/Off. Permission ids are unchanged. |
-| Holder of `run:create` on the project | Presses Run now on a scheduled spawner and owns the run it starts (Agent call, see below). Run now is hidden in the UI without it; the API refuses per the guard. |
+| Holder of `rule:update` on the project (owner or admin) | Presses Run now on a scheduled spawner and owns the run it starts (Agent call, see below). Run now needs the same permission as editing a spawner and is hidden in the UI without it; the API refuses per the guard. |
 | Spawner owner (the person who last saved or turned on the spawner) | Owns every run a scheduled firing starts; their `run:create` on the project is checked at every firing. No owner field on the form. |
 | Trusted commenter mapped to a user with `run:create` | Triggers a command spawner, unchanged (ADR-0106 §Who may trigger). |
-| Member or viewer | No `rule:read`: no Spawners nav, a not-allowed page, cannot create, edit, toggle, delete or Run now. |
+| Member or viewer | No access to spawners: no `rule:read`, so no Spawners nav and a not-allowed page, and they cannot view, create, edit, toggle, delete or Run now. Only owners and admins create, edit and run spawners. |
 | Admin of another org or project | Gets not found for the spawner. |
 
 ### Rules
@@ -61,14 +61,14 @@ Surface: UI (Spawners page, form, list, run pages, setup). It is the outermost s
 | BR-25 | state-transition | When a scheduled spawner's time comes while its last run is still active, no new run starts and next run moves to the following time. |
 | BR-26 | state-transition | When a scheduled spawner is Off, its times pass with no run, and turning it On later starts no catch-up run. |
 | BR-27 | side-effect | When the same fire time is delivered twice, only one run exists for it. |
-| BR-28 | state-transition | When a project connection needs reconnecting or the org is suspended, the spawner row shows Paused with that reason, and firings and comments start no run; when the cause is fixed, Paused clears. |
+| BR-28 | state-transition | When a project connection needs reconnecting, the spawner row shows Paused with that reason, and firings and comments start no run; when the cause is fixed, Paused clears. When the org is suspended, firings and comments start no run, and the page shows no rows (the guard refuses every tenant route with 403). |
 | BR-29 | permission | When the person who last saved or turned on a scheduled spawner no longer holds run:create on the project, its firings start no run and the row shows Paused "Owner can no longer start runs". |
 | BR-30 | state-transition | When an admin with run:create saves or turns on a spawner Paused for its owner, they become the owner and Paused clears. |
 | BR-31 | state-transition | When an admin presses Run now on a scheduled spawner row (On or Off), a run starts at once, owned by the presser, shown with "Spawned by <name>", Triggered by showing the presser as for any person-started run, and a success toast. |
 | BR-32 | state-transition | When Run now is pressed while a run from that spawner is active, no run starts and the admin sees "a run from this spawner is still going". |
 | BR-33 | state-transition | When Run now is pressed while the spawner is Paused, no run starts and the admin sees the pause reason. |
 | BR-34 | conditional-display | When a row is By command, it has no Run now. |
-| BR-35 | permission | When a member or viewer opens /desk/spawners, they see no Spawners nav and a not-allowed page; they cannot create, edit, toggle, delete or Run now. |
+| BR-35 | permission | When a member or viewer opens /desk/spawners, they see no Spawners nav and a not-allowed page; they cannot view, create, edit, toggle, delete or Run now. Only owners and admins can; Run now needs `rule:update`, the permission that edits a spawner. |
 | BR-36 | permission | When an admin of another org or project requests a spawner, it is not found; they cannot see, change or Run now it. |
 | BR-37 | conditional-display | When a spawner's agent has no working credential, the form and row warn "Runs from this spawner will fail". |
 | BR-38 | state-transition | When an admin deletes an agent a spawner names, it is refused, naming that a spawner uses it. |
@@ -132,7 +132,7 @@ Surface: UI (Spawners page, form, list, run pages, setup). It is the outermost s
   - `/desk/spawners` screen and the list route: `rule:read`, `any`, project level; reads the project's `rules` rows and run stats.
   - Create, update (including toggle), delete: `rule:create`, `rule:update`, `rule:delete`, `any`, project level; writes the project's `rules` row and its Temporal Schedule.
   - Prompt preview: `rule:read`, project level; no tenant data beyond the project's template.
-  - Run now: `run:create`, project level; inserts a run in the spawner's project.
+  - Run now: `rule:update` on the spawner (`ruleId`), project level; inserts a run in the spawner's project.
   - Firing workflow and intake: no caller permission; org and project come from the spawner row, never from input; the owner's `run:create` on the project is re-checked at each firing (fail closed, ADR-0106); the run is created in that project only.
 
 ### Lifecycle, compatibility and side effects
@@ -276,7 +276,7 @@ RLS: unchanged (`orgPolicy()` already covers `runs`). No new table.
 | PATCH | `/api/rules/:ruleId` | `rule:update`, project | `UpdateRuleRequest` | 200 `RuleDto`; same errors as create | `routes.rules` |
 | DELETE | `/api/rules/:ruleId` | `rule:delete`, project | none | 204 | `routes.rules` |
 | GET | `/api/projects/:projectId/rules/prompt-preview` | `rule:read`, project | as today | 200 `PromptPreviewDto` (gains the schedule lines) | `routes.rules` |
-| POST | `/api/rules/:ruleId/runs` (new) | `run:create`, project | none | 202 `{ runId }`; 422 when the spawner is command kind; 409 when a run from it is active; 409 with the reason when Paused; allowed when Off | `routes.rules` |
+| POST | `/api/rules/:ruleId/runs` (new) | `rule:update`, project | none | 202 `{ runId }`; 422 when the spawner is command kind; 409 when a run from it is active; 409 with the reason when Paused; allowed when Off | `routes.rules` |
 
 - `RuleDto` gains `name`, `trigger: { type: 'command', command, target, labelFilter } | { type: 'schedule', cron, timeZone }` (in place of the top-level `command`, `target` and `labelFilter`; read from `trigger_type` and `trigger_config`), `paused: { reason: 'org_suspended' | 'connection' | 'owner_cannot_run' } | null`, `stats.nextRunAt` (null unless enabled, schedule kind and not paused).
 - Create/Update request: carries the same `trigger` union (discriminated on `trigger.type`: command `{ command, target, labelFilter }` | schedule `{ cron, timeZone }`) on top of the skill/prompt union. The schedule refine checks cron grammar, the 15-minute gap and the IANA zone through the helper; failure is 400 with a pointer (`/trigger/cron` or `/trigger/timeZone`).
@@ -310,7 +310,7 @@ packages/contracts/
     │   └── prompt-templates.test.ts  # M  schedule template placeholders
     ├── routes.ts                     # M  rules group: list query triggerType, runNow entry POST /api/rules/:ruleId/runs; other paths unchanged
     ├── routes.test.ts                # M  runNow path, flattened count
-    ├── route-access.ts               # M  rules.runNow -> run:create on ruleId
+    ├── route-access.ts               # M  rules.runNow -> rule:update on ruleId
     └── route-access.test.ts          # M  runNow entry
 ```
 
@@ -630,7 +630,7 @@ No config change. No env var or flag; `SPAWNER_MIN_GAP_MINUTES = 15` is a consta
 - Firing workflow: reads `TemporalScheduledStartTime` as `scheduledFor` (passed into the run's `trigger_config`) and calls activity `fireSpawner` (retry policy like poll, short timeout). Deterministic: no clock or IO in the workflow.
 - `fireSpawner` -> core `processSpawnerFiring(tx, { spawnerId, scheduledFor, source: 'schedule' })` under `withOrg`: locks the `rules` row `FOR UPDATE`; skips (logged outcome) if gone, Off, not schedule kind, org suspended, code connection problem, owner null or without `run:create`; skips if a run from this spawner is active; inserts the run with `trigger_type = 'schedule'` and the `trigger_config` snapshot `{ cron, timeZone, scheduledFor }` (`runs_rule_scheduled_for_key` makes a retry a duplicate, outcome `duplicate`); after commit `startRunWorkflow` (the outbox sweep covers a failed start).
 - The "active run of this spawner" guard lives in intake, because Temporal SKIP only covers overlapping firing workflows (seconds long); the row lock serialises a firing and a Run now (Agent call, see below).
-- Run now: the API calls the same core function in-process with source `manual`, owner = caller (needs `run:create`), no `scheduledFor` (the run's `trigger_config` has none); Off is allowed, active run -> 409, Paused -> 409 with reason (Agent call, see below).
+- Run now: the API calls the same core function in-process with source `manual`, owner = caller (needs `rule:update` on the spawner), no `scheduledFor` (the run's `trigger_config` has none); Off is allowed, active run -> 409, Paused -> 409 with reason (Agent call, see below).
 - Triggered by: a schedule firing writes `trigger_source = 'schedule'`, `owner_user_id` = the owner and `triggered_by` = the owner's `user.name` frozen at intake (a schedule has no provider login, so it holds the owner's Agent Desk user name; comment runs keep the commenter's login, as today; never an email; the same freeze as `rule_name`, so a later rename of the user does not rewrite history); a Run now run writes `trigger_source = 'manual'`, and `owner_user_id` and `triggered_by` = the presser's `user.name`. `RunDto` keeps `triggerSource`, `triggeredBy` and `ownerUserId` as they are (no new field); the web renders the clock icon and "Schedule · {triggeredBy}" when `triggerSource` is `schedule`, with the same actor display it uses for any `triggered_by` text. `triggered_by_external_id` stays null for both (Agent call, see below).
 - Run workflow: no ticket comment at the end when `ticket_ref` is null (`run.activities.impl.ts`); everything else unchanged.
 - Prompt: a ticketless run uses a new built-in `DEFAULT_SCHEDULE_PROMPT_TEMPLATE` (the repository line "Repository: <owner/name>. Work on its default branch. There is no ticket.", no ticket line, no "Arguments from the user" line (a firing has no command), no "report back on the ticket", same RAM and agentdesk-status lines), placeholder `{{repository}}` only; the skill line reads `Use the skill "<skill>" in <repo>.`; frozen into `runs.prompt_template`. The project's custom ticket template is not used (it needs `{{ticket_url}}`) (Agent call, see below).
@@ -672,7 +672,7 @@ Screens and components this changes:
   - Delete dialog: confirm, deleting (both buttons disabled, "Deleting…"), error (Banner with the problem title, e.g. "Something went wrong", and "Request ID: <id>").
 - Visual system: tokens only, no new color, font or spacing (frontend.md §5). Closest screen: the current Desk Routing rules page (DeskRules split list + SidePane). Section headings reuse the pane's existing h3 style; spacing from `Composites.module.css` `form`/`grid2`.
 - Layout: Desk page fits the window: header, tabs and pane footer fixed; list and pane body scroll. Below 1024px the pane replaces the list (existing `data-pane-open`). The form grid collapses to one column as today; phone stories as today.
-- Role-based UI: only owner and admin hold `rule:*`; member/viewer have no `rule:read`, so no Spawners nav and a 403 on the URL (existing guard). Every control is shown to those who reach the page. Run now needs project `run:create` and is hidden in the More menu without it (UI only; the API is authoritative).
+- Role-based UI: only owner and admin hold `rule:*`; member/viewer have no `rule:read`, so no Spawners nav and a 403 on the URL (existing guard). Every control is shown to those who reach the page. Run now needs project `rule:update` (the edit permission) and is hidden in the More menu without it (UI only; the API is authoritative).
 - Accessibility: header switch is a Toggle labelled "Enabled" with visible "On"/"Off" text. Row toggle `aria-label` "Enable spawner <name>"; edit button "Edit spawner <name>"; More "More actions for <name>". Kind icon decorative plus sr-only "By command"/"Scheduled". Tabs from ds (roving tabs). Dialog focus trap and return to the opener (footer Delete or the row's More button). Next runs as a list with `aria-live="polite"`. Section headings When, What, Who in that order: h3 in the pane (under its h2 title), h2 on the setup page (under its h1). The When segmented control is labelled by the "When" heading. The Spawners tab strip is labelled "Spawner kind"; the list region "Spawners list". Next runs has its own heading. Focus returns to the opener on pane close (existing).
 - Data on screen: reads the rules page (with `tab` as the `triggerType` list filter), allSkills, allAgents, agentModels, promptPreview (as today). Writes: save (invalidate the rules key), toggle (optimistic, existing), delete (invalidate), Run now (new mutation; invalidates the runs keys on success; no optimistic update). Next runs is computed from the draft live with the contracts cron helper, no request per keystroke; the row's `nextRunAt` comes from the DTO. The What section's prompt preview shows the ticketless system lines for a schedule spawner: the repository line "Repository: <owner/name>. Work on its default branch. There is no ticket.", then the RAM and agentdesk-status lines; no ticket line, no "Arguments from the user" line and no "report on the ticket" line.
 - Forms: TanStack Form validated by the contracts request schema (discriminated on trigger kind), problem pointers mapped to fields with `fieldErrorsFromProblem`, input kept on failure, pending Save (frontend.md §11). Errors show after the first submit, then revalidate on change (existing `revalidateLogic`). Time zone default `Intl.DateTimeFormat().resolvedOptions().timeZone`, list from `Intl.supportedValuesOf('timeZone')`. Model: the Other model… value is validated 1 to 200 characters (contracts `AgentModelId`); an empty Other blocks save with the field error; a 422 unknown model maps to the Model field. Effort: the value must be one of the agent kind's levels (`assertEffortSupported`, 422 -> Effort field). Prompt counter and "Don't paste passwords or tokens. This text is stored." kept.
@@ -773,7 +773,7 @@ Each behaviour is proved at the lowest layer that proves it (`docs/conventions/t
 | BR-25 | Firing while the last run is active is skipped | integration + unit | `intake.int.test.ts` (skipped, outcome recorded); schedule options-builder unit (SKIP) | — |
 | BR-26 | Off spawner's firing starts nothing; no catch-up | integration | `intake.int.test.ts` | — |
 | BR-27 | Same fire time twice gives one run | integration + workflow | `migrate.int.test.ts` (unique key); `intake.int.test.ts`; `spawner.workflow.test.ts` and `spawner.replay.test.ts` (idempotent on replay) | — |
-| BR-28 | Paused for connection or org suspended; clears when fixed | integration + component + e2e | `intake.int.test.ts` per reason; `rules.int.test.ts` (reason on the DTO, derived, clears); row component test; `spawners.spec.ts` (Paused fixture); `apps/web/e2e/local/platform-suspend-runs.spec.ts` (row Paused, Run now refused with the reason) | mock, local |
+| BR-28 | Paused for connection or org suspended; clears when fixed | integration + component + e2e | `intake.int.test.ts` per reason; `rules.int.test.ts` (reason on the DTO, derived, clears); row component test; `spawners.spec.ts` (Paused fixture); `apps/web/e2e/local/platform-suspend-runs.spec.ts` (list refused with 403 while suspended, rows show again after the lift) | mock, local |
 | BR-29 | Owner without `run:create`: firing skipped, Paused "Owner can no longer start runs" | integration + e2e | `intake.int.test.ts`; `rules.int.test.ts`; `spawners.spec.ts` (row display, Paused fixture) | mock |
 | BR-30 | Save or turn-on by an admin with `run:create` makes them owner and clears Paused | integration | `rules.int.test.ts` (save and turn-on set owner to caller; another admin's edit moves it); `intake.int.test.ts` (owner with it: run owned by them) | — |
 | BR-31 | Run now on an Off spawner: 202 `{ runId }`, one run, owner = caller, `manual`, `trigger_type` schedule with no `scheduledFor` in `trigger_config`, no ticket, success toast | integration + e2e | `rules.int.test.ts`; `apps/web/e2e/local/spawners.spec.ts` (detail shows Spawned by <name>, no ticket comment on the fake provider) | local |
@@ -817,7 +817,7 @@ Each behaviour is proved at the lowest layer that proves it (`docs/conventions/t
 
 ### Security tests
 
-- Every new or changed route (rules list, create, update, delete, prompt-preview, Run now): allowed, member 403, cross-org 404, admin on P1 gets 404 on P2, signed out 401, through the real guard (`rules.int.test.ts` `rules: permission` pattern); Run now also checks `run:create`.
+- Every new or changed route (rules list, create, update, delete, prompt-preview, Run now): allowed, member 403, cross-org 404, admin on P1 gets 404 on P2, signed out 401, through the real guard (`rules.int.test.ts` `rules: permission` pattern); Run now is checked against `rule:update`: member and viewer 403, owner and admin 202.
 - Firing runs under the spawner's org and project only: a spawner of org A never creates a run in org B; firing for a gone spawner, a gone project or a suspended org starts nothing (core int).
 - Owner check is fail-closed: an owner removed from the project or stripped of `run:create` gets no run (core int).
 - Untrusted text (rule 6): name and cron never reach a shell, prompt interpolation or k8s spec; shell characters in cron are 400 at the schema.
@@ -834,7 +834,7 @@ Each behaviour is proved at the lowest layer that proves it (`docs/conventions/t
 
 ## Agent calls
 
-- Agent call: Run now needs `run:create` on the project and the presser owns that run (business: deliberate person action, ADR-0104 run creation by permission).
+- Human answer: only admins and owners create, edit and run spawners; members have no access. Run now needs `rule:update` on the project (the edit permission) and the presser owns that run.
 - Agent call: the trigger type may be switched on edit, saved as one change; the other type's fields stay in the form draft until save (business, ui-ux: nothing in the requirement fixes the type; switching back loses nothing).
 - Agent call: "active run" is any run of the spawner not in a final state, the same set as `activeRuleIdsOnTicket` (business: reuse the existing active-run guard's set).
 - Agent call: Name is trimmed, 1-256 characters, unique per project case-insensitive (409) (business: mirrors agent names, `agents_project_name_lower_key`).
@@ -898,7 +898,7 @@ Surface: UI (Spawners page, form, list, run pages, setup). It is the outermost s
 | BR-25 | state-transition | When a scheduled spawner's time comes while its last run is still active, no new run starts and next run moves to the following time. | spec §Business rules › Rules |
 | BR-26 | state-transition | When a scheduled spawner is Off, its times pass with no run, and turning it On later starts no catch-up run. | spec §Business rules › Rules |
 | BR-27 | side-effect | When the same fire time is delivered twice, only one run exists for it. | spec §Business rules › Rules |
-| BR-28 | state-transition | When a project connection needs reconnecting or the org is suspended, the spawner row shows Paused with that reason, and firings and comments start no run; when the cause is fixed, Paused clears. | spec §Business rules › Rules |
+| BR-28 | state-transition | When a project connection needs reconnecting, the spawner row shows Paused with that reason, and firings and comments start no run; when the cause is fixed, Paused clears. When the org is suspended, firings and comments start no run, and the page shows no rows (the guard refuses every tenant route with 403). | spec §Business rules › Rules |
 | BR-29 | permission | When the person who last saved or turned on a scheduled spawner no longer holds run:create on the project, its firings start no run and the row shows Paused "Owner can no longer start runs". | spec §Business rules › Rules |
 | BR-30 | state-transition | When an admin with run:create saves or turns on a spawner Paused for its owner, they become the owner and Paused clears. | spec §Business rules › Rules |
 | BR-31 | state-transition | When an admin presses Run now on a scheduled spawner row (On or Off), a run starts at once, owned by the presser, shown with "Spawned by <name>", Triggered by showing the presser as for any person-started run, and a success toast. | spec §Business rules › Rules |
@@ -1182,10 +1182,10 @@ The firing half is not e2e (needs a real fire time); proved by core int (spec ##
 | ---- | ---- | --- | ----- | ----- | -------- |
 | TC-28.1 | state | mock | Fixture: scheduled spawner "Nightly docs" Paused, reason connection | 1. Open the Spawners page | The row shows Paused with "A connection needs reconnecting" |
 | TC-28.2 | state | mock | Fixture: By command spawner "update-wiki" Paused, reason connection | 1. Open the Spawners page | The row shows Paused with "A connection needs reconnecting" (both kinds) |
-| TC-28.3 | state | mock | Fixture: scheduled spawner Paused, reason org suspended | 1. Open the Spawners page | The row shows Paused with "Organization suspended" |
-| TC-28.4 | state | local | Scheduled "Nightly docs" and By command "update-wiki" exist; a platform admin suspends the org | 1. As the project admin, open the Spawners page | Both rows show Paused with "Organization suspended" |
+| TC-28.3 | state | mock | Fixture: the organization is suspended, so the Spawners list answers 403 | 1. Open the Spawners page | No spawner rows show, and no row shows "Organization suspended" |
+| TC-28.4 | state | local | Scheduled "Nightly docs" and By command "update-wiki" exist; a platform admin suspends the org | 1. As the project admin, open the Spawners page | The list is refused with 403 and no rows show |
 | TC-28.5 | negative | local | State of TC-28.4; trusted mapped commenter as in TC-3.1 | 1. Post `/update-wiki` on an issue labelled docs 2. Open the Runs page | No run appears for that comment |
-| TC-28.6 | state | local | State of TC-28.4 | 1. The platform admin lifts the suspension 2. Open the Spawners page | Paused is gone from both rows |
+| TC-28.6 | state | local | State of TC-28.4 | 1. The platform admin lifts the suspension 2. Open the Spawners page | Both rows ("Nightly docs", "update-wiki") show again, and neither shows Paused |
 
 #### BR-29: Owner can no longer start runs
 
@@ -1222,7 +1222,7 @@ Not e2e: the owner's `run:create` is server-derived; proved by api int `rules.in
 | ---- | ---- | --- | ----- | ----- | -------- |
 | TC-33.1 | negative | mock | Fixture: "Nightly docs" Paused, reason connection | 1. Click "More actions for Nightly docs" | Run now is disabled, with help text "A connection needs reconnecting" |
 | TC-33.2 | negative | mock | Fixture: "Nightly docs" Paused, reason owner cannot run | 1. Open its More menu | Run now is disabled, with help text "Owner can no longer start runs" |
-| TC-33.3 | negative | mock | Fixture: "Nightly docs" Paused, reason org suspended | 1. Open its More menu | Run now is disabled, with help text "Organization suspended" |
+| TC-33.3 | negative | mock | Fixture: the organization is suspended, so the Spawners list answers 403 | 1. Open the Spawners page | No row and no More menu show, so Run now cannot be reached |
 | TC-33.4 | positive | mock | Fixture: "Nightly docs" not paused | 1. Open its More menu | Run now is enabled |
 
 #### BR-34: No Run now on command rows
@@ -1325,7 +1325,7 @@ Not e2e: cross-org and cross-project needs a second org; proved by api int throu
 - Q5 (BR-14, TC-14.4/14.5): the counter format and whether the prompt box stops typing at 4000 characters are not stated. Until answered, TC-14.4 asserts the counter shows 4000 and the save succeeds, and TC-14.5 asserts that a 4001-character prompt cannot be saved.
 - Q6 (BR-17, TC-17.3; BR-20, TC-20.4): the error toast text and the dialog error text are not stated. Until answered, the cases assert an error toast or an error with a request id is shown.
 - Q7 (BR-21, TC-21.1/21.2): the format of the command-row stat ("as today", `ruleStats`) and of the relative time in "Next run <relative>" is not stated, nor what a Paused scheduled row shows as its stat. Until answered, TC-21.1 asserts a runs-in-30-days count and a last run are shown and TC-21.2 asserts text starting "Next run".
-- Q8 (BR-28, TC-28.6): clearing Paused is only provable end to end for the org-suspended reason; the sources give no user path that puts a fake-provider connection into "needs reconnecting" and back. Until answered, the connection reason's display is proved by TC-28.1/28.2 (mock) and its clearing by api int.
+- Q8 (BR-28, TC-28.6): the list is refused with 403 while the org is suspended and the rows show again after the lift, which is the only end-to-end proof of the clearing; the sources give no user path that puts a fake-provider connection into "needs reconnecting" and back. Until answered, the connection reason's display is proved by TC-28.1/28.2 (mock) and its clearing by api int.
 - Q9 (BR-31, TC-31.3): proving "owned by the presser" needs a second admin with `run:create` in the local seed; the sources do not say the local helpers create one. Until answered, TC-31.1 shows the presser (admin A) in Triggered by.
 - Q10 (BR-31, TC-31.4): the sources say the fake provider records comments but not how a tester sees them. Until answered, the case asserts no comment appears on the fake-provider ticket view used by other local specs.
 - Q11 (BR-32, TC-32.1): keeping a run active (not final) on demand needs a fake-pod control the sources do not name. Until answered, the case presses Run now twice in a row right after the first start.

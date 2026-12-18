@@ -59,7 +59,12 @@ async function projectWithRule(
   const rule = RuleDto.parse(
     await ok(
       await api.post(`/api/projects/${project.id}/rules`, {
-        data: { command, labelFilter: [], target: 'any', enabled: true, kind: 'prompt', prompt },
+        data: {
+          trigger: { type: 'command', command, labelFilter: [], target: 'any' },
+          enabled: true,
+          kind: 'prompt',
+          prompt,
+        },
         headers,
       }),
       201,
@@ -253,10 +258,10 @@ async function switchInOtherTab(u: Person): Promise<Page> {
 
 /** Page A on its rules page with the rule open for editing (before the other tab switches). */
 async function openRuleInA(page: Page, a: OrgSetup) {
-  await page.goto(`/o/${a.org.slug}/p/${a.projectId}/desk/rules`);
-  await expect(page.getByRole('heading', { level: 1, name: 'Routing rules' })).toBeVisible(FIRST_HEADING);
-  await page.getByRole('button', { name: `Edit rule /${a.command}` }).click();
-  await expect(page.getByRole('heading', { name: 'Edit rule' })).toBeVisible();
+  await page.goto(`/o/${a.org.slug}/p/${a.projectId}/desk/spawners`);
+  await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible(FIRST_HEADING);
+  await page.getByRole('button', { name: `Edit spawner /${a.command}` }).click();
+  await expect(page.getByRole('heading', { name: 'Edit spawner' })).toBeVisible();
   await expect(page.getByLabel('Prompt', { exact: true })).toHaveValue(a.prompt);
 }
 
@@ -291,13 +296,13 @@ test('TC-11.2: a rule save in the stale tab is refused once, keeps the input and
     const changed = `Changed in A ${scope.tag}`;
     const prompt = pageA.getByLabel('Prompt', { exact: true });
     await prompt.fill(changed);
-    await pageA.getByRole('button', { name: 'Save rule' }).click();
+    await pageA.getByRole('button', { name: 'Save spawner' }).click();
 
     await expect(pageA.getByText(ORG_SWITCHED)).toBeVisible();
     await pageA.waitForLoadState('networkidle');
     expect(writes, 'write requests to the rule route').toHaveLength(1);
     await expect(prompt).toHaveValue(changed);
-    await expect(pageA.getByRole('button', { name: 'Save rule' })).toBeEnabled();
+    await expect(pageA.getByRole('button', { name: 'Save spawner' })).toBeEnabled();
 
     expect(await promptOf(scope, browser, u.handle, u.a)).toBe(u.a.prompt);
     expect(await promptOf(scope, browser, u.handle, u.b)).toBe(u.b.prompt);
@@ -314,17 +319,17 @@ test('TC-11.3: saving again after the refusal applies the change to A only', asy
 
     const changed = `Changed in A ${scope.tag}`;
     await pageA.getByLabel('Prompt', { exact: true }).fill(changed);
-    await pageA.getByRole('button', { name: 'Save rule' }).click();
+    await pageA.getByRole('button', { name: 'Save spawner' }).click();
     await expect(pageA.getByText(ORG_SWITCHED)).toBeVisible();
-    await expect(pageA.getByRole('button', { name: 'Save rule' })).toBeEnabled();
+    await expect(pageA.getByRole('button', { name: 'Save spawner' })).toBeEnabled();
     await pageA.waitForLoadState('networkidle');
 
     const saved = pageA.waitForResponse(
       (r) => r.request().method() === 'PATCH' && new URL(r.url()).pathname === `/api/rules/${u.a.ruleId}`,
     );
-    await pageA.getByRole('button', { name: 'Save rule' }).click();
+    await pageA.getByRole('button', { name: 'Save spawner' }).click();
     expect((await saved).status(), 'second save status').toBe(200);
-    await expect(pageA.getByRole('heading', { name: 'Edit rule' })).toHaveCount(0);
+    await expect(pageA.getByRole('heading', { name: 'Edit spawner' })).toHaveCount(0);
 
     expect(await promptOf(scope, browser, u.handle, u.a)).toBe(changed);
     expect(await promptOf(scope, browser, u.handle, u.b)).toBe(u.b.prompt);

@@ -376,10 +376,12 @@ export function useSaveRulesStep(org: string) {
       // Skip (no rules) needs only the project update: it creates nothing, so it does not read the rules.
       if (rules.length === 0) return finishStep(qc, org, project, 'ready');
       const existing = new Set(
-        (await api.rules.list({ params: { projectId: project.id }, query: WHOLE_SET })).items.map((r) => r.command),
+        (await api.rules.list({ params: { projectId: project.id }, query: WHOLE_SET })).items.flatMap((r) =>
+          r.trigger.type === 'command' ? [r.trigger.command] : [],
+        ),
       );
       for (const [index, body] of rules.entries()) {
-        if (existing.has(body.command)) continue;
+        if (body.trigger.type === 'command' && existing.has(body.trigger.command)) continue;
         try {
           await api.rules.create({ params: { projectId: project.id }, body });
         } catch (e) {

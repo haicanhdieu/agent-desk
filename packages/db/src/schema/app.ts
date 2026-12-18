@@ -258,6 +258,14 @@ export const agents = pgTable(
   ],
 );
 
+// jsonb shapes of rules.trigger_config and runs.trigger_config. db cannot import contracts, so these mirror the
+// contracts CommandTriggerConfig, ScheduleTriggerConfig, CommandRunTriggerConfig and ScheduleRunTriggerConfig; every
+// read is parsed with the contracts union (parseTriggerConfig / parseRunTriggerConfig).
+export type CommandTriggerConfig = { command: string; target: 'issue' | 'pr' | 'any'; labelFilter: string[] };
+export type ScheduleTriggerConfig = { cron: string; timeZone: string };
+export type CommandRunTriggerConfig = { command: string; args?: string };
+export type ScheduleRunTriggerConfig = { cron: string; timeZone: string; scheduledFor?: string };
+
 export const rules = pgTable(
   'rules',
   {
@@ -266,12 +274,26 @@ export const rules = pgTable(
     projectId: uuid('project_id')
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
-    command: text('command').notNull(),
+    /** Spawner name, unique per project ignoring case. Null only until the 0080 backfill; every new write sets it. */
+    name: text('name'),
+    /** Old column: still written for command spawners (null for schedule ones), read by no new code. */
+    command: text('command'),
+    /** Old column: still written for command spawners, read by no new code. */
     labelFilter: text('label_filter')
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
+    /** Old column: still written for command spawners, read by no new code. */
     target: text('target').notNull().default('any'),
+    /** Which trigger the spawner has; mirrors SpawnerTriggerType in @agentdesk/contracts. */
+    triggerType: text('trigger_type').notNull().default('command'),
+    /**
+     * Trigger settings, parsed on read with the contracts `TriggerConfig` union. Null only until the 0080 backfill
+     * (a null row is skipped by routing and the firing intake).
+     */
+    triggerConfig: jsonb('trigger_config').$type<CommandTriggerConfig | ScheduleTriggerConfig>(),
+    /** The person who last saved or turned on the spawner. */
+    ownerUserId: text('owner_user_id').references(() => user.id, { onDelete: 'set null' }),
     /** Null follows the project's default agent. */
     agentId: uuid('agent_id').references(() => agents.id),
     /** Exactly one of skillName and prompt is set (rules_skill_or_prompt_check). */
@@ -287,9 +309,34 @@ export const rules = pgTable(
   },
   (t) => [
     unique('rules_project_command_key').on(t.projectId, t.command),
+    uniqueIndex('rules_project_name_lower_key').on(t.projectId, sql`lower(${t.name})`),
+    // One command spawner per command in a project; a schedule spawner has no command.
+    uniqueIndex('rules_project_trigger_command_key')
+      .on(t.projectId, sql`(${t.triggerConfig}->>'command')`)
+      .where(sql`${t.triggerType} = 'command'`),
     index('rules_org_idx').on(t.orgId),
     index('rules_agent_idx').on(t.agentId),
+    index('rules_owner_user_idx').on(t.ownerUserId),
     check('rules_target_check', sql`${t.target} in ('issue','pr','any')`),
+    // Literals mirror SpawnerTriggerType in @agentdesk/contracts.
+    check('rules_trigger_type_check', sql`${t.triggerType} in ('command','schedule')`),
+    // Added NOT VALID in 0079 (old rows have a null trigger_config until 0080; validated in the follow-up release).
+    // Cron grammar, the 15-minute gap and the zone are checked only by the contracts Zod schema.
+    check(
+      'rules_trigger_config_check',
+      sql`${t.triggerConfig} is null or (jsonb_typeof(${t.triggerConfig}) = 'object' and (
+        (${t.triggerType} = 'command'
+          and ${t.triggerConfig} ?& array['command','target','labelFilter']
+          and ${t.triggerConfig} - array['command','target','labelFilter'] = '{}'::jsonb
+          and jsonb_typeof(${t.triggerConfig}->'command') = 'string'
+          and ${t.triggerConfig}->>'target' in ('issue','pr','any')
+          and jsonb_typeof(${t.triggerConfig}->'labelFilter') = 'array')
+        or (${t.triggerType} = 'schedule'
+          and ${t.triggerConfig} ?& array['cron','timeZone']
+          and ${t.triggerConfig} - array['cron','timeZone'] = '{}'::jsonb
+          and jsonb_typeof(${t.triggerConfig}->'cron') = 'string'
+          and jsonb_typeof(${t.triggerConfig}->'timeZone') = 'string')))`,
+    ),
     check('rules_skill_or_prompt_check', sql`(${t.skillName} is null) <> (${t.prompt} is null)`),
     check('rules_prompt_length_check', sql`char_length(${t.prompt}) <= 4000`),
     check('rules_model_check', sql`${t.model} is null or char_length(${t.model}) between 1 and 200`),
@@ -369,7 +416,17 @@ export const runs = pgTable(
     agentId: uuid('agent_id').references(() => agents.id, { onDelete: 'set null' }),
     /** The agent's name when the run was queued; shown once the agent is deleted. Null on older runs. */
     agentName: text('agent_name'),
-    command: text('command').notNull(),
+    /** Old column: still written for command runs (null for schedule and manual runs), read by no new code. */
+    command: text('command'),
+    /** The spawner's name when the run was queued; survives rename and delete. Null on older runs. */
+    ruleName: text('rule_name'),
+    /** Which trigger started the run; copied from the spawner at intake. Mirrors SpawnerTriggerType in @agentdesk/contracts. */
+    triggerType: text('trigger_type').notNull().default('command'),
+    /**
+     * Trigger snapshot frozen at intake, parsed on read with the contracts `RunTriggerConfig` union. Null only until
+     * the 0080 backfill.
+     */
+    triggerConfig: jsonb('trigger_config').$type<CommandRunTriggerConfig | ScheduleRunTriggerConfig>(),
     /** Null for a custom-prompt run. */
     skillName: text('skill_name'),
     /** Custom prompt copied from the rule at intake; null for a skill run. */
@@ -380,8 +437,9 @@ export const runs = pgTable(
     effort: text('effort'),
     /** Final prompt sent to the agent, redacted; written once, null until the Job is created. */
     finalPrompt: text('final_prompt'),
-    ticketRef: text('ticket_ref').notNull(),
-    ticketKind: text('ticket_kind').notNull(),
+    /** Null only for schedule and manual runs (runs_ticket_check): a ticketless run works on the repository. */
+    ticketRef: text('ticket_ref'),
+    ticketKind: text('ticket_kind'),
     /** Which of the project's connections the ticket came from: 'board' or 'code'. */
     ticketSide: text('ticket_side').notNull().default('board'),
     /** The change request (PR or MR) the run opened or works on; https only. Null otherwise. */
@@ -463,6 +521,10 @@ export const runs = pgTable(
       .using('gin', t.linkedIssueRefs)
       .where(sql`${t.ticketKind} = 'pr'`),
     index('runs_rule_queued_idx').on(t.ruleId, t.queuedAt),
+    // One run per firing: the dedupe on spawner id plus fire time. A Run now run has no scheduledFor.
+    uniqueIndex('runs_rule_scheduled_for_key')
+      .on(t.ruleId, sql`(${t.triggerConfig}->>'scheduledFor')`)
+      .where(sql`${t.triggerType} = 'schedule' and ${t.triggerConfig} ? 'scheduledFor'`),
     index('runs_project_queued_idx').on(t.projectId, t.queuedAt.desc().nullsFirst(), t.id),
     index('runs_agent_idx').on(t.agentId),
     index('runs_inbound_event_idx').on(t.inboundEventId),
@@ -482,7 +544,31 @@ export const runs = pgTable(
     check('runs_ticket_kind_check', sql`${t.ticketKind} in ('issue','pr')`),
     check('runs_ticket_side_check', sql`${t.ticketSide} in ('board','code')`),
     check('runs_change_request_url_check', sql`${t.changeRequestUrl} like 'https://%'`),
-    check('runs_trigger_source_check', sql`${t.triggerSource} in ('webhook','polling','manual')`),
+    check('runs_trigger_source_check', sql`${t.triggerSource} in ('webhook','polling','manual','schedule')`),
+    check(
+      'runs_ticket_check',
+      sql`(${t.ticketRef} is null and ${t.ticketKind} is null and ${t.triggerSource} in ('schedule','manual'))
+        or (${t.ticketRef} is not null and ${t.ticketKind} is not null)`,
+    ),
+    check('runs_trigger_type_check', sql`${t.triggerType} in ('command','schedule')`),
+    // Added NOT VALID in 0079 (old runs have a null trigger_config until 0080; validated in the follow-up release).
+    check(
+      'runs_trigger_config_check',
+      sql`${t.triggerConfig} is null or (jsonb_typeof(${t.triggerConfig}) = 'object' and (
+        (${t.triggerType} = 'command'
+          and ${t.triggerConfig} ? 'command'
+          and ${t.triggerConfig} - array['command','args'] = '{}'::jsonb
+          and jsonb_typeof(${t.triggerConfig}->'command') = 'string'
+          and (not ${t.triggerConfig} ? 'args' or jsonb_typeof(${t.triggerConfig}->'args') = 'string'))
+        or (${t.triggerType} = 'schedule'
+          and ${t.triggerConfig} ?& array['cron','timeZone']
+          and ${t.triggerConfig} - array['cron','timeZone','scheduledFor'] = '{}'::jsonb
+          and jsonb_typeof(${t.triggerConfig}->'cron') = 'string'
+          and jsonb_typeof(${t.triggerConfig}->'timeZone') = 'string'
+          and (not ${t.triggerConfig} ? 'scheduledFor'
+            or (jsonb_typeof(${t.triggerConfig}->'scheduledFor') = 'string'
+              and ${t.triggerConfig}->>'scheduledFor' ~ '^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$')))))`,
+    ),
     check('runs_failure_stage_check', sql`${t.failureStage} in ('setup','agent')`),
     // Literals mirror FailureCode in @agentdesk/contracts.
     check(

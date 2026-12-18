@@ -1,4 +1,4 @@
-import { AGENT_KINDS_COMING_SOON, AgentDto, ProjectDto, RuleDto } from '@agentdesk/contracts';
+import { AGENT_KINDS_COMING_SOON, AgentDto, ProjectDto, RuleDto, RunDto } from '@agentdesk/contracts';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { RUN_STATUSES } from '@/ds';
@@ -59,6 +59,7 @@ import { AUDIT_MOCK_NOW } from '@/mocks/dto/audit';
 import { ids } from '@/mocks/dto/ids';
 import { projectFixtures } from '@/mocks/dto/projects';
 import { ruleFixtures } from '@/mocks/dto/rules';
+import { runFixtures } from '@/mocks/dto/runs';
 
 const ACTIVE = ['queued', 'starting', 'running', 'idle'];
 
@@ -82,6 +83,7 @@ describe('mock fixtures', () => {
   it('has at most one active run per ticket and skill', () => {
     const seen = new Set<string>();
     for (const r of runs.filter((x) => ACTIVE.includes(x.status))) {
+      if (r.ticket === null) throw new Error(`run ${r.id} has no ticket`);
       const key = `${r.ticket.kind}#${r.ticket.number}/${r.skill}`;
       expect(seen.has(key)).toBe(false);
       seen.add(key);
@@ -108,6 +110,7 @@ describe('mock fixtures', () => {
 
   it('leads every merged group with its issue and lists its PRs by number', () => {
     for (const g of everyList.flat().filter((x) => x.linked?.length)) {
+      if (g.ticket === null) throw new Error('a merged group has a lead ticket');
       expect(g.ticket.kind).toBe('issue');
       const prs = (g.linked ?? []).map((l) => l.ticket.number);
       expect(prs).toEqual([...prs].sort((a, b) => a - b));
@@ -590,6 +593,37 @@ describe('agent configuration fixtures', () => {
     }
     for (const r of ruleFixtures) expect(RuleDto.safeParse(r).success).toBe(true);
     expect(ruleFixtures.some((r) => r.agentId === null)).toBe(true);
+  });
+
+  it('has a scheduled, an Off, a Paused per reason and a named command spawner next to the command rules', () => {
+    const schedule = ruleFixtures.filter((r) => r.trigger.type === 'schedule');
+    expect(schedule).toHaveLength(5);
+    const scheduled = schedule.find((r) => r.enabled && r.paused === null);
+    expect(scheduled?.trigger).toEqual({ type: 'schedule', cron: '0 9 * * 1', timeZone: 'Asia/Saigon' });
+    expect(scheduled?.stats.nextRunAt).not.toBeNull();
+    expect(schedule.find((r) => !r.enabled)?.stats.nextRunAt).toBeNull();
+    expect(schedule.flatMap((r) => (r.paused ? [r.paused.reason] : [])).sort()).toEqual([
+      'connection',
+      'org_suspended',
+      'owner_cannot_run',
+    ]);
+    const command = ruleFixtures.filter((r) => r.trigger.type === 'command');
+    expect(command).toHaveLength(7);
+    expect(command.filter((r) => r.name !== (r.trigger.type === 'command' ? r.trigger.command : ''))).toHaveLength(1);
+  });
+
+  it('has a schedule and a manual run with no ticket, one whose frozen spawner name differs from the current name', () => {
+    const ticketless = runFixtures.filter((r) => r.ticket === null);
+    expect(ticketless.map((r) => r.triggerSource).sort()).toEqual(['manual', 'schedule']);
+    for (const r of ticketless) {
+      expect(RunDto.safeParse(r).success).toBe(true);
+      expect(r.ownerUserId).not.toBeNull();
+      const spawner = ruleFixtures.find((x) => x.id === r.ruleId);
+      expect(spawner?.trigger.type).toBe('schedule');
+    }
+    expect(ticketless.filter((r) => r.spawnerName !== ruleFixtures.find((x) => x.id === r.ruleId)?.name)).toHaveLength(
+      1,
+    );
   });
 });
 

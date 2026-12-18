@@ -242,9 +242,7 @@ describe('opencode with no credential (BR-41, BR-68)', () => {
     expect((await one(a.id)).credential).toEqual({ set: false, type: null, updatedAt: null, setBy: null });
     const res = await call('POST', `/api/projects/${projectId}/rules`, {
       kind: 'prompt',
-      command: `oc-rule-${a.id.slice(0, 8)}`,
-      labelFilter: [],
-      target: 'issue',
+      trigger: { type: 'command', command: `oc-rule-${a.id.slice(0, 8)}`, labelFilter: [], target: 'issue' },
       enabled: true,
       prompt: 'Hi.',
       agentId: a.id,

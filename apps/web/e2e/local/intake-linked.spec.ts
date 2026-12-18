@@ -238,9 +238,7 @@ async function makeProject(
     await ok(
       await api.post(`/api/projects/${projectId}/rules`, {
         data: {
-          command: TRIGGER.slice(1),
-          labelFilter: [],
-          target: 'any',
+          trigger: { type: 'command', command: TRIGGER.slice(1), labelFilter: [], target: 'any' },
           enabled: true,
           kind: 'prompt',
           prompt: 'Reply with one short sentence.',
@@ -416,7 +414,7 @@ async function expectNoRun(side: Side, p: Proj, c: Commented, outcome: string): 
   expect(c.outcome, 'the intake outcome').toBe(outcome);
   expect(c.runId, 'no run id').toBeUndefined();
   expect(
-    (await runsOf(side, p)).filter((r) => r.ticket.ref.replace(/^#/, '') === c.ticketRef.replace(/^#/, '')),
+    (await runsOf(side, p)).filter((r) => r.ticket?.ref.replace(/^#/, '') === c.ticketRef.replace(/^#/, '')),
     'no run for the ticket',
   ).toEqual([]);
   expect(await postedOn(side, p.boardPath ?? p.repo, c.ticketRef), 'the ticket got no comment').toEqual([]);
@@ -474,7 +472,7 @@ async function deliverBoardComment(
 /** Exactly one run exists for the ticket, and still one after the intake had time to see the comment again. */
 async function expectOneRunOn(side: Side, p: Proj, ticketRef: string): Promise<void> {
   const forTicket = async (): Promise<RunListResponse['items']> =>
-    (await runsOf(side, p)).filter((r) => r.ticket.ref === ticketRef);
+    (await runsOf(side, p)).filter((r) => r.ticket?.ref === ticketRef);
   await expect.poll(async () => (await forTicket()).length, { timeout: 60_000, intervals: [500, 1000] }).toBe(1);
   const [run] = await forTicket();
   started.push({ owner: side.owner, runId: run?.id ?? '' });
@@ -566,7 +564,7 @@ test.describe('BR-21: the mapping is judged when the comment is processed', () =
         intervals: [500, 1000],
       })
       .toEqual([UNMAPPED]);
-    expect((await runsOf(a, pl)).filter((r) => r.ticket.ref === c.ticketRef)).toEqual([]);
+    expect((await runsOf(a, pl)).filter((r) => r.ticket?.ref === c.ticketRef)).toEqual([]);
   });
 });
 
@@ -664,7 +662,7 @@ test.describe('#493: a personal account on a separate board connection is a pers
     const { a, p1, mem } = world;
     const ticketRef = await deskFlagged(request, p1, accountOf(mem));
     await expectOneRunOn(a, p1, ticketRef);
-    const [run] = (await runsOf(a, p1)).filter((r) => r.ticket.ref === ticketRef);
+    const [run] = (await runsOf(a, p1)).filter((r) => r.ticket?.ref === ticketRef);
     expect((await runOf(a.owner.page, run?.id ?? '')).ownerUserId, 'the member owns the run').toBe(mem.userId);
   });
 
@@ -674,7 +672,7 @@ test.describe('#493: a personal account on a separate board connection is a pers
     await expect
       .poll(async () => (await ignoredFor(a, p1, ticketRef)).map((e) => e.outcome), { timeout: 60_000 })
       .toContain(UNMAPPED);
-    expect((await runsOf(a, p1)).filter((r) => r.ticket.ref === ticketRef)).toEqual([]);
+    expect((await runsOf(a, p1)).filter((r) => r.ticket?.ref === ticketRef)).toEqual([]);
   });
 
   test('a command from the connected account mapped to a viewer starts no run', async ({ request }) => {
@@ -683,7 +681,7 @@ test.describe('#493: a personal account on a separate board connection is a pers
     await expect
       .poll(async () => (await ignoredFor(a, p1, ticketRef)).map((e) => e.outcome), { timeout: 60_000 })
       .toContain(NOT_PERMITTED);
-    expect((await runsOf(a, p1)).filter((r) => r.ticket.ref === ticketRef)).toEqual([]);
+    expect((await runsOf(a, p1)).filter((r) => r.ticket?.ref === ticketRef)).toEqual([]);
   });
 });
 

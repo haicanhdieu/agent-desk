@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { expect, test, type Page, type Response } from '@playwright/test';
+import { expect, test, type APIResponse, type Page, type Response } from '@playwright/test';
 import { z } from 'zod';
-import { ConnectionDto, ProjectDto, WebhookConfigurationDto } from '@agentdesk/contracts';
+import { ConnectionDto, ProjectDto, RuleDto, WebhookConfigurationDto, pageOf } from '@agentdesk/contracts';
 import {
   API,
   FAKE_BOARD_SITE,
@@ -111,28 +111,28 @@ test('TC-57.5 O opens P1 Agent & settings and sees four destinations, Danger zon
   await expect(menu.getByRole('link', { name: 'Connections', exact: true })).toHaveAttribute('aria-current', 'page');
 });
 
-test('TC-22.1 A edits a routing rule on P1, saves it, and the change shows after a reload', async () => {
+test('TC-22.1 A edits a spawner on P1, saves it, and the change shows after a reload', async () => {
   const { a } = cast;
   const prompt = `Answer in ${randomBytes(3).toString('hex')} words.`;
-  const row = (): ReturnType<Page['getByRole']> => a.page.getByRole('button', { name: 'Edit rule /rbac-run' });
+  const row = (): ReturnType<Page['getByRole']> => a.page.getByRole('button', { name: 'Edit spawner /rbac-run' });
   const promptBox = (): ReturnType<Page['getByRole']> => a.page.getByRole('textbox', { name: 'Prompt', exact: true });
 
-  await a.page.goto(desk('rules'));
-  await expect(a.page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
+  await a.page.goto(desk('spawners'));
+  await expect(a.page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
   await row().click();
-  await expect(a.page.getByRole('heading', { name: 'Edit rule' })).toBeVisible();
+  await expect(a.page.getByRole('heading', { name: 'Edit spawner' })).toBeVisible();
   await expect(promptBox()).toBeVisible();
   await expect(promptBox()).not.toHaveValue(prompt);
   await promptBox().fill(prompt);
   const saved = answerTo(a.page, 'PATCH', /^\/api\/rules\/[^/]+$/);
-  await a.page.getByRole('button', { name: 'Save rule' }).click();
-  expect((await saved).status(), 'the rule save is accepted').toBe(200);
-  await expect(a.page.getByRole('heading', { name: 'Edit rule' })).toHaveCount(0);
+  await a.page.getByRole('button', { name: 'Save changes' }).click();
+  expect((await saved).status(), 'the spawner save is accepted').toBe(200);
+  await expect(a.page.getByRole('heading', { name: 'Edit spawner' })).toHaveCount(0);
 
-  await a.page.goto(desk('rules'));
-  await expect(a.page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
+  await a.page.goto(desk('spawners'));
+  await expect(a.page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
   await row().click();
-  await expect(a.page.getByRole('heading', { name: 'Edit rule' })).toBeVisible();
+  await expect(a.page.getByRole('heading', { name: 'Edit spawner' })).toBeVisible();
   await expect(promptBox()).toHaveValue(prompt);
 });
 
@@ -448,4 +448,121 @@ test('TC-16.6 an admin of another project and an admin of another org get 404 on
   } finally {
     await disposeSecondOrg(other);
   }
+});
+
+// ---- Spawners by role (spawners design BR-35; ADR-0104): only an admin or owner has them ----
+
+const projectMenu = (page: Page): ReturnType<Page['getByRole']> =>
+  page.getByRole('navigation', { name: 'Project menu' });
+const notAllowed = (page: Page): ReturnType<Page['getByRole']> =>
+  page.getByRole('heading', { name: "You don't have access" });
+
+/** "Nightly docs": a scheduled spawner of P1 made by the owner; returns its id. */
+async function nightlyOnP1(c: Cast): Promise<string> {
+  const res = await c.o.api.post(`/api/projects/${c.p1}/rules`, {
+    data: {
+      name: 'Nightly docs',
+      trigger: { type: 'schedule', cron: '0 9 * * 1', timeZone: 'Asia/Saigon' },
+      enabled: true,
+      kind: 'prompt',
+      prompt: 'Reply with one short sentence.',
+    },
+  });
+  return z.object({ id: z.string() }).parse(await ok(res, 201, 'create scheduled spawner')).id;
+}
+
+/** The project's run list shows the project menu with Runs but no Spawners item. */
+async function expectNoSpawnersNav(who: Actor): Promise<void> {
+  await who.page.goto(`/o/${cast.slug}/p/${cast.p1}/runs`);
+  await expect(projectMenu(who.page).getByRole('link', { name: /^Runs/ })).toBeVisible({ timeout: 30_000 });
+  await expect(projectMenu(who.page).getByRole('link', { name: 'Spawners', exact: true })).toHaveCount(0);
+}
+
+/** The address shows the not-allowed page and none of the page's controls. */
+async function expectNotAllowedAt(who: Actor, address: string): Promise<void> {
+  await who.page.goto(address);
+  await expect(notAllowed(who.page)).toBeVisible({ timeout: 30_000 });
+  await expect(who.page.getByRole('button', { name: 'New spawner' })).toHaveCount(0);
+  await expect(who.page.getByRole('button', { name: /^Edit spawner / })).toHaveCount(0);
+  await expect(who.page.getByRole('button', { name: 'Delete spawner' })).toHaveCount(0);
+  await expect(who.page.getByRole('switch')).toHaveCount(0);
+  await expect(who.page.getByRole('button', { name: /^More actions for / })).toHaveCount(0);
+}
+
+/** The API refuses the person every spawner read and write with 403, and the spawner is as the owner left it. */
+async function expectApiRefused(who: Actor, spawnerId: string): Promise<void> {
+  const refused = async (res: Promise<APIResponse>, what: string): Promise<void> => {
+    const r = await res;
+    expect(r.status(), `${what}: ${await r.text()}`).toBe(403);
+  };
+  await refused(who.api.get(`/api/projects/${cast.p1}/rules?pageSize=100`), 'list');
+  await refused(
+    who.api.post(`/api/projects/${cast.p1}/rules`, {
+      data: {
+        name: 'Sneaky',
+        trigger: { type: 'schedule', cron: '0 9 * * 1', timeZone: 'Asia/Saigon' },
+        enabled: true,
+        kind: 'prompt',
+        prompt: 'Reply with one short sentence.',
+      },
+    }),
+    'create',
+  );
+  await refused(who.api.patch(`/api/rules/${spawnerId}`, { data: { enabled: false } }), 'edit and toggle');
+  await refused(who.api.delete(`/api/rules/${spawnerId}`), 'delete');
+  await refused(who.api.post(`/api/rules/${spawnerId}/runs`), 'Run now');
+
+  const after = pageOf(RuleDto).parse(
+    await ok(await cast.o.api.get(`/api/projects/${cast.p1}/rules?pageSize=100`), 200, 'rules as owner'),
+  ).items;
+  const nightly = after.find((r) => r.id === spawnerId);
+  expect(nightly?.enabled, 'the toggle was refused').toBe(true);
+  expect(
+    after.some((r) => r.name === 'Sneaky'),
+    'the create was refused',
+  ).toBe(false);
+  const runs = await ok(await cast.o.api.get(`/api/projects/${cast.p1}/runs?pageSize=100`), 200, 'runs as owner');
+  expect(JSON.stringify(runs), 'Run now started nothing').not.toContain('Nightly docs');
+}
+
+test('TC-35.1 a member opens the project desk and the project nav has no Spawners item', async () => {
+  await expectNoSpawnersNav(cast.b);
+});
+
+test('TC-35.2 a member opens /desk/spawners and sees the not-allowed page; the API refuses create, edit, toggle, delete and Run now', async () => {
+  const id = await nightlyOnP1(cast);
+  await expectNotAllowedAt(cast.b, desk('spawners'));
+  await expectApiRefused(cast.b, id);
+});
+
+test('TC-35.3 a viewer opens the project desk and the project nav has no Spawners item', async () => {
+  await expectNoSpawnersNav(cast.v);
+});
+
+test('TC-35.4 a viewer opens /desk/spawners and sees the not-allowed page; the API refuses create, edit, toggle, delete and Run now', async () => {
+  const id = await nightlyOnP1(cast);
+  await expectNotAllowedAt(cast.v, desk('spawners'));
+  await expectApiRefused(cast.v, id);
+});
+
+test('TC-35.5 a member opens /desk/spawners?spawner=<id> and sees the not-allowed page with no pane', async () => {
+  const id = await nightlyOnP1(cast);
+  await expectNotAllowedAt(cast.b, `${desk('spawners')}?spawner=${id}`);
+  await expect(cast.b.page.getByRole('heading', { name: 'Edit spawner' })).toHaveCount(0);
+});
+
+test('TC-35.6 a member opens /desk/rules, lands on /desk/spawners and sees the not-allowed page', async () => {
+  await cast.b.page.goto(desk('rules'));
+  await expect(cast.b.page).toHaveURL(/\/desk\/spawners/);
+  await expect(notAllowed(cast.b.page)).toBeVisible({ timeout: 30_000 });
+  await expect(cast.b.page.getByRole('button', { name: 'New spawner' })).toHaveCount(0);
+});
+
+test('TC-35.7 a project admin opens the project desk, clicks Spawners and sees the page with New spawner', async () => {
+  const { a, slug, p1 } = cast;
+  await a.page.goto(`/o/${slug}/p/${p1}/runs`);
+  await projectMenu(a.page).getByRole('link', { name: 'Spawners', exact: true }).click();
+  await expect(a.page).toHaveURL(/\/desk\/spawners/);
+  await expect(a.page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
+  await expect(a.page.getByRole('button', { name: 'New spawner' })).toBeVisible();
 });

@@ -90,10 +90,14 @@ async function allowIssueFollowUp(page: Page, projectId: string): Promise<void> 
   const { items } = pageOf(RuleDto).parse(
     await ok(await page.request.get(`/api/projects/${projectId}/rules?pageSize=100`), 200, 'rules'),
   );
-  const rule = items.find((r) => r.command === 'code-review');
+  const rule = items.find((r) => r.trigger.type === 'command' && r.trigger.command === 'code-review');
   expect(rule, 'the /code-review follow-up rule from the setup').toBeTruthy();
-  if (rule === undefined || rule.target === 'any') return;
-  await ok(await page.request.patch(`/api/rules/${rule.id}`, { data: { target: 'any' } }), 200, 'widen rule target');
+  if (rule === undefined || rule.trigger.type !== 'command' || rule.trigger.target === 'any') return;
+  await ok(
+    await page.request.patch(`/api/rules/${rule.id}`, { data: { trigger: { ...rule.trigger, target: 'any' } } }),
+    200,
+    'widen rule target',
+  );
 }
 
 async function promptOfNewRun(
@@ -315,9 +319,9 @@ test.describe('The org rules form shows the active template', () => {
     const marker = 'ORG-FORM-TEMPLATE-MARK';
     const { handle, projectId } = await projectFor(page);
     const systemPart = async () => {
-      await page.goto(`/o/${handle}/p/${projectId}/desk/rules`);
-      await page.getByRole('button', { name: 'New rule' }).first().click();
-      const form = page.getByRole('complementary', { name: 'New rule' });
+      await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
+      await page.getByRole('button', { name: 'New spawner' }).first().click();
+      const form = page.getByRole('complementary', { name: 'New spawner' });
       await form.getByRole('radio', { name: 'Custom prompt' }).click();
       const added = form.getByRole('group', { name: "Added by Agent Desk (can't be edited)" });
       await expect(added).toBeVisible();

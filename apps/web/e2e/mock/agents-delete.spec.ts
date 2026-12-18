@@ -50,10 +50,8 @@ async function nameAgentInRules(page: Page, agentName: string, commands: string[
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             kind: 'skill',
-            command,
+            trigger: { type: 'command', command, labelFilter: [], target: 'issue' },
             skillName: command,
-            labelFilter: [],
-            target: 'issue',
             enabled: true,
             agentId: agent.id,
           }),
@@ -75,7 +73,7 @@ test.describe('BR-27: delete an unused agent', () => {
     await chooseDelete(page, FILE);
     const confirm = dialog(page, FILE);
     await expect(confirm).toBeVisible();
-    await expect(confirm.getByText('Rules and runs stop using it. Run history keeps its name.')).toBeVisible();
+    await expect(confirm.getByText('Spawners and runs stop using it. Run history keeps its name.')).toBeVisible();
     await confirm.getByRole('button', { name: 'Delete agent', exact: true }).click();
     await expect(page.getByText('Agent deleted', { exact: true })).toBeVisible();
     await expect(rowOf(page, FILE)).toHaveCount(0);
@@ -103,16 +101,16 @@ test.describe('BR-28: the default agent', () => {
   });
 });
 
-test.describe('BR-29: an agent a rule names', () => {
-  test('TC-29.1: the refusal names the rule and has only Close; the row stays', async ({ page }) => {
+test.describe('BR-29: an agent a spawner names', () => {
+  test('TC-29.1: the refusal names the spawner and has only Close; the row stays', async ({ page }) => {
     await seedAgents(page, 'deleteBlocked');
     await open(page);
     await chooseDelete(page, WORK);
     const refusal = dialog(page, WORK);
     await refusal.getByRole('button', { name: 'Delete agent', exact: true }).click();
-    await expect(refusal.getByText('A routing rule uses this agent', { exact: true })).toBeVisible();
+    await expect(refusal.getByText('A spawner uses this agent', { exact: true })).toBeVisible();
     await expect(
-      refusal.getByText('1 rule names it: /fix. Point it at another agent first, then delete.', { exact: true }),
+      refusal.getByText('1 spawner names it: /fix. Point it at another agent first, then delete.', { exact: true }),
     ).toBeVisible();
     await expect(refusal.getByRole('button')).toHaveText(['Close']);
     await refusal.getByRole('button', { name: 'Close', exact: true }).click();
@@ -128,10 +126,10 @@ test.describe('BR-29: an agent a rule names', () => {
     await chooseDelete(page, WORK);
     const refusal = dialog(page, WORK);
     await refusal.getByRole('button', { name: 'Delete agent', exact: true }).click();
-    await expect(refusal.getByText('A routing rule uses this agent', { exact: true })).toBeVisible();
+    await expect(refusal.getByText('A spawner uses this agent', { exact: true })).toBeVisible();
     await expect(
       refusal.getByText(
-        '6 rules name it: /fix, /fix-a, /fix-b, /fix-c, /fix-d and 1 more. Point it at another agent first, then delete.',
+        '6 spawners name it: /fix, /fix-a, /fix-b, /fix-c, /fix-d and 1 more. Point it at another agent first, then delete.',
         { exact: true },
       ),
     ).toBeVisible();

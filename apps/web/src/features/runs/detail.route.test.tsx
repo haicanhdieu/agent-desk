@@ -131,7 +131,7 @@ describe('run detail route', () => {
     const mixed = (changeRequest: boolean) => {
       const r = dbRun(62);
       r.ticketProvider = 'fake-board';
-      r.ticket = { ...r.ticket, ref: 'FB-12', url: 'https://board.example.com/FB-12' };
+      r.ticket = r.ticket && { ...r.ticket, ref: 'FB-12', url: 'https://board.example.com/FB-12' };
       r.changeRequest = changeRequest ? { ref: '#7', url: 'https://fake.example.com/r/7', provider: 'fake' } : null;
     };
 
@@ -1036,7 +1036,7 @@ describe('run detail, runs of the same ticket', () => {
     const q = new URLSearchParams(capture.queries[0]);
     expect(q.get('pageSize')).toBe('100');
     expect(q.get('page')).toBe('1');
-    expect(q.get('ticket')).toBe(dbRun(61).ticket.ref);
+    expect(q.get('ticket')).toBe(dbRun(61).ticket?.ref);
   });
 });
 
@@ -1254,7 +1254,7 @@ describe('run detail route, in the app shell', () => {
     await renderRoute(`${base}/runs/62`);
     await loaded();
     await waitFor(() => expect(document.title).toBe('Run 62 · invoicer-api · Agent Desk'));
-    const ticketTitle = dbRun(62).ticket.title;
+    const ticketTitle = dbRun(62).ticket?.title ?? '';
     expect(ticketTitle.length).toBeGreaterThan(0);
     expect(document.title).not.toContain(ticketTitle);
   });

@@ -89,9 +89,7 @@ async function setUpProject(o: Actor): Promise<ProjectDto> {
     await ok(
       await o.api.post(`/api/projects/${project.id}/rules`, {
         data: {
-          command: 'rbac-run',
-          labelFilter: [],
-          target: 'any',
+          trigger: { type: 'command', command: 'rbac-run', labelFilter: [], target: 'any' },
           enabled: true,
           kind: 'prompt',
           prompt: 'Reply with one short sentence.',
@@ -637,9 +635,7 @@ test('TC-10.1: O invites B again as Viewer; B accepts and is listed with Viewer,
     await expect(b.page).toHaveURL(new RegExp(`/o/${w.org.slug}/p/${w.projectId}/runs$`));
     await expect(b.page.getByRole('navigation', { name: 'Project menu' })).toBeVisible();
     await expect(
-      b.page
-        .getByRole('navigation', { name: 'Project menu' })
-        .getByRole('link', { name: 'Routing rules', exact: true }),
+      b.page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: 'Spawners', exact: true }),
     ).toHaveCount(0);
     const access = AccessDto.parse(await ok(await b.api.get('/api/me/access'), 200, 'B access'));
     const permissions = access.assignments.flatMap((a) => a.permissions.map((p) => p.permission));

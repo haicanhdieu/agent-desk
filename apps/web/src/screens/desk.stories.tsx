@@ -60,6 +60,12 @@ import {
   skillDiffDraft,
   skillPreviewSamples,
   skills,
+  pausedRules,
+  scheduledRules,
+  scheduleTimeZones,
+  spawners,
+  weeklyNextRuns,
+  weeklySchedule,
 } from '@/mocks';
 import { DeskSetup as DeskSetupScreen, type DeskSetupProps } from './DeskSetup';
 import { DeskAudit as DeskAuditScreen } from './DeskAudit';
@@ -85,9 +91,9 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The project shell around the Routing rules board: the page draws only its own header and body. */
+/** The project shell around the Spawners board: the page draws only its own header and body. */
 const RulesShell = ({ children }: { children: ReactNode }) => (
-  <ProjectShellFrame page="rules" fill crumbs={[{ label: 'Routing rules' }]}>
+  <ProjectShellFrame page="rules" fill crumbs={[{ label: 'Spawners' }]}>
     {children}
   </ProjectShellFrame>
 );
@@ -363,7 +369,7 @@ const rulesAgentBoard = (pane: Partial<ComponentProps<typeof RulePane>> & { valu
         maxRunsPerTicket={agentSettings.maxRunsPerTicket}
         form={
           <RulePane
-            title="Edit rule"
+            title="Edit spawner"
             skills={skills.map((s) => s.name)}
             modelField={modelField}
             promptPreview={promptReady}
@@ -381,7 +387,7 @@ const rulesAgentBoard = (pane: Partial<ComponentProps<typeof RulePane>> & { valu
 
 /** An agent picked in the rule form: the model resets to Default model and its help names that agent. */
 export const DeskRulesAgent: Story = {
-  name: 'Routing rules, agent picked',
+  name: 'Spawners, agent picked',
   ...rulesAgentBoard({
     value: agentRuleDraft({ agentId: 'agent-work', agentLabel: 'Claude - Work' }),
     agents: ruleAgents,
@@ -391,7 +397,7 @@ export const DeskRulesAgent: Story = {
 
 /** The rule's agent was deleted: the select keeps its name marked unavailable and the help says to pick another. */
 export const DeskRulesAgentGone: Story = {
-  name: 'Routing rules, agent deleted',
+  name: 'Spawners, agent deleted',
   ...rulesAgentBoard({
     value: agentRuleDraft({ agentId: 'agent-deleted', agentLabel: 'Claude - Legacy key' }),
     agents: ruleAgents,
@@ -401,19 +407,19 @@ export const DeskRulesAgentGone: Story = {
 
 /** The agent list is still loading: the select is disabled and shows "Loading agents…". */
 export const DeskRulesAgentLoading: Story = {
-  name: 'Routing rules, agent list loading',
+  name: 'Spawners, agent list loading',
   ...rulesAgentBoard({ value: agentRuleDraft({}), agentsState: 'loading' }),
 };
 
 /** The reader may not list agents: the select is locked on the rule's own agent. */
 export const DeskRulesAgentLocked: Story = {
-  name: 'Routing rules, no permission to list agents',
+  name: 'Spawners, no permission to list agents',
   ...rulesAgentBoard({ value: agentRuleDraft({}) }),
 };
 
 /** A rule on the project default, and a row whose agent has no working credential. */
 export const DeskRulesAgentWarning: Story = {
-  name: 'Routing rules, agent without credential',
+  name: 'Spawners, agent without credential',
   ...rulesAgentBoard({
     value: agentRuleDraft({ agentId: null, agentLabel: undefined }),
     agents: ruleAgents,
@@ -423,7 +429,7 @@ export const DeskRulesAgentWarning: Story = {
 
 /** Fits the window: a short canvas with a long list, so the list's own scroll box and the pinned header and pager show. */
 export const DeskRulesAgentFitsViewport: Story = {
-  name: 'Routing rules, fits the window',
+  name: 'Spawners, fits the window',
   decorators: [
     (S) => (
       <div style={{ width: 1440, height: 560 }}>
@@ -449,7 +455,7 @@ const promptReady = { state: 'ready', systemLines: promptSystemLines } as const;
 
 /** Editing a custom prompt rule: the prompt, its counter and the read-only lines Agent Desk adds. */
 export const DeskRulesAgentPrompt: Story = {
-  name: 'Routing rules, custom prompt',
+  name: 'Spawners, custom prompt',
   render: () => (
     <RulesShell>
       <DeskRulesScreen
@@ -467,7 +473,7 @@ export const DeskRulesAgentPrompt: Story = {
 
 /** New custom prompt rule: nothing typed yet, the system lines still loading. */
 export const DeskRulesAgentPromptNew: Story = {
-  name: 'Routing rules, new custom prompt',
+  name: 'Spawners, new custom prompt',
   render: () => (
     <RulesShell>
       <DeskRulesScreen
@@ -477,7 +483,7 @@ export const DeskRulesAgentPromptNew: Story = {
         maxRunsPerTicket={agentSettings.maxRunsPerTicket}
         form={
           <RulePane
-            title="New rule"
+            title="New spawner"
             value={{
               command: 'release-notes',
               target: 'pr',
@@ -504,7 +510,7 @@ export const DeskRulesAgentPromptNew: Story = {
 
 /** Prompt over the limit, and the system lines failed to load. */
 export const DeskRulesAgentPromptError: Story = {
-  name: 'Routing rules, custom prompt errors',
+  name: 'Spawners, custom prompt errors',
   render: () => (
     <RulesShell>
       <DeskRulesScreen
@@ -515,7 +521,7 @@ export const DeskRulesAgentPromptError: Story = {
         maxRunsPerTicket={agentSettings.maxRunsPerTicket}
         form={
           <RulePane
-            title="Edit rule"
+            title="Edit spawner"
             value={{
               command: 'triage',
               target: 'issue',
@@ -544,7 +550,7 @@ export const DeskRulesAgentPromptError: Story = {
 
 /** New rule pane after a save the server refused: a duplicate command (409 with pointer /command). */
 export const DeskRulesAgentNewRuleError: Story = {
-  name: 'Routing rules, new rule refused',
+  name: 'Spawners, new rule refused',
   render: () => (
     <RulesShell>
       <DeskRulesScreen
@@ -554,7 +560,7 @@ export const DeskRulesAgentNewRuleError: Story = {
         maxRunsPerTicket={agentSettings.maxRunsPerTicket}
         form={
           <RulePane
-            title="New rule"
+            title="New spawner"
             value={{
               command: 'code-build',
               target: 'pr',
@@ -566,7 +572,7 @@ export const DeskRulesAgentNewRuleError: Story = {
             }}
             skills={skills.map((s) => s.name)}
             modelField={modelField}
-            errors={{ command: 'A rule for /code-build already exists in this project.' }}
+            errors={{ command: 'A spawner for /code-build already exists in this project.' }}
             onChange={() => undefined}
             onClose={() => undefined}
             onSave={() => undefined}
@@ -574,6 +580,264 @@ export const DeskRulesAgentNewRuleError: Story = {
         }
       />
     </RulesShell>
+  ),
+};
+
+/** A scheduled spawner as the form edits it (the requirement's example: Mondays at 09:00 Asia/Saigon). */
+const scheduleDraft = (patch: Partial<RuleDraft>): RuleDraft => ({
+  name: 'Weekly wiki update',
+  trigger: 'schedule',
+  schedule: weeklySchedule,
+  command: '',
+  target: 'any',
+  labels: [],
+  skill: 'update-wiki',
+  agentId: null,
+  model: null,
+  enabled: true,
+  ...patch,
+});
+
+const scheduleFormProps = {
+  skills: ['update-wiki', ...skills.map((s) => s.name)],
+  modelField,
+  timeZones: scheduleTimeZones,
+  defaultTimeZone: 'Asia/Saigon',
+  agents: ruleAgents,
+  defaultAgentName: 'Claude - Personal',
+  onChange: () => undefined,
+  onClose: () => undefined,
+  onSave: () => undefined,
+};
+
+/** The Spawners page with an open form, on the tab the URL holds. */
+const spawnersBoard = (
+  pane: (Partial<ComponentProps<typeof RulePane>> & { value: RuleDraft }) | null,
+  page: Partial<ComponentProps<typeof DeskRulesScreen>> = {},
+): Story => ({
+  render: () => (
+    <RulesShell>
+      <DeskRulesScreen
+        frame={deskFrame}
+        rules={spawners}
+        skills={skills.map((s) => s.name)}
+        maxRunsPerTicket={agentSettings.maxRunsPerTicket}
+        onRunNow={() => undefined}
+        {...(pane && {
+          form: <RulePane title="Edit spawner" onDelete={() => undefined} {...scheduleFormProps} {...pane} />,
+        })}
+        {...page}
+      />
+    </RulesShell>
+  ),
+});
+
+/** BR-21, BR-22: the All tab: command rows (slash icon, runs and last run) and scheduled rows (clock icon, next run). */
+export const DeskSpawnersSchedule: Story = {
+  name: 'Spawners, both kinds',
+  ...spawnersBoard(null),
+};
+
+/** BR-22: the Scheduled tab lists the scheduled spawners only; Paused shows its reason (BR-29). */
+export const DeskSpawnersScheduledTab: Story = {
+  name: 'Spawners, Scheduled tab',
+  ...spawnersBoard(null, { tab: 'schedule', rules: scheduledRules }),
+};
+
+/** BR-22: the By command tab. */
+export const DeskSpawnersCommandTab: Story = {
+  name: 'Spawners, By command tab',
+  ...spawnersBoard(null, { tab: 'command', rules }),
+};
+
+/** BR-22: an empty Scheduled tab has its own empty state. */
+export const DeskSpawnersEmptyScheduled: Story = {
+  name: 'Spawners, Scheduled tab empty',
+  ...spawnersBoard(null, { tab: 'schedule', rules: [] }),
+};
+
+/** BR-22: an empty By command tab. */
+export const DeskSpawnersEmptyCommand: Story = {
+  name: 'Spawners, By command tab empty',
+  ...spawnersBoard(null, { tab: 'command', rules: [] }),
+};
+
+/** BR-4, BR-10, BR-12, BR-43: New spawner on a schedule: Name, When, What, Who; the header switch; Next runs; no Delete. */
+export const DeskSpawnerNewSchedule: Story = {
+  name: 'Spawners, new scheduled spawner',
+  ...spawnersBoard(
+    {
+      title: 'New spawner',
+      onDelete: undefined,
+      value: scheduleDraft({ name: '' }),
+      nextRuns: { kind: 'valid', times: weeklyNextRuns, timeZone: 'Asia/Saigon' },
+    },
+    { tab: 'schedule', rules: scheduledRules },
+  ),
+};
+
+/** BR-4, BR-10, BR-43: New spawner by command (the default When): Command, Posted on, labels; no Delete. */
+export const DeskSpawnerNewCommand: Story = {
+  name: 'Spawners, new command spawner',
+  ...spawnersBoard({
+    title: 'New spawner',
+    onDelete: undefined,
+    value: {
+      name: '',
+      command: 'update-wiki',
+      target: 'issue',
+      labels: ['docs'],
+      skill: 'update-wiki',
+      agentId: null,
+      model: null,
+      enabled: true,
+    },
+  }),
+};
+
+/** BR-18, BR-43: editing a scheduled spawner: Delete spawner on the left (danger), Cancel and Save changes on the right. */
+export const DeskSpawnerEditSchedule: Story = {
+  name: 'Spawners, edit a scheduled spawner',
+  ...spawnersBoard(
+    { value: scheduleDraft({}), nextRuns: { kind: 'valid', times: weeklyNextRuns, timeZone: 'Asia/Saigon' } },
+    { editingId: 's1' },
+  ),
+};
+
+/** BR-11: a custom cron that fires more often than every 15 minutes: the Cron field error, Next runs shows the hint. */
+export const DeskSpawnerCustomCronError: Story = {
+  name: 'Spawners, custom cron refused',
+  ...spawnersBoard(
+    {
+      value: scheduleDraft({ schedule: { ...weeklySchedule, repeats: 'custom', cron: '*/5 * * * *' } }),
+      errors: { cron: 'Runs at least 15 minutes apart. This cron runs every 5 minutes.' },
+      nextRuns: { kind: 'invalid' },
+    },
+    { editingId: 's1' },
+  ),
+};
+
+/** BR-7, BR-8: a scheduled spawner saved with no name, and a name another spawner already has. */
+export const DeskSpawnerNameError: Story = {
+  name: 'Spawners, name required',
+  ...spawnersBoard({
+    title: 'New spawner',
+    onDelete: undefined,
+    value: scheduleDraft({ name: '' }),
+    errors: { name: 'Give the spawner a name.' },
+    nextRuns: { kind: 'valid', times: weeklyNextRuns, timeZone: 'Asia/Saigon' },
+  }),
+};
+
+/** BR-8: the name is taken by another spawner of the project (any case). */
+export const DeskSpawnerNameTaken: Story = {
+  name: 'Spawners, name taken',
+  ...spawnersBoard({
+    title: 'New spawner',
+    onDelete: undefined,
+    value: scheduleDraft({ name: 'weekly wiki update' }),
+    errors: { name: 'Another spawner in this project is called Weekly wiki update.' },
+    nextRuns: { kind: 'valid', times: weeklyNextRuns, timeZone: 'Asia/Saigon' },
+  }),
+};
+
+/** BR-28, BR-29, BR-33: a row Paused for each system reason; Run now is disabled with the reason. */
+export const DeskSpawnerPaused: Story = {
+  name: 'Spawners, paused',
+  ...spawnersBoard(null, { tab: 'schedule', rules: pausedRules }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'More actions for Weekly wiki update 3' }));
+  },
+};
+
+/** BR-31: Run now on a scheduled row is on its way: the menu item is disabled and busy. */
+export const DeskSpawnerRunNowPending: Story = {
+  name: 'Spawners, Run now pending',
+  ...spawnersBoard(null, { tab: 'schedule', rules: scheduledRules, runNowPendingId: 's1' }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'More actions for Weekly wiki update' }));
+  },
+};
+
+/** BR-31, BR-32: the toasts of Run now: started, and refused while a run from the spawner is still going. */
+export const DeskSpawnerRunNowToasts: Story = {
+  name: 'Spawners, Run now toasts',
+  render: () => (
+    <>
+      <RulesShell>
+        <DeskRulesScreen
+          frame={deskFrame}
+          rules={scheduledRules}
+          tab="schedule"
+          skills={skills.map((s) => s.name)}
+          maxRunsPerTicket={agentSettings.maxRunsPerTicket}
+          onRunNow={() => undefined}
+        />
+      </RulesShell>
+      <ToastRegion>
+        <Toast tone="ok" title="Run started" onDismiss={() => undefined} />
+        <Toast tone="err" title="A run from this spawner is still going." onDismiss={() => undefined} />
+      </ToastRegion>
+    </>
+  ),
+};
+
+/** BR-19: Delete spawner asks first; Keep it changes nothing. */
+export const DeskSpawnerDeleteConfirm: Story = {
+  name: 'Spawners, delete confirm',
+  ...spawnersBoard(
+    { value: scheduleDraft({}), nextRuns: { kind: 'valid', times: weeklyNextRuns, timeZone: 'Asia/Saigon' } },
+    {
+      editingId: 's1',
+      confirmDelete: {
+        name: 'Weekly wiki update',
+        state: 'confirm',
+        onKeep: () => undefined,
+        onDelete: () => undefined,
+      },
+    },
+  ),
+};
+
+/** The delete failed: the dialog keeps the error and the request id. */
+export const DeskSpawnerDeleteError: Story = {
+  name: 'Spawners, delete failed',
+  ...spawnersBoard(
+    { value: scheduleDraft({}), nextRuns: { kind: 'valid', times: weeklyNextRuns, timeZone: 'Asia/Saigon' } },
+    {
+      editingId: 's1',
+      confirmDelete: {
+        name: 'Weekly wiki update',
+        state: 'error',
+        error: { title: 'Something went wrong', requestId: 'req_8f3a21' },
+        onKeep: () => undefined,
+        onDelete: () => undefined,
+      },
+    },
+  ),
+};
+
+/** BR-37: the spawner's agent has no working credential: the form and the row warn. */
+export const DeskSpawnerAgentWarning: Story = {
+  name: 'Spawners, agent without credential',
+  ...spawnersBoard(
+    {
+      value: scheduleDraft({ agentId: 'agent-reviews', agentLabel: 'Codex - Reviews' }),
+      nextRuns: { kind: 'valid', times: weeklyNextRuns, timeZone: 'Asia/Saigon' },
+    },
+    {
+      editingId: 's1',
+      rules: spawners.map((r) =>
+        r.id === 's1'
+          ? {
+              ...r,
+              agentId: 'agent-reviews',
+              agentLabel: 'Codex - Reviews',
+              warning: ruleAgentWarning(ruleAgents[4]!),
+            }
+          : r,
+      ),
+    },
   ),
 };
 
@@ -1176,9 +1440,9 @@ const pagination = (page: number, total: number): PaginationProps => ({
   onPageSizeChange: noop,
 });
 
-/** Page 2 of 2 of 24 routing rules: the control sits between the list and the guards card. */
+/** Page 2 of 2 of 24 spawners: the control sits between the list and the guards card. */
 export const DeskRulesAgentPaged: Story = {
-  name: 'Routing rules, page 2 of 2',
+  name: 'Spawners, page 2 of 2',
   render: () => (
     <RulesShell>
       <DeskRulesScreen
@@ -1192,9 +1456,9 @@ export const DeskRulesAgentPaged: Story = {
   ),
 };
 
-/** No routing rules: the empty state, no control. */
+/** No spawners: the All tab's empty state, no control. */
 export const DeskRulesAgentEmpty: Story = {
-  name: 'Routing rules, empty',
+  name: 'Spawners, empty',
   render: () => (
     <RulesShell>
       <DeskRulesScreen
@@ -1855,7 +2119,7 @@ export const DeskSetupSideMenu: Story = deskShellStory({
 });
 
 export const DeskRulesForbiddenSideMenu: Story = deskShellStory({
-  name: 'Routing rules URL opened without access: project menu, no active item',
+  name: 'Spawners URL opened without access: project menu, no active item',
   render: () => (
     <ProjectShellFrame page={null}>
       <main className={screenStyles.emptyNotice}>
@@ -1875,18 +2139,18 @@ const rulesShellProps = {
 };
 
 export const DeskRulesSideMenu: Story = deskShellStory({
-  name: 'Routing rules, side menu',
+  name: 'Spawners, side menu',
   render: () => (
-    <ProjectShellFrame page="rules" fill crumbs={[{ label: 'Routing rules' }]}>
+    <ProjectShellFrame page="rules" fill crumbs={[{ label: 'Spawners' }]}>
       <DeskRulesScreen frame={deskFrame} {...rulesShellProps} />
     </ProjectShellFrame>
   ),
 });
 
 export const DeskRulesSideMenuSetupWarning: Story = deskShellStory({
-  name: 'Routing rules, side menu, setup warning',
+  name: 'Spawners, side menu, setup warning',
   render: () => (
-    <ProjectShellFrame page="rules" fill crumbs={[{ label: 'Routing rules' }]}>
+    <ProjectShellFrame page="rules" fill crumbs={[{ label: 'Spawners' }]}>
       <DeskRulesScreen
         frame={{
           ...deskFrame,
@@ -1911,7 +2175,7 @@ export const DeskAgentSideMenu: Story = deskShellStory({
   ),
 });
 
-// BR-65, BR-83: Routing rules and Skills at 390x844 (phone boards). The rules are one column with their run line under
+// BR-65, BR-83: Spawners and Skills at 390x844 (phone boards). The rules are one column with their run line under
 // the rule's text; an open rule pane takes the place of the list under the page header; the skills list sits above the
 // editor with its own scroll. The real shell frame draws the bar and the menu, not the board's own copy.
 const deskPhoneArtboard = (
@@ -1928,15 +2192,15 @@ const deskPhoneArtboard = (
 ];
 
 export const DeskRulesPhone: Story = {
-  name: 'Phone: routing rules, one column',
-  decorators: deskPhoneArtboard('rules', 'Routing rules'),
+  name: 'Phone: spawners, one column',
+  decorators: deskPhoneArtboard('rules', 'Spawners'),
   globals: viewport(390, 844),
   render: () => <DeskRulesScreen frame={deskFrame} {...rulesShellProps} />,
 };
 
 export const DeskRulesPromptPhone: Story = {
-  name: 'Phone: routing rule pane in place of the list',
-  decorators: deskPhoneArtboard('rules', 'Routing rules'),
+  name: 'Phone: spawner pane in place of the list',
+  decorators: deskPhoneArtboard('rules', 'Spawners'),
   globals: viewport(390, 844),
   render: () => (
     <DeskRulesScreen
@@ -1945,6 +2209,68 @@ export const DeskRulesPromptPhone: Story = {
       editingId="r6"
       modelField={modelField}
       promptPreview={promptReady}
+    />
+  ),
+};
+
+/** Phone: the Spawners list with both kinds, the tabs above it. */
+export const DeskSpawnersPhone: Story = {
+  name: 'Phone: spawners, both kinds',
+  decorators: deskPhoneArtboard('rules', 'Spawners'),
+  globals: viewport(390, 844),
+  render: () => (
+    <DeskRulesScreen
+      frame={deskFrame}
+      rules={spawners}
+      skills={skills.map((s) => s.name)}
+      maxRunsPerTicket={agentSettings.maxRunsPerTicket}
+      onRunNow={() => undefined}
+    />
+  ),
+};
+
+/** Phone: a new scheduled spawner's pane in place of the list; the form is one column. */
+export const DeskSpawnerNewSchedulePhone: Story = {
+  name: 'Phone: new scheduled spawner',
+  decorators: deskPhoneArtboard('rules', 'Spawners'),
+  globals: viewport(390, 844),
+  render: () => (
+    <DeskRulesScreen
+      frame={deskFrame}
+      rules={scheduledRules}
+      tab="schedule"
+      skills={skills.map((s) => s.name)}
+      maxRunsPerTicket={agentSettings.maxRunsPerTicket}
+      form={
+        <RulePane
+          title="New spawner"
+          {...scheduleFormProps}
+          value={scheduleDraft({ name: '' })}
+          nextRuns={{ kind: 'valid', times: weeklyNextRuns, timeZone: 'Asia/Saigon' }}
+        />
+      }
+    />
+  ),
+};
+
+/** Phone: the delete confirm takes the full width. */
+export const DeskSpawnerDeleteConfirmPhone: Story = {
+  name: 'Phone: spawner delete confirm',
+  decorators: deskPhoneArtboard('rules', 'Spawners'),
+  globals: viewport(390, 844),
+  render: () => (
+    <DeskRulesScreen
+      frame={deskFrame}
+      rules={scheduledRules}
+      tab="schedule"
+      skills={skills.map((s) => s.name)}
+      maxRunsPerTicket={agentSettings.maxRunsPerTicket}
+      confirmDelete={{
+        name: 'Weekly wiki update',
+        state: 'confirm',
+        onKeep: () => undefined,
+        onDelete: () => undefined,
+      }}
     />
   ),
 };

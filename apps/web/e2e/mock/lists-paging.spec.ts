@@ -16,7 +16,7 @@ const PROJECT = `/o/${ORG}/p/${INVOICER_API}`;
 const PROJECTS = `/o/${ORG}/projects`;
 const RUNS = `${PROJECT}/runs`;
 const NEEDS_YOU = `${RUNS}?filter=needs_you`;
-const RULES = `${PROJECT}/desk/rules`;
+const RULES = `${PROJECT}/desk/spawners`;
 const SKILLS = `${PROJECT}/desk/skills`;
 const SETUP = `${PROJECT}/desk/setup`;
 
@@ -35,7 +35,7 @@ const projectRows = (page: Page) => page.getByRole('table').locator('tbody tr');
 const projectNames = (page: Page) => page.getByRole('table').locator('tbody tr td:first-child a');
 const ignoredRows = (page: Page) => page.getByRole('link', { name: /^Comment on / });
 const needsYouCards = (page: Page) => page.getByRole('link', { name: /^Run \d+$/ });
-const ruleRows = (page: Page) => page.getByRole('button', { name: /^Edit rule \// });
+const ruleRows = (page: Page) => page.getByRole('button', { name: /^Edit spawner \// });
 const skillItems = (page: Page) => page.getByRole('navigation', { name: 'Skills' }).getByRole('listitem');
 const versionItems = (page: Page) => page.getByRole('list', { name: 'Setup script versions' }).getByRole('listitem');
 const versionsHeader = (page: Page, count: number) => page.getByText(`${count} versions`, { exact: true });
@@ -187,9 +187,7 @@ test.describe('Across lists', () => {
       await expect(loadingArea(page)).toBeVisible();
       await expect(loadingArea(page)).toHaveAttribute('aria-busy', 'true');
       await expect(nav(page)).toHaveCount(0);
-      await expect(page.getByText(/No (routing rules|skills|runs need you) yet|No runs match this filter/)).toHaveCount(
-        0,
-      );
+      await expect(page.getByText(/No (spawners|skills|runs need you) yet|No runs match this filter/)).toHaveCount(0);
       await expect(projectRows(page)).toHaveCount(0);
       await expect(ruleRows(page)).toHaveCount(0);
       await expect(needsYouCards(page)).toHaveCount(0);
@@ -291,13 +289,13 @@ test.describe('Runs, needs-you filter', () => {
 });
 
 test.describe('Desk Rules', () => {
-  test('TC-11.4: a project with no routing rules shows "No routing rules yet" with "New rule" and no control', async ({
+  test('TC-11.4: a project with no spawners shows "No spawners yet" with "New spawner" and no control', async ({
     page,
   }) => {
     await seedLists(page, { rules: 0 });
     await page.goto(RULES);
-    await expect(page.getByRole('heading', { name: 'No routing rules yet' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'New rule' }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No spawners yet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New spawner' }).first()).toBeVisible();
     await expect(nav(page)).toHaveCount(0);
   });
 
@@ -343,8 +341,8 @@ test.describe('Desk Rules', () => {
     page,
   }) => {
     await seedLists(page, { rules: 24 });
-    await page.goto(`${RULES}?rule=${ruleId(22)}`);
-    const pane = page.getByRole('complementary', { name: 'Edit rule' });
+    await page.goto(`${RULES}?spawner=${ruleId(22)}`);
+    const pane = page.getByRole('complementary', { name: 'Edit spawner' });
     await expect(pane.getByRole('textbox', { name: 'Command' })).toHaveValue('code-task-22');
     await expect(nav(page)).toBeVisible();
     await expect(ruleRows(page).first()).toBeVisible();
@@ -515,7 +513,7 @@ test.describe('Whole-set readers', () => {
   async function pickerOptions(page: Page): Promise<string[]> {
     await page.goto(RULES);
     await expect(ruleRows(page).first()).toBeVisible();
-    await page.getByRole('button', { name: 'New rule' }).first().click();
+    await page.getByRole('button', { name: 'New spawner' }).first().click();
     const picker = page.getByRole('combobox', { name: 'Skill', exact: true });
     await expect(picker).toBeVisible();
     const names = await picker.locator('option').allTextContents();
@@ -579,7 +577,7 @@ test.describe('Whole-set readers', () => {
       await page.goto(`/o/${ORG}/projects/new/skills?project=${INVOICER_API}`);
       await expect(page.getByRole('heading', { name: 'Start from skill templates', level: 1 })).toBeVisible();
       await page.getByRole('button', { name: 'Commit 2 skills and continue' }).click();
-      await expect(page.getByRole('heading', { name: 'Add your first rule', level: 1 })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Add your first spawner', level: 1 })).toBeVisible();
       expect(puts).toEqual(['code-review']);
     } finally {
       page.off('request', onRequest);
@@ -609,9 +607,9 @@ test.describe('Whole-set readers', () => {
     });
     try {
       await page.goto(`/o/${ORG}/projects/new/rules?project=${INVOICER_API}`);
-      await expect(page.getByRole('heading', { name: 'Add your first rule', level: 1 })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Add your first spawner', level: 1 })).toBeVisible();
       await expect(page.getByRole('textbox', { name: 'Command' })).toHaveValue('code-build');
-      await page.getByRole('button', { name: 'Save rules and finish' }).click();
+      await page.getByRole('button', { name: 'Save spawners and finish' }).click();
       await expect(page.getByRole('heading', { name: 'Trigger your first run from GitHub', level: 1 })).toBeVisible();
       await wholeList;
       expect(created).not.toContain('code-build');

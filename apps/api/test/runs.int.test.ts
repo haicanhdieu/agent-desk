@@ -76,6 +76,10 @@ async function insertRun(
         orgId,
         projectId: project,
         command: 'fix',
+        // The trigger snapshot new code reads; a test that sets `command` gets a matching snapshot.
+        triggerType: 'command',
+        triggerConfig:
+          over.command === undefined ? { command: 'fix' } : over.command === null ? null : { command: over.command },
         skillName: 'fix',
         ticketRef: `t-${seq}`,
         ticketKind: 'issue',
@@ -116,7 +120,7 @@ describe('runs list', () => {
     await insertRun({ ticketRef: 'abc' }, pid);
     await insertRun({ ticketRef: 'def' }, pid);
     const res = expectContract('runs.list', await listRuns('?ticket=abc', pid)) as RunListResponse;
-    expect(res.items.map((r) => r.ticket.ref)).toEqual(['abc']);
+    expect(res.items.map((r) => r.ticket?.ref)).toEqual(['abc']);
     expect((await listRuns('', pid, bob)).statusCode).toBe(404);
   });
 
@@ -185,7 +189,7 @@ describe('runs list', () => {
     await insertRun({ status: 'failed', ticketRef: 'U' }, pid);
     const res = await pageOf('?filter=ended&ticket=T', pid);
     expect(res.total).toBe(2);
-    expect(res.items.map((r) => r.ticket.ref)).toEqual(['T', 'T']);
+    expect(res.items.map((r) => r.ticket?.ref)).toEqual(['T', 'T']);
     expect((await pageOf('?filter=ended', pid)).total).toBe(3);
   });
 
@@ -325,8 +329,8 @@ describe('runs.stats', () => {
     await insertRun({ ticketRef: 'T', status: 'queued' }, pid);
     await insertRun({ ticketRef: 'U', status: 'queued' }, pid);
     const res = expectContract('runs.list', await listRuns('?filter=queued', pid)) as RunListResponse;
-    const byTicket = new Map(res.items.map((r) => [r.ticket.ref, r.ticketRunCount]));
-    expect(res.items.filter((r) => r.ticket.ref === 'T').map((r) => r.ticketRunCount)).toEqual([3, 3]);
+    const byTicket = new Map(res.items.map((r) => [r.ticket?.ref, r.ticketRunCount]));
+    expect(res.items.filter((r) => r.ticket?.ref === 'T').map((r) => r.ticketRunCount)).toEqual([3, 3]);
     expect(byTicket.get('U')).toBe(1);
   });
 });
@@ -342,7 +346,7 @@ describe('run reads', () => {
       costUsd: 1.25,
       ticket: { ref: '#7', title: 'Title' },
     });
-    expect('number' in dto.ticket).toBe(false);
+    expect('number' in (dto.ticket ?? {})).toBe(false);
     expect(dto.failureStage).toBeNull();
     expect(dto.setupScriptVersion).toBeNull();
     const byNum = expectContract('runs.byNumber', await get(`/api/projects/${projectId}/runs/${run.number}`)) as RunDto;
@@ -634,6 +638,75 @@ describe('run reads', () => {
     expect(capped.items).toHaveLength(5000);
     expect(capped.items[0]?.seq).toBe(4);
     expect(capped.items[4999]?.seq).toBe(5003);
+  });
+});
+
+describe('ticketless runs and the trigger snapshot', () => {
+  it('a ticketless run lists and shows with ticket null, no command and its spawner name', async () => {
+    const run = await insertRun({
+      ticketRef: null,
+      ticketKind: null,
+      ticketSide: 'code',
+      triggerSource: 'schedule',
+      command: null,
+      triggerType: 'schedule',
+      triggerConfig: { cron: '0 9 * * 1', timeZone: 'Asia/Saigon', scheduledFor: '2026-12-21T02:00:00Z' },
+      ruleName: 'Nightly',
+    });
+    const shown = expectContract('runs.get', await get(`/api/runs/${run.id}`)) as RunDto;
+    expect(shown).toMatchObject({ ticket: null, command: null, spawnerName: 'Nightly', triggerSource: 'schedule' });
+    const listed = expectContract('runs.list', await listRuns('', projectId)) as RunListResponse;
+    expect(listed.items.find((i) => i.id === run.id)).toMatchObject({
+      ticket: null,
+      command: null,
+      spawnerName: 'Nightly',
+      ticketRunCount: 1,
+      linkedTickets: [],
+    });
+  });
+
+  it('command comes from trigger_config, not the old column, and is null when the snapshot is missing', async () => {
+    const run = await insertRun({ command: 'old-column', triggerConfig: { command: 'from-config', args: 'x' } });
+    expect(expectContract('runs.get', await get(`/api/runs/${run.id}`))).toMatchObject({ command: 'from-config' });
+    const bare = await insertRun({ command: 'old-column', triggerConfig: null });
+    expect(expectContract('runs.get', await get(`/api/runs/${bare.id}`))).toMatchObject({ command: null });
+  });
+
+  it('command is null, and the run still shows, when the trigger_config snapshot is unreadable', async () => {
+    // The check constraint is NOT VALID, so a row written before it can still hold a snapshot new code cannot read.
+    const owner = new pg.Pool({ connectionString: t.pg.ownerUrl, max: 1 });
+    try {
+      const def = (
+        await owner.query<{ def: string }>(
+          `select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'runs_trigger_config_check'`,
+        )
+      ).rows[0]?.def;
+      if (!def) throw new Error('runs_trigger_config_check not found');
+      await owner.query('alter table runs drop constraint runs_trigger_config_check');
+      try {
+        const run = await insertRun({ command: 'old-column' });
+        // Raw SQL: the typed insert refuses the extra key, which is the unreadable snapshot this case needs.
+        const unreadable = JSON.stringify({ command: 'fix', extra: true });
+        await withOrg(t.db, orgId, (tx) =>
+          tx.execute(sql`update runs set trigger_config = ${unreadable}::jsonb where id = ${run.id}`),
+        );
+        expect(expectContract('runs.get', await get(`/api/runs/${run.id}`))).toMatchObject({ command: null });
+        const listed = expectContract('runs.list', await listRuns('', projectId)) as RunListResponse;
+        expect(listed.items.find((i) => i.id === run.id)).toMatchObject({ command: null });
+        await owner.query('delete from runs where id = $1', [run.id]);
+      } finally {
+        await owner.query(
+          `alter table runs add constraint runs_trigger_config_check ${def.replace(/\s+NOT VALID$/i, '')} not valid`,
+        );
+      }
+    } finally {
+      await owner.end();
+    }
+  });
+
+  it('a run of a command spawner reads its frozen spawner name', async () => {
+    const run = await insertRun({ ruleName: 'Docs wiki' });
+    expect(expectContract('runs.get', await get(`/api/runs/${run.id}`))).toMatchObject({ spawnerName: 'Docs wiki' });
   });
 });
 
@@ -1443,6 +1516,22 @@ describe('runs list search (q)', () => {
     expect(idsOf(await search(pid, '/code-build'))).toEqual(want(hit));
   });
 
+  it('searches the command on trigger_config and tolerates a ticketless run', async () => {
+    const pid = await newProject();
+    const hit = await row(pid, { ticketRef: 'c1', command: 'old-name', triggerConfig: { command: 'cfg-build' } });
+    const ticketless = await row(pid, {
+      ticketRef: null,
+      ticketKind: null,
+      triggerSource: 'schedule',
+      command: null,
+      triggerType: 'schedule',
+      triggerConfig: { cron: '0 9 * * 1', timeZone: 'UTC' },
+    });
+    expect(idsOf(await search(pid, 'cfg-bui'))).toEqual(want(hit));
+    expect(idsOf(await search(pid, 'old-name'))).toEqual([]);
+    expect(idsOf(await search(pid, String(ticketless.number)))).toEqual(want(ticketless));
+  });
+
   it('matches who triggered the run', async () => {
     const pid = await newProject();
     const hit = await row(pid, { ticketRef: 'u1', triggeredBy: 'Octo-Login' });
@@ -1672,7 +1761,7 @@ describe('runs list linkedTickets', () => {
     const list = await items(pid, '?pageSize=2&page=1');
     expect(list).toHaveLength(2);
     for (const item of list) {
-      expect(item.ticket.kind).toBe('pr');
+      expect(item.ticket?.kind).toBe('pr');
       expect(item.linkedTickets[0]?.ref).toBe('#142');
     }
   });

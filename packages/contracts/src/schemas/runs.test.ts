@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { RunStatusEvent } from './events';
 import { PauseReason, STOPPABLE_RUN_STATUSES } from '../enums';
-import { LinkedTicketDto, RunDto, RunListItem, RunStatsDto, RunStatsQuery } from './runs';
+import {
+  LinkedTicketDto,
+  RunDto,
+  RunListItem,
+  RunStatsDto,
+  RunStatsQuery,
+  parseRunTriggerConfig,
+  runTriggerConfigColumns,
+  toScheduledFor,
+} from './runs';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const NOW = '2026-11-16T10:00:00.000Z';
@@ -12,6 +21,7 @@ const run = {
   projectId: ID,
   ruleId: null,
   command: 'triage',
+  spawnerName: null,
   ruleKind: 'skill',
   skillName: 'triage',
   prompt: null,
@@ -74,8 +84,8 @@ describe('RunDto ticket ref, side and change request', () => {
 
   it('carries the ticket ref as the provider gives it and no ticket number', () => {
     const r = RunDto.safeParse({ ...run, ticket: { ...run.ticket, ref: 'FB-12', number: 12 } });
-    expect(r.success && r.data.ticket.ref).toBe('FB-12');
-    expect(r.success && 'number' in r.data.ticket).toBe(false);
+    expect(r.success && r.data.ticket?.ref).toBe('FB-12');
+    expect(r.success && r.data.ticket !== null && 'number' in r.data.ticket).toBe(false);
   });
 
   it('requires ticketSide and ticketProvider', () => {
@@ -390,5 +400,67 @@ describe('RunDto agent id and failure code', () => {
       failureCode: 'no_credential',
     });
     expect(r.success && r.data.failureCode).toBe('no_credential');
+  });
+});
+
+describe('ticketless runs (BR-23)', () => {
+  it('a DTO with ticket null, command null and a spawnerName parses', () => {
+    const r = RunDto.safeParse({
+      ...run,
+      ticket: null,
+      command: null,
+      spawnerName: 'Nightly',
+      triggerSource: 'schedule',
+    });
+    expect(r.success).toBe(true);
+  });
+  it('triggerSource schedule parses and an unknown source does not', () => {
+    expect(RunDto.safeParse({ ...run, spawnerName: null, triggerSource: 'schedule' }).success).toBe(true);
+    expect(RunDto.safeParse({ ...run, spawnerName: null, triggerSource: 'cron' }).success).toBe(false);
+  });
+  it('requires spawnerName', () => {
+    expect(RunDto.safeParse({ ...run, spawnerName: undefined }).success).toBe(false);
+  });
+});
+
+describe('parseRunTriggerConfig and runTriggerConfigColumns', () => {
+  it.each([
+    ['extra key', 'command', { command: 'a', other: 1 }],
+    ['args not a string', 'command', { command: 'a', args: 5 }],
+    [
+      'scheduledFor with milliseconds',
+      'schedule',
+      { cron: '0 * * * *', timeZone: 'UTC', scheduledFor: '2026-01-01T00:00:00.000Z' },
+    ],
+    [
+      'scheduledFor with an offset',
+      'schedule',
+      { cron: '0 * * * *', timeZone: 'UTC', scheduledFor: '2026-01-01T00:00:00+01:00' },
+    ],
+    ['unknown type', 'other', {}],
+  ])('rejects a bad row: %s', (_n, type, config) => {
+    expect(() => parseRunTriggerConfig(type, config)).toThrow();
+  });
+
+  it('accepts a schedule snapshot with and without scheduledFor, and a command snapshot', () => {
+    const withFor = { cron: '0 * * * *', timeZone: 'UTC', scheduledFor: '2026-01-01T00:00:00Z' };
+    expect(parseRunTriggerConfig('schedule', withFor)).toEqual({ type: 'schedule', ...withFor });
+    expect(parseRunTriggerConfig('schedule', { cron: '0 * * * *', timeZone: 'UTC' }).type).toBe('schedule');
+    expect(parseRunTriggerConfig('command', { command: 'a', args: 'x' })).toEqual({
+      type: 'command',
+      command: 'a',
+      args: 'x',
+    });
+  });
+
+  it('round-trips through the column helper', () => {
+    const t = { type: 'schedule', cron: '0 * * * *', timeZone: 'UTC', scheduledFor: '2026-01-01T00:00:00Z' } as const;
+    const cols = runTriggerConfigColumns(t);
+    expect(cols.triggerType).toBe('schedule');
+    expect(parseRunTriggerConfig(cols.triggerType, cols.triggerConfig)).toEqual(t);
+  });
+
+  it('toScheduledFor drops milliseconds and is UTC', () => {
+    expect(toScheduledFor(new Date('2026-01-01T09:30:00.789+02:00'))).toBe('2026-01-01T07:30:00Z');
   });
 });

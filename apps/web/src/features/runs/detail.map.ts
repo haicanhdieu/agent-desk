@@ -291,8 +291,8 @@ function chain(run: RunCore, ticketRuns: RunCore[], runsHref: string, now: Date)
       const here = r.number === run.number;
       return {
         runId: r.number,
-        command: `/${r.command}`,
-        ticket: { kind: r.ticket.kind, number: numberOfRef(r.ticket.ref) },
+        command: `/${r.command ?? ''}`,
+        ...(r.ticket !== null && { ticket: { kind: r.ticket.kind, number: numberOfRef(r.ticket.ref) } }),
         note: here ? 'This run' : chainNote(r, now),
         status: r.status,
         ...(here ? { here: true } : { href: `${runsHref}/${r.number}` }),
@@ -333,11 +333,16 @@ function setupEndNote(run: RunCore, took: string, links: RunDetailLinks): EndNot
       ? 'the setup script failed'
       : `the setup script exited with code ${run.exitCode}`;
   const version = run.setupScriptVersion === null ? 'The setup script' : `Setup version ${run.setupScriptVersion}`;
-  const href = safeHref(run.ticket.url);
-  const ticket = `${run.ticket.kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(run.ticket.ref)}`;
+  const t = run.ticket;
+  const href = t === null ? '' : safeHref(t.url);
+  const ticket = t === null ? '' : `${t.kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(t.ref)}`;
   return {
     title: `Setup failed after ${took}: ${cause}`,
-    body: `The agent did not start. ${version} failed. Fix the script and test it, then comment the command again on the ${run.ticket.kind === 'pr' ? 'PR' : 'issue'}.`,
+    // A ticketless run has no ticket to comment on: the spawner is run again.
+    body:
+      t === null
+        ? `The agent did not start. ${version} failed. Fix the script and test it, then run the spawner again.`
+        : `The agent did not start. ${version} failed. Fix the script and test it, then comment the command again on the ${t.kind === 'pr' ? 'PR' : 'issue'}.`,
     actions: [
       ...(links.setup ? [{ label: 'Open workspace setup', href: links.setup, icon: 'terminal' as const }] : []),
       ...(href ? [{ label: `Open ${ticket}`, href, icon: 'external' as const }] : []),
@@ -387,8 +392,9 @@ function endNote(
       };
     }
     case 'failed': {
-      const href = safeHref(run.ticket.url);
-      const ticket = `${run.ticket.kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(run.ticket.ref)}`;
+      const t = run.ticket;
+      const href = t === null ? '' : safeHref(t.url);
+      const ticket = t === null ? '' : `${t.kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(t.ref)}`;
       return {
         title: run.failureReason ? `Failed after ${took}: ${run.failureReason}` : `Failed after ${took}`,
         body: run.exitCode === null ? '' : `Claude Code exited with code ${run.exitCode}.`,
@@ -662,10 +668,11 @@ export function toRunDetail(
     run: toRunSummary(run, now),
     usage: toRunUsage(run.usage),
     elapsed: clock(elapsedMs),
-    rule: `/${run.command}`,
+    rule: run.command === null ? '' : `/${run.command}`,
     finalPrompt: run.finalPrompt,
     pausedKeep: timeLeft(new Date(now.getTime() + run.pausedKeepSeconds * 1000).toISOString(), now),
-    triggerNote: run.triggerSource === 'manual' ? '' : 'comment',
+    // A person's Run now and a schedule firing carry no note; the schedule shows as the clock actor (BR-24).
+    triggerNote: run.triggerSource === 'manual' || run.triggerSource === 'schedule' ? '' : 'comment',
     startedAt: clockSeconds(startIso),
     ...(end !== undefined && {
       endedAt: failedInSetup(run)
@@ -681,7 +688,8 @@ export function toRunDetail(
         ...(failedInSetup(run) && { note: run.exitCode === null ? 'failed' : `failed, exit ${run.exitCode}` }),
       },
     }),
-    chain: chain(run, ticketRuns, links.runs, now),
+    // The chain is the runs of one ticket: a ticketless run has none.
+    chain: run.ticket === null ? [] : chain(run, ticketRuns, links.runs, now),
     ...(linkedPr && { pullRequest: { ticket: linkedTicketOf(linkedPr) } }),
     ...(lifecycle.length > 0 && { lifecycle }),
     ...((run.status === 'queued' || run.status === 'starting') && { startup: startup(run, events) }),

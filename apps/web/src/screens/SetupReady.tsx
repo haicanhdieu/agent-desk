@@ -88,10 +88,10 @@ export function SetupReady({
             </>
           ) : (
             <>
-              <h1 className={styles.readyTitle}>Add a rule to trigger runs</h1>
+              <h1 className={styles.readyTitle}>Add a spawner to trigger runs</h1>
               <p className={`muted ${styles.readyIntro}`}>
-                Nothing in <span className="mono">{repo}</span> can start a run until a rule maps a comment command to a
-                skill or prompt.
+                Nothing in <span className="mono">{repo}</span> can start a run until a spawner maps a comment command
+                to a skill or prompt.
               </p>
             </>
           )}
@@ -132,8 +132,8 @@ export function SetupReady({
           }}
         />
       ) : (
-        <Banner tone="off" icon={<Icon name="warning" size={16} />} title="No rule yet">
-          You skipped this step. Add a rule to let a comment command start a run.
+        <Banner tone="off" icon={<Icon name="warning" size={16} />} title="No spawner yet">
+          You skipped this step. Add a spawner to let a comment command start a run.
         </Banner>
       )}
       <div className={styles.actions}>
@@ -145,7 +145,7 @@ export function SetupReady({
             )
           : canAddRule && (
               <Button variant="primary" href={rulesHref}>
-                Add a rule
+                Add a spawner
               </Button>
             )}
         <Button href={runsHref}>Go to runs</Button>

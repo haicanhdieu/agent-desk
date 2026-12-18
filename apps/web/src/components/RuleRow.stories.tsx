@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { userEvent, within } from 'storybook/test';
 import { RuleRow } from './RuleRow';
-import { ruleAgentOptions, TRIAGE_PROMPT } from '@/mocks';
+import { pausedRules, ruleAgentOptions, scheduledRules, TRIAGE_PROMPT } from '@/mocks';
 import { ruleAgentWarning } from './RuleSentence';
 
 const rule = {
@@ -82,3 +82,61 @@ export const AgentCredentialWarning: Story = {
     warning: ruleAgentWarning(ruleAgentOptions[1]!),
   },
 };
+
+const openMenu: Story['play'] = async ({ canvasElement }) => {
+  await userEvent.click(within(canvasElement).getByRole('button', { name: /^More actions for / }));
+};
+const menuRoom: Story['decorators'] = [
+  (S) => (
+    <div style={{ minHeight: 180 }}>
+      <S />
+    </div>
+  ),
+];
+
+/** BR-6: a command spawner with no name of its own shows its command as its name. */
+export const CommandNamed: Story = { args: { rule: { ...rule, name: 'Build user stories' } } };
+/** BR-21: a scheduled row: clock icon, name, sentence and the next run. */
+export const Scheduled: Story = {
+  args: { rule: scheduledRules[0]!, stats: scheduledRules[0]!.stats, onRunNow: () => {} },
+};
+/** A scheduled spawner that is Off: no next run. */
+export const ScheduledOff: Story = {
+  args: { rule: scheduledRules[1]!, stats: scheduledRules[1]!.stats, onRunNow: () => {} },
+};
+/** BR-28, BR-29: Paused by the system, with its reason. */
+export const PausedConnection: Story = {
+  args: { rule: pausedRules[0]!, stats: pausedRules[0]!.stats, paused: pausedRules[0]!.paused, onRunNow: () => {} },
+};
+export const PausedOrgSuspended: Story = {
+  args: { rule: pausedRules[1]!, stats: pausedRules[1]!.stats, paused: pausedRules[1]!.paused, onRunNow: () => {} },
+};
+export const PausedOwner: Story = {
+  args: { rule: pausedRules[2]!, stats: pausedRules[2]!.stats, paused: pausedRules[2]!.paused, onRunNow: () => {} },
+};
+/** BR-31: the menu of a scheduled row: Run now, Edit, Delete. */
+export const ScheduledMenuOpen: Story = {
+  ...Scheduled,
+  decorators: menuRoom,
+  play: openMenu,
+};
+/** Run now is on its way: the item is disabled and busy. */
+export const RunNowPending: Story = {
+  args: { ...Scheduled.args, runNowPending: true },
+  decorators: menuRoom,
+  play: openMenu,
+};
+/** BR-33: Run now is disabled while Paused, with the reason under it. */
+export const RunNowDisabledPaused: Story = {
+  ...PausedOwner,
+  decorators: menuRoom,
+  play: openMenu,
+};
+/** Without rule:update on the project the menu has no Run now (UI only; the API decides). */
+export const ScheduledNoRunNow: Story = {
+  args: { rule: scheduledRules[0]!, stats: scheduledRules[0]!.stats },
+  decorators: menuRoom,
+  play: openMenu,
+};
+/** BR-34: a command row has no Run now, even with the callback. */
+export const CommandNoRunNow: Story = { args: { onRunNow: () => {} }, decorators: menuRoom, play: openMenu };

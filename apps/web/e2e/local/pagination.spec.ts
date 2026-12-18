@@ -183,21 +183,26 @@ test.describe('BR-20: paging through a list while no rows change', () => {
     for (const command of created) {
       await ok(
         await page.request.post(`/api/projects/${projectId}/rules`, {
-          data: { kind: 'prompt', command, labelFilter: [], target: 'any', enabled: true, prompt: 'Say hello.' },
+          data: {
+            kind: 'prompt',
+            trigger: { type: 'command', command, labelFilter: [], target: 'any' },
+            enabled: true,
+            prompt: 'Say hello.',
+          },
         }),
         201,
         'create rule',
       );
     }
 
-    await page.goto(`${projectUrl(handle, projectId)}/desk/rules`);
+    await page.goto(`${projectUrl(handle, projectId)}/desk/spawners`);
     // The two rules of the setup flow come first, then these 24 in the order they were created.
     await expect(rangeOf(page)).toHaveText('Showing 1–20 of 26');
-    const rules = page.getByRole('button', { name: /^Edit rule \// });
+    const rules = page.getByRole('button', { name: /^Edit spawner \// });
     const commands = async () => {
       await expect(rules.first()).toBeVisible();
       return rules.evaluateAll((els) =>
-        els.map((e) => (e.getAttribute('aria-label') ?? '').replace('Edit rule /', '')),
+        els.map((e) => (e.getAttribute('aria-label') ?? '').replace('Edit spawner /', '')),
       );
     };
     const pages = await readAllPages(page, commands);
@@ -338,7 +343,9 @@ async function skillPutsDuring(page: Page, run: () => Promise<void>): Promise<st
 
 const commitSkills = async (page: Page) => {
   await page.getByRole('button', { name: /^Commit \d+ skills? and continue$/ }).click();
-  await expect(page.getByRole('heading', { name: 'Add your first rule', level: 1 })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'Add your first spawner', level: 1 })).toBeVisible({
+    timeout: 30_000,
+  });
 };
 
 // TC-20.5 pages through the shared fake-repo skills list while the BR-34 tests add and delete skills in it, so they
@@ -410,7 +417,12 @@ test.describe('Shared fake skills repo: paging and setup writes one after anothe
       for (const command of commands) {
         await ok(
           await page.request.post(`/api/projects/${projectId}/rules`, {
-            data: { kind: 'prompt', command, labelFilter: [], target: 'any', enabled: true, prompt: 'Say hello.' },
+            data: {
+              kind: 'prompt',
+              trigger: { type: 'command', command, labelFilter: [], target: 'any' },
+              enabled: true,
+              prompt: 'Say hello.',
+            },
           }),
           201,
           'create rule',
@@ -421,8 +433,14 @@ test.describe('Shared fake skills repo: paging and setup writes one after anothe
       const onRequest = (request: { method(): string; url(): string; postData(): string | null }) => {
         if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/rules')) return;
         const body: unknown = JSON.parse(request.postData() ?? '{}');
-        if (typeof body === 'object' && body !== null && 'command' in body && typeof body.command === 'string') {
-          created.push(body.command);
+        const trigger = typeof body === 'object' && body !== null && 'trigger' in body ? body.trigger : null;
+        if (
+          typeof trigger === 'object' &&
+          trigger !== null &&
+          'command' in trigger &&
+          typeof trigger.command === 'string'
+        ) {
+          created.push(trigger.command);
         }
       };
       page.on('request', onRequest);
@@ -438,7 +456,9 @@ test.describe('Shared fake skills repo: paging and setup writes one after anothe
       const rules = pageOf(RuleDto).parse(
         await ok(await page.request.get(`/api/projects/${projectId}/rules?page=1&pageSize=100`), 200, 'rules'),
       );
-      expect(rules.items.filter((r) => r.command === 'code-build')).toHaveLength(1);
+      expect(
+        rules.items.filter((r) => r.trigger.type === 'command' && r.trigger.command === 'code-build'),
+      ).toHaveLength(1);
     });
 
     test('TC-34.3: step 4 still adds a template that is not in the repo', async ({ page }) => {

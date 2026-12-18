@@ -450,6 +450,9 @@ async function seed(
     await tx.insert(rules).values({
       orgId,
       projectId: p!.id,
+      name: 'code-review',
+      triggerType: 'command',
+      triggerConfig: { command: 'code-review', target: 'any', labelFilter: [] },
       command: 'code-review',
       skillName: 'code-review',
       agentId: a!.id,
@@ -688,6 +691,9 @@ describe('pollOnce', () => {
       await tx.insert(rules).values({
         orgId: s.orgId,
         projectId: s.projectId,
+        name: 'second',
+        triggerType: 'command',
+        triggerConfig: { command: 'second', target: 'any', labelFilter: [] },
         command: 'second',
         skillName: 'second',
         agentId: first!.agentId,

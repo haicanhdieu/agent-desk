@@ -103,6 +103,7 @@ const MATRIX: Record<RouteKey, Row> = {
   'rules.update': ADMINS,
   'rules.promptPreview': ADMINS,
   'rules.remove': ADMINS,
+  'rules.runNow': ADMINS,
   'setupScript.get': ADMINS,
   'setupScript.put': ADMINS,
   'setupScript.versions': ADMINS,

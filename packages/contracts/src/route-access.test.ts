@@ -51,6 +51,7 @@ const expected: Record<RouteKey, RouteAccess> = {
   'rules.update': project('rule:update', 'ruleId'),
   'rules.promptPreview': project('rule:read'),
   'rules.remove': project('rule:delete', 'ruleId'),
+  'rules.runNow': project('rule:update', 'ruleId'),
   'setupScript.get': project('setup:read'),
   'setupScript.put': project('setup:update'),
   'setupScript.versions': project('setup:read'),
@@ -174,8 +175,8 @@ const expected: Record<RouteKey, RouteAccess> = {
 const flat = flattenRoutes(routes);
 
 describe('routeAccess', () => {
-  it('matches the approved permission map for all 149 keys', () => {
-    expect(Object.keys(expected)).toHaveLength(149);
+  it('matches the approved permission map for all 150 keys', () => {
+    expect(Object.keys(expected)).toHaveLength(150);
     expect(routeAccess).toEqual(expected);
   });
 

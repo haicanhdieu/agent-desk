@@ -52,11 +52,14 @@ const inserts: Record<string, (tx: Tx, orgId: string) => Promise<unknown>> = {
     tx.execute(sql`insert into agents (org_id, project_id, name, model, provider)
       values (${o}, ${a.projectId}, ${`n-${Math.random()}`}, 'm', 'claude')`),
   rules: (tx, o) =>
-    tx.execute(sql`insert into rules (org_id, project_id, command, agent_id, skill_name)
-      values (${o}, ${a.projectId}, ${`/c${Math.random()}`}, ${a.agentId}, 's')`),
+    tx.execute(sql`insert into rules (org_id, project_id, name, trigger_type, trigger_config, agent_id, skill_name)
+      values (${o}, ${a.projectId}, ${`s${Math.random()}`}, 'schedule',
+        '{"cron":"0 9 * * 1","timeZone":"Asia/Saigon"}'::jsonb, ${a.agentId}, 's')`),
   runs: (tx, o) =>
-    tx.execute(sql`insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source)
-      values (${o}, ${a.projectId}, '/fix', 'fix', '#9', 'issue', 'main', 'manual')`),
+    tx.execute(sql`insert into runs (org_id, project_id, rule_name, trigger_type, trigger_config, skill_name, checkout_ref, trigger_source)
+      values (${o}, ${a.projectId}, 'Nightly', 'schedule',
+        '{"cron":"0 9 * * 1","timeZone":"Asia/Saigon","scheduledFor":"2026-12-21T02:00:00Z"}'::jsonb,
+        'fix', 'main', 'schedule')`),
   run_events: (tx, o) =>
     tx.execute(sql`insert into run_events (org_id, run_id, seq, type) values (${o}, ${a.runId}, 99, 'status')`),
   run_transcript_entries: (tx, o) =>

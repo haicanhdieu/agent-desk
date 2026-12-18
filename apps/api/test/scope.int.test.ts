@@ -110,9 +110,7 @@ beforeAll(async () => {
   agentP2 = (expectContract('agents.get', await send('GET', `/api/projects/${p2}/agent`, owner)) as AgentDto).id;
   const ruleRes = await send('POST', `/api/projects/${p2}/rules`, owner, {
     kind: 'prompt',
-    command: 'scope-rule',
-    labelFilter: [],
-    target: 'issue',
+    trigger: { type: 'command', command: 'scope-rule', labelFilter: [], target: 'issue' },
     enabled: true,
     prompt: 'Say hello.',
   });
@@ -261,11 +259,17 @@ describe('BR-28: a project outside the caller scope is 404', () => {
       'rules.create',
       'POST',
       `/api/projects/${p2}/rules`,
-      { kind: 'prompt', command: 'other-rule', labelFilter: [], target: 'issue', enabled: true, prompt: 'Hi.' },
+      {
+        kind: 'prompt',
+        trigger: { type: 'command', command: 'other-rule', labelFilter: [], target: 'issue' },
+        enabled: true,
+        prompt: 'Hi.',
+      },
     ],
     ['rules.update', 'PATCH', `/api/rules/${ruleP2}`, { enabled: false }],
     ['rules.promptPreview', 'GET', `/api/projects/${p2}/rules/prompt-preview`, undefined],
     ['rules.remove', 'DELETE', `/api/rules/${ruleP2}`, undefined],
+    ['rules.runNow', 'POST', `/api/rules/${ruleP2}/runs`, undefined],
     ['setupScript.get', 'GET', `/api/projects/${p2}/setup-script`, undefined],
     ['setupScript.put', 'PUT', `/api/projects/${p2}/setup-script`, { body: 'echo hi', baseVersion: null }],
     ['setupScript.versions', 'GET', `/api/projects/${p2}/setup-script/versions`, undefined],

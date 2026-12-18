@@ -90,7 +90,7 @@ import { ids } from '../dto/ids';
 import { ignoredFixtures, projectConnectionFixtures, projectFixtures, triggerSideFixtures } from '../dto/projects';
 import { webhookReasonCopy } from '../connection';
 import { applyManagedWebhookScenario, resetWebhookMock, webhookMock, type ManagedWebhookScenario } from './connections';
-import { ruleFixtures } from '../dto/rules';
+import { ruleFixtures, spawnerIds } from '../dto/rules';
 import { runFixtures, type MockRun } from '../dto/runs';
 import { usageRunFixtures } from '../dto/usageRuns';
 import { prStateFixtures } from '../dto/prStates';
@@ -244,9 +244,9 @@ describe('MSW handlers cover the contract', () => {
     await expect(api.skills.get({ params: { projectId: P, name: 'code-build' } })).resolves.toMatchObject({
       path: '.claude/skills/code-build/SKILL.md',
     });
-    await expect(api.rules.list({ params: { projectId: P } })).resolves.toMatchObject({ total: 6 });
+    await expect(api.rules.list({ params: { projectId: P } })).resolves.toMatchObject({ total: 12 });
     const list = await api.runs.list({ params: { projectId: P } });
-    expect(list.items.map((r) => r.number)).toEqual([66, 65, 64, 63, 62, 61, 60, 57, 56, 55, 54, 52]);
+    expect(list.items.map((r) => r.number)).toEqual([176, 175, 66, 65, 64, 63, 62, 61, 60, 57, 56, 55, 54, 52]);
     await expect(api.runs.byNumber({ params: { projectId: P, number: 62 } })).resolves.toMatchObject({
       status: 'idle',
     });
@@ -261,14 +261,14 @@ describe('MSW handlers cover the contract', () => {
     // The list and the project's needsYou count hold idle and paused runs.
     expect(needsYou.items.map((r) => r.number)).toEqual([64, 62]);
     const ended = await api.runs.list({ params: { projectId: P }, query: { filter: 'ended' } });
-    expect(ended.items.map((r) => r.number)).toEqual([66, 65, 60, 57, 56, 55, 54, 52]);
+    expect(ended.items.map((r) => r.number)).toEqual([176, 175, 66, 65, 60, 57, 56, 55, 54, 52]);
     const page1 = await api.runs.list({ params: { projectId: P }, query: { page: 1, pageSize: 4 } });
-    expect(page1.items.map((r) => r.number)).toEqual([66, 65, 64, 63]);
-    expect(page1).toMatchObject({ page: 1, pageSize: 4, total: 12 });
+    expect(page1.items.map((r) => r.number)).toEqual([176, 175, 66, 65]);
+    expect(page1).toMatchObject({ page: 1, pageSize: 4, total: 14 });
     const page2 = await api.runs.list({ params: { projectId: P }, query: { page: 2, pageSize: 4 } });
-    expect(page2.items.map((r) => r.number)).toEqual([62, 61, 60, 57]);
+    expect(page2.items.map((r) => r.number)).toEqual([64, 63, 62, 61]);
     const past = await api.runs.list({ params: { projectId: P }, query: { page: 9, pageSize: 4 } });
-    expect(past).toMatchObject({ items: [], total: 12 });
+    expect(past).toMatchObject({ items: [], total: 14 });
     const byTicket = await api.runs.list({
       params: { projectId: P },
       query: { q: '133' },
@@ -287,8 +287,8 @@ describe('MSW handlers cover the contract', () => {
 
   it('serves the run list numbers from the store: counts, today, the idle run and the next queued run', async () => {
     const stats = await api.runs.stats({ params: { projectId: P }, query: { since: '2000-01-01T00:00:00.000Z' } });
-    expect(stats.counts).toEqual({ needs_you: 2, active: 2, queued: 1, ended: 8, all: 12, ignored: 5 });
-    expect(stats.today.total).toBe(12);
+    expect(stats.counts).toEqual({ needs_you: 2, active: 2, queued: 1, ended: 10, all: 14, ignored: 5 });
+    expect(stats.today.total).toBe(14);
     expect(stats.idleRun).toMatchObject({ number: 62, ticketRunCount: expect.any(Number) });
     expect(stats.idleRun).not.toHaveProperty('prompt');
     expect(stats.nextQueuedNumber).toBe(63);
@@ -709,9 +709,7 @@ describe('MSW handler semantics', () => {
       params: { projectId: P },
       body: {
         kind: 'skill',
-        command: 'docs-fix',
-        labelFilter: [],
-        target: 'any',
+        trigger: { type: 'command', command: 'docs-fix', labelFilter: [], target: 'any' },
         skillName: 'code-build',
         enabled: true,
       },
@@ -723,18 +721,19 @@ describe('MSW handler semantics', () => {
         params: { projectId: P },
         body: {
           kind: 'skill',
-          command: 'code-build',
-          labelFilter: [],
-          target: 'issue',
+          trigger: { type: 'command', command: 'code-build', labelFilter: [], target: 'issue' },
           skillName: 'code-build',
           enabled: true,
         },
       }),
     );
     expect(dup.status).toBe(409);
-    expect(dup.errors).toEqual([{ pointer: '/command', detail: expect.stringContaining('code-build') }]);
+    expect(dup.errors).toEqual([{ pointer: '/trigger/command', detail: expect.stringContaining('code-build') }]);
     const renamed = await rejection(
-      api.rules.update({ params: { ruleId: created.id }, body: { command: 'code-review' } }),
+      api.rules.update({
+        params: { ruleId: created.id },
+        body: { trigger: { type: 'command', command: 'code-review', labelFilter: [], target: 'any' } },
+      }),
     );
     expect(renamed.status).toBe(409);
     await expect(api.rules.update({ params: { ruleId: created.id }, body: { enabled: false } })).resolves.toMatchObject(
@@ -749,7 +748,12 @@ describe('MSW handler semantics', () => {
   it('creates a prompt rule and serves the prompt preview', async () => {
     const created = await api.rules.create({
       params: { projectId: P },
-      body: { kind: 'prompt', command: 'sweep', labelFilter: [], target: 'issue', prompt: 'Sweep it.', enabled: true },
+      body: {
+        kind: 'prompt',
+        trigger: { type: 'command', command: 'sweep', labelFilter: [], target: 'issue' },
+        prompt: 'Sweep it.',
+        enabled: true,
+      },
     });
     expect(created).toMatchObject({ kind: 'prompt', prompt: 'Sweep it.', skillName: null });
     const switched = await api.rules.update({
@@ -764,22 +768,162 @@ describe('MSW handler semantics', () => {
     expect(preview.systemLines[4]).toContain('agentdesk-status');
   });
 
+  it('lists spawners filtered by trigger type', async () => {
+    const schedule = await api.rules.list({ params: { projectId: P }, query: { triggerType: 'schedule' } });
+    expect(schedule.total).toBe(5);
+    expect(schedule.items.every((r) => r.trigger.type === 'schedule')).toBe(true);
+    const command = await api.rules.list({ params: { projectId: P }, query: { triggerType: 'command' } });
+    expect(command.total).toBe(7);
+    expect(command.items.every((r) => r.trigger.type === 'command')).toBe(true);
+  });
+
+  it('generates schedule spawners next to the generated rules', async () => {
+    applyMockLists({ rules: 2, spawners: 3 });
+    await expect(api.rules.list({ params: { projectId: P } })).resolves.toMatchObject({ total: 5 });
+    const schedule = await api.rules.list({ params: { projectId: P }, query: { triggerType: 'schedule' } });
+    expect(schedule.items.map((r) => r.name)).toEqual(['Spawner 01', 'Spawner 02', 'Spawner 03']);
+    expect(schedule.items.map((r) => r.enabled)).toEqual([true, true, false]);
+  });
+
+  it('creates a schedule spawner with a next run, and none while it is Off', async () => {
+    const body = {
+      kind: 'skill',
+      name: 'Daily digest',
+      trigger: { type: 'schedule', cron: '0 8 * * *', timeZone: 'Asia/Saigon' },
+      skillName: 'code-build',
+      enabled: true,
+    } as const;
+    const on = await api.rules.create({ params: { projectId: P }, body });
+    expect(on).toMatchObject({ name: 'Daily digest', trigger: body.trigger, paused: null });
+    expect(Date.parse(on.stats.nextRunAt ?? '')).toBeGreaterThan(Date.now());
+    const off = await api.rules.create({
+      params: { projectId: P },
+      body: { ...body, name: 'Off digest', enabled: false },
+    });
+    expect(off.stats.nextRunAt).toBeNull();
+  });
+
+  it('answers 400 with the name and trigger pointers for an invalid schedule spawner', async () => {
+    const post = async (body: Record<string, unknown>) => {
+      const res = await fetch(`http://localhost:3000/api/projects/${P}/rules`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'skill', skillName: 'code-build', enabled: true, ...body }),
+      });
+      expect(res.status).toBe(400);
+      const parsed: { errors: { pointer: string }[] } = await res.json();
+      return parsed.errors.map((e) => e.pointer);
+    };
+    const schedule = { type: 'schedule', cron: '0 8 * * *', timeZone: 'Asia/Saigon' };
+    await expect(post({ trigger: schedule })).resolves.toContain('/name');
+    await expect(post({ name: 'x', trigger: { ...schedule, cron: '*/5 * * * *' } })).resolves.toContain(
+      '/trigger/cron',
+    );
+    await expect(post({ name: 'x', trigger: { ...schedule, timeZone: 'Mars/Base' } })).resolves.toContain(
+      '/trigger/timeZone',
+    );
+  });
+
+  it('answers 409 on a duplicate spawner name, and a PATCH trigger replaces the trigger whole', async () => {
+    const body = {
+      kind: 'skill',
+      trigger: { type: 'schedule', cron: '0 8 * * *', timeZone: 'Asia/Saigon' },
+      skillName: 'code-build',
+      enabled: true,
+    } as const;
+    for (const name of ['Monday report', 'code-build']) {
+      const dup = await rejection(api.rules.create({ params: { projectId: P }, body: { ...body, name } }));
+      expect(dup.status).toBe(409);
+      expect(dup.errors).toEqual([{ pointer: '/name', detail: expect.stringContaining(name) }]);
+    }
+    const moved = await api.rules.update({
+      params: { ruleId: spawnerIds.s1 },
+      body: { trigger: { type: 'command', command: 'monday', labelFilter: [], target: 'any' } },
+    });
+    expect(moved.trigger).toEqual({ type: 'command', command: 'monday', labelFilter: [], target: 'any' });
+    expect(moved.stats.nextRunAt).toBeNull();
+    const edited = await api.rules.update({
+      params: { ruleId: spawnerIds.s2 },
+      body: { enabled: true, trigger: { type: 'schedule', cron: '0 3 * * *', timeZone: 'UTC' } },
+    });
+    expect(edited.trigger).toEqual({ type: 'schedule', cron: '0 3 * * *', timeZone: 'UTC' });
+    expect(edited.stats.nextRunAt).not.toBeNull();
+  });
+
+  it('answers 409 at /name for a spawner name that differs only in case (BR-8)', async () => {
+    const body = {
+      kind: 'skill',
+      trigger: { type: 'schedule', cron: '0 8 * * *', timeZone: 'Asia/Saigon' },
+      skillName: 'code-build',
+      enabled: true,
+    } as const;
+    for (const name of ['MONDAY REPORT', 'monday report', 'Code-Build']) {
+      const dup = await rejection(api.rules.create({ params: { projectId: P }, body: { ...body, name } }));
+      expect(dup.status).toBe(409);
+      expect(dup.errors).toEqual([{ pointer: '/name', detail: expect.stringContaining(name) }]);
+    }
+    const renamed = await rejection(
+      api.rules.update({ params: { ruleId: spawnerIds.s2 }, body: { name: 'MONDAY report' } }),
+    );
+    expect(renamed.status).toBe(409);
+    expect(renamed.errors?.[0]?.pointer).toBe('/name');
+  });
+
+  it('Run now answers 202 with a ticketless manual run, then 409 while it is active', async () => {
+    const { runId } = await api.rules.runNow({ params: { ruleId: spawnerIds.s1 } });
+    const run = await api.runs.get({ params: { runId } });
+    expect(run).toMatchObject({
+      ruleId: spawnerIds.s1,
+      ticket: null,
+      spawnerName: 'Monday report',
+      triggerSource: 'manual',
+      ownerUserId: ids.user.alice,
+      status: 'queued',
+    });
+    const again = await rejection(api.rules.runNow({ params: { ruleId: spawnerIds.s1 } }));
+    expect(again.status).toBe(409);
+    expect(again.title).toBe('A run from this spawner is still going.');
+    const res = await fetch(`http://localhost:3000/api/rules/${spawnerIds.s1}/runs`, { method: 'POST' });
+    expect(res.status).toBe(409);
+  });
+
+  it('Run now works on an Off spawner, is refused with the reason while Paused, and is 422 for a command spawner', async () => {
+    await expect(api.rules.runNow({ params: { ruleId: spawnerIds.s2 } })).resolves.toMatchObject({
+      runId: expect.any(String),
+    });
+    const paused = await rejection(api.rules.runNow({ params: { ruleId: spawnerIds.s3 } }));
+    expect(paused.status).toBe(409);
+    expect(paused.title).toBe('This spawner is paused.');
+    expect(paused.detail).toContain('suspended');
+    const command = await rejection(api.rules.runNow({ params: { ruleId: ids.rule.r1 } }));
+    expect(command.status).toBe(422);
+  });
+
+  it('Run now is refused with 409 and the reason for a Paused spawner whose connection needs attention or whose owner cannot run (BR-28)', async () => {
+    const connection = await rejection(api.rules.runNow({ params: { ruleId: spawnerIds.s4 } }));
+    expect(connection.status).toBe(409);
+    expect(connection.title).toBe('This spawner is paused.');
+    expect(connection.detail).toBe("The project's connection needs attention.");
+    const owner = await rejection(api.rules.runNow({ params: { ruleId: spawnerIds.s5 } }));
+    expect(owner.status).toBe(409);
+    expect(owner.title).toBe('This spawner is paused.');
+    expect(owner.detail).toBe('The spawner owner can no longer start runs.');
+  });
+
   it('rejects an invalid body with field pointers', async () => {
     const res = await fetch(`http://localhost:3000/api/projects/${P}/rules`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         kind: 'skill',
-        command: 'Bad Command',
-        labelFilter: [],
-        target: 'any',
+        trigger: { type: 'command', command: 'Bad Command', labelFilter: [], target: 'any' },
         skillName: 'x',
         enabled: true,
       }),
     });
     expect(res.status).toBe(400);
     const body: unknown = await res.json();
-    expect(body).toMatchObject({ errors: [expect.objectContaining({ pointer: '/command' })] });
+    expect(body).toMatchObject({ errors: [expect.objectContaining({ pointer: '/trigger/command' })] });
   });
 
   it('mints the first created project id, then its agent id (e2e/mock/mock.ts FIRST_CREATED_AGENT relies on it)', async () => {
@@ -1798,7 +1942,7 @@ describe('scenarios', () => {
     const e = await rejection(api.rules.update({ params: { ruleId: ids.rule.r1 }, body: { enabled: false } }));
     expect(e.status).toBe(500);
     expect(e.requestId).toMatch(/^req-mock-/);
-    await expect(api.rules.list({ params: { projectId: P } })).resolves.toMatchObject({ total: 6 });
+    await expect(api.rules.list({ params: { projectId: P } })).resolves.toMatchObject({ total: 12 });
   });
 
   it('problem returns the given problem', async () => {
@@ -1811,7 +1955,7 @@ describe('scenarios', () => {
   });
 
   it('overrides and db changes reset between tests', async () => {
-    await expect(api.rules.list({ params: { projectId: P } })).resolves.toMatchObject({ total: 6 });
+    await expect(api.rules.list({ params: { projectId: P } })).resolves.toMatchObject({ total: 12 });
     await expect(api.projects.list()).resolves.toMatchObject({ total: 4 });
   });
 });
@@ -1942,7 +2086,7 @@ describe('runs.list linkedTickets follow the API rules', () => {
     const i2 = mk('issue', 5, 1);
     const pr = mk('pr', 10, 2, [5]);
     expect(linkedTicketsFor(pr, [i1, i2, pr])).toEqual([
-      { ref: '5', kind: 'issue', title: 'issue 5', url: i2.ticket.url, labels: [], ticketRunCount: 2 },
+      { ref: '5', kind: 'issue', title: 'issue 5', url: i2.ticket?.url ?? '', labels: [], ticketRunCount: 2 },
     ]);
   });
 

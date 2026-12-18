@@ -34,6 +34,9 @@ export type AuditAction = z.infer<typeof AuditAction>;
  * writer allowlist records old and new values for (apps/api/src/audit/audit-changes.ts). The web app names each one.
  */
 export const AUDIT_CHANGE_FIELDS = [
+  'triggerType',
+  'cron',
+  'timeZone',
   'role',
   'name',
   'slug',

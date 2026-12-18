@@ -20,6 +20,7 @@ export * from './router/prompt';
 export * from './prompt-template-store';
 export * from './intake/process-ticket-event';
 export * from './intake/start-run';
+export * from './intake/process-spawner-firing';
 export * from './intake/deliver-reply';
 export * from './intake/sweep';
 export { isUniqueViolation } from './intake/pg-errors';

@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import pg from 'pg';
-import { agents, projects, rules as rulesTable, runs, withOrg } from '@agentdesk/db';
+import { ScheduleAlreadyRunning } from '@temporalio/client';
+import { agents, connections, projects, rules as rulesTable, runs, withOrg } from '@agentdesk/db';
 import { createHash } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { renderPromptTemplate } from '@agentdesk/core';
 import { DEFAULT_TICKET_PROMPT_TEMPLATE, PROMPT_PREVIEW_VALUES, type Page, type RuleDto } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
-import { createOrg, inviteAndLogin } from './helpers/auth';
+import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
@@ -35,8 +36,20 @@ afterAll(async () => {
   await t.close();
 });
 
-const valid = { kind: 'skill', command: 'fix', labelFilter: ['bug'], target: 'issue', skillName: 'fix', enabled: true };
-const promptRule = { kind: 'prompt', labelFilter: [], target: 'issue', enabled: true, prompt: 'p' };
+const valid = {
+  kind: 'skill',
+  trigger: { type: 'command', command: 'fix', labelFilter: ['bug'], target: 'issue' },
+  skillName: 'fix',
+  enabled: true,
+};
+const promptRule = {
+  kind: 'prompt',
+  trigger: { type: 'command', command: 'prompt-rule', labelFilter: [], target: 'issue' },
+  enabled: true,
+  prompt: 'p',
+};
+/** The command of a command spawner, null for another trigger. */
+const commandOf = (r: RuleDto): string | null => (r.trigger.type === 'command' ? r.trigger.command : null);
 const create = (payload: object, id = projectId, cookie = alice) =>
   t.app.inject({ method: 'POST', url: `/api/projects/${id}/rules`, headers: { cookie }, payload });
 const patch = (id: string, payload: object, cookie = alice) =>
@@ -60,18 +73,18 @@ describe('rules', () => {
       projectId,
       model: null,
       agentId: null,
-      stats: { runs30d: 0, lastRunAt: null },
+      stats: { runs30d: 0, lastRunAt: null, nextRunAt: null },
     });
   });
 
-  it('duplicate command is 409 with pointer /command', async () => {
-    const res = await create({ ...valid, labelFilter: [] });
+  it('duplicate command is 409 with pointer /trigger/command', async () => {
+    const res = await create({ ...valid, trigger: { ...valid.trigger, labelFilter: [] } });
     expect(res.statusCode).toBe(409);
-    expect(errorsOf(res)).toEqual([{ pointer: '/command', detail: 'Command already used' }]);
+    expect(errorsOf(res)).toEqual([{ pointer: '/trigger/command', detail: 'Command already used' }]);
   });
 
   it('unknown skill is 422 with pointer /skillName (create and patch)', async () => {
-    const res = await create({ ...valid, command: 'other', skillName: 'nope' });
+    const res = await create({ ...valid, trigger: { ...valid.trigger, command: 'other' }, skillName: 'nope' });
     expect(res.statusCode).toBe(422);
     expect(errorsOf(res).map((e) => e.pointer)).toEqual(['/skillName']);
     const p = await patch(rule.id, { skillName: 'nope' });
@@ -79,20 +92,26 @@ describe('rules', () => {
     expect(errorsOf(p).map((e) => e.pointer)).toEqual(['/skillName']);
   });
 
-  it('invalid command is 400 with pointer /command', async () => {
-    const res = await create({ ...valid, command: 'Bad Cmd' });
+  it('invalid command is 400 with pointer /trigger/command', async () => {
+    const res = await create({ ...valid, trigger: { ...valid.trigger, command: 'Bad Cmd' } });
     expect(res.statusCode).toBe(400);
-    expect(errorsOf(res).map((e) => e.pointer)).toContain('/command');
+    expect(errorsOf(res).map((e) => e.pointer)).toContain('/trigger/command');
   });
 
   it('patch updates fields; duplicate on patch is 409', async () => {
-    const res = await patch(rule.id, { enabled: false, labelFilter: [] });
-    expect(expectContract('rules.update', res)).toMatchObject({ enabled: false, labelFilter: [], command: 'fix' });
+    const res = await patch(rule.id, { enabled: false, trigger: { ...valid.trigger, labelFilter: [] } });
+    expect(expectContract('rules.update', res)).toMatchObject({
+      enabled: false,
+      trigger: { type: 'command', command: 'fix', labelFilter: [], target: 'issue' },
+    });
     expect(expectContract('rules.update', await patch(rule.id, {}))).toMatchObject({ enabled: false });
-    const second = expectContract('rules.create', await create({ ...valid, command: 'second' })) as RuleDto;
-    const dup = await patch(second.id, { command: 'fix' });
+    const second = expectContract(
+      'rules.create',
+      await create({ ...valid, trigger: { ...valid.trigger, command: 'second' } }),
+    ) as RuleDto;
+    const dup = await patch(second.id, { trigger: { ...valid.trigger, command: 'fix' } });
     expect(dup.statusCode).toBe(409);
-    expect(errorsOf(dup)).toEqual([{ pointer: '/command', detail: 'Command already used' }]);
+    expect(errorsOf(dup)).toEqual([{ pointer: '/trigger/command', detail: 'Command already used' }]);
   });
 
   it('stats count runs in the last 30 days and report the latest queuedAt', async () => {
@@ -120,7 +139,11 @@ describe('rules', () => {
     const r = rows.find((x) => x.id === rule.id);
     expect(r?.stats.runs30d).toBe(1);
     expect(r?.stats.lastRunAt).toBe(recent.toISOString());
-    expect(rows.find((x) => x.command === 'second')?.stats).toEqual({ runs30d: 0, lastRunAt: null });
+    expect(rows.find((x) => commandOf(x) === 'second')?.stats).toEqual({
+      runs30d: 0,
+      lastRunAt: null,
+      nextRunAt: null,
+    });
   });
 
   it('cross-org access is 404', async () => {
@@ -138,9 +161,92 @@ describe('rules', () => {
     expect(
       (await t.app.inject({ method: 'DELETE', url: `/api/rules/${rule.id}`, headers: { cookie: alice } })).statusCode,
     ).toBe(404);
-    expect((await allRules()).map((r) => r.command)).toEqual(['second']);
+    expect((await allRules()).map(commandOf)).toEqual(['second']);
     const kept = await withOrg(t.db, orgId, (tx) => tx.select().from(runs));
     expect(kept).toHaveLength(2);
+  });
+});
+
+describe('command spawners read and write trigger_config', () => {
+  let pid = '';
+  const rowOf = (id: string) =>
+    withOrg(t.db, orgId, async (tx) => (await tx.select().from(rulesTable).where(eq(rulesTable.id, id)))[0]);
+  const cmdRule = (command: string, over: object = {}) => ({
+    ...promptRule,
+    trigger: { type: 'command', command, labelFilter: ['docs'], target: 'pr' },
+    ...over,
+  });
+
+  beforeAll(async () => {
+    pid = (await makeProject(t, alice, await installFake(t, alice))).projectId;
+  });
+
+  it('create writes trigger_type, trigger_config, the name and the old columns', async () => {
+    const made = expectContract(
+      'rules.create',
+      await create(cmdRule('wiki', { name: '  Docs wiki ' }), pid),
+    ) as RuleDto;
+    expect(made).toMatchObject({ name: 'Docs wiki', trigger: { type: 'command', command: 'wiki', target: 'pr' } });
+    expect(await rowOf(made.id)).toMatchObject({
+      name: 'Docs wiki',
+      triggerType: 'command',
+      triggerConfig: { command: 'wiki', target: 'pr', labelFilter: ['docs'] },
+      command: 'wiki',
+      target: 'pr',
+      labelFilter: ['docs'],
+    });
+    const unnamed = expectContract('rules.create', await create(cmdRule('plain'), pid)) as RuleDto;
+    expect(unnamed.name).toBe('plain');
+    expect(await rowOf(unnamed.id)).toMatchObject({ name: 'plain' });
+  });
+
+  it('update rewrites trigger_config, the old columns and the name', async () => {
+    const made = expectContract('rules.create', await create(cmdRule('before'), pid)) as RuleDto;
+    const res = await patch(made.id, {
+      name: 'After',
+      trigger: { type: 'command', command: 'after', labelFilter: [], target: 'issue' },
+    });
+    expect(expectContract('rules.update', res)).toMatchObject({
+      name: 'After',
+      trigger: { type: 'command', command: 'after', labelFilter: [], target: 'issue' },
+    });
+    expect(await rowOf(made.id)).toMatchObject({
+      name: 'After',
+      triggerConfig: { command: 'after', target: 'issue', labelFilter: [] },
+      command: 'after',
+      target: 'issue',
+      labelFilter: [],
+    });
+  });
+
+  it('a duplicate command is 409 on /trigger/command and a duplicate name 409 on /name, ignoring case', async () => {
+    expectContract('rules.create', await create(cmdRule('dup-a', { name: 'Same' }), pid));
+    const sameCommand = await create(cmdRule('dup-a', { name: 'Other' }), pid);
+    expect(sameCommand.statusCode).toBe(409);
+    expect(errorsOf(sameCommand)).toEqual([{ pointer: '/trigger/command', detail: 'Command already used' }]);
+    const sameName = await create(cmdRule('dup-b', { name: 'sAME' }), pid);
+    expect(sameName.statusCode).toBe(409);
+    expect(errorsOf(sameName)).toEqual([{ pointer: '/name', detail: 'Name already used' }]);
+  });
+
+  it('a row with no name reads as its command, and one with no trigger_config is left out of the list', async () => {
+    await withOrg(t.db, orgId, async (tx) => {
+      await tx.insert(rulesTable).values([
+        {
+          orgId,
+          projectId: pid,
+          command: 'nameless',
+          triggerType: 'command',
+          triggerConfig: { command: 'nameless', target: 'any', labelFilter: [] },
+          prompt: 'p',
+        },
+        { orgId, projectId: pid, command: 'unfilled', prompt: 'p' },
+      ]);
+    });
+    const page = expectContract('rules.list', await list(pid, alice, '?pageSize=100')) as Page<RuleDto>;
+    expect(page.items.find((r) => commandOf(r) === 'nameless')?.name).toBe('nameless');
+    expect(page.items.some((r) => commandOf(r) === 'unfilled')).toBe(false);
+    expect(page.total).toBe(page.items.length);
   });
 });
 
@@ -154,9 +260,15 @@ describe('rule agent and model', () => {
   const ruleCount = async (id: string): Promise<number> => (await allRules(id)).length;
 
   it('create stores model and returns it; absent model is null', async () => {
-    const withModel = expectContract('rules.create', await create({ ...valid, command: 'm-set', model: 'haiku' }));
+    const withModel = expectContract(
+      'rules.create',
+      await create({ ...valid, trigger: { ...valid.trigger, command: 'm-set' }, model: 'haiku' }),
+    );
     expect(withModel).toMatchObject({ model: 'haiku' });
-    const without = expectContract('rules.create', await create({ ...valid, command: 'm-none' }));
+    const without = expectContract(
+      'rules.create',
+      await create({ ...valid, trigger: { ...valid.trigger, command: 'm-none' } }),
+    );
     expect(without).toMatchObject({ model: null });
   });
 
@@ -164,7 +276,7 @@ describe('rule agent and model', () => {
     const other = (await makeProject(t, alice, await installFake(t, alice))).projectId;
     const foreign = await agentOf(other);
     const before = await ruleCount(projectId);
-    const res = await create({ ...valid, command: 'foreign', agentId: foreign });
+    const res = await create({ ...valid, trigger: { ...valid.trigger, command: 'foreign' }, agentId: foreign });
     expect(res.statusCode).toBe(422);
     expect(errorsOf(res)).toEqual([{ pointer: '/agentId', detail: 'Agent not found in this project' }]);
     expect(await ruleCount(projectId)).toBe(before);
@@ -172,12 +284,15 @@ describe('rule agent and model', () => {
 
   it('create with the project own agentId succeeds', async () => {
     const own = await agentOf(projectId);
-    const res = await create({ ...valid, command: 'own-agent', agentId: own });
+    const res = await create({ ...valid, trigger: { ...valid.trigger, command: 'own-agent' }, agentId: own });
     expect(expectContract('rules.create', res)).toMatchObject({ agentId: own });
   });
 
   it('update sets model, null resets it, and agentId of another project is 422 on /agentId', async () => {
-    const made = expectContract('rules.create', await create({ ...valid, command: 'm-upd' })) as RuleDto;
+    const made = expectContract(
+      'rules.create',
+      await create({ ...valid, trigger: { ...valid.trigger, command: 'm-upd' } }),
+    ) as RuleDto;
     expect(expectContract('rules.update', await patch(made.id, { model: 'opus' }))).toMatchObject({ model: 'opus' });
     expect(expectContract('rules.update', await patch(made.id, { enabled: false }))).toMatchObject({ model: 'opus' });
     expect(expectContract('rules.update', await patch(made.id, { model: null }))).toMatchObject({ model: null });
@@ -201,7 +316,12 @@ describe('rule agent and model', () => {
     const made = expectContract(
       'rules.create',
       await create(
-        { kind: 'prompt', command: 'mover', labelFilter: [], target: 'issue', enabled: true, prompt: 'p' },
+        {
+          kind: 'prompt',
+          trigger: { type: 'command', command: 'mover', labelFilter: [], target: 'issue' },
+          enabled: true,
+          prompt: 'p',
+        },
         pid,
       ),
     ) as RuleDto;
@@ -211,7 +331,11 @@ describe('rule agent and model', () => {
   });
 
   it('a project that is not visible is 404 on create even when agentId is sent', async () => {
-    const res = await create({ ...valid, command: 'hidden', agentId: await agentOf(projectId) }, projectId, bob);
+    const res = await create(
+      { ...valid, trigger: { ...valid.trigger, command: 'hidden' }, agentId: await agentOf(projectId) },
+      projectId,
+      bob,
+    );
     expect(res.statusCode).toBe(404);
   });
 
@@ -220,9 +344,7 @@ describe('rule agent and model', () => {
     const res = await create(
       {
         kind: 'prompt',
-        command: 'hidden-prompt',
-        labelFilter: [],
-        target: 'issue',
+        trigger: { type: 'command', command: 'hidden-prompt', labelFilter: [], target: 'issue' },
         enabled: true,
         prompt: 'p',
         agentId: await agentOf(projectId),
@@ -244,11 +366,19 @@ describe('rule agent and model', () => {
       }
     ).id;
     const before = await ruleCount(projectId);
-    const res = await create({ ...valid, command: 'x-org', agentId: foreign, model: 'haiku' });
+    const res = await create({
+      ...valid,
+      trigger: { ...valid.trigger, command: 'x-org' },
+      agentId: foreign,
+      model: 'haiku',
+    });
     expect(res.statusCode).toBe(422);
     expect(errorsOf(res)).toEqual([{ pointer: '/agentId', detail: 'Agent not found in this project' }]);
     expect(await ruleCount(projectId)).toBe(before);
-    const made = expectContract('rules.create', await create({ ...valid, command: 'x-org-upd' })) as RuleDto;
+    const made = expectContract(
+      'rules.create',
+      await create({ ...valid, trigger: { ...valid.trigger, command: 'x-org-upd' } }),
+    ) as RuleDto;
     const upd = await patch(made.id, { agentId: foreign, model: 'haiku' });
     expect(upd.statusCode).toBe(422);
     expect(errorsOf(upd)).toEqual([{ pointer: '/agentId', detail: 'Agent not found in this project' }]);
@@ -270,7 +400,7 @@ describe('rule agent and model', () => {
     if (!a || !b) throw new Error('no agents');
     const made = expectContract(
       'rules.create',
-      await create({ ...promptRule, command: 'br33', agentId: a.id }, pid),
+      await create({ ...promptRule, trigger: { ...promptRule.trigger, command: 'br33' }, agentId: a.id }, pid),
     ) as RuleDto;
     expect(made.agentId).toBe(a.id);
     expect((await allRules(pid)).find((r) => r.id === made.id)?.agentId).toBe(a.id);
@@ -282,7 +412,7 @@ describe('rule agent and model', () => {
     const own = await agentOf(projectId);
     const made = expectContract(
       'rules.create',
-      await create({ ...valid, command: 'to-null', agentId: own }),
+      await create({ ...valid, trigger: { ...valid.trigger, command: 'to-null' }, agentId: own }),
     ) as RuleDto;
     expect(made.agentId).toBe(own);
     const res = await patch(made.id, { agentId: null });
@@ -299,7 +429,10 @@ describe('rule agent and model', () => {
         .returning({ id: agents.id }),
     );
     if (!oc) throw new Error('no agent');
-    const res = await create({ ...promptRule, command: 'oc-rule', agentId: oc.id }, pid);
+    const res = await create(
+      { ...promptRule, trigger: { ...promptRule.trigger, command: 'oc-rule' }, agentId: oc.id },
+      pid,
+    );
     expect(res.statusCode).toBe(201);
     const dto = expectContract('rules.create', res) as RuleDto;
     expect(dto.agentId).toBe(oc.id);
@@ -315,27 +448,43 @@ describe('rule agent and model', () => {
       type: 'project',
       projectIds: [p1],
     });
-    const bad = await create({ ...promptRule, command: 'p2-agent', agentId: p2Agent }, p1, admin);
+    const bad = await create(
+      { ...promptRule, trigger: { ...promptRule.trigger, command: 'p2-agent' }, agentId: p2Agent },
+      p1,
+      admin,
+    );
     expect(bad.statusCode).toBe(422);
     expect(errorsOf(bad)).toEqual([{ pointer: '/agentId', detail: 'Agent not found in this project' }]);
-    expect((await create({ ...promptRule, command: 'p2-out', agentId: p2Agent }, p2, admin)).statusCode).toBe(404);
+    expect(
+      (
+        await create(
+          { ...promptRule, trigger: { ...promptRule.trigger, command: 'p2-out' }, agentId: p2Agent },
+          p2,
+          admin,
+        )
+      ).statusCode,
+    ).toBe(404);
     const made = expectContract(
       'rules.create',
-      await create({ ...promptRule, command: 'p1-ok' }, p1, admin),
+      await create({ ...promptRule, trigger: { ...promptRule.trigger, command: 'p1-ok' } }, p1, admin),
     ) as RuleDto;
     const member = await inviteAndLogin(t, orgId, 'rules-agent-member', 'member', { type: 'org' });
     expect((await patch(made.id, { agentId: null }, member)).statusCode).toBe(403);
   });
 
   it('create with an invalid model is 400 on /model', async () => {
-    const res = await create({ ...valid, command: 'm-bad', model: 'my model' });
+    const res = await create({ ...valid, trigger: { ...valid.trigger, command: 'm-bad' }, model: 'my model' });
     expect(res.statusCode).toBe(400);
     expect(errorsOf(res).map((e) => e.pointer)).toContain('/model');
   });
 });
 
 describe('rules of both kinds', () => {
-  const promptRule = { kind: 'prompt', command: 'triage', labelFilter: [], target: 'issue', enabled: true };
+  const promptRule = {
+    kind: 'prompt',
+    trigger: { type: 'command', command: 'triage', labelFilter: [], target: 'issue' },
+    enabled: true,
+  };
 
   it('creates a prompt rule without checking skills, keeping line breaks', async () => {
     const res = await create({ ...promptRule, prompt: 'Triage.\nLabel it.' });
@@ -348,13 +497,20 @@ describe('rules of both kinds', () => {
   });
 
   it('a 4001-character prompt is 400 with pointer /prompt', async () => {
-    const res = await create({ ...promptRule, command: 'long', prompt: 'x'.repeat(4001) });
+    const res = await create({
+      ...promptRule,
+      trigger: { ...promptRule.trigger, command: 'long' },
+      prompt: 'x'.repeat(4001),
+    });
     expect(res.statusCode).toBe(400);
     expect(errorsOf(res).map((e) => e.pointer)).toContain('/prompt');
   });
 
   it('switches a rule from skill to prompt and back', async () => {
-    const made = expectContract('rules.create', await create({ ...valid, command: 'switcher' })) as RuleDto;
+    const made = expectContract(
+      'rules.create',
+      await create({ ...valid, trigger: { ...valid.trigger, command: 'switcher' } }),
+    ) as RuleDto;
     const toPrompt = expectContract('rules.update', await patch(made.id, { kind: 'prompt', prompt: 'p' }));
     expect(toPrompt).toMatchObject({ kind: 'prompt', prompt: 'p', skillName: null });
     const toSkill = expectContract('rules.update', await patch(made.id, { kind: 'skill', skillName: 'fix' }));
@@ -365,13 +521,16 @@ describe('rules of both kinds', () => {
   });
 
   it('a field of the other kind without kind is 422, never 500', async () => {
-    const skillRule = expectContract('rules.create', await create({ ...valid, command: 'sk-only' })) as RuleDto;
+    const skillRule = expectContract(
+      'rules.create',
+      await create({ ...valid, trigger: { ...valid.trigger, command: 'sk-only' } }),
+    ) as RuleDto;
     const a = await patch(skillRule.id, { prompt: 'p' });
     expect(a.statusCode).toBe(422);
     expect(errorsOf(a).map((e) => e.pointer)).toEqual(['/prompt']);
     const pr = expectContract(
       'rules.create',
-      await create({ ...promptRule, command: 'pr-only', prompt: 'p' }),
+      await create({ ...promptRule, trigger: { ...promptRule.trigger, command: 'pr-only' }, prompt: 'p' }),
     ) as RuleDto;
     const b = await patch(pr.id, { skillName: 'fix' });
     expect(b.statusCode).toBe(422);
@@ -381,7 +540,7 @@ describe('rules of both kinds', () => {
   it("edits a prompt rule's text", async () => {
     const pr = expectContract(
       'rules.create',
-      await create({ ...promptRule, command: 'editme', prompt: 'old' }),
+      await create({ ...promptRule, trigger: { ...promptRule.trigger, command: 'editme' }, prompt: 'old' }),
     ) as RuleDto;
     const res = await patch(pr.id, { prompt: 'new' });
     expect(res.statusCode).toBe(200);
@@ -396,9 +555,7 @@ describe('rule prompt audit', () => {
       'rules.create',
       await create({
         kind: 'prompt',
-        command: 'audited',
-        labelFilter: [],
-        target: 'issue',
+        trigger: { type: 'command', command: 'audited', labelFilter: [], target: 'issue' },
         enabled: true,
         prompt: promptText,
       }),
@@ -526,6 +683,13 @@ describe('paged rules', () => {
         Array.from({ length: count }, (_, i) => ({
           orgId: org,
           projectId: pid,
+          name: `r${String(i + 1).padStart(2, '0')}`,
+          triggerType: 'command',
+          triggerConfig: {
+            command: `r${String(i + 1).padStart(2, '0')}`,
+            target: 'issue' as const,
+            labelFilter: [],
+          },
           command: `r${String(i + 1).padStart(2, '0')}`,
           labelFilter: [],
           target: 'issue',
@@ -554,7 +718,7 @@ describe('paged rules', () => {
     const p = await page('');
     expect(p).toMatchObject({ page: 1, pageSize: 20, total: 24 });
     expect(p.items).toHaveLength(20);
-    expect(p.items.slice(0, 3).map((r) => r.command)).toEqual(['r01', 'r02', 'r03']);
+    expect(p.items.slice(0, 3).map(commandOf)).toEqual(['r01', 'r02', 'r03']);
   });
 
   it('rules created in the same instant come in id order, and the pages cover every rule once', async () => {
@@ -604,7 +768,10 @@ describe('rules: permission (BR-33, BR-29)', () => {
   async function projectWithRule(): Promise<{ pid: string; rule: RuleDto }> {
     const pid = (await makeProject(t, alice, await installFake(t, alice))).projectId;
     expect((await putSkill(pid, alice)).statusCode).toBe(200);
-    const rule = expectContract('rules.create', await create({ ...valid, command: 'seed' }, pid)) as RuleDto;
+    const rule = expectContract(
+      'rules.create',
+      await create({ ...valid, trigger: { ...valid.trigger, command: 'seed' } }, pid),
+    ) as RuleDto;
     return { pid, rule };
   }
 
@@ -612,7 +779,7 @@ describe('rules: permission (BR-33, BR-29)', () => {
     const { pid, rule } = await projectWithRule();
     const member = await inviteAndLogin(t, orgId, 'rules-member-create', 'member', { type: 'org' });
     const before = await allRules(pid);
-    const res = await create({ ...valid, command: 'member-made' }, pid, member);
+    const res = await create({ ...valid, trigger: { ...valid.trigger, command: 'member-made' } }, pid, member);
     expect(res.statusCode).toBe(403);
     expect(await allRules(pid)).toEqual(before);
     expect(before.map((r) => r.id)).toEqual([rule.id]);
@@ -621,7 +788,7 @@ describe('rules: permission (BR-33, BR-29)', () => {
   it('TC-33.4: a member cannot update a rule; it is unchanged on reread', async () => {
     const { pid, rule } = await projectWithRule();
     const member = await inviteAndLogin(t, orgId, 'rules-member-update', 'member', { type: 'org' });
-    const res = await patch(rule.id, { enabled: false, labelFilter: ['x'] }, member);
+    const res = await patch(rule.id, { enabled: false, trigger: { ...valid.trigger, labelFilter: ['x'] } }, member);
     expect(res.statusCode).toBe(403);
     expect((await allRules(pid)).find((r) => r.id === rule.id)).toEqual(rule);
   });
@@ -647,10 +814,15 @@ describe('rules: permission (BR-33, BR-29)', () => {
     const { pid } = await projectWithRule();
     const other = (await makeProject(t, alice, await installFake(t, alice))).projectId;
     const admin = await inviteAndLogin(t, orgId, 'rules-admin-p1', 'admin', { type: 'project', projectIds: [pid] });
-    const res = await create({ ...valid, command: 'admin-made' }, pid, admin);
+    const res = await create({ ...valid, trigger: { ...valid.trigger, command: 'admin-made' } }, pid, admin);
     expect(res.statusCode).toBe(201);
-    expect(expectContract('rules.create', res)).toMatchObject({ command: 'admin-made', projectId: pid });
-    expect((await create({ ...valid, command: 'admin-made' }, other, admin)).statusCode).toBe(404);
+    expect(expectContract('rules.create', res)).toMatchObject({
+      trigger: { type: 'command', command: 'admin-made' },
+      projectId: pid,
+    });
+    expect(
+      (await create({ ...valid, trigger: { ...valid.trigger, command: 'admin-made' } }, other, admin)).statusCode,
+    ).toBe(404);
   });
 });
 
@@ -666,11 +838,19 @@ describe('rule effort', () => {
 
   it('create with a supported effort stores and returns it; absent effort is null', async () => {
     const pid = await newProject();
-    const res = await create({ ...promptRule, command: 'eff-ok', effort: 'high' }, pid);
+    const res = await create(
+      { ...promptRule, trigger: { ...promptRule.trigger, command: 'eff-ok' }, effort: 'high' },
+      pid,
+    );
     expect(res.statusCode).toBe(201);
     expect(expectContract('rules.create', res)).toMatchObject({ effort: 'high' });
-    expect((await allRules(pid)).find((r) => r.command === 'eff-ok')?.effort).toBe('high');
-    expect(expectContract('rules.create', await create({ ...promptRule, command: 'eff-none' }, pid))).toMatchObject({
+    expect((await allRules(pid)).find((r) => commandOf(r) === 'eff-ok')?.effort).toBe('high');
+    expect(
+      expectContract(
+        'rules.create',
+        await create({ ...promptRule, trigger: { ...promptRule.trigger, command: 'eff-none' } }, pid),
+      ),
+    ).toMatchObject({
       effort: null,
     });
   });
@@ -678,7 +858,10 @@ describe('rule effort', () => {
   it('an unsupported effort on an OpenCode agent is 422 on /effort and creates nothing', async () => {
     const pid = await newProject();
     const oc = await addAgent(pid, 'oc-eff', 'opencode', 'x/y');
-    const res = await create({ ...promptRule, command: 'oc-eff', agentId: oc, effort: 'high' }, pid);
+    const res = await create(
+      { ...promptRule, trigger: { ...promptRule.trigger, command: 'oc-eff' }, agentId: oc, effort: 'high' },
+      pid,
+    );
     expect(res.statusCode).toBe(422);
     const errs = errorsOf(res);
     expect(errs.map((e) => e.pointer)).toEqual(['/effort']);
@@ -689,7 +872,12 @@ describe('rule effort', () => {
   it('an effort only some kinds accept names the kind and its allowed levels', async () => {
     const pid = await newProject();
     const res = await create(
-      { ...promptRule, command: 'codex-max', agentId: await addAgent(pid, 'cx', 'codex', 'gpt-5'), effort: 'max' },
+      {
+        ...promptRule,
+        trigger: { ...promptRule.trigger, command: 'codex-max' },
+        agentId: await addAgent(pid, 'cx', 'codex', 'gpt-5'),
+        effort: 'max',
+      },
       pid,
     );
     expect(res.statusCode).toBe(422);
@@ -703,7 +891,10 @@ describe('rule effort', () => {
     await withOrg(t.db, orgId, (tx) =>
       tx.update(agents).set({ provider: 'opencode' }).where(eq(agents.projectId, pid)),
     );
-    const res = await create({ ...promptRule, command: 'default-oc', effort: 'low' }, pid);
+    const res = await create(
+      { ...promptRule, trigger: { ...promptRule.trigger, command: 'default-oc' }, effort: 'low' },
+      pid,
+    );
     expect(res.statusCode).toBe(422);
     expect(errorsOf(res).map((e) => e.pointer)).toEqual(['/effort']);
   });
@@ -712,7 +903,7 @@ describe('rule effort', () => {
     const pid = await newProject();
     const made = expectContract(
       'rules.create',
-      await create({ ...promptRule, command: 'mv', effort: 'max' }, pid),
+      await create({ ...promptRule, trigger: { ...promptRule.trigger, command: 'mv' }, effort: 'max' }, pid),
     ) as RuleDto;
     const oc = await addAgent(pid, 'oc-mv', 'opencode', 'x/y');
     const res = await patch(made.id, { agentId: oc });
@@ -725,7 +916,10 @@ describe('rule effort', () => {
 
   it('update sets effort, keeps it when untouched, and null clears it', async () => {
     const pid = await newProject();
-    const made = expectContract('rules.create', await create({ ...promptRule, command: 'upd' }, pid)) as RuleDto;
+    const made = expectContract(
+      'rules.create',
+      await create({ ...promptRule, trigger: { ...promptRule.trigger, command: 'upd' } }, pid),
+    ) as RuleDto;
     expect(expectContract('rules.update', await patch(made.id, { effort: 'medium' }))).toMatchObject({
       effort: 'medium',
     });
@@ -740,14 +934,22 @@ describe('rule effort', () => {
 
   it('a legacy rule inserted without the effort column returns effort null', async () => {
     const pid = await newProject();
-    const made = expectContract('rules.create', await create({ ...promptRule, command: 'legacy' }, pid)) as RuleDto;
+    const made = expectContract(
+      'rules.create',
+      await create({ ...promptRule, trigger: { ...promptRule.trigger, command: 'legacy' } }, pid),
+    ) as RuleDto;
     const [row] = await withOrg(t.db, orgId, (tx) => tx.select().from(rulesTable).where(eq(rulesTable.id, made.id)));
     if (!row) throw new Error('no rule');
     const { id: _id, effort: _effort, ...rest } = row;
     const [legacy] = await withOrg(t.db, orgId, (tx) =>
       tx
         .insert(rulesTable)
-        .values({ ...rest, command: 'legacy-2' })
+        .values({
+          ...rest,
+          name: 'legacy-2',
+          command: 'legacy-2',
+          triggerConfig: { command: 'legacy-2', target: 'issue', labelFilter: [] },
+        })
         .returning({ id: rulesTable.id }),
     );
     expect((await allRules(pid)).find((r) => r.id === legacy?.id)?.effort).toBeNull();
@@ -756,10 +958,18 @@ describe('rule effort', () => {
   it('effort is checked inside the tenant: cross-org 404, member 403, other-project admin 404', async () => {
     const pid = await newProject();
     const other = await newProject();
-    expect((await create({ ...promptRule, command: 'x-org-eff', effort: 'low' }, pid, bob)).statusCode).toBe(404);
+    expect(
+      (
+        await create(
+          { ...promptRule, trigger: { ...promptRule.trigger, command: 'x-org-eff' }, effort: 'low' },
+          pid,
+          bob,
+        )
+      ).statusCode,
+    ).toBe(404);
     const made = expectContract(
       'rules.create',
-      await create({ ...promptRule, command: 'scoped', effort: 'low' }, pid),
+      await create({ ...promptRule, trigger: { ...promptRule.trigger, command: 'scoped' }, effort: 'low' }, pid),
     ) as RuleDto;
     expect((await patch(made.id, { effort: 'high' }, bob)).statusCode).toBe(404);
     const member = await inviteAndLogin(t, orgId, 'rules-eff-member', 'member', { type: 'org' });
@@ -767,6 +977,328 @@ describe('rule effort', () => {
     expect((await allRules(pid)).find((r) => r.id === made.id)?.effort).toBe('low');
     const admin = await inviteAndLogin(t, orgId, 'rules-eff-admin', 'admin', { type: 'project', projectIds: [other] });
     expect((await patch(made.id, { effort: 'high' }, admin)).statusCode).toBe(404);
-    expect((await create({ ...promptRule, command: 'p-out', effort: 'low' }, pid, admin)).statusCode).toBe(404);
+    expect(
+      (await create({ ...promptRule, trigger: { ...promptRule.trigger, command: 'p-out' }, effort: 'low' }, pid, admin))
+        .statusCode,
+    ).toBe(404);
+  });
+});
+
+describe('spawners: schedule kind, owner, paused, next run and Run now', () => {
+  const newProject = async (): Promise<string> => (await makeProject(t, alice, await installFake(t, alice))).projectId;
+  const sched = (name: string, over: object = {}) => ({
+    kind: 'prompt',
+    name,
+    trigger: { type: 'schedule', cron: '0 9 * * 1', timeZone: 'Asia/Saigon' },
+    prompt: 'Update the docs',
+    enabled: true,
+    ...over,
+  });
+  const cmd = (command: string, over: object = {}) => ({
+    ...promptRule,
+    trigger: { type: 'command', command, labelFilter: [], target: 'issue' },
+    ...over,
+  });
+  const rowOf = (id: string) =>
+    withOrg(t.db, orgId, async (tx) => (await tx.select().from(rulesTable).where(eq(rulesTable.id, id)))[0]);
+  const make = async (pid: string, payload: object, cookie = alice): Promise<RuleDto> =>
+    expectContract('rules.create', await create(payload, pid, cookie)) as RuleDto;
+  const runNow = (id: string, cookie?: string) =>
+    t.app.inject({
+      method: 'POST',
+      url: `/api/rules/${id}/runs`,
+      ...(cookie === undefined ? {} : { headers: { cookie } }),
+    });
+  const runsOf = (ruleId: string) =>
+    withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.ruleId, ruleId)));
+  const revokeConnection = (pid: string) =>
+    withOrg(t.db, orgId, async (tx) => {
+      const [p] = await tx.select({ c: projects.codeConnectionId }).from(projects).where(eq(projects.id, pid));
+      if (!p?.c) throw new Error('no code connection');
+      await tx.update(connections).set({ status: 'revoked' }).where(eq(connections.id, p.c));
+    });
+  const restoreConnection = (pid: string) =>
+    withOrg(t.db, orgId, async (tx) => {
+      const [p] = await tx.select({ c: projects.codeConnectionId }).from(projects).where(eq(projects.id, pid));
+      if (!p?.c) throw new Error('no code connection');
+      await tx.update(connections).set({ status: 'active' }).where(eq(connections.id, p.c));
+    });
+
+  beforeEach(() => {
+    t.temporal.reset();
+  });
+
+  it('BR-3: a command spawner reads as a command trigger named after its command, and triggerType filters', async () => {
+    const pid = await newProject();
+    const c = await make(pid, cmd('list-me'));
+    const s = await make(pid, sched('Weekly docs'));
+    expect(c).toMatchObject({ name: 'list-me', trigger: { type: 'command', command: 'list-me' } });
+    const only = async (q: string) =>
+      (expectContract('rules.list', await list(pid, alice, q)) as Page<RuleDto>).items.map((r) => r.id);
+    expect(await only('?triggerType=schedule')).toEqual([s.id]);
+    expect(await only('?triggerType=command')).toEqual([c.id]);
+    expect((await only('')).sort()).toEqual([c.id, s.id].sort());
+  });
+
+  it.each([
+    ['a malformed cron', { cron: '0 9 * *', timeZone: 'Asia/Saigon' }, '/trigger/cron'],
+    ['a gap of 14 minutes', { cron: '*/14 * * * *', timeZone: 'Asia/Saigon' }, '/trigger/cron'],
+    ['shell characters', { cron: '0 9 * * 1; ls', timeZone: 'Asia/Saigon' }, '/trigger/cron'],
+    ['a bad zone', { cron: '0 9 * * 1', timeZone: 'Mars/Base' }, '/trigger/timeZone'],
+  ])('BR-11, BR-13: %s is 400 on %s', async (_what, trigger, pointer) => {
+    const res = await create(sched('Bad schedule', { trigger: { type: 'schedule', ...trigger } }), await newProject());
+    expect(res.statusCode).toBe(400);
+    expect(errorsOf(res).map((e) => e.pointer)).toEqual([pointer]);
+  });
+
+  it('a schedule spawner stores trigger_type schedule, trigger_config and a null old command', async () => {
+    const pid = await newProject();
+    const made = await make(pid, sched('Stored schedule'));
+    expect(made).toMatchObject({
+      name: 'Stored schedule',
+      trigger: { type: 'schedule', cron: '0 9 * * 1', timeZone: 'Asia/Saigon' },
+      paused: null,
+    });
+    expect(await rowOf(made.id)).toMatchObject({
+      triggerType: 'schedule',
+      triggerConfig: { cron: '0 9 * * 1', timeZone: 'Asia/Saigon' },
+      command: null,
+    });
+  });
+
+  it('BR-6, BR-8: an empty command spawner name becomes the command; a duplicate name in any case is 409 on /name', async () => {
+    const pid = await newProject();
+    expect((await make(pid, cmd('plain-cmd', { name: '' }))).name).toBe('plain-cmd');
+    await make(pid, sched('Nightly docs'));
+    const dup = await create(sched('nightly DOCS'), pid);
+    expect(dup.statusCode).toBe(409);
+    expect(errorsOf(dup)).toEqual([{ pointer: '/name', detail: 'Name already used' }]);
+    const dupCmd = await create(cmd('another', { name: 'NIGHTLY docs' }), pid);
+    expect(dupCmd.statusCode).toBe(409);
+    expect(errorsOf(dupCmd)).toEqual([{ pointer: '/name', detail: 'Name already used' }]);
+  });
+
+  it('BR-15: switching the trigger type keeps the id and leaves only the chosen type in trigger_config', async () => {
+    const pid = await newProject();
+    const made = await make(pid, sched('Switcher'));
+    const toCommand = await patch(made.id, {
+      trigger: { type: 'command', command: 'switched', labelFilter: ['a'], target: 'pr' },
+    });
+    expect(expectContract('rules.update', toCommand)).toMatchObject({
+      id: made.id,
+      trigger: { type: 'command', command: 'switched', labelFilter: ['a'], target: 'pr' },
+    });
+    expect(await rowOf(made.id)).toMatchObject({
+      triggerType: 'command',
+      triggerConfig: { command: 'switched', target: 'pr', labelFilter: ['a'] },
+      command: 'switched',
+    });
+    const back = await patch(made.id, { trigger: { type: 'schedule', cron: '30 8 * * *', timeZone: 'UTC' } });
+    expect(expectContract('rules.update', back)).toMatchObject({
+      id: made.id,
+      trigger: { type: 'schedule', cron: '30 8 * * *', timeZone: 'UTC' },
+    });
+    expect(await rowOf(made.id)).toMatchObject({
+      triggerType: 'schedule',
+      triggerConfig: { cron: '30 8 * * *', timeZone: 'UTC' },
+      command: null,
+    });
+  });
+
+  it('next run: set for an On schedule spawner, null when Off or for a command spawner', async () => {
+    const pid = await newProject();
+    const on = await make(pid, sched('Next on'));
+    const off = await make(pid, sched('Next off', { enabled: false }));
+    const c = await make(pid, cmd('next-cmd'));
+    expect(on.stats.nextRunAt).not.toBeNull();
+    expect(new Date(on.stats.nextRunAt ?? '').getTime()).toBeGreaterThan(Date.now());
+    const rows = await allRules(pid);
+    expect(rows.find((r) => r.id === on.id)?.stats.nextRunAt).toBe(on.stats.nextRunAt);
+    expect(rows.find((r) => r.id === off.id)?.stats.nextRunAt).toBeNull();
+    expect(rows.find((r) => r.id === c.id)?.stats.nextRunAt).toBeNull();
+  });
+
+  it('BR-28, BR-29: paused is derived per reason and clears when the cause is fixed', async () => {
+    const pid = await newProject();
+    const made = await make(pid, sched('Pausable'));
+    const c = await make(pid, cmd('pausable-cmd'));
+    const pausedOf = async (id: string) => (await allRules(pid)).find((r) => r.id === id)?.paused;
+    expect(await pausedOf(made.id)).toBeNull();
+
+    await revokeConnection(pid);
+    expect(await pausedOf(made.id)).toEqual({ reason: 'connection' });
+    expect(await pausedOf(c.id)).toEqual({ reason: 'connection' });
+    expect((await allRules(pid)).find((r) => r.id === made.id)?.stats.nextRunAt).toBeNull();
+    await restoreConnection(pid);
+    expect(await pausedOf(made.id)).toBeNull();
+
+    // A viewer holds no run:create, so a spawner they own cannot start runs.
+    await inviteAndLogin(t, orgId, 'spawner-owner-viewer', 'viewer', { type: 'org' });
+    const viewerId = await userIdOf(t, 'spawner-owner-viewer');
+    await withOrg(t.db, orgId, (tx) =>
+      tx.update(rulesTable).set({ ownerUserId: viewerId }).where(eq(rulesTable.id, made.id)),
+    );
+    expect(await pausedOf(made.id)).toEqual({ reason: 'owner_cannot_run' });
+    expect(await pausedOf(c.id)).toBeNull();
+    // BR-30: an admin who can run saves it and becomes the owner; Paused clears.
+    const saved = await patch(made.id, { enabled: true });
+    expect(expectContract('rules.update', saved)).toMatchObject({ paused: null });
+    expect(await pausedOf(made.id)).toBeNull();
+  });
+
+  it('BR-30: create and update set the owner to the caller, and another admin edit moves it', async () => {
+    const pid = await newProject();
+    const aliceId = await userIdOf(t, 'alice');
+    const made = await make(pid, sched('Owned'));
+    expect((await rowOf(made.id))?.ownerUserId).toBe(aliceId);
+    const c = await make(pid, cmd('owned-cmd'));
+    expect((await rowOf(c.id))?.ownerUserId).toBe(aliceId);
+
+    const other = await inviteAndLogin(t, orgId, 'spawner-second-admin', 'admin', { type: 'org' });
+    const otherId = await userIdOf(t, 'spawner-second-admin');
+    expectContract('rules.update', await patch(made.id, { enabled: false }, other));
+    expect((await rowOf(made.id))?.ownerUserId).toBe(otherId);
+    expectContract('rules.update', await patch(made.id, { enabled: true }));
+    expect((await rowOf(made.id))?.ownerUserId).toBe(aliceId);
+  });
+
+  it('schedule sync follows the spawner: create, edit, toggle, switch and delete', async () => {
+    const pid = await newProject();
+    t.temporal.reset();
+    const calls = () => t.temporal.calls.map((c) => `${c.kind}:${c.scheduleId}`);
+
+    const off = await make(pid, sched('Sync off', { enabled: false }));
+    expect(calls()).toEqual([]);
+
+    const on = await make(pid, sched('Sync on'));
+    const id = `spawn-${on.id}`;
+    expect(calls()).toEqual([`scheduleCreate:${id}`]);
+    const created = t.temporal.callsOfKind('scheduleCreate')[0]?.args[0] as {
+      spec: { cronExpressions: string[]; timezone: string };
+    };
+    expect(created.spec).toEqual({ cronExpressions: ['0 9 * * 1'], timezone: 'Asia/Saigon' });
+
+    t.temporal.reset();
+    t.temporal.scheduleCreateError = new ScheduleAlreadyRunning('exists', id);
+    expectContract(
+      'rules.update',
+      await patch(on.id, { trigger: { type: 'schedule', cron: '0 10 * * 1', timeZone: 'UTC' } }),
+    );
+    expect(calls()).toEqual([`scheduleUpdate:${id}`]);
+
+    t.temporal.reset();
+    expectContract('rules.update', await patch(on.id, { enabled: false }));
+    expect(calls()).toEqual([`scheduleDelete:${id}`]);
+    t.temporal.reset();
+    expectContract('rules.update', await patch(on.id, { enabled: true }));
+    expect(calls()).toEqual([`scheduleCreate:${id}`]);
+    t.temporal.reset();
+    expectContract(
+      'rules.update',
+      await patch(on.id, { trigger: { type: 'command', command: 'sync-cmd', labelFilter: [], target: 'any' } }),
+    );
+    expect(calls()).toEqual([`scheduleDelete:${id}`]);
+
+    t.temporal.reset();
+    expectContract('rules.update', await patch(off.id, { name: 'Sync off renamed' }));
+    expect((await make(pid, cmd('sync-cmd-2'))).id).toBeTruthy();
+    expect(calls()).toEqual([]);
+
+    const gone = await make(pid, sched('Sync gone'));
+    t.temporal.reset();
+    const del = await t.app.inject({ method: 'DELETE', url: `/api/rules/${gone.id}`, headers: { cookie: alice } });
+    expect(del.statusCode).toBe(204);
+    expect(calls()).toEqual([`scheduleDelete:spawn-${gone.id}`]);
+  });
+
+  it('a Temporal failure does not fail the save', async () => {
+    const pid = await newProject();
+    t.temporal.failing = true;
+    const res = await create(sched('Failing sync'), pid);
+    expect(res.statusCode).toBe(201);
+    const made = expectContract('rules.create', res) as RuleDto;
+    expect(expectContract('rules.update', await patch(made.id, { enabled: false }))).toMatchObject({ enabled: false });
+    expect(await rowOf(made.id)).toMatchObject({ enabled: false });
+  });
+
+  it('BR-31: Run now on an Off spawner starts one ticketless manual run owned by the caller', async () => {
+    const pid = await newProject();
+    const made = await make(pid, sched('Run now off', { enabled: false }));
+    const res = await runNow(made.id, alice);
+    expect(res.statusCode).toBe(202);
+    const { runId } = expectContract('rules.runNow', res) as { runId: string };
+    const rows = await runsOf(made.id);
+    expect(rows.map((r) => r.id)).toEqual([runId]);
+    expect(rows[0]).toMatchObject({
+      ownerUserId: await userIdOf(t, 'alice'),
+      triggerSource: 'manual',
+      triggerType: 'schedule',
+      ticketRef: null,
+      ruleName: 'Run now off',
+    });
+    expect(rows[0]?.triggerConfig).toEqual({ cron: '0 9 * * 1', timeZone: 'Asia/Saigon' });
+    expect(t.temporal.callsOfKind('start').map((c) => c.workflowId)).toContain(`run-${runId}`);
+  });
+
+  it('BR-32: Run now while a run from the spawner is active is 409 with the message', async () => {
+    const pid = await newProject();
+    const made = await make(pid, sched('Run now busy'));
+    expect((await runNow(made.id, alice)).statusCode).toBe(202);
+    const again = await runNow(made.id, alice);
+    expect(again.statusCode).toBe(409);
+    expect((again.json() as { detail: string }).detail).toBe('A run from this spawner is still going.');
+    expect(await runsOf(made.id)).toHaveLength(1);
+  });
+
+  it('BR-33: Run now while Paused is 409 with the reason and starts nothing', async () => {
+    const pid = await newProject();
+    const made = await make(pid, sched('Run now paused'));
+    await revokeConnection(pid);
+    const res = await runNow(made.id, alice);
+    expect(res.statusCode).toBe(409);
+    expect(errorsOf(res)).toEqual([{ pointer: '/paused/reason', detail: 'connection' }]);
+    expect(await runsOf(made.id)).toHaveLength(0);
+  });
+
+  it('BR-34: Run now on a command spawner is 422', async () => {
+    const c = await make(await newProject(), cmd('run-now-cmd'));
+    const res = await runNow(c.id, alice);
+    expect(res.statusCode).toBe(422);
+    expect(await runsOf(c.id)).toHaveLength(0);
+  });
+
+  it('BR-35, BR-36: Run now is 403 for a member and a viewer, 202 for owner and admin, 401 signed out, 404 cross-org and out of project scope', async () => {
+    const pid = await newProject();
+    const other = await newProject();
+    const made = await make(pid, sched('Run now guarded'));
+    const viewer = await inviteAndLogin(t, orgId, 'spawner-runnow-viewer', 'viewer', { type: 'org' });
+    expect((await runNow(made.id, viewer)).statusCode).toBe(403);
+    const member = await inviteAndLogin(t, orgId, 'spawner-runnow-member', 'member', { type: 'org' });
+    expect((await runNow(made.id, member)).statusCode).toBe(403);
+    expect(await runsOf(made.id)).toHaveLength(0);
+    const orgAdmin = await inviteAndLogin(t, orgId, 'spawner-runnow-org-admin', 'admin', { type: 'org' });
+    expect((await runNow(made.id, orgAdmin)).statusCode).toBe(202);
+    expect((await runNow(made.id)).statusCode).toBe(401);
+    expect((await runNow(made.id, bob)).statusCode).toBe(404);
+    const admin = await inviteAndLogin(t, orgId, 'spawner-runnow-admin', 'admin', {
+      type: 'project',
+      projectIds: [other],
+    });
+    expect((await runNow(made.id, admin)).statusCode).toBe(404);
+    expect(await runsOf(made.id)).toHaveLength(1);
+    const own = await make(other, sched('Run now own project'), admin);
+    expect((await runNow(own.id, admin)).statusCode).toBe(202);
+  });
+
+  it('BR-35: a member cannot create, edit, toggle or delete a schedule spawner', async () => {
+    const pid = await newProject();
+    const made = await make(pid, sched('Member blocked'));
+    const member = await inviteAndLogin(t, orgId, 'spawner-blocked-member', 'member', { type: 'org' });
+    expect((await create(sched('Member made'), pid, member)).statusCode).toBe(403);
+    expect((await patch(made.id, { enabled: false }, member)).statusCode).toBe(403);
+    expect(
+      (await t.app.inject({ method: 'DELETE', url: `/api/rules/${made.id}`, headers: { cookie: member } })).statusCode,
+    ).toBe(403);
+    expect((await allRules(pid)).find((r) => r.id === made.id)).toEqual(made);
   });
 });

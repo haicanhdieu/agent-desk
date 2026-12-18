@@ -35,7 +35,7 @@ test.describe.configure({ timeout: 300_000 });
 
 const FIRST = { timeout: 30_000 };
 // Connections is a project item since #461 (apps/web/src/features/chrome/nav.ts: rights.connections).
-const CONFIGURE = ['Routing rules', 'Skills', 'Workspace setup', 'Connections', 'Repository and board', 'Limits'];
+const CONFIGURE = ['Spawners', 'Skills', 'Workspace setup', 'Connections', 'Repository and board', 'Limits'];
 const ACCESS = ['Members', 'Audit log'];
 /** A project admin has agent:read but no org-level project:delete, so the Danger zone group is absent for them. */
 const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Open repository'];
@@ -188,7 +188,7 @@ test.describe('BR-22: the project menu for owner, org admin and project admin', 
       const text = await menu.innerText();
       const at = (needle: string): number => text.indexOf(needle);
       // "Repository" is also in a Configure item (Repository and board): the block is the last one.
-      const order = ['Runs', 'Configure', 'Routing rules', 'Access', 'Members'].map(at);
+      const order = ['Runs', 'Configure', 'Spawners', 'Access', 'Members'].map(at);
       order.push(text.lastIndexOf('Repository'));
       expect(order.every((i) => i >= 0)).toBe(true);
       expect([...order].sort((x, y) => x - y)).toEqual(order);
@@ -521,10 +521,10 @@ test.describe('The project switcher', () => {
     await expect(page.getByRole('heading', { name: 'Skills', level: 1 })).toBeVisible(FIRST);
   });
 
-  test("TC-51.2: an admin of P1 and member of P2 on P1's Routing rules lands on P2's Runs, with no forbidden state", async () => {
+  test("TC-51.2: an admin of P1 and member of P2 on P1's Spawners lands on P2's Runs, with no forbidden state", async () => {
     const page = mixed.page;
-    await page.goto(projectUrl(cast.p1, 'desk/rules'));
-    await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible(FIRST);
+    await page.goto(projectUrl(cast.p1, 'desk/spawners'));
+    await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible(FIRST);
     await switchTo(page, p2Names.project);
     await expect(page).toHaveURL(new RegExp(`/o/${cast.slug}/p/${cast.p2}/runs$`), FIRST);
     await expect(runsHeading(page)).toBeVisible(FIRST);

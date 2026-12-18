@@ -51,6 +51,40 @@ describe('RunRow task note', () => {
   });
 });
 
+describe('RunRow of a scheduled run (BR-24)', () => {
+  const scheduled = {
+    ...run,
+    id: 71,
+    command: '',
+    ticket: null,
+    spawnerName: 'Nightly docs',
+    triggerSource: 'schedule' as const,
+    triggeredBy: { login: 'Alex Admin' },
+  };
+
+  it('shows "Spawned by <name>" in place of the ticket, with no Open in link', () => {
+    inTable(<RunRow run={scheduled} tree="none" href="/runs/71" ticketRef="FB-12" ticketProvider={fakeBoard} />);
+    expect(screen.getByText(/Spawned by/)).toHaveTextContent('Spawned by Nightly docs');
+    expect(screen.queryByRole('link', { name: /Open in/ })).toBeNull();
+    expect(screen.queryByText('FB-12')).toBeNull();
+  });
+
+  it('shows "Schedule · <owner>" with a decorative clock under Triggered by', () => {
+    inTable(<RunRow run={scheduled} tree="none" href="/runs/71" />);
+    const cell = screen.getByText('Schedule · Alex Admin').closest('td');
+    expect(cell).toHaveAttribute('data-label', 'Triggered by');
+    expect(cell?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('leaves a comment run unchanged: ticket ref, no Spawned by, no Schedule prefix', () => {
+    inTable(<RunRow run={run} tree="none" href="/runs/70" ticketRef="FB-12" ticketProvider={fakeBoard} />);
+    expect(screen.getByText('FB-12')).toBeInTheDocument();
+    expect(screen.queryByText(/Spawned by/)).toBeNull();
+    expect(screen.queryByText(/Schedule ·/)).toBeNull();
+    expect(screen.getByText('minh')).toBeInTheDocument();
+  });
+});
+
 describe('RunRow with provider refs', () => {
   it('shows "Open in Fake Board" and the ref as the provider gives it', () => {
     inTable(<RunRow run={run} tree="none" href="/runs/70" ticketRef="FB-12" ticketProvider={fakeBoard} />);
@@ -99,7 +133,7 @@ describe('RunRow with provider refs', () => {
   it('has no open link when the ticket has no url', () => {
     inTable(
       <RunRow
-        run={{ ...run, ticket: { ...run.ticket, href: '' } }}
+        run={{ ...run, ticket: { kind: 'issue', number: 12, title: 'Export invoices', labels: [], href: '' } }}
         tree="none"
         href="/runs/70"
         ticketRef="FB-12"
@@ -124,7 +158,7 @@ describe('RunDetail header with provider refs', () => {
     expect(screen.getByText('ACME-142')).toBeInTheDocument();
     expect(screen.getByText('!48')).toBeInTheDocument();
     expect(screen.getByText(/opened/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open in Jira' })).toHaveAttribute('href', data.run.ticket.href);
+    expect(screen.getByRole('link', { name: 'Open in Jira' })).toHaveAttribute('href', data.run.ticket?.href);
     expect(screen.getByRole('link', { name: 'Open in GitLab' })).toHaveAttribute('href', refs.changeRequest.url);
   });
 

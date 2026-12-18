@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DeleteAgentDialog } from './DeleteAgentDialog';
 
 const base = { state: 'confirm' as const, name: 'Claude - Work', onKeep: vi.fn(), onDelete: vi.fn() };
-const BODY = 'Rules and runs stop using it. Run history keeps its name.';
+const BODY = 'Spawners and runs stop using it. Run history keeps its name.';
 
 describe('DeleteAgentDialog', () => {
   it('confirms with the title, body and both buttons', async () => {
@@ -34,9 +34,18 @@ describe('DeleteAgentDialog', () => {
   it('blocked by a rule: the standard text, the reason and only Close', () => {
     render(<DeleteAgentDialog {...base} state="blockedRules" rule={{ count: 1, command: 'fix' }} />);
     expect(screen.getByText(BODY)).toBeInTheDocument();
-    expect(screen.getByText('A routing rule uses this agent')).toBeInTheDocument();
-    expect(screen.getByText('1 rule names it: fix. Point it at another agent first, then delete.')).toBeInTheDocument();
+    expect(screen.getByText('A spawner uses this agent')).toBeInTheDocument();
+    expect(
+      screen.getByText('1 spawner names it: fix. Point it at another agent first, then delete.'),
+    ).toBeInTheDocument();
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Close']);
+  });
+
+  it('blocked by several spawners: the plural reads "N spawners name it"', () => {
+    render(<DeleteAgentDialog {...base} state="blockedRules" rule={{ count: 2, command: 'fix' }} />);
+    expect(
+      screen.getByText('2 spawners name it: fix. Point it at another agent first, then delete.'),
+    ).toBeInTheDocument();
   });
 
   it('blocked by anything else: the headline, the API sentence as text and only Close', () => {

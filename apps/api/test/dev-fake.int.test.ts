@@ -105,9 +105,7 @@ beforeAll(async () => {
   });
   if (skill.statusCode >= 300) throw new Error(`skill create failed: ${skill.body}`);
   const rule = await post(`/api/projects/${projectId}/rules`, {
-    command: 'fix',
-    labelFilter: [],
-    target: 'any',
+    trigger: { type: 'command', command: 'fix', labelFilter: [], target: 'any' },
     kind: 'skill',
     skillName: 'fix',
     enabled: true,

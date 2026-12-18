@@ -120,7 +120,12 @@ test.describe('a member and a viewer', () => {
         await who.api.get(`/api/projects/${cast.p1}/skill-links`),
         await who.api.post(`/api/projects/${cast.p1}/skill-links`, { data: { agentId } }),
         await who.api.post(`/api/projects/${cast.p1}/rules`, {
-          data: { kind: 'prompt', command: 'x', labelFilter: [], target: 'issue', prompt: 'p', enabled: true },
+          data: {
+            kind: 'prompt',
+            trigger: { type: 'command', command: 'x', labelFilter: [], target: 'issue' },
+            prompt: 'p',
+            enabled: true,
+          },
         }),
       ];
       for (const res of writes) expect(res.status(), await res.text()).toBe(403);

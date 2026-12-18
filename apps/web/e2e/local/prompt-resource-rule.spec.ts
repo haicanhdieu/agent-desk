@@ -18,10 +18,10 @@ const RESOURCE_RULE =
 
 test('the custom prompt preview shows the resource rule before the status line', async ({ page }) => {
   const { handle, projectId } = await projectFor(page);
-  await page.goto(`/o/${handle}/p/${projectId}/desk/rules`);
-  await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
-  await page.getByRole('button', { name: 'New rule' }).first().click();
-  const form = page.getByRole('complementary', { name: 'New rule' });
+  await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
+  await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'New spawner' }).first().click();
+  const form = page.getByRole('complementary', { name: 'New spawner' });
   await form.getByRole('radio', { name: 'Custom prompt' }).click();
 
   const added = form.getByRole('group', { name: "Added by Agent Desk (can't be edited)" });

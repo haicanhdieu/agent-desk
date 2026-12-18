@@ -4,7 +4,15 @@ import { agentModelsFixtures } from '@/mocks/dto/agentModels';
 import { toModelList } from './ModelPicker';
 import { RuleForm, type RuleFormProps } from './RuleForm';
 import type { RuleDraft } from './RuleSentence';
-import { promptSystemLines, ruleAgentOptions, TRIAGE_PROMPT } from '@/mocks';
+import {
+  promptSystemLines,
+  ruleAgentOptions,
+  scheduleSystemLines,
+  scheduleTimeZones,
+  TRIAGE_PROMPT,
+  weeklyNextRuns,
+  weeklySchedule,
+} from '@/mocks';
 
 function Stateful(props: Omit<RuleFormProps, 'onChange'>) {
   const [value, setValue] = useState<RuleDraft>(props.value);
@@ -223,4 +231,104 @@ export const AgentGone: Story = {
     modelField,
     value: { ...triage, agentId: 'agent-deleted', agentLabel: 'Claude - Old', model: null },
   },
+};
+
+const schedule: RuleDraft = {
+  name: 'Weekly wiki update',
+  trigger: 'schedule',
+  schedule: weeklySchedule,
+  command: '',
+  target: 'any',
+  labels: [],
+  skill: 'code-build',
+  agentId: null,
+  model: null,
+  enabled: true,
+};
+const scheduled = {
+  ...withDefault,
+  modelField,
+  timeZones: scheduleTimeZones,
+  defaultTimeZone: 'Asia/Saigon',
+  nextRuns: { kind: 'valid', times: weeklyNextRuns, timeZone: 'Asia/Saigon' } as const,
+};
+/** BR-4, BR-10: a command spawner: Name (empty uses the command), When by command, What, Who. */
+export const CommandSpawner: Story = {
+  args: {
+    ...withDefault,
+    modelField,
+    timeZones: scheduleTimeZones,
+    value: { ...triage, kind: 'skill', skill: 'code-build', name: '' },
+  },
+};
+/** BR-10, BR-12: on a schedule, Weekly: On, At, Time zone, then Next runs. */
+export const ScheduleWeekly: Story = { args: { ...scheduled, value: schedule } };
+export const ScheduleHourly: Story = {
+  args: {
+    ...scheduled,
+    value: { ...schedule, schedule: { ...weeklySchedule, repeats: 'hourly', minute: 15 } },
+    nextRuns: {
+      kind: 'valid',
+      times: ['Fri 18 Dec, 15:15', 'Fri 18 Dec, 16:15', 'Fri 18 Dec, 17:15'],
+      timeZone: 'Asia/Saigon',
+    },
+  },
+};
+export const ScheduleDaily: Story = {
+  args: {
+    ...scheduled,
+    value: { ...schedule, schedule: { ...weeklySchedule, repeats: 'daily' } },
+    nextRuns: {
+      kind: 'valid',
+      times: ['Sat 19 Dec, 09:00', 'Sun 20 Dec, 09:00', 'Mon 21 Dec, 09:00'],
+      timeZone: 'Asia/Saigon',
+    },
+  },
+};
+export const ScheduleWeekdays: Story = {
+  args: {
+    ...scheduled,
+    value: { ...schedule, schedule: { ...weeklySchedule, repeats: 'weekdays' } },
+    nextRuns: {
+      kind: 'valid',
+      times: ['Mon 21 Dec, 09:00', 'Tue 22 Dec, 09:00', 'Wed 23 Dec, 09:00'],
+      timeZone: 'Asia/Saigon',
+    },
+  },
+};
+export const ScheduleCustom: Story = {
+  args: { ...scheduled, value: { ...schedule, schedule: { ...weeklySchedule, repeats: 'custom' } } },
+};
+/** BR-11, BR-12: a malformed custom cron: the Cron field error, Next runs shows the hint instead of times. */
+export const ScheduleCustomInvalid: Story = {
+  args: {
+    ...scheduled,
+    value: { ...schedule, schedule: { ...weeklySchedule, repeats: 'custom', cron: '0 9 * *' } },
+    nextRuns: { kind: 'invalid' },
+    errors: { cron: 'Use five fields: minute hour day month weekday.' },
+  },
+};
+/** Next runs while it is worked out. */
+export const ScheduleNextRunsComputing: Story = {
+  args: { ...scheduled, value: schedule, nextRuns: { kind: 'computing' } },
+};
+/** BR-7: a scheduled spawner needs a name. */
+export const ScheduleNameRequired: Story = {
+  args: { ...scheduled, value: { ...schedule, name: '' }, errors: { name: 'Give the spawner a name.' } },
+};
+/** A scheduled custom prompt: the prompt works on the repository, with no ticket. */
+export const SchedulePrompt: Story = {
+  args: {
+    ...scheduled,
+    promptPreview: { state: 'ready', systemLines: scheduleSystemLines },
+    value: { ...schedule, kind: 'prompt', skill: '', prompt: 'Update the wiki pages for the code merged this week.' },
+  },
+};
+/** BR-37: the spawner's agent has no working credential: the Who section warns. */
+export const AgentCredentialWarning: Story = {
+  args: { ...scheduled, value: { ...schedule, agentId: 'agent-codex', agentLabel: 'Codex - Work' } },
+};
+/** The setup step: By command only, no When choice. */
+export const SetupCommandOnly: Story = {
+  args: { ...withDefault, commandOnly: true, spacious: true, value: { ...triage, kind: 'skill', skill: 'code-build' } },
 };

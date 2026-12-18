@@ -77,8 +77,8 @@ async function openAgentWithoutCredential(page: Page) {
 
 /** A client-side round trip: a reload would reseed the mock store, this re-reads the saved agent. */
 async function leaveAndReturn(page: Page) {
-  await page.getByRole('link', { name: 'Routing rules' }).click();
-  await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
+  await page.getByRole('link', { name: 'Spawners' }).click();
+  await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
   await openConnections(page);
   await editClaude(page);
 }

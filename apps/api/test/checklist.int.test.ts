@@ -62,7 +62,12 @@ async function addRule(ownerCookie: string, projectId: string, command: string):
     method: 'POST',
     url: `/api/projects/${projectId}/rules`,
     headers: { cookie: ownerCookie },
-    payload: { kind: 'skill', command, labelFilter: [], target: 'issue', skillName: 'fix', enabled: true },
+    payload: {
+      kind: 'skill',
+      trigger: { type: 'command', command, labelFilter: [], target: 'issue' },
+      skillName: 'fix',
+      enabled: true,
+    },
   });
   expect(rule.statusCode).toBe(201);
 }
@@ -108,7 +113,12 @@ describe('org checklist', () => {
       method: 'POST',
       url: `/api/projects/${projectId}/rules`,
       headers: { cookie: owner },
-      payload: { kind: 'skill', command: 'one', labelFilter: [], target: 'issue', skillName: 'fix', enabled: true },
+      payload: {
+        kind: 'skill',
+        trigger: { type: 'command', command: 'one', labelFilter: [], target: 'issue' },
+        skillName: 'fix',
+        enabled: true,
+      },
     });
     const full = await read();
     expect(full.complete).toBe(true);
