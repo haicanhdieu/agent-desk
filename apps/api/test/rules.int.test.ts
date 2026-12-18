@@ -1267,12 +1267,17 @@ describe('spawners: schedule kind, owner, paused, next run and Run now', () => {
     expect(await runsOf(c.id)).toHaveLength(0);
   });
 
-  it('BR-35, BR-36: Run now is 403 without run:create, 401 signed out, 404 cross-org and out of project scope', async () => {
+  it('BR-35, BR-36: Run now is 403 for a member and a viewer, 202 for owner and admin, 401 signed out, 404 cross-org and out of project scope', async () => {
     const pid = await newProject();
     const other = await newProject();
     const made = await make(pid, sched('Run now guarded'));
     const viewer = await inviteAndLogin(t, orgId, 'spawner-runnow-viewer', 'viewer', { type: 'org' });
     expect((await runNow(made.id, viewer)).statusCode).toBe(403);
+    const member = await inviteAndLogin(t, orgId, 'spawner-runnow-member', 'member', { type: 'org' });
+    expect((await runNow(made.id, member)).statusCode).toBe(403);
+    expect(await runsOf(made.id)).toHaveLength(0);
+    const orgAdmin = await inviteAndLogin(t, orgId, 'spawner-runnow-org-admin', 'admin', { type: 'org' });
+    expect((await runNow(made.id, orgAdmin)).statusCode).toBe(202);
     expect((await runNow(made.id)).statusCode).toBe(401);
     expect((await runNow(made.id, bob)).statusCode).toBe(404);
     const admin = await inviteAndLogin(t, orgId, 'spawner-runnow-admin', 'admin', {
@@ -1280,7 +1285,7 @@ describe('spawners: schedule kind, owner, paused, next run and Run now', () => {
       projectIds: [other],
     });
     expect((await runNow(made.id, admin)).statusCode).toBe(404);
-    expect(await runsOf(made.id)).toHaveLength(0);
+    expect(await runsOf(made.id)).toHaveLength(1);
     const own = await make(other, sched('Run now own project'), admin);
     expect((await runNow(own.id, admin)).statusCode).toBe(202);
   });

@@ -17,7 +17,7 @@ export interface RuleRowProps {
   onSelect?(): void;
   /** The menu's Delete; the screen confirms first. */
   onDelete?(): void;
-  /** The menu's Run now, on a scheduled spawner for someone with run:create on the project; absent hides it. */
+  /** The menu's Run now, on a scheduled spawner for someone with rule:update on the project; absent hides it. */
   onRunNow?(): void;
   /** A Run now is on its way: the menu item is disabled and busy. */
   runNowPending?: boolean;

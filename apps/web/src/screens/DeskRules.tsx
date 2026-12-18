@@ -55,7 +55,7 @@ export interface DeskRulesProps {
   onTab?(tab: SpawnerTab): void;
   /** The delete confirm, open while it is wanted (footer Delete spawner or the row's Delete). */
   confirmDelete?: DeleteRuleDialogProps;
-  /** Run now on a scheduled row; absent hides it (no run:create on the project). */
+  /** Run now on a scheduled row; absent hides it (no rule:update on the project). */
   onRunNow?(id: string): void;
   /** The spawner whose Run now is on its way. */
   runNowPendingId?: string;

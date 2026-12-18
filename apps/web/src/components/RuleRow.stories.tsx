@@ -132,7 +132,7 @@ export const RunNowDisabledPaused: Story = {
   decorators: menuRoom,
   play: openMenu,
 };
-/** Without run:create on the project the menu has no Run now (UI only; the API decides). */
+/** Without rule:update on the project the menu has no Run now (UI only; the API decides). */
 export const ScheduledNoRunNow: Story = {
   args: { rule: scheduledRules[0]!, stats: scheduledRules[0]!.stats },
   decorators: menuRoom,

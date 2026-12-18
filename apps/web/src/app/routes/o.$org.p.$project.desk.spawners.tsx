@@ -96,7 +96,7 @@ function DeskSpawnersPage() {
   // The agent list needs `agent:read`; without it the rows show no agent name and the form keeps each rule's agent.
   const rights = useDeskRights(org, projectId);
   const access = useAccess(org);
-  const canRunNow = access !== undefined && can(access, 'run:create', { projectId });
+  const canRunNow = access !== undefined && can(access, 'rule:update', { projectId });
   const agentList = useQuery({ ...deskQueries.allAgents(org, projectId), enabled: rights.agent });
   const agents = agentList.data?.items ?? [];
   const plugins = useProjectPlugins(projectId).data?.agents;

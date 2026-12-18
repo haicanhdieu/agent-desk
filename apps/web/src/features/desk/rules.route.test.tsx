@@ -1188,6 +1188,31 @@ describe('spawners route', () => {
     expect(await screen.findByText('A run from this spawner is still going.')).toBeInTheDocument();
   });
 
+  it('Run now needs rule:update: a session with run:create and rule:read but no rule:update has no Run now', async () => {
+    server.use(
+      http.get('*/api/me/access', () =>
+        HttpResponse.json({
+          userId: ids.user.alice,
+          platformAdmin: false,
+          assignments: [
+            {
+              roleKey: 'custom',
+              scope: { type: 'org' },
+              permissions: (['project:read', 'skill:read', 'rule:read', 'run:create'] as const).map((permission) => ({
+                permission,
+                condition: 'any',
+              })),
+            },
+          ],
+        }),
+      ),
+    );
+    const { user } = await renderRoute(`${spawnersPage}?tab=schedule`);
+    const more = await screen.findByRole('button', { name: `More actions for ${scheduledName}` });
+    if (!(more as HTMLButtonElement).disabled) await user.click(more);
+    expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
+  });
+
   it('a scheduled spawner starts on the browser zone, needs a Name, and saves its schedule trigger', async () => {
     const before = projectRules().length;
     const { user } = await renderRoute(`${spawnersPage}?spawner=new`);

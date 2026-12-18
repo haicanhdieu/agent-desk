@@ -73,7 +73,7 @@ export const routeAccess: Record<RouteKey, RouteAccess> = {
   'rules.update': project('rule:update', 'ruleId'),
   'rules.promptPreview': project('rule:read'),
   'rules.remove': project('rule:delete', 'ruleId'),
-  'rules.runNow': project('run:create', 'ruleId'),
+  'rules.runNow': project('rule:update', 'ruleId'),
   'setupScript.get': project('setup:read'),
   'setupScript.put': project('setup:update'),
   'setupScript.versions': project('setup:read'),
