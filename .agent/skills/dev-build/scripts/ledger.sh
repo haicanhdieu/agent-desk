@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# The run's ledger: one short markdown file in the machine's temp folder that every agent of a dev-build or
-# dev-review run reads first and keeps current. Sections: Rules (binding), Now, Tasks, Checks, Notes (max 5).
+# The run's ledger: one short markdown file that every agent of a dev-build or dev-review run reads first and keeps
+# current. It lives in the machine's temp folder; in a runner pod, under the checkout's git dir (`<git dir>/dev-build/`,
+# on the pod's volume and never committed), because a pod that is killed and resumed starts with an empty /tmp. Sections: Rules (binding), Now, Tasks, Checks, Notes (max 5).
 # Every write takes the `ledger` lock (lock.sh), so builders in one wave can write at the same time.
 #
-#   ledger.sh path  <owner/repo> <issue|pr> <n>                 print the ledger's path
+#   ledger.sh path  <owner/repo> <issue|pr> <n>                 print the ledger's path (run it from the checkout)
 #   ledger.sh init  <file> <ref> <kind> <branch> [pr]           create it unless it exists (NEW=yes|no)
 #   ledger.sh set   <file> <kind|branch|pr> <value>             change one field of the title line
 #   ledger.sh rule  <file> <R|D> <source>     < text            add a rule (R) or decision (D); prints its id
@@ -29,6 +30,13 @@ if [ "$cmd" = path ]; then
   [[ $3 =~ ^(issue|pr)$ ]] || die 2 "bad kind: $3"
   [[ $4 =~ ^[0-9]+$ ]] || die 2 "bad number: $4"
   base=${TMPDIR:-/tmp}
+  # A runner pod loses /tmp when it is killed (out of memory) and resumed; the git dir is on its volume. The lock
+  # (lock.sh) stays in /tmp on purpose: it must vanish with the pod.
+  # Read all of detect-env's output: under pipefail an early `grep -q` would end it with SIGPIPE.
+  if [ -f scripts/detect-env.sh ] && [ "$(bash scripts/detect-env.sh 2>/dev/null | sed -n 's/^mode=//p')" = runner-pod ] &&
+    state=$(git rev-parse --path-format=absolute --git-path dev-build 2>/dev/null); then
+    base=$state
+  fi
   echo "${base%/}/agent-desk-ledgers/${2/\//-}/$3-$4.md"
   exit 0
 fi

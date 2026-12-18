@@ -248,6 +248,66 @@ describe('watchdog.mjs', () => {
     expect(out).toMatch(/^CHECKS: gates: green \(ok\), PR opened \(open\)$/m);
   });
 
+  // The memory look is read-only: fake cgroup and /proc folders, the same seams scripts/mem-guard.sh reads.
+  const memRun = (cg: string, proc: string): string => {
+    const r = spawnSync('node', [watchdog, 'tick', ledger, '--tasks', tasks], {
+      encoding: 'utf8',
+      env: { ...process.env, TMPDIR: dir, MEM_GUARD_CGROUP_DIR: cg, MEM_GUARD_PROC_DIR: proc },
+    });
+    expect(r.status).toBe(0);
+    return r.stdout;
+  };
+  const fakeProc = (proc: string, pid: number, rssMib: number, argv: string[]): void => {
+    mkdirSync(join(proc, String(pid)), { recursive: true });
+    writeFileSync(join(proc, String(pid), 'status'), `Name:\tx\nPPid:\t1\nVmRSS:\t${rssMib * 1024} kB\n`);
+    writeFileSync(join(proc, String(pid), 'cmdline'), argv.join('\0'));
+  };
+
+  it('reports the pod memory and the 5 largest processes, with program names only', () => {
+    const cg = join(dir, 'cgroup');
+    const proc = join(dir, 'proc');
+    const mib = 1048576;
+    mkdirSync(cg);
+    writeFileSync(join(cg, 'memory.max'), `${4096 * mib}\n`);
+    writeFileSync(join(cg, 'memory.current'), `${3300 * mib}\n`);
+    writeFileSync(join(cg, 'memory.peak'), `${3900 * mib}\n`);
+    writeFileSync(join(cg, 'memory.stat'), `anon 5\ninactive_file ${300 * mib}\nactive_file 7\n`);
+    writeFileSync(join(cg, 'memory.events'), 'low 0\nhigh 0\nmax 12\noom 1\noom_kill 3\noom_group_kill 1\n');
+    fakeProc(proc, 11, 1400, ['node', '--max-old-space-size=3072', '/x/tsserver.js', '--secret=hunter2']);
+    fakeProc(proc, 12, 500, ['/usr/local/bin/claude', '--token', 'hunter2']);
+    fakeProc(proc, 13, 300, ['/home/runner/.local/bin/serena', 'start-mcp-server']);
+    fakeProc(proc, 14, 90, ['postgres']);
+    fakeProc(proc, 15, 80, ['bash', '-c', 'x']);
+    fakeProc(proc, 16, 10, ['sleep', '5']);
+    mkdirSync(join(proc, 'self')); // not a process
+    const out = memRun(cg, proc);
+    expect(out).toContain('MEM: 3000/4096 MiB used (73%), peak 3900 MiB, memory.events max=12 oom_kill=3\n');
+    expect(out).toContain(
+      'TOP: node(tsserver.js) 1400 MiB (pid 11), claude 500 MiB (pid 12), serena 300 MiB (pid 13), ' +
+        'postgres 90 MiB (pid 14), bash 80 MiB (pid 15)\n',
+    );
+    expect(out).not.toContain('hunter2');
+    expect(out).not.toContain('sleep');
+    // the progress lines are still there, and the memory lines come before the last one
+    expect(out.indexOf('CHECKS:')).toBeLessThan(out.indexOf('MEM:'));
+    expect(out.indexOf('TOP:')).toBeLessThan(out.indexOf('DO NOW:'));
+  });
+
+  it('leaves the memory lines out with no cgroup files, and fills what is missing with n/a', () => {
+    const cg = join(dir, 'cgroup');
+    const none = memRun(cg, join(dir, 'proc'));
+    expect(none).not.toContain('MEM:');
+    expect(none).not.toContain('TOP:');
+    expect(none).toContain('DO NOW:');
+
+    mkdirSync(cg);
+    writeFileSync(join(cg, 'memory.max'), 'max\n');
+    writeFileSync(join(cg, 'memory.current'), `${200 * 1048576}\n`);
+    const partial = memRun(cg, join(dir, 'proc'));
+    expect(partial).toContain('MEM: 200/no limit MiB used, peak n/a MiB, memory.events max=n/a oom_kill=n/a\n');
+    expect(partial).not.toContain('TOP:');
+  });
+
   it('refuses bad arguments and a missing tasks folder', () => {
     expect(run('nope').code).toBe(2);
     rmSync(tasks, { recursive: true });

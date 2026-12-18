@@ -7,6 +7,9 @@
 # LOCK_NAME picks a second, independent lock (default verify; Task 5 uses git for commits; only [a-z0-9-]): dir
 # ${TMPDIR:-/tmp}/agentdesk-<LOCK_NAME>.lock, held flag AGENTDESK_LOCK_HELD_<NAME in capitals>. The default lock keeps
 # its old names (VERIFY_LOCK_DIR, AGENTDESK_LOCK_HELD), so verify.sh and pod-lock.sh need no change.
+#
+# The lock stays in the temp folder on purpose, unlike the run's other state (ledger, logs, mem.tsv: `<git dir>/dev-build`
+# on the pod's volume): a pod that is killed takes its lock with it, so a resumed run never waits for a dead holder.
 
 _lock_name=${LOCK_NAME:-verify}
 # The name becomes a path that lock_acquire may rm -rf: only [a-z0-9-] is taken, anything else is the default lock.

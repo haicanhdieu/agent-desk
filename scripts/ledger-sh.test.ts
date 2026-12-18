@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -24,8 +24,9 @@ const env = (): NodeJS.ProcessEnv => {
   return { ...inherited, TMPDIR: dir, AGENTDESK_LOCK_POLL: '0.05' };
 };
 
-const ledger = (args: string[], input = ''): { code: number | null; out: string; err: string } => {
-  const r = spawnSync('bash', [ledgerSh, ...args], { env: env(), input, encoding: 'utf8' });
+// Run from the test folder, not this checkout: `path` asks the working directory's scripts/detect-env.sh where it is.
+const ledger = (args: string[], input = '', cwd = dir): { code: number | null; out: string; err: string } => {
+  const r = spawnSync('bash', [ledgerSh, ...args], { cwd, env: env(), input, encoding: 'utf8' });
   return { code: r.status, out: r.stdout, err: r.stderr };
 };
 
@@ -50,6 +51,32 @@ describe('ledger.sh', () => {
     expect(ledger(['path', 'a/b', 'pr', '12']).out.trim()).toMatch(/a-b\/pr-12\.md$/);
     expect(ledger(['path', 'a/b;rm', 'issue', '1']).code).toBe(2);
     expect(ledger(['path', 'a/b', 'issue', '1x']).code).toBe(2);
+  });
+
+  it('path: in a runner pod, under the checkout git dir (on the volume, never committed), not the temp folder', () => {
+    const checkout = join(dir, 'checkout');
+    mkdirSync(join(checkout, 'scripts'), { recursive: true });
+    writeFileSync(join(checkout, 'scripts', 'detect-env.sh'), 'echo uid=10001\necho mode=runner-pod\necho tests=x\n');
+    // a pod checkout that is not a git repository keeps the temp folder
+    expect(ledger(['path', 'a/b', 'issue', '7'], '', checkout).out.trim()).toBe(
+      join(dir, 'agent-desk-ledgers', 'a-b', 'issue-7.md'),
+    );
+    spawnSync('git', ['init', '-q'], { cwd: checkout });
+    const r = ledger(['path', 'a/b', 'issue', '7'], '', checkout);
+    expect(r.code).toBe(0);
+    expect(r.out.trim()).toBe(
+      join(realpathSync(checkout), '.git', 'dev-build', 'agent-desk-ledgers', 'a-b', 'issue-7.md'),
+    );
+    // the file works there, and git never sees it
+    expect(ledger(['init', r.out.trim(), '#7', 'bug', '-'], '', checkout).code).toBe(0);
+    expect(spawnSync('git', ['status', '--porcelain'], { cwd: checkout, encoding: 'utf8' }).stdout).toBe(
+      '?? scripts/\n',
+    );
+
+    writeFileSync(join(checkout, 'scripts', 'detect-env.sh'), 'echo mode=human-devbox\n');
+    expect(ledger(['path', 'a/b', 'issue', '7'], '', checkout).out.trim()).toBe(
+      join(dir, 'agent-desk-ledgers', 'a-b', 'issue-7.md'),
+    );
   });
 
   it('init: writes the template once and never overwrites', () => {
