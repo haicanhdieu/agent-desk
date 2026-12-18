@@ -1,0 +1,629 @@
+import { Canvas, Meta } from '@storybook/addon-docs/blocks';
+import * as S0 from './src/screens/desk.stories';
+import * as S1 from './on-spawners/spawnersWhere.stories';
+import * as S2 from './on-spawners/SpawnerFormWhere.stories';
+import * as S3 from './src/components/RunnerWhere.stories';
+import * as S4 from './src/components/RuleForm.stories';
+import * as S5 from './src/components/RuleRow.stories';
+import * as S6 from './src/components/RuleSentence.stories';
+import * as S7 from './src/screens/runDetail.stories';
+import * as S8 from './src/components/RunnerList.stories';
+import * as S9 from './src/components/RunnerDialog.stories';
+import * as S10 from './src/components/DeleteRunnerDialog.stories';
+import * as S11 from './src/components/RunnerSizeFields.stories';
+import * as S12 from './src/components/AuditRow.stories';
+
+<Meta title="Next/runners/Overview" />
+
+# Runners: all stories
+
+The planned UI for [#550](https://github.com/haicanhdieu/agent-desk/issues/550), named runners per project. This page
+shows every new or changed Runners story in one place, in the order a person meets them. Each story also has its own
+page in the sidebar under **Next/runners**. The other boards in that folder are today's boards, copied unchanged as the
+starting point.
+
+The spec is `docs/superpowers/specs/2026-12-18-runners-design.md` and the build plan is
+`docs/superpowers/plans/2026-12-18-runners.md`.
+
+- [Runners page](#runners-page)
+- [General tab](#general-tab)
+- [Environment tab](#environment-tab)
+- [Setup script tab](#setup-script-tab)
+- [Spawner add and edit form: Where](#spawner-add-and-edit-form-where)
+- [Spawner list and sentence](#spawner-list-and-sentence)
+- [Run detail](#run-detail)
+- [Desk warning and Limits](#desk-warning-and-limits)
+- [Dialogs and parts](#dialogs-and-parts)
+- [Audit](#audit)
+
+## Runners page
+
+Desk → Runners: the list of the project's runners and one runner open in a pane with General, Environment and Setup script tabs.
+
+### Runners, default runner on General
+
+<Canvas of={S0.DeskRunners} sourceState="none" layout="fullscreen" />
+
+### Runners, loading
+
+<Canvas of={S0.DeskRunnersLoading} sourceState="none" layout="fullscreen" />
+
+### Runners, empty
+
+<Canvas of={S0.DeskRunnersEmpty} sourceState="none" layout="fullscreen" />
+
+### Runners, could not load
+
+<Canvas of={S0.DeskRunnersError} sourceState="none" layout="fullscreen" />
+
+### Desk Runners Side Menu
+
+<Canvas of={S0.DeskRunnersSideMenu} sourceState="none" layout="fullscreen" />
+
+### Phone: runners, list above the pane
+
+<Canvas of={S0.DeskRunnersPhone} sourceState="none" layout="fullscreen" />
+
+### Runners, New runner dialog
+
+<Canvas of={S0.DeskRunnerNew} sourceState="none" layout="fullscreen" />
+
+### Runners, Duplicate dialog
+
+<Canvas of={S0.DeskRunnerDuplicate} sourceState="none" layout="fullscreen" />
+
+### Runners, another runner on General
+
+<Canvas of={S0.DeskRunnerNotDefault} sourceState="none" layout="fullscreen" />
+
+### Runners, General, runner above the maximum
+
+<Canvas of={S0.DeskRunnerAboveMax} sourceState="none" layout="fullscreen" />
+
+### Runners, General, size without the maximum
+
+<Canvas of={S0.DeskRunnerMaxUnknown} sourceState="none" layout="fullscreen" />
+
+### Runners, delete a runner?
+
+<Canvas of={S0.DeskRunnerDeleteConfirm} sourceState="none" layout="fullscreen" />
+
+### Runners, delete refused, spawners pick it
+
+<Canvas of={S0.DeskRunnerDeleteBlocked} sourceState="none" layout="fullscreen" />
+
+## General tab
+
+Name, description, size and "Use as the project default".
+
+### Runners, General, unsaved edits
+
+<Canvas of={S0.DeskRunnerGeneralDirty} sourceState="none" layout="fullscreen" />
+
+### Runners, General, saving
+
+<Canvas of={S0.DeskRunnerGeneralSaving} sourceState="none" layout="fullscreen" />
+
+### Runners, General, field errors
+
+<Canvas of={S0.DeskRunnerGeneralErrors} sourceState="none" layout="fullscreen" />
+
+### Runners, General, use as the project default ticked
+
+<Canvas of={S0.DeskRunnerGeneralMakeDefault} sourceState="none" layout="fullscreen" />
+
+### Runners, General, making it the default failed after the save
+
+<Canvas of={S0.DeskRunnerGeneralMakeDefaultError} sourceState="none" layout="fullscreen" />
+
+### Runners, General, default ticked, name taken
+
+<Canvas of={S0.DeskRunnerGeneralMakeDefaultSaveError} sourceState="none" layout="fullscreen" />
+
+### Runners, General, read-only
+
+<Canvas of={S0.DeskRunnerGeneralReadOnly} sourceState="none" layout="fullscreen" />
+
+## Environment tab
+
+The runner's own variables and secrets.
+
+### Desk Runner Environment
+
+<Canvas of={S0.DeskRunnerEnvironment} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Empty
+
+<Canvas of={S0.DeskRunnerEnvironmentEmpty} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Loading
+
+<Canvas of={S0.DeskRunnerEnvironmentLoading} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Error
+
+<Canvas of={S0.DeskRunnerEnvironmentError} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Paged
+
+<Canvas of={S0.DeskRunnerEnvironmentPaged} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Adding
+
+<Canvas of={S0.DeskRunnerEnvironmentAdding} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Add Secret
+
+<Canvas of={S0.DeskRunnerEnvironmentAddSecret} sourceState="none" layout="fullscreen" />
+
+### Runners, environment, added to another page
+
+<Canvas of={S0.DeskRunnerEnvironmentAdded} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Editing
+
+<Canvas of={S0.DeskRunnerEnvironmentEditing} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Saving
+
+<Canvas of={S0.DeskRunnerEnvironmentSaving} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Field Errors
+
+<Canvas of={S0.DeskRunnerEnvironmentFieldErrors} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Name Taken
+
+<Canvas of={S0.DeskRunnerEnvironmentNameTaken} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Save Error
+
+<Canvas of={S0.DeskRunnerEnvironmentSaveError} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Secret Replace
+
+<Canvas of={S0.DeskRunnerEnvironmentSecretReplace} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Remove
+
+<Canvas of={S0.DeskRunnerEnvironmentRemove} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Gone
+
+<Canvas of={S0.DeskRunnerEnvironmentGone} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Limit
+
+<Canvas of={S0.DeskRunnerEnvironmentLimit} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Testing
+
+<Canvas of={S0.DeskRunnerEnvironmentTesting} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Read Only
+
+<Canvas of={S0.DeskRunnerEnvironmentReadOnly} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Environment Secrets Read Only
+
+<Canvas of={S0.DeskRunnerEnvironmentSecretsReadOnly} sourceState="none" layout="fullscreen" />
+
+## Setup script tab
+
+Today's setup script editor, unchanged, now per runner.
+
+### Desk Runner Script
+
+<Canvas of={S0.DeskRunnerScript} sourceState="none" layout="fullscreen" />
+
+### Runners, setup script, no script yet
+
+<Canvas of={S0.DeskRunnerScriptEmpty} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Script Loading
+
+<Canvas of={S0.DeskRunnerScriptLoading} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Script Load Error
+
+<Canvas of={S0.DeskRunnerScriptLoadError} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Script Test
+
+<Canvas of={S0.DeskRunnerScriptTest} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Script Stale
+
+<Canvas of={S0.DeskRunnerScriptStale} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Script Conflict
+
+<Canvas of={S0.DeskRunnerScriptConflict} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Script Paged
+
+<Canvas of={S0.DeskRunnerScriptPaged} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Script Versions Loading
+
+<Canvas of={S0.DeskRunnerScriptVersionsLoading} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Script Versions Error
+
+<Canvas of={S0.DeskRunnerScriptVersionsError} sourceState="none" layout="fullscreen" />
+
+### Desk Runner Script Versions Empty
+
+<Canvas of={S0.DeskRunnerScriptVersionsEmpty} sourceState="none" layout="fullscreen" />
+
+### Phone: runner setup script
+
+<Canvas of={S0.DeskRunnerScriptPhone} sourceState="none" layout="fullscreen" />
+
+## Spawner add and edit form: Where
+
+Where comes after Who in the spawner form: Project default or one named runner. The first boards show it in #541's Spawners form, as it will look once both changes are in. The sentence at the top of the form and the list rows there are still #541's: the runner clause and the runner chip join them when the stories are promoted. The last boards show the same section on today's routing rule form, where it was first drawn.
+
+### Spawners, new command spawner, Where on project default
+
+<Canvas of={S1.DeskSpawnerWhereNewCommand} sourceState="none" layout="fullscreen" />
+
+### Spawners, new scheduled spawner, runner picked
+
+<Canvas of={S1.DeskSpawnerWhereNewSchedule} sourceState="none" layout="fullscreen" />
+
+### Spawners, edit a spawner, runner picked
+
+<Canvas of={S1.DeskSpawnerWhereEdit} sourceState="none" layout="fullscreen" />
+
+### Spawners, edit a spawner, runner above the maximum
+
+<Canvas of={S1.DeskSpawnerWhereAboveMax} sourceState="none" layout="fullscreen" />
+
+### Spawners, edit a spawner, runner deleted, save refused
+
+<Canvas of={S1.DeskSpawnerWhereGone} sourceState="none" layout="fullscreen" />
+
+### Spawners, edit a spawner, no permission to list runners
+
+<Canvas of={S1.DeskSpawnerWhereLocked} sourceState="none" layout="fullscreen" />
+
+### Spawners, edit a spawner, runners loading
+
+<Canvas of={S1.DeskSpawnerWhereLoading} sourceState="none" layout="fullscreen" />
+
+### Spawners, edit a spawner, runners could not load
+
+<Canvas of={S1.DeskSpawnerWhereLoadError} sourceState="none" layout="fullscreen" />
+
+### SpawnerFormWhere: Command Project Default
+
+<Canvas of={S2.CommandProjectDefault} sourceState="none" />
+
+### SpawnerFormWhere: Schedule Runner Picked
+
+<Canvas of={S2.ScheduleRunnerPicked} sourceState="none" />
+
+### SpawnerFormWhere: Above Maximum
+
+<Canvas of={S2.AboveMaximum} sourceState="none" />
+
+### SpawnerFormWhere: Runner Gone
+
+<Canvas of={S2.RunnerGone} sourceState="none" />
+
+### SpawnerFormWhere: Locked
+
+<Canvas of={S2.Locked} sourceState="none" />
+
+### SpawnerFormWhere: Loading
+
+<Canvas of={S2.Loading} sourceState="none" />
+
+### SpawnerFormWhere: Load Error
+
+<Canvas of={S2.LoadError} sourceState="none" />
+
+### RunnerWhere: Project Default
+
+<Canvas of={S3.ProjectDefault} sourceState="none" />
+
+### RunnerWhere: Picked
+
+<Canvas of={S3.Picked} sourceState="none" />
+
+### RunnerWhere: Above Maximum
+
+<Canvas of={S3.AboveMaximum} sourceState="none" />
+
+### RunnerWhere: Loading
+
+<Canvas of={S3.Loading} sourceState="none" />
+
+### RunnerWhere: Load Error
+
+<Canvas of={S3.LoadError} sourceState="none" />
+
+### RunnerWhere: Gone
+
+<Canvas of={S3.Gone} sourceState="none" />
+
+### RunnerWhere: Save Refused
+
+<Canvas of={S3.SaveRefused} sourceState="none" />
+
+### RunnerWhere: Locked
+
+<Canvas of={S3.Locked} sourceState="none" />
+
+### RunnerWhere: Locked Project Default
+
+<Canvas of={S3.LockedProjectDefault} sourceState="none" />
+
+### Routing rules, Where, runner picked
+
+<Canvas of={S0.DeskRulesWhere} sourceState="none" layout="fullscreen" />
+
+### Routing rules, Where, project default
+
+<Canvas of={S0.DeskRulesWhereProjectDefault} sourceState="none" layout="fullscreen" />
+
+### Routing rules, Where, runner above the maximum
+
+<Canvas of={S0.DeskRulesWhereAboveMax} sourceState="none" layout="fullscreen" />
+
+### Routing rules, Where, runner deleted, save refused
+
+<Canvas of={S0.DeskRulesWhereGone} sourceState="none" layout="fullscreen" />
+
+### Routing rules, Where, no permission to list runners
+
+<Canvas of={S0.DeskRulesWhereLocked} sourceState="none" layout="fullscreen" />
+
+### RuleForm: Where Project Default
+
+<Canvas of={S4.WhereProjectDefault} sourceState="none" />
+
+### RuleForm: Where Runner Picked
+
+<Canvas of={S4.WhereRunnerPicked} sourceState="none" />
+
+### RuleForm: Where Above Maximum
+
+<Canvas of={S4.WhereAboveMaximum} sourceState="none" />
+
+### RuleForm: Where Gone
+
+<Canvas of={S4.WhereGone} sourceState="none" />
+
+### RuleForm: Where Locked
+
+<Canvas of={S4.WhereLocked} sourceState="none" />
+
+## Spawner list and sentence
+
+The runner chip on a spawner row and the runner clause in its sentence.
+
+### RuleRow: Runner Chip
+
+<Canvas of={S5.RunnerChip} sourceState="none" />
+
+### RuleRow: Runner Chip Default Runner
+
+<Canvas of={S5.RunnerChipDefaultRunner} sourceState="none" />
+
+### RuleRow: Runner Project Default
+
+<Canvas of={S5.RunnerProjectDefault} sourceState="none" />
+
+### RuleSentence: Slots Runner
+
+<Canvas of={S6.SlotsRunner} sourceState="none" />
+
+### RuleSentence: Slots Project Default Runner
+
+<Canvas of={S6.SlotsProjectDefaultRunner} sourceState="none" />
+
+### RuleSentence: Plain Runner
+
+<Canvas of={S6.PlainRunner} sourceState="none" />
+
+## Run detail
+
+The Runner fact on a run, and the setup failed note.
+
+### Run Runner Fact
+
+<Canvas of={S7.RunRunnerFact} sourceState="none" layout="fullscreen" />
+
+### Run Runner No Setup Script
+
+<Canvas of={S7.RunRunnerNoSetupScript} sourceState="none" layout="fullscreen" />
+
+### Run Setup Failed Runner Deleted
+
+<Canvas of={S7.RunSetupFailedRunnerDeleted} sourceState="none" layout="fullscreen" />
+
+### Run Setup Failed Pre Upgrade
+
+<Canvas of={S7.RunSetupFailedPreUpgrade} sourceState="none" layout="fullscreen" />
+
+## Desk warning and Limits
+
+The setup warning above the Desk pages names the runner; Limits no longer has Runner size.
+
+### Skills, setup warning, runner script changed
+
+<Canvas of={S0.DeskSkillsSetupWarning} sourceState="none" layout="fullscreen" />
+
+### Skills, setup warning, runner test failed
+
+<Canvas of={S0.DeskSkillsSetupWarningFailed} sourceState="none" layout="fullscreen" />
+
+### Skills, setup warning, runner not tested
+
+<Canvas of={S0.DeskSkillsSetupWarningUntested} sourceState="none" layout="fullscreen" />
+
+### Limits, project-wide
+
+<Canvas of={S0.DeskAgentLimits} sourceState="none" layout="fullscreen" />
+
+### Limits, with the project capacity
+
+<Canvas of={S0.DeskAgentLimitsCapacity} sourceState="none" layout="fullscreen" />
+
+## Dialogs and parts
+
+The pieces the Runners page is built from.
+
+### RunnerList: Default
+
+<Canvas of={S8.Default} sourceState="none" />
+
+### RunnerList: Selected
+
+<Canvas of={S8.Selected} sourceState="none" />
+
+### RunnerList: Above Maximum
+
+<Canvas of={S8.AboveMaximum} sourceState="none" />
+
+### RunnerList: Not Used
+
+<Canvas of={S8.NotUsed} sourceState="none" />
+
+### RunnerList: No Setup Script
+
+<Canvas of={S8.NoSetupScript} sourceState="none" />
+
+### RunnerList: Long Name
+
+<Canvas of={S8.LongName} sourceState="none" />
+
+### RunnerDialog: New
+
+<Canvas of={S9.New} sourceState="none" />
+
+### RunnerDialog: Duplicate
+
+<Canvas of={S9.Duplicate} sourceState="none" />
+
+### RunnerDialog: Saving
+
+<Canvas of={S9.Saving} sourceState="none" />
+
+### RunnerDialog: Name Taken
+
+<Canvas of={S9.NameTaken} sourceState="none" />
+
+### RunnerDialog: Limit Reached
+
+<Canvas of={S9.LimitReached} sourceState="none" />
+
+### RunnerDialog: Server Error
+
+<Canvas of={S9.ServerError} sourceState="none" />
+
+### RunnerDialog: Phone
+
+<Canvas of={S9.Phone} sourceState="none" />
+
+### DeleteRunnerDialog: Confirm
+
+<Canvas of={S10.Confirm} sourceState="none" />
+
+### DeleteRunnerDialog: Deleting
+
+<Canvas of={S10.Deleting} sourceState="none" />
+
+### DeleteRunnerDialog: Blocked Default
+
+<Canvas of={S10.BlockedDefault} sourceState="none" />
+
+### DeleteRunnerDialog: Blocked By Spawners
+
+<Canvas of={S10.BlockedBySpawners} sourceState="none" />
+
+### DeleteRunnerDialog: Blocked By Spawners Count
+
+<Canvas of={S10.BlockedBySpawnersCount} sourceState="none" />
+
+### DeleteRunnerDialog: Blocked By Runs
+
+<Canvas of={S10.BlockedByRuns} sourceState="none" />
+
+### DeleteRunnerDialog: Blocked By Server
+
+<Canvas of={S10.BlockedByServer} sourceState="none" />
+
+### DeleteRunnerDialog: Server Error
+
+<Canvas of={S10.ServerError} sourceState="none" />
+
+### DeleteRunnerDialog: Hostile Name
+
+<Canvas of={S10.HostileName} sourceState="none" />
+
+### DeleteRunnerDialog: Phone
+
+<Canvas of={S10.Phone} sourceState="none" />
+
+### RunnerSizeFields: Default
+
+<Canvas of={S11.Default} sourceState="none" />
+
+### RunnerSizeFields: Read Only
+
+<Canvas of={S11.ReadOnly} sourceState="none" />
+
+### RunnerSizeFields: No Limits Set
+
+<Canvas of={S11.NoLimitsSet} sourceState="none" />
+
+### RunnerSizeFields: Field Errors
+
+<Canvas of={S11.FieldErrors} sourceState="none" />
+
+### RunnerSizeFields: Above Maximum
+
+<Canvas of={S11.AboveMaximum} sourceState="none" />
+
+### RunnerSizeFields: Maximum Unknown
+
+<Canvas of={S11.MaximumUnknown} sourceState="none" />
+
+## Audit
+
+Audit rows for runner changes.
+
+### AuditRow: Runner Created
+
+<Canvas of={S12.RunnerCreated} sourceState="none" />
+
+### AuditRow: Runner Size Changed
+
+<Canvas of={S12.RunnerSizeChanged} sourceState="none" />
+
+### AuditRow: Runner Made Default
+
+<Canvas of={S12.RunnerMadeDefault} sourceState="none" />
+
+### AuditRow: Runner Env Changed
+
+<Canvas of={S12.RunnerEnvChanged} sourceState="none" />
+
+### AuditRow: Runner Secret Changed
+
+<Canvas of={S12.RunnerSecretChanged} sourceState="none" />
+
+### AuditRow: Runner Script Updated
+
+<Canvas of={S12.RunnerScriptUpdated} sourceState="none" />
+
+### AuditRow: Runner Setup Test Started
+
+<Canvas of={S12.RunnerSetupTestStarted} sourceState="none" />
+
+### AuditRow: Runner Deleted
+
+<Canvas of={S12.RunnerDeleted} sourceState="none" />
