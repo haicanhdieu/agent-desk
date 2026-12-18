@@ -1116,7 +1116,7 @@ test.describe('BR-21: the content of a row', () => {
     await expect(row.getByText('Scheduled', { exact: true })).toBeAttached();
     await expect(row.getByText(MONDAY, { exact: true })).toBeVisible();
     await expect(rowButton(page, MONDAY)).toContainText(
-      'On Mondays at 09:00 Asia/Saigon, run skill code-build with Claude',
+      'On Mondays at 09:00 Asia/Saigon, run skill code-build with the project default agent',
     );
     await expect(statOf(page, MONDAY)).toContainText(/^Next run/);
   });

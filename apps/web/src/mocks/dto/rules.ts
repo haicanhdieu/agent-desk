@@ -76,7 +76,8 @@ const schedule = (
   };
 };
 
-const scheduled = schedule(spawnerIds.s1, 'Monday report', '0 9 * * 1');
+// No agent of its own: it follows the project's default agent (TC-21.2's Given).
+const scheduled: RuleDto = { ...schedule(spawnerIds.s1, 'Monday report', '0 9 * * 1'), agentId: null };
 
 export const ruleFixtures: RuleDto[] = [
   rule(ids.rule.r1, 'code-build', 'issue', ['user-story'], true, {
