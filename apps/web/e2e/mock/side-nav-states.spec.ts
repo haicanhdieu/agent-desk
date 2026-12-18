@@ -42,7 +42,7 @@ async function appearsNowhere(page: Page, ...texts: string[]): Promise<void> {
   }
 }
 
-const rulesUrl = (project: string): string => `/o/${ORG}/p/${project}/desk/rules`;
+const rulesUrl = (project: string): string => `/o/${ORG}/p/${project}/desk/spawners`;
 const runsUrl = (project: string): string => `/o/${ORG}/p/${project}/runs`;
 
 test.describe('BR-12: error pages keep the shell', () => {

@@ -9,12 +9,12 @@ import { usePromptPreview } from './promptPreview';
 
 const projectId = ids.project.invoicerApi;
 
-function render(enabled = true) {
+function render(enabled = true, repository?: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   );
-  return renderHook(() => usePromptPreview('alice', projectId, enabled), { wrapper });
+  return renderHook(() => usePromptPreview('alice', projectId, enabled, repository), { wrapper });
 }
 
 describe('usePromptPreview', () => {
@@ -33,6 +33,18 @@ describe('usePromptPreview', () => {
     if (ready.state !== 'ready') throw new Error('expected ready');
     expect(ready.systemLines).toHaveLength(5);
     expect(ready.systemLines[0]).toContain('harbor-labs/invoicer-api');
+  });
+
+  it('a schedule spawner shows the repository line and the system lines, with no ticket, arguments or report line', async () => {
+    const schedule = render(true, 'harbor-labs/invoicer-api');
+    await waitFor(() => expect(schedule.result.current.state).toBe('ready'));
+    const ready = schedule.result.current;
+    if (ready.state !== 'ready') throw new Error('expected ready');
+    expect(ready.systemLines).toEqual([
+      'Repository: harbor-labs/invoicer-api. Work on its default branch. There is no ticket.',
+      expect.stringMatching(/^RULE: RAM is capped/),
+      expect.stringMatching(/^Before you end a turn, run `agentdesk-status done/),
+    ]);
   });
 
   it('stays loading and sends no request while disabled', () => {

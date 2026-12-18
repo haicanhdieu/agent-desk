@@ -52,7 +52,7 @@ test.describe('BR-72: the wizard rule guards', () => {
 
 test.describe('BR-73: Routing rules Runs, Ignored', () => {
   test('TC-73.1: opens the Runs with the Ignored filter in the address', async ({ page }) => {
-    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/rules`);
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/spawners`);
     await page.getByRole('link', { name: 'Runs, Ignored' }).click();
     await expect(page).toHaveURL(/[?&]filter=ignored/);
     await expect(ignoredChip(page)).toHaveAttribute('aria-current', /.+/);
@@ -65,7 +65,7 @@ test.describe('BR-73: Routing rules Runs, Ignored', () => {
       .click();
     await expect(page).toHaveURL(/[?&]filter=ended/);
     // The last view is kept in the browser, so it survives opening the rules page by its address.
-    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/rules`);
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/spawners`);
     await page.getByRole('link', { name: 'Runs, Ignored' }).click();
     await expect(page).toHaveURL(/[?&]filter=ignored/);
     await expect(ignoredChip(page)).toHaveAttribute('aria-current', /.+/);

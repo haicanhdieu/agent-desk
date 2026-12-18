@@ -1,6 +1,6 @@
 import type { AgentDto, RuleDto, SkillDto } from '@agentdesk/contracts';
 import { describe, expect, it } from 'vitest';
-import { ruleStats, ruleSummary, rulesUsing, skillFileHref, toRule, toRuleAgentOption, toSkill } from './map';
+import { nameOf, ruleStats, ruleSummary, rulesUsing, skillFileHref, toRule, toRuleAgentOption, toSkill } from './map';
 
 const now = new Date('2026-11-12T14:14:00.000Z');
 
@@ -113,6 +113,8 @@ describe('toRule', () => {
     expect(toRule(dto, [agent], now, ['code-build'])).toEqual({
       kind: 'skill',
       id: dto.id,
+      name: '',
+      trigger: 'command',
       command: 'code-build',
       target: 'issue',
       labels: ['user-story'],
@@ -282,5 +284,65 @@ describe('skillFileHref', () => {
 
   it('has no link when the prefix carries credentials', () => {
     expect(skillFileHref('https://token@git.example.com/acme/app/blob/main/', '.claude/SKILL.md')).toBeUndefined();
+  });
+});
+
+describe('spawner view', () => {
+  const schedule = (over: Partial<RuleDto> = {}): RuleDto => ({
+    ...rule('x', 'code-build'),
+    id: '00000000-0000-4000-8000-0000000000e1',
+    name: 'Monday report',
+    trigger: { type: 'schedule', cron: '0 9 * * 1', timeZone: 'Asia/Saigon' },
+    stats: { runs30d: 0, lastRunAt: null, nextRunAt: '2026-11-15T14:14:00.000Z' },
+    ...over,
+  });
+
+  it('a command spawner named after its command shows no name of its own', () => {
+    const dto = rule('code-build', 'code-build');
+    expect(nameOf(dto)).toBe('');
+    expect(toRule(dto, [agent], now)).toMatchObject({ trigger: 'command', name: '', command: 'code-build' });
+  });
+
+  it('a command spawner with its own name keeps it', () => {
+    const dto = { ...rule('update-wiki', 'update-wiki'), name: 'Update the wiki' };
+    expect(nameOf(dto)).toBe('Update the wiki');
+    expect(toRule(dto, [agent], now).name).toBe('Update the wiki');
+  });
+
+  it('maps a schedule spawner to its trigger, preset and next run', () => {
+    expect(toRule(schedule(), [agent], now)).toMatchObject({
+      trigger: 'schedule',
+      name: 'Monday report',
+      command: '',
+      labels: [],
+      schedule: { repeats: 'weekly', day: 'mon', time: '09:00', timeZone: 'Asia/Saigon', cron: '0 9 * * 1' },
+      stats: 'Next run in 3 days',
+    });
+  });
+
+  it('a schedule spawner that is Off or Paused says why it has no next run', () => {
+    const off = schedule({ enabled: false, stats: { runs30d: 0, lastRunAt: null, nextRunAt: null } });
+    expect(toRule(off, [agent], now).stats).toBe('Next run: none while off');
+    const held = schedule({
+      paused: { reason: 'connection' },
+      stats: { runs30d: 0, lastRunAt: null, nextRunAt: null },
+    });
+    expect(toRule(held, [agent], now)).toMatchObject({
+      paused: 'A connection needs reconnecting',
+      stats: 'Next run: none while paused',
+    });
+  });
+
+  it.each([
+    ['org_suspended', 'Organization suspended'],
+    ['connection', 'A connection needs reconnecting'],
+    ['owner_cannot_run', 'Owner can no longer start runs'],
+  ] as const)('a Paused spawner shows the %s reason as "%s"', (reason, text) => {
+    expect(toRule({ ...rule('a', 'code-build'), paused: { reason } }, [agent], now).paused).toBe(text);
+    expect(toRule(rule('a', 'code-build'), [agent], now).paused).toBeUndefined();
+  });
+
+  it('lists a schedule spawner by its name, not a command, in the skill delete warning', () => {
+    expect(rulesUsing('code-build', [rule('a', 'code-build'), schedule()])).toEqual(['/a', 'Monday report']);
   });
 });

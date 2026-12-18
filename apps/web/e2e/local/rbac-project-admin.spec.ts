@@ -493,11 +493,11 @@ test.describe('BR-2: member and viewer get Forbidden on Members and Audit log', 
 test.describe('BR-3: an admin of P1 only gets not found on P2', () => {
   test("TC-3.2: A typing P2's Settings URL sees not found and nothing of P2", async () => {
     const p2 = await projectOf(cast.o, cast.p2);
-    await cast.a.page.goto(`/o/${cast.slug}/p/${cast.p2}/desk/rules`);
+    await cast.a.page.goto(`/o/${cast.slug}/p/${cast.p2}/desk/spawners`);
     await expect(notFound(cast.a.page)).toBeVisible();
     await expect(cast.a.page.locator('body')).not.toContainText(repoPathOf(p2));
     await expect(cast.a.page.locator('body')).not.toContainText(p2.name);
-    await expect(cast.a.page.getByRole('heading', { name: 'Routing rules' })).toHaveCount(0);
+    await expect(cast.a.page.getByRole('heading', { name: 'Spawners' })).toHaveCount(0);
   });
 
   test("TC-3.3: A typing P2's Members URL sees not found and none of P2's people", async () => {

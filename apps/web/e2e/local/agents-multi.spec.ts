@@ -569,7 +569,7 @@ test.describe('BR-29: an agent a rule names', () => {
     expect(res.status(), text).toBe(409);
     expect(text).toContain(`/${command}`);
 
-    await page.goto(`/o/${handle}/p/${projectId}/desk/rules`);
+    await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
     await expect(page.getByRole('button', { name: `Edit rule /${command}` })).toContainText(`with ${b.name}`);
     const rules = pageOf(RuleDto).parse(
       await ok(await page.request.get(`/api/projects/${projectId}/rules`), 200, 'rules'),
@@ -683,12 +683,12 @@ test.describe('BR-33: a rule keeps its agent', () => {
     const { handle, projectId } = await signInAndCreateProject(page);
     const codex = await agentOf(page, handle, projectId, 'codex', { credential: true });
     const command = `cmd-${rand()}`;
-    await page.goto(`/o/${handle}/p/${projectId}/desk/rules`);
-    await page.getByRole('button', { name: 'New rule' }).first().click();
+    await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
+    await page.getByRole('button', { name: 'New spawner' }).first().click();
     await page.getByRole('textbox', { name: 'Command' }).fill(command);
     await page.getByRole('combobox', { name: 'Skill', exact: true }).selectOption('code-review');
     await page.getByLabel('With agent').selectOption({ label: codex.name });
-    await page.getByRole('button', { name: 'Save rule' }).click();
+    await page.getByRole('button', { name: 'Save spawner' }).click();
     const row = page.getByRole('button', { name: `Edit rule /${command}` });
     await expect(row).toBeVisible();
 

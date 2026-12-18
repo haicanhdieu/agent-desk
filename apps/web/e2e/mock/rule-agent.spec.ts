@@ -10,7 +10,7 @@ import { INVOICER_API, ORG, OTHER_PROJECT, options, seedAgents } from './mock';
  */
 test.describe.configure({ timeout: 60_000 });
 
-const rulesPage = `/o/${ORG}/p/${INVOICER_API}/desk/rules`;
+const rulesPage = `/o/${ORG}/p/${INVOICER_API}/desk/spawners`;
 const projectsPage = `/o/${ORG}/projects`;
 const PERSONAL = 'Claude - Personal';
 const CODEX = 'Codex';
@@ -34,20 +34,20 @@ const warning = (name: string) => `${name} has no working credential. Runs from 
 
 async function openRules(page: Page): Promise<void> {
   await page.goto(rulesPage);
-  await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
 }
 
 async function openNewRule(page: Page): Promise<void> {
   await openRules(page);
-  await page.getByRole('button', { name: 'New rule' }).click();
-  await expect(page.getByRole('heading', { name: 'New rule' })).toBeVisible();
+  await page.getByRole('button', { name: 'New spawner' }).click();
+  await expect(page.getByRole('heading', { name: 'New spawner' })).toBeVisible();
 }
 
 /** Fills the command and skill of a new rule and saves it with the agent and model already picked. */
 async function saveRule(page: Page, command: string): Promise<void> {
   await page.getByRole('textbox', { name: 'Command' }).fill(command);
   await page.getByRole('combobox', { name: 'Skill', exact: true }).selectOption('code-build');
-  await page.getByRole('button', { name: 'Save rule' }).click();
+  await page.getByRole('button', { name: 'Save spawner' }).click();
   await expect(rowOf(page, command)).toBeVisible();
 }
 
@@ -108,7 +108,7 @@ async function openRulesAfter(page: Page, given: () => Promise<void>): Promise<v
   await page.getByRole('link', { name: 'invoicer-api', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
   await page.getByRole('link', { name: 'Routing rules' }).click();
-  await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
 }
 
 test.describe('BR-32: the rule form lists the project default first, then every agent', () => {
@@ -208,7 +208,7 @@ test.describe("BR-42: the rule form offers only this project's agents", () => {
     }, OTHER_PROJECT);
     expect(inP2).toContain(id);
 
-    await page.getByRole('button', { name: 'New rule' }).click();
+    await page.getByRole('button', { name: 'New spawner' }).click();
     await expect(options(agentSelect(page))).toHaveText([DEFAULT_OPTION, ...AGENT_NAMES]);
     await expect(agentSelect(page).locator('option', { hasText: 'P2 only' })).toHaveCount(0);
   });

@@ -9,12 +9,14 @@ import type {
 import { ApiError } from '@agentdesk/contracts/client';
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
+import { toastFromError } from '@/app/boundaries';
 import { useToast } from '@/ds';
 import { api } from '../api';
 import { runsInProgressOf } from '../connections/mutations';
 import { projectConnectionsKey } from '../connections/queries';
 import { checklistKey } from '../onboarding/checklist';
 import { markProjectDeleted, projectsListKey, projectsQueries, unmarkProjectDeleted } from '../projects/queries';
+import { runsKey } from '../runs/queries';
 import { pollSeconds } from '../setup/map';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
 import { waitForPoll } from './checkNow';
@@ -173,6 +175,23 @@ export function useDeleteRule(org: string, projectId: string) {
   return useMutation({
     mutationFn: (id: string) => api.rules.remove({ params: { ruleId: id } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: rulesKey(org, projectId) }),
+  });
+}
+
+/**
+ * Run now on a scheduled spawner: the API starts a run at once (409 while one from the spawner is still going, or while
+ * it is Paused). No optimistic update; the runs lists refetch on success, and the caller toasts the outcome.
+ */
+export function useRunNow(org: string, projectId: string) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: (id: string) => api.rules.runNow({ params: { ruleId: id } }),
+    onSuccess: async () => {
+      toast.show({ tone: 'ok', title: 'Run started' });
+      await qc.invalidateQueries({ queryKey: runsKey(org, projectId) });
+    },
+    onError: (e) => toast.show(toastFromError(e)),
   });
 }
 

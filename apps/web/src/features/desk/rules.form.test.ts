@@ -1,7 +1,31 @@
+import type { ScheduleDraft } from '@/components';
 import { describe, expect, it } from 'vitest';
-import { changedFields, RULE_POINTERS, toCreateRequest, validateRule, type RuleValues } from './rules.form';
+import {
+  browserTimeZone,
+  changedFields,
+  nextRunsOf,
+  RULE_POINTERS,
+  scheduleFromCron,
+  scheduleToCron,
+  supportedTimeZones,
+  toCreateRequest,
+  validateRule,
+  type RuleValues,
+} from './rules.form';
+
+const saigonDaily: ScheduleDraft = {
+  repeats: 'daily',
+  minute: 0,
+  time: '09:00',
+  day: 'mon',
+  timeZone: 'Asia/Saigon',
+  cron: '0 9 * * *',
+};
 
 const skillRule: RuleValues = {
+  name: '',
+  trigger: 'command',
+  schedule: saigonDaily,
   kind: 'skill',
   command: 'code-build',
   labelFilter: [],
@@ -131,5 +155,171 @@ describe('rule effort', () => {
 
   it('an effort name the contract rejects is an effort field error', () => {
     expect(validateRule({ ...skillRule, effort: 'Not Valid!' })?.fields.effort).toBeTruthy();
+  });
+});
+
+describe('spawner trigger request', () => {
+  const scheduled: RuleValues = { ...skillRule, name: 'Nightly docs', trigger: 'schedule' };
+
+  it('a command spawner sends the whole command trigger and none of the schedule fields', () => {
+    const body = toCreateRequest({ ...skillRule, labelFilter: ['docs'] });
+    expect(body.trigger).toEqual({ type: 'command', command: 'code-build', labelFilter: ['docs'], target: 'issue' });
+  });
+
+  it('a schedule spawner sends the whole schedule trigger and none of the command fields', () => {
+    expect(toCreateRequest(scheduled)).toMatchObject({
+      name: 'Nightly docs',
+      trigger: { type: 'schedule', cron: '0 9 * * *', timeZone: 'Asia/Saigon' },
+    });
+    expect(toCreateRequest(scheduled).trigger).not.toHaveProperty('command');
+  });
+
+  it('leaves an empty or spaces-only name out and sends a name trimmed', () => {
+    expect(toCreateRequest(skillRule)).not.toHaveProperty('name');
+    expect(toCreateRequest({ ...skillRule, name: '   ' })).not.toHaveProperty('name');
+    expect(toCreateRequest({ ...skillRule, name: ' Wiki updater ' })).toMatchObject({ name: 'Wiki updater' });
+  });
+
+  it('a scheduled spawner with an empty or spaces-only name is a name field error, a command one is not', () => {
+    expect(validateRule({ ...scheduled, name: '' })?.fields.name).toBe('Give the spawner a name.');
+    expect(validateRule({ ...scheduled, name: '   ' })?.fields.name).toBe('Give the spawner a name.');
+    expect(validateRule({ ...scheduled, name: 'a' })).toBeUndefined();
+    expect(validateRule({ ...skillRule, name: '   ' })).toBeUndefined();
+  });
+
+  it.each([
+    ['4 fields', '0 9 * *'],
+    ['6 fields', '0 0 9 * * 1'],
+    ['letters', '0 9 * * MON'],
+    ['shell characters', '0 9 * * 1; ls'],
+    ['every 14 minutes', '*/14 * * * *'],
+    ['every minute', '* * * * *'],
+    ['a 10-minute gap', '0,10 * * * *'],
+  ])('a custom cron with %s is a cron field error', (_, cron) => {
+    const value = { ...scheduled, schedule: { ...saigonDaily, repeats: 'custom' as const, cron } };
+    expect(validateRule(value)?.fields.cron).toBeTruthy();
+  });
+
+  it('a custom cron every 15 minutes is valid', () => {
+    const value = { ...scheduled, schedule: { ...saigonDaily, repeats: 'custom' as const, cron: '*/15 * * * *' } };
+    expect(validateRule(value)).toBeUndefined();
+  });
+
+  it('an unknown time zone is a timeZone field error', () => {
+    expect(
+      validateRule({ ...scheduled, schedule: { ...saigonDaily, timeZone: 'Mars/Base' } })?.fields.timeZone,
+    ).toBeTruthy();
+  });
+
+  it('maps the name and trigger problem pointers to their fields', () => {
+    expect(RULE_POINTERS).toMatchObject({
+      '/name': 'name',
+      '/trigger/command': 'command',
+      '/trigger/target': 'target',
+      '/trigger/labelFilter': 'labelFilter',
+      '/trigger/cron': 'cron',
+      '/trigger/timeZone': 'timeZone',
+    });
+  });
+});
+
+describe('spawner changedFields', () => {
+  const scheduled: RuleValues = { ...skillRule, name: 'Nightly docs', trigger: 'schedule' };
+
+  it('sends nothing when a scheduled spawner is unchanged', () => {
+    expect(changedFields(scheduled, { ...scheduled })).toEqual({});
+  });
+
+  it('sends the schedule trigger whole when only the time changed', () => {
+    const next = { ...scheduled, schedule: { ...saigonDaily, time: '10:00' } };
+    expect(changedFields(scheduled, next)).toEqual({
+      trigger: { type: 'schedule', cron: '0 10 * * *', timeZone: 'Asia/Saigon' },
+    });
+  });
+
+  it('switching a command spawner to a schedule sends only the schedule trigger', () => {
+    expect(changedFields(skillRule, { ...skillRule, trigger: 'schedule', name: 'Wiki' })).toEqual({
+      name: 'Wiki',
+      trigger: { type: 'schedule', cron: '0 9 * * *', timeZone: 'Asia/Saigon' },
+    });
+  });
+
+  it('switching a schedule spawner to a command sends only the command trigger', () => {
+    expect(changedFields(scheduled, { ...scheduled, trigger: 'command', command: 'nightly-docs' })).toEqual({
+      trigger: { type: 'command', command: 'nightly-docs', labelFilter: [], target: 'issue' },
+    });
+  });
+
+  it('a change to the other type draft sends nothing', () => {
+    expect(changedFields(scheduled, { ...scheduled, command: 'edited-while-hidden' })).toEqual({});
+    expect(changedFields(skillRule, { ...skillRule, schedule: { ...saigonDaily, time: '10:00' } })).toEqual({});
+  });
+
+  it('sends the name trimmed only when it changed', () => {
+    expect(changedFields(scheduled, { ...scheduled, name: ' Nightly docs ' })).toEqual({});
+    expect(changedFields(scheduled, { ...scheduled, name: 'Weekly docs' })).toEqual({ name: 'Weekly docs' });
+  });
+});
+
+describe('schedule draft and cron', () => {
+  it.each([
+    [{ ...saigonDaily, repeats: 'hourly' as const, minute: 15 }, '15 * * * *'],
+    [{ ...saigonDaily, repeats: 'daily' as const, time: '09:30' }, '30 9 * * *'],
+    [{ ...saigonDaily, repeats: 'weekdays' as const, time: '09:00' }, '0 9 * * 1-5'],
+    [{ ...saigonDaily, repeats: 'weekly' as const, day: 'mon' as const, time: '09:00' }, '0 9 * * 1'],
+    [{ ...saigonDaily, repeats: 'weekly' as const, day: 'sun' as const, time: '18:05' }, '5 18 * * 0'],
+    [{ ...saigonDaily, repeats: 'custom' as const, cron: '0,30 8 * * 1' }, '0,30 8 * * 1'],
+  ])('%j becomes the cron %s and reads back as the same preset', (draft, cron) => {
+    expect(scheduleToCron(draft)).toBe(cron);
+    expect(scheduleFromCron(cron, 'Asia/Saigon')).toMatchObject({
+      repeats: draft.repeats,
+      timeZone: 'Asia/Saigon',
+      cron,
+      ...(draft.repeats === 'hourly' && { minute: draft.minute }),
+      ...(draft.repeats !== 'hourly' && draft.repeats !== 'custom' && { time: draft.time }),
+      ...(draft.repeats === 'weekly' && { day: draft.day }),
+    });
+  });
+
+  it('reads a cron no preset covers as Custom', () => {
+    expect(scheduleFromCron('*/15 * * * *', 'UTC')).toMatchObject({ repeats: 'custom', cron: '*/15 * * * *' });
+  });
+
+  it('the time zone default is the browser zone and the list is the supported zones', () => {
+    expect(browserTimeZone()).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(supportedTimeZones()).toContain('Europe/Berlin');
+  });
+});
+
+describe('next runs of a draft', () => {
+  // 2026-12-17 08:00 in Asia/Saigon.
+  const now = new Date('2026-12-17T01:00:00.000Z');
+
+  it('lists the next three times in the draft zone', () => {
+    expect(nextRunsOf(saigonDaily, now)).toEqual({
+      kind: 'valid',
+      timeZone: 'Asia/Saigon',
+      times: ['Thu 17 Dec, 09:00', 'Fri 18 Dec, 09:00', 'Sat 19 Dec, 09:00'],
+    });
+  });
+
+  it('works out the times in another zone', () => {
+    expect(nextRunsOf({ ...saigonDaily, timeZone: 'America/New_York' }, now)).toMatchObject({
+      times: ['Thu 17 Dec, 09:00', 'Fri 18 Dec, 09:00', 'Sat 19 Dec, 09:00'],
+    });
+  });
+
+  it('skips the weekend for Weekdays and follows a weekly day', () => {
+    expect(nextRunsOf({ ...saigonDaily, repeats: 'weekdays' }, now)).toMatchObject({
+      times: ['Thu 17 Dec, 09:00', 'Fri 18 Dec, 09:00', 'Mon 21 Dec, 09:00'],
+    });
+    expect(nextRunsOf({ ...saigonDaily, repeats: 'weekly', day: 'mon' }, now)).toMatchObject({
+      times: ['Mon 21 Dec, 09:00', 'Mon 28 Dec, 09:00', 'Mon 4 Jan, 09:00'],
+    });
+  });
+
+  it('is invalid for a malformed cron and for one under the 15-minute gap', () => {
+    expect(nextRunsOf({ ...saigonDaily, repeats: 'custom', cron: '0 9 * *' }, now)).toEqual({ kind: 'invalid' });
+    expect(nextRunsOf({ ...saigonDaily, repeats: 'custom', cron: '*/5 * * * *' }, now)).toEqual({ kind: 'invalid' });
   });
 });

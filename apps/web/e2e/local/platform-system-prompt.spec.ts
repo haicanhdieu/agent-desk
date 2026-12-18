@@ -319,9 +319,9 @@ test.describe('The org rules form shows the active template', () => {
     const marker = 'ORG-FORM-TEMPLATE-MARK';
     const { handle, projectId } = await projectFor(page);
     const systemPart = async () => {
-      await page.goto(`/o/${handle}/p/${projectId}/desk/rules`);
-      await page.getByRole('button', { name: 'New rule' }).first().click();
-      const form = page.getByRole('complementary', { name: 'New rule' });
+      await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
+      await page.getByRole('button', { name: 'New spawner' }).first().click();
+      const form = page.getByRole('complementary', { name: 'New spawner' });
       await form.getByRole('radio', { name: 'Custom prompt' }).click();
       const added = form.getByRole('group', { name: "Added by Agent Desk (can't be edited)" });
       await expect(added).toBeVisible();

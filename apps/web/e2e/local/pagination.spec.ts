@@ -195,7 +195,7 @@ test.describe('BR-20: paging through a list while no rows change', () => {
       );
     }
 
-    await page.goto(`${projectUrl(handle, projectId)}/desk/rules`);
+    await page.goto(`${projectUrl(handle, projectId)}/desk/spawners`);
     // The two rules of the setup flow come first, then these 24 in the order they were created.
     await expect(rangeOf(page)).toHaveText('Showing 1–20 of 26');
     const rules = page.getByRole('button', { name: /^Edit rule \// });

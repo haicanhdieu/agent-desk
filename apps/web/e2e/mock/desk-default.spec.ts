@@ -6,8 +6,8 @@ test('Routing rules is the first Configure item of the Project menu and opens fr
   const menu = page.getByRole('navigation', { name: 'Project menu' });
   await menu.getByRole('link', { name: 'Routing rules' }).click();
 
-  await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${INVOICER_API}/desk/rules$`));
-  await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${INVOICER_API}/desk/spawners$`));
+  await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
 
   const items = menu.getByRole('link');
   const labels = (await items.allTextContents()).map((t) => t.replace(/\d+ needs you$/, '').trim());
@@ -19,8 +19,8 @@ test('Routing rules is the first Configure item of the Project menu and opens fr
 test("the shell shows the project's name in the bar and the repository in the menu, not a generic Desk label", async ({
   page,
 }) => {
-  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/rules`);
-  await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/spawners`);
+  await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
 
   const menu = page.getByRole('navigation', { name: 'Project menu' });
   await expect(page.getByRole('button', { name: 'Switch project, currently invoicer-api' })).toBeVisible();

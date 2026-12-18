@@ -142,14 +142,14 @@ async function waitForRuleList(page: Page) {
 
 /** Desk → Routing rules, with nothing open. Going to the address is a full reload. */
 async function openRules(page: Page, handle: string, projectId: string) {
-  await page.goto(`/o/${handle}/p/${projectId}/desk/rules`);
-  await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
+  await page.goto(`/o/${handle}/p/${projectId}/desk/spawners`);
+  await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
 }
 
 async function openNewRule(page: Page, handle: string, projectId: string) {
   await openRules(page, handle, projectId);
-  await page.getByRole('button', { name: 'New rule' }).first().click();
-  await expect(page.getByRole('heading', { name: 'New rule' })).toBeVisible();
+  await page.getByRole('button', { name: 'New spawner' }).first().click();
+  await expect(page.getByRole('heading', { name: 'New spawner' })).toBeVisible();
   await waitForRuleList(page);
 }
 
@@ -213,7 +213,7 @@ async function fillCommand(page: Page, command: string) {
 
 /** Clicks Save rule on an open form; a saved rule closes the pane. */
 async function clickSave(page: Page) {
-  await page.getByRole('button', { name: 'Save rule' }).click();
+  await page.getByRole('button', { name: 'Save spawner' }).click();
 }
 
 async function expectSaved(page: Page) {

@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query';
-import type { PageQuery } from '@agentdesk/contracts';
+import type { ListRulesQuery, PageQuery } from '@agentdesk/contracts';
 import { WHOLE_SET } from '@/app/pagination';
 import { api } from '../api';
 import { resourcesKeys } from '../resources/queries';
@@ -38,9 +38,10 @@ export const deskQueries = {
       queryKey: [...deskKey(org, projectId), 'skill', name] as const,
       queryFn: () => api.skills.get({ params: { projectId, name } }),
     }),
-  rules: (org: string, projectId: string, q: PageQuery) =>
+  /** One page of spawners; `triggerType` narrows it to one kind (the Spawners page's tab). */
+  rules: (org: string, projectId: string, q: ListRulesQuery) =>
     queryOptions({
-      queryKey: [...rulesKey(org, projectId), q.page, q.pageSize] as const,
+      queryKey: [...rulesKey(org, projectId), q.page, q.pageSize, q.triggerType ?? 'all'] as const,
       queryFn: () => api.rules.list({ params: { projectId }, query: q }),
     }),
   /** Page 1 at the maximum size: for the readers that need every rule (skill references, setup checks, a rule off the page). */

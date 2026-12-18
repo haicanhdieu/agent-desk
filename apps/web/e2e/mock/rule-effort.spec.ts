@@ -11,7 +11,7 @@ import { INVOICER_API, ORG, options, seedAgents, seedProjectSpace } from './mock
  */
 test.describe.configure({ timeout: 60_000 });
 
-const rulesPage = `/o/${ORG}/p/${INVOICER_API}/desk/rules`;
+const rulesPage = `/o/${ORG}/p/${INVOICER_API}/desk/spawners`;
 const COMMAND = 'code-effort';
 const CLAUDE_LEVELS = ['Default', 'low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -21,9 +21,9 @@ const rowOf = (page: Page, command: string) => page.getByRole('button', { name: 
 
 async function openNewRule(page: Page): Promise<void> {
   await page.goto(rulesPage);
-  await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
-  await page.getByRole('button', { name: 'New rule' }).click();
-  await expect(page.getByRole('heading', { name: 'New rule' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'New spawner' }).click();
+  await expect(page.getByRole('heading', { name: 'New spawner' })).toBeVisible();
 }
 
 async function createRuleWithEffort(page: Page, effort: string): Promise<void> {
@@ -31,7 +31,7 @@ async function createRuleWithEffort(page: Page, effort: string): Promise<void> {
   await page.getByRole('textbox', { name: 'Command' }).fill(COMMAND);
   await page.getByRole('combobox', { name: 'Skill', exact: true }).selectOption('code-build');
   await effortSelect(page).selectOption({ label: effort });
-  await page.getByRole('button', { name: 'Save rule' }).click();
+  await page.getByRole('button', { name: 'Save spawner' }).click();
   await expect(rowOf(page, COMMAND)).toBeVisible();
 }
 
@@ -61,7 +61,7 @@ test.describe('the Effort field on the rule form', () => {
     await createRuleWithEffort(page, 'high');
     await openRule(page);
     await effortSelect(page).selectOption({ label: 'low' });
-    await page.getByRole('button', { name: 'Save rule' }).click();
+    await page.getByRole('button', { name: 'Save spawner' }).click();
     await expect(rowOf(page, COMMAND)).toBeVisible();
     await openRule(page);
     await expect(effortSelect(page)).toHaveValue('low');
@@ -76,7 +76,7 @@ test.describe('the Effort field on the rule form', () => {
     await agentSelect(page).selectOption({ label: 'OpenCode - No sign-in' });
     await expect(effortSelect(page)).toBeDisabled();
     await expect(page.getByText('This agent has no effort setting; its default applies.')).toBeVisible();
-    await page.getByRole('button', { name: 'Save rule' }).click();
+    await page.getByRole('button', { name: 'Save spawner' }).click();
     await expect(rowOf(page, COMMAND)).toBeVisible();
     // Back on a Claude agent the field is there again, and the value that OpenCode could not hold was cleared.
     await openRule(page);

@@ -18,12 +18,12 @@ const STEP_2_NOTE = 'Default model is the one picked in step 2.';
 const modelSelect = (page: Page) => page.getByLabel('Model', { exact: true });
 const modelNameInput = (page: Page) => page.getByLabel('Model name');
 const agentSelect = (page: Page) => page.getByLabel('With agent');
-const openRules = (page: Page) => page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/rules`);
+const openRules = (page: Page) => page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/spawners`);
 
 async function openNewRule(page: Page) {
   await openRules(page);
-  await page.getByRole('button', { name: 'New rule' }).click();
-  await expect(page.getByRole('heading', { name: 'New rule' })).toBeVisible();
+  await page.getByRole('button', { name: 'New spawner' }).click();
+  await expect(page.getByRole('heading', { name: 'New spawner' })).toBeVisible();
 }
 
 /** Fills the rule form's command and picks Other model… with the given typed value, then saves. */
@@ -31,7 +31,7 @@ async function saveTypedModel(page: Page, typed: string) {
   await page.getByRole('textbox', { name: 'Command' }).fill('code-docs');
   await modelSelect(page).selectOption({ label: OTHER });
   await modelNameInput(page).fill(typed);
-  await page.getByRole('button', { name: 'Save rule' }).click();
+  await page.getByRole('button', { name: 'Save spawner' }).click();
 }
 
 /** Walks the wizard from step 1 to the rules step (Step 5 of 5, "step 4" of the requirements), by clicks only. */
@@ -117,7 +117,7 @@ test.describe('BR-29 an invalid typed model shows an error on the Model field an
     await expect(modelNameInput(page)).toHaveAttribute('aria-invalid', 'true');
     await expect(modelNameInput(page)).toHaveAccessibleDescription(message);
     // The rule is not saved: the pane stays open and no row exists.
-    await expect(page.getByRole('heading', { name: 'New rule' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'New spawner' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Edit rule /code-docs' })).toHaveCount(0);
   }
 
@@ -151,7 +151,7 @@ test.describe('BR-30 (changed by issue #294) a rule that names a model reads "wi
     // The Given of BR-30 is a rule that names agent Claude. Picking an agent resets Model, so it comes first.
     await agentSelect(page).selectOption({ label: 'Claude' });
     await modelSelect(page).selectOption({ label: model });
-    await page.getByRole('button', { name: 'Save rule' }).click();
+    await page.getByRole('button', { name: 'Save spawner' }).click();
     await expect(page.getByRole('button', { name: ROW })).toBeVisible();
   }
 

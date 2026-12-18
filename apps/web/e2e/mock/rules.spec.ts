@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { INVOICER_API, ORG } from './mock';
 
 test('create a spawner, then edit it', async ({ page }) => {
-  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/rules`);
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/spawners`);
   await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
 
   await page.getByRole('button', { name: 'New spawner' }).click();
@@ -25,7 +25,7 @@ test('create a spawner, then edit it', async ({ page }) => {
 });
 
 test('the More menu edits and deletes a spawner', async ({ page }) => {
-  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/rules`);
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/spawners`);
   await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
 
   await page.getByRole('button', { name: 'More actions for /code-e2e' }).click();
@@ -45,7 +45,7 @@ test('the More menu edits and deletes a spawner', async ({ page }) => {
 });
 
 test('the More menu of the last spawner opens in full, not cut off by the list', async ({ page }) => {
-  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/rules`);
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/spawners`);
   const more = page.getByRole('button', { name: /^More actions for \// }).last();
   await more.click();
   const menu = page.getByRole('dialog', { name: /^Actions for \// });
