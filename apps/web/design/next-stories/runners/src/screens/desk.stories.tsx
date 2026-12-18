@@ -60,8 +60,22 @@ import {
   skillDiffDraft,
   skillPreviewSamples,
   skills,
+  PROJECT_MAXIMUM,
+  runnerById,
+  runnerIds,
+  runnerListItems,
+  runnerSetupWarnings,
+  runnerSpawnerNames,
+  runnerUsageText,
+  runnerWhereOptions,
 } from '../mocks';
-import { DeskSetup as DeskSetupScreen, type DeskSetupProps } from './DeskSetup';
+import {
+  DeskRunners as DeskRunnersScreen,
+  type DeskRunnersProps,
+  type RunnerGeneralView,
+  type RunnerPermissions,
+} from './DeskRunners';
+import type { RunnerSetupScriptProps } from './RunnerSetupScript';
 import { DeskAudit as DeskAuditScreen } from './DeskAudit';
 import { DeskMembers as DeskMembersScreen, type DeskMembersProps } from './DeskMembers';
 import screenStyles from '@/screens/Screens.module.css';
@@ -72,11 +86,11 @@ import { DeskSkills as DeskSkillsScreen, type DeskSkillsProps } from './DeskSkil
 import { toModelList } from '../components';
 import { agentModelsFixtures } from '@/mocks/dto/agentModels';
 import { StatusIcon, Toast, ToastRegion } from '@/ds';
-import { ProjectShellFrame } from '@/screens/projectShellFrame';
+import { ProjectShellFrame } from './projectShellFrame';
 import { viewport } from '@/screens/viewports';
 import { resourceAuditRows } from '@/mocks/audit';
 
-// Artboards come from canvas.json: DeskSkills, DeskSkillDelete, the DeskRulesAgent* boards, DeskSetup, DeskSetupTest 1440x900; every Agent & settings board 1440x900 (the panel scrolls inside);
+// Artboards come from canvas.json: DeskSkills, DeskSkillDelete, the DeskRulesAgent* boards, DeskRunnerScript, DeskRunnerScriptTest 1440x900; every Agent & settings board 1440x900 (the panel scrolls inside);
 // DeskRulesAgentPrompt, DeskRulesAgentPromptNew, DeskRulesAgentPromptError 1440x1080.
 const meta = {
   title: 'Next/runners/Screens/Desk',
@@ -139,24 +153,26 @@ export const DeskSkillsHistoryUnavailable: Story = {
   render: () => <DeskSkillsScreen {...skillsProps} historyHref={undefined} />,
 };
 
-export const DeskSkillsSetupWarning: Story = {
-  name: 'Skills, setup warning',
+// The setup warning names the first in-use runner in a warning state; "Open runner" opens its Setup script tab (BR-48).
+const setupWarningStory = (name: string, warning: NonNullable<DeskFrameData['warning']>): Story => ({
+  name,
   decorators: artboard(900),
   globals: viewport(1440, 900),
-  render: () => (
-    <DeskSkillsScreen
-      {...skillsProps}
-      frame={{
-        ...deskFrame,
-        warning: {
-          title: 'The setup script changed since the last passing test',
-          detail: 'Runs use the saved script as it is. Test it again to be sure it still works.',
-          href: '#',
-        },
-      }}
-    />
-  ),
-};
+  render: () => <DeskSkillsScreen {...skillsProps} frame={{ ...deskFrame, warning }} />,
+});
+
+export const DeskSkillsSetupWarning: Story = setupWarningStory(
+  'Skills, setup warning, runner script changed',
+  runnerSetupWarnings.changed,
+);
+export const DeskSkillsSetupWarningFailed: Story = setupWarningStory(
+  'Skills, setup warning, runner test failed',
+  runnerSetupWarnings.failed,
+);
+export const DeskSkillsSetupWarningUntested: Story = setupWarningStory(
+  'Skills, setup warning, runner not tested',
+  runnerSetupWarnings.untested,
+);
 
 const pending = () => new Promise<never>(() => undefined);
 const previewProps: DeskSkillsProps = {
@@ -352,12 +368,15 @@ const agentRuleDraft = (patch: Partial<RuleDraft>): RuleDraft => ({
   ...patch,
 });
 
-const rulesAgentBoard = (pane: Partial<ComponentProps<typeof RulePane>> & { value: RuleDraft }): Story => ({
+const rulesAgentBoard = (
+  pane: Partial<ComponentProps<typeof RulePane>> & { value: RuleDraft },
+  list: Rule[] = agentRules,
+): Story => ({
   render: () => (
     <RulesShell>
       <DeskRulesScreen
         frame={deskFrame}
-        rules={agentRules}
+        rules={list}
         skills={skills.map((s) => s.name)}
         editingId="r6"
         maxRunsPerTicket={agentSettings.maxRunsPerTicket}
@@ -419,6 +438,62 @@ export const DeskRulesAgentWarning: Story = {
     agents: ruleAgents,
     defaultAgentName: 'Claude - Personal',
   }),
+};
+
+// Where (#541 adds Who and When around it): the runner each run of the open rule starts on, and the runner chip on
+// the rows that name one (r1 on Large build, r2 on Default, which is also the current default runner).
+const runnerRules: Rule[] = agentRules.map((r) =>
+  r.id === 'r1'
+    ? { ...r, runnerId: runnerIds.largeBuild, runnerLabel: 'Large build' }
+    : r.id === 'r2'
+      ? { ...r, runnerId: runnerIds.default, runnerLabel: 'Default' }
+      : { ...r, runnerId: null },
+);
+const whereBoard = (
+  draft: Partial<RuleDraft>,
+  where: Partial<NonNullable<ComponentProps<typeof RulePane>['where']>> = {},
+  pane: Partial<ComponentProps<typeof RulePane>> = {},
+): Story =>
+  rulesAgentBoard(
+    {
+      value: agentRuleDraft(draft),
+      agents: ruleAgents,
+      defaultAgentName: 'Claude - Personal',
+      where: { runners: runnerWhereOptions, state: 'ready', ...where },
+      ...pane,
+    },
+    runnerRules,
+  );
+
+export const DeskRulesWhere: Story = {
+  name: 'Routing rules, Where, runner picked',
+  ...whereBoard({ runnerId: runnerIds.largeBuild, runnerLabel: 'Large build' }),
+};
+
+export const DeskRulesWhereProjectDefault: Story = {
+  name: 'Routing rules, Where, project default',
+  ...whereBoard({ runnerId: null }),
+};
+
+export const DeskRulesWhereAboveMax: Story = {
+  name: 'Routing rules, Where, runner above the maximum',
+  ...whereBoard({ runnerId: runnerIds.gpu, runnerLabel: 'GPU experiments' }),
+};
+
+export const DeskRulesWhereGone: Story = {
+  name: 'Routing rules, Where, runner deleted, save refused',
+  ...whereBoard(
+    { runnerId: runnerIds.deleted, runnerLabel: 'Old build box' },
+    {},
+    {
+      errors: { runnerId: 'This runner no longer exists. Pick another runner or the project default before you save.' },
+    },
+  ),
+};
+
+export const DeskRulesWhereLocked: Story = {
+  name: 'Routing rules, Where, no permission to list runners',
+  ...whereBoard({ runnerId: runnerIds.largeBuild, runnerLabel: 'Large build' }, { runners: [], locked: true }),
 };
 
 /** Fits the window: a short canvas with a long list, so the list's own scroll box and the pinned header and pager show. */
@@ -991,7 +1066,7 @@ export const DeskAgentLimitsError: Story = limitsBoard('Limits, the save failed'
 });
 export const DeskAgentLimitsReadOnly: Story = limitsBoard('Limits, read-only', { limitsReadOnly: true });
 
-// Limits with the capacity the organization gave the project and the runner size of one run (#367).
+// Limits with the capacity the organization gave the project (#367). The runner size moved to each runner's General tab.
 const CORE = 1000;
 const GB = 1024;
 const dimension = (guaranteed: number, maximum: number, reserved: number) => ({
@@ -1006,65 +1081,182 @@ const projectFigures = {
   cpu: dimension(4 * CORE, 8 * CORE, 8 * CORE),
   memory: dimension(16 * GB, 32 * GB, 32 * GB),
 };
-const projectMaximum = { cpuMillicores: 8 * CORE, memoryMiB: 32 * GB };
-const runnerSize = { cpuMillicores: 4 * CORE, memoryMiB: 16 * GB };
 const capacityOf = (
   over: Partial<NonNullable<DeskAgentProps['capacity']>> = {},
 ): NonNullable<DeskAgentProps['capacity']> => ({
   summary: { figures: projectFigures, state: 'ready', onRetry: noop },
-  runner: { value: runnerSize, maximum: projectMaximum },
   ...over,
 });
-const runnerBoard = (name: string, capacity: DeskAgentProps['capacity'], props: Partial<DeskAgentProps> = {}): Story =>
-  limitsBoard(name, { capacity, ...props });
+const capacityBoard = (
+  name: string,
+  capacity: DeskAgentProps['capacity'],
+  props: Partial<DeskAgentProps> = {},
+): Story => limitsBoard(name, { capacity, ...props });
 
-export const DeskAgentLimitsRunner: Story = runnerBoard('Limits, with runner size', capacityOf());
-export const DeskAgentLimitsRunnerSaving: Story = runnerBoard('Limits, runner size, saving', capacityOf(), {
-  savingLimits: true,
-});
-export const DeskAgentLimitsRunnerReadOnly: Story = runnerBoard('Limits, runner size, read-only', capacityOf(), {
-  limitsReadOnly: true,
-});
-export const DeskAgentLimitsRunnerAboveMax: Story = runnerBoard(
-  'Limits, runner size above the maximum',
-  capacityOf({ runner: { value: { cpuMillicores: 16 * CORE, memoryMiB: 64 * GB }, maximum: projectMaximum } }),
-);
-export const DeskAgentLimitsRunnerFieldErrors: Story = runnerBoard(
-  'Limits, runner size field errors',
-  capacityOf({
-    runner: {
-      value: { cpuMillicores: 16 * CORE, memoryMiB: 0 },
-      maximum: projectMaximum,
-      errors: { cpu: "Runner size is larger than this project's maximum", memory: 'Enter a size above 0.' },
-    },
-  }),
-);
-export const DeskAgentLimitsNoLimits: Story = runnerBoard(
+export const DeskAgentLimitsCapacity: Story = capacityBoard('Limits, with the project capacity', capacityOf());
+export const DeskAgentLimitsNoLimits: Story = capacityBoard(
   'Limits, no limits set yet',
-  capacityOf({
-    summary: { figures: null, state: 'empty', onRetry: noop },
-    runner: { value: runnerSize, maximum: { cpuMillicores: 0, memoryMiB: 0 } },
-  }),
+  capacityOf({ summary: { figures: null, state: 'empty', onRetry: noop } }),
 );
-export const DeskAgentLimitsPlatformUnset: Story = runnerBoard(
+export const DeskAgentLimitsPlatformUnset: Story = capacityBoard(
   'Limits, platform total not set',
-  capacityOf({
-    platformUnset: true,
-    summary: { figures: null, state: 'unset', onRetry: noop },
-    runner: { value: runnerSize, maximum: { cpuMillicores: 0, memoryMiB: 0 } },
-  }),
+  capacityOf({ platformUnset: true, summary: { figures: null, state: 'unset', onRetry: noop } }),
 );
-export const DeskAgentLimitsUsageLoading: Story = runnerBoard(
+export const DeskAgentLimitsUsageLoading: Story = capacityBoard(
   'Limits, loading usage',
   capacityOf({ summary: { figures: null, state: 'loading', onRetry: noop } }),
 );
-export const DeskAgentLimitsUsageError: Story = runnerBoard(
+export const DeskAgentLimitsUsageError: Story = capacityBoard(
   'Limits, usage could not load',
   capacityOf({ summary: { figures: null, state: 'error', onRetry: noop } }),
 );
 
-const setupProps: DeskSetupProps = {
+// The Runners page (Configure > Runners), 1440x900 boards: the list beside the open runner's pane. The default runner is
+// open unless a story picks another; every board is drawn by an admin unless it says otherwise.
+const allowed: RunnerPermissions = { update: true, duplicate: true, resize: true };
+const generalOf = (id: string): RunnerGeneralView => {
+  const runner = runnerById(id);
+  return {
+    id: runner.id,
+    name: runner.name,
+    description: runner.description ?? '',
+    isDefault: runner.isDefault,
+    size: runner.effectiveSize,
+    maximum: PROJECT_MAXIMUM,
+    usage: runnerUsageText(runner.usage.rules),
+  };
+};
+const runnersProps = (id: string = runnerIds.default): DeskRunnersProps => ({
   frame: deskFrame,
+  runners: runnerListItems,
+  activeId: id,
+  onSelect: noop,
+  tab: 'general',
+  onTabChange: noop,
+  permissions: allowed,
+  general: generalOf(id),
+  onSaveGeneral: noop,
+  onNew: noop,
+  onDuplicate: noop,
+  onDelete: noop,
+  onRetry: noop,
+});
+const runnersScreen = (more: Partial<DeskRunnersProps> = {}, id?: string): ReactElement => (
+  <DeskRunnersScreen {...runnersProps(id)} {...more} />
+);
+const runnerStory = (name: string, render: () => ReactElement): Story => ({
+  name,
+  decorators: artboard(900, 'Runners'),
+  globals: viewport(1440, 900),
+  render,
+});
+
+export const DeskRunners: Story = runnerStory('Runners, default runner on General', () => runnersScreen());
+export const DeskRunnersLoading: Story = runnerStory('Runners, loading', () => runnersScreen({ loading: true }));
+export const DeskRunnersError: Story = runnerStory('Runners, could not load', () =>
+  runnersScreen({ loadError: { title: 'The server did not answer.', requestId: 'req_01JF8R2N4Q' } }),
+);
+export const DeskRunnersEmpty: Story = runnerStory('Runners, empty', () =>
+  runnersScreen({ runners: [], activeId: undefined, general: undefined }),
+);
+export const DeskRunnerNotDefault: Story = runnerStory('Runners, another runner on General', () =>
+  runnersScreen({}, runnerIds.largeBuild),
+);
+export const DeskRunnerGeneralDirty: Story = runnerStory('Runners, General, unsaved edits', () =>
+  runnersScreen(
+    { generalDraft: { description: 'Builds the .NET solution and runs the e2e suite.' } },
+    runnerIds.largeBuild,
+  ),
+);
+export const DeskRunnerGeneralSaving: Story = runnerStory('Runners, General, saving', () =>
+  runnersScreen(
+    { generalDraft: { description: 'Builds the .NET solution and runs the e2e suite.' }, generalSaving: true },
+    runnerIds.largeBuild,
+  ),
+);
+export const DeskRunnerGeneralErrors: Story = runnerStory('Runners, General, field errors', () =>
+  runnersScreen(
+    {
+      generalDraft: { name: 'Triage', size: { cpuMillicores: 16000, memoryMiB: 0 } },
+      generalErrors: {
+        name: 'Another runner in this project is called Triage.',
+        cpu: "Runner size is larger than this project's maximum",
+        memory: 'Enter a size above 0.',
+      },
+    },
+    runnerIds.largeBuild,
+  ),
+);
+export const DeskRunnerGeneralReadOnly: Story = runnerStory('Runners, General, read-only', () =>
+  runnersScreen({
+    permissions: { update: false, duplicate: false, resize: false },
+    general: { ...generalOf(runnerIds.default), maximum: null },
+  }),
+);
+export const DeskRunnerAboveMax: Story = runnerStory('Runners, General, runner above the maximum', () =>
+  runnersScreen({}, runnerIds.gpu),
+);
+export const DeskRunnerMaxUnknown: Story = runnerStory('Runners, General, size without the maximum', () =>
+  runnersScreen(
+    { permissions: { ...allowed, resize: false }, general: { ...generalOf(runnerIds.largeBuild), maximum: null } },
+    runnerIds.largeBuild,
+  ),
+);
+export const DeskRunnerGeneralMakeDefault: Story = runnerStory(
+  'Runners, General, use as the project default ticked',
+  () => runnersScreen({ generalDraft: { makeDefault: true } }, runnerIds.largeBuild),
+);
+/** The name, description and size saved, then making it the default failed: the saved values stay, the box stays ticked. */
+export const DeskRunnerGeneralMakeDefaultError: Story = runnerStory(
+  'Runners, General, making it the default failed after the save',
+  () =>
+    runnersScreen(
+      { generalDraft: { makeDefault: true }, generalError: 'Large build could not be made the default runner.' },
+      runnerIds.largeBuild,
+    ),
+);
+/** The box is ticked and the name is taken: nothing was saved and nothing was made the default. */
+export const DeskRunnerGeneralMakeDefaultSaveError: Story = runnerStory(
+  'Runners, General, default ticked, name taken',
+  () =>
+    runnersScreen(
+      {
+        generalDraft: { name: 'Default', makeDefault: true },
+        generalErrors: { name: 'Another runner in this project is called Default.' },
+      },
+      runnerIds.largeBuild,
+    ),
+);
+export const DeskRunnerNew: Story = runnerStory('Runners, New runner dialog', () =>
+  runnersScreen({ runnerDialog: { mode: 'new', onCancel: noop, onSubmit: noop } }),
+);
+export const DeskRunnerDuplicate: Story = runnerStory('Runners, Duplicate dialog', () =>
+  runnersScreen(
+    { runnerDialog: { mode: 'duplicate', sourceName: 'Large build', onCancel: noop, onSubmit: noop } },
+    runnerIds.largeBuild,
+  ),
+);
+export const DeskRunnerDeleteConfirm: Story = runnerStory('Runners, delete a runner?', () =>
+  runnersScreen({ deleteDialog: { state: 'confirm', name: 'Triage', onKeep: noop, onDelete: noop } }, runnerIds.triage),
+);
+export const DeskRunnerDeleteBlocked: Story = runnerStory('Runners, delete refused, spawners pick it', () =>
+  runnersScreen(
+    {
+      deleteDialog: {
+        state: 'blockedSpawners',
+        name: 'Large build',
+        spawners: { count: 1, names: runnerSpawnerNames.slice(0, 1) },
+        onKeep: noop,
+        onDelete: noop,
+      },
+    },
+    runnerIds.largeBuild,
+  ),
+);
+
+// The Setup script tab (DeskRunnerScript*): today's Workspace setup editor, for the open runner.
+const scriptProps: RunnerSetupScriptProps = {
+  runnerName: 'Default',
   script: { version: 4, body: setupScript, savedBy: 'kim-hale', savedAgo: '2 days ago' },
   plugins: { plugins: setupPlugins.planned },
   versions: setupVersions,
@@ -1074,99 +1266,56 @@ const setupProps: DeskSetupProps = {
     summary: 'Today 14:22 by kim-hale, 2m 41s. Clone, 2 plugins installed, 1 blocked, setup exited 0.',
   },
 };
+const scriptScreen = (script: Partial<RunnerSetupScriptProps> = {}, id?: string): ReactElement =>
+  runnersScreen({ tab: 'script', script: { ...scriptProps, ...script } }, id);
+const scriptStory = (name: string, script: () => Partial<RunnerSetupScriptProps> = () => ({})): Story =>
+  runnerStory(`Runners, setup script${name}`, () => scriptScreen(script()));
 
-export const DeskSetup: Story = {
-  name: 'Workspace setup',
-  decorators: artboard(900),
-  globals: viewport(1440, 900),
-  render: () => <DeskSetupScreen {...setupProps} />,
-};
+export const DeskRunnerScript: Story = scriptStory('');
 
-export const DeskSetupTest: Story = {
-  name: 'Workspace setup, test failed, terminal open',
-  decorators: artboard(900),
-  globals: viewport(1440, 900),
-  render: () => (
-    <DeskSetupScreen
-      {...setupProps}
-      draft={setupDraft}
-      changedLines={[10]}
-      test={{
-        status: 'failed',
-        phases: setupPhases.failed,
-        plugins: setupPlugins.result,
-        lines: setupTestTerminal,
-        scriptLabel: 'Draft, 1 line changed from v4',
-        checkout: 'main a91c3e2',
-        started: '14:31:05 by kim-hale',
-      }}
-    />
-  ),
-};
+export const DeskRunnerScriptTest: Story = scriptStory(', test failed, terminal open', () => ({
+  draft: setupDraft,
+  changedLines: [10],
+  test: {
+    status: 'failed',
+    phases: setupPhases.failed,
+    plugins: setupPlugins.result,
+    lines: setupTestTerminal,
+    scriptLabel: 'Draft, 1 line changed from v4',
+    checkout: 'main a91c3e2',
+    started: '14:31:05 by kim-hale',
+  },
+}));
 
-export const DeskSetupStale: Story = {
-  name: 'Workspace setup, script changed since the last pass',
-  decorators: artboard(900),
-  globals: viewport(1440, 900),
-  render: () => (
-    <DeskSetupScreen
-      {...setupProps}
-      lastTest={{
-        result: 'passed',
-        matchesSaved: false,
-        summary: 'Yesterday 17:05 by kim-hale, on version 3. Test again before the next run.',
-      }}
-    />
-  ),
-};
+export const DeskRunnerScriptStale: Story = scriptStory(', changed since the last pass', () => ({
+  lastTest: {
+    result: 'passed',
+    matchesSaved: false,
+    summary: 'Yesterday 17:05 by kim-hale, on version 3. Test again before the next run.',
+  },
+}));
 
-export const DeskSetupConflict: Story = {
-  name: 'Workspace setup, save refused (changed since opened)',
-  decorators: artboard(900),
-  globals: viewport(1440, 900),
-  render: () => (
-    <DeskSetupScreen
-      {...setupProps}
-      draft={setupDraft}
-      changedLines={[10]}
-      saveError="dana-ortiz saved version 5 since you opened this page. Copy your changes, reload, and apply them again."
-    />
-  ),
-};
+export const DeskRunnerScriptConflict: Story = scriptStory(', save refused (changed since opened)', () => ({
+  draft: setupDraft,
+  changedLines: [10],
+  saveError: 'dana-ortiz saved version 5 since you opened this page. Copy your changes, reload, and apply them again.',
+}));
 
-export const DeskSetupEmpty: Story = {
-  name: 'Workspace setup, no script yet',
-  decorators: artboard(900),
-  globals: viewport(1440, 900),
-  render: () => <DeskSetupScreen {...setupProps} script={null} versions={[]} lastTest={undefined} />,
-};
+/** Triage has no setup script: runs on it start the agent right after cloning. */
+export const DeskRunnerScriptEmpty: Story = runnerStory('Runners, setup script, no script yet', () =>
+  scriptScreen({ runnerName: 'Triage', script: null, versions: [], lastTest: undefined }, runnerIds.triage),
+);
 
-export const DeskSetupVersionsError: Story = {
-  name: 'Workspace setup, version history failed to load',
-  decorators: artboard(900),
-  globals: viewport(1440, 900),
-  render: () => (
-    <DeskSetupScreen
-      {...setupProps}
-      versions={[]}
-      versionsError="Could not load the version history. Reload to try again."
-    />
-  ),
-};
+export const DeskRunnerScriptVersionsError: Story = scriptStory(', version history failed to load', () => ({
+  versions: [],
+  versionsError: 'Could not load the version history. Reload to try again.',
+}));
 
-export const DeskSetupLoading: Story = {
-  name: 'Workspace setup, loading',
-  decorators: artboard(900),
-  globals: viewport(1440, 900),
-  render: () => <DeskSetupScreen {...setupProps} loading />,
-};
+export const DeskRunnerScriptLoading: Story = scriptStory(', loading', () => ({ loading: true }));
 
-export const DeskSetupLoadError: Story = {
-  name: 'Workspace setup, load failed',
-  decorators: artboard(900),
-  globals: viewport(1440, 900),
-  render: () => <DeskSetupScreen {...setupProps} loadError="The server did not answer. Reload to try again." />,
-};
+export const DeskRunnerScriptLoadError: Story = scriptStory(', load failed', () => ({
+  loadError: 'The server did not answer. Reload to try again.',
+}));
 
 const pagination = (page: number, total: number): PaginationProps => ({
   page,
@@ -1239,36 +1388,23 @@ export const DeskSkillsNew: Story = {
 };
 
 /** Page 2 of 2 of 23 setup script versions; the header counts all 23. */
-export const DeskSetupPaged: Story = {
-  name: 'Workspace setup, version history page 2 of 2',
-  decorators: artboard(900),
-  globals: viewport(1440, 900),
-  render: () => (
-    <DeskSetupScreen
-      {...setupProps}
-      versions={pagedVersions(23).slice(20)}
-      versionsTotal={23}
-      versionsPagination={pagination(2, 23)}
-    />
-  ),
-};
+export const DeskRunnerScriptPaged: Story = scriptStory(', version history page 2 of 2', () => ({
+  versions: pagedVersions(23).slice(20),
+  versionsTotal: 23,
+  versionsPagination: pagination(2, 23),
+}));
 
-export const DeskSetupVersionsLoading: Story = {
-  name: 'Workspace setup, version history loading',
-  decorators: artboard(900),
-  globals: viewport(1440, 900),
-  render: () => <DeskSetupScreen {...setupProps} versions={[]} versionsLoading />,
-};
+export const DeskRunnerScriptVersionsLoading: Story = scriptStory(', version history loading', () => ({
+  versions: [],
+  versionsLoading: true,
+}));
 
 /** A saved script whose history is empty: "0 versions", no control. */
-export const DeskSetupVersionsEmpty: Story = {
-  name: 'Workspace setup, version history empty',
-  decorators: artboard(900),
-  globals: viewport(1440, 900),
-  render: () => (
-    <DeskSetupScreen {...setupProps} versions={[]} versionsTotal={0} versionsPagination={pagination(1, 0)} />
-  ),
-};
+export const DeskRunnerScriptVersionsEmpty: Story = scriptStory(', version history empty', () => ({
+  versions: [],
+  versionsTotal: 0,
+  versionsPagination: pagination(1, 0),
+}));
 
 // The project Audit log (Settings > Access > Audit log), 1440x900 boards.
 const audit = (state: Parameters<typeof DeskAuditScreen>[0]['state']): Story => ({
@@ -1586,7 +1722,7 @@ export const DeskMembersGone: Story = {
   }),
 };
 
-// The Environment tab boards (DeskSetupEnvironment*): the tab body inside the setup page, Environment selected.
+// The Environment tab boards (DeskRunnerEnvironment*): the open runner's Environment tab, the same lists as before.
 const done = () => Promise.resolve(null);
 const writable = (entries: EnvListGroup['entries'], more: Partial<EnvListGroup> = {}): EnvListGroup => ({
   entries,
@@ -1600,16 +1736,12 @@ const writable = (entries: EnvListGroup['entries'], more: Partial<EnvListGroup> 
 const envSecrets = () => writable(envBoardSecretRows);
 const envVariables = () => writable(envVariableRows);
 
-const environmentScreen = (
-  environment: DeskSetupEnvironmentProps,
-  more: Partial<DeskSetupProps> = {},
-): ReactElement => (
-  <DeskSetupScreen {...setupProps} tab="environment" onTabChange={noop} environment={environment} {...more} />
-);
+const environmentScreen = (environment: DeskSetupEnvironmentProps): ReactElement =>
+  runnersScreen({ tab: 'environment', environment });
 
 const envStory = (name: string, environment: () => DeskSetupEnvironmentProps, play?: Story['play']): Story => ({
-  name: `Workspace setup, environment${name}`,
-  decorators: artboard(900),
+  name: `Runners, environment${name}`,
+  decorators: artboard(900, 'Runners'),
   globals: viewport(1440, 900),
   render: () => environmentScreen(environment()),
   ...(play ? { play } : {}),
@@ -1630,57 +1762,57 @@ const pagedVariables = (total: number) =>
 const groupOf = (canvasElement: HTMLElement, name: string) =>
   within(within(canvasElement).getByRole('group', { name }));
 
-export const DeskSetupEnvironment: Story = envStory('', () => ({ variables: envVariables(), secrets: envSecrets() }));
+export const DeskRunnerEnvironment: Story = envStory('', () => ({ variables: envVariables(), secrets: envSecrets() }));
 
-export const DeskSetupEnvironmentEmpty: Story = envStory(', no entries yet', () => ({
+export const DeskRunnerEnvironmentEmpty: Story = envStory(', no entries yet', () => ({
   variables: writable([]),
   secrets: writable([]),
 }));
 
-export const DeskSetupEnvironmentLoading: Story = envStory(', loading', () => ({
+export const DeskRunnerEnvironmentLoading: Story = envStory(', loading', () => ({
   variables: writable([], { loading: true }),
   secrets: writable([], { loading: true }),
 }));
 
-export const DeskSetupEnvironmentError: Story = envStory(', variables failed to load', () => ({
+export const DeskRunnerEnvironmentError: Story = envStory(', variables failed to load', () => ({
   variables: writable([], {
     loadError: { message: 'Could not load the environment. Reload to try again.', requestId: 'req_01JDE7Q3M9KT' },
   }),
   secrets: envSecrets(),
 }));
 
-export const DeskSetupEnvironmentAdding: Story = envStory(', adding a variable', () => ({
+export const DeskRunnerEnvironmentAdding: Story = envStory(', adding a variable', () => ({
   variables: writable(envVariableRows, { initial: { adding: true } }),
   secrets: envSecrets(),
 }));
 
-export const DeskSetupEnvironmentAddSecret: Story = envStory(', adding a secret', () => ({
+export const DeskRunnerEnvironmentAddSecret: Story = envStory(', adding a secret', () => ({
   variables: envVariables(),
   secrets: writable(envBoardSecretRows, { initial: { adding: true } }),
 }));
 
-export const DeskSetupEnvironmentEditing: Story = envStory(', editing a variable', () => ({
+export const DeskRunnerEnvironmentEditing: Story = envStory(', editing a variable', () => ({
   variables: writable(envVariableRows, { initial: { editing: 'DB_HOST' } }),
   secrets: envSecrets(),
 }));
 
-export const DeskSetupEnvironmentSaving: Story = envStory(', saving a variable', () => ({
+export const DeskRunnerEnvironmentSaving: Story = envStory(', saving a variable', () => ({
   variables: writable(envVariableRows, { initial: { editing: 'DB_HOST', saving: true } }),
   secrets: envSecrets(),
 }));
 
-export const DeskSetupEnvironmentSecretReplace: Story = envStory(', replacing a secret', () => ({
+export const DeskRunnerEnvironmentSecretReplace: Story = envStory(', replacing a secret', () => ({
   variables: envVariables(),
   secrets: writable(envBoardSecretRows, { initial: { editing: 'NPM_TOKEN' } }),
 }));
 
-export const DeskSetupEnvironmentRemove: Story = envStory(', remove a variable', () => ({
+export const DeskRunnerEnvironmentRemove: Story = envStory(', remove a variable', () => ({
   variables: writable(envVariableRows, { initial: { removing: 'DB_HOST' } }),
   secrets: envSecrets(),
 }));
 
 /** A reserved name and a value under 6 characters: both field errors come from the contracts schema. */
-export const DeskSetupEnvironmentFieldErrors: Story = envStory(
+export const DeskRunnerEnvironmentFieldErrors: Story = envStory(
   ', reserved name and short secret',
   () => ({ variables: envVariables(), secrets: writable(envBoardSecretRows, { initial: { adding: true } }) }),
   async ({ canvasElement }) => {
@@ -1691,7 +1823,7 @@ export const DeskSetupEnvironmentFieldErrors: Story = envStory(
   },
 );
 
-export const DeskSetupEnvironmentNameTaken: Story = envStory(
+export const DeskRunnerEnvironmentNameTaken: Story = envStory(
   ', name already exists',
   () => ({
     variables: writable(envVariableRows, {
@@ -1712,7 +1844,7 @@ export const DeskSetupEnvironmentNameTaken: Story = envStory(
   },
 );
 
-export const DeskSetupEnvironmentLimit: Story = envStory(
+export const DeskRunnerEnvironmentLimit: Story = envStory(
   ', limit reached',
   () => ({
     variables: writable(envVariableRows, {
@@ -1736,7 +1868,7 @@ export const DeskSetupEnvironmentLimit: Story = envStory(
   },
 );
 
-export const DeskSetupEnvironmentSaveError: Story = envStory(
+export const DeskRunnerEnvironmentSaveError: Story = envStory(
   ', save failed',
   () => ({
     variables: envVariables(),
@@ -1758,7 +1890,7 @@ export const DeskSetupEnvironmentSaveError: Story = envStory(
 );
 
 /** The entry was removed by someone else while this row was open. */
-export const DeskSetupEnvironmentGone: Story = envStory(
+export const DeskRunnerEnvironmentGone: Story = envStory(
   ', entry no longer exists',
   () => ({
     variables: writable(envVariableRows, {
@@ -1772,7 +1904,7 @@ export const DeskSetupEnvironmentGone: Story = envStory(
   },
 );
 
-export const DeskSetupEnvironmentPaged: Story = envStory(', both lists on page 2', () => ({
+export const DeskRunnerEnvironmentPaged: Story = envStory(', both lists on page 2', () => ({
   variables: pagedVariables(23),
   secrets: writable(envPagedSecretRows(22).slice(envPageSize), {
     total: 22,
@@ -1781,9 +1913,9 @@ export const DeskSetupEnvironmentPaged: Story = envStory(', both lists on page 2
 }));
 
 /** After an add the variables list stays on its page (24 variables, page 2) and the Toast shows. */
-export const DeskSetupEnvironmentAdded: Story = {
-  name: 'Workspace setup, environment, added to another page',
-  decorators: artboard(900),
+export const DeskRunnerEnvironmentAdded: Story = {
+  name: 'Runners, environment, added to another page',
+  decorators: artboard(900, 'Runners'),
   globals: viewport(1440, 900),
   render: () => (
     <>
@@ -1801,37 +1933,22 @@ export const DeskSetupEnvironmentAdded: Story = {
   ),
 };
 
-export const DeskSetupEnvironmentReadOnly: Story = envStory(', read-only', () => ({
+export const DeskRunnerEnvironmentReadOnly: Story = envStory(', read-only', () => ({
   variables: writable(envVariableRows, { canWrite: false }),
   secrets: writable(envBoardSecretRows, { canWrite: false }),
 }));
 
-export const DeskSetupEnvironmentSecretsReadOnly: Story = envStory(', secrets read-only', () => ({
+export const DeskRunnerEnvironmentSecretsReadOnly: Story = envStory(', secrets read-only', () => ({
   variables: envVariables(),
   secrets: writable(envBoardSecretRows, { canWrite: false }),
 }));
 
 /** A setup test is running: the tab strip stays and the running test keeps the values it started with. */
-export const DeskSetupEnvironmentTesting: Story = {
-  name: 'Workspace setup, environment, while a test runs',
-  decorators: artboard(900),
-  globals: viewport(1440, 900),
-  render: () =>
-    environmentScreen(
-      { variables: envVariables(), secrets: envSecrets(), testRunning: true },
-      {
-        test: {
-          status: 'running',
-          phases: setupPhases.running,
-          plugins: setupPlugins.planned,
-          lines: setupTestTerminal.slice(0, 5),
-          scriptLabel: 'Version 4',
-          checkout: 'main a91c3e2',
-          started: '14:31:05 by kim-hale',
-        },
-      },
-    ),
-};
+export const DeskRunnerEnvironmentTesting: Story = envStory(', while a test runs', () => ({
+  variables: envVariables(),
+  secrets: envSecrets(),
+  testRunning: true,
+}));
 
 // The project Desk pages in the one shell: the "Project menu" beside a page that draws only its header and body.
 const deskShellStory = (story: Story): Story => ({ ...story, parameters: { ...story.parameters, shell: true } });
@@ -1845,11 +1962,11 @@ export const DeskSkillsSideMenu: Story = deskShellStory({
   ),
 });
 
-export const DeskSetupSideMenu: Story = deskShellStory({
-  name: 'Workspace setup, side menu',
+export const DeskRunnersSideMenu: Story = deskShellStory({
+  name: 'Runners, side menu',
   render: () => (
-    <ProjectShellFrame page="setup" fill crumbs={[{ label: 'Workspace setup' }]}>
-      <DeskSetupScreen {...setupProps} />
+    <ProjectShellFrame page="setup" fill crumbs={[{ label: 'Runners' }]}>
+      {runnersScreen()}
     </ProjectShellFrame>
   ),
 });
@@ -1887,17 +2004,7 @@ export const DeskRulesSideMenuSetupWarning: Story = deskShellStory({
   name: 'Routing rules, side menu, setup warning',
   render: () => (
     <ProjectShellFrame page="rules" fill crumbs={[{ label: 'Routing rules' }]}>
-      <DeskRulesScreen
-        frame={{
-          ...deskFrame,
-          warning: {
-            title: 'The setup script changed since the last passing test',
-            detail: 'Runs use the saved script as it is. Test it again to be sure it still works.',
-            href: '#',
-          },
-        }}
-        {...rulesShellProps}
-      />
+      <DeskRulesScreen frame={{ ...deskFrame, warning: runnerSetupWarnings.failed }} {...rulesShellProps} />
     </ProjectShellFrame>
   ),
 });
@@ -1977,13 +2084,21 @@ export const DeskAgentLimitsPhone: Story = agentPhone('Phone: limits, one column
   tab: 'limits',
 });
 
-// BR-65: Workspace setup at 390x844 (phone board). The editor is full width with a usable height, the plugins and the
-// version history come below it, and the content area scrolls, not the document.
-export const DeskSetupPhone: Story = {
-  name: 'Phone: workspace setup',
-  decorators: deskPhoneArtboard('setup', 'Workspace setup'),
+// BR-65: Runners at 390x844 (phone boards). The list sits above the pane with a capped height; on the Setup script tab
+// the editor is full width with a usable height, the plugins and the version history come below it, and the content
+// area scrolls, not the document.
+export const DeskRunnersPhone: Story = {
+  name: 'Phone: runners, list above the pane',
+  decorators: deskPhoneArtboard('setup', 'Runners'),
   globals: viewport(390, 844),
-  render: () => <DeskSetupScreen {...setupProps} />,
+  render: () => runnersScreen(),
+};
+
+export const DeskRunnerScriptPhone: Story = {
+  name: 'Phone: runner setup script',
+  decorators: deskPhoneArtboard('setup', 'Runners'),
+  globals: viewport(390, 844),
+  render: () => scriptScreen(),
 };
 
 // BR-65: the project Members and Audit log at 390x844 (phone boards): each row is a card with its value labels, the row

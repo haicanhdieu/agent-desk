@@ -28,7 +28,7 @@ export const DESK_CRUMB: Record<'skills' | 'rules' | 'setup' | 'agent' | 'connec
     connections: 'Connections',
     skills: 'Skills',
     rules: 'Routing rules',
-    setup: 'Workspace setup',
+    setup: 'Runners',
     agent: 'Agent & settings',
     members: 'Members',
     audit: 'Audit log',

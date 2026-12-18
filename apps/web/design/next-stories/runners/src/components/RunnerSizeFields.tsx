@@ -88,8 +88,11 @@ export function QuantityInput({
 export interface RunnerSizeFieldsProps {
   /** Millicores and MiB reserved for each run. */
   value: { cpuMillicores: number; memoryMiB: number };
-  /** The project Maximum in the same units; 0 means no limits are set. */
-  maximum: { cpuMillicores: number; memoryMiB: number };
+  /**
+   * The project Maximum in the same units; 0 means no limits are set. `null` means the reader may not see it (no
+   * `project:update`): Runs at once and the above-maximum banner are not drawn.
+   */
+  maximum: { cpuMillicores: number; memoryMiB: number } | null;
   readOnly: boolean;
   errors: { cpu?: string; memory?: string };
   onChange: (value: { cpuMillicores: number; memoryMiB: number }) => void;
@@ -97,7 +100,7 @@ export interface RunnerSizeFieldsProps {
   onInvalidChange?: (invalid: boolean) => void;
 }
 
-function runsAtOnce(size: RunnerSizeFieldsProps['value'], max: RunnerSizeFieldsProps['maximum']): number {
+function runsAtOnce(size: RunnerSizeFieldsProps['value'], max: NonNullable<RunnerSizeFieldsProps['maximum']>): number {
   if (size.cpuMillicores <= 0 || size.memoryMiB <= 0) return 0;
   return Math.min(Math.floor(max.cpuMillicores / size.cpuMillicores), Math.floor(max.memoryMiB / size.memoryMiB));
 }
@@ -111,16 +114,20 @@ export function RunnerSizeFields({
   onInvalidChange,
 }: RunnerSizeFieldsProps) {
   const { bad, mark } = useInvalidText(onInvalidChange);
-  const noLimits = maximum.cpuMillicores === 0 && maximum.memoryMiB === 0;
-  const over = !noLimits && (value.cpuMillicores > maximum.cpuMillicores || value.memoryMiB > maximum.memoryMiB);
+  const noLimits = maximum !== null && maximum.cpuMillicores === 0 && maximum.memoryMiB === 0;
+  const over =
+    maximum !== null &&
+    !noLimits &&
+    (value.cpuMillicores > maximum.cpuMillicores || value.memoryMiB > maximum.memoryMiB);
   return (
     <div className={styles.fields}>
       <p className={styles.help}>
-        CPU and memory reserved for each run. Runs at once is worked out from your project&apos;s maximum.
+        CPU and memory reserved for each run.
+        {maximum !== null && <> Runs at once is worked out from your project&apos;s maximum.</>}
       </p>
       {over && (
         <Banner tone="warn" icon={<Icon name="warning" size={16} />}>
-          Runner size is above the project maximum. New runs will fail until you lower it.
+          Runner size is above the project maximum. New runs on this runner will fail until you lower it.
         </Banner>
       )}
       <div className={styles.row}>
@@ -154,13 +161,15 @@ export function RunnerSizeFields({
             />
           )}
         </Field>
-        <Field label="Runs at once" help={noLimits ? 'No limits set yet.' : undefined}>
-          {({ id, describedBy }) => (
-            <output id={id} aria-describedby={describedBy} className={styles.runs}>
-              {runsAtOnce(value, maximum)}
-            </output>
-          )}
-        </Field>
+        {maximum !== null && (
+          <Field label="Runs at once" help={noLimits ? 'No limits set yet.' : undefined}>
+            {({ id, describedBy }) => (
+              <output id={id} aria-describedby={describedBy} className={styles.runs}>
+                {runsAtOnce(value, maximum)}
+              </output>
+            )}
+          </Field>
+        )}
       </div>
     </div>
   );

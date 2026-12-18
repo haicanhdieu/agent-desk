@@ -81,7 +81,7 @@ export { agentsFixture, manyAgents } from '@/mocks/dto/agents';
 export { transcriptFixtures, transcriptStateFixtures } from '@/mocks/transcript';
 export { terminalByRun, autoResumedTerminal } from '@/mocks/terminal';
 export { usageCellPage2, usageCellPage3 } from '@/mocks/usage';
-export { runDetails, runDetailPrMerged, runUsageDetails } from './runDetail';
+export { runDetails, runDetailPrMerged, runnerRunDetails, runnerRunLinks, runUsageDetails } from './runDetail';
 export {
   setupScript,
   setupDraft,
@@ -96,7 +96,15 @@ export {
   envPagedVariableRows,
   envPagedSecretRows,
 } from '@/mocks/setup';
-export { pagedRuns, pagedIgnored, pagedNeedsYou, pagedProjects, pagedRules, pagedSkills, pagedVersions } from '@/mocks/paged';
+export {
+  pagedRuns,
+  pagedIgnored,
+  pagedNeedsYou,
+  pagedProjects,
+  pagedRules,
+  pagedSkills,
+  pagedVersions,
+} from '@/mocks/paged';
 export { orgOptions, orgSwitchFixtures } from '@/mocks/orgs';
 export { accessProjectGrants, accessProjectRoleIds, accessProjects, memberRows, roleCards } from '@/mocks/members';
 export {
@@ -144,7 +152,12 @@ export {
   invitationLink,
 } from '@/mocks/invitations';
 export { platformAdminRows, pagedPlatformAdminRows, type PlatformAdminRowView } from '@/mocks/platform/admins';
-export { platformOrgRows, pagedPlatformOrgRows, type PlatformOrgRowView, type OrgStatusView } from '@/mocks/platform/orgs';
+export {
+  platformOrgRows,
+  pagedPlatformOrgRows,
+  type PlatformOrgRowView,
+  type OrgStatusView,
+} from '@/mocks/platform/orgs';
 export { pagedPlatformAuditRows, platformAuditActions, platformAuditRows } from '@/mocks/platform/audit';
 export { assignmentProjects, assignmentRoles } from '@/mocks/platform/assignment';
 export { activeOrgOverview, suspendedOrgOverview, type PlatformOrgOverviewView } from '@/mocks/platform/detail';
@@ -173,3 +186,30 @@ export {
 } from '@/mocks/dto/resources';
 export { effectiveAgentChoices, orgPluginRows, platformPluginRows } from '@/mocks/pluginFixtures';
 export type { PluginKind, PluginSettingView } from '@/mocks/pluginFixtures';
+export {
+  runnerAuditRows,
+  runnerById,
+  runnerContentsText,
+  runnerHref,
+  runnerIds,
+  runnerListItems,
+  runnerListItemsLongName,
+  runnerSetupWarnings,
+  runnerSizeText,
+  runnerSpawnerNames,
+  runnerUsageText,
+  runnerWhereOptions,
+  type RunnerTab,
+} from './runners';
+export {
+  PLATFORM_DEFAULT_SIZE,
+  PROJECT_MAXIMUM,
+  longNameRunnerFixture,
+  ruleRunnerFixtures,
+  runRunnerFixtures,
+  runnerFixtures,
+  type RuleWithRunnerFixture,
+  type RunRunnerFixture,
+  type RunnerDtoFixture,
+  type RunnerSetupStateFixture,
+} from './dto/runners';

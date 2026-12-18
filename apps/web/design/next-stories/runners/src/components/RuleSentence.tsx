@@ -23,6 +23,13 @@ export type RuleDraft = {
   model?: string | null;
   /** The reasoning effort this rule asks for. Absent or null follows the agent's default. */
   effort?: string | null;
+  /**
+   * The runner this rule's runs start on (Where); null follows the project default runner. Absent where the form has no
+   * Where (the setup wizard): the sentence then has no runner clause.
+   */
+  runnerId?: string | null;
+  /** The runner's name for display (`RuleDto.runnerName`); absent with `runnerId` null. */
+  runnerLabel?: string;
 };
 
 /** One choice in the rule form's agent select. */
@@ -96,7 +103,19 @@ export function RuleSentence({ rule, variant }: { rule: RuleDraft; variant: 'slo
       When a comment starting with {cmd} is posted on {slot(TARGET_WORDS[rule.target])}
       {labels && <> labelled {slot(labels)}</>},{' '}
       {rule.kind === 'prompt' ? <>run {slot('a custom prompt')}</> : <>run skill {slot(rule.skill, true)}</>} with{' '}
-      {rule.agentId === null ? slot('the project default agent') : <>agent {slot(agent)}</>}.
+      {rule.agentId === null ? slot('the project default agent') : <>agent {slot(agent)}</>}
+      {rule.runnerId !== undefined && (
+        <>
+          {' '}
+          on{' '}
+          {rule.runnerId === null ? (
+            slot('the project default runner')
+          ) : (
+            <>runner {slot(rule.runnerLabel ?? rule.runnerId)}</>
+          )}
+        </>
+      )}
+      .
     </p>
   );
 }

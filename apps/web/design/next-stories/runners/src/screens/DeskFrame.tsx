@@ -4,11 +4,12 @@ import { Banner, Button, Icon } from '@/ds';
 import type { ConnectionStatus } from '../mocks/types';
 import styles from '@/screens/Screens.module.css';
 
-/** A warning above the Desk boards (workspace setup). It never blocks anything. */
+/** A warning above the Desk boards: a runner in use whose setup script failed, changed or is untested. It never blocks anything. */
 export interface FrameWarning {
+  /** Names the runner. */
   title: string;
   detail: string;
-  /** Where the details are (the Desk Setup tab). */
+  /** Where the details are (that runner's Setup script tab). */
   href?: string;
 }
 
@@ -17,11 +18,11 @@ export interface DeskFrameData {
   /** `org` is the repository owner; `repo` is "owner/name". */
   project: { org: string; name: string; repo: string; needsYou: number };
   connection: ConnectionStatus;
-  /** Shown above every board but the Setup tab, which has its own last-test banner. */
+  /** Shown above every board but Runners, whose Setup script tab has its own last-test banner. */
   warning?: FrameWarning;
 }
 
-/** The setup warning, drawn in a banner with "Open workspace setup" when the warning has a link. */
+/** The setup warning, drawn in a banner with "Open runner" when the warning has a link. */
 export function SetupWarningBanner({ warning }: { warning: FrameWarning }) {
   return (
     <Banner
@@ -32,7 +33,7 @@ export function SetupWarningBanner({ warning }: { warning: FrameWarning }) {
       actions={
         warning.href ? (
           <Button size="sm" href={warning.href}>
-            Open workspace setup
+            Open runner
           </Button>
         ) : undefined
       }
@@ -52,7 +53,7 @@ export function DeskFrame({
   fill,
   children,
 }: {
-  /** Shown above the header; not on the Setup tab, which has its own last-test banner. */
+  /** Shown above the header; not on Runners (`setup`), whose Setup script tab has its own last-test banner. */
   warning?: FrameWarning;
   active: 'skills' | 'rules' | 'agent' | 'setup' | 'members' | 'audit';
   /** In the shell: the page title (h1). Without it the page draws no header. */

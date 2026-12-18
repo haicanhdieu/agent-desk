@@ -1,4 +1,4 @@
-import { Button, Icon, IconButton, InlineStatus, Popover, Toggle } from '@/ds';
+import { Button, Icon, IconButton, InlineStatus, LabelChip, Popover, Toggle } from '@/ds';
 import { RuleSentence, type RuleDraft } from './RuleSentence';
 import styles from '@/components/Composites.module.css';
 import { useRowMenu } from '@/components/useRowMenu';
@@ -45,6 +45,14 @@ export function RuleRow({ rule, stats, warning, selected, onToggle, onSelect, on
           </button>
         ) : (
           sentence
+        )}
+        {/* The runner the rule names, also while it is the current default; Project default shows none (BR-33). The
+            plain sentence leaves the runner out, so the chip is not repeated. */}
+        {rule.runnerId != null && (
+          <span>
+            <span className="sr-only">Runner </span>
+            <LabelChip name={rule.runnerLabel ?? rule.runnerId} />
+          </span>
         )}
         {warning && (
           <InlineStatus tone="idle" icon={<Icon name="warning" size={14} />}>

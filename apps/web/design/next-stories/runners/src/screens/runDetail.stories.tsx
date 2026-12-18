@@ -5,13 +5,15 @@ import {
   autoResumedTerminal,
   runDetailPrMerged,
   runDetails,
+  runnerRunDetails,
+  runnerRunLinks,
   runUsageDetails,
   terminalByRun,
   transcriptFixtures,
   transcriptStateFixtures,
 } from '../mocks';
 import { mixedRunRefs, pendingRunRefs } from '@/mocks/dto/runs';
-import { ProjectShellFrame, type ProjectShellFrameProps } from '@/screens/projectShellFrame';
+import { ProjectShellFrame, type ProjectShellFrameProps } from './projectShellFrame';
 import { RunDetail, type RunDetailProps } from './RunDetail';
 import { RunTerminalArea, type RunTerminalAreaProps } from '@/screens/RunTerminalArea';
 import styles from '@/screens/Screens.module.css';
@@ -167,7 +169,7 @@ export const RunFailedTooBig: Story = {
 export const RunSetupFailed: Story = {
   decorators: artboard(1440, 900),
   globals: viewport(1440, 900),
-  args: { data: runDetails.RunSetupFailed, lines: terminalByRun[58] },
+  args: { data: runDetails.RunSetupFailed, lines: terminalByRun[58], links: runnerRunLinks },
 };
 export const RunTimedOut: Story = {
   decorators: artboard(1440, 900),
@@ -647,3 +649,29 @@ export const RunActivityLegacy: Story = activityRun('legacy');
 export const RunActivityIdleWithHelper: Story = activityRun('idleWithHelper', 'RunIdle');
 /** A finished run: no chip, items closed, history only. */
 export const RunActivityFinished: Story = activityRun('finished', 'RunSucceeded');
+
+// Runners: the Runner fact "<name>, setup v<n>" replaces the Setup fact for runs that started after the upgrade.
+/** The runner exists: its name opens that runner's Setup script tab (BR-37). */
+export const RunRunnerFact: Story = {
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: { data: runnerRunDetails.linked, links: runnerRunLinks },
+};
+/** The run used no setup script: the name only. */
+export const RunRunnerNoSetupScript: Story = {
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: { data: runnerRunDetails.noSetupScript, links: runnerRunLinks },
+};
+/** Failed in setup on a runner deleted since: the Runner fact unlinked, the end note keeps its text with no action (BR-19, BR-50). */
+export const RunSetupFailedRunnerDeleted: Story = {
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: { data: runnerRunDetails.setupFailedRunnerDeleted, lines: terminalByRun[58] },
+};
+/** Failed in setup before the upgrade (no runner recorded): today's Setup fact and "Open Runners" (BR-50). */
+export const RunSetupFailedPreUpgrade: Story = {
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: { data: runnerRunDetails.setupFailedPreUpgrade, lines: terminalByRun[58] },
+};

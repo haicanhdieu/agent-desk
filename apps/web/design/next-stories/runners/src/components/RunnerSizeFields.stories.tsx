@@ -36,3 +36,7 @@ export const FieldErrors: Story = {
   },
 };
 export const AboveMaximum: Story = { args: { value: { cpuMillicores: 5000, memoryMiB: 2048 } } };
+/** The reader may not see the project maximum (no `project:update`): no Runs at once and no above-maximum banner. */
+export const MaximumUnknown: Story = {
+  args: { maximum: null, readOnly: true, value: { cpuMillicores: 5000, memoryMiB: 2048 } },
+};

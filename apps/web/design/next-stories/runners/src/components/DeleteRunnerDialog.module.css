@@ -1,0 +1,13 @@
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dialogText {
+  margin: 0;
+}
+
+/* The runner's name in the delete dialog's title may be one long word. */
+.dialogName {
+  overflow-wrap: anywhere;
+}

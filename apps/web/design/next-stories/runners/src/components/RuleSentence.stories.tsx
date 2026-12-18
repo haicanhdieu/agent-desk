@@ -39,3 +39,14 @@ export const SlotsProjectDefault: Story = {
 export const PlainProjectDefault: Story = {
   args: { rule: { ...rule, agentId: null, agentLabel: undefined }, variant: 'plain' },
 };
+
+/** Where picked a runner: the summary sentence ends "on runner <name>" (BR-31). */
+export const SlotsRunner: Story = {
+  args: { rule: { ...rule, runnerId: 'runner-large', runnerLabel: 'Large build' }, variant: 'slots' },
+};
+/** Where on Project default: "on the project default runner" (BR-31). */
+export const SlotsProjectDefaultRunner: Story = { args: { rule: { ...rule, runnerId: null }, variant: 'slots' } };
+/** The list row's plain sentence leaves the runner out: the row shows it as a chip. */
+export const PlainRunner: Story = {
+  args: { rule: { ...rule, runnerId: 'runner-large', runnerLabel: 'Large build' }, variant: 'plain' },
+};

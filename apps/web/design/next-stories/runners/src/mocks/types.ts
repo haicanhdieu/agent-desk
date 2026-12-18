@@ -229,6 +229,11 @@ export type RunDetailData = {
   /** The setup script version the run used, and how it ended. */
   setup?: { version: number; note?: string };
   /**
+   * The runner the run started on, its name frozen at intake (`RunDto.runner`). Absent for a run from before the
+   * upgrade: the side panel then shows the Setup fact as before.
+   */
+  runner?: { name: string };
+  /**
    * A kept or expired session (ADR 0108). `headline` shows above the agent note, `detail` below it;
    * `resumeFailure` is the error banner above the buttons after a resume that fell back.
    */

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { auditRows, platformAuditRows, projectAuditRowsExpired } from '../mocks';
+import { auditRows, platformAuditRows, projectAuditRowsExpired, runnerAuditRows } from '../mocks';
 import type { AuditRowView } from '../mocks/types';
 import { AuditRow, auditColumns } from './AuditRow';
 import { DataTable } from '@/components/DataTable';
@@ -78,3 +78,13 @@ export const WithLongChangedValues: Story = {
     },
   },
 };
+
+// Runner rows: the runner's name in bold after "on runner"; a deleted runner reads with the name stored with the row.
+export const RunnerEnvChanged: Story = { args: { row: runnerAuditRows.envChanged } };
+export const RunnerSecretChanged: Story = { args: { row: runnerAuditRows.secretChanged } };
+export const RunnerScriptUpdated: Story = { args: { row: runnerAuditRows.scriptUpdated } };
+export const RunnerSetupTestStarted: Story = { args: { row: runnerAuditRows.setupTestStarted } };
+export const RunnerSizeChanged: Story = { args: { row: runnerAuditRows.sizeChanged } };
+export const RunnerDeleted: Story = { args: { row: runnerAuditRows.deleted } };
+export const RunnerCreated: Story = { args: { row: runnerAuditRows.created } };
+export const RunnerMadeDefault: Story = { args: { row: runnerAuditRows.madeDefault } };

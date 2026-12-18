@@ -71,6 +71,8 @@ export interface RulePaneProps {
   defaultEffortLevels?: RuleFormProps['defaultEffortLevels'];
   /** `loading`: the agent list is still coming. */
   agentsState?: RuleFormProps['agentsState'];
+  /** The Where section: the runner each run starts on (see `RuleFormProps.where`). */
+  where?: RuleFormProps['where'];
 }
 
 /** The rule side pane: the rule form with Delete, Cancel and Save. Controlled: the caller owns the draft. */
@@ -92,6 +94,7 @@ export function RulePane({
   defaultAgentName,
   defaultEffortLevels,
   agentsState,
+  where,
 }: RulePaneProps) {
   return (
     <SidePane
@@ -155,6 +158,7 @@ export function RulePane({
         onChange={onChange}
         errors={errors}
         promptPreview={promptPreview}
+        {...(where && { where })}
       />
     </SidePane>
   );

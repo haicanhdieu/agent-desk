@@ -45,6 +45,21 @@
       ]
     },
     {
+      "op": "add",
+      "product": "apps/web/src/components/DeleteRunnerDialog.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/DeleteRunnerDialog.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/DeleteRunnerDialog.tsx",
+      "rewrites": []
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/components/RuleForm.stories.tsx",
       "baseBlob": "443cbbe014ee768e0d0e2214e067aeb2ba64ba78",
@@ -129,6 +144,36 @@
       ]
     },
     {
+      "op": "add",
+      "product": "apps/web/src/components/RunnerDialog.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunnerDialog.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunnerDialog.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunnerList.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunnerList.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunnerList.tsx",
+      "rewrites": []
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/components/RunnerSizeFields.module.css",
       "baseBlob": "1cbbae839e632a9f8d9c91b0827741c7ef5abe8a",
@@ -145,6 +190,21 @@
       "op": "clone",
       "product": "apps/web/src/components/RunnerSizeFields.tsx",
       "baseBlob": "76ab06774debd1d093b4711ba4e8910773c90d7d",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunnerWhere.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunnerWhere.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/RunnerWhere.tsx",
       "rewrites": []
     },
     {
@@ -649,6 +709,11 @@
       ]
     },
     {
+      "op": "add",
+      "product": "apps/web/src/mocks/dto/runners.ts",
+      "rewrites": []
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/mocks/index.ts",
       "baseBlob": "3b2b1d14f5c07bee57ba9fcc17dc8d1cff09dea8",
@@ -814,6 +879,11 @@
       ]
     },
     {
+      "op": "add",
+      "product": "apps/web/src/mocks/runners.ts",
+      "rewrites": []
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/mocks/shellMenus.tsx",
       "baseBlob": "cc596775efc6a71d329ef2e3aa27feeba78302f4",
@@ -949,19 +1019,19 @@
       ]
     },
     {
-      "op": "clone",
+      "op": "add",
+      "product": "apps/web/src/screens/DeskRunners.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/screens/DeskRunners.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "remove",
       "product": "apps/web/src/screens/DeskSetup.tsx",
-      "baseBlob": "19084736095212ddb34fb89bd56b82aaf29acfba",
-      "rewrites": [
-        {
-          "from": "./Screens.module.css",
-          "to": "@/screens/Screens.module.css"
-        },
-        {
-          "from": "@/components",
-          "to": "../components"
-        }
-      ]
+      "baseBlob": "19084736095212ddb34fb89bd56b82aaf29acfba"
     },
     {
       "op": "clone",
@@ -1036,6 +1106,20 @@
       ]
     },
     {
+      "op": "add",
+      "product": "apps/web/src/screens/RunnerSetupScript.tsx",
+      "rewrites": [
+        {
+          "from": "./Screens.module.css",
+          "to": "@/screens/Screens.module.css"
+        },
+        {
+          "from": "@/components",
+          "to": "../components"
+        }
+      ]
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/screens/SetupWorkspace.tsx",
       "baseBlob": "43e0807e38be87fc21d9b5e570d2bad2f2e8c5ef",
@@ -1051,6 +1135,10 @@
         {
           "from": "@/components",
           "to": "../components"
+        },
+        {
+          "from": "./DeskSetup",
+          "to": "@/screens/DeskSetup"
         }
       ]
     },
@@ -1062,10 +1150,6 @@
         {
           "from": "./viewports",
           "to": "@/screens/viewports"
-        },
-        {
-          "from": "./projectShellFrame",
-          "to": "@/screens/projectShellFrame"
         },
         {
           "from": "@/components",
@@ -1090,6 +1174,10 @@
         {
           "from": "@/mocks/types",
           "to": "../mocks/types"
+        },
+        {
+          "from": "./DeskSetup",
+          "to": "@/screens/DeskSetup"
         }
       ],
       "title": true
@@ -1210,6 +1298,37 @@
         {
           "from": "./ProviderReturn",
           "to": "@/screens/ProviderReturn"
+        },
+        {
+          "from": "./DeskSetup",
+          "to": "@/screens/DeskSetup"
+        }
+      ]
+    },
+    {
+      "op": "clone",
+      "product": "apps/web/src/screens/projectShellFrame.tsx",
+      "baseBlob": "35ccf0798f8d7abfdc3a41fcaa0a12346005c218",
+      "rewrites": [
+        {
+          "from": "./shellFrame",
+          "to": "@/screens/shellFrame"
+        },
+        {
+          "from": "./orgShellFrame",
+          "to": "@/screens/orgShellFrame"
+        },
+        {
+          "from": "@/mocks/types",
+          "to": "../mocks/types"
+        },
+        {
+          "from": "@/mocks",
+          "to": "../mocks"
+        },
+        {
+          "from": "@/components",
+          "to": "../components"
         }
       ]
     },
@@ -1229,10 +1348,6 @@
         {
           "from": "./RunTerminalArea",
           "to": "@/screens/RunTerminalArea"
-        },
-        {
-          "from": "./projectShellFrame",
-          "to": "@/screens/projectShellFrame"
         },
         {
           "from": "@/mocks",

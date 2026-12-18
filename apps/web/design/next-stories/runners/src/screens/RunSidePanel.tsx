@@ -24,8 +24,11 @@ export interface RunSidePanelProps {
   data: RunDetailData;
   collapsed?: boolean;
   onExpand?(): void;
-  /** In-app hrefs of the Desk pages; a row shows plain text without its href (the caller may not open the Desk). */
-  links?: { skills?: string; rules?: string; setup?: string };
+  /**
+   * In-app hrefs of the Desk pages; a row shows plain text without its href (the caller may not open the Desk).
+   * `runner`: the run's runner on its Setup script tab, absent once that runner is deleted.
+   */
+  links?: { skills?: string; rules?: string; setup?: string; runner?: string };
   /** The project's run limit per ticket; defaults to the board's 10. */
   maxRunsPerTicket?: number;
   /** Retry on the Activity section's error banner. */
@@ -92,18 +95,15 @@ export function RunSidePanel({
       value: <ActorRef actor={run.triggeredBy} note={data.triggerNote} noteHref={t.href} />,
     },
     { term: 'Agent', value: <ModelTag agent={run.agent} model={run.model} effort={run.effort} /> },
-    ...(data.setup
+    ...(data.runner
       ? [
           {
-            term: 'Setup',
+            term: 'Runner',
             value: (
               <>
-                {links?.setup ? (
-                  <AppLink href={links.setup}>Version {data.setup.version}</AppLink>
-                ) : (
-                  <>Version {data.setup.version}</>
-                )}
-                {data.setup.note && (
+                {links?.runner ? <AppLink href={links.runner}>{data.runner.name}</AppLink> : data.runner.name}
+                {data.setup && <>, setup v{data.setup.version}</>}
+                {data.setup?.note && (
                   <>
                     {' '}
                     <span className="faint">{data.setup.note}</span>
@@ -113,7 +113,28 @@ export function RunSidePanel({
             ),
           },
         ]
-      : []),
+      : data.setup
+        ? [
+            {
+              term: 'Setup',
+              value: (
+                <>
+                  {links?.setup ? (
+                    <AppLink href={links.setup}>Version {data.setup.version}</AppLink>
+                  ) : (
+                    <>Version {data.setup.version}</>
+                  )}
+                  {data.setup.note && (
+                    <>
+                      {' '}
+                      <span className="faint">{data.setup.note}</span>
+                    </>
+                  )}
+                </>
+              ),
+            },
+          ]
+        : []),
     { term: 'Started', value: <span className="num">{data.startedAt}</span> },
     ...(data.endedAt ? [{ term: 'Ended', value: <span className="num">{data.endedAt}</span> }] : []),
   ];

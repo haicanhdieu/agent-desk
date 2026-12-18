@@ -1,7 +1,11 @@
 import { agentListId } from '@/mocks/dto/ids';
 import { runsById, tickets } from '@/mocks/runs';
 import { runRunningUsage, runSucceededUsage, usageBoardDetails } from '@/mocks/usageBoards';
+import { runnerHref, runnerIds } from './runners';
 import type { RunDetailData, RunDetailKey } from './types';
+
+/** The Setup script tab of the run's runner (Large build), where the Runner fact and the setup-failed note go. */
+const LARGE_BUILD_SCRIPT = runnerHref(runnerIds.largeBuild, 'script');
 
 // Prototype boards: RunStarting, RunRunning, RunIdle, RunReconnect, RunSucceeded, RunFailed, RunTimedOut, RunCancelled.
 // RunPaused and RunExpired are the pause and resume states (ADR 0108); they have no prototype board.
@@ -281,6 +285,7 @@ const runDetailsBase: Record<BaseKey, RunDetailData> = {
     endedAt: '11:42:51, setup failed',
     failureStage: 'setup',
     setup: { version: 5, note: 'failed, exit 1' },
+    runner: { name: 'Large build' },
     chain: [
       {
         runId: 55,
@@ -317,8 +322,8 @@ const runDetailsBase: Record<BaseKey, RunDetailData> = {
         </>
       ),
       actions: [
-        { label: 'Open workspace setup', href: '/desk/setup', icon: 'terminal' },
-        { label: 'Test version 5', href: '/desk/setup', icon: 'play' },
+        { label: 'Open runner Large build', href: LARGE_BUILD_SCRIPT, icon: 'terminal' },
+        { label: 'Test version 5', href: LARGE_BUILD_SCRIPT, icon: 'play' },
         { label: 'Copy /code-review', icon: 'copy' },
         { label: 'Open PR #133', href: GH, icon: 'external' },
       ],
@@ -597,3 +602,43 @@ export const runDetailPrMerged: RunDetailData = {
 
 /** The usage boards of Screens/Run detail: RunSucceeded or RunRunning with the usage each board draws. */
 export const runUsageDetails = usageBoardDetails(runDetailsBase.RunSucceeded, runDetailsBase.RunRunning);
+
+const setupFailed = runDetailsBase.RunSetupFailed;
+const setupFailedNote = setupFailed.endNote;
+const withoutRunnerActions = (labels: string[]) =>
+  setupFailedNote && {
+    ...setupFailedNote,
+    actions: setupFailedNote.actions.filter((a) => !labels.includes(a.label)),
+  };
+
+/** Run detail with the Runner fact (Runners spec BR-37, BR-19, BR-50): the runner it started on, frozen at intake. */
+export const runnerRunDetails = {
+  /** The runner exists: the fact's name opens its Setup script tab. */
+  linked: { ...runDetailsBase.RunSucceeded, runner: { name: 'Large build' }, setup: { version: 2 } },
+  /** The run used no setup script: the name only. */
+  noSetupScript: { ...runDetailsBase.RunSucceeded, runner: { name: 'Triage' }, setup: undefined },
+  /** Failed in setup, and its runner was deleted since: the note keeps its text and offers no runner action. */
+  setupFailedRunnerDeleted: {
+    ...setupFailed,
+    runner: { name: 'Old build box' },
+    endNote: withoutRunnerActions(['Open runner Large build', 'Test version 5']),
+  },
+  /** Failed in setup before the upgrade (no runner recorded): the Setup fact, and "Open Runners" (the default runner). */
+  setupFailedPreUpgrade: {
+    ...setupFailed,
+    runner: undefined,
+    endNote: setupFailedNote && {
+      ...setupFailedNote,
+      actions: setupFailedNote.actions.map((a) =>
+        a.label === 'Open runner Large build'
+          ? { ...a, label: 'Open Runners', href: '/o/harbor-labs/p/invoicer-api/desk/runners?tab=script' }
+          : a.label === 'Test version 5'
+            ? { ...a, href: '/o/harbor-labs/p/invoicer-api/desk/runners?tab=script' }
+            : a,
+      ),
+    },
+  },
+} satisfies Record<string, RunDetailData>;
+
+/** The side panel links of a run whose runner still exists. */
+export const runnerRunLinks = { runner: LARGE_BUILD_SCRIPT };
