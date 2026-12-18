@@ -554,6 +554,13 @@
       "when": 1797571473953,
       "tag": "0079_rule_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1797573032341,
+      "tag": "0080_rule_trigger_config_backfill",
+      "breakpoints": true
     }
   ]
 }
