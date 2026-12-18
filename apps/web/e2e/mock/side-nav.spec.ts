@@ -1559,8 +1559,8 @@ test.describe('The project switcher', () => {
       await switchTo(page, 'invoicer-web');
       await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${P2}/desk/spawners$`));
       await expect(page.getByRole('complementary')).toHaveCount(0);
-      await page.getByRole('button', { name: 'New rule' }).click();
-      await expect(page.getByRole('complementary', { name: 'New rule' })).toBeVisible();
+      await page.getByRole('button', { name: 'New spawner' }).click();
+      await expect(page.getByRole('complementary', { name: 'New spawner' })).toBeVisible();
       await expect(select.locator('option')).toHaveText([
         'Project default (Claude - invoicer-web)',
         'Claude - invoicer-web',
@@ -1635,9 +1635,14 @@ async function goClient(page: Page, path: string): Promise<void> {
   await expect(page).toHaveURL(new RegExp(`${path.replace(/[?.]/g, '\\$&')}$`));
 }
 
-/** Opens a Runs page that lists run `n` (20 a page, newest first, 121 runs seeded) and presses the run's row link. */
+/** The two spawner runs (175 and 176) of the fixtures: they are newer than the 121 seeded runs and head the list. */
+const SPAWNER_RUNS = 2;
+/** The Runs page (20 a page, newest first, 121 runs seeded after the spawner runs) that lists run `n`. */
+const listPageOf = (n: number): number => Math.ceil((121 - n + 1 + SPAWNER_RUNS) / 20);
+
+/** Opens a Runs page that lists run `n` and presses the run's row link. */
 async function openRunFromList(page: Page, n: number): Promise<void> {
-  const listPage = Math.ceil((121 - n + 1) / 20);
+  const listPage = listPageOf(n);
   await page.goto(`${runsUrl()}?page=${listPage}`);
   await page.getByRole('link', { name: `Run ${n}`, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/runs/${n}$`));
@@ -1807,7 +1812,7 @@ test.describe('BR-40: the collapse choice lasts until a reload', () => {
   test('TC-40.4: collapsed on Runs, expanding on a run page does not change Runs, which stays collapsed', async ({
     page,
   }) => {
-    await page.goto(`${runsUrl()}?page=${Math.ceil((121 - IDLE_RUN + 1) / 20)}`);
+    await page.goto(`${runsUrl()}?page=${listPageOf(IDLE_RUN)}`);
     await collapseButton(page).click();
     await page.getByRole('link', { name: `Run ${IDLE_RUN}`, exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: `Run ${IDLE_RUN}` })).toBeVisible();

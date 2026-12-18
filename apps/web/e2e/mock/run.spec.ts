@@ -239,7 +239,11 @@ test.describe('spawner runs', () => {
 
   /** In the app, not by a reload: the mock store lives in the page. */
   async function goToRuns(page: Page): Promise<void> {
-    await page.getByRole('link', { name: 'Runs', exact: true }).first().click();
+    // The nav link's name carries the needs-you count ("Runs 26 needs you"), so it is matched by its start.
+    await page
+      .getByRole('navigation', { name: 'Project menu' })
+      .getByRole('link', { name: /^Runs\b/ })
+      .click();
     await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
   }
 

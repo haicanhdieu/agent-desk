@@ -35,7 +35,7 @@ const projectRows = (page: Page) => page.getByRole('table').locator('tbody tr');
 const projectNames = (page: Page) => page.getByRole('table').locator('tbody tr td:first-child a');
 const ignoredRows = (page: Page) => page.getByRole('link', { name: /^Comment on / });
 const needsYouCards = (page: Page) => page.getByRole('link', { name: /^Run \d+$/ });
-const ruleRows = (page: Page) => page.getByRole('button', { name: /^Edit rule \// });
+const ruleRows = (page: Page) => page.getByRole('button', { name: /^Edit spawner \// });
 const skillItems = (page: Page) => page.getByRole('navigation', { name: 'Skills' }).getByRole('listitem');
 const versionItems = (page: Page) => page.getByRole('list', { name: 'Setup script versions' }).getByRole('listitem');
 const versionsHeader = (page: Page, count: number) => page.getByText(`${count} versions`, { exact: true });
@@ -342,7 +342,7 @@ test.describe('Desk Rules', () => {
   }) => {
     await seedLists(page, { rules: 24 });
     await page.goto(`${RULES}?spawner=${ruleId(22)}`);
-    const pane = page.getByRole('complementary', { name: 'Edit rule' });
+    const pane = page.getByRole('complementary', { name: 'Edit spawner' });
     await expect(pane.getByRole('textbox', { name: 'Command' })).toHaveValue('code-task-22');
     await expect(nav(page)).toBeVisible();
     await expect(ruleRows(page).first()).toBeVisible();
@@ -609,7 +609,7 @@ test.describe('Whole-set readers', () => {
       await page.goto(`/o/${ORG}/projects/new/rules?project=${INVOICER_API}`);
       await expect(page.getByRole('heading', { name: 'Add your first spawner', level: 1 })).toBeVisible();
       await expect(page.getByRole('textbox', { name: 'Command' })).toHaveValue('code-build');
-      await page.getByRole('button', { name: 'Save rules and finish' }).click();
+      await page.getByRole('button', { name: 'Save spawners and finish' }).click();
       await expect(page.getByRole('heading', { name: 'Trigger your first run from GitHub', level: 1 })).toBeVisible();
       await wholeList;
       expect(created).not.toContain('code-build');

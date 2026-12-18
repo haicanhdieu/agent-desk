@@ -44,7 +44,8 @@ const WIKI_ID = 'e0000000-0000-4000-8000-000000000012';
 const GENERATED_ID = 'e2000000-0000-4000-8000-000000000001';
 
 const rows = (page: Page): Locator => page.getByRole('button', { name: /^Edit spawner / });
-const rowButton = (page: Page, name: string): Locator => page.getByRole('button', { name: `Edit spawner ${name}` });
+const rowButton = (page: Page, name: string): Locator =>
+  page.getByRole('button', { name: `Edit spawner ${name}`, exact: true });
 const rowOf = (page: Page, name: string): Locator =>
   rowButton(page, name).locator('xpath=ancestor::div[contains(@class, "ruleRow")][1]');
 const statOf = (page: Page, name: string): Locator => rowOf(page, name).locator('[class*="stats"]');
@@ -882,7 +883,8 @@ test.describe('BR-15: switching the trigger type on edit', () => {
     await p.getByRole('radio', { name: 'On a schedule' }).check();
     await p.getByRole('radio', { name: 'By command' }).check();
     await expect(commandField(p)).toHaveValue('code-build');
-    await expect(p.getByText('user-story', { exact: true })).toBeVisible();
+    // The label is in the sentence at the top and in the labels field: the field comes last.
+    await expect(p.getByText('user-story', { exact: true }).last()).toBeVisible();
   });
 
   test('TC-15.6: Cancel keeps the spawner as it was', async ({ page }) => {
@@ -909,7 +911,8 @@ test.describe('BR-16: the header switch saves with the form', () => {
     await expect(rowSwitch(page, MONDAY)).toHaveAttribute('aria-checked', 'true');
     const again = await openSpawner(page, MONDAY);
     await expect(headerSwitch(again)).toHaveAttribute('aria-checked', 'true');
-    await expect(again.getByText('On', { exact: true })).toBeVisible();
+    // The header's On/Off text comes before the form's own "On" label (Weekly's day field).
+    await expect(again.getByText('On', { exact: true }).first()).toBeVisible();
   });
 
   test('TC-16.2: Off then Save changes turns the spawner Off', async ({ page }) => {

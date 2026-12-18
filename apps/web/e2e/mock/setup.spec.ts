@@ -4,7 +4,7 @@ import { triggerSideFixtures } from '../../src/mocks/dto/projects';
 import { ORG, answerJson, seedShell, startSignedOut } from './mock';
 
 /**
- * Step 1 asks for the project's name only (BR-22): creating the project opens its Repository and board page, and the
+ * Step 1 asks for the project's name only (BR-22): creating the project opens its Connections page, and the
  * wizard goes on from the project list ("Resume setup for <name>"). The mock keeps a project until the page reloads, so
  * the way back to the wizard is in-app.
  */
