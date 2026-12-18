@@ -46,6 +46,12 @@ export class FakeTemporalClient {
   describeError?: unknown;
   /** When set, workflow terminate rejects with it (after recording the call). */
   terminateError?: unknown;
+  /** When set, the next schedule create rejects with it once (nothing is recorded), then it clears. */
+  scheduleCreateError?: unknown;
+  /** When set, schedule update rejects with it (nothing is recorded). */
+  scheduleUpdateError?: unknown;
+  /** When set, schedule delete rejects with it (nothing is recorded). */
+  scheduleDeleteError?: unknown;
 
   private record(call: FakeCall): void {
     if (this.failing) throw new Error('temporal call failed (fake)');
@@ -89,13 +95,24 @@ export class FakeTemporalClient {
     },
     schedule: {
       create: async (options: { scheduleId?: string }) => {
+        if (this.scheduleCreateError !== undefined) {
+          const err = this.scheduleCreateError;
+          this.scheduleCreateError = undefined;
+          throw err;
+        }
         this.record({ kind: 'scheduleCreate', scheduleId: options.scheduleId, args: [options] });
         return { scheduleId: options.scheduleId };
       },
       getHandle: (scheduleId: string) => ({
         scheduleId,
-        update: async (...args: unknown[]) => void this.record({ kind: 'scheduleUpdate', scheduleId, args }),
-        delete: async () => void this.record({ kind: 'scheduleDelete', scheduleId, args: [] }),
+        update: async (...args: unknown[]) => {
+          if (this.scheduleUpdateError !== undefined) throw this.scheduleUpdateError;
+          this.record({ kind: 'scheduleUpdate', scheduleId, args });
+        },
+        delete: async () => {
+          if (this.scheduleDeleteError !== undefined) throw this.scheduleDeleteError;
+          this.record({ kind: 'scheduleDelete', scheduleId, args: [] });
+        },
         pause: async (...args: unknown[]) => void this.record({ kind: 'schedulePause', scheduleId, args }),
         unpause: async (...args: unknown[]) => void this.record({ kind: 'scheduleUnpause', scheduleId, args }),
         describe: async () => {
@@ -139,5 +156,8 @@ export class FakeTemporalClient {
     this.startError = undefined;
     this.terminateError = undefined;
     this.describeError = undefined;
+    this.scheduleCreateError = undefined;
+    this.scheduleUpdateError = undefined;
+    this.scheduleDeleteError = undefined;
   }
 }

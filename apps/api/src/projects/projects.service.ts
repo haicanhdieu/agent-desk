@@ -10,6 +10,7 @@ import {
   projectEnvVars,
   projects,
   resourceAllocations,
+  rules,
   runs,
   withOrg,
   type Db,
@@ -79,6 +80,7 @@ import { TEMPORAL_CLIENT } from '../temporal/temporal-client.module';
 import { SECRET_STORE } from '../secrets/secret-store.module';
 import type { RequestAuthz } from '../access/current-access';
 import { assertProjectVisible } from './project-access';
+import { SpawnerSchedules } from '../rules/spawner-schedules';
 import { ProjectSchedules } from './project-schedules';
 
 type ProjectRow = typeof projects.$inferSelect;
@@ -402,6 +404,7 @@ export class ProjectsService {
     @Inject(DB) private readonly db: Db,
     @Inject(PLUGIN_HOST) private readonly host: PluginHost,
     @Inject(ProjectSchedules) private readonly schedules: ProjectSchedules,
+    @Inject(SpawnerSchedules) private readonly spawnerSchedules: SpawnerSchedules,
     @Inject(SECRET_STORE) private readonly secrets: SecretStore,
     @Inject(TEMPORAL_CLIENT) private readonly temporal: Client,
     @Inject(CONFIG) private readonly config: Config,
@@ -1118,46 +1121,56 @@ export class ProjectsService {
    * schedule and the agents' credential Secrets.
    */
   async remove(org: OrgContext, projectId: string): Promise<void> {
-    const { agentIds, keptRunIds, envSecretIds, connectionIds } = await withOrg(this.db, org.orgId, async (tx) => {
-      // FOR UPDATE: a run insert (FK share lock on this row) waits, so no run can appear between the check and delete.
-      await this.load(tx, projectId, true);
-      const [live] = await tx
-        .select({ id: runs.id })
-        .from(runs)
-        .where(and(eq(runs.projectId, projectId), inArray(runs.status, LIVE_STATUSES)))
-        .limit(1);
-      if (live) throw new ActiveRunsConflictException();
-      // Collected here, signalled after the commit.
-      const kept = await tx
-        .select({ id: runs.id })
-        .from(runs)
-        .where(
-          and(
-            eq(runs.projectId, projectId),
-            eq(runs.status, 'succeeded'),
-            isNotNull(runs.sessionExpiresAt),
-            sql`${runs.sessionExpiresAt} > now()`,
-          ),
-        );
-      const rows = await tx.select({ id: agents.id }).from(agents).where(eq(agents.projectId, projectId));
-      // Secret entries own one Kubernetes Secret each; the rows cascade with the project, so read the ids first.
-      const envRows = await tx
-        .select({ id: projectEnvVars.id })
-        .from(projectEnvVars)
-        .where(and(eq(projectEnvVars.projectId, projectId), eq(projectEnvVars.kind, 'secret')));
-      // The project's own connections cascade with it; their Secrets do not, so read the ids first.
-      const owned = await tx
-        .select({ id: connections.id })
-        .from(connections)
-        .where(eq(connections.ownerProjectId, projectId));
-      await tx.delete(projects).where(eq(projects.id, projectId));
-      return {
-        connectionIds: owned.map((r) => r.id),
-        agentIds: rows.map((r) => r.id),
-        keptRunIds: kept.map((r) => r.id),
-        envSecretIds: envRows.map((r) => r.id),
-      };
-    });
+    const { agentIds, keptRunIds, envSecretIds, connectionIds, spawnerIds } = await withOrg(
+      this.db,
+      org.orgId,
+      async (tx) => {
+        // FOR UPDATE: a run insert (FK share lock on this row) waits, so no run can appear between the check and delete.
+        await this.load(tx, projectId, true);
+        const [live] = await tx
+          .select({ id: runs.id })
+          .from(runs)
+          .where(and(eq(runs.projectId, projectId), inArray(runs.status, LIVE_STATUSES)))
+          .limit(1);
+        if (live) throw new ActiveRunsConflictException();
+        // Collected here, signalled after the commit.
+        const kept = await tx
+          .select({ id: runs.id })
+          .from(runs)
+          .where(
+            and(
+              eq(runs.projectId, projectId),
+              eq(runs.status, 'succeeded'),
+              isNotNull(runs.sessionExpiresAt),
+              sql`${runs.sessionExpiresAt} > now()`,
+            ),
+          );
+        const rows = await tx.select({ id: agents.id }).from(agents).where(eq(agents.projectId, projectId));
+        // Secret entries own one Kubernetes Secret each; the rows cascade with the project, so read the ids first.
+        const envRows = await tx
+          .select({ id: projectEnvVars.id })
+          .from(projectEnvVars)
+          .where(and(eq(projectEnvVars.projectId, projectId), eq(projectEnvVars.kind, 'secret')));
+        // The project's own connections cascade with it; their Secrets do not, so read the ids first.
+        const owned = await tx
+          .select({ id: connections.id })
+          .from(connections)
+          .where(eq(connections.ownerProjectId, projectId));
+        // Each schedule spawner owns a Temporal Schedule; the rows cascade with the project, so read the ids first.
+        const scheduled = await tx
+          .select({ id: rules.id })
+          .from(rules)
+          .where(and(eq(rules.projectId, projectId), eq(rules.triggerType, 'schedule')));
+        await tx.delete(projects).where(eq(projects.id, projectId));
+        return {
+          spawnerIds: scheduled.map((r) => r.id),
+          connectionIds: owned.map((r) => r.id),
+          agentIds: rows.map((r) => r.id),
+          keptRunIds: kept.map((r) => r.id),
+          envSecretIds: envRows.map((r) => r.id),
+        };
+      },
+    );
     // After the commit (database.md §6: no Temporal call inside a transaction): a succeeded run that keeps its session
     // still has a workflow and a volume, so tell it to let go. A failed signal is logged; the daily reconcile sweep
     // removes the volume. A workflow that already closed is fine.
@@ -1176,6 +1189,9 @@ export class ProjectsService {
     }
     await this.bestEffort('terminate gate', () => this.schedules.terminateGate(projectId), projectId);
     await this.bestEffort('delete schedule', () => this.schedules.remove(projectId), projectId);
+    for (const spawnerId of spawnerIds) {
+      await this.bestEffort('delete spawner schedule', () => this.spawnerSchedules.remove(spawnerId), projectId);
+    }
     for (const connectionId of connectionIds) {
       await this.bestEffort(
         'delete connection secrets',
