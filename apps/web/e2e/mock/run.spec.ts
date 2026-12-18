@@ -465,12 +465,13 @@ test('OpenCode paints its own background: its cells show the terminal background
   // A cell OpenCode painted (palette colour 232) is the same colour, so the screen has no darker box inside the pane.
   expect(await pixelAt(page, box.x + box.width / 2, box.y + 60)).toBe(hostBackground);
 
-  // Only that colour changes: OpenCode's panel colour (palette 235, #262626) keeps xterm's own value.
-  await printInTerminal(page, '\x1b[2;1H\x1b[48;5;235m      ');
+  // Only that colour changes: OpenCode's panel colour (palette 235, #262626) keeps xterm's own value. The whole screen is erased
+  // with the colour (ESC[2J paints with the current background), so the sampled pixel does not depend on the row height of the font.
+  await printInTerminal(page, '\x1b[48;5;235m\x1b[2J');
   await expect.poll(() => pixelAt(page, box.x + 6, box.y + 26)).toBe('rgb(38, 38, 38)');
   // The entries before it stay empty too, so they keep xterm's own colours rather than drawing black (231 is white).
-  await printInTerminal(page, '\x1b[3;1H\x1b[48;5;231m      ');
-  await expect.poll(() => pixelAt(page, box.x + 6, box.y + 46)).toBe('rgb(255, 255, 255)');
+  await printInTerminal(page, '\x1b[48;5;231m\x1b[2J');
+  await expect.poll(() => pixelAt(page, box.x + 6, box.y + 26)).toBe('rgb(255, 255, 255)');
 });
 
 /** The run detail Usage section (ADR-0111, BR-2 to BR-6, BR-11, BR-15, BR-17). */
