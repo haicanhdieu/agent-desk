@@ -68,6 +68,7 @@ const env = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => {
     STUB_STATE: state,
     VERIFY_LOCK_DIR: join(dir, 'lock'),
     GIT_CONFIG_GLOBAL: '/dev/null',
+    MEM_GUARD: 'off', // the memory guard follows the real cgroup when this suite runs in a pod; its own cases turn it on
     ...extra,
   };
 };
@@ -234,6 +235,53 @@ describe('verify.sh test scope', { timeout: 60_000 }, () => {
     commitFiles({ 'packages/a/x.int.test.ts': spec('int case') }, 'int');
     expect(verifyOut().code).toBe(0);
     expect(tests()).toEqual(['--filter @agentdesk/a exec vitest run x.int.test.ts --passWithNoTests -t int case$']);
+  });
+
+  // The memory guard (scripts/mem-guard.sh), against a fake cgroup: `pnpm … typecheck` fills the fake pod every time.
+  it('ends as VERIFY: MEMGUARD with exit 75, not FAIL, when the guard stops a job twice', () => {
+    const cg = join(dir, 'cgroup');
+    const mib = 1048576;
+    mkdirSync(cg);
+    writeFileSync(join(cg, 'memory.max'), `${4096 * mib}\n`);
+    writeFileSync(join(cg, 'memory.current'), `${2100 * mib}\n`);
+    writeFileSync(
+      join(bin, 'pnpm'),
+      `#!/bin/sh
+echo "\${VITEST_MAX_WORKERS-} $*" >> "$STUB_STATE/args"
+case "$*" in *a" "typecheck*)
+  trap 'echo ${2100 * mib} > "${cg}/memory.current"; exit 143' TERM
+  echo ${3900 * mib} > "${cg}/memory.current"; sleep 30 & wait ;;
+esac
+exit 0
+`,
+    );
+    const r = verifyOut([], {
+      MEM_GUARD: 'on',
+      MEM_GUARD_CGROUP_DIR: cg,
+      MEM_GUARD_PROC_DIR: join(dir, 'no-proc'),
+      MEM_GUARD_INTERVAL: '1',
+      MEM_GUARD_STALL: '0',
+      MEM_GUARD_GRACE: '1',
+      CHECK_CONCURRENCY: '1',
+    });
+    expect(r.out).toContain(
+      'MEMGUARD: packages_a.typecheck was stopped for memory twice: no result (memory), not a failure',
+    );
+    expect(r.out).toContain('MEMGUARD: stopped typecheck at 3900/4096 MiB');
+    expect(r.out).toMatch(/VERIFY: MEMGUARD\n$/);
+    expect(r.out).not.toContain('VERIFY: FAIL');
+    expect(r.code).toBe(75);
+    expect(args().filter((a) => a.includes('a typecheck'))).toHaveLength(2);
+    // the other jobs ran and passed, and the samples are on the volume, under the git dir
+    expect(args().some((a) => a.includes('b typecheck'))).toBe(true);
+    expect(readFileSync(join(repo, '.git', 'dev-build', 'mem.tsv'), 'utf8')).toContain(
+      '\tkill\ttypecheck\t3900\t4096\t2200',
+    );
+    expect(
+      readFileSync(join(repo, '.git', 'dev-build', 'gates.tsv'), 'utf8')
+        .trim()
+        .endsWith('\t75'),
+    ).toBe(true);
   });
 
   it('writes one gate record row with the head, scope, counts, seconds per job and exit', () => {

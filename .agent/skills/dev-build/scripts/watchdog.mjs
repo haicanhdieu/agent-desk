@@ -13,6 +13,9 @@
 // last look. Not hung: one waiting for the machine lock, or a bare wait loop (only shells and sleep) while another shell
 // still works. An agent is idle when its transcript did not change, it does not wait for a live shell, a detached
 // job's growing log, or an agent that works or waits itself (its transcript names the id or the log), and its last message is not a final reply (`LEDGER:` line). Agents are only reported, never killed here.
+// Each report also has a read-only look at the pod's memory when it has a cgroup v2 limit: a `MEM:` line (used and limit
+// in MiB, the peak, how often the limit was hit and how many processes the kernel killed) and a `TOP:` line (the 5
+// largest processes by resident memory). It only reads: nothing is stopped or restarted for memory here.
 // Exit: 0 ok, 2 bad arguments, 3 no tasks folder.
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from 'node:fs';
@@ -274,6 +277,49 @@ out.push(`NOW: ${(sections.Now ?? ['-']).join(' · ')}`);
 out.push(`DONE: ${taskIds('x')}`, `NOT DONE: ${taskIds(' ')}`, `BLOCKED: ${taskIds('!')}`);
 const checks = (sections.Checks ?? []).map((l) => `${l.slice(6)} (${l.startsWith('- [x]') ? 'ok' : 'open'})`);
 out.push(`CHECKS: ${checks.join(', ') || 'none'}`);
+
+// --- Memory: read-only. The folders are the ones scripts/mem-guard.sh reads (the env names are its test seams). ---
+const cgroup = process.env.MEM_GUARD_CGROUP_DIR ?? '/sys/fs/cgroup';
+const procDir = process.env.MEM_GUARD_PROC_DIR ?? '/proc';
+const cgroupText = (file) => attempt(() => readFileSync(join(cgroup, file), 'utf8'), '');
+const field = (text, key) => {
+  const m = new RegExp(`^${key} (\\d+)$`, 'm').exec(text);
+  return m ? Number(m[1]) : null;
+};
+const whole = (file) => (/^\d+\s*$/.test(cgroupText(file)) ? Number(cgroupText(file)) : null);
+const mib = (bytes) => (bytes === null ? 'n/a' : String(Math.round(bytes / 1048576)));
+const current = whole('memory.current');
+if (current !== null) {
+  // Used = current minus cold page cache, as the kubelet counts it; the limit is "max" when the pod has none.
+  const used = current - Math.min(current, field(cgroupText('memory.stat'), 'inactive_file') ?? 0);
+  const limit = whole('memory.max');
+  const events = cgroupText('memory.events');
+  const share = limit ? ` (${Math.round((used * 100) / limit)}%)` : '';
+  out.push(
+    `MEM: ${mib(used)}/${limit === null ? 'no limit' : mib(limit)} MiB used${share}, peak ${mib(whole('memory.peak'))} MiB, ` +
+      `memory.events max=${field(events, 'max') ?? 'n/a'} oom_kill=${field(events, 'oom_kill') ?? 'n/a'}`,
+  );
+  // Program names only, as above: for an interpreter also the script's file name, never its arguments.
+  const top = attempt(() => readdirSync(procDir), [])
+    .filter((n) => /^\d+$/.test(n))
+    .map((pid) => {
+      const kb = /^VmRSS:\s+(\d+) kB$/m.exec(attempt(() => readFileSync(join(procDir, pid, 'status'), 'utf8'), ''));
+      const argv = attempt(() => readFileSync(join(procDir, pid, 'cmdline'), 'utf8'), '').split('\0');
+      const script = /^(node|bun|deno|python[\d.]*)$/.test(basename(argv[0]))
+        ? argv.slice(1).find((a) => !a.startsWith('-'))
+        : '';
+      return {
+        pid,
+        kb: kb ? Number(kb[1]) : 0,
+        name: `${basename(argv[0]) || '?'}${script ? `(${basename(script)})` : ''}`,
+      };
+    })
+    .filter((p) => p.kb > 0)
+    .sort((a, b) => b.kb - a.kb)
+    .slice(0, 5);
+  if (top.length)
+    out.push(`TOP: ${top.map((p) => `${p.name} ${Math.round(p.kb / 1024)} MiB (pid ${p.pid})`).join(', ')}`);
+}
 if (mode === 'tick')
   out.push(
     `DO NOW: ${idle.length ? 'ask the Advisor about each IDLE agent (reference/watchdog.md), then ' : ''}send the user the progress summary, at most 10 lines.`,

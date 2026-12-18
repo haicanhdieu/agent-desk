@@ -10,7 +10,8 @@
 # not an ancestor of HEAD falls back to the branch scope. --red lists cases ("<file>::<title>") that were red or had no
 # result: they always run. Nothing selected for a class starts no test process. Never a full suite: the runner's resources are capped.
 # Prints SCOPE, the picker's list, one COMMAND / EXIT / OUTPUT block per command, a TIMING line per job and a final
-# VERIFY line; exit 0 only if all pass. On exit it appends one row to <git dir>/dev-build/gates.tsv (a killed run
+# VERIFY line; exit 0 only if all pass. A job the memory guard stopped twice prints a MEMGUARD line; with nothing else red the
+# last line is VERIFY: MEMGUARD and the exit is 75 (no result, run it again alone; never a pass, never a test failure). On exit it appends one row to <git dir>/dev-build/gates.tsv (a killed run
 # writes none: that is the signal "no result").
 set -u
 wt=${1:?worktree}; base=${2:?base}; shift 2
@@ -47,7 +48,7 @@ finish() { # the gate record: one row per run; a killed run (TERM, INT) leaves n
 trap finish EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
-fail=0
+fail=0; memguard=0
 
 echo "HEAD: $head"
 files=$(git diff --name-only "$base"...HEAD)
@@ -130,10 +131,18 @@ done <<JOBS
 $(test_groups unit int)
 JOBS
 
+# The memory guard (scripts/mem-guard.sh): in a pod with a memory limit each job waits for free memory, is watched, and is
+# stopped (exit 75) before it fills the pod, then tried once more with one worker. Without a limit it changes nothing.
+if [ -f "$lib/../../../../scripts/mem-guard.sh" ]; then
+  # shellcheck source=/dev/null
+  . "$lib/../../../../scripts/mem-guard.sh"
+else
+  mem_guard_retry() { shift; "$@"; }
+fi
 exec_job() { # exec_job "<id>|<command>"  (command is split on spaces; the -t pattern comes from $out/<id>.t)
   local id=${1%%|*} cmd=${1#*|} t0=$SECONDS t=()
   [ ! -f "$out/$id.t" ] || t=(-t "$(cat "$out/$id.t")")
-  set -f; $cmd ${t[@]+"${t[@]}"} >"$out/$id.log" 2>&1; echo $? >"$out/$id.rc"; set +f
+  set -f; mem_guard_retry auto $cmd ${t[@]+"${t[@]}"} >"$out/$id.log" 2>&1; echo $? >"$out/$id.rc"; set +f
   echo $((SECONDS - t0)) >"$out/$id.sec"
 }
 max_parallel=${VERIFY_MAX_PARALLEL:-${CHECK_CONCURRENCY:-2}}; started=0
@@ -149,11 +158,14 @@ for j in ${light[@]+"${light[@]}"} ${tests[@]+"${tests[@]}"}; do
   id=${j%%|*}; cmd=${j#*|}; rc=$(cat "$out/$id.rc" 2>/dev/null || echo 1)
   [ ! -f "$out/$id.t" ] || cmd="$cmd -t \"$(cat "$out/$id.t")\""
   echo "COMMAND: $cmd"; echo "EXIT: $rc"; echo "OUTPUT (last 20 lines):"; tail -20 "$out/$id.log"
-  [ "$rc" -eq 0 ] || fail=1
+  if [ "$rc" -eq 75 ]; then echo "MEMGUARD: $id was stopped for memory twice: no result (memory), not a failure"; memguard=1
+  elif [ "$rc" -ne 0 ]; then fail=1; fi
 done
 for j in ${light[@]+"${light[@]}"} ${tests[@]+"${tests[@]}"}; do
   id=${j%%|*}; echo "TIMING: $id $(cat "$out/$id.sec" 2>/dev/null || echo 0)"
 done
 echo "TREE CLEAN AFTER: $([ -z "$(git status --porcelain)" ] && echo yes || echo "no ($(git status --porcelain | tr '\n' ';'))")"
+# Stopped by the memory guard and nothing else red: no result, not a failure. Exit 75, so nobody reads it as a pass.
+if [ $fail -eq 0 ] && [ $memguard -eq 1 ]; then echo "VERIFY: MEMGUARD"; exit 75; fi
 echo "VERIFY: $([ $fail -eq 0 ] && echo PASS || echo FAIL)"
 exit $fail

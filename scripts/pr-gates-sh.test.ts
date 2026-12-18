@@ -63,6 +63,7 @@ const env = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => {
     STUB_STATE: state,
     VERIFY_LOCK_DIR: join(dir, 'lock'),
     GIT_CONFIG_GLOBAL: '/dev/null',
+    MEM_GUARD: 'off', // the memory guard follows the real cgroup when this suite runs in a pod; its own cases turn it on
     ...extra,
   };
 };
@@ -232,6 +233,60 @@ describe('pr-gates.sh', () => {
     expect(log.split('\n').filter((l) => l.includes('playwright test'))).toEqual([
       'pnpm --filter @agentdesk/web exec playwright test e2e/mock/run.spec.ts -g (TC-1\\.1: runs|TC-1\\.2: stops)$',
     ]);
+  });
+
+  // e2e-changed.sh by itself, as `pr-gates.sh --e2e` calls it in a runner pod (third argument yes).
+  const e2eChanged = resolve(__dirname, '..', '.agent', 'skills', 'create-pr', 'scripts', 'e2e-changed.sh');
+  const fakePod = (): NodeJS.ProcessEnv => {
+    const cg = join(dir, 'cgroup');
+    mkdirSync(cg);
+    writeFileSync(join(cg, 'memory.max'), `${4096 * 1048576}\n`);
+    writeFileSync(join(cg, 'memory.current'), `${2100 * 1048576}\n`);
+    return {
+      MEM_GUARD: 'on',
+      MEM_GUARD_CGROUP_DIR: cg,
+      MEM_GUARD_PROC_DIR: join(dir, 'no-proc'),
+      MEM_GUARD_INTERVAL: '1',
+      MEM_GUARD_STALL: '0',
+      MEM_GUARD_GRACE: '1',
+    };
+  };
+
+  it('in a runner pod, runs the mock build and each Playwright run under the memory guard with --workers=1', async () => {
+    commit({ 'apps/web/e2e/mock/run.spec.ts': "test('TC-1.1: runs', async () => {\n  await run();\n});\n" });
+    await calls(); // writes the stubs
+    rmSync(join(state, 'calls'));
+    const r = spawnSync('bash', [e2eChanged, repo, base, 'yes'], { env: env(fakePod()), encoding: 'utf8' });
+    expect(r.status).toBe(0);
+    expect(readFileSync(join(state, 'calls'), 'utf8').split('\n').filter(Boolean)).toEqual([
+      'pnpm --filter @agentdesk/web exec vite build --mode mock',
+      'pnpm --filter @agentdesk/web exec playwright test e2e/mock/run.spec.ts -g TC-1\\.1: runs$ --workers=1',
+    ]);
+    const samples = readFileSync(join(repo, '.git', 'dev-build', 'mem.tsv'), 'utf8');
+    expect(samples).toContain('\tstart\tvite-build\t');
+    expect(samples).toContain('\tstart\tplaywright\t');
+  });
+
+  it('exits 75 with a MEMGUARD line, not a failure, when the guard stops an e2e step twice', async () => {
+    commit({ 'apps/web/e2e/mock/run.spec.ts': "test('TC-1.1: runs', async () => {\n  await run();\n});\n" });
+    const pod = fakePod();
+    const current = join(String(pod['MEM_GUARD_CGROUP_DIR']), 'memory.current');
+    writeFileSync(
+      join(bin, 'pnpm'),
+      `#!/bin/sh
+case "$*" in *playwright*)
+  trap 'echo ${2100 * 1048576} > "${current}"; exit 143' TERM
+  echo ${3900 * 1048576} > "${current}"; sleep 30 & wait ;;
+esac
+exit 0
+`,
+    );
+    chmodSync(join(bin, 'pnpm'), 0o755);
+    const r = spawnSync('bash', [e2eChanged, repo, base, 'yes'], { env: env(pod), encoding: 'utf8' });
+    expect(r.status).toBe(75);
+    expect(r.stdout).toContain(
+      'MEMGUARD: an e2e step was stopped for memory twice: no result (memory), not a test failure',
+    );
   });
 
   it('refuses to test local specs against a stack it did not start', async () => {
