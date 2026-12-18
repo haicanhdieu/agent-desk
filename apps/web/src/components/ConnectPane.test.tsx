@@ -300,6 +300,16 @@ describe('ConnectPane', () => {
     expect(screen.queryByRole('button', { name: 'Back to the choices' })).toBeNull();
   });
 
+  it('#549: Back to the choices is first and Continue last in one footer row', () => {
+    render(<ConnectPane {...props({ onBack: vi.fn() })} />);
+    const back = screen.getByRole('button', { name: 'Back to the choices' });
+    const next = screen.getByRole('button', { name: /^(Continue|Connect)/ });
+    const footer = back.parentElement;
+    expect(footer?.className).toMatch(/footer/);
+    expect(footer?.firstElementChild).toBe(back);
+    expect(footer?.lastElementChild).toBe(next);
+  });
+
   it('BR-10: saving makes fields read only and Close and Escape call nothing', async () => {
     const onClose = vi.fn();
     render(<ConnectPane {...props({ saving: true, onClose })} />);

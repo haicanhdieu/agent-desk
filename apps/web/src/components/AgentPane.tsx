@@ -289,6 +289,7 @@ export function AgentPane({
     );
   }
 
+  const backToChoices = mode === 'add' && preselectedProvider !== undefined && onBack !== undefined;
   const blocked = saving || (mode === 'edit' && needsAgain) || cap === undefined;
   const footer = readOnly ? (
     <div className={styles.footer}>
@@ -296,10 +297,17 @@ export function AgentPane({
     </div>
   ) : (
     <div className={styles.footer}>
+      {backToChoices && (
+        <Button variant="ghost" icon="chevron-left" onClick={onBack}>
+          Back to the choices
+        </Button>
+      )}
       <span className={styles.footNote}>Saving does not change runs that already started.</span>
-      <Button variant="ghost" onClick={onClose}>
-        Cancel
-      </Button>
+      {!backToChoices && (
+        <Button variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+      )}
       <Button variant="primary" type="submit" form="agent-pane-form" disabled={blocked} aria-busy={saving || undefined}>
         {saving && progress ? progress : 'Save agent'}
       </Button>
@@ -321,11 +329,6 @@ export function AgentPane({
             Your typed values are kept. Save the credential again; the agent is not created twice.
             {partial.requestId && <span className={styles.request}>Request ID: {partial.requestId}</span>}
           </Banner>
-        )}
-        {mode === 'add' && preselectedProvider !== undefined && onBack && (
-          <Button variant="ghost" icon="chevron-left" onClick={onBack}>
-            Back to the choices
-          </Button>
         )}
         <fieldset className={styles.body} disabled={readOnly}>
           {mode === 'add' && preselectedProvider === undefined ? (
