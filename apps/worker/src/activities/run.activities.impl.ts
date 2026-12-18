@@ -823,9 +823,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     if (d.codeConnectionId === null) throw ApplicationFailure.nonRetryable('no repository connected');
     // The first start renders the ticket prompt, which needs the ticket URL and the repository. A resume builds no
     // prompt (the pod resumes its session), so an older run without a URL still resumes.
-    if (!resume && (!d.ticketUrl || !d.repoPath)) {
+    // A ticketless run (a schedule or Run now) has no ticket URL: its prompt names only the repository.
+    const ticketless = d.ticketRef === null;
+    if (!resume && ((!ticketless && !d.ticketUrl) || !d.repoPath)) {
       throw ApplicationFailure.nonRetryable(
-        !d.ticketUrl
+        !ticketless && !d.ticketUrl
           ? 'the run has no ticket URL, so its prompt cannot be built'
           : 'the project has no repository path',
       );
@@ -968,19 +970,19 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         Object.entries({ ...projectEnv.secrets, ...boardEnv }).filter(([key]) => !Object.hasOwn(existing, key)),
       );
       if (Object.keys(missing).length > 0) await kube.replaceSecretData(name, missing);
-      // Placeholder: the ticketless prompt (a schedule or Run now run) is not built here yet.
-      if (d.ticketRef === null || d.ticketKind === null) {
-        throw ApplicationFailure.nonRetryable('a ticketless run has no ticket prompt yet');
-      }
-      const prompt = buildPrompt({
-        ...promptSourceOf(d),
-        ticketKind: d.ticketKind,
-        template: d.promptTemplate ?? DEFAULT_TICKET_PROMPT_TEMPLATE,
-        ticketRef: d.ticketRef,
-        ticketUrl: d.ticketUrl ?? '',
-        repoPath: d.repoPath,
-        args: d.args,
-      });
+      // A ticketless run (a schedule or Run now) is built from its skill or prompt and the repository alone.
+      const prompt =
+        d.ticketRef === null || d.ticketKind === null
+          ? buildPrompt({ ...promptSourceOf(d), ticket: null, repository: d.repoPath })
+          : buildPrompt({
+              ...promptSourceOf(d),
+              ticketKind: d.ticketKind,
+              template: d.promptTemplate ?? DEFAULT_TICKET_PROMPT_TEMPLATE,
+              ticketRef: d.ticketRef,
+              ticketUrl: d.ticketUrl ?? '',
+              repoPath: d.repoPath,
+              args: d.args,
+            });
       // Recorded once (only while null), redacted with the same list as run output. The PROMPT env stays as built.
       const finalPrompt = redact(prompt, await redactionList(ctx));
       await withOrg(db, ctx.orgId, (tx) =>

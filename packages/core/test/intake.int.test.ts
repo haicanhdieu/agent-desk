@@ -1844,6 +1844,31 @@ describe('processTicketEvent: the ticket fetch holds no database connection', ()
     expect(h.getTicket).toHaveBeenCalledTimes(1);
   });
 
+  it('a command spawner with a null trigger_config is not routed and costs no provider call', async () => {
+    const s = await seed();
+    await withOrg(db, s.orgId, (tx) =>
+      tx.update(rules).set({ triggerConfig: null }).where(eq(rules.projectId, s.projectId)),
+    );
+    const h = harness();
+    const result = await processTicketEvent(h.deps, eventFor(s), 'webhook');
+    expect(result.outcome).toBe('ignored_no_rule');
+    expect(h.getTicket).not.toHaveBeenCalled();
+    expect(await runsOf(s)).toHaveLength(0);
+  });
+
+  it('a command spawner with an unreadable trigger_config is not routed', async () => {
+    const s = await seed();
+    await withOrg(db, s.orgId, (tx) =>
+      tx.execute(
+        sql`update rules set trigger_config = '{"command":"code-review","target":"any","labelFilter":[1]}'::jsonb where project_id = ${s.projectId}`,
+      ),
+    );
+    const h = harness();
+    const result = await processTicketEvent(h.deps, eventFor(s), 'webhook');
+    expect(result.outcome).toBe('ignored_no_rule');
+    expect(await runsOf(s)).toHaveLength(0);
+  });
+
   it('a ticket fetch that hangs is bounded: the run is still created without the snapshot', async () => {
     const s = await seed();
     const h = harness({ ticketTimeoutMs: 50 }, () => new Promise<Ticket>(() => undefined));

@@ -33,7 +33,7 @@ export function nameOf(dto: RuleDto): string {
   return dto.trigger.type === 'command' && dto.name === dto.trigger.command ? '' : dto.name;
 }
 
-/** Commands ("/code-e2e") of the command rules, and names of the scheduled ones, that use the skill, for the delete warning. */
+/** Commands ("/code-e2e") of the command rules that use the skill, for the delete warning. */
 export function rulesUsing(skillName: string, rules: RuleDto[]): string[] {
   return rules.flatMap((r) =>
     r.skillName === skillName && r.trigger.type === 'command' ? [`/${r.trigger.command}`] : [],

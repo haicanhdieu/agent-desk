@@ -130,6 +130,22 @@ async function seedPromptRun(prompt: string, args: string, ruleId: string | null
   });
 }
 
+/** A schedule or Run now run: no ticket, a skill or a custom prompt, the schedule prompt snapshot. */
+async function seedTicketlessRun(opts: { skill: string | null; prompt: string | null }): Promise<string> {
+  return asOwner(async (c) => {
+    const r = await c.query<{ id: string }>(
+      `insert into runs (org_id, project_id, agent_id, command, trigger_type, trigger_config, skill_name, prompt,
+         ticket_ref, ticket_kind, ticket_number, checkout_ref, args, status, trigger_source, ticket_url)
+       values ($1, $2, $3, null, 'schedule', '{"cron":"0 9 * * *","timeZone":"UTC"}'::jsonb, $4, $5,
+         null, null, null, 'main', null, 'starting', 'schedule', null) returning id`,
+      [ORG, projectId, AGENT, opts.skill, opts.prompt],
+    );
+    const id = r.rows[0]?.id;
+    if (!id) throw new Error('seed failed');
+    return id;
+  });
+}
+
 /** What the stub plugin saw, by connection, and what its change-request lookup and tool list answer. */
 const seen = {
   mints: [] as { connectionId: string; repoPath: string }[],
@@ -1258,6 +1274,23 @@ describe('createRunSecretAndJob prompt', () => {
     expect(prompt).toContain(`Ticket: ${TICKET_URL} in dev/demo.`);
     expect(prompt).not.toContain('Use the skill');
     await acts.deleteJob(await ctxFor(runId));
+  });
+
+  it('a ticketless schedule run reaches the agent with the schedule prompt for a skill and for a custom prompt', async () => {
+    const acts = createRunActivities(deps());
+    const skillRun = await seedTicketlessRun({ skill: 'wiki-update', prompt: null });
+    await acts.createRunSecretAndJob(await ctxFor(skillRun));
+    const skillPrompt = (await kube.podEnv(`run-${skillRun}`))?.PROMPT ?? '';
+    expect(skillPrompt.startsWith('Use the skill "wiki-update" in dev/demo.\n')).toBe(true);
+    expect(skillPrompt).not.toContain('#7');
+    await acts.deleteJob(await ctxFor(skillRun));
+
+    const promptRun = await seedTicketlessRun({ skill: null, prompt: 'Tidy the wiki.' });
+    await acts.createRunSecretAndJob(await ctxFor(promptRun));
+    const customPrompt = (await kube.podEnv(`run-${promptRun}`))?.PROMPT ?? '';
+    expect(customPrompt.startsWith('Tidy the wiki.\n')).toBe(true);
+    expect(customPrompt).toContain('dev/demo');
+    await acts.deleteJob(await ctxFor(promptRun));
   });
 
   it('stores the final prompt once, redacted with the run secrets', async () => {
@@ -2918,6 +2951,42 @@ describe('postComment', () => {
     for (const body of bodies) {
       expect(body).toContain('`/from-config`');
       expect(body).not.toContain('old-column');
+    }
+  });
+
+  it('an unreadable trigger_config still posts the comments and never falls back to the old column', async () => {
+    const runId = await seedRun('x');
+    // The check constraint is NOT VALID, so a row written before it can still hold a snapshot new code cannot read.
+    const def = await asOwner(async (c) => {
+      const r = await c.query<{ def: string }>(
+        `select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'runs_trigger_config_check'`,
+      );
+      const found = r.rows[0]?.def;
+      if (!found) throw new Error('runs_trigger_config_check not found');
+      await c.query('alter table runs drop constraint runs_trigger_config_check');
+      return found;
+    });
+    try {
+      await asOwner((c) =>
+        c.query(
+          `update runs set command = 'old-column', trigger_config = '{"command":"fix","extra":true}'::jsonb where id = $1`,
+          [runId],
+        ),
+      );
+      const ctx = await ctxFor(runId);
+      const before = (await store.listPosted()).length;
+      await createRunActivities(deps()).postComment(ctx, 'queued');
+      await createRunActivities(deps()).postComment(ctx, 'start');
+      const bodies = (await store.listPosted()).slice(before).map((p) => p.body);
+      expect(bodies).toHaveLength(2);
+      for (const body of bodies) expect(body).not.toContain('old-column');
+      await asOwner((c) => c.query('update runs set trigger_config = null where id = $1', [runId]));
+    } finally {
+      await asOwner((c) =>
+        c.query(
+          `alter table runs add constraint runs_trigger_config_check ${def.replace(/\s+NOT VALID$/i, '')} not valid`,
+        ),
+      );
     }
   });
 

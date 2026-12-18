@@ -87,7 +87,6 @@ const UNKNOWN_PROVIDER = 'unknown';
 
 const isFinal = (status: string): boolean => (FINAL_RUN_STATUSES as readonly string[]).includes(status);
 
-/** The stored `runs.wait_reason` code as a `WaitReason`; null when there is none or the code is not one we know. */
 /**
  * The command a run was started with, read from its `trigger_config` snapshot (the old `command` column is never read).
  * Null for a schedule run, a Run now run, and a row with no snapshot yet (written by the previous app version).
@@ -107,6 +106,7 @@ function ticketRefsOf(rows: RunRow[]): string[] {
   return rows.flatMap((r) => (r.ticketRef === null ? [] : [r.ticketRef]));
 }
 
+/** The stored `runs.wait_reason` code as a `WaitReason`; null when there is none or the code is not one we know. */
 export function waitReasonOf(raw: string | null): WaitReason | null {
   const parsed = WaitReasonSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;

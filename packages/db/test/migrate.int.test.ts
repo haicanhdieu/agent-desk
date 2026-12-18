@@ -2827,6 +2827,7 @@ describe('migration 0080: spawner trigger_config backfill', () => {
   let old: Awaited<ReturnType<typeof startPgAt>>;
   const orgId = randomUUID();
   const otherOrgId = randomUUID();
+  const caseOrgId = randomUUID();
   let projectId = '';
   let otherProjectId = '';
   const owner = async <T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> =>
@@ -2877,9 +2878,23 @@ describe('migration 0080: spawner trigger_config backfill', () => {
 
   beforeAll(async () => {
     old = await startPgAt('0079_rule_triggers');
-    for (const o of [orgId, otherOrgId]) {
+    for (const o of [orgId, otherOrgId, caseOrgId]) {
       await owner(`insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [o]);
     }
+    // Two old rules whose commands differ only in case: the old unique key allowed both, the new name key does not.
+    await asOrg(async (c) => {
+      const proj = await c.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+         values ($1, 'case', '', null, null) returning id`,
+        [caseOrgId],
+      );
+      await c.query(
+        `insert into rules (org_id, project_id, command, target, label_filter, skill_name, created_at) values
+           ($1, $2, 'Fix', 'any', '{}', 'fix', '2026-01-01T00:00:00Z'),
+           ($1, $2, 'fix', 'any', '{}', 'fix', '2026-01-02T00:00:00Z')`,
+        [caseOrgId, proj.rows[0]?.id],
+      );
+    }, caseOrgId);
     const seed = async (org: string): Promise<string> =>
       asOrg(async (c) => {
         const proj = await c.query<{ id: string }>(
@@ -2892,14 +2907,14 @@ describe('migration 0080: spawner trigger_config backfill', () => {
         const [fix, doc] = (
           await c.query<{ id: string }>(
             `insert into rules (org_id, project_id, command, target, label_filter, skill_name) values
-               ($1, $2, '/fix', 'issue', '{bug,ui}', 'fix'), ($1, $2, '/doc', 'any', '{}', 'doc') returning id`,
+               ($1, $2, 'fix', 'issue', '{bug,ui}', 'fix'), ($1, $2, 'doc', 'any', '{}', 'doc') returning id`,
             [org, pid],
           )
         ).rows;
         await c.query(
           `insert into runs (org_id, project_id, rule_id, command, args, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source)
-           values ($1, $2, $3, '/fix', null, 'fix', '#1', 'issue', 'main', 'webhook'),
-                  ($1, $2, $4, '/doc', '--full', 'doc', '#2', 'issue', 'main', 'polling')`,
+           values ($1, $2, $3, 'fix', null, 'fix', '#1', 'issue', 'main', 'webhook'),
+                  ($1, $2, $4, 'doc', '--full', 'doc', '#2', 'issue', 'main', 'polling')`,
           [org, pid, fix?.id, doc?.id],
         );
         // Rows that already have trigger_config (written by the new version): a named command spawner whose config
@@ -2948,7 +2963,7 @@ describe('migration 0080: spawner trigger_config backfill', () => {
       runs_done: '0',
     });
     const legacy = (await rules()).filter((r) => r.trigger_config === null);
-    expect(legacy.map((r) => r.command)).toEqual(['/doc', '/fix']);
+    expect(legacy.map((r) => r.command)).toEqual(['doc', 'fix']);
   });
 
   let before: { rules: unknown[]; runs: unknown[]; otherRules: unknown[] } | undefined;
@@ -2959,17 +2974,17 @@ describe('migration 0080: spawner trigger_config backfill', () => {
     const runLinksBefore = (await runs()).filter((r) => ruleIds.includes(r.rule_id as string));
     await old.migrateRest();
     const after = await rules();
-    const fix = after.find((r) => r.command === '/fix');
-    const doc = after.find((r) => r.command === '/doc');
+    const fix = after.find((r) => r.command === 'fix');
+    const doc = after.find((r) => r.command === 'doc');
     expect(fix).toMatchObject({
-      name: '/fix',
+      name: 'fix',
       trigger_type: 'command',
-      trigger_config: { command: '/fix', target: 'issue', labelFilter: ['bug', 'ui'] },
+      trigger_config: { command: 'fix', target: 'issue', labelFilter: ['bug', 'ui'] },
     });
     expect(doc).toMatchObject({
-      name: '/doc',
+      name: 'doc',
       trigger_type: 'command',
-      trigger_config: { command: '/doc', target: 'any', labelFilter: [] },
+      trigger_config: { command: 'doc', target: 'any', labelFilter: [] },
     });
     expect(ruleIds.sort()).toEqual([doc?.id as string, fix?.id as string].sort());
     const runLinksAfter = (await runs()).filter((r) => ruleIds.includes(r.rule_id as string));
@@ -2979,13 +2994,13 @@ describe('migration 0080: spawner trigger_config backfill', () => {
 
   it('fills each command run with { command } or { command, args }', async () => {
     const all = await runs();
-    expect(all.find((r) => r.command === '/fix')).toMatchObject({
+    expect(all.find((r) => r.command === 'fix')).toMatchObject({
       trigger_type: 'command',
-      trigger_config: { command: '/fix' },
+      trigger_config: { command: 'fix' },
     });
-    expect(all.find((r) => r.command === '/doc')).toMatchObject({
+    expect(all.find((r) => r.command === 'doc')).toMatchObject({
       trigger_type: 'command',
-      trigger_config: { command: '/doc', args: '--full' },
+      trigger_config: { command: 'doc', args: '--full' },
     });
   });
 
@@ -3012,6 +3027,17 @@ describe('migration 0080: spawner trigger_config backfill', () => {
       trigger_type: 'schedule',
       trigger_config: { cron: '0 9 * * 1', timeZone: 'UTC', scheduledFor: '2030-01-01T00:00:00Z' },
     });
+  });
+
+  it('names rules whose commands differ only in case apart, in created_at order, and still succeeds', async () => {
+    const rows = await asOrg(
+      (c) => c.query(`select command, name, trigger_config from rules order by created_at, id`),
+      caseOrgId,
+    );
+    expect(rows.rows).toEqual([
+      { command: 'Fix', name: 'Fix', trigger_config: { command: 'Fix', target: 'any', labelFilter: [] } },
+      { command: 'fix', name: 'fix (2)', trigger_config: { command: 'fix', target: 'any', labelFilter: [] } },
+    ]);
   });
 
   it('fills more rows than one batch, in every org', async () => {

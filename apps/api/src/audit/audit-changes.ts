@@ -99,11 +99,6 @@ function scalar(v: unknown): ChangeValue | undefined {
   return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : undefined;
 }
 
-/**
- * The allowlisted fields of `action` whose value differs between `from` and `to`, scalars and lists of strings only (a
- * cleared value or an empty list is null); null when nothing changed or the action has no allowlist. Both sides were recorded by the writer, never read
- * back from current state.
- */
 /** A spawner carries its trigger as one object; the audit lists its type and each setting as a field of its own. */
 function flatTrigger(v: Record<string, unknown>): Record<string, unknown> {
   const t = v['trigger'];
@@ -118,6 +113,12 @@ function flatTrigger(v: Record<string, unknown>): Record<string, unknown> {
     timeZone: t['timeZone'],
   };
 }
+
+/**
+ * The allowlisted fields of `action` whose value differs between `from` and `to`, scalars and lists of strings only (a
+ * cleared value or an empty list is null); null when nothing changed or the action has no allowlist. Both sides were recorded by the writer, never read
+ * back from current state.
+ */
 
 export function changedFields(
   action: string,

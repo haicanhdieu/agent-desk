@@ -142,6 +142,22 @@ describe('nextFireTimes', () => {
     ]);
   });
 
+  it('fires only every other day for a star-step day of month with a star weekday', () => {
+    expect(iso(nextFireTimes('0 9 */2 * *', 'Asia/Saigon', { now: NOW, count: 3 }))).toEqual([
+      '2026-12-17T02:00:00.000Z',
+      '2026-12-19T02:00:00.000Z',
+      '2026-12-21T02:00:00.000Z',
+    ]);
+  });
+
+  it('needs both a star-step day of month and the weekday to match', () => {
+    expect(iso(nextFireTimes('0 9 */2 * 1', 'Asia/Saigon', { now: NOW, count: 3 }))).toEqual([
+      '2026-12-21T02:00:00.000Z',
+      '2027-01-11T02:00:00.000Z',
+      '2027-01-25T02:00:00.000Z',
+    ]);
+  });
+
   it('honours count', () => {
     expect(nextFireTimes('0 9 * * *', 'Asia/Saigon', { now: NOW, count: 5 })).toHaveLength(5);
   });
@@ -187,11 +203,17 @@ describe('scheduleError', () => {
   });
 
   it('flags a malformed cron on cron', () => {
-    expect(scheduleError('0 9 * *', 'Asia/Saigon')?.path).toBe('cron');
+    expect(scheduleError('0 9 * *', 'Asia/Saigon')).toEqual({
+      path: 'cron',
+      message: 'Use five fields: minute hour day month weekday.',
+    });
   });
 
-  it('flags a gap under 15 minutes on cron', () => {
-    expect(scheduleError('*/14 * * * *', 'Asia/Saigon')?.path).toBe('cron');
+  it('flags a gap under 15 minutes on cron and names the shortest gap', () => {
+    expect(scheduleError('*/14 * * * *', 'Asia/Saigon')).toEqual({
+      path: 'cron',
+      message: 'Runs at least 15 minutes apart. This cron runs every 4 minutes.',
+    });
     expect(scheduleError('*/15 * * * *', 'Asia/Saigon')).toBeNull();
   });
 

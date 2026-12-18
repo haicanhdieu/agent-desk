@@ -899,6 +899,17 @@ describe('MSW handler semantics', () => {
     expect(command.status).toBe(422);
   });
 
+  it('Run now is refused with 409 and the reason for a Paused spawner whose connection needs attention or whose owner cannot run (BR-28)', async () => {
+    const connection = await rejection(api.rules.runNow({ params: { ruleId: spawnerIds.s4 } }));
+    expect(connection.status).toBe(409);
+    expect(connection.title).toBe('This spawner is paused.');
+    expect(connection.detail).toBe("The project's connection needs attention.");
+    const owner = await rejection(api.rules.runNow({ params: { ruleId: spawnerIds.s5 } }));
+    expect(owner.status).toBe(409);
+    expect(owner.title).toBe('This spawner is paused.');
+    expect(owner.detail).toBe('The spawner owner can no longer start runs.');
+  });
+
   it('rejects an invalid body with field pointers', async () => {
     const res = await fetch(`http://localhost:3000/api/projects/${P}/rules`, {
       method: 'POST',

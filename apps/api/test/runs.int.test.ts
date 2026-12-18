@@ -672,6 +672,33 @@ describe('ticketless runs and the trigger snapshot', () => {
     expect(expectContract('runs.get', await get(`/api/runs/${bare.id}`))).toMatchObject({ command: null });
   });
 
+  it('command is null, and the run still shows, when the trigger_config snapshot is unreadable', async () => {
+    // The check constraint is NOT VALID, so a row written before it can still hold a snapshot new code cannot read.
+    const owner = new pg.Pool({ connectionString: t.pg.ownerUrl, max: 1 });
+    try {
+      const def = (
+        await owner.query<{ def: string }>(
+          `select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'runs_trigger_config_check'`,
+        )
+      ).rows[0]?.def;
+      if (!def) throw new Error('runs_trigger_config_check not found');
+      await owner.query('alter table runs drop constraint runs_trigger_config_check');
+      try {
+        const run = await insertRun({ command: 'old-column', triggerConfig: { command: 'fix', extra: true } });
+        expect(expectContract('runs.get', await get(`/api/runs/${run.id}`))).toMatchObject({ command: null });
+        const listed = expectContract('runs.list', await listRuns('', projectId)) as RunListResponse;
+        expect(listed.items.find((i) => i.id === run.id)).toMatchObject({ command: null });
+        await owner.query('delete from runs where id = $1', [run.id]);
+      } finally {
+        await owner.query(
+          `alter table runs add constraint runs_trigger_config_check ${def.replace(/\s+NOT VALID$/i, '')} not valid`,
+        );
+      }
+    } finally {
+      await owner.end();
+    }
+  });
+
   it('a run of a command spawner reads its frozen spawner name', async () => {
     const run = await insertRun({ ruleName: 'Docs wiki' });
     expect(expectContract('runs.get', await get(`/api/runs/${run.id}`))).toMatchObject({ spawnerName: 'Docs wiki' });

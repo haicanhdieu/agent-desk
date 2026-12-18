@@ -427,7 +427,13 @@ async function prefetchTicket(
     const [rule] = await tx
       .select({ enabled: rules.enabled })
       .from(rules)
-      .where(and(eq(rules.projectId, projectId), eq(rules.command, parsed.command)))
+      .where(
+        and(
+          eq(rules.projectId, projectId),
+          eq(rules.triggerType, 'command'),
+          sql`${rules.triggerConfig}->>'command' = ${parsed.command}`,
+        ),
+      )
       .limit(1);
     if (!rule?.enabled) return undefined;
     const proj = await loadProjectContext(tx, projectId);

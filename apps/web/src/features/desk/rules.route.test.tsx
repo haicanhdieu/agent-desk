@@ -69,7 +69,7 @@ describe('desk rules route', () => {
     expect(toggleFor('code-build')).toHaveAttribute('aria-checked', 'true');
     expect(toggleFor('qa-e2e')).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByRole('button', { name: 'Edit spawner /code-build' })).toHaveTextContent(
-      'When /code-build is posted on an issue labelled user-story, run code-build with Claude',
+      'When /code-build is posted on an issue labelled user-story, run skill code-build with Claude',
     );
     expect(screen.getByText(/^14 runs in 30 days · last /)).toBeInTheDocument();
     expect(screen.getAllByText('Never ran').length).toBeGreaterThan(0);
@@ -233,7 +233,7 @@ describe('desk rules route', () => {
       expect(ruleRow(ids.rule.r2).trigger).toMatchObject({ command: 'review', target: 'any' });
       // The spawner keeps the name it had; the sentence shows the new command.
       expect(screen.getByRole('button', { name: 'Edit spawner code-review' })).toHaveTextContent(
-        'When /review is posted on an issue or pull request, run code-review with Claude',
+        'When /review is posted on an issue or pull request, run skill code-review with Claude',
       );
       expect(router.state.location.search).toEqual({});
     });

@@ -107,7 +107,6 @@ describe('spawner schedules', () => {
     'BR-12: cron %s in %s reports the fire times nextFireTimes computes',
     async (cron, zone) => {
       const spawnerId = randomUUID();
-      const now = new Date();
       const handle = await env.client.schedule.create({
         scheduleId: spawnScheduleId(spawnerId),
         spec: { cronExpressions: [cron], timezone: zone },
@@ -120,6 +119,8 @@ describe('spawner schedules', () => {
         },
       });
       try {
+        // Taken after create, so a fire boundary between the two cannot shift the list.
+        const now = new Date();
         const reported = (await handle.describe()).info.nextActionTimes.slice(0, 5);
         expect(reported).toHaveLength(5);
         expect(reported).toEqual(nextFireTimes(cron, zone, { now, count: 5 }));

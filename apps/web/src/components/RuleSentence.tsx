@@ -72,8 +72,9 @@ export function ruleAgentWarning(agent: RuleAgentOption): string | undefined {
 }
 
 /** The name a spawner shows in the list and on runs: its own, else (command spawner) the command. */
-export const spawnerName = (rule: Pick<RuleDraft, 'name' | 'trigger' | 'command'>) =>
-  rule.name?.trim() || (rule.trigger === 'schedule' ? '' : `/${rule.command}`);
+export const spawnerName = (rule: Pick<RuleDraft, 'name' | 'trigger' | 'command' | 'schedule'>) =>
+  rule.name?.trim() ||
+  (rule.trigger === 'schedule' ? (rule.schedule ? scheduleWords(rule.schedule) : '') : `/${rule.command}`);
 
 const DAY_PLURAL: Record<Weekday, string> = {
   mon: 'Mondays',
@@ -146,7 +147,9 @@ export function RuleSentence({ rule, variant }: { rule: RuleDraft; variant: 'slo
             <b>Custom prompt</b> <span className={styles.plainPrompt}>{promptFirstLine(rule.prompt)}</span>
           </>
         ) : (
-          <span className={styles.plainSkill}>{rule.skill}</span>
+          <>
+            skill <span className={styles.plainSkill}>{rule.skill}</span>
+          </>
         )}{' '}
         with {rule.agentId === null ? 'the project default agent' : agent}
       </span>

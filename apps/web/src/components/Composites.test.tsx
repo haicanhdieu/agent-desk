@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Stepper } from './Stepper';
 import { SetupLayout } from './SetupLayout';
-import { RuleSentence, type RuleDraft } from './RuleSentence';
+import { RuleSentence, scheduleWords, type RuleDraft } from './RuleSentence';
 import { RuleEnabledSwitch, RuleForm } from './RuleForm';
 import { toModelList } from './ModelPicker';
 import { agentModelsFixtures } from '@/mocks/dto/agentModels';
@@ -94,10 +94,16 @@ describe('RuleSentence', () => {
   it('plain variant', () => {
     const { container } = render(<RuleSentence rule={rule} variant="plain" />);
     expect(container.textContent).toBe(
-      'When /code-build is posted on an issue labelled user-story, run code-build with Claude',
+      'When /code-build is posted on an issue labelled user-story, run skill code-build with Claude',
     );
     const pr = render(<RuleSentence rule={{ ...rule, target: 'pr', labels: [] }} variant="plain" />);
-    expect(pr.container.textContent).toBe('When /code-build is posted on a pull request, run code-build with Claude');
+    expect(pr.container.textContent).toBe(
+      'When /code-build is posted on a pull request, run skill code-build with Claude',
+    );
+  });
+  it('plain variant names the project default agent for a skill spawner (TC-21.2)', () => {
+    const { container } = render(<RuleSentence rule={{ ...rule, agentId: null }} variant="plain" />);
+    expect(container.textContent).toContain('run skill code-build with the project default agent');
   });
 });
 
@@ -251,6 +257,14 @@ describe('RuleRow', () => {
     expect(screen.getByRole('switch', { name: `Enable spawner ${sched.name}` })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: `Edit spawner ${sched.name}` })).toBeInTheDocument();
     expect(screen.getByText('Scheduled')).toHaveClass('sr-only');
+  });
+
+  it('labels an unnamed scheduled spawner with its schedule words, never blank', () => {
+    const sched = { ...scheduledRules[0]!, name: '' };
+    render(<RuleRow rule={sched} stats={sched.stats} onToggle={() => {}} onSelect={() => {}} />);
+    const words = scheduleWords(sched.schedule!);
+    expect(screen.getByRole('switch', { name: `Enable spawner ${words}` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Edit spawner ${words}` })).toBeInTheDocument();
   });
   it('says By command for a command spawner', () => {
     render(<RuleRow rule={row} stats="x" onToggle={() => {}} />);

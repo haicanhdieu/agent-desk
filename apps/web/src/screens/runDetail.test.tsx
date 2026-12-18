@@ -82,8 +82,9 @@ describe('RunDetail without a ticket (BR-24)', () => {
   });
 
   it('Triggered by shows the schedule word for a schedule run', () => {
-    render(<RunDetail data={ticketless('RunRunning')} lines={linesFor('RunRunning')} />);
-    expect(screen.getByText(/Schedule/)).toBeInTheDocument();
+    const data = ticketless('RunRunning');
+    render(<RunDetail data={data} lines={linesFor('RunRunning')} />);
+    expect(screen.getByText(`Schedule · ${data.run.triggeredBy.login}`)).toBeInTheDocument();
   });
 
   it('an ended run offers no View issue or View PR', () => {

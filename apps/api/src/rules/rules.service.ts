@@ -355,7 +355,8 @@ export class RulesService {
       const project = (await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)))[0];
       if (!project) throw new NotFoundException('Project not found');
       const { limit, offset } = pageWindow(q);
-      // A row with a null trigger_config is left out (and counted out), so a page and its total agree.
+      // A row with a null trigger_config is left out of the page and of the total. The total does not check that a
+      // config can be read: a row whose config fails to parse is counted but dropped from `items` below.
       const scope = and(
         eq(rules.projectId, projectId),
         isNotNull(rules.triggerConfig),

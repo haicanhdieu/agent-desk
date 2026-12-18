@@ -117,9 +117,8 @@ function dayMatches(f: CronFields, day: Date): boolean {
   if (!f.month.includes(day.getUTCMonth() + 1)) return false;
   const domOk = f.dayOfMonth.includes(day.getUTCDate());
   const dowOk = f.dayOfWeek.includes(day.getUTCDay());
-  if (f.dayOfMonthAny && f.dayOfWeekAny) return true;
-  if (f.dayOfMonthAny) return dowOk;
-  if (f.dayOfWeekAny) return domOk;
+  // Vixie cron: a day field that starts with "*" makes the two fields AND; otherwise OR.
+  if (f.dayOfMonthAny || f.dayOfWeekAny) return domOk && dowOk;
   return domOk || dowOk;
 }
 
@@ -202,7 +201,7 @@ export function minGapMinutes(cron: string): number | null {
   if (!f) return null;
   let previous: number | null = null;
   let best = Number.POSITIVE_INFINITY;
-  for (let d = 0; d < GAP_SCAN_DAYS; d++) {
+  for (let d = 0; d < GAP_SCAN_DAYS && best > 1; d++) {
     const dayMs = GAP_SCAN_START_MS + d * DAY_MS;
     if (!dayMatches(f, new Date(dayMs))) continue;
     const base = d * 1440;
@@ -274,19 +273,25 @@ export function presetFromCron(cron: string): SchedulePreset {
   if (dow === '*') return { repeats: 'daily', time };
   if (dow === '1-5') return { repeats: 'weekdays', time };
   const day = plain(dow, 6);
-  if (day === null) return custom;
-  return { repeats: 'weekly', day: day as 0 | 1 | 2 | 3 | 4 | 5 | 6, time };
+  if (!isWeekday(day)) return custom;
+  return { repeats: 'weekly', day, time };
+}
+
+type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+function isWeekday(n: number | null): n is Weekday {
+  return n !== null && Number.isInteger(n) && n >= 0 && n <= 6;
 }
 
 export function scheduleError(cron: string, timeZone: string): { path: 'cron' | 'timeZone'; message: string } | null {
   const gap = minGapMinutes(cron);
   if (gap === null) {
-    return { path: 'cron', message: 'Enter a valid 5-field cron expression.' };
+    return { path: 'cron', message: 'Use five fields: minute hour day month weekday.' };
   }
   if (gap < SPAWNER_MIN_GAP_MINUTES) {
     return {
       path: 'cron',
-      message: `Runs must be at least ${SPAWNER_MIN_GAP_MINUTES} minutes apart.`,
+      message: `Runs at least ${SPAWNER_MIN_GAP_MINUTES} minutes apart. This cron runs every ${gap} minutes.`,
     };
   }
   if (!isTimeZone(timeZone)) {

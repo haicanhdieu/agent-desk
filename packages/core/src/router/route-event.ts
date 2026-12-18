@@ -3,8 +3,7 @@ import type { Ticket, TicketEvent } from '@agentdesk/plugin-sdk';
 import { isDeskAuthor } from './desk-author';
 import { parseCommand } from './parse-command';
 
-/** The slice of a rule the router reads. Structural, so a parsed DB row or a RuleDto both fit. */
-// Placeholder: Task 4 (core) replaces this flat shape with the trigger_config shape.
+/** The slice of a rule the router reads: its run settings plus the parsed `trigger_config`. Structural, so a parsed DB row or a RuleDto both fit. */
 export type RuleRow = Pick<
   RuleDto,
   'id' | 'name' | 'agentId' | 'model' | 'effort' | 'skillName' | 'prompt' | 'enabled'
