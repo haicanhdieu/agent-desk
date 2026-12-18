@@ -269,6 +269,7 @@ describe('BR-28: a project outside the caller scope is 404', () => {
     ['rules.update', 'PATCH', `/api/rules/${ruleP2}`, { enabled: false }],
     ['rules.promptPreview', 'GET', `/api/projects/${p2}/rules/prompt-preview`, undefined],
     ['rules.remove', 'DELETE', `/api/rules/${ruleP2}`, undefined],
+    ['rules.runNow', 'POST', `/api/rules/${ruleP2}/runs`, undefined],
     ['setupScript.get', 'GET', `/api/projects/${p2}/setup-script`, undefined],
     ['setupScript.put', 'PUT', `/api/projects/${p2}/setup-script`, { body: 'echo hi', baseVersion: null }],
     ['setupScript.versions', 'GET', `/api/projects/${p2}/setup-script/versions`, undefined],
