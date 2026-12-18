@@ -26,7 +26,7 @@ describe('spawner schedules (BR-25)', () => {
     const options = spawnerScheduleOptions({ ...base, cron: '0 9 * * 1', timeZone: 'Europe/Berlin' });
     expect(options.scheduleId).toBe('spawn-sp-1');
     expect(options.spec).toEqual({ cronExpressions: ['0 9 * * 1'], timezone: 'Europe/Berlin' });
-    expect(options.policies).toEqual({ overlap: ScheduleOverlapPolicy.SKIP });
+    expect(options.policies).toEqual({ overlap: ScheduleOverlapPolicy.SKIP, catchupWindow: '1 minute' });
     expect(options.action).toEqual({
       type: 'startWorkflow',
       workflowType: WORKFLOW.spawnerFire,

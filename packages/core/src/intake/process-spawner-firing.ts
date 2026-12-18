@@ -2,6 +2,7 @@ import { and, eq, notInArray, sql } from 'drizzle-orm';
 import {
   can,
   DEFAULT_SCHEDULE_PROMPT_TEMPLATE,
+  FINAL_RUN_STATUSES,
   parseTriggerConfig,
   runTriggerConfigColumns,
   toScheduledFor,
@@ -54,7 +55,6 @@ export interface SpawnerFiringDeps {
 }
 
 /** The statuses a run no longer changes from (the set the ticket intake counts as not active). */
-const FINAL_STATUSES = ['succeeded', 'failed', 'cancelled', 'timed_out'];
 
 /** The project's code side: what a ticketless run needs and what the connection check reads. */
 async function loadCodeSide(tx: Tx, projectId: string) {
@@ -171,7 +171,7 @@ async function decide(
   const [active] = await tx
     .select({ id: runs.id })
     .from(runs)
-    .where(and(eq(runs.ruleId, spawnerId), notInArray(runs.status, FINAL_STATUSES)))
+    .where(and(eq(runs.ruleId, spawnerId), notInArray(runs.status, [...FINAL_RUN_STATUSES])))
     .limit(1);
   if (active) return { outcome: 'skipped', reason: 'active_run' };
 

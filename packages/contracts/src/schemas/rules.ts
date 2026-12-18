@@ -31,7 +31,7 @@ export const CommandTriggerConfig = z.strictObject({
 export type CommandTriggerConfig = z.infer<typeof CommandTriggerConfig>;
 
 /** The jsonb shape of `rules.trigger_config` for a schedule spawner. */
-export const ScheduleTriggerConfig = z.strictObject({ cron: z.string(), timeZone: z.string() });
+export const ScheduleTriggerConfig = z.strictObject({ cron: z.string().max(100), timeZone: z.string().max(100) });
 export type ScheduleTriggerConfig = z.infer<typeof ScheduleTriggerConfig>;
 
 /** A spawner's trigger as stored (no schedule refine: it parses stored rows). */

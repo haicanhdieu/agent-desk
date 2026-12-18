@@ -20,7 +20,7 @@ import {
 } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import type { BoardPart, CodePart, ProviderRuntime, Ticket } from '@agentdesk/plugin-sdk';
-import { DEFAULT_SCHEDULE_PROMPT_TEMPLATE } from '@agentdesk/contracts';
+import { DEFAULT_SCHEDULE_PROMPT_TEMPLATE, FINAL_RUN_STATUSES } from '@agentdesk/contracts';
 import {
   copyRoleTemplates,
   createPluginHost,
@@ -755,6 +755,15 @@ describe('processSpawnerFiring', () => {
       await finishRuns(s);
       expect((await fire(h, s, id, { scheduledFor: T1 })).outcome).toBe('started');
       expect(await runsOf(s)).toHaveLength(2);
+    });
+
+    it.each(FINAL_RUN_STATUSES)('BR-30: a %s run does not hold the next firing back', async (status) => {
+      const s = await seed();
+      const id = await addSpawner(s);
+      const h = spawnerHarness();
+      expect((await fire(h, s, id)).outcome).toBe('started');
+      await withOrg(db, s.orgId, (tx) => tx.update(runs).set({ status }).where(eq(runs.projectId, s.projectId)));
+      expect((await fire(h, s, id, { scheduledFor: T1 })).outcome).toBe('started');
     });
   });
 

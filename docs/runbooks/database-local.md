@@ -23,6 +23,8 @@ devbox run db-reset       # wipe Postgres + Temporal + .agentdesk/fake, then `de
 
 `devbox run dev` runs the migration step for you (the `migrate` process) before api and worker start.
 
+Deploying migrations 0079 and 0080 (spawners): run them with the old api and worker pods drained. 0079 takes a lock on `runs` that may be held until 0080 finishes, and a command spawner an old pod creates after 0080 keeps an empty `trigger_config` and is skipped.
+
 ### Query as the app role, so RLS is enforced
 
 ```sql

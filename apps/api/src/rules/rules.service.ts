@@ -517,7 +517,7 @@ export class RulesService {
     const deleted = await withOrg(this.db, org.orgId, async (tx) => {
       const gone = await tx
         .delete(rules)
-        .where(and(eq(rules.id, ruleId)))
+        .where(eq(rules.id, ruleId))
         .returning({ id: rules.id, triggerType: rules.triggerType });
       if (gone.length === 0) throw new NotFoundException('Rule not found');
       return gone[0];

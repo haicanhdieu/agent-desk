@@ -33,7 +33,8 @@ export function spawnerScheduleOptions(s: SpawnerScheduleSpec): ScheduleOptions 
   return {
     scheduleId: spawnScheduleId(s.spawnerId),
     spec: { cronExpressions: [s.cron], timezone: s.timeZone },
-    policies: { overlap: ScheduleOverlapPolicy.SKIP },
+    // A short catch-up window: after an outage a stale tick is dropped rather than fired late.
+    policies: { overlap: ScheduleOverlapPolicy.SKIP, catchupWindow: '1 minute' },
     action: {
       type: 'startWorkflow',
       workflowType: WORKFLOW.spawnerFire,

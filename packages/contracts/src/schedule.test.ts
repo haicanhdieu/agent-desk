@@ -193,6 +193,12 @@ describe('isTimeZone', () => {
     expect(isTimeZone('Asia/Saigon')).toBe(true);
     expect(isTimeZone('Mars/Base')).toBe(false);
     expect(isTimeZone('')).toBe(false);
+    expect(isTimeZone('UTC')).toBe(true);
+    expect(isTimeZone('Asia/Ho_Chi_Minh')).toBe(true);
+  });
+
+  it.each(['+05:00', '-08:00', 'asia/saigon', 'utc', 'Asia/saigon', ' UTC'])('rejects %s', (tz) => {
+    expect(isTimeZone(tz)).toBe(false);
   });
 });
 

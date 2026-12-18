@@ -119,7 +119,6 @@ function flatTrigger(v: Record<string, unknown>): Record<string, unknown> {
  * cleared value or an empty list is null); null when nothing changed or the action has no allowlist. Both sides were recorded by the writer, never read
  * back from current state.
  */
-
 export function changedFields(
   action: string,
   from: Record<string, unknown>,

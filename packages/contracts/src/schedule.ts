@@ -100,8 +100,12 @@ export function parseCron(expr: string): CronFields | null {
   };
 }
 
+const IANA_NAME = /^[A-Z][A-Za-z0-9_+-]*(\/[A-Z][A-Za-z0-9_+-]*)*$/;
+
 export function isTimeZone(tz: string): boolean {
-  if (tz === '') return false;
+  // Intl alone also takes offsets ("+05:00") and any letter case; Temporal's server loads the IANA name as is
+  // (case-sensitive), so only a name whose every segment starts with a capital letter can pass.
+  if (!IANA_NAME.test(tz)) return false;
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: tz });
     return true;
