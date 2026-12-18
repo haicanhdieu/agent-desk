@@ -684,7 +684,12 @@ describe('ticketless runs and the trigger snapshot', () => {
       if (!def) throw new Error('runs_trigger_config_check not found');
       await owner.query('alter table runs drop constraint runs_trigger_config_check');
       try {
-        const run = await insertRun({ command: 'old-column', triggerConfig: { command: 'fix', extra: true } });
+        const run = await insertRun({ command: 'old-column' });
+        // Raw SQL: the typed insert refuses the extra key, which is the unreadable snapshot this case needs.
+        const unreadable = JSON.stringify({ command: 'fix', extra: true });
+        await withOrg(t.db, orgId, (tx) =>
+          tx.execute(sql`update runs set trigger_config = ${unreadable}::jsonb where id = ${run.id}`),
+        );
         expect(expectContract('runs.get', await get(`/api/runs/${run.id}`))).toMatchObject({ command: null });
         const listed = expectContract('runs.list', await listRuns('', projectId)) as RunListResponse;
         expect(listed.items.find((i) => i.id === run.id)).toMatchObject({ command: null });
