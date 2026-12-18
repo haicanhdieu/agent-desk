@@ -560,6 +560,37 @@ test.describe('BR-11: picking a plugin opens its form', () => {
     await expect(form.getByLabel('Jira site', { exact: true })).toBeVisible();
   });
 
+  test('TC-11.5: in every form pane Back to the choices sits below the fields and left of the primary action', async ({
+    page,
+  }) => {
+    await seedCommon(page);
+    const cases = [
+      { plugin: 'Claude', field: (f: Locator) => f.getByLabel('Name', { exact: true }), primary: /^Save agent$/ },
+      {
+        plugin: 'GitHub',
+        field: (f: Locator) => f.getByText('How should Agent Desk connect?'),
+        primary: /^(Connect|Continue)/,
+      },
+      {
+        plugin: 'Jira',
+        field: (f: Locator) => f.getByLabel('Jira site', { exact: true }),
+        primary: /^(Connect|Continue)/,
+      },
+    ];
+    for (const c of cases) {
+      const form = await pick(page, c.plugin);
+      const back = await form.getByRole('button', { name: 'Back to the choices' }).boundingBox();
+      const primary = await form.getByRole('button', { name: c.primary }).boundingBox();
+      const field = await c.field(form).boundingBox();
+      if (!back || !primary || !field) throw new Error(`${c.plugin}: footer or field not laid out`);
+      // Left of the primary action, on the same footer row.
+      expect(back.x + back.width, `${c.plugin}: Back left of the primary action`).toBeLessThanOrEqual(primary.x);
+      expect(Math.abs(back.y - primary.y), `${c.plugin}: same footer row`).toBeLessThan(back.height);
+      // Below the form fields.
+      expect(back.y, `${c.plugin}: Back below the fields`).toBeGreaterThanOrEqual(field.y + field.height);
+    }
+  });
+
   test('TC-11.4: Back to the choices from an agent form shows the choices and saves nothing', async ({ page }) => {
     await seedCommon(page);
     const form = await pick(page, 'Claude');
