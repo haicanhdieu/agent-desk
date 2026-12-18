@@ -4,7 +4,7 @@ import { DeleteRuleDialog } from './DeleteRuleDialog';
 import { viewport } from '@/screens/viewports';
 
 const meta = {
-  title: 'Next/spawners/Components/DeleteRuleDialog',
+  title: 'Components/DeleteRuleDialog',
   component: DeleteRuleDialog,
   parameters: { layout: 'fullscreen' },
   decorators: [

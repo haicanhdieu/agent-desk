@@ -63,8 +63,22 @@ export { CodeEditor, type CodeEditorProps } from './CodeEditor';
 export { highlightMarkdown, highlightShell, type MdSpan } from './highlightMarkdown';
 export { Stepper, type StepperProps } from './Stepper';
 export { SetupLayout, type SetupLayoutProps } from './SetupLayout';
-export { RuleSentence, promptFirstLine, type RuleDraft, type RuleKind, type RuleTarget } from './RuleSentence';
-export { RuleForm, PROMPT_MAX, type RuleFormProps } from './RuleForm';
+export {
+  RuleSentence,
+  promptFirstLine,
+  scheduleWords,
+  spawnerName,
+  type RuleDraft,
+  type RuleKind,
+  type RuleTarget,
+  type ScheduleDraft,
+  type ScheduleRepeats,
+  type SpawnerTrigger,
+  type Weekday,
+} from './RuleSentence';
+export { RuleForm, RuleEnabledSwitch, PROMPT_MAX, type RuleFormProps } from './RuleForm';
+export { ScheduleFields, type ScheduleFieldsProps } from './ScheduleFields';
+export { NextRuns, type NextRunsProps, type NextRunsState } from './NextRuns';
 export {
   ModelPicker,
   toModelList,
@@ -186,6 +200,7 @@ export { ProjectPluginList, type ProjectPluginListProps } from './ProjectPluginL
 export { ProjectPluginPicker, type ProjectPluginPickerProps } from './ProjectPluginPicker';
 export { AgentStatus, AgentStatusMark, agentStatusText, type AgentStatusProps } from './AgentStatus';
 export { DeleteAgentDialog, type DeleteAgentDialogProps } from './DeleteAgentDialog';
+export { DeleteRuleDialog, type DeleteRuleDialogProps } from './DeleteRuleDialog';
 export {
   AgentPane,
   type AgentPaneProps,

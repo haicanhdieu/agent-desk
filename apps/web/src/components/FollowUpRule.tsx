@@ -21,12 +21,12 @@ export function FollowUpRule({ command, target, skill, enabled, onChange }: Foll
   return (
     <div className={styles.followUp}>
       <Icon name="rule" size={15} />
-      <span className={styles.followUpMuted}>Also add the follow-up rule</span>
+      <span className={styles.followUpMuted}>Also add the follow-up spawner</span>
       <CommandChip>/{command}</CommandChip>
       <span className={styles.followUpMuted}>{WHERE[target]}, run</span>
       <span className={styles.followUpSkill}>{skill}</span>
       <span className={styles.followUpSpacer} />
-      <Toggle aria-label={`Also add ${command} rule`} checked={enabled} onChange={(v) => onChange?.(v)} />
+      <Toggle aria-label={`Also add ${command} spawner`} checked={enabled} onChange={(v) => onChange?.(v)} />
     </div>
   );
 }

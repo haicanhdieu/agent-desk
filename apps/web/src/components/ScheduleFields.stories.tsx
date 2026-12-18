@@ -10,7 +10,7 @@ function Stateful(props: ScheduleFieldsProps) {
 }
 
 const meta = {
-  title: 'Next/spawners/Components/ScheduleFields',
+  title: 'Components/ScheduleFields',
   component: ScheduleFields,
   render: (args) => <Stateful {...args} />,
   args: { value: weeklySchedule, timeZones: scheduleTimeZones, onChange: () => {} },

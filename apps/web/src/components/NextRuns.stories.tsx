@@ -3,7 +3,7 @@ import { NextRuns } from './NextRuns';
 import { weeklyNextRuns } from '../mocks';
 
 const meta = {
-  title: 'Next/spawners/Components/NextRuns',
+  title: 'Components/NextRuns',
   component: NextRuns,
   decorators: [
     (S) => (

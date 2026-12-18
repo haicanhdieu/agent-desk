@@ -42,7 +42,13 @@ export function RunSidePanel({
 }: RunSidePanelProps) {
   const { run } = data;
   const t = run.ticket;
+  const spawnedBy = `Spawned by ${run.spawnerName ?? 'a spawner'}`;
   if (collapsed) {
+    const status = { icon: <StatusIcon status={run.status} size={16} />, title: statusTokens[run.status].label };
+    if (!t)
+      return (
+        <SideRail onExpand={onExpand} items={[{ icon: <Icon name="clock" size={16} />, title: spawnedBy }, status]} />
+      );
     const base = `${t.kind === 'pr' ? 'PR' : 'Issue'} #${t.number}`;
     const label = t.kind === 'pr' && t.prState ? `${prStateTokens[t.prState].label} ${base}` : base;
     const here = data.chain.findIndex((c) => c.here) + 1;
@@ -51,7 +57,7 @@ export function RunSidePanel({
         onExpand={onExpand}
         items={[
           { icon: <TicketIcon kind={t.kind} prState={t.prState} size={16} />, title: label },
-          { icon: <StatusIcon status={run.status} size={16} />, title: statusTokens[run.status].label },
+          status,
           { icon: <Icon name="rule" size={16} />, title: `Chain: ${here} of ${data.chain.length}` },
         ]}
       />
@@ -78,18 +84,23 @@ export function RunSidePanel({
       ),
     },
     {
-      term: 'Rule',
-      value: links?.rules ? (
-        <AppLink href={links.rules}>
-          <RuleText rule={data.rule} command={run.command} />
-        </AppLink>
-      ) : (
-        <RuleText rule={data.rule} command={run.command} />
-      ),
+      term: 'Spawned by',
+      value: (() => {
+        // A command run: the command chip and the spawner's name; a ticketless run: the name alone.
+        const text = run.command ? <RuleText rule={data.rule} command={run.command} /> : <span>{run.spawnerName}</span>;
+        return links?.rules ? <AppLink href={links.rules}>{text}</AppLink> : text;
+      })(),
     },
     {
       term: 'Triggered by',
-      value: <ActorRef actor={run.triggeredBy} note={data.triggerNote} noteHref={t.href} />,
+      value: (
+        <ActorRef
+          actor={run.triggeredBy}
+          note={data.triggerNote}
+          noteHref={t?.href}
+          schedule={run.triggerSource === 'schedule'}
+        />
+      ),
     },
     { term: 'Agent', value: <ModelTag agent={run.agent} model={run.model} effort={run.effort} /> },
     ...(data.setup
@@ -120,9 +131,22 @@ export function RunSidePanel({
 
   return (
     <SidePanel>
-      <Section title="Ticket">
-        <TicketSummary ticket={t} />
-      </Section>
+      {t ? (
+        <Section title="Ticket">
+          <TicketSummary ticket={t} />
+        </Section>
+      ) : (
+        <Section title="Spawned by">
+          <Stat
+            left={
+              <>
+                <Icon name="clock" size={14} /> <b>{run.spawnerName}</b>
+              </>
+            }
+          />
+          <Note>No ticket. The run works on the repository&apos;s default branch.</Note>
+        </Section>
+      )}
       {data.idle && (
         <Section title="Waiting for you">
           <Stat
@@ -187,12 +211,14 @@ export function RunSidePanel({
           onRetry={onRetryActivity}
         />
       )}
-      <Section
-        title="Chain on this ticket"
-        aside={maxRunsPerTicket > 0 ? <span className="faint num">max {maxRunsPerTicket} runs</span> : undefined}
-      >
-        <ChainTimeline steps={data.chain} />
-      </Section>
+      {t && (
+        <Section
+          title="Chain on this ticket"
+          aside={maxRunsPerTicket > 0 ? <span className="faint num">max {maxRunsPerTicket} runs</span> : undefined}
+        >
+          <ChainTimeline steps={data.chain} />
+        </Section>
+      )}
       {run.status === 'running' && data.lifecycle && (
         <Section title="Lifecycle">
           <EventLog events={data.lifecycle} />
