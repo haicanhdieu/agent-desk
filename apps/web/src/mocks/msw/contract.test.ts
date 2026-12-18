@@ -246,7 +246,7 @@ describe('MSW handlers cover the contract', () => {
     });
     await expect(api.rules.list({ params: { projectId: P } })).resolves.toMatchObject({ total: 12 });
     const list = await api.runs.list({ params: { projectId: P } });
-    expect(list.items.map((r) => r.number)).toEqual([68, 67, 66, 65, 64, 63, 62, 61, 60, 57, 56, 55, 54, 52]);
+    expect(list.items.map((r) => r.number)).toEqual([176, 175, 66, 65, 64, 63, 62, 61, 60, 57, 56, 55, 54, 52]);
     await expect(api.runs.byNumber({ params: { projectId: P, number: 62 } })).resolves.toMatchObject({
       status: 'idle',
     });
@@ -261,9 +261,9 @@ describe('MSW handlers cover the contract', () => {
     // The list and the project's needsYou count hold idle and paused runs.
     expect(needsYou.items.map((r) => r.number)).toEqual([64, 62]);
     const ended = await api.runs.list({ params: { projectId: P }, query: { filter: 'ended' } });
-    expect(ended.items.map((r) => r.number)).toEqual([68, 67, 66, 65, 60, 57, 56, 55, 54, 52]);
+    expect(ended.items.map((r) => r.number)).toEqual([176, 175, 66, 65, 60, 57, 56, 55, 54, 52]);
     const page1 = await api.runs.list({ params: { projectId: P }, query: { page: 1, pageSize: 4 } });
-    expect(page1.items.map((r) => r.number)).toEqual([68, 67, 66, 65]);
+    expect(page1.items.map((r) => r.number)).toEqual([176, 175, 66, 65]);
     expect(page1).toMatchObject({ page: 1, pageSize: 4, total: 14 });
     const page2 = await api.runs.list({ params: { projectId: P }, query: { page: 2, pageSize: 4 } });
     expect(page2.items.map((r) => r.number)).toEqual([64, 63, 62, 61]);
@@ -848,6 +848,25 @@ describe('MSW handler semantics', () => {
     });
     expect(edited.trigger).toEqual({ type: 'schedule', cron: '0 3 * * *', timeZone: 'UTC' });
     expect(edited.stats.nextRunAt).not.toBeNull();
+  });
+
+  it('answers 409 at /name for a spawner name that differs only in case (BR-8)', async () => {
+    const body = {
+      kind: 'skill',
+      trigger: { type: 'schedule', cron: '0 8 * * *', timeZone: 'Asia/Saigon' },
+      skillName: 'code-build',
+      enabled: true,
+    } as const;
+    for (const name of ['MONDAY REPORT', 'monday report', 'Code-Build']) {
+      const dup = await rejection(api.rules.create({ params: { projectId: P }, body: { ...body, name } }));
+      expect(dup.status).toBe(409);
+      expect(dup.errors).toEqual([{ pointer: '/name', detail: expect.stringContaining(name) }]);
+    }
+    const renamed = await rejection(
+      api.rules.update({ params: { ruleId: spawnerIds.s2 }, body: { name: 'MONDAY report' } }),
+    );
+    expect(renamed.status).toBe(409);
+    expect(renamed.errors?.[0]?.pointer).toBe('/name');
   });
 
   it('Run now answers 202 with a ticketless manual run, then 409 while it is active', async () => {

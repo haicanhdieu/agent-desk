@@ -629,9 +629,11 @@ function assertUniqueCommand(projectId: string, command: string, exceptId?: stri
   }
 }
 
-/** As the API: a spawner name is unique in its project, across command and schedule spawners. */
+/** As the API: a spawner name is unique in its project (any letter case), across command and schedule spawners. */
 function assertUniqueName(projectId: string, name: string, exceptId?: string) {
-  if (db().rules.some((r) => r.projectId === projectId && r.name === name && r.id !== exceptId)) {
+  // Case-insensitive, as the database key (BR-8).
+  const key = name.toLowerCase();
+  if (db().rules.some((r) => r.projectId === projectId && r.name.toLowerCase() === key && r.id !== exceptId)) {
     throw conflict('Spawner already exists', [
       { pointer: '/name', detail: `A spawner named "${name}" already exists in this project.` },
     ]);

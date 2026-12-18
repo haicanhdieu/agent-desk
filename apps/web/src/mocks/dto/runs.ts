@@ -292,8 +292,9 @@ export const runFixtures: MockRun[] = [
     sessionExpiresAt: null,
   }),
   // Runs a spawner started: no ticket, the spawner's name frozen on the run (BR-39), the owner as triggeredBy.
-  spawnerRun(67, 'schedule', 'Weekly report', '2026-11-12T13:50:00.000Z'),
-  spawnerRun(68, 'manual', 'Monday report', '2026-11-12T13:55:00.000Z'),
+  // Numbered above every other fixture run (the lifecycle runs 67 and 68 and the PR-state runs up to 174 keep theirs).
+  spawnerRun(175, 'schedule', 'Weekly report', '2026-11-12T13:50:00.000Z'),
+  spawnerRun(176, 'manual', 'Monday report', '2026-11-12T13:55:00.000Z'),
   // Last runs of the other projects (Projects board: "Run 19, yesterday", "Run 4, 12 Oct", "Run 31, 3 hours ago").
   ended(
     2,
