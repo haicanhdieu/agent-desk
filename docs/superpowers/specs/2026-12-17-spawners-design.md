@@ -1,7 +1,7 @@
-<!-- dev-plan: kind=spec id=spawners rev=6 hash=770385de8fd3 source=issue#541 -->
+<!-- dev-plan: kind=spec id=spawners rev=7 hash=cc23c1fc6058 source=issue#541 -->
 # Spawners design
 
-Status: draft. Sensitive paths: migrations (`0079_spawners.sql` on `rules` and `runs` columns, constraints and indexes; `0080_spawners_trigger_config_backfill.sql` data backfill), auth/access control (route access for the new Run now route, run ownership checked at each firing), RLS/`withOrg` (new firing intake queries, RLS test extended), webhook intake routing (`route-event.ts` matches command spawners only).
+Status: draft. Sensitive paths: migrations (`0079_rule_triggers.sql` on `rules` and `runs` columns, constraints and indexes; `0080_rule_trigger_config_backfill.sql` data backfill), auth/access control (route access for the new Run now route, run ownership checked at each firing), RLS/`withOrg` (new firing intake queries, RLS test extended), webhook intake routing (`route-event.ts` matches command spawners only).
 Source: issue #541
 
 ## Summary
@@ -82,6 +82,7 @@ Surface: UI (Spawners page, form, list, run pages, setup). It is the outermost s
 
 - The Temporal Schedule `spawn-{spawnerId}` exists only while the spawner is schedule kind and On (one idempotent sync); its effect is covered by BR-23, BR-25, BR-26.
 - API paths stay as today under `/rules` with `:ruleId`, so they match the route group key `rules`, the `rule:*` permission ids and the audit action ids, which all stay; the only new path is Run now, `POST /api/rules/:ruleId/runs`. Only the web page moves to `/desk/spawners`, and its redirect covers bookmarks (BR-2).
+- DB names (tables, columns, constraints, indexes and migration files) use `rule`, never `spawner`: the frozen run column is `runs.rule_name`, and the migrations are `0079_rule_triggers.sql` and `0080_rule_trigger_config_backfill.sql`.
 - Project delete removes its spawner schedules before the rows cascade. No rule covers it.
 - DB constraints: `trigger_type` is `command` or `schedule` on `rules` and `runs`; `trigger_config` holds only the keys of its type (`rules_trigger_config_check`, `runs_trigger_config_check`); partial unique (project, `trigger_config->>'command'`) for command spawners; `runs` ticket columns null only for `schedule` and `manual` runs; partial unique (rule_id, `trigger_config->>'scheduledFor'`) for schedule runs. Cron grammar, the 15-minute gap and the zone are checked by the contracts schema only. Their effect shows in BR-9, BR-11, BR-27.
 - Setup step id `rules` is unchanged; BR-40 covers the copy.
@@ -203,7 +204,7 @@ flowchart LR
 ```
 
 - contracts: spawner schemas (`packages/contracts/src/schemas/rules.ts`, file kept) with the `TriggerConfig` union, the run snapshot `RunTriggerConfig` (`schemas/runs.ts`), route table (`routes.ts`), route access (`route-access.ts`, new `rules.runNow` entry), `TriggerSource` gains `schedule` (`enums.ts`), `RunDto` ticket nullable plus `spawnerName`, new cron helper `packages/contracts/src/schedule.ts`, new built-in schedule prompt template (`schemas/prompt-templates.ts`).
-- db: migration `0079_spawners.sql` on `rules` and `runs` (schema), migration `0080_spawners_trigger_config_backfill.sql` (data backfill); `packages/db/src/schema/app.ts`.
+- db: migration `0079_rule_triggers.sql` on `rules` and `runs` (schema), migration `0080_rule_trigger_config_backfill.sql` (data backfill); `packages/db/src/schema/app.ts`.
 - core: firing intake `packages/core/src/intake/process-spawner-firing.ts` (lock row, guards, freeze, insert); `buildPrompt` takes a ticketless input (`router/prompt.ts`); `spawnScheduleId` in `temporal-names.ts`; `route-event.ts` only matches command spawners, looked up by `trigger_config->>'command'`.
 - api: `apps/api/src/rules/` keeps the module; new `spawner-schedules.ts` (Temporal schedule sync, like `projects/project-schedules.ts`); controller paths unchanged; Run now handler; runs services tolerate a null ticket.
 - worker: `workflows/spawner.workflow.ts` and `activities/spawner.activity.ts`; `run.activities.impl.ts` skips the ticket comment when the run has no ticket.
@@ -214,8 +215,8 @@ flowchart LR
 
 Migrations (`docs/conventions/database.md` §5, expand -> migrate -> contract; applied migrations untouched, rule 8):
 
-1. `packages/db/migrations/0079_spawners.sql` (new, schema): adds `trigger_type` and `trigger_config` to `rules` and `runs`, `name` (nullable, no default) and `owner_user_id` to `rules`, `spawner_name` to `runs`; makes `rules.command`, `runs.command`, `runs.ticket_ref` and `runs.ticket_kind` nullable; adds `rules_trigger_config_check` and `runs_trigger_config_check` as `NOT VALID`; adds the new indexes; `runs_trigger_source_check` gains `schedule`.
-2. `packages/db/migrations/0080_spawners_trigger_config_backfill.sql` (new, data, its own migration): batched and idempotent; fills `trigger_config` from the old columns where `trigger_config` is null, on `rules` and `runs`, and sets `rules.name` = `command` where `name` is null. Rollout rows: a row the previous app version writes after 0080 (null `trigger_config` and null `name`) is skipped by routing and the firing intake with a warning log, left out of the list, reads `RunDto.command` as null and a null name as the command.
+1. `packages/db/migrations/0079_rule_triggers.sql` (new, schema): adds `trigger_type` and `trigger_config` to `rules` and `runs`, `name` (nullable, no default) and `owner_user_id` to `rules`, `rule_name` to `runs`; makes `rules.command`, `runs.command`, `runs.ticket_ref` and `runs.ticket_kind` nullable; adds `rules_trigger_config_check` and `runs_trigger_config_check` as `NOT VALID`; adds the new indexes; `runs_trigger_source_check` gains `schedule`.
+2. `packages/db/migrations/0080_rule_trigger_config_backfill.sql` (new, data, its own migration): batched and idempotent; fills `trigger_config` from the old columns where `trigger_config` is null, on `rules` and `runs`, and sets `rules.name` = `command` where `name` is null. Rollout rows: a row the previous app version writes after 0080 (null `trigger_config` and null `name`) is skipped by routing and the firing intake with a warning log, left out of the list, reads `RunDto.command` as null and a null name as the command.
 3. Follow-up release (a separate later PR, out of scope here): re-runs the idempotent 0080 fill first (for rows the previous app version wrote after 0080), then validates both config checks, sets `trigger_config` and `rules.name` not null, drops `rules.command`, `rules.target`, `rules.label_filter`, `runs.command`, `runs.args` and `rules_project_command_key`.
 
 ```mermaid
@@ -256,7 +257,7 @@ RLS: unchanged (`orgPolicy()` already covers `rules`).
 | `ticket_kind` | text | yes | none | `runs_ticket_kind_check` stays (null passes) | changed (from not null) | Null only for schedule and manual runs |
 | `trigger_source` | text | no | unchanged | `runs_trigger_source_check` adds `schedule` | changed | How the run came in: webhook, polling, manual, schedule |
 | `trigger_comment_id` | unchanged | unchanged | unchanged | unique (project_id, trigger_comment_id) unchanged | unchanged | Stays its own column: its unique key stops a webhook and a poll from starting the same comment twice |
-| `spawner_name` | text | yes | none | none | added | Frozen at intake; survives rename and delete (ADR-0106 frozen at intake) |
+| `rule_name` | text | yes | none | none | added | Frozen at intake; survives rename and delete (ADR-0106 frozen at intake) |
 | (constraint) `runs_ticket_check` | check | | | | added | `ticket_ref` and `ticket_kind` both null or both set; null only when `trigger_source` in (`schedule`, `manual`) |
 | (constraint) `runs_trigger_config_check` | check | | | | added, `NOT VALID` in 0079 | `trigger_config` is null, or for `command`: keys only `command`, `args`; `command` a string; `args` a string when present; for `schedule`: keys only `cron`, `timeZone`, `scheduledFor`; `cron` and `timeZone` strings; `scheduledFor`, when present, matches `'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$'` (always written as UTC ISO) |
 
@@ -316,8 +317,8 @@ packages/contracts/
 ```text
 packages/db/
 ├── migrations/
-│   ├── 0079_spawners.sql          # A  rules and runs: trigger_type, trigger_config, name, owner_user_id, spawner_name; nullables; NOT VALID checks; new indexes
-│   ├── 0080_spawners_trigger_config_backfill.sql  # A  batched, idempotent fill of trigger_config where it is null (and rules.name = command where name is null)
+│   ├── 0079_rule_triggers.sql          # A  rules and runs: trigger_type, trigger_config, name, owner_user_id, rule_name; nullables; NOT VALID checks; new indexes
+│   ├── 0080_rule_trigger_config_backfill.sql  # A  batched, idempotent fill of trigger_config where it is null (and rules.name = command where name is null)
 │   └── meta/
 │       ├── 0079_snapshot.json     # A  generated drizzle meta for 0079
 │       ├── 0080_snapshot.json     # A  generated drizzle meta for 0080
@@ -630,7 +631,7 @@ No config change. No env var or flag; `SPAWNER_MIN_GAP_MINUTES = 15` is a consta
 - `fireSpawner` -> core `processSpawnerFiring(tx, { spawnerId, scheduledFor, source: 'schedule' })` under `withOrg`: locks the `rules` row `FOR UPDATE`; skips (logged outcome) if gone, Off, not schedule kind, org suspended, code connection problem, owner null or without `run:create`; skips if a run from this spawner is active; inserts the run with `trigger_type = 'schedule'` and the `trigger_config` snapshot `{ cron, timeZone, scheduledFor }` (`runs_rule_scheduled_for_key` makes a retry a duplicate, outcome `duplicate`); after commit `startRunWorkflow` (the outbox sweep covers a failed start).
 - The "active run of this spawner" guard lives in intake, because Temporal SKIP only covers overlapping firing workflows (seconds long); the row lock serialises a firing and a Run now (Agent call, see below).
 - Run now: the API calls the same core function in-process with source `manual`, owner = caller (needs `run:create`), no `scheduledFor` (the run's `trigger_config` has none); Off is allowed, active run -> 409, Paused -> 409 with reason (Agent call, see below).
-- Triggered by: a schedule firing writes `trigger_source = 'schedule'`, `owner_user_id` = the owner and `triggered_by` = the owner's `user.name` frozen at intake (a schedule has no provider login, so it holds the owner's Agent Desk user name; comment runs keep the commenter's login, as today; never an email; the same freeze as `spawner_name`, so a later rename of the user does not rewrite history); a Run now run writes `trigger_source = 'manual'`, and `owner_user_id` and `triggered_by` = the presser's `user.name`. `RunDto` keeps `triggerSource`, `triggeredBy` and `ownerUserId` as they are (no new field); the web renders the clock icon and "Schedule · {triggeredBy}" when `triggerSource` is `schedule`, with the same actor display it uses for any `triggered_by` text. `triggered_by_external_id` stays null for both (Agent call, see below).
+- Triggered by: a schedule firing writes `trigger_source = 'schedule'`, `owner_user_id` = the owner and `triggered_by` = the owner's `user.name` frozen at intake (a schedule has no provider login, so it holds the owner's Agent Desk user name; comment runs keep the commenter's login, as today; never an email; the same freeze as `rule_name`, so a later rename of the user does not rewrite history); a Run now run writes `trigger_source = 'manual'`, and `owner_user_id` and `triggered_by` = the presser's `user.name`. `RunDto` keeps `triggerSource`, `triggeredBy` and `ownerUserId` as they are (no new field); the web renders the clock icon and "Schedule · {triggeredBy}" when `triggerSource` is `schedule`, with the same actor display it uses for any `triggered_by` text. `triggered_by_external_id` stays null for both (Agent call, see below).
 - Run workflow: no ticket comment at the end when `ticket_ref` is null (`run.activities.impl.ts`); everything else unchanged.
 - Prompt: a ticketless run uses a new built-in `DEFAULT_SCHEDULE_PROMPT_TEMPLATE` (the repository line "Repository: <owner/name>. Work on its default branch. There is no ticket.", no ticket line, no "Arguments from the user" line (a firing has no command), no "report back on the ticket", same RAM and agentdesk-status lines), placeholder `{{repository}}` only; the skill line reads `Use the skill "<skill>" in <repo>.`; frozen into `runs.prompt_template`. The project's custom ticket template is not used (it needs `{{ticket_url}}`) (Agent call, see below).
 - Runner and Kubernetes: no Job spec change. Name and cron never reach a shell, k8s spec or the prompt (rule 6).
@@ -851,7 +852,7 @@ Each behaviour is proved at the lowest layer that proves it (`docs/conventions/t
 - Agent call: web-internal names (`RuleForm`, `RuleRow`, `RuleSentence`, `DeskRules` files and hooks) stay; only visible copy and the web path change (ui-ux: AGENTS.md minimal diff; internal ids and API paths stay `rules`).
 - Agent call: the setup step keeps a command spawner only, with By command fixed and no type switch (ui-ux: setup pre-fills a command and the requirement only relabels the step).
 - Agent call: summary sentences for the other presets read "Every hour at :15", "Every day at 09:00", "On weekdays at 09:00", "On schedule 0 9 * * 1 (Asia/Saigon)" (ui-ux: the requirement gives only the command and Weekly examples).
-- Agent call: a schedule firing writes `triggered_by` = the owner's `user.name` frozen at intake, a Run now run writes the presser's `user.name`, `RunDto` gains no field and `triggered_by_external_id` stays null (architecture: answer to the Triggered by spec gap; the same freeze as `spawner_name`, never an email).
+- Agent call: a schedule firing writes `triggered_by` = the owner's `user.name` frozen at intake, a Run now run writes the presser's `user.name`, `RunDto` gains no field and `triggered_by_external_id` stays null (architecture: answer to the Triggered by spec gap; the same freeze as `rule_name`, never an email).
 - Agent call: in Triggered by the clock icon is decorative (`aria-hidden`; the visible word "Schedule" names it) (ui-ux: answer to the Triggered by spec gap).
 - Agent call: in `rule-effort.spec.ts`, add one mock e2e case where Claude `high` -> a levelled kind that also lists `high` keeps `high` after save and reopen, only if the `perAgentModels` seed has such an agent; otherwise BR-42's keep half is left to the `RuleForm.test.tsx` component case (testing: lowest layer that proves it).
 - Agent call: `FakeTemporalClient` gains optional `scheduleCreateError` / `scheduleUpdateError` / `scheduleDeleteError` (testing: tests the sync's fallbacks in the style of its `describeError`, no new package).
