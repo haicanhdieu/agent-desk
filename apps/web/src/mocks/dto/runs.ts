@@ -3,6 +3,7 @@ import { TRIAGE_PROMPT, promptSystemLines } from '../rules';
 import { runsById } from '../runs';
 import type { RunSummary, Ticket } from '../types';
 import { agentListId, ids } from './ids';
+import { spawnerIds } from './rules';
 
 // Built from mocks/runs.ts so the Runs board and the mock API tell the same story: same numbers, statuses,
 // commands, tickets and start times (the boards' HH:MM are taken as UTC on the fixture day).
@@ -56,8 +57,8 @@ const linkedRefsOf = (ticket: Ticket): string[] | undefined => {
 };
 
 function fromSummary(r: RunSummary): MockRun {
-  // RunDto.ticket becomes nullable with the contracts change; until then the board runs mapped here all have a ticket.
-  if (!r.ticket) throw new Error(`run ${r.id} has no ticket: ticketless DTO fixtures wait for the contracts change`);
+  // The board runs mapped here all have a ticket; the ticketless runs are built by spawnerRun.
+  if (!r.ticket) throw new Error(`run ${r.id} has no ticket: build a ticketless run with spawnerRun`);
   const command = r.command.replace(/^\//, '');
   const queued = r.status === 'queued';
   const final = failure[r.status];
@@ -120,7 +121,7 @@ const ended = (
   repo: string,
   number: number,
   queuedAt: string,
-  ticket: Ticket,
+  ticket: Ticket | null,
 ): RunDto => ({
   id: ids.run(projectIndex, number),
   number,
@@ -139,7 +140,7 @@ const ended = (
     provider: projectId === ids.project.invoicerApi ? 'claude' : null,
   },
   effort: null,
-  ticket: ticketDto(ticket, repo),
+  ticket: ticket === null ? null : ticketDto(ticket, repo),
   args: null,
   status: 'succeeded',
   triggerSource: 'webhook',
@@ -243,6 +244,25 @@ export const tooBigRunFixture: RunDto = {
   failureCode: 'run_exceeds_allocation',
 };
 
+/**
+ * A finished run of the Monday report spawner on invoicer-api, with no ticket. `spawnerName` is what the spawner was
+ * called when the run started, so it can differ from the spawner's name now.
+ */
+export const spawnerRun = (
+  number: number,
+  source: 'schedule' | 'manual',
+  spawnerName: string,
+  queuedAt: string,
+): RunDto => ({
+  ...ended(1, ids.project.invoicerApi, repoPath, number, queuedAt, null),
+  ruleId: spawnerIds.s1,
+  command: null,
+  spawnerName,
+  triggerSource: source,
+  triggeredBy: 'kim-hale',
+  ownerUserId: ids.user.alice,
+});
+
 export const runFixtures: MockRun[] = [
   ...Object.values(runsById).map((r) => (r.id === 52 ? asPromptRun(fromSummary(r)) : fromSummary(r))),
   // Run 64 paused by the idle timer, run 65 succeeded with its session kept, run 66 never resumed.
@@ -271,6 +291,9 @@ export const runFixtures: MockRun[] = [
     finishedAt: '2026-11-11T13:40:00.000Z',
     sessionExpiresAt: null,
   }),
+  // Runs a spawner started: no ticket, the spawner's name frozen on the run (BR-39), the owner as triggeredBy.
+  spawnerRun(67, 'schedule', 'Weekly report', '2026-11-12T13:50:00.000Z'),
+  spawnerRun(68, 'manual', 'Monday report', '2026-11-12T13:55:00.000Z'),
   // Last runs of the other projects (Projects board: "Run 19, yesterday", "Run 4, 12 Oct", "Run 31, 3 hours ago").
   ended(
     2,

@@ -1,4 +1,4 @@
-import { AGENT_KINDS_COMING_SOON, AgentDto, ProjectDto, RuleDto } from '@agentdesk/contracts';
+import { AGENT_KINDS_COMING_SOON, AgentDto, ProjectDto, RuleDto, RunDto } from '@agentdesk/contracts';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { RUN_STATUSES } from '@/ds';
@@ -59,6 +59,7 @@ import { AUDIT_MOCK_NOW } from '@/mocks/dto/audit';
 import { ids } from '@/mocks/dto/ids';
 import { projectFixtures } from '@/mocks/dto/projects';
 import { ruleFixtures } from '@/mocks/dto/rules';
+import { runFixtures } from '@/mocks/dto/runs';
 
 const ACTIVE = ['queued', 'starting', 'running', 'idle'];
 
@@ -590,6 +591,37 @@ describe('agent configuration fixtures', () => {
     }
     for (const r of ruleFixtures) expect(RuleDto.safeParse(r).success).toBe(true);
     expect(ruleFixtures.some((r) => r.agentId === null)).toBe(true);
+  });
+
+  it('has a scheduled, an Off, a Paused per reason and a named command spawner next to the command rules', () => {
+    const schedule = ruleFixtures.filter((r) => r.trigger.type === 'schedule');
+    expect(schedule).toHaveLength(5);
+    const scheduled = schedule.find((r) => r.enabled && r.paused === null);
+    expect(scheduled?.trigger).toEqual({ type: 'schedule', cron: '0 9 * * 1', timeZone: 'Asia/Saigon' });
+    expect(scheduled?.stats.nextRunAt).not.toBeNull();
+    expect(schedule.find((r) => !r.enabled)?.stats.nextRunAt).toBeNull();
+    expect(schedule.flatMap((r) => (r.paused ? [r.paused.reason] : [])).sort()).toEqual([
+      'connection',
+      'org_suspended',
+      'owner_cannot_run',
+    ]);
+    const command = ruleFixtures.filter((r) => r.trigger.type === 'command');
+    expect(command).toHaveLength(7);
+    expect(command.filter((r) => r.name !== (r.trigger.type === 'command' ? r.trigger.command : ''))).toHaveLength(1);
+  });
+
+  it('has a schedule and a manual run with no ticket, one whose frozen spawner name differs from the current name', () => {
+    const ticketless = runFixtures.filter((r) => r.ticket === null);
+    expect(ticketless.map((r) => r.triggerSource).sort()).toEqual(['manual', 'schedule']);
+    for (const r of ticketless) {
+      expect(RunDto.safeParse(r).success).toBe(true);
+      expect(r.ownerUserId).not.toBeNull();
+      const spawner = ruleFixtures.find((x) => x.id === r.ruleId);
+      expect(spawner?.trigger.type).toBe('schedule');
+    }
+    expect(ticketless.filter((r) => r.spawnerName !== ruleFixtures.find((x) => x.id === r.ruleId)?.name)).toHaveLength(
+      1,
+    );
   });
 });
 

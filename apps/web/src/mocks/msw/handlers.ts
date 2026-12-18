@@ -10,6 +10,7 @@ import {
   PROVIDER_UNAVAILABLE_PROBLEM_TYPE,
   ProblemSchema,
   can,
+  nextFireTimes,
   holdsAnywhere,
   routeAccess,
   type AccessDto,
@@ -80,7 +81,7 @@ import {
 } from './connections';
 import { PR_STATES_SLOW_MS, prStateItems } from './prStates';
 import { signInMethods } from './profile';
-import type { MockRun } from '../dto/runs';
+import { spawnerRun, type MockRun } from '../dto/runs';
 import { assignmentFixtures, roleFixtures } from '../dto/access';
 import { ids, MOCK_NOW } from '../dto/ids';
 import { providerUserFixtures, unmappableProviderUsers, userMappingFixtures } from '../dto/userMappings';
@@ -628,6 +629,28 @@ function assertUniqueCommand(projectId: string, command: string, exceptId?: stri
   }
 }
 
+/** As the API: a spawner name is unique in its project, across command and schedule spawners. */
+function assertUniqueName(projectId: string, name: string, exceptId?: string) {
+  if (db().rules.some((r) => r.projectId === projectId && r.name === name && r.id !== exceptId)) {
+    throw conflict('Spawner already exists', [
+      { pointer: '/name', detail: `A spawner named "${name}" already exists in this project.` },
+    ]);
+  }
+}
+
+/** The next fire of a schedule spawner that is On and not Paused; null otherwise. */
+function nextRunAtOf(rule: RuleDto): string | null {
+  if (rule.trigger.type !== 'schedule' || !rule.enabled || rule.paused) return null;
+  const [next] = nextFireTimes(rule.trigger.cron, rule.trigger.timeZone, { now: new Date(), count: 1 });
+  return next ? next.toISOString() : null;
+}
+
+const PAUSE_DETAIL = {
+  org_suspended: 'The organization is suspended.',
+  connection: "The project's connection needs attention.",
+  owner_cannot_run: 'The spawner owner can no longer start runs.',
+} as const;
+
 /** As the API refuses a runner size above the project maximum: one error per field, the code as its detail. */
 function assertRunnerFits(size: { cpuMillicores: number; memoryMiB: number }) {
   const max = projectResourceFixtures.ready;
@@ -670,7 +693,9 @@ const withTicketRunCount = (
     ...dto,
     usage: dto.usage ? usageSummary(dto.usage) : null,
     linkedTickets: linkedTicketsFor(run, projectRuns),
-    ticketRunCount: projectRuns.filter((r) => r.ticket !== null && r.ticket.ref === run.ticket?.ref).length,
+    // A run with no ticket counts only itself (the contract's minimum is 1).
+    ticketRunCount:
+      run.ticket === null ? 1 : projectRuns.filter((r) => r.ticket !== null && r.ticket.ref === run.ticket?.ref).length,
   };
 };
 
@@ -1510,20 +1535,26 @@ const impl: Impl = {
   // As the API: creation order (the store keeps rules in the order they were created).
   'rules.list': ({ params, query }) =>
     slicePage(
-      db().rules.filter((r) => r.projectId === projectRow(params.projectId).id),
+      db().rules.filter(
+        (r) =>
+          r.projectId === projectRow(params.projectId).id &&
+          (query.triggerType === undefined || r.trigger.type === query.triggerType),
+      ),
       query,
     ),
   'rules.create': ({ params, body }) => {
     const projectId = projectRow(params.projectId).id;
     if (body.trigger.type === 'command') assertUniqueCommand(projectId, body.trigger.command);
     const { kind, trigger, enabled } = body;
+    // A command spawner is named by its command; a schedule spawner always sends a name (the contract refuses none).
+    const name = body.name || (trigger.type === 'command' ? trigger.command : '');
+    assertUniqueName(projectId, name);
     // As the API: no agent means the rule follows the project's default agent (null).
     const agentId = body.agentId ?? null;
     const rule: RuleDto = {
       id: mockDb.nextId(),
       projectId,
-      // Placeholder until Task 11 mocks spawners: a command spawner is named by its command.
-      name: body.name || (trigger.type === 'command' ? trigger.command : ''),
+      name,
       trigger,
       agentId,
       model: body.model ?? null,
@@ -1535,13 +1566,16 @@ const impl: Impl = {
       paused: null,
       stats: { runs30d: 0, lastRunAt: null, nextRunAt: null },
     };
+    rule.stats.nextRunAt = nextRunAtOf(rule);
     db().rules.push(rule);
     return rule;
   },
   'rules.update': ({ params, body }) => {
     const rule = ruleOf(params.ruleId);
     if (body.trigger?.type === 'command') assertUniqueCommand(rule.projectId, body.trigger.command, rule.id);
+    if (body.name !== undefined) assertUniqueName(rule.projectId, body.name, rule.id);
     const { trigger, enabled, kind, skillName, prompt } = body;
+    // A PATCH trigger replaces the whole trigger (a schedule becomes a command and the other way round).
     if (trigger !== undefined) rule.trigger = trigger;
     if (body.name !== undefined) rule.name = body.name;
     if (enabled !== undefined) rule.enabled = enabled;
@@ -1557,13 +1591,60 @@ const impl: Impl = {
       if (prompt !== undefined) rule.prompt = prompt;
       rule.skillName = null;
     }
+    rule.stats = { ...rule.stats, nextRunAt: nextRunAtOf(rule) };
     return rule;
   },
   'rules.promptPreview': ({ params }) =>
     promptPreviewFixture(projectRow(params.projectId).repoPath ?? 'the repository'),
-  // Placeholder until Task 11 mocks Run now.
-  'rules.runNow': () => {
-    throw new Error('Run now is not mocked yet: replaced by Task 11');
+  // As the API: 422 for a command spawner, 409 while Paused (with the reason) or while a run from it is active; an Off
+  // spawner runs. The run has no ticket and belongs to the person who pressed the button.
+  'rules.runNow': ({ params }) => {
+    const rule = ruleOf(params.ruleId);
+    if (rule.trigger.type !== 'schedule') {
+      throw new Problem({
+        status: 422,
+        title: 'Only a scheduled spawner can run now.',
+        type: 'validation',
+        errors: [{ pointer: '/trigger/type', detail: 'A command spawner starts from a ticket comment.' }],
+      });
+    }
+    if (rule.paused) throw conflict('This spawner is paused.', undefined, PAUSE_DETAIL[rule.paused.reason]);
+    if (db().runs.some((r) => r.ruleId === rule.id && (r.status === 'queued' || isActive(r.status)))) {
+      throw conflict('A run from this spawner is still going.');
+    }
+    const { user } = session();
+    const agent =
+      db().agents.find((a) => a.id === rule.agentId) ??
+      db().agents.find((a) => a.projectId === rule.projectId && a.isDefault);
+    const number =
+      Math.max(
+        0,
+        ...db()
+          .runs.filter((r) => r.projectId === rule.projectId)
+          .map((r) => r.number),
+      ) + 1;
+    const run: MockRun = {
+      ...spawnerRun(number, 'manual', rule.name, now()),
+      id: mockDb.nextId(),
+      projectId: rule.projectId,
+      ruleId: rule.id,
+      ruleKind: rule.kind,
+      skillName: rule.skillName,
+      prompt: rule.prompt,
+      effort: rule.effort,
+      ...(agent
+        ? { agent: { id: agent.id, name: agent.name, model: rule.model ?? agent.model, provider: agent.provider } }
+        : {}),
+      status: 'queued',
+      startedAt: null,
+      finishedAt: null,
+      exitCode: null,
+      costUsd: null,
+      triggeredBy: user.handle,
+      ownerUserId: user.id,
+    };
+    db().runs.push(run);
+    return { runId: run.id };
   },
   'rules.remove': ({ params }) => {
     const rule = ruleOf(params.ruleId);
@@ -1927,6 +2008,7 @@ const STATUS: Partial<Record<RouteKey, number>> = {
   'projectEnv.createSecret': 201,
   'agents.create': 201,
   'rules.create': 201,
+  'rules.runNow': 202,
   'projects.pollNow': 202,
   'runs.cancel': 202,
   'runs.stop': 202,

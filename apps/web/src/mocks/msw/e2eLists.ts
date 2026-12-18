@@ -55,6 +55,8 @@ export const MockLists = z.object({
   projects: z.number().int().min(1).optional(),
   /** A count (generated commands), or the exact commands in creation order. */
   rules: z.union([count, z.array(z.string().min(1))]).optional(),
+  /** Schedule spawners ("Spawner 01", Off every third one) added after the rules (or the fixtures when `rules` is unset). */
+  spawners: count.optional(),
   /** A count (generated names), or the exact names. */
   skills: z.union([count, z.array(z.string().min(1))]).optional(),
   versions: count.optional(),
@@ -249,6 +251,28 @@ function generateRules(spec: number | string[]): RuleDto[] {
   });
 }
 
+function generateSpawners(total: number): RuleDto[] {
+  return Array.from({ length: total }, (_, i): RuleDto => {
+    const n = i + 1;
+    const enabled = n % 3 !== 0;
+    return {
+      id: `e2000000-0000-4000-8000-${pad12(n)}`,
+      projectId: ids.project.invoicerApi,
+      name: `Spawner ${two(n)}`,
+      trigger: { type: 'schedule', cron: '0 9 * * 1', timeZone: 'Asia/Saigon' },
+      agentId: ids.agent.invoicerApi,
+      model: null,
+      effort: null,
+      kind: 'skill',
+      skillName: `skill-${two(n)}`,
+      prompt: null,
+      enabled,
+      paused: null,
+      stats: { runs30d: n, lastRunAt: null, nextRunAt: enabled ? '2026-11-16T02:00:00.000Z' : null },
+    };
+  });
+}
+
 function generateSkills(spec: number | string[]): SkillDto[] {
   const total = typeof spec === 'number' ? spec : spec.length;
   return Array.from({ length: total }, (_, i): SkillDto => {
@@ -335,6 +359,7 @@ export function applyMockLists(lists: MockLists): void {
   if (lists.rules !== undefined) {
     state.rules = [...state.rules.filter((r) => r.projectId !== projectId), ...generateRules(lists.rules)];
   }
+  if (lists.spawners !== undefined) state.rules = [...state.rules, ...generateSpawners(lists.spawners)];
   if (lists.skills !== undefined) state.skills[projectId] = generateSkills(lists.skills);
   if (lists.env !== undefined) state.environment[projectId] = generateEnv(lists.env);
   if (lists.versions !== undefined) {
