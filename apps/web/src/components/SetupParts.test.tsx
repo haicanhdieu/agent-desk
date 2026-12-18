@@ -30,8 +30,8 @@ describe('FollowUpRule', () => {
     const { container } = render(
       <FollowUpRule command="code-review" target="pr" skill="code-review" enabled onChange={onChange} />,
     );
-    expect(container).toHaveTextContent('Also add the follow-up rule/code-reviewon pull requests, runcode-review');
-    await userEvent.click(screen.getByRole('switch', { name: 'Also add code-review rule' }));
+    expect(container).toHaveTextContent('Also add the follow-up spawner/code-reviewon pull requests, runcode-review');
+    await userEvent.click(screen.getByRole('switch', { name: 'Also add code-review spawner' }));
     expect(onChange).toHaveBeenCalledWith(false);
   });
 });

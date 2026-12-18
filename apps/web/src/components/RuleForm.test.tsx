@@ -79,6 +79,100 @@ function Stateful(props: Partial<RuleFormProps> & { value?: RuleDraft; onValue?:
     />
   );
 }
+
+const schedule: RuleDraft = {
+  name: 'Nightly docs',
+  trigger: 'schedule',
+  schedule: { repeats: 'daily', minute: 0, time: '09:00', day: 'mon', timeZone: 'UTC', cron: '0 9 * * *' },
+  command: 'code-build',
+  target: 'any',
+  labels: [],
+  skill: 'code-build',
+  agentId: null,
+  enabled: true,
+};
+
+describe('RuleForm spawner sections', () => {
+  it('shows When, What and Who as h3 sections in that order (BR-4)', () => {
+    render(<Stateful />);
+    const names = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(names).toEqual(['When', 'What', 'Who']);
+  });
+
+  it('shows the scheduled Name required error (BR-7)', () => {
+    render(<Stateful value={{ ...schedule, name: '' }} errors={{ name: 'Give the spawner a name.' }} />);
+    expect(screen.getByText('Give the spawner a name.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it.each([
+    ['hourly', ['Minute past the hour', 'Time zone'], ['At', 'On', 'Cron']],
+    ['daily', ['At', 'Time zone'], ['Minute past the hour', 'On', 'Cron']],
+    ['weekdays', ['At', 'Time zone'], ['Minute past the hour', 'On', 'Cron']],
+    ['weekly', ['On', 'At', 'Time zone'], ['Minute past the hour', 'Cron']],
+    ['custom', ['Cron', 'Time zone'], ['Minute past the hour', 'At', 'On']],
+  ] as const)('shows the fields of the %s preset (BR-10)', (repeats, shown, hidden) => {
+    render(<Stateful value={{ ...schedule, schedule: { ...schedule.schedule!, repeats } }} />);
+    for (const label of shown) expect(screen.getByLabelText(label)).toBeInTheDocument();
+    for (const label of hidden) expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Command')).not.toBeInTheDocument();
+  });
+
+  it('shows Command, Posted on and labels for By command (BR-10)', () => {
+    render(<Stateful />);
+    expect(screen.getByLabelText('Command')).toBeInTheDocument();
+    expect(screen.getByText('Posted on')).toBeInTheDocument();
+    expect(screen.getByLabelText('Only if the ticket has all labels')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Repeats')).not.toBeInTheDocument();
+  });
+
+  it('keeps the other type draft fields when the trigger type changes (BR-15)', async () => {
+    const onValue = vi.fn();
+    render(<Stateful value={{ ...schedule, command: 'my-cmd' }} onValue={onValue} />);
+    await userEvent.click(screen.getByRole('radio', { name: 'By command' }));
+    expect(onValue).toHaveBeenLastCalledWith(
+      expect.objectContaining({ trigger: 'command', command: 'my-cmd', schedule: schedule.schedule }),
+    );
+    expect(screen.getByLabelText('Command')).toHaveValue('my-cmd');
+    await userEvent.click(screen.getByRole('radio', { name: 'On a schedule' }));
+    expect(onValue).toHaveBeenLastCalledWith(
+      expect.objectContaining({ trigger: 'schedule', command: 'my-cmd', schedule: schedule.schedule }),
+    );
+  });
+
+  it('warns in the form when the agent has no working credential (BR-37)', () => {
+    const bad = [{ ...agents[0]!, connection: 'no_credential' as const }, ...agents.slice(1)];
+    render(<Stateful agents={bad} value={{ ...schedule, agentId: 'a1', agentLabel: 'Claude - Personal' }} />);
+    expect(
+      screen.getByText('Claude - Personal has no working credential. Runs from this spawner will fail.'),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('RuleForm next runs', () => {
+  it('shows the three next times', () => {
+    render(
+      <Stateful
+        value={schedule}
+        nextRuns={{ kind: 'valid', times: ['Mon 09:00', 'Tue 09:00', 'Wed 09:00'], timeZone: 'UTC' }}
+      />,
+    );
+    expect(screen.getByRole('heading', { name: /Next runs/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(
+      expect.arrayContaining(['Mon 09:00', 'Tue 09:00', 'Wed 09:00']),
+    );
+  });
+
+  it('says to fix the schedule when it is invalid', () => {
+    render(<Stateful value={schedule} nextRuns={{ kind: 'invalid' }} />);
+    expect(screen.getByText('Fix the schedule to see the next runs.')).toBeInTheDocument();
+  });
+
+  it('is busy while computing', () => {
+    const { container } = render(<Stateful value={schedule} nextRuns={{ kind: 'computing' }} />);
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+  });
+});
 const agentSelect = () => screen.getByLabelText('With agent');
 
 describe('RuleForm agent selector', () => {
@@ -103,7 +197,7 @@ describe('RuleForm agent selector', () => {
     expect(onValue).toHaveBeenLastCalledWith(expect.objectContaining({ agentId: null }));
   });
 
-  it('resets Model to Default model when another agent is picked, then keeps a model of its list (BR-40)', async () => {
+  it('resets Model to Default model when another agent is picked, then keeps a model of its list (BR-41)', async () => {
     const onValue = vi.fn();
     render(
       <Stateful value={{ ...draft, agentId: 'a1', agentLabel: 'Claude - Personal', model: 'm1' }} onValue={onValue} />,
@@ -165,20 +259,20 @@ describe('rule row agent wording and warning', () => {
     expect(screen.getByText(/with the project default agent/)).toBeInTheDocument();
   });
 
-  it('warns for no_credential on Claude Code and Codex, and for rejected (BR-41)', () => {
+  it('warns for no_credential on Claude Code and Codex, and for rejected (BR-37)', () => {
     const w = (a: Partial<RuleAgentOption>) => ruleAgentWarning({ ...agents[0]!, ...a });
-    const text = 'Claude - Personal has no working credential. Runs from this rule will fail.';
+    const text = 'Claude - Personal has no working credential. Runs from this spawner will fail.';
     expect(w({ connection: 'no_credential' })).toBe(text);
     expect(w({ connection: 'rejected' })).toBe(text);
     expect(w({ label: 'X', connection: 'no_credential' })).toBe(
-      'X has no working credential. Runs from this rule will fail.',
+      'X has no working credential. Runs from this spawner will fail.',
     );
     expect(w({ connection: 'ok' })).toBeUndefined();
     expect(w({ connection: 'unreachable' })).toBeUndefined();
     expect(w({})).toBeUndefined();
   });
 
-  it('shows no warning for an OpenCode agent with no credential (BR-41, BR-68)', () => {
+  it('shows no warning for an OpenCode agent with no credential (BR-37, BR-68)', () => {
     expect(ruleAgentWarning({ ...agents[2]!, connection: 'no_credential' })).toBeUndefined();
     expect(ruleAgentWarning({ ...agents[2]!, connection: 'rejected' })).toBeDefined();
   });
@@ -193,7 +287,7 @@ describe('rule row agent wording and warning', () => {
       />,
     );
     expect(
-      screen.getByText('Claude - Personal has no working credential. Runs from this rule will fail.'),
+      screen.getByText('Claude - Personal has no working credential. Runs from this spawner will fail.'),
     ).toBeInTheDocument();
   });
 });
@@ -256,7 +350,7 @@ describe('RuleForm effort', () => {
     expect(screen.getByLabelText('Effort')).toBeInTheDocument();
   });
 
-  it('clears an effort the newly picked agent does not support', async () => {
+  it('clears an effort the newly picked agent does not support (BR-42)', async () => {
     const onValue = vi.fn();
     render(
       <Stateful
@@ -268,7 +362,7 @@ describe('RuleForm effort', () => {
     expect(onValue).toHaveBeenLastCalledWith(expect.objectContaining({ agentId: 'a2', effort: null }));
   });
 
-  it('keeps an effort the newly picked agent supports', async () => {
+  it('keeps an effort the newly picked agent supports (BR-42)', async () => {
     const onValue = vi.fn();
     render(
       <Stateful

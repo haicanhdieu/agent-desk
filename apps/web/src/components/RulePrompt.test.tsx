@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { promptSystemLines, ruleAgentOptions, TRIAGE_PROMPT } from '@/mocks';
+import { promptSystemLines, ruleAgentOptions, scheduleSystemLines, TRIAGE_PROMPT } from '@/mocks';
 import { PromptSystemPart } from './PromptSystemPart';
 import { RuleForm, type RuleFormProps } from './RuleForm';
 import { RuleRow } from './RuleRow';
@@ -98,6 +98,16 @@ describe('PromptSystemPart', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load the lines Agent Desk adds');
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it('shows the repository line and no ticket or arguments line for a scheduled spawner (BR-24)', () => {
+    render(<PromptSystemPart preview={{ state: 'ready', systemLines: scheduleSystemLines }} />);
+    const block = screen.getByRole('group');
+    expect(block).toHaveTextContent(
+      'Repository: harbor-labs/invoicer-api. Work on its default branch. There is no ticket.',
+    );
+    expect(block).not.toHaveTextContent('Ticket:');
+    expect(block).not.toHaveTextContent('Arguments from the user');
   });
 
   it('says so when Agent Desk adds nothing', () => {

@@ -6,10 +6,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { Stepper } from './Stepper';
 import { SetupLayout } from './SetupLayout';
 import { RuleSentence, type RuleDraft } from './RuleSentence';
-import { RuleForm } from './RuleForm';
+import { RuleEnabledSwitch, RuleForm } from './RuleForm';
 import { toModelList } from './ModelPicker';
 import { agentModelsFixtures } from '@/mocks/dto/agentModels';
-import { ruleAgentOptions } from '@/mocks';
+import { pausedRules, ruleAgentOptions, scheduledRules } from '@/mocks';
 import { RuleRow } from './RuleRow';
 import { GuardsCard } from './GuardsCard';
 import { SkillList } from './SkillList';
@@ -61,7 +61,7 @@ describe('RuleSentence', () => {
   it('slots variant reads the full sentence', () => {
     const { container } = render(<RuleSentence rule={rule} variant="slots" />);
     expect(container.textContent).toBe(
-      'When a comment starting with /code-build is posted on an issue labelled user-story, run skill code-build with agent Claude.',
+      'When /code-build is posted on an issue labelled user-story, run skill code-build with agent Claude.',
     );
   });
   it('shows the rule model after the agent name (issue #294)', () => {
@@ -117,12 +117,18 @@ describe('RuleForm', () => {
     expect(screen.getByLabelText('Command')).toHaveAccessibleDescription(/First line of the comment/);
     expect(screen.getByLabelText('Run skill')).toHaveValue('code-build');
     expect(screen.getByLabelText('With agent')).not.toBeDisabled();
-    expect(screen.getByRole('switch', { name: 'Enabled' })).toBeChecked();
-    expect(screen.getByText('Matches new comments right away')).toBeInTheDocument();
+    // The On/Off switch lives in the pane header, not in the form (BR-4).
+    expect(screen.queryByRole('switch', { name: 'Enabled' })).toBeNull();
     await userEvent.type(screen.getByLabelText('Command'), 'x');
     expect(onChange).toHaveBeenLastCalledWith({ ...rule, command: 'code-buildx' });
+  });
+  it('the header switch reads On or Off and reports the change (BR-4)', async () => {
+    const onChange = vi.fn();
+    render(<RuleEnabledSwitch checked onChange={onChange} />);
+    expect(screen.getByRole('switch', { name: 'Enabled' })).toBeChecked();
+    expect(screen.getByText('On')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('switch', { name: 'Enabled' }));
-    expect(onChange).toHaveBeenLastCalledWith({ ...rule, enabled: false });
+    expect(onChange).toHaveBeenLastCalledWith(false);
   });
   it('label add and remove, skill and agent select', async () => {
     const onChange = vi.fn();
@@ -192,12 +198,12 @@ describe('RuleRow', () => {
   it('toggle calls onToggle(false) for an enabled rule, true for disabled', async () => {
     const onToggle = vi.fn();
     const { rerender } = render(<RuleRow rule={row} stats="14 runs this week, last 14:15" onToggle={onToggle} />);
-    const sw = screen.getByRole('switch', { name: 'Enable rule /code-build' });
+    const sw = screen.getByRole('switch', { name: 'Enable spawner /code-build' });
     expect(sw).toBeChecked();
     await userEvent.click(sw);
     expect(onToggle).toHaveBeenLastCalledWith(false);
     rerender(<RuleRow rule={{ ...row, enabled: false }} stats="Turned off 3 Nov" onToggle={onToggle} />);
-    await userEvent.click(screen.getByRole('switch', { name: 'Enable rule /code-build' }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Enable spawner /code-build' }));
     expect(onToggle).toHaveBeenLastCalledWith(true);
   });
   it('shows stats, warning text and a More button', () => {
@@ -239,6 +245,39 @@ describe('RuleRow', () => {
     await userEvent.click(document.body);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+  it('names a scheduled spawner in the toggle, the edit button and the kind text (BR-4)', () => {
+    const sched = scheduledRules[0]!;
+    render(<RuleRow rule={sched} stats={sched.stats} onToggle={() => {}} onSelect={() => {}} />);
+    expect(screen.getByRole('switch', { name: `Enable spawner ${sched.name}` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Edit spawner ${sched.name}` })).toBeInTheDocument();
+    expect(screen.getByText('Scheduled')).toHaveClass('sr-only');
+  });
+  it('says By command for a command spawner', () => {
+    render(<RuleRow rule={row} stats="x" onToggle={() => {}} />);
+    expect(screen.getByText('By command')).toHaveClass('sr-only');
+  });
+  it('shows the Paused reason and "Next run: none while paused"', () => {
+    const p = pausedRules[0]!;
+    render(<RuleRow rule={p} stats={p.stats} paused={p.paused} onToggle={() => {}} />);
+    expect(screen.getByText(`Paused: ${p.paused}`)).toBeInTheDocument();
+    expect(screen.getByText('Next run: none while paused')).toBeInTheDocument();
+  });
+  it('disables Run now with the reason while Paused, and runs it otherwise', async () => {
+    const onRunNow = vi.fn();
+    const p = pausedRules[0]!;
+    const { rerender } = render(
+      <RuleRow rule={p} stats={p.stats} paused={p.paused} onToggle={() => {}} onRunNow={onRunNow} />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: `More actions for ${p.name}` }));
+    const runNow = screen.getByRole('button', { name: 'Run now' });
+    expect(runNow).toBeDisabled();
+    expect(runNow).toHaveAccessibleDescription(p.paused);
+    await userEvent.click(runNow);
+    expect(onRunNow).not.toHaveBeenCalled();
+    rerender(<RuleRow rule={p} stats="x" onToggle={() => {}} onRunNow={onRunNow} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Run now' }));
+    expect(onRunNow).toHaveBeenCalledTimes(1);
+  });
   it('More is disabled when the row has no action to offer', () => {
     render(<RuleRow rule={row} stats="x" onToggle={() => {}} />);
     expect(screen.getByRole('button', { name: 'More actions for /code-build' })).toBeDisabled();
@@ -247,7 +286,7 @@ describe('RuleRow', () => {
     const onSelect = vi.fn();
     const { container } = render(<RuleRow rule={row} stats="x" selected onSelect={onSelect} onToggle={() => {}} />);
     expect(container.querySelector('[aria-current="true"]')).not.toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Edit rule /code-build' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Edit spawner /code-build' }));
     expect(onSelect).toHaveBeenCalled();
   });
 });
