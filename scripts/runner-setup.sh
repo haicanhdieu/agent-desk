@@ -91,6 +91,17 @@ if [ "${RUNNER_ENABLE_SERENA:-0}" = 1 ]; then
   bash scripts/runner-serena.sh
 fi
 
+if [ "$(uname -s)" = Linux ]; then
+  # The memory caps of scripts/runner-env.sh, for every shell the agent opens (a bare `pnpm` there sources nothing).
+  # In a subshell, so the caps do not change the rest of this setup. A settings file it cannot read only warns.
+  step "Memory caps for agent shells (.claude/settings.local.json)"
+  (
+    # shellcheck source=scripts/runner-env.sh
+    . scripts/runner-env.sh
+    node scripts/runner-agent-env.mjs
+  ) || echo "runner-setup: warning: the caps were not written; source scripts/runner-env.sh in every shell" >&2
+fi
+
 if [ "$profile" = minimal ]; then
   step "Ready (minimal). Next: pnpm typecheck && pnpm test:unit"
   exit 0
