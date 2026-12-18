@@ -1,7 +1,7 @@
 # 0111. Agents, models, prompts and usage
 
 - Status: Accepted
-- Last verified: 2026-12-17 against 23c05950
+- Last verified: 2026-12-18 against b9bbd975
 - Replaces: ADR-0026, ADR-0040, ADR-0041, ADR-0048 (old numbers, for search)
 
 ## Scope
@@ -15,7 +15,7 @@ Agent plugins, agent configurations, prompts and effort, and usage and price est
 | Agent list, get, models                                 | `agent:read`                     | project  | agent rows; `models` reads the credential |
 | Agent create, update, delete, set default, test, limits | `agent:update`                   | project  | agent and project rows                    |
 | Save agent credential and API address                   | `secret:update`                  | project  | agent row, its Secret                     |
-| Rules and prompt preview                                | `rule:read/create/update/delete` | project  | rules, platform template                  |
+| Spawners (rules) and prompt preview, Run now            | `rule:read/create/update/delete` | project  | rules, platform template                  |
 | Platform prompt templates and preview                   | `platform-setting:read/update`   | platform | none (platform text)                      |
 
 The source of truth is `packages/contracts/src/route-access.ts`.
@@ -40,23 +40,24 @@ The source of truth is `packages/contracts/src/route-access.ts`.
 
 - A project holds several named agent configurations. Names are unique per project (case-insensitive) and the provider cannot change after create. `apps/api/src/agents/agents.service.ts`
 - Exactly one is the default: a partial unique index allows at most one, the service keeps at least one. Writers lock the project row first. `packages/db/migrations/0047_agent_configs.sql`
-- A rule may name an agent; otherwise the project default applies. Intake freezes agent id, agent name, model (rule model, else agent model) and effort on the run. `packages/core/src/intake/process-ticket-event.ts`
+- A spawner (command or schedule, [0106](0106-ticket-intake-and-triggers.md)) may name an agent; otherwise the project default applies. A firing freezes agent id, agent name, model (spawner model, else agent model) and effort on the run. `packages/core/src/intake/process-ticket-event.ts`, `packages/core/src/intake/process-spawner-firing.ts`
 - The agent's address, credential and max turns are read when the pod starts or resumes, not frozen. `apps/worker/src/activities/run.activities.impl.ts`
 - Run time limit, paused keep, finished keep, idle end and automatic resumes are project-wide columns on `projects`. Max turns is per agent. The old limit columns on `agents` are unread. `apps/api/src/agents/agents.service.ts`
-- Delete is refused (409) for the only agent, the default, an agent a rule names, or one used by a run that is not final or has a kept session. Old runs keep the frozen name. `apps/api/src/agents/blocking-runs.ts`
+- Delete is refused (409) for the only agent, the default, an agent a spawner names, or one used by a run that is not final or has a kept session. The spawner refusal says how many spawners name it and lists up to five, a command spawner by its command and a schedule spawner by its name. Old runs keep the frozen name. `apps/api/src/agents/blocking-runs.ts`, `apps/api/src/agents/agents.service.ts`
 - Other providers are listed as "coming soon" and are not plugins; the API refuses them on `/provider` (422). `packages/contracts/src/agent-coming-soon.ts`, `apps/api/src/agents/agents.service.ts`
 
 ### Prompts
 
-- A rule binds exactly one of a skill or a custom prompt (at most 4000 characters). `reply` is a reserved command. `packages/contracts/src/schemas/rules.ts`, `packages/db/migrations/0012_rule_custom_prompt.sql`
+- A spawner binds exactly one of a skill or a custom prompt (at most 4000 characters). `reply` is a reserved command. `packages/contracts/src/schemas/rules.ts`, `packages/db/migrations/0012_rule_custom_prompt.sql`
 - The prompt is one first line (the skill line, or the custom text) followed by the ticket template. Custom text replaces only that first line; the system lines come last. `packages/core/src/router/prompt.ts`
+- A run with no ticket (a schedule firing or Run now) uses the schedule template instead: the same first line, then the built-in `DEFAULT_SCHEDULE_PROMPT_TEMPLATE`, which names only the repository (`{{repository}}`) and keeps the memory and status lines. The platform admin cannot replace it; it is snapshotted on the run like the ticket template. `packages/core/src/router/prompt.ts`, `packages/contracts/src/schemas/prompt-templates.ts`, `packages/core/src/intake/process-spawner-firing.ts`
 - Template placeholders are filled in one pass with one-line values, so ticket text cannot add lines or placeholders. The prompt MUST reach the runner as data (env), never through a shell string. `packages/core/src/router/prompt.ts`
-- Duplicate active runs on a ticket are detected by rule id for custom prompts and by skill name for skill rules. `packages/core/src/router/route-event.ts`
+- Duplicate active runs on a ticket are detected by spawner id for custom prompts and by skill name for skill spawners. `packages/core/src/router/route-event.ts`
 - The built prompt is stored once per run as `final_prompt`, redacted. `apps/worker/src/activities/run.activities.impl.ts`
 - A platform admin may replace the ticket template. It lives in `platform_prompt_templates` (no `org_id`, no RLS), one row per purpose, and MUST keep all three placeholders (at most 8000 characters). It MUST NOT hold secrets or tenant data. `packages/contracts/src/schemas/prompt-templates.ts`, `packages/core/src/prompt-template-store.ts`
 - Intake snapshots the template on the run (null means the built-in default), so a later save changes only later runs. `packages/core/src/intake/process-ticket-event.ts`
 - Audit entries for template changes hold the action and length, not the text. `apps/api/src/prompt-templates/prompt-templates.service.ts`
-- Effort is a closed list per agent plugin (Claude `low` to `max`, Codex `low` to `xhigh`, OpenCode none). The rule save checks it, intake freezes it, the worker checks it again and fails the run if the agent no longer accepts it. It is passed as `AGENT_EFFORT`. `apps/api/src/rules/rules.service.ts`, `plugins/claude-agent/src/manifest.ts`
+- Effort is a closed list per agent plugin (Claude `low` to `max`, Codex `low` to `xhigh`, OpenCode none). The spawner save checks it, a firing freezes it, the worker checks it again and fails the run if the agent no longer accepts it. It is passed as `AGENT_EFFORT`. `apps/api/src/rules/rules.service.ts`, `plugins/claude-agent/src/manifest.ts`
 
 ### Usage
 
@@ -79,7 +80,7 @@ Plugins keep provider detail out of the rest of the code. The guarded fetch and 
 - OpenCode's todo list is read only because its managed config sets `experimental.todo`, a flag of the pinned CLI version that is awaiting the owner's approval. `plugins/opencode-agent/runner/managed-config.json`
 - The recorded activity fixtures are hand-written to each CLI's documented shapes, not captured from a live run ([recapture-activity-fixtures.md](../runbooks/recapture-activity-fixtures.md)).
 - Only the Claude plugin manifest declares a price provider (`pricing.provider`), so Codex and OpenCode usage is never priced. The Codex runner prints no usage lines at all.
-- A rule's model is not checked against the plugin of the agent the rule runs with.
+- A spawner's model is not checked against the plugin of the agent the spawner runs with.
 - A new agent needs a plugin package, a line in `builtin.ts` (core imports no other plugin package), a `runner/` folder with a `runner.json` that pins its CLI ([build-an-agent-plugin.md](../runbooks/build-an-agent-plugin.md)). Nothing in contracts or the web needs a new kind constant, but the plugin must be named in `PROVIDER_PLUGINS`, and a platform or org switch can turn it off ([0114](0114-plugin-availability.md)).
 
 ## Related
