@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -27,6 +27,27 @@ const env = (): NodeJS.ProcessEnv => {
   const inherited = { ...process.env };
   delete inherited['AGENTDESK_LOCK_HELD'];
   return { ...inherited, VERIFY_LOCK_DIR: lock };
+};
+
+// The memory guard (scripts/mem-guard.sh) in the fake checkout, with a fake pod cgroup: 4096 MiB, 2100 used.
+const memGuard = resolve(__dirname, 'mem-guard.sh');
+const MIB = 1048576;
+const guardedEnv = (): NodeJS.ProcessEnv => {
+  const cg = join(dir, 'cgroup');
+  mkdirSync(cg);
+  writeFileSync(join(cg, 'memory.max'), `${4096 * MIB}\n`);
+  writeFileSync(join(cg, 'memory.current'), `${2100 * MIB}\n`);
+  copyFileSync(memGuard, join(dir, 'scripts', 'mem-guard.sh'));
+  return {
+    ...env(),
+    MEM_GUARD: 'on',
+    MEM_GUARD_CGROUP_DIR: cg,
+    MEM_GUARD_PROC_DIR: join(dir, 'no-proc'),
+    MEM_GUARD_LOG: join(dir, 'mem.tsv'),
+    MEM_GUARD_INTERVAL: '1',
+    MEM_GUARD_STALL: '0',
+    MEM_GUARD_GRACE: '1',
+  };
 };
 
 const run = (args: string[]): Promise<number | null> =>
@@ -91,6 +112,53 @@ describe('pod-lock.sh', () => {
     expect(existsSync(join(dir, 'finished'))).toBe(true);
     expect(existsSync(lock)).toBe(false);
   }, 30_000);
+
+  it('in a pod, runs the command under the memory guard: a command that fills the pod ends as 75 and frees the lock', () => {
+    setMode('runner-pod');
+    const guarded = guardedEnv();
+    const fill = `echo ${3900 * MIB} > cgroup/memory.current; sleep 30`;
+    const r = spawnSync('bash', [podLock, 'sh', '-c', fill], { cwd: dir, env: guarded, encoding: 'utf8' });
+    expect(r.status).toBe(75);
+    expect(r.stderr).toContain('MEMGUARD: stopped other at 3900/4096 MiB');
+    expect(r.stderr).toContain('stopped for memory twice: no result (memory), not a test failure');
+    expect(existsSync(lock)).toBe(false);
+    expect(readFileSync(join(dir, 'mem.tsv'), 'utf8')).toContain('\tkill\tother\t3900\t4096\t');
+  }, 30_000);
+
+  it('in a pod, a guarded command keeps its exit code and its stdin, and holds the lock while it runs', () => {
+    setMode('runner-pod');
+    const body = 'cat > got; printf %s "$AGENTDESK_LOCK_HELD" > held; test -d lock && exit 9';
+    const r = spawnSync('bash', [podLock, 'sh', '-c', body], {
+      cwd: dir,
+      env: guardedEnv(),
+      input: 'in',
+      encoding: 'utf8',
+    });
+    expect(r.status).toBe(9);
+    expect(readFileSync(join(dir, 'got'), 'utf8')).toBe('in');
+    expect(readFileSync(join(dir, 'held'), 'utf8')).toBe('1');
+  });
+
+  it('in a pod, keeps the lock until a terminated guarded command has really stopped', async () => {
+    setMode('runner-pod');
+    const body = `trap 'sleep 1; touch stopped; exit 0' TERM; touch started; sleep 30 & wait`;
+    const slowStop = { ...guardedEnv(), MEM_GUARD_GRACE: '10' };
+    const child = spawn('bash', [podLock, 'sh', '-c', body], { cwd: dir, env: slowStop, stdio: 'ignore' });
+    const closed = new Promise<number | null>((done) => child.on('close', done));
+    while (!existsSync(join(dir, 'started'))) await new Promise((done) => setTimeout(done, 20));
+    child.kill('SIGTERM');
+    expect(await closed).toBe(143);
+    expect(existsSync(join(dir, 'stopped'))).toBe(true);
+    expect(existsSync(lock)).toBe(false);
+  }, 30_000);
+
+  it('outside a pod, the memory guard is not loaded', () => {
+    setMode('human-devbox');
+    const fill = `echo ${3900 * MIB} > cgroup/memory.current; exit 0`;
+    const r = spawnSync('bash', [podLock, 'sh', '-c', fill], { cwd: dir, env: guardedEnv(), encoding: 'utf8' });
+    expect(r).toMatchObject({ status: 0, stderr: '' });
+    expect(existsSync(join(dir, 'mem.tsv'))).toBe(false);
+  });
 
   it('--hold keeps the lock across commands until --release', async () => {
     setMode('runner-pod');

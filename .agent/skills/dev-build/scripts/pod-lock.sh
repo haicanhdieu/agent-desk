@@ -2,9 +2,14 @@
 # Run one install, fix or test command. In a runner pod only one such command runs at a time (it holds the lock in
 # lock.sh, which verify.sh also takes); anywhere else the command just runs. Waiting for the lock is not a failure.
 #
-#   bash pod-lock.sh <command> [args…]      run from the worktree; exits with the command's code
+#   bash pod-lock.sh <command> [args…]      run from the worktree; exits with the command's code. In a pod the command
+#                                           also runs under the memory guard (scripts/mem-guard.sh): it waits for free
+#                                           memory, and a command that would fill the pod is stopped and tried once
+#                                           more with one worker; 75 with a MEMGUARD line = no result (memory), not a
+#                                           failure of the command
 #   bash pod-lock.sh --hold                 in a pod, keep the lock until --release (the Gate verifier, while its stack
-#                                           is up); do not wrap commands while holding it. Elsewhere does nothing
+#                                           is up); do not wrap commands while holding it: run each heavy one as
+#                                           `bash scripts/mem-guard.sh run auto <command>`. Elsewhere does nothing
 #   bash pod-lock.sh --release              free a held lock; leaves a running command's lock alone
 #
 # Never wrap verify.sh: it takes the lock itself.
@@ -21,8 +26,22 @@ if [ "$1" = --release ]; then
 fi
 
 child=
-# Wait for the command to really stop before the EXIT trap frees the lock.
-stop() { if [ -n "$child" ]; then kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; fi; exit "$1"; }
+grouped=no
+# Wait for the command to really stop before the EXIT trap frees the lock. A guarded command is a process group: the
+# guard in it stops what it started, so wait until the whole group is gone.
+stop() {
+  if [ -n "$child" ]; then
+    if [ "$grouped" = yes ]; then
+      kill -TERM -- "-$child" 2>/dev/null || kill "$child" 2>/dev/null
+      wait "$child" 2>/dev/null
+      while kill -0 -- "-$child" 2>/dev/null; do sleep 0.1; done
+    else
+      kill "$child" 2>/dev/null
+      wait "$child" 2>/dev/null
+    fi
+  fi
+  exit "$1"
+}
 trap 'lock_release' EXIT
 trap 'stop 143' TERM
 trap 'stop 130' INT
@@ -50,6 +69,19 @@ fi
 
 [ "$in_pod" = no ] || lock_acquire
 # In the background and waited for, so a signal is handled while the command still runs.
-"$@" <&0 &
-child=$!
+if [ "$in_pod" = yes ] && [ -f scripts/mem-guard.sh ]; then
+  # The lock makes heavy commands take turns; the guard measures: one command alone can still fill the pod.
+  # shellcheck source=/dev/null
+  . scripts/mem-guard.sh
+  if [ ! -t 0 ]; then
+    set -m # its own process group, so stop() reaches the guard and its command (not on a terminal: it could not read)
+    grouped=yes
+  fi
+  mem_guard_retry auto "$@" <&0 &
+  child=$!
+  set +m
+else
+  "$@" <&0 &
+  child=$!
+fi
 wait "$child"
