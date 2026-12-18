@@ -176,10 +176,12 @@ describe('RunDetail actions', () => {
 
   it.each(ended)('%s: no Cancel run or Finish, the ticket link points at the ticket', (k) => {
     show(k);
-    const label = runDetails[k].run.ticket.kind === 'pr' ? 'View PR' : 'View issue';
+    const ticket = runDetails[k].run.ticket;
+    if (ticket === null) throw new Error(`${k} has no ticket`);
+    const label = ticket.kind === 'pr' ? 'View PR' : 'View issue';
     expect(screen.queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Finish/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: label })).toHaveAttribute('href', runDetails[k].run.ticket.href);
+    expect(screen.getByRole('link', { name: label })).toHaveAttribute('href', ticket.href);
   });
 
   it.each([
@@ -187,6 +189,7 @@ describe('RunDetail actions', () => {
     ['issue', 'View issue'],
   ] as const)('labels the link of a %s ticket "%s", never "View ticket"', (kind, label) => {
     const base = runDetails.RunSucceeded;
+    if (base.run.ticket === null) throw new Error('RunSucceeded has no ticket');
     render(
       <RunDetail
         data={{ ...base, run: { ...base.run, ticket: { ...base.run.ticket, kind } } }}

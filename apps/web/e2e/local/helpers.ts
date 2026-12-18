@@ -853,7 +853,7 @@ export async function signInAndCreateProject(
 
 /**
  * From the workspace step (right after the Agent step) to the last step, "Trigger your first run". `onRulesStep` runs
- * on the rules step ("Add your first rule") before the rules are saved.
+ * on the rules step ("Add your first spawner") before the rules are saved.
  */
 export async function walkSetupSteps(page: Page, onRulesStep?: (page: Page) => Promise<void>): Promise<void> {
   // Step 3: prepare the workspace. The test passes in the fake pod, then the starter script is saved as version 1.
@@ -867,7 +867,7 @@ export async function walkSetupSteps(page: Page, onRulesStep?: (page: Page) => P
   await page.getByRole('button', { name: /^Commit \d+ skills? and continue$/ }).click();
 
   // Step 5: the prefilled /code-build rule and the /code-review follow-up (pull requests).
-  await expect(page.getByRole('heading', { name: 'Add your first rule', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add your first spawner', level: 1 })).toBeVisible();
   await onRulesStep?.(page);
   await page.getByRole('button', { name: 'Save rules and finish' }).click();
 

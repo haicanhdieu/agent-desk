@@ -19,7 +19,7 @@ const pr = (number: number, title: string, labels: Label[] = [story]): Ticket =>
   href: GH,
 });
 const run = (r: Pick<RunSummary, 'id' | 'ticket' | 'startedAt'> & Partial<RunSummary>): RunSummary => {
-  const isPr = r.ticket.kind === 'pr';
+  const isPr = r.ticket?.kind === 'pr';
   const skill = isPr ? 'code-review' : 'code-build';
   return {
     ...base,

@@ -343,7 +343,9 @@ async function skillPutsDuring(page: Page, run: () => Promise<void>): Promise<st
 
 const commitSkills = async (page: Page) => {
   await page.getByRole('button', { name: /^Commit \d+ skills? and continue$/ }).click();
-  await expect(page.getByRole('heading', { name: 'Add your first rule', level: 1 })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'Add your first spawner', level: 1 })).toBeVisible({
+    timeout: 30_000,
+  });
 };
 
 // TC-20.5 pages through the shared fake-repo skills list while the BR-34 tests add and delete skills in it, so they

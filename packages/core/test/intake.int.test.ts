@@ -856,7 +856,7 @@ describe('processSpawnerFiring', () => {
   });
 
   describe('Run now (BR-33)', () => {
-    const manual = (s: Seed, actorUserId: string): Partial<SpawnerFiringInput> => ({
+    const manual = (actorUserId: string): Partial<SpawnerFiringInput> => ({
       source: 'manual',
       scheduledFor: null,
       actorUserId,
@@ -869,7 +869,7 @@ describe('processSpawnerFiring', () => {
       const id = await addSpawner(s, { enabled: false });
       const h = spawnerHarness();
 
-      const r = await fire(h, s, id, manual(s, presser));
+      const r = await fire(h, s, id, manual(presser));
 
       expect(r.outcome).toBe('started');
       const [run] = await runsOf(s);
@@ -887,10 +887,10 @@ describe('processSpawnerFiring', () => {
       const s = await seed();
       const id = await addSpawner(s);
       const h = spawnerHarness();
-      expect((await fire(h, s, id, manual(s, s.ownerId))).outcome).toBe('started');
-      expect(await fire(h, s, id, manual(s, s.ownerId))).toEqual({ outcome: 'skipped', reason: 'active_run' });
+      expect((await fire(h, s, id, manual(s.ownerId))).outcome).toBe('started');
+      expect(await fire(h, s, id, manual(s.ownerId))).toEqual({ outcome: 'skipped', reason: 'active_run' });
       await finishRuns(s);
-      expect((await fire(h, s, id, manual(s, s.ownerId))).outcome).toBe('started');
+      expect((await fire(h, s, id, manual(s.ownerId))).outcome).toBe('started');
       expect(await runsOf(s)).toHaveLength(2);
     });
 
@@ -899,7 +899,7 @@ describe('processSpawnerFiring', () => {
       const viewer = await makeUser(`dave-${randomUUID().slice(0, 8)}`);
       await grant(s, viewer, 'viewer');
       const id = await addSpawner(s);
-      expect(await fire(spawnerHarness(), s, id, manual(s, viewer))).toEqual({
+      expect(await fire(spawnerHarness(), s, id, manual(viewer))).toEqual({
         outcome: 'paused',
         reason: 'owner_cannot_run',
       });
@@ -910,7 +910,7 @@ describe('processSpawnerFiring', () => {
       const s = await seed();
       const id = await addSpawner(s);
       await setOrgStatus(s.orgId, 'suspended');
-      expect(await fire(spawnerHarness(), s, id, manual(s, s.ownerId))).toEqual({
+      expect(await fire(spawnerHarness(), s, id, manual(s.ownerId))).toEqual({
         outcome: 'paused',
         reason: 'org_suspended',
       });

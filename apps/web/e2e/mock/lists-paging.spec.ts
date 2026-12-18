@@ -577,7 +577,7 @@ test.describe('Whole-set readers', () => {
       await page.goto(`/o/${ORG}/projects/new/skills?project=${INVOICER_API}`);
       await expect(page.getByRole('heading', { name: 'Start from skill templates', level: 1 })).toBeVisible();
       await page.getByRole('button', { name: 'Commit 2 skills and continue' }).click();
-      await expect(page.getByRole('heading', { name: 'Add your first rule', level: 1 })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Add your first spawner', level: 1 })).toBeVisible();
       expect(puts).toEqual(['code-review']);
     } finally {
       page.off('request', onRequest);
@@ -607,7 +607,7 @@ test.describe('Whole-set readers', () => {
     });
     try {
       await page.goto(`/o/${ORG}/projects/new/rules?project=${INVOICER_API}`);
-      await expect(page.getByRole('heading', { name: 'Add your first rule', level: 1 })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Add your first spawner', level: 1 })).toBeVisible();
       await expect(page.getByRole('textbox', { name: 'Command' })).toHaveValue('code-build');
       await page.getByRole('button', { name: 'Save rules and finish' }).click();
       await expect(page.getByRole('heading', { name: 'Trigger your first run from GitHub', level: 1 })).toBeVisible();

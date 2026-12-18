@@ -83,6 +83,7 @@ describe('mock fixtures', () => {
   it('has at most one active run per ticket and skill', () => {
     const seen = new Set<string>();
     for (const r of runs.filter((x) => ACTIVE.includes(x.status))) {
+      if (r.ticket === null) throw new Error(`run ${r.id} has no ticket`);
       const key = `${r.ticket.kind}#${r.ticket.number}/${r.skill}`;
       expect(seen.has(key)).toBe(false);
       seen.add(key);
@@ -109,6 +110,7 @@ describe('mock fixtures', () => {
 
   it('leads every merged group with its issue and lists its PRs by number', () => {
     for (const g of everyList.flat().filter((x) => x.linked?.length)) {
+      if (g.ticket === null) throw new Error('a merged group has a lead ticket');
       expect(g.ticket.kind).toBe('issue');
       const prs = (g.linked ?? []).map((l) => l.ticket.number);
       expect(prs).toEqual([...prs].sort((a, b) => a - b));

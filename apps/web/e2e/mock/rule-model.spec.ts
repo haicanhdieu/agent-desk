@@ -208,7 +208,8 @@ test.describe('BR-30 (changed by issue #294) a rule that names a model reads "wi
     // The rule is open again: its Model field shows the saved model, so the model is known to the form.
     await expect(modelSelect(page)).toHaveValue('haiku');
     // Issue #294 changed BR-30: the form's slots sentence shows the selected model after the agent name.
-    const sentence = page.getByText(/^When \/code-docs is posted on an issue/);
+    // The form's sentence is a paragraph; the saved row's button repeats the words in a span, so scope to the paragraph.
+    const sentence = page.locator('p').filter({ hasText: /^When \/code-docs is posted on an issue/ });
     await expect(sentence).toHaveText(
       'When /code-docs is posted on an issue, run skill code-build with agent Claude(haiku).',
     );

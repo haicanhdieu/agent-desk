@@ -350,7 +350,9 @@ describe('Runs', () => {
 
   it('gives long ticket titles an ellipsis title attribute', () => {
     const long = 'x'.repeat(200);
-    const groups = [{ ...ticketGroups[0], ticket: { ...ticketGroups[0].ticket, title: long } }];
+    const first = ticketGroups[0];
+    if (first?.ticket == null) throw new Error('the first mock group has a lead ticket');
+    const groups = [{ ...first, ticket: { ...first.ticket, title: long } }];
     render(<Runs {...base} groups={groups} filter="all" />);
     expect(screen.getByText(long)).toHaveAttribute('title', long);
   });

@@ -728,7 +728,11 @@ const withNotices = (menu: ProjectShellFrameProps['menu'], notices: ReactNode, h
       <section aria-label="Run results" className={styles.scroll}>
         <DataTable columns={noticeColumns}>
           {ticketGroups.flatMap((g) => [
-            <TicketGroupRow key={`g${g.ticket.kind}:${g.ticket.number}`} group={g} colSpan={noticeColumns.length} />,
+            <TicketGroupRow
+              key={g.ticket === null ? `g:${g.spawnerName ?? ''}` : `g${g.ticket.kind}:${g.ticket.number}`}
+              group={g}
+              colSpan={noticeColumns.length}
+            />,
             ...g.runs.map((r, i) => (
               <RunRow key={r.id} run={r} tree={i === g.runs.length - 1 ? 'last' : 'mid'} href={`/runs/${r.id}`} />
             )),

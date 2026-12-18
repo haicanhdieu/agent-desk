@@ -141,10 +141,7 @@ test.describe('BR-12: error pages keep the shell', () => {
     await expect(main.getByRole('button', { name: 'Retry' })).toBeVisible();
     await expect(main.getByText(/Request ID/)).toBeVisible();
     await expect(orgPlace(page)).toBeVisible();
-    await expect(projectMenu(page).getByRole('link', { name: 'Routing rules' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    await expect(projectMenu(page).getByRole('link', { name: 'Spawners' })).toHaveAttribute('aria-current', 'page');
   });
 
   test('TC-12.8: a crashing Routing rules page shows "Something went wrong" with Reload, the project menu and its item current', async ({
@@ -158,10 +155,7 @@ test.describe('BR-12: error pages keep the shell', () => {
     await expect(main.getByRole('heading', { name: 'Something went wrong' })).toBeVisible();
     await expect(main.getByRole('button', { name: 'Reload' })).toBeVisible();
     await expect(orgPlace(page)).toBeVisible();
-    await expect(projectMenu(page).getByRole('link', { name: 'Routing rules' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    await expect(projectMenu(page).getByRole('link', { name: 'Spawners' })).toHaveAttribute('aria-current', 'page');
   });
 
   test('TC-12.9: with one org and no platform role a non-member slug shows Not found, no menu and the switcher place as plain text', async ({
