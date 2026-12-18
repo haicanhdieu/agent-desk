@@ -342,7 +342,7 @@ describe('spawner view', () => {
     expect(toRule(rule('a', 'code-build'), [agent], now).paused).toBeUndefined();
   });
 
-  it('lists a schedule spawner by its name, not a command, in the skill delete warning', () => {
-    expect(rulesUsing('code-build', [rule('a', 'code-build'), schedule()])).toEqual(['/a', 'Monday report']);
+  it('does not name a schedule spawner in the skill delete warning, command spawners only', () => {
+    expect(rulesUsing('code-build', [rule('a', 'code-build'), schedule()])).toEqual(['/a']);
   });
 });

@@ -35,9 +35,9 @@ export function nameOf(dto: RuleDto): string {
 
 /** Commands ("/code-e2e") of the command rules, and names of the scheduled ones, that use the skill, for the delete warning. */
 export function rulesUsing(skillName: string, rules: RuleDto[]): string[] {
-  return rules
-    .filter((r) => r.skillName === skillName)
-    .map((r) => (r.trigger.type === 'command' ? `/${r.trigger.command}` : r.name));
+  return rules.flatMap((r) =>
+    r.skillName === skillName && r.trigger.type === 'command' ? [`/${r.trigger.command}`] : [],
+  );
 }
 
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
