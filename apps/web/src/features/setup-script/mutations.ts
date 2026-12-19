@@ -1,9 +1,10 @@
 import { ApiError } from '@agentdesk/contracts/client';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { ENV_CAP_DETAIL_PREFIX, ENV_SIZE_DETAIL_PREFIX, type EnvKind } from '@agentdesk/contracts';
 import type { EnvSaveError } from '@/components';
 import { api } from '../api';
 import { fieldErrorsFromProblem, GENERIC_FORM_ERROR } from '../desk/problem';
+import { runnerQueries } from '../runners/queries';
 import { envKey, setupQueries, versionsKey } from './queries';
 
 // Setup script saves and test workspaces. No optimistic updates: the cache takes what the server answers.
@@ -20,40 +21,61 @@ export interface SaveSetupScriptInput {
   baseVersion: number | null;
 }
 
-/** Saves a new version. On success the script is cached, history and the last test (does it still match?) refetch. */
-export function useSaveSetupScript(org: string, projectId: string) {
+/** What a runner write changes in the runners list (the setup version and last test its rows show). */
+const refreshRunners = (qc: QueryClient, org: string, projectId: string, runnerId: string | undefined) =>
+  runnerId === undefined
+    ? Promise.resolve()
+    : qc.invalidateQueries({ queryKey: runnerQueries.list(org, projectId).queryKey });
+
+/**
+ * Saves a new version of the runner's script (the project's, the default runner's, without `runnerId`). On success the
+ * script is cached, history and the last test (does it still match?) refetch.
+ */
+export function useSaveSetupScript(org: string, projectId: string, runnerId?: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ body, note, baseVersion }: SaveSetupScriptInput) =>
-      api.setupScript.put({
-        params: { projectId },
-        body: { body, baseVersion, ...(note !== undefined && note !== '' && { note }) },
-      }),
+    mutationFn: ({ body, note, baseVersion }: SaveSetupScriptInput) => {
+      const request = { body, baseVersion, ...(note !== undefined && note !== '' && { note }) };
+      return runnerId === undefined
+        ? api.setupScript.put({ params: { projectId }, body: request })
+        : api.runnerSetupScript.put({ params: { runnerId }, body: request });
+    },
     onSuccess: async (saved) => {
-      qc.setQueryData(setupQueries.script(org, projectId).queryKey, saved);
+      qc.setQueryData(setupQueries.script(org, projectId, runnerId).queryKey, saved);
       await Promise.all([
-        qc.invalidateQueries({ queryKey: versionsKey(org, projectId) }),
-        qc.invalidateQueries({ queryKey: setupQueries.latest(org, projectId).queryKey }),
+        qc.invalidateQueries({ queryKey: versionsKey(org, projectId, runnerId) }),
+        qc.invalidateQueries({ queryKey: setupQueries.latest(org, projectId, runnerId).queryKey }),
+        refreshRunners(qc, org, projectId, runnerId),
       ]);
     },
   });
 }
 
 /** Starts a test workspace with the editor's text; the created test is the latest one at once. */
-export function useCreateSetupTest(org: string, projectId: string) {
+export function useCreateSetupTest(org: string, projectId: string, runnerId?: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (script: string) => api.setupTests.create({ params: { projectId }, body: { script } }),
-    onSuccess: (test) => qc.setQueryData(setupQueries.latest(org, projectId).queryKey, test),
+    mutationFn: (script: string) =>
+      runnerId === undefined
+        ? api.setupTests.create({ params: { projectId }, body: { script } })
+        : api.runnerSetupTests.create({ params: { runnerId }, body: { script } }),
+    onSuccess: async (test) => {
+      qc.setQueryData(setupQueries.latest(org, projectId, runnerId).queryKey, test);
+      await refreshRunners(qc, org, projectId, runnerId);
+    },
   });
 }
 
 /** Ends the test workspace; the latest test refetches (ended). */
-export function useEndSetupTest(org: string, projectId: string) {
+export function useEndSetupTest(org: string, projectId: string, runnerId?: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (setupTestId: string) => api.setupTests.end({ params: { setupTestId } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: setupQueries.latest(org, projectId).queryKey }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: setupQueries.latest(org, projectId, runnerId).queryKey }),
+        refreshRunners(qc, org, projectId, runnerId),
+      ]),
   });
 }
 
@@ -108,6 +130,7 @@ function useEnvWrite<V>(
   org: string,
   projectId: string,
   kind: EnvKind,
+  runnerId: string | undefined,
   send: (v: V) => Promise<unknown>,
   nameOf: (v: V) => string | undefined,
 ) {
@@ -117,10 +140,14 @@ function useEnvWrite<V>(
       await send(v);
     },
     gcTime: 0,
-    onSuccess: () => qc.invalidateQueries({ queryKey: envKey(org, projectId, kind) }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: envKey(org, projectId, kind, runnerId) }),
+        refreshRunners(qc, org, projectId, runnerId),
+      ]),
     onError: (e) => {
       if (e instanceof ApiError && e.status === 404)
-        void qc.invalidateQueries({ queryKey: envKey(org, projectId, kind) });
+        void qc.invalidateQueries({ queryKey: envKey(org, projectId, kind, runnerId) });
     },
   });
   const save = async (v: V): Promise<EnvSaveError | null> => {
@@ -137,43 +164,64 @@ function useEnvWrite<V>(
 }
 
 /** Adds an entry (POST: 409 when the name exists in either kind). */
-export function useCreateEnvEntry(org: string, projectId: string, kind: EnvKind) {
+export function useCreateEnvEntry(org: string, projectId: string, kind: EnvKind, runnerId?: string) {
   return useEnvWrite<EnvEntryInput>(
     org,
     projectId,
     kind,
-    (body) =>
-      kind === 'plain'
-        ? api.projectEnv.createVar({ params: { projectId }, body })
-        : api.projectEnv.createSecret({ params: { projectId }, body }),
+    runnerId,
+    (body) => {
+      if (runnerId === undefined) {
+        return kind === 'plain'
+          ? api.projectEnv.createVar({ params: { projectId }, body })
+          : api.projectEnv.createSecret({ params: { projectId }, body });
+      }
+      return kind === 'plain'
+        ? api.runnerEnv.createVar({ params: { runnerId }, body })
+        : api.runnerEnv.createSecret({ params: { runnerId }, body });
+    },
     (v) => v.name,
   );
 }
 
 /** Edits or replaces an entry (PUT: 404 when it is gone; never creates). */
-export function useUpdateEnvEntry(org: string, projectId: string, kind: EnvKind) {
+export function useUpdateEnvEntry(org: string, projectId: string, kind: EnvKind, runnerId?: string) {
   return useEnvWrite<EnvEntryInput>(
     org,
     projectId,
     kind,
-    ({ name, value }) =>
-      kind === 'plain'
-        ? api.projectEnv.updateVar({ params: { projectId, name }, body: { value } })
-        : api.projectEnv.updateSecret({ params: { projectId, name }, body: { value } }),
+    runnerId,
+    ({ name, value }) => {
+      if (runnerId === undefined) {
+        return kind === 'plain'
+          ? api.projectEnv.updateVar({ params: { projectId, name }, body: { value } })
+          : api.projectEnv.updateSecret({ params: { projectId, name }, body: { value } });
+      }
+      return kind === 'plain'
+        ? api.runnerEnv.updateVar({ params: { runnerId, name }, body: { value } })
+        : api.runnerEnv.updateSecret({ params: { runnerId, name }, body: { value } });
+    },
     () => undefined,
   );
 }
 
 /** Removes an entry by name (DELETE: 404 when it is gone). */
-export function useRemoveEnvEntry(org: string, projectId: string, kind: EnvKind) {
+export function useRemoveEnvEntry(org: string, projectId: string, kind: EnvKind, runnerId?: string) {
   return useEnvWrite<string>(
     org,
     projectId,
     kind,
-    (name) =>
-      kind === 'plain'
-        ? api.projectEnv.removeVar({ params: { projectId, name } })
-        : api.projectEnv.removeSecret({ params: { projectId, name } }),
+    runnerId,
+    (name) => {
+      if (runnerId === undefined) {
+        return kind === 'plain'
+          ? api.projectEnv.removeVar({ params: { projectId, name } })
+          : api.projectEnv.removeSecret({ params: { projectId, name } });
+      }
+      return kind === 'plain'
+        ? api.runnerEnv.removeVar({ params: { runnerId, name } })
+        : api.runnerEnv.removeSecret({ params: { runnerId, name } });
+    },
     () => undefined,
   );
 }

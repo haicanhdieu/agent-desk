@@ -287,6 +287,7 @@ describe('the setup warning in the app shell', () => {
     mockDb.state.setupTests.push({
       id: ids.created(901),
       projectId: P1,
+      runnerId: null,
       status: 'failed',
       scriptSha256: 'a'.repeat(64),
       matchesCurrentScript: true,
@@ -300,7 +301,7 @@ describe('the setup warning in the app shell', () => {
     });
 
   it.each(['desk/spawners', 'desk/skills', 'desk/agent?tab=limits', 'desk/members'])(
-    '%s shows it inside main, once, with a link to Workspace setup',
+    '%s shows it inside main, once, with a link to the runner',
     async (page) => {
       await renderRoute(`/o/alice/p/${P1}/${page}`, {
         scenario: () => {
@@ -308,12 +309,12 @@ describe('the setup warning in the app shell', () => {
           failedTest();
         },
       });
-      const text = await screen.findByText('The last workspace setup test failed');
-      expect(screen.getAllByText('The last workspace setup test failed')).toHaveLength(1);
+      const text = await screen.findByText('The last setup test of runner Default failed');
+      expect(screen.getAllByText('The last setup test of runner Default failed')).toHaveLength(1);
       expect(screen.getByRole('main')).toContainElement(text);
-      expect(screen.getByRole('link', { name: 'Open workspace setup' })).toHaveAttribute(
+      expect(screen.getByRole('link', { name: 'Open runner' })).toHaveAttribute(
         'href',
-        `/o/alice/p/${P1}/desk/setup`,
+        expect.stringMatching(new RegExp(`^/o/alice/p/${P1}/desk/runners\\?runner=[^&]+&tab=script$`)),
       );
     },
   );
@@ -323,6 +324,6 @@ describe('the setup warning in the app shell', () => {
       scenario: () => applyProjectSpace(mockDb, { role: 'owner' }),
     });
     await screen.findByRole('heading', { level: 1, name: 'Spawners' });
-    expect(screen.queryByText('The last workspace setup test failed')).not.toBeInTheDocument();
+    expect(screen.queryByText('The last setup test of runner Default failed')).not.toBeInTheDocument();
   });
 });

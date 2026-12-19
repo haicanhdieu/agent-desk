@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useNow } from '@/app/useNow';
 import { projectPaths } from '../desk/frame';
 import { isStaleSetupScript, STALE_SETUP_SCRIPT, useCreateSetupTest } from '../setup-script/mutations';
-import { setupScriptSaveProblem, toDeskSetupProps, toSetupStepTest } from '../setup-script/map';
+import { setupScriptSaveProblem, toRunnerSetupScriptProps, toSetupStepTest } from '../setup-script/map';
 import { setupQueries as scriptQueries } from '../setup-script/queries';
 import { useSetupTest } from '../setup-script/useSetupTest';
 import { SetupWorkspace } from '@/screens';
@@ -49,9 +49,10 @@ export function WorkspaceStep({ org, project, credentialDetail, backHref, onDone
       qc.setQueryData(scriptQueries.latest(org, projectId).queryKey, (t) => (t?.id === streamed.id ? streamed : t));
   }, [qc, org, projectId, streamed]);
 
-  const view = toDeskSetupProps(
+  const view = toRunnerSetupScriptProps(
     {
       script: saved,
+      runnerName: 'Default',
       versions: [],
       plugins: plugins.data ?? { approvedStores: [], plugins: [], settingsError: null },
       latest: current,
@@ -61,7 +62,7 @@ export function WorkspaceStep({ org, project, credentialDetail, backHref, onDone
   );
 
   const fail = (e: unknown) => setError(isStaleSetupScript(e) ? STALE_SETUP_SCRIPT : messageOf(e));
-  const deskSetup = projectPaths(org, projectId).setup;
+  const logHref = projectPaths(org, projectId).runner(undefined, 'script');
 
   const finish = (body: string | null) => {
     if (body !== null) {
@@ -105,7 +106,7 @@ export function WorkspaceStep({ org, project, credentialDetail, backHref, onDone
       saveError={error}
       backHref={backHref}
       onTest={onTest}
-      onViewLog={() => browserLocation.openInNewTab(deskSetup)}
+      onViewLog={() => browserLocation.openInNewTab(logHref)}
       onContinue={finish}
       onSkip={() => finish(null)}
     />

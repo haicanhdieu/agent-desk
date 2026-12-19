@@ -22,6 +22,14 @@ export function projectPaths(org: string, projectId: string) {
     repositoryAndBoard: `${projectPath}/desk/agent?tab=github`,
     connections: `${projectPath}/desk/connections`,
     setup: `${projectPath}/desk/setup`,
+    /** The Runners page, on `runnerId` (the default runner when omitted) and one of its tabs. */
+    runner: (runnerId?: string, tab?: 'general' | 'environment' | 'script') => {
+      const search = new URLSearchParams();
+      if (runnerId !== undefined) search.set('runner', runnerId);
+      if (tab !== undefined) search.set('tab', tab);
+      const query = search.toString();
+      return `${projectPath}/desk/runners${query === '' ? '' : `?${query}`}`;
+    },
     members: `${projectPath}/desk/members`,
     audit: `${projectPath}/desk/audit`,
   };
@@ -90,5 +98,5 @@ export function useDeskWarning(org: string, projectId: string): DeskFrameData['w
   const rights = useDeskRights(org, projectId);
   const warning = useSetupWarning(org, projectId, rights.setup);
   if (!warning || !rights.setup) return undefined;
-  return { title: warning.title, detail: warning.detail, href: projectPaths(org, projectId).setup };
+  return warning;
 }

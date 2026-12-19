@@ -7,7 +7,7 @@ import { setupScript } from '@/mocks/setup';
 import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
-import { SETUP_SCRIPT_STARTER } from '@/screens/DeskSetup';
+import { SETUP_SCRIPT_STARTER } from '@/screens/RunnerSetupScript';
 import { FakeEventSource } from '@/test/fakeEventSource';
 import { FakeWebSocket } from '@/test/fakeWebSocket';
 import { renderRoute } from '@/test/renderRoute';
