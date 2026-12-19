@@ -4480,6 +4480,8 @@ describe('transcript lines', () => {
     // Only line 1 (session started) is stored for sure; the three entries are buffered (the timer waits 250 ms).
     const max = Math.max(...f.beats.map(lastLineOf));
     expect(max).toBe(1);
+    // Nothing is stored yet, so the rows below can only come from the flush when the pass ends, not from the timer.
+    expect(await stored(runId)).toEqual([]);
     f.env.cancel();
     release();
     await expect(f.promise).rejects.toBeInstanceOf(CancelledFailure);
