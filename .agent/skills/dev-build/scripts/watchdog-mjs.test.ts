@@ -17,7 +17,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 // .agent/skills/dev-build/scripts/watchdog.mjs: kills the run's hung shells and reports idle subagents and progress.
-const watchdog = resolve(__dirname, '..', '.agent', 'skills', 'dev-build', 'scripts', 'watchdog.mjs');
+const watchdog = resolve(__dirname, 'watchdog.mjs');
 
 let dir: string;
 let tasks: string;
@@ -272,7 +272,7 @@ describe('watchdog.mjs', () => {
   it('says why there is no memory line when mem-guard is missing or fails, and still reports', () => {
     const missing = run('tick');
     expect(missing.code).toBe(0);
-    expect(missing.out).toMatch(/^MEMORY: unavailable \(scripts\/mem-guard\.sh not found\)$/m);
+    expect(missing.out).toMatch(/^MEMORY: unavailable \(shared-scripts\/mem-guard\.sh not found\)$/m);
     expect(missing.out).toMatch(/^DO NOW: /m);
     const guard = join(dir, 'mem-guard.sh');
     writeFileSync(guard, 'exit 9\n');

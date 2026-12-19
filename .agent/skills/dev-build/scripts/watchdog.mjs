@@ -13,7 +13,7 @@
 // last look. Not hung: one waiting for the machine lock, or a bare wait loop (only shells and sleep) while another shell
 // still works. An agent is idle when its transcript did not change, it does not wait for a live shell, a detached
 // job's growing log, or an agent that works or waits itself (its transcript names the id or the log), and its last message is not a final reply (`LEDGER:` line). Agents are only reported, never killed here.
-// Every start and tick also appends the pod's memory: the output of `scripts/mem-guard.sh tick` (used, max, peak and
+// Every start and tick also appends the pod's memory: the output of `shared-scripts/mem-guard.sh tick` (used, max, peak and
 // the top processes), or one line saying why there is none. MEM_GUARD overrides the guard's path.
 // Exit: 0 ok, 2 bad arguments, 3 no tasks folder.
 import { spawnSync } from 'node:child_process';
@@ -289,8 +289,8 @@ out.push(`CHECKS: ${checks.join(', ') || 'none'}`);
 
 // --- Memory: the pod's limit is fixed, so the orchestrator needs to see how close the run gets to it. ---
 const here = dirname(realpathSync(fileURLToPath(import.meta.url)));
-const guard = process.env.MEM_GUARD ?? join(here, '..', '..', '..', '..', 'scripts', 'mem-guard.sh');
-if (!existsSync(guard)) out.push('MEMORY: unavailable (scripts/mem-guard.sh not found)');
+const guard = process.env.MEM_GUARD ?? join(here, '..', '..', 'shared-scripts', 'mem-guard.sh');
+if (!existsSync(guard)) out.push('MEMORY: unavailable (shared-scripts/mem-guard.sh not found)');
 else {
   const tick = spawnSync('bash', [guard, 'tick'], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 20 });
   const lines = (tick.stdout ?? '').trimEnd().split('\n').filter(Boolean).slice(0, 12);

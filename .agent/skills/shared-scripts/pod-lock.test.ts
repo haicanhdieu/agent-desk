@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-// .agent/skills/dev-build/scripts/pod-lock.sh: in a runner pod, one install, fix or test run at a time.
-const podLock = resolve(__dirname, '..', '.agent', 'skills', 'dev-build', 'scripts', 'pod-lock.sh');
+// .agent/skills/shared-scripts/pod-lock.sh: in a runner pod, one install, fix or test run at a time.
+const podLock = resolve(__dirname, 'pod-lock.sh');
 
 let dir: string;
 let lock: string;
@@ -143,7 +143,7 @@ describe('pod-lock.sh', () => {
     expect(await loadsRunnerEnv('human-devbox')).toBe('');
   });
 
-  // A heavy command takes the lock and runs under scripts/mem-guard.sh: `pod-lock.sh bash mem-guard.sh run … -- cmd`.
+  // A heavy command takes the lock and runs under .agent/skills/shared-scripts/mem-guard.sh: `pod-lock.sh bash mem-guard.sh run … -- cmd`.
   // The guard's stop (76, retryable) passes through, and the lock is freed.
   it('runs a held command under the memory guard and passes its stop through', async () => {
     setMode('runner-pod');
@@ -174,7 +174,7 @@ describe('pod-lock.sh', () => {
 });
 
 // lock.sh itself: a second named lock (LOCK_NAME=git) next to the default one.
-const lockSh = resolve(__dirname, '..', '.agent', 'skills', 'dev-build', 'scripts', 'lock.sh');
+const lockSh = resolve(__dirname, 'lock.sh');
 
 describe('lock.sh LOCK_NAME', () => {
   const lockEnv = (name?: string): NodeJS.ProcessEnv => {

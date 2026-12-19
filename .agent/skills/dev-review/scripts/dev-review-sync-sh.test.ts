@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // .agent/skills/dev-review/scripts/sync.sh, driven in a throwaway repo whose `origin` is a local bare repo (no network).
 // The repo holds a copy of the skill and pod scripts, because in place the script runs from the tree it switches.
-const here = resolve(__dirname, '..');
+const here = resolve(__dirname, '..', '..', '..', '..');
 const branch = 'feat/12-add-thing';
 
 // Each test runs many real git and bash processes; the 5 s default times out on a loaded machine.
@@ -101,7 +101,7 @@ beforeEach(() => {
   git(dir, 'init', '-q', '-b', 'main', repo);
   git(repo, 'config', 'user.email', 't@t');
   git(repo, 'config', 'user.name', 't');
-  for (const part of ['.agent/skills/dev-review/scripts', '.agent/skills/dev-build/scripts']) {
+  for (const part of ['.agent/skills/dev-review/scripts', '.agent/skills/shared-scripts']) {
     cpSync(join(here, part), join(repo, part), { recursive: true });
   }
   for (const file of ['scripts/detect-env.sh', 'scripts/runner-env.sh']) {

@@ -11,7 +11,7 @@ cd "$wt" || exit 2
 
 # The case list is the picker's (branch scope), so the gate and the preflight can never disagree: one
 # `e2e:<target>|<pkg>|<spec>::<pattern>` line per spec, run as one command with -g.
-picked=$(node "$(dirname "${BASH_SOURCE[0]}")/../../dev-build/scripts/select-tests.mjs" . "$base" --format jobs | grep -E '^e2e:.*::' || true)
+picked=$(node "$(dirname "${BASH_SOURCE[0]}")/../../shared-scripts/select-tests.mjs" . "$base" --format jobs | grep -E '^e2e:.*::' || true)
 mock=$(printf '%s\n' "$picked" | grep -E '^e2e:mock\|' || true)
 local_cases=$(printf '%s\n' "$picked" | grep -E '^e2e:local\|' || true)
 [ -n "$mock$local_cases" ] || { echo "e2e: no changed case"; exit 0; }

@@ -9,7 +9,7 @@
 # through dev-build's pod-lock.sh, which loads scripts/runner-env.sh (pnpm, memory caps) and runs one heavy command at a
 # time. Elsewhere fix and install go through devbox when it is there.
 #
-# Every command also runs under the repo's memory guard (scripts/mem-guard.sh run --label pod-run-<what> --retry-low),
+# Every command also runs under the repo's memory guard (shared-scripts/mem-guard.sh run --label pod-run-<what> --retry-low),
 # inside the lock, so it cannot push the pod past its fixed memory limit; MEM_GUARD overrides the guard's path, and
 # without the guard the command runs as before. Exits with the command's code; 76 = the guard stopped it (retryable:
 # wait for headroom, run it once more, then report); 2 = bad input.
@@ -20,8 +20,8 @@ usage() { sed -n '2,14p' "$0" >&2; exit 2; }
 wt=$1 what=$2
 shift 2
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) # before cd
-lock=$here/../../dev-build/scripts/pod-lock.sh
-guard=${MEM_GUARD-$here/../../../../scripts/mem-guard.sh}
+lock=$here/../../shared-scripts/pod-lock.sh
+guard=${MEM_GUARD-$here/../../shared-scripts/mem-guard.sh}
 cd "$wt" || exit 2
 
 # Read all of its output: under pipefail an early `grep -q` kills it with SIGPIPE and the pod is not seen.

@@ -36,8 +36,8 @@ unset _rt_tools
 # `pnpm test` or `pnpm typecheck` can get the whole pod OOM-killed (exit 137). The caps follow the pod's cgroup
 # (memory.max and cpu.max, v1 as a fallback; MEM_GUARD_LIMIT_MB overrides the limit); with no limit they are the fixed
 # values below. A value the caller already set wins, except under MEM_GUARD_LOW=1 (the second try of
-# `scripts/mem-guard.sh run --retry-low`), which forces one worker everywhere and a smaller heap.
-# MEM_GUARD_CGROUP_DIR is the test seam scripts/mem-guard.sh also reads. The runner image exports the same
+# `.agent/skills/shared-scripts/mem-guard.sh run --retry-low`), which forces one worker everywhere and a smaller heap.
+# MEM_GUARD_CGROUP_DIR is the test seam .agent/skills/shared-scripts/mem-guard.sh also reads. The runner image exports the same
 # NODE_OPTIONS, VITEST_MAX_WORKERS and UV_THREADPOOL_SIZE for every shell (images/runner/entrypoint.sh); keep the two in step.
 _rt_cg="${MEM_GUARD_CGROUP_DIR:-/sys/fs/cgroup}"
 _rt_mem="${MEM_GUARD_LIMIT_MB:-}"

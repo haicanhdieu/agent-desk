@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-// .agent/skills/dev-build/scripts/ledger.sh: the run's short shared ledger (rules, now, tasks, checks, notes).
-const ledgerSh = resolve(__dirname, '..', '.agent', 'skills', 'dev-build', 'scripts', 'ledger.sh');
+// .agent/skills/shared-scripts/ledger.sh: the run's short shared ledger (rules, now, tasks, checks, notes).
+const ledgerSh = resolve(__dirname, 'ledger.sh');
 
 let dir: string;
 let file: string;

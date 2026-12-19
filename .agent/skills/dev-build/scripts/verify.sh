@@ -13,7 +13,7 @@
 # VERIFY line; exit 0 only if all pass. On exit it appends one row to <git dir>/dev-build/gates.tsv (a killed run
 # writes none: that is the signal "no result").
 #
-# Memory: `fix` and every job run under the repo's memory guard (scripts/mem-guard.sh run --label <job> --retry-low),
+# Memory: `fix` and every job run under the repo's memory guard (shared-scripts/mem-guard.sh run --label <job> --retry-low),
 # so a job that would push the pod past its fixed limit is stopped (exit 76) instead of OOM-killing the whole pod. A
 # stopped job prints a `MEMGUARD: <job> stopped (exit 76, retryable)` line and fails the run like any red job: the
 # caller waits for headroom and runs verify.sh once more. MEM_GUARD overrides the guard's path; without the guard the
@@ -31,7 +31,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) # before cd: the script may be called by a relative path
-guard=${MEM_GUARD-$(cd "$lib" && pwd -P)/../../../../scripts/mem-guard.sh}
+guard=${MEM_GUARD-$(cd "$lib" && pwd -P)/../../shared-scripts/mem-guard.sh}
 guarded() { # guarded <label> <command…>: the command under the memory guard, or as is when there is none
   local label=$1; shift
   if [ -n "$guard" ] && [ -f "$guard" ]; then bash "$guard" run --label "$label" --retry-low -- "$@"; else "$@"; fi
@@ -40,7 +40,7 @@ cd "$wt" || exit 2
 
 # One verify at a time per machine. Each lint, typecheck or test command is a memory-heavy node process, so the verifies
 # of several runs on one machine must take turns. The lock is lock.sh, shared with pod-lock.sh.
-. "$lib/lock.sh"
+. "$lib/../../shared-scripts/lock.sh"
 lock_acquire
 out=$(mktemp -d)
 head=$(git rev-parse HEAD); mbase=$(git merge-base "$base" HEAD 2>/dev/null || echo "$base"); scope=branch
@@ -92,7 +92,7 @@ if [ -n "$since" ]; then
   fi
 fi
 echo "SCOPE: since=$scope$scope_note"
-pick=(node "$lib/select-tests.mjs" . "$base")
+pick=(node "$lib/../../shared-scripts/select-tests.mjs" . "$base")
 [ -n "$since" ] && pick+=(--since "$since")
 [ -n "$red" ] && pick+=(--red "$red")
 [ ${#e2eids[@]} -gt 0 ] && pick+=(--e2e-ids "${e2eids[@]}")
@@ -112,7 +112,7 @@ if [ "$want_int" = yes ] && [ "$runner_pod" = no ] && ! docker ps >/dev/null 2>&
   fail=1; want_int=no
 fi
 
-. "$lib/jobs.sh" # job_files, job_pattern, test_groups
+. "$lib/../../shared-scripts/jobs.sh" # job_files, job_pattern, test_groups
 
 # 3. Build the job lists. Light jobs (lint, typecheck) run CHECK_CONCURRENCY at a time (1 in a run pod, else 2; VERIFY_MAX_PARALLEL overrides), not all at once: each is a
 #    memory-heavy node process. Test jobs then run one at a time: several jsdom/vitest suites
@@ -129,11 +129,14 @@ done
 if printf '%s\n' "$files" | grep -q '^scripts/'; then
   light+=("scripts.typecheck|pnpm typecheck")
 fi
+if printf '%s\n' "$files" | grep -q '^\.agent/skills/'; then
+  light+=("skills.typecheck|pnpm exec tsc -p .agent/skills")
+fi
 while IFS='|' read -r cls dir id; do
   [ -n "$dir" ] || continue
   [ "$cls" = unit ] || [ "$want_int" = yes ] || continue
-  if [ "$dir" = scripts ]; then
-    tests+=("$id|pnpm exec vitest run --root scripts $(job_files "$cls" "$dir")")
+  if [ "$dir" = scripts ] || [ "$dir" = .agent/skills ]; then
+    tests+=("$id|pnpm exec vitest run --root $dir $(job_files "$cls" "$dir")")
   else
     tests+=("$id|pnpm --filter $(pkgname "$dir") exec vitest run $(job_files "$cls" "$dir") --passWithNoTests")
   fi

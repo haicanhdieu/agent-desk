@@ -26,7 +26,7 @@ usage() { sed -n '2,23p' "$0" >&2; exit 2; }
 n=${1#\#}
 [[ $n =~ ^[0-9]+$ ]] || { echo "expected a PR or issue number: $1" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
-board=$here/../../dev-build/scripts/board.sh
+board=$here/../../shared-scripts/board.sh
 stop() { echo "VERDICT=STOP"; echo "REASON=$*"; exit 10; }
 
 # A closing line in a PR body: "Closes #12", "Fixes #12", "Resolves #12", "Refs #12".

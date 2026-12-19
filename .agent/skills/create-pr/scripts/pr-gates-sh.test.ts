@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // .agent/skills/create-pr/scripts/pr-gates.sh gates only what a branch changes. The tests drive the real script in a
 // throwaway git repo with stub tools that record their arguments.
-const gates = resolve(__dirname, '..', '.agent', 'skills', 'create-pr', 'scripts', 'pr-gates.sh');
+const gates = resolve(__dirname, 'pr-gates.sh');
 const PACKAGES = ['a', 'b'];
 
 // Each test runs the real script with many git and stub processes; the 5 s default times out on a loaded machine.

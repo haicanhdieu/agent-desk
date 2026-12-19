@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-// .agent/skills/dev-build/scripts/select-tests.mjs decides which tests a gate runs. The tests drive the real script in a
+// .agent/skills/shared-scripts/select-tests.mjs decides which tests a gate runs. The tests drive the real script in a
 // throwaway git repo: a base commit, then a change commit, then the picker on base...HEAD. No network, no test runner.
-const picker = resolve(__dirname, '..', '.agent', 'skills', 'dev-build', 'scripts', 'select-tests.mjs');
+const picker = resolve(__dirname, 'select-tests.mjs');
 
 let dir: string;
 let repo: string;

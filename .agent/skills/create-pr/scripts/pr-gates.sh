@@ -38,7 +38,7 @@ fi
 
 # One verify at a time per machine. Each lint, typecheck or test command is a memory-heavy node process, so the verifies
 # of several runs on one machine must take turns. The lock is lock.sh, shared with pod-lock.sh.
-. "$lib/../../dev-build/scripts/lock.sh" # the same machine-wide lock as dev-build's verify.sh: heavy runs take turns
+. "$lib/../../shared-scripts/lock.sh" # the same machine-wide lock as dev-build's verify.sh: heavy runs take turns
 lock_acquire
 out=$(mktemp -d)
 scope=branch; sel_unit=0; sel_int=0
@@ -81,7 +81,7 @@ if [ -n "$dirty" ]; then echo "FAIL: fix changed files the builder did not commi
 
 # 2. The tests: the picker decides (branch scope). It reads git and files only. A class with nothing selected starts no process.
 echo "SCOPE: since=$scope"
-picker=("$lib/../../dev-build/scripts/select-tests.mjs" . "$base")
+picker=("$lib/../../shared-scripts/select-tests.mjs" . "$base")
 node "${picker[@]}" --format log
 jobs=$(node "${picker[@]}" --format jobs) || { echo "FAIL: the test picker failed"; fail=1; jobs=''; }
 while IFS='|' read -r cls dir job; do
@@ -113,7 +113,7 @@ covered_test() { # covered_test <id> <package name> "<files>" "<options>"; colle
   tests+=("$1|pnpm --filter $2 exec vitest run $3 --passWithNoTests $4 --coverage.enabled --coverage.reporter=json --coverage.reportsDirectory=$out/cov/$1")
   reports="$reports $out/cov/$1/coverage-final.json"
 }
-. "$lib/../../dev-build/scripts/jobs.sh" # job_files, job_pattern, test_groups
+. "$lib/../../shared-scripts/jobs.sh" # job_files, job_pattern, test_groups
 int_jobs() { # the picker's integration files, in the gated packages that have any (web has none)
   while IFS='|' read -r cls dir id; do
     case $dir in '' | apps/web | images/*) continue ;; esac
@@ -130,11 +130,14 @@ done
 if printf '%s\n' "$files" | grep -q '^scripts/'; then
   light+=("scripts.typecheck|pnpm exec tsc -p scripts")
 fi
+if printf '%s\n' "$files" | grep -q '^\.agent/skills/'; then
+  light+=("skills.typecheck|pnpm exec tsc -p .agent/skills")
+fi
 while IFS='|' read -r cls dir id; do
   [ -n "$dir" ] || continue
   rel=$(job_files "$cls" "$dir")
   case $dir in
-    scripts) tests+=("$id|pnpm exec vitest run --root scripts $rel") ;;
+    scripts | .agent/skills) tests+=("$id|pnpm exec vitest run --root $dir $rel") ;;
     images/*) tests+=("$id|pnpm --filter $(pkgname "$dir") exec vitest run $rel --passWithNoTests") ;; # not coverage-gated
     apps/web) covered_test "$id" "$(pkgname "$dir")" "$rel" "--testTimeout=15000" ;;
     *) covered_test "$id" "$(pkgname "$dir")" "$rel" "" ;;

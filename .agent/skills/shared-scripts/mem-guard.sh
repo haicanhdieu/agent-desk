@@ -308,7 +308,7 @@ mg_run() {
     exec "$@"
   fi
 
-  MG_ENV=${MEM_GUARD_ENV:-$MG_HERE/runner-env.sh}
+  MG_ENV=${MEM_GUARD_ENV:-$MG_HERE/../../../scripts/runner-env.sh}
   MG_CALLER=$PPID
   MG_JOB=''
   MG_LOG=''

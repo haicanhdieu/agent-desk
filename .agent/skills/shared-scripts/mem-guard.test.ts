@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-// scripts/mem-guard.sh: waits for room, runs a heavy command as its own process group and stops it (exit 76) before
+// .agent/skills/shared-scripts/mem-guard.sh: waits for room, runs a heavy command as its own process group and stops it (exit 76) before
 // the pod's cgroup OOM-kills everything. The cgroup is a fake folder (MEM_GUARD_CGROUP_DIR); no real limit is needed.
 const guard = resolve(__dirname, 'mem-guard.sh');
-const envScript = resolve(__dirname, 'runner-env.sh');
+const envScript = resolve(__dirname, '..', '..', '..', 'scripts', 'runner-env.sh');
 const MiB = 1048576;
 
 let dir: string;
