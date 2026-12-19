@@ -358,6 +358,10 @@ test.describe('BR-32: Run now while a run from the spawner is active', () => {
     await expect(page.getByText('A run from this spawner is still going.')).toBeVisible();
     expect(await runsOfSpawner(page.request, w.projectId, 'Nightly docs')).toHaveLength(1);
     await expect(rowButton(page, 'Nightly docs')).toBeVisible();
+
+    // The Runs page still has one run from it.
+    await page.goto(runsUrl(w.handle, w.projectId));
+    await expect(page.getByRole('row').filter({ hasText: 'Spawned by Nightly docs' })).toHaveCount(1);
   });
 
   test('TC-32.2: once that run has reached a final state, Run now starts a second run', async ({ page }) => {

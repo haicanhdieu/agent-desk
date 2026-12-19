@@ -860,6 +860,9 @@ test.describe('BR-15: switching the trigger type on edit', () => {
   test('TC-15.3: the command settings are dropped once saved as scheduled', async ({ page }) => {
     await open(page);
     const p = await openSpawner(page, WIKI);
+    // Give the command spawner a label first, so that "no label is set" later proves the label was dropped.
+    await p.getByPlaceholder('Add label').fill('docs');
+    await p.getByPlaceholder('Add label').press('Enter');
     await p.getByRole('radio', { name: 'On a schedule' }).check();
     await fillSchedule(p, { repeats: 'Daily', time: '09:00' });
     await saveButton(p).click();
@@ -869,6 +872,8 @@ test.describe('BR-15: switching the trigger type on edit', () => {
     await expect(commandField(again)).toHaveValue('');
     await expect(sentence(again)).not.toContainText('labelled');
     await expect(again.getByPlaceholder('Add label')).toHaveValue('');
+    // No label chip is shown either: the label docs set before saving as scheduled is gone.
+    await expect(again.getByText('docs', { exact: true })).toHaveCount(0);
   });
 
   test('TC-15.4: the schedule settings are dropped once saved as a command spawner', async ({ page }) => {
@@ -982,8 +987,11 @@ test.describe('BR-17: the row switch saves at once', () => {
   });
 
   test('TC-17.3: a failed save flips the switch back and shows an error toast', async ({ page }) => {
-    await open(page, { fail: [{ route: 'rules.update', times: 1 }] });
+    // The save is held, so the switch is seen Off before the failure flips it back On.
+    await open(page, { hold: [{ route: 'rules.update', ms: 1500 }], fail: [{ route: 'rules.update', times: 1 }] });
+    await expect(rowSwitch(page, MONDAY)).toHaveAttribute('aria-checked', 'true');
     await rowSwitch(page, MONDAY).click();
+    await expect(rowSwitch(page, MONDAY)).toHaveAttribute('aria-checked', 'false');
     await expect(page.getByText('Internal server error').first()).toBeVisible();
     await expect(rowSwitch(page, MONDAY)).toHaveAttribute('aria-checked', 'true');
   });
