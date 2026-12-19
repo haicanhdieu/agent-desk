@@ -134,13 +134,14 @@ const TASK_NOTE_MAX = 120;
 const cut = (text: string): string => (text.length > TASK_NOTE_MAX ? `${text.slice(0, TASK_NOTE_MAX - 1)}…` : text);
 
 /**
- * The run list's task line above `statusNote` (BR-25, BR-27, BR-30): on an idle run "Needs you: {question}", with
- * " (still on {task})" while a helper works, or "Still on {task}" with no question. Nothing otherwise (a running run
- * shows only its status, #563), so the existing note stands alone. The text is the DTO's (web derives no task) and stays plain.
+ * The run list's task line above `statusNote` (BR-25, BR-27, BR-30): on a running run the task text alone; on an idle
+ * run "Needs you: {question}", with " (still on {task})" while a helper works, or "Still on {task}" with no question.
+ * Nothing otherwise, so the existing note stands alone. The text is the DTO's (web derives no task) and stays plain.
  */
 export function taskNote(dto: Pick<RunCore, 'status' | 'agentNote' | 'activity'>): string | undefined {
   const task = dto.activity?.currentTask?.text;
   const helping = (dto.activity?.activeHelpers ?? 0) > 0;
+  if (dto.status === 'running') return task === undefined ? undefined : cut(task);
   if (dto.status !== 'idle') return undefined;
   const still = helping && task !== undefined ? cut(task) : undefined;
   if (dto.agentNote !== null)

@@ -390,8 +390,16 @@ export const Usage: Story = {
   ),
 };
 
-// Run activity: the optional task line above the status note (idle runs only; a running run shows its status alone). Plain text, one line, full text in the tooltip.
+// Run activity: the optional task line above the status note Plain text, one line, full text in the tooltip.
 const idleNote = 'Waiting 3m. Pauses after 10m unattended';
+/** Running: the task text alone. */
+export const RunningTask: Story = {
+  args: {
+    run: { ...base, id: 61, status: 'running', taskNote: 'Add the CSV export endpoint' },
+    tree: 'last',
+    href: '#',
+  },
+};
 /** Needs you, a helper still active: the question, then the task in brackets. */
 export const NeedsYouQuestionWithTask: Story = {
   args: {

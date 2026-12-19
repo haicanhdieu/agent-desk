@@ -243,7 +243,7 @@ test.describe('BR-10: reload and finished run', () => {
 });
 
 test.describe('BR-24: the run stays Running while a helper works', () => {
-  test('TC-24.1: after the main agent stops, the run is Running and "ABC" shows on the chip and the Current task line, not on the list', async ({
+  test('TC-24.1: after the main agent stops, the run is Running and "ABC" shows on the list, the chip and the Current task line', async ({
     page,
   }) => {
     const s = await startRun(page, '--fake-activity-background');
@@ -251,8 +251,7 @@ test.describe('BR-24: the run stays Running while a helper works', () => {
     expect((await runOf(page, s.runId)).status).toBe('running');
 
     await page.goto(listUrl(s));
-    await expect(listRow(page, s)).toContainText('Running');
-    await expect(listRow(page, s)).not.toContainText('ABC');
+    await expect(listRow(page, s)).toContainText('ABC');
 
     await openRun(page, s);
     await expect(chip(page)).toHaveAttribute('aria-label', /: ABC \(/);
@@ -299,8 +298,8 @@ test.describe('BR-25: a question with and without a helper', () => {
 });
 
 test.describe('BR-28: the run list status column', () => {
-  // #563: the row of a running run shows only the status; the task stays on the run page chip.
-  test('TC-28.1: the row of a running run shows no "Working on" or background line, the run page keeps the chip', async ({
+  // #563: no "Working on" prefix and no background line; the task text alone.
+  test('TC-28.1: the row of a running run shows the task text with no "Working on" or background line', async ({
     page,
   }) => {
     const s = await startRun(page, '--fake-activity');
@@ -309,6 +308,7 @@ test.describe('BR-28: the run list status column', () => {
     await page.goto(listUrl(s));
     const row = listRow(page, s);
     await expect(row).toContainText('Running');
+    await expect(row).toContainText('Fake task');
     await expect(row).not.toContainText(/Working on|Waiting on background work/);
   });
 });
