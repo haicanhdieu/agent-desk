@@ -4,7 +4,7 @@ Every run has one, from its first minute to its last. Every 15 minutes it kills 
 
 ## Start
 
-In phase 1, right after the ledger is created and before Triage is spawned (on a resume too):
+In phase 1, right after the ledger is created and before Triage is spawned, and again after every resume ([below](#after-a-resume)). Starting again is safe: it keeps what earlier looks saw, so an agent that died before is still listed.
 
 1. `node <main checkout>/.agent/skills/dev-build/scripts/watchdog.mjs start <ledger>`: no pipe, no redirect. Exit 3: run it again with `--tasks <dir>`, the folder of the `.output` files your background tasks print.
 2. Load `CronCreate`, `CronDelete` and `CronList` (`ToolSearch`, `select:CronCreate,CronDelete,CronList`) and create a recurring job, cron `*/15 * * * *`, with this prompt, paths filled in:
@@ -17,6 +17,14 @@ In phase 1, right after the ledger is created and before Triage is spawned (on a
 
 **No `CronCreate` in this harness:** start `sleep 900; node <main checkout>/…/watchdog.mjs tick <ledger>` as a background shell. It wakes you when it exits; your first call on every wake is to start it again.
 
+## After a resume
+
+The job lives in one Claude session: a pod that was parked (a question, a crash, a kill) comes back **without it**, and without the old subagents and shells.
+
+1. `CronList`, then [Start](#start): `watchdog.mjs start` and, if there is no job for this run, a new job. Never say a job exists without `CronList` showing it.
+2. `node <main checkout>/.agent/skills/dev-build/scripts/watchdog.mjs status <ledger>`. It lists what is alive: it, not your memory, says what still runs.
+3. Work a lost agent owned and did not finish (no line for it, or `idle`) is spawned again, with `NOTE: an earlier agent left its job unfinished`. An agent that no longer exists (`TaskStop` finds no task): `watchdog.mjs dismiss <ledger> <agent id>`, so it is not listed again.
+
 A tick fires only when your turn has ended. With subagents running, end your turn; do not block in a tool call to wait for them.
 
 ## On each tick
@@ -24,7 +32,8 @@ A tick fires only when your turn has ended. With subagents running, end your tur
 1. **`KILLED: <shell>`**: done already, its log did not grow since the last tick. The agent that owns it is told by the harness and reports "killed, no result". A killed shell of your own: run its step again, as its phase says.
 2. **`IDLE: <agent>`**: its transcript did not grow and it waits for nothing. Ask the Advisor now, per agent ([below](#idle-subagent)). Never decide it yourself and never leave it for the next tick.
 3. **Check the `finished` count:** an agent you still wait for that is neither working, waiting nor idle has ended with no reply you accepted. Handle it as idle.
-4. **Progress summary:** send it on every tick, also when nothing changed, as plain text in the terminal (never an issue comment, never a question). At most 10 lines, this form:
+4. **`STALLED:`** nothing is working and the run is not finished. A summary is not enough: in this same turn, do the ledger's next step (read the last result, spawn the role that owns it). Set `now` if it is out of date.
+5. **Progress summary:** send it on every tick, also when nothing changed, as plain text in the terminal (never an issue comment, never a question). At most 10 lines, this form:
 
    ```text
    #<n> · <phase, wave> · <HH:MM>
@@ -48,10 +57,11 @@ Spawn the **Advisor** ([decisions.md](decisions.md)) at once, even mid-wave with
 - **continue** (its job is not done): `SendMessage` to it: `You went idle before your job was done. <the Advisor's one-line next step>. Finish it and reply in full.`
 - **kill** (its job is done, or nobody needs it any more): check, then `TaskStop`. If its job is done and checked (the `Task:` commit, the gate result), carry on as if it had replied.
 - **Idle again on the next tick after `continue`, or it cannot be reached:** check, then `TaskStop`, then treat it as a technical failure of its role (re-spawn once, [waves.md W2](../phases/waves.md#w2-run-a-wave)).
-- **The idle agent is the Advisor:** no question; check, then `TaskStop` and spawn it again with the same values.
+- **The idle agent is the Advisor:** no question; check, then `TaskStop` and spawn it again with the same values. An Advisor whose answer you already have is not spawned again.
+- **`TaskStop` finds no such task:** `watchdog.mjs dismiss <ledger> <agent id>`.
 
 This ruling is housekeeping: no issue comment, no ledger `D` rule, no PR line, and it never blocks the run.
 
 ## Stop
 
-`CronDelete` the job as the last step of every end: the PR report, a block, a Triage `STOP`. A job left behind keeps the session showing as working. (Without cron: `TaskStop` the sleeping shell.)
+Only a real end of the run stops it (never waiting, an interim reply or a pause for the Advisor). `ledger.sh now <file> done -`, then `CronDelete` the job as the last step of every end: the PR report, a block, a Triage `STOP`. A job left behind keeps the session showing as working. (Without cron: `TaskStop` the sleeping shell.)

@@ -26,7 +26,7 @@ If {FINAL} is `yes`: this is the last gates run, after self-review, on the head 
 
 First, from {CHECKOUT}, run `bash {MAIN}/.agent/skills/shared-scripts/pod-lock.sh --release`: it frees the pod's turn if an earlier gate verifier of this run died holding it, and does nothing otherwise. Then run the parts in this order: A, B, C. A red part never stops the next one: the builder gets every failure at once.
 
-**Wait for your own jobs.** Never reply, and never end your turn, while a command you started still runs. Start a long command in the background, then block on it until it exits: use your tool's wait for a background command, or wait on its process id. Repeat the wait as often as your tool's timeout makes you; never count the waits and never give up. Do not wrap a test or gate command in `timeout`. Do not watch for a line in the log: a killed process never writes it. A process that is gone without an exit code was killed; that is a result to report ("killed, no result"), not a reason to keep waiting.
+**Wait for your own jobs.** Never use a Monitor tool, a scheduled wake-up or a background notification to wait: your turn ends and nothing wakes you. Never reply, and never end your turn, while a command you started still runs. Start a long command in the background, then block on it until it exits: use your tool's wait for a background command, or wait on its process id. Repeat the wait as often as your tool's timeout makes you; never count the waits and never give up. Do not wrap a test or gate command in `timeout`. Do not watch for a line in the log: a killed process never writes it. A process that is gone without an exit code was killed; that is a result to report ("killed, no result"), not a reason to keep waiting.
 
 ## A. E2E specs
 

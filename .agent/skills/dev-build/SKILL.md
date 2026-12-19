@@ -1,6 +1,11 @@
 ---
 name: dev-build
 description: Use when asked to build, fix, implement or pick up a GitHub issue (including one linking a multi-task plan) or a short bug/feature description and deliver it as a PR to main, or when /dev-build is invoked with an issue number or text.
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: node "$CLAUDE_PROJECT_DIR/.agent/skills/dev-build/scripts/watchdog.mjs" stop-hook
 ---
 
 # Build a ticket into a PR
@@ -12,6 +17,14 @@ Every run delivers exactly **one** PR to `main`. There is one workflow for every
 This is the **build** step of build → review and merge → QA test → done. Columns, labels and who moves what: [docs/runbooks/dev-workflow.md](../../../docs/runbooks/dev-workflow.md). Read it once before your first run.
 
 No human in the loop. **You never halt on your own judgment.** A question that would need a human goes to the **Advisor** first ([Decisions](reference/decisions.md)). Every stop condition (a check stuck on the same failure, an agent that failed twice, a blocked builder, red CI) goes to the Advisor; you stop only on its `needs_human`. Only the stops under "Never ask it" skip it. To stop, post the question on the issue; never wait in the terminal. A message that asks a human anything is allowed only when an Advisor reply of this run says `needs_human` for that same question. Before you send one, name the Advisor reply it comes from. Never hold a run in the terminal for an answer. Never send a progress note, an offer ("shall I run a third round?") or a list of options as a question: take the skill's rule and go on.
+
+## After a resume: before anything else
+
+A message that starts `Agent Desk:` (a reply to a question, or a resume after the pod ended), a restarted pod, or a session opened again means: the watchdog job, every subagent, shell and monitor from before **may be gone, and the Stop hook is off**. Before you read the message's content any further or answer it:
+
+1. Call the Skill tool with `dev-build`. It turns the Stop hook on again. Do **not** go back to phase 1 because of this.
+2. Do [watchdog.md "After a resume"](reference/watchdog.md#after-a-resume).
+3. Go on from the ledger's `Now`. If it says `Phase done`, the run had ended: enter at phase 1 as usual.
 
 ## Input
 
@@ -58,8 +71,10 @@ Roles, tiers, efforts and how to spawn: [prompts/README.md](prompts/README.md). 
 
 - **CRITICAL: you never write code.** Every code, test, config or doc change, however small (a one-line fix, a typo, a failing gate, a review finding), is made by a spawned `medium` tier agent (Implementer or Fixer, per the phase), which commits it through `commit-task.sh`. Never edit, patch or commit your own changes to repo files. If an agent fails, re-spawn it once with the error; if it fails again, ask the Advisor. Never "just do it myself".
 - **CRITICAL: you never run work.** You only orchestrate: spawn, wait, read the reply, decide the next step. No build, test, lint, typecheck, `fix`, install, setup script, stack, Playwright, `verify.sh`, `start.sh` or regression check runs in your own tool calls, and you never debug a failure (no logs, no process lists, no driver scripts, no killing processes; the watchdog's kills are the one exception). Each of these belongs to a role ([prompts/README.md](prompts/README.md)): the Starter runs `start.sh`, the Gate verifier runs every gate (bug or feature, with or without E2E requirements), builders fix, and a failed agent is re-spawned once, then goes to the Advisor. Your own commands are only: `gh` reads, issue comments and labels; `board.sh`; `flags.sh`; `watchdog.mjs`; `ledger.sh`; `waves.mjs`, `detect-env.sh` and `mem-guard.sh limit|status` (reads, [waves.md W1](phases/waves.md#w1-compute-the-waves)); read-only `git` (`log`, `show`, `diff`, `status`, `rev-parse`, `stash list`); reading the time and last lines of this run's own log files; and the git writes this skill names (the pushes, `commit-task.sh --stash|--pop|--discard`, a stray path parked by name). Anything else: spawn the role that owns it.
-- **CRITICAL: the watchdog runs for the whole run.** Start it in phase 1, before you spawn Triage ([reference/watchdog.md](reference/watchdog.md)): every 15 minutes `watchdog.mjs tick` kills each shell whose log stopped growing and lists idle subagents; you ask the Advisor whether each idle one continues or is killed, and send the user a progress summary of at most 10 lines. Stop it at every end of the run. No spawn without a running watchdog.
+- **CRITICAL: the watchdog runs for the whole run.** Start it in phase 1, before you spawn Triage ([reference/watchdog.md](reference/watchdog.md)): every 15 minutes `watchdog.mjs tick` kills each shell whose log stopped growing and lists idle subagents; you ask the Advisor whether each idle one continues or is killed, and send the user a progress summary of at most 10 lines; on `STALLED` you do the next step, not only report. Stop it at every end of the run, and only then: waiting, a resume or a question to the Advisor never ends it. No spawn without a running watchdog.
 - **Waiting.** The run is not over while a spawned agent has not sent its final reply: end your turn only to let the agents work, with the watchdog running to wake you. A final reply has the role's fixed sections; a message such as "the tests are running, I will report later" is not one. When an agent sends that, tell it once to wait for its job and reply in full; if it cannot be reached, spawn the role again with `NOTE: an earlier agent left its job unfinished`. A log that still grows means wait: there is no time limit on a test run. Quiet agents and shells are the watchdog's: between ticks you do not look at them.
+- **CRITICAL: a notification is not proof of life.** An agent's reply without its role's final sections means it has stopped, not that it is still running: tell it once to finish, and on a second such reply `TaskStop` it and spawn the role again. Never say or write that something is running unless `watchdog.mjs status` showed it in this same turn.
+- **CRITICAL: to wait, just end your turn.** The watchdog job makes Agent Desk show the run as working. `agentdesk-status needs_input` is only for a stop this skill names (an Advisor `needs_human`, or "Never ask it"), sent once, after the watchdog is stopped and `now <file> done -`. Never send it to wait, to give a status or with "no answer needed": it marks the run as waiting for the human, and an idle run's pod is deleted with every agent in it.
 - **Who does what.** You keep what is outward-facing or a gate: every issue comment, board move and issue label, and every stop, block or retry decision. Subagents read, build, run, check and open the PR, so long output and untrusted ticket text stay out of your context. You never edit code and never run work. The Advisor answers would-be-human questions; acting on its answer is your call.
 - **Spawning.** A subagent reads its own prompt file; you send only the short spawn message and the slot values ([prompts/README.md](prompts/README.md)). Never paste, summarize or reword a prompt file. Model: `tiers.<the role's tier>` from [`.agent/models.json`](../../models.json), never a model name; an effort never changes the model. Every `low` tier spawn runs at effort `high`; every other role runs at effort `medium`. No role is `high` tier.
 - **Code tools.** Plain tools only: find code with `rg` scoped to a folder or file, read it with Read (a part of a large file), edit with Edit or Write. You edit no code, so you only read. Each role's prompt file already says so: add nothing to a spawn message.

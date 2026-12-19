@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 // .agent/skills/dev-build/scripts/watchdog.mjs: kills the run's hung shells and reports idle subagents and progress.
@@ -293,5 +293,82 @@ describe('watchdog.mjs', () => {
     run('tick');
     run('start');
     expect(JSON.parse(readFileSync(`${ledger}.watchdog.json`, 'utf8'))).toMatchObject({ ticks: 0 });
+  });
+
+  it('a restart keeps the history: an agent that went quiet before it is still listed', async () => {
+    run('start');
+    agent('adead', 'I will report later.');
+    await pause(1200);
+    expect(run('start').out).toMatch(/^IDLE: adead /m);
+    expect(run('tick').out).toMatch(/^IDLE: adead /m);
+  }, 30_000);
+
+  it('status: lists what is alive, kills nothing and keeps the state', async () => {
+    run('start');
+    agent('aidle', 'I will report later.');
+    agent('adone', 'LEDGER: read, no rules\nSTATUS: done');
+    const hung = shell('bhung', HANG);
+    await pause(300);
+    const state = readFileSync(`${ledger}.watchdog.json`, 'utf8');
+    const r = run('status');
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/^SHELL: bhung \(.*tail.*\)$/m);
+    expect(r.out).toMatch(/^AGENT: aidle .*last output \d+ min ago, idle$/m);
+    expect(r.out).toMatch(/^AGENT: adone .*last output \d+ min ago, finished$/m);
+    expect(readFileSync(`${ledger}.watchdog.json`, 'utf8')).toBe(state);
+    expect(isAlive(hung)).toBe(true);
+  }, 30_000);
+
+  it('says STALLED when the run is open and nothing works, and only then', async () => {
+    writeFileSync(ledger, '# Ledger\n\n## Now\nPhase verify\nNext: gates\n');
+    run('start');
+    const stalled = run('tick').out;
+    expect(stalled).toMatch(/^STALLED: /m);
+    expect(stalled).toMatch(/^DO NOW: .*do the ledger's next step/m);
+    expect(run('status').out).toMatch(/^STALLED: /m);
+    const busy = shell('bbusy', GROW);
+    await pause(300);
+    expect(run('tick').out).not.toMatch(/STALLED/);
+    if (busy.pid) process.kill(-busy.pid, 'SIGKILL');
+    await exited(busy);
+    writeFileSync(ledger, '# Ledger\n\n## Now\nPhase done\nNext: -\n');
+    expect(run('tick').out).not.toMatch(/STALLED/);
+  }, 30_000);
+
+  it('dismiss: an agent that is gone is not listed again, also after a restart', async () => {
+    run('start');
+    agent('agone', 'I will report later.');
+    await pause(1200);
+    expect(run('tick').out).toMatch(/^IDLE: agone /m);
+    expect(run('dismiss', '0', ['agone']).code).toBe(0);
+    expect(run('tick').out).not.toMatch(/agone/);
+    expect(run('start').out).not.toMatch(/agone/);
+    expect(run('dismiss').code).toBe(2);
+  }, 30_000);
+
+  it('stop-hook: blocks only the session of an open run that has no watchdog job', () => {
+    const runs = join(dir, 'runs');
+    ledger = join(runs, 'o-r', 'issue-1.md');
+    mkdirSync(join(runs, 'o-r'), { recursive: true });
+    writeFileSync(ledger, '# Ledger\n\n## Now\nPhase build\nNext: task 2\n');
+    run('start');
+    const hook = (input: Record<string, unknown>): string => {
+      const r = spawnSync('node', [watchdog, 'stop-hook'], {
+        encoding: 'utf8',
+        input: JSON.stringify({ session_id: basename(dir), session_crons: [], background_tasks: [], ...input }),
+        env: { ...process.env, DEV_RUN_STATE_DIR: runs },
+      });
+      expect(r.status).toBe(0);
+      return r.stdout;
+    };
+    const blocked = JSON.parse(hook({})) as { decision: string; reason: string };
+    expect(blocked.decision).toBe('block');
+    expect(blocked.reason).toContain(ledger);
+    expect(hook({ session_crons: [{ prompt: 'node watchdog.mjs tick x' }] })).toBe('');
+    expect(hook({ background_tasks: [{ command: 'sleep 900; node watchdog.mjs tick x' }] })).toBe('');
+    expect(hook({ stop_hook_active: true })).toBe('');
+    expect(hook({ session_id: 'another-session' })).toBe('');
+    writeFileSync(ledger, '# Ledger\n\n## Now\nPhase done\nNext: -\n');
+    expect(hook({})).toBe('');
   });
 });
