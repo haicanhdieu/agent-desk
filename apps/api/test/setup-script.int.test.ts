@@ -7,6 +7,7 @@ import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
+import { createRunner, defaultRunnerId } from './helpers/runners';
 
 let t: TestApp;
 let alice: string;
@@ -237,5 +238,95 @@ describe('setup script API: permission (BR-33, BR-29)', () => {
     expect(res.statusCode).toBe(200);
     expect(expectContract('setupScript.put', res)).toMatchObject({ version: 1, body: 'echo admin' });
     expect((await put({ body: 'echo admin', baseVersion: null }, admin, other)).statusCode).toBe(404);
+  });
+});
+
+describe('setup script per runner (BR-22, BR-23, BR-54)', () => {
+  const rbase = (id: string) => `/api/runners/${id}/setup-script`;
+  const rput = (id: string, payload: object, cookie = alice) =>
+    t.app.inject({ method: 'PUT', url: rbase(id), headers: { cookie }, payload });
+  const rget = (id: string, path = '', cookie = alice) =>
+    t.app.inject({ method: 'GET', url: rbase(id) + path, headers: { cookie } });
+
+  it('each runner starts at v1 and saving runner A leaves runner B at its own version', async () => {
+    await freshProject();
+    const ra = await createRunner(t, alice, projectId, { name: 'script-a' });
+    const rb = await createRunner(t, alice, projectId, { name: 'script-b' });
+    expect(expectContract('runnerSetupScript.get', await rget(ra.id))).toBeNull();
+    expect(expectContract('runnerSetupScript.put', await rput(ra.id, { body: 'a1', baseVersion: null }))).toMatchObject(
+      {
+        version: 1,
+      },
+    );
+    expect((await rput(ra.id, { body: 'a2', baseVersion: 1 })).statusCode).toBe(200);
+    expect(expectContract('runnerSetupScript.put', await rput(rb.id, { body: 'b1', baseVersion: null }))).toMatchObject(
+      {
+        version: 1,
+        body: 'b1',
+      },
+    );
+    expect((await rget(ra.id).then((r) => r.json())) as SetupScriptDto).toMatchObject({ version: 2, body: 'a2' });
+    expect((await rget(rb.id).then((r) => r.json())) as SetupScriptDto).toMatchObject({ version: 1, body: 'b1' });
+    // a stale base on B is refused even though A is at 2
+    expect((await rput(rb.id, { body: 'x', baseVersion: 2 })).statusCode).toBe(409);
+  });
+
+  it('versions and the version item are per runner; a bad version is 422 and an unknown one 404', async () => {
+    await freshProject();
+    const ra = await createRunner(t, alice, projectId, { name: 'ver-a' });
+    const rb = await createRunner(t, alice, projectId, { name: 'ver-b' });
+    await rput(ra.id, { body: 'one', baseVersion: null });
+    await rput(ra.id, { body: 'two', baseVersion: 1 });
+    const list = expectContract(
+      'runnerSetupScript.versions',
+      await rget(ra.id, '/versions'),
+    ) as Page<SetupScriptVersionDto>;
+    expect(list.items.map((v) => v.version)).toEqual([2, 1]);
+    expect((expectContract('runnerSetupScript.versions', await rget(rb.id, '/versions')) as Page<unknown>).total).toBe(
+      0,
+    );
+    expect(expectContract('runnerSetupScript.version', await rget(ra.id, '/versions/1'))).toMatchObject({
+      body: 'one',
+    });
+    expect((await rget(rb.id, '/versions/1')).statusCode).toBe(404);
+    expect((await rget(ra.id, '/versions/0')).statusCode).toBe(422);
+    expect((await rget(ra.id, '/versions/abc')).statusCode).toBe(422);
+  });
+
+  it('the project routes are compat aliases on the default runner', async () => {
+    await freshProject();
+    const def = await defaultRunnerId(t, aliceOrg, projectId);
+    expect((await put({ body: 'compat', baseVersion: null })).statusCode).toBe(200);
+    expect((await rget(def).then((r) => r.json())) as SetupScriptDto).toMatchObject({ version: 1, body: 'compat' });
+    expect((await rput(def, { body: 'via runner', baseVersion: 1 })).statusCode).toBe(200);
+    expect((await get().then((r) => r.json())) as SetupScriptDto).toMatchObject({ version: 2, body: 'via runner' });
+    const other = await createRunner(t, alice, projectId, { name: 'compat-other' });
+    expect(
+      (await t.app.inject({ method: 'POST', url: `/api/runners/${other.id}/default`, headers: { cookie: alice } }))
+        .statusCode,
+    ).toBe(200);
+    expect(expectContract('setupScript.get', await get())).toBeNull();
+    expect((await put({ body: 'on new default', baseVersion: null })).statusCode).toBe(200);
+    expect((await rget(other.id).then((r) => r.json())) as SetupScriptDto).toMatchObject({ body: 'on new default' });
+  });
+
+  it('is 403 per missing permission, 404 for another project, another org and an unknown runner, 401 signed out', async () => {
+    await freshProject();
+    const mine = projectId;
+    const ra = await createRunner(t, alice, mine, { name: 'script-access' });
+    await freshProject();
+    const foreign = await defaultRunnerId(t, aliceOrg, projectId);
+    const admin = await inviteAndLogin(t, aliceOrg, 'rscript-admin', 'admin', { type: 'project', projectIds: [mine] });
+    expect((await rput(ra.id, { body: 'x', baseVersion: null }, carol)).statusCode).toBe(403);
+    expect((await rget(ra.id, '', carol)).statusCode).toBe(403);
+    expect((await rget(ra.id, '/versions/1', carol)).statusCode).toBe(403);
+    expect((await rput(ra.id, { body: 'ok', baseVersion: null }, admin)).statusCode).toBe(200);
+    expect((await rput(foreign, { body: 'x', baseVersion: null }, admin)).statusCode).toBe(404);
+    expect((await rget(foreign, '', admin)).statusCode).toBe(404);
+    expect((await rget(ra.id, '', bob)).statusCode).toBe(404);
+    expect((await rput(ra.id, { body: 'x', baseVersion: 1 }, bob)).statusCode).toBe(404);
+    expect((await rget(randomUUID())).statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'GET', url: rbase(ra.id) })).statusCode).toBe(401);
+    expect((await rget(ra.id).then((r) => r.json())) as SetupScriptDto).toMatchObject({ version: 1, body: 'ok' });
   });
 });

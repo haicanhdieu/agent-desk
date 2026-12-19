@@ -37,21 +37,7 @@ import { makeUsageEntry } from './helpers/usage';
  * Route keys whose controllers are added by later tasks of the RBAC plan. Each entry is asserted to be still
  * unregistered, so the task that adds the controller must delete its line here.
  */
-const NOT_REGISTERED_YET: RouteKey[] = [
-  'runnerEnv.list',
-  'runnerEnv.createVar',
-  'runnerEnv.updateVar',
-  'runnerEnv.removeVar',
-  'runnerEnv.createSecret',
-  'runnerEnv.updateSecret',
-  'runnerEnv.removeSecret',
-  'runnerSetupScript.get',
-  'runnerSetupScript.put',
-  'runnerSetupScript.versions',
-  'runnerSetupScript.version',
-  'runnerSetupTests.create',
-  'runnerSetupTests.latest',
-];
+const NOT_REGISTERED_YET: RouteKey[] = [];
 
 /** Served through a WebSocket gateway, not a Nest HTTP controller. */
 const TERMINAL_KEYS: RouteKey[] = ['runs.terminal', 'setupTests.terminal'];
@@ -1367,6 +1353,12 @@ describe('denial table over every route, stream and terminal', () => {
       'projectEnv.updateVar': { value: 'denied' },
       'projectEnv.createSecret': { name: 'DENIED_SECRET', value: 'denied-secret' },
       'projectEnv.updateSecret': { value: 'denied-secret' },
+      'runnerEnv.createVar': { name: 'DENIED_VAR', value: 'denied' },
+      'runnerEnv.updateVar': { value: 'denied' },
+      'runnerEnv.createSecret': { name: 'DENIED_SECRET', value: 'denied-secret' },
+      'runnerEnv.updateSecret': { value: 'denied-secret' },
+      'runnerSetupScript.put': { body: 'echo denied', baseVersion: null },
+      'runnerSetupTests.create': { script: 'echo denied' },
       'setupTests.create': { script: 'echo denied' },
       'assignments.create': { userId: spareId, roleId: memberRole, scope: { type: 'project', projectId: p1 } },
       'members.updateRole': { roleId: viewerRole },
