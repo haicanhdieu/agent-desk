@@ -6,7 +6,7 @@ import {
   RuleKind,
   RunListFilter,
   RunStatus,
-  SpawnerTriggerType,
+  RuleTriggerType,
   TicketKind,
   TicketSide,
   TriggerSource,
@@ -57,7 +57,7 @@ export function parseRunTriggerConfig(type: string, config: unknown): RunTrigger
 
 /** The two columns to write for a run's trigger snapshot. */
 export function runTriggerConfigColumns(t: RunTriggerConfig): {
-  triggerType: SpawnerTriggerType;
+  triggerType: RuleTriggerType;
   triggerConfig: CommandRunTriggerConfig | ScheduleRunTriggerConfig;
 } {
   if (t.type === 'command') {
@@ -95,7 +95,7 @@ export const RunDto = z.object({
   /** The command that started the run, read from its trigger config; null for a run a schedule or Run now started. */
   command: z.string().nullable(),
   /** The spawner's name frozen on the run; null for a run no spawner started. */
-  spawnerName: z.string().nullable(),
+  ruleName: z.string().nullable(),
   ruleKind: RuleKind,
   skillName: z.string().nullable(),
   prompt: z.string().nullable(),

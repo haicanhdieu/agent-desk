@@ -7,7 +7,7 @@ import {
   type RuleDto,
   type RuleKind,
   type RuleTarget,
-  type SpawnerTrigger,
+  type RuleTrigger,
   type UpdateRuleRequest,
 } from '@agentdesk/contracts';
 import { revalidateLogic, useField, useForm, useStore, type ValidationErrorMap } from '@tanstack/react-form';
@@ -96,7 +96,7 @@ export function nextRunsOf(schedule: ScheduleDraft, now: Date): NextRunsState {
 }
 
 /** The trigger of the current type as the request sends it, whole. */
-function triggerOf(v: RuleValues): SpawnerTrigger {
+function triggerOf(v: RuleValues): RuleTrigger {
   return v.trigger === 'schedule'
     ? { type: 'schedule', cron: scheduleToCron(v.schedule), timeZone: v.schedule.timeZone }
     : { type: 'command', command: v.command, labelFilter: v.labelFilter, target: v.target };

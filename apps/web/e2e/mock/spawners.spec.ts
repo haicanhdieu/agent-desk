@@ -52,6 +52,27 @@ const rowSwitch = (page: Page, name: string): Locator => page.getByRole('switch'
 const moreButton = (page: Page, name: string): Locator =>
   page.getByRole('button', { name: `More actions for ${name}` });
 const moreMenu = (page: Page, name: string): Locator => page.getByRole('dialog', { name: `Actions for ${name}` });
+/**
+ * Opens a row's More menu once the list has stopped moving. The page keeps loading after its heading shows (agents,
+ * skill folders), and a row that grows moves the More button; a menu opened before that is closed by the next scroll
+ * and its items leave the DOM under the click. So wait until the button holds still across two frames.
+ */
+async function openMore(page: Page, name: string): Promise<void> {
+  const button = moreButton(page, name);
+  await expect(button).toBeVisible();
+  await expect
+    .poll(async () => {
+      const before = await button.boundingBox();
+      await page.evaluate(
+        () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+      );
+      const after = await button.boundingBox();
+      return before !== null && after !== null && before.x === after.x && before.y === after.y;
+    })
+    .toBe(true);
+  await button.click();
+  await expect(moreMenu(page, name)).toBeVisible();
+}
 const pane = (page: Page): Locator => page.getByRole('complementary', { name: /^(New|Edit) spawner$/ });
 const tab = (page: Page, name: string): Locator => page.getByRole('tab', { name, exact: true });
 
@@ -103,6 +124,19 @@ async function open(page: Page, lists: MockLists = {}, search = ''): Promise<voi
   await page.clock.setFixedTime(NOW);
   await seedLists(page, { skills: SKILLS, ...lists });
   await page.goto(`${SPAWNERS}${search}`);
+  await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
+}
+
+/**
+ * Leaves the Spawners page by the project nav (Runs) and comes back by the nav (Spawners). A reload would reseed the
+ * mock store, so this is the in-app proof that the change is what the page reads back; a reload is not proven here.
+ */
+async function leaveAndReturn(page: Page): Promise<void> {
+  await projectNav(page).getByRole('link', { name: /^Runs/ }).click();
+  await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
+  await projectNav(page)
+    .getByRole('link', { name: /^Spawners/ })
+    .click();
   await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
 }
 
@@ -860,6 +894,9 @@ test.describe('BR-15: switching the trigger type on edit', () => {
   test('TC-15.3: the command settings are dropped once saved as scheduled', async ({ page }) => {
     await open(page);
     const p = await openSpawner(page, WIKI);
+    // Give the command spawner a label first, so that "no label is set" later proves the label was dropped.
+    await p.getByPlaceholder('Add label').fill('docs');
+    await p.getByPlaceholder('Add label').press('Enter');
     await p.getByRole('radio', { name: 'On a schedule' }).check();
     await fillSchedule(p, { repeats: 'Daily', time: '09:00' });
     await saveButton(p).click();
@@ -869,6 +906,8 @@ test.describe('BR-15: switching the trigger type on edit', () => {
     await expect(commandField(again)).toHaveValue('');
     await expect(sentence(again)).not.toContainText('labelled');
     await expect(again.getByPlaceholder('Add label')).toHaveValue('');
+    // No label chip is shown either: the label docs set before saving as scheduled is gone.
+    await expect(again.getByText('docs', { exact: true })).toHaveCount(0);
   });
 
   test('TC-15.4: the schedule settings are dropped once saved as a command spawner', async ({ page }) => {
@@ -935,6 +974,9 @@ test.describe('BR-16: the header switch saves with the form', () => {
     await expect(pane(page)).toHaveCount(0);
     await expect(rowSwitch(page, MONDAY)).toHaveAttribute('aria-checked', 'false');
     await expect(statOf(page, MONDAY)).toHaveText('Next run: none while off');
+    await leaveAndReturn(page);
+    await expect(rowSwitch(page, MONDAY)).toHaveAttribute('aria-checked', 'false');
+    await expect(statOf(page, MONDAY)).toHaveText('Next run: none while off');
   });
 
   test('TC-16.3: On then Save changes turns an Off spawner On with a next run', async ({ page }) => {
@@ -972,6 +1014,8 @@ test.describe('BR-17: the row switch saves at once', () => {
     await rowSwitch(page, MONDAY).click();
     await expect(rowSwitch(page, MONDAY)).toHaveAttribute('aria-checked', 'false');
     await expect(pane(page)).toHaveCount(0);
+    await leaveAndReturn(page);
+    await expect(rowSwitch(page, MONDAY)).toHaveAttribute('aria-checked', 'false');
   });
 
   test('TC-17.2: turning a spawner On needs no pane', async ({ page }) => {
@@ -979,11 +1023,16 @@ test.describe('BR-17: the row switch saves at once', () => {
     await rowSwitch(page, CLEANUP).click();
     await expect(rowSwitch(page, CLEANUP)).toHaveAttribute('aria-checked', 'true');
     await expect(pane(page)).toHaveCount(0);
+    await leaveAndReturn(page);
+    await expect(rowSwitch(page, CLEANUP)).toHaveAttribute('aria-checked', 'true');
   });
 
   test('TC-17.3: a failed save flips the switch back and shows an error toast', async ({ page }) => {
-    await open(page, { fail: [{ route: 'rules.update', times: 1 }] });
+    // The save is held, so the switch is seen Off before the failure flips it back On.
+    await open(page, { hold: [{ route: 'rules.update', ms: 1500 }], fail: [{ route: 'rules.update', times: 1 }] });
+    await expect(rowSwitch(page, MONDAY)).toHaveAttribute('aria-checked', 'true');
     await rowSwitch(page, MONDAY).click();
+    await expect(rowSwitch(page, MONDAY)).toHaveAttribute('aria-checked', 'false');
     await expect(page.getByText('Internal server error').first()).toBeVisible();
     await expect(rowSwitch(page, MONDAY)).toHaveAttribute('aria-checked', 'true');
   });
@@ -1049,7 +1098,7 @@ test.describe('BR-19 and BR-20: Delete asks first', () => {
 
   test('TC-19.2: More > Delete opens the same dialog', async ({ page }) => {
     await open(page);
-    await moreButton(page, MONDAY).click();
+    await openMore(page, MONDAY);
     await moreMenu(page, MONDAY).getByRole('button', { name: 'Delete' }).click();
     await expect(dialog(page)).toBeVisible();
     await expect(dialog(page).getByRole('button', { name: 'Keep it' })).toBeVisible();
@@ -1067,7 +1116,7 @@ test.describe('BR-19 and BR-20: Delete asks first', () => {
 
   test('TC-19.4: Keep it from the More menu returns the focus to the More button', async ({ page }) => {
     await open(page);
-    await moreButton(page, MONDAY).click();
+    await openMore(page, MONDAY);
     await moreMenu(page, MONDAY).getByRole('button', { name: 'Delete' }).click();
     await dialog(page).getByRole('button', { name: 'Keep it' }).click();
     await expect(dialog(page)).toHaveCount(0);
@@ -1085,6 +1134,8 @@ test.describe('BR-19 and BR-20: Delete asks first', () => {
     await page.evaluate(() => (window as unknown as { __releaseHeldRequest: () => void }).__releaseHeldRequest());
     await expect(dialog(page)).toHaveCount(0);
     await expect(pane(page)).toHaveCount(0);
+    await expect(rowButton(page, MONDAY)).toHaveCount(0);
+    await leaveAndReturn(page);
     await expect(rowButton(page, MONDAY)).toHaveCount(0);
   });
 

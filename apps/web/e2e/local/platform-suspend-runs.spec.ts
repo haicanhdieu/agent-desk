@@ -565,6 +565,16 @@ test.describe('BR-28: spawners of a suspended org', () => {
     ]);
     await expectSuspendedRefusal(await page.request.post(`/api/rules/${nightly.id}/runs`), [w.reason, 'Nightly docs']);
 
+    // The admin opens the Spawners page: the list is refused, so the refusal shows and no spawner row does.
+    await page.goto(spawnersPage(w));
+    await expect(page.getByRole('heading', { name: 'This organization is suspended', level: 1 })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByRole('region', { name: 'Spawners list' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Edit spawner / })).toHaveCount(0);
+    await expect(page.getByText('Nightly docs')).toHaveCount(0);
+    await expect(page.getByText('update-wiki')).toHaveCount(0);
+
     await reactivateOrg(pa, w.orgId, 'e2e check');
     expect(await runsOnProject(w), 'Run now started nothing').toEqual([]);
   });

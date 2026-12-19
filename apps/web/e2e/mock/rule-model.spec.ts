@@ -100,6 +100,7 @@ test.describe('BR-24 the Model list falls back to the standard names with a reas
     ['TC-24.2', 'no_credential', /Showing the standard names\..*Save a credential/],
     ['TC-24.3', 'rejected', /Showing the standard names\..*did not accept the saved credential/],
     ['TC-24.4', 'empty', /Showing the standard names\..*returned no models/],
+    ['TC-24.5', 'disabled', /Showing the standard names\..*Live model lists are turned off on this server/],
   ] as const;
   for (const [id, reason, note] of cases) {
     test(`${id} Default model then opus, sonnet, haiku, Other model… and a note for "${reason}"`, async ({ page }) => {
@@ -142,7 +143,7 @@ test.describe('BR-29 an invalid typed model shows an error on the Model field an
 });
 
 /*
- * BR-41 (spawners spec): TC-41.1 is TC-23.1, TC-41.2 is TC-24.1 to TC-24.4, TC-41.5 is TC-29.3 and TC-41.6 is TC-29.5.
+ * BR-41 (spawners spec): TC-41.1 is TC-23.1, TC-41.2 is TC-24.1 to TC-24.5, TC-41.5 is TC-29.3 and TC-41.6 is TC-29.5.
  * The boundary saves and the agent change are here.
  */
 test.describe('BR-41: Model in the Who section', () => {

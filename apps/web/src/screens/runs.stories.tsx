@@ -729,7 +729,7 @@ const withNotices = (menu: ProjectShellFrameProps['menu'], notices: ReactNode, h
         <DataTable columns={noticeColumns}>
           {ticketGroups.flatMap((g) => [
             <TicketGroupRow
-              key={g.ticket === null ? `g:${g.spawnerName ?? ''}` : `g${g.ticket.kind}:${g.ticket.number}`}
+              key={g.ticket === null ? `g:${g.ruleName ?? ''}` : `g${g.ticket.kind}:${g.ticket.number}`}
               group={g}
               colSpan={noticeColumns.length}
             />,
@@ -996,7 +996,7 @@ export const RunsTaskLongText: Story = {
  * clock in place of the ticket, Triggered by "Schedule · <owner>" or the person who pressed Run now. */
 const spawnerGroup: TicketGroup = {
   ticket: null,
-  spawnerName: 'Weekly wiki update',
+  ruleName: 'Weekly wiki update',
   runsUsed: 0,
   runsMax: 0,
   runs: [
@@ -1007,7 +1007,7 @@ const spawnerGroup: TicketGroup = {
       command: '',
       skill: 'update-wiki',
       ticket: null,
-      spawnerName: 'Weekly wiki update',
+      ruleName: 'Weekly wiki update',
       triggeredBy: { login: 'Kim Hale', initials: 'KH' },
     },
     {
@@ -1017,7 +1017,7 @@ const spawnerGroup: TicketGroup = {
       command: '',
       skill: 'update-wiki',
       ticket: null,
-      spawnerName: 'Weekly wiki update',
+      ruleName: 'Weekly wiki update',
       triggerSource: 'schedule',
       triggeredBy: { login: 'Kim Hale', initials: 'KH' },
     },

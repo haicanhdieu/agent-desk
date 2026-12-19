@@ -57,7 +57,7 @@ describe('RunRow of a scheduled run (BR-24)', () => {
     id: 71,
     command: '',
     ticket: null,
-    spawnerName: 'Nightly docs',
+    ruleName: 'Nightly docs',
     triggerSource: 'schedule' as const,
     triggeredBy: { login: 'Alex Admin' },
   };

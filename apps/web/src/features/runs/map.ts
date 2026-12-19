@@ -178,7 +178,7 @@ export function toRunSummary(dto: RunCore & { statusNote?: string }, now: Date):
             href: safeHref(ticket.url),
           },
     // The name the spawner had when the run started: a rename never reaches past runs (BR-39).
-    ...(dto.spawnerName !== null && { spawnerName: dto.spawnerName }),
+    ...(dto.ruleName !== null && { ruleName: dto.ruleName }),
     // A schedule firing shows "Schedule · <owner>" (BR-24); the owner's name is the run's `triggeredBy`.
     ...(dto.triggerSource === 'schedule' && { triggerSource: 'schedule' as const }),
     triggeredBy: { login, bot: login.endsWith('[bot]') },
@@ -304,12 +304,9 @@ const hasTicket = (run: RunSummary): run is TicketedRun => run.ticket !== null;
  * Group identity: for a PR run, `issue:<n>` of the lowest-numbered issue in its own linked tickets; otherwise the
  * run's own ticket key. Entries of kind pr never decide a group. A ticketless run is keyed by its spawner name.
  */
-export function groupKeyOf(
-  run: Pick<RunSummary, 'ticket' | 'spawnerName'>,
-  linked: readonly LinkedTicketDto[],
-): string {
+export function groupKeyOf(run: Pick<RunSummary, 'ticket' | 'ruleName'>, linked: readonly LinkedTicketDto[]): string {
   // A ticketless run groups by the spawner name it was started with (BR-39).
-  if (run.ticket === null) return `spawner:${run.spawnerName ?? ''}`;
+  if (run.ticket === null) return `spawner:${run.ruleName ?? ''}`;
   if (run.ticket.kind !== 'pr') return ticketKey(run.ticket);
   const issues = linked.filter((t) => t.kind === 'issue').map((t) => numberOfRef(t.ref));
   return issues.length > 0 ? ticketKey({ kind: 'issue', number: Math.min(...issues) }) : ticketKey(run.ticket);
@@ -396,7 +393,7 @@ export function groupByTicket(
   // The ticketless runs of one spawner: no ticket, so no per-ticket count and no limit.
   const spawnerGroups = [...spawned.values()].map((bucket): TicketGroup => ({
     ticket: null,
-    ...(bucket[0]?.spawnerName !== undefined && { spawnerName: bucket[0].spawnerName }),
+    ...(bucket[0]?.ruleName !== undefined && { ruleName: bucket[0].ruleName }),
     runsUsed: 0,
     runsMax: 0,
     runs: [...bucket].sort((a, b) => a.id - b.id),

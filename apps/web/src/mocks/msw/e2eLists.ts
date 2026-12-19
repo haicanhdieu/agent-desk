@@ -118,7 +118,7 @@ function runOf(spec: RunSpec): RunDto {
     projectId: ids.project.invoicerApi,
     ruleId: null,
     command: 'code-build',
-    spawnerName: null,
+    ruleName: null,
     ruleKind: 'skill',
     skillName: 'code-build',
     prompt: null,

@@ -323,7 +323,9 @@ test.describe('spawner runs', () => {
     const main = page.getByRole('main');
     await expect(main.getByText('Spawned by', { exact: true }).first()).toBeVisible();
     await expect(main.getByText('Weekly report').first()).toBeVisible();
-    await expect(main.getByText(`Schedule · ${OWNER}`)).toBeVisible();
+    const triggered = main.getByText(`Schedule · ${OWNER}`);
+    await expect(triggered).toBeVisible();
+    await expect(triggered.locator(CLOCK)).toBeVisible();
     await expect(main.getByText('Chain on this ticket')).toHaveCount(0);
   });
 

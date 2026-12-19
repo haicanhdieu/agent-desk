@@ -621,9 +621,7 @@ describe('agent configuration fixtures', () => {
       const spawner = ruleFixtures.find((x) => x.id === r.ruleId);
       expect(spawner?.trigger.type).toBe('schedule');
     }
-    expect(ticketless.filter((r) => r.spawnerName !== ruleFixtures.find((x) => x.id === r.ruleId)?.name)).toHaveLength(
-      1,
-    );
+    expect(ticketless.filter((r) => r.ruleName !== ruleFixtures.find((x) => x.id === r.ruleId)?.name)).toHaveLength(1);
   });
 });
 

@@ -139,7 +139,7 @@ async function runsOf(request: APIRequestContext, projectId: string): Promise<Ru
 }
 
 async function runsOfSpawner(request: APIRequestContext, projectId: string, name: string): Promise<RunItem[]> {
-  return (await runsOf(request, projectId)).filter((r) => r.spawnerName === name);
+  return (await runsOf(request, projectId)).filter((r) => r.ruleName === name);
 }
 
 async function runsOnTicket(request: APIRequestContext, projectId: string, ticketNumber: number): Promise<RunItem[]> {
@@ -358,6 +358,16 @@ test.describe('BR-32: Run now while a run from the spawner is active', () => {
     await expect(page.getByText('A run from this spawner is still going.')).toBeVisible();
     expect(await runsOfSpawner(page.request, w.projectId, 'Nightly docs')).toHaveLength(1);
     await expect(rowButton(page, 'Nightly docs')).toBeVisible();
+
+    // The Runs page still has one run from it.
+    await page.goto(runsUrl(w.handle, w.projectId));
+    // Count run rows only: the ticketless group header row repeats the "Spawned by" text.
+    await expect(
+      page
+        .getByRole('row')
+        .filter({ has: page.getByRole('link', { name: /^Run \d+$/ }) })
+        .filter({ hasText: 'Spawned by Nightly docs' }),
+    ).toHaveCount(1);
   });
 
   test('TC-32.2: once that run has reached a final state, Run now starts a second run', async ({ page }) => {

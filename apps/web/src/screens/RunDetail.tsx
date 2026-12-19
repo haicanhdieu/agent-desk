@@ -418,7 +418,7 @@ export function RunDetail({
       <span>
         {!t ? (
           // A ticketless run (a schedule or Run now): the spawner's name, frozen when the run started.
-          <>Spawned by {run.spawnerName}</>
+          <>Spawned by {run.ruleName}</>
         ) : (
           <>
             <CommandChip>{run.command}</CommandChip> on{' '}

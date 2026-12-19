@@ -265,7 +265,7 @@ export class RunsService {
         provider: RunDto.shape.agent.shape.provider.parse(agent?.provider ?? null),
       },
       // Frozen at intake (survives a rename or delete of the spawner); null on older runs.
-      spawnerName: row.ruleName,
+      ruleName: row.ruleName,
       // A ticketless run (a schedule or Run now run) has no ticket.
       ticket:
         row.ticketRef === null || row.ticketKind === null

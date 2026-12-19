@@ -654,12 +654,12 @@ describe('ticketless runs and the trigger snapshot', () => {
       ruleName: 'Nightly',
     });
     const shown = expectContract('runs.get', await get(`/api/runs/${run.id}`)) as RunDto;
-    expect(shown).toMatchObject({ ticket: null, command: null, spawnerName: 'Nightly', triggerSource: 'schedule' });
+    expect(shown).toMatchObject({ ticket: null, command: null, ruleName: 'Nightly', triggerSource: 'schedule' });
     const listed = expectContract('runs.list', await listRuns('', projectId)) as RunListResponse;
     expect(listed.items.find((i) => i.id === run.id)).toMatchObject({
       ticket: null,
       command: null,
-      spawnerName: 'Nightly',
+      ruleName: 'Nightly',
       ticketRunCount: 1,
       linkedTickets: [],
     });
@@ -706,7 +706,7 @@ describe('ticketless runs and the trigger snapshot', () => {
 
   it('a run of a command spawner reads its frozen spawner name', async () => {
     const run = await insertRun({ ruleName: 'Docs wiki' });
-    expect(expectContract('runs.get', await get(`/api/runs/${run.id}`))).toMatchObject({ spawnerName: 'Docs wiki' });
+    expect(expectContract('runs.get', await get(`/api/runs/${run.id}`))).toMatchObject({ ruleName: 'Docs wiki' });
   });
 });
 
