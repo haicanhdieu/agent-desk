@@ -1,6 +1,15 @@
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
-import { SIGNAL } from '@agentdesk/core';
-import { organization, platformOrgAllocations, resourceAllocations, runs, withOrg, type Db } from '@agentdesk/db';
+import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { SIGNAL, setupTestWorkflowId } from '@agentdesk/core';
+import type { ResourceVector } from '@agentdesk/contracts';
+import {
+  organization,
+  platformOrgAllocations,
+  resourceAllocations,
+  runs,
+  setupTests,
+  withOrg,
+  type Db,
+} from '@agentdesk/db';
 import type { Lease, RestoreLeasesPayload, SetAllocationPayload } from '../workflows/resource-gate-algo';
 import { limitsFrom, newestUpdate } from './run.activities.impl';
 import { HOLDING_STATUSES } from './run-status.activity';
@@ -15,8 +24,11 @@ async function orgIds(db: Db): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
-/** Runs that still hold capacity: a holding status and a full reservation. One `withOrg` per org. */
-export async function readHeldLeases(db: Db): Promise<Lease[]> {
+/**
+ * Runs that still hold capacity: a holding status and a full reservation. One `withOrg` per org. With `setupTestSize`,
+ * also the setup tests whose pod lives (status `running`, not ended), each at that size and signalled at its own workflow.
+ */
+export async function readHeldLeases(db: Db, setupTestSize?: ResourceVector): Promise<Lease[]> {
   const leases: Lease[] = [];
   for (const orgId of await orgIds(db)) {
     const rows = await withOrg(db, orgId, (tx) =>
@@ -44,6 +56,22 @@ export async function readHeldLeases(db: Db): Promise<Lease[]> {
         orgId,
         projectId: r.projectId,
         vector: { cpuMillicores: r.cpu, memoryMiB: r.mem },
+      });
+    }
+    if (setupTestSize === undefined) continue;
+    const tests = await withOrg(db, orgId, (tx) =>
+      tx
+        .select({ id: setupTests.id, projectId: setupTests.projectId })
+        .from(setupTests)
+        .where(and(eq(setupTests.orgId, orgId), eq(setupTests.status, 'running'), isNull(setupTests.endedAt))),
+    );
+    for (const t of tests) {
+      leases.push({
+        runId: t.id,
+        workflowId: setupTestWorkflowId(t.id),
+        orgId,
+        projectId: t.projectId,
+        vector: setupTestSize,
       });
     }
   }
@@ -96,8 +124,13 @@ export async function readRestoreLimits(db: Db, leases: readonly Lease[]): Promi
 }
 
 /** Re-send limits (versioned, so stale ones are dropped), then the leases in one signal. Nothing held, nothing sent. */
-export async function restoreGate(deps: { db: Db; gate: GateSignaller }): Promise<void> {
-  const leases = await readHeldLeases(deps.db);
+export async function restoreGate(deps: {
+  db: Db;
+  gate: GateSignaller;
+  /** What a live setup test holds; absent means setup tests are not restored. */
+  setupTestSize?: ResourceVector;
+}): Promise<void> {
+  const leases = await readHeldLeases(deps.db, deps.setupTestSize);
   if (leases.length === 0) return;
   for (const payload of await readRestoreLimits(deps.db, leases)) {
     await deps.gate.signal(SIGNAL.setAllocation, payload);

@@ -126,6 +126,8 @@ export const projectKey = (orgId: string, projectId: string): string => `${orgId
 
 export interface Lease {
   runId: string;
+  /** The workflow to signal `granted` to when it is not `run-{runId}` (a setup test). */
+  workflowId?: string;
   orgId: string;
   projectId: string;
   vector: ResourceVector;
@@ -133,6 +135,8 @@ export interface Lease {
 
 export interface Waiter {
   runId: string;
+  /** The workflow to signal `granted` to when it is not `run-{runId}` (a setup test). */
+  workflowId?: string;
   orgId: string;
   projectId: string;
   vector: ResourceVector;
@@ -270,6 +274,8 @@ export function runPass(snap: GateSnapshot): PassResult {
 /** Payload of the `requestSlot` signal to the resource gate (mirrors `RequestSlotPayload` in core). */
 export interface RequestSlotPayload {
   runId: string;
+  /** The workflow to signal `granted` to when it is not `run-{runId}` (a setup test). */
+  workflowId?: string;
   orgId: string;
   projectId: string;
   vector: ResourceVector;

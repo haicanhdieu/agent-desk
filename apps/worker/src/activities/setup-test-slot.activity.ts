@@ -1,0 +1,90 @@
+import { ApplicationFailure } from '@temporalio/common';
+import { and, eq } from 'drizzle-orm';
+import {
+  poolFromConfig,
+  runPodConfigFrom,
+  setupTestReservation,
+  setupTestWorkflowId,
+  type Config,
+} from '@agentdesk/core';
+import { platformOrgAllocations, resourceAllocations, setupTests, withOrg, type Db } from '@agentdesk/db';
+import type { ReconcileLogger } from './reconcile.activity';
+import type { RequestSlotResult } from './run.activities';
+import { limitsFrom, newestUpdate } from './run.activities.impl';
+import { requestSlot, type GateSignaller } from './slot.activity';
+import type { SetupTestRef } from './setup-test.activities';
+
+export type SetupTestSlotConfig = Pick<
+  Config,
+  | 'RESOURCE_POOL_CPU_MILLICORES'
+  | 'RESOURCE_POOL_MEMORY_MIB'
+  | 'RUN_POD_CPU_REQUEST'
+  | 'RUN_POD_CPU_LIMIT'
+  | 'RUN_POD_MEMORY_REQUEST'
+  | 'RUN_POD_MEMORY_LIMIT'
+  | 'RUN_POD_EPHEMERAL_STORAGE_LIMIT'
+  | 'RUN_POD_WORKSPACE_SIZE_LIMIT'
+  | 'RUN_POD_NODE_SELECTOR'
+  | 'RUN_POD_TOLERATIONS'
+  | 'RUN_POD_RUNTIME_CLASS'
+>;
+
+/**
+ * Asks the platform resource gate for the slot a setup test's pod needs: the test size (`setupTestReservation`) counted
+ * against the test's own project, org and the platform pool, like a run's. The limits are read under `withOrg`, filtered
+ * by the test's project; the gate's id for the test is its setup test id, and it signals `granted` to the test's workflow.
+ */
+export async function requestSetupTestSlot(
+  deps: { db: Db; gate: GateSignaller; config: SetupTestSlotConfig; log?: ReconcileLogger },
+  ref: SetupTestRef,
+): Promise<RequestSlotResult> {
+  const found = await withOrg(deps.db, ref.orgId, async (tx) => {
+    const [test] = await tx
+      .select({ projectId: setupTests.projectId })
+      .from(setupTests)
+      .where(and(eq(setupTests.id, ref.setupTestId), eq(setupTests.orgId, ref.orgId)));
+    if (!test) return undefined;
+    const projectRows = await tx
+      .select({
+        dimension: resourceAllocations.dimension,
+        guaranteed: resourceAllocations.guaranteed,
+        maximum: resourceAllocations.maximum,
+        updatedAt: resourceAllocations.updatedAt,
+      })
+      .from(resourceAllocations)
+      .where(and(eq(resourceAllocations.orgId, ref.orgId), eq(resourceAllocations.projectId, test.projectId)));
+    // Platform data without RLS: only this org's rows are read.
+    const orgRows = await tx
+      .select({
+        dimension: platformOrgAllocations.dimension,
+        guaranteed: platformOrgAllocations.guaranteed,
+        maximum: platformOrgAllocations.maximum,
+        updatedAt: platformOrgAllocations.updatedAt,
+      })
+      .from(platformOrgAllocations)
+      .where(eq(platformOrgAllocations.targetOrgId, ref.orgId));
+    return { projectId: test.projectId, projectRows, orgRows };
+  });
+  if (!found) throw ApplicationFailure.nonRetryable('setup test not found');
+  const orgVersion = newestUpdate(found.orgRows);
+  const projectVersion = newestUpdate(found.projectRows);
+  return requestSlot(
+    deps.gate,
+    {
+      runId: ref.setupTestId,
+      workflowId: setupTestWorkflowId(ref.setupTestId),
+      orgId: ref.orgId,
+      projectId: found.projectId,
+      vector: setupTestReservation(runPodConfigFrom(deps.config)),
+      kind: 'new',
+      seed: {
+        project: found.projectRows.length === 0 ? null : limitsFrom(found.projectRows),
+        org: limitsFrom(found.orgRows),
+        pool: poolFromConfig(deps.config),
+        ...(orgVersion === undefined ? {} : { orgVersion }),
+        ...(projectVersion === undefined ? {} : { projectVersion }),
+      },
+    },
+    deps.log,
+  );
+}

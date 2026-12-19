@@ -58,6 +58,14 @@ export function runPodReservation(o: { runnerSize?: ResourceVector | null; pod: 
   });
 }
 
+/** The memory limit of a setup-test pod, MiB: a test implements nothing, so it does not take a run-sized pod. */
+export const SETUP_TEST_MEMORY_MIB = 2048;
+
+/** What a setup test reserves at the gate, and its pod's limits: the run CPU limit and a fixed 2Gi of memory. */
+export function setupTestReservation(pod: RunPodConfig): ResourceVector {
+  return { cpuMillicores: cpuQuantityToMillicores(pod.cpuLimit), memoryMiB: SETUP_TEST_MEMORY_MIB };
+}
+
 /** Container cpu and memory: limits are the reservation; requests are the env request, capped at the limit. */
 function podCpuMemory(o: { runnerSize?: ResourceVector | null; pod: RunPodConfig }) {
   const limit = runPodReservation(o);
@@ -501,6 +509,7 @@ export function buildSetupTestJob(input: SetupTestJobInput): V1Job {
     cliTokenEnvName: input.cliTokenEnvName,
     activeDeadlineSeconds: input.setupTimeoutSeconds + SETUP_TEST_DEADLINE_MARGIN_SECONDS,
     pod: input.pod,
+    runnerSize: setupTestReservation(input.pod),
     projectEnv: input.projectEnv,
   });
 }

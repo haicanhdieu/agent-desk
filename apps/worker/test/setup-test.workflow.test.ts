@@ -9,7 +9,12 @@ import { ApplicationFailure, CancelledFailure, Context } from '@temporalio/activ
 import { WorkflowFailedError, type WorkflowHandle } from '@temporalio/client';
 import { SIGNAL, TASK_QUEUE, WORKFLOW, setupTestWorkflowId } from '@agentdesk/core';
 import * as signals from '../src/workflows/signals';
-import type { SetupTestActivities, SetupTestRef, SetupTestResult } from '../src/activities/setup-test.activities';
+import type {
+  SetupTestActivities,
+  SetupTestRef,
+  SetupTestResult,
+  SetupTestSlotActivities,
+} from '../src/activities/setup-test.activities';
 
 let env: TestWorkflowEnvironment;
 let worker: Worker;
@@ -25,6 +30,9 @@ interface Script {
   result: SetupTestResult;
   createThrows: boolean;
   followCancelled: boolean;
+  /** What the capacity gate answers: `queued` leaves the test waiting until the spec sends `granted`. */
+  slot: { queued: boolean; failCode: 'run_exceeds_allocation' | null };
+  slotAsked: boolean;
 }
 const scripts = new Map<string, Script>();
 const script = (id: string): Script => {
@@ -33,7 +41,7 @@ const script = (id: string): Script => {
   return s;
 };
 
-function activities(): SetupTestActivities {
+function activities(): SetupTestActivities & SetupTestSlotActivities {
   const note = (ref: SetupTestRef, name: string, args: unknown[]): Script => {
     const s = script(ref.setupTestId);
     s.calls.push(name);
@@ -41,6 +49,15 @@ function activities(): SetupTestActivities {
     return s;
   };
   return {
+    async requestSetupTestSlot(ref) {
+      const s = script(ref.setupTestId);
+      s.slotAsked = true;
+      // The gate grants a test that fits by signalling the workflow; a queued one waits for the spec to do it.
+      if (!s.slot.queued && s.slot.failCode === null) {
+        await env.client.workflow.getHandle(setupTestWorkflowId(ref.setupTestId)).signal(signals.granted);
+      }
+      return { queued: s.slot.queued, reason: s.slot.queued ? 'org_full' : null, failCode: s.slot.failCode };
+    },
     async createSetupTestJob(...args) {
       const s = note(args[0], 'create', args);
       if (s.createThrows) throw ApplicationFailure.nonRetryable('boom');
@@ -77,6 +94,8 @@ function newTest(over: Partial<Script> = {}) {
     result: { status: 'passed' },
     createThrows: false,
     followCancelled: false,
+    slot: { queued: false, failCode: null },
+    slotAsked: false,
     ...over,
   };
   scripts.set(ref.setupTestId, s);
@@ -165,8 +184,35 @@ describe('SetupTestWorkflow', () => {
       const input = e.workflowExecutionStartedEventAttributes?.input ?? e.activityTaskScheduledEventAttributes?.input;
       for (const p of input?.payloads ?? []) payloads.push(Buffer.from(p.data ?? new Uint8Array()).toString('utf8'));
     }
-    expect(payloads).toHaveLength(4); // workflow start + create + follow + finalize
+    expect(payloads).toHaveLength(5); // workflow start + slot + create + follow + finalize
     for (const p of payloads) expect(JSON.parse(p)).toEqual({ orgId: ref.orgId, setupTestId: ref.setupTestId });
+  });
+
+  it('waits for a free slot in the capacity gate before it creates the pod', async () => {
+    const { ref, s } = newTest({ slot: { queued: true, failCode: null } });
+    const h = await start(ref);
+    await waitFor(() => s.slotAsked, 'the slot request');
+    await sleepReal(300);
+    expect(s.calls).toEqual([]);
+    await h.signal(signals.granted);
+    expect(await h.result()).toEqual({ status: 'passed' });
+    expect(s.calls).toEqual(['create', 'follow', 'finalize']);
+  });
+
+  it('a test larger than any allocation fails without creating a pod, and still finalizes', async () => {
+    const { ref, s } = newTest({ slot: { queued: false, failCode: 'run_exceeds_allocation' } });
+    const h = await start(ref);
+    await expect(h.result()).rejects.toBeInstanceOf(WorkflowFailedError);
+    expect(s.calls).toEqual(['finalize']);
+  });
+
+  it('an end signal while it waits for a slot ends the test without creating a pod', async () => {
+    const { ref, s } = newTest({ slot: { queued: true, failCode: null } });
+    const h = await start(ref);
+    await waitFor(() => s.slotAsked, 'the slot request');
+    await h.signal(signals.endSetupTest);
+    expect(await h.result()).toEqual({ status: 'ended' });
+    expect(s.calls).toEqual(['finalize']);
   });
 
   it('end signal before result ends immediately and finalizes once', async () => {

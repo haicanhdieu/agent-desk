@@ -12,6 +12,8 @@ export type GateSignaller = Pick<WorkflowClient, 'signalWithStart' | 'getHandle'
 /** What the run workflow asks the platform resource gate for. */
 export interface SlotRequest {
   runId: string;
+  /** The workflow the gate signals `granted` to when it is not `run-{runId}` (a setup test). */
+  workflowId?: string;
   orgId: string;
   projectId: string;
   /** The project's runner size: what this run reserves. */
@@ -50,6 +52,7 @@ export async function requestSlot(
 ): Promise<SlotResult> {
   const payload = {
     runId: input.runId,
+    ...(input.workflowId === undefined ? {} : { workflowId: input.workflowId }),
     orgId: input.orgId,
     projectId: input.projectId,
     vector: input.vector,

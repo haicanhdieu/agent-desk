@@ -1,6 +1,8 @@
 import {
   poolFromConfig,
   resourceGateWorkflowId,
+  runPodConfigFrom,
+  setupTestReservation,
   sweepOutbox,
   type Config,
   type PluginHost,
@@ -18,6 +20,7 @@ import { setRunStatus, type SetRunStatusInput } from './run-status.activity';
 import { createRunActivities, type RunActivityDeps } from './run.activities.impl';
 import type { ProjectSlotInput, RequestSlotInput } from './run.activities';
 import { createSetupTestActivities } from './setup-test.activities.impl';
+import { requestSetupTestSlot } from './setup-test-slot.activity';
 import { requestProjectSlot, requestSlot, type GateSignaller } from './slot.activity';
 import type { Activities } from './types';
 import {
@@ -74,6 +77,11 @@ export function createActivities(deps: ActivityDeps): Activities {
       config: deps.config,
       ...(deps.timing ? { timing: deps.timing } : {}),
     }),
+    requestSetupTestSlot: (ref) =>
+      requestSetupTestSlot(
+        { db: deps.db, gate: deps.gate, config: deps.config, ...(deps.log ? { log: deps.log } : {}) },
+        ref,
+      ),
     setRunStatus: (input: SetRunStatusInput) => setRunStatus(deps.db, input),
     // One activity name for both gates: a run whose history started before the resource gate recorded `requestSlot`
     // with a `limit` (and no `vector`), and replays and later calls must keep that type. It asks its own project gate.
@@ -112,6 +120,7 @@ export function createActivities(deps: ActivityDeps): Activities {
     restoreGateState: () =>
       restoreGate({
         db: deps.db,
+        setupTestSize: setupTestReservation(runPodConfigFrom(deps.config)),
         gate: { signal: (name, ...args) => deps.gate.getHandle(resourceGateWorkflowId).signal(name, ...args) },
       }),
     reconcile: async (): Promise<void> => {

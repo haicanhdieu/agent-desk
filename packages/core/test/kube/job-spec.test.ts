@@ -8,6 +8,7 @@ import {
   RUN_DIR,
   runPodConfigFrom,
   runPodReservation,
+  setupTestReservation,
   type ProjectEnvInput,
   type RunJobInput,
   type SetupTestJobInput,
@@ -461,10 +462,21 @@ describe('buildSetupTestJob', () => {
     );
     expect(test?.nodeSelector).toEqual(run?.nodeSelector);
     expect(test?.automountServiceAccountToken).toBe(false);
-    expect(test?.containers[0]?.resources).toEqual(run?.containers[0]?.resources);
+    // Same resources as a run, except the memory a setup test is held to (2Gi, whatever size a run gets).
+    expect(test?.containers[0]?.resources).toEqual({
+      ...run?.containers[0]?.resources,
+      limits: { ...run?.containers[0]?.resources?.limits, memory: '2Gi' },
+    });
     expect(test?.containers[0]?.securityContext).toEqual(run?.containers[0]?.securityContext);
     expect(test?.containers[0]?.volumeMounts).toEqual(run?.containers[0]?.volumeMounts);
     expect(test?.volumes?.find((v) => v.name === 'workspace-token')?.secret?.secretName).toBe(`setup-test-${TEST_ID}`);
+  });
+
+  it('limits a setup-test pod to 2Gi of memory whatever size a run gets, and keeps the run CPU limit', () => {
+    const pod = buildSetupTestJob(setupInput()).spec?.template.spec;
+    expect(input().pod.memoryLimit).toBe('4Gi');
+    expect(pod?.containers[0]?.resources?.limits).toMatchObject({ cpu: '2', memory: '2Gi' });
+    expect(setupTestReservation(input().pod)).toEqual({ cpuMillicores: 2000, memoryMiB: 2048 });
   });
 
   it('mounts the in-memory /run/agentdesk volume in run and setup-test pods', () => {

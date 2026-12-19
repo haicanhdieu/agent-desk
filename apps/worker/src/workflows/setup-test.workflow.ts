@@ -1,15 +1,22 @@
 import {
   ActivityCancellationType,
+  ApplicationFailure,
   CancellationScope,
   condition,
+  getExternalWorkflowHandle,
   isCancellation,
   patched,
   proxyActivities,
   setHandler,
 } from '@temporalio/workflow';
-import type { SetupTestActivities, SetupTestRef, SetupTestResult } from '../activities/setup-test.activities';
+import type {
+  SetupTestActivities,
+  SetupTestRef,
+  SetupTestResult,
+  SetupTestSlotActivities,
+} from '../activities/setup-test.activities';
 import { ACTIVITY_RETRY as RETRY } from './retry';
-import { endSetupTest } from './signals';
+import { endSetupTest, granted, releaseSlot } from './signals';
 
 export type SetupTestWorkflowInput = SetupTestRef;
 
@@ -29,6 +36,16 @@ const FOLLOW_HEARTBEAT_TIMEOUT = '1 minute';
 const NO_TTL_PATCH = 'setup-test-no-ttl';
 
 /**
+ * Gates the capacity gate (ADR 0109): a test waits for a slot before it creates its pod and gives the slot back at
+ * finalize. An execution started before it replays without either step.
+ */
+const GATES_CAPACITY_PATCH = 'setup-test-gates-capacity';
+/** The platform resource gate's workflow id (workflow code cannot import core). */
+const RESOURCE_GATE_ID = 'resource-gate';
+/** Set on a failure of the slot request: the test is larger than any allocation allows. */
+const EXCEEDS_ALLOCATION = 'RunExceedsAllocation';
+
+/**
  * Create must settle before `finalize` runs: a Job created after finalize's deletes would be orphaned with a live
  * token. On cancel the workflow waits for the in-flight attempt (cancelling still stops retries).
  */
@@ -36,6 +53,11 @@ const settled = proxyActivities<{
   /** The activity now returns nothing; an execution started before `NO_TTL_PATCH` recorded `{ ttlSeconds }`. */
   createSetupTestJob(ref: SetupTestRef): Promise<{ ttlSeconds?: number } | undefined>;
 }>({
+  startToCloseTimeout: '2 minutes',
+  retry: RETRY,
+  cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+});
+const slotAct = proxyActivities<SetupTestSlotActivities>({
   startToCloseTimeout: '2 minutes',
   retry: RETRY,
   cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
@@ -64,9 +86,15 @@ export async function SetupTestWorkflow(input: SetupTestWorkflowInput): Promise<
   const ref: SetupTestRef = { orgId: input.orgId, setupTestId: input.setupTestId };
   let ended = false;
   const noTtl = patched(NO_TTL_PATCH);
+  const gatesCapacity = patched(GATES_CAPACITY_PATCH);
+  let isGranted = false;
+  let slotRequested = false;
   let legacyTtlSeconds = 0;
   const state: { result: SetupTestResult } = { result: null };
   const body = new CancellationScope();
+  setHandler(granted, () => {
+    isGranted = true;
+  });
   setHandler(endSetupTest, () => {
     ended = true;
     body.cancel();
@@ -75,6 +103,18 @@ export async function SetupTestWorkflow(input: SetupTestWorkflowInput): Promise<
   try {
     try {
       await body.run(async () => {
+        if (gatesCapacity) {
+          // A cancel here waits for the request to land, so the release below always follows it.
+          slotRequested = true;
+          const slot = await slotAct.requestSetupTestSlot(ref);
+          if (slot.failCode !== null) {
+            throw ApplicationFailure.nonRetryable(
+              'The setup test needs more than its allocation allows',
+              EXCEEDS_ALLOCATION,
+            );
+          }
+          await condition(() => isGranted);
+        }
         legacyTtlSeconds = (await settled.createSetupTestJob(ref))?.ttlSeconds ?? 0;
         state.result = await follow.followSetupTestLogs(ref);
       });
@@ -86,7 +126,15 @@ export async function SetupTestWorkflow(input: SetupTestWorkflowInput): Promise<
     // Pre-patch executions keep the workspace for the TTL once there is a result, or until the end signal.
     if (!noTtl && state.result !== null) await condition(() => ended, legacyTtlSeconds * 1000);
   } finally {
-    await CancellationScope.nonCancellable(() => fin.finalizeSetupTest(ref));
+    await CancellationScope.nonCancellable(async () => {
+      await fin.finalizeSetupTest(ref);
+      // The pod is gone: give the slot back (the gate drops a test it does not hold, so repeating is harmless).
+      if (slotRequested) {
+        await getExternalWorkflowHandle(RESOURCE_GATE_ID)
+          .signal(releaseSlot, ref.setupTestId)
+          .catch(() => undefined);
+      }
+    });
   }
   return { status: state.result?.status ?? 'ended' };
 }

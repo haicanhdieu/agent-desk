@@ -1,3 +1,4 @@
+import type { RequestSlotResult } from './run.activities';
 /**
  * Activities of SetupTestWorkflow. The setup script body and the workspace token never appear in an argument or a
  * result: the script is read from `setup_tests.script_body` inside the activity and the token goes straight into the
@@ -18,4 +19,13 @@ export interface SetupTestActivities {
   followSetupTestLogs(ref: SetupTestRef): Promise<SetupTestResult>;
   /** Deletes the Job and Secret, sets `ended_at`, clears `script_body`; status `ended` if there was no result. Idempotent. */
   finalizeSetupTest(ref: SetupTestRef): Promise<void>;
+}
+
+/** The capacity gate's side of a setup test (ADR 0109): a test holds a slot of the fixed test size while its pod lives. */
+export interface SetupTestSlotActivities {
+  /**
+   * Asks the platform resource gate for a slot (2Gi of memory, the run CPU limit) for this test's project, and says
+   * whether the test waits (and why) or can never fit. The gate signals `granted` to the workflow once it has the slot.
+   */
+  requestSetupTestSlot(ref: SetupTestRef): Promise<RequestSlotResult>;
 }

@@ -77,3 +77,34 @@ describe('ResourceGateWorkflow lease rebuild', () => {
     expect(rebuilt).not.toHaveBeenCalled();
   });
 });
+
+describe('ResourceGateWorkflow setup tests', () => {
+  const limits = { cpu: { guaranteed: 0, maximum: 2000 }, memory: { guaranteed: 0, maximum: 2048 } };
+  const seed = { pool: vec(2), org: limits, project: null };
+  it('grants a setup test through its own workflow id and holds its capacity like a run', async () => {
+    runtime.activities.restoreGateState = async () => undefined;
+    start({ pool: vec(2) });
+    await settle();
+    sendSignal(
+      requestResourceSlot,
+      {
+        runId: 't1',
+        workflowId: 'setup-test-t1',
+        orgId: 'o1',
+        projectId: 'p1',
+        vector: vec(2),
+        kind: 'new',
+      },
+      seed,
+    );
+    sendSignal(requestResourceSlot, { runId: 'r2', orgId: 'o1', projectId: 'p1', vector: vec(1), kind: 'new' }, seed);
+    await settle();
+
+    expect(runtime.externalSignals).toEqual(['setup-test-t1:granted']);
+    expect(state()).toMatchObject({ leases: ['t1'], queue: [{ runId: 'r2' }] });
+
+    sendSignal(releaseSlot, 't1');
+    await settle();
+    expect(runtime.externalSignals).toEqual(['setup-test-t1:granted', 'run-r2:granted']);
+  });
+});

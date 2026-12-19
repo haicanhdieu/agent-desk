@@ -1,6 +1,6 @@
 import { inArray } from 'drizzle-orm';
 import { FINAL_RUN_STATUSES, isSettled, RunStatus } from '@agentdesk/contracts';
-import { runWorkflowId, type Clock, type KubeGateway } from '@agentdesk/core';
+import { runWorkflowId, setupTestWorkflowId, type Clock, type KubeGateway } from '@agentdesk/core';
 import { runs, setupTests, withOrg, type Db } from '@agentdesk/db';
 import { and, eq } from 'drizzle-orm';
 import { setRunStatusTx } from './run-status.activity';
@@ -177,7 +177,8 @@ export async function reconcile(deps: ReconcileDeps): Promise<ReconcileResult> {
   // timed out) would hold its capacity for good.
   try {
     for (const runId of await temporal.resourceGateRuns()) {
-      if (await isOpen(runId)) continue;
+      // The gate id is a run id, or a setup test id (a test holds a slot while its pod lives).
+      if ((await isOpen(runId)) || (await temporal.isWorkflowOpen(setupTestWorkflowId(runId)))) continue;
       await temporal.releaseResourceSlot(runId);
       out.releasedSlots += 1;
     }
