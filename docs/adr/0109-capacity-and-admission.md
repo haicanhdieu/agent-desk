@@ -1,7 +1,7 @@
 # 0109. Capacity and admission
 
 - Status: Accepted
-- Last verified: 2026-12-19 against c15f0b5a
+- Last verified: 2026-12-19 against a9d0f323
 - Replaces: ADR-0043, ADR-0044 (admission side), ADR-0016 (concurrency part) (old numbers, for search)
 
 ## Scope

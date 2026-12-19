@@ -35,8 +35,11 @@ interface Script {
   slotAsked: boolean;
   /** How many times the gate was asked. */
   slotAsks: number;
-  /** What the gate does from the second ask on: `unreachable` makes the activity fail, `notFound` fails it for good. */
-  reask: { failCode: 'run_exceeds_allocation' | null; fails: 'no' | 'unreachable' | 'notFound' };
+  /** What the gate does from the second ask on: `unreachable` makes the activity fail, `unreachableNotFoundText` fails it with an ordinary error whose text says "not found", `notFound` with the typed row-gone failure. */
+  reask: {
+    failCode: 'run_exceeds_allocation' | null;
+    fails: 'no' | 'unreachable' | 'unreachableNotFoundText' | 'notFound';
+  };
 }
 const scripts = new Map<string, Script>();
 const script = (id: string): Script => {
@@ -59,7 +62,12 @@ function activities(): SetupTestActivities & SetupTestSlotActivities {
       s.slotAsks += 1;
       if (s.slotAsks > 1) {
         if (s.reask.fails === 'unreachable') throw ApplicationFailure.nonRetryable('gate unreachable');
-        if (s.reask.fails === 'notFound') throw ApplicationFailure.nonRetryable('setup test not found');
+        if (s.reask.fails === 'unreachableNotFoundText') {
+          throw ApplicationFailure.nonRetryable('workflow not found', 'WorkflowNotFound');
+        }
+        if (s.reask.fails === 'notFound') {
+          throw ApplicationFailure.nonRetryable('setup test not found', 'SetupTestNotFound');
+        }
         if (s.reask.failCode !== null) return { queued: false, reason: null, failCode: s.reask.failCode };
       }
       // The gate grants a test that fits by signalling the workflow; a queued one waits for the spec to do it.
@@ -278,6 +286,21 @@ describe('SetupTestWorkflow', () => {
       await h.signal(signals.granted);
       expect(await h.result()).toEqual({ status: 'passed' });
       expect(s.calls).toEqual(['create', 'follow', 'finalize']);
+    });
+
+    it('keeps waiting when a re-ask fails with an ordinary error whose text says not found', async () => {
+      const { ref, s } = newTest({
+        slot: { queued: true, failCode: null },
+        reask: { failCode: null, fails: 'unreachableNotFoundText' },
+      });
+      const h = await start(ref);
+      await waitFor(() => s.slotAsks === 1, 'the first slot request');
+      await env.sleep('6 minutes');
+      await waitFor(() => s.slotAsks === 2, 'the failed re-ask');
+      await sleepReal(300);
+      expect(s.calls).toEqual([]);
+      await h.signal(signals.granted);
+      expect(await h.result()).toEqual({ status: 'passed' });
     });
 
     it('fails the test when a re-ask finds the setup test gone', async () => {

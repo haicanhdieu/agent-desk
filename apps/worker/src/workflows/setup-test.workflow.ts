@@ -45,6 +45,8 @@ const GATES_CAPACITY_PATCH = 'setup-test-gates-capacity';
 const RESOURCE_GATE_ID = 'resource-gate';
 /** Set on a failure of the slot request: the test is larger than any allocation allows. */
 const EXCEEDS_ALLOCATION = 'RunExceedsAllocation';
+/** The failure type of the slot request when the setup test row is gone (`SETUP_TEST_NOT_FOUND` in the activity). */
+const SETUP_TEST_NOT_FOUND = 'SetupTestNotFound';
 
 /**
  * A setup test still waiting for its slot asks the gate again this often, so a gate that was reset (and lost its queue)
@@ -56,7 +58,7 @@ const SLOT_REASK_INTERVAL = '5 minutes';
 function endsTheWait(err: unknown): boolean {
   if (isCancellation(err)) return true;
   if (!(err instanceof ActivityFailure) || !(err.cause instanceof ApplicationFailure)) return false;
-  return err.cause.type === EXCEEDS_ALLOCATION || err.cause.message.includes('not found');
+  return err.cause.type === EXCEEDS_ALLOCATION || err.cause.type === SETUP_TEST_NOT_FOUND;
 }
 
 /**

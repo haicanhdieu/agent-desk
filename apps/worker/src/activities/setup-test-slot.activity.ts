@@ -29,6 +29,9 @@ export type SetupTestSlotConfig = Pick<
   | 'RUN_POD_RUNTIME_CLASS'
 >;
 
+/** The failure type of a slot request for a setup test whose row is gone; the workflow ends its wait on it. */
+export const SETUP_TEST_NOT_FOUND = 'SetupTestNotFound';
+
 /**
  * Asks the platform resource gate for the slot a setup test's pod needs: the test size (`setupTestReservation`) counted
  * against the test's own project, org and the platform pool, like a run's. The limits are read under `withOrg`, filtered
@@ -65,7 +68,7 @@ export async function requestSetupTestSlot(
       .where(eq(platformOrgAllocations.targetOrgId, ref.orgId));
     return { projectId: test.projectId, projectRows, orgRows };
   });
-  if (!found) throw ApplicationFailure.nonRetryable('setup test not found');
+  if (!found) throw ApplicationFailure.nonRetryable('setup test not found', SETUP_TEST_NOT_FOUND);
   const orgVersion = newestUpdate(found.orgRows);
   const projectVersion = newestUpdate(found.projectRows);
   return requestSlot(
