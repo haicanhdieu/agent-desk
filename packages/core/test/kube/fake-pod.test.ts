@@ -368,6 +368,17 @@ describe('fake-pod.mjs', () => {
       expect(stateLines()).toEqual([]);
     });
 
+    it('holds the setup result of a setup test until release-setup', async () => {
+      await boot({ RUN_MODE: 'setup_test', SETUP_SCRIPT: 'x --fake-setup-hold' });
+      advance(TICK_MS * 4);
+      expect(logLines()).toContain('agentdesk: setup begin');
+      expect(logLines()).not.toContain('agentdesk: setup passed');
+      expect(logLines()).not.toContain('agentdesk: session started');
+      writeFileSync(join(dir, 'release-setup'), '');
+      advance(TICK_MS);
+      expect(logLines()).toEqual(expect.arrayContaining(['agentdesk: setup passed', 'agentdesk: session started']));
+    });
+
     it('with --fake-pending never starts, and ends when killed', async () => {
       await boot({ PROMPT: '--fake-pending' });
       expect(existsSync(join(dir, 'started'))).toBe(false);

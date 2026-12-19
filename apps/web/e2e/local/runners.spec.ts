@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
 import {
   expect,
   test,
@@ -23,6 +24,7 @@ import {
 import {
   API,
   CommentResult,
+  FAKE_STATE_DIR,
   REPO,
   asPlatformAdmin,
   createOrg,
@@ -79,6 +81,7 @@ const ORG_LIMITS: AllocationLimits = {
   memory: { guaranteed: 0, maximum: 32768 },
 };
 const FAIL_MARKER = '--fake-setup-fail';
+const HOLD_MARKER = '--fake-setup-hold';
 const TERMINAL = /^(cancelled|succeeded|failed|timed_out|expired)$/;
 
 const tag = (): string => randomBytes(4).toString('hex');
@@ -331,12 +334,26 @@ async function testSetup(
   page: Page,
   runnerId: string,
   edit?: (editor: Locator) => Promise<void>,
+  whileLive?: (setupTestId: string) => Promise<void>,
 ): Promise<SetupTestDto> {
   const before = (await latestTest(runnerId))?.id ?? null;
   await openRunner(page, runnerId, 'script');
   await expect(scriptEditor(page)).toBeVisible();
   if (edit) await edit(scriptEditor(page));
   await page.getByRole('button', { name: 'Test setup' }).click();
+  if (whileLive) {
+    // The fake pod holds the result (`--fake-setup-hold`) while `whileLive` reads the live pod, then is released.
+    await expect.poll(async () => (await latestTest(runnerId))?.id !== before, { timeout: 30_000 }).toBe(true);
+    const live = await latestTest(runnerId);
+    if (!live) throw new Error('no setup test');
+    try {
+      await whileLive(live.id);
+    } finally {
+      const podDir = `${FAKE_STATE_DIR}/kube/setup-test-${live.id}`;
+      await mkdir(podDir, { recursive: true });
+      await writeFile(`${podDir}/release-setup`, '');
+    }
+  }
   await expect
     .poll(
       async () => {
@@ -744,10 +761,19 @@ test.describe('BR-24 and BR-47: setup tests', () => {
     expect(LARGE_SIZE.cpuMillicores, 'Large is larger than the platform default').toBeGreaterThan(
       project.defaultRunnerSize.cpuMillicores,
     );
-    const test = await testSetup(admin, largeId);
-    await expect.poll(async () => await podLimits(test.id, 'setup-test'), { timeout: 30_000 }).not.toBeNull();
-    expect(await podLimits(test.id, 'setup-test')).toEqual(project.defaultRunnerSize);
-    expect(await podLimits(test.id, 'setup-test')).not.toEqual(LARGE_SIZE);
+    await testSetup(
+      admin,
+      largeId,
+      async (editor) => {
+        await editor.press('Control+End');
+        await editor.pressSequentially(`\n# ${HOLD_MARKER}`);
+      },
+      async (id) => {
+        await expect.poll(async () => await podLimits(id, 'setup-test'), { timeout: 30_000 }).not.toBeNull();
+        expect(await podLimits(id, 'setup-test')).toEqual(project.defaultRunnerSize);
+        expect(await podLimits(id, 'setup-test')).not.toEqual(LARGE_SIZE);
+      },
+    );
   });
 
   test('TC-24.1: a test of Large saved failing script fails, a test of Default passing script passes', async () => {
@@ -776,14 +802,23 @@ test.describe('BR-24 and BR-47: setup tests', () => {
   test('TC-24.3: the setup test pod of Large holds the hash lines of Large variable and named secret and none of Default', async () => {
     await putScript(largeId, FAILING_LARGE_SCRIPT, 'fails');
     try {
-      const result = await testSetup(admin, largeId);
-      await expect
-        .poll(async () => (await setupTestLogLines(result.id)).includes(envLine(VAR, largeVar)), { timeout: 30_000 })
-        .toBe(true);
-      const lines = await setupTestLogLines(result.id);
-      expect(lines).toContain(envLine(LARGE_SECRET, largeSecret));
-      expect(lines).not.toContain(envLine(VAR, defaultVar));
-      expect(linesOf(lines, DEFAULT_SECRET)).toEqual([]);
+      await testSetup(
+        admin,
+        largeId,
+        async (editor) => {
+          await editor.press('Control+End');
+          await editor.pressSequentially(`\n# ${HOLD_MARKER}`);
+        },
+        async (id) => {
+          await expect
+            .poll(async () => (await setupTestLogLines(id)).includes(envLine(VAR, largeVar)), { timeout: 30_000 })
+            .toBe(true);
+          const lines = await setupTestLogLines(id);
+          expect(lines).toContain(envLine(LARGE_SECRET, largeSecret));
+          expect(lines).not.toContain(envLine(VAR, defaultVar));
+          expect(linesOf(lines, DEFAULT_SECRET)).toEqual([]);
+        },
+      );
     } finally {
       await putScript(largeId, CLEAN_LARGE_SCRIPT, 'clean again');
     }
