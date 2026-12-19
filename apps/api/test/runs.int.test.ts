@@ -2458,7 +2458,7 @@ describe('run runner', () => {
     expect(list.items.find((i) => i.id === r.id)?.runner).toBeNull();
   });
 
-  it('BR-44: runner is { id, name } while the runner exists, with the live name after a rename', async () => {
+  it('BR-39: runner is { id, name } while the runner exists, and keeps the name the run started with after a rename', async () => {
     const runner = await createRunner(t, alice, projectId, { name: 'run-runner' });
     const r = await insertRun({ runnerId: runner.id, runnerName: 'run-runner' });
     expect(expectContract('runs.get', await get(`/api/runs/${r.id}`))).toMatchObject({
@@ -2471,10 +2471,10 @@ describe('run runner', () => {
       payload: { name: 'run-runner-2' },
     });
     expect(expectContract('runs.get', await get(`/api/runs/${r.id}`))).toMatchObject({
-      runner: { id: runner.id, name: 'run-runner-2' },
+      runner: { id: runner.id, name: 'run-runner' },
     });
     const list = expectContract('runs.list', await listRuns('')) as RunListResponse;
-    expect(list.items.find((i) => i.id === r.id)?.runner).toEqual({ id: runner.id, name: 'run-runner-2' });
+    expect(list.items.find((i) => i.id === r.id)?.runner).toEqual({ id: runner.id, name: 'run-runner' });
   });
 
   it('BR-44: runner is { id: null, name } with the queue-time name once the runner is deleted', async () => {

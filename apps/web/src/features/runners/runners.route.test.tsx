@@ -1,10 +1,10 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { tenantAccessFixtures } from '@/mocks/dto/access';
 import { ids } from '@/mocks/dto/ids';
 import { runnerIds } from '@/mocks/dto/runners';
 import { mockDb } from '@/mocks/msw/db';
-import { routeHandler } from '@/mocks/msw/http';
+import { conflict, problemResponse, routeHandler } from '@/mocks/msw/http';
 import { server } from '@/mocks/msw/node';
 import { applyProjectSpace } from '@/mocks/msw/projectSpaceScenarios';
 import { resourcesScenarioHandlers } from '@/mocks/msw/resourcesScenarios';
@@ -85,6 +85,26 @@ describe('runners route', () => {
     await renderRoute(runnersPage(), { scenario: () => applyProjectSpace(mockDb, { role: 'member' }) });
     expect(await screen.findByRole('heading', { name: "You don't have access" })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 1, name: 'Runners' })).toBeNull();
+  });
+});
+
+describe('runners route: New runner', () => {
+  it('a create answered with the cap 409 shows the limit sentence and adds no row (TC-10.4)', async () => {
+    server.use(
+      routeHandler('runners.create', async () =>
+        problemResponse(conflict('Too many runners', undefined, 'A project can have at most 20 runners').init),
+      ),
+    );
+    const { user } = await renderRoute(runnersPage());
+    await screen.findByRole('heading', { level: 2, name: 'Default' });
+    await user.click(screen.getAllByRole('button', { name: 'New runner' })[0] as HTMLElement);
+    const dialog = await screen.findByRole('dialog', { name: 'New runner' });
+    await user.type(within(dialog).getByLabelText('Name'), 'Late runner');
+    await user.click(within(dialog).getByRole('button', { name: 'Create runner' }));
+    expect(
+      await within(dialog).findByText('This project has 20 runners, the most it can have. Delete one to add another.'),
+    ).toBeInTheDocument();
+    expect(mockDb.state.runners[projectId]?.some((r) => r.name === 'Late runner')).toBe(false);
   });
 });
 

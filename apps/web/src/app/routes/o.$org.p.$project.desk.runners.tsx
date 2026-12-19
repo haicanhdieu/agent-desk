@@ -194,12 +194,15 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
   const [dialog, setDialog] = useState<Dialog>();
   const [dialogError, setDialogError] = useState<{ title: string; requestId?: string }>();
   const [nameError, setNameError] = useState<string>();
+  // The create was answered with the cap 409 (another tab filled the project): the dialog shows the limit sentence.
+  const [capRefused, setCapRefused] = useState(false);
   const create = useCreateRunner(org, projectId);
   const remove = useDeleteRunner(org, projectId);
   const closeDialog = () => {
     setDialog(undefined);
     setDialogError(undefined);
     setNameError(undefined);
+    setCapRefused(false);
     remove.reset();
   };
   /** After the pane moved to another runner, its heading takes focus. */
@@ -208,6 +211,7 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
   const onCreate = async (name: string) => {
     setDialogError(undefined);
     setNameError(undefined);
+    setCapRefused(false);
     try {
       const made = await create.mutateAsync({
         name,
@@ -223,7 +227,10 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
           ? nameTakenMessage(name, runners)
           : problem.fields.name,
       );
-      if (problem.fields.name === undefined) {
+      if (problem.fields.name === undefined && e instanceof ApiError && e.status === 409) {
+        // A 409 with no name field on a create is the cap (a taken name carries the /name pointer).
+        setCapRefused(true);
+      } else if (problem.fields.name === undefined) {
         setDialogError({
           title: e instanceof ApiError ? e.title : (problem.form ?? GENERIC),
           ...(requestIdOf(e) !== undefined && { requestId: requestIdOf(e) }),
@@ -284,7 +291,7 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
           mode: dialog.kind,
           ...(dialog.kind === 'duplicate' && { sourceName: active.name }),
           saving: create.isPending,
-          limitReached: runners.length >= RUNNERS_MAX_PER_PROJECT,
+          limitReached: capRefused || runners.length >= RUNNERS_MAX_PER_PROJECT,
           ...(nameError !== undefined && { nameError }),
           ...(dialogError !== undefined && { error: dialogError }),
           onCancel: closeDialog,

@@ -1754,7 +1754,9 @@ test.describe('BR-44: Where error for a runner deleted since the form opened', (
     const p = await openSpawner(page, R1);
     const gone = whereOf(p).getByRole('radio', { name: /^Large build \(unavailable\)/ });
     await expect(gone).toBeChecked();
-    await expect(gone).toContainText('Deleted since this spawner was saved.');
+    await expect(runnerCardBox(p, /^Large build \(unavailable\)/)).toContainText(
+      'Deleted since this spawner was saved.',
+    );
     await saveButton(p).click();
     await expect(whereOf(p).getByText(NO_LONGER, { exact: true })).toBeVisible();
     await expect(pane(page)).toBeVisible();

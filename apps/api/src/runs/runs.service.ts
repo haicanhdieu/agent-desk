@@ -5,7 +5,6 @@ import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import {
   agents,
-  runners,
   connections,
   inboundEvents,
   projects,
@@ -205,10 +204,9 @@ export class RunsService {
     usage: RunUsageDetail | null,
     queuePosition: number | null,
     activity: RunActivitySummary | null,
-    runnerName: string | null,
   ): RunDto {
     return {
-      ...this.toBase(row, agent, limits, queuePosition, activity, runnerName),
+      ...this.toBase(row, agent, limits, queuePosition, activity),
       prompt: row.prompt,
       finalPrompt: row.finalPrompt,
       usage,
@@ -224,11 +222,10 @@ export class RunsService {
     usage: RunUsageDetail | null,
     queuePosition: number | null,
     activity: RunActivitySummary | null,
-    runnerName: string | null,
     linkedTickets: LinkedTicketDto[] = [],
   ): RunListItem {
     return {
-      ...this.toBase(row, agent, limits, queuePosition, activity, runnerName),
+      ...this.toBase(row, agent, limits, queuePosition, activity),
       usage: usage === null ? null : toUsageSummary(usage),
       ticketRunCount,
       linkedTickets,
@@ -241,7 +238,6 @@ export class RunsService {
     limits: ProjectLimits | undefined,
     queuePosition: number | null,
     activity: RunActivitySummary | null,
-    runnerName: string | null,
   ): Omit<RunListItem, 'ticketRunCount' | 'linkedTickets' | 'usage'> {
     const ticketSide = TicketSide.parse(row.ticketSide);
     // The run's own repository connection when it has started (its stamp), else the project's current one. The stamp has
@@ -294,12 +290,9 @@ export class RunsService {
       failureStage: row.failureStage === null ? null : FailureStage.parse(row.failureStage),
       failureCode: row.failureCode === null ? null : FailureCode.parse(row.failureCode),
       setupScriptVersion: row.setupScriptVersion,
-      // Null for a run from before runners; the live name while the runner exists, else the name frozen at queue time
-      // (runner_id is set null when the runner is deleted).
-      runner:
-        row.runnerName === null
-          ? null
-          : { id: row.runnerId, name: row.runnerId === null ? row.runnerName : (runnerName ?? row.runnerName) },
+      // Null for a run from before runners; else the name frozen at queue time, kept after a rename (BR-39) and after
+      // the runner is deleted (runner_id is then set null).
+      runner: row.runnerName === null ? null : { id: row.runnerId, name: row.runnerName },
       costUsd: row.costUsd === null ? null : Number(row.costUsd),
       timeoutSeconds: limits?.timeoutSeconds ?? AGENT_TIMEOUT_SECONDS_DEFAULT,
       idleEndSeconds: limits?.idleEndSeconds ?? AGENT_IDLE_END_SECONDS_DEFAULT,
@@ -382,14 +375,6 @@ export class RunsService {
     return out;
   }
 
-  /** The live name of each runner the rows name, by runner id. */
-  private async runnerNamesFor(tx: Tx, rows: RunRow[]): Promise<Map<string, string>> {
-    const ids = [...new Set(rows.flatMap((r) => (r.runnerId === null ? [] : [r.runnerId])))];
-    if (ids.length === 0) return new Map();
-    const found = await tx.select({ id: runners.id, name: runners.name }).from(runners).where(inArray(runners.id, ids));
-    return new Map(found.map((r) => [r.id, r.name]));
-  }
-
   private async limitsFor(tx: Tx, rows: RunRow[]): Promise<Map<string, ProjectLimits>> {
     const out = new Map<string, ProjectLimits>();
     const ids = [...new Set(rows.map((r) => r.projectId))];
@@ -429,16 +414,7 @@ export class RunsService {
     const limits = (await this.limitsFor(tx, [row])).get(row.projectId);
     const position = (await this.queuePositionsFor(tx, [row])).get(row.id) ?? null;
     const activity = (await this.activitySummariesFor(tx, [row])).get(row.id) ?? null;
-    const names = await this.runnerNamesFor(tx, [row]);
-    return this.toDto(
-      row,
-      agent,
-      limits,
-      (await usageFor(tx, [row.id])).get(row.id) ?? null,
-      position,
-      activity,
-      names.get(row.runnerId ?? '') ?? null,
-    );
+    return this.toDto(row, agent, limits, (await usageFor(tx, [row.id])).get(row.id) ?? null, position, activity);
   }
 
   /**
@@ -581,7 +557,6 @@ export class RunsService {
     );
     const positions = await this.queuePositionsFor(tx, rows);
     const activities = await this.activitySummariesFor(tx, rows);
-    const names = await this.runnerNamesFor(tx, rows);
     return rows.map((r) =>
       this.toListItem(
         r,
@@ -591,7 +566,6 @@ export class RunsService {
         usage.get(r.id) ?? null,
         positions.get(r.id) ?? null,
         activities.get(r.id) ?? null,
-        names.get(r.runnerId ?? '') ?? null,
         linked.get(r.id) ?? [],
       ),
     );

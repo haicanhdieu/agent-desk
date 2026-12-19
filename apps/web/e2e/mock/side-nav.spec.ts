@@ -1433,11 +1433,15 @@ test.describe('The project switcher', () => {
 
       await switchTo(page, 'invoicer-web');
       await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${P2}/desk/runners$`));
+      // The switch keeps the page but not its tab: open the Setup script tab on the other project.
+      await page.getByRole('tab', { name: 'Setup script' }).click();
       await expect(editor).toHaveValue(P2_SCRIPT);
       await expect(page.getByText(MARKER)).toHaveCount(0);
       await expect(page.getByText('Unsaved changes')).toHaveCount(0);
 
       await switchTo(page, 'invoicer-api');
+      // The switch keeps the page but not its tab: open the Setup script tab on the other project.
+      await page.getByRole('tab', { name: 'Setup script' }).click();
       await expect(editor).toHaveValue(P1_SCRIPT);
       await expect(page.getByText('Unsaved changes')).toHaveCount(0);
       expect(asked).toBe(0);

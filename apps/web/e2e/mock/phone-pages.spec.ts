@@ -1580,7 +1580,7 @@ test.describe('BR-65: Runners at 390', () => {
     await env.click();
     await expect(env).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('tabpanel')).toBeVisible();
-    await expectFillPageFits(page, [scrollArea, page.getByRole('tabpanel')]);
+    await expectFillPageFits(page, [page.getByRole('tabpanel')]); // the script row belongs to the Setup script tab
   });
 });
 
