@@ -1,9 +1,37 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 const runnerDir = join(import.meta.dirname, '..');
+const pluginsDir = join(runnerDir, '..', '..', 'plugins');
+
+// The lib dir the Dockerfile lays out: the runner files, agents/ with the neutral files, and each plugin's runner dir
+// as agents/<id>/. A test that passes no AGENTDESK_LIB_DIR gets this layout, built once per test process; the entrypoint
+// rejects the agent kind when agents/<kind>/commands.sh is missing, which is the case in the bare images/runner folder.
+let imageLibDir: Promise<string> | undefined;
+export function defaultLibDir(): Promise<string> {
+  imageLibDir ??= (async () => {
+    // realpath: the scripts compare import.meta.url with argv[1], so a lib dir under macOS's /var symlink never runs.
+    const lib = await realpath(await mkdtemp(join(tmpdir(), 'lib-')));
+    for (const e of await readdir(runnerDir, { withFileTypes: true })) {
+      if (e.name === 'agents' || e.name === 'node_modules' || e.name === 'test') continue;
+      if (e.isDirectory()) await symlink(join(runnerDir, e.name), join(lib, e.name));
+      else await cp(join(runnerDir, e.name), join(lib, e.name));
+    }
+    await cp(join(runnerDir, 'agents'), join(lib, 'agents'), { recursive: true });
+    for (const e of await readdir(pluginsDir, { withFileTypes: true })) {
+      const kind = /^([a-z][a-z0-9-]*)-agent$/.exec(e.name)?.[1];
+      if (!e.isDirectory() || kind === undefined) continue;
+      const runner = join(pluginsDir, e.name, 'runner');
+      if (!(await readdir(runner).catch((): string[] => [])).includes('runner.json')) continue;
+      await mkdir(join(lib, 'agents', kind), { recursive: true });
+      await cp(runner, join(lib, 'agents', kind), { recursive: true, filter: (src) => !src.endsWith('/test') });
+    }
+    return lib;
+  })();
+  return imageLibDir;
+}
 
 export interface EntrypointResult {
   stdout: string[];
@@ -31,7 +59,7 @@ export async function runEntrypoint(
     STUB_LOG: stubLog,
     STUB_FIXTURE: fixture,
     AGENTDESK_REPO_DIR: join(dir, 'repo'),
-    AGENTDESK_LIB_DIR: runnerDir,
+    AGENTDESK_LIB_DIR: await defaultLibDir(),
     AGENTDESK_RUN_DIR: join(dir, 'run'), // the stop and agent-exit files; a test passes its own to pre-create them
     AGENTDESK_CGROUP_DIR: join(dir, 'cgroup'), // none: the memory caps never follow the machine that runs the test
     REPO_CLONE_URL: 'https://example.invalid/o/r.git',

@@ -3,7 +3,7 @@ import { access, chmod, constants, mkdtemp, realpath, rm, symlink, writeFile } f
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { runEntrypoint } from './harness.js';
+import { defaultLibDir, runEntrypoint } from './harness.js';
 
 const runnerDir = join(import.meta.dirname, '..');
 const helper = join(runnerDir, 'git-credential-agentdesk');
@@ -220,7 +220,7 @@ describe('entrypoint token file', () => {
     const configIdx = git.findIndex((a) => a[0] === 'config' && a.includes('credential.helper'));
     const cloneIdx = git.findIndex((a) => a[0] === 'clone');
     expect(configIdx).toBeGreaterThan(-1);
-    expect(git[configIdx]).toEqual(['config', '--global', 'credential.helper', helper]);
+    expect(git[configIdx]).toEqual(['config', '--global', 'credential.helper', join(await defaultLibDir(), 'git-credential-agentdesk')]);
     expect(configIdx).toBeLessThan(cloneIdx);
   });
 

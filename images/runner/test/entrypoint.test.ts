@@ -439,7 +439,11 @@ describe('entrypoint home on the volume and resume mode', () => {
   it('copies the skeleton into HOME and writes the session marker after the session starts', async () => {
     const home = mkHome();
     const r = await runEntrypoint({ HOME: home, AGENTDESK_HOME_SKEL: skel() }, {});
-    expect(readFileSync(join(home, '.claude/settings.json'), 'utf8')).toBe('{"skel":true}');
+    // The skeleton's key survives; the claude prepare step adds its own missing keys next to it, never over it.
+    expect(JSON.parse(readFileSync(join(home, '.claude/settings.json'), 'utf8'))).toEqual({
+      skel: true,
+      skipDangerousModePermissionPrompt: true,
+    });
     expect(existsSync(join(home, '.agentdesk/session-started'))).toBe(true);
     expect(started(r)).toBe(true);
   });
