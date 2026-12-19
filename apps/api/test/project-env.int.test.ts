@@ -10,6 +10,7 @@ import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
+import { createRunner, defaultRunnerId } from './helpers/runners';
 import { customRole, loginWithRole, seedEnvRows, slowStore } from './helpers/project-env';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -845,5 +846,105 @@ describe('entry cap lowered by config', () => {
     ]);
     expect(res.map((r) => r.statusCode).sort()).toEqual([201, 409]);
     expect(await rows(c, c.p1)).toHaveLength(3);
+  });
+});
+
+describe('env per runner (BR-20, BR-21, BR-54)', () => {
+  const rv = (id: string, name?: string) => `/api/runners/${id}/env-vars${name === undefined ? '' : `/${name}`}`;
+  const rs = (id: string, name?: string) => `/api/runners/${id}/env-secrets${name === undefined ? '' : `/${name}`}`;
+  const rl = (id: string, qs = 'kind=plain&pageSize=100') => `/api/runners/${id}/env?${qs}`;
+  const names = async (cookie: string, id: string, kind: 'plain' | 'secret' = 'plain') =>
+    ((await send(t, 'GET', rl(id, `kind=${kind}&pageSize=100`), cookie)).json() as Page<EnvEntryDto>).items.map(
+      (e) => e.name,
+    );
+
+  it('an entry of runner A is never in the list of runner B, and the same name is allowed on two runners', async () => {
+    const ra = await createRunner(t, a.owner, a.p1, { name: 'env-iso-a' });
+    const rb = await createRunner(t, a.owner, a.p1, { name: 'env-iso-b' });
+    expect((await send(t, 'POST', rv(ra.id), a.owner, { name: 'ONLY_A', value: '1' })).statusCode).toBe(201);
+    expect((await send(t, 'POST', rv(ra.id), a.owner, { name: 'SHARED', value: '1' })).statusCode).toBe(201);
+    expect(await names(a.owner, ra.id)).toEqual(['ONLY_A', 'SHARED']);
+    expect(await names(a.owner, rb.id)).toEqual([]);
+    expect((await send(t, 'POST', rv(rb.id), a.owner, { name: 'SHARED', value: '2' })).statusCode).toBe(201);
+    const twice = await send(t, 'POST', rv(rb.id), a.owner, { name: 'SHARED', value: '3' });
+    expect(twice.statusCode).toBe(409);
+    expect(expectContract('runnerEnv.list', await send(t, 'GET', rl(rb.id), a.owner))).toBeTruthy();
+  });
+
+  it('edits and removes act on the runner of the path only', async () => {
+    const ra = await createRunner(t, a.owner, a.p1, { name: 'env-edit-a' });
+    const rb = await createRunner(t, a.owner, a.p1, { name: 'env-edit-b' });
+    await send(t, 'POST', rv(ra.id), a.owner, { name: 'KEEP', value: 'a' });
+    await send(t, 'POST', rv(rb.id), a.owner, { name: 'KEEP', value: 'b' });
+    const put = await send(t, 'PUT', rv(ra.id, 'KEEP'), a.owner, { value: 'a2' });
+    expect(expectContract('runnerEnv.updateVar', put)).toMatchObject({ name: 'KEEP', value: 'a2' });
+    expect((await send(t, 'DELETE', rv(ra.id, 'KEEP'), a.owner)).statusCode).toBe(204);
+    expect((await send(t, 'DELETE', rv(ra.id, 'KEEP'), a.owner)).statusCode).toBe(404);
+    const left = (await send(t, 'GET', rl(rb.id), a.owner)).json() as Page<EnvEntryDto>;
+    expect(left.items).toMatchObject([{ name: 'KEEP', value: 'b' }]);
+  });
+
+  it('the item routes reject a bad name with 422', async () => {
+    const ra = await createRunner(t, a.owner, a.p1, { name: 'env-badname' });
+    expect((await send(t, 'PUT', rv(ra.id, 'bad-name'), a.owner, { value: 'x' })).statusCode).toBe(422);
+    expect((await send(t, 'DELETE', rs(ra.id, 'PATH'), a.owner)).statusCode).toBe(422);
+  });
+
+  it('secrets are per runner: the value is stored under the entry id and never returned', async () => {
+    const ra = await createRunner(t, a.owner, a.p1, { name: 'env-secret-a' });
+    const res = await send(t, 'POST', rs(ra.id), a.owner, { name: 'TOKEN', value: 'runner-secret-value' });
+    expect(res.statusCode).toBe(201);
+    expect(res.body).not.toContain('runner-secret-value');
+    const id = await entryId(a, a.p1, 'TOKEN');
+    expect(await t.secrets.get(projectEnvSecretName(a.orgId, id))).toEqual({ value: 'runner-secret-value' });
+    expect(await names(a.owner, ra.id, 'secret')).toEqual(['TOKEN']);
+    expect((await send(t, 'PUT', rs(ra.id, 'TOKEN'), a.owner, { value: 'runner-secret-v2' })).statusCode).toBe(200);
+    expect((await send(t, 'DELETE', rs(ra.id, 'TOKEN'), a.owner)).statusCode).toBe(204);
+    expect(envSecretNames(a)).not.toContain(projectEnvSecretName(a.orgId, id));
+  });
+
+  it('the entry cap counts per runner: a full runner A leaves runner B open', async () => {
+    const ra = await createRunner(t, a.owner, a.p1, { name: 'env-cap-a' });
+    const rb = await createRunner(t, a.owner, a.p1, { name: 'env-cap-b' });
+    await withOrg(t.db, a.orgId, (tx) =>
+      tx.execute(sql`
+        insert into project_env_vars (org_id, project_id, runner_id, name, kind, value, size_bytes, updated_by)
+        select ${a.orgId}::uuid, ${a.p1}::uuid, ${ra.id}::uuid, 'CAP_' || i, 'plain', 'v', 7, 'seed'
+        from generate_series(1, 500) as i`),
+    );
+    expect((await send(t, 'POST', rv(ra.id), a.owner, { name: 'ONE_MORE', value: 'x' })).statusCode).toBe(409);
+    expect((await send(t, 'POST', rv(rb.id), a.owner, { name: 'ONE_MORE', value: 'x' })).statusCode).toBe(201);
+  });
+
+  it('the project routes are compat aliases on the default runner, also after make default', async () => {
+    const def = await defaultRunnerId(t, a.orgId, a.p2);
+    expect((await send(t, 'POST', varsUrl(a.p2), a.owner, { name: 'COMPAT_ONE', value: '1' })).statusCode).toBe(201);
+    expect(await names(a.owner, def)).toContain('COMPAT_ONE');
+    const other = await createRunner(t, a.owner, a.p2, { name: 'env-compat-other' });
+    expect((await send(t, 'POST', `/api/runners/${other.id}/default`, a.owner)).statusCode).toBe(200);
+    expect(await names(a.owner, other.id)).not.toContain('COMPAT_ONE');
+    expect((await send(t, 'POST', varsUrl(a.p2), a.owner, { name: 'COMPAT_TWO', value: '2' })).statusCode).toBe(201);
+    expect(await names(a.owner, other.id)).toEqual(['COMPAT_TWO']);
+    const listed = (
+      await send(t, 'GET', listUrl(a.p2, 'kind=plain&pageSize=100'), a.owner)
+    ).json() as Page<EnvEntryDto>;
+    expect(listed.items.map((e) => e.name)).toEqual(['COMPAT_TWO']);
+  });
+
+  it('is 403 for a member and a viewer, 404 for a runner of another project of an admin, another org and an unknown id', async () => {
+    const ra = await createRunner(t, a.owner, a.p1, { name: 'env-access' });
+    const p2runner = await defaultRunnerId(t, a.orgId, a.p2);
+    for (const who of [a.member, a.viewer]) {
+      expect((await send(t, 'POST', rv(ra.id), who, { name: 'DENIED', value: 'x' })).statusCode).toBe(403);
+      expect((await send(t, 'POST', rs(ra.id), who, { name: 'DENIED', value: 'x' })).statusCode).toBe(403);
+    }
+    expect((await send(t, 'GET', rl(ra.id), a.viewer)).statusCode).toBe(403);
+    expect((await send(t, 'GET', rl(ra.id), a.p1admin)).statusCode).toBe(200);
+    expect((await send(t, 'GET', rl(p2runner), a.p1admin)).statusCode).toBe(404);
+    expect((await send(t, 'POST', rv(p2runner), a.p1admin, { name: 'DENIED', value: 'x' })).statusCode).toBe(404);
+    expect((await send(t, 'GET', rl(ra.id), bobOrgOwner)).statusCode).toBe(404);
+    expect((await send(t, 'GET', rl(randomUUID()), a.owner)).statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'GET', url: rl(ra.id) })).statusCode).toBe(401);
+    expect(await names(a.owner, ra.id)).toEqual([]);
   });
 });

@@ -12,6 +12,7 @@ import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
+import { createRunner, defaultRunnerId } from './helpers/runners';
 
 let t: TestApp;
 let base: string;
@@ -535,5 +536,104 @@ describe('setup test create: permission (BR-33, BR-29)', () => {
     expect(await activeIds()).toHaveLength(1);
     expect(t.temporal.callsOfKind('start')).toHaveLength(1);
     expect((await create('echo admin', admin, other)).statusCode).toBe(404);
+  });
+});
+
+describe('setup tests per runner (BR-24, BR-26, BR-54)', () => {
+  const rcreate = (runnerId: string, script: string, cookie = alice) =>
+    t.app.inject({
+      method: 'POST',
+      url: `/api/runners/${runnerId}/setup-tests`,
+      headers: { cookie },
+      payload: { script },
+    });
+  const rlatest = (runnerId: string, cookie = alice) =>
+    t.app.inject({ method: 'GET', url: `/api/runners/${runnerId}/setup-tests/latest`, headers: { cookie } });
+  const savedScript = (runnerId: string, body: string, baseVersion: number | null) =>
+    t.app.inject({
+      method: 'PUT',
+      url: `/api/runners/${runnerId}/setup-script`,
+      headers: { cookie: alice },
+      payload: { body, baseVersion },
+    });
+
+  it('stores the runner on the test and returns runnerId on the DTO', async () => {
+    const ra = await createRunner(t, alice, projectId, { name: 'tests-a' });
+    const dto = expectContract('runnerSetupTests.create', await rcreate(ra.id, 'echo a')) as SetupTestDto;
+    expect(dto).toMatchObject({ projectId, runnerId: ra.id, status: 'queued' });
+    const stored = await withOrg(t.db, aliceOrg, (tx) =>
+      tx.select({ runnerId: setupTests.runnerId }).from(setupTests).where(eq(setupTests.id, dto.id)),
+    );
+    expect(stored[0]?.runnerId).toBe(ra.id);
+    expect(expectContract('runnerSetupTests.latest', await rlatest(ra.id))).toMatchObject({
+      id: dto.id,
+      runnerId: ra.id,
+    });
+  });
+
+  it('matchesCurrentScript compares with the runner own saved script', async () => {
+    const ra = await createRunner(t, alice, projectId, { name: 'match-a' });
+    const rb = await createRunner(t, alice, projectId, { name: 'match-b' });
+    await savedScript(ra.id, 'echo saved-a', null);
+    await savedScript(rb.id, 'echo saved-b', null);
+    const onA = expectContract('runnerSetupTests.create', await rcreate(ra.id, 'echo saved-a')) as SetupTestDto;
+    expect(onA.matchesCurrentScript).toBe(true);
+    const onB = expectContract('runnerSetupTests.create', await rcreate(rb.id, 'echo saved-a')) as SetupTestDto;
+    expect(onB.matchesCurrentScript).toBe(false);
+    const latestB = expectContract('runnerSetupTests.latest', await rlatest(rb.id)) as SetupTestDto;
+    expect(latestB.matchesCurrentScript).toBe(false);
+  });
+
+  it('a test started on runner B ends the one running on runner A (one active test per project)', async () => {
+    const ra = await createRunner(t, alice, projectId, { name: 'end-a' });
+    const rb = await createRunner(t, alice, projectId, { name: 'end-b' });
+    const first = expectContract('runnerSetupTests.create', await rcreate(ra.id, 'echo 1')) as SetupTestDto;
+    const second = expectContract('runnerSetupTests.create', await rcreate(rb.id, 'echo 2')) as SetupTestDto;
+    expect(t.temporal.callsOfKind('signal').map((c) => c.workflowId)).toEqual([setupTestWorkflowId(first.id)]);
+    await finalize(first.id);
+    expect(await activeIds()).toEqual([second.id]);
+    // latest is per runner
+    expect(expectContract('runnerSetupTests.latest', await rlatest(ra.id))).toMatchObject({ id: first.id });
+    expect(expectContract('runnerSetupTests.latest', await rlatest(rb.id))).toMatchObject({ id: second.id });
+  });
+
+  it('the project routes are compat aliases on the default runner', async () => {
+    const def = await defaultRunnerId(t, aliceOrg, projectId);
+    const viaProject = await created('echo compat');
+    expect(viaProject.runnerId).toBe(def);
+    expect(expectContract('setupTests.latest', await latest())).toMatchObject({ id: viaProject.id, runnerId: def });
+    const other = await createRunner(t, alice, projectId, { name: 'tests-compat' });
+    await rcreate(other.id, 'echo other');
+    expect(expectContract('runnerSetupTests.latest', await rlatest(def))).toMatchObject({ id: viaProject.id });
+    const makeDefault = await t.app.inject({
+      method: 'POST',
+      url: `/api/runners/${other.id}/default`,
+      headers: { cookie: alice },
+    });
+    expect(makeDefault.statusCode).toBe(200);
+    const next = await created('echo after');
+    expect(next.runnerId).toBe(other.id);
+  });
+
+  it('is 403 for a member, 404 for another project, another org and an unknown runner, 401 signed out', async () => {
+    const ra = await createRunner(t, alice, projectId, { name: 'tests-access' });
+    const foreign = await defaultRunnerId(t, aliceOrg, (await makeProject(t, alice, connectionId)).projectId);
+    const admin = await inviteAndLogin(t, aliceOrg, 'rtests-admin', 'admin', {
+      type: 'project',
+      projectIds: [projectId],
+    });
+    expect((await rcreate(ra.id, 'x', carol)).statusCode).toBe(403);
+    expect((await rlatest(ra.id, carol)).statusCode).toBe(403);
+    expect((await rcreate(foreign, 'x', admin)).statusCode).toBe(404);
+    expect((await rlatest(foreign, admin)).statusCode).toBe(404);
+    expect((await rcreate(ra.id, 'x', bob)).statusCode).toBe(404);
+    expect((await rlatest(ra.id, bob)).statusCode).toBe(404);
+    expect((await rcreate(randomUUID(), 'x')).statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'GET', url: `/api/runners/${ra.id}/setup-tests/latest` })).statusCode).toBe(
+      401,
+    );
+    expect(t.temporal.callsOfKind('start')).toHaveLength(0);
+    expect(await rowsOf()).toHaveLength(0);
+    expect((await rcreate(ra.id, 'ok', admin)).statusCode).toBe(200);
   });
 });
