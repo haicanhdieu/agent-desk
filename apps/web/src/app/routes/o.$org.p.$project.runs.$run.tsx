@@ -187,6 +187,8 @@ function RunDetailRoute() {
   const closeSession = useCloseSession(org, projectId, { onError });
 
   const { paths } = page;
+  // A run from before the upgrade has no runner: its Setup links open the Runners page on the default runner's script.
+  const scriptTab = paths.runner(undefined, 'script');
   const target = { id: dto.id, number };
   // The action buttons show only where the viewer holds the permission on this run: a member on their own runs, an
   // admin or owner on any, a viewer on none. The API decides; this only keeps buttons that would answer 403 away.
@@ -211,7 +213,10 @@ function RunDetailRoute() {
           runs: paths.runs,
           ...(page.desk.agent && { agent: paths.agent }),
           ...(page.desk.connections && { connections: paths.connections }),
-          ...(page.desk.setup && { setup: paths.setup }),
+          ...(page.desk.setup && {
+            setup: scriptTab,
+            ...(dto.runner?.id && { runner: paths.runner(dto.runner.id, 'script') }),
+          }),
         },
         linkedTickets,
       ),
@@ -352,7 +357,10 @@ function RunDetailRoute() {
       links={{
         ...(page.desk.skills && { skills: paths.skills }),
         ...(page.desk.rules && { rules: paths.rules }),
-        ...(page.desk.setup && { setup: paths.setup }),
+        ...(page.desk.setup && {
+          setup: scriptTab,
+          ...(dto.runner?.id && { runner: paths.runner(dto.runner.id, 'script') }),
+        }),
       }}
       pendingNote={dto.statusNote}
       panelCollapsed={panelCollapsed}

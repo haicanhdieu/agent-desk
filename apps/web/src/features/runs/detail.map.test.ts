@@ -876,7 +876,7 @@ describe('toRunDetail', () => {
           ...over,
         });
       const events = [ev(local(11, 29, 7), 'status', { status: 'starting', exitCode: null, failureReason: null })];
-      const setupLinks = { ...links, setup: '/o/alice/p/p1/desk/setup' };
+      const setupLinks = { ...links, setup: '/o/alice/p/p1/desk/runners?tab=script' };
 
       it('maps the stage and the script version for the screen', () => {
         const d = toRunDetail(setupFailed(), events, project, [setupFailed()], now, setupLinks);
@@ -891,8 +891,8 @@ describe('toRunDetail', () => {
         expect(d.endNote?.title).toBe('Setup failed after 1m 10s: the setup script exited with code 1');
         expect(d.endNote?.body).toContain('The agent did not start. Setup version 5');
         expect(d.endNote?.actions[0]).toEqual({
-          label: 'Open workspace setup',
-          href: setupLinks.setup,
+          label: 'Open Runners',
+          href: '/o/alice/p/p1/desk/runners?tab=script',
           icon: 'terminal',
         });
         expect(d.endedAt).toBe('11:30:17, setup failed');
@@ -903,6 +903,23 @@ describe('toRunDetail', () => {
         expect(noEvents.startedAt).toBe('11:29:00');
         expect(noEvents.elapsed).toBe('1:17');
         expect(JSON.stringify(noEvents)).not.toContain('NaN');
+      });
+
+      const runnerLinks = { ...setupLinks, runner: '/o/alice/p/p1/desk/runners?runner=r1&tab=script' };
+      const pr = { kind: 'pr' as const, ref: 'o/r#7', title: 'Fix', labels: [], url: 'https://example.com/pr/7' };
+
+      it('with a runner, opens that runner then the ticket (BR-37)', () => {
+        const r = setupFailed({ runner: { id: 'r1', name: 'Large build' } });
+        const d = toRunDetail(r, events, project, [r], now, runnerLinks);
+        const [first, second] = d.endNote?.actions ?? [];
+        expect(first).toMatchObject({ label: 'Open runner Large build', href: runnerLinks.runner });
+        expect(second?.label).toMatch(/^Open (PR|issue) #/);
+      });
+
+      it('with a deleted runner, only the ticket link is left', () => {
+        const r = setupFailed({ runner: { id: null, name: 'Old box' }, ticket: pr });
+        const d = toRunDetail(r, events, project, [r], now, setupLinks);
+        expect(d.endNote?.actions.map((a) => a.label)).toEqual(['Open PR #7']);
       });
 
       it('a timed out setup says so', () => {
@@ -916,6 +933,14 @@ describe('toRunDetail', () => {
         expect(d.failureStage).toBe('agent');
         expect(d.endNote?.title).toBe('Failed after 1m 10s');
         expect(d.setup).toEqual({ version: 3 });
+      });
+    });
+
+    describe('runner fact', () => {
+      it('carries the runner name, and nothing without a runner', () => {
+        expect(detail(ended({ runner: { id: 'r1', name: 'Large build' } })).runner).toEqual({ name: 'Large build' });
+        expect(detail(ended({ runner: { id: null, name: 'Old box' } })).runner).toEqual({ name: 'Old box' });
+        expect(detail(ended({ runner: null })).runner).toBeUndefined();
       });
     });
 
