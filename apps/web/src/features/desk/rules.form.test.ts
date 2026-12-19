@@ -36,6 +36,7 @@ const skillRule: RuleValues = {
   agentId: '00000000-0000-4000-8000-0000000000a1',
   model: null,
   effort: null,
+  runnerId: null,
 };
 const promptRule: RuleValues = { ...skillRule, kind: 'prompt', skillName: '', prompt: 'Triage it' };
 
@@ -321,5 +322,36 @@ describe('next runs of a draft', () => {
   it('is invalid for a malformed cron and for one under the 15-minute gap', () => {
     expect(nextRunsOf({ ...saigonDaily, repeats: 'custom', cron: '0 9 * *' }, now)).toEqual({ kind: 'invalid' });
     expect(nextRunsOf({ ...saigonDaily, repeats: 'custom', cron: '*/5 * * * *' }, now)).toEqual({ kind: 'invalid' });
+  });
+});
+
+describe('spawner Where (runner)', () => {
+  const runner = '00000000-0000-4000-8000-0000000000b1';
+  const other = '00000000-0000-4000-8000-0000000000b2';
+
+  it('BR-29: create sends the picked runnerId, and null for Project default', () => {
+    expect(toCreateRequest({ ...skillRule, runnerId: runner })).toMatchObject({ runnerId: runner });
+    expect(toCreateRequest({ ...skillRule, runnerId: null })).toMatchObject({ runnerId: null });
+  });
+
+  it('BR-35: create sends no runnerId when Where is locked', () => {
+    expect(toCreateRequest({ ...skillRule, runnerId: null }, { sendRunner: false })).not.toHaveProperty('runnerId');
+  });
+
+  it('BR-29: edit sends runnerId only when it changed, null when the spawner moves to Project default', () => {
+    const pinned = { ...skillRule, runnerId: runner };
+    expect(changedFields(pinned, { ...pinned })).toEqual({});
+    expect(changedFields(pinned, { ...pinned, runnerId: other })).toEqual({ runnerId: other });
+    expect(changedFields(pinned, { ...pinned, runnerId: null })).toEqual({ runnerId: null });
+    expect(changedFields(skillRule, { ...skillRule, runnerId: runner })).toEqual({ runnerId: runner });
+  });
+
+  it('BR-35: a locked Where keeps the runner the spawner has (an unchanged draft sends none)', () => {
+    const pinned = { ...skillRule, runnerId: runner };
+    expect(changedFields(pinned, { ...pinned, name: 'renamed' })).toEqual({ name: 'renamed' });
+  });
+
+  it('BR-44: the /runnerId problem pointer maps to the runnerId field', () => {
+    expect(RULE_POINTERS['/runnerId']).toBe('runnerId');
   });
 });

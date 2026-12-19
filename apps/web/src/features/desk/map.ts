@@ -199,6 +199,11 @@ export function toRule(
     ...(dto.agentId !== null && {
       agentLabel: agents === undefined ? LOADING_AGENT : agent ? agent.name : UNAVAILABLE_AGENT,
     }),
+    // The chip reads only the spawner's own runner (never the default flag): Project default shows none.
+    ...(dto.runnerId !== null && {
+      runnerId: dto.runnerId,
+      ...(dto.runnerName !== null && { runnerLabel: dto.runnerName }),
+    }),
     model: dto.model,
     effort: dto.effort,
     enabled: dto.enabled,

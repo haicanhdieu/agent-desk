@@ -42,9 +42,14 @@ export interface RuleValues {
   model: string | null;
   /** null follows the agent's default effort. */
   effort: string | null;
+  /** null is Project default: each run starts on the project's default runner. */
+  runnerId: string | null;
+  /** The picked runner's name, for the sentence and the kept-runner line; not sent. */
+  runnerName?: string | null;
 }
 /** The fields that carry a message. `cron` and `timeZone` live inside `schedule`; `agentId` has no field on screen. */
-type ValueField = Exclude<keyof RuleValues, 'enabled' | 'kind' | 'trigger' | 'schedule'> | 'cron' | 'timeZone';
+type ValueField =
+  Exclude<keyof RuleValues, 'enabled' | 'kind' | 'trigger' | 'schedule' | 'runnerName'> | 'cron' | 'timeZone';
 /** The fields RuleForm shows as a field with a message; `agentId` has none (its message joins the banner). */
 type ScreenValueField = Exclude<ValueField, 'agentId'>;
 
@@ -103,7 +108,7 @@ function triggerOf(v: RuleValues): SpawnerTrigger {
 }
 
 /** The create request for the current trigger and kind; the other ones' fields are dropped. */
-export function toCreateRequest(v: RuleValues): CreateRuleRequest {
+export function toCreateRequest(v: RuleValues, { sendRunner = true } = {}): CreateRuleRequest {
   const name = v.name.trim();
   const common = {
     trigger: triggerOf(v),
@@ -113,6 +118,8 @@ export function toCreateRequest(v: RuleValues): CreateRuleRequest {
     ...(v.agentId !== null && { agentId: v.agentId }),
     model: modelOf(v.model),
     effort: v.effort,
+    // null is Project default. Without `setup:read` Where is locked, so a new spawner sends none (the API stores null).
+    ...(sendRunner && { runnerId: v.runnerId }),
   };
   return v.kind === 'prompt'
     ? { ...common, kind: 'prompt', prompt: v.prompt }
@@ -129,6 +136,7 @@ const SCREEN_FIELD = {
   prompt: 'prompt',
   model: 'model',
   effort: 'effort',
+  runnerId: 'runnerId',
   cron: 'cron',
   timeZone: 'timeZone',
 } as const satisfies Record<ScreenValueField, string>;
@@ -148,6 +156,7 @@ export const RULE_POINTERS: Record<string, ValueField> = {
   '/prompt': 'prompt',
   '/model': 'model',
   '/effort': 'effort',
+  '/runnerId': 'runnerId',
   // No screen field: the message is shown in the form banner.
   '/agentId': 'agentId',
 };
@@ -161,6 +170,7 @@ const SCHEMA_MESSAGE: Record<ValueField, string> = {
   agentId: 'Pick an agent.',
   model: modelIdMessage,
   effort: 'Pick an effort level the agent supports.',
+  runnerId: 'Pick a runner.',
   command: 'Use lowercase letters, numbers and dashes, like code-build.',
   labelFilter: 'Check the labels.',
   target: 'Pick where the comment is posted.',
@@ -246,6 +256,8 @@ export function changedFields(base: RuleValues, value: RuleValues): UpdateRuleRe
   if (value.agentId !== base.agentId) body.agentId = value.agentId;
   if (modelOf(value.model) !== base.model) body.model = modelOf(value.model);
   if (value.effort !== base.effort) body.effort = value.effort;
+  // A locked Where cannot change it, so an unchanged runner is never sent and the spawner keeps its runner.
+  if (value.runnerId !== base.runnerId) body.runnerId = value.runnerId;
   return body;
 }
 
@@ -269,6 +281,8 @@ export function valuesOf(initial: RuleDto | undefined, defaultSkill: string, tim
     agentId: initial?.agentId ?? null,
     model: initial?.model ?? null,
     effort: initial?.effort ?? null,
+    runnerId: initial?.runnerId ?? null,
+    runnerName: initial?.runnerName ?? null,
   };
 }
 
@@ -277,6 +291,8 @@ export interface RuleFormOptions {
   initial?: RuleDto;
   /** The skill a new rule starts with. */
   defaultSkill?: string;
+  /** The reader cannot read runners (no `setup:read`): Where is locked and a new spawner sends no runner. */
+  whereLocked?: boolean;
   /** Called after the rule saved. */
   onSaved?(rule: RuleDto): void;
 }
@@ -292,13 +308,19 @@ const VALUE_KEYS = [
   'model',
   'effort',
   'agentId',
+  'runnerId',
+  'runnerName',
   'trigger',
   'schedule',
   'kind',
   'enabled',
 ] as const satisfies readonly (keyof RuleValues)[];
 
-export function useRuleForm(org: string, projectId: string, { initial, defaultSkill = '', onSaved }: RuleFormOptions) {
+export function useRuleForm(
+  org: string,
+  projectId: string,
+  { initial, defaultSkill = '', whereLocked = false, onSaved }: RuleFormOptions,
+) {
   const save = useSaveRule(org, projectId);
   // The form-level server message (a Banner); field messages live in each field's `onServer` error.
   const [formError, setFormError] = useState<string>();
@@ -312,7 +334,9 @@ export function useRuleForm(org: string, projectId: string, { initial, defaultSk
     onSubmit: async ({ value, formApi }) => {
       try {
         const rule = await save.mutateAsync(
-          initial ? { id: initial.id, body: changedFields(base, value) } : { body: toCreateRequest(value) },
+          initial
+            ? { id: initial.id, body: changedFields(base, value) }
+            : { body: toCreateRequest(value, { sendRunner: !whereLocked }) },
         );
         onSaved?.(rule);
       } catch (e) {
@@ -343,6 +367,8 @@ export function useRuleForm(org: string, projectId: string, { initial, defaultSk
     model: useField({ form, name: 'model' }),
     effort: useField({ form, name: 'effort' }),
     agentId: useField({ form, name: 'agentId' }),
+    runnerId: useField({ form, name: 'runnerId' }),
+    runnerName: useField({ form, name: 'runnerName' }),
     cron: useField({ form, name: 'schedule.cron' }),
     timeZone: useField({ form, name: 'schedule.timeZone' }),
     trigger: useField({ form, name: 'trigger' }),
@@ -368,6 +394,8 @@ export function useRuleForm(org: string, projectId: string, { initial, defaultSk
       model: (v) => fields.model.handleChange(v),
       effort: (v) => fields.effort.handleChange(v),
       agentId: (v) => fields.agentId.handleChange(v),
+      runnerId: (v) => fields.runnerId.handleChange(v),
+      runnerName: (v) => fields.runnerName.handleChange(v),
       trigger: (v) => fields.trigger.handleChange(v),
       schedule: (v) => fields.schedule.handleChange(v),
       kind: (v) => fields.kind.handleChange(v),
@@ -402,6 +430,8 @@ export function useRuleForm(org: string, projectId: string, { initial, defaultSk
       model: fields.model.state.value,
       effort: fields.effort.state.value,
       agentId: fields.agentId.state.value,
+      runnerId: fields.runnerId.state.value,
+      runnerName: fields.runnerName.state.value,
       trigger: fields.trigger.state.value,
       schedule: scheduleValue,
       kind: fields.kind.state.value,
@@ -422,7 +452,8 @@ export function useRuleForm(org: string, projectId: string, { initial, defaultSk
         if (name === 'schedule') {
           clearServerError('cron');
           clearServerError('timeZone');
-        } else if (name !== 'enabled' && name !== 'kind' && name !== 'trigger') clearServerError(name);
+        } else if (name !== 'enabled' && name !== 'kind' && name !== 'trigger' && name !== 'runnerName')
+          clearServerError(name);
         setField(name, patch[name]);
       }
       if (changed) setFormError(undefined);

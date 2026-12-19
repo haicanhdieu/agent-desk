@@ -1494,3 +1494,32 @@ describe('wizard Agent step: pick and set up any runnable agent (BR-53, BR-63 to
     await next(user, router);
   });
 });
+
+describe('setup wizard spawner step runner', () => {
+  it('BR-34: the spawners the wizard creates are sent with no runnerId and store Project default', async () => {
+    const id = seedAt('rules');
+    mockDb.state.rules = mockDb.state.rules.filter((r) => r.projectId !== id);
+    const posts: Record<string, unknown>[] = [];
+    const listener = ({ request }: { request: Request }) => {
+      if (request.method === 'POST' && new URL(request.url).pathname === `/api/projects/${id}/rules`)
+        void request
+          .clone()
+          .json()
+          .then((b: Record<string, unknown>) => posts.push(b));
+    };
+    server.events.on('request:start', listener);
+    try {
+      const { router, user } = await renderRoute(`${base}/rules?project=${id}`);
+      expect(screen.queryByText('Where')).not.toBeInTheDocument();
+      await user.click(await screen.findByRole('button', { name: 'Save spawners and finish' }));
+      await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/ready`));
+    } finally {
+      server.events.removeListener('request:start', listener);
+    }
+    expect(posts.length).toBeGreaterThan(0);
+    for (const body of posts) expect(body.runnerId ?? null).toBeNull();
+    const created = mockDb.state.rules.filter((r) => r.projectId === id);
+    expect(created.length).toBeGreaterThan(0);
+    for (const r of created) expect(r.runnerId).toBeNull();
+  });
+});
