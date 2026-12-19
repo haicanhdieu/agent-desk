@@ -390,30 +390,8 @@ export const Usage: Story = {
   ),
 };
 
-// Run activity: the optional task line above the status note. Plain text, one line, full text in the tooltip.
+// Run activity: the optional task line above the status note (idle runs only; a running run shows its status alone). Plain text, one line, full text in the tooltip.
 const idleNote = 'Waiting 3m. Pauses after 10m unattended';
-/** Running: "Working on {task}". */
-export const RunningTask: Story = {
-  args: {
-    run: { ...base, id: 61, status: 'running', taskNote: 'Working on Add the CSV export endpoint' },
-    tree: 'last',
-    href: '#',
-  },
-};
-/** The main agent stopped and a helper still works: the run stays Running, the note says so, the task stays. */
-export const BackgroundWaitWithTask: Story = {
-  args: {
-    run: {
-      ...base,
-      id: 61,
-      status: 'running',
-      taskNote: 'Working on Review the billing migration',
-      statusNote: 'Waiting on background work',
-    },
-    tree: 'last',
-    href: '#',
-  },
-};
 /** Needs you, a helper still active: the question, then the task in brackets. */
 export const NeedsYouQuestionWithTask: Story = {
   args: {
@@ -455,10 +433,11 @@ export const TaskLongText: Story = {
   args: {
     run: {
       ...base,
-      id: 61,
-      status: 'running',
+      id: 62,
+      status: 'idle',
       taskNote:
-        'Working on Rewrite every invoice export path so that the CSV, the PDF and the e-mailed statement all read the same totals from one place',
+        'Still on Rewrite every invoice export path so that the CSV, the PDF and the e-mailed statement all read the same totals from one place',
+      statusNote: idleNote,
     },
     tree: 'last',
     href: '#',

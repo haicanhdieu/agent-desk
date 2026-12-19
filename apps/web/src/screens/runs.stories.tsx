@@ -950,7 +950,6 @@ export const RunsPhoneDrawer: Story = {
 
 // Run activity on the list: the task or question above the existing note.
 const taskNotes: Record<number, string> = {
-  61: 'Working on Add the CSV export endpoint',
   62: 'Needs you: Should the export include voided invoices? (still on Review the billing migration)',
 };
 const taskGroups: TicketGroup[] = ticketGroups.map((g) => ({
@@ -959,7 +958,7 @@ const taskGroups: TicketGroup[] = ticketGroups.map((g) => ({
     taskNotes[r.id] ? { ...r, taskNote: taskNotes[r.id], statusNote: r.id === 62 ? linkedRun62Note : r.statusNote } : r,
   ),
 }));
-/** A running run shows its task; a run that needs you shows the question and the task still in progress. */
+/** A run that needs you shows the question and the task still in progress. */
 export const RunsWithTasks: Story = {
   name: 'Runs, with task and question lines',
   decorators: artboard(1000),
@@ -980,10 +979,10 @@ export const RunsTaskLongText: Story = {
       groups={taskGroups.map((g) => ({
         ...g,
         runs: g.runs.map((r) =>
-          r.id === 61
+          r.id === 62
             ? {
                 ...r,
-                taskNote: `Working on ${'Rewrite every invoice export path so that all totals agree to the cent. '.repeat(3)}`,
+                taskNote: `Needs you: ${'Should every invoice export path report totals that agree to the cent? '.repeat(3)}`,
               }
             : r,
         ),
