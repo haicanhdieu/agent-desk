@@ -7,6 +7,7 @@ import {
   cancelRun,
   commentOn,
   createAgent,
+  mappedAuthorOn,
   ok,
   openAgent,
   postedComments,
@@ -65,8 +66,14 @@ async function skillOf(request: APIRequestContext, projectId: string): Promise<s
     await ok(await request.get(`/api/projects/${projectId}/rules?pageSize=100`), 200, 'rules'),
   );
   const skill = items.find((r) => r.skillName !== null)?.skillName;
-  expect(skill, 'a skill rule from the setup to borrow its skill').toBeTruthy();
-  return skill ?? '';
+  if (skill) return skill;
+  // A project made through the API (the rbac cast) has no setup rule to borrow from: put a skill on it.
+  const name = `spawner-e2e-${Math.random().toString(36).slice(2, 8)}`;
+  const put = await request.put(`/api/projects/${projectId}/skills/${name}`, {
+    data: { body: '---\ndescription: Spawner e2e skill\n---\nDo the task.\n', message: `add ${name}` },
+  });
+  expect([200, 201], `put skill: ${await put.text()}`).toContain(put.status());
+  return name;
 }
 
 const WEEKLY = { type: 'schedule', cron: '0 9 * * 1', timeZone: 'Asia/Saigon' } as const;
@@ -185,10 +192,14 @@ test.describe('BR-3: a command spawner starts runs from comments', () => {
 
     await page.goto(runsUrl(w.handle, w.projectId));
     await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
-    const row = page.getByRole('row').filter({ hasText: `e2e issue ${ticket}` });
-    await expect(row).toContainText('update-wiki');
-    // The commenter is the signed-in person the fake account is mapped to: their name is what the world was made with.
-    await expect(row.locator('td[data-label="Triggered by"]')).toContainText(w.handle);
+    // The ticket's group header row holds the title; the run's own row (under it) holds the command and Triggered by.
+    const row = page
+      .getByRole('row')
+      .filter({ has: page.getByRole('link', { name: /^Run / }), hasText: 'update-wiki' });
+    await expect(row).toHaveCount(1);
+    // Triggered by shows the commenter's provider login: the fake account the signed-in person is mapped to.
+    const commenter = await mappedAuthorOn(page.request, w.projectId);
+    await expect(row.locator('td[data-label="Triggered by"]')).toContainText(commenter.providerLogin);
   });
 
   test('TC-3.2: the spawner is listed under By command with the slash icon and its command as its name', async ({
@@ -257,7 +268,12 @@ test.describe('BR-31: Run now on a scheduled spawner', () => {
       expect(run?.ticket, 'a Run now run has no ticket').toBeNull();
 
       await page.goto(runsUrl(w.handle, w.projectId));
-      await expect(page.getByRole('row').filter({ hasText: 'Spawned by Nightly docs' })).toHaveCount(1);
+      // A ticketless spawner group has a header row and the run's own row (the one with the Run link); both say "Spawned by".
+      await expect(
+        page
+          .getByRole('row')
+          .filter({ has: page.getByRole('link', { name: /^Run / }), hasText: 'Spawned by Nightly docs' }),
+      ).toHaveCount(1);
     });
   }
 
@@ -281,7 +297,7 @@ test.describe('BR-31: Run now on a scheduled spawner', () => {
       expect(run?.ownerUserId).not.toBe(o.userId);
       expect(run?.triggerSource, 'a person started it, not the schedule').not.toBe('schedule');
 
-      await d.page.goto(`/o/${slug}/p/${p1}/runs/${run?.id ?? ''}`);
+      await d.page.goto(`/o/${slug}/p/${p1}/runs/${run?.number ?? ''}`);
       await expect(d.page.getByText('Spawned by', { exact: true }).first()).toBeVisible();
       await expect(d.page.getByText('Schedule ·')).toHaveCount(0);
       // Triggered by names admin B (the presser), from the cast, and not the owner who saved the spawner.
@@ -311,14 +327,14 @@ test.describe('BR-31: Run now on a scheduled spawner', () => {
     const runId = run?.id ?? '';
     toCancel.push({ request: page.request, runId });
 
-    await page.goto(`/o/${w.handle}/p/${w.projectId}/runs/${runId}`);
+    await page.goto(`/o/${w.handle}/p/${w.projectId}/runs/${(await runOf(page, runId)).number}`);
     const main = page.getByRole('main');
     await expect(main.getByText('Spawned by', { exact: true }).first()).toBeVisible();
     await expect(main.getByText('Nightly docs').first()).toBeVisible();
     await expect(main.getByText('Chain on this ticket')).toHaveCount(0);
 
     const number = (await runOf(page, runId)).number;
-    const mentioning = (await postedComments(page)).filter((c) => c.body.includes(`run #${number} `));
+    const mentioning = (await postedComments(page)).filter((c) => c.body.includes(`/p/${w.projectId}/runs/${number}`));
     expect(mentioning, 'no comment on any fake ticket for this run').toEqual([]);
   });
 });

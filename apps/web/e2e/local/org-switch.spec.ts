@@ -296,13 +296,13 @@ test('TC-11.2: a rule save in the stale tab is refused once, keeps the input and
     const changed = `Changed in A ${scope.tag}`;
     const prompt = pageA.getByLabel('Prompt', { exact: true });
     await prompt.fill(changed);
-    await pageA.getByRole('button', { name: 'Save spawner' }).click();
+    await pageA.getByRole('button', { name: 'Save changes' }).click();
 
     await expect(pageA.getByText(ORG_SWITCHED)).toBeVisible();
     await pageA.waitForLoadState('networkidle');
     expect(writes, 'write requests to the rule route').toHaveLength(1);
     await expect(prompt).toHaveValue(changed);
-    await expect(pageA.getByRole('button', { name: 'Save spawner' })).toBeEnabled();
+    await expect(pageA.getByRole('button', { name: 'Save changes' })).toBeEnabled();
 
     expect(await promptOf(scope, browser, u.handle, u.a)).toBe(u.a.prompt);
     expect(await promptOf(scope, browser, u.handle, u.b)).toBe(u.b.prompt);
@@ -319,15 +319,15 @@ test('TC-11.3: saving again after the refusal applies the change to A only', asy
 
     const changed = `Changed in A ${scope.tag}`;
     await pageA.getByLabel('Prompt', { exact: true }).fill(changed);
-    await pageA.getByRole('button', { name: 'Save spawner' }).click();
+    await pageA.getByRole('button', { name: 'Save changes' }).click();
     await expect(pageA.getByText(ORG_SWITCHED)).toBeVisible();
-    await expect(pageA.getByRole('button', { name: 'Save spawner' })).toBeEnabled();
+    await expect(pageA.getByRole('button', { name: 'Save changes' })).toBeEnabled();
     await pageA.waitForLoadState('networkidle');
 
     const saved = pageA.waitForResponse(
       (r) => r.request().method() === 'PATCH' && new URL(r.url()).pathname === `/api/rules/${u.a.ruleId}`,
     );
-    await pageA.getByRole('button', { name: 'Save spawner' }).click();
+    await pageA.getByRole('button', { name: 'Save changes' }).click();
     expect((await saved).status(), 'second save status').toBe(200);
     await expect(pageA.getByRole('heading', { name: 'Edit spawner' })).toHaveCount(0);
 
