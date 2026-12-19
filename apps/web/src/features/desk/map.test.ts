@@ -166,6 +166,25 @@ describe('toRule', () => {
   });
 });
 
+describe('toRule runner chip', () => {
+  const dto = (runnerId: string | null, runnerName: string | null): RuleDto => ({
+    ...rule('code-build', 'code-build'),
+    runnerId,
+    runnerName,
+  });
+
+  it('BR-33: a spawner that names a runner carries its id and name for the chip', () => {
+    const r = toRule(dto('00000000-0000-4000-8000-0000000000b1', 'Large build'), [agent], now);
+    expect(r).toMatchObject({ runnerId: '00000000-0000-4000-8000-0000000000b1', runnerLabel: 'Large build' });
+  });
+
+  it('BR-33: a spawner on Project default carries no runner', () => {
+    const r = toRule(dto(null, null), [agent], now);
+    expect(r.runnerId ?? null).toBeNull();
+    expect(r.runnerLabel).toBeUndefined();
+  });
+});
+
 describe('toRule agent', () => {
   const codex: AgentDto = {
     ...agent,

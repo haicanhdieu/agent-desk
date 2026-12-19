@@ -26,6 +26,8 @@ import { deskQueries } from '@/features/desk/queries';
 import { skillFoldersOf } from '@/features/desk/skillFolders';
 import { usePromptPreview } from '@/features/desk/promptPreview';
 import { browserTimeZone, nextRunsOf, supportedTimeZones, useRuleForm } from '@/features/desk/rules.form';
+import { toRunnerWhereOptions } from '@/features/runners/map';
+import { runnerQueries } from '@/features/runners/queries';
 import { useProjectPlugins } from '@/features/projects/plugins';
 import { projectsQueries } from '@/features/projects/queries';
 import { agentCapabilitiesOf } from '@/mocks/agent';
@@ -197,6 +199,7 @@ function DeskSpawnersPage() {
             repository={project.repoPath ?? 'the repository'}
             agents={agents}
             agentsState={agentsState}
+            canReadRunners={rights.setup}
             skills={skillNames}
             skillFolders={folders}
             now={now}
@@ -219,6 +222,8 @@ interface RuleEditorProps {
   agents: AgentDto[];
   /** `locked`: the reader cannot see the agent list (or it failed): each rule keeps its agent. */
   agentsState: 'ready' | 'loading' | 'locked';
+  /** The reader holds `setup:read`: Where lists the runners; without it Where is locked on the spawner's own runner. */
+  canReadRunners: boolean;
   skills: string[];
   skillFolders: string[] | undefined;
   /** The clock Next runs counts from. */
@@ -234,6 +239,7 @@ function RuleEditor({
   repository,
   agents,
   agentsState,
+  canReadRunners,
   skills,
   skillFolders,
   now,
@@ -243,6 +249,7 @@ function RuleEditor({
   const form = useRuleForm(org, projectId, {
     initial: rule,
     defaultSkill: skills[0],
+    whereLocked: !canReadRunners,
     onSaved: onClose,
   });
   const { values } = form;
@@ -253,6 +260,8 @@ function RuleEditor({
   const models = useQuery({ ...deskQueries.agentModels(org, chosen?.id ?? ''), enabled: chosen !== undefined });
   // Effort levels come from the agent plugins that are on; an agent whose plugin is off keeps the known kind's levels.
   const pluginAgents = useProjectPlugins(projectId).data?.agents;
+  const runners = useQuery({ ...runnerQueries.list(org, projectId), enabled: canReadRunners });
+  const whereState = !canReadRunners ? 'ready' : runners.isError ? 'error' : runners.data ? 'ready' : 'loading';
   const [timeZones] = useState(supportedTimeZones);
   const [defaultTimeZone] = useState(browserTimeZone);
   return (
@@ -273,6 +282,16 @@ function RuleEditor({
         prompt: values.prompt,
         model: values.model,
         effort: values.effort,
+        runnerId: values.runnerId,
+        ...(values.runnerName != null && { runnerLabel: values.runnerName }),
+      }}
+      where={{
+        runners: toRunnerWhereOptions(runners.data?.items ?? []).map((r) => ({
+          ...r,
+          href: projectPaths(org, projectId).runner(r.id),
+        })),
+        state: whereState,
+        locked: !canReadRunners,
       }}
       modelField={
         chosen && {
@@ -306,6 +325,8 @@ function RuleEditor({
           agentId: d.agentId,
           model: d.model ?? null,
           effort: d.effort ?? null,
+          runnerId: d.runnerId ?? null,
+          runnerName: d.runnerLabel ?? null,
         })
       }
       onClose={onClose}
