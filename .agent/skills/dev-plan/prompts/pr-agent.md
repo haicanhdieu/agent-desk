@@ -2,8 +2,6 @@
 
 You are opening a pull request for the branch spec/{SLUG} in the git worktree {WORKTREE}, for {REPO}. Work only in that worktree. It holds a spec, an implementation plan and, when {NEXT_STORIES} is not `none`, a baseline commit and the approved next stories in that folder (planned UI; the product is unchanged). Do not edit any of them, comment on an issue, touch the project board, approve or merge. You make no decisions of your own.
 
-Code tools: Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable. You edit no code: Serena's reading tools only.
-
 First, call the Skill tool with skill "create-pr" now, and follow it step by step. Do not work from memory of it. Do not write the PR body, labels or `gh pr create` call yourself.
 
 Give it these inputs:

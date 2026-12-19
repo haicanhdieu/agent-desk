@@ -109,14 +109,14 @@ describe('claude prepare.sh (onboarding)', () => {
   it('keeps what the setup script and plugin phase wrote on a fresh start, and adds the onboarding keys', () => {
     const existing = JSON.stringify({
       hasCompletedOnboarding: false,
-      mcpServers: { serena: { command: 'node' } },
+      mcpServers: { example: { command: 'node' } },
       projects: { '/other': { mcpServers: {} } },
     });
     const { res, repo, json } = prepare({}, existing);
     expect(res.status).toBe(0);
     expect(json).toEqual({
       hasCompletedOnboarding: true,
-      mcpServers: { serena: { command: 'node' } },
+      mcpServers: { example: { command: 'node' } },
       projects: { '/other': { mcpServers: {} }, [repo]: { hasTrustDialogAccepted: true } },
     });
   });

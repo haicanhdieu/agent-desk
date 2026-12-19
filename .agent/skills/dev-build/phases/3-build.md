@@ -10,7 +10,7 @@ Spawn them as [prompts/README.md](../prompts/README.md) says.
 
 ## Waves
 
-Follow [waves.md](waves.md): W1 computes the waves and `ownership.json` with `waves.mjs`, W2 runs one wave at a time (spawn up to `K`, refill, files outside ownership), W3 checks each task's commit and the clean tree at the wave barrier. In a runner pod, installs, `fix` and test runs take turns (`pod-lock.sh`): a builder that waits for the lock has not failed.
+Follow [waves.md](waves.md): W1 computes the waves and `ownership.json` with `waves.mjs`, W2 runs one wave at a time (spawn up to `K`, refill, files outside ownership), W3 checks each task's commit and the clean tree at the wave barrier. In a runner pod, installs, `fix` and test runs take turns (`pod-lock.sh`), each under the memory guard ([Memory budget](../SKILL.md#memory-budget)): a builder that waits for the lock or for headroom has not failed. A builder `blocked` with `MEMORY: needs_input` (the guard stopped its command twice) is a stop condition for the Advisor, never a reason to skip its tests.
 
 **No gates between waves.** [Phase 4](4-verify.md) starts when every wave is done. From then on, fixes for gates and reviews are made by one builder at a time.
 

@@ -7,10 +7,6 @@ description: Use when asked to open, create or update a pull request, or when an
 
 Owns PR creation and PR conventions for this repo. All inputs come from the caller or the conversation. The body template is [pr-template.md](pr-template.md). Rules come from [git-workflow.md](../../../docs/conventions/git-workflow.md); when this skill and that doc disagree, the doc wins.
 
-## Code tools
-
-Serena check (mandatory): its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Whoever runs this skill **MUST** run the check in [code-tools.md](../../code-tools.md) before any code work, state its one-line result, and follow its limits. This skill edits no code: use only Serena's tools that read.
-
 ## Inputs
 
 - Head branch (default: current branch) and base (default: `main`).

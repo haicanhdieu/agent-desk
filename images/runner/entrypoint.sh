@@ -30,6 +30,38 @@ export PATH="$HOME/.agentdesk/bin:$PATH"
 # The one place agentdesk-status and the hooks read state from; the job spec and the image set it, this is the fallback.
 export AGENTDESK_STATE_DIR="${AGENTDESK_STATE_DIR:-$HOME/.agentdesk}"
 
+# Memory caps from the pod's cgroup v2 limits, exported before setup and tmux, so every shell the agent opens has them
+# (Node, vitest and libuv size themselves from the host's memory and CPU count, not the pod's; a pod over its limit is
+# OOM-killed whole). Only variables those tools read natively; a value the job set wins; no limit changes nothing. Same
+# formula as scripts/runner-env.sh. AGENTDESK_CGROUP_DIR is a test seam. File contents are only matched as digits.
+cg_dir="${AGENTDESK_CGROUP_DIR:-/sys/fs/cgroup}"
+cg_a='' cg_b='' cg_cpus=''
+read -r cg_a cg_b 2>/dev/null < "$cg_dir/cpu.max" || true
+if [[ "$cg_a" =~ ^[1-9][0-9]{0,11}$ && "$cg_b" =~ ^[1-9][0-9]{0,11}$ ]]; then cg_cpus=$(((cg_a + cg_b - 1) / cg_b)); fi
+cg_a=''
+read -r cg_a 2>/dev/null < "$cg_dir/memory.max" || true
+if [[ "$cg_a" =~ ^[1-9][0-9]{0,15}$ ]]; then
+  cg_mib=$((cg_a / 1048576))
+  cg_heap=$((cg_mib - 1536)) # the agent and what always runs beside it; tsc needs about 2 GiB
+  [ "$cg_heap" -ge 1024 ] || cg_heap=1024
+  [ "$cg_heap" -le 4096 ] || cg_heap=4096
+  cg_workers=2
+  if [ "$cg_mib" -lt 6144 ]; then cg_workers=1; elif [ "$cg_mib" -ge 12288 ]; then cg_workers=4; fi
+  if [ -n "$cg_cpus" ] && [ "$cg_cpus" -lt "$cg_workers" ]; then cg_workers=$cg_cpus; fi
+  case "${NODE_OPTIONS:-}" in
+    *--max-old-space-size=*) ;;
+    *) export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=$cg_heap" ;;
+  esac
+  export VITEST_MAX_WORKERS="${VITEST_MAX_WORKERS:-$cg_workers}"
+fi
+if [ -n "$cg_cpus" ]; then
+  cg_uv=$cg_cpus
+  [ "$cg_uv" -ge 2 ] || cg_uv=2
+  [ "$cg_uv" -le 4 ] || cg_uv=4
+  export UV_THREADPOOL_SIZE="${UV_THREADPOOL_SIZE:-$cg_uv}"
+fi
+unset cg_dir cg_a cg_b cg_cpus cg_mib cg_heap cg_workers cg_uv
+
 # The agent kind is a folder name under $LIB_DIR/agents/ (one folder per plugin runner dir, laid out by the Dockerfile):
 # the allowlist is "has agents/<kind>/commands.sh". The value must look like a folder name and is never used as a path
 # otherwise.

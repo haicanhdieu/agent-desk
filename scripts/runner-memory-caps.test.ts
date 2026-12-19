@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -19,15 +19,26 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
+const KEYS = [
+  'VITEST_MAX_WORKERS',
+  'E2E_WORKERS',
+  'NODE_OPTIONS',
+  'CHECK_CONCURRENCY',
+  'UV_THREADPOOL_SIZE',
+  'npm_config_workspace_concurrency',
+  'npm_config_child_concurrency',
+];
+
 /** Sources runner-env.sh in a clean shell and returns the variables the caps are made of. */
 function sourced(env: Record<string, string> = {}): Record<string, string> {
   const r = spawnSync(
     'bash',
-    [
-      '-c',
-      `. "${envScript}"; printf '%s\\n' "VITEST_MAX_WORKERS=\${VITEST_MAX_WORKERS-}" "E2E_WORKERS=\${E2E_WORKERS-}" "NODE_OPTIONS=\${NODE_OPTIONS-}" "CHECK_CONCURRENCY=\${CHECK_CONCURRENCY-}"`,
-    ],
-    { encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '', HOME: home, ...env } },
+    ['-c', `. "${envScript}"; printf '%s\\n' ${KEYS.map((k) => `"${k}=\${${k}-}"`).join(' ')}`],
+    // An empty fake cgroup by default, so the result never depends on the machine the test runs on.
+    {
+      encoding: 'utf8',
+      env: { PATH: process.env['PATH'] ?? '', HOME: home, MEM_GUARD_CGROUP_DIR: join(home, 'cg'), ...env },
+    },
   );
   expect(r.status).toBe(0);
   return Object.fromEntries(
@@ -69,9 +80,118 @@ describe('runner-env.sh memory caps', () => {
   it('is safe to source twice', () => {
     const r = spawnSync('bash', ['-c', `. "${envScript}"; . "${envScript}"; printf %s "$NODE_OPTIONS"`], {
       encoding: 'utf8',
-      env: { PATH: process.env['PATH'] ?? '', HOME: home },
+      env: { PATH: process.env['PATH'] ?? '', HOME: home, MEM_GUARD_CGROUP_DIR: join(home, 'cg') },
     });
     expect(r.stdout).toBe('--max-old-space-size=2560');
+  });
+});
+
+describe('runner-env.sh caps from the cgroup', () => {
+  const MiB = 1048576;
+  /** A fake cgroup v2 folder with a memory limit in MiB and a CPU limit in whole CPUs ('max' for none). */
+  const cgroup = (mib: number | 'max', cpus: number | 'max'): string => {
+    const cg = join(home, 'cg');
+    mkdirSync(cg, { recursive: true });
+    writeFileSync(join(cg, 'memory.max'), mib === 'max' ? 'max\n' : `${mib * MiB}\n`);
+    writeFileSync(join(cg, 'cpu.max'), cpus === 'max' ? 'max 100000\n' : `${cpus * 100000} 100000\n`);
+    return cg;
+  };
+  const caps = (mib: number | 'max', cpus: number | 'max', env: Record<string, string> = {}) =>
+    sourced({ MEM_GUARD_CGROUP_DIR: cgroup(mib, cpus), ...env });
+
+  it('a 4 GiB pod with 2 CPUs (run 300) gets one of everything and a 2560 MiB heap', () => {
+    expect(caps(4096, 2)).toEqual({
+      VITEST_MAX_WORKERS: '1',
+      E2E_WORKERS: '1',
+      CHECK_CONCURRENCY: '1',
+      NODE_OPTIONS: '--max-old-space-size=2560',
+      UV_THREADPOOL_SIZE: '2',
+      npm_config_workspace_concurrency: '1',
+      npm_config_child_concurrency: '2',
+    });
+  });
+
+  it('a 2 GiB pod gets the smallest heap that still runs tsc (1024)', () => {
+    expect(caps(2048, 2)['NODE_OPTIONS']).toBe('--max-old-space-size=1024');
+  });
+
+  it('a 16 GiB pod with 8 CPUs gets more workers, capped heap', () => {
+    expect(caps(16384, 8)).toMatchObject({
+      VITEST_MAX_WORKERS: '4',
+      E2E_WORKERS: '2',
+      CHECK_CONCURRENCY: '2',
+      NODE_OPTIONS: '--max-old-space-size=4096',
+      UV_THREADPOOL_SIZE: '4',
+      npm_config_child_concurrency: '4',
+    });
+  });
+
+  it('counts the CPU limit (cpu.max), not the host CPUs: 1 CPU means 1 worker', () => {
+    expect(caps(16384, 1)).toMatchObject({
+      VITEST_MAX_WORKERS: '1',
+      E2E_WORKERS: '1',
+      CHECK_CONCURRENCY: '1',
+      UV_THREADPOOL_SIZE: '2',
+    });
+  });
+
+  it('a pod with a memory limit but no CPU limit keeps the memory-based counts', () => {
+    expect(caps(8192, 'max')).toMatchObject({ VITEST_MAX_WORKERS: '2', E2E_WORKERS: '1', UV_THREADPOOL_SIZE: '' });
+  });
+
+  it('memory.max "max" means no limit: the fixed defaults', () => {
+    expect(caps('max', 'max')).toMatchObject({
+      VITEST_MAX_WORKERS: '2',
+      NODE_OPTIONS: '--max-old-space-size=2560',
+      npm_config_child_concurrency: '',
+    });
+  });
+
+  it('reads cgroup v1 when there is no v2 file', () => {
+    const cg = join(home, 'v1');
+    mkdirSync(join(cg, 'memory'), { recursive: true });
+    mkdirSync(join(cg, 'cpu'), { recursive: true });
+    writeFileSync(join(cg, 'memory', 'memory.limit_in_bytes'), `${4096 * MiB}\n`);
+    writeFileSync(join(cg, 'cpu', 'cpu.cfs_quota_us'), '200000\n');
+    writeFileSync(join(cg, 'cpu', 'cpu.cfs_period_us'), '100000\n');
+    expect(sourced({ MEM_GUARD_CGROUP_DIR: cg })).toMatchObject({ VITEST_MAX_WORKERS: '1', UV_THREADPOOL_SIZE: '2' });
+    writeFileSync(join(cg, 'memory', 'memory.limit_in_bytes'), '9223372036854771712\n');
+    writeFileSync(join(cg, 'cpu', 'cpu.cfs_quota_us'), '-1\n');
+    expect(sourced({ MEM_GUARD_CGROUP_DIR: cg })).toMatchObject({ VITEST_MAX_WORKERS: '2', UV_THREADPOOL_SIZE: '' });
+  });
+
+  it('MEM_GUARD_LIMIT_MB overrides the cgroup limit', () => {
+    expect(caps(16384, 8, { MEM_GUARD_LIMIT_MB: '4096' })['VITEST_MAX_WORKERS']).toBe('1');
+  });
+
+  it('a caller value still wins over a derived one', () => {
+    expect(caps(4096, 2, { VITEST_MAX_WORKERS: '3', UV_THREADPOOL_SIZE: '8' })).toMatchObject({
+      VITEST_MAX_WORKERS: '3',
+      UV_THREADPOOL_SIZE: '8',
+    });
+  });
+
+  it('MEM_GUARD_LOW=1 (the guard retry) forces one worker everywhere and a heap 512 MiB smaller', () => {
+    const low = caps(4096, 2, {
+      MEM_GUARD_LOW: '1',
+      VITEST_MAX_WORKERS: '4',
+      E2E_WORKERS: '3',
+      CHECK_CONCURRENCY: '2',
+      NODE_OPTIONS: '--no-warnings --max-old-space-size=3072',
+    });
+    expect(low).toEqual({
+      VITEST_MAX_WORKERS: '1',
+      E2E_WORKERS: '1',
+      CHECK_CONCURRENCY: '1',
+      NODE_OPTIONS: '--no-warnings --max-old-space-size=2048',
+      UV_THREADPOOL_SIZE: '2',
+      npm_config_workspace_concurrency: '1',
+      npm_config_child_concurrency: '1',
+    });
+  });
+
+  it('MEM_GUARD_LOW=1 never takes the heap under 1024 MiB', () => {
+    expect(caps(2048, 2, { MEM_GUARD_LOW: '1' })['NODE_OPTIONS']).toBe('--max-old-space-size=1024');
   });
 });
 

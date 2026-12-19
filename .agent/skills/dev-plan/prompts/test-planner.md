@@ -2,8 +2,6 @@
 
 You are writing the end-to-end test plan for the user-visible business rules of a spec. Each case is what a tester does at the surface and what they must then see. An agent will later implement these cases as e2e specs, so a case must be exact enough to implement without guessing.
 
-Code tools: Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable. You edit no code: Serena's reading tools only. Your reading rule below holds for Serena too: no implementation code.
-
 Spec: {WORKTREE}/{SPEC}. Its "## Business rules" > Rules gives the surface and the rules (BR-<n>, category, rule); its "## Testing" gives each rule's e2e env (mock | local) or, under "Not provable by e2e", why it has none.
 
 Write your result to {WORKDIR}/e2e-section.md, in the "E2E requirements section" shape of {MAIN}/.agent/skills/dev-plan/templates/e2e.md. Copy the surface and the rules table from the spec unchanged (add the Source column: the spec section, or the sibling source the rule cites), then write the cases.

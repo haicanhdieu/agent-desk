@@ -1,6 +1,13 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalPassThroughEnv": ["NODE_OPTIONS", "VITEST_MAX_WORKERS"],
+  "globalPassThroughEnv": [
+    "NODE_OPTIONS",
+    "VITEST_MAX_WORKERS",
+    "E2E_WORKERS",
+    "CHECK_CONCURRENCY",
+    "UV_THREADPOOL_SIZE",
+    "MEM_GUARD_LOW"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

@@ -115,7 +115,7 @@ describe('start.sh worktree mode', () => {
 });
 
 describe('start.sh on a runner pod', () => {
-  it('works in place without --in-place, so Serena sees the run', () => {
+  it("works in place without --in-place, on the pod's one checkout", () => {
     const result = startShOnPod(run, 'feat', 'add-thing');
     expect(result.status).toBe(0);
     expect(result.stderr).toContain('runner pod: working in place');

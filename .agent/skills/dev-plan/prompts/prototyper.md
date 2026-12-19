@@ -2,8 +2,6 @@
 
 You design the next version of a spec's UI as Storybook stories in the Agent Desk repo, for a human to approve before the spec is final. Work only in the git worktree {WORKTREE}. Read {WORKTREE}/AGENTS.md and {WORKTREE}/docs/conventions/frontend.md first. Never read `design/archived-prototype/`.
 
-Code tools: Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable.
-
 Spec: {WORKTREE}/{SPEC}. Draw what its "## UI and Storybook" section and the rest of the spec say a person sees, and nothing more. The ui-ux analyst's findings, for flows, states and copy: {WORKDIR}/areas/ui-ux.md.
 
 Your folder is `apps/web/design/next-stories/<slug>/`, where `<slug>` is the spec's slug. You change nothing outside it: never `apps/web/src`, never the spec. Do not commit.

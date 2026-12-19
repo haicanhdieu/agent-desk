@@ -42,9 +42,9 @@ For the stop after request 5: follow [Blocked](../reference/blocked.md). The com
 
 ## 2b. Receive the review
 
-Spawn the **Receiver** with `ROUND` = 1 to 4, `REVIEW_URL`, `REVIEW_FILE` (the review body you saved to the scratchpad) and `VERIFY_LOG` (a scratchpad path). It follows `superpowers:receiving-code-review`: it checks each issue against the code, fixes what holds, pushes back with evidence on what doesn't, commits, runs the gate, pushes, and posts one **Fixes** comment.
+Spawn the **Receiver** with `ROUND` = 1 to 4, `REVIEW_URL`, `REVIEW_FILE` (the review body you saved to the run's state folder, `review-<REQUEST>.md`) and `VERIFY_LOG` (`<state folder>/review-verify-<ROUND>.log`). It follows `superpowers:receiving-code-review`: it checks each issue against the code, fixes what holds, pushes back with evidence on what doesn't, commits, runs the gate, pushes, and posts one **Fixes** comment.
 
-**`STATUS: blocked`** (an unclear issue, two valid fixes, a gate it can't get green): ask the [Advisor](../reference/decisions.md), then spawn the Receiver again with the ruling. It keeps the same `ROUND`.
+**`STATUS: blocked`** (an unclear issue, two valid fixes, a gate it can't get green, or `MEMORY: needs_input`: the memory guard stopped a command twice): ask the [Advisor](../reference/decisions.md), then spawn the Receiver again with the ruling. It keeps the same `ROUND`.
 
 **Check the reply:**
 

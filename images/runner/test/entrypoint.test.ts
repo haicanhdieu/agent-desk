@@ -142,7 +142,7 @@ describe('entrypoint plugins phase', () => {
     const r = await runEntrypoint(
       {
         HOME: home,
-        SETUP_SCRIPT: `printf '%s' '{"mcpServers":{"serena":{"command":"node"}}}' > "$HOME/.claude.json"`,
+        SETUP_SCRIPT: `printf '%s' '{"mcpServers":{"example":{"command":"node"}}}' > "$HOME/.claude.json"`,
       },
       {},
     );
@@ -150,7 +150,7 @@ describe('entrypoint plugins phase', () => {
       mcpServers?: Record<string, unknown>;
       hasCompletedOnboarding?: boolean;
     };
-    expect(cfg.mcpServers).toEqual({ serena: { command: 'node' } });
+    expect(cfg.mcpServers).toEqual({ example: { command: 'node' } });
     expect(cfg.hasCompletedOnboarding).toBe(true);
     expect(started(r)).toBe(true);
   });
@@ -439,7 +439,11 @@ describe('entrypoint home on the volume and resume mode', () => {
   it('copies the skeleton into HOME and writes the session marker after the session starts', async () => {
     const home = mkHome();
     const r = await runEntrypoint({ HOME: home, AGENTDESK_HOME_SKEL: skel() }, {});
-    expect(readFileSync(join(home, '.claude/settings.json'), 'utf8')).toBe('{"skel":true}');
+    // The skeleton's key survives; the claude prepare step adds its own missing keys next to it, never over it.
+    expect(JSON.parse(readFileSync(join(home, '.claude/settings.json'), 'utf8'))).toEqual({
+      skel: true,
+      skipDangerousModePermissionPrompt: true,
+    });
     expect(existsSync(join(home, '.agentdesk/session-started'))).toBe(true);
     expect(started(r)).toBe(true);
   });

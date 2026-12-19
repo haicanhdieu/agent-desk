@@ -142,6 +142,35 @@ describe('pod-lock.sh', () => {
   it('outside a pod, leaves the environment alone', async () => {
     expect(await loadsRunnerEnv('human-devbox')).toBe('');
   });
+
+  // A heavy command takes the lock and runs under scripts/mem-guard.sh: `pod-lock.sh bash mem-guard.sh run … -- cmd`.
+  // The guard's stop (76, retryable) passes through, and the lock is freed.
+  it('runs a held command under the memory guard and passes its stop through', async () => {
+    setMode('runner-pod');
+    const memGuard = resolve(__dirname, 'mem-guard.sh');
+    const cg = join(dir, 'cg');
+    mkdirSync(cg);
+    writeFileSync(join(cg, 'memory.max'), `${1000 * 1048576}\n`);
+    writeFileSync(join(cg, 'memory.current'), `${100 * 1048576}\n`);
+    const overflow = `echo ${990 * 1048576} > "${cg}/memory.current"; sleep 30`;
+    const code = await new Promise<number | null>((done) => {
+      spawn('bash', [podLock, 'bash', memGuard, 'run', '--label', 'heavy', '--', 'sh', '-c', overflow], {
+        cwd: dir,
+        env: {
+          ...env(),
+          MEM_GUARD_CGROUP_DIR: cg,
+          MEM_GUARD_MEMINFO: join(dir, 'none'),
+          MEM_GUARD_DIR: join(dir, 'mem'),
+          MEM_GUARD_INTERVAL: '0.2',
+          MEM_GUARD_GRACE: '1',
+          MEM_GUARD_ENV: 'none',
+        },
+        stdio: 'ignore',
+      }).on('close', done);
+    });
+    expect(code).toBe(76);
+    expect(existsSync(lock)).toBe(false);
+  }, 30_000);
 });
 
 // lock.sh itself: a second named lock (LOCK_NAME=git) next to the default one.

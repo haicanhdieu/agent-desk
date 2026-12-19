@@ -29,7 +29,7 @@ The **Advisor** rules on a question that would otherwise wait for a human, from 
 - `SUBJECT`: `issue #<n> (kind: bug | feature | unknown)` (dev-review: `PR #<pr>, which closes issue #<n>` or `has no issue`);
 - `ASKED_BY`: the agent and step (e.g. `Implementer task 3, wave 2`, `orchestrator, about a Self-reviewer finding`, `orchestrator, about a stop condition`);
 - `QUESTION`: the asker's `QUESTION`, or the finding line(s) and your one-line question, verbatim;
-- `FOUND`: the asker's ROOT CAUSE / CHANGES / FINDINGS / JUDGMENT CALLS sections verbatim (or a scratchpad file holding them), or `none`;
+- `FOUND`: the asker's ROOT CAUSE / CHANGES / FINDINGS / JUDGMENT CALLS sections verbatim (or a state-folder file holding them), or `none`;
 - `TASK_SOURCE`: `issue body`, the plan path and task heading, or `none`;
 - `DECISIONS`: every accepted decision so far this run;
 - `WHERE`: the run's checkout path, or in phase 1 `main checkout <path>` (it then reads from `origin/main`).

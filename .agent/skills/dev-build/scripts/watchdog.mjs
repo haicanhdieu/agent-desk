@@ -13,11 +13,23 @@
 // last look. Not hung: one waiting for the machine lock, or a bare wait loop (only shells and sleep) while another shell
 // still works. An agent is idle when its transcript did not change, it does not wait for a live shell, a detached
 // job's growing log, or an agent that works or waits itself (its transcript names the id or the log), and its last message is not a final reply (`LEDGER:` line). Agents are only reported, never killed here.
+// Every start and tick also appends the pod's memory: the output of `scripts/mem-guard.sh tick` (used, max, peak and
+// the top processes), or one line saying why there is none. MEM_GUARD overrides the guard's path.
 // Exit: 0 ok, 2 bad arguments, 3 no tasks folder.
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const MIN_MS = Number(process.env.WATCHDOG_MIN_SECONDS ?? 600) * 1000; // a second look sooner than this kills nothing
 const GRACE_MS = Number(process.env.WATCHDOG_GRACE_MS ?? 5000); // between SIGTERM and SIGKILL
@@ -80,10 +92,10 @@ if (linux) {
   }
 }
 
-// Never touched: this command, what started it (the harness itself), and Serena, which every later role needs.
+// Never touched: this command and what started it (the harness itself).
 const own = new Set();
 for (let pid = process.pid; pid > 0 && !own.has(pid); pid = procs.get(pid)?.ppid ?? 0) own.add(pid);
-const spared = (pid) => own.has(pid) || pid <= 1 || /serena.*start-mcp-server/.test(procs.get(pid)?.cmd ?? '');
+const spared = (pid) => own.has(pid) || pid <= 1;
 
 const findTasks = () => {
   for (const pid of own)
@@ -274,6 +286,18 @@ out.push(`NOW: ${(sections.Now ?? ['-']).join(' · ')}`);
 out.push(`DONE: ${taskIds('x')}`, `NOT DONE: ${taskIds(' ')}`, `BLOCKED: ${taskIds('!')}`);
 const checks = (sections.Checks ?? []).map((l) => `${l.slice(6)} (${l.startsWith('- [x]') ? 'ok' : 'open'})`);
 out.push(`CHECKS: ${checks.join(', ') || 'none'}`);
+
+// --- Memory: the pod's limit is fixed, so the orchestrator needs to see how close the run gets to it. ---
+const here = dirname(realpathSync(fileURLToPath(import.meta.url)));
+const guard = process.env.MEM_GUARD ?? join(here, '..', '..', '..', '..', 'scripts', 'mem-guard.sh');
+if (!existsSync(guard)) out.push('MEMORY: unavailable (scripts/mem-guard.sh not found)');
+else {
+  const tick = spawnSync('bash', [guard, 'tick'], { encoding: 'utf8', timeout: 15_000, maxBuffer: 1 << 20 });
+  const lines = (tick.stdout ?? '').trimEnd().split('\n').filter(Boolean).slice(0, 12);
+  if (tick.status !== 0 || !lines.length)
+    out.push(`MEMORY: unavailable (mem-guard.sh tick ${tick.error ? 'did not finish' : `exit ${tick.status}`})`);
+  else out.push(`MEMORY: ${lines[0]}`, ...lines.slice(1).map((l) => `  ${l}`));
+}
 if (mode === 'tick')
   out.push(
     `DO NOW: ${idle.length ? 'ask the Advisor about each IDLE agent (reference/watchdog.md), then ' : ''}send the user the progress summary, at most 10 lines.`,

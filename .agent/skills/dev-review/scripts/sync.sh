@@ -15,10 +15,11 @@
 # unpushed commits, is refused. It never pushes, resets or stashes anything.
 #
 # On a runner pod (scripts/detect-env.sh) it works IN PLACE on the main checkout
-# instead, because the pod's one Serena server is rooted there. That makes the
-# main checkout the PR under review, and the skill runs from it, so it keeps a run
-# worktree (no Serena) when the base is not main or the PR changes anything under
-# .agent/, .claude/, .serena/ or scripts/, an AGENTS.md or CLAUDE.md, or
+# instead: the pod has one checkout with node_modules installed, and a second
+# install costs memory the pod's fixed limit cannot spare. That makes the main
+# checkout the PR under review, and the skill runs from it, so it keeps a run
+# worktree when the base is not main or the PR changes anything under
+# .agent/, .claude/ or scripts/, an AGENTS.md or CLAUDE.md, or
 # .mcp.json; a checkout already on such a branch is switched to main first (clean
 # tree only). Installs on a pod use --frozen-lockfile. When one fails in place,
 # the checkout goes back to where it was and this run's own branch or rebase is
@@ -82,7 +83,7 @@ if [ -f "$detect" ] && [ "$(bash "$detect" 2>/dev/null | sed -n 's/^mode=//p')" 
 # A file that Claude Code or this skill would read or run from the checkout.
 runs_the_review() {
   case "$1" in
-    .agent/* | .claude/* | .serena/* | scripts/* | .mcp.json) return 0 ;;
+    .agent/* | .claude/* | scripts/* | .mcp.json) return 0 ;;
     AGENTS.md | */AGENTS.md | CLAUDE.md | */CLAUDE.md) return 0 ;;
   esac
   return 1
@@ -129,7 +130,7 @@ while IFS= read -r line; do
 done < <(git worktree list --porcelain)
 
 if [ -n "$unsafe" ]; then
-  echo "runner pod: not in place: $unsafe; using a run worktree (no Serena there)" >&2
+  echo "runner pod: not in place: $unsafe; using a run worktree" >&2
   if [ "$wt" = "$root" ]; then
     require_idle "$root"
     git switch -q main || { echo "could not switch $root to main" >&2; exit 3; }

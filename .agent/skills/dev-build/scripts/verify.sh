@@ -12,6 +12,12 @@
 # Prints SCOPE, the picker's list, one COMMAND / EXIT / OUTPUT block per command, a TIMING line per job and a final
 # VERIFY line; exit 0 only if all pass. On exit it appends one row to <git dir>/dev-build/gates.tsv (a killed run
 # writes none: that is the signal "no result").
+#
+# Memory: `fix` and every job run under the repo's memory guard (scripts/mem-guard.sh run --label <job> --retry-low),
+# so a job that would push the pod past its fixed limit is stopped (exit 76) instead of OOM-killing the whole pod. A
+# stopped job prints a `MEMGUARD: <job> stopped (exit 76, retryable)` line and fails the run like any red job: the
+# caller waits for headroom and runs verify.sh once more. MEM_GUARD overrides the guard's path; without the guard the
+# commands run as before.
 set -u
 wt=${1:?worktree}; base=${2:?base}; shift 2
 since=''; red=''; e2eids=()
@@ -25,6 +31,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) # before cd: the script may be called by a relative path
+guard=${MEM_GUARD-$(cd "$lib" && pwd -P)/../../../../scripts/mem-guard.sh}
+guarded() { # guarded <label> <command…>: the command under the memory guard, or as is when there is none
+  local label=$1; shift
+  if [ -n "$guard" ] && [ -f "$guard" ]; then bash "$guard" run --label "$label" --retry-low -- "$@"; else "$@"; fi
+}
 cd "$wt" || exit 2
 
 # One verify at a time per machine. Each lint, typecheck or test command is a memory-heavy node process, so the verifies
@@ -63,7 +74,8 @@ if [ "$runner_pod" = yes ]; then
 else
   fixcmd="devbox run fix"
 fi
-$fixcmd >"$out/fix.log" 2>&1; fixrc=$?
+guarded verify-fix $fixcmd >"$out/fix.log" 2>&1; fixrc=$?
+[ "$fixrc" -ne 76 ] || echo "MEMGUARD: fix stopped (exit 76, retryable)"
 grep -Eq '^fix: (clean|no changed files)\.' "$out/fix.log" || fixrc=1
 echo "COMMAND: $fixcmd"; echo "EXIT: $fixrc"; echo "OUTPUT (last 20 lines):"; tail -20 "$out/fix.log"
 [ "$fixrc" -eq 0 ] || fail=1
@@ -133,7 +145,7 @@ JOBS
 exec_job() { # exec_job "<id>|<command>"  (command is split on spaces; the -t pattern comes from $out/<id>.t)
   local id=${1%%|*} cmd=${1#*|} t0=$SECONDS t=()
   [ ! -f "$out/$id.t" ] || t=(-t "$(cat "$out/$id.t")")
-  set -f; $cmd ${t[@]+"${t[@]}"} >"$out/$id.log" 2>&1; echo $? >"$out/$id.rc"; set +f
+  set -f; guarded "$id" $cmd ${t[@]+"${t[@]}"} >"$out/$id.log" 2>&1; echo $? >"$out/$id.rc"; set +f
   echo $((SECONDS - t0)) >"$out/$id.sec"
 }
 max_parallel=${VERIFY_MAX_PARALLEL:-${CHECK_CONCURRENCY:-2}}; started=0
@@ -149,6 +161,7 @@ for j in ${light[@]+"${light[@]}"} ${tests[@]+"${tests[@]}"}; do
   id=${j%%|*}; cmd=${j#*|}; rc=$(cat "$out/$id.rc" 2>/dev/null || echo 1)
   [ ! -f "$out/$id.t" ] || cmd="$cmd -t \"$(cat "$out/$id.t")\""
   echo "COMMAND: $cmd"; echo "EXIT: $rc"; echo "OUTPUT (last 20 lines):"; tail -20 "$out/$id.log"
+  [ "$rc" -ne 76 ] || echo "MEMGUARD: $id stopped (exit 76, retryable)"
   [ "$rc" -eq 0 ] || fail=1
 done
 for j in ${light[@]+"${light[@]}"} ${tests[@]+"${tests[@]}"}; do
