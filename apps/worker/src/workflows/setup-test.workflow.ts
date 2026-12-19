@@ -1,5 +1,6 @@
 import {
   ActivityCancellationType,
+  ActivityFailure,
   ApplicationFailure,
   CancellationScope,
   condition,
@@ -44,6 +45,19 @@ const GATES_CAPACITY_PATCH = 'setup-test-gates-capacity';
 const RESOURCE_GATE_ID = 'resource-gate';
 /** Set on a failure of the slot request: the test is larger than any allocation allows. */
 const EXCEEDS_ALLOCATION = 'RunExceedsAllocation';
+
+/**
+ * A setup test still waiting for its slot asks the gate again this often, so a gate that was reset (and lost its queue)
+ * does not strand it. The gate treats a repeated ask for the same setup test as a no-op or a fresh queue entry.
+ */
+const SLOT_REASK_INTERVAL = '5 minutes';
+
+/** A failed re-ask ends the wait only when retrying cannot help: the test is too large or its row is gone. */
+function endsTheWait(err: unknown): boolean {
+  if (isCancellation(err)) return true;
+  if (!(err instanceof ActivityFailure) || !(err.cause instanceof ApplicationFailure)) return false;
+  return err.cause.type === EXCEEDS_ALLOCATION || err.cause.message.includes('not found');
+}
 
 /**
  * Create must settle before `finalize` runs: a Job created after finalize's deletes would be orphaned with a live
@@ -113,7 +127,20 @@ export async function SetupTestWorkflow(input: SetupTestWorkflowInput): Promise<
               EXCEEDS_ALLOCATION,
             );
           }
-          await condition(() => isGranted);
+          while (!(await condition(() => isGranted, SLOT_REASK_INTERVAL))) {
+            try {
+              const again = await slotAct.requestSetupTestSlot(ref);
+              if (again.failCode !== null) {
+                throw ApplicationFailure.nonRetryable(
+                  'The setup test needs more than its allocation allows',
+                  EXCEEDS_ALLOCATION,
+                );
+              }
+            } catch (err) {
+              // The gate may be unreachable for a while: keep waiting and ask at the next tick.
+              if (err instanceof ApplicationFailure || endsTheWait(err)) throw err;
+            }
+          }
         }
         legacyTtlSeconds = (await settled.createSetupTestJob(ref))?.ttlSeconds ?? 0;
         state.result = await follow.followSetupTestLogs(ref);
