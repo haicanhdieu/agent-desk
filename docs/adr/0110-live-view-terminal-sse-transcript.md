@@ -1,7 +1,7 @@
 # 0110. Live view: terminal, SSE and transcript
 
 - Status: Accepted
-- Last verified: 2026-12-19 against 1cee3b10
+- Last verified: 2026-12-19 against 9f71664b
 - Replaces: ADR-0014, ADR-0015, ADR-0027 (old numbers, for search)
 
 ## Scope
