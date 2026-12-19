@@ -13,7 +13,7 @@ import { auditLog, withOrg, type Db } from '@agentdesk/db';
 import { describeError } from '../common/pg-errors';
 import type { RequestAuthz } from '../access/current-access';
 import { DB } from '../db/db.module';
-import { CHANGE_RECORDED, changedFields, takeAuditChange } from './audit-changes';
+import { CHANGE_RECORDED, changedFields, takeAuditChange, takeAuditRunner } from './audit-changes';
 import { redactBody } from './redact-body';
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -51,6 +51,12 @@ export const AUDIT_ENV_BY_ACTION: Record<string, 'plain' | 'secret'> = {
   'POST projectEnv.createSecret': 'secret',
   'PUT projectEnv.updateSecret': 'secret',
   'DELETE projectEnv.removeSecret': 'secret',
+  'POST runnerEnv.createVar': 'plain',
+  'PUT runnerEnv.updateVar': 'plain',
+  'DELETE runnerEnv.removeVar': 'plain',
+  'POST runnerEnv.createSecret': 'secret',
+  'PUT runnerEnv.updateSecret': 'secret',
+  'DELETE runnerEnv.removeSecret': 'secret',
 };
 
 /** The redacted body plus `{ kind, name }` for an env action; any other action's payload is returned as is. */
@@ -80,6 +86,18 @@ function withChange(
   const changed = recorded === undefined ? null : changedFields(action, recorded.from, recorded.to);
   // redacted again like the body: a token-shaped value in an allowlisted field is still masked
   return changed === null ? rest : { ...rest, ...redactBody(changed), [CHANGE_RECORDED]: true };
+}
+
+/**
+ * The payload without any `runnerName` the body sent, plus the name of the runner the service recorded: the name only
+ * ever comes from the service, so a body cannot forge it.
+ */
+function withRunnerName(
+  payload: Record<string, unknown>,
+  runner: { id: string; name: string } | undefined,
+): Record<string, unknown> {
+  const rest = Object.fromEntries(Object.entries(payload).filter(([key]) => key !== 'runnerName'));
+  return runner === undefined ? rest : { ...rest, runnerName: runner.name };
 }
 
 export interface AuditTarget {
@@ -138,18 +156,23 @@ export class AuditInterceptor implements NestInterceptor {
         const params = paramsOf(req.params);
         const target = describeRequest(req.method, route, params);
         const recorded = takeAuditChange();
+        const runner = takeAuditRunner();
         try {
           await withOrg(this.db, ctx.orgId, (tx) =>
             tx.insert(auditLog).values({
               orgId: ctx.orgId,
               actorUserId: ctx.userId,
               action: target.action,
-              targetType: target.targetType,
-              targetId: target.targetId,
-              payload: withChange(
-                withEnvEntry(redactBody(req.body, target.action), target.action, req.body, params),
-                target.action,
-                recorded,
+              // a route that acted on a runner (the compat project routes too) names it, not the project param
+              targetType: runner === undefined ? target.targetType : 'runners',
+              targetId: runner === undefined ? target.targetId : runner.id,
+              payload: withRunnerName(
+                withChange(
+                  withEnvEntry(redactBody(req.body, target.action), target.action, req.body, params),
+                  target.action,
+                  recorded,
+                ),
+                runner,
               ),
               projectIds: auditProjectIds(req.authz),
             }),

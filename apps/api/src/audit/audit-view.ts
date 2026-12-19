@@ -32,7 +32,7 @@ export interface AuditLookups {
   /** project id → name, for the projects of the org that still exist (the listed projects and project targets) */
   projectNames: Map<string, string>;
   /**
-   * `${targetType}:${targetId}` → the label of a run (`#184`), routing rule (its command) or agent (its name) target
+   * `${targetType}:${targetId}` → the label of a run (`#184`), routing rule (its command), agent or runner (its name) target
    * and the project it belongs to, for the targets of the org that still exist.
    */
   targetLabels: Map<string, { label: string; projectId: string }>;
@@ -139,7 +139,12 @@ function changesOf(action: string, payload: Record<string, unknown>, lookups: Au
 /** The `METHOD route-key` actions of the project routes themselves (`PATCH projects.update`, `DELETE projects.remove`). */
 const PROJECT_ROUTE_ACTION = /^(?:POST|PUT|PATCH|DELETE) projects\./;
 
-function labelOf(row: AuditRowIn, lookups: AuditLookups, viewer: AuditViewer): string | null {
+function labelOf(
+  row: AuditRowIn,
+  payload: Record<string, unknown>,
+  lookups: AuditLookups,
+  viewer: AuditViewer,
+): string | null {
   if (row.targetId === null) return null;
   if (row.targetType === 'user') return lookups.users.get(row.targetId)?.name ?? null;
   if (row.targetType === 'invitation') {
@@ -152,6 +157,13 @@ function labelOf(row: AuditRowIn, lookups: AuditLookups, viewer: AuditViewer): s
   if (row.targetType === 'projects') {
     if (!PROJECT_ROUTE_ACTION.test(row.action)) return null;
     return viewer.seesProject(row.targetId) ? (lookups.projectNames.get(row.targetId) ?? null) : null;
+  }
+  // A runner shows its live name; once deleted, the row's stored name stands in, for a viewer who sees the row's project.
+  if (row.targetType === 'runners') {
+    const live = lookups.targetLabels.get(`runners:${row.targetId}`);
+    if (live !== undefined) return viewer.seesProject(live.projectId) ? live.label : null;
+    const projectId = row.projectIds[0];
+    return projectId !== undefined && viewer.seesProject(projectId) ? str(payload['runnerName']) : null;
   }
   // a run, rule or agent only for a viewer who sees the project it belongs to
   const target = lookups.targetLabels.get(`${row.targetType}:${row.targetId}`);
@@ -185,7 +197,7 @@ export function toAuditEntry(row: AuditRowIn, lookups: AuditLookups, viewer: Aud
     // row, so a member could forge the key there.
     actorKind: AuditAction.safeParse(row.action).success ? actorKindOf(payload['actorKind']) : null,
     action: row.action,
-    target: { type: row.targetType, id: row.targetId, label: labelOf(row, lookups, viewer) },
+    target: { type: row.targetType, id: row.targetId, label: labelOf(row, payload, lookups, viewer) },
     changes: changesOf(row.action, payload, lookups),
     projects: projectsOf(row, lookups, viewer),
   };

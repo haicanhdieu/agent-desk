@@ -14,6 +14,8 @@ const ROW_ID = '11111111-1111-4111-8111-111111111111';
 const INV_ID = '22222222-2222-4222-8222-222222222222';
 const RUN_ID = '44444444-4444-4444-8444-444444444444';
 
+const RUNNER_ID = '55555555-5555-4555-8555-555555555555';
+
 const P1 = '33333333-3333-4333-8333-333333333331';
 const P2 = '33333333-3333-4333-8333-333333333332';
 const P3 = '33333333-3333-4333-8333-333333333333';
@@ -57,6 +59,7 @@ const lookups: AuditLookups = {
     [`runs:${RUN_ID}`, { label: '#184', projectId: P1 }],
     [`rules:${RUN_ID}`, { label: '/fix', projectId: P2 }],
     [`agents:${RUN_ID}`, { label: 'Claude', projectId: P1 }],
+    [`runners:${RUNNER_ID}`, { label: 'Large (renamed)', projectId: P1 }],
   ]),
 };
 
@@ -418,6 +421,54 @@ const INVITATION_ACTIONS = [
   'invitation.declined',
   'invitation.expired',
 ] as const;
+
+describe('toAuditEntry runner targets', () => {
+  const runnerRow = (over: Partial<AuditRowIn>): AuditRowIn =>
+    row({
+      action: 'PATCH runners.update',
+      targetType: 'runners',
+      targetId: RUNNER_ID,
+      payload: { runnerName: 'Large' },
+      projectIds: [P1],
+      ...over,
+    });
+
+  it('BR-42: labels a live runner by its current name, not the stored one', () => {
+    expect(toAuditEntry(runnerRow({}), lookups, owner).target).toEqual({
+      type: 'runners',
+      id: RUNNER_ID,
+      label: 'Large (renamed)',
+    });
+  });
+
+  it('BR-54: a deleted runner falls back to the stored name for a viewer who sees the project', () => {
+    const gone = { ...lookups, targetLabels: new Map<string, { label: string; projectId: string }>() };
+    expect(toAuditEntry(runnerRow({}), gone, p1Admin).target.label).toBe('Large');
+  });
+
+  it('BR-54: a deleted runner shows no name to a viewer who does not see the project', () => {
+    const gone = { ...lookups, targetLabels: new Map<string, { label: string; projectId: string }>() };
+    expect(toAuditEntry(runnerRow({ projectIds: [P2] }), gone, p1Admin).target.label).toBeNull();
+    expect(toAuditEntry(runnerRow({ projectIds: [] }), gone, p1Admin).target.label).toBeNull();
+  });
+
+  it('BR-54: a live runner of a project the viewer cannot see has no label', () => {
+    const other = runnerRow({ targetId: RUNNER_ID, projectIds: [P2] });
+    const lk = { ...lookups, targetLabels: new Map([[`runners:${RUNNER_ID}`, { label: 'Large', projectId: P2 }]]) };
+    expect(toAuditEntry(other, lk, p1Admin).target.label).toBeNull();
+  });
+
+  it('BR-54: a stored runnerName that is not a string is no label', () => {
+    const gone = { ...lookups, targetLabels: new Map<string, { label: string; projectId: string }>() };
+    expect(toAuditEntry(runnerRow({ payload: { runnerName: 7 } }), gone, owner).target.label).toBeNull();
+  });
+
+  it('BR-55: an old project-target row still labels as before', () => {
+    const lk = { ...lookups, projectNames: new Map([[P1, 'Alpha']]) };
+    const old = row({ action: 'PATCH projects.update', targetType: 'projects', targetId: P1, projectIds: [P1] });
+    expect(toAuditEntry(old, lk, owner).target.label).toBe('Alpha');
+  });
+});
 
 describe('toAuditEntry invitation redaction per viewer', () => {
   const inv = (action: string, projectIds: string[]) =>
