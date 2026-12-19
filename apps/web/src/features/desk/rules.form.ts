@@ -387,8 +387,8 @@ export function useRuleForm(
   };
 
   // One typed setter per field (handleChange is typed per field name).
-  const setField = <K extends keyof RuleValues>(name: K, value: RuleValues[K]) => {
-    const setters: { [F in keyof RuleValues]-?: (v: RuleValues[F]) => void } = {
+  const setField = <K extends keyof Required<RuleValues>>(name: K, value: Required<RuleValues>[K]) => {
+    const setters: { [F in keyof Required<RuleValues>]: (v: Required<RuleValues>[F]) => void } = {
       name: (v) => fields.name.handleChange(v),
       command: (v) => fields.command.handleChange(v),
       labelFilter: (v) => fields.labelFilter.handleChange(v),
@@ -443,8 +443,9 @@ export function useRuleForm(
     } satisfies RuleValues,
     /** Sets the changed fields; a changed field drops its server message, and any change drops the form banner. */
     change(next: RuleValues) {
-      const patch: RuleValues = {
+      const patch: Required<RuleValues> = {
         ...next,
+        runnerName: next.runnerName ?? null,
         command: next.command.replace(/^\/+/, ''),
         schedule: syncSchedule(fields.schedule.state.value, next.schedule),
       };

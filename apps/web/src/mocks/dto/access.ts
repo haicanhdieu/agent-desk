@@ -112,7 +112,7 @@ export const roleFixtures: RoleDto[] = [
     name: 'Rule editor without setup read',
     builtIn: false,
     assignableScopes: ['org', 'project'],
-    permissions: (['project:read', 'agent:read', 'rule:read', 'rule:update'] as const).map(any),
+    permissions: (['project:read', 'agent:read', 'rule:read', 'rule:update', 'skill:read'] as const).map(any),
   },
   // Reads runners (counts only) but not the spawners that use them (N9).
   {

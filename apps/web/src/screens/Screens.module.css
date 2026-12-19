@@ -496,11 +496,12 @@
 .setupTestEditorFit {
   height: auto;
   flex: 1 1 0;
-  min-height: 96px;
+  /* Low enough that header, tabs, head and phase bar plus both areas fit a 520px window (the runner pane has more chrome than the old page). */
+  min-height: 48px;
 }
 .setupLogBox {
   flex: 1 1 0;
-  min-height: 96px;
+  min-height: 48px;
   display: flex;
   flex-direction: column;
 }

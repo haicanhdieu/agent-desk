@@ -69,6 +69,8 @@ async function newPerson(
   extraContexts.push(ctx);
   const page = await ctx.newPage();
   const { userId } = await inviteAndSignIn(page, cast.pa, cast.orgId, handle, roleKey, scope);
+  // Park the page on a light same-origin JSON document, so no actor page keeps the app (and its memory) open.
+  await page.goto('/api/me/access');
   return { handle, userId, ctx, page, api: ctx.request };
 }
 
@@ -98,6 +100,13 @@ test.beforeAll(async ({ browser, request }) => {
     type: 'org',
   });
   await acceptViaApi(crossOrg.page, invitation.id);
+});
+
+/** Every actor page goes back to the light JSON document after a case, so one app page is open at a time. */
+test.afterEach(async () => {
+  const actors: Actor[] = [cast.o, cast.d, cast.a, cast.b, cast.c, cast.v, mixed, crossOrg, orgMember];
+  if (second) actors.push(second.owner);
+  for (const who of actors) await who.page.goto('/api/me/access').catch(() => null);
 });
 
 test.afterAll(async () => {
@@ -193,6 +202,7 @@ test.describe('BR-22: the project menu for owner, org admin and project admin', 
       expect(order.every((i) => i >= 0)).toBe(true);
       expect([...order].sort((x, y) => x - y)).toEqual(order);
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
+      await page.goto('/api/me/access');
     }
   });
 
