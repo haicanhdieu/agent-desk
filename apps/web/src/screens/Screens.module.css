@@ -507,8 +507,8 @@
 }
 .setupLogBox {
   flex: 1 1 0;
-  /* The log toolbar and find row take about 40px of this, and the log itself must keep at least 48px. */
-  min-height: 100px;
+  /* The 38px log bar is part of these 82px, so the log keeps about 44px (the case needs at least 40px). */
+  min-height: 82px;
   display: flex;
   flex-direction: column;
 }
