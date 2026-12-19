@@ -34,6 +34,8 @@ const rule = (
   prompt: null,
   enabled,
   paused: null,
+  runnerId: null,
+  runnerName: null,
   stats: { ...stats, nextRunAt: null },
 });
 
@@ -68,6 +70,8 @@ const schedule = (
     prompt: null,
     enabled,
     paused,
+    runnerId: null,
+    runnerName: null,
     stats: {
       runs30d: 0,
       lastRunAt: null,

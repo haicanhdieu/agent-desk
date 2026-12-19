@@ -43,6 +43,9 @@ export async function resolveTarget(
       const [row] = await tx.select({ projectId: agents.projectId }).from(agents).where(eq(agents.id, id)).limit(1);
       return row ?? null;
     }
+    case 'runnerId':
+      // not implemented: replaced by Task 6 (no runner route is registered before it)
+      return null;
     case 'setupTestId': {
       const [row] = await tx
         .select({ projectId: setupTests.projectId, ownerUserId: setupTests.startedBy })

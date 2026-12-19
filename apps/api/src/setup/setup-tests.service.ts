@@ -59,6 +59,8 @@ export function toSetupTestDto(row: SetupTestRow, currentScript: string | null):
   return SetupTestDto.parse({
     id: row.id,
     projectId: row.projectId,
+    // not implemented: replaced by Task 8
+    runnerId: null,
     status: row.status,
     scriptSha256: row.scriptSha256,
     matchesCurrentScript: row.scriptSha256 === sha256Hex(currentScript ?? ''),

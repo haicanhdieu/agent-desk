@@ -17,6 +17,7 @@ const ID = 'b0000000-0000-4000-8000-000000000001';
 const ended: SetupTestDto = {
   id: ID,
   projectId: 'a0000000-0000-4000-8000-000000000001',
+  runnerId: null,
   status: 'failed',
   scriptSha256: 'a'.repeat(64),
   matchesCurrentScript: true,

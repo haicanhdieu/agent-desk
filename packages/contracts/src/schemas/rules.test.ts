@@ -37,6 +37,8 @@ describe('rule effort', () => {
       name: 'c',
       trigger: cmd,
       paused: null,
+      runnerId: null,
+      runnerName: null,
       agentId: null,
       model: null,
       kind: 'prompt',
@@ -142,6 +144,8 @@ describe('rule agentId', () => {
       name: 'c',
       trigger: cmd,
       paused: null,
+      runnerId: null,
+      runnerName: null,
       agentId: null,
       model: null,
       effort: null,
@@ -281,6 +285,8 @@ describe('RuleDto spawner fields', () => {
     projectId: '11111111-1111-4111-8111-111111111111',
     name: 'Nightly',
     trigger: sched,
+    runnerId: null,
+    runnerName: null,
     agentId: null,
     model: null,
     effort: null,
@@ -295,5 +301,30 @@ describe('RuleDto spawner fields', () => {
     expect(RuleDto.safeParse(dto).success).toBe(true);
     expect(RuleDto.safeParse({ ...dto, paused: { reason: 'nope' } }).success).toBe(false);
     expect(RuleDto.safeParse({ ...dto, paused: null }).success).toBe(true);
+  });
+});
+
+describe('RuleDto runner fields', () => {
+  const ID = '00000000-0000-4000-8000-000000000001';
+  const dto = {
+    id: ID,
+    projectId: ID,
+    name: 'c',
+    trigger: cmd,
+    paused: null,
+    agentId: null,
+    model: null,
+    effort: null,
+    kind: 'prompt',
+    skillName: null,
+    prompt: 'p',
+    enabled: true,
+    stats: { runs30d: 0, lastRunAt: null, nextRunAt: null },
+  };
+  it('requires runnerId and runnerName, both nullable', () => {
+    expect(RuleDto.safeParse(dto).success).toBe(false);
+    expect(RuleDto.safeParse({ ...dto, runnerId: null, runnerName: null }).success).toBe(true);
+    expect(RuleDto.safeParse({ ...dto, runnerId: ID, runnerName: 'Large' }).success).toBe(true);
+    expect(RuleDto.safeParse({ ...dto, runnerId: 'x', runnerName: null }).success).toBe(false);
   });
 });

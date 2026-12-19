@@ -123,6 +123,8 @@ export const RunDto = z.object({
   failureCode: FailureCode.nullable(),
   /** Setup script version the run used; null when the project had no script. */
   setupScriptVersion: z.number().int().nullable(),
+  /** The runner the run used (id null once deleted, name frozen); null for a run from before runners. */
+  runner: z.strictObject({ id: Id.nullable(), name: z.string() }).nullable(),
   costUsd: z.number().nullable(),
   timeoutSeconds: z.number().int(),
   /** The agent's idle end: how long an idle run waits unattended before it pauses. */

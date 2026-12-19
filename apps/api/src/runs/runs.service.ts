@@ -290,6 +290,8 @@ export class RunsService {
       failureStage: row.failureStage === null ? null : FailureStage.parse(row.failureStage),
       failureCode: row.failureCode === null ? null : FailureCode.parse(row.failureCode),
       setupScriptVersion: row.setupScriptVersion,
+      // not implemented: replaced by Task 9
+      runner: null,
       costUsd: row.costUsd === null ? null : Number(row.costUsd),
       timeoutSeconds: limits?.timeoutSeconds ?? AGENT_TIMEOUT_SECONDS_DEFAULT,
       idleEndSeconds: limits?.idleEndSeconds ?? AGENT_IDLE_END_SECONDS_DEFAULT,

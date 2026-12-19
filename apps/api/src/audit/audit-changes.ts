@@ -1,4 +1,4 @@
-import type { AuditChange, AuditChangeField } from '@agentdesk/contracts';
+import type { AuditChange, AuditChangeField, RunnerSize } from '@agentdesk/contracts';
 import { requestContext } from '../common/request-context';
 
 export type ChangeValue = string | number | boolean | null;
@@ -148,4 +148,48 @@ export function takeAuditChange(): { from: Record<string, unknown>; to: Record<s
   const change = requestContext.get()?.auditChange;
   requestContext.set({ auditChange: undefined });
   return change;
+}
+
+/** A runner route hands over the runner it acted on, so the audit row names it; ids and names only. */
+export function recordAuditRunner(runner: { id: string; name: string }): void {
+  requestContext.set({ auditRunner: runner });
+}
+
+/** The runner recorded for this request, removed so it is written once. */
+export function takeAuditRunner(): { id: string; name: string } | undefined {
+  const runner = requestContext.get()?.auditRunner;
+  requestContext.set({ auditRunner: undefined });
+  return runner;
+}
+
+/** The audit entry of a runner size change: numbers and names only. */
+export function runnerSizeAuditEntry(input: {
+  projectId: string;
+  runner: { id: string; name: string };
+  before: RunnerSize | null;
+  after: RunnerSize | null;
+}): {
+  action: 'project.runner_size.updated';
+  targetType: 'runners';
+  targetId: string;
+  payload: {
+    projectId: string;
+    runnerId: string;
+    runnerName: string;
+    before: RunnerSize | null;
+    after: RunnerSize | null;
+  };
+} {
+  return {
+    action: 'project.runner_size.updated',
+    targetType: 'runners',
+    targetId: input.runner.id,
+    payload: {
+      projectId: input.projectId,
+      runnerId: input.runner.id,
+      runnerName: input.runner.name,
+      before: input.before,
+      after: input.after,
+    },
+  };
 }

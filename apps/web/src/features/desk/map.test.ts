@@ -26,6 +26,8 @@ const rule = (command: string, skillName: string, enabled = true): RuleDto => ({
   prompt: null,
   enabled,
   paused: null,
+  runnerId: null,
+  runnerName: null,
   stats: { runs30d: 0, lastRunAt: null, nextRunAt: null },
 });
 
