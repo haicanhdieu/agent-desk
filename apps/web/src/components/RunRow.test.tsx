@@ -40,12 +40,12 @@ describe('RunRow task note', () => {
   it('shows the task note above the status note', () => {
     inTable(
       <RunRow
-        run={{ ...run, status: 'running', taskNote: 'Working on Add the CSV export', statusNote: 'Started 2m ago' }}
+        run={{ ...run, status: 'idle', taskNote: 'Still on Add the CSV export', statusNote: 'Started 2m ago' }}
         tree="none"
         href="/runs/70"
       />,
     );
-    const task = screen.getByText('Working on Add the CSV export');
+    const task = screen.getByText('Still on Add the CSV export');
     const status = screen.getByText('Started 2m ago');
     expect(task.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
