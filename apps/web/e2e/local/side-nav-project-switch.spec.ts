@@ -199,11 +199,13 @@ test.describe('The project switcher', () => {
 
       await switchTo(page, p2Names.project);
       await expect(page).toHaveURL(new RegExp(`/o/${cast.slug}/p/${cast.p2}/desk/runners`), FIRST);
+      await page.getByRole('tab', { name: 'Setup script' }).click();
       await expect(editor).toHaveValue(p2Script, FIRST);
       await expect(page.getByText(marker)).toHaveCount(0);
       await expect(page.getByText('Unsaved changes')).toHaveCount(0);
 
       await switchTo(page, p1Names.project);
+      await page.getByRole('tab', { name: 'Setup script' }).click();
       await expect(editor).toHaveValue(p1Script, FIRST);
       await expect(page.getByText('Unsaved changes')).toHaveCount(0);
       expect(asked, 'no confirm was asked').toBe(0);

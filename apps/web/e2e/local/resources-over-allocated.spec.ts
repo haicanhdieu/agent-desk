@@ -293,11 +293,11 @@ test.describe('BR-25: the total is below the guarantees', () => {
       // A lowering: the total stays over, and the save is accepted.
       await page.reload();
       await expect(page.getByText(BANNER, { exact: true })).toBeVisible();
-      await field(page, 'Guaranteed').fill(String((cores - 1) * 1000));
+      await field(page, 'Guaranteed').fill(String(saved.guaranteedMillicores - 250));
       await review(page).click();
       await dialog(page).getByRole('button', { name: 'Save all', exact: true }).click();
       await expect(page.getByText('Capacity saved', { exact: true })).toBeVisible();
-      expect((await allocationRow(saved.orgId)).limits.cpu.guaranteed).toBe(saved.guaranteedMillicores - 1_000);
+      expect((await allocationRow(saved.orgId)).limits.cpu.guaranteed).toBe(saved.guaranteedMillicores - 250);
 
       // The run that was running when the total was lowered is still running.
       const run = await runOf(ownerPage, saved.runId);
