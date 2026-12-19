@@ -133,7 +133,9 @@ function tail(dto: AuditEntryDto, scope: 'org' | 'project'): AuditTextPart[] | n
     case 'resource_allocation.updated':
       return [plain(' updated resource limits'), ...projectsFor(dto)];
     case 'project.runner_size.updated':
-      return [plain(' changed the runner size'), ...projectsFor(dto)];
+      return dto.target.type === 'runners' && label !== null
+        ? [plain(' changed the size of runner '), strong(label), ...projectsFor(dto)]
+        : [plain(' changed the runner size'), ...projectsFor(dto)];
     default:
       return null;
   }

@@ -83,3 +83,19 @@ describe('platform feed: the detail table for every platform audit action', () =
     else expect(row.changes ?? []).toEqual([]);
   });
 });
+
+describe('runner size change detail (BR-55)', () => {
+  const sizeChanges = [change('cpuMillicores', '2000', '4000'), change('memoryMiB', '4096', '8192')];
+  const expected = [
+    { label: 'CPU (millicores)', from: '2000', to: '4000' },
+    { label: 'Memory (MiB)', from: '4096', to: '8192' },
+  ];
+
+  it.each([
+    ['an org target', { type: 'org', id: 'o1', label: 'Harbor' }],
+    ['a runner target', { type: 'runners', id: ID, label: 'Large build' }],
+  ])('shows size before and after for %s', (_n, target) => {
+    const row = toAuditRow({ ...dto('project.runner_size.updated', sizeChanges), target }, NOW);
+    expect(row.changes).toEqual(expected);
+  });
+});
