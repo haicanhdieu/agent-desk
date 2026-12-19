@@ -1434,6 +1434,9 @@ const RUNNERS = `/o/${ORG}/p/${INVOICER_API}/desk/runners`;
 
 const whereOf = (p: Locator): Locator => p.getByRole('region', { name: 'Where', exact: true });
 const runnerCard = (p: Locator, name: RegExp): Locator => whereOf(p).getByRole('radio', { name });
+/** The card around a runner's radio: its title, description and aside (the bare input has no text). */
+const runnerCardBox = (p: Locator, name: RegExp): Locator =>
+  runnerCard(p, name).locator('xpath=ancestor::div[contains(@class, "radio-card")][1]');
 const chipOf = (page: Page, spawner: string, runner: string): Locator =>
   rowOf(page, spawner).getByText(runner, { exact: true });
 const noChip = (page: Page, spawner: string): Locator => rowOf(page, spawner).getByText('Runner', { exact: true });
@@ -1504,8 +1507,8 @@ test.describe('BR-29: the Where section of the spawner form', () => {
     const cards = whereOf(p).getByRole('radio');
     await expect(cards.first()).toHaveAccessibleName(/^Project default/);
     await expect(whereOf(p)).toContainText('Follows whichever runner is the default. Now: Default.');
-    await expect(runnerCard(p, /^Large build/)).toContainText('4 cores · 8 GB');
-    await expect(runnerCard(p, /^GPU experiments/)).toContainText('Above maximum');
+    await expect(runnerCardBox(p, /^Large build/)).toContainText('4 cores · 8 GB');
+    await expect(runnerCardBox(p, /^GPU experiments/)).toContainText('Above maximum');
     await expect(cards).toHaveCount(7);
   });
 
@@ -1776,7 +1779,7 @@ test.describe('BR-49 and BR-53: a new default runner and the spawner rows', () =
     await makeLargeBuildDefault(page);
     await backToSpawners(page);
     const p = await openSpawner(page, ON_PROJECT_DEFAULT);
-    await expect(runnerCard(p, /^Project default/)).toContainText(
+    await expect(runnerCardBox(p, /^Project default/)).toContainText(
       'Follows whichever runner is the default. Now: Large build.',
     );
   });

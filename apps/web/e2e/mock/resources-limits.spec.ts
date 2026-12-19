@@ -57,7 +57,7 @@ const tooBig = (page: Page): Locator =>
 /** The Maximum of the project is 4 CPU and 8 GB; the runner size starts at 1 CPU and 2 GB, as the cases state. */
 async function openSmall(page: Page): Promise<void> {
   await answerJson(page, [{ path: projectResources, body: resourcesOf([0, 4, 0], [0, 8, 0]) }]);
-  await openLimits(page);
+  await open(page);
   await cpu(page).fill('1');
   await memory(page).fill('2');
 }
@@ -81,7 +81,7 @@ test.describe('BR-3: a project admin saves the runner size', () => {
     page,
   }) => {
     await seedProjectSpace(page, { role: 'projectAdmin' });
-    await openLimits(page);
+    await open(page);
     await expect(cpu(page)).toBeEditable();
     await expect(memory(page)).toBeEditable();
     await cpu(page).fill('2');
@@ -259,13 +259,17 @@ test.describe('a runner with no saved size shows the platform default (#499)', (
         if (typeof value !== 'object' || value === null) return value;
         if ('items' in value && Array.isArray(value.items)) return { ...value, items: value.items.map(unsave) };
         if ('defaultRunnerSize' in value) return { ...value, runnerSize: null, defaultRunnerSize: platformDefault };
+        // A runner with no saved size shows the platform default as its effective size.
+        if ('effectiveSize' in value && 'size' in value && value.size === null)
+          return { ...value, effectiveSize: platformDefault };
         return value;
       };
       window.fetch = async (input, init) => {
         const res = await original(input, init);
         const req = input instanceof Request ? input : undefined;
         const url = new URL(req ? req.url : String(input), window.location.href);
-        if (!/^\/api\/projects(\/[0-9a-f-]{36})?$/.test(url.pathname) || !res.ok) return res;
+        if (!/^\/api\/(projects(\/[0-9a-f-]{36}(\/runners)?)?|runners\/[0-9a-f-]{36})$/.test(url.pathname) || !res.ok)
+          return res;
         return new Response(JSON.stringify(unsave(await res.json())), { status: res.status, headers: res.headers });
       };
     });

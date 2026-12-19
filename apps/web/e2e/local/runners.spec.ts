@@ -153,7 +153,16 @@ async function endRuns(): Promise<void> {
   for (const id of ids) await owner.request.post(`/api/runs/${id}/cancel`).catch(() => null);
   for (const id of ids) {
     await expect
-      .poll(async () => (await runOf(owner, id)).status, { timeout: 60_000, intervals: [200, 500, 1000] })
+      .poll(
+        async () => {
+          const { status } = await runOf(owner, id);
+          // A cancel that lands while a resume is not up yet only gives up the resume and leaves the run paused
+          // (BR-38, run.workflow cancelEffect): cancel again until the run itself ends.
+          if (!TERMINAL.test(status)) await owner.request.post(`/api/runs/${id}/cancel`).catch(() => null);
+          return status;
+        },
+        { timeout: 60_000, intervals: [200, 500, 1000] },
+      )
       .toMatch(TERMINAL);
   }
 }

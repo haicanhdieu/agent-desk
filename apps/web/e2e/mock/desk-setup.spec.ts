@@ -206,7 +206,10 @@ test.describe('BR-27: the Plugins panel is the same on every runner', () => {
 
     await openScript(page, /^Default/);
     await expect(panel.getByText('Same for every runner')).toBeVisible();
-    await expect(panel.getByRole('list').first()).toHaveText(plugins);
+    // innerText on both sides: toHaveText compares textContent, which has no line breaks.
+    await expect(async () => {
+      expect(await panel.getByRole('list').first().innerText()).toBe(plugins);
+    }).toPass();
   });
 });
 

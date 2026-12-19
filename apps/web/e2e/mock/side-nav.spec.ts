@@ -1423,7 +1423,7 @@ test.describe('The project switcher', () => {
       let asked = 0;
       page.on('dialog', () => (asked += 1));
       await seedShell(page, 'distinctProjects');
-      await page.goto(deskUrl('runners'));
+      await page.goto(deskUrl('runners?tab=script'));
       const editor = page.getByRole('textbox', { name: 'Setup script' });
       await expect(editor).toHaveValue(P1_SCRIPT);
       await editor.click();
@@ -2344,10 +2344,13 @@ test.describe('BR-8: one page header', () => {
       await expect(h1).toBeVisible();
       const control = page.getByRole('main').getByText(action, { exact: true }).first();
       await expect(control).toBeVisible();
-      const [h, a] = [await box(h1), await box(control)];
-      expect(a.x).toBeGreaterThanOrEqual(h.x + h.width);
-      expect(a.y).toBeLessThan(h.y + h.height);
-      expect(a.y + a.height).toBeGreaterThan(h.y);
+      // The Runners page swaps its loading frame for the loaded one, so measure both boxes again until they settle.
+      await expect(async () => {
+        const [h, a] = [await box(h1), await box(control)];
+        expect(a.x).toBeGreaterThanOrEqual(h.x + h.width);
+        expect(a.y).toBeLessThan(h.y + h.height);
+        expect(a.y + a.height).toBeGreaterThan(h.y);
+      }).toPass();
     }
   });
 

@@ -1551,7 +1551,9 @@ test.describe('BR-65: Runners at 390', () => {
     const versions = page.getByRole('list', { name: 'Setup script versions' });
     await versions.scrollIntoViewIfNeeded();
     const versionsBox = await boxOf(versions);
-    expect(versionsBox.y).toBeGreaterThanOrEqual(editorBox.y + editorBox.height - 1);
+    // Both boxes are viewport coordinates: measure the editor again in the scroll position the versions were measured in.
+    const editorNow = await boxOf(script.locator('xpath=ancestor::div[2]'));
+    expect(versionsBox.y).toBeGreaterThanOrEqual(editorNow.y + editorNow.height - 1);
     expect(versionsBox.width).toBeGreaterThan(0);
     expect(versionsBox.x + versionsBox.width).toBeLessThanOrEqual(390 + 1);
     await expectFillPageFits(page, [scrollArea]);

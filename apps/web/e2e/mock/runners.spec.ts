@@ -106,6 +106,9 @@ async function openElsewhere(page: Page, path: string, lists?: MockLists): Promi
 
 /** Makes `count` runners "Extra n" through the API of the page (the mock store lives there), then opens Runners by the menu. */
 async function openWithRunners(page: Page, total: number, lists?: MockLists): Promise<void> {
+  // The runners list is cached for 30 s (staleTime) once a Desk page reads it, so the clock moves past that after the
+  // runners are made and the Runners page reads the list again.
+  await page.clock.install({ time: new Date() });
   await openElsewhere(page, `/o/${ORG}/p/${P1}/runs`, lists);
   await expect(projectNav(page)).toBeVisible();
   await page.evaluate(
@@ -121,6 +124,7 @@ async function openWithRunners(page: Page, total: number, lists?: MockLists): Pr
     },
     { project: P1, count: total - 6 },
   );
+  await page.clock.fastForward(31_000);
   await toRunnersByMenu(page);
   await expect(rows(page)).toHaveCount(total);
 }
@@ -1305,7 +1309,7 @@ test.describe('BR-43: Runners page loading and error', () => {
   });
 
   test('BR-43: TC-43.2: a failed list shows the problem title, the request ID and Retry', async ({ page }) => {
-    await seedLists(page, { fail: [{ route: 'runners.list', times: 1 }] });
+    await seedLists(page, { fail: [{ route: 'runners.list', times: 3 }] });
     await page.goto(RUNNERS);
     await expect(page.getByText('Internal server error')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/Request ID: /)).toBeVisible();
@@ -1314,7 +1318,7 @@ test.describe('BR-43: Runners page loading and error', () => {
   });
 
   test('BR-43: TC-43.3: Retry shows the drawn runners with Default open', async ({ page }) => {
-    await seedLists(page, { fail: [{ route: 'runners.list', times: 1 }] });
+    await seedLists(page, { fail: [{ route: 'runners.list', times: 3 }] });
     await page.goto(RUNNERS);
     await page.getByRole('button', { name: 'Retry' }).click();
     await expect(list(page)).toBeVisible();
