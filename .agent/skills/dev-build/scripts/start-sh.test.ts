@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 // .agent/skills/dev-build/scripts/start.sh, driven in a throwaway repo whose `origin` is a local bare repo (no network).
-const start = resolve(__dirname, '..', '.agent', 'skills', 'dev-build', 'scripts', 'start.sh');
+const start = resolve(__dirname, 'start.sh');
 const run = '12';
 const single = 'feat/12-add-thing';
 
@@ -125,7 +125,7 @@ describe('start.sh on a runner pod', () => {
   });
 
   it('works in place when started through a symlinked skills folder (.claude/skills)', () => {
-    symlinkSync(resolve(__dirname, '..', '.agent', 'skills'), join(dir, 'skills'));
+    symlinkSync(resolve(__dirname, '..', '..'), join(dir, 'skills'));
     const via = join(dir, 'skills', 'dev-build', 'scripts', 'start.sh');
     const result = spawnSync('bash', [via, run, 'feat', 'add-thing'], {
       cwd: repo,

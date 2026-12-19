@@ -6,7 +6,7 @@
 //
 // In a pod with a memory limit under 8 GiB it also denies a bare `tsc` or typecheck (`pnpm typecheck`, `pnpm --filter x
 // typecheck`, `turbo run typecheck`): one tsc needs about 2 GiB, and a pod that goes over its limit is OOM-killed whole,
-// the agent included. Run through scripts/mem-guard.sh it is allowed. The hook cannot tell a builder from any other
+// the agent included. Run through .agent/skills/shared-scripts/mem-guard.sh it is allowed. The hook cannot tell a builder from any other
 // agent (its input has no such marker), so this rule follows the pod's limit, not the caller. The limit is read like
 // mem-guard.sh does (MEM_GUARD_LIMIT_MB, else the cgroup under MEM_GUARD_CGROUP_DIR), never /proc/meminfo: no cgroup
 // limit (a laptop) means no rule.
@@ -20,7 +20,7 @@ const RULE =
 const GUARD_RULE =
   'This pod has a memory limit under 8 GiB, and a bare tsc or typecheck can get the whole pod OOM-killed, the agent ' +
   'included. Run it through the memory guard, which waits for room and stops only that command when memory runs out ' +
-  '(exit 76: retry it): bash scripts/mem-guard.sh run --label typecheck --headroom 2200 -- pnpm typecheck ' +
+  '(exit 76: retry it): bash .agent/skills/shared-scripts/mem-guard.sh run --label typecheck --headroom 2200 -- pnpm typecheck ' +
   '(the same for pnpm --filter <pkg> typecheck or tsc). Or use verify.sh, which picks the checks.';
 const GUARD_BELOW_MIB = 8192;
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?(:\d+)?$/;
@@ -91,7 +91,7 @@ const TSC_INFO = new Set(['--version', '-v', '--help', '-h', '--all', '--init', 
 
 /**
  * What is wrong with one simple command: 'scope' (a test run wider than named cases), 'heavy' (a typecheck outside the
- * memory guard; only denied in a small pod) or false. `guarded`: it runs under scripts/mem-guard.sh run.
+ * memory guard; only denied in a small pod) or false. `guarded`: it runs under .agent/skills/shared-scripts/mem-guard.sh run.
  */
 function tooWide(words, depth = 0, guarded = false) {
   let i = 0;
@@ -156,7 +156,7 @@ function verdict(line, depth = 0, guarded = false) {
   return found.includes('scope') ? 'scope' : found.includes('heavy') ? 'heavy' : false;
 }
 
-/** The pod's memory limit in MiB, or null when there is none (read like scripts/mem-guard.sh limit, minus meminfo). */
+/** The pod's memory limit in MiB, or null when there is none (read like .agent/skills/shared-scripts/mem-guard.sh limit, minus meminfo). */
 function podLimitMib() {
   const override = process.env.MEM_GUARD_LIMIT_MB ?? '';
   if (/^\d+$/.test(override)) return Number(override);

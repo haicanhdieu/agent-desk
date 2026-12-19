@@ -51,7 +51,7 @@ describe('test-scope-guard.mjs', () => {
     'pnpm --filter @agentdesk/web exec playwright test -g "x"',
     'pnpm --filter @agentdesk/web exec playwright test e2e/mock/a.spec.ts --grep-invert "x"',
     'cd apps/web && E2E_TARGET=mock pnpm exec playwright test e2e/mock/a.spec.ts 2>&1 | tail -5',
-    'bash /r/.agent/skills/dev-build/scripts/pod-lock.sh pnpm --filter @agentdesk/api exec vitest run src/a.test.ts',
+    'bash /r/.agent/skills/shared-scripts/pod-lock.sh pnpm --filter @agentdesk/api exec vitest run src/a.test.ts',
     'timeout 100 pnpm test > out.log 2>&1; echo $?',
     'bash -c "pnpm test"',
   ])('denies %s', (command) => {
@@ -101,18 +101,18 @@ describe('test-scope-guard.mjs in a pod under 8 GiB', () => {
     'node node_modules/typescript/bin/tsc -p .',
     'turbo run typecheck --concurrency=1',
     'devbox run -- pnpm --filter @agentdesk/api typecheck',
-    'bash .agent/skills/dev-build/scripts/pod-lock.sh pnpm typecheck',
+    'bash .agent/skills/shared-scripts/pod-lock.sh pnpm typecheck',
     'bash -c "pnpm typecheck"',
   ])('denies a bare typecheck: %s', (command) => {
     const why = reason(command, small);
-    expect(why).toContain('scripts/mem-guard.sh run --label typecheck');
+    expect(why).toContain('.agent/skills/shared-scripts/mem-guard.sh run --label typecheck');
   });
 
   it.each([
-    'bash scripts/mem-guard.sh run --label typecheck -- pnpm typecheck',
-    'scripts/mem-guard.sh run --label typecheck --headroom 2200 -- pnpm --filter @agentdesk/web typecheck',
-    'bash .agent/skills/dev-build/scripts/pod-lock.sh bash scripts/mem-guard.sh run --label tc -- pnpm exec tsc -p .',
-    'bash -c "bash scripts/mem-guard.sh run -- tsc --noEmit"',
+    'bash .agent/skills/shared-scripts/mem-guard.sh run --label typecheck -- pnpm typecheck',
+    '.agent/skills/shared-scripts/mem-guard.sh run --label typecheck --headroom 2200 -- pnpm --filter @agentdesk/web typecheck',
+    'bash .agent/skills/shared-scripts/pod-lock.sh bash .agent/skills/shared-scripts/mem-guard.sh run --label tc -- pnpm exec tsc -p .',
+    'bash -c "bash .agent/skills/shared-scripts/mem-guard.sh run -- tsc --noEmit"',
     'tsc --version',
     'pnpm exec tsc --help',
     'git commit -m "fix: pnpm typecheck"',
@@ -123,11 +123,11 @@ describe('test-scope-guard.mjs in a pod under 8 GiB', () => {
   });
 
   it('still denies a whole test suite run through the memory guard, with the test rule', () => {
-    const why = reason('bash scripts/mem-guard.sh run --label t -- pnpm test');
+    const why = reason('bash .agent/skills/shared-scripts/mem-guard.sh run --label t -- pnpm test');
     expect(why).toContain('Run only test cases');
-    expect(reason('bash scripts/mem-guard.sh run -- pnpm typecheck && pnpm test', small)).toContain(
-      'Run only test cases',
-    );
+    expect(
+      reason('bash .agent/skills/shared-scripts/mem-guard.sh run -- pnpm typecheck && pnpm test', small),
+    ).toContain('Run only test cases');
   });
 
   it('allows a bare typecheck with no cgroup limit, at 8 GiB and above, and with no limit ("max")', () => {

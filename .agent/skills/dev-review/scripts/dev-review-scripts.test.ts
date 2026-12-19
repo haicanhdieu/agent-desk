@@ -15,9 +15,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // preflight.sh, board.sh, pod-run.sh and cleanup.sh. `gh`, `pnpm` and `devbox` are shims (no network). A runner pod has
 // no `jq`, so `jq` on PATH fails here; the `gh` shim reaches the real one only to play gh's built-in --jq.
-const skills = resolve(__dirname, '..', '.agent', 'skills');
+const skills = resolve(__dirname, '..', '..');
 const preflight = join(skills, 'dev-review/scripts/preflight.sh');
-const board = join(skills, 'dev-build/scripts/board.sh');
+const board = join(skills, 'shared-scripts/board.sh');
 const podRun = join(skills, 'dev-review/scripts/pod-run.sh');
 const cleanup = join(skills, 'dev-review/scripts/cleanup.sh');
 const realJq = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).stdout.trim();

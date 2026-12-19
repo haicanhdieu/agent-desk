@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-const script = resolve(__dirname, '..', '.agent', 'skills', 'dev-plan', 'scripts', 'next-stories.mjs');
+const script = resolve(__dirname, 'next-stories.mjs');
 const SRC = 'apps/web/src';
 const NEXT = 'apps/web/design/next-stories/demo';
 

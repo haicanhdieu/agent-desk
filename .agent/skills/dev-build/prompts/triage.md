@@ -13,7 +13,7 @@ Gather:
 ```sh
 gh issue view {N} --json number,title,body,labels,state,comments,url
 gh api repos/{owner}/{repo}/issues/{N} --jq '.type.name // empty'
-bash {MAIN}/.agent/skills/dev-build/scripts/board.sh get {N}
+bash {MAIN}/.agent/skills/shared-scripts/board.sh get {N}
 gh pr list --state open --search "{N} in:body" --json number,headRefName,baseRefName,labels,isDraft,url
 git ls-remote --heads origin "fix/{N}-*" "feat/{N}-*"
 ```

@@ -88,11 +88,11 @@ install_deps() { # $1 checkout
   cd "$1"
   # In a runner pod, one install or test run at a time (pod-lock.sh).
   if [ "$in_place" = 1 ]; then
-    bash "$lib/pod-lock.sh" pnpm install --frozen-lockfile
+    bash "$lib/../../shared-scripts/pod-lock.sh" pnpm install --frozen-lockfile
   elif command -v devbox >/dev/null 2>&1; then
-    bash "$lib/pod-lock.sh" devbox run -- pnpm install
+    bash "$lib/../../shared-scripts/pod-lock.sh" devbox run -- pnpm install
   else
-    bash "$lib/pod-lock.sh" pnpm install
+    bash "$lib/../../shared-scripts/pod-lock.sh" pnpm install
   fi
 }
 

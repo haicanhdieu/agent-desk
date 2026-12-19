@@ -81,10 +81,11 @@ const isTest = (f) => TEST_RE.test(f);
 const pkgOf = (f) => {
   const m = /^(apps|packages|images|plugins)\/([^/]+)\//.exec(f);
   if (m) return `${m[1]}/${m[2]}`;
+  if (f.startsWith('.agent/skills/')) return '.agent/skills';
   return f.startsWith('scripts/') ? 'scripts' : '.';
 };
 const isSource = (f) =>
-  /^(apps|packages|images|plugins|scripts)\//.test(f) &&
+  /^(apps|packages|images|plugins|scripts|\.agent\/skills)\//.test(f) &&
   /\.(ts|tsx|mts|cts)$/.test(f) &&
   !isTest(f) &&
   !isE2eDir(f) &&
@@ -470,7 +471,11 @@ const names = [
 for (const n of names) {
   const owners = changed.filter((f) => posix.basename(f) === n);
   for (const t of [...tracked].sort()) {
-    if (!isTest(t) || !(t.startsWith('scripts/') || t.startsWith('images/runner/test/'))) continue;
+    if (
+      !isTest(t) ||
+      !(t.startsWith('scripts/') || t.startsWith('.agent/skills/') || t.startsWith('images/runner/test/'))
+    )
+      continue;
     const parsed = parseCases(t);
     const lineList = parsed.text.split('\n');
     for (const c of parsed.cases)

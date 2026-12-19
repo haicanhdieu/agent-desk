@@ -99,7 +99,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/commit-task.XXXXXX") || die "mktemp failed"
 # The git lock. LOCK_NAME is set only while lock.sh is read (never exported), so pod-lock.sh keeps its own lock.
 load_git_lock() {
   local LOCK_NAME=git
-  . "$here/lock.sh"
+  . "$here/../../shared-scripts/lock.sh"
 }
 load_git_lock
 trap 'lock_release; rm -rf "$work"' EXIT
@@ -280,7 +280,7 @@ esac
 if [ -n "${COMMIT_TASK_FIX:-}" ]; then
   GIT_OPTIONAL_LOCKS=0 "$COMMIT_TASK_FIX" "${changed[@]}" >"$work/fix" 2>&1
 else
-  GIT_OPTIONAL_LOCKS=0 bash "$here/pod-lock.sh" node scripts/fix-changed.mjs --paths "${changed[@]}" >"$work/fix" 2>&1
+  GIT_OPTIONAL_LOCKS=0 bash "$here/../../shared-scripts/pod-lock.sh" node scripts/fix-changed.mjs --paths "${changed[@]}" >"$work/fix" 2>&1
 fi
 fix_rc=$?
 cat "$work/fix" >&2

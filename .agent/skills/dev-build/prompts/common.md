@@ -40,12 +40,12 @@ An e2e case you write or change (`playwright test`) you do not run: it needs a b
 Other builders may be working at the same time, and the pod's memory limit is fixed: past it every process of the pod dies at once. Run every install and test command, each test-first run included, under the lock and the memory guard, from {CHECKOUT}:
 
 ```sh
-bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh bash {MAIN}/scripts/mem-guard.sh run --label {TASK_ID}-test --retry-low -- pnpm --filter @agentdesk/<pkg> exec vitest run <file> -t "<case name>"
+bash {MAIN}/.agent/skills/shared-scripts/pod-lock.sh bash {MAIN}/.agent/skills/shared-scripts/mem-guard.sh run --label {TASK_ID}-test --retry-low -- pnpm --filter @agentdesk/<pkg> exec vitest run <file> -t "<case name>"
 ```
 
 In a runner pod (no devbox): `. scripts/runner-env.sh` first. There `pod-lock.sh` waits until no other install or test is running, and the guard waits for memory headroom; waiting is not a failure, so run the command in the background when it may outlast your tool's timeout. Never wrap `verify.sh`. The Self-reviewer runs nothing.
 
-**Exit 76** means the guard stopped your command before the pod ran out of memory: retryable, not a test result. Run `bash {MAIN}/scripts/mem-guard.sh wait-headroom 2048 --timeout 900`, then the same command once more. If it ends 76 again (or the wait ends 75), do not loop and do not shrink or skip the run: stop with `STATUS: blocked`, `QUESTION: MEMORY: needs_input (<label> stopped twice by mem-guard)` and the output of `bash {MAIN}/scripts/mem-guard.sh status`.
+**Exit 76** means the guard stopped your command before the pod ran out of memory: retryable, not a test result. Run `bash {MAIN}/.agent/skills/shared-scripts/mem-guard.sh wait-headroom 2048 --timeout 900`, then the same command once more. If it ends 76 again (or the wait ends 75), do not loop and do not shrink or skip the run: stop with `STATUS: blocked`, `QUESTION: MEMORY: needs_input (<label> stopped twice by mem-guard)` and the output of `bash {MAIN}/.agent/skills/shared-scripts/mem-guard.sh status`.
 
 **Wait for your own jobs.** Never reply, and never end your turn, while a command you started still runs. Start a long command in the background, then block on it until it exits: use your tool's wait for a background command, or wait on its process id. Repeat the wait as often as your tool's timeout makes you; never count the waits and never give up. Do not wrap a test or gate command in `timeout`. Do not watch for a line in the log: a killed process never writes it. A process that is gone without an exit code was killed; that is a result to report ("killed, no result"), not a reason to keep waiting.
 

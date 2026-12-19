@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 // .agent/skills/dev-build/scripts/commit-task.sh: commits one dev-build task's owned paths in a shared checkout.
-const script = resolve(__dirname, '..', '.agent', 'skills', 'dev-build', 'scripts', 'commit-task.sh');
+const script = resolve(__dirname, 'commit-task.sh');
 
 let dir: string;
 let work: string;
@@ -364,7 +364,10 @@ describe('commit-task.sh with the real fix-changed.mjs', () => {
     mkdirSync(join(dir, 'bin'));
     writeFileSync(join(dir, 'bin', 'pnpm'), `#!/bin/sh\necho "$@" >> '${pnpmLog}'\nexit 0\n`, { mode: 0o755 });
     mkdirSync(join(work, 'scripts'));
-    copyFileSync(resolve(__dirname, 'fix-changed.mjs'), join(work, 'scripts', 'fix-changed.mjs'));
+    copyFileSync(
+      resolve(__dirname, '..', '..', '..', '..', 'scripts', 'fix-changed.mjs'),
+      join(work, 'scripts', 'fix-changed.mjs'),
+    );
     git('add', '--', 'scripts/fix-changed.mjs');
     git('commit', '-q', '-m', 'add the formatter');
     writeFileSync(ownership, JSON.stringify({ '1': ['a/one.ts', 'b/two.ts'] }));

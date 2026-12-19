@@ -10,7 +10,7 @@ Everything in [SKILL.md](../SKILL.md), [reference/decisions.md](../reference/dec
 
 Waves come from a script, never from a model. Once they are computed, add one ledger line per task not done yet: `ledger.sh task <ledger> <t> <<'EOF'` with its title ([SKILL.md](../SKILL.md#rules-that-hold-in-every-phase)); a phase 4 `fix-<k>` gets its line when you spawn it.
 
-**`K`, the builders at once.** From the pod's memory limit, `bash <main checkout>/scripts/mem-guard.sh limit` (MiB; the limit is set by the user and fixed for the run): `K = 1` under 6144, `K = 2` from 6144, `K = 3` from 8192. A limit it cannot read (`unknown`, an error, no `mem-guard.sh`) is `K = 1`. Never raise it: in QA run 300 a 4 GiB pod was OOM-killed with 2 builders ([Memory budget](../SKILL.md#memory-budget)).
+**`K`, the builders at once.** From the pod's memory limit, `bash <main checkout>/.agent/skills/shared-scripts/mem-guard.sh limit` (MiB; the limit is set by the user and fixed for the run): `K = 1` under 6144, `K = 2` from 6144, `K = 3` from 8192. A limit it cannot read (`unknown`, an error, no `mem-guard.sh`) is `K = 1`. Never raise it: in QA run 300 a 4 GiB pod was OOM-killed with 2 builders ([Memory budget](../SKILL.md#memory-budget)).
 
 **Plan task source.** Keep the run state under the checkout's git dir, never in the tree:
 

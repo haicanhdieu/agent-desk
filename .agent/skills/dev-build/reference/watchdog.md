@@ -35,7 +35,7 @@ A tick fires only when your turn has ended. With subagents running, end your tur
    Memory: <used / max, peak, from the report's MEMORY line; or "unavailable">
    ```
 
-   Take it from the report's `NOW`, `DONE`, `NOT DONE`, `BLOCKED`, `CHECKS` and `MEMORY` lines and the agents you have running. `MEMORY` is `scripts/mem-guard.sh tick` (used, max, peak and the top processes); a peak near max, or a run of exit-76 stops, means fewer heavy things at once: start no new builder until the running ones return. `MEMORY: unavailable` changes nothing else.
+   Take it from the report's `NOW`, `DONE`, `NOT DONE`, `BLOCKED`, `CHECKS` and `MEMORY` lines and the agents you have running. `MEMORY` is `.agent/skills/shared-scripts/mem-guard.sh tick` (used, max, peak and the top processes); a peak near max, or a run of exit-76 stops, means fewer heavy things at once: start no new builder until the running ones return. `MEMORY: unavailable` changes nothing else.
 
 ## Idle subagent
 

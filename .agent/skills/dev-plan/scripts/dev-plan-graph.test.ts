@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-const script = resolve(__dirname, '..', '.agent', 'skills', 'dev-plan', 'scripts', 'dev-plan.mjs');
+const script = resolve(__dirname, 'dev-plan.mjs');
 let dir: string;
 
 beforeEach(() => {
@@ -33,7 +33,7 @@ describe('dev-plan graph', () => {
   // .claude/skills is a symlink to ../.agent/skills; through it the script used to print nothing and exit 0.
   it('runs through a symlinked skills folder', () => {
     const link = join(dir, 'skills');
-    symlinkSync(resolve(__dirname, '..', '.agent', 'skills'), link);
+    symlinkSync(resolve(__dirname, '..', '..'), link);
     const plan = join(dir, 'plan.md');
     writeFileSync(plan, '### Task 1: t1\n\n**Depends on:** none\n\n**Files:**\n\n- Modify: `a/1.ts`\n');
     const via = join(link, 'dev-plan', 'scripts', 'dev-plan.mjs');

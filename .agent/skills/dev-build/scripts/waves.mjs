@@ -18,7 +18,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { analyzeGraph, ownedPaths, parseTasks } from '../../dev-plan/scripts/dev-plan.mjs';
+import { analyzeGraph, ownedPaths, parseTasks } from '../../shared-scripts/plan-graph.mjs';
 
 const SOLO = new Set(['@deps', '@migrations', '@no-files']);
 
