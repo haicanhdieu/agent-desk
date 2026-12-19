@@ -53,7 +53,7 @@ afterEach(() => vi.useRealTimers());
 
 it('the key and every scenario name', () => {
   expect(ONBOARDING_SCENARIO_KEY).toBe('agentdesk.mock.onboarding');
-  expect(ONBOARDING_SCENARIOS).toHaveLength(26);
+  expect(ONBOARDING_SCENARIOS).toHaveLength(30);
   expect(parseOnboardingScenario('owner')).toBe('owner');
   expect(parseOnboardingScenario('setupReader')).toBe('setupReader');
   expect(parseOnboardingScenario('nope')).toBeUndefined();
@@ -421,5 +421,46 @@ describe('setupReader', () => {
     expect(holdsAnywhere(access, 'setup:update')).toBe(false);
     expect(holdsAnywhere(access, 'secret:update')).toBe(false);
     expect(mockDb.state.projects.some((p) => p.id === ids.project.invoicerApi && p.orgId === ids.org.acme)).toBe(true);
+  });
+});
+
+describe('runner role scenarios', () => {
+  const held = async (name: OnboardingScenario) => {
+    scenarios.onboarding(name);
+    const access = toAccess(await api.me.access());
+    const has = (p: Parameters<typeof holdsAnywhere>[1]) => holdsAnywhere(access, p);
+    return { access, has };
+  };
+
+  it('setupNoProjectUpdate holds setup:update and secret:update but not project:update', async () => {
+    const { access, has } = await held('setupNoProjectUpdate');
+    expect(access.grants[0]).toMatchObject({ roleKey: 'setup-no-project-update', scope: { type: 'org' } });
+    expect(has('setup:update')).toBe(true);
+    expect(has('secret:update')).toBe(true);
+    expect(has('project:update')).toBe(false);
+  });
+
+  it('setupNoSecretUpdate holds setup:update and project:update but not secret:update', async () => {
+    const { access, has } = await held('setupNoSecretUpdate');
+    expect(access.grants[0]).toMatchObject({ roleKey: 'setup-no-secret-update', scope: { type: 'org' } });
+    expect(has('setup:update')).toBe(true);
+    expect(has('project:update')).toBe(true);
+    expect(has('secret:update')).toBe(false);
+  });
+
+  it('ruleEditorNoSetupRead holds rule:update but not setup:read', async () => {
+    const { access, has } = await held('ruleEditorNoSetupRead');
+    expect(access.grants[0]).toMatchObject({ roleKey: 'rule-editor-no-setup-read', scope: { type: 'org' } });
+    expect(has('rule:update')).toBe(true);
+    expect(has('rule:read')).toBe(true);
+    expect(has('setup:read')).toBe(false);
+  });
+
+  it('setupReaderNoRuleRead holds setup:read but not rule:read nor any write', async () => {
+    const { access, has } = await held('setupReaderNoRuleRead');
+    expect(access.grants[0]).toMatchObject({ roleKey: 'setup-reader-no-rule-read', scope: { type: 'org' } });
+    expect(has('setup:read')).toBe(true);
+    expect(has('rule:read')).toBe(false);
+    expect(has('setup:update')).toBe(false);
   });
 });

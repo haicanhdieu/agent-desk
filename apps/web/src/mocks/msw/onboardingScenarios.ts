@@ -35,6 +35,10 @@ export const ONBOARDING_SCENARIOS = [
   'member',
   'viewer',
   'setupReader',
+  'setupNoProjectUpdate',
+  'setupNoSecretUpdate',
+  'ruleEditorNoSetupRead',
+  'setupReaderNoRuleRead',
   'invitationsPaged',
   'invitationsExpiry',
   'invitationChanged',
@@ -365,6 +369,31 @@ const seeders: Record<OnboardingScenario, () => void> = {
   setupReader() {
     acmeProjects([P1, P2]);
     inAcme('setup-reader');
+    state().checklists[ids.org.acme] = checklistFixtures.none;
+    state().invitations = acmeInvitations();
+  },
+  // Acme with a role that holds one right short of a full setup editor (Runners spec, role fixtures).
+  setupNoProjectUpdate() {
+    acmeProjects([P1, P2]);
+    inAcme('setup-no-project-update');
+    state().checklists[ids.org.acme] = checklistFixtures.none;
+    state().invitations = acmeInvitations();
+  },
+  setupNoSecretUpdate() {
+    acmeProjects([P1, P2]);
+    inAcme('setup-no-secret-update');
+    state().checklists[ids.org.acme] = checklistFixtures.none;
+    state().invitations = acmeInvitations();
+  },
+  ruleEditorNoSetupRead() {
+    acmeProjects([P1, P2]);
+    inAcme('rule-editor-no-setup-read');
+    state().checklists[ids.org.acme] = checklistFixtures.none;
+    state().invitations = acmeInvitations();
+  },
+  setupReaderNoRuleRead() {
+    acmeProjects([P1, P2]);
+    inAcme('setup-reader-no-rule-read');
     state().checklists[ids.org.acme] = checklistFixtures.none;
     state().invitations = acmeInvitations();
   },
