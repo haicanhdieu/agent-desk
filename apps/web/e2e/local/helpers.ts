@@ -869,7 +869,7 @@ export async function walkSetupSteps(page: Page, onRulesStep?: (page: Page) => P
   // Step 5: the prefilled /code-build rule and the /code-review follow-up (pull requests).
   await expect(page.getByRole('heading', { name: 'Add your first spawner', level: 1 })).toBeVisible();
   await onRulesStep?.(page);
-  await page.getByRole('button', { name: 'Save rules and finish' }).click();
+  await page.getByRole('button', { name: 'Save spawners and finish' }).click();
 
   await expect(page).toHaveURL(/\/new\/ready\?project=/);
 }
