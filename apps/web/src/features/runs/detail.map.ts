@@ -307,8 +307,10 @@ export interface RunDetailLinks {
   agent?: string;
   /** Connections (an agent's form opens with `?edit=<agentId>`); left out for a caller who may not open it. */
   connections?: string;
-  /** Desk workspace setup, for a run that failed in setup. */
+  /** The Runners page on its Setup script tab, for a run that failed in setup and has no runner of its own. */
   setup?: string;
+  /** The run's runner on its Setup script tab; left out once that runner is deleted. */
+  runner?: string;
 }
 
 type EndNote = NonNullable<RunDetailData['endNote']>;
@@ -336,6 +338,8 @@ function setupEndNote(run: RunCore, took: string, links: RunDetailLinks): EndNot
   const t = run.ticket;
   const href = t === null ? '' : safeHref(t.url);
   const ticket = t === null ? '' : `${t.kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(t.ref)}`;
+  const open = run.runner === null ? links.setup : links.runner;
+  const openLabel = run.runner === null ? 'Open Runners' : `Open runner ${run.runner.name}`;
   return {
     title: `Setup failed after ${took}: ${cause}`,
     // A ticketless run has no ticket to comment on: the spawner is run again.
@@ -344,7 +348,7 @@ function setupEndNote(run: RunCore, took: string, links: RunDetailLinks): EndNot
         ? `The agent did not start. ${version} failed. Fix the script and test it, then run the spawner again.`
         : `The agent did not start. ${version} failed. Fix the script and test it, then comment the command again on the ${t.kind === 'pr' ? 'PR' : 'issue'}.`,
     actions: [
-      ...(links.setup ? [{ label: 'Open workspace setup', href: links.setup, icon: 'terminal' as const }] : []),
+      ...(open ? [{ label: openLabel, href: open, icon: 'terminal' as const }] : []),
       ...(href ? [{ label: `Open ${ticket}`, href, icon: 'external' as const }] : []),
     ],
   };
@@ -682,6 +686,7 @@ export function toRunDetail(
           : end,
     }),
     ...(run.failureStage !== null && run.status === 'failed' && { failureStage: run.failureStage }),
+    ...(run.runner !== null && { runner: { name: run.runner.name } }),
     ...(run.setupScriptVersion !== null && {
       setup: {
         version: run.setupScriptVersion,
