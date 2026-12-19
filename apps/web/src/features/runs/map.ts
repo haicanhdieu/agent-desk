@@ -178,7 +178,7 @@ export function toRunSummary(dto: RunCore & { statusNote?: string }, now: Date):
             href: safeHref(ticket.url),
           },
     // The name the spawner had when the run started: a rename never reaches past runs (BR-39).
-    ...(dto.spawnerName !== null && { spawnerName: dto.spawnerName }),
+    ...(dto.ruleName !== null && { spawnerName: dto.ruleName }),
     // A schedule firing shows "Schedule · <owner>" (BR-24); the owner's name is the run's `triggeredBy`.
     ...(dto.triggerSource === 'schedule' && { triggerSource: 'schedule' as const }),
     triggeredBy: { login, bot: login.endsWith('[bot]') },

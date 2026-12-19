@@ -71,7 +71,7 @@ function fromSummary(r: RunSummary): MockRun {
     projectId: ids.project.invoicerApi,
     ruleId: ruleByCommand[command] ?? null,
     command,
-    spawnerName: null,
+    ruleName: null,
     ruleKind: 'skill',
     skillName: r.skill,
     prompt: null,
@@ -128,7 +128,7 @@ const ended = (
   projectId,
   ruleId: null,
   command: 'code-build',
-  spawnerName: null,
+  ruleName: null,
   ruleKind: 'skill',
   skillName: 'code-build',
   prompt: null,
@@ -245,19 +245,19 @@ export const tooBigRunFixture: RunDto = {
 };
 
 /**
- * A finished run of the Monday report spawner on invoicer-api, with no ticket. `spawnerName` is what the spawner was
+ * A finished run of the Monday report spawner on invoicer-api, with no ticket. `ruleName` is what the spawner was
  * called when the run started, so it can differ from the spawner's name now.
  */
 export const spawnerRun = (
   number: number,
   source: 'schedule' | 'manual',
-  spawnerName: string,
+  ruleName: string,
   queuedAt: string,
 ): RunDto => ({
   ...ended(1, ids.project.invoicerApi, repoPath, number, queuedAt, null),
   ruleId: spawnerIds.s1,
   command: null,
-  spawnerName,
+  ruleName,
   triggerSource: source,
   triggeredBy: 'kim-hale',
   ownerUserId: ids.user.alice,

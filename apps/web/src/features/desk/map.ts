@@ -6,7 +6,7 @@ import {
   type AgentPluginDto,
   type RuleDto,
   type SkillSummaryDto,
-  type SpawnerPausedReason,
+  type RulePausedReason,
 } from '@agentdesk/contracts';
 import { ruleAgentWarning, type RuleAgentOption, type ScheduleDraft } from '@/components/RuleSentence';
 import { agentCapabilitiesOf } from '@/mocks/agent';
@@ -79,7 +79,7 @@ export function scheduleFromCron(cron: string, timeZone: string): ScheduleDraft 
 }
 
 /** The pause reason as the row shows it. */
-const PAUSED_TEXT: Record<SpawnerPausedReason, NonNullable<Rule['paused']>> = {
+const PAUSED_TEXT: Record<RulePausedReason, NonNullable<Rule['paused']>> = {
   org_suspended: 'Organization suspended',
   connection: 'A connection needs reconnecting',
   owner_cannot_run: 'Owner can no longer start runs',

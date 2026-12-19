@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RuleKind, RuleTarget, SpawnerTriggerType } from '../enums';
+import { RuleKind, RuleTarget, RuleTriggerType } from '../enums';
 import { scheduleError } from '../schedule';
 import { AgentEffort, AgentModelId } from './agents';
 import { Id, SlugName, Timestamp } from './common';
@@ -15,12 +15,12 @@ const RuleCommand = SlugName.refine((v) => !(RESERVED_RULE_COMMANDS as readonly 
   message: 'this command is reserved',
 });
 
-export const SpawnerName = z.string().trim().max(256);
-export type SpawnerName = z.infer<typeof SpawnerName>;
+export const RuleName = z.string().trim().max(256);
+export type RuleName = z.infer<typeof RuleName>;
 
 /** Why a spawner is paused: it keeps its settings but cannot start runs. */
-export const SpawnerPausedReason = z.enum(['org_suspended', 'connection', 'owner_cannot_run']);
-export type SpawnerPausedReason = z.infer<typeof SpawnerPausedReason>;
+export const RulePausedReason = z.enum(['org_suspended', 'connection', 'owner_cannot_run']);
+export type RulePausedReason = z.infer<typeof RulePausedReason>;
 
 /** The jsonb shape of `rules.trigger_config` for a command spawner (no `type` key; strict like the DB check). */
 export const CommandTriggerConfig = z.strictObject({
@@ -49,7 +49,7 @@ export function parseTriggerConfig(type: string, config: unknown): TriggerConfig
 
 /** The two columns to write for a trigger. */
 export function triggerConfigColumns(t: TriggerConfig): {
-  triggerType: SpawnerTriggerType;
+  triggerType: RuleTriggerType;
   triggerConfig: CommandTriggerConfig | ScheduleTriggerConfig;
 } {
   if (t.type === 'command') {
@@ -84,7 +84,7 @@ export const RuleDto = z.object({
   prompt: z.string().nullable(),
   enabled: z.boolean(),
   /** Why the spawner cannot start runs now; null when it can. */
-  paused: z.object({ reason: SpawnerPausedReason }).nullable(),
+  paused: z.object({ reason: RulePausedReason }).nullable(),
   stats: z.object({
     runs30d: z.number().int(),
     lastRunAt: Timestamp.nullable(),
@@ -94,7 +94,7 @@ export const RuleDto = z.object({
 export type RuleDto = z.infer<typeof RuleDto>;
 
 const ruleCommon = {
-  name: SpawnerName.optional(),
+  name: RuleName.optional(),
   enabled: z.boolean(),
   agentId: Id.optional(),
   model: AgentModelId.nullable().optional(),
@@ -161,7 +161,7 @@ export const UpdateRuleRequest = z
   });
 export type UpdateRuleRequest = z.infer<typeof UpdateRuleRequest>;
 
-export const ListRulesQuery = PageQuery.extend({ triggerType: SpawnerTriggerType.optional() });
+export const ListRulesQuery = PageQuery.extend({ triggerType: RuleTriggerType.optional() });
 export type ListRulesQuery = z.infer<typeof ListRulesQuery>;
 
 export const RunNowResponse = z.object({ runId: Id });

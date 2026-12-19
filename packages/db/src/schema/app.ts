@@ -285,7 +285,7 @@ export const rules = pgTable(
       .default(sql`'{}'::text[]`),
     /** Old column: still written for command spawners, read by no new code. */
     target: text('target').notNull().default('any'),
-    /** Which trigger the spawner has; mirrors SpawnerTriggerType in @agentdesk/contracts. */
+    /** Which trigger the spawner has; mirrors RuleTriggerType in @agentdesk/contracts. */
     triggerType: text('trigger_type').notNull().default('command'),
     /**
      * Trigger settings, parsed on read with the contracts `TriggerConfig` union. Null only until the 0080 backfill
@@ -318,7 +318,7 @@ export const rules = pgTable(
     index('rules_agent_idx').on(t.agentId),
     index('rules_owner_user_idx').on(t.ownerUserId),
     check('rules_target_check', sql`${t.target} in ('issue','pr','any')`),
-    // Literals mirror SpawnerTriggerType in @agentdesk/contracts.
+    // Literals mirror RuleTriggerType in @agentdesk/contracts.
     check('rules_trigger_type_check', sql`${t.triggerType} in ('command','schedule')`),
     // Added NOT VALID in 0079 (old rows have a null trigger_config until 0080; validated in the follow-up release).
     // Cron grammar, the 15-minute gap and the zone are checked only by the contracts Zod schema.
@@ -420,7 +420,7 @@ export const runs = pgTable(
     command: text('command'),
     /** The spawner's name when the run was queued; survives rename and delete. Null on older runs. */
     ruleName: text('rule_name'),
-    /** Which trigger started the run; copied from the spawner at intake. Mirrors SpawnerTriggerType in @agentdesk/contracts. */
+    /** Which trigger started the run; copied from the spawner at intake. Mirrors RuleTriggerType in @agentdesk/contracts. */
     triggerType: text('trigger_type').notNull().default('command'),
     /**
      * Trigger snapshot frozen at intake, parsed on read with the contracts `RunTriggerConfig` union. Null only until

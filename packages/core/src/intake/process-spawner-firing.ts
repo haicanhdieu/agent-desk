@@ -6,8 +6,8 @@ import {
   parseTriggerConfig,
   runTriggerConfigColumns,
   toScheduledFor,
-  type SpawnerPausedReason,
-  type SpawnerTriggerType,
+  type RulePausedReason,
+  type RuleTriggerType,
 } from '@agentdesk/contracts';
 import {
   agents,
@@ -42,7 +42,7 @@ export interface SpawnerFiringInput {
 export type SpawnerFiringOutcome =
   | { outcome: 'started'; runId: string }
   | { outcome: 'skipped'; reason: 'gone' | 'off' | 'not_schedule' | 'active_run' }
-  | { outcome: 'paused'; reason: SpawnerPausedReason }
+  | { outcome: 'paused'; reason: RulePausedReason }
   | { outcome: 'duplicate' };
 
 export interface SpawnerFiringDeps {
@@ -82,11 +82,11 @@ export async function spawnerPauseReason(
   s: {
     orgId: string;
     projectId: string;
-    triggerType: SpawnerTriggerType;
+    triggerType: RuleTriggerType;
     ownerUserId: string | null;
     registry: ProviderRegistry;
   },
-): Promise<SpawnerPausedReason | null> {
+): Promise<RulePausedReason | null> {
   const [org] = await tx
     .select({ status: organization.status })
     .from(organization)

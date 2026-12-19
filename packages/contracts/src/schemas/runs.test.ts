@@ -21,7 +21,7 @@ const run = {
   projectId: ID,
   ruleId: null,
   command: 'triage',
-  spawnerName: null,
+  ruleName: null,
   ruleKind: 'skill',
   skillName: 'triage',
   prompt: null,
@@ -404,22 +404,22 @@ describe('RunDto agent id and failure code', () => {
 });
 
 describe('ticketless runs (BR-23)', () => {
-  it('a DTO with ticket null, command null and a spawnerName parses', () => {
+  it('a DTO with ticket null, command null and a ruleName parses', () => {
     const r = RunDto.safeParse({
       ...run,
       ticket: null,
       command: null,
-      spawnerName: 'Nightly',
+      ruleName: 'Nightly',
       triggerSource: 'schedule',
     });
     expect(r.success).toBe(true);
   });
   it('triggerSource schedule parses and an unknown source does not', () => {
-    expect(RunDto.safeParse({ ...run, spawnerName: null, triggerSource: 'schedule' }).success).toBe(true);
-    expect(RunDto.safeParse({ ...run, spawnerName: null, triggerSource: 'cron' }).success).toBe(false);
+    expect(RunDto.safeParse({ ...run, ruleName: null, triggerSource: 'schedule' }).success).toBe(true);
+    expect(RunDto.safeParse({ ...run, ruleName: null, triggerSource: 'cron' }).success).toBe(false);
   });
-  it('requires spawnerName', () => {
-    expect(RunDto.safeParse({ ...run, spawnerName: undefined }).success).toBe(false);
+  it('requires ruleName', () => {
+    expect(RunDto.safeParse({ ...run, ruleName: undefined }).success).toBe(false);
   });
 });
 

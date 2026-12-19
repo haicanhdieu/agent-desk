@@ -139,7 +139,7 @@ async function runsOf(request: APIRequestContext, projectId: string): Promise<Ru
 }
 
 async function runsOfSpawner(request: APIRequestContext, projectId: string, name: string): Promise<RunItem[]> {
-  return (await runsOf(request, projectId)).filter((r) => r.spawnerName === name);
+  return (await runsOf(request, projectId)).filter((r) => r.ruleName === name);
 }
 
 async function runsOnTicket(request: APIRequestContext, projectId: string, ticketNumber: number): Promise<RunItem[]> {

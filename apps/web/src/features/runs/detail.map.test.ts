@@ -933,7 +933,7 @@ describe('toRunDetail, a ticketless run (BR-24, BR-39)', () => {
     detail({ ...r, status: 'running', startedAt: local(14, 5, 10), finishedAt: null, ...over }, [], []);
 
   it('a schedule run has no ticket, the frozen spawner name and the Schedule source', () => {
-    const d = ticketless(schedule, { spawnerName: 'Name when it ran' });
+    const d = ticketless(schedule, { ruleName: 'Name when it ran' });
     expect(d.run.ticket).toBeNull();
     expect(d.run.spawnerName).toBe('Name when it ran');
     expect(d.run.triggerSource).toBe('schedule');

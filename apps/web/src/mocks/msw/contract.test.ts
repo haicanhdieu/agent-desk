@@ -875,7 +875,7 @@ describe('MSW handler semantics', () => {
     expect(run).toMatchObject({
       ruleId: spawnerIds.s1,
       ticket: null,
-      spawnerName: 'Monday report',
+      ruleName: 'Monday report',
       triggerSource: 'manual',
       ownerUserId: ids.user.alice,
       status: 'queued',

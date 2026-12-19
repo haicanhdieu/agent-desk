@@ -16,7 +16,7 @@ import {
   type CreateRuleRequest,
   type RuleDto,
   type RunNowResponse,
-  type SpawnerPausedReason,
+  type RulePausedReason,
   type TriggerConfig,
   type UpdateRuleRequest,
 } from '@agentdesk/contracts';
@@ -51,7 +51,7 @@ const RULE_NAME_KEY = 'rules_project_name_lower_key';
 const WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** The text a Paused spawner gives when Run now is refused (the reason code rides in the error pointer). */
-const PAUSE_DETAIL: Record<SpawnerPausedReason, string> = {
+const PAUSE_DETAIL: Record<RulePausedReason, string> = {
   org_suspended: 'The organization is suspended.',
   connection: "The project's connection needs attention.",
   owner_cannot_run: 'The spawner owner can no longer start runs.',
@@ -154,9 +154,9 @@ export class RulesService {
   private async pausedFor(
     tx: Tx,
     items: { row: RuleRow; trigger: TriggerConfig }[],
-  ): Promise<Map<string, SpawnerPausedReason | null>> {
-    const cache = new Map<string, SpawnerPausedReason | null>();
-    const out = new Map<string, SpawnerPausedReason | null>();
+  ): Promise<Map<string, RulePausedReason | null>> {
+    const cache = new Map<string, RulePausedReason | null>();
+    const out = new Map<string, RulePausedReason | null>();
     for (const { row, trigger } of items) {
       const key = `${row.projectId}|${trigger.type}|${trigger.type === 'schedule' ? (row.ownerUserId ?? '') : ''}`;
       if (!cache.has(key)) {
@@ -231,7 +231,7 @@ export class RulesService {
     row: RuleRow,
     trigger: TriggerConfig,
     stats: { runs30d: number; lastRunAt: Date | null } | undefined,
-    paused: SpawnerPausedReason | null,
+    paused: RulePausedReason | null,
   ): RuleDto {
     // The next fire of a schedule spawner that is On and not Paused.
     const nextRun =

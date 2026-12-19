@@ -6,7 +6,7 @@ import {
   type Client,
   type ScheduleOptions,
 } from '@temporalio/client';
-import type { SpawnerTriggerType } from '@agentdesk/contracts';
+import type { RuleTriggerType } from '@agentdesk/contracts';
 import { TASK_QUEUE, WORKFLOW, spawnScheduleId } from '@agentdesk/core';
 import { TEMPORAL_CLIENT } from '../temporal/temporal-client.module';
 
@@ -22,7 +22,7 @@ export interface SpawnerScheduleState {
   orgId: string;
   projectId: string;
   spawnerId: string;
-  triggerType: SpawnerTriggerType;
+  triggerType: RuleTriggerType;
   enabled: boolean;
   cron: string | null;
   timeZone: string | null;
