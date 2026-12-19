@@ -2,10 +2,11 @@ import type { Access } from '@agentdesk/contracts';
 import type { MenuItemKey } from '../chrome/routeChrome';
 import { deskRightsOf, projectPaths, type DeskRights } from '../desk/frame';
 
+type Paths = ReturnType<typeof projectPaths>;
+type StringPathKey = { [K in keyof Paths]: Paths[K] extends string ? K : never }[keyof Paths];
+
 /** The project pages the switcher can keep: the menu item that marks each, with the right that opens it on the target. */
-const KEPT: Partial<
-  Record<MenuItemKey, { right: keyof DeskRights | undefined; path: keyof ReturnType<typeof projectPaths> }>
-> = {
+const KEPT: Partial<Record<MenuItemKey, { right: keyof DeskRights | undefined; path: StringPathKey }>> = {
   runs: { right: undefined, path: 'runs' },
   rules: { right: 'rules', path: 'rules' },
   skills: { right: 'skills', path: 'skills' },

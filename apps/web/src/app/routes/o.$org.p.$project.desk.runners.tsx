@@ -20,7 +20,13 @@ import { fieldErrorsFromProblem } from '@/features/desk/problem';
 import { deskQueries, projectResourcesQuery } from '@/features/desk/queries';
 import { projectPaths, useDeskFrame } from '@/features/desk/frame';
 import { toRunnerGeneral, toRunnerListItem } from '@/features/runners/map';
-import { useCreateRunner, useDeleteRunner, useSaveRunnerGeneral, type RunnerField } from '@/features/runners/mutations';
+import {
+  nameTakenMessage,
+  useCreateRunner,
+  useDeleteRunner,
+  useSaveRunnerGeneral,
+  type RunnerField,
+} from '@/features/runners/mutations';
 import { runnerQueries } from '@/features/runners/queries';
 import {
   isStaleSetupScript,
@@ -93,7 +99,8 @@ function DeskRunnersPage() {
         loading={list.isPending}
         {...(list.isError && {
           loadError: {
-            title: LOAD_RUNNERS_ERROR,
+            title: list.error instanceof ApiError ? list.error.title : LOAD_RUNNERS_ERROR,
+            ...(list.error instanceof ApiError && list.error.detail !== undefined && { detail: list.error.detail }),
             ...(requestIdOf(list.error) !== undefined && { requestId: requestIdOf(list.error) }),
           },
         })}
@@ -106,6 +113,7 @@ function DeskRunnersPage() {
   }
   return (
     <RunnersLoaded
+      key={projectId}
       org={org}
       projectId={projectId}
       frame={frame}
@@ -149,10 +157,16 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
     });
 
   // General: one save, up to three calls. Its messages belong to the runner they came from.
-  const saveGeneral = useSaveRunnerGeneral(org, projectId, active, {
-    setupUpdate: permissions.update,
-    projectUpdate: permissions.resize,
-  });
+  const saveGeneral = useSaveRunnerGeneral(
+    org,
+    projectId,
+    active,
+    {
+      setupUpdate: permissions.update,
+      projectUpdate: permissions.resize,
+    },
+    runners,
+  );
   const [generalResult, setGeneralResult] = useState<{
     runnerId: string;
     fieldErrors: Partial<Record<RunnerField, string>>;
@@ -204,7 +218,11 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
       focusPane();
     } catch (e) {
       const problem = fieldErrorsFromProblem(e, { '/name': 'name' });
-      setNameError(problem.fields.name);
+      setNameError(
+        problem.fields.name !== undefined && e instanceof ApiError && e.status === 409
+          ? nameTakenMessage(name, runners)
+          : problem.fields.name,
+      );
       if (problem.fields.name === undefined) {
         setDialogError({
           title: e instanceof ApiError ? e.title : (problem.form ?? GENERIC),

@@ -22,10 +22,8 @@ export interface SaveSetupScriptInput {
 }
 
 /** What a runner write changes in the runners list (the setup version and last test its rows show). */
-const refreshRunners = (qc: QueryClient, org: string, projectId: string, runnerId: string | undefined) =>
-  runnerId === undefined
-    ? Promise.resolve()
-    : qc.invalidateQueries({ queryKey: runnerQueries.list(org, projectId).queryKey });
+const refreshRunners = (qc: QueryClient, org: string, projectId: string) =>
+  qc.invalidateQueries({ queryKey: runnerQueries.list(org, projectId).queryKey });
 
 /**
  * Saves a new version of the runner's script (the project's, the default runner's, without `runnerId`). On success the
@@ -45,7 +43,7 @@ export function useSaveSetupScript(org: string, projectId: string, runnerId?: st
       await Promise.all([
         qc.invalidateQueries({ queryKey: versionsKey(org, projectId, runnerId) }),
         qc.invalidateQueries({ queryKey: setupQueries.latest(org, projectId, runnerId).queryKey }),
-        refreshRunners(qc, org, projectId, runnerId),
+        refreshRunners(qc, org, projectId),
       ]);
     },
   });
@@ -61,7 +59,7 @@ export function useCreateSetupTest(org: string, projectId: string, runnerId?: st
         : api.runnerSetupTests.create({ params: { runnerId }, body: { script } }),
     onSuccess: async (test) => {
       qc.setQueryData(setupQueries.latest(org, projectId, runnerId).queryKey, test);
-      await refreshRunners(qc, org, projectId, runnerId);
+      await refreshRunners(qc, org, projectId);
     },
   });
 }
@@ -74,7 +72,7 @@ export function useEndSetupTest(org: string, projectId: string, runnerId?: strin
     onSuccess: () =>
       Promise.all([
         qc.invalidateQueries({ queryKey: setupQueries.latest(org, projectId, runnerId).queryKey }),
-        refreshRunners(qc, org, projectId, runnerId),
+        refreshRunners(qc, org, projectId),
       ]),
   });
 }
@@ -143,7 +141,7 @@ function useEnvWrite<V>(
     onSuccess: () =>
       Promise.all([
         qc.invalidateQueries({ queryKey: envKey(org, projectId, kind, runnerId) }),
-        refreshRunners(qc, org, projectId, runnerId),
+        refreshRunners(qc, org, projectId),
       ]),
     onError: (e) => {
       if (e instanceof ApiError && e.status === 404)

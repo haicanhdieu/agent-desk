@@ -43,9 +43,10 @@ describe('RunnerWhere', () => {
     expect(screen.getByRole('link', { name: `Open ${large.name} on Runners` })).toHaveAttribute('href', large.href);
   });
 
-  it('shows the summary of the default runner for Project default (BR-30)', () => {
+  it('shows no summary and no Open link on Project default (TC-30.4)', () => {
     setup({ value: null });
-    expect(screen.getByRole('link', { name: `Open ${dflt.name} on Runners` })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'What a run gets' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: `Open ${dflt.name} on Runners` })).not.toBeInTheDocument();
   });
 
   it('warns when the picked runner is above the project maximum (BR-32)', () => {

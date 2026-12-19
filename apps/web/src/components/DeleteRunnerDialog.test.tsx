@@ -4,7 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { runnerSpawnerNames } from '@/mocks/runners';
 import { DeleteRunnerDialog, type DeleteRunnerDialogProps } from './DeleteRunnerDialog';
 
-function setup(props: Omit<DeleteRunnerDialogProps, 'onKeep' | 'onDelete' | 'name'> & { name?: string }) {
+// Omit over a union keeps only the keys every member has, so it is spread over each member.
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+type SetupProps = DistributiveOmit<DeleteRunnerDialogProps, 'onKeep' | 'onDelete' | 'name'> & { name?: string };
+
+function setup(props: SetupProps) {
   const onKeep = vi.fn();
   const onDelete = vi.fn();
   render(<DeleteRunnerDialog name="Large build" {...props} onKeep={onKeep} onDelete={onDelete} />);

@@ -3014,6 +3014,15 @@ describe('runners', () => {
     expect((await list(ids.project.docsSite)).items[0]).toMatchObject({ name: 'Default', isDefault: true });
   });
 
+  it('recomputes the usage of each runner from the spawners that name it and, for the default, those on Project default', async () => {
+    const usage = async () => Object.fromEntries((await list()).items.map((r) => [r.id, r.usage.rules]));
+    expect(await usage()).toMatchObject({ [runnerIds.default]: 5, [runnerIds.largeBuild]: 1 });
+    const follower = mockDb.state.rules.find((r) => r.runnerId === null);
+    if (!follower) throw new Error('no spawner on Project default');
+    follower.runnerId = runnerIds.largeBuild;
+    expect(await usage()).toMatchObject({ [runnerIds.default]: 4, [runnerIds.largeBuild]: 2 });
+  });
+
   it('gets one runner and answers 404 for an unknown one', async () => {
     await expect(api.runners.get({ params: { runnerId: runnerIds.largeBuild } })).resolves.toMatchObject({
       name: 'Large build',

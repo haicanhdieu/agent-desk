@@ -161,6 +161,9 @@ export const RULE_POINTERS: Record<string, ValueField> = {
   '/agentId': 'agentId',
 };
 
+/** Shown under Where when the server refuses the picked runner. */
+const RUNNER_GONE_MESSAGE = 'This runner no longer exists. Pick another runner or the project default before you save.';
+
 /** The contract's own wording for a badly formed model name (it is not exported, so read from a refusal). */
 const modelIdMessage = AgentModelId.safeParse('!').error?.issues[0]?.message ?? 'Check the model name.';
 
@@ -343,7 +346,8 @@ export function useRuleForm(
         // The values stay as typed; only the messages change.
         const { fields, form: formMessage } = fieldErrorsFromProblem(e, RULE_POINTERS);
         for (const name of SCREEN_FIELDS) {
-          const message = fields[name];
+          // A refused runner means it was deleted meanwhile (BR-44): the form says so in its own words.
+          const message = name === 'runnerId' && fields[name] !== undefined ? RUNNER_GONE_MESSAGE : fields[name];
           if (message !== undefined)
             formApi.setFieldMeta(formName(name), (prev) => ({
               ...prev,
@@ -384,7 +388,7 @@ export function useRuleForm(
 
   // One typed setter per field (handleChange is typed per field name).
   const setField = <K extends keyof RuleValues>(name: K, value: RuleValues[K]) => {
-    const setters: { [F in keyof RuleValues]: (v: RuleValues[F]) => void } = {
+    const setters: { [F in keyof RuleValues]-?: (v: RuleValues[F]) => void } = {
       name: (v) => fields.name.handleChange(v),
       command: (v) => fields.command.handleChange(v),
       labelFilter: (v) => fields.labelFilter.handleChange(v),

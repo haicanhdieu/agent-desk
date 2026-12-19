@@ -16,6 +16,7 @@ import { runsInProgressOf } from '../connections/mutations';
 import { projectConnectionsKey } from '../connections/queries';
 import { checklistKey } from '../onboarding/checklist';
 import { markProjectDeleted, projectsListKey, projectsQueries, unmarkProjectDeleted } from '../projects/queries';
+import { runnersKey } from '../runners/queries';
 import { runsKey } from '../runs/queries';
 import { pollSeconds } from '../setup/map';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
@@ -164,6 +165,8 @@ export function useSaveRule(org: string, projectId: string) {
       // A created rule can complete the checklist's "Add a rule" step; an update keeps the rule.
       await Promise.all([
         qc.invalidateQueries({ queryKey: rulesKey(org, projectId) }),
+        // The runners list shows which spawners use each runner (usage), so a saved spawner refreshes it.
+        qc.invalidateQueries({ queryKey: runnersKey(org, projectId) }),
         ...(input.id === undefined ? [qc.invalidateQueries({ queryKey: checklistKey(org) })] : []),
       ]);
     },

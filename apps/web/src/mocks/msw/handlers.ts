@@ -88,10 +88,10 @@ import { assignmentFixtures, roleFixtures } from '../dto/access';
 import { ids, MOCK_NOW } from '../dto/ids';
 import { providerUserFixtures, unmappableProviderUsers, userMappingFixtures } from '../dto/userMappings';
 import { checklistFixtures } from '../dto/invitations';
-import { promptPreviewFixture } from '../dto/rules';
+import { promptPreviewFixture, ruleFixtures } from '../dto/rules';
 import { slowActionRuns, transcriptBehaviours } from '../dto/sessionRuns';
 import { noPlugins, environmentFixtures, setupScriptFixtures } from '../dto/setup';
-import { migratedRunnerFixtures } from '../dto/runners';
+import { migratedRunnerFixtures, runnerFixtures } from '../dto/runners';
 import {
   NO_ROLE,
   concurrencyFor,
@@ -974,6 +974,25 @@ const setupTestsOf = (r: RunnerDto): SetupTestDto[] =>
 
 const SIZE_LIMITS = projectResourceFixtures.ready;
 
+/**
+ * How many spawners use a runner, as the API counts them: those that name it, plus (for the default) those on Project
+ * default. The drawn runners say how many spawners follow the default (their fixtures draw a few, not every rule
+ * fixture), so the count starts from that and moves with each spawner saved since the seed.
+ */
+function usedBySpawners(row: RunnerDto): number {
+  const named = (rules: readonly RuleDto[], id: string) =>
+    rules.filter((r) => r.projectId === row.projectId && r.runnerId === id).length;
+  const followers = (rules: readonly RuleDto[]) =>
+    rules.filter((r) => r.projectId === row.projectId && r.runnerId === null).length;
+  const seedDefault = [...runnerFixtures, ...migratedRunnerFixtures].find(
+    (r) => r.projectId === row.projectId && r.isDefault,
+  );
+  const drawn = seedDefault ? Math.max(0, seedDefault.usage.rules - named(ruleFixtures, seedDefault.id)) : 0;
+  const live = db().rules;
+  const following = Math.max(0, drawn + followers(live) - followers(ruleFixtures));
+  return named(live, row.id) + (row.isDefault ? following : 0);
+}
+
 /** The runner as the API sends it: counts, setup state and sizes worked out from the stores. */
 function toRunnerDto(row: RunnerDto): RunnerDto {
   const project = db().projects.find((p) => p.id === row.projectId);
@@ -981,8 +1000,10 @@ function toRunnerDto(row: RunnerDto): RunnerDto {
   const current = setupVersionsOf(row).at(-1);
   const test = setupTestsOf(row).at(-1);
   const effectiveSize = row.size ?? project?.defaultRunnerSize ?? row.effectiveSize;
+  const usedRules = usedBySpawners(row);
   return {
     ...row,
+    usage: { ...row.usage, rules: usedRules },
     effectiveSize,
     aboveMaximum:
       effectiveSize.cpuMillicores > SIZE_LIMITS.cpu.maximum || effectiveSize.memoryMiB > SIZE_LIMITS.memory.maximum,

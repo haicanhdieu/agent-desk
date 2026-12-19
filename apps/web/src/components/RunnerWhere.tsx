@@ -111,9 +111,9 @@ export function RunnerWhere({
           },
         ]
     : runners;
-  const message =
-    error ??
-    (gone ? 'This runner no longer exists. Pick another runner or the project default before you save.' : undefined);
+  const message = gone
+    ? 'This runner no longer exists. Pick another runner or the project default before you save.'
+    : error;
   return (
     <div className={styles.where} aria-busy={loading || undefined}>
       <div className={styles.cards} role="radiogroup" aria-labelledby={labelledBy}>
@@ -170,7 +170,7 @@ export function RunnerWhere({
           {picked.name} is above the project maximum. Runs from this spawner will fail until it is made smaller.
         </InlineStatus>
       )}
-      {picked && !loading && <RunnerSummary runner={picked} />}
+      {picked && value !== null && !loading && <RunnerSummary runner={picked} />}
     </div>
   );
 }

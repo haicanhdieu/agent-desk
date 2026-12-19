@@ -63,6 +63,19 @@ export interface RunnerSaveResult {
   fieldErrors?: Partial<Record<RunnerField, string>>;
 }
 
+/** A runner as the name-taken text needs it. */
+export interface NamedRunner {
+  id: string;
+  name: string;
+}
+
+/** "Another runner in this project is called X.", X being the stored name when only the case differs (BR-8). */
+export function nameTakenMessage(typed: string, runners: readonly NamedRunner[], exceptId?: string): string {
+  const wanted = typed.trim().toLowerCase();
+  const hit = runners.find((r) => r.id !== exceptId && r.name.toLowerCase() === wanted);
+  return `Another runner in this project is called ${hit?.name ?? typed.trim()}.`;
+}
+
 const NAME_POINTERS: Record<string, RunnerField> = { '/name': 'name', '/description': 'description' };
 
 /**
@@ -70,7 +83,13 @@ const NAME_POINTERS: Record<string, RunnerField> = { '/name': 'name', '/descript
  * reader may, then make the runner the default when ticked. It stops at the first failure and undoes nothing: what
  * saved stays saved. The list, the rules and (after make default) the project refresh once, at the end.
  */
-export function useSaveRunnerGeneral(org: string, projectId: string, runner: RunnerDto, rights: RunnerWriteRights) {
+export function useSaveRunnerGeneral(
+  org: string,
+  projectId: string,
+  runner: RunnerDto,
+  rights: RunnerWriteRights,
+  siblings: readonly NamedRunner[] = [],
+) {
   const qc = useQueryClient();
   const inFlight = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -104,6 +123,9 @@ export function useSaveRunnerGeneral(org: string, projectId: string, runner: Run
           wrote = true;
         } catch (e) {
           const problem = fieldErrorsFromProblem(e, NAME_POINTERS);
+          if (e instanceof ApiError && e.status === 409 && problem.fields.name !== undefined) {
+            problem.fields.name = nameTakenMessage(draft.name, siblings, runner.id);
+          }
           return failure(problem.fields, problem.form);
         }
       }

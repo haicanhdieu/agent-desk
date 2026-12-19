@@ -167,12 +167,12 @@ describe('desk setup route', () => {
     });
   });
 
-  it('the Project menu links to workspace setup', async () => {
+  it('the Project menu links to Runners, which opens the Runners page', async () => {
     await renderRoute(base());
     const menu = await screen.findByRole('navigation', { name: 'Project menu' });
-    expect(within(menu).getByRole('link', { name: /Workspace setup/ })).toHaveAttribute(
+    expect(within(menu).getByRole('link', { name: /Runners/ })).toHaveAttribute(
       'href',
-      `/o/alice/p/${projectId}/desk/setup`,
+      `/o/alice/p/${projectId}/desk/runners`,
     );
   });
 

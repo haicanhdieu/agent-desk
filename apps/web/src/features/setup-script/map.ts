@@ -480,7 +480,7 @@ const RUNNER_WARNINGS = (name: string): Record<SetupWarning['kind'], Omit<FrameW
 });
 
 /**
- * The banner above the Desk pages: the first runner in a warning state among those a spawner uses, the default first,
+ * The banner above the Desk pages: the first runner in a warning state among those in use (the default, or one a spawner picks), the default first,
  * then by name. `hrefOf` gives the link to a runner's Setup script tab. Undefined when none warns.
  */
 export function runnerSetupWarningOf(
@@ -488,7 +488,7 @@ export function runnerSetupWarningOf(
   hrefOf: (runnerId: string) => string,
 ): FrameWarning | undefined {
   const ordered = runners
-    .filter((r) => r.usage.rules > 0)
+    .filter((r) => r.isDefault || r.usage.rules > 0)
     .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name));
   for (const r of ordered) {
     const kind = setupStateWarningOf(r.setupState);

@@ -639,7 +639,6 @@ export const routes = {
       params: projectParams,
       body: CreateRunnerRequest,
       response: RunnerDto,
-      status: 201,
     },
     get: { method: 'GET', path: '/api/runners/:runnerId', params: runnerParams, response: RunnerDto },
     update: {

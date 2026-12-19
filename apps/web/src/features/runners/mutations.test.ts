@@ -74,10 +74,14 @@ const draftOf = (
   ...over,
 });
 
-function open(runner: RunnerDto = largeBuild, rights = all) {
+function open(
+  runner: RunnerDto = largeBuild,
+  rights = all,
+  siblings: readonly { id: string; name: string }[] = runnerFixtures,
+) {
   const { qc, wrapper } = withClient();
   const keys = invalidations(qc);
-  const hook = renderHook(() => useSaveRunnerGeneral('alice', projectId, runner, rights), { wrapper });
+  const hook = renderHook(() => useSaveRunnerGeneral('alice', projectId, runner, rights, siblings), { wrapper });
   return { ...hook, qc, keys };
 }
 
@@ -225,7 +229,7 @@ describe('useSaveRunnerGeneral: the save sequence', () => {
       );
     });
     expect(out).toMatchObject({ ok: false, defaultChanged: false });
-    expect(out?.fieldErrors?.name).toMatch(/already exists/);
+    expect(out?.fieldErrors?.name).toBe('Another runner in this project is called Triage.');
     expect(sent.map((s) => s.call)).toEqual([`PATCH /api/runners/${largeBuild.id}`]);
   });
 

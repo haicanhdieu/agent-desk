@@ -65,7 +65,7 @@ export interface DeskRunnersProps {
   /** The route's pending state: list rows and the pane as skeletons. */
   loading?: boolean;
   /** The list could not be loaded: a banner with Retry. */
-  loadError?: { title: string; requestId?: string };
+  loadError?: { title: string; detail?: string; requestId?: string };
   onRetry?(): void;
   runners: RunnerListItem[];
   /** The open runner (the default when the URL names none). */
@@ -310,7 +310,8 @@ export function DeskRunners({
             </Button>
           }
         >
-          {loadError.requestId && <span>Request ID: {loadError.requestId}</span>}
+          {loadError.detail}
+          {loadError.requestId && <span> Request ID: {loadError.requestId}</span>}
         </Banner>
       </div>
     );
