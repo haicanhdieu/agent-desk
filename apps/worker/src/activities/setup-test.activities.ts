@@ -1,9 +1,9 @@
-import type { RequestSlotResult } from './run.activities';
 /**
  * Activities of SetupTestWorkflow. The setup script body and the workspace token never appear in an argument or a
  * result: the script is read from `setup_tests.script_body` inside the activity and the token goes straight into the
  * Job's Secret.
  */
+import type { RequestSlotResult } from './run.activities';
 export interface SetupTestRef {
   orgId: string;
   setupTestId: string;
