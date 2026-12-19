@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,6 +6,7 @@ import type { AgentModelsDto } from '@agentdesk/contracts';
 import { NO_EFFORT_HELP } from './EffortPicker';
 import { toModelList } from './ModelPicker';
 import { RuleForm, type RuleFormProps } from './RuleForm';
+import { runnerWhereOptions } from '@/mocks/runners';
 import { RuleRow } from './RuleRow';
 import { RuleSentence, ruleAgentWarning, type RuleAgentOption, type RuleDraft } from './RuleSentence';
 
@@ -389,5 +390,46 @@ describe('RuleForm effort', () => {
       />,
     );
     expect(screen.getByLabelText('Effort')).toHaveAccessibleDescription('Claude does not support this level.');
+  });
+});
+
+describe('RuleForm Where', () => {
+  const where = { runners: runnerWhereOptions };
+
+  it('shows Where after Who as the last h3 section (BR-29)', () => {
+    render(<Stateful where={where} value={{ ...draft, runnerId: null }} />);
+    const names = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(names).toEqual(['When', 'What', 'Who', 'Where']);
+  });
+
+  it('has no Where without the where prop (BR-34)', () => {
+    render(<Stateful />);
+    expect(screen.queryByRole('heading', { level: 3, name: 'Where' })).not.toBeInTheDocument();
+  });
+
+  it('picking a runner puts its id and name in the draft (BR-29)', async () => {
+    const onValue = vi.fn();
+    render(<Stateful where={where} value={{ ...draft, runnerId: null }} onValue={onValue} />);
+    const large = runnerWhereOptions.find((r) => r.name === 'Large build')!;
+    await userEvent.click(screen.getByRole('radio', { name: /Large build/ }));
+    expect(onValue).toHaveBeenLastCalledWith(
+      expect.objectContaining({ runnerId: large.id, runnerLabel: 'Large build' }),
+    );
+  });
+
+  it('locked without the runner list keeps the spawner runner and never changes it (BR-35, BR-44)', () => {
+    const onValue = vi.fn();
+    render(
+      <Stateful
+        where={{ runners: [], locked: true }}
+        value={{ ...draft, runnerId: 'r-large', runnerLabel: 'Large build' }}
+        onValue={onValue}
+      />,
+    );
+    const section = screen.getByRole('region', { name: 'Where' });
+    expect(within(section).getByText('Large build')).toBeInTheDocument();
+    expect(screen.getByText('You can’t see the runner list. This spawner keeps its runner.')).toBeInTheDocument();
+    expect(within(section).queryByRole('radio')).not.toBeInTheDocument();
+    expect(onValue).not.toHaveBeenCalled();
   });
 });
