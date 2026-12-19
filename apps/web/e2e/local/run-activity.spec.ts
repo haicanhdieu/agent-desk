@@ -21,8 +21,8 @@ import {
  * running task) is recorded by a MutationObserver on the open page (`watchAll`) instead of being polled for.
  *
  * Not written: TC-6.2. It needs a run whose provider supports tasks and whose Tasks group stays empty, and no fake-pod
- * flag starts without a task (every `--fake-activity*` variant opens "Fake task"). The "None yet" text of an empty
- * supported group is covered by TC-5.3 on the Subagents group.
+ * flag starts without a task (every `--fake-activity*` variant opens "Fake task"). Activity is one list, so there is no per-group "None yet" text; the empty state
+ * ("No activity reported yet") is covered by TC-5.3.
  */
 test.describe.configure({ timeout: 240_000 });
 

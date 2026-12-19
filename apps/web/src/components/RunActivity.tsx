@@ -76,11 +76,13 @@ export interface RunActivityProps {
   /** The run is still going: the Current task line shows; a finished or paused run shows history only. */
   live: boolean;
   onRetry?(): void;
+  /** Whether the section starts expanded. */
+  defaultOpen?: boolean;
 }
 
 /** The side panel's Activity section: what the agent works on, its subagents, tasks and background jobs. */
-export function RunActivity({ activity, live, onRetry }: RunActivityProps) {
-  const [open, setOpen] = useState(true);
+export function RunActivity({ activity, live, onRetry, defaultOpen = true }: RunActivityProps) {
+  const [open, setOpen] = useState(defaultOpen);
   const bodyId = useId();
   if (activity.state === 'loading') {
     return (
@@ -129,29 +131,27 @@ export function RunActivity({ activity, live, onRetry }: RunActivityProps) {
         </Button>
       }
     >
-      {open && (
-        <div id={bodyId} className={styles.body}>
-          {activity.stale && <Note>May be out of date while reconnecting</Note>}
-          {activity.currentTask && live && (
-            <div className={styles.current}>
-              <span className={styles.src}>Current task · {SOURCE_LABEL[activity.currentTask.source]}</span>
-              <span className={styles.currentText}>{activity.currentTask.text}</span>
-            </div>
-          )}
-          {subagents.length > 0 && (
-            <span role="status" className={styles.empty}>
-              {subagents.length} {subagents.length === 1 ? 'subagent' : 'subagents'}, {active} active
-            </span>
-          )}
-          {empty && <span className={styles.empty}>No activity reported yet</span>}
-          {items.length > 0 && (
-            <div className={styles.scroll}>
-              <ActivityList items={items} />
-            </div>
-          )}
-          {activity.capReached && <Note>More items are not shown</Note>}
-        </div>
-      )}
+      <div id={bodyId} className={styles.body} hidden={!open}>
+        {activity.stale && <Note>May be out of date while reconnecting</Note>}
+        {activity.currentTask && live && (
+          <div className={styles.current}>
+            <span className={styles.src}>Current task · {SOURCE_LABEL[activity.currentTask.source]}</span>
+            <span className={styles.currentText}>{activity.currentTask.text}</span>
+          </div>
+        )}
+        {subagents.length > 0 && (
+          <span role="status" className={styles.empty}>
+            {subagents.length} {subagents.length === 1 ? 'subagent' : 'subagents'}, {active} active
+          </span>
+        )}
+        {empty && <span className={styles.empty}>No activity reported yet</span>}
+        {items.length > 0 && (
+          <div className={styles.scroll}>
+            <ActivityList items={items} />
+          </div>
+        )}
+        {activity.capReached && <Note>More items are not shown</Note>}
+      </div>
     </Section>
   );
 }

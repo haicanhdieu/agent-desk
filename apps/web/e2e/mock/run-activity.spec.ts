@@ -416,14 +416,14 @@ test.describe('The Activity section collapses and expands', () => {
     const rows = list.locator('li');
     await expect(rows).toHaveCount(2);
     const before = await rows.allInnerTexts();
-    const toggle = page.getByRole('button', { name: 'Hide' });
+    const toggle = page.getByRole('button', { name: 'Hide', exact: true });
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await toggle.click();
-    await expect(list).toHaveCount(0);
-    const show = page.getByRole('button', { name: 'Show' });
+    await expect(list).toBeHidden();
+    const show = page.getByRole('button', { name: 'Show', exact: true });
     await expect(show).toHaveAttribute('aria-expanded', 'false');
     await show.click();
-    await expect(page.getByRole('button', { name: 'Hide' })).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('button', { name: 'Hide', exact: true })).toHaveAttribute('aria-expanded', 'true');
     await expect(rows).toHaveCount(2);
     expect(await rows.allInnerTexts()).toEqual(before);
   });
