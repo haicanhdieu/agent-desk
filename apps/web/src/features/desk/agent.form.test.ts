@@ -759,10 +759,7 @@ describe('useSaveLimits (project-wide)', () => {
     const sent = bodies();
     const { qc, wrapper } = withClient();
     const onSaved = vi.fn();
-    const { result } = renderHook(
-      () => useSaveLimits('alice', projectId, base, { onSaved, runner: { cpuMillicores: 1000, memoryMiB: 2048 } }),
-      { wrapper },
-    );
+    const { result } = renderHook(() => useSaveLimits('alice', projectId, base, { onSaved }), { wrapper });
     await act(() => result.current.save({ ...base, timeoutMinutes: 60, maxConcurrent: 3, autoResumeMax: 2 }));
     await vi.waitFor(() => expect(sent.length).toBe(1));
     // Runs at once is derived: it is never part of the request.
@@ -773,13 +770,37 @@ describe('useSaveLimits (project-wide)', () => {
     });
   });
 
+  it('never sends a runner size, also when every limit changed', async () => {
+    const sent = bodies();
+    const { wrapper } = withClient();
+    const { result } = renderHook(() => useSaveLimits('alice', projectId, base, { onSaved: vi.fn() }), { wrapper });
+    await act(() =>
+      result.current.save({
+        timeoutMinutes: base.timeoutMinutes + 1,
+        pausedKeepMinutes: base.pausedKeepMinutes + 1,
+        doneKeepMinutes: base.doneKeepMinutes + 1,
+        idleEndMinutes: base.idleEndMinutes + 1,
+        maxConcurrent: base.maxConcurrent + 1,
+        maxRunsPerTicket: base.maxRunsPerTicket + 1,
+        autoResumeMax: base.autoResumeMax + 1,
+      }),
+    );
+    await vi.waitFor(() => expect(sent.length).toBe(1));
+    expect(sent[0]).not.toHaveProperty('runnerSize');
+    expect(Object.keys(sent[0] as object).sort()).toEqual([
+      'autoResumeMax',
+      'doneKeepSeconds',
+      'idleEndSeconds',
+      'maxRunsPerTicket',
+      'pausedKeepSeconds',
+      'timeoutSeconds',
+    ]);
+  });
+
   it('a refused limit puts the problem message on its field and does not call onSaved', async () => {
     const { wrapper } = withClient();
     const onSaved = vi.fn();
-    const { result } = renderHook(
-      () => useSaveLimits('alice', projectId, base, { onSaved, runner: { cpuMillicores: 1000, memoryMiB: 2048 } }),
-      { wrapper },
-    );
+    const { result } = renderHook(() => useSaveLimits('alice', projectId, base, { onSaved }), { wrapper });
     await act(() => result.current.save({ ...base, timeoutMinutes: 8 * 1440 }));
     expect(result.current.errors.timeoutMinutes).toMatch(/7 days/);
     expect(onSaved).not.toHaveBeenCalled();
@@ -787,7 +808,6 @@ describe('useSaveLimits (project-wide)', () => {
 });
 
 describe('capacityOf (#367)', () => {
-  const saved = { cpuMillicores: 1000, memoryMiB: 2048 };
   const dim = (guaranteed: number, maximum: number) => ({
     guaranteed,
     maximum,
@@ -801,27 +821,22 @@ describe('capacityOf (#367)', () => {
     platformUnset: false,
   };
   const retry = vi.fn();
-  const of = (resources: Parameters<typeof capacityOf>[0]['resources'], errors = {}) =>
-    capacityOf({ runner: saved, resources, runnerErrors: errors, onRetry: retry });
+  const of = (resources: Parameters<typeof capacityOf>[0]['resources']) => capacityOf({ resources, onRetry: retry });
 
-  it('ready: the summary shows the figures and the runner size is measured against the project maximum', () => {
+  it('ready: the summary shows the figures', () => {
     const c = of({ status: 'success', data: ready });
     expect(c.summary).toMatchObject({ state: 'ready', figures: { cpu: { maximum: 8000 } } });
-    expect(c.runner.value).toEqual(saved);
-    expect(c.runner.maximum).toEqual({ cpuMillicores: 8000, memoryMiB: 32768 });
     expect(c.platformUnset).toBeFalsy();
   });
 
   it('a project that inherits its org maximum shows that maximum (TC-27.1)', () => {
     const c = of({ status: 'success', data: { ...ready, cpu: dim(0, 8000), memory: dim(0, 32768) } });
-    expect(c.summary.state).toBe('ready');
-    expect(c.runner.maximum).toEqual({ cpuMillicores: 8000, memoryMiB: 32768 });
+    expect(c.summary).toMatchObject({ state: 'ready', figures: { cpu: { maximum: 8000 } } });
   });
 
-  it('no limits set (0 and 0): the empty state and a maximum of 0 so Runs at once is 0', () => {
+  it('no limits set (0 and 0): the empty state', () => {
     const c = of({ status: 'success', data: { ...ready, cpu: dim(0, 0), memory: dim(0, 0) } });
     expect(c.summary.state).toBe('empty');
-    expect(c.runner.maximum).toEqual({ cpuMillicores: 0, memoryMiB: 0 });
   });
 
   it('platform total unset: the unset state and the banner flag (from projectResources.platformUnset)', () => {
@@ -836,10 +851,5 @@ describe('capacityOf (#367)', () => {
     expect(failed.summary.state).toBe('error');
     failed.summary.onRetry();
     expect(retry).toHaveBeenCalledOnce();
-  });
-
-  it('carries the refused save messages to the runner fields', () => {
-    const c = of({ status: 'success', data: ready }, { cpu: 'too big' });
-    expect(c.runner.errors).toEqual({ cpu: 'too big' });
   });
 });

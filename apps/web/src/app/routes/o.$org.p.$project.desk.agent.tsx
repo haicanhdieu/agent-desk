@@ -96,18 +96,14 @@ function DeskAgentPage() {
       ? undefined
       : search.tab;
 
-  // The runner size is saved with the project-level update permission; everyone who reads the project sees the usage.
+  // Limits are saved with the project-level update permission; everyone who reads the project sees the usage.
   const mayUpdateProject = useCan(org, 'project:update', { projectId });
-  const runner = project.runnerSize ?? project.defaultRunnerSize;
   const limits = useSaveLimits(org, projectId, limitsOf(project), {
     onSaved: () => toast.show({ tone: 'ok', title: 'Limits saved' }),
-    runner,
   });
   const resources = useQuery(projectResourcesQuery(org, projectId));
   const capacity = capacityOf({
-    runner,
     resources: { status: resources.status, data: resources.data },
-    runnerErrors: limits.runnerErrors,
     onRetry: () => void resources.refetch(),
   });
 
@@ -414,7 +410,7 @@ function DeskAgentPage() {
       onCheckNow={onCheckNow}
       checkingNow={check.isPending}
       checkNowError={checkNowError}
-      onSaveLimits={(next, size) => void limits.save(next, size)}
+      onSaveLimits={(next) => void limits.save(next)}
       limitsErrors={limits.errors}
       limitsError={limits.formError}
       savingLimits={limits.saving}

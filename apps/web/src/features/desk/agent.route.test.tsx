@@ -88,9 +88,9 @@ describe('desk agent route', () => {
     const { user } = await openPage();
     expect(field('Run time limit')).toHaveValue('24');
     expect(unitSelect()).toHaveValue('hours');
-    // Runs at once is derived (4 cores and 16 GB each against 8 cores and 32 GB): shown, never a field.
+    // Runs at once is derived from a runner's size, so it lives on that runner's General tab, never on Limits.
     expect(screen.queryByLabelText('Concurrent runs')).toBeNull();
-    expect(await screen.findByRole('status', { name: 'Runs at once' })).toHaveTextContent('2');
+    expect(screen.queryByRole('status', { name: 'Runs at once' })).toBeNull();
     expect(field('Runs per ticket')).toHaveValue('10');
     await user.click(menuLink('Repository and board'));
     // The project reads its tickets from its own repository, so the Repository and the Board block both name it.
@@ -282,9 +282,17 @@ describe('desk agent route', () => {
 
     expect(await screen.findByText('Limits saved')).toBeInTheDocument();
     await waitFor(() => expect(sent.every((s) => s.body !== undefined)).toBe(true));
-    // Runs at once is derived: no maxConcurrentRuns, and an untouched runner size sends nothing.
+    // Runs at once is derived: no maxConcurrentRuns, and Limits sends no runnerSize.
     expect(sent).toEqual([{ method: 'PATCH', path: projectPath, body: { timeoutSeconds: 2700 } }]);
     expect(projectRow()).toMatchObject({ maxRunsPerTicket: 20, timeoutSeconds: 2700 });
+  });
+
+  it('platform total unset: the banner shows (TC-28.1)', async () => {
+    server.use(...resourcesScenarioHandlers('resourcesUnsetTotal'));
+    await openPage();
+    expect(
+      await screen.findByText('Platform capacity is not set. Runs wait until the operator sets it.'),
+    ).toBeInTheDocument();
   });
 
   it('nothing changed: Save limits sends nothing and shows no toast', async () => {
@@ -630,123 +638,6 @@ describe('desk agent route: Delete project gate (BR-21)', () => {
   });
 });
 
-describe('desk agent route: runner size and derived concurrency (#367)', () => {
-  const runsAtOnce = () => screen.getByRole('status', { name: 'Runs at once' });
-  const cpu = () => screen.getByLabelText('CPU (cores)');
-  const memory = () => screen.getByLabelText('Memory (GB)');
-
-  const withoutProjectUpdate = () => {
-    const access = tenantAccessFixtures.admin;
-    server.use(
-      routeHandler('me.access', async () =>
-        Response.json({
-          ...access,
-          assignments: access.assignments.map((a) => ({
-            ...a,
-            permissions: a.permissions.filter((l) => l.permission !== 'project:update'),
-          })),
-        }),
-      ),
-    );
-  };
-
-  it('Runs at once recalculates live from the typed size and cannot be typed (TC-9.1 to 9.3)', async () => {
-    const { user } = await openPage();
-    // The project maximum is 8 cores and 32 GB; the saved runner is 4 cores and 16 GB: both fit twice.
-    await waitFor(() => expect(runsAtOnce()).toHaveTextContent('2'));
-    expect(screen.queryByRole('textbox', { name: 'Runs at once' })).toBeNull();
-
-    await user.clear(cpu());
-    await user.type(cpu(), '1');
-    // CPU would fit 8, memory fits 2: the lower wins.
-    expect(runsAtOnce()).toHaveTextContent('2');
-
-    await user.clear(memory());
-    await user.type(memory(), '5');
-    // floor(8 / 1) = 8 and floor(32 / 5) = 6.
-    expect(runsAtOnce()).toHaveTextContent('6');
-
-    await user.clear(cpu());
-    await user.type(cpu(), '4');
-    // floor(8 / 4) = 2 and floor(32 / 5) = 6.
-    expect(runsAtOnce()).toHaveTextContent('2');
-  });
-
-  it('a project with no saved runner size shows the platform default, not a fixed 1 core and 2 GB (#499)', async () => {
-    const row = projectRow();
-    row.runnerSize = null;
-    row.defaultRunnerSize = { cpuMillicores: 2000, memoryMiB: 4096 };
-    await openPage();
-    await waitFor(() => expect(cpu()).toHaveValue('2'));
-    expect(memory()).toHaveValue('4');
-  });
-
-  it('saving a runner size sends runnerSize only, and no maxConcurrentRuns (TC-3.1)', async () => {
-    const sent = captureWrites();
-    const { user } = await openPage();
-    await user.clear(cpu());
-    await user.type(cpu(), '2');
-    await user.clear(memory());
-    await user.type(memory(), '4');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
-
-    expect(await screen.findByText('Limits saved')).toBeInTheDocument();
-    await waitFor(() => expect(sent.every((s) => s.body !== undefined)).toBe(true));
-    expect(sent).toEqual([
-      { method: 'PATCH', path: projectPath, body: { runnerSize: { cpuMillicores: 2000, memoryMiB: 4096 } } },
-    ]);
-    expect(projectRow().runnerSize).toEqual({ cpuMillicores: 2000, memoryMiB: 4096 });
-  });
-
-  it('a runner size above the maximum shows the inline error, keeps the entry and saves nothing (TC-8.1)', async () => {
-    const { user } = await openPage();
-    await user.clear(cpu());
-    await user.type(cpu(), '9');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
-
-    expect(await screen.findByText("Runner size is larger than this project's maximum")).toBeInTheDocument();
-    expect(cpu()).toHaveValue('9');
-    expect(cpu()).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.queryByText('Limits saved')).toBeNull();
-    expect(projectRow().runnerSize).toEqual({ cpuMillicores: 4000, memoryMiB: 16384 });
-  });
-
-  it('a size of 0 is refused inline and nothing is sent (TC-8.4)', async () => {
-    const sent = captureWrites();
-    const { user } = await openPage();
-    await user.clear(cpu());
-    await user.type(cpu(), '0');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
-
-    await waitFor(() => expect(cpu()).toHaveAttribute('aria-invalid', 'true'));
-    expect(sent).toEqual([]);
-  });
-
-  it('a member or viewer without the project update permission sees read-only size fields and no save (TC-5.1)', async () => {
-    withoutProjectUpdate();
-    await openPage();
-    await waitFor(() => expect(runsAtOnce()).toBeInTheDocument());
-    expect(cpu()).toHaveAttribute('readonly');
-    expect(memory()).toHaveAttribute('readonly');
-    expect(screen.queryByRole('button', { name: 'Save limits' })).toBeNull();
-  });
-
-  it('platform total unset: the banner shows (TC-28.1)', async () => {
-    server.use(...resourcesScenarioHandlers('resourcesUnsetTotal'));
-    await openPage();
-    expect(
-      await screen.findByText('Platform capacity is not set. Runs wait until the operator sets it.'),
-    ).toBeInTheDocument();
-  });
-
-  it('a project without limits shows Runs at once 0 with the hint (TC-9.4)', async () => {
-    server.use(...resourcesScenarioHandlers('resourcesEmpty'));
-    await openPage();
-    await waitFor(() => expect(runsAtOnce()).toHaveTextContent('0'));
-    expect(screen.getByText('No limits set yet.')).toBeInTheDocument();
-  });
-});
-
 describe('desk agent route: Limits is for project admins and owners only (#444)', () => {
   const limitsPage = `${agentPage}?tab=limits`;
   const usagePath = `/api/projects/${projectId}/resources`;
@@ -821,11 +712,12 @@ describe('desk agent route: Limits is for project admins and owners only (#444)'
     expect(gets).not.toContain(`/api/projects/${other}/resources`);
   });
 
-  it('an admin keeps the full page: editable runner size, save and the other tabs', async () => {
+  it('an admin keeps the full page: Capacity, save and the other tabs', async () => {
     await openAs('admin', limitsPage);
     expect(await screen.findByRole('heading', { level: 1, name: 'Limits' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save limits' })).toBeInTheDocument();
-    expect(screen.getByLabelText('CPU (cores)')).not.toHaveAttribute('readonly');
+    expect(screen.queryByLabelText('CPU (cores)')).toBeNull();
+    expect(screen.getByText('Based on reserved size, not live usage.')).toBeInTheDocument();
     expect(
       within(screen.getByRole('navigation', { name: 'Project menu' })).queryByRole('link', { name: 'Agents' }),
     ).toBeNull();
