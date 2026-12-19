@@ -1,19 +1,17 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { AgentDto, RuleDto, type AllocationLimits, type RunnerSize } from '@agentdesk/contracts';
 import {
   exclusivePlatform,
   API,
   CommentResult,
-  FAKE_STATE_DIR,
   REPO,
   asPlatformAdmin,
   createOrg,
-  deskAgentUrl,
   inviteAndSignIn,
   mappedAuthorOn,
   ok,
+  podLimits,
   runOf,
   seedOrgLimits,
   seedProjectLimits,
@@ -58,14 +56,6 @@ const runs: string[] = [];
 let earlier = '';
 
 const tag = (): string => randomBytes(4).toString('hex');
-
-/** The cpu and memory limits the fake cluster kept for the run's Job (null while the Job does not exist yet). */
-async function podLimits(runId: string): Promise<RunnerSize | null> {
-  const raw = await readFile(`${FAKE_STATE_DIR}/kube/run-${runId}/job.json`, 'utf8').catch(() => null);
-  if (raw === null) return null;
-  const parsed = JSON.parse(raw) as { limits?: RunnerSize };
-  return parsed.limits ?? null;
-}
 
 async function startRun(): Promise<string> {
   const ticketNumber = randomInt(100_000, 1_000_000_000);
@@ -165,21 +155,23 @@ test.afterAll(async () => {
 
 test.describe('BR-3: a project admin saves the runner size', () => {
   test('TC-3.2: the saved size shows after a reload, Runs at once follows it, and a new run gets a pod of that size', async () => {
-    await admin.goto(`${deskAgentUrl(orgName, projectId)}?tab=limits`);
-    await expect(admin.getByRole('heading', { level: 1, name: 'Limits', exact: true })).toBeVisible();
+    // The runner size moved from Limits to the Runners page (ADR-0109): the default runner's General tab.
+    const runnersUrl = `/o/${orgName}/p/${projectId}/desk/runners?tab=general`;
+    await admin.goto(runnersUrl);
+    await expect(admin.getByRole('heading', { level: 1, name: 'Runners', exact: true })).toBeVisible();
     // Before: floor(4 / 1) = 4 and floor(8 / 2) = 4.
-    await expect(admin.getByLabel('Runs at once', { exact: true })).toHaveText('4');
+    await expect(admin.locator('output')).toHaveText('4');
     expect(await podLimits(earlier), 'the earlier run has a pod of the old size').toEqual(OLD);
 
     await admin.getByLabel('CPU (cores)', { exact: true }).fill('2');
     await admin.getByLabel('Memory (GB)', { exact: true }).fill('4');
-    await admin.getByRole('button', { name: 'Save limits', exact: true }).click();
-    await expect(admin.getByText('Limits saved', { exact: true })).toBeVisible();
-    await admin.reload();
+    await admin.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(admin.getByText('Runner saved', { exact: true })).toBeVisible();
+    await admin.goto(runnersUrl);
     await expect(admin.getByLabel('CPU (cores)', { exact: true })).toHaveValue('2');
     await expect(admin.getByLabel('Memory (GB)', { exact: true })).toHaveValue('4');
     // After: floor(4 / 2) = 2 and floor(8 / 4) = 2, the lower of the two.
-    await expect(admin.getByLabel('Runs at once', { exact: true })).toHaveText('2');
+    await expect(admin.locator('output')).toHaveText('2');
 
     const next = await startRun();
     await waitForStatus(owner, next, 'idle', 120_000);

@@ -165,20 +165,20 @@ test('TC-22.2 A changes a skill on P1, commits it, and the change shows after a 
   }
 });
 
-test('TC-22.3 A changes the Workspace setup of P1, saves it, and the change shows after a reload', async () => {
+test('TC-22.3 A changes the setup script of the default runner of P1, saves it, and the change shows after a reload', async () => {
   const { a } = cast;
   const script = `#!/usr/bin/env bash\necho project-admin-${randomBytes(3).toString('hex')}`;
   const editor = (): ReturnType<Page['getByRole']> => a.page.getByRole('textbox', { name: 'Setup script' });
 
-  await a.page.goto(desk('setup'));
+  await a.page.goto(desk('runners?tab=script'));
   await expect(editor()).toBeVisible();
   await expect(editor()).not.toHaveValue(script);
   await editor().fill(script);
-  const saved = answerTo(a.page, 'PUT', /^\/api\/projects\/[^/]+\/setup-script$/);
+  const saved = answerTo(a.page, 'PUT', /^\/api\/runners\/[^/]+\/setup-script$/);
   await a.page.getByRole('button', { name: /^Save version \d+$/ }).click();
   expect((await saved).status(), 'the setup script save is accepted').toBe(200);
 
-  await a.page.goto(desk('setup'));
+  await a.page.goto(desk('runners?tab=script'));
   await expect(editor()).toBeVisible();
   await expect(editor()).toHaveValue(script);
 });
