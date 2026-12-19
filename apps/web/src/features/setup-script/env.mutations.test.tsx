@@ -4,10 +4,19 @@ import { act, renderHook } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ids } from '@/mocks/dto/ids';
+import { runnerIds } from '@/mocks/dto/runners';
 import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
-import { envSaveError, useCreateEnvEntry, useRemoveEnvEntry, useUpdateEnvEntry } from './mutations';
+import {
+  envSaveError,
+  useCreateEnvEntry,
+  useCreateSetupTest,
+  useEndSetupTest,
+  useRemoveEnvEntry,
+  useSaveSetupScript,
+  useUpdateEnvEntry,
+} from './mutations';
 import { setupQueries } from './queries';
 
 const org = 'alice';
@@ -311,5 +320,134 @@ describe('a secret value is not kept', () => {
     });
     await vi.waitFor(() => expect(qc.getMutationCache().getAll()).toHaveLength(0));
     expect(JSON.stringify(result.current)).not.toContain(SECRET);
+  });
+});
+
+describe('env writes on a runner', () => {
+  const runnerId = runnerIds.largeBuild;
+  const runnerProject = ids.project.invoicerApi;
+  const runnersList = ['org', org, 'projects', runnerProject, 'runners', 'list'];
+
+  it('keys a runner list by the runner, apart from the project list', () => {
+    expect(setupQueries.env(org, runnerProject, { kind: 'plain', ...page }, runnerId).queryKey).toEqual([
+      'org',
+      org,
+      'projects',
+      runnerProject,
+      'setup',
+      'runner',
+      runnerId,
+      'env',
+      'plain',
+      { page: 1, pageSize: 20 },
+    ]);
+  });
+
+  it('create, edit and remove use the runner routes, secrets the env-secrets ones', async () => {
+    const sent = writes();
+    const { wrapper } = withClient();
+    const variable = renderHook(
+      () => ({
+        create: useCreateEnvEntry(org, runnerProject, 'plain', runnerId),
+        update: useUpdateEnvEntry(org, runnerProject, 'plain', runnerId),
+        remove: useRemoveEnvEntry(org, runnerProject, 'plain', runnerId),
+      }),
+      { wrapper },
+    );
+    const secret = renderHook(() => useCreateEnvEntry(org, runnerProject, 'secret', runnerId), { wrapper });
+    await act(async () => {
+      await variable.result.current.create.save({ name: 'DB_HOST', value: 'old' });
+      await variable.result.current.update.save({ name: 'DB_HOST', value: 'new' });
+      await variable.result.current.remove.save('DB_HOST');
+      await secret.result.current.save({ name: 'NPM_TOKEN', value: SECRET });
+    });
+    await vi.waitFor(() => expect(sent).toHaveLength(4));
+    expect(sent.map((s) => `${s.method} ${s.path}`)).toEqual([
+      `POST /api/runners/${runnerId}/env-vars`,
+      `PUT /api/runners/${runnerId}/env-vars/DB_HOST`,
+      `DELETE /api/runners/${runnerId}/env-vars/DB_HOST`,
+      `POST /api/runners/${runnerId}/env-secrets`,
+    ]);
+  });
+
+  it('a success invalidates the runner list of its kind and the runners list, not the project list', async () => {
+    const { qc, wrapper } = withClient();
+    const keys = recordInvalidations(qc);
+    const { result } = renderHook(() => useCreateEnvEntry(org, runnerProject, 'secret', runnerId), { wrapper });
+    await act(async () => {
+      await result.current.save({ name: 'NPM_TOKEN', value: SECRET });
+    });
+    expect(keys).toContainEqual(['org', org, 'projects', runnerProject, 'setup', 'runner', runnerId, 'env', 'secret']);
+    expect(keys).toContainEqual(runnersList);
+    expect(keys).not.toContainEqual(['org', org, 'projects', runnerProject, 'setup', 'env', 'secret']);
+  });
+
+  it('without a runner the project routes are used and the runners list is left alone', async () => {
+    const { qc, wrapper } = withClient();
+    const keys = recordInvalidations(qc);
+    const { result } = renderHook(() => useCreateEnvEntry(org, runnerProject, 'plain'), { wrapper });
+    await act(async () => {
+      await result.current.save({ name: 'BRAND_NEW', value: 'v' });
+    });
+    expect(keys).toEqual([['org', org, 'projects', runnerProject, 'setup', 'env', 'plain']]);
+  });
+});
+
+describe('setup script and tests on a runner', () => {
+  const runnerId = runnerIds.largeBuild;
+  const runnerProject = ids.project.invoicerApi;
+
+  it('reads the runner routes with a runner and the project routes without', async () => {
+    const { wrapper } = withClient();
+    const { result } = renderHook(
+      () => ({
+        script: useQuery(setupQueries.script(org, runnerProject, runnerId)),
+        latest: useQuery(setupQueries.latest(org, runnerProject, runnerId)),
+        versions: useQuery(setupQueries.versions(org, runnerProject, { page: 1, pageSize: 5 }, runnerId)),
+        compat: useQuery(setupQueries.script(org, runnerProject)),
+      }),
+      { wrapper },
+    );
+    await vi.waitFor(() => expect(result.current.versions.data).toBeDefined());
+    await vi.waitFor(() => expect(result.current.compat.data).toBeDefined());
+    expect(mockDb.requests('GET', `/api/runners/${runnerId}/setup-script`)).toBe(1);
+    expect(mockDb.requests('GET', `/api/runners/${runnerId}/setup-tests/latest`)).toBe(1);
+    expect(mockDb.requests('GET', `/api/runners/${runnerId}/setup-script/versions`)).toBe(1);
+    expect(mockDb.requests('GET', `/api/projects/${runnerProject}/setup-script`)).toBe(1);
+  });
+
+  it('save is PUT on the runner and refreshes the runners list', async () => {
+    const sent = writes();
+    const { qc, wrapper } = withClient();
+    const keys = recordInvalidations(qc);
+    const { result } = renderHook(() => useSaveSetupScript(org, runnerProject, runnerId), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({ body: 'npm ci', baseVersion: 2 });
+    });
+    expect(sent.map((s) => `${s.method} ${s.path}`)).toEqual([`PUT /api/runners/${runnerId}/setup-script`]);
+    expect(keys).toContainEqual(['org', org, 'projects', runnerProject, 'runners', 'list']);
+  });
+
+  it('test is POST on the runner and refreshes the runners list; ending it does too', async () => {
+    const sent = writes();
+    const { qc, wrapper } = withClient();
+    const keys = recordInvalidations(qc);
+    const { result } = renderHook(
+      () => ({
+        create: useCreateSetupTest(org, runnerProject, runnerId),
+        end: useEndSetupTest(org, runnerProject, runnerId),
+      }),
+      { wrapper },
+    );
+    let id = '';
+    await act(async () => {
+      id = (await result.current.create.mutateAsync('npm ci')).id;
+      await result.current.end.mutateAsync(id);
+    });
+    expect(sent.map((s) => `${s.method} ${s.path}`)).toEqual([
+      `POST /api/runners/${runnerId}/setup-tests`,
+      `POST /api/setup-tests/${id}/end`,
+    ]);
+    expect(keys).toContainEqual(['org', org, 'projects', runnerProject, 'runners', 'list']);
   });
 });

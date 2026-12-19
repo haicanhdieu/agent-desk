@@ -580,9 +580,7 @@ function ReadyStep({ org, projectId }: { org: string; projectId: string }) {
       runsHref={`/o/${encodeURIComponent(org)}/p/${encodeURIComponent(projectId)}/runs`}
       rulesHref={projectPaths(org, projectId).rules}
       canAddRule={canAddRule}
-      {...(warning && {
-        warning: { title: warning.title, detail: warning.detail, href: projectPaths(org, projectId).setup },
-      })}
+      {...(warning && { warning })}
     />
   );
 }

@@ -2,48 +2,75 @@ import { queryOptions } from '@tanstack/react-query';
 import type { EnvKind, PageQuery } from '@agentdesk/contracts';
 import { api } from '../api';
 
-const setupKey = (org: string, projectId: string) => ['org', org, 'projects', projectId, 'setup'] as const;
+/** Every setup read of a project, or of one of its runners when `runnerId` is given (the runner routes). */
+const setupKey = (org: string, projectId: string, runnerId?: string) =>
+  [
+    'org',
+    org,
+    'projects',
+    projectId,
+    'setup',
+    ...(runnerId === undefined ? [] : (['runner', runnerId] as const)),
+  ] as const;
 
-/** Prefix of every cached page of one kind of the project's environment entries. */
-export const envKey = (org: string, projectId: string, kind: EnvKind) =>
-  [...setupKey(org, projectId), 'env', kind] as const;
+/** Prefix of every cached page of one kind of the environment entries of the project, or of one runner. */
+export const envKey = (org: string, projectId: string, kind: EnvKind, runnerId?: string) =>
+  [...setupKey(org, projectId, runnerId), 'env', kind] as const;
 
-/** Prefix of every cached page of the version history. */
-export const versionsKey = (org: string, projectId: string) => [...setupKey(org, projectId), 'versions'] as const;
+/** Prefix of every cached page of the version history of the project, or of one runner. */
+export const versionsKey = (org: string, projectId: string, runnerId?: string) =>
+  [...setupKey(org, projectId, runnerId), 'versions'] as const;
 
-// Workspace setup reads: the saved script and its history, the plugins panel and the latest setup test.
+// Workspace setup reads: the saved script and its history, the plugins panel and the latest setup test. With a
+// `runnerId` they read that runner's routes; without one, the project routes (the default runner's).
 export const setupQueries = {
-  script: (org: string, projectId: string) =>
+  script: (org: string, projectId: string, runnerId?: string) =>
     queryOptions({
-      queryKey: [...setupKey(org, projectId), 'script'] as const,
-      queryFn: () => api.setupScript.get({ params: { projectId } }),
+      queryKey: [...setupKey(org, projectId, runnerId), 'script'] as const,
+      queryFn: () =>
+        runnerId === undefined
+          ? api.setupScript.get({ params: { projectId } })
+          : api.runnerSetupScript.get({ params: { runnerId } }),
     }),
-  versions: (org: string, projectId: string, q: PageQuery) =>
+  versions: (org: string, projectId: string, q: PageQuery, runnerId?: string) =>
     queryOptions({
-      queryKey: [...versionsKey(org, projectId), q.page, q.pageSize] as const,
-      queryFn: () => api.setupScript.versions({ params: { projectId }, query: q }),
+      queryKey: [...versionsKey(org, projectId, runnerId), q.page, q.pageSize] as const,
+      queryFn: () =>
+        runnerId === undefined
+          ? api.setupScript.versions({ params: { projectId }, query: q })
+          : api.runnerSetupScript.versions({ params: { runnerId }, query: q }),
     }),
-  version: (org: string, projectId: string, version: number) =>
+  version: (org: string, projectId: string, version: number, runnerId?: string) =>
     queryOptions({
-      queryKey: [...setupKey(org, projectId), 'version', version] as const,
-      queryFn: () => api.setupScript.version({ params: { projectId, version } }),
+      queryKey: [...setupKey(org, projectId, runnerId), 'version', version] as const,
+      queryFn: () =>
+        runnerId === undefined
+          ? api.setupScript.version({ params: { projectId, version } })
+          : api.runnerSetupScript.version({ params: { runnerId, version } }),
       // A saved version never changes.
       staleTime: Infinity,
     }),
-  env: (org: string, projectId: string, q: { kind: EnvKind; page: number; pageSize: number }) =>
+  env: (org: string, projectId: string, q: { kind: EnvKind; page: number; pageSize: number }, runnerId?: string) =>
     queryOptions({
-      queryKey: [...envKey(org, projectId, q.kind), { page: q.page, pageSize: q.pageSize }] as const,
-      queryFn: () =>
-        api.projectEnv.list({ params: { projectId }, query: { kind: q.kind, page: q.page, pageSize: q.pageSize } }),
+      queryKey: [...envKey(org, projectId, q.kind, runnerId), { page: q.page, pageSize: q.pageSize }] as const,
+      queryFn: () => {
+        const query = { kind: q.kind, page: q.page, pageSize: q.pageSize };
+        return runnerId === undefined
+          ? api.projectEnv.list({ params: { projectId }, query })
+          : api.runnerEnv.list({ params: { runnerId }, query });
+      },
     }),
   plugins: (org: string, projectId: string) =>
     queryOptions({
       queryKey: [...setupKey(org, projectId), 'plugins'] as const,
       queryFn: () => api.setup.plugins({ params: { projectId } }),
     }),
-  latest: (org: string, projectId: string) =>
+  latest: (org: string, projectId: string, runnerId?: string) =>
     queryOptions({
-      queryKey: [...setupKey(org, projectId), 'latest-test'] as const,
-      queryFn: () => api.setupTests.latest({ params: { projectId } }),
+      queryKey: [...setupKey(org, projectId, runnerId), 'latest-test'] as const,
+      queryFn: () =>
+        runnerId === undefined
+          ? api.setupTests.latest({ params: { projectId } })
+          : api.runnerSetupTests.latest({ params: { runnerId } }),
     }),
 };
