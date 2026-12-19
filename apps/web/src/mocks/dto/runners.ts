@@ -1,5 +1,7 @@
 import type { RuleDto, RunDto, RunnerSize, SetupTestStatus } from '@agentdesk/contracts';
 import { ruleFixtures } from '@/mocks/dto/rules';
+import { projectFixtures } from '@/mocks/dto/projects';
+import { environmentFixtures, setupScriptFixtures } from '@/mocks/dto/setup';
 import { ids, MOCK_NOW } from '@/mocks/dto/ids';
 
 // Runner DTO fixtures (Runners spec, Architecture > API). The contract does not exist yet: these local types follow
@@ -151,12 +153,31 @@ export const longNameRunnerFixture: RunnerDtoFixture = runner({
   setupState: passed(14, false),
 });
 
-/** The rules of mocks/dto/rules.ts with a runner each: r1 on Large build, r2 naming the default runner, the rest on Project default. */
-export const ruleRunnerFixtures: RuleWithRunnerFixture[] = ruleFixtures.map((rule) => {
-  if (rule.id === ids.rule.r1) return { ...rule, runnerId: runnerIds.largeBuild, runnerName: 'Large build' };
-  if (rule.id === ids.rule.r2) return { ...rule, runnerId: runnerIds.default, runnerName: 'Default' };
-  return { ...rule, runnerId: null, runnerName: null };
-});
+/** The rules of mocks/dto/rules.ts, which carry their runner: r1 on Large build, r2 naming the default runner, the rest on Project default. */
+export const ruleRunnerFixtures: RuleWithRunnerFixture[] = ruleFixtures;
+
+/**
+ * invoicer-api's one Default runner as migration 0082 backfills today's fixtures (answers Gate C): the project's size
+ * (4 cores / 16 GB), the entries of `environmentFixtures`, version 1 of `setupScriptFixtures`, every rule with
+ * `runnerId` null. Served by the mock scenario `runners-migrated`; no story uses it.
+ */
+const invoicerProject = projectFixtures.find((p) => p.id === ids.project.invoicerApi);
+const invoicerEnv = environmentFixtures[ids.project.invoicerApi] ?? [];
+const invoicerScript = setupScriptFixtures[ids.project.invoicerApi]?.at(-1);
+if (!invoicerProject?.runnerSize || !invoicerScript) throw new Error('invoicer-api fixtures lack a size or a script');
+export const migratedRunnerFixtures: RunnerDtoFixture[] = [
+  runner({
+    id: runnerIds.default,
+    name: 'Default',
+    isDefault: true,
+    size: invoicerProject.runnerSize,
+    effectiveSize: invoicerProject.runnerSize,
+    variables: invoicerEnv.filter((e) => e.kind === 'plain').length,
+    secrets: invoicerEnv.filter((e) => e.kind === 'secret').length,
+    setupState: { version: invoicerScript.version, lastTest: null },
+    usage: { rules: ruleFixtures.length, blockingRuns: 0 },
+  }),
+];
 
 /** `RunDto.runner` for each run-detail case: linked, the runner since deleted, and a run from before the upgrade. */
 export const runRunnerFixtures = {

@@ -4,6 +4,7 @@ import { runsById } from '../runs';
 import type { RunSummary, Ticket } from '../types';
 import { agentListId, ids } from './ids';
 import { spawnerIds } from './rules';
+import { runnerIds } from './runners';
 
 // Built from mocks/runs.ts so the Runs board and the mock API tell the same story: same numbers, statuses,
 // commands, tickets and start times (the boards' HH:MM are taken as UTC on the fixture day).
@@ -245,6 +246,39 @@ export const tooBigRunFixture: RunDto = {
   failureReason: "Run size is larger than this project's maximum",
   failureCode: 'run_exceeds_allocation',
 };
+
+/**
+ * Runs of invoicer-api that show their runner in the three shapes (BR-50): from before the upgrade (null), on a runner
+ * that still exists, and on one since deleted (`id` null, name kept). Each shape has a succeeded run and one that
+ * failed in setup, all with the script version they ran. Not in `runFixtures`, so no list or count moves.
+ */
+const runnerRun = (number: number, runner: RunDto['runner'], setupFailed: boolean, version: number): RunDto => ({
+  ...ended(
+    1,
+    ids.project.invoicerApi,
+    repoPath,
+    number,
+    `2026-11-12T12:${String(number - 190 + 10).padStart(2, '0')}:00.000Z`,
+    issue(160 + (number - 190), 'Tidy the invoice export'),
+  ),
+  runner,
+  setupScriptVersion: version,
+  ...(setupFailed && {
+    status: 'failed' as const,
+    exitCode: 1,
+    failureStage: 'setup' as const,
+    failureReason: 'The setup script exited with code 1',
+    costUsd: null,
+  }),
+});
+export const runnerRunFixtures: RunDto[] = [
+  runnerRun(190, null, false, 1),
+  runnerRun(191, { id: runnerIds.largeBuild, name: 'Large build' }, false, 2),
+  runnerRun(192, { id: null, name: 'Old build box' }, false, 1),
+  runnerRun(193, null, true, 1),
+  runnerRun(194, { id: runnerIds.largeBuild, name: 'Large build' }, true, 2),
+  runnerRun(195, { id: null, name: 'Old build box' }, true, 1),
+];
 
 /**
  * A finished run of the Monday report spawner on invoicer-api, with no ticket. `spawnerName` is what the spawner was

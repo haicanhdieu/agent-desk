@@ -37,6 +37,8 @@ import {
   type ProjectDto,
   type RunDto,
   type RunListFilter,
+  type RunnerDto,
+  RUNNERS_MAX_PER_PROJECT,
   type RunStatus,
   type RunUsageDetail,
   type RunUsageSummary,
@@ -88,8 +90,17 @@ import { providerUserFixtures, unmappableProviderUsers, userMappingFixtures } fr
 import { checklistFixtures } from '../dto/invitations';
 import { promptPreviewFixture } from '../dto/rules';
 import { slowActionRuns, transcriptBehaviours } from '../dto/sessionRuns';
-import { noPlugins } from '../dto/setup';
-import { NO_ROLE, defaultTriggerState, mockDb, type InvitationRow, type MockUser, type ProjectRow } from './db';
+import { noPlugins, environmentFixtures, setupScriptFixtures } from '../dto/setup';
+import { migratedRunnerFixtures } from '../dto/runners';
+import {
+  NO_ROLE,
+  concurrencyFor,
+  defaultTriggerState,
+  mockDb,
+  type InvitationRow,
+  type MockUser,
+  type ProjectRow,
+} from './db';
 import {
   Problem,
   WithStatus,
@@ -893,14 +904,180 @@ function changeRequestFor(
   };
 }
 
-/** Saved setup script versions of a project, oldest first (part of the mock store, so a reset clears them). */
-const setupVersionsOf = (projectId: string): SetupScriptDto[] => db().setupScripts[projectId] ?? [];
+// Runners. A project's runners are stored as rows; what a runner holds is worked out on read. The default runner's
+// environment and setup script live in the project-level stores (`environment`, `setupScripts`: the project routes act
+// on it), the other runners' in `runnerEnv` and `runnerScripts`. Make default moves the data with the flag.
+
 const findSetupTest = (id: string): SetupTestDto | undefined => db().setupTests.find((t) => t.id === id);
 
-// Project environment helpers. The caps are the API's: 500 entries by default and 256 KiB of names and values. The
+/** The project's runners; a project the store has none for (made after the seed) starts with its Default. */
+function runnersOf(projectId: string): RunnerDto[] {
+  const existing = db().runners[projectId];
+  if (existing) return existing;
+  const project = db().projects.find((p) => p.id === projectId);
+  const createdAt = project?.createdAt ?? now();
+  const size = project?.runnerSize ?? null;
+  const row: RunnerDto = {
+    // Not minted from the store's counter: a project made in a test keeps the ids that follow it (project, agent).
+    id: `a9300000${projectId.slice(8)}`,
+    projectId,
+    name: 'Default',
+    description: null,
+    isDefault: true,
+    size,
+    effectiveSize: size ?? project?.defaultRunnerSize ?? { cpuMillicores: 1000, memoryMiB: 2048 },
+    aboveMaximum: false,
+    variables: 0,
+    secrets: 0,
+    setupState: { version: null, lastTest: null },
+    usage: { rules: 0, blockingRuns: 0 },
+    createdAt,
+    updatedAt: createdAt,
+  };
+  db().runners[projectId] = [row];
+  return db().runners[projectId] ?? [row];
+}
+
+function defaultRunnerOf(projectId: string): RunnerDto {
+  const found = runnersOf(projectId).find((r) => r.isDefault);
+  if (!found) throw notFound('Runner');
+  return found;
+}
+
+/** The runner in the active org and the caller's project reach; anything else is a 404 (never another tenant's id). */
+function runnerRow(runnerId: string): RunnerDto {
+  const { orgId } = session();
+  const found = Object.values(db().runners)
+    .flat()
+    .find((r) => r.id === runnerId);
+  if (!found || !db().projects.some((p) => p.id === found.projectId && p.orgId === orgId)) throw notFound('Runner');
+  projectInScope(found.projectId);
+  return found;
+}
+
+const envListOf = (r: RunnerDto): EnvEntryDto[] =>
+  r.isDefault ? (db().environment[r.projectId] ?? []) : (db().runnerEnv[r.id] ?? []);
+const setEnvListOf = (r: RunnerDto, list: EnvEntryDto[]): void => {
+  if (r.isDefault) db().environment[r.projectId] = list;
+  else db().runnerEnv[r.id] = list;
+};
+/** Saved setup script versions of a runner, oldest first. */
+const setupVersionsOf = (r: RunnerDto): SetupScriptDto[] =>
+  r.isDefault ? (db().setupScripts[r.projectId] ?? []) : (db().runnerScripts[r.id] ?? []);
+const setSetupVersionsOf = (r: RunnerDto, list: SetupScriptDto[]): void => {
+  if (r.isDefault) db().setupScripts[r.projectId] = list;
+  else db().runnerScripts[r.id] = list;
+};
+/** The setup tests a runner ran, oldest first; a test from before runners (runnerId null) belongs to the default. */
+const setupTestsOf = (r: RunnerDto): SetupTestDto[] =>
+  db().setupTests.filter((t) => t.projectId === r.projectId && (t.runnerId === r.id || (r.isDefault && !t.runnerId)));
+
+const SIZE_LIMITS = projectResourceFixtures.ready;
+
+/** The runner as the API sends it: counts, setup state and sizes worked out from the stores. */
+function toRunnerDto(row: RunnerDto): RunnerDto {
+  const project = db().projects.find((p) => p.id === row.projectId);
+  const env = envListOf(row);
+  const current = setupVersionsOf(row).at(-1);
+  const test = setupTestsOf(row).at(-1);
+  const effectiveSize = row.size ?? project?.defaultRunnerSize ?? row.effectiveSize;
+  return {
+    ...row,
+    effectiveSize,
+    aboveMaximum:
+      effectiveSize.cpuMillicores > SIZE_LIMITS.cpu.maximum || effectiveSize.memoryMiB > SIZE_LIMITS.memory.maximum,
+    variables: env.filter((e) => e.kind === 'plain').length,
+    secrets: env.filter((e) => e.kind === 'secret').length,
+    setupState: {
+      version: current && current.body.trim() !== '' ? current.version : null,
+      lastTest: test
+        ? {
+            status: test.status,
+            exitCode: test.exitCode,
+            finishedAt: test.finishedAt,
+            matchesCurrentScript: test.matchesCurrentScript,
+          }
+        : row.setupState.lastTest,
+    },
+  };
+}
+
+/** API order: the default first, then by lower-cased name, then id. */
+const byRunnerOrder = (a: RunnerDto, b: RunnerDto): number =>
+  a.isDefault !== b.isDefault
+    ? a.isDefault
+      ? -1
+      : 1
+    : a.name.toLowerCase() < b.name.toLowerCase()
+      ? -1
+      : a.name.toLowerCase() > b.name.toLowerCase()
+        ? 1
+        : a.id < b.id
+          ? -1
+          : 1;
+
+/** The project keeps `runnerSize` and `maxConcurrentRuns` in step with its default runner (the `projects.runner_*` mirror). */
+function mirrorDefaultRunner(projectId: string): void {
+  const project = db().projects.find((p) => p.id === projectId);
+  if (!project) return;
+  const size = defaultRunnerOf(projectId).size;
+  project.runnerSize = size === null ? null : { ...size };
+  project.maxConcurrentRuns = concurrencyFor(size ?? project.defaultRunnerSize);
+}
+
+const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+function assertRunnerNameFree(projectId: string, name: string, exceptId?: string): void {
+  if (runnersOf(projectId).some((r) => r.id !== exceptId && sameName(r.name, name))) {
+    const detail = 'A runner with this name already exists in this project';
+    throw conflict(detail, [{ pointer: '/name', detail }]);
+  }
+}
+
+/** As the API refuses a runner size above the project maximum: one error per field, the code as its detail. */
+function assertRunnerSizeFits(size: { cpuMillicores: number; memoryMiB: number }): void {
+  const errors = [
+    ...(size.cpuMillicores > SIZE_LIMITS.cpu.maximum
+      ? [{ pointer: '/size/cpuMillicores', detail: 'runner_over_maximum' }]
+      : []),
+    ...(size.memoryMiB > SIZE_LIMITS.memory.maximum
+      ? [{ pointer: '/size/memoryMiB', detail: 'runner_over_maximum' }]
+      : []),
+  ];
+  if (errors.length > 0) throw conflict('Resource allocation rejected', errors);
+}
+
+function blockingRunText(number: number, status: RunStatus): string {
+  return status === 'paused'
+    ? `Run ${number} is paused and can be resumed. Finish it first, then delete.`
+    : `Run ${number} is ${status}. Finish it first, then delete.`;
+}
+
+/** Why a delete is refused, in the API's order: the default, a spawner that names it, a run still going. */
+function runnerDeleteRefusal(row: RunnerDto): string | undefined {
+  if (row.isDefault) return 'This is the default runner. Make another runner the default first.';
+  const named = db().rules.filter((r) => r.runnerId === row.id);
+  if (named.length > 0) {
+    const label = (r: RuleDto) => (r.trigger.type === 'command' ? `/${r.trigger.command}` : r.name);
+    const shown = [...named]
+      .sort((a, b) =>
+        a.trigger.type !== b.trigger.type ? (a.trigger.type === 'command' ? -1 : 1) : label(a).localeCompare(label(b)),
+      )
+      .slice(0, 5)
+      .map(label);
+    const n = named.length;
+    const more = n - shown.length;
+    return `${n} ${n === 1 ? 'spawner names' : 'spawners name'} it: ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}. Point ${n === 1 ? 'it' : 'them'} at another runner first, then delete.`;
+  }
+  const busy = db()
+    .runs.filter((r) => r.runner?.id === row.id && !isFinal(r.status))
+    .sort((a, b) => a.number - b.number)[0];
+  return busy ? blockingRunText(busy.number, busy.status) : undefined;
+}
+
+// Environment helpers. The caps are the API's: 500 entries by default and 256 KiB of names and values. The
 // mock keeps no secret value, so its size check counts the names of both kinds and the values of variables only.
 const ENV_MAX_ENTRIES = 500;
-const envEntriesOf = (projectId: string): EnvEntryDto[] => db().environment[projectId] ?? [];
 /** Byte order of the name (names are ASCII), as the API's `COLLATE "C"`. */
 const byName = (a: EnvEntryDto, b: EnvEntryDto): number => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 const byteLength = (s: string): number => new TextEncoder().encode(s).length;
@@ -926,9 +1103,8 @@ function assertEnvRoom(list: EnvEntryDto[], change: { addEntry: boolean; deltaBy
   }
 }
 
-function createEnvEntry(projectParam: string, kind: EnvKind, name: string, value: string): EnvEntryDto {
-  const projectId = projectRow(projectParam).id;
-  const list = envEntriesOf(projectId);
+function createEnvEntry(runner: RunnerDto, kind: EnvKind, name: string, value: string): EnvEntryDto {
+  const list = envListOf(runner);
   if (list.some((e) => e.name === name)) {
     const detail = `${name} already exists. A name can be used once, as a variable or a secret.`;
     throw conflict('Name already exists', [{ pointer: '/name', detail }], detail);
@@ -941,13 +1117,12 @@ function createEnvEntry(projectParam: string, kind: EnvKind, name: string, value
     updatedBy: session().user.handle,
   };
   assertEnvRoom(list, { addEntry: true, deltaBytes: envBytes(entry) });
-  db().environment[projectId] = [...list, entry];
+  setEnvListOf(runner, [...list, entry]);
   return entry;
 }
 
-function updateEnvEntry(projectParam: string, kind: EnvKind, name: string, value: string): EnvEntryDto {
-  const projectId = projectRow(projectParam).id;
-  const list = envEntriesOf(projectId);
+function updateEnvEntry(runner: RunnerDto, kind: EnvKind, name: string, value: string): EnvEntryDto {
+  const list = envListOf(runner);
   const current = list.find((e) => e.name === name && e.kind === kind);
   if (!current) throw notFound(kind === 'plain' ? 'Variable' : 'Secret');
   const next: EnvEntryDto = {
@@ -957,17 +1132,30 @@ function updateEnvEntry(projectParam: string, kind: EnvKind, name: string, value
     updatedBy: session().user.handle,
   };
   assertEnvRoom(list, { addEntry: false, deltaBytes: envBytes(next) - envBytes(current) });
-  db().environment[projectId] = list.map((e) => (e === current ? next : e));
+  setEnvListOf(
+    runner,
+    list.map((e) => (e === current ? next : e)),
+  );
   return next;
 }
 
-function removeEnvEntry(projectParam: string, kind: EnvKind, name: string): null {
-  const projectId = projectRow(projectParam).id;
-  const list = envEntriesOf(projectId);
+function removeEnvEntry(runner: RunnerDto, kind: EnvKind, name: string): null {
+  const list = envListOf(runner);
   if (!list.some((e) => e.name === name && e.kind === kind)) throw notFound(kind === 'plain' ? 'Variable' : 'Secret');
-  db().environment[projectId] = list.filter((e) => !(e.name === name && e.kind === kind));
+  setEnvListOf(
+    runner,
+    list.filter((e) => !(e.name === name && e.kind === kind)),
+  );
   return null;
 }
+
+const listEnv = (runner: RunnerDto, query: { kind: EnvKind; page: number; pageSize: number }) =>
+  slicePage(
+    envListOf(runner)
+      .filter((e) => e.kind === query.kind)
+      .sort(byName),
+    query,
+  );
 
 /** Lowercase hex SHA-256 of the text's UTF-8 bytes (WebCrypto: the browser and the Vitest environment have it). */
 async function sha256Hex(text: string): Promise<string> {
@@ -975,10 +1163,219 @@ async function sha256Hex(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** The tested script is still the project's current one: its hash equals the current version's. */
-async function matchesCurrent(projectId: string, scriptSha256: string): Promise<boolean> {
-  const current = setupVersionsOf(projectId).at(-1);
+/** A rule's runner as the API resolves it: null clears it, an id must be a runner of the project (422 on /runnerId). */
+function ruleRunnerOf(projectId: string, runnerId: string | null): Pick<RuleDto, 'runnerId' | 'runnerName'> {
+  if (runnerId === null) return { runnerId: null, runnerName: null };
+  const found = runnersOf(projectId).find((r) => r.id === runnerId);
+  if (!found) {
+    throw new Problem({
+      status: 422,
+      title: 'Runner not found',
+      type: 'validation',
+      errors: [{ pointer: '/runnerId', detail: 'Pick a runner of this project.' }],
+    });
+  }
+  return { runnerId: found.id, runnerName: found.name };
+}
+
+/** The tested script is still the runner's current one: its hash equals the current version's. */
+async function matchesCurrent(runner: RunnerDto, scriptSha256: string): Promise<boolean> {
+  const current = setupVersionsOf(runner).at(-1);
   return current !== undefined && (await sha256Hex(current.body)) === scriptSha256;
+}
+
+async function putSetupScript(
+  runner: RunnerDto,
+  body: { body: string; note?: string | null | undefined; baseVersion: number | null },
+): Promise<SetupScriptDto> {
+  const list = setupVersionsOf(runner);
+  const current = list.at(-1)?.version ?? null;
+  if (body.baseVersion !== current) {
+    throw conflict('Setup script changed', undefined, 'The setup script was changed since you opened it.');
+  }
+  const next: SetupScriptDto = {
+    version: (current ?? 0) + 1,
+    body: body.body,
+    note: body.note ?? null,
+    createdBy: session().user.handle,
+    createdAt: now(),
+  };
+  setSetupVersionsOf(runner, [...list, next]);
+  // Tests of the previous script no longer match the current one.
+  const sha = await sha256Hex(next.body);
+  for (const t of setupTestsOf(runner)) t.matchesCurrentScript = t.scriptSha256 === sha;
+  if (runner.setupState.lastTest) runner.setupState.lastTest.matchesCurrentScript = false;
+  runner.updatedAt = now();
+  return next;
+}
+
+function setupVersionOf(runner: RunnerDto, version: number): SetupScriptDto {
+  const found = setupVersionsOf(runner).find((v) => v.version === version);
+  if (!found) throw notFound('Setup script version');
+  return found;
+}
+
+const setupVersionSummaries = (runner: RunnerDto, query: { page: number; pageSize: number }) =>
+  slicePage(
+    [...setupVersionsOf(runner)]
+      .reverse()
+      .map((v) => ({ version: v.version, note: v.note, createdBy: v.createdBy, createdAt: v.createdAt })),
+    query,
+  );
+
+async function createSetupTest(runner: RunnerDto, script: string): Promise<SetupTestDto> {
+  const sha = await sha256Hex(script);
+  // A runner has one test workspace at a time: its previous one ends.
+  for (const t of setupTestsOf(runner)) endSetupTest(t);
+  const test: SetupTestDto = {
+    id: mockDb.nextId(),
+    projectId: runner.projectId,
+    runnerId: runner.id,
+    status: 'queued',
+    scriptSha256: sha,
+    matchesCurrentScript: await matchesCurrent(runner, sha),
+    checkoutSha: null,
+    plugins: { installed: [], skipped: [], failed: [] },
+    exitCode: null,
+    startedBy: session().user.handle,
+    createdAt: now(),
+    finishedAt: null,
+    endedAt: null,
+  };
+  db().setupTests.push(test);
+  rememberSetupTestScript(test.id, script);
+  return test;
+}
+
+function createRunner(
+  project: ProjectRow,
+  body: { name: string; description?: string | null | undefined; sourceRunnerId?: string | undefined },
+): RunnerDto {
+  const { user } = session();
+  let source: RunnerDto | undefined;
+  if (body.sourceRunnerId !== undefined) {
+    // Duplicate also needs secret:update, checked before anything else is read.
+    if (!canOnProject(user, 'secret:update', project.id)) throw forbiddenProblem();
+    source = runnersOf(project.id).find((r) => r.id === body.sourceRunnerId);
+    if (!source) {
+      throw new Problem({
+        status: 422,
+        title: 'Runner not found',
+        type: 'validation',
+        errors: [{ pointer: '/sourceRunnerId', detail: 'Pick a runner of this project.' }],
+      });
+    }
+  }
+  assertRunnerNameFree(project.id, body.name);
+  if (runnersOf(project.id).length >= RUNNERS_MAX_PER_PROJECT) {
+    throw conflict('Too many runners', undefined, `A project can have at most ${RUNNERS_MAX_PER_PROJECT} runners`);
+  }
+  if (source && db().runnerFaults.copyFails) {
+    throw new Problem({ status: 500, title: 'Internal server error', type: 'internal' });
+  }
+  const at = now();
+  const row: RunnerDto = {
+    id: mockDb.nextId(),
+    projectId: project.id,
+    name: body.name,
+    description: body.description ?? null,
+    isDefault: false,
+    size: source?.size ? { ...source.size } : null,
+    effectiveSize: project.defaultRunnerSize,
+    aboveMaximum: false,
+    variables: 0,
+    secrets: 0,
+    setupState: { version: null, lastTest: null },
+    usage: { rules: 0, blockingRuns: 0 },
+    createdAt: at,
+    updatedAt: at,
+  };
+  if (source) {
+    // The copy repeats the source's entries (a secret never holds a value here) and its current script as version 1.
+    db().runnerEnv[row.id] = structuredClone(envListOf(source));
+    const current = setupVersionsOf(source).at(-1);
+    if (current) {
+      db().runnerScripts[row.id] = [
+        { version: 1, body: current.body, note: `Copied from ${source.name}`, createdBy: user.handle, createdAt: at },
+      ];
+    }
+  }
+  runnersOf(project.id).push(row);
+  return row;
+}
+
+/** Make default: the flag moves, with the data that lives in the project-level stores, and the project mirror follows. */
+function makeDefaultRunner(row: RunnerDto): RunnerDto {
+  if (db().runnerFaults.makeDefaultFails) {
+    throw new Problem({ status: 500, title: 'The default runner could not be changed', type: 'internal' });
+  }
+  if (row.isDefault) return row;
+  const old = defaultRunnerOf(row.projectId);
+  const s = db();
+  // The old default's data goes to its own keys, the new default's comes into the project-level stores.
+  s.runnerEnv[old.id] = s.environment[old.projectId] ?? [];
+  s.runnerScripts[old.id] = s.setupScripts[old.projectId] ?? [];
+  s.environment[row.projectId] = s.runnerEnv[row.id] ?? [];
+  s.setupScripts[row.projectId] = s.runnerScripts[row.id] ?? [];
+  delete s.runnerEnv[row.id];
+  delete s.runnerScripts[row.id];
+  old.isDefault = false;
+  row.isDefault = true;
+  const at = now();
+  old.updatedAt = at;
+  row.updatedAt = at;
+  mirrorDefaultRunner(row.projectId);
+  return row;
+}
+
+function removeRunner(row: RunnerDto): null {
+  const refusal = runnerDeleteRefusal(row);
+  if (refusal) throw conflict('Conflict', undefined, refusal);
+  const s = db();
+  s.runners[row.projectId] = runnersOf(row.projectId).filter((r) => r.id !== row.id);
+  delete s.runnerEnv[row.id];
+  delete s.runnerScripts[row.id];
+  // Its finished runs keep the name; the link is gone.
+  for (const run of s.runs) if (run.runner?.id === row.id) run.runner = { id: null, name: run.runner.name };
+  for (const t of s.setupTests) if (t.runnerId === row.id) t.runnerId = null;
+  return null;
+}
+
+/** The mock scenarios of the Runners page (sessionStorage key seeded by a mocked e2e spec before the first load). */
+export const RUNNERS_SCENARIOS = ['runners-migrated'] as const;
+export type RunnersScenario = (typeof RUNNERS_SCENARIOS)[number];
+export const RUNNERS_SCENARIO_KEY = 'agentdesk.mock.runners';
+export function parseRunnersScenario(raw: string | null): RunnersScenario | undefined {
+  return RUNNERS_SCENARIOS.find((s) => s === raw);
+}
+
+/**
+ * `runners-migrated`: invoicer-api as migration 0082 leaves a project from before runners: one Default runner holding the
+ * project's size (4 cores / 16 GB), its environment and script version 1, and no spawner naming a runner.
+ */
+export function applyRunnersScenario(scenario: RunnersScenario): void {
+  if (scenario !== 'runners-migrated') return;
+  const s = db();
+  const projectId = ids.project.invoicerApi;
+  for (const r of s.runners[projectId] ?? []) {
+    delete s.runnerEnv[r.id];
+    delete s.runnerScripts[r.id];
+  }
+  s.runners[projectId] = structuredClone(migratedRunnerFixtures);
+  s.environment[projectId] = structuredClone(environmentFixtures[projectId] ?? []);
+  s.setupScripts[projectId] = structuredClone(setupScriptFixtures[projectId] ?? []);
+  for (const rule of s.rules) {
+    if (rule.projectId === projectId) {
+      rule.runnerId = null;
+      rule.runnerName = null;
+    }
+  }
+  const project = s.projects.find((p) => p.id === projectId);
+  const size = migratedRunnerFixtures[0]?.size ?? null;
+  if (project && size) {
+    project.runnerSize = { ...size };
+    project.maxConcurrentRuns = concurrencyFor(size);
+  }
 }
 
 /** Routes that are not JSON: the SSE streams and the terminal WebSockets (see streamGuard below). */
@@ -991,16 +1388,6 @@ const STREAM_KEYS = [
 ] as const;
 type StreamKey = (typeof STREAM_KEYS)[number];
 type JsonKey = Exclude<RouteKey, StreamKey>;
-
-/** A runner route no mock answers yet: 501 until Task 12 adds the runner handlers. */
-function notImplemented(): never {
-  throw new Problem({
-    status: 501,
-    title: 'Not Implemented',
-    type: 'not-implemented',
-    detail: 'not implemented: replaced by Task 12',
-  });
-}
 
 type Impl = {
   [K in JsonKey]: (ctx: RouteCtx<K>) => Answer<ResponseOf<K>> | Promise<Answer<ResponseOf<K>>>;
@@ -1176,6 +1563,7 @@ const impl: Impl = {
       createdAt: now(),
     };
     db().projects.push(row);
+    runnersOf(row.id);
     // The checklist follows the project just created ("Add an agent" is read from its default agent).
     db().checklists[orgId] = {
       complete: false,
@@ -1246,6 +1634,12 @@ const impl: Impl = {
       }
     }
     Object.assign(row, Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)));
+    // As the API: `runnerSize` writes the default runner's size too.
+    if (body.runnerSize !== undefined) {
+      const def = defaultRunnerOf(row.id);
+      def.size = body.runnerSize === null ? null : { ...body.runnerSize };
+      def.updatedAt = now();
+    }
     const trig = db().triggers[row.id] ?? defaultTriggerState();
     if (row.triggerMode === 'polling' && trig.polling.lastCheckedAt === null) {
       // Switching to polling runs a first check right away on the server.
@@ -1292,6 +1686,11 @@ const impl: Impl = {
     delete s.ignored[row.id];
     delete s.setupScripts[row.id];
     delete s.plugins[row.id];
+    for (const r of s.runners[row.id] ?? []) {
+      delete s.runnerEnv[r.id];
+      delete s.runnerScripts[r.id];
+    }
+    delete s.runners[row.id];
     delete s.environment[row.id];
     for (const t of s.setupTests.filter((x) => x.projectId === row.id)) delete s.setupTestEvents[t.id];
     s.setupTests = s.setupTests.filter((t) => t.projectId !== row.id);
@@ -1457,108 +1856,88 @@ const impl: Impl = {
     };
   },
 
-  'setupScript.get': ({ params }) => setupVersionsOf(projectRow(params.projectId).id).at(-1) ?? null,
-  'setupScript.put': async ({ params, body }) => {
-    const projectId = projectRow(params.projectId).id;
-    const list = setupVersionsOf(projectId);
-    const current = list.at(-1)?.version ?? null;
-    if (body.baseVersion !== current) {
-      throw conflict('Setup script changed', undefined, 'The setup script was changed since you opened it.');
-    }
-    const next: SetupScriptDto = {
-      version: (current ?? 0) + 1,
-      body: body.body,
-      note: body.note ?? null,
-      createdBy: session().user.handle,
-      createdAt: now(),
-    };
-    db().setupScripts[projectId] = [...list, next];
-    // Tests of the previous script no longer match the current one.
-    const sha = await sha256Hex(next.body);
-    for (const t of db().setupTests) if (t.projectId === projectId) t.matchesCurrentScript = t.scriptSha256 === sha;
-    return next;
-  },
+  // The project routes act on the project's default runner.
+  'setupScript.get': ({ params }) => setupVersionsOf(defaultRunnerOf(projectRow(params.projectId).id)).at(-1) ?? null,
+  'setupScript.put': ({ params, body }) => putSetupScript(defaultRunnerOf(projectRow(params.projectId).id), body),
   'setupScript.versions': ({ params, query }) =>
-    slicePage(
-      [...setupVersionsOf(projectRow(params.projectId).id)]
-        .reverse()
-        .map((v) => ({ version: v.version, note: v.note, createdBy: v.createdBy, createdAt: v.createdAt })),
-      query,
-    ),
-  'setupScript.version': ({ params }) => {
-    const found = setupVersionsOf(projectRow(params.projectId).id).find((v) => v.version === params.version);
-    if (!found) throw notFound('Setup script version');
-    return found;
-  },
+    setupVersionSummaries(defaultRunnerOf(projectRow(params.projectId).id), query),
+  'setupScript.version': ({ params }) =>
+    setupVersionOf(defaultRunnerOf(projectRow(params.projectId).id), params.version),
   'setup.plugins': ({ params }) => db().plugins[projectRow(params.projectId).id] ?? noPlugins(),
 
   // Project environment. The mock mirrors apps/api project-env.service.ts: 404 for a missing or other-kind entry, 409
   // when a create's name exists in either kind or a limit is hit. A secret stores its name, who and when only: the
   // value is read by the schema and dropped, so no response and no store snapshot can carry it.
-  'projectEnv.list': ({ params, query }) =>
-    slicePage(
-      envEntriesOf(projectRow(params.projectId).id)
-        .filter((e) => e.kind === query.kind)
-        .sort(byName),
-      query,
-    ),
-  'projectEnv.createVar': ({ params, body }) => createEnvEntry(params.projectId, 'plain', body.name, body.value),
-  'projectEnv.updateVar': ({ params, body }) => updateEnvEntry(params.projectId, 'plain', params.name, body.value),
-  'projectEnv.removeVar': ({ params }) => removeEnvEntry(params.projectId, 'plain', params.name),
-  'projectEnv.createSecret': ({ params, body }) => createEnvEntry(params.projectId, 'secret', body.name, body.value),
-  'projectEnv.updateSecret': ({ params, body }) => updateEnvEntry(params.projectId, 'secret', params.name, body.value),
-  'projectEnv.removeSecret': ({ params }) => removeEnvEntry(params.projectId, 'secret', params.name),
-  // not implemented: replaced by Task 12
-  'runners.list': notImplemented,
-  'runners.create': notImplemented,
-  'runners.get': notImplemented,
-  'runners.update': notImplemented,
-  'runners.size': notImplemented,
-  'runners.setDefault': notImplemented,
-  'runners.remove': notImplemented,
-  'runnerEnv.list': notImplemented,
-  'runnerEnv.createVar': notImplemented,
-  'runnerEnv.updateVar': notImplemented,
-  'runnerEnv.removeVar': notImplemented,
-  'runnerEnv.createSecret': notImplemented,
-  'runnerEnv.updateSecret': notImplemented,
-  'runnerEnv.removeSecret': notImplemented,
-  'runnerSetupScript.get': notImplemented,
-  'runnerSetupScript.put': notImplemented,
-  'runnerSetupScript.versions': notImplemented,
-  'runnerSetupScript.version': notImplemented,
-  'runnerSetupTests.create': notImplemented,
-  'runnerSetupTests.latest': notImplemented,
-  'setupTests.create': async ({ params, body }) => {
-    const projectId = projectRow(params.projectId).id;
-    const sha = await sha256Hex(body.script);
-    // A project has one test workspace at a time: the previous one ends.
-    for (const t of db().setupTests) {
-      if (t.projectId === projectId) endSetupTest(t);
-    }
-    const test: SetupTestDto = {
-      id: mockDb.nextId(),
-      projectId,
-      runnerId: null,
-      status: 'queued',
-      scriptSha256: sha,
-      matchesCurrentScript: await matchesCurrent(projectId, sha),
-      checkoutSha: null,
-      plugins: { installed: [], skipped: [], failed: [] },
-      exitCode: null,
-      startedBy: session().user.handle,
-      createdAt: now(),
-      finishedAt: null,
-      endedAt: null,
-    };
-    db().setupTests.push(test);
-    rememberSetupTestScript(test.id, body.script);
-    return test;
+  'projectEnv.list': ({ params, query }) => listEnv(defaultRunnerOf(projectRow(params.projectId).id), query),
+  'projectEnv.createVar': ({ params, body }) =>
+    createEnvEntry(defaultRunnerOf(projectRow(params.projectId).id), 'plain', body.name, body.value),
+  'projectEnv.updateVar': ({ params, body }) =>
+    updateEnvEntry(defaultRunnerOf(projectRow(params.projectId).id), 'plain', params.name, body.value),
+  'projectEnv.removeVar': ({ params }) =>
+    removeEnvEntry(defaultRunnerOf(projectRow(params.projectId).id), 'plain', params.name),
+  'projectEnv.createSecret': ({ params, body }) =>
+    createEnvEntry(defaultRunnerOf(projectRow(params.projectId).id), 'secret', body.name, body.value),
+  'projectEnv.updateSecret': ({ params, body }) =>
+    updateEnvEntry(defaultRunnerOf(projectRow(params.projectId).id), 'secret', params.name, body.value),
+  'projectEnv.removeSecret': ({ params }) =>
+    removeEnvEntry(defaultRunnerOf(projectRow(params.projectId).id), 'secret', params.name),
+
+  // Runners. As the API: guard first (route access, project scope, 404 for another org's runner), then the checks.
+  'runners.list': ({ params, query }) => {
+    projectInScope(params.projectId);
+    return slicePage(runnersOf(params.projectId).slice().sort(byRunnerOrder).map(toRunnerDto), query);
   },
-  'setupTests.latest': ({ params }) =>
-    db()
-      .setupTests.filter((t) => t.projectId === projectRow(params.projectId).id)
-      .at(-1) ?? null,
+  'runners.create': ({ params, body }) => {
+    projectInScope(params.projectId);
+    return toRunnerDto(createRunner(projectRow(params.projectId), body));
+  },
+  'runners.get': ({ params }) => toRunnerDto(runnerRow(params.runnerId)),
+  'runners.update': ({ params, body }) => {
+    const row = runnerRow(params.runnerId);
+    if (db().runnerFaults.updateFails) {
+      db().runnerFaults.updateFails = false;
+      throw conflict(
+        'The runner could not be saved',
+        undefined,
+        'Something changed while saving this runner. Try again.',
+      );
+    }
+    if (body.name !== undefined) assertRunnerNameFree(row.projectId, body.name, row.id);
+    if (body.name !== undefined) row.name = body.name;
+    if (body.description !== undefined) row.description = body.description;
+    row.updatedAt = now();
+    return toRunnerDto(row);
+  },
+  'runners.size': ({ params, body }) => {
+    const row = runnerRow(params.runnerId);
+    if (body.size) assertRunnerSizeFits(body.size);
+    row.size = body.size === null ? null : { ...body.size };
+    row.updatedAt = now();
+    if (row.isDefault) mirrorDefaultRunner(row.projectId);
+    return toRunnerDto(row);
+  },
+  'runners.setDefault': ({ params }) => toRunnerDto(makeDefaultRunner(runnerRow(params.runnerId))),
+  'runners.remove': ({ params }) => removeRunner(runnerRow(params.runnerId)),
+  'runnerEnv.list': ({ params, query }) => listEnv(runnerRow(params.runnerId), query),
+  'runnerEnv.createVar': ({ params, body }) =>
+    createEnvEntry(runnerRow(params.runnerId), 'plain', body.name, body.value),
+  'runnerEnv.updateVar': ({ params, body }) =>
+    updateEnvEntry(runnerRow(params.runnerId), 'plain', params.name, body.value),
+  'runnerEnv.removeVar': ({ params }) => removeEnvEntry(runnerRow(params.runnerId), 'plain', params.name),
+  'runnerEnv.createSecret': ({ params, body }) =>
+    createEnvEntry(runnerRow(params.runnerId), 'secret', body.name, body.value),
+  'runnerEnv.updateSecret': ({ params, body }) =>
+    updateEnvEntry(runnerRow(params.runnerId), 'secret', params.name, body.value),
+  'runnerEnv.removeSecret': ({ params }) => removeEnvEntry(runnerRow(params.runnerId), 'secret', params.name),
+  'runnerSetupScript.get': ({ params }) => setupVersionsOf(runnerRow(params.runnerId)).at(-1) ?? null,
+  'runnerSetupScript.put': ({ params, body }) => putSetupScript(runnerRow(params.runnerId), body),
+  'runnerSetupScript.versions': ({ params, query }) => setupVersionSummaries(runnerRow(params.runnerId), query),
+  'runnerSetupScript.version': ({ params }) => setupVersionOf(runnerRow(params.runnerId), params.version),
+  'runnerSetupTests.create': ({ params, body }) => createSetupTest(runnerRow(params.runnerId), body.script),
+  'runnerSetupTests.latest': ({ params }) => setupTestsOf(runnerRow(params.runnerId)).at(-1) ?? null,
+  'setupTests.create': ({ params, body }) =>
+    createSetupTest(defaultRunnerOf(projectRow(params.projectId).id), body.script),
+  'setupTests.latest': ({ params }) => setupTestsOf(defaultRunnerOf(projectRow(params.projectId).id)).at(-1) ?? null,
   'setupTests.end': ({ params }) => {
     const found = findSetupTest(params.setupTestId);
     if (!found) throw notFound('Setup test');
@@ -1598,8 +1977,7 @@ const impl: Impl = {
       prompt: body.kind === 'prompt' ? body.prompt : null,
       enabled,
       paused: null,
-      runnerId: null,
-      runnerName: null,
+      ...ruleRunnerOf(projectId, body.runnerId ?? null),
       stats: { runs30d: 0, lastRunAt: null, nextRunAt: null },
     };
     rule.stats.nextRunAt = nextRunAtOf(rule);
@@ -1618,6 +1996,7 @@ const impl: Impl = {
     if (body.agentId !== undefined) rule.agentId = body.agentId;
     if (body.model !== undefined) rule.model = body.model;
     if (body.effort !== undefined) rule.effort = body.effort;
+    if (body.runnerId !== undefined) Object.assign(rule, ruleRunnerOf(rule.projectId, body.runnerId));
     // A kind switch sends kind plus the new field and clears the old one.
     if (kind !== undefined) rule.kind = kind;
     if (rule.kind === 'skill') {
@@ -2042,6 +2421,9 @@ const STATUS: Partial<Record<RouteKey, number>> = {
   'projects.create': 201,
   'projectEnv.createVar': 201,
   'projectEnv.createSecret': 201,
+  'runners.create': 201,
+  'runnerEnv.createVar': 201,
+  'runnerEnv.createSecret': 201,
   'agents.create': 201,
   'rules.create': 201,
   'rules.runNow': 202,

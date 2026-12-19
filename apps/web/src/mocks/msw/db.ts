@@ -17,6 +17,7 @@ import type {
   RepoDto,
   RuleDto,
   RunDto,
+  RunnerDto,
   RunEventDto,
   RunTranscriptEntryDto,
   SetupScriptDto,
@@ -34,6 +35,8 @@ import { checklistFixtures } from '../dto/invitations';
 import { ignoredFixtures, projectConnectionFixtures, projectFixtures, projectOrg } from '../dto/projects';
 import { projectMemberFixtures } from '../dto/projectMembers';
 import { ruleFixtures } from '../dto/rules';
+import { runnerFixtures } from '../dto/runners';
+import { projectResourceFixtures } from '../dto/resources';
 import { runFixtures, type MockRun } from '../dto/runs';
 import { prStateFixtures } from '../dto/prStates';
 import type { PrStatesScenario } from './prStates';
@@ -149,6 +152,16 @@ export const freshProjectSpace = (): ProjectSpaceState => ({
   goneUserIds: [],
 });
 
+/** Faults the Runners specs bend one at a time (handlers.ts reads them): each makes its write fail until the store resets. */
+export interface RunnerFaults {
+  /** A duplicate (create with `sourceRunnerId`) fails after the name checks: 500, nothing created. */
+  copyFails: boolean;
+  /** Make default answers 500 with a problem title and changes nothing. */
+  makeDefaultFails: boolean;
+  /** The next runner update answers a 409 problem with no field pointer. */
+  updateFails: boolean;
+}
+
 export interface MockState {
   auth: MockAuth;
   users: MockUser[];
@@ -203,8 +216,107 @@ export interface MockState {
   setupTestEvents: Record<string, RunEventDto[]>;
   /** The plugins panel per project; a project without an entry has none. */
   plugins: Record<string, PluginsDto>;
-  /** Environment entries per project (variables and secrets together); a secret entry never holds a value. */
+  /**
+   * Environment entries per project (variables and secrets together); a secret entry never holds a value. These are the
+   * project's default runner's entries (the project routes act on it); the other runners' are in `runnerEnv`.
+   */
   environment: Record<string, EnvEntryDto[]>;
+  /** The runners of each project, by project id, as stored; env, script and test fields are worked out on read. */
+  runners: Record<string, RunnerDto[]>;
+  /** Environment entries of the runners that are not their project's default, by runner id. */
+  runnerEnv: Record<string, EnvEntryDto[]>;
+  /** Saved setup script versions of the runners that are not their project's default, oldest first, by runner id. */
+  runnerScripts: Record<string, SetupScriptDto[]>;
+  runnerFaults: RunnerFaults;
+}
+
+const SIZE_MAX = projectResourceFixtures.ready;
+
+/** As `derivedMaxConcurrentRuns`: the floor of the maximum over the size for each dimension, the lower one wins. */
+export const concurrencyFor = (size: { cpuMillicores: number; memoryMiB: number }): number =>
+  Math.max(
+    0,
+    Math.min(
+      Math.floor(SIZE_MAX.cpu.maximum / size.cpuMillicores),
+      Math.floor(SIZE_MAX.memory.maximum / size.memoryMiB),
+    ),
+  );
+
+const SEED_AT = '2026-11-01T09:00:00.000Z';
+
+/** Entries for a runner that has counts but no stored list: VAR_1.., SECRET_1.. (a secret never holds a value). */
+function syntheticEnv(variables: number, secrets: number): EnvEntryDto[] {
+  const entry = (name: string, kind: EnvEntryDto['kind']): EnvEntryDto => ({
+    name,
+    kind,
+    value: kind === 'plain' ? 'value' : null,
+    updatedAt: SEED_AT,
+    updatedBy: 'kim-hale',
+  });
+  return [
+    ...Array.from({ length: variables }, (_, i) => entry(`VAR_${i + 1}`, 'plain')),
+    ...Array.from({ length: secrets }, (_, i) => entry(`SECRET_${i + 1}`, 'secret')),
+  ];
+}
+
+/** Versions 1..n of a script (the project's own text), the last one carrying the note. */
+function syntheticScript(n: number, body: string): SetupScriptDto[] {
+  return Array.from({ length: n }, (_, i) => ({
+    version: i + 1,
+    body,
+    note: i + 1 === n ? 'Saved for this runner' : null,
+    createdBy: 'kim-hale',
+    createdAt: SEED_AT,
+  }));
+}
+
+/**
+ * The runner store: invoicer-api gets the drawn runners (its default runner holds the project-level env and script);
+ * every other project gets one Default runner that mirrors the project, as migration 0082 backfills it. The project
+ * keeps `runnerSize` and `maxConcurrentRuns` in step with its default runner.
+ */
+function seedRunners(state: MockState): void {
+  const bodyOfScript =
+    setupScriptFixtures[ids.project.invoicerApi]?.at(-1)?.body ?? '#!/usr/bin/env bash\nset -euo pipefail\n';
+  state.runners = {};
+  state.runnerEnv = {};
+  state.runnerScripts = {};
+  for (const project of state.projects) {
+    if (project.id === ids.project.invoicerApi) {
+      state.runners[project.id] = structuredClone(runnerFixtures);
+      for (const r of runnerFixtures) {
+        if (r.isDefault) continue;
+        state.runnerEnv[r.id] = syntheticEnv(r.variables, r.secrets);
+        if (r.setupState.version !== null)
+          state.runnerScripts[r.id] = syntheticScript(r.setupState.version, bodyOfScript);
+      }
+      const def = runnerFixtures.find((r) => r.isDefault);
+      if (def?.size) {
+        project.runnerSize = structuredClone(def.size);
+        project.maxConcurrentRuns = concurrencyFor(def.size);
+      }
+      continue;
+    }
+    const size = project.runnerSize;
+    state.runners[project.id] = [
+      {
+        id: `a9200000-0000-4000-8000-${String(100 + state.projects.indexOf(project)).padStart(12, '0')}`,
+        projectId: project.id,
+        name: 'Default',
+        description: null,
+        isDefault: true,
+        size,
+        effectiveSize: size ?? project.defaultRunnerSize,
+        aboveMaximum: false,
+        variables: 0,
+        secrets: 0,
+        setupState: { version: null, lastTest: null },
+        usage: { rules: state.rules.filter((r) => r.projectId === project.id).length, blockingRuns: 0 },
+        createdAt: project.createdAt,
+        updatedAt: project.createdAt,
+      },
+    ];
+  }
 }
 
 const emptyPolling: TriggerState['polling'] = {
@@ -296,7 +408,12 @@ export function seedState(): MockState {
     setupTestEvents: {},
     plugins: pluginFixtures,
     environment: environmentFixtures,
+    runners: {},
+    runnerEnv: {},
+    runnerScripts: {},
+    runnerFaults: { copyFails: false, makeDefaultFails: false, updateFails: false },
   };
+  seedRunners(state);
   // Every test and page load mutates its own copy, never the fixtures.
   return structuredClone(state);
 }

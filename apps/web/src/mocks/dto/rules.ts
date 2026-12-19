@@ -12,6 +12,10 @@ export const spawnerIds = {
   s6: 'e0000000-0000-4000-8000-000000000012',
 } as const;
 
+/** The two runners the rules name (the same ids as runnerIds in dto/runners.ts, which imports this file). */
+const RUNNER_ON_R1 = { id: 'a9200000-0000-4000-8000-000000000002', name: 'Large build' };
+const RUNNER_ON_R2 = { id: 'a9200000-0000-4000-8000-000000000001', name: 'Default' };
+
 // Mirrors mocks/rules.ts (DeskRulesAgent). docs-update points at a skill that is not in the repo (warning derived client
 // side); qa-e2e is turned off.
 const rule = (
@@ -84,11 +88,20 @@ const schedule = (
 const scheduled: RuleDto = { ...schedule(spawnerIds.s1, 'Monday report', '0 9 * * 1'), agentId: null };
 
 export const ruleFixtures: RuleDto[] = [
-  rule(ids.rule.r1, 'code-build', 'issue', ['user-story'], true, {
-    runs30d: 14,
-    lastRunAt: '2026-11-12T14:12:00.000Z',
-  }),
-  rule(ids.rule.r2, 'code-review', 'pr', [], true, { runs30d: 9, lastRunAt: '2026-11-12T14:09:00.000Z' }),
+  // r1 picks Large build; r2 names Default, the current default runner; the rest are on Project default (null).
+  {
+    ...rule(ids.rule.r1, 'code-build', 'issue', ['user-story'], true, {
+      runs30d: 14,
+      lastRunAt: '2026-11-12T14:12:00.000Z',
+    }),
+    runnerId: RUNNER_ON_R1.id,
+    runnerName: RUNNER_ON_R1.name,
+  },
+  {
+    ...rule(ids.rule.r2, 'code-review', 'pr', [], true, { runs30d: 9, lastRunAt: '2026-11-12T14:09:00.000Z' }),
+    runnerId: RUNNER_ON_R2.id,
+    runnerName: RUNNER_ON_R2.name,
+  },
   rule(ids.rule.r3, 'code-e2e', 'any', [], true, { runs30d: 3, lastRunAt: '2026-11-12T10:02:00.000Z' }),
   rule(ids.rule.r4, 'docs-update', 'pr', [], true, { runs30d: 0, lastRunAt: null }),
   // Follows the project's default agent (agentId null).
