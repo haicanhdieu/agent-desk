@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import pg, { type QueryResultRow } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { projectEnvSecretName } from '@agentdesk/core';
 import { projectEnvVars, rules, runners, runs, setupScriptVersions, setupTests, withOrg } from '@agentdesk/db';
 import { RUNNERS_MAX_PER_PROJECT, type Page, type ProjectDto, type RunnerDto } from '@agentdesk/contracts';
@@ -317,14 +318,6 @@ describe('runners create', () => {
     expect(await listOf(p)).toHaveLength(RUNNERS_MAX_PER_PROJECT);
   });
 
-  it('Duplicate (sourceRunnerId) answers 501 until it is implemented', async () => {
-    const p = await newProject();
-    const def = await defaultRunnerId(t, orgA, p);
-    const res = await send('POST', `/api/projects/${p}/runners`, owner, { name: 'Copy', sourceRunnerId: def });
-    expect(res.statusCode).toBe(501);
-    expect(await listOf(p)).toHaveLength(1);
-  });
-
   it('a project with no runner row gets its first runner as the default, keeping the project size', async () => {
     const p = await newProject();
     await asOrg(orgA, 'delete from runners where project_id = $1', [p]);
@@ -338,6 +331,229 @@ describe('runners create', () => {
     const items = await listOf(p);
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ name: 'Default', isDefault: true, size: null });
+  });
+});
+
+describe('runners duplicate', () => {
+  const PLAIN = 'dup-plain-value';
+  const SECRET = 'dup-secret-value-xyz';
+
+  /** A project whose Default runner has a size, a plain variable, two secrets and a script (seeded through the compat routes). */
+  async function seedSource(): Promise<{ p: string; src: RunnerDto }> {
+    const p = await newProject();
+    const src = (await listOf(p))[0] as RunnerDto;
+    expect(
+      (await send('POST', `/api/projects/${p}/env-vars`, owner, { name: 'PLAIN_ONE', value: PLAIN })).statusCode,
+    ).toBe(201);
+    for (const name of ['SECRET_ONE', 'SECRET_TWO']) {
+      const res = await send('POST', `/api/projects/${p}/env-secrets`, owner, { name, value: `${SECRET}-${name}` });
+      expect(res.statusCode).toBe(201);
+    }
+    expect((await putRunnerSize(t, owner, src.id, SIZE)).statusCode).toBe(200);
+    await withOrg(t.db, orgA, (tx) =>
+      tx.insert(setupScriptVersions).values({
+        orgId: orgA,
+        projectId: p,
+        runnerId: src.id,
+        version: 1,
+        body: 'echo hi',
+        createdBy: 'seed',
+      }),
+    );
+    return { p, src };
+  }
+
+  const entriesOf = (runnerId: string) =>
+    withOrg(t.db, orgA, (tx) =>
+      tx
+        .select({
+          id: projectEnvVars.id,
+          name: projectEnvVars.name,
+          kind: projectEnvVars.kind,
+          value: projectEnvVars.value,
+        })
+        .from(projectEnvVars)
+        .where(eq(projectEnvVars.runnerId, runnerId)),
+    );
+
+  const envSecretNames = () => t.secrets.names().filter((n) => n.includes('-env-'));
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('BR-13: copies size, entries with new ids and Secrets with the same values, and script v1 "Copied from <name>"', async () => {
+    const { p, src } = await seedSource();
+    const res = await send('POST', `/api/projects/${p}/runners`, owner, {
+      name: 'Copy',
+      description: 'dup',
+      sourceRunnerId: src.id,
+    });
+    expect(res.statusCode).toBe(201);
+    const dto = expectContract('runners.create', res) as RunnerDto;
+    expect(dto).toMatchObject({
+      name: 'Copy',
+      description: 'dup',
+      isDefault: false,
+      size: SIZE,
+      variables: 1,
+      secrets: 2,
+    });
+    expect(dto.setupState.version).toBe(1);
+    const from = await entriesOf(src.id);
+    const to = await entriesOf(dto.id);
+    expect(to.map((e) => e.name).sort()).toEqual(from.map((e) => e.name).sort());
+    for (const e of to) {
+      expect(from.map((x) => x.id)).not.toContain(e.id);
+      const original = from.find((x) => x.name === e.name);
+      if (e.kind === 'secret') {
+        expect(await t.secrets.get(projectEnvSecretName(orgA, e.id))).toEqual(
+          await t.secrets.get(projectEnvSecretName(orgA, original?.id ?? '')),
+        );
+        expect(await t.secrets.get(projectEnvSecretName(orgA, e.id))).toEqual({ value: `${SECRET}-${e.name}` });
+      } else {
+        expect(e.value).toBe(PLAIN);
+      }
+    }
+    const [script] = await withOrg(t.db, orgA, (tx) =>
+      tx.select().from(setupScriptVersions).where(eq(setupScriptVersions.runnerId, dto.id)),
+    );
+    expect(script).toMatchObject({ version: 1, body: 'echo hi', note: 'Copied from Default' });
+  });
+
+  it('BR-13: a size above the maximum is copied and the copy reads aboveMaximum', async () => {
+    const { p, src } = await seedSource();
+    await setLimits(p, 500, 1024);
+    const dto = (await createRunner(t, owner, p, { name: 'Big copy', sourceRunnerId: src.id })) as RunnerDto;
+    expect(dto.size).toEqual(SIZE);
+    expect(dto.aboveMaximum).toBe(true);
+  });
+
+  it('N7: no secret value reaches the response, the audit rows or the log lines', async () => {
+    const { p, src } = await seedSource();
+    const lines: string[] = [];
+    for (const m of ['log', 'warn', 'error', 'debug', 'verbose'] as const) {
+      vi.spyOn(Logger.prototype, m).mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(' ')));
+    }
+    const res = await send('POST', `/api/projects/${p}/runners`, owner, { name: 'Quiet', sourceRunnerId: src.id });
+    expect(res.statusCode).toBe(201);
+    expect(res.body).not.toContain(SECRET);
+    const audit = await asOrg(orgA, 'select row_to_json(a)::text as j from audit_log a where org_id = $1', [orgA]);
+    expect(audit.rows.map((r) => r['j']).join('\n')).not.toContain(SECRET);
+    expect(lines.join('\n')).not.toContain(SECRET);
+  });
+
+  it('a source secret entry with no stored value is 409 naming it, and nothing is created', async () => {
+    const { p, src } = await seedSource();
+    const lost = (await entriesOf(src.id)).find((e) => e.name === 'SECRET_TWO');
+    await t.secrets.delete(projectEnvSecretName(orgA, lost?.id ?? ''));
+    const before = envSecretNames();
+    const res = await send('POST', `/api/projects/${p}/runners`, owner, { name: 'Broken', sourceRunnerId: src.id });
+    expect(res.statusCode).toBe(409);
+    expect(res.body).toContain('SECRET_TWO');
+    expect(await listOf(p)).toHaveLength(1);
+    expect(envSecretNames().sort()).toEqual(before.sort());
+  });
+
+  it('T10: a store that fails part way leaves no runner, no entry and no orphan Secret', async () => {
+    const { p, src } = await seedSource();
+    const before = envSecretNames();
+    const original = t.secrets.put.bind(t.secrets);
+    let calls = 0;
+    vi.spyOn(t.secrets, 'put').mockImplementation(async (name, data) => {
+      calls += 1;
+      if (calls === 2) throw new Error('store down');
+      await original(name, data);
+    });
+    const res = await send('POST', `/api/projects/${p}/runners`, owner, { name: 'Halfway', sourceRunnerId: src.id });
+    expect(res.statusCode).toBeGreaterThanOrEqual(500);
+    expect(res.body).not.toContain(SECRET);
+    expect(calls).toBe(2);
+    expect(await listOf(p)).toHaveLength(1);
+    expect(envSecretNames().sort()).toEqual(before.sort());
+    const orphans = await asOrg(orgA, 'select count(*)::int as n from project_env_vars where project_id = $1', [p]);
+    expect(orphans.rows[0]?.['n']).toBe(3);
+  });
+
+  it('a name taken at the end removes the copied Secrets', async () => {
+    const { p, src } = await seedSource();
+    const before = envSecretNames();
+    const res = await send('POST', `/api/projects/${p}/runners`, owner, { name: 'DEFAULT', sourceRunnerId: src.id });
+    expect(res.statusCode).toBe(409);
+    expect(envSecretNames().sort()).toEqual(before.sort());
+  });
+
+  it('BR-10: the 21st runner by duplicate is refused and leaves no Secret behind', async () => {
+    const { p, src } = await seedSource();
+    for (let i = 1; i < RUNNERS_MAX_PER_PROJECT; i += 1) await createRunner(t, owner, p, { name: `r${i}` });
+    const before = envSecretNames();
+    const res = await send('POST', `/api/projects/${p}/runners`, owner, { name: 'too-many', sourceRunnerId: src.id });
+    expect(res.statusCode).toBe(409);
+    expect(await listOf(p)).toHaveLength(RUNNERS_MAX_PER_PROJECT);
+    expect(envSecretNames().sort()).toEqual(before.sort());
+  });
+
+  it('a source of another project is 422 on /sourceRunnerId and nothing is read or copied', async () => {
+    const { src } = await seedSource();
+    const q = await newProject();
+    const before = envSecretNames();
+    const getSpy = vi.spyOn(t.secrets, 'get');
+    const res = await send('POST', `/api/projects/${q}/runners`, owner, { name: 'Foreign', sourceRunnerId: src.id });
+    expect(res.statusCode).toBe(422);
+    expect(res.json<{ errors: { pointer: string }[] }>().errors[0]?.pointer).toBe('/sourceRunnerId');
+    expect(getSpy).not.toHaveBeenCalled();
+    expect(envSecretNames().sort()).toEqual(before.sort());
+    expect(await listOf(q)).toHaveLength(1);
+  });
+
+  it('a source of another org is 422 and a missing one is 422', async () => {
+    const { src } = await seedSource();
+    const bobProject = (await makeProject(t, bob, await installFake(t, bob))).projectId;
+    const foreign = await send('POST', `/api/projects/${bobProject}/runners`, bob, {
+      name: 'Foreign',
+      sourceRunnerId: src.id,
+    });
+    expect(foreign.statusCode).toBe(422);
+    const missing = await send('POST', `/api/projects/${bobProject}/runners`, bob, {
+      name: 'Missing',
+      sourceRunnerId: randomUUID(),
+    });
+    expect(missing.statusCode).toBe(422);
+  });
+
+  it('403 without secret:update, with or without secrets on the source, and nothing is read', async () => {
+    const { p, src } = await seedSource();
+    const blank = await createRunner(t, owner, p, { name: 'No secrets' });
+    const role = await customRole(t, orgA, ['setup:read', 'setup:update']);
+    const noSecret = await loginWithRole(t, orgA, 'rn-dup-nosecret', role);
+    const getSpy = vi.spyOn(t.secrets, 'get');
+    for (const source of [src.id, blank.id]) {
+      const res = await send('POST', `/api/projects/${p}/runners`, noSecret, {
+        name: 'Denied',
+        sourceRunnerId: source,
+      });
+      expect(res.statusCode).toBe(403);
+    }
+    expect(getSpy).not.toHaveBeenCalled();
+    expect(await listOf(p)).toHaveLength(2);
+  });
+
+  it('403 without setup:update even with secret:update', async () => {
+    const { p, src } = await seedSource();
+    const role = await customRole(t, orgA, ['setup:read', 'secret:update']);
+    const cookie = await loginWithRole(t, orgA, 'rn-dup-nosetup', role);
+    const res = await send('POST', `/api/projects/${p}/runners`, cookie, { name: 'Denied', sourceRunnerId: src.id });
+    expect(res.statusCode).toBe(403);
+    expect(await listOf(p)).toHaveLength(1);
+  });
+
+  it('is allowed without project:update', async () => {
+    const { p, src } = await seedSource();
+    const role = await customRole(t, orgA, ['setup:read', 'setup:update', 'secret:update']);
+    const cookie = await loginWithRole(t, orgA, 'rn-dup-allowed', role);
+    const res = await send('POST', `/api/projects/${p}/runners`, cookie, { name: 'Allowed', sourceRunnerId: src.id });
+    expect(res.statusCode).toBe(201);
+    expect(res.json<RunnerDto>()).toMatchObject({ size: SIZE, secrets: 2 });
   });
 });
 

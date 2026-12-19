@@ -1,12 +1,5 @@
 import { createHash } from 'node:crypto';
-import {
-  ConflictException,
-  Inject,
-  Injectable,
-  Logger,
-  NotFoundException,
-  NotImplementedException,
-} from '@nestjs/common';
+import { ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   auditLog,
@@ -29,6 +22,7 @@ import {
   pageWindow,
   toPage,
   type AllocationLimits,
+  can,
   type CreateRunnerRequest,
   type Page,
   type PageQuery,
@@ -49,11 +43,12 @@ import type { RequestAuthz } from '../access/current-access';
 import { recordAuditRunner, runnerSizeAuditEntry } from '../audit/audit-changes';
 import { buildAuditRow } from '../audit/audit-entry';
 import type { OrgContext } from '../auth/org-context';
-import { ConflictProblemException } from '../common/zod-validation';
+import { ConflictProblemException, UnprocessableProblemException } from '../common/zod-validation';
 import { foreignKeyViolation, uniqueViolationConstraint } from '../common/pg-errors';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
 import { blockingRunsCondition } from '../agents/blocking-runs';
+import { duplicateRunner } from './runner-duplicate';
 import { assertProjectVisible } from '../projects/project-access';
 import { ResourceConflictException } from '../resources/platform-resources.service';
 import { SECRET_STORE } from '../secrets/secret-store.module';
@@ -327,13 +322,46 @@ export class RunnersService {
    */
   async create(
     org: OrgContext,
-    _access: Pick<RequestAuthz, 'access'>,
+    authz: Pick<RequestAuthz, 'access'>,
     projectId: string,
     body: CreateRunnerRequest,
   ): Promise<RunnerDto> {
-    if (body.sourceRunnerId !== undefined) throw new NotImplementedException('Duplicate is not implemented yet');
+    // The secret permission is checked before anything of the source is read (BR-13).
+    const { sourceRunnerId } = body;
+    if (sourceRunnerId !== undefined && !can(authz.access, 'secret:update', { projectId })) {
+      throw new ForbiddenException();
+    }
     let dto: RunnerDto;
     try {
+      if (sourceRunnerId !== undefined) {
+        const source = await withOrg(this.db, org.orgId, async (tx) => {
+          await assertProjectVisible(tx, projectId);
+          const [row] = await tx
+            .select({ id: runners.id, name: runners.name, projectId: runners.projectId })
+            .from(runners)
+            .where(eq(runners.id, sourceRunnerId));
+          return row;
+        });
+        if (!source || source.projectId !== projectId) {
+          throw new UnprocessableProblemException('The runner to copy is not in this project', [
+            { pointer: '/sourceRunnerId', detail: 'This runner is not in this project.' },
+          ]);
+        }
+        const copy = await duplicateRunner(
+          { db: this.db, secrets: this.secrets, log: this.logger },
+          {
+            orgId: org.orgId,
+            projectId,
+            source: { id: source.id, name: source.name },
+            name: body.name,
+            description: body.description ?? null,
+            createdBy: org.userId,
+          },
+        );
+        dto = await this.get(org, copy.id);
+        recordAuditRunner({ id: dto.id, name: dto.name });
+        return dto;
+      }
       dto = await withOrg(this.db, org.orgId, async (tx) => {
         await assertProjectVisible(tx, projectId);
         await lockProject(tx, projectId);
