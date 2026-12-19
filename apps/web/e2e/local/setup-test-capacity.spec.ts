@@ -29,6 +29,10 @@ exclusivePlatform();
  * does, and creates its pod only once it has one. The test's slot is 2 GiB of memory. The project's memory maximum is
  * exactly that, and a held run takes part of it, so the test cannot start until the run is cancelled.
  *
+ * That the pod is created only after the slot is granted is proved by the worker test "waits for a free slot in the
+ * capacity gate before it creates the pod" (apps/worker/test/setup-test.workflow.test.ts). It is not checked here: the
+ * fake runtime goes from create to finalize (which deletes the pod) faster than any poll can see.
+ *
  * The org is its own (`e2e-stq-<rand>`, orgs cannot be deleted). Every wait polls the API (no sleeps). The teardown
  * ends the test, cancels the run and gives the limits back.
  */
@@ -167,17 +171,7 @@ test('#574: a setup test waits while a run holds the project capacity, then star
   // Free the slot: the test gets its slot, its pod is created and it runs to the end.
   await ok(await page.request.post(`/api/runs/${runId}/cancel`), 202, 'cancel');
   await waitForStatus(page, runId, 'cancelled', 90_000);
-  // Finalize deletes the pod when the test ends, so look for it while the test is still running.
-  let podSeenWhileRunning = false;
   await expect
-    .poll(
-      async () => {
-        const status = (await latestTest())?.status;
-        if (status !== 'passed' && podExists(testId)) podSeenWhileRunning = true;
-        return status;
-      },
-      { timeout: 120_000, intervals: [100, 200, 500] },
-    )
+    .poll(async () => (await latestTest())?.status, { timeout: 120_000, intervals: [100, 200, 500] })
     .toBe('passed');
-  expect(podSeenWhileRunning, 'the pod was created once the slot was free').toBe(true);
 });
