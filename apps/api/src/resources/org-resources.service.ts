@@ -7,7 +7,16 @@ import {
   type AllocationRowInput,
   type AllocationValidationError,
 } from '@agentdesk/core';
-import { platformOrgAllocations, projects, resourceAllocations, runs, withOrg, type Db, type Tx } from '@agentdesk/db';
+import {
+  platformOrgAllocations,
+  projects,
+  resourceAllocations,
+  runners,
+  runs,
+  withOrg,
+  type Db,
+  type Tx,
+} from '@agentdesk/db';
 import type {
   AllocationLimits,
   OrgResourceAllocationsResponse,
@@ -86,6 +95,15 @@ export class OrgResourcesService {
       .from(projects)
       .where(where)
       .orderBy(asc(projects.name), asc(projects.id));
+    // A project's runner size is its default runner's; the project mirror stands in for a project with no runner row.
+    const defaults = new Map(
+      (
+        await tx
+          .select({ projectId: runners.projectId, size: runners.size })
+          .from(runners)
+          .where(and(eq(runners.orgId, orgId), eq(runners.isDefault, true)))
+      ).map((r) => [r.projectId, r.size] as const),
+    );
     const saved = new Map<string, AllocationLimits>();
     const allocations = await tx
       .select()
@@ -114,7 +132,11 @@ export class OrgResourcesService {
     return found.map((p) => ({
       id: p.id,
       name: p.name,
-      runner: p.cpu !== null && p.memory !== null ? { cpuMillicores: p.cpu, memoryMiB: p.memory } : null,
+      runner: defaults.has(p.id)
+        ? (defaults.get(p.id) ?? null)
+        : p.cpu !== null && p.memory !== null
+          ? { cpuMillicores: p.cpu, memoryMiB: p.memory }
+          : null,
       saved: saved.get(p.id),
       reserved: reserved.get(p.id) ?? { cpu: 0, memory: 0 },
     }));

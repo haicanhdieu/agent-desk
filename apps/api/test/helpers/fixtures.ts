@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CreateProjectRequest } from '@agentdesk/contracts';
 import type { BoundConnection, PluginHost } from '@agentdesk/core';
-import { connections, projects, withOrg, type Db } from '@agentdesk/db';
+import { connections, projects, runners, withOrg, type Db } from '@agentdesk/db';
 import { FakeStore, fakeDevControls } from '@agentdesk/plugin-fake-scm/dev';
 import { eq } from 'drizzle-orm';
 import pg from 'pg';
@@ -249,6 +249,8 @@ export async function seedProjectWithConnections(
       .values({ orgId: o.orgId, name: `seed-${seq}`, repoPath: '' })
       .returning({ id: projects.id });
     if (!project) throw new Error('project insert returned no row');
+    // A project always has its Default runner (project create seeds it in the same transaction).
+    await tx.insert(runners).values({ orgId: o.orgId, projectId: project.id, name: 'Default', isDefault: true });
     const connect = async (side: SeedSide, capabilities: { code: boolean; board: boolean }): Promise<string> => {
       const [conn] = await tx
         .insert(connections)
