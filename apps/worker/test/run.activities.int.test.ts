@@ -4488,6 +4488,28 @@ describe('transcript lines', () => {
     expect(rows.map((r) => r.sourceId)).toEqual(Array.from({ length: 1200 }, (_, i) => `burst-${i}:0`));
   }, 60_000);
 
+  it('entries buffered before another log line are stored before that line is handled (the durable line never passes an unstored entry)', async () => {
+    const runId = await seedRun('x', 'starting');
+    const ctx = await ctxFor(runId);
+    let storedWhenNextLineWasRead = -1;
+    const kube1 = wrapKube({
+      getRunPod: async (name) => ({ name, phase: 'Succeeded', pendingSince: null, reason: null, exitCode: 0 }),
+      streamLogs: async function* () {
+        yield 'agentdesk: session started';
+        yield tline({ id: 'a:0', kind: 'agent', text: 'one' });
+        yield tline({ id: 'b:0', kind: 'agent', text: 'two' });
+        yield 'plain output line';
+        // The follower asks for the next line only after it handled the plain line, well before the 250 ms timer.
+        storedWhenNextLineWasRead = (await stored(runId)).length;
+        yield 'another plain line';
+      },
+      readSecret: async () => ({ x: 'y' }),
+    });
+    await follow(ctx, deps({ kube: kube1 })).promise;
+    expect(storedWhenNextLineWasRead).toBe(2);
+    expect((await stored(runId)).map((r) => r.sourceId)).toEqual(['a:0', 'b:0']);
+  });
+
   it('a malformed transcript line is an ordinary text line', async () => {
     const runId = await seedRun('x', 'starting');
     const ctx = await ctxFor(runId);
