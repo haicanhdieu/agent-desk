@@ -209,14 +209,11 @@ describe('toRunSummary', () => {
 });
 
 describe('toRunSummary, agent state notes', () => {
-  it('running on background work says so', () => {
-    const s = toRunSummary(run({ status: 'running', waitingOn: 'background', finishedAt: null }), now);
-    expect(s.statusNote).toBe('Waiting on background work');
-  });
-
-  it('running with nothing to wait on has no note', () => {
-    const s = toRunSummary(run({ status: 'running', waitingOn: null, finishedAt: null }), now);
-    expect(s.statusNote).toBeUndefined();
+  it('running has no note in the list, with or without background work (#563)', () => {
+    for (const waitingOn of ['background', null] as const) {
+      const s = toRunSummary(run({ status: 'running', waitingOn, finishedAt: null }), now);
+      expect(s.statusNote).toBeUndefined();
+    }
   });
 
   it('done: how long ago and the auto-finish time', () => {
@@ -240,15 +237,15 @@ describe('toRunSummary, the task line of the run list', () => {
   const idle = { status: 'idle', startedAt: local(14, 9), finishedAt: null, idleSince: local(14, 17) } as const;
   const note = (over: Partial<RunDto>) => toRunSummary(run({ finishedAt: null, ...over }), now);
 
-  it('a running run shows "Working on {task}" and keeps the background note (BR-24, BR-29)', () => {
+  it('a running run has no task line and no background note (#563)', () => {
     const s = note({ status: 'running', waitingOn: 'background', ...task('Add the CSV export', 1) });
-    expect(s.taskNote).toBe('Working on Add the CSV export');
-    expect(s.statusNote).toBe('Waiting on background work');
+    expect(s.taskNote).toBeUndefined();
+    expect(s.statusNote).toBeUndefined();
   });
 
-  it('a running run whose question was answered shows the task and no question (BR-26)', () => {
+  it('a running run whose question was answered has no task line (#563)', () => {
     const s = note({ status: 'running', agentNote: 'Which format?', ...task('Add the CSV export') });
-    expect(s.taskNote).toBe('Working on Add the CSV export');
+    expect(s.taskNote).toBeUndefined();
   });
 
   it('an idle run with a question and an active helper shows both (BR-25)', () => {
@@ -281,18 +278,12 @@ describe('toRunSummary, the task line of the run list', () => {
     },
   );
 
-  it('a run without activity shows no task line and the existing note unchanged (BR-29)', () => {
-    const s = note({ status: 'running', waitingOn: 'background', activity: null, agentNote: null });
-    expect(s.taskNote).toBeUndefined();
-    expect(s.statusNote).toBe('Waiting on background work');
-  });
-
   it('cuts a long task to a short single line and keeps markup as plain text (BR-27)', () => {
     const long = `<b>${'x'.repeat(300)}</b>`;
-    const s = note({ status: 'running', ...task(long) });
-    expect(s.taskNote).toHaveLength('Working on '.length + 120);
+    const s = note({ ...idle, agentNote: null, ...task(long, 1) });
+    expect(s.taskNote).toHaveLength('Still on '.length + 120);
     expect(s.taskNote?.endsWith('…')).toBe(true);
-    expect(s.taskNote?.startsWith('Working on <b>xxx')).toBe(true);
+    expect(s.taskNote?.startsWith('Still on <b>xxx')).toBe(true);
   });
 });
 

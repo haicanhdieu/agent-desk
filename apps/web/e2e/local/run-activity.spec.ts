@@ -243,7 +243,7 @@ test.describe('BR-10: reload and finished run', () => {
 });
 
 test.describe('BR-24: the run stays Running while a helper works', () => {
-  test('TC-24.1: after the main agent stops, the run is Running and "ABC" shows on the list, the chip and the Current task line', async ({
+  test('TC-24.1: after the main agent stops, the run is Running and "ABC" shows on the chip and the Current task line, not on the list', async ({
     page,
   }) => {
     const s = await startRun(page, '--fake-activity-background');
@@ -251,7 +251,8 @@ test.describe('BR-24: the run stays Running while a helper works', () => {
     expect((await runOf(page, s.runId)).status).toBe('running');
 
     await page.goto(listUrl(s));
-    await expect(listRow(page, s)).toContainText('ABC');
+    await expect(listRow(page, s)).toContainText('Running');
+    await expect(listRow(page, s)).not.toContainText('ABC');
 
     await openRun(page, s);
     await expect(chip(page)).toHaveAttribute('aria-label', /: ABC \(/);
@@ -297,16 +298,17 @@ test.describe('BR-25: a question with and without a helper', () => {
   });
 });
 
-test.describe('BR-28: the run list task line', () => {
-  // The case's task "ABC" is a helper, which the declared "Fake task" outranks while the main agent works, so the row
-  // shows the declared task.
-  test('TC-28.1: a member with run:read sees "Working on <task>" on the row of a running run', async ({ page }) => {
-    const { handle, projectId } = await signInAndCreateProject(page);
-    await page.goto(`/o/${handle}/p/${projectId}/runs`);
-    await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
-    const seen = await watchAll(page, ['Working on Fake task']);
-    const runId = await commentOnNewTicket(page, handle, projectId, '/code-review --fake-activity');
-    startedRuns.push(runId);
-    await expect.poll(seen, { timeout: 60_000, intervals: [200, 500] }).toBe(true);
+test.describe('BR-28: the run list status column', () => {
+  // #563: the row of a running run shows only the status; the task stays on the run page chip.
+  test('TC-28.1: the row of a running run shows no "Working on" or background line, the run page keeps the chip', async ({
+    page,
+  }) => {
+    const s = await startRun(page, '--fake-activity');
+    await openRun(page, s);
+    await expect(page.getByRole('group', { name: /^Working on: Fake task/ })).toBeVisible({ timeout: 60_000 });
+    await page.goto(listUrl(s));
+    const row = listRow(page, s);
+    await expect(row).toContainText('Running');
+    await expect(row).not.toContainText(/Working on|Waiting on background work/);
   });
 });

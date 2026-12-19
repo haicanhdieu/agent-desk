@@ -100,8 +100,6 @@ function statusNote(dto: RunCore, now: Date): string | undefined {
       const waited = Math.max(0, Math.floor((now.getTime() - Date.parse(dto.idleSince)) / MIN));
       return `Waiting ${waited}m. Pauses after ${idleEndMinutes(dto.idleEndSeconds)}m unattended`;
     }
-    case 'running':
-      return dto.waitingOn === 'background' ? 'Waiting on background work' : undefined;
     case 'done': {
       if (!dto.idleSince) return undefined;
       const ago = Math.max(0, Math.floor((now.getTime() - Date.parse(dto.idleSince)) / MIN));
@@ -136,14 +134,13 @@ const TASK_NOTE_MAX = 120;
 const cut = (text: string): string => (text.length > TASK_NOTE_MAX ? `${text.slice(0, TASK_NOTE_MAX - 1)}…` : text);
 
 /**
- * The run list's task line above `statusNote` (BR-24 to BR-27, BR-30): "Working on {task}" while running; on an idle run
- * "Needs you: {question}", with " (still on {task})" while a helper works, or "Still on {task}" with no question.
- * Nothing otherwise, so the existing note stands alone. The text is the DTO's (web derives no task) and stays plain.
+ * The run list's task line above `statusNote` (BR-25, BR-27, BR-30): on an idle run "Needs you: {question}", with
+ * " (still on {task})" while a helper works, or "Still on {task}" with no question. Nothing otherwise (a running run
+ * shows only its status, #563), so the existing note stands alone. The text is the DTO's (web derives no task) and stays plain.
  */
 export function taskNote(dto: Pick<RunCore, 'status' | 'agentNote' | 'activity'>): string | undefined {
   const task = dto.activity?.currentTask?.text;
   const helping = (dto.activity?.activeHelpers ?? 0) > 0;
-  if (dto.status === 'running') return task === undefined ? undefined : `Working on ${cut(task)}`;
   if (dto.status !== 'idle') return undefined;
   const still = helping && task !== undefined ? cut(task) : undefined;
   if (dto.agentNote !== null)
