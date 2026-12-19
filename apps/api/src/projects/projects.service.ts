@@ -5,12 +5,11 @@ import {
   agents,
   connections,
   inboundEvents,
-  platformOrgAllocations,
   pollCursors,
   projectEnvVars,
   projects,
-  resourceAllocations,
   rules,
+  runners,
   runs,
   withOrg,
   type Db,
@@ -68,6 +67,7 @@ import {
   type SecretStore,
 } from '@agentdesk/core';
 import { AGENT_REGISTRY } from '../plugins/plugins.module';
+import { loadLimits, sameSize, writeRunnerSizeAudit } from '../runners/runners.service';
 import { recordAuditChange } from '../audit/audit-changes';
 import { writeAuditEntry } from '../audit/audit-entry';
 import { PluginUnavailableException } from '../common/plugin-unavailable';
@@ -365,15 +365,6 @@ function runnerSizeOf(p: Pick<ProjectRow, 'runnerCpuMillicores' | 'runnerMemoryM
     : { cpuMillicores: p.runnerCpuMillicores, memoryMiB: p.runnerMemoryMib };
 }
 
-/** Allocation rows to limits; a dimension with no row reads as 0/0. */
-function limitsFrom(rows: readonly { dimension: string; guaranteed: number; maximum: number }[]): AllocationLimits {
-  const of = (dimension: string) => {
-    const r = rows.find((x) => x.dimension === dimension);
-    return { guaranteed: r?.guaranteed ?? 0, maximum: r?.maximum ?? 0 };
-  };
-  return { cpu: of('cpu'), memory: of('memory') };
-}
-
 interface Counts {
   needsYou: number;
   running: number;
@@ -392,6 +383,8 @@ type ConnectionRow = typeof connections.$inferSelect;
 /** What the DTOs need from the database, read inside the transaction; the provider calls come after it commits. */
 interface DtoContext {
   counts: Map<string, Counts>;
+  /** Each project's runner size: its default runner's (the project mirror when it has no runner row). */
+  sizes: Map<string, RunnerSize | null>;
   conns: Map<string, ConnectionRow>;
   derived: Map<string, number | null>;
 }
@@ -494,37 +487,12 @@ export class ProjectsService {
   }
 
   /** The org's and each project's limits, read once: the inputs of the derived runs-at-once number and the runner check. */
-  private async limitsOf(
+  private limitsOf(
     tx: Tx,
     orgId: string,
     projectIds: string[],
   ): Promise<{ org: AllocationLimits; byProject: Map<string, AllocationLimits> }> {
-    // Platform data without RLS: only this org's rows are read.
-    const orgRows = await tx
-      .select({
-        dimension: platformOrgAllocations.dimension,
-        guaranteed: platformOrgAllocations.guaranteed,
-        maximum: platformOrgAllocations.maximum,
-      })
-      .from(platformOrgAllocations)
-      .where(eq(platformOrgAllocations.targetOrgId, orgId));
-    const projectRows =
-      projectIds.length === 0
-        ? []
-        : await tx
-            .select({
-              projectId: resourceAllocations.projectId,
-              dimension: resourceAllocations.dimension,
-              guaranteed: resourceAllocations.guaranteed,
-              maximum: resourceAllocations.maximum,
-            })
-            .from(resourceAllocations)
-            .where(and(eq(resourceAllocations.orgId, orgId), inArray(resourceAllocations.projectId, projectIds)));
-    const byProject = new Map<string, AllocationLimits>();
-    for (const id of new Set(projectRows.map((r) => r.projectId))) {
-      byProject.set(id, limitsFrom(projectRows.filter((r) => r.projectId === id)));
-    }
-    return { org: limitsFrom(orgRows), byProject };
+    return loadLimits(tx, orgId, projectIds);
   }
 
   /** BR-8: a runner size above the project's Maximum is refused, never clamped. */
@@ -542,7 +510,11 @@ export class ProjectsService {
   }
 
   /** BR-9: runs at once per project, from its runner size and the lowest of its, its org's and the pool's Maximum. */
-  private async derivedConcurrency(tx: Tx, rows: ProjectRow[]): Promise<Map<string, number | null>> {
+  private async derivedConcurrency(
+    tx: Tx,
+    rows: ProjectRow[],
+    sizes: Map<string, RunnerSize | null>,
+  ): Promise<Map<string, number | null>> {
     const out = new Map<string, number | null>();
     const first = rows[0];
     if (!first) return out;
@@ -562,7 +534,7 @@ export class ProjectsService {
       out.set(
         row.id,
         derivedMaxConcurrentRuns({
-          runner: runPodReservation({ runnerSize: runnerSizeOf(row), pod }),
+          runner: runPodReservation({ runnerSize: sizes.get(row.id) ?? null, pod }),
           projectMax: node.maximum,
           orgMax: { cpuMillicores: org.cpu.maximum, memoryMiB: org.memory.maximum },
           poolMax,
@@ -599,7 +571,7 @@ export class ProjectsService {
       pollIntervalSeconds: PollInterval.parse(row.pollIntervalSeconds),
       codeTriggerMode: TriggerMode.parse(row.codeTriggerMode),
       codePollIntervalSeconds: PollInterval.parse(row.codePollIntervalSeconds),
-      runnerSize: runnerSizeOf(row),
+      runnerSize: ctx.sizes.get(row.id) ?? null,
       defaultRunnerSize: runPodReservation({ runnerSize: null, pod: runPodConfigFrom(this.config) }),
       maxConcurrentRuns: ctx.derived.get(row.id) ?? null,
       maxRunsPerTicket: row.maxRunsPerTicket,
@@ -618,15 +590,37 @@ export class ProjectsService {
     };
   }
 
+  /** The default runner's size of each project; a project with no runner row reads its mirror columns. */
+  private async defaultSizes(tx: Tx, rows: ProjectRow[]): Promise<Map<string, RunnerSize | null>> {
+    const out = new Map(rows.map((r) => [r.id, runnerSizeOf(r)] as const));
+    if (rows.length === 0) return out;
+    const defaults = await tx
+      .select({ projectId: runners.projectId, size: runners.size })
+      .from(runners)
+      .where(
+        and(
+          eq(runners.isDefault, true),
+          inArray(
+            runners.projectId,
+            rows.map((r) => r.id),
+          ),
+        ),
+      );
+    for (const d of defaults) out.set(d.projectId, d.size);
+    return out;
+  }
+
   /** Reads what the DTOs of these rows need from the database; call inside the transaction, then `dtosOf` after it. */
   private async contextOf(tx: Tx, rows: ProjectRow[]): Promise<DtoContext> {
+    const sizes = await this.defaultSizes(tx, rows);
     return {
+      sizes,
       counts: await this.countsFor(
         tx,
         rows.map((r) => r.id),
       ),
       conns: await this.connectionsOf(tx, rows),
-      derived: await this.derivedConcurrency(tx, rows),
+      derived: await this.derivedConcurrency(tx, rows, sizes),
     };
   }
 
@@ -880,6 +874,15 @@ export class ProjectsService {
         })
         .returning();
       if (!row) throw new Error('project insert returned no row');
+      // The project's Default runner: size null (the platform default), so the mirror columns stay null.
+      await tx.insert(runners).values({
+        orgId: org.orgId,
+        projectId: row.id,
+        name: 'Default',
+        isDefault: true,
+        size: null,
+        createdBy: org.userId,
+      });
       // The placeholder default agent (no credential): the project's setup starts at the agent step. It is the first
       // installed agent plugin (with none installed, the first built-in one), so setup always has an agent to configure.
       const placeholder = (this.registry.list()[0] ?? BUILTIN_AGENT_PACKAGES[0])?.manifest;
@@ -1005,24 +1008,44 @@ export class ProjectsService {
         after = await this.load(tx, projectId);
       }
       recordAuditChange(before, after);
-      const was = runnerSizeOf(before);
-      const now = runnerSizeOf(after);
-      if (
-        body.runnerSize !== undefined &&
-        now &&
-        (was?.cpuMillicores !== now.cpuMillicores || was.memoryMiB !== now.memoryMiB)
-      ) {
-        // Numbers only: ids and the before and after runner size.
-        await writeAuditEntry(tx, {
-          orgId: org.orgId,
-          actorUserId: org.userId,
-          actorKind: 'member',
-          action: 'project.runner_size.updated',
-          targetType: 'org',
-          targetId: org.orgId,
-          payload: { projectId, before: was, after: now },
-          projectIds: [projectId],
-        });
+      if (body.runnerSize !== undefined) {
+        // The project's runner size is its default runner's: written here, with the mirror columns set above, in one
+        // transaction (the project row is locked, as every default-flag writer does).
+        const [def] = await tx
+          .select({ id: runners.id, name: runners.name, size: runners.size })
+          .from(runners)
+          .where(and(eq(runners.projectId, projectId), eq(runners.isDefault, true)))
+          .for('update');
+        const was = def ? def.size : runnerSizeOf(before);
+        const now = body.runnerSize;
+        if (def) {
+          await tx
+            .update(runners)
+            .set({ size: now, updatedAt: sql`now()` })
+            .where(eq(runners.id, def.id));
+        }
+        if (!sameSize(was, now)) {
+          if (def) {
+            await writeRunnerSizeAudit(tx, org, {
+              projectId,
+              runner: { id: def.id, name: def.name },
+              before: was,
+              after: now,
+            });
+          } else {
+            // A project with no runner row: the audit row stays on the org, as before runners.
+            await writeAuditEntry(tx, {
+              orgId: org.orgId,
+              actorUserId: org.userId,
+              actorKind: 'member',
+              action: 'project.runner_size.updated',
+              targetType: 'org',
+              targetId: org.orgId,
+              payload: { projectId, before: was, after: now },
+              projectIds: [projectId],
+            });
+          }
+        }
       }
       // A side that moves to Polling, or whose target changed while on Polling, restarts only its own cursor at the
       // switch time: an older `since`, failure count or pause would otherwise carry over. A side that is no longer
