@@ -112,6 +112,8 @@ export interface RulePaneProps {
   timeZones?: RuleFormProps['timeZones'];
   defaultTimeZone?: RuleFormProps['defaultTimeZone'];
   nextRuns?: RuleFormProps['nextRuns'];
+  /** The Where section: the runner each run starts on (see `RuleFormProps.where`). */
+  where?: RuleFormProps['where'];
 }
 
 /** The rule side pane: the rule form with Delete, Cancel and Save. Controlled: the caller owns the draft. */
@@ -136,6 +138,7 @@ export function RulePane({
   timeZones,
   defaultTimeZone,
   nextRuns,
+  where,
 }: RulePaneProps) {
   return (
     <SidePane
@@ -204,6 +207,7 @@ export function RulePane({
         timeZones={timeZones}
         defaultTimeZone={defaultTimeZone}
         nextRuns={nextRuns}
+        {...(where && { where })}
       />
     </SidePane>
   );

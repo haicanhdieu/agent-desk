@@ -19,14 +19,20 @@ export { DeskAgent, type AgentLimits, type DeskAgentProps, type DeskAgentTab, ty
 export type { DeskFrameData } from './DeskFrame';
 export { Overview } from './Overview';
 export {
-  DeskSetup,
+  RunnerSetupScript,
   SETUP_SCRIPT_STARTER,
-  type DeskSetupProps,
-  type DeskSetupTab,
+  type RunnerSetupScriptProps,
   type LastSetupTest,
   type SavedSetupScript,
   type SetupTestView,
-} from './DeskSetup';
+} from './RunnerSetupScript';
+export {
+  DeskRunners,
+  type DeskRunnersProps,
+  type RunnerGeneralView,
+  type RunnerGeneralDraft,
+  type RunnerPaneTab,
+} from './DeskRunners';
 export { DeskSetupEnvironment, type DeskSetupEnvironmentProps, type EnvListGroup } from './DeskSetupEnvironment';
 export { SetupWorkspace, type SetupStepTest, type SetupWorkspaceProps } from './SetupWorkspace';
 export { MyInvitations, type MyInvitationsProps, type MyInvitationsState } from './MyInvitations';

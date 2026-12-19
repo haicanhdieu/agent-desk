@@ -140,3 +140,14 @@ export const ScheduledNoRunNow: Story = {
 };
 /** BR-34: a command row has no Run now, even with the callback. */
 export const CommandNoRunNow: Story = { args: { onRunNow: () => {} }, decorators: menuRoom, play: openMenu };
+
+/** The rule names a runner: a chip with its name after the sentence (BR-33). */
+export const RunnerChip: Story = {
+  args: { rule: { ...rule, runnerId: 'runner-large', runnerLabel: 'Large build' } },
+};
+/** The rule names the runner that is the current default: the chip still shows (BR-53). */
+export const RunnerChipDefaultRunner: Story = {
+  args: { rule: { ...rule, runnerId: 'runner-default', runnerLabel: 'Default' } },
+};
+/** On Project default: no chip. */
+export const RunnerProjectDefault: Story = { args: { rule: { ...rule, runnerId: null } } };

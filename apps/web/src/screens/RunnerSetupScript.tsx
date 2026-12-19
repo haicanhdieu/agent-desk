@@ -20,8 +20,8 @@ import {
   type ScriptVersion,
   type SetupPhase,
   type TermLine,
-} from '../components';
-import styles from '@/screens/Screens.module.css';
+} from '@/components';
+import styles from './Screens.module.css';
 
 /** Starter text for a runner with no saved script. */
 export const SETUP_SCRIPT_STARTER = [

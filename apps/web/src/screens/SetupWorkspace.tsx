@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Banner, Button, Icon, StatusIcon } from '@/ds';
 import { CodeEditor, PluginList, SetupLayout, type PluginListProps } from '@/components';
-import { SETUP_SCRIPT_STARTER } from './DeskSetup';
+import { SETUP_SCRIPT_STARTER } from './RunnerSetupScript';
 import { DEFAULT_CREDENTIAL_DETAIL, setupSteps, type SetupNav } from './setupSteps';
 import styles from './Screens.module.css';
 

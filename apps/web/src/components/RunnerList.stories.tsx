@@ -4,7 +4,7 @@ import { runnerIds, runnerListItems, runnerListItemsLongName } from '../mocks';
 import { RunnerList } from './RunnerList';
 
 const meta = {
-  title: 'Next/runners/Components/RunnerList',
+  title: 'Components/RunnerList',
   component: RunnerList,
   args: { runners: runnerListItems, activeId: runnerIds.default, onSelect: fn() },
   decorators: [

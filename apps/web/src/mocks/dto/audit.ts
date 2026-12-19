@@ -147,6 +147,35 @@ export function resourceAuditFixtures(): AuditEntryDto[] {
   ];
 }
 
+/**
+ * Runner entries (Runners spec, BR-42 and BR-54): target `runners` with the runner's name, the env, script and setup
+ * test rows of the runner routes and of the project compat routes alike, the size row with its project, and a row whose
+ * runner was deleted (its label is the stored `runnerName`). Never a value or script text.
+ */
+export function runnerAuditFixtures(): AuditEntryDto[] {
+  const api = { id: ids.project.invoicerApi, name: 'invoicer-api' };
+  const largeBuild = { type: 'runners', id: 'a9200000-0000-4000-8000-000000000002', label: 'Large build' };
+  const deleted = { type: 'runners', id: 'a9200000-0000-4000-8000-000000000009', label: 'Old build box' };
+  return [
+    { ...entry(3, { action: 'PUT runnerEnv.updateVar', target: largeBuild, projects: [api] }), id: uuid(2101) },
+    { ...entry(8, { action: 'PUT runnerEnv.updateSecret', target: largeBuild, projects: [api] }), id: uuid(2102) },
+    { ...entry(15, { action: 'PUT runnerSetupScript.put', target: largeBuild, projects: [api] }), id: uuid(2103) },
+    // A compat route row reads like a runner-route row: it names the default runner it wrote.
+    {
+      ...entry(16, {
+        action: 'POST setupTests.create',
+        target: { type: 'runners', id: 'a9200000-0000-4000-8000-000000000001', label: 'Default' },
+        projects: [api],
+      }),
+      id: uuid(2104),
+    },
+    { ...entry(30, { action: 'project.runner_size.updated', target: largeBuild, projects: [api] }), id: uuid(2105) },
+    { ...entry(45, { action: 'DELETE runners.remove', target: deleted, projects: [api] }), id: uuid(2106) },
+    { ...entry(60, { action: 'POST runners.create', target: largeBuild, projects: [api] }), id: uuid(2107) },
+    { ...entry(90, { action: 'POST runners.setDefault', target: largeBuild, projects: [api] }), id: uuid(2108) },
+  ];
+}
+
 // Project space (invoicer-api is P): the project Audit log fixtures. Invitation rows carry the listed projects the viewer can see.
 const P = ids.project.invoicerApi;
 const proj = (id: string, name: string) => ({ id, name });

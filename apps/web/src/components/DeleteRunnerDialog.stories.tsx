@@ -5,7 +5,7 @@ import { DeleteRunnerDialog } from './DeleteRunnerDialog';
 import { viewport } from '@/screens/viewports';
 
 const meta = {
-  title: 'Next/runners/Components/DeleteRunnerDialog',
+  title: 'Components/DeleteRunnerDialog',
   component: DeleteRunnerDialog,
   parameters: { layout: 'fullscreen' },
   decorators: [

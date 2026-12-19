@@ -171,7 +171,7 @@ const projectItems = {
   runs: { label: 'Runs', href: `${projectBase}/runs`, icon: 'runs' as const, badge: 1 },
   rules: { label: 'Spawners', href: `${projectBase}/spawners`, icon: 'rule' as const },
   skills: { label: 'Skills', href: `${projectBase}/skills`, icon: 'skill-file' as const },
-  setup: { label: 'Workspace setup', href: `${projectBase}/setup`, icon: 'terminal' as const },
+  setup: { label: 'Runners', href: `${projectBase}/desk/runners`, icon: 'terminal' as const },
   agents: { label: 'Agent & settings', href: `${projectBase}/desk`, icon: 'bot' as const },
   members: { label: 'Members', href: `${projectBase}/members`, icon: 'users' as const },
   audit: { label: 'Audit log', href: `${projectBase}/audit`, icon: 'clock' as const },

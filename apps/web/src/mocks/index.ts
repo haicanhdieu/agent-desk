@@ -93,7 +93,7 @@ export { agentsFixture, manyAgents } from './dto/agents';
 export { transcriptFixtures, transcriptStateFixtures } from './transcript';
 export { terminalByRun, autoResumedTerminal } from './terminal';
 export { usageCellPage2, usageCellPage3 } from './usage';
-export { runDetails, runDetailPrMerged, runUsageDetails } from './runDetail';
+export { runDetails, runDetailPrMerged, runnerRunDetails, runnerRunLinks, runUsageDetails } from './runDetail';
 export {
   setupScript,
   setupDraft,
@@ -185,3 +185,30 @@ export {
 } from './dto/resources';
 export { effectiveAgentChoices, orgPluginRows, platformPluginRows } from './pluginFixtures';
 export type { PluginKind, PluginSettingView } from './pluginFixtures';
+export {
+  runnerAuditRows,
+  runnerById,
+  runnerContentsText,
+  runnerHref,
+  runnerIds,
+  runnerListItems,
+  runnerListItemsLongName,
+  runnerSetupWarnings,
+  runnerSizeText,
+  runnerSpawnerNames,
+  runnerUsageText,
+  runnerWhereOptions,
+  type RunnerTab,
+} from './runners';
+export {
+  PLATFORM_DEFAULT_SIZE,
+  PROJECT_MAXIMUM,
+  longNameRunnerFixture,
+  ruleRunnerFixtures,
+  runRunnerFixtures,
+  runnerFixtures,
+  type RuleWithRunnerFixture,
+  type RunRunnerFixture,
+  type RunnerDtoFixture,
+  type RunnerSetupStateFixture,
+} from './dto/runners';
