@@ -1,7 +1,7 @@
 # 0107. Run sandbox and secrets
 
 - Status: Accepted
-- Last verified: 2026-12-17 against 23c05950
+- Last verified: 2026-12-19 against 35f8ddbe
 - Replaces: ADR-0010, ADR-0011, ADR-0012, ADR-0019, ADR-0021 (token part), ADR-0022 (volume part), ADR-0038 (project env vars and secrets), ADR-0046 (old numbers, for search)
 
 ## Scope
@@ -10,15 +10,18 @@ What a run pod is, what it holds and how credentials reach it: the Job and its h
 
 ## Access
 
-All project level; `packages/contracts/src/route-access.ts`. Tenant data touched: the project's env rows, its setup script, its agents and their credential Secrets.
+All project level; `packages/contracts/src/route-access.ts`. Tenant data touched: the project's runners, each runner's env rows and setup script, its agents and their credential Secrets.
 
-| Route                                             | Permission                   |
-| ------------------------------------------------- | ---------------------------- |
-| Agent credential write                            | `secret:update`              |
-| Project env list; plain vars create, edit, remove | `setup:read`; `setup:update` |
-| Project secrets create, edit, remove              | `secret:update`              |
-| Setup script read; write                          | `setup:read`; `setup:update` |
-| Start or end a setup test                         | `setup:test`                 |
+| Route                                            | Permission                         |
+| ------------------------------------------------ | ---------------------------------- |
+| Agent credential write                           | `secret:update`                    |
+| Runner env list; plain vars create, edit, remove | `setup:read`; `setup:update`       |
+| Runner secrets create, edit, remove              | `secret:update`                    |
+| Runner setup script read; write                  | `setup:read`; `setup:update`       |
+| Start or end a setup test on a runner            | `setup:test`                       |
+| Duplicate a runner (copies its secrets)          | `setup:update` and `secret:update` |
+
+The runner routes name a `:runnerId`; the project routes for env, setup script and setup tests stay as aliases that act on the project's default runner. `packages/contracts/src/route-access.ts`, `apps/api/src/setup/project-env.controller.ts`
 
 ## Decision
 
@@ -39,14 +42,16 @@ All project level; `packages/contracts/src/route-access.ts`. Tenant data touched
 
 ### Secrets
 
-- The agent credential is stored through the `SecretStore` as `org-{orgId}-agent-{agentId}`; each project secret entry as `org-{orgId}-env-{entryId}`. Both live in `APP_NAMESPACE`. Postgres MUST hold only names and metadata (`agents.credential_secret_name`, type, updated-at; env rows with kind and name), never a value. The worker derives the Secret names from ids rather than reading the column. `packages/core/src/secrets/secret-store.ts`, `packages/db/src/schema/app.ts`
-- Deleting a project, agent or env entry deletes its Secret(s) through the `SecretStore` (after the database delete; a failure is only logged). `apps/api/src/projects/projects.service.ts`, `apps/api/src/agents/agents.service.ts`, `apps/api/src/setup/project-env.service.ts`
-- Per pod the worker writes a Secret `run-{runId}` (setup tests: `setup-test-{id}`) in the run namespace holding `REPO_CLONE_URL` (no credential in it), `workspace-token`, the credential keys, the board variables and the project secret values. `apps/worker/src/activities/run.activities.impl.ts`
+- The agent credential is stored through the `SecretStore` as `org-{orgId}-agent-{agentId}`; each secret entry of a runner as `org-{orgId}-env-{entryId}`. Both live in `APP_NAMESPACE`. Postgres MUST hold only names and metadata (`agents.credential_secret_name`, type, updated-at; env rows with kind and name), never a value. The worker derives the Secret names from ids rather than reading the column. `packages/core/src/secrets/secret-store.ts`, `packages/db/src/schema/app.ts`
+- Duplicating a runner copies each secret value server-side into a new Secret for the copy's own entry (the value never reaches the client, a log or the audit row); the route needs `secret:update` as well as `setup:update`, checked in the service before the source is read, whether or not the source has secrets. `apps/api/src/runners/runners.service.ts`, `apps/api/src/runners/runner-duplicate.ts`
+- Deleting a project, runner, agent or env entry deletes its Secret(s) through the `SecretStore` (after the database delete; a failure is only logged). `apps/api/src/projects/projects.service.ts`, `apps/api/src/runners/runners.service.ts`, `apps/api/src/agents/agents.service.ts`, `apps/api/src/setup/project-env.service.ts`
+- Per pod the worker writes a Secret `run-{runId}` (setup tests: `setup-test-{id}`) in the run namespace holding `REPO_CLONE_URL` (no credential in it), `workspace-token`, the credential keys, the board variables and the secret values of the run's runner. `apps/worker/src/activities/run.activities.impl.ts`
 - The Job MUST NOT use `envFrom`. The repo URL, credential keys, board variables and project secrets become env only through `secretKeyRef`; the workspace token is mounted as a file (mode 0440, group-readable) and is never an env var. `packages/core/src/kube/job-spec.ts`
 - The pod reads the board ticket itself, as it reads the repo: comments and changes made during the run must reach the agent. When the project has a board connection of its own (not the code connection), the worker asks that connection's board plugin for `podEnv` (Trello: `TRELLO_API_KEY` and `TRELLO_TOKEN`, the key and token saved on the connection) and writes the values into the run Secret. Every run of such a project gets them, whichever side its ticket is on. A board plugin without `podEnv` (Jira) gives the pod no board credential. They reach the pod as `secretKeyRef` env, are read fresh at every pod creation (a resume included) and are not refreshed in a running pod. A name that is not upper-case letters, digits and underscores fails the start (`PodEnvInvalidError` from the host); a name that clashes with a key of the run Secret (the repo URL, the workspace token, the agent credential) or with a project secret fails it non-retryably, naming the variable only. Board plugins ship with the platform, so a name that clashes with a plain platform env (`AGENTDESK_*`, `PROMPT`) is not checked here. A board connection that needs a reconnect or has no plugin adds nothing, and the run still starts. `packages/plugin-sdk/src/plugins.ts`, `packages/core/src/providers/host.ts`, `plugins/trello-tracker/src/board.ts`, `apps/worker/src/activities/run.activities.impl.ts`
-- A setup test pod receives only the project secrets its setup script names as whole words, plus the workspace token and repo URL. `apps/worker/src/activities/setup-test.activities.impl.ts`
-- Project env rows are authoritative and are read at each pod creation, so a save reaches only pods created after it. Plain values go into the Job env in clear; secret values go into the Secret. `apps/worker/src/activities/project-env.ts`
-- A project env name that clashes with a platform name, a reserved name or another entry fails the run non-retryably, naming the variable only. `packages/contracts/src/schemas/env.ts`, `packages/core/src/kube/job-spec.ts`
+- A setup test pod receives only the secrets of the test's own runner that its setup script names as whole words, plus the workspace token and repo URL. `apps/worker/src/activities/setup-test.activities.impl.ts`
+- A run's variables, secrets and setup script come from its runner (`runs.runner_id`), not from the project; a setup test uses the variables and the editor script of the runner it was started on, and its pod gets the platform default size. A runner deleted after a setup test started fails that test. `apps/worker/src/activities/run.activities.impl.ts`, `apps/worker/src/activities/setup-test.activities.impl.ts`, `packages/core/src/runners/resolve.ts`
+- Env rows are authoritative and are read at each pod creation, so a save reaches only pods created after it. Plain values go into the Job env in clear; secret values go into the Secret. `apps/worker/src/activities/project-env.ts`
+- An env name that clashes with a platform name, a reserved name or another entry fails the run non-retryably, naming the variable only. `packages/contracts/src/schemas/env.ts`, `packages/core/src/kube/job-spec.ts`
 - Secret values, tokens and the setup script MUST NOT enter workflow history, logs, events, errors, the `audit_log`, ticket comments or API responses; they stay inside the activity that reads them. `apps/worker/src/activities/run.activities.impl.ts`
 
 ### Workspace token

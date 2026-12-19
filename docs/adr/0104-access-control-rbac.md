@@ -1,7 +1,7 @@
 # 0104. Access control (RBAC)
 
 - Status: Accepted
-- Last verified: 2026-12-16 against 687979dc5a5c1ebd50f499e5ef4eadc63501b60c
+- Last verified: 2026-12-19 against 35f8ddbe
 - Replaces: ADR-0036, ADR-0031 (roles and assignments), ADR-0037 (platform permissions)
 
 ## Scope
@@ -50,16 +50,16 @@ The permission model and how every route, stream and terminal is checked against
 - The guard finds the entry by HTTP method and the matched route pattern, never the raw URL. An `/api` route with no entry is 403 for a signed-in caller. `/dev/*` routes are their own kind. `apps/api/src/access/route-entry.ts`
 - The kinds, and what each checks:
 
-| Kind           | Checks                                                                                                                          |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `project`      | full guard order; the target's project comes from the named param (`projectId`, `runId`, `ruleId`, `agentId`, `setupTestId`)    |
-| `project-list` | permission held anywhere; the handler scopes the list with `visibleProjects`                                                    |
-| `org`          | permission held at org scope                                                                                                    |
-| `org-admin`    | any one of the listed permissions held anywhere; the handler then narrows the result or applies the grant rules                 |
-| `self`         | membership only (or empty grants with no active org); `GET /api/me/access`                                                      |
-| `user`         | session only, no org, no membership, org header ignored; own invitations, `me.platform`, `providers.list`, the install callback |
-| `platform`     | session and a verified email in `platform_admins`; no org check                                                                 |
-| `public`       | nothing; only `GET /api/auth-methods`                                                                                           |
+| Kind           | Checks                                                                                                                                   |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `project`      | full guard order; the target's project comes from the named param (`projectId`, `runId`, `ruleId`, `agentId`, `setupTestId`, `runnerId`) |
+| `project-list` | permission held anywhere; the handler scopes the list with `visibleProjects`                                                             |
+| `org`          | permission held at org scope                                                                                                             |
+| `org-admin`    | any one of the listed permissions held anywhere; the handler then narrows the result or applies the grant rules                          |
+| `self`         | membership only (or empty grants with no active org); `GET /api/me/access`                                                               |
+| `user`         | session only, no org, no membership, org header ignored; own invitations, `me.platform`, `providers.list`, the install callback          |
+| `platform`     | session and a verified email in `platform_admins`; no org check                                                                          |
+| `public`       | nothing; only `GET /api/auth-methods`                                                                                                    |
 
 - The install callback (`GET /api/connections/:provider/callback`) is a `user` route because its org and project are in the signed state, not the session. Its service checks membership, suspension and `connection:create` on that project itself. `apps/api/src/access/route-entry.ts`, `apps/api/src/connections/connections.service.ts`
 
@@ -67,6 +67,7 @@ The permission model and how every route, stream and terminal is checked against
 
 - For tenant routes the guard MUST decide in this order: 401 no session; 409 `org-mismatch`; 403 no active org; 403 not a member; 403 `org-suspended`; 404 path `:orgId` that is not the active org; 403 permission not held anywhere, before any id is looked up; 404 target missing, in another org or outside every scope of the caller; 403 visible but `can` is false (for example someone else's run under an `own` line). Another org's record is never 403. `apps/api/src/auth/session.guard.ts`, `apps/api/src/access/check-access.ts`, `apps/api/src/access/authorize.ts`
 - A missing, foreign or malformed id gets the same answer as a real one; the 403 body never names the missing permission. `apps/api/src/access/authorize.ts`
+- `runnerId` resolves to the runner's project in the target resolver; another project's or org's runner is 404 after the permission check. Duplicating a runner (`runners.create` with `sourceRunnerId`) needs `secret:update` as well as `setup:update`; the service checks it with `can` before it reads the source and refuses with 403. Changing a runner's size needs `project:update` (`runners.size`). `packages/contracts/src/route-access.ts`, `apps/api/src/access/target-resolver.ts`, `apps/api/src/runners/runners.service.ts`
 - The terminal (run and setup test) runs the same `checkTenantAccess`. It closes 4401 when there is no session and 4412 on an org mismatch; every access refusal after those closes 4403, whatever the reason. `apps/api/src/terminal/terminal.gateway.ts`
 - A comment on a ticket takes the bot-comment owner path ([0106](0106-ticket-intake-and-triggers.md)) only when it is from the desk's own account, decided by the plugin on a stable provider account id, never on display text; on a board with its own connection (not the code connection) a comment the plugin flags as the desk's own is treated as a person's, so the connected account's person is resolved through the provider-user mapping. `packages/core/src/router/desk-author.ts`, `personalBoardEvent` in `packages/core/src/intake/process-ticket-event.ts`
 - Lists MUST be scoped with `visibleProjects`: `all` for an org-scope grant holding the permission, else the projects whose grant holds it. `packages/contracts/src/access.ts`, `apps/api/src/projects/projects.service.ts`
