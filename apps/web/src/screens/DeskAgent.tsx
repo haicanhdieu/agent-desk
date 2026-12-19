@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react';
-import type { RunnerSize } from '@agentdesk/contracts';
 import { PageHeader, agentDestinationTitle } from '@/components';
 import { DEFAULT_POLL_INTERVAL } from '@/mocks/connection';
 import type { ConnectionStatus, PollInterval, TriggerMode } from '@/mocks/types';
@@ -54,8 +53,8 @@ export interface DeskAgentProps {
   checkNowError?: string;
   /** The project-wide limits as saved. */
   limits: AgentLimits;
-  onSaveLimits?(limits: AgentLimits, runnerSize?: RunnerSize): void;
-  /** Limits tab: the capacity the organization gave this project and the runner size of one run. */
+  onSaveLimits?(limits: AgentLimits): void;
+  /** Limits tab: the capacity the organization gave this project. */
   capacity?: LimitsCapacity;
   /** Per-field messages from a refused limits save; the typed values stay. */
   limitsErrors?: Partial<Record<LimitField, string>>;
@@ -71,7 +70,7 @@ export interface DeskAgentProps {
 
 /**
  * The supporting line of a destination: one full-width row under the page title and above the content, the layout
- * Routing rules and Workspace setup already use (#365). The destinations no longer draw their own intro column.
+ * Routing rules and Runners already use (#365). The destinations no longer draw their own intro column.
  */
 const destinationMeta = (copy: string): ReactNode => <span className={`muted ${styles.helpLine13}`}>{copy}</span>;
 
@@ -83,7 +82,7 @@ const CONNECTION_PANEL_META = destinationMeta('Where commands come from, and whe
 
 /** The Limits destination with its own form state: leaving it drops unsaved edits (BR-58), saved values stay. */
 function LimitsTab({ limits, ...panel }: { limits: AgentLimits } & Omit<LimitsPanelProps, 'form'>) {
-  const form = useLimitsForm(limits, panel.capacity?.runner.value);
+  const form = useLimitsForm(limits);
   return <LimitsPanel form={form} {...panel} />;
 }
 

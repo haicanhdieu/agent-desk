@@ -195,8 +195,10 @@ const RUN_VIEWS: Array<{ value: RunView; label: string }> = [
 export interface RunDetailLinks {
   skills?: string;
   rules?: string;
-  /** Desk workspace setup (the Setup row of the side panel). */
+  /** The Runners page (the Setup row of a run from before the upgrade). */
   setup?: string;
+  /** The run's runner on its Setup script tab (the Runner row); absent once the runner is deleted. */
+  runner?: string;
 }
 
 const ENDED = ['succeeded', 'failed', 'timed_out', 'cancelled', 'expired'];
@@ -481,7 +483,7 @@ export function RunDetail({
           data={data}
           collapsed={panelCollapsed && !narrow}
           onExpand={onTogglePanel}
-          links={{ skills: links?.skills, rules: links?.rules, setup: links?.setup }}
+          links={{ skills: links?.skills, rules: links?.rules, setup: links?.setup, runner: links?.runner }}
           maxRunsPerTicket={maxRunsPerTicket}
           onRetryActivity={onRetryActivity}
         />

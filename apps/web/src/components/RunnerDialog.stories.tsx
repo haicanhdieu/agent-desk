@@ -4,7 +4,7 @@ import { RunnerDialog } from './RunnerDialog';
 import { viewport } from '@/screens/viewports';
 
 const meta = {
-  title: 'Next/runners/Components/RunnerDialog',
+  title: 'Components/RunnerDialog',
   component: RunnerDialog,
   parameters: { layout: 'fullscreen' },
   args: { mode: 'new', onCancel: fn(), onSubmit: fn() },

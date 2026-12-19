@@ -21,7 +21,7 @@ function Stateful(props: Args) {
 }
 
 const meta = {
-  title: 'Next/runners/Components/RunnerWhere',
+  title: 'Components/RunnerWhere',
   component: RunnerWhereSection,
   args: { value: null, runners: runnerWhereOptions, onChange: fn() },
   render: (args) => <Stateful {...args} />,

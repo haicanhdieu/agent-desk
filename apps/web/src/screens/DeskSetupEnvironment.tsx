@@ -12,25 +12,24 @@ export interface DeskSetupEnvironmentProps {
 
 const READ_ONLY = 'You can see these but not change them.';
 
-/** The Environment tab body: the intro, the variables group and the secrets group. The tab strip and panel belong to `DeskSetup`. */
+/** The Environment tab of one runner: the intro, the variables group and the secrets group. The tab strip and panel belong to `DeskRunners`. */
 export function DeskSetupEnvironment({ variables, secrets, testRunning }: DeskSetupEnvironmentProps) {
   const noneWritable = !variables.canWrite && !secrets.canWrite;
   const onlySecretsReadOnly = variables.canWrite && !secrets.canWrite;
   return (
     <div className={styles.setupEnvBody}>
       <p className={`muted ${styles.setupEnvText}`}>
-        Every run and setup test in this project gets these as environment variables. Runs and tests that start after
-        you save use the new values. A running run keeps its old ones: stop its session and resume it to pick up the
-        change.
+        Every run and setup test on this runner gets these as environment variables. Runs and tests that start after you
+        save use the new values. A running run keeps its old ones: stop its session and resume it to pick up the change.
       </p>
       {noneWritable && <p className={`faint ${styles.setupEnvText}`}>{READ_ONLY}</p>}
       {testRunning && (
         <p className={`faint ${styles.setupEnvText}`}>A test is running. It keeps the values it started with.</p>
       )}
       <section aria-labelledby="env-vars-h" className={styles.setupEnvGroup}>
-        <h2 id="env-vars-h" className={styles.setupEnvTitle}>
+        <h3 id="env-vars-h" className={styles.setupEnvTitle}>
           Environment variables
-        </h2>
+        </h3>
         <p className={`muted ${styles.setupEnvText}`}>
           Plain values are shown in full and are not hidden in logs. Put anything sensitive in Secrets.
         </p>
@@ -41,9 +40,9 @@ export function DeskSetupEnvironment({ variables, secrets, testRunning }: DeskSe
         />
       </section>
       <section aria-labelledby="env-secrets-h" className={styles.setupEnvGroup}>
-        <h2 id="env-secrets-h" className={styles.setupEnvTitle}>
+        <h3 id="env-secrets-h" className={styles.setupEnvTitle}>
           Secrets
-        </h2>
+        </h3>
         <p className={`muted ${styles.setupEnvText}`}>
           Write-only. After you save, a value is hidden for good: you can replace or remove it, not read it back.
         </p>
