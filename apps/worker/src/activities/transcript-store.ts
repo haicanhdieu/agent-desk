@@ -250,6 +250,7 @@ export function createTranscriptSink(deps: {
   };
 
   const flush = (): Promise<void> => {
+    if (queue.length === 0 && inFlight === 0) return chain;
     if (timer !== undefined) {
       clearTimeout(timer);
       timer = undefined;
@@ -260,13 +261,20 @@ export function createTranscriptSink(deps: {
 
   const buffer = async (entry: TranscriptWireEntry, secrets: string[]): Promise<void> => {
     if (capped) return;
-    queue.push({ row: toTranscriptRow(entry, secrets, deps.now()), kind: entry.kind });
+    try {
+      queue.push({ row: toTranscriptRow(entry, secrets, deps.now()), kind: entry.kind });
+    } catch {
+      // An entry that cannot be made into a row is dropped and counted; the error can carry entry text.
+      failed += 1;
+      deps.warn('transcript entry not stored', { kind: entry.kind, failed });
+      return;
+    }
     if (queue.length >= TRANSCRIPT_BATCH_ROWS) {
       await flush();
     } else if (timer === undefined) {
       timer = setTimeout(() => {
         timer = undefined;
-        void flush();
+        void flush().catch(() => undefined);
       }, TRANSCRIPT_FLUSH_DELAY_MS);
       timer.unref();
     }

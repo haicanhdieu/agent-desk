@@ -315,6 +315,50 @@ describe('createTranscriptSink', () => {
     });
   });
 
+  it('an entry that cannot be made into a row is dropped and counted; the others are stored', async () => {
+    const runId = await seedRun();
+    const warns: { msg: string; fields: Record<string, unknown> }[] = [];
+    let calls = 0;
+    const sink = createTranscriptSink({
+      db,
+      orgId: ORG,
+      runId,
+      now: () => {
+        calls += 1;
+        if (calls === 2) throw new Error('bad entry: PRIVATE-TEXT');
+        return NOW;
+      },
+      warn: (msg, fields) => void warns.push({ msg, fields }),
+    });
+    await sink.buffer(wire('a'), []);
+    await sink.buffer(wire('bad', 'PRIVATE-TEXT'), []);
+    await sink.buffer(wire('c'), []);
+    await sink.flush();
+    expect((await rowsOf(runId)).map((r) => r.sourceId)).toEqual(['a', 'c']);
+    expect(warns.map((w) => w.fields)).toEqual([{ kind: 'agent', failed: 1 }]);
+    expect(JSON.stringify(warns)).not.toContain('PRIVATE-TEXT');
+  });
+
+  it('a flush with nothing buffered opens no transaction', async () => {
+    const runId = await seedRun();
+    let transactions = 0;
+    const counting = {
+      ...db,
+      orm: {
+        transaction: (fn: never) => {
+          transactions += 1;
+          return (db.orm.transaction as (f: never) => Promise<unknown>)(fn);
+        },
+      },
+    } as unknown as Db;
+    const sink = sinkFor(runId, [], counting);
+    await sink.flush();
+    await sink.store(wire('a'), []);
+    const after = transactions;
+    await sink.flush();
+    expect(transactions).toBe(after);
+  });
+
   it('redacts with the given secrets before storing', async () => {
     const runId = await seedRun();
     await sinkFor(runId).store(wire('a', 'token s3cr3t here'), ['s3cr3t']);

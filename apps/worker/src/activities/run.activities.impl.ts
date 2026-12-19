@@ -1434,7 +1434,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const tailText = (): string | undefined =>
       scrollbackTail ?? (textTail.length > 0 ? textTail.join('\n').slice(-SCROLLBACK_TAIL_CHARS) : undefined);
 
-    return followPodLog<FollowPodLogsResult>(
+    const followed = followPodLog<FollowPodLogsResult>(
       {
         kube,
         clock,
@@ -1654,6 +1654,13 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         },
       },
     );
+    try {
+      return await followed;
+    } finally {
+      // A cancel, contact loss or error ends the pass without `afterStream`: store what is buffered before the activity
+      // ends, instead of leaving it to the timer.
+      await transcriptSink.flush();
+    }
   }
 
   /**

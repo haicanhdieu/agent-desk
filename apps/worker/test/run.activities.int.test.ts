@@ -4456,6 +4456,39 @@ describe('transcript lines', () => {
     ]);
   });
 
+  it('the heartbeat never passes buffered entries, and a retry from it stores each once', async () => {
+    const runId = await seedRun('x', 'starting');
+    const ctx = await ctxFor(runId);
+    const lines = [
+      'agentdesk: session started',
+      tline({ id: 'a:0', kind: 'agent', text: 'one' }),
+      tline({ id: 'b:0', kind: 'agent', text: 'two' }),
+      tline({ id: 'c:0', kind: 'agent', text: 'three' }),
+    ];
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((r) => (release = r));
+    const held = wrapKube({
+      getRunPod: async (name) => ({ name, phase: 'Failed', pendingSince: null, reason: null, exitCode: 78 }),
+      streamLogs: async function* () {
+        yield* lines;
+        await hold;
+      },
+      readSecret: async () => ({ x: 'y' }),
+    });
+    const f = follow(ctx, deps({ kube: held, timing: { pollMs: 50, heartbeatMs: 20 } }));
+    await until(async () => f.beats.length >= 4);
+    // Only line 1 (session started) is stored for sure; the three entries are buffered (the timer waits 250 ms).
+    const max = Math.max(...f.beats.map(lastLineOf));
+    expect(max).toBe(1);
+    f.env.cancel();
+    release();
+    await expect(f.promise).rejects.toBeInstanceOf(CancelledFailure);
+    // A cancel ends the pass without `afterStream`: the buffered entries are still stored before it returns.
+    expect((await stored(runId)).map((r) => r.sourceId)).toEqual(['a:0', 'b:0', 'c:0']);
+    await follow(ctx, deps({ kube: podLogging(lines) }), { lastLine: max }).promise;
+    expect((await stored(runId)).map((r) => r.sourceId)).toEqual(['a:0', 'b:0', 'c:0']);
+  });
+
   it('a burst of 1200 transcript lines is stored in a few transactions, in order (a Stop must not wait behind a backlog)', async () => {
     /** Database transactions one follower pass over `lines` opens, and the run it stored them for. */
     const transactionsFor = async (lines: string[]): Promise<{ runId: string; transactions: number }> => {
