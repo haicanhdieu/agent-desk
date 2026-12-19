@@ -90,7 +90,7 @@ describe('detect-env.sh', () => {
     const r = run({ AGENTDESK_TOKEN_FILE: '/var/run/agentdesk/token' });
     expect(field(r.out, 'mode')).toBe('runner-pod');
     expect(field(r.out, 'runner_signal')).toBe('yes');
-    expect(field(r.out, 'tests')).toContain('RUNNER_SETUP_PROFILE=test');
+    expect(field(r.out, 'tests')).toContain('RUNNER_SETUP_PROFILE=full');
   });
 
   it('sees installed runner tools and points at the local test commands', () => {
@@ -110,6 +110,38 @@ describe('detect-env.sh', () => {
     expect(field(r.out, 'temporal_test_server')).toBe('yes');
     expect(field(r.out, 'env_sourced')).toBe('yes');
     expect(field(r.out, 'tests')).toContain('scripts/runner-stack.sh up');
+  });
+
+  // The Playwright e2e specs (dev-build's gates, create-pr's pr-gates.sh) need Chromium, which only the full profile installs.
+  function installServerTools(): void {
+    const tools = join(dir, '.local/opt/runner-tools');
+    for (const [sub, name] of [
+      ['postgresql/bin', 'postgres'],
+      ['temporal-cli', 'temporal'],
+    ] as const) {
+      mkdirSync(join(tools, sub), { recursive: true });
+      writeFileSync(join(tools, sub, name), '');
+      chmodSync(join(tools, sub, name), 0o755);
+    }
+  }
+
+  it('does not offer the Playwright command until Chromium is installed, and names the full profile', () => {
+    installServerTools();
+    const r = run({ AGENTDESK_GIT_HOST: 'example.test' });
+    expect(field(r.out, 'chromium')).toBe('no');
+    const tests = field(r.out, 'tests') ?? '';
+    expect(tests).not.toContain('playwright test');
+    expect(tests).toContain('RUNNER_SETUP_PROFILE=full');
+  });
+
+  it('offers the Playwright command once Chromium is installed', () => {
+    installServerTools();
+    const browsers = join(dir, 'ms-playwright');
+    mkdirSync(join(browsers, 'chromium_headless_shell-1'), { recursive: true });
+    writeFileSync(join(browsers, 'chromium_headless_shell-1', 'INSTALLATION_COMPLETE'), '');
+    const r = run({ AGENTDESK_GIT_HOST: 'example.test', PLAYWRIGHT_BROWSERS_PATH: browsers });
+    expect(field(r.out, 'chromium')).toBe('yes');
+    expect(field(r.out, 'tests')).toContain('playwright test');
   });
 
   it('prints one valid JSON object with --json', () => {

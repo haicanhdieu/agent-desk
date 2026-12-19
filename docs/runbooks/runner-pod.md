@@ -30,16 +30,18 @@ Not `runner-pod`? Stop here and use [tests-and-e2e.md](tests-and-e2e.md).
 The project's setup script normally does this; rerunning is safe and skips what is done.
 
 ```sh
-RUNNER_SETUP_PROFILE=test bash scripts/runner-setup.sh
+bash scripts/runner-setup.sh          # profile full; RUNNER_SETUP_PROFILE=minimal|test for less
 ```
 
-| Profile   | Adds                                                                             | Lets you run                                                  |
-| --------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `minimal` | pnpm, `.env`, `pnpm install`                                                     | `pnpm typecheck`, `pnpm lint`, most unit tests                |
-| `test`    | (default) Postgres 18 binaries, Temporal CLI 1.10.1, Temporal test server 1.40.0 | `pnpm test`, `scripts/runner-stack.sh`, `pnpm test:e2e:local` |
-| `full`    | Playwright Chromium headless shell + its system libraries and a font             | the Playwright suites (`e2e/local`, `e2e/mock`)               |
+| Profile   | Adds                                                                                   | Lets you run                                                  |
+| --------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `minimal` | pnpm, `.env`, `pnpm install`                                                           | `pnpm typecheck`, `pnpm lint`, most unit tests                |
+| `test`    | ripgrep (`rg`), Postgres 18 binaries, Temporal CLI 1.10.1, Temporal test server 1.40.0 | `pnpm test`, `scripts/runner-stack.sh`, `pnpm test:e2e:local` |
+| `full`    | (default) Playwright Chromium headless shell + its system libraries and a font         | the Playwright suites (`e2e/local`, `e2e/mock`)               |
 
 Every download is pinned and sha256-checked before it is unpacked; a mismatch stops the script. The Debian libraries come through apt (state under `$HOME`, verified against the signed archive index) and are unpacked with `dpkg -x`, never installed. Tools land in `~/.local/opt/runner-tools` (`RUNNER_TOOLS_DIR`) and `~/.cache/ms-playwright`.
+
+`full` is the default because `dev-build`'s gates and `create-pr`'s `pr-gates.sh` run the Playwright specs for every UI or cross-component change; a pod on `test` has no Chromium and those gates cannot run. `pnpm env:detect` shows `chromium=no` in that case.
 
 The worker's Temporal tests (`createLocal`, `createTimeSkipping`) run as **unit** tests, so with `minimal` they try to download a server at test time. Use `test` or better when the change touches `apps/worker`.
 

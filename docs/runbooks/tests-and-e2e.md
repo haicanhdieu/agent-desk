@@ -114,7 +114,7 @@ pnpm env:detect        # mode=runner-pod | human-devbox | human-docker | unknown
 When `mode=runner-pod`:
 
 ```sh
-RUNNER_SETUP_PROFILE=test bash scripts/runner-setup.sh   # once per pod; the project's setup script may have done it
+bash scripts/runner-setup.sh                             # once per pod (profile full: + Chromium); the project's setup script may have done it
 source scripts/runner-env.sh                             # in every new shell
 pnpm test:unit                                           # always
 pnpm test                                                # unit + integration, against local Postgres/Temporal binaries
