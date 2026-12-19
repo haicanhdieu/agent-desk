@@ -20,12 +20,15 @@ import type { LimitsCapacity } from '@/screens/DeskAgentPanels';
 import { api } from '../api';
 import { checklistKey } from '../onboarding/checklist';
 import { projectsListKey, projectsQueries } from '../projects/queries';
+import { RUNNER_ZERO, runnerErrorsOf, runnerMessage, runnerRequest, type RunnerErrors } from '../runners/mutations';
 import { relativeTime } from '../relativeTime';
 import { resourcesKeys } from '../resources/queries';
 import { fieldErrorsFromProblem, GENERIC_FORM_ERROR } from './problem';
 import { agentsKey, deskQueries, rulesKey } from './queries';
 
-// Desk, Agent & settings: limits and the credential. Trigger mode and delete are in mutations.ts.
+// Desk, Agent & settings: limits and the credential. Trigger mode and delete are in mutations.ts. The runner size
+// helpers live in features/runners/mutations.ts; `runnerMessage` stays exported here for the setup wizard.
+export { runnerMessage };
 
 /** The Agent & settings screen's view of the agent and project. Pass `useNow()`. */
 export function toAgentSettings(agent: AgentDto, project: ProjectDto, now: Date): AgentSettings {
@@ -100,38 +103,6 @@ const isLimitField = (k: string): k is LimitField => LIMIT_FIELDS.has(k);
 
 /** True when a limits save has something to send. */
 export const hasLimitChanges = (req: LimitsRequests): boolean => Object.keys(req).length > 0;
-
-/** The messages of a refused runner size, by field. */
-export type RunnerErrors = { cpu?: string; memory?: string };
-
-const RUNNER_ZERO = 'Enter a size above 0';
-const RUNNER_OVER_MAXIMUM = "Runner size is larger than this project's maximum";
-const RUNNER_FIELD: Record<string, keyof RunnerErrors> = {
-  '/runnerSize/cpuMillicores': 'cpu',
-  '/runnerSize/memoryMiB': 'memory',
-};
-
-/** The messages of a refused runner size, by field. The 409's detail is a code; any other detail is the API's own text. */
-export function runnerErrorsOf(error: ApiError): RunnerErrors {
-  const found: RunnerErrors = {};
-  for (const e of error.errors ?? []) {
-    const field = RUNNER_FIELD[e.pointer];
-    if (field !== undefined) found[field] ??= runnerMessage(e.detail);
-  }
-  return found;
-}
-
-/** The words for one refused runner size detail: the API sends a code for a 409 and its own text for a 400. */
-export function runnerMessage(detail: string): string {
-  const code = detail.split(':').at(-1) ?? detail;
-  return code === 'runner_over_maximum' ? RUNNER_OVER_MAXIMUM : code === 'runner_zero' ? RUNNER_ZERO : detail;
-}
-
-/** The runner size to send: the whole size when either number changed, nothing otherwise. */
-export function runnerRequest(base: RunnerSize, next: RunnerSize): Pick<UpdateProjectRequest, 'runnerSize'> {
-  const same = base.cpuMillicores === next.cpuMillicores && base.memoryMiB === next.memoryMiB;
-  return same ? {} : { runnerSize: { cpuMillicores: next.cpuMillicores, memoryMiB: next.memoryMiB } };
-}
 
 /** The Limits tab's capacity block: the project's figures and read state, and the runner size against its maximum. */
 export function capacityOf(args: {
