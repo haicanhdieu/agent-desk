@@ -1,5 +1,6 @@
 import { inflateSync } from 'node:zlib';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { runnerIds } from '../../src/mocks/dto/runners';
 import {
   CRASHED_RUN,
   ENDING_RUN,
@@ -1082,5 +1083,171 @@ test.describe('run detail Usage section', () => {
     await expect(modelsTable(page)).toBeVisible();
     await expect(cells).toHaveText(['48,213', '~$0.42']);
     expect(await noOverflow()).toBe(true);
+  });
+});
+
+/*
+ * The Runner fact and the setup-failed end note (runners spec BR-37, BR-46 and BR-50). The mock API serves no run that
+ * names a runner, so each case patches the one run it opens, as it comes back from the mock API: the runner (linked,
+ * deleted since, or none for a run from before the upgrade), the setup version, and for BR-50 a setup failure on a PR.
+ * A run's fields are read from the mock as they are; only the ones named here change.
+ */
+const LINKED_RUNNER = { id: runnerIds.largeBuild, name: 'Large build' };
+const DELETED_RUNNER = { id: null, name: 'Old build box' };
+const PR_TICKET = {
+  ref: '148',
+  kind: 'pr',
+  title: 'Export invoices as CSV',
+  url: 'https://github.com/harbor-labs/invoicer-api/pull/148',
+  labels: [],
+};
+/** A run that failed in its setup script, on a PR, before the agent started. */
+const SETUP_FAILED = {
+  status: 'failed',
+  exitCode: 1,
+  failureStage: 'setup',
+  failureReason: 'The setup script exited with code 1',
+  startedAt: null,
+  costUsd: null,
+  ticket: PR_TICKET,
+};
+
+/** Answers the detail of run `number` with the mock's own answer plus `patch`. Call before the first `page.goto`. */
+async function patchRun(page: Page, number: number, patch: Record<string, unknown>): Promise<void> {
+  await page.addInitScript(
+    ([n, extra]) => {
+      const original = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const res = await original(input, init);
+        const req = input instanceof Request ? input : undefined;
+        const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
+        const url = new URL(req ? req.url : String(input), window.location.href);
+        if (method !== 'GET' || !res.ok || !new RegExp(`^/api/projects/[^/]+/runs/${n}$`).test(url.pathname))
+          return res;
+        const body: unknown = await res.json();
+        if (typeof body !== 'object' || body === null) return res;
+        return new Response(JSON.stringify({ ...body, ...extra }), { status: res.status, headers: res.headers });
+      };
+    },
+    [number, patch] as const,
+  );
+}
+
+/** The value of a fact of the run's side panel ("Runner", "Setup"). */
+const fact = (page: Page, term: string): Locator =>
+  page.locator('dt', { hasText: new RegExp(`^${term}$`) }).locator('xpath=following-sibling::dd[1]');
+const noFact = (page: Page, term: string): Locator => page.locator('dt', { hasText: new RegExp(`^${term}$`) });
+
+/** A client-side navigation: the page and the mock store stay loaded. */
+async function goClient(page: Page, path: string): Promise<void> {
+  await page.evaluate((to) => {
+    window.history.pushState({}, '', to);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, path);
+  await expect(page).toHaveURL(new RegExp(`${path.replace(/[?.]/g, '\\$&')}$`));
+}
+
+const FINISHED_PR_RUN = 60;
+const RUNNERS = `/o/${ORG}/p/${INVOICER_API}/desk/runners`;
+const largeBuildScript = new RegExp(`/desk/runners\\?runner=${runnerIds.largeBuild}&tab=script$`);
+
+test.describe('BR-37: the Runner fact on run detail', () => {
+  test('BR-37: TC-37.1: the side panel shows "Large build, setup v2" as the Runner fact, with no Setup fact and no size', async ({
+    page,
+  }) => {
+    await patchRun(page, FINISHED_PR_RUN, { runner: LINKED_RUNNER, setupScriptVersion: 2 });
+    await page.goto(runUrl(FINISHED_PR_RUN));
+    await expect(fact(page, 'Runner')).toHaveText(/^Large build, setup v2/);
+    await expect(noFact(page, 'Setup')).toHaveCount(0);
+    await expect(noFact(page, 'Size')).toHaveCount(0);
+    await expect(page.getByText(/\d+ cores? · \d+ GB/)).toHaveCount(0);
+  });
+
+  test('BR-37: TC-37.2: clicking Large build in the Runner fact opens its Setup script tab', async ({ page }) => {
+    await patchRun(page, FINISHED_PR_RUN, { runner: LINKED_RUNNER, setupScriptVersion: 2 });
+    await page.goto(runUrl(FINISHED_PR_RUN));
+    await fact(page, 'Runner').getByRole('link', { name: 'Large build' }).click();
+    await expect(page).toHaveURL(largeBuildScript);
+    await expect(page.getByRole('heading', { level: 2, name: 'Large build', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Setup script' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('BR-37: TC-37.3: a run from before the upgrade has no Runner fact and its Setup fact reads "Version N"', async ({
+    page,
+  }) => {
+    await patchRun(page, FINISHED_PR_RUN, { runner: null, setupScriptVersion: 3 });
+    await page.goto(runUrl(FINISHED_PR_RUN));
+    await expect(fact(page, 'Setup')).toHaveText(/^Version 3/);
+    await expect(noFact(page, 'Runner')).toHaveCount(0);
+  });
+});
+
+test.describe('BR-46: slot texts use the default runner size (runners spec)', () => {
+  const idleNote = (slots: number) =>
+    `It holds one of your ${slots} slots. It ends on its own after 30 minutes with nobody attached.`;
+
+  /** Makes Large build the default through its General tab, in the app. */
+  async function makeLargeBuildDefault(page: Page): Promise<void> {
+    await goClient(page, `${RUNNERS}?runner=${runnerIds.largeBuild}`);
+    await expect(page.getByRole('heading', { level: 2, name: 'Large build', exact: true })).toBeVisible();
+    await page.getByRole('checkbox', { name: 'Use as the project default' }).check();
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(page.getByText('Large build is now the default runner')).toBeVisible();
+  }
+
+  test('BR-46: TC-46.1: the idle run on Large build reads the default runner Runs at once, 4 slots', async ({
+    page,
+  }) => {
+    await patchRun(page, IDLE_RUN, { runner: LINKED_RUNNER });
+    await page.goto(runUrl(IDLE_RUN));
+    await expect(page.getByText(idleNote(4), { exact: true })).toBeVisible();
+  });
+
+  test('BR-46: TC-46.2: after Large build becomes the default, the same run reads 2 slots', async ({ page }) => {
+    await patchRun(page, IDLE_RUN, { runner: LINKED_RUNNER });
+    await page.goto(runUrl(IDLE_RUN));
+    await expect(page.getByText(idleNote(4), { exact: true })).toBeVisible();
+    await makeLargeBuildDefault(page);
+    await goClient(page, runUrl(IDLE_RUN));
+    await expect(page.getByText(idleNote(2), { exact: true })).toBeVisible();
+  });
+});
+
+test.describe('BR-50: the setup-failed end note (runners spec)', () => {
+  test('BR-50: TC-50.1: the note offers "Open runner Large build" and "Open PR #148", and the press opens the Setup script tab', async ({
+    page,
+  }) => {
+    await patchRun(page, FINISHED_PR_RUN, { ...SETUP_FAILED, runner: LINKED_RUNNER, setupScriptVersion: 2 });
+    await page.goto(runUrl(FINISHED_PR_RUN));
+    await expect(page.getByText('Open PR #148')).toBeVisible();
+    await page.getByText('Open runner Large build', { exact: true }).click();
+    await expect(page).toHaveURL(largeBuildScript);
+    await expect(page.getByRole('heading', { level: 2, name: 'Large build', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Setup script' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('BR-50: TC-50.2: with the runner deleted the note keeps its text, offers only "Open PR #148", and the fact is plain text', async ({
+    page,
+  }) => {
+    await patchRun(page, FINISHED_PR_RUN, { ...SETUP_FAILED, runner: DELETED_RUNNER, setupScriptVersion: 1 });
+    await page.goto(runUrl(FINISHED_PR_RUN));
+    await expect(page.getByText(/Setup failed after .*: the setup script exited with code 1/)).toBeVisible();
+    await expect(page.getByText('Open PR #148')).toBeVisible();
+    await expect(page.getByText(/Open runner/)).toHaveCount(0);
+    await expect(page.getByText('Open Runners', { exact: true })).toHaveCount(0);
+    await expect(fact(page, 'Runner')).toContainText('Old build box');
+    await expect(fact(page, 'Runner').getByRole('link')).toHaveCount(0);
+  });
+
+  test('BR-50: TC-50.3: a run from before the upgrade offers "Open Runners", which opens Default on its Setup script tab', async ({
+    page,
+  }) => {
+    await patchRun(page, FINISHED_PR_RUN, { ...SETUP_FAILED, runner: null, setupScriptVersion: 1 });
+    await page.goto(runUrl(FINISHED_PR_RUN));
+    await expect(page.getByText('Open PR #148')).toBeVisible();
+    await page.getByText('Open Runners', { exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/desk/runners\\?tab=script$`));
+    await expect(page.getByRole('heading', { level: 2, name: 'Default', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Setup script' })).toHaveAttribute('aria-selected', 'true');
   });
 });

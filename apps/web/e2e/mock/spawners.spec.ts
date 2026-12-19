@@ -1,4 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { ids } from '../../src/mocks/dto/ids';
+import { runnerIds } from '../../src/mocks/dto/runners';
 import type { MockLists } from '../../src/mocks/msw/e2eLists';
 import {
   INVOICER_API,
@@ -10,6 +12,7 @@ import {
   projectNav,
   seedAgents,
   seedLists,
+  seedOnboarding,
 } from './mock';
 
 /*
@@ -1364,5 +1367,391 @@ test.describe('BR-37: an agent without a working credential', () => {
     await expect(page.getByText('has no working credential')).toHaveCount(0);
     const p = await openSpawner(page, '/code-build');
     await expect(p.getByText('has no working credential')).toHaveCount(0);
+  });
+});
+
+/*
+ * Where, the runner chip and the slot of a spawner (runners spec BR-3 TC-3.4, BR-29 to BR-33, BR-35, BR-44, BR-49 and
+ * BR-53). The drawn spawners: r1 is the nameless command spawner /code-build and names Large build; r2 is
+ * /code-review and names Default (the current default); /code-e2e and the rest follow Project default. The test names
+ * start with the rule, because the ids of the older spawners spec repeat these numbers.
+ */
+const R1 = '/code-build';
+const R2 = '/code-review';
+const ON_PROJECT_DEFAULT = '/code-e2e';
+const RUNNERS = `/o/${ORG}/p/${INVOICER_API}/desk/runners`;
+
+const whereOf = (p: Locator): Locator => p.getByRole('region', { name: 'Where', exact: true });
+const runnerCard = (p: Locator, name: RegExp): Locator => whereOf(p).getByRole('radio', { name });
+const chipOf = (page: Page, spawner: string, runner: string): Locator =>
+  rowOf(page, spawner).getByText(runner, { exact: true });
+const noChip = (page: Page, spawner: string): Locator => rowOf(page, spawner).getByText('Runner', { exact: true });
+const NO_LONGER = 'This runner no longer exists. Pick another runner or the project default before you save.';
+
+/** Makes Large build the default through its General tab, in the app (the mock store lives in the page). */
+async function makeLargeBuildDefault(page: Page): Promise<void> {
+  await page.evaluate((to) => {
+    window.history.pushState({}, '', to);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, `${RUNNERS}?runner=${runnerIds.largeBuild}`);
+  await expect(page.getByRole('heading', { level: 2, name: 'Large build', exact: true })).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Use as the project default' }).check();
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(page.getByText('Large build is now the default runner')).toBeVisible();
+}
+
+/** Back to the Spawners page by the project menu, without a reload. */
+async function backToSpawners(page: Page): Promise<void> {
+  await projectNav(page)
+    .getByRole('link', { name: /^Spawners/ })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
+}
+
+test.describe('BR-3: an upgraded project has spawners on Project default', () => {
+  test('BR-3: TC-3.4: with the one migrated Default runner no row has a runner chip and every Where has Project default', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      sessionStorage.setItem('agentdesk.mock.runners', 'runners-migrated');
+    });
+    await open(page);
+    await expect(rows(page).first()).toBeVisible();
+    await expect(page.getByText('Runner', { exact: true })).toHaveCount(0);
+
+    const count = await rows(page).count();
+    for (let i = 0; i < count; i += 1) {
+      await rows(page).nth(i).click();
+      const p = pane(page);
+      await expect(page.getByRole('heading', { name: 'Edit spawner' })).toBeVisible();
+      await expect(runnerCard(p, /^Project default/)).toBeChecked();
+      await expect(whereOf(p)).toContainText('Follows whichever runner is the default. Now: Default.');
+    }
+  });
+});
+
+test.describe('BR-29: the Where section of the spawner form', () => {
+  test('BR-29: TC-29.1: the form reads When, What, Who, Where in that order, and Where has its line', async ({
+    page,
+  }) => {
+    await open(page);
+    const p = await openSpawner(page, R1);
+    const ys: number[] = [];
+    for (const name of ['When', 'What', 'Who', 'Where']) {
+      const box = await p.getByRole('heading', { name, exact: true }).boundingBox();
+      if (!box) throw new Error(`the ${name} heading has no box`);
+      ys.push(box.y);
+    }
+    expect([...ys].sort((a, b) => a - b)).toEqual(ys);
+    expect(new Set(ys).size).toBe(ys.length);
+    await expect(p.getByText('The runner each run starts on', { exact: true })).toBeVisible();
+  });
+
+  test('BR-29: TC-29.2: Project default comes first, then one card per runner with its size', async ({ page }) => {
+    await open(page);
+    const p = await openSpawner(page, R1);
+    const cards = whereOf(p).getByRole('radio');
+    await expect(cards.first()).toHaveAccessibleName(/^Project default/);
+    await expect(whereOf(p)).toContainText('Follows whichever runner is the default. Now: Default.');
+    await expect(runnerCard(p, /^Large build/)).toContainText('4 cores · 8 GB');
+    await expect(runnerCard(p, /^GPU experiments/)).toContainText('Above maximum');
+    await expect(cards).toHaveCount(7);
+  });
+
+  test('BR-29: TC-29.3: the New spawner form has Where after Who, with Project default first', async ({ page }) => {
+    const p = await openNew(page);
+    const who = await p.getByRole('heading', { name: 'Who', exact: true }).boundingBox();
+    const where = await p.getByRole('heading', { name: 'Where', exact: true }).boundingBox();
+    if (!who || !where) throw new Error('a heading has no box');
+    expect(where.y).toBeGreaterThan(who.y);
+    await expect(whereOf(p).getByRole('radio').first()).toHaveAccessibleName(/^Project default/);
+  });
+});
+
+test.describe('BR-30: the picked runner summary and its link', () => {
+  test('BR-30: TC-30.1: r1 shows "What a run gets" equal to Large build on Runners, and the link to it', async ({
+    page,
+  }) => {
+    await open(page);
+    const p = await openSpawner(page, R1);
+    const summary = whereOf(p).getByRole('region', { name: 'What a run gets' });
+    await expect(summary).toContainText('4 cores · 8 GB');
+    const chips = (await summary.locator('[class*="chips"] > *').allTextContents()).map((t) => t.trim());
+    expect(chips).toHaveLength(4);
+    await expect(summary.getByRole('link', { name: 'Open Large build on Runners' })).toBeVisible();
+
+    await summary.getByRole('link', { name: 'Open Large build on Runners' }).click();
+    const row = page.getByRole('navigation', { name: 'Runners list' }).getByRole('link', { name: /^Large build/ });
+    for (const chip of chips.slice(1)) await expect(row).toContainText(chip);
+  });
+
+  test('BR-30: TC-30.2: the link opens the Runners page with Large build open', async ({ page }) => {
+    await open(page);
+    const p = await openSpawner(page, R1);
+    await whereOf(p).getByRole('link', { name: 'Open Large build on Runners' }).click();
+    await expect(page.getByRole('heading', { level: 2, name: 'Large build', exact: true })).toBeVisible();
+  });
+
+  test('BR-30: TC-30.3: picking Triage shows its size, counts, "no setup script" and its link', async ({ page }) => {
+    await open(page);
+    const p = await openSpawner(page, R1);
+    await runnerCard(p, /^Triage/).check();
+    const summary = whereOf(p).getByRole('region', { name: 'What a run gets' });
+    await expect(summary).toContainText('no setup script');
+    await expect(summary).toContainText(/\d+ variables?/);
+    await expect(summary).toContainText(/\d+ secrets?/);
+    await expect(summary).toContainText(/\d+(\.\d+)? cores? · /);
+    await expect(summary.getByRole('link', { name: 'Open Triage on Runners' })).toBeVisible();
+  });
+
+  test('BR-30: TC-30.4: a spawner on Project default has no summary and no link', async ({ page }) => {
+    await open(page);
+    const p = await openSpawner(page, ON_PROJECT_DEFAULT);
+    await expect(runnerCard(p, /^Project default/)).toBeChecked();
+    await expect(whereOf(p).getByRole('region', { name: 'What a run gets' })).toHaveCount(0);
+    await expect(whereOf(p).getByRole('link', { name: /^Open .* on Runners$/ })).toHaveCount(0);
+  });
+});
+
+test.describe('BR-31: the summary sentence names the runner', () => {
+  test('BR-31: TC-31.1: r1 reads "on runner Large build."', async ({ page }) => {
+    await open(page);
+    const p = await openSpawner(page, R1);
+    await expect(sentence(p)).toContainText(/on runner Large build\.$/);
+  });
+
+  test('BR-31: TC-31.2: picking Project default reads "on the project default runner."', async ({ page }) => {
+    await open(page);
+    const p = await openSpawner(page, R1);
+    await runnerCard(p, /^Project default/).check();
+    await expect(sentence(p)).toContainText(/on the project default runner\.$/);
+  });
+
+  test('BR-31: TC-31.3: picking Triage reads "on runner Triage."', async ({ page }) => {
+    await open(page);
+    const p = await openSpawner(page, R1);
+    await runnerCard(p, /^Triage/).check();
+    await expect(sentence(p)).toContainText(/on runner Triage\.$/);
+  });
+});
+
+test.describe('BR-32: a runner above the project maximum under Where', () => {
+  const ABOVE =
+    'GPU experiments is above the project maximum. Runs from this spawner will fail until it is made smaller.';
+
+  test('BR-32: TC-32.1: picking GPU experiments warns that runs will fail', async ({ page }) => {
+    await open(page);
+    const p = await openSpawner(page, R1);
+    await runnerCard(p, /^GPU experiments/).check();
+    await expect(whereOf(p).getByText(ABOVE, { exact: true })).toBeVisible();
+  });
+
+  test('BR-32: TC-32.2: the save succeeds and r1 shows the chip "GPU experiments"', async ({ page }) => {
+    await open(page);
+    const p = await openSpawner(page, R1);
+    await runnerCard(p, /^GPU experiments/).check();
+    await saveButton(p).click();
+    await expect(pane(page)).toHaveCount(0);
+    await expect(chipOf(page, R1, 'GPU experiments')).toBeVisible();
+  });
+
+  test('BR-32: TC-32.3: picking Large build shows no above-maximum warning', async ({ page }) => {
+    await open(page);
+    const p = await openSpawner(page, R1);
+    await runnerCard(p, /^GPU experiments/).check();
+    await runnerCard(p, /^Large build/).check();
+    await expect(whereOf(p).getByText(/is above the project maximum/)).toHaveCount(0);
+  });
+});
+
+test.describe('BR-33: the runner chip on the spawner row', () => {
+  test('BR-33: TC-33.1: r1 shows the chip "Large build"', async ({ page }) => {
+    await open(page);
+    await expect(chipOf(page, R1, 'Large build')).toBeVisible();
+  });
+
+  test('BR-33: TC-33.2: r2 shows the chip "Default", also while Default is the current default', async ({ page }) => {
+    await open(page);
+    await expect(chipOf(page, R2, 'Default')).toBeVisible();
+  });
+
+  test('BR-33: TC-33.3: a spawner on Project default shows no runner chip', async ({ page }) => {
+    await open(page);
+    await expect(rowButton(page, ON_PROJECT_DEFAULT)).toBeVisible();
+    await expect(noChip(page, ON_PROJECT_DEFAULT)).toHaveCount(0);
+  });
+
+  test('BR-33: TC-33.4: moving r1 to Project default and saving removes its chip', async ({ page }) => {
+    await open(page);
+    const p = await openSpawner(page, R1);
+    await runnerCard(p, /^Project default/).check();
+    await saveButton(p).click();
+    await expect(pane(page)).toHaveCount(0);
+    await expect(rowButton(page, R1)).toBeVisible();
+    await expect(noChip(page, R1)).toHaveCount(0);
+  });
+});
+
+test.describe('BR-35: Where is locked without runner read', () => {
+  const ACME_SPAWNERS = `/o/acme/p/${ids.project.invoicerApi}/desk/spawners`;
+  const LOCKED = 'You can’t see the runner list. This spawner keeps its runner.';
+
+  /** Signed in as the fixture role with rule:update and without setup:read. */
+  async function openLocked(page: Page): Promise<void> {
+    await seedOnboarding(page, 'ruleEditorNoSetupRead');
+    await seedLists(page, { skills: SKILLS });
+    await page.goto(ACME_SPAWNERS);
+    await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
+  }
+
+  test('BR-35: TC-35.1: r1 shows "Large build" and the locked line, with no runner cards', async ({ page }) => {
+    await openLocked(page);
+    const p = await openSpawner(page, R1);
+    await expect(whereOf(p)).toContainText('Large build');
+    await expect(whereOf(p)).toContainText(LOCKED);
+    await expect(whereOf(p).getByRole('radio')).toHaveCount(0);
+  });
+
+  test('BR-35: TC-35.2: changing the Name saves, and r1 still names Large build in Where and on its row', async ({
+    page,
+  }) => {
+    await openLocked(page);
+    const p = await openSpawner(page, R1);
+    await nameField(p).fill('Builder');
+    await saveButton(p).click();
+    await expect(pane(page)).toHaveCount(0);
+    await expect(chipOf(page, 'Builder', 'Large build')).toBeVisible();
+    const again = await openSpawner(page, 'Builder');
+    await expect(whereOf(again)).toContainText('Large build');
+  });
+
+  test('BR-35: TC-35.3: a spawner on Project default shows "Project default" and the locked line', async ({ page }) => {
+    await openLocked(page);
+    const p = await openSpawner(page, ON_PROJECT_DEFAULT);
+    await expect(whereOf(p)).toContainText('Project default');
+    await expect(whereOf(p)).toContainText(LOCKED);
+  });
+});
+
+test.describe('BR-44: Where error for a runner deleted since the form opened', () => {
+  /**
+   * A rule save that names runner `gone` is refused as the API refuses it (422 with the `/runnerId` pointer), and with
+   * `hide` that runner is also left out of the runners list. Call before the first goto.
+   */
+  async function runnerGone(page: Page, gone: string, hide: boolean): Promise<void> {
+    await page.addInitScript(
+      ([id, hidden]) => {
+        const original = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+          const req = input instanceof Request ? input : undefined;
+          const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
+          const url = new URL(req ? req.url : String(input), window.location.href);
+          if (method === 'PATCH' && /^\/api\/rules\//.test(url.pathname)) {
+            const sent = typeof init?.body === 'string' ? init.body : req ? await req.clone().text() : '';
+            if (sent.includes(id)) {
+              return new Response(
+                JSON.stringify({
+                  type: 'validation',
+                  title: 'Validation failed',
+                  status: 422,
+                  errors: [{ pointer: '/runnerId', detail: 'That runner does not exist.' }],
+                }),
+                { status: 422, headers: { 'content-type': 'application/problem+json' } },
+              );
+            }
+          }
+          const res = await original(input, init);
+          if (hidden && method === 'GET' && /^\/api\/projects\/[^/]+\/runners$/.test(url.pathname) && res.ok) {
+            const body: unknown = await res.json();
+            if (typeof body === 'object' && body !== null && 'items' in body && Array.isArray(body.items)) {
+              const items = body.items.filter((r: { id?: string }) => r.id !== id);
+              return new Response(JSON.stringify({ ...body, items }), { status: res.status, headers: res.headers });
+            }
+          }
+          return res;
+        };
+      },
+      [gone, hide] as const,
+    );
+  }
+
+  test('BR-44: TC-44.1: a 422 for a runner deleted meanwhile shows the Where error, keeps the pane, and r1 keeps Large build', async ({
+    page,
+  }) => {
+    await runnerGone(page, runnerIds.triage, false);
+    await open(page);
+    const p = await openSpawner(page, R1);
+    await runnerCard(p, /^Triage/).check();
+    await saveButton(p).click();
+    await expect(whereOf(p).getByText(NO_LONGER, { exact: true })).toBeVisible();
+    await expect(pane(page)).toBeVisible();
+
+    await p.getByRole('button', { name: 'Cancel' }).click();
+    await expect(pane(page)).toHaveCount(0);
+    const again = await openSpawner(page, R1);
+    await expect(runnerCard(again, /^Large build/)).toBeChecked();
+  });
+
+  test('BR-44: TC-44.2: a spawner whose runner is gone shows "(unavailable)" and the error, and pressing Save saves nothing', async ({
+    page,
+  }) => {
+    await runnerGone(page, runnerIds.largeBuild, true);
+    await open(page);
+    const p = await openSpawner(page, R1);
+    const gone = whereOf(p).getByRole('radio', { name: /^Large build \(unavailable\)/ });
+    await expect(gone).toBeChecked();
+    await expect(gone).toContainText('Deleted since this spawner was saved.');
+    await saveButton(p).click();
+    await expect(whereOf(p).getByText(NO_LONGER, { exact: true })).toBeVisible();
+    await expect(pane(page)).toBeVisible();
+  });
+
+  test('BR-44: TC-44.3: picking Project default after that saves and the row shows no chip', async ({ page }) => {
+    await runnerGone(page, runnerIds.largeBuild, true);
+    await open(page);
+    const p = await openSpawner(page, R1);
+    await runnerCard(p, /^Project default/).check();
+    await saveButton(p).click();
+    await expect(pane(page)).toHaveCount(0);
+    await expect(noChip(page, R1)).toHaveCount(0);
+  });
+});
+
+test.describe('BR-49 and BR-53: a new default runner and the spawner rows', () => {
+  test('BR-49: TC-49.1: after Large build becomes the default, Project default reads "Now: Large build."', async ({
+    page,
+  }) => {
+    await open(page);
+    await makeLargeBuildDefault(page);
+    await backToSpawners(page);
+    const p = await openSpawner(page, ON_PROJECT_DEFAULT);
+    await expect(runnerCard(p, /^Project default/)).toContainText(
+      'Follows whichever runner is the default. Now: Large build.',
+    );
+  });
+
+  test('BR-49: TC-49.2: Large build reads "Used by 5 spawners" and Default "Used by 1 spawner"', async ({ page }) => {
+    await open(page);
+    await makeLargeBuildDefault(page);
+    const list = page.getByRole('navigation', { name: 'Runners list' });
+    await expect(list.getByRole('link', { name: /^Large build/ })).toContainText('Used by 5 spawners');
+    await expect(list.getByRole('link', { name: /^Default/ })).toContainText('Used by 1 spawner');
+  });
+
+  test('BR-53: TC-53.1: after the default moves, r1 still shows the chip "Large build"', async ({ page }) => {
+    await open(page);
+    await makeLargeBuildDefault(page);
+    await backToSpawners(page);
+    await expect(chipOf(page, R1, 'Large build')).toBeVisible();
+  });
+
+  test('BR-53: TC-53.2: after the default moves, a spawner on Project default still shows no chip', async ({
+    page,
+  }) => {
+    await open(page);
+    await makeLargeBuildDefault(page);
+    await backToSpawners(page);
+    await expect(rowButton(page, ON_PROJECT_DEFAULT)).toBeVisible();
+    await expect(noChip(page, ON_PROJECT_DEFAULT)).toHaveCount(0);
   });
 });
