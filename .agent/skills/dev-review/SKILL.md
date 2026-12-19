@@ -1,6 +1,11 @@
 ---
 name: dev-review
 description: Use when asked to review, fix up, get green, or merge a pull request, when a PR has review findings, merge conflicts or failing CI, or when /dev-review is invoked with a PR number, PR URL or issue number.
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: node "$CLAUDE_PROJECT_DIR/.agent/skills/dev-build/scripts/watchdog.mjs" stop-hook
 ---
 
 # Review, fix and merge a PR
@@ -21,6 +26,10 @@ preflight.sh
 Any phase: a question or concern -> Advisor
 ```
 
+## After a resume: before anything else
+
+A message that starts `Agent Desk:`, a restarted pod, or a session opened again means: the watchdog job, every subagent and shell **may be gone, and the Stop hook is off**. First call the Skill tool with `dev-review` (it turns the hook on again; do not start over), then do [watchdog.md "After a resume"](../dev-build/reference/watchdog.md#after-a-resume), then go on from the ledger's `Now`.
+
 ## Input
 
 A PR number or URL, or an issue number (its open PR). If none is given, ask for one. Ask nothing else.
@@ -32,6 +41,15 @@ bash <main checkout>/.agent/skills/dev-review/scripts/preflight.sh <number>
 ```
 
 `VERDICT=STOP` (exit 10): report `REASON` and end. No comment, no board change, no Advisor. `GO`: keep `REPO`, `PR`, `HEAD_BRANCH`, `BASE_BRANCH`, `ISSUE`. With `ISSUE=none`, skip every board step (see also **No board** below). The script is how you learn about the PR: don't read its title, body or diff yourself.
+
+## Watchdog
+
+The run has the same watchdog as dev-build: follow [dev-build's reference/watchdog.md](../dev-build/reference/watchdog.md), with `dev-review` for `dev-build` in the job's prompt and this skill's [Advisor](reference/decisions.md).
+
+- **Start** it right after the ledger is created, before any spawn. No spawn without it.
+- **Every end** of the run (merged, waiting for a human, [Blocked](reference/blocked.md), report): `ledger.sh now <file> done -`, then [stop](../dev-build/reference/watchdog.md#stop) it.
+- **An agent's reply without its required fields** means it stopped, not that it still runs: tell it once to finish, then `TaskStop` and spawn again. Never say something is running unless `watchdog.mjs status` showed it in this turn.
+- **To wait, just end your turn.** `agentdesk-status needs_input` is only for a stop for a human, once, after the watchdog is stopped.
 
 ## In place (runner pod)
 

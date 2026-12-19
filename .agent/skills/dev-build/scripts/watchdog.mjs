@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 // One look at the run's background work. The orchestrator runs it every 15 minutes (reference/watchdog.md).
 //
-//   node watchdog.mjs start <ledger> [--tasks <dir>]   take the baseline; kills nothing
+//   node watchdog.mjs start <ledger> [--tasks <dir>]   begin, or begin again after a resume: keeps what earlier looks
+//       saw, so an agent that died before it is still listed; kills nothing
+//   node watchdog.mjs status <ledger> [--tasks <dir>]  what is alive right now; kills and saves nothing
+//   node watchdog.mjs dismiss <ledger> <agent id>      never list that agent again (it is gone)
+//   node watchdog.mjs stop-hook                        Stop hook of dev-build and dev-review (input on stdin): blocks
+//       the turn of the session whose run is open and has no watchdog job
 //   node watchdog.mjs tick  <ledger> [--tasks <dir>]   compare with the last look, kill hung shells, report
 //   node watchdog.mjs check <ledger> <agent id> [--tasks <dir>]   the last look before an agent is killed: prints
 //       `<id>: WORKING|WAITING|FINISHED|IDLE|UNKNOWN`; kills and saves nothing
@@ -13,6 +18,7 @@
 // last look. Not hung: one waiting for the machine lock, or a bare wait loop (only shells and sleep) while another shell
 // still works. An agent is idle when its transcript did not change, it does not wait for a live shell, a detached
 // job's growing log, or an agent that works or waits itself (its transcript names the id or the log), and its last message is not a final reply (`LEDGER:` line). Agents are only reported, never killed here.
+// A run is STALLED when its ledger is not at `Phase done` and no shell runs and no agent works or waits.
 // Every start and tick also appends the pod's memory: the output of `shared-scripts/mem-guard.sh tick` (used, max, peak and
 // the top processes), or one line saying why there is none. MEM_GUARD overrides the guard's path.
 // Exit: 0 ok, 2 bad arguments, 3 no tasks folder.
@@ -47,17 +53,66 @@ const attempt = (fn, fallback) => {
   }
 };
 
+// The value of the ledger's `## Now` phase line, '' when there is none.
+const phaseOf = (path) => /^## Now\n(.*)$/m.exec(attempt(() => readFileSync(path, 'utf8'), ''))?.[1] ?? '';
+const isOpen = (path) => phaseOf(path) !== '' && phaseOf(path) !== 'Phase done';
+const here = dirname(realpathSync(fileURLToPath(import.meta.url)));
+
+// --- Stop hook. It runs in every turn of a session that used one of the two skills, so any doubt lets the turn end. ---
+if (process.argv[2] === 'stop-hook') {
+  const input = attempt(() => JSON.parse(readFileSync(0, 'utf8')), null);
+  const session = input?.session_id;
+  if (input?.stop_hook_active === true || !/^[A-Za-z0-9_-]+$/.test(session ?? '')) process.exit(0);
+  const watched = [...(input.session_crons ?? []), ...(input.background_tasks ?? [])];
+  if (watched.some((job) => JSON.stringify(job).includes('watchdog'))) process.exit(0);
+  const git = spawnSync('git', ['-C', here, 'rev-parse', '--path-format=absolute', '--git-common-dir'], {
+    encoding: 'utf8',
+  });
+  const runs = process.env.DEV_RUN_STATE_DIR || (git.status === 0 ? join(git.stdout.trim(), 'dev-build', 'runs') : '');
+  for (const repo of attempt(() => readdirSync(runs), [])) {
+    for (const name of attempt(() => readdirSync(join(runs, repo)), [])) {
+      if (!name.endsWith('.watchdog.json')) continue;
+      const path = join(runs, repo, name.slice(0, -'.watchdog.json'.length));
+      const state = attempt(() => JSON.parse(readFileSync(join(runs, repo, name), 'utf8')), null);
+      // The tasks folder of a run holds its session id.
+      if (!state?.tasks?.split('/').includes(session) || !isOpen(path)) continue;
+      const reason =
+        `The run of ${path} is not finished and has no watchdog job. Do not end the turn yet: start the watchdog ` +
+        '(.agent/skills/dev-build/reference/watchdog.md, "Start") and go on with the ledger\'s next step. If the run ' +
+        'really ends here (done, or blocked on a question the Advisor passed to a human), follow that end of the skill, ' +
+        'which sets the ledger to `Phase done`. Never declare needs_input only to get past this.';
+      console.log(JSON.stringify({ decision: 'block', reason }));
+      process.exit(0);
+    }
+  }
+  process.exit(0);
+}
+
 const [mode, ledger, ...rest] = process.argv.slice(2);
-const checkId = mode === 'check' ? rest.shift() : undefined;
+const needsId = mode === 'check' || mode === 'dismiss';
+const checkId = needsId ? rest.shift() : undefined;
 const [flag, tasksArg] = rest;
 if (
-  !['start', 'tick', 'check'].includes(mode) ||
+  !['start', 'tick', 'check', 'status', 'dismiss'].includes(mode) ||
   !ledger ||
-  (mode === 'check' && !/^[A-Za-z0-9_-]+$/.test(checkId ?? '')) ||
+  (needsId && !/^[A-Za-z0-9_-]+$/.test(checkId ?? '')) ||
   (checkId ?? '').startsWith('--') ||
   (flag && (flag !== '--tasks' || !tasksArg))
 )
-  fail(2, 'usage: watchdog.mjs <start|tick> <ledger> | check <ledger> <agent id>, then [--tasks <dir>]');
+  fail(
+    2,
+    'usage: watchdog.mjs <start|tick|status> <ledger> | <check|dismiss> <ledger> <agent id>, then [--tasks <dir>]',
+  );
+
+const stateFile = `${ledger}.watchdog.json`;
+const saved = attempt(() => JSON.parse(readFileSync(stateFile, 'utf8')), null);
+if (mode === 'dismiss') {
+  const state = saved ?? { startedAt: now, ticks: 0, shells: {}, agents: {}, logs: {} };
+  state.dismissed = [...new Set([...(state.dismissed ?? []), checkId])];
+  writeFileSync(stateFile, JSON.stringify(state));
+  console.log(`${checkId}: dismissed`);
+  process.exit(0);
+}
 
 // --- Processes and their open files: /proc on Linux (a runner pod may have no lsof), ps and lsof elsewhere. ---
 const linux = existsSync('/proc/self/fd');
@@ -110,23 +165,25 @@ if (!tasks || !existsSync(tasks))
   fail(3, 'no tasks folder: run again with --tasks <folder of the .output files your background tasks print>');
 
 // --- State of the last look. ---
-const stateFile = `${ledger}.watchdog.json`;
 const fresh = { startedAt: now, ticks: 0, shells: {}, agents: {}, logs: {} };
-const last = mode === 'start' ? fresh : attempt(() => JSON.parse(readFileSync(stateFile, 'utf8')), fresh);
+const last = saved ?? fresh;
 const next = {
   startedAt: last.startedAt,
   ticks: mode === 'start' ? 0 : last.ticks + 1,
+  tasks,
+  dismissed: last.dismissed ?? [],
   shells: {},
   agents: {},
   logs: {},
 };
 
-// Records a mark for one task; true when it has not changed for long enough.
-const unchanged = (kind, id, mark) => {
-  const seen = last[kind][id];
-  const same = seen?.mark === mark;
-  next[kind][id] = { mark, since: same ? seen.since : now };
-  return same && now - seen.since >= MIN_MS;
+// Records a mark for one task; true when it has not changed for long enough. `since` dates a first sighting.
+const unchanged = (kind, id, mark, since) => {
+  const seen = last[kind]?.[id];
+  const same = seen ? seen.mark === mark : since !== undefined;
+  const from = seen ? (same ? seen.since : now) : Math.min(since ?? now, now);
+  next[kind][id] = { mark, since: from };
+  return same && now - from >= MIN_MS;
 };
 
 // --- Shells. ---
@@ -223,9 +280,9 @@ const agents = [];
 for (const { id, file } of outputs) {
   if (!agentLike(id, file)) continue;
   const stat = attempt(() => statSync(file), null);
-  if (!stat || stat.mtimeMs < last.startedAt - 1000) continue;
-  const quiet = unchanged('agents', id, String(stat.size));
-  agents.push({ id, file, quiet, text: quiet ? readFileSync(file, 'utf8') : '' });
+  if (!stat || stat.mtimeMs < last.startedAt - 1000 || next.dismissed.includes(id)) continue;
+  const quiet = unchanged('agents', id, String(stat.size), stat.mtimeMs);
+  agents.push({ id, file, quiet, mtimeMs: stat.mtimeMs, text: quiet ? readFileSync(file, 'utf8') : '' });
 }
 const working = agents.filter((a) => !a.quiet);
 // Waiting spreads: an agent that waits for a waiting agent is alive too.
@@ -242,6 +299,13 @@ for (let before = -1; before !== waiting.size;) {
 const finished = agents.filter((a) => a.quiet && !waiting.has(a) && isFinal(lastMessage(a.text)));
 const idle = agents.filter((a) => a.quiet && !waiting.has(a) && !finished.includes(a));
 
+const label = (file) =>
+  attempt(() => {
+    const transcript = lstatSync(file).isSymbolicLink() ? readlinkSync(file) : file;
+    const { description } = JSON.parse(readFileSync(transcript.replace(/\.jsonl$/, '.meta.json'), 'utf8'));
+    return String(description).replace(/\s+/g, ' ').slice(0, 60);
+  }, 'no name');
+
 if (mode === 'check') {
   const a = agents.find((x) => x.id === checkId);
   let verdict = 'IDLE';
@@ -253,18 +317,31 @@ if (mode === 'check') {
   process.exit(0);
 }
 
-const label = (file) =>
-  attempt(() => {
-    const transcript = lstatSync(file).isSymbolicLink() ? readlinkSync(file) : file;
-    const { description } = JSON.parse(readFileSync(transcript.replace(/\.jsonl$/, '.meta.json'), 'utf8'));
-    return String(description).replace(/\s+/g, ' ').slice(0, 60);
-  }, 'no name');
+const stalled = isOpen(ledger) && shells.length === hung.length && !working.length && !waiting.size;
+const stalledLine = 'STALLED: the run is not finished and nothing is working on it';
+const programs = (s) => [...new Set(s.cmds.map(program))].join(', ');
+
+if (mode === 'status') {
+  const out = shells.map((s) => `SHELL: ${s.id} (${programs(s)})`);
+  for (const a of agents) {
+    let verdict = 'idle';
+    if (!a.quiet) verdict = 'working';
+    else if (waiting.has(a)) verdict = 'waiting';
+    else if (finished.includes(a)) verdict = 'finished';
+    const age = Math.floor((now - a.mtimeMs) / 60_000);
+    out.push(`AGENT: ${a.id} "${label(a.file)}", last output ${age} min ago, ${verdict}`);
+  }
+  if (!out.length) out.push('NOTHING: no shell and no agent of this session');
+  if (stalled) out.push(stalledLine);
+  console.log(out.join('\n'));
+  process.exit(0);
+}
 
 writeFileSync(stateFile, JSON.stringify(next));
 
 // --- Report. A command line may hold a secret, so only program names are printed. ---
 const out = [`WATCHDOG: ${mode === 'start' ? 'started' : `tick ${next.ticks}`}`];
-for (const s of hung) out.push(`KILLED: ${s.id} (${[...new Set(s.cmds.map(program))].join(', ')}), log ${s.file}`);
+for (const s of hung) out.push(`KILLED: ${s.id} (${programs(s)}), log ${s.file}`);
 for (const a of idle) out.push(`IDLE: ${a.id} "${label(a.file)}", transcript ${a.file}`);
 out.push(`SHELLS: ${shells.length - hung.length} running, ${hung.length} killed`);
 out.push(
@@ -288,7 +365,6 @@ const checks = (sections.Checks ?? []).map((l) => `${l.slice(6)} (${l.startsWith
 out.push(`CHECKS: ${checks.join(', ') || 'none'}`);
 
 // --- Memory: the pod's limit is fixed, so the orchestrator needs to see how close the run gets to it. ---
-const here = dirname(realpathSync(fileURLToPath(import.meta.url)));
 const guard = process.env.MEM_GUARD ?? join(here, '..', '..', 'shared-scripts', 'mem-guard.sh');
 if (!existsSync(guard)) out.push('MEMORY: unavailable (shared-scripts/mem-guard.sh not found)');
 else {
@@ -298,8 +374,12 @@ else {
     out.push(`MEMORY: unavailable (mem-guard.sh tick ${tick.error ? 'did not finish' : `exit ${tick.status}`})`);
   else out.push(`MEMORY: ${lines[0]}`, ...lines.slice(1).map((l) => `  ${l}`));
 }
-if (mode === 'tick')
-  out.push(
-    `DO NOW: ${idle.length ? 'ask the Advisor about each IDLE agent (reference/watchdog.md), then ' : ''}send the user the progress summary, at most 10 lines.`,
-  );
+if (stalled && mode === 'tick') out.push(stalledLine);
+if (mode === 'tick') {
+  const steps = [];
+  if (idle.length) steps.push('ask the Advisor about each IDLE agent (reference/watchdog.md)');
+  if (stalled) steps.push("do the ledger's next step (re-spawn what is lost)");
+  steps.push('send the user the progress summary, at most 10 lines');
+  out.push(`DO NOW: ${steps.join(', then ')}.`);
+}
 console.log(out.join('\n'));
