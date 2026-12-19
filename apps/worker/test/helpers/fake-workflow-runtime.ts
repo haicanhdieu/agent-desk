@@ -242,7 +242,16 @@ export function sleep(ms: number): Promise<void> {
   });
 }
 
-export function condition(predicate: () => boolean, timeoutMs?: number): Promise<boolean> {
+/** The duration strings workflows pass (`'5 minutes'`); numbers are milliseconds. */
+function toMs(t: number | string): number {
+  if (typeof t === 'number') return t;
+  const m = /^(\d+) (second|minute)s?$/.exec(t);
+  if (!m) throw new Error(`the fake runtime does not read the duration "${t}"`);
+  return Number(m[1]) * (m[2] === 'minute' ? 60_000 : 1000);
+}
+
+export function condition(predicate: () => boolean, timeout?: number | string): Promise<boolean> {
+  const timeoutMs = timeout === undefined ? undefined : toMs(timeout);
   if (predicate()) return Promise.resolve(true);
   const scope = scopes.getStore();
   if (scope?.isCancelled) return Promise.reject(new FakeCancelled('cancelled'));
