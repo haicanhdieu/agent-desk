@@ -4456,6 +4456,38 @@ describe('transcript lines', () => {
     ]);
   });
 
+  it('a burst of 1200 transcript lines is stored in a few transactions, in order (a Stop must not wait behind a backlog)', async () => {
+    /** Database transactions one follower pass over `lines` opens, and the run it stored them for. */
+    const transactionsFor = async (lines: string[]): Promise<{ runId: string; transactions: number }> => {
+      const runId = await seedRun('x', 'starting');
+      const ctx = await ctxFor(runId);
+      let transactions = 0;
+      const counting = {
+        ...db,
+        orm: {
+          transaction: (fn: never) => {
+            transactions += 1;
+            return (db.orm.transaction as (f: never) => Promise<unknown>)(fn);
+          },
+        },
+      } as unknown as Db;
+      await follow(ctx, deps({ db: counting, kube: podLogging(lines) })).promise;
+      return { runId, transactions };
+    };
+    const started = 'agentdesk: session started';
+    // What the pass costs without any transcript line (session start, status, end of stream).
+    const base = await transactionsFor([started]);
+    const burst = await transactionsFor([
+      started,
+      ...Array.from({ length: 1200 }, (_, i) => tline({ id: `burst-${i}:0`, kind: 'agent', text: `reply ${i}` })),
+    ]);
+    // One transaction per entry would add 1200; batches of 500 add 3.
+    expect(burst.transactions - base.transactions).toBeLessThanOrEqual(5);
+    const rows = await stored(burst.runId);
+    expect(rows.map((r) => r.seq)).toEqual(Array.from({ length: 1200 }, (_, i) => i + 1));
+    expect(rows.map((r) => r.sourceId)).toEqual(Array.from({ length: 1200 }, (_, i) => `burst-${i}:0`));
+  }, 60_000);
+
   it('a malformed transcript line is an ordinary text line', async () => {
     const runId = await seedRun('x', 'starting');
     const ctx = await ctxFor(runId);
