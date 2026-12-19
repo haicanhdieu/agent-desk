@@ -1,7 +1,7 @@
 # 0109. Capacity and admission
 
 - Status: Accepted
-- Last verified: 2026-12-19 against a9d0f323
+- Last verified: 2026-12-19 against ed8afddd
 - Replaces: ADR-0043, ADR-0044 (admission side), ADR-0016 (concurrency part) (old numbers, for search)
 
 ## Scope
@@ -59,6 +59,7 @@ CPU and RAM are what the cluster runs out of, and a per-project run count let ad
 - The singleton serializes every admission, a throughput hotspot at larger scale.
 - Runs that were only queued when a gate was reset or terminated are not restored, and nothing in the code makes their run workflow ask again; such a run waits until it is cancelled.
 - The daily reconcile releases gate leases whose run workflow (or setup test workflow) is closed, so a lease leaked by a terminated run holds capacity for up to a day.
+- A setup test waits for its slot with no time limit, re-asking every 5 minutes, so its workflow history grows by about 2,500 events a day; there is no history guard like a run's 45,000-event one. A setup test that was granted but is still `queued` in the database (between the grant and the end of `createSetupTestJob`) is not restored after a gate reset, so its pod runs uncounted.
 - `projects.max_concurrent_runs` stays as a column read only for pre-patch runs.
 - `platform_org_allocations` sits outside RLS; every org-side read MUST filter by the session org.
 

@@ -29,7 +29,7 @@ export type SetupTestSlotConfig = Pick<
   | 'RUN_POD_RUNTIME_CLASS'
 >;
 
-/** The failure type of a slot request for a setup test whose row is gone; the workflow ends its wait on it. */
+/** The failure type of a slot request for a setup test whose row is gone or already ended; the workflow ends its wait on it. */
 export const SETUP_TEST_NOT_FOUND = 'SetupTestNotFound';
 
 /**
@@ -43,10 +43,11 @@ export async function requestSetupTestSlot(
 ): Promise<RequestSlotResult> {
   const found = await withOrg(deps.db, ref.orgId, async (tx) => {
     const [test] = await tx
-      .select({ projectId: setupTests.projectId })
+      .select({ projectId: setupTests.projectId, endedAt: setupTests.endedAt })
       .from(setupTests)
       .where(and(eq(setupTests.id, ref.setupTestId), eq(setupTests.orgId, ref.orgId)));
-    if (!test) return undefined;
+    // A test the API already closed (superseded before its workflow started) is as good as gone: it must not queue.
+    if (!test || test.endedAt !== null) return undefined;
     const projectRows = await tx
       .select({
         dimension: resourceAllocations.dimension,

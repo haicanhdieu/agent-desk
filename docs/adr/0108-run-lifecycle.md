@@ -1,7 +1,7 @@
 # 0108. Run lifecycle
 
 - Status: Accepted
-- Last verified: 2026-12-19 against 5b7b3c1c
+- Last verified: 2026-12-19 against ed8afddd
 - Replaces: ADR-0009, ADR-0020, ADR-0021 (time limit part), ADR-0022, ADR-0023, ADR-0024, ADR-0025, ADR-0029, ADR-0030, ADR-0032 (old numbers, for search)
 
 ## Scope
@@ -73,7 +73,7 @@ Project level, `run:update` and `run:cancel` are `own`-able (the run owner); `pa
 ### Cleanup and setup tests
 
 - `finalize` (non-cancellable) deletes the Job and volume, writes the final status, posts the finish comment and releases the slot once. At 45,000 history events a run fails with a plain reason so cleanup still runs. `apps/worker/src/workflows/run.workflow.ts`, `apps/worker/src/workflows/token-refresh.ts`
-- The daily reconcile removes leaked Jobs, Secrets and volumes, releases stale slots, and writes `expired` for paused runs whose workflow is closed. `apps/worker/src/activities/reconcile.activity.ts`
+- The daily reconcile removes leaked Jobs, Secrets and volumes (a setup test's Job and Secret older than its timeout plus 10 minutes are kept while its workflow is open, since it may have waited for a slot), releases stale slots, and writes `expired` for paused runs whose workflow is closed. `apps/worker/src/activities/reconcile.activity.ts`
 - `SetupTestWorkflow` first waits for a slot in the capacity gate ([0109](0109-capacity-and-admission.md)), then creates the pod, and follows a test pod until its result is stored, then always deletes the Job and Secret, clears the script, sets `ended_at` and releases the slot. There is no keep-alive shell. `apps/worker/src/workflows/setup-test.workflow.ts`
 
 ## Why

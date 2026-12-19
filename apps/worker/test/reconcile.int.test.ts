@@ -16,6 +16,7 @@ import {
   runPodConfigFrom,
   setupTestJobName,
   setupTestLabels,
+  setupTestWorkflowId,
   stubProviderPackage,
   type Config,
 } from '@agentdesk/core';
@@ -204,6 +205,19 @@ describe('reconcile: setup tests', () => {
     await run({ now: () => new Date(createdAt + 1199 * 1000) });
     expect(await exists(name)).toEqual({ job: true, secret: true });
     await run({ now: () => new Date(createdAt + 1201 * 1000) });
+    expect(await exists(name)).toEqual({ job: false, secret: false });
+  });
+
+  it('keeps the Job and Secret of an old test whose workflow is still open (it waited for a slot), deletes them once it is closed', async () => {
+    const id = await seedTest();
+    const name = await createSetupTestObjects(id);
+    const created = await asOwner((c) =>
+      c.query<{ t: Date }>(`select created_at as t from setup_tests where id = $1`, [id]),
+    );
+    const late = { now: () => new Date((created.rows[0]?.t.getTime() ?? 0) + 3600 * 1000) };
+    await run(late, new Set([setupTestWorkflowId(id)]));
+    expect(await exists(name)).toEqual({ job: true, secret: true });
+    await run(late);
     expect(await exists(name)).toEqual({ job: false, secret: false });
   });
 

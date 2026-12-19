@@ -198,18 +198,21 @@ describe('SetupTestWorkflow', () => {
     const calls = stub({ follow: () => Promise.resolve({ status: 'passed' }) });
     await expect(SetupTestWorkflow(ref)).resolves.toEqual({ status: 'passed' });
     expect(calls).toEqual(['slot', 'create', 'follow', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
   });
 
   it('finalizes at once on a failed result too, and keeps reporting it', async () => {
     const calls = stub({ follow: () => Promise.resolve({ status: 'failed' }) });
     await expect(SetupTestWorkflow(ref)).resolves.toEqual({ status: 'failed' });
     expect(calls).toEqual(['slot', 'create', 'follow', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
   });
 
   it('finalizes at once when there is no result', async () => {
     const calls = stub({ follow: () => Promise.resolve(null) });
     await expect(SetupTestWorkflow(ref)).resolves.toEqual({ status: 'ended' });
     expect(calls).toEqual(['slot', 'create', 'follow', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
   });
 
   it('endSetupTest while following cancels the follow, finalizes and ends without a result', async () => {
@@ -219,18 +222,21 @@ describe('SetupTestWorkflow', () => {
     sendSignal(endSetupTest);
     await expect(done).resolves.toEqual({ status: 'ended' });
     expect(calls).toEqual(['slot', 'create', 'follow', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
   });
 
   it('finalizes and then rethrows when create fails', async () => {
     const calls = stub({ follow: () => Promise.resolve(null), create: () => Promise.reject(new Error('no cluster')) });
     await expect(SetupTestWorkflow(ref)).rejects.toThrow('no cluster');
     expect(calls).toEqual(['slot', 'create', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
   });
 
   it('finalizes and then rethrows when following the logs fails', async () => {
     const calls = stub({ follow: () => Promise.reject(new Error('stream broke')) });
     await expect(SetupTestWorkflow(ref)).rejects.toThrow('stream broke');
     expect(calls).toEqual(['slot', 'create', 'follow', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
   });
 });
 
