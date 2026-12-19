@@ -38,7 +38,8 @@ import {
   runJobName,
   runLabels,
   runPodConfigFrom,
-  runPodReservation,
+  effectiveRunnerSize,
+  runRunner,
   poolFromConfig,
   loadRunAuthorSources,
   resolveRunAuthor,
@@ -678,11 +679,21 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           autoResumeMax: projects.autoResumeMax,
           runnerCpuMillicores: projects.runnerCpuMillicores,
           runnerMemoryMib: projects.runnerMemoryMib,
+          runnerId: runs.runnerId,
+          runnerName: runs.runnerName,
         })
         .from(runs)
         .innerJoin(projects, eq(projects.id, runs.projectId))
         .where(eq(runs.id, runId));
       if (!r) return undefined;
+      // The run's runner (a run with none recorded takes the current default and keeps it). Without one (a project
+      // with no runner row, or the runner was deleted) the size is the projects.runner_* mirror of the default.
+      const runner = await runRunner(tx, {
+        id: runId,
+        projectId: r.projectId,
+        runnerId: r.runnerId,
+        runnerName: r.runnerName,
+      });
       const projectRows = await tx
         .select({
           dimension: resourceAllocations.dimension,
@@ -702,13 +713,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         })
         .from(platformOrgAllocations)
         .where(eq(platformOrgAllocations.targetOrgId, orgId));
-      return { ...r, projectRows, orgRows };
+      return { ...r, runner, projectRows, orgRows };
     });
     if (!row) throw ApplicationFailure.nonRetryable('run not found');
-    const runner = runPodReservation({
-      runnerSize: runnerSizeOf(row),
-      pod: runPodConfigFrom(deps.config),
-    });
+    const runner = effectiveRunnerSize(row.runner ? row.runner.size : runnerSizeOf(row), runPodConfigFrom(deps.config));
     const orgVersion = newestUpdate(row.orgRows);
     const projectVersion = newestUpdate(row.projectRows);
     return {
@@ -744,7 +752,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
    * the body is loaded by that recorded version, so a retry after a newer save still gets the original script. The
    * body stays inside this activity: it is never returned, logged or part of Temporal history.
    */
-  async function recordedSetupScript(ctx: RunContext): Promise<string | null> {
+  async function recordedSetupScript(ctx: RunContext, runnerId: string | null): Promise<string | null> {
+    // A project with no runner row keeps its versions with no runner.
+    const ofRunner =
+      runnerId === null ? isNull(setupScriptVersions.runnerId) : eq(setupScriptVersions.runnerId, runnerId);
     return withOrg(db, ctx.orgId, async (tx) => {
       const [run] = await tx.select({ v: runs.setupScriptVersion }).from(runs).where(eq(runs.id, ctx.runId));
       let version = run?.v ?? null;
@@ -752,7 +763,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         const [current] = await tx
           .select({ version: setupScriptVersions.version, body: setupScriptVersions.body })
           .from(setupScriptVersions)
-          .where(eq(setupScriptVersions.projectId, ctx.projectId))
+          .where(and(eq(setupScriptVersions.projectId, ctx.projectId), ofRunner))
           .orderBy(desc(setupScriptVersions.version))
           .limit(1);
         if (!current || current.body === '') return null;
@@ -768,8 +779,26 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       const [row] = await tx
         .select({ body: setupScriptVersions.body })
         .from(setupScriptVersions)
-        .where(and(eq(setupScriptVersions.projectId, ctx.projectId), eq(setupScriptVersions.version, version)));
+        .where(
+          and(eq(setupScriptVersions.projectId, ctx.projectId), ofRunner, eq(setupScriptVersions.version, version)),
+        );
       return row && row.body !== '' ? row.body : null;
+    });
+  }
+
+  /**
+   * The id of the runner this run is on, recording the project default on a run that has none yet. Null when the
+   * project has no runner row or the run's runner was deleted: the run then reads what no runner owns.
+   */
+  async function runnerIdOf(ctx: RunContext): Promise<string | null> {
+    return withOrg(db, ctx.orgId, async (tx) => {
+      const [r] = await tx
+        .select({ runnerId: runs.runnerId, runnerName: runs.runnerName })
+        .from(runs)
+        .where(eq(runs.id, ctx.runId));
+      if (!r) return null;
+      const runner = await runRunner(tx, { id: ctx.runId, projectId: ctx.projectId, ...r });
+      return runner?.id ?? null;
     });
   }
 
@@ -922,7 +951,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     let plan: TokenRefreshPlan | undefined;
     try {
       // The setup script does not run again on resume.
-      const setupScript = resume ? null : await recordedSetupScript(ctx);
+      const runnerId = await runnerIdOf(ctx);
+      const setupScript = resume ? null : await recordedSetupScript(ctx, runnerId);
       // The script is untrusted text: keep it out of an error too (the failure reason is posted to the ticket).
       if (setupScript !== null && setupScript.length >= MIN_SECRET_LENGTH) known = [...known, setupScript];
       const codeHost = await codeOf(ctx.orgId, d);
@@ -935,7 +965,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       // surviving Secret lacks; keys it already has keep their first value, so the Secret always matches what a live pod
       // already read (and what redaction knows). The values stay in this activity: secrets go into the run Secret,
       // plain values into the Job env.
-      const projectEnv = await loadProjectEnv(db, deps.secrets, { orgId: ctx.orgId, projectId: ctx.projectId });
+      const projectEnv = await loadProjectEnv(db, deps.secrets, {
+        orgId: ctx.orgId,
+        projectId: ctx.projectId,
+        runnerId,
+      });
       known = [...known, ...secretValues(projectEnv.secrets)];
       // The board's own credentials (ADR 0107): the agent reads the ticket and its comments itself, as they change.
       const boardEnv = await boardPodEnvOf(ctx.orgId, d);

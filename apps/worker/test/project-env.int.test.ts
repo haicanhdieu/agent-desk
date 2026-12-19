@@ -75,12 +75,23 @@ async function addEntry(
   name: string,
   kind: 'plain' | 'secret',
   value: string | null,
+  runnerId: string | null = null,
 ): Promise<string> {
   return owner(orgId, async (c) => {
     const r = await c.query<{ id: string }>(
-      `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
-       values ($1, $2, $3, $4, $5, 1, 'u') returning id`,
-      [orgId, projectId, name, kind, value],
+      `insert into project_env_vars (org_id, project_id, runner_id, name, kind, value, size_bytes, updated_by)
+       values ($1, $2, $6, $3, $4, $5, 1, 'u') returning id`,
+      [orgId, projectId, name, kind, value, runnerId],
+    );
+    return r.rows[0]?.id ?? '';
+  });
+}
+
+async function addRunner(orgId: string, projectId: string, name: string, isDefault = false): Promise<string> {
+  return owner(orgId, async (c) => {
+    const r = await c.query<{ id: string }>(
+      `insert into runners (org_id, project_id, name, is_default) values ($1, $2, $3, $4) returning id`,
+      [orgId, projectId, name, isDefault],
     );
     return r.rows[0]?.id ?? '';
   });
@@ -110,9 +121,26 @@ afterAll(async () => {
 });
 
 describe('loadProjectEnv', () => {
+  it('reads the entries of the given runner only; another runner of the project is absent (BR-3)', async () => {
+    const p = await seedProject(ORG_A);
+    const large = await addRunner(ORG_A, p, 'Large', true);
+    const small = await addRunner(ORG_A, p, 'Small');
+    const store = new SpyStore();
+    await addEntry(ORG_A, p, 'LARGE_PLAIN', 'plain', 'l', large);
+    await addEntry(ORG_A, p, 'SMALL_PLAIN', 'plain', 's', small);
+    const largeSecret = await addEntry(ORG_A, p, 'LARGE_SECRET', 'secret', null, large);
+    await store.put(projectEnvSecretName(ORG_A, largeSecret), { value: 'lv' });
+    const smallSecret = await addEntry(ORG_A, p, 'SMALL_SECRET', 'secret', null, small);
+    await store.put(projectEnvSecretName(ORG_A, smallSecret), { value: 'sv' });
+    const out = await loadProjectEnv(db, store, { orgId: ORG_A, projectId: p, runnerId: large });
+    expect(out.plain).toEqual([{ name: 'LARGE_PLAIN', value: 'l' }]);
+    expect(out.secrets).toEqual({ LARGE_SECRET: 'lv' });
+    expect(store.reads).toEqual([projectEnvSecretName(ORG_A, largeSecret)]);
+  });
+
   it('returns an empty result for a project without entries', async () => {
     const p = await seedProject(ORG_A);
-    expect(await loadProjectEnv(db, new SpyStore(), { orgId: ORG_A, projectId: p })).toEqual({
+    expect(await loadProjectEnv(db, new SpyStore(), { orgId: ORG_A, projectId: p, runnerId: null })).toEqual({
       plain: [],
       secrets: {},
     });
@@ -124,7 +152,7 @@ describe('loadProjectEnv', () => {
     await addEntry(ORG_A, p, 'SPACED', 'plain', '  a b  ');
     await addEntry(ORG_A, p, 'EMPTY', 'plain', '');
     await addSecret(store, ORG_A, p, 'TOKEN', 's3cr3t value ');
-    const out = await loadProjectEnv(db, store, { orgId: ORG_A, projectId: p });
+    const out = await loadProjectEnv(db, store, { orgId: ORG_A, projectId: p, runnerId: null });
     expect([...out.plain].sort((a, b) => a.name.localeCompare(b.name))).toEqual([
       { name: 'EMPTY', value: '' },
       { name: 'SPACED', value: '  a b  ' },
@@ -138,7 +166,7 @@ describe('loadProjectEnv', () => {
     for (const name of ['__proto__', 'toString', 'constructor', 'valueOf']) {
       await addSecret(store, ORG_A, p, name, `v-${name}`);
     }
-    const out = await loadProjectEnv(db, store, { orgId: ORG_A, projectId: p });
+    const out = await loadProjectEnv(db, store, { orgId: ORG_A, projectId: p, runnerId: null });
     expect(Object.keys(out.secrets).sort()).toEqual(['__proto__', 'constructor', 'toString', 'valueOf']);
     expect(Object.hasOwn(out.secrets, '__proto__')).toBe(true);
     expect(Object.getOwnPropertyDescriptor(out.secrets, '__proto__')?.value).toBe('v-__proto__');
@@ -151,7 +179,7 @@ describe('loadProjectEnv', () => {
     for (let i = 0; i < 25; i++) await addSecret(store, ORG_A, p, `S_${i}`, `v${i}`);
     let release: () => void = () => {};
     store.gate = new Promise<void>((r) => (release = r));
-    const pending = loadProjectEnv(db, store, { orgId: ORG_A, projectId: p });
+    const pending = loadProjectEnv(db, store, { orgId: ORG_A, projectId: p, runnerId: null });
     await expect.poll(() => store.inFlight).toBe(PROJECT_ENV_READ_CONCURRENCY);
     release();
     const out = await pending;
@@ -169,7 +197,7 @@ describe('loadProjectEnv', () => {
     const sibling = await addSecret(store, ORG_A, other, 'SIBLING', 'x');
     const foreign = await addSecret(store, ORG_B, otherOrg, 'FOREIGN', 'y');
     await store.put(projectEnvSecretName(ORG_A, '00000000-0000-4000-8000-000000000000'), { value: 'orphan' });
-    const out = await loadProjectEnv(db, store, { orgId: ORG_A, projectId: p });
+    const out = await loadProjectEnv(db, store, { orgId: ORG_A, projectId: p, runnerId: null });
     expect(out.secrets).toEqual({ MINE: 'm' });
     expect(store.reads).toEqual([projectEnvSecretName(ORG_A, mine)]);
     expect(store.reads).not.toContain(projectEnvSecretName(ORG_A, sibling));
@@ -179,7 +207,7 @@ describe('loadProjectEnv', () => {
   it('does not return another org rows even with that org project id', async () => {
     const otherOrg = await seedProject(ORG_B);
     await addEntry(ORG_B, otherOrg, 'B_PLAIN', 'plain', 'b');
-    const out = await loadProjectEnv(db, new SpyStore(), { orgId: ORG_A, projectId: otherOrg });
+    const out = await loadProjectEnv(db, new SpyStore(), { orgId: ORG_A, projectId: otherOrg, runnerId: null });
     expect(out).toEqual({ plain: [], secrets: {} });
   });
 
@@ -187,7 +215,9 @@ describe('loadProjectEnv', () => {
     const p = await seedProject(ORG_A);
     const store = new SpyStore();
     await addEntry(ORG_A, p, 'GONE', 'secret', null);
-    const err = await loadProjectEnv(db, store, { orgId: ORG_A, projectId: p }).catch((e: unknown) => e);
+    const err = await loadProjectEnv(db, store, { orgId: ORG_A, projectId: p, runnerId: null }).catch(
+      (e: unknown) => e,
+    );
     expect(err).toBeInstanceOf(ApplicationFailure);
     expect((err as ApplicationFailure).nonRetryable).toBe(true);
     expect((err as ApplicationFailure).message).toContain('GONE');
@@ -198,7 +228,9 @@ describe('loadProjectEnv', () => {
     const store = new SpyStore();
     const id = await addEntry(ORG_A, p, 'NOKEY', 'secret', null);
     await store.put(projectEnvSecretName(ORG_A, id), { other: 'leaky-value' });
-    const err = await loadProjectEnv(db, store, { orgId: ORG_A, projectId: p }).catch((e: unknown) => e);
+    const err = await loadProjectEnv(db, store, { orgId: ORG_A, projectId: p, runnerId: null }).catch(
+      (e: unknown) => e,
+    );
     expect((err as ApplicationFailure).nonRetryable).toBe(true);
     expect((err as ApplicationFailure).message).toContain('NOKEY');
     expect((err as ApplicationFailure).message).not.toContain('leaky-value');
@@ -209,7 +241,9 @@ describe('loadProjectEnv', () => {
     const store = new SpyStore();
     await addSecret(store, ORG_A, p, 'TOKEN', 'topsecret');
     store.failWith = new Error('boom topsecret');
-    const err = await loadProjectEnv(db, store, { orgId: ORG_A, projectId: p }).catch((e: unknown) => e);
+    const err = await loadProjectEnv(db, store, { orgId: ORG_A, projectId: p, runnerId: null }).catch(
+      (e: unknown) => e,
+    );
     expect(err).toBeInstanceOf(Error);
     expect((err as { nonRetryable?: boolean }).nonRetryable).not.toBe(true);
     expect((err as Error).message).not.toContain('topsecret');

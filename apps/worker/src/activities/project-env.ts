@@ -1,5 +1,5 @@
 import { ApplicationFailure } from '@temporalio/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { projectEnvSecretName, type SecretStore } from '@agentdesk/core';
 import { projectEnvVars, withOrg, type Db } from '@agentdesk/db';
 
@@ -12,13 +12,14 @@ export interface LoadedProjectEnv {
 export const PROJECT_ENV_READ_CONCURRENCY = 10;
 
 /**
- * Load a project's env entries for a Job: plain values from Postgres, secret values from the SecretStore.
- * Runs inside an activity only; values must never reach workflow history, logs or error messages.
+ * Load a runner's env entries for a Job: plain values from Postgres, secret values from the SecretStore.
+ * `runnerId` null reads the entries no runner owns (a project that has no runner row); a runner never sees another
+ * runner's entries. Runs inside an activity only; values must never reach workflow history, logs or error messages.
  */
 export async function loadProjectEnv(
   db: Db,
   secrets: SecretStore,
-  ctx: { orgId: string; projectId: string },
+  ctx: { orgId: string; projectId: string; runnerId: string | null },
 ): Promise<LoadedProjectEnv> {
   const rows = await withOrg(db, ctx.orgId, (tx) =>
     tx
@@ -29,7 +30,13 @@ export async function loadProjectEnv(
         value: projectEnvVars.value,
       })
       .from(projectEnvVars)
-      .where(and(eq(projectEnvVars.orgId, ctx.orgId), eq(projectEnvVars.projectId, ctx.projectId))),
+      .where(
+        and(
+          eq(projectEnvVars.orgId, ctx.orgId),
+          eq(projectEnvVars.projectId, ctx.projectId),
+          ctx.runnerId === null ? isNull(projectEnvVars.runnerId) : eq(projectEnvVars.runnerId, ctx.runnerId),
+        ),
+      ),
   );
 
   const plain: LoadedProjectEnv['plain'] = [];

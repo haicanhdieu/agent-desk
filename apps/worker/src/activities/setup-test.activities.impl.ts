@@ -124,6 +124,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
           status: setupTests.status,
           endedAt: setupTests.endedAt,
           projectId: setupTests.projectId,
+          runnerId: setupTests.runnerId,
           script: setupTests.scriptBody,
           repoPath: projects.repoPath,
           defaultBranch: projects.defaultBranch,
@@ -137,6 +138,8 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
     if (!row) throw ApplicationFailure.nonRetryable('setup test not found');
     // Ended (or already finished) while the workflow was starting: nothing to create, and no token to mint.
     if (row.endedAt !== null || !isLive(row.status)) return;
+    // The runner was deleted after the test started: there is no environment to test the script in.
+    if (row.runnerId === null) throw ApplicationFailure.nonRetryable('the runner of this setup test was deleted');
     // A project whose repository was removed has nothing to check out.
     if (row.codeConnectionId === null) throw ApplicationFailure.nonRetryable('no repository connected');
     if (!row.defaultBranch) throw ApplicationFailure.nonRetryable('the project has no default branch to check out');
@@ -157,8 +160,13 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         orgId: ref.orgId,
         projectId: row.projectId,
       });
-      // Plain values go into the Job env, secrets into the test Secret; none leaves this activity.
-      const loadedEnv = await loadProjectEnv(db, deps.secrets, { orgId: ref.orgId, projectId: row.projectId });
+      // The test's own runner's variables: plain values go into the Job env, secrets into the test Secret; none
+      // leaves this activity. The pod gets the platform default size whatever the runner's size.
+      const loadedEnv = await loadProjectEnv(db, deps.secrets, {
+        orgId: ref.orgId,
+        projectId: row.projectId,
+        runnerId: row.runnerId,
+      });
       known = [...known, ...secretValues(loadedEnv.secrets)];
       // Only the project secrets the script names reach the pod; the rest stay in the store.
       const projectEnv = { ...loadedEnv, secrets: secretsNamedBy(script, loadedEnv.secrets) };

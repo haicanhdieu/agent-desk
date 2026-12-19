@@ -40,7 +40,7 @@ import {
   withOrg,
   type Db,
 } from '@agentdesk/db';
-import { makeProviderUserMapping, startPg, type TestPg } from '@agentdesk/db/testing';
+import { makeProviderUserMapping, startPg, startPgAt, type TestPg } from '@agentdesk/db/testing';
 import type { FollowPodLogsResult, RunActivities, RunContext } from '../src/activities/run.activities';
 import { createRunActivities, type RunActivityDeps, type RunSignaller } from '../src/activities/run.activities.impl';
 import { PostedComments, runPluginHost } from './helpers/activity-deps';
@@ -5021,4 +5021,300 @@ describe('per-kind credentials and the run own agent', () => {
     expect((err as Error).message).not.toContain('canary-');
     await createRunActivities(deps()).deleteRunVolume(await ctxFor(runId));
   });
+});
+
+describe('a run reads its runner (#550)', () => {
+  const rowIds: string[] = [];
+
+  async function seedRunner(
+    name: string,
+    opts: { isDefault?: boolean; size?: { cpuMillicores: number; memoryMiB: number } | null } = {},
+  ): Promise<string> {
+    return asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into runners (org_id, project_id, name, is_default, size) values ($1, $2, $3, $4, $5) returning id`,
+        [ORG, projectId, name, opts.isDefault ?? false, opts.size ? JSON.stringify(opts.size) : null],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+  }
+  async function putRunOn(runId: string, runnerId: string, name: string): Promise<void> {
+    await asOwner((c) =>
+      c.query('update runs set runner_id = $2, runner_name = $3 where id = $1', [runId, runnerId, name]),
+    );
+  }
+  async function setVar(runnerId: string, name: string, value: string): Promise<void> {
+    await asOwner((c) =>
+      c.query(
+        `insert into project_env_vars (org_id, project_id, runner_id, name, kind, value, size_bytes, updated_by)
+         values ($1, $2, $3, $4, 'plain', $5, 10, 'tester')
+         on conflict (runner_id, name) do update set value = excluded.value`,
+        [ORG, projectId, runnerId, name, value],
+      ),
+    );
+  }
+  async function setSecretVar(runnerId: string, name: string, value: string): Promise<void> {
+    const id = await asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into project_env_vars (org_id, project_id, runner_id, name, kind, size_bytes, updated_by)
+         values ($1, $2, $3, $4, 'secret', 10, 'tester') returning id`,
+        [ORG, projectId, runnerId, name],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+    rowIds.push(id);
+    await secrets.put(projectEnvSecretName(ORG, id), { value });
+  }
+  async function saveScript(runnerId: string, version: number, body: string): Promise<void> {
+    await asOwner((c) =>
+      c.query(
+        `insert into setup_script_versions (org_id, project_id, runner_id, version, body, created_by)
+         values ($1, $2, $3, $4, $5, 'tester')`,
+        [ORG, projectId, runnerId, version, body],
+      ),
+    );
+  }
+  const setMirror = (cpu: number | null, mem: number | null) =>
+    asOwner((c) =>
+      c.query('update projects set runner_cpu_millicores = $2, runner_memory_mib = $3 where id = $1', [
+        projectId,
+        cpu,
+        mem,
+      ]),
+    );
+  const env = (runId: string) => kube.podEnv(`run-${runId}`);
+  const failingJob = wrapKube({
+    ensureJob: async () => {
+      throw new Error('500 etcd unavailable');
+    },
+  });
+
+  afterEach(async () => {
+    for (const id of rowIds) await secrets.delete(projectEnvSecretName(ORG, id));
+    rowIds.length = 0;
+    await asOwner(async (c) => {
+      // Rows of the runners go with them (cascade); runs keep their name and lose the id.
+      await c.query('delete from runners where project_id = $1', [projectId]);
+      await c.query('update projects set runner_cpu_millicores = null, runner_memory_mib = null where id = $1', [
+        projectId,
+      ]);
+    });
+  });
+
+  it('loadRun reserves the effective size of the runner the run is on, not the project mirror (BR-3)', async () => {
+    await seedRunner('Default', { isDefault: true, size: { cpuMillicores: 1000, memoryMiB: 1024 } });
+    const large = await seedRunner('Large', { size: { cpuMillicores: 4000, memoryMiB: 8192 } });
+    await setMirror(750, 1536);
+    const runId = await seedRun('x', 'queued');
+    await putRunOn(runId, large, 'Large');
+    expect((await ctxFor(runId)).allocation.runner).toEqual({ cpuMillicores: 4000, memoryMiB: 8192 });
+  });
+
+  it('loadRun reserves the default runner size for a Project-default run and records the runner on it (BR-24)', async () => {
+    const def = await seedRunner('Default', { isDefault: true, size: { cpuMillicores: 1000, memoryMiB: 1024 } });
+    await seedRunner('Large', { size: { cpuMillicores: 4000, memoryMiB: 8192 } });
+    const runId = await seedRun('x', 'queued');
+    expect((await ctxFor(runId)).allocation.runner).toEqual({ cpuMillicores: 1000, memoryMiB: 1024 });
+    const { run } = await load(runId);
+    expect(run).toMatchObject({ runnerId: def, runnerName: 'Default' });
+  });
+
+  it('a runner with no size reserves the platform pod limits', async () => {
+    await seedRunner('Default', { isDefault: true, size: null });
+    await setMirror(750, 1536);
+    const runId = await seedRun('x', 'queued');
+    expect((await ctxFor(runId)).allocation.runner).toEqual({ cpuMillicores: 2000, memoryMiB: 2048 });
+  });
+
+  it('the setup script is the latest version of the run runner, and a retry after a newer save gets the original (BR-36)', async () => {
+    const def = await seedRunner('Default', { isDefault: true });
+    const large = await seedRunner('Large');
+    await saveScript(def, 1, 'echo default-one');
+    await saveScript(def, 2, 'echo default-two');
+    await saveScript(def, 3, 'echo default-three');
+    await saveScript(large, 1, 'echo large-one');
+    await saveScript(large, 2, 'echo large-two');
+    const runId = await seedRun('x');
+    await putRunOn(runId, large, 'Large');
+    const ctx = await ctxFor(runId);
+    await createRunActivities(deps({ kube: failingJob }))
+      .createRunSecretAndJob(ctx)
+      .catch(() => undefined);
+    expect((await load(runId)).run?.setupScriptVersion).toBe(2);
+    await saveScript(large, 3, 'echo large-three');
+    const acts = createRunActivities(deps());
+    await acts.createRunSecretAndJob(ctx);
+    expect((await env(runId))?.SETUP_SCRIPT).toBe('echo large-two');
+    await acts.deleteJob(ctx);
+  });
+
+  it('the env is the run runner only: another runner entries and secrets never reach the pod (BR-38)', async () => {
+    const def = await seedRunner('Default', { isDefault: true });
+    const large = await seedRunner('Large');
+    await setVar(large, 'LARGE_PLAIN', 'lp');
+    await setSecretVar(large, 'LARGE_SECRET', 'large-secret-value');
+    await setVar(def, 'DEFAULT_PLAIN', 'dp');
+    await setSecretVar(def, 'DEFAULT_SECRET', 'default-secret-value');
+    const runId = await seedRun('x');
+    await putRunOn(runId, large, 'Large');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps());
+    await acts.createRunSecretAndJob(ctx);
+    expect(await env(runId)).toMatchObject({ LARGE_PLAIN: 'lp', LARGE_SECRET: 'large-secret-value' });
+    expect(await env(runId)).not.toHaveProperty('DEFAULT_PLAIN');
+    expect(await env(runId)).not.toHaveProperty('DEFAULT_SECRET');
+    expect(await kube.readSecret(`run-${runId}`)).not.toHaveProperty('DEFAULT_SECRET');
+    await acts.deleteJob(ctx);
+  });
+
+  it('a run with no runner records the default once, and a retry after the default moves keeps it (BR-47)', async () => {
+    const first = await seedRunner('First', { isDefault: true });
+    const second = await seedRunner('Second');
+    await setVar(first, 'FROM', 'first');
+    await setVar(second, 'FROM', 'second');
+    await saveScript(first, 1, 'echo first-script');
+    await saveScript(second, 1, 'echo second-script');
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    await createRunActivities(deps({ kube: failingJob }))
+      .createRunSecretAndJob(ctx)
+      .catch(() => undefined);
+    await asOwner(async (c) => {
+      await c.query('update runners set is_default = false where id = $1', [first]);
+      await c.query('update runners set is_default = true where id = $1', [second]);
+    });
+    const acts = createRunActivities(deps());
+    await acts.createRunSecretAndJob(ctx);
+    expect(await env(runId)).toMatchObject({ FROM: 'first', SETUP_SCRIPT: 'echo first-script' });
+    expect((await load(runId)).run).toMatchObject({ runnerId: first, runnerName: 'First' });
+    await acts.deleteJob(ctx);
+  });
+
+  it('the Job limits stay the reserved size after the runner is edited, and a resume gets the runner current variables (R1-1)', async () => {
+    const large = await seedRunner('Large', { isDefault: true, size: { cpuMillicores: 3000, memoryMiB: 4096 } });
+    await setVar(large, 'GREETING', 'before');
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const reserved = ctx.allocation.runner;
+    expect(reserved).toEqual({ cpuMillicores: 3000, memoryMiB: 4096 });
+    await asOwner((c) =>
+      c.query(`update runners set size = '{"cpuMillicores":500,"memoryMiB":512}'::jsonb where id = $1`, [large]),
+    );
+    await setVar(large, 'GREETING', 'after');
+    const jobs: V1Job[] = [];
+    const sizing = wrapKube({
+      ensureJob: async (spec) => {
+        jobs.push(spec);
+        await kube.ensureJob(spec);
+      },
+    });
+    const acts = createRunActivities(deps({ kube: sizing }));
+    await acts.createRunSecretAndJob(ctx, { resume: true });
+    const limits = jobs[0]?.spec?.template.spec?.containers[0]?.resources?.limits;
+    expect({
+      cpuMillicores: cpuQuantityToMillicores(String(limits?.cpu)),
+      memoryMiB: memoryQuantityToMiB(String(limits?.memory)),
+    }).toEqual(reserved);
+    expect(await env(runId)).toMatchObject({ GREETING: 'after' });
+    await acts.deleteJob(ctx);
+    await acts.deleteRunVolume(ctx);
+  });
+});
+
+describe('a run on a migrated project (#550)', () => {
+  it('gets the same size, setup version and env as before the runners migrations (BR-47)', async () => {
+    const old = await startPgAt('0080_rule_trigger_config_backfill');
+    const db2 = createDb(old.appUrl);
+    const exec = async <T>(fn: (c: pg.Client) => Promise<T>): Promise<T> => {
+      const c = new pg.Client({ connectionString: old.ownerUrl });
+      await c.connect();
+      try {
+        await c.query('begin');
+        await c.query(`select set_config('app.org_id', $1, true)`, [ORG]);
+        const out = await fn(c);
+        await c.query('commit');
+        return out;
+      } finally {
+        await c.end();
+      }
+    };
+    try {
+      const runId = await exec(async (c) => {
+        await c.query(`insert into organization (id, name, slug, created_at) values ($1, 'Acme', 'acme', now())`, [
+          ORG,
+        ]);
+        const proj = await c.query<{ id: string }>(
+          `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id, max_concurrent_runs,
+             timeout_seconds, runner_cpu_millicores, runner_memory_mib)
+           values ($1, 'demo', '', null, null, 3, 900, 1500, 3072) returning id`,
+          [ORG],
+        );
+        const pid = proj.rows[0]?.id ?? '';
+        const conn = await c.query<{ id: string }>(
+          `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+           values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev', $3) returning id`,
+          [ORG, `fake-${ORG}`, pid],
+        );
+        await c.query(
+          `update projects set repo_path = 'dev/demo', board_path = 'dev/demo', code_connection_id = $2,
+             board_connection_id = $2 where id = $1`,
+          [pid, conn.rows[0]?.id],
+        );
+        await c.query(
+          `insert into agents (id, org_id, project_id, name, provider, model, credential_secret_name, credential_type, max_turns)
+           values ($1, $2, $3, 'claude', 'claude', 'sonnet', $4, 'oauth_token', 25)`,
+          [AGENT, ORG, pid, `org-${ORG}-agent-${AGENT}`],
+        );
+        await c.query(
+          `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
+           values ($1, $2, 'LEGACY_PLAIN', 'plain', 'legacy', 10, 'tester')`,
+          [ORG, pid],
+        );
+        await c.query(
+          `insert into setup_script_versions (org_id, project_id, version, body, created_by)
+           values ($1, $2, 1, 'echo one', 't'), ($1, $2, 2, 'echo legacy-two', 't')`,
+          [ORG, pid],
+        );
+        const r = await c.query<{ id: string }>(
+          `insert into runs (org_id, project_id, agent_id, command, trigger_type, trigger_config, skill_name, ticket_ref,
+             ticket_kind, ticket_number, checkout_ref, args, status, trigger_source, ticket_url)
+           values ($1, $2, $3, 'fix', 'command', '{"command":"fix"}'::jsonb, 'fix', '7', 'issue', 7, 'main', 'x',
+             'starting', 'manual', '${TICKET_URL}') returning id`,
+          [ORG, pid, AGENT],
+        );
+        return r.rows[0]?.id ?? '';
+      });
+      await old.migrateRest();
+      const host = runPluginHost({
+        db: db2,
+        secrets,
+        clock: { now: () => new Date() },
+        store,
+        mint: () => ({ token: 'fake-workspace-token', expiresAt: new Date(Date.now() + 3_600_000).toISOString() }),
+        findChangeRequest: () => null,
+        onBoardComment: () => undefined,
+        onChangeRequestComment: () => undefined,
+        runnerTools: () => [],
+        cliName: () => 'gh',
+        boardPodEnv: () => ({}),
+      });
+      const acts = createRunActivities(deps({ db: db2, host }));
+      const ctx = await acts.loadRun(ORG, runId);
+      expect(ctx.allocation.runner).toEqual({ cpuMillicores: 1500, memoryMiB: 3072 });
+      await acts.createRunSecretAndJob(ctx);
+      expect(await kube.podEnv(`run-${runId}`)).toMatchObject({
+        LEGACY_PLAIN: 'legacy',
+        SETUP_SCRIPT: 'echo legacy-two',
+      });
+      const [row] = await withOrg(db2, ORG, (tx) =>
+        tx.select({ v: runs.setupScriptVersion }).from(runs).where(eq(runs.id, runId)),
+      );
+      expect(row?.v).toBe(2);
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+    } finally {
+      await db2.close();
+      await old.stop();
+    }
+  }, 180_000);
 });
