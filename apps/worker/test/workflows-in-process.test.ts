@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FakeContinueAsNew,
+  failedActivity,
+  fireTimer,
   resetRuntime,
   runQuery,
   runtime,
@@ -15,7 +17,15 @@ import { OutboxSweepWorkflow, ReconcileWorkflow } from '../src/workflows/schedul
 import { SetupTestWorkflow } from '../src/workflows/setup-test.workflow';
 import { WebhookCheckWorkflow } from '../src/workflows/webhook-check.workflow';
 import { CONTINUE_AS_NEW_AFTER, ProjectGateWorkflow } from '../src/workflows/gate.workflow';
-import { endSetupTest, gateState, releaseSlot, requestSlot, setLimit, type GateState } from '../src/workflows/signals';
+import {
+  endSetupTest,
+  gateState,
+  granted,
+  releaseSlot,
+  requestSlot,
+  setLimit,
+  type GateState,
+} from '../src/workflows/signals';
 import type { PollOutcome } from '../src/activities/poll.activity';
 
 beforeEach(() => {
@@ -163,6 +173,12 @@ describe('SetupTestWorkflow', () => {
     create?: () => Promise<void>;
   }) => {
     const calls: string[] = [];
+    // The test waits for a free capacity slot before its pod is created: grant it as the request lands.
+    runtime.activities.requestSetupTestSlot = () => {
+      calls.push('slot');
+      void Promise.resolve().then(() => sendSignal(granted));
+      return Promise.resolve({ failCode: null });
+    };
     runtime.activities.createSetupTestJob = async () => {
       calls.push('create');
       await opts.create?.();
@@ -181,19 +197,22 @@ describe('SetupTestWorkflow', () => {
   it('finalizes (deletes the pod) as soon as a passed result is recorded', async () => {
     const calls = stub({ follow: () => Promise.resolve({ status: 'passed' }) });
     await expect(SetupTestWorkflow(ref)).resolves.toEqual({ status: 'passed' });
-    expect(calls).toEqual(['create', 'follow', 'finalize']);
+    expect(calls).toEqual(['slot', 'create', 'follow', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
   });
 
   it('finalizes at once on a failed result too, and keeps reporting it', async () => {
     const calls = stub({ follow: () => Promise.resolve({ status: 'failed' }) });
     await expect(SetupTestWorkflow(ref)).resolves.toEqual({ status: 'failed' });
-    expect(calls).toEqual(['create', 'follow', 'finalize']);
+    expect(calls).toEqual(['slot', 'create', 'follow', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
   });
 
   it('finalizes at once when there is no result', async () => {
     const calls = stub({ follow: () => Promise.resolve(null) });
     await expect(SetupTestWorkflow(ref)).resolves.toEqual({ status: 'ended' });
-    expect(calls).toEqual(['create', 'follow', 'finalize']);
+    expect(calls).toEqual(['slot', 'create', 'follow', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
   });
 
   it('endSetupTest while following cancels the follow, finalizes and ends without a result', async () => {
@@ -202,19 +221,113 @@ describe('SetupTestWorkflow', () => {
     await settle();
     sendSignal(endSetupTest);
     await expect(done).resolves.toEqual({ status: 'ended' });
-    expect(calls).toEqual(['create', 'follow', 'finalize']);
+    expect(calls).toEqual(['slot', 'create', 'follow', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
   });
 
   it('finalizes and then rethrows when create fails', async () => {
     const calls = stub({ follow: () => Promise.resolve(null), create: () => Promise.reject(new Error('no cluster')) });
     await expect(SetupTestWorkflow(ref)).rejects.toThrow('no cluster');
-    expect(calls).toEqual(['create', 'finalize']);
+    expect(calls).toEqual(['slot', 'create', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
   });
 
   it('finalizes and then rethrows when following the logs fails', async () => {
     const calls = stub({ follow: () => Promise.reject(new Error('stream broke')) });
     await expect(SetupTestWorkflow(ref)).rejects.toThrow('stream broke');
-    expect(calls).toEqual(['create', 'follow', 'finalize']);
+    expect(calls).toEqual(['slot', 'create', 'follow', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
+  });
+});
+
+describe('SetupTestWorkflow waiting for a slot', () => {
+  const ref = { orgId: 'o1', setupTestId: 's1' };
+  const REASK_MS = 5 * 60_000;
+  /** A gate that queues the test: `ask` answers each request in turn (the first is the original request). */
+  const queued = (ask: (n: number) => Promise<{ failCode: 'run_exceeds_allocation' | null }>) => {
+    const calls: string[] = [];
+    let asks = 0;
+    runtime.manualTime = true;
+    runtime.activities.requestSetupTestSlot = () => {
+      asks += 1;
+      calls.push('slot');
+      return ask(asks);
+    };
+    runtime.activities.createSetupTestJob = () => {
+      calls.push('create');
+      return Promise.resolve();
+    };
+    runtime.activities.followSetupTestLogs = () => {
+      calls.push('follow');
+      return Promise.resolve({ status: 'passed' });
+    };
+    runtime.activities.finalizeSetupTest = () => {
+      calls.push('finalize');
+      return Promise.resolve();
+    };
+    return calls;
+  };
+  const queuedAnswer = () => Promise.resolve({ failCode: null });
+
+  it('fails with the allocation error, creates no pod and gives the slot back when the first ask says the test never fits', async () => {
+    const calls = queued(() => Promise.resolve({ failCode: 'run_exceeds_allocation' }));
+    await expect(SetupTestWorkflow(ref)).rejects.toMatchObject({ type: 'RunExceedsAllocation' });
+    expect(calls).toEqual(['slot', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
+  });
+
+  it('asks again after 5 minutes and fails with the allocation error when the gate now says the test never fits', async () => {
+    const calls = queued((n) => Promise.resolve({ failCode: n === 1 ? null : 'run_exceeds_allocation' }));
+    const done = SetupTestWorkflow(ref);
+    const failed = expect(done).rejects.toMatchObject({ type: 'RunExceedsAllocation' });
+    await settle();
+    expect(calls).toEqual(['slot']);
+    fireTimer(REASK_MS);
+    await failed;
+    expect(calls).toEqual(['slot', 'slot', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
+  });
+
+  it('keeps waiting when a re-ask fails with an ordinary error or an activity failure of another type, then runs once granted', async () => {
+    const calls = queued((n) => {
+      if (n === 2) return Promise.reject(new Error('gate unreachable'));
+      if (n === 3) return Promise.reject(failedActivity('requestSetupTestSlot', 'gate busy', 'SomethingElse'));
+      return queuedAnswer();
+    });
+    const done = SetupTestWorkflow(ref);
+    await settle();
+    fireTimer(REASK_MS);
+    await settle();
+    fireTimer(REASK_MS);
+    await settle();
+    expect(calls).toEqual(['slot', 'slot', 'slot']);
+    sendSignal(granted);
+    await expect(done).resolves.toEqual({ status: 'passed' });
+    expect(calls).toEqual(['slot', 'slot', 'slot', 'create', 'follow', 'finalize']);
+  });
+
+  it('ends the wait with the failure when a re-ask finds the setup test gone, and finalizes', async () => {
+    const calls = queued((n) =>
+      n === 1 ? queuedAnswer() : Promise.reject(failedActivity('requestSetupTestSlot', 'gone', 'SetupTestNotFound')),
+    );
+    const done = SetupTestWorkflow(ref);
+    const failed = expect(done).rejects.toMatchObject({ cause: { type: 'SetupTestNotFound' } });
+    await settle();
+    fireTimer(REASK_MS);
+    await failed;
+    expect(calls).toEqual(['slot', 'slot', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
+  });
+
+  it('still finalizes and ends when the gate is gone as the slot is given back', async () => {
+    const calls = queued(queuedAnswer);
+    runtime.externalGone.add('resource-gate');
+    const done = SetupTestWorkflow(ref);
+    await settle();
+    sendSignal(endSetupTest);
+    await expect(done).resolves.toEqual({ status: 'ended' });
+    expect(calls).toEqual(['slot', 'finalize']);
+    expect(runtime.externalSignals).toEqual([]);
   });
 });
 

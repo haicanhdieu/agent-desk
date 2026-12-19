@@ -77,3 +77,62 @@ describe('ResourceGateWorkflow lease rebuild', () => {
     expect(rebuilt).not.toHaveBeenCalled();
   });
 });
+
+describe('ResourceGateWorkflow setup tests', () => {
+  const limits = { cpu: { guaranteed: 0, maximum: 2000 }, memory: { guaranteed: 0, maximum: 2048 } };
+  const seed = { pool: vec(2), org: limits, project: null };
+  it('grants a setup test through its own workflow id and holds its capacity like a run', async () => {
+    runtime.activities.restoreGateState = async () => undefined;
+    start({ pool: vec(2) });
+    await settle();
+    sendSignal(
+      requestResourceSlot,
+      {
+        runId: 't1',
+        workflowId: 'setup-test-t1',
+        orgId: 'o1',
+        projectId: 'p1',
+        vector: vec(2),
+        kind: 'new',
+      },
+      seed,
+    );
+    sendSignal(requestResourceSlot, { runId: 'r2', orgId: 'o1', projectId: 'p1', vector: vec(1), kind: 'new' }, seed);
+    await settle();
+
+    expect(runtime.externalSignals).toEqual(['setup-test-t1:granted']);
+    expect(state()).toMatchObject({ leases: ['t1'], queue: [{ runId: 'r2' }] });
+
+    sendSignal(releaseSlot, 't1');
+    await settle();
+    expect(runtime.externalSignals).toEqual(['setup-test-t1:granted', 'run-r2:granted']);
+  });
+
+  it('tells a queued setup test why it waits, at its own workflow id, when the reason changes', async () => {
+    runtime.activities.restoreGateState = async () => undefined;
+    start({ pool: vec(2) });
+    await settle();
+    const oneUnit = { cpu: { guaranteed: 0, maximum: 1000 }, memory: { guaranteed: 0, maximum: 1024 } };
+    const small = { pool: vec(2), org: oneUnit, project: null };
+    sendSignal(requestResourceSlot, { runId: 'r1', orgId: 'o1', projectId: 'p1', vector: vec(1), kind: 'new' }, small);
+    sendSignal(
+      requestResourceSlot,
+      { runId: 't2', workflowId: 'setup-test-t2', orgId: 'o1', projectId: 'p1', vector: vec(1), kind: 'new' },
+      small,
+    );
+    await settle();
+    // The org is full, and the first reason comes back with the request: nothing is signalled for it.
+    expect(state().queue).toEqual([{ runId: 't2', reason: 'org_full' }]);
+    expect(runtime.externalSignals).toEqual(['run-r1:granted']);
+
+    // Another org takes the last of the pool: the larger level is named now, and the setup test is told.
+    sendSignal(requestResourceSlot, { runId: 'r3', orgId: 'o2', projectId: 'p2', vector: vec(1), kind: 'new' }, seed);
+    await settle();
+    expect(state().queue).toEqual([{ runId: 't2', reason: 'platform_full' }]);
+    expect(runtime.externalSignals).toEqual([
+      'run-r1:granted',
+      'run-r3:granted',
+      'setup-test-t2:waitReasonChanged:platform_full',
+    ]);
+  });
+});

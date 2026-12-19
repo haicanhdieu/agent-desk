@@ -1,6 +1,6 @@
 import { inArray } from 'drizzle-orm';
 import { FINAL_RUN_STATUSES, isSettled, RunStatus } from '@agentdesk/contracts';
-import { runWorkflowId, type Clock, type KubeGateway } from '@agentdesk/core';
+import { runWorkflowId, setupTestWorkflowId, type Clock, type KubeGateway } from '@agentdesk/core';
 import { runs, setupTests, withOrg, type Db } from '@agentdesk/db';
 import { and, eq } from 'drizzle-orm';
 import { setRunStatusTx } from './run-status.activity';
@@ -177,7 +177,8 @@ export async function reconcile(deps: ReconcileDeps): Promise<ReconcileResult> {
   // timed out) would hold its capacity for good.
   try {
     for (const runId of await temporal.resourceGateRuns()) {
-      if (await isOpen(runId)) continue;
+      // The gate id is a run id, or a setup test id (a test holds a slot while its pod lives).
+      if ((await isOpen(runId)) || (await temporal.isWorkflowOpen(setupTestWorkflowId(runId)))) continue;
       await temporal.releaseResourceSlot(runId);
       out.releasedSlots += 1;
     }
@@ -290,15 +291,19 @@ async function reconcileSetupTests(
   }
   const maxAgeMs = (deps.setupTest.setupTimeoutSeconds + SETUP_TEST_GRACE_SECONDS) * 1000;
   const nowMs = (deps.clock ?? { now: () => new Date() }).now().getTime();
-  const stale = (ref: { orgId: string; setupTestId: string }): boolean => {
+  // A test can wait for a capacity slot with no time limit, so its row's age says nothing about its pod: an old row
+  // whose workflow is still open is kept.
+  const stale = async (ref: { orgId: string; setupTestId: string }): Promise<boolean> => {
     const row = rows.get(`${ref.orgId}/${ref.setupTestId}`);
-    return row === undefined || row.endedAt !== null || nowMs > row.createdAt.getTime() + maxAgeMs;
+    if (row === undefined || row.endedAt !== null) return true;
+    if (nowMs <= row.createdAt.getTime() + maxAgeMs) return false;
+    return !(await deps.temporal.isWorkflowOpen(setupTestWorkflowId(ref.setupTestId)));
   };
 
   const deletedWithJob = new Set<string>();
   for (const job of jobs) {
     try {
-      if (!stale(job)) continue;
+      if (!(await stale(job))) continue;
       await kube.deleteJob(job.jobName);
       await kube.deleteSecret(job.jobName);
       deletedWithJob.add(job.jobName);
@@ -310,7 +315,7 @@ async function reconcileSetupTests(
   for (const secret of secrets) {
     if (deletedWithJob.has(secret.secretName)) continue;
     try {
-      if (!stale(secret)) continue;
+      if (!(await stale(secret))) continue;
       await kube.deleteSecret(secret.secretName);
       out.deletedSetupTestSecrets += 1;
     } catch (err) {

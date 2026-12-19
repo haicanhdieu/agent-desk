@@ -9,7 +9,12 @@ import { ApplicationFailure, CancelledFailure, Context } from '@temporalio/activ
 import { WorkflowFailedError, type WorkflowHandle } from '@temporalio/client';
 import { SIGNAL, TASK_QUEUE, WORKFLOW, setupTestWorkflowId } from '@agentdesk/core';
 import * as signals from '../src/workflows/signals';
-import type { SetupTestActivities, SetupTestRef, SetupTestResult } from '../src/activities/setup-test.activities';
+import type {
+  SetupTestActivities,
+  SetupTestRef,
+  SetupTestResult,
+  SetupTestSlotActivities,
+} from '../src/activities/setup-test.activities';
 
 let env: TestWorkflowEnvironment;
 let worker: Worker;
@@ -25,6 +30,16 @@ interface Script {
   result: SetupTestResult;
   createThrows: boolean;
   followCancelled: boolean;
+  /** What the capacity gate answers: `queued` leaves the test waiting until the spec sends `granted`. */
+  slot: { queued: boolean; failCode: 'run_exceeds_allocation' | null };
+  slotAsked: boolean;
+  /** How many times the gate was asked. */
+  slotAsks: number;
+  /** What the gate does from the second ask on: `unreachable` makes the activity fail, `unreachableNotFoundText` fails it with an ordinary error whose text says "not found", `notFound` with the typed row-gone failure. */
+  reask: {
+    failCode: 'run_exceeds_allocation' | null;
+    fails: 'no' | 'unreachable' | 'unreachableNotFoundText' | 'notFound';
+  };
 }
 const scripts = new Map<string, Script>();
 const script = (id: string): Script => {
@@ -33,7 +48,7 @@ const script = (id: string): Script => {
   return s;
 };
 
-function activities(): SetupTestActivities {
+function activities(): SetupTestActivities & SetupTestSlotActivities {
   const note = (ref: SetupTestRef, name: string, args: unknown[]): Script => {
     const s = script(ref.setupTestId);
     s.calls.push(name);
@@ -41,6 +56,26 @@ function activities(): SetupTestActivities {
     return s;
   };
   return {
+    async requestSetupTestSlot(ref) {
+      const s = script(ref.setupTestId);
+      s.slotAsked = true;
+      s.slotAsks += 1;
+      if (s.slotAsks > 1) {
+        if (s.reask.fails === 'unreachable') throw ApplicationFailure.nonRetryable('gate unreachable');
+        if (s.reask.fails === 'unreachableNotFoundText') {
+          throw ApplicationFailure.nonRetryable('workflow not found', 'WorkflowNotFound');
+        }
+        if (s.reask.fails === 'notFound') {
+          throw ApplicationFailure.nonRetryable('setup test not found', 'SetupTestNotFound');
+        }
+        if (s.reask.failCode !== null) return { queued: false, reason: null, failCode: s.reask.failCode };
+      }
+      // The gate grants a test that fits by signalling the workflow; a queued one waits for the spec to do it.
+      if (!s.slot.queued && s.slot.failCode === null) {
+        await env.client.workflow.getHandle(setupTestWorkflowId(ref.setupTestId)).signal(signals.granted);
+      }
+      return { queued: s.slot.queued, reason: s.slot.queued ? 'org_full' : null, failCode: s.slot.failCode };
+    },
     async createSetupTestJob(...args) {
       const s = note(args[0], 'create', args);
       if (s.createThrows) throw ApplicationFailure.nonRetryable('boom');
@@ -77,6 +112,10 @@ function newTest(over: Partial<Script> = {}) {
     result: { status: 'passed' },
     createThrows: false,
     followCancelled: false,
+    slot: { queued: false, failCode: null },
+    slotAsked: false,
+    slotAsks: 0,
+    reask: { failCode: null, fails: 'no' },
     ...over,
   };
   scripts.set(ref.setupTestId, s);
@@ -165,8 +204,116 @@ describe('SetupTestWorkflow', () => {
       const input = e.workflowExecutionStartedEventAttributes?.input ?? e.activityTaskScheduledEventAttributes?.input;
       for (const p of input?.payloads ?? []) payloads.push(Buffer.from(p.data ?? new Uint8Array()).toString('utf8'));
     }
-    expect(payloads).toHaveLength(4); // workflow start + create + follow + finalize
+    expect(payloads).toHaveLength(5); // workflow start + slot + create + follow + finalize
     for (const p of payloads) expect(JSON.parse(p)).toEqual({ orgId: ref.orgId, setupTestId: ref.setupTestId });
+  });
+
+  it('waits for a free slot in the capacity gate before it creates the pod', async () => {
+    const { ref, s } = newTest({ slot: { queued: true, failCode: null } });
+    const h = await start(ref);
+    await waitFor(() => s.slotAsked, 'the slot request');
+    await sleepReal(300);
+    expect(s.calls).toEqual([]);
+    await h.signal(signals.granted);
+    expect(await h.result()).toEqual({ status: 'passed' });
+    expect(s.calls).toEqual(['create', 'follow', 'finalize']);
+  });
+
+  it('a test larger than any allocation fails without creating a pod, and still finalizes', async () => {
+    const { ref, s } = newTest({ slot: { queued: false, failCode: 'run_exceeds_allocation' } });
+    const h = await start(ref);
+    await expect(h.result()).rejects.toBeInstanceOf(WorkflowFailedError);
+    expect(s.calls).toEqual(['finalize']);
+  });
+
+  it('an end signal while it waits for a slot ends the test without creating a pod', async () => {
+    const { ref, s } = newTest({ slot: { queued: true, failCode: null } });
+    const h = await start(ref);
+    await waitFor(() => s.slotAsked, 'the slot request');
+    await h.signal(signals.endSetupTest);
+    expect(await h.result()).toEqual({ status: 'ended' });
+    expect(s.calls).toEqual(['finalize']);
+  });
+
+  describe('a test that waits for a slot asks the gate again every 5 minutes', () => {
+    it('asks again after the interval, and creates the pod only after the grant, then finalizes once', async () => {
+      const { ref, s } = newTest({ slot: { queued: true, failCode: null } });
+      const h = await start(ref);
+      await waitFor(() => s.slotAsks === 1, 'the first slot request');
+      await env.sleep('6 minutes');
+      await waitFor(() => s.slotAsks === 2, 'the second slot request');
+      expect(s.calls).toEqual([]);
+      await h.signal(signals.granted);
+      expect(await h.result()).toEqual({ status: 'passed' });
+      expect(s.calls).toEqual(['create', 'follow', 'finalize']);
+      expect(s.slotAsks).toBe(2);
+    });
+
+    it('fails with the allocation error, and finalizes, when the gate says on a re-ask that the test is too large', async () => {
+      const { ref, s } = newTest({
+        slot: { queued: true, failCode: null },
+        reask: { failCode: 'run_exceeds_allocation', fails: 'no' },
+      });
+      const h = await start(ref);
+      await waitFor(() => s.slotAsks === 1, 'the first slot request');
+      await env.sleep('6 minutes');
+      await expect(h.result()).rejects.toBeInstanceOf(WorkflowFailedError);
+      expect(s.calls).toEqual(['finalize']);
+    });
+
+    it('the end signal cancels the wait: no further ask, no pod, one finalize', async () => {
+      const { ref, s } = newTest({ slot: { queued: true, failCode: null } });
+      const h = await start(ref);
+      await waitFor(() => s.slotAsks === 1, 'the first slot request');
+      await h.signal(signals.endSetupTest);
+      expect(await h.result()).toEqual({ status: 'ended' });
+      await env.sleep('20 minutes');
+      expect(s.slotAsks).toBe(1);
+      expect(s.calls).toEqual(['finalize']);
+    });
+
+    it('keeps waiting when a re-ask cannot reach the gate', async () => {
+      const { ref, s } = newTest({
+        slot: { queued: true, failCode: null },
+        reask: { failCode: null, fails: 'unreachable' },
+      });
+      const h = await start(ref);
+      await waitFor(() => s.slotAsks === 1, 'the first slot request');
+      await env.sleep('6 minutes');
+      await waitFor(() => s.slotAsks === 2, 'the failed re-ask');
+      await sleepReal(300);
+      expect(s.calls).toEqual([]);
+      await h.signal(signals.granted);
+      expect(await h.result()).toEqual({ status: 'passed' });
+      expect(s.calls).toEqual(['create', 'follow', 'finalize']);
+    });
+
+    it('keeps waiting when a re-ask fails with an ordinary error whose text says not found', async () => {
+      const { ref, s } = newTest({
+        slot: { queued: true, failCode: null },
+        reask: { failCode: null, fails: 'unreachableNotFoundText' },
+      });
+      const h = await start(ref);
+      await waitFor(() => s.slotAsks === 1, 'the first slot request');
+      await env.sleep('6 minutes');
+      await waitFor(() => s.slotAsks === 2, 'the failed re-ask');
+      await sleepReal(300);
+      expect(s.calls).toEqual([]);
+      await h.signal(signals.granted);
+      expect(await h.result()).toEqual({ status: 'passed' });
+    });
+
+    it('fails the test when a re-ask finds the setup test gone', async () => {
+      const { ref, s } = newTest({
+        slot: { queued: true, failCode: null },
+        reask: { failCode: null, fails: 'notFound' },
+      });
+      const h = await start(ref);
+      await waitFor(() => s.slotAsks === 1, 'the first slot request');
+      await env.sleep('6 minutes');
+      await expect(h.result()).rejects.toBeInstanceOf(WorkflowFailedError);
+      expect(s.calls).toEqual(['finalize']);
+    });
   });
 
   it('end signal before result ends immediately and finalizes once', async () => {
@@ -214,5 +361,11 @@ describe('SetupTestWorkflow', () => {
     // non-determinism error.
     const json: unknown = JSON.parse(await readFile(fixture('setup-test-ttl-timer'), 'utf8'));
     await Worker.runReplayHistory({ workflowsPath }, json, 'fixture-setup-test-ttl-timer');
+  });
+
+  it('replay: a test that was queued, asked the gate again once after 5 minutes and was then granted replays without nondeterminism', async () => {
+    // Recorded from this workflow with a queued first ask, one skipped 5-minute wait, a second ask, then `granted`.
+    const json: unknown = JSON.parse(await readFile(fixture('setup-test-slot-reask'), 'utf8'));
+    await Worker.runReplayHistory({ workflowsPath }, json, 'fixture-setup-test-slot-reask');
   });
 });

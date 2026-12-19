@@ -103,6 +103,21 @@ describe('reconcile of the resource gate', () => {
     expect(out.releasedSlots).toBe(2);
   });
 
+  it('keeps the lease of a setup test whose workflow is open and releases one whose workflow is closed', async () => {
+    const released: string[] = [];
+    await reconcile({
+      db,
+      setupTest,
+      temporal: temporal({
+        isWorkflowOpen: async (id) => id === 'setup-test-live',
+        resourceGateRuns: async () => ['live', 'gone'],
+        releaseResourceSlot: async (runId) => void released.push(runId),
+      }),
+      kube: kubeWith({}),
+    });
+    expect(released).toEqual(['gone']);
+  });
+
   it('warns and keeps going when the resource gate cannot be read', async () => {
     const warnings: string[] = [];
     const out = await reconcile({

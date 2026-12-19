@@ -110,6 +110,12 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
   // ended, so its restore must not bring them back.
   let releasedDuringRebuild: Set<string> | null = null;
 
+  // The workflow a holder or waiter is signalled at: a run's, or the setup test's own.
+  const targetOf = (runId: string): string =>
+    leases.find((l) => l.runId === runId)?.workflowId ??
+    queue.find((w) => w.runId === runId)?.workflowId ??
+    `run-${runId}`;
+
   const forget = (runId: string): void => {
     const l = leases.findIndex((x) => x.runId === runId);
     if (l >= 0) leases.splice(l, 1);
@@ -164,6 +170,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     seq += 1;
     queue.push({
       runId: payload.runId,
+      ...(payload.workflowId === undefined ? {} : { workflowId: payload.workflowId }),
       orgId: payload.orgId,
       projectId: payload.projectId,
       vector: payload.vector,
@@ -245,7 +252,13 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     for (const runId of pass.granted) {
       const w = queue.find((x) => x.runId === runId);
       if (w === undefined) continue;
-      leases.push({ runId, orgId: w.orgId, projectId: w.projectId, vector: w.vector });
+      leases.push({
+        runId,
+        ...(w.workflowId === undefined ? {} : { workflowId: w.workflowId }),
+        orgId: w.orgId,
+        projectId: w.projectId,
+        vector: w.vector,
+      });
       queue = queue.filter((x) => x.runId !== runId);
       delete reasons[runId];
       toGrant.push(runId);
@@ -269,7 +282,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
       if (runId === undefined) break;
       granting += 1;
       try {
-        await getExternalWorkflowHandle(`run-${runId}`).signal(granted);
+        await getExternalWorkflowHandle(targetOf(runId)).signal(granted);
       } catch {
         // The run workflow is gone (finished or never started): its reservation is of no use to anyone.
         const l = leases.findIndex((x) => x.runId === runId);
@@ -286,7 +299,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
       if (next === undefined) break;
       granting += 1;
       try {
-        await getExternalWorkflowHandle(`run-${next.runId}`).signal(waitReasonChanged, next.reason);
+        await getExternalWorkflowHandle(targetOf(next.runId)).signal(waitReasonChanged, next.reason);
       } catch {
         // The run workflow is gone: nothing to tell.
       } finally {

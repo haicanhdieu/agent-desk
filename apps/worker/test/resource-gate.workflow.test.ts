@@ -197,6 +197,25 @@ describe('ResourceGateWorkflow', () => {
     await c.gate.terminate();
   });
 
+  it('the same id asked twice while queued is queued once and granted once', async () => {
+    const c = await startGate(1, ['r1', 'r2']);
+    await allocate(c, null, limits(0, 2));
+    await allocate(c, 'p1', limits(0, 2));
+    await request(c, 'r1');
+    await untilGrants(c, 'r1', 1);
+    await request(c, 'r2');
+    await request(c, 'r2');
+    const waiting = await settle(c.gate);
+    expect(queued(waiting)).toEqual(c.ids('r2'));
+    await c.gate.signal(signals.releaseSlot, c.ids('r1')[0]);
+    await untilGrants(c, 'r2', 1);
+    const st = await settle(c.gate);
+    expect(st.leases).toEqual(c.ids('r2'));
+    expect(queued(st)).toEqual([]);
+    expect(await grants(c, 'r2')).toBe(1);
+    await c.gate.terminate();
+  });
+
   it('release is idempotent and a restart does not double-reserve', async () => {
     const c = await startGate(2, ['r1', 'r2']);
     await allocate(c, null, limits(0, 2));

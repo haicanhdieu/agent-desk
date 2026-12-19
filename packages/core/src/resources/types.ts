@@ -47,6 +47,8 @@ export interface QueueEntry {
 /** Payload of the `requestSlot` signal to the resource gate. */
 export interface RequestSlotPayload {
   runId: string;
+  /** The workflow to signal `granted` to when it is not `run-{runId}` (a setup test). */
+  workflowId?: string;
   orgId: string;
   projectId: string;
   vector: ResourceVector;

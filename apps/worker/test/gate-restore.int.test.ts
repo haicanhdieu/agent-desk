@@ -13,6 +13,7 @@ let pgx: TestPg;
 let db: Db;
 const project: Record<string, string> = {};
 const project2: Record<string, string> = {};
+let liveTest = '';
 
 async function owner<T>(orgId: string | null, fn: (c: pg.Client) => Promise<T>): Promise<T> {
   const c = new pg.Client({ connectionString: pgx.ownerUrl });
@@ -67,6 +68,17 @@ async function seedRun(
   });
 }
 
+async function seedSetupTest(orgId: string, projectId: string, status: string, ended: boolean): Promise<string> {
+  return owner(orgId, async (c) => {
+    const r = await c.query<{ id: string }>(
+      `insert into setup_tests (org_id, project_id, status, script_sha256, started_by, ended_at)
+       values ($1, $2, $3, 'sha', 'u', $4) returning id`,
+      [orgId, projectId, status, ended ? new Date() : null],
+    );
+    return r.rows[0]?.id ?? '';
+  });
+}
+
 async function putOrgLimits(orgId: string, cpu: [number, number], mem: [number, number], at: string): Promise<void> {
   await owner(null, async (c) => {
     await c.query(
@@ -116,6 +128,10 @@ beforeAll(async () => {
   await seedRun(ORG_A, project[ORG_A] ?? '', 'running', null);
   // Org B: one held run in the second project.
   await seedRun(ORG_B, project2[ORG_B] ?? '', 'running', { cpu: 1000, mem: 512 });
+  // Org C: a live setup test holds a pod; a queued, an ended and a finished one do not.
+  liveTest = await seedSetupTest(ORG_C, project[ORG_C] ?? '', 'running', false);
+  await seedSetupTest(ORG_C, project[ORG_C] ?? '', 'queued', false);
+  await seedSetupTest(ORG_C, project[ORG_C] ?? '', 'running', true);
   // Org C: no held run, but saved limits (must not produce a payload).
   await putOrgLimits(ORG_C, [1, 2], [3, 4], '2026-12-01T00:00:00.000Z');
   // Org A limits: org rows and a project row; Org B: no limit rows at all.
@@ -152,6 +168,24 @@ describe('readHeldLeases', () => {
       },
     ]);
     expect(leases.filter((l) => l.orgId === ORG_C)).toEqual([]);
+  });
+});
+
+describe('readHeldLeases with setup tests', () => {
+  it('also returns the running setup tests that are not ended, at the test size, signalled at their own workflow', async () => {
+    const size = { cpuMillicores: 2000, memoryMiB: 2048 };
+    const leases = await readHeldLeases(db, size);
+    expect(leases.filter((l) => l.orgId === ORG_C)).toEqual([
+      {
+        runId: liveTest,
+        workflowId: `setup-test-${liveTest}`,
+        orgId: ORG_C,
+        projectId: project[ORG_C],
+        vector: size,
+      },
+    ]);
+    // Runs are read as before.
+    expect(leases.filter((l) => l.orgId === ORG_A)).toHaveLength(4);
   });
 });
 

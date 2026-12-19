@@ -1,7 +1,7 @@
 # 0108. Run lifecycle
 
 - Status: Accepted
-- Last verified: 2026-12-17 against 23c05950
+- Last verified: 2026-12-19 against ed8afddd
 - Replaces: ADR-0009, ADR-0020, ADR-0021 (time limit part), ADR-0022, ADR-0023, ADR-0024, ADR-0025, ADR-0029, ADR-0030, ADR-0032 (old numbers, for search)
 
 ## Scope
@@ -27,7 +27,7 @@ Project level, `run:update` and `run:cancel` are `own`-able (the run owner); `pa
 - Schedules (overlap SKIP): outbox sweep every 30 s (starts workflows for runs left `queued`), reconcile daily, price sync every 6 h, and one poll Schedule `poll-{projectId}` per project. `ProjectGateWorkflow` exists only so old histories replay. `apps/worker/src/schedules.ts`
 - Statuses: live `queued`, `starting`, `running`, `idle` (needs you), `done` (agent declared done), and `paused`; final `succeeded`, `failed`, `cancelled`, `timed_out`, `expired`. `ending` is a workflow phase shown through `sessionEndingAt`, not a status. `packages/contracts/src/enums.ts`
 - `paused` carries `pauseReason`: `idle_timeout`, `pod_lost`, `agent_crashed` or `stopped`. `packages/contracts/src/enums.ts`
-- A workflow change MUST be guarded by `patched()`, and a patch MUST NOT be removed while histories that lack it can still replay. Patches in use: run `token-refresh`, `token-refresh-reauth`, `run-volume`, `ending-deadline`, `pod-lost-parks`, `attach-leases`, `follower-reconnect`, `pause-resume`, `stop-session`, `auto-resume`, `ticket-reply`, `queued-comment`, `resource-gate`, `wait-reason-follows-gate`, `finish-reparks`, `reopen-keeps-result`; gate `gate-reads-pool`, `gate-signals-reason`, `gate-reason-order`, `gate-rebuilds-leases`; `setup-test-no-ttl`; reconcile `reconcile-restarts-webhook-checks`, `webhook-check-stop`. `apps/worker/src/workflows/run.workflow.ts`, `apps/worker/src/workflows/resource-gate.workflow.ts`, `apps/worker/src/workflows/setup-test.workflow.ts`, `apps/worker/src/workflows/schedules.workflow.ts`
+- A workflow change MUST be guarded by `patched()`, and a patch MUST NOT be removed while histories that lack it can still replay. Patches in use: run `token-refresh`, `token-refresh-reauth`, `run-volume`, `ending-deadline`, `pod-lost-parks`, `attach-leases`, `follower-reconnect`, `pause-resume`, `stop-session`, `auto-resume`, `ticket-reply`, `queued-comment`, `resource-gate`, `wait-reason-follows-gate`, `finish-reparks`, `reopen-keeps-result`; gate `gate-reads-pool`, `gate-signals-reason`, `gate-reason-order`, `gate-rebuilds-leases`; `setup-test-no-ttl`, `setup-test-gates-capacity`; reconcile `reconcile-restarts-webhook-checks`, `webhook-check-stop`. `apps/worker/src/workflows/run.workflow.ts`, `apps/worker/src/workflows/resource-gate.workflow.ts`, `apps/worker/src/workflows/setup-test.workflow.ts`, `apps/worker/src/workflows/schedules.workflow.ts`
 
 ### Line protocol
 
@@ -73,8 +73,8 @@ Project level, `run:update` and `run:cancel` are `own`-able (the run owner); `pa
 ### Cleanup and setup tests
 
 - `finalize` (non-cancellable) deletes the Job and volume, writes the final status, posts the finish comment and releases the slot once. At 45,000 history events a run fails with a plain reason so cleanup still runs. `apps/worker/src/workflows/run.workflow.ts`, `apps/worker/src/workflows/token-refresh.ts`
-- The daily reconcile removes leaked Jobs, Secrets and volumes, releases stale slots, and writes `expired` for paused runs whose workflow is closed. `apps/worker/src/activities/reconcile.activity.ts`
-- `SetupTestWorkflow` follows a test pod until its result is stored, then always deletes the Job and Secret, clears the script and sets `ended_at`. There is no keep-alive shell. `apps/worker/src/workflows/setup-test.workflow.ts`
+- The daily reconcile removes leaked Jobs, Secrets and volumes (a setup test's Job and Secret older than its timeout plus 10 minutes are kept while its workflow is open, since it may have waited for a slot), releases stale slots, and writes `expired` for paused runs whose workflow is closed. `apps/worker/src/activities/reconcile.activity.ts`
+- `SetupTestWorkflow` first waits for a slot in the capacity gate ([0109](0109-capacity-and-admission.md)), then creates the pod, and follows a test pod until its result is stored, then always deletes the Job and Secret, clears the script, sets `ended_at` and releases the slot. There is no keep-alive shell. `apps/worker/src/workflows/setup-test.workflow.ts`
 
 ## Why
 

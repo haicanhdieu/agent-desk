@@ -8,6 +8,7 @@ describe('createActivities', () => {
     for (const name of [
       'setRunStatus',
       'requestSlot',
+      'requestSetupTestSlot',
       'pollOnce',
       'pausePollSchedule',
       'resumePollSchedule',

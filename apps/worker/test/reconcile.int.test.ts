@@ -16,6 +16,7 @@ import {
   runPodConfigFrom,
   setupTestJobName,
   setupTestLabels,
+  setupTestWorkflowId,
   stubProviderPackage,
   type Config,
 } from '@agentdesk/core';
@@ -205,6 +206,48 @@ describe('reconcile: setup tests', () => {
     expect(await exists(name)).toEqual({ job: true, secret: true });
     await run({ now: () => new Date(createdAt + 1201 * 1000) });
     expect(await exists(name)).toEqual({ job: false, secret: false });
+  });
+
+  it('keeps the Job and Secret of an old test whose workflow is still open (it waited for a slot), deletes them once it is closed', async () => {
+    const id = await seedTest();
+    const name = await createSetupTestObjects(id);
+    const created = await asOwner((c) =>
+      c.query<{ t: Date }>(`select created_at as t from setup_tests where id = $1`, [id]),
+    );
+    const late = { now: () => new Date((created.rows[0]?.t.getTime() ?? 0) + 3600 * 1000) };
+    await run(late, new Set([setupTestWorkflowId(id)]));
+    expect(await exists(name)).toEqual({ job: true, secret: true });
+    await run(late);
+    expect(await exists(name)).toEqual({ job: false, secret: false });
+  });
+
+  it('keeps the Job and Secret of an old test when the workflow check fails, and logs a warning for the Job and the Secret', async () => {
+    const id = await seedTest();
+    const name = await createSetupTestObjects(id);
+    const created = await asOwner((c) =>
+      c.query<{ t: Date }>(`select created_at as t from setup_tests where id = $1`, [id]),
+    );
+    const warnings: string[] = [];
+    await reconcile({
+      db,
+      kube,
+      temporal: {
+        ...noTemporal(),
+        isWorkflowOpen: async () => {
+          throw new Error('temporal down');
+        },
+      },
+      setupTest: LIMITS,
+      clock: { now: () => new Date((created.rows[0]?.t.getTime() ?? 0) + 3600 * 1000) },
+      log: { warn: (msg) => void warnings.push(msg) },
+    });
+    expect(await exists(name)).toEqual({ job: true, secret: true });
+    expect(warnings).toEqual([
+      'reconcile: setup test job cleanup failed',
+      'reconcile: setup test secret cleanup failed',
+    ]);
+    await kube.deleteJob(name);
+    await kube.deleteSecret(name);
   });
 
   it('deletes a Secret whose Job never existed when its test is missing, ended or too old; keeps a young live one', async () => {

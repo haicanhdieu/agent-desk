@@ -22,6 +22,8 @@ import {
 } from '@agentdesk/core';
 import { createDb, setupTestEvents, setupTests, withOrg, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
+import { requestSetupTestSlot, SETUP_TEST_NOT_FOUND } from '../src/activities/setup-test-slot.activity';
+import type { GateSignaller } from '../src/activities/slot.activity';
 import { POD_PENDING_TIMEOUT } from '../src/activities/run.activities';
 import type { SetupTestRef } from '../src/activities/setup-test.activities';
 import { createSetupTestActivities, type SetupTestActivityDeps } from '../src/activities/setup-test.activities.impl';
@@ -81,6 +83,20 @@ async function asOwner<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
   try {
     await c.query('begin');
     await c.query(`select set_config('app.org_id', $1, true)`, [ORG]);
+    const out = await fn(c);
+    await c.query('commit');
+    return out;
+  } finally {
+    await c.end();
+  }
+}
+
+async function asOrg<T>(org: string, fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const c = new pg.Client({ connectionString: pgx.ownerUrl });
+  await c.connect();
+  try {
+    await c.query('begin');
+    await c.query(`select set_config('app.org_id', $1, true)`, [org]);
     const out = await fn(c);
     await c.query('commit');
     return out;
@@ -900,5 +916,150 @@ describe('finalizeSetupTest', () => {
       orgId: ORG,
       setupTestId: '99999999-9999-4999-8999-999999999999',
     });
+  });
+});
+
+describe('requestSetupTestSlot', () => {
+  /** A gate client that records the request and answers with a settled gate where `failed` says the test never fits. */
+  function gate(failed: Record<string, 'run_exceeds_allocation'> = {}) {
+    const sent: { workflowId: string; signalArgs: unknown[] }[] = [];
+    const client: GateSignaller = {
+      signalWithStart: async (_workflow: unknown, options: { workflowId: string; signalArgs?: unknown[] }) => {
+        sent.push({ workflowId: options.workflowId, signalArgs: options.signalArgs ?? [] });
+        return undefined as never;
+      },
+      getHandle: () => ({ query: async () => ({ queue: [], leases: [], failed, settled: true }) }) as never,
+    };
+    return { client, sent };
+  }
+
+  it('a setup test that is gone fails non-retryably with the not-found type and asks the gate for nothing', async () => {
+    const { client, sent } = gate();
+    const err = await requestSetupTestSlot(
+      { db, gate: client, config },
+      { orgId: ORG, setupTestId: '99999999-9999-4999-8999-999999999999' },
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect((err as ApplicationFailure).type).toBe(SETUP_TEST_NOT_FOUND);
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect(sent).toEqual([]);
+  });
+
+  it('a setup test whose workflow was closed before it started (ended_at set) is treated as gone and asks the gate for nothing', async () => {
+    const ref = await seedTest();
+    await asOwner((c) => c.query('update setup_tests set ended_at = now() where id = $1', [ref.setupTestId]));
+    const { client, sent } = gate();
+    const err = await requestSetupTestSlot({ db, gate: client, config }, ref).catch((e: unknown) => e);
+    expect((err as ApplicationFailure).type).toBe(SETUP_TEST_NOT_FOUND);
+    expect(sent).toEqual([]);
+  });
+
+  it("another org's setup test asked with this org's id is not found and asks the gate for nothing", async () => {
+    const orgB = '55555555-5555-4555-8555-555555555555';
+    const idB = await asOrg(orgB, async (c) => {
+      await c.query(`insert into organization (id, name, slug, created_at) values ($1, 'Beta', 'beta', now())`, [orgB]);
+      const proj = await c.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, default_branch, max_concurrent_runs)
+         values ($1, 'b', '', 'main', 1) returning id`,
+        [orgB],
+      );
+      const t = await c.query<{ id: string }>(
+        `insert into setup_tests (org_id, project_id, status, script_sha256, started_by)
+         values ($1, $2, 'queued', 'sha', 'u') returning id`,
+        [orgB, proj.rows[0]?.id],
+      );
+      return t.rows[0]?.id ?? '';
+    });
+    const { client, sent } = gate();
+    const err = await requestSetupTestSlot({ db, gate: client, config }, { orgId: ORG, setupTestId: idB }).catch(
+      (e: unknown) => e,
+    );
+    expect((err as ApplicationFailure).type).toBe(SETUP_TEST_NOT_FOUND);
+    expect(sent).toEqual([]);
+  });
+
+  it('allocation rows of another project and of another org are not in the seed', async () => {
+    const ref = await seedTest();
+    const orgC = '66666666-6666-4666-8666-666666666666';
+    await asOrg(orgC, async (c) => {
+      await c.query(`insert into organization (id, name, slug, created_at) values ($1, 'Gamma', 'gamma', now())`, [
+        orgC,
+      ]);
+      await c.query(
+        `insert into platform_org_allocations (target_org_id, dimension, guaranteed, maximum)
+         values ($1, 'cpu', 1, 9999), ($1, 'memory', 1, 9999)`,
+        [orgC],
+      );
+    });
+    await asOwner(async (c) => {
+      const other = await c.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, default_branch, max_concurrent_runs)
+         values ($1, 'other', '', 'main', 1) returning id`,
+        [ORG],
+      );
+      await c.query(
+        `insert into resource_allocations (org_id, project_id, dimension, guaranteed, maximum)
+         values ($1, $2, 'cpu', 1, 7777), ($1, $2, 'memory', 1, 7777)`,
+        [ORG, other.rows[0]?.id],
+      );
+    });
+    const { client, sent } = gate({ [ref.setupTestId]: 'run_exceeds_allocation' });
+    await requestSetupTestSlot({ db, gate: client, config }, ref);
+    const seed = sent[0]?.signalArgs[1];
+    expect(seed).toMatchObject({ project: null, org: { cpu: { maximum: 0 }, memory: { maximum: 0 } } });
+    expect(JSON.stringify(seed)).not.toMatch(/7777|9999/);
+  });
+
+  it('a project with no allocation rows is seeded with no project limits and zero org limits', async () => {
+    const ref = await seedTest();
+    const { client, sent } = gate({ [ref.setupTestId]: 'run_exceeds_allocation' });
+    const result = await requestSetupTestSlot({ db, gate: client, config }, ref);
+    expect(result.failCode).toBe('run_exceeds_allocation');
+    const seed = sent[0]?.signalArgs[1];
+    expect(seed).toMatchObject({ project: null, org: { cpu: { maximum: 0 }, memory: { maximum: 0 } } });
+    expect(seed).not.toHaveProperty('orgVersion');
+    expect(seed).not.toHaveProperty('projectVersion');
+  });
+
+  it('asks the gate for a 2Gi slot under the setup test id, seeded with its project and org limits', async () => {
+    const ref = await seedTest();
+    await asOwner(async (c) => {
+      await c.query(
+        `insert into resource_allocations (org_id, project_id, dimension, guaranteed, maximum)
+         values ($1, $2, 'cpu', 500, 4000), ($1, $2, 'memory', 1024, 8192)`,
+        [ORG, projectId],
+      );
+      await c.query(
+        `insert into platform_org_allocations (target_org_id, dimension, guaranteed, maximum)
+         values ($1, 'cpu', 1000, 6000), ($1, 'memory', 2048, 16384)`,
+        [ORG],
+      );
+    });
+    try {
+      const { client, sent } = gate();
+      const result = await requestSetupTestSlot({ db, gate: client, config }, ref);
+      expect(result).toEqual({ queued: false, reason: null, failCode: null });
+      expect(sent).toHaveLength(1);
+      const [payload, seed] = sent[0]?.signalArgs ?? [];
+      expect(payload).toMatchObject({
+        runId: ref.setupTestId,
+        workflowId: `setup-test-${ref.setupTestId}`,
+        orgId: ORG,
+        projectId,
+        kind: 'new',
+        vector: { memoryMiB: 2048 },
+      });
+      expect(seed).toMatchObject({
+        project: { cpu: { guaranteed: 500, maximum: 4000 }, memory: { guaranteed: 1024, maximum: 8192 } },
+        org: { cpu: { guaranteed: 1000, maximum: 6000 }, memory: { guaranteed: 2048, maximum: 16384 } },
+      });
+      expect(seed).toHaveProperty('orgVersion');
+      expect(seed).toHaveProperty('projectVersion');
+    } finally {
+      await asOwner(async (c) => {
+        await c.query('delete from resource_allocations where org_id = $1', [ORG]);
+        await c.query('delete from platform_org_allocations where target_org_id = $1', [ORG]);
+      });
+    }
   });
 });
