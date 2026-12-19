@@ -52,6 +52,27 @@ const rowSwitch = (page: Page, name: string): Locator => page.getByRole('switch'
 const moreButton = (page: Page, name: string): Locator =>
   page.getByRole('button', { name: `More actions for ${name}` });
 const moreMenu = (page: Page, name: string): Locator => page.getByRole('dialog', { name: `Actions for ${name}` });
+/**
+ * Opens a row's More menu once the list has stopped moving. The page keeps loading after its heading shows (agents,
+ * skill folders), and a row that grows moves the More button; a menu opened before that is closed by the next scroll
+ * and its items leave the DOM under the click. So wait until the button holds still across two frames.
+ */
+async function openMore(page: Page, name: string): Promise<void> {
+  const button = moreButton(page, name);
+  await expect(button).toBeVisible();
+  await expect
+    .poll(async () => {
+      const before = await button.boundingBox();
+      await page.evaluate(
+        () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+      );
+      const after = await button.boundingBox();
+      return before !== null && after !== null && before.x === after.x && before.y === after.y;
+    })
+    .toBe(true);
+  await button.click();
+  await expect(moreMenu(page, name)).toBeVisible();
+}
 const pane = (page: Page): Locator => page.getByRole('complementary', { name: /^(New|Edit) spawner$/ });
 const tab = (page: Page, name: string): Locator => page.getByRole('tab', { name, exact: true });
 
@@ -1077,7 +1098,7 @@ test.describe('BR-19 and BR-20: Delete asks first', () => {
 
   test('TC-19.2: More > Delete opens the same dialog', async ({ page }) => {
     await open(page);
-    await moreButton(page, MONDAY).click();
+    await openMore(page, MONDAY);
     await moreMenu(page, MONDAY).getByRole('button', { name: 'Delete' }).click();
     await expect(dialog(page)).toBeVisible();
     await expect(dialog(page).getByRole('button', { name: 'Keep it' })).toBeVisible();
@@ -1095,7 +1116,7 @@ test.describe('BR-19 and BR-20: Delete asks first', () => {
 
   test('TC-19.4: Keep it from the More menu returns the focus to the More button', async ({ page }) => {
     await open(page);
-    await moreButton(page, MONDAY).click();
+    await openMore(page, MONDAY);
     await moreMenu(page, MONDAY).getByRole('button', { name: 'Delete' }).click();
     await dialog(page).getByRole('button', { name: 'Keep it' }).click();
     await expect(dialog(page)).toHaveCount(0);

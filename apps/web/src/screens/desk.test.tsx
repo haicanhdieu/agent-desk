@@ -1399,3 +1399,30 @@ describe('DeskAgent and DeskRules in the shell', () => {
     expect(column().contains(side)).toBe(false);
   });
 });
+
+describe('DeskRules More menu while the page settles', () => {
+  it('keeps the open menu and its Delete item when the rows re-render with late data', async () => {
+    const onDelete = vi.fn();
+    const { rerender } = render(<DeskRules frame={deskFrame} rules={scheduledRules} {...base} onDelete={onDelete} />);
+    await userEvent.click(screen.getByRole('button', { name: 'More actions for Weekly wiki update' }));
+    const del = within(screen.getByRole('dialog', { name: 'Actions for Weekly wiki update' })).getByRole('button', {
+      name: 'Delete',
+    });
+    const later = scheduledRules.map((r) => ({ ...r, stats: 'later', warning: 'late warning' }));
+    rerender(
+      <DeskRules
+        frame={deskFrame}
+        rules={later}
+        {...base}
+        onDelete={onDelete}
+        onRunNow={vi.fn()}
+        runNowPendingId="s9"
+      />,
+    );
+    const after = within(screen.getByRole('dialog', { name: 'Actions for Weekly wiki update' })).getByRole('button', {
+      name: 'Delete',
+    });
+    expect(after).toBe(del);
+    expect(del.isConnected).toBe(true);
+  });
+});
