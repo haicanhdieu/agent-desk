@@ -2,6 +2,8 @@ import type { CallHandler, ExecutionContext } from '@nestjs/common';
 import { lastValueFrom, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import type { Db } from '@agentdesk/db';
+import { requestContext } from '../common/request-context';
+import { recordAuditRunner } from './audit-changes';
 import { AUDIT_ENV_BY_ACTION, AuditInterceptor, auditProjectIds, describeRequest } from './audit.interceptor';
 
 const withOrg = vi.hoisted(() => vi.fn());
@@ -38,12 +40,19 @@ describe('auditProjectIds', () => {
   });
 });
 
-async function auditedValues(req: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function auditedValues(
+  req: Record<string, unknown>,
+  runner?: { id: string; name: string },
+): Promise<Record<string, unknown>> {
   withOrg.mockReset().mockResolvedValue(undefined);
   const full = { orgContext: { orgId: 'org-1', userId: 'u-1' }, body: {}, ...req };
   const context = { switchToHttp: () => ({ getRequest: () => full }) } as unknown as ExecutionContext;
   const next = { handle: () => of('done') } as CallHandler;
-  await lastValueFrom(new AuditInterceptor({} as Db).intercept(context, next));
+  await requestContext.run({ requestId: 'req-1' }, () => {
+    // a runner route's service records the runner it acted on while the handler runs
+    if (runner !== undefined) recordAuditRunner(runner);
+    return lastValueFrom(new AuditInterceptor({} as Db).intercept(context, next));
+  });
   expect(withOrg).toHaveBeenCalledTimes(1);
   const run = withOrg.mock.calls[0]?.[2] as (tx: unknown) => unknown;
   const values = vi.fn();
@@ -90,8 +99,14 @@ describe('AuditInterceptor', () => {
     const project = '3f1c8f58-5d5e-4a62-9d3b-0b1b6c1d7a10';
     const route = (suffix: string) => ({ url: `/api/projects/:projectId/${suffix}` });
 
-    it('maps all six write actions to a kind', () => {
+    it('maps all twelve write actions to a kind', () => {
       expect(AUDIT_ENV_BY_ACTION).toEqual({
+        'POST runnerEnv.createVar': 'plain',
+        'PUT runnerEnv.updateVar': 'plain',
+        'DELETE runnerEnv.removeVar': 'plain',
+        'POST runnerEnv.createSecret': 'secret',
+        'PUT runnerEnv.updateSecret': 'secret',
+        'DELETE runnerEnv.removeSecret': 'secret',
         'POST projectEnv.createVar': 'plain',
         'PUT projectEnv.updateVar': 'plain',
         'DELETE projectEnv.removeVar': 'plain',
@@ -146,6 +161,92 @@ describe('AuditInterceptor', () => {
         body: { name: 'x' },
       });
       expect(row['payload']).toEqual({ name: 'x' });
+    });
+  });
+  describe('runner audit rows', () => {
+    const runnerId = '5f1c8f58-5d5e-4a62-9d3b-0b1b6c1d7a11';
+    const project = '3f1c8f58-5d5e-4a62-9d3b-0b1b6c1d7a10';
+
+    it('BR-42: a route that recorded its runner targets the runner and names it', async () => {
+      const row = await auditedValues(
+        {
+          method: 'PATCH',
+          routeOptions: { url: '/api/runners/:runnerId' },
+          params: { runnerId },
+          body: { name: 'Large' },
+        },
+        { id: runnerId, name: 'Large' },
+      );
+      expect(row).toMatchObject({
+        action: 'PATCH runners.update',
+        targetType: 'runners',
+        targetId: runnerId,
+        payload: { name: 'Large', runnerName: 'Large' },
+      });
+    });
+
+    it('BR-42: a compat project route that wrote the default runner targets the runner, not the project', async () => {
+      const row = await auditedValues(
+        {
+          method: 'POST',
+          routeOptions: { url: '/api/projects/:projectId/env-vars' },
+          params: { projectId: project },
+          body: { name: 'FOO', value: 'bar-value' },
+        },
+        { id: runnerId, name: 'Default' },
+      );
+      expect(row).toMatchObject({
+        action: 'POST projectEnv.createVar',
+        targetType: 'runners',
+        targetId: runnerId,
+        payload: { name: 'FOO', kind: 'plain', runnerName: 'Default' },
+      });
+      expect(JSON.stringify(row['payload'])).not.toContain('bar-value');
+    });
+
+    it('BR-54: a body runnerName never reaches the row, with or without a recorded runner', async () => {
+      const forged = { runnerName: 'Forged' };
+      const named = await auditedValues(
+        { method: 'PATCH', routeOptions: { url: '/api/runners/:runnerId' }, params: { runnerId }, body: forged },
+        { id: runnerId, name: 'Real' },
+      );
+      expect(named['payload']).toEqual({ runnerName: 'Real' });
+      const bare = await auditedValues({
+        method: 'PATCH',
+        routeOptions: { url: '/api/projects/:projectId' },
+        params: { projectId: project },
+        body: forged,
+      });
+      expect(bare['payload']).toEqual({});
+    });
+
+    it('BR-55: runnerEnv rows carry the kind and name from the path and never the value', async () => {
+      const row = await auditedValues(
+        {
+          method: 'PUT',
+          routeOptions: { url: '/api/runners/:runnerId/env-secrets/:name' },
+          params: { runnerId, name: 'TOKEN_A' },
+          body: { value: 'secret-value-1' },
+        },
+        { id: runnerId, name: 'Large' },
+      );
+      expect(row).toMatchObject({
+        action: 'PUT runnerEnv.updateSecret',
+        targetType: 'runners',
+        targetId: runnerId,
+        payload: { kind: 'secret', name: 'TOKEN_A', runnerName: 'Large' },
+      });
+      expect(JSON.stringify(row['payload'])).not.toContain('secret-value-1');
+    });
+
+    it('BR-55: a row of a route that recorded no runner keeps its project target', async () => {
+      const row = await auditedValues({
+        method: 'PATCH',
+        routeOptions: { url: '/api/projects/:projectId' },
+        params: { projectId: project },
+        body: { name: 'x' },
+      });
+      expect(row).toMatchObject({ targetType: 'projects', targetId: project, payload: { name: 'x' } });
     });
   });
 });
