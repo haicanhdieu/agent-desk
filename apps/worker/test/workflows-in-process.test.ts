@@ -285,6 +285,7 @@ describe('SetupTestWorkflow waiting for a slot', () => {
     fireTimer(REASK_MS);
     await failed;
     expect(calls).toEqual(['slot', 'slot', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
   });
 
   it('keeps waiting when a re-ask fails with an ordinary error or an activity failure of another type, then runs once granted', async () => {
@@ -315,6 +316,7 @@ describe('SetupTestWorkflow waiting for a slot', () => {
     fireTimer(REASK_MS);
     await failed;
     expect(calls).toEqual(['slot', 'slot', 'finalize']);
+    expect(runtime.externalSignals).toEqual(['resource-gate:releaseSlot:s1']);
   });
 
   it('still finalizes and ends when the gate is gone as the slot is given back', async () => {
