@@ -456,7 +456,13 @@
   align-items: center;
   gap: 12px;
   padding: 8px 20px;
+  min-height: 48px;
   border-bottom: 1px solid var(--line);
+}
+.setupDeskHead > p {
+  align-self: stretch;
+  min-height: 0;
+  overflow-y: auto;
 }
 .setupDeskBody {
   padding: 16px 20px;
