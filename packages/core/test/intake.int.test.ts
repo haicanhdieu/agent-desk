@@ -13,6 +13,7 @@ import {
   providerUserMappings,
   roleAssignments,
   roles,
+  runners,
   rules,
   runs,
   withOrg,
@@ -2621,5 +2622,119 @@ describe('processTicketEvent: intake on the plugin host, by ticket side', () => 
       });
       expect(h.comment).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('runner resolution (BR-36, BR-39, BR-49)', () => {
+  const LARGE = { cpuMillicores: 4000, memoryMiB: 8192 };
+
+  async function addRunners(s: Seed) {
+    return withOrg(db, s.orgId, async (tx) => {
+      const [def] = await tx
+        .insert(runners)
+        .values({ orgId: s.orgId, projectId: s.projectId, name: 'Default', isDefault: true })
+        .returning({ id: runners.id });
+      const [large] = await tx
+        .insert(runners)
+        .values({ orgId: s.orgId, projectId: s.projectId, name: 'Large', size: LARGE })
+        .returning({ id: runners.id });
+      return { defaultId: def!.id, largeId: large!.id };
+    });
+  }
+  const pinRule = (s: Seed, runnerId: string | null) =>
+    withOrg(db, s.orgId, (tx) => tx.update(rules).set({ runnerId }).where(eq(rules.projectId, s.projectId)));
+
+  function spawnerDeps() {
+    const startRun = vi.fn(async (_orgId: string, _runId: string) => {});
+    const code = { checkoutRef: () => 'main' } as unknown as CodePart;
+    const deps: SpawnerFiringDeps = {
+      db,
+      host: makeHost({ board: {} as BoardPart, code }),
+      startRun,
+      log: { warn: vi.fn(), info: vi.fn() },
+    };
+    return deps;
+  }
+  async function addSpawner(s: Seed, runnerId: string | null) {
+    const [row] = await withOrg(db, s.orgId, (tx) =>
+      tx
+        .insert(rules)
+        .values({
+          orgId: s.orgId,
+          projectId: s.projectId,
+          name: `Nightly ${randomUUID().slice(0, 8)}`,
+          triggerType: 'schedule',
+          triggerConfig: { cron: '0 9 * * *', timeZone: 'Asia/Saigon' },
+          command: null,
+          ownerUserId: s.ownerId,
+          skillName: 'update-docs',
+          runnerId,
+        })
+        .returning({ id: rules.id }),
+    );
+    return row!.id;
+  }
+  const fireManual = (s: Seed, spawnerId: string) =>
+    processSpawnerFiring(spawnerDeps(), {
+      orgId: s.orgId,
+      projectId: s.projectId,
+      spawnerId,
+      scheduledFor: null,
+      source: 'manual',
+      actorUserId: s.ownerId,
+    });
+  const finish = (s: Seed) =>
+    withOrg(db, s.orgId, (tx) => tx.update(runs).set({ status: 'succeeded' }).where(eq(runs.projectId, s.projectId)));
+
+  it('a command run on a rule pinned to Large records Large id and name', async () => {
+    const s = await seed();
+    const r = await addRunners(s);
+    await pinRule(s, r.largeId);
+    expect((await processTicketEvent(harness().deps, eventFor(s), 'webhook')).outcome).toBe('run_created');
+    expect((await runsOf(s))[0]).toMatchObject({ runnerId: r.largeId, runnerName: 'Large' });
+  });
+
+  it('a Run now run on a spawner pinned to Large records Large id and name', async () => {
+    const s = await seed();
+    const r = await addRunners(s);
+    const id = await addSpawner(s, r.largeId);
+    expect((await fireManual(s, id)).outcome).toBe('started');
+    expect((await runsOf(s))[0]).toMatchObject({ runnerId: r.largeId, runnerName: 'Large' });
+  });
+
+  it('a Project-default spawner records the default; after the default moves the next run records the new one', async () => {
+    const s = await seed();
+    const r = await addRunners(s);
+    const id = await addSpawner(s, null);
+    await fireManual(s, id);
+    await finish(s);
+    await withOrg(db, s.orgId, async (tx) => {
+      await tx.update(runners).set({ isDefault: false }).where(eq(runners.id, r.defaultId));
+      await tx.update(runners).set({ isDefault: true }).where(eq(runners.id, r.largeId));
+    });
+    await fireManual(s, id);
+    const all = await runsOf(s);
+    expect(all.map((x) => x.runnerName).sort()).toEqual(['Default', 'Large']);
+    expect(all.find((x) => x.runnerId === r.defaultId)).toMatchObject({ runnerName: 'Default' });
+    expect(all.find((x) => x.runnerId === r.largeId)).toMatchObject({ runnerName: 'Large' });
+  });
+
+  it('a rename after intake leaves runner_name frozen', async () => {
+    const s = await seed();
+    const r = await addRunners(s);
+    await pinRule(s, r.largeId);
+    await processTicketEvent(harness().deps, eventFor(s), 'webhook');
+    await withOrg(db, s.orgId, (tx) => tx.update(runners).set({ name: 'Huge' }).where(eq(runners.id, r.largeId)));
+    expect((await runsOf(s))[0]).toMatchObject({ runnerId: r.largeId, runnerName: 'Large' });
+  });
+
+  it('a spawner whose runner is in another project starts no run', async () => {
+    const s = await seed();
+    const other = await seed();
+    await addRunners(s);
+    const foreign = await addRunners(other);
+    const id = await addSpawner(s, foreign.largeId);
+    await expect(fireManual(s, id)).rejects.toThrow();
+    expect(await runsOf(s)).toHaveLength(0);
   });
 });
