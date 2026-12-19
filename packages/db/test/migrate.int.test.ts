@@ -3753,7 +3753,7 @@ describe('applied migrations are immutable', () => {
       .trim()
       .split('\n')
       .map((line) => line.split(/\s+/) as [string, string]);
-    expect(expected).toHaveLength(50);
+    expect(expected).toHaveLength(51);
     for (const [sha, file] of expected) {
       const body = await readFile(new URL(`../migrations/${file}`, import.meta.url));
       expect([file, createHash('sha256').update(body).digest('hex')]).toEqual([file, sha]);
@@ -4796,5 +4796,157 @@ describe('migration 0081 runners schema', () => {
       );
       expect(fn).toEqual({ prosecdef: false });
     });
+  });
+});
+
+describe('migrations 0081 and 0082 on old-schema data', () => {
+  const MIGRATION = new URL('../migrations/0082_runners_backfill.sql', import.meta.url);
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgId = randomUUID();
+  const otherOrgId = randomUUID();
+  const ids = { none: '', cpuOnly: '', sized: '', has: '', other: '' };
+  const owner = <T extends pg.QueryResultRow>(sql: string, params: unknown[] = []) =>
+    query<T>(old.ownerUrl, sql, params);
+  /** Runs statements as the table owner inside the org's RLS context (FORCE RLS binds the owner too). */
+  async function asOrg<T>(fn: (c: pg.Client) => Promise<T>, org = orgId): Promise<T> {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [org]);
+      const r = await fn(client);
+      await client.query('commit');
+      return r;
+    } finally {
+      await client.end();
+    }
+  }
+  const rows = <T extends pg.QueryResultRow>(sql: string, org = orgId) =>
+    asOrg((c) => c.query<T>(sql), org).then((r) => r.rows);
+  const runners = (org = orgId) =>
+    rows<{ project_id: string; name: string; is_default: boolean; size: unknown }>(
+      `select project_id, name, is_default, size from runners order by project_id, name`,
+      org,
+    );
+
+  beforeAll(async () => {
+    old = await startPgAt('0080_rule_trigger_config_backfill');
+    for (const o of [orgId, otherOrgId]) {
+      await owner(`insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [o]);
+    }
+    const project = async (
+      c: pg.Client,
+      org: string,
+      name: string,
+      cpu: number | null,
+      mem: number | null,
+    ): Promise<string> =>
+      (
+        await c.query<{ id: string }>(
+          `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id, runner_cpu_millicores, runner_memory_mib)
+           values ($1, $2, '', null, null, $3, $4) returning id`,
+          [org, name, cpu, mem],
+        )
+      ).rows[0]?.id ?? '';
+    await asOrg(async (c) => {
+      ids.none = await project(c, orgId, 'none', null, null);
+      ids.cpuOnly = await project(c, orgId, 'cpu-only', 500, null);
+      ids.sized = await project(c, orgId, 'sized', 2000, 4096);
+      ids.has = await project(c, orgId, 'has', 1000, 1024);
+      for (const pid of [ids.none, ids.sized]) {
+        await c.query(
+          `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by) values
+             ($1, $2, 'PLAIN_VAR', 'plain', 'v', 1, 'u'), ($1, $2, 'SECRET_VAR', 'secret', null, 1, 'u')`,
+          [orgId, pid],
+        );
+      }
+      await c.query(
+        `insert into setup_script_versions (org_id, project_id, version, body, created_by) values
+           ($1, $2, 1, 'a', 'u'), ($1, $2, 2, 'b', 'u'), ($1, $2, 3, 'c', 'u')`,
+        [orgId, ids.sized],
+      );
+      await c.query(
+        `insert into setup_tests (org_id, project_id, status, script_sha256, started_by) values ($1, $2, 'passed', 'x', 'u')`,
+        [orgId, ids.sized],
+      );
+      const rule = await c.query<{ id: string }>(
+        `insert into rules (org_id, project_id, name, command, target, label_filter, skill_name, trigger_type, trigger_config)
+         values ($1, $2, 'r', 'fix', 'any', '{}', 'fix', 'command', '{"command":"fix","target":"any","labelFilter":[]}') returning id`,
+        [orgId, ids.sized],
+      );
+      expect(rule.rows).toHaveLength(1);
+      await c.query(
+        `insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source)
+         values ($1, $2, 'fix', 'fix', '#1', 'issue', 'main', 'webhook')`,
+        [orgId, ids.sized],
+      );
+    });
+    await asOrg(async (c) => {
+      ids.other = await project(c, otherOrgId, 'other', 750, 512);
+    }, otherOrgId);
+    await old.migrateRest();
+    // A project that already holds a runner (as the new app version creates it) must not get a second one: drop
+    // the backfilled one for 'has', add its own, then apply 0082 again further down.
+  }, 240_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('gives each project one Default runner whose size matches the project, or is null when either value is null', async () => {
+    const all = await runners();
+    expect(all.map((r) => [r.project_id, r.name, r.is_default, r.size]).sort()).toEqual(
+      [
+        [ids.none, 'Default', true, null],
+        [ids.cpuOnly, 'Default', true, null],
+        [ids.sized, 'Default', true, { cpuMillicores: 2000, memoryMiB: 4096 }],
+        [ids.has, 'Default', true, { cpuMillicores: 1000, memoryMiB: 1024 }],
+      ].sort(),
+    );
+    expect((await runners(otherOrgId)).map((r) => [r.project_id, r.name, r.size])).toEqual([
+      [ids.other, 'Default', { cpuMillicores: 750, memoryMiB: 512 }],
+    ]);
+  });
+
+  it('sets runner_id on every env row, script version and setup test', async () => {
+    const def = (pid: string) => `(select id from runners where project_id = '${pid}' and is_default)`;
+    for (const table of ['project_env_vars', 'setup_script_versions', 'setup_tests']) {
+      const nulls = await rows<{ n: string }>(`select count(*)::text as n from ${table} where runner_id is null`);
+      expect(nulls[0]?.n, table).toBe('0');
+      const wrong = await rows<{ n: string }>(
+        `select count(*)::text as n from ${table} t where t.runner_id is distinct from
+           (select r.id from runners r where r.project_id = t.project_id and r.is_default)`,
+      );
+      expect(wrong[0]?.n, table).toBe('0');
+    }
+    const envKinds = await rows<{ kind: string }>(
+      `select kind from project_env_vars where runner_id = ${def(ids.none)} order by kind`,
+    );
+    expect(envKinds.map((r) => r.kind)).toEqual(['plain', 'secret']);
+    const versions = await rows<{ version: number }>(
+      `select version from setup_script_versions where runner_id = ${def(ids.sized)} order by version`,
+    );
+    expect(versions.map((r) => r.version)).toEqual([1, 2, 3]);
+  });
+
+  it('leaves rules and runs without a runner', async () => {
+    expect(await rows(`select runner_id from rules`)).toEqual([{ runner_id: null }]);
+    expect(await rows(`select runner_id, runner_name from runs`)).toEqual([{ runner_id: null, runner_name: null }]);
+  });
+
+  it('is idempotent and adds no second runner to a project that already has one', async () => {
+    const before = await runners();
+    const beforeOther = await runners(otherOrgId);
+    // A project created by the new version: it has a runner of its own, not named Default.
+    await asOrg(async (c) => {
+      await c.query(`update runners set name = 'Mine' where project_id = $1`, [ids.has]);
+    });
+    const sql = await readFile(MIGRATION, 'utf8');
+    for (const statement of sql.split('--> statement-breakpoint')) await owner(statement);
+    const after = await runners();
+    expect(after.filter((r) => r.project_id === ids.has).map((r) => r.name)).toEqual(['Mine']);
+    expect(after.filter((r) => r.project_id !== ids.has)).toEqual(before.filter((r) => r.project_id !== ids.has));
+    expect(await runners(otherOrgId)).toEqual(beforeOther);
+    expect((await rows<{ n: string }>(`select count(*)::text as n from runners`))[0]?.n).toBe('4');
   });
 });
