@@ -62,8 +62,24 @@ describe('RunnerSizeFields', () => {
   it('warns when the runner size is above the maximum', () => {
     setup({ value: { cpuMillicores: 5000, memoryMiB: 2048 } });
     expect(
-      screen.getByText('Runner size is above the project maximum. New runs will fail until you lower it.'),
+      screen.getByText(
+        'Runner size is above the project maximum. New runs on this runner will fail until you lower it.',
+      ),
     ).toBeInTheDocument();
+  });
+
+  it('draws no Runs at once, no maximum and no warning when the maximum is unknown (BR-45)', () => {
+    setup({ maximum: null, value: { cpuMillicores: 5000, memoryMiB: 2048 } });
+    expect(screen.queryByRole('status', { name: 'Runs at once' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Runs at once')).not.toBeInTheDocument();
+    expect(screen.queryByText(/above the project maximum/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('CPU (cores)')).toBeInTheDocument();
+  });
+
+  it('says the size is for each run on this runner (BR-45)', () => {
+    setup();
+    expect(screen.getByText(/CPU and memory reserved for each run\./)).toBeInTheDocument();
+    expect(screen.getByText(/Runs at once is worked out from your project's maximum\./)).toBeInTheDocument();
   });
 
   it('links field errors to their inputs', () => {
