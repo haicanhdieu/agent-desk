@@ -1,7 +1,7 @@
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { Client } from '@temporalio/client';
 import { and, asc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
-import { agents, projects, rules, runs, withOrg, type Db, type Tx } from '@agentdesk/db';
+import { agents, projects, rules, runners, runs, withOrg, type Db, type Tx } from '@agentdesk/db';
 import {
   DEFAULT_TICKET_PROMPT_TEMPLATE,
   PROMPT_PREVIEW_VALUES,
@@ -46,6 +46,8 @@ type RuleRow = typeof rules.$inferSelect;
 
 /** The rules -> agents foreign key (packages/db migration 0000): the one 23503 that means the agent was deleted. */
 const RULE_AGENT_FK = 'rules_agent_id_agents_id_fk';
+/** The rules -> runners foreign key (migration 0081): the one 23503 that means the runner was deleted. */
+const RULE_RUNNER_FK = 'rules_runner_id_runners_id_fk';
 const RULE_NAME_KEY = 'rules_project_name_lower_key';
 
 const WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
@@ -176,6 +178,14 @@ export class RulesService {
     return out;
   }
 
+  /** The live name of each runner the rows name, by runner id. */
+  private async runnerNames(tx: Tx, rows: RuleRow[]): Promise<Map<string, string>> {
+    const ids = [...new Set(rows.flatMap((r) => (r.runnerId === null ? [] : [r.runnerId])))];
+    if (ids.length === 0) return new Map();
+    const found = await tx.select({ id: runners.id, name: runners.name }).from(runners).where(inArray(runners.id, ids));
+    return new Map(found.map((r) => [r.id, r.name]));
+  }
+
   private async statsFor(tx: Tx, ruleIds: string[]): Promise<Map<string, { runs30d: number; lastRunAt: Date | null }>> {
     const out = new Map<string, { runs30d: number; lastRunAt: Date | null }>();
     if (ruleIds.length === 0) return out;
@@ -232,6 +242,7 @@ export class RulesService {
     trigger: TriggerConfig,
     stats: { runs30d: number; lastRunAt: Date | null } | undefined,
     paused: SpawnerPausedReason | null,
+    runnerName: string | null,
   ): RuleDto {
     // The next fire of a schedule spawner that is On and not Paused.
     const nextRun =
@@ -252,9 +263,8 @@ export class RulesService {
       prompt: row.prompt,
       enabled: row.enabled,
       paused: paused === null ? null : { reason: paused },
-      // not implemented: replaced by Task 9 (a request runnerId is ignored until then)
-      runnerId: null,
-      runnerName: null,
+      runnerId: row.runnerId,
+      runnerName: row.runnerId === null ? null : runnerName,
       stats: {
         runs30d: stats?.runs30d ?? 0,
         lastRunAt: stats?.lastRunAt?.toISOString() ?? null,
@@ -285,7 +295,14 @@ export class RulesService {
     const trigger = this.readTrigger(row);
     if (!trigger) throw new NotFoundException('Rule not found');
     const paused = (await this.pausedFor(tx, [{ row, trigger }])).get(row.id) ?? null;
-    return this.toDto(row, trigger, (await this.statsFor(tx, [row.id])).get(row.id), paused);
+    const names = await this.runnerNames(tx, [row]);
+    return this.toDto(
+      row,
+      trigger,
+      (await this.statsFor(tx, [row.id])).get(row.id),
+      paused,
+      names.get(row.runnerId ?? '') ?? null,
+    );
   }
 
   /** 422 pointing at /skillName unless the skill exists in the project's repository. */
@@ -321,6 +338,25 @@ export class RulesService {
     if (found) return found.id;
     throw new UnprocessableProblemException('Unknown agent', [
       { pointer: '/agentId', detail: 'Agent not found in this project' },
+    ]);
+  }
+
+  /**
+   * The runner a rule names: null (follow the project's default runner) when `runnerId` is absent or null, else
+   * `runnerId` when it belongs to the project (422 on /runnerId otherwise, another org's id included).
+   */
+  private async resolveRunner(tx: Tx, projectId: string, runnerId: string | undefined | null): Promise<string | null> {
+    if (runnerId === undefined || runnerId === null) return null;
+    const found = (
+      await tx
+        .select({ id: runners.id })
+        .from(runners)
+        .where(and(eq(runners.projectId, projectId), eq(runners.id, runnerId)))
+        .limit(1)
+    )[0];
+    if (found) return found.id;
+    throw new UnprocessableProblemException('Unknown runner', [
+      { pointer: '/runnerId', detail: 'Runner not found in this project' },
     ]);
   }
 
@@ -391,8 +427,20 @@ export class RulesService {
         return trigger ? [{ row, trigger }] : [];
       });
       const paused = await this.pausedFor(tx, items);
+      const names = await this.runnerNames(
+        tx,
+        items.map((i) => i.row),
+      );
       return toPage(
-        items.map(({ row, trigger }) => this.toDto(row, trigger, stats.get(row.id), paused.get(row.id) ?? null)),
+        items.map(({ row, trigger }) =>
+          this.toDto(
+            row,
+            trigger,
+            stats.get(row.id),
+            paused.get(row.id) ?? null,
+            names.get(row.runnerId ?? '') ?? null,
+          ),
+        ),
         counted?.total ?? 0,
         q,
       );
@@ -405,6 +453,7 @@ export class RulesService {
     try {
       const saved = await withOrg(this.db, org.orgId, async (tx) => {
         const agentId = await this.resolveAgent(tx, projectId, body.agentId);
+        const runnerId = await this.resolveRunner(tx, projectId, body.runnerId);
         await this.assertEffortSupported(tx, projectId, agentId, body.effort ?? null);
         const [row] = await tx
           .insert(rules)
@@ -419,6 +468,7 @@ export class RulesService {
             // The saver owns the spawner: a schedule runs as them.
             ownerUserId: org.userId,
             agentId,
+            runnerId,
             model: body.model ?? null,
             effort: body.effort ?? null,
             skillName: body.kind === 'skill' ? body.skillName : null,
@@ -436,6 +486,8 @@ export class RulesService {
       // The agent was deleted between the lookup and the write (23503): a conflict, not a server error.
       if (foreignKeyViolationConstraint(err) === RULE_AGENT_FK)
         throw new ConflictException('The agent was deleted. Choose another agent.');
+      if (foreignKeyViolationConstraint(err) === RULE_RUNNER_FK)
+        throw new ConflictException('The runner was deleted. Choose another runner.');
       throw err;
     }
   }
@@ -490,6 +542,7 @@ export class RulesService {
         if (!locked) throw new NotFoundException('Rule not found');
         hadSchedule = hasSchedule(this.readTrigger(locked), locked.enabled);
         if (body.agentId !== undefined) set.agentId = await this.resolveAgent(tx, existing.projectId, body.agentId);
+        if (body.runnerId !== undefined) set.runnerId = await this.resolveRunner(tx, existing.projectId, body.runnerId);
         // The agent and effort the rule ends up with, after the patch, must fit together.
         if (body.agentId !== undefined || body.effort !== undefined) {
           await this.assertEffortSupported(
@@ -512,6 +565,8 @@ export class RulesService {
       // The agent was deleted between the lookup and the write (23503): a conflict, not a server error.
       if (foreignKeyViolationConstraint(err) === RULE_AGENT_FK)
         throw new ConflictException('The agent was deleted. Choose another agent.');
+      if (foreignKeyViolationConstraint(err) === RULE_RUNNER_FK)
+        throw new ConflictException('The runner was deleted. Choose another runner.');
       throw err;
     }
   }
