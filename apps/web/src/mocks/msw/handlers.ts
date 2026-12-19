@@ -992,6 +992,16 @@ const STREAM_KEYS = [
 type StreamKey = (typeof STREAM_KEYS)[number];
 type JsonKey = Exclude<RouteKey, StreamKey>;
 
+/** A runner route no mock answers yet: 501 until Task 12 adds the runner handlers. */
+function notImplemented(): never {
+  throw new Problem({
+    status: 501,
+    title: 'Not Implemented',
+    type: 'not-implemented',
+    detail: 'not implemented: replaced by Task 12',
+  });
+}
+
 type Impl = {
   [K in JsonKey]: (ctx: RouteCtx<K>) => Answer<ResponseOf<K>> | Promise<Answer<ResponseOf<K>>>;
 };
@@ -1498,6 +1508,27 @@ const impl: Impl = {
   'projectEnv.createSecret': ({ params, body }) => createEnvEntry(params.projectId, 'secret', body.name, body.value),
   'projectEnv.updateSecret': ({ params, body }) => updateEnvEntry(params.projectId, 'secret', params.name, body.value),
   'projectEnv.removeSecret': ({ params }) => removeEnvEntry(params.projectId, 'secret', params.name),
+  // not implemented: replaced by Task 12
+  'runners.list': notImplemented,
+  'runners.create': notImplemented,
+  'runners.get': notImplemented,
+  'runners.update': notImplemented,
+  'runners.size': notImplemented,
+  'runners.setDefault': notImplemented,
+  'runners.remove': notImplemented,
+  'runnerEnv.list': notImplemented,
+  'runnerEnv.createVar': notImplemented,
+  'runnerEnv.updateVar': notImplemented,
+  'runnerEnv.removeVar': notImplemented,
+  'runnerEnv.createSecret': notImplemented,
+  'runnerEnv.updateSecret': notImplemented,
+  'runnerEnv.removeSecret': notImplemented,
+  'runnerSetupScript.get': notImplemented,
+  'runnerSetupScript.put': notImplemented,
+  'runnerSetupScript.versions': notImplemented,
+  'runnerSetupScript.version': notImplemented,
+  'runnerSetupTests.create': notImplemented,
+  'runnerSetupTests.latest': notImplemented,
   'setupTests.create': async ({ params, body }) => {
     const projectId = projectRow(params.projectId).id;
     const sha = await sha256Hex(body.script);
@@ -1508,6 +1539,7 @@ const impl: Impl = {
     const test: SetupTestDto = {
       id: mockDb.nextId(),
       projectId,
+      runnerId: null,
       status: 'queued',
       scriptSha256: sha,
       matchesCurrentScript: await matchesCurrent(projectId, sha),
@@ -1566,6 +1598,8 @@ const impl: Impl = {
       prompt: body.kind === 'prompt' ? body.prompt : null,
       enabled,
       paused: null,
+      runnerId: null,
+      runnerName: null,
       stats: { runs30d: 0, lastRunAt: null, nextRunAt: null },
     };
     rule.stats.nextRunAt = nextRunAtOf(rule);

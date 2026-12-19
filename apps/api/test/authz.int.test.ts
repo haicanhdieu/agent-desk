@@ -36,7 +36,28 @@ import { makeUsageEntry } from './helpers/usage';
  * Route keys whose controllers are added by later tasks of the RBAC plan. Each entry is asserted to be still
  * unregistered, so the task that adds the controller must delete its line here.
  */
-const NOT_REGISTERED_YET: RouteKey[] = [];
+const NOT_REGISTERED_YET: RouteKey[] = [
+  'runners.list',
+  'runners.create',
+  'runners.get',
+  'runners.update',
+  'runners.size',
+  'runners.setDefault',
+  'runners.remove',
+  'runnerEnv.list',
+  'runnerEnv.createVar',
+  'runnerEnv.updateVar',
+  'runnerEnv.removeVar',
+  'runnerEnv.createSecret',
+  'runnerEnv.updateSecret',
+  'runnerEnv.removeSecret',
+  'runnerSetupScript.get',
+  'runnerSetupScript.put',
+  'runnerSetupScript.versions',
+  'runnerSetupScript.version',
+  'runnerSetupTests.create',
+  'runnerSetupTests.latest',
+];
 
 /** Served through a WebSocket gateway, not a Nest HTTP controller. */
 const TERMINAL_KEYS: RouteKey[] = ['runs.terminal', 'setupTests.terminal'];
@@ -853,6 +874,26 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'setupTests.latest': tenant(403),
   'setupTests.end': tenant(403),
   'setupTests.events': tenant(403),
+  'runners.list': tenant(403),
+  'runners.create': tenant(403),
+  'runners.get': tenant(403),
+  'runners.update': tenant(403),
+  'runners.size': tenant(403),
+  'runners.setDefault': tenant(403),
+  'runners.remove': tenant(403),
+  'runnerEnv.list': tenant(403),
+  'runnerEnv.createVar': tenant(403),
+  'runnerEnv.updateVar': tenant(403),
+  'runnerEnv.removeVar': tenant(403),
+  'runnerEnv.createSecret': tenant(403),
+  'runnerEnv.updateSecret': tenant(403),
+  'runnerEnv.removeSecret': tenant(403),
+  'runnerSetupScript.get': tenant(403),
+  'runnerSetupScript.put': tenant(403),
+  'runnerSetupScript.versions': tenant(403),
+  'runnerSetupScript.version': tenant(403),
+  'runnerSetupTests.create': tenant(403),
+  'runnerSetupTests.latest': tenant(403),
   'runs.list': tenant(200),
   'runs.stats': tenant(200),
   'tickets.prStates': tenant(200),

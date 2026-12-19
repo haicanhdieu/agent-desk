@@ -85,6 +85,9 @@ export const RuleDto = z.object({
   enabled: z.boolean(),
   /** Why the spawner cannot start runs now; null when it can. */
   paused: z.object({ reason: RulePausedReason }).nullable(),
+  /** The runner the spawner runs on; null follows the project default. */
+  runnerId: Id.nullable(),
+  runnerName: z.string().nullable(),
   stats: z.object({
     runs30d: z.number().int(),
     lastRunAt: Timestamp.nullable(),
@@ -99,6 +102,7 @@ const ruleCommon = {
   agentId: Id.optional(),
   model: AgentModelId.nullable().optional(),
   effort: AgentEffort.nullable().optional(),
+  runnerId: Id.nullable().optional(),
 };
 
 /** A schedule spawner needs a name; a command spawner is named by its command. */
@@ -139,6 +143,7 @@ export const UpdateRuleRequest = z
     agentId: ruleCommon.agentId.nullable(),
     model: ruleCommon.model,
     effort: ruleCommon.effort,
+    runnerId: ruleCommon.runnerId,
     kind: RuleKind.optional(),
     skillName: SlugName.optional(),
     prompt: RulePrompt.optional(),

@@ -41,6 +41,7 @@ const run = {
   failureReason: null,
   failureStage: null,
   failureCode: null,
+  runner: null,
   setupScriptVersion: null,
   costUsd: null,
   timeoutSeconds: 3600,
@@ -462,5 +463,15 @@ describe('parseRunTriggerConfig and runTriggerConfigColumns', () => {
 
   it('toScheduledFor drops milliseconds and is UTC', () => {
     expect(toScheduledFor(new Date('2026-01-01T09:30:00.789+02:00'))).toBe('2026-01-01T07:30:00Z');
+  });
+});
+
+describe('RunDto runner', () => {
+  it('requires runner, nullable, with a nullable id and a name', () => {
+    const { runner: _omit, ...rest } = run;
+    expect(RunDto.safeParse(rest).success).toBe(false);
+    expect(RunDto.safeParse({ ...run, runner: { id: ID, name: 'Large' } }).success).toBe(true);
+    expect(RunDto.safeParse({ ...run, runner: { id: null, name: 'Large' } }).success).toBe(true);
+    expect(RunDto.safeParse({ ...run, runner: { id: ID, name: 'L', extra: 1 } }).success).toBe(false);
   });
 });

@@ -252,6 +252,9 @@ export class RulesService {
       prompt: row.prompt,
       enabled: row.enabled,
       paused: paused === null ? null : { reason: paused },
+      // not implemented: replaced by Task 9 (a request runnerId is ignored until then)
+      runnerId: null,
+      runnerName: null,
       stats: {
         runs30d: stats?.runs30d ?? 0,
         lastRunAt: stats?.lastRunAt?.toISOString() ?? null,

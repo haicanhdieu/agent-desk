@@ -69,6 +69,26 @@ const expected: Record<RouteKey, RouteAccess> = {
   'setupTests.end': project('setup:test', 'setupTestId'),
   'setupTests.events': project('setup:read', 'setupTestId'),
   'setupTests.terminal': project('terminal:attach', 'setupTestId'),
+  'runners.list': project('setup:read'),
+  'runners.create': project('setup:update'),
+  'runners.get': project('setup:read', 'runnerId'),
+  'runners.update': project('setup:update', 'runnerId'),
+  'runners.size': project('project:update', 'runnerId'),
+  'runners.setDefault': project('setup:update', 'runnerId'),
+  'runners.remove': project('setup:update', 'runnerId'),
+  'runnerEnv.list': project('setup:read', 'runnerId'),
+  'runnerEnv.createVar': project('setup:update', 'runnerId'),
+  'runnerEnv.updateVar': project('setup:update', 'runnerId'),
+  'runnerEnv.removeVar': project('setup:update', 'runnerId'),
+  'runnerEnv.createSecret': project('secret:update', 'runnerId'),
+  'runnerEnv.updateSecret': project('secret:update', 'runnerId'),
+  'runnerEnv.removeSecret': project('secret:update', 'runnerId'),
+  'runnerSetupScript.get': project('setup:read', 'runnerId'),
+  'runnerSetupScript.put': project('setup:update', 'runnerId'),
+  'runnerSetupScript.versions': project('setup:read', 'runnerId'),
+  'runnerSetupScript.version': project('setup:read', 'runnerId'),
+  'runnerSetupTests.create': project('setup:test', 'runnerId'),
+  'runnerSetupTests.latest': project('setup:read', 'runnerId'),
   'tickets.prStates': project('run:read'),
   'runs.list': project('run:read'),
   'runs.stats': project('run:read'),
@@ -175,8 +195,8 @@ const expected: Record<RouteKey, RouteAccess> = {
 const flat = flattenRoutes(routes);
 
 describe('routeAccess', () => {
-  it('matches the approved permission map for all 150 keys', () => {
-    expect(Object.keys(expected)).toHaveLength(150);
+  it('matches the approved permission map for all 170 keys', () => {
+    expect(Object.keys(expected)).toHaveLength(170);
     expect(routeAccess).toEqual(expected);
   });
 

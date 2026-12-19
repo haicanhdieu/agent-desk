@@ -28,6 +28,7 @@ const noPlugins: PluginsDto = { approvedStores: ['claude-plugins-official'], plu
 const test = (over: Partial<SetupTestDto> = {}): SetupTestDto => ({
   id: ID,
   projectId: PROJECT,
+  runnerId: null,
   status: 'running',
   scriptSha256: 'a'.repeat(64),
   matchesCurrentScript: true,

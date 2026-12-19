@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { requestContext } from '../common/request-context';
-import { AUDIT_CHANGE_ALLOWLIST, changedFields, recordAuditChange, takeAuditChange } from './audit-changes';
+import {
+  AUDIT_CHANGE_ALLOWLIST,
+  changedFields,
+  recordAuditChange,
+  recordAuditRunner,
+  runnerSizeAuditEntry,
+  takeAuditChange,
+  takeAuditRunner,
+} from './audit-changes';
 
 describe('changedFields', () => {
   it('keeps only allowlisted fields whose value changed, with the old and the new value', () => {
@@ -122,5 +130,38 @@ describe('recordAuditChange', () => {
   it('does nothing outside a request', () => {
     expect(() => recordAuditChange({}, {})).not.toThrow();
     expect(takeAuditChange()).toBeUndefined();
+  });
+});
+
+describe('recordAuditRunner', () => {
+  it('hands the runner to the interceptor once', () => {
+    requestContext.run({ requestId: 'r1' }, () => {
+      recordAuditRunner({ id: 'run-1', name: 'Large' });
+      expect(takeAuditRunner()).toEqual({ id: 'run-1', name: 'Large' });
+      expect(takeAuditRunner()).toBeUndefined();
+    });
+  });
+
+  it('does nothing outside a request', () => {
+    expect(() => recordAuditRunner({ id: 'a', name: 'b' })).not.toThrow();
+    expect(takeAuditRunner()).toBeUndefined();
+  });
+});
+
+describe('runnerSizeAuditEntry', () => {
+  it('targets the runner and carries numbers and names only', () => {
+    const before = { cpuMillicores: 500, memoryMiB: 512 };
+    const entry = runnerSizeAuditEntry({
+      projectId: 'p1',
+      runner: { id: 'r1', name: 'Large' },
+      before,
+      after: null,
+    });
+    expect(entry).toEqual({
+      action: 'project.runner_size.updated',
+      targetType: 'runners',
+      targetId: 'r1',
+      payload: { projectId: 'p1', runnerId: 'r1', runnerName: 'Large', before, after: null },
+    });
   });
 });

@@ -8,6 +8,8 @@ export interface RequestContext {
   providerHandle?: string;
   /** Old and new values a service recorded for the audit row of this request (see audit-changes.ts). */
   auditChange?: { from: Record<string, unknown>; to: Record<string, unknown> };
+  /** The runner a runner route acted on (id and name), for the audit row of this request. */
+  auditRunner?: { id: string; name: string };
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();

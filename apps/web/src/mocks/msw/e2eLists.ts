@@ -145,6 +145,7 @@ function runOf(spec: RunSpec): RunDto {
     failureStage: null,
     failureCode: null,
     setupScriptVersion: null,
+    runner: null,
     costUsd: final ? 1.2 : null,
     timeoutSeconds: 1800,
     idleEndSeconds: 1800,
@@ -246,6 +247,8 @@ function generateRules(spec: number | string[]): RuleDto[] {
       prompt: null,
       enabled: n % 3 !== 0,
       paused: null,
+      runnerId: null,
+      runnerName: null,
       stats: { runs30d: n, lastRunAt: null, nextRunAt: null },
     };
   });
@@ -268,6 +271,8 @@ function generateSpawners(total: number): RuleDto[] {
       prompt: null,
       enabled,
       paused: null,
+      runnerId: null,
+      runnerName: null,
       stats: { runs30d: n, lastRunAt: null, nextRunAt: enabled ? '2026-11-16T02:00:00.000Z' : null },
     };
   });

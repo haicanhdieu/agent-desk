@@ -47,6 +47,8 @@ export type SetupTestPlugins = z.infer<typeof SetupTestPlugins>;
 export const SetupTestDto = z.object({
   id: Id,
   projectId: Id,
+  /** The runner the test ran on; null for a test from before runners. */
+  runnerId: Id.nullable(),
   status: SetupTestStatus,
   scriptSha256: z.string(),
   /** The tested script is still the project's current script. */
