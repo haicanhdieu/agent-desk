@@ -167,8 +167,17 @@ test('#574: a setup test waits while a run holds the project capacity, then star
   // Free the slot: the test gets its slot, its pod is created and it runs to the end.
   await ok(await page.request.post(`/api/runs/${runId}/cancel`), 202, 'cancel');
   await waitForStatus(page, runId, 'cancelled', 90_000);
+  // Finalize deletes the pod when the test ends, so look for it while the test is still running.
+  let podSeenWhileRunning = false;
   await expect
-    .poll(async () => (await latestTest())?.status, { timeout: 120_000, intervals: [200, 500, 1000] })
+    .poll(
+      async () => {
+        const status = (await latestTest())?.status;
+        if (status !== 'passed' && podExists(testId)) podSeenWhileRunning = true;
+        return status;
+      },
+      { timeout: 120_000, intervals: [100, 200, 500] },
+    )
     .toBe('passed');
-  expect(podExists(testId), 'the pod was created once the slot was free').toBe(true);
+  expect(podSeenWhileRunning, 'the pod was created once the slot was free').toBe(true);
 });
