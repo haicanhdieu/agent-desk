@@ -98,9 +98,13 @@ case "$mode" in
   human-docker) tests="$unit (Testcontainers); e2e: pnpm dev, then $e2e" ;;
   runner-pod)
     if [ "$postgres_bin" = yes ] && [ "$temporal_cli" = yes ]; then
-      tests="source scripts/runner-env.sh, $unit; e2e: scripts/runner-stack.sh up, then $e2e"
+      if [ "$chromium" = yes ]; then
+        tests="source scripts/runner-env.sh, $unit; e2e: scripts/runner-stack.sh up, then $e2e"
+      else
+        tests="source scripts/runner-env.sh, $unit; e2e: no Chromium (playwright specs need RUNNER_SETUP_PROFILE=full bash scripts/runner-setup.sh); scripts/runner-stack.sh up serves pnpm test:e2e:local"
+      fi
     else
-      tests="$unit, unit tests (integration needs RUNNER_SETUP_PROFILE=test bash scripts/runner-setup.sh)"
+      tests="$unit, unit tests (integration and e2e need RUNNER_SETUP_PROFILE=full bash scripts/runner-setup.sh)"
     fi
     ;;
   *) tests="$unit, unit tests (no container engine or runner tools found)" ;;

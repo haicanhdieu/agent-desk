@@ -5,16 +5,18 @@
 #
 # RUNNER_SETUP_PROFILE picks how much to install (docs/runbooks/runner-pod.md):
 #   minimal  pnpm, .env, dependencies. Enough for `pnpm test:unit` minus the worker's Temporal tests.
-#   test     (default) + Postgres binaries and the Temporal CLI / test server, so `pnpm test` and the e2e
-#            stack (scripts/runner-stack.sh) run offline with no container engine.
-#   full     + Playwright Chromium (headless shell) and the system libraries it needs, for the web e2e suites.
+#   test     + Postgres binaries and the Temporal CLI / test server, so `pnpm test` and the local e2e stack
+#            (scripts/runner-stack.sh) run offline with no container engine.
+#   full     (default) + Playwright Chromium (headless shell) and the system libraries it needs. dev-build's gates and
+#            create-pr's pr-gates.sh run the Playwright e2e specs (mock and local) for every UI or cross-component
+#            change, so a pod that runs those skills needs it. Pick a smaller profile only for a pod that never does.
 #
 # Everything lands under $HOME (RUNNER_TOOLS_DIR, default ~/.local/opt/runner-tools). Every download is pinned and
 # sha256-checked before it is unpacked; a mismatch stops the script. Debian packages come through apt, which checks
 # them against the signed archive index. Afterwards: `source scripts/runner-env.sh`.
 set -euo pipefail
 
-profile="${RUNNER_SETUP_PROFILE:-test}"
+profile="${RUNNER_SETUP_PROFILE:-full}"
 case "$profile" in
   minimal | test | full) ;;
   *)
@@ -34,6 +36,7 @@ step() { echo "==> [$((SECONDS - start_s))s] $*"; }
 PG_VERSION=18.6.0-beta.19 # npm @embedded-postgres/linux-<arch> (zonky PostgreSQL 18 build)
 TEMPORAL_CLI_VERSION=1.10.1 # matches the dev server @temporalio/testing 1.25.0 picks by default
 TEMPORAL_TEST_SERVER_VERSION=1.40.0 # time-skipping server, released with sdk-java
+RIPGREP_VERSION=16.0.0 # `rg`: dev-build's prompts tell agents to search with it
 PLAYWRIGHT_VERSION=1.65.0 # must equal the playwright version apps/web installs
 CHROMIUM_BUILD=158.0.8127.18
 CHROMIUM_REVISION=1254
@@ -41,12 +44,16 @@ CHROMIUM_REVISION=1254
 select_pins() {
   case "$1" in
     arm64)
+      RG_SHA256=0b0bddcfaf42be1f3c56bf929d70defd1a2d96f2577aecbd7029a3734ddb4740
+      RG_TARGET=aarch64-unknown-linux-gnu
       PG_SHA256=2894f8d2b71f1eca8920ca9e76ed1fd6e9ea60f35dcfc743003df5d2f231f5e0
       TEMPORAL_CLI_SHA256=2f748e9411b37c9cabb57f1f08e37765388c12b5534432c7aea28b593df9145d
       TEMPORAL_TEST_SERVER_SHA256=1d712f6f1de8a97454185d335752d0f9ea8267797c340b55569312251f6670e9
       CHROMIUM_SHA256=b136462898353d94c7fab50f9cdaa6d8f0d4c190153916936aa0a03353a26bf2
       ;;
     amd64)
+      RG_SHA256=54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0
+      RG_TARGET=x86_64-unknown-linux-musl
       PG_SHA256=ae8a5b7a7c66f8ad7105da6106e7edec4f7a51534fc50d7f9114be9a6e81ec1e
       TEMPORAL_CLI_SHA256=4c1500e2ce2d4de136e5fe8852d9b7f82eb62f19b6b383b3e0c040519a9d20b1
       TEMPORAL_TEST_SERVER_SHA256=524465a96274831e004326f6e2f2a5f3ef9aaed72c2069cf16c1d64b8b1ec3ca
@@ -119,6 +126,20 @@ finish() {
   touch "$dest/.complete"
   ln -sfn "$(basename "$dest")" "$TOOLS/$link"
 }
+
+step "ripgrep $RIPGREP_VERSION"
+rg_dir="$TOOLS/ripgrep-$RIPGREP_VERSION"
+if [ -f "$rg_dir/.complete" ]; then
+  echo "already installed"
+else
+  rg_name="ripgrep-$RIPGREP_VERSION-$RG_TARGET"
+  fetch "https://github.com/BurntSushi/ripgrep/releases/download/$RIPGREP_VERSION/$rg_name.tar.gz" "$RG_SHA256" rg.tgz
+  mkdir -p "$work/rg"
+  tar -xzf "$work/rg.tgz" -C "$work/rg" --no-same-owner --strip-components=1 "$rg_name/rg"
+  finish "$work/rg" "$rg_dir" ripgrep
+fi
+ln -sfn "$TOOLS/ripgrep/rg" "$BIN/rg"
+rg --version | head -1
 
 step "5/7 PostgreSQL $PG_VERSION binaries"
 pg_dir="$TOOLS/postgresql-$PG_VERSION"
