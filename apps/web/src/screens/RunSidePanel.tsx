@@ -42,7 +42,7 @@ export function RunSidePanel({
 }: RunSidePanelProps) {
   const { run } = data;
   const t = run.ticket;
-  const spawnedBy = `Spawned by ${run.spawnerName ?? 'a spawner'}`;
+  const spawnedBy = `Spawned by ${run.ruleName ?? 'a spawner'}`;
   if (collapsed) {
     const status = { icon: <StatusIcon status={run.status} size={16} />, title: statusTokens[run.status].label };
     if (!t)
@@ -87,7 +87,7 @@ export function RunSidePanel({
       term: 'Spawned by',
       value: (() => {
         // A command run: the command chip and the spawner's name; a ticketless run: the name alone.
-        const text = run.command ? <RuleText rule={data.rule} command={run.command} /> : <span>{run.spawnerName}</span>;
+        const text = run.command ? <RuleText rule={data.rule} command={run.command} /> : <span>{run.ruleName}</span>;
         return links?.rules ? <AppLink href={links.rules}>{text}</AppLink> : text;
       })(),
     },
@@ -140,7 +140,7 @@ export function RunSidePanel({
           <Stat
             left={
               <>
-                <Icon name="clock" size={14} /> <b>{run.spawnerName}</b>
+                <Icon name="clock" size={14} /> <b>{run.ruleName}</b>
               </>
             }
           />

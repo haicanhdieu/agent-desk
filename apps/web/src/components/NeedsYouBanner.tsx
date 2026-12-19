@@ -35,7 +35,7 @@ export function NeedsYouBanner({ run, askedAgo, slotNote, href, onFinish }: Need
               />{' '}
             </>
           ) : (
-            run.spawnerName && <>spawned by {run.spawnerName} </>
+            run.ruleName && <>spawned by {run.ruleName} </>
           )}
           asked a question {askedAgo}.
         </span>

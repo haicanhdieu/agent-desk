@@ -843,8 +843,8 @@ describe('ticketless runs (BR-24, BR-39)', () => {
   it('a schedule run has no ticket, its frozen spawner name, a Schedule source and the owner as the actor', () => {
     const s = toRunSummary(schedule, now);
     expect(s.ticket).toBeNull();
-    expect(s.spawnerName).toBe(schedule.ruleName);
-    expect(s.spawnerName).toBeTruthy();
+    expect(s.ruleName).toBe(schedule.ruleName);
+    expect(s.ruleName).toBeTruthy();
     expect(s.command).toBe('');
     expect(s.triggerSource).toBe('schedule');
     expect(s.triggeredBy).toEqual({ login: 'kim-hale', bot: false });
@@ -853,7 +853,7 @@ describe('ticketless runs (BR-24, BR-39)', () => {
   it('a Run now run has no ticket and the spawner name, but no schedule source', () => {
     const s = toRunSummary(manual, now);
     expect(s.ticket).toBeNull();
-    expect(s.spawnerName).toBe(manual.ruleName);
+    expect(s.ruleName).toBe(manual.ruleName);
     expect(s.triggerSource).toBeUndefined();
   });
 
@@ -861,7 +861,7 @@ describe('ticketless runs (BR-24, BR-39)', () => {
     const old = toRunSummary({ ...schedule, number: 70, ruleName: 'Old name' }, now);
     const renamed = toRunSummary({ ...schedule, number: 71, ruleName: 'New name' }, now);
     const groups = groupByTicket([old, renamed], 10);
-    expect(groups.map((g) => g.spawnerName)).toEqual(['New name', 'Old name']);
+    expect(groups.map((g) => g.ruleName)).toEqual(['New name', 'Old name']);
     expect(groups.every((g) => g.ticket === null)).toBe(true);
   });
 
@@ -870,7 +870,7 @@ describe('ticketless runs (BR-24, BR-39)', () => {
     const b = toRunSummary({ ...schedule, number: 71 }, now);
     const [group, ...rest] = groupByTicket([b, a], 10);
     expect(rest).toEqual([]);
-    expect(group).toMatchObject({ ticket: null, spawnerName: schedule.ruleName, runsUsed: 0, runsMax: 0 });
+    expect(group).toMatchObject({ ticket: null, ruleName: schedule.ruleName, runsUsed: 0, runsMax: 0 });
     expect(group?.runs.map((r) => r.id)).toEqual([70, 71]);
   });
 

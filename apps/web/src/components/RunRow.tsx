@@ -33,7 +33,7 @@ export function TicketGroupRow({
       <tr className={styles.grp}>
         <td colSpan={colSpan}>
           <div className={styles.grpRow}>
-            <SpawnedBy name={group.spawnerName} />
+            <SpawnedBy name={group.ruleName} />
           </div>
         </td>
       </tr>
@@ -155,7 +155,7 @@ export function RunRow({ run, tree, href, actions, ticketRef, ticketProvider, ch
       </td>
       <td data-label="Ticket">
         {!ticket ? (
-          <SpawnedBy name={run.spawnerName} />
+          <SpawnedBy name={run.ruleName} />
         ) : ticketProvider ? (
           <span className={styles.actorRow}>
             <TicketRef
@@ -191,8 +191,8 @@ export function RunRow({ run, tree, href, actions, ticketRef, ticketProvider, ch
       <td className={styles.rule} data-label="Spawner">
         {run.command ? (
           <span title={run.command}>{run.command}</span>
-        ) : run.spawnerName ? (
-          <span title={run.spawnerName}>{run.spawnerName}</span>
+        ) : run.ruleName ? (
+          <span title={run.ruleName}>{run.ruleName}</span>
         ) : (
           <span className={styles.faint}>—</span>
         )}

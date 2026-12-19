@@ -57,7 +57,7 @@ export type RunSummary = {
   /** null: a run a schedule or Run now started, with no ticket (it works on the default branch). */
   ticket: Ticket | null;
   /** The name of the spawner that started the run, frozen at its start; shown as "Spawned by <name>" on a ticketless run. */
-  spawnerName?: string;
+  ruleName?: string;
   /** `schedule`: a schedule firing started it; Triggered by shows "Schedule · <owner>". Absent: a person or a comment. */
   triggerSource?: 'schedule';
   triggeredBy: Actor;
@@ -70,7 +70,7 @@ export type TicketGroup = {
   /** The lead ticket: the issue of a merged group, else the group's own ticket. null: the ticketless runs of one spawner. */
   ticket: Ticket | null;
   /** The spawner of a ticketless group ("Spawned by <name>"). */
-  spawnerName?: string;
+  ruleName?: string;
   /** Display-ready, built by features/runs/map.ts; on a merged group it carries every ticket's count. */
   chainNote?: string;
   /** The lead ticket's runs, all statuses. */
@@ -133,9 +133,9 @@ export type Skill = {
 export type SkillTemplate = { name: string; description: string; note?: string };
 
 /** Why the system holds a spawner: firings and comments start no run until the cause is fixed. Set by the system only. */
-export type SpawnerPausedReason =
+export type RulePausedReason =
   'A connection needs reconnecting' | 'Organization suspended' | 'Owner can no longer start runs';
-export type Rule = RuleDraft & { id: string; stats: string; warning?: string; paused?: SpawnerPausedReason };
+export type Rule = RuleDraft & { id: string; stats: string; warning?: string; paused?: RulePausedReason };
 
 export type AgentSettings = {
   agent: 'Claude';

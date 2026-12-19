@@ -62,14 +62,14 @@ export function triggerConfigColumns(t: TriggerConfig): {
 }
 
 /** The trigger of a request: a schedule is checked for a valid cron, the minimum gap and a time zone. */
-export const SpawnerTrigger = z.discriminatedUnion('type', [
+export const RuleTrigger = z.discriminatedUnion('type', [
   CommandTriggerConfig.extend({ type: z.literal('command') }),
   ScheduleTriggerConfig.extend({ type: z.literal('schedule') }).superRefine((v, ctx) => {
     const e = scheduleError(v.cron, v.timeZone);
     if (e) ctx.addIssue({ code: 'custom', path: [e.path], message: e.message });
   }),
 ]);
-export type SpawnerTrigger = z.infer<typeof SpawnerTrigger>;
+export type RuleTrigger = z.infer<typeof RuleTrigger>;
 
 export const RuleDto = z.object({
   id: Id,
@@ -102,7 +102,7 @@ const ruleCommon = {
 };
 
 /** A schedule spawner needs a name; a command spawner is named by its command. */
-function requireScheduleName(v: { trigger: SpawnerTrigger; name?: string | undefined }, ctx: z.RefinementCtx): void {
+function requireScheduleName(v: { trigger: RuleTrigger; name?: string | undefined }, ctx: z.RefinementCtx): void {
   if (v.trigger.type === 'schedule' && !v.name) {
     ctx.addIssue({ code: 'custom', path: ['name'], message: 'A schedule needs a name.' });
   }
@@ -111,7 +111,7 @@ function requireScheduleName(v: { trigger: SpawnerTrigger; name?: string | undef
 export const CreateSkillRuleRequest = z
   .object({
     ...ruleCommon,
-    trigger: SpawnerTrigger,
+    trigger: RuleTrigger,
     kind: z.literal('skill'),
     skillName: SlugName,
   })
@@ -121,7 +121,7 @@ export type CreateSkillRuleRequest = z.infer<typeof CreateSkillRuleRequest>;
 export const CreatePromptRuleRequest = z
   .object({
     ...ruleCommon,
-    trigger: SpawnerTrigger,
+    trigger: RuleTrigger,
     kind: z.literal('prompt'),
     prompt: RulePrompt,
   })
@@ -134,7 +134,7 @@ export type CreateRuleRequest = z.infer<typeof CreateRuleRequest>;
 export const UpdateRuleRequest = z
   .object({
     name: ruleCommon.name,
-    trigger: SpawnerTrigger.optional(),
+    trigger: RuleTrigger.optional(),
     enabled: ruleCommon.enabled.optional(),
     agentId: ruleCommon.agentId.nullable(),
     model: ruleCommon.model,

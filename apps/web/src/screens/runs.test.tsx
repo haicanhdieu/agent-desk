@@ -103,7 +103,7 @@ describe('Runs', () => {
       id: 91,
       command: '',
       ticket: null,
-      spawnerName: 'Weekly wiki update',
+      ruleName: 'Weekly wiki update',
       triggerSource: 'schedule' as const,
       triggeredBy: { login: 'Mai Tran' },
     };
@@ -112,11 +112,11 @@ describe('Runs', () => {
       id: 92,
       command: '',
       ticket: null,
-      spawnerName: scheduled.spawnerName,
+      ruleName: scheduled.ruleName,
       triggeredBy: scheduled.triggeredBy,
     };
     const groups = [
-      { ticket: null, spawnerName: 'Weekly wiki update', runsUsed: 0, runsMax: 0, runs: [scheduled, manual] },
+      { ticket: null, ruleName: 'Weekly wiki update', runsUsed: 0, runsMax: 0, runs: [scheduled, manual] },
     ];
 
     it('groups the runs under Spawned by <name> with no ticket link, count or open-in link', () => {

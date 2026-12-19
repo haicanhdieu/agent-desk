@@ -659,7 +659,7 @@ const scheduledRun = {
     command: '',
     skill: 'update-wiki',
     ticket: null,
-    spawnerName: 'Weekly wiki update',
+    ruleName: 'Weekly wiki update',
     triggerSource: 'schedule' as const,
     triggeredBy: { login: 'Kim Hale', initials: 'KH' },
   },

@@ -58,11 +58,11 @@ describe('RunDetail page header', () => {
 });
 
 describe('RunDetail without a ticket (BR-24)', () => {
-  const ticketless = (k: RunDetailKey, spawnerName = 'Weekly wiki update') => {
+  const ticketless = (k: RunDetailKey, ruleName = 'Weekly wiki update') => {
     const data = runDetails[k];
     return {
       ...data,
-      run: { ...data.run, command: '', ticket: null, spawnerName, triggerSource: 'schedule' as const },
+      run: { ...data.run, command: '', ticket: null, ruleName, triggerSource: 'schedule' as const },
     };
   };
 

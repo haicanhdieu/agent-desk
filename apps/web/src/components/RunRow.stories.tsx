@@ -461,7 +461,7 @@ export const ScheduledRun: Story = {
       id: 64,
       command: '',
       ticket: null,
-      spawnerName: 'Weekly wiki update',
+      ruleName: 'Weekly wiki update',
       triggerSource: 'schedule',
       skill: 'update-wiki',
     },
@@ -472,7 +472,7 @@ export const ScheduledRun: Story = {
 /** BR-31: a Run now run: no ticket, Spawned by <name>, Triggered by the person who pressed it. */
 export const RunNowRun: Story = {
   args: {
-    run: { ...base, id: 65, status: 'running', command: '', ticket: null, spawnerName: 'Weekly wiki update' },
+    run: { ...base, id: 65, status: 'running', command: '', ticket: null, ruleName: 'Weekly wiki update' },
     tree: 'none',
     href: '#',
   },
@@ -483,7 +483,7 @@ export const GroupHeaderSpawner: Story = {
   render: () => (
     <>
       <TicketGroupRow
-        group={{ ticket: null, spawnerName: 'Weekly wiki update', runsUsed: 0, runsMax: 0, runs: [] }}
+        group={{ ticket: null, ruleName: 'Weekly wiki update', runsUsed: 0, runsMax: 0, runs: [] }}
         colSpan={9}
       />
       <RunRow
@@ -492,7 +492,7 @@ export const GroupHeaderSpawner: Story = {
           id: 64,
           command: '',
           ticket: null,
-          spawnerName: 'Weekly wiki update',
+          ruleName: 'Weekly wiki update',
           triggerSource: 'schedule',
         }}
         tree="last"
