@@ -466,3 +466,25 @@ describe('storyHref', () => {
     }
   });
 });
+
+describe('Setup script boards of a runner (DeskRunnerScript*)', () => {
+  const scriptBoards = Object.entries(boardStories).filter(([board]) =>
+    /^DeskSetup(?!Environment|SideMenu|Phone)/.test(board),
+  );
+
+  it('registers the script boards on the DeskRunnerScript* stories', () => {
+    expect(scriptBoards.length).toBeGreaterThan(0);
+    for (const [board, story] of scriptBoards)
+      expect(story.exportName, `${board} points at a story that is not DeskRunnerScript*`).toMatch(/^DeskRunnerScript/);
+  });
+
+  it('names the DeskRunnerScript* story wherever the parity script maps one of them', () => {
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    const mapped = scriptBoards.filter(([board]) => parity.includes(`  ${board}: ['`));
+    expect(mapped.length).toBeGreaterThan(0);
+    for (const [board, story] of mapped)
+      expect(parity, `parity.mjs does not map ${board}`).toContain(
+        `  ${board}: ['${story.title}', '${story.exportName}']`,
+      );
+  });
+});

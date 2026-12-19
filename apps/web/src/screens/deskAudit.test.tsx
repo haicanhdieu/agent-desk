@@ -119,4 +119,13 @@ describe('DeskAudit in the shell', () => {
     expect(within(header).getByText('Workspace setup needs attention')).toBeInTheDocument();
     expect(within(main).getByRole('link', { name: 'Open workspace setup' })).toBeInTheDocument();
   });
+  it('the project menu labels the setup destination Runners', () => {
+    inShell(<DeskAudit {...ready()} />);
+    const nav = screen.getByRole('navigation', { name: 'Project menu' });
+    expect(within(nav).getByRole('link', { name: 'Runners' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/\/desk\/runners$/),
+    );
+    expect(within(nav).queryByRole('link', { name: 'Workspace setup' })).toBeNull();
+  });
 });
