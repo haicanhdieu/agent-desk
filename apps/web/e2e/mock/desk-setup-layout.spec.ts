@@ -4,7 +4,7 @@ import { INVOICER_API, ORG } from './mock';
 // The Setup page splits the viewport between the script editor and the test log: the page itself never scrolls, each
 // area scrolls on its own, and the editor takes the log's space when the log is hidden.
 
-const SETUP = `/o/${ORG}/p/${INVOICER_API}/desk/setup`;
+const SETUP = `/o/${ORG}/p/${INVOICER_API}/desk/runners?tab=script`;
 
 const pageScroll = (page: Page) =>
   page.evaluate(() => ({ scroll: document.documentElement.scrollHeight, inner: window.innerHeight }));

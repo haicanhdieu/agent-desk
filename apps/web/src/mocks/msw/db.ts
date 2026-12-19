@@ -35,7 +35,7 @@ import { checklistFixtures } from '../dto/invitations';
 import { ignoredFixtures, projectConnectionFixtures, projectFixtures, projectOrg } from '../dto/projects';
 import { projectMemberFixtures } from '../dto/projectMembers';
 import { ruleFixtures } from '../dto/rules';
-import { runnerFixtures } from '../dto/runners';
+import { longNameRunnerFixture, runnerFixtures, runnerIds } from '../dto/runners';
 import { projectResourceFixtures } from '../dto/resources';
 import { runFixtures, type MockRun } from '../dto/runs';
 import { prStateFixtures } from '../dto/prStates';
@@ -271,6 +271,33 @@ function syntheticScript(n: number, body: string): SetupScriptDto[] {
 }
 
 /**
+ * The last setup tests of three runners: Large build passed on its current script, Nightly dependency check failed,
+ * and the long-name runner passed on a script that has changed since. The Default runner and the others have none.
+ */
+function seedSetupTests(): SetupTestDto[] {
+  const test = (n: number, runnerId: string, status: SetupTestDto['status'], matchesCurrentScript: boolean) => ({
+    id: `a9400000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+    projectId: ids.project.invoicerApi,
+    runnerId,
+    status,
+    scriptSha256: `${n}`.repeat(64),
+    matchesCurrentScript,
+    checkoutSha: null,
+    plugins: { installed: [], skipped: [], failed: [] },
+    exitCode: status === 'passed' ? 0 : 1,
+    startedBy: 'kim-hale',
+    createdAt: '2026-11-10T09:00:00.000Z',
+    finishedAt: '2026-11-10T09:02:00.000Z',
+    endedAt: '2026-11-10T09:02:00.000Z',
+  });
+  return [
+    test(1, runnerIds.largeBuild, 'passed', true),
+    test(2, runnerIds.nightly, 'failed', true),
+    test(3, longNameRunnerFixture.id, 'passed', false),
+  ];
+}
+
+/**
  * The runner store: invoicer-api gets the drawn runners (its default runner holds the project-level env and script);
  * every other project gets one Default runner that mirrors the project, as migration 0082 backfills it. The project
  * keeps `runnerSize` and `maxConcurrentRuns` in step with its default runner.
@@ -283,13 +310,15 @@ function seedRunners(state: MockState): void {
   state.runnerScripts = {};
   for (const project of state.projects) {
     if (project.id === ids.project.invoicerApi) {
-      state.runners[project.id] = structuredClone(runnerFixtures);
-      for (const r of runnerFixtures) {
+      const drawn = [...runnerFixtures, longNameRunnerFixture];
+      state.runners[project.id] = structuredClone(drawn);
+      for (const r of drawn) {
         if (r.isDefault) continue;
         state.runnerEnv[r.id] = syntheticEnv(r.variables, r.secrets);
         if (r.setupState.version !== null)
           state.runnerScripts[r.id] = syntheticScript(r.setupState.version, bodyOfScript);
       }
+      state.setupTests.push(...seedSetupTests());
       const def = runnerFixtures.find((r) => r.isDefault);
       if (def?.size) {
         project.runnerSize = structuredClone(def.size);

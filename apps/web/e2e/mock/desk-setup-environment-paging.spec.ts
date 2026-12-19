@@ -11,7 +11,7 @@ test.describe.configure({ timeout: 60_000 });
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
 const P1 = ids.project.invoicerApi;
-const ENV = `/o/acme/p/${P1}/desk/setup?tab=environment`;
+const ENV = `/o/acme/p/${P1}/desk/runners?tab=environment`;
 
 const vars = (page: Page) => page.getByRole('region', { name: 'Environment variables' });
 const secrets = (page: Page) => page.getByRole('region', { name: 'Secrets' });

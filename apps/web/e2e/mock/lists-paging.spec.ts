@@ -18,7 +18,7 @@ const RUNS = `${PROJECT}/runs`;
 const NEEDS_YOU = `${RUNS}?filter=needs_you`;
 const RULES = `${PROJECT}/desk/spawners`;
 const SKILLS = `${PROJECT}/desk/skills`;
-const SETUP = `${PROJECT}/desk/setup`;
+const SETUP = `${PROJECT}/desk/runners?tab=script`;
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Pagination' });
 const rangeOf = (page: Page) => nav(page).locator('p');
@@ -644,7 +644,7 @@ test.describe('Environment lists (workspace setup)', () => {
   }) => {
     await seedOnboarding(page, 'owner');
     await seedLists(page, { env: { variables: 23, secrets: 22 } });
-    await page.goto(`/o/acme/p/${ids.project.invoicerApi}/desk/setup?tab=environment`);
+    await page.goto(`/o/acme/p/${ids.project.invoicerApi}/desk/runners?tab=environment`);
     const vars = page.getByRole('region', { name: 'Environment variables' });
     const secrets = page.getByRole('region', { name: 'Secrets' });
     const bar = (group: Locator) => group.getByRole('navigation', { name: 'Pagination' });
