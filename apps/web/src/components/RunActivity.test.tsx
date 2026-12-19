@@ -109,6 +109,7 @@ describe('RunActivity single list', () => {
     await userEvent.click(toggle);
     expect(screen.getByRole('button', { name: /Show/ })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('list', { name: 'Activity' })).not.toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Activity', hidden: true })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Show/ }));
     expect(rows().map((r) => r.textContent)).toEqual([
       expect.stringContaining('Second'),
