@@ -10,6 +10,7 @@ import {
   inboundEvents,
   projects,
   runEvents,
+  runners,
   runTranscriptEntries,
   runs,
   withOrg,
@@ -29,6 +30,7 @@ import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject, seedProjectWithConnections } from './helpers/fixtures';
+import { createRunner } from './helpers/runners';
 import { insertManyUsage, insertUsage, makeUsageEntry, type UsageInsert } from './helpers/usage';
 import { usageFor } from '../src/runs/run-usage';
 
@@ -2445,5 +2447,42 @@ describe('run usage and estimated cost', () => {
     const list = await listRuns('', projectId, bob);
     expect(list.statusCode).toBe(404);
     expect(list.body).not.toContain('totalTokens');
+  });
+});
+
+describe('run runner', () => {
+  it('BR-44: runner is null for a run from before the upgrade', async () => {
+    const r = await insertRun({ runnerId: null, runnerName: null });
+    expect(expectContract('runs.get', await get(`/api/runs/${r.id}`))).toMatchObject({ runner: null });
+    const list = expectContract('runs.list', await listRuns('')) as RunListResponse;
+    expect(list.items.find((i) => i.id === r.id)?.runner).toBeNull();
+  });
+
+  it('BR-44: runner is { id, name } while the runner exists, with the live name after a rename', async () => {
+    const runner = await createRunner(t, alice, projectId, { name: 'run-runner' });
+    const r = await insertRun({ runnerId: runner.id, runnerName: 'run-runner' });
+    expect(expectContract('runs.get', await get(`/api/runs/${r.id}`))).toMatchObject({
+      runner: { id: runner.id, name: 'run-runner' },
+    });
+    await t.app.inject({
+      method: 'PATCH',
+      url: `/api/runners/${runner.id}`,
+      headers: { cookie: alice },
+      payload: { name: 'run-runner-2' },
+    });
+    expect(expectContract('runs.get', await get(`/api/runs/${r.id}`))).toMatchObject({
+      runner: { id: runner.id, name: 'run-runner-2' },
+    });
+    const list = expectContract('runs.list', await listRuns('')) as RunListResponse;
+    expect(list.items.find((i) => i.id === r.id)?.runner).toEqual({ id: runner.id, name: 'run-runner-2' });
+  });
+
+  it('BR-44: runner is { id: null, name } with the queue-time name once the runner is deleted', async () => {
+    const runner = await createRunner(t, alice, projectId, { name: 'run-runner-del' });
+    const r = await insertRun({ runnerId: runner.id, runnerName: 'run-runner-del' });
+    await withOrg(t.db, orgId, (tx) => tx.delete(runners).where(eq(runners.id, runner.id)));
+    expect(expectContract('runs.get', await get(`/api/runs/${r.id}`))).toMatchObject({
+      runner: { id: null, name: 'run-runner-del' },
+    });
   });
 });
