@@ -203,7 +203,7 @@ flowchart LR
     classDef changed fill:#fff4e0,stroke:#b26a00
 ```
 
-- contracts: spawner schemas (`packages/contracts/src/schemas/rules.ts`, file kept) with the `TriggerConfig` union, the run snapshot `RunTriggerConfig` (`schemas/runs.ts`), route table (`routes.ts`), route access (`route-access.ts`, new `rules.runNow` entry), `TriggerSource` gains `schedule` (`enums.ts`), `RunDto` ticket nullable plus `spawnerName`, new cron helper `packages/contracts/src/schedule.ts`, new built-in schedule prompt template (`schemas/prompt-templates.ts`).
+- contracts: spawner schemas (`packages/contracts/src/schemas/rules.ts`, file kept) with the `TriggerConfig` union, the run snapshot `RunTriggerConfig` (`schemas/runs.ts`), route table (`routes.ts`), route access (`route-access.ts`, new `rules.runNow` entry), `TriggerSource` gains `schedule` (`enums.ts`), `RunDto` ticket nullable plus `ruleName`, new cron helper `packages/contracts/src/schedule.ts`, new built-in schedule prompt template (`schemas/prompt-templates.ts`).
 - db: migration `0079_rule_triggers.sql` on `rules` and `runs` (schema), migration `0080_rule_trigger_config_backfill.sql` (data backfill); `packages/db/src/schema/app.ts`.
 - core: firing intake `packages/core/src/intake/process-spawner-firing.ts` (lock row, guards, freeze, insert); `buildPrompt` takes a ticketless input (`router/prompt.ts`); `spawnScheduleId` in `temporal-names.ts`; `route-event.ts` only matches command spawners, looked up by `trigger_config->>'command'`.
 - api: `apps/api/src/rules/` keeps the module; new `spawner-schedules.ts` (Temporal schedule sync, like `projects/project-schedules.ts`); controller paths unchanged; Run now handler; runs services tolerate a null ticket.
@@ -280,7 +280,7 @@ RLS: unchanged (`orgPolicy()` already covers `runs`). No new table.
 
 - `RuleDto` gains `name`, `trigger: { type: 'command', command, target, labelFilter } | { type: 'schedule', cron, timeZone }` (in place of the top-level `command`, `target` and `labelFilter`; read from `trigger_type` and `trigger_config`), `paused: { reason: 'org_suspended' | 'connection' | 'owner_cannot_run' } | null`, `stats.nextRunAt` (null unless enabled, schedule kind and not paused).
 - Create/Update request: carries the same `trigger` union (discriminated on `trigger.type`: command `{ command, target, labelFilter }` | schedule `{ cron, timeZone }`) on top of the skill/prompt union. The schedule refine checks cron grammar, the 15-minute gap and the IANA zone through the helper; failure is 400 with a pointer (`/trigger/cron` or `/trigger/timeZone`).
-- `RunDto`: `ticket: TicketDto.nullable()`, `command: string | null` (read from `trigger_config.command`), `spawnerName: string | null`; no other new field; `TriggerSource` gains `schedule`.
+- `RunDto`: `ticket: TicketDto.nullable()`, `command: string | null` (read from `trigger_config.command`), `ruleName: string | null`; no other new field; `TriggerSource` gains `schedule`.
 - Path param stays `:ruleId`; `ProjectParam` and the resolver (`apps/api/src/access/target-resolver.ts`) are unchanged, and Run now resolves `ruleId` the same way as update and delete. Guard order per ADR-0104; another org's spawner is 404.
 - The route group key stays `rules` and the permission ids stay `rule:*`, so audit action ids (`${method} ${route.key}`, `apps/api/src/audit/audit.interceptor.ts`) and role seeds do not change (ADR-0104). The API paths keep the `rules` name for the same reason: renaming the paths while the permission ids and group key stay `rules` would leave the API half renamed, and renaming those too is outside issue #541. The UI alone says spawner.
 - On every successful create and update (form save or toggle), `owner_user_id` is set to the caller (Agent call, see below).
@@ -298,11 +298,11 @@ packages/contracts/
     ├── schedule.ts                   # A  cron helper: parseCron, minGapMinutes, nextFireTimes, presetToCron/presetFromCron, isTimeZone, SPAWNER_MIN_GAP_MINUTES
     ├── schedule.test.ts              # A  helper unit tests (injected now, Asia/Saigon and America/New_York across DST, presets, bad cron)
     ├── index.ts                      # M  export ./schedule
-    ├── enums.ts                      # M  TriggerSource + 'schedule'; SpawnerTriggerType ('command' | 'schedule')
+    ├── enums.ts                      # M  TriggerSource + 'schedule'; RuleTriggerType ('command' | 'schedule')
     ├── schemas/
     │   ├── rules.ts                  # M  TriggerConfig union (jsonb, by type); RuleDto name/trigger union/paused/stats.nextRunAt; create/update carry the trigger union; ListRulesQuery triggerType; RunNowResponse
     │   ├── rules.test.ts             # M  schedule refine, trigger union, name limits; TriggerConfig parse rejects a bad row
-    │   ├── runs.ts                   # M  RunTriggerConfig union (run snapshot, by type); RunDto ticket nullable, command nullable (from trigger_config), spawnerName
+    │   ├── runs.ts                   # M  RunTriggerConfig union (run snapshot, by type); RunDto ticket nullable, command nullable (from trigger_config), ruleName
     │   ├── runs.test.ts              # M  ticketless run DTO cases; RunTriggerConfig parse rejects a bad row
     │   ├── audit.ts                  # M  audit change fields name, triggerType, cron, timeZone
     │   ├── audit.test.ts             # M  audit fields name, triggerType, cron, timeZone
@@ -325,7 +325,7 @@ packages/db/
 │       └── _journal.json          # M  generated drizzle meta: journal entries for 0079 and 0080
 ├── src/
 │   └── schema/
-│       └── app.ts                 # M  rules: name (nullable until the follow-up release), triggerType, triggerConfig (jsonb typed by TriggerConfig), ownerUserId, command nullable; runs: triggerType, triggerConfig (RunTriggerConfig), ticket/command nullable, spawnerName; checks and indexes
+│       └── app.ts                 # M  rules: name (nullable until the follow-up release), triggerType, triggerConfig (jsonb typed by TriggerConfig), ownerUserId, command nullable; runs: triggerType, triggerConfig (RunTriggerConfig), ticket/command nullable, ruleName; checks and indexes
 └── test/
     ├── applied-migrations.sha256  # M  new lines for 0079 and 0080 only
     ├── migrate.int.test.ts        # M  0080 backfill: existing rules and runs get trigger_config from their old columns (rules name = command, trigger_type command), idempotent when run twice; trigger_type/trigger_config checks, partial unique indexes
@@ -371,7 +371,7 @@ apps/api/
 │   │   ├── audit-changes.ts            # M  audit fields name, triggerType, cron, timeZone from the trigger union
 │   │   └── audit-changes.test.ts       # M  audit fields name, triggerType, cron, timeZone
 │   └── runs/
-│       ├── runs.service.ts             # M  null ticket, spawnerName and command (from trigger_config) in RunDto
+│       ├── runs.service.ts             # M  null ticket, ruleName and command (from trigger_config) in RunDto
 │       ├── run-search.ts               # M  null ticket tolerated in search; command search reads trigger_config->>'command'
 │       └── linked-tickets.ts           # M  skip ticketless runs
 └── test/
@@ -483,7 +483,7 @@ apps/web/
 │   │   │   ├── promptPreview.test.tsx               # M  schedule preview
 │   │   │   └── skills.route.test.tsx                # M  nav label and link
 │   │   ├── runs/
-│   │   │   ├── map.ts                               # M  null ticket, spawnerName, schedule trigger
+│   │   │   ├── map.ts                               # M  null ticket, ruleName, schedule trigger
 │   │   │   ├── map.test.ts                          # M  mapping cases
 │   │   │   ├── detail.map.ts                        # M  Spawned by, trigger note for schedule
 │   │   │   ├── detail.map.test.ts                   # M  mapping cases
