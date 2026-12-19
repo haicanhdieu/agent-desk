@@ -121,14 +121,14 @@ test.describe('BR-5: subagent counts', () => {
     await expect(activitySection(page).getByText('3 subagents, 0 active')).toBeVisible();
   });
 
-  test('TC-5.3: a provider that supports subagents but ran none shows "None yet" and no count line', async ({
+  test('TC-5.3: a provider that supports subagents but ran none shows no "None yet" row and no count line', async ({
     page,
   }) => {
     const s = await startRun(page, '--fake-activity-no-subagents');
     await openRun(page, s);
     await waitForStatus(page, s.runId, 'idle');
     const activity = activitySection(page);
-    await expect(activity).toContainText('None yet');
+    await expect(activity).not.toContainText('None yet');
     await expect(activity).not.toContainText('Not reported by this provider');
     await expect(activity.getByText(/\d+ subagents?, \d+ active/)).toHaveCount(0);
   });

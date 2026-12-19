@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { RunActivityView } from '@/mocks';
 import { RunActivity } from './RunActivity';
@@ -72,7 +73,7 @@ describe('RunActivity single list', () => {
     expect(screen.getByText('No activity reported yet')).toBeInTheDocument();
   });
 
-  it('says "None yet" above the list for a supported kind with no items, and no count line for it', () => {
+  it('renders no group headings or "None yet" rows for kinds without items', () => {
     render(
       <RunActivity
         live
@@ -81,12 +82,38 @@ describe('RunActivity single list', () => {
         })}
       />,
     );
-    expect(screen.getByText('Subagents')).toBeInTheDocument();
-    expect(screen.getByText('Background')).toBeInTheDocument();
-    expect(screen.getAllByText('None yet')).toHaveLength(2);
-    expect(screen.queryByText('Tasks')).not.toBeInTheDocument();
+    expect(screen.queryByText('Subagents')).not.toBeInTheDocument();
+    expect(screen.queryByText('Background')).not.toBeInTheDocument();
+    expect(screen.queryByText('None yet')).not.toBeInTheDocument();
     expect(screen.queryByText(/subagents?, \d+ active/)).not.toBeInTheDocument();
     expect(rows().map((r) => r.getAttribute('data-kind'))).toEqual(['task']);
+  });
+
+  it('collapses and expands the whole section without changing the list', async () => {
+    render(
+      <RunActivity
+        live
+        activity={ready({
+          tasks: {
+            supported: true,
+            items: [
+              { id: 't1', text: 'First', status: 'completed', startedMs: 1 },
+              { id: 't2', text: 'Second', status: 'running', startedMs: 2 },
+            ],
+          },
+        })}
+      />,
+    );
+    const toggle = screen.getByRole('button', { name: /Hide/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(toggle);
+    expect(screen.getByRole('button', { name: /Show/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('list', { name: 'Activity' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Show/ }));
+    expect(rows().map((r) => r.textContent)).toEqual([
+      expect.stringContaining('Second'),
+      expect.stringContaining('First'),
+    ]);
   });
 
   it('keeps the subagent count line above the single list', () => {
@@ -113,7 +140,7 @@ describe('RunActivity single list', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
-  it('says which kinds the provider does not report, and which have no history yet', () => {
+  it('shows no per-kind notes for kinds the provider does not report', () => {
     render(
       <RunActivity
         live
@@ -124,7 +151,7 @@ describe('RunActivity single list', () => {
         })}
       />,
     );
-    expect(screen.getAllByText('Not reported by this provider')).toHaveLength(2);
+    expect(screen.queryByText('Not reported by this provider')).not.toBeInTheDocument();
     expect(screen.getAllByText('No activity reported yet')).toHaveLength(1);
   });
 });

@@ -28,9 +28,8 @@ function itemView(item: ActivityItem, now: Date, nameless?: string): ActivityIte
 }
 
 /**
- * One group by its capability: `unsupported` is the provider's own statement ("Not reported by this provider"),
- * `unknown` is a run from before the feature ("No activity reported yet"), `reported` lists the items (an empty list
- * reads "None yet"). Agent text stays a plain string; the component renders it as a text node.
+ * One group by its capability. The unified list shows only `reported` items; a group with no items adds no row.
+ * Agent text stays a plain string; the component renders it as a text node.
  */
 function groupView(
   capability: ActivityCapability,
