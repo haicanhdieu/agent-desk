@@ -1434,7 +1434,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const tailText = (): string | undefined =>
       scrollbackTail ?? (textTail.length > 0 ? textTail.join('\n').slice(-SCROLLBACK_TAIL_CHARS) : undefined);
 
-    return followPodLog<FollowPodLogsResult>(
+    const followed = followPodLog<FollowPodLogsResult>(
       {
         kube,
         clock,
@@ -1501,6 +1501,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         },
         onParsed: async (pass, parsed, line) => {
           const index = pass.index;
+          // Transcript entries are stored in batches; any other line first stores the ones buffered before it, so the
+          // durable line never passes an entry that is not stored (a retry re-reads from it).
+          if (parsed.kind !== 'transcript') await transcriptSink.flush();
           const floor = await floorOf();
           if (parsed.kind === 'session_started') {
             // Only the runner's own marker starts the session; setup/plugin output is prefixed and parses as output.
@@ -1577,8 +1580,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
             block = new ScrollbackBlock(index, SCROLLBACK_MAX_CHARS);
             return 'skipDurable';
           } else if (parsed.kind === 'transcript' && parsed.transcript) {
-            // Redacted and stored by the sink (never written to run_events, logs or workflow history).
-            await transcriptSink.store(parsed.transcript, secrets);
+            // Redacted and stored by the sink in batches (never written to run_events, logs or workflow history). While
+            // entries wait in the buffer this line is not durable.
+            await transcriptSink.buffer(parsed.transcript, secrets);
+            if (transcriptSink.pending > 0) return 'skipDurable';
           } else if (parsed.kind === 'usage' && parsed.usage) {
             // Token counts only: stored by the sink, never written to run_events.
             await usageSink.store(parsed.usage, secrets);
@@ -1595,6 +1600,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         },
         afterStream: async (pass) => {
           await pass.throwIfCancelled();
+          await transcriptSink.flush();
           const exit = await waitForExit(ctx, pass.signal, pass.cluster);
           await pass.throwIfCancelled();
           // The log stream dropped while the container still runs: re-attach. An unfinished block is not stored; the
@@ -1648,6 +1654,13 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         },
       },
     );
+    try {
+      return await followed;
+    } finally {
+      // A cancel, contact loss or error ends the pass without `afterStream`: store what is buffered before the activity
+      // ends, instead of leaving it to the timer.
+      await transcriptSink.flush();
+    }
   }
 
   /**

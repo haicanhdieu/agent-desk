@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TRANSCRIPT_ENTRY_CAP, TRANSCRIPT_LIMIT_NOTICE, type TranscriptWireEntry } from '@agentdesk/contracts';
 import { createDb, runTranscriptEntries, withOrg, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
@@ -212,6 +212,152 @@ describe('createTranscriptSink', () => {
     expect(rows).toHaveLength(TRANSCRIPT_ENTRY_CAP + 1);
     expect(rows.at(-1)?.sourceId).toBe(TRANSCRIPT_LIMIT_SOURCE_ID);
   }, 60_000);
+
+  it('stores a large burst in a few transactions, not one per entry (a Stop must not wait behind a backlog)', async () => {
+    const runId = await seedRun();
+    let transactions = 0;
+    const counting = {
+      ...db,
+      orm: {
+        transaction: (fn: never) => {
+          transactions += 1;
+          return (db.orm.transaction as (f: never) => Promise<unknown>)(fn);
+        },
+      },
+    } as unknown as Db;
+    const sink = sinkFor(runId, [], counting);
+    for (let i = 0; i < 1200; i += 1) await sink.buffer(wire(`burst-${i}`, `reply ${i}`), []);
+    await sink.flush();
+    const rows = await rowsOf(runId);
+    expect(rows).toHaveLength(1200);
+    expect(rows.map((r) => r.seq)).toEqual(Array.from({ length: 1200 }, (_, i) => i + 1));
+    expect(rows[0]?.sourceId).toBe('burst-0');
+    expect(rows.at(-1)?.sourceId).toBe('burst-1199');
+    expect(transactions).toBeLessThanOrEqual(5);
+  }, 60_000);
+
+  it('a batch that crosses the cap stores the rows up to it, then one notice last, and drops the rest', async () => {
+    const runId = await seedRun();
+    await asOwner(ORG, (c) =>
+      c.query(
+        `insert into run_transcript_entries (org_id, run_id, seq, source_id, at, kind, text)
+         select $1, $2, g, 'old-' || g, now(), 'agent', 'x' from generate_series(1, $3::int) g`,
+        [ORG, runId, TRANSCRIPT_ENTRY_CAP - 2],
+      ),
+    );
+    const sink = sinkFor(runId);
+    for (let i = 1; i <= 5; i += 1) await sink.buffer(wire(`new-${i}`), []);
+    await sink.flush();
+    const rows = await rowsOf(runId);
+    expect(rows).toHaveLength(TRANSCRIPT_ENTRY_CAP + 1);
+    expect(rows.slice(-3).map((r) => [r.seq, r.sourceId])).toEqual([
+      [TRANSCRIPT_ENTRY_CAP - 1, 'new-1'],
+      [TRANSCRIPT_ENTRY_CAP, 'new-2'],
+      [TRANSCRIPT_ENTRY_CAP + 1, TRANSCRIPT_LIMIT_SOURCE_ID],
+    ]);
+    // The queue was discarded: later entries are not stored either.
+    await sink.buffer(wire('new-6'), []);
+    await sink.flush();
+    expect(await rowsOf(runId)).toHaveLength(TRANSCRIPT_ENTRY_CAP + 1);
+  }, 60_000);
+
+  it('the same source id buffered twice in one batch is stored once', async () => {
+    const runId = await seedRun();
+    const sink = sinkFor(runId);
+    await sink.buffer(wire('dup', 'first'), []);
+    await sink.buffer(wire('other'), []);
+    await sink.buffer(wire('dup', 'second'), []);
+    await sink.flush();
+    expect((await rowsOf(runId)).map((r) => [r.seq, r.sourceId, r.text])).toEqual([
+      [1, 'dup', 'first'],
+      [2, 'other', 'hello'],
+    ]);
+  });
+
+  it('a batch that keeps failing is isolated: the entries that can be stored are, the one that cannot is logged by kind', async () => {
+    const runId = await seedRun();
+    let calls = 0;
+    // Transactions 1-3 are the whole batch's attempts, 4-6 the first entry's own attempts: all fail. Every later one
+    // runs for real, so the other two entries are stored one by one.
+    const flaky = {
+      ...db,
+      orm: {
+        transaction: (fn: never) => {
+          calls += 1;
+          if (calls <= 6) throw new Error('poison: PRIVATE-TEXT');
+          return (db.orm.transaction as (f: never) => Promise<unknown>)(fn);
+        },
+      },
+    } as unknown as Db;
+    const warns: { msg: string; fields: Record<string, unknown> }[] = [];
+    const sink = sinkFor(runId, warns, flaky);
+    await sink.buffer(wire('poison', 'PRIVATE-TEXT'), []);
+    await sink.buffer(wire('b'), []);
+    await sink.buffer(wire('c'), []);
+    await sink.flush();
+    expect((await rowsOf(runId)).map((r) => [r.seq, r.sourceId])).toEqual([
+      [1, 'b'],
+      [2, 'c'],
+    ]);
+    expect(warns).toHaveLength(1);
+    expect(warns[0]?.fields).toEqual({ kind: 'agent', failed: 1 });
+    expect(JSON.stringify(warns)).not.toContain('PRIVATE-TEXT');
+    expect(sink.pending).toBe(0);
+  });
+
+  it('a buffered entry is stored by the timer, without a later line or a flush', async () => {
+    const runId = await seedRun();
+    const sink = sinkFor(runId);
+    await sink.buffer(wire('lonely'), []);
+    expect(sink.pending).toBe(1);
+    await vi.waitFor(async () => expect((await rowsOf(runId)).map((r) => r.sourceId)).toEqual(['lonely']), {
+      timeout: 5_000,
+    });
+  });
+
+  it('an entry that cannot be made into a row is dropped and counted; the others are stored', async () => {
+    const runId = await seedRun();
+    const warns: { msg: string; fields: Record<string, unknown> }[] = [];
+    let calls = 0;
+    const sink = createTranscriptSink({
+      db,
+      orgId: ORG,
+      runId,
+      now: () => {
+        calls += 1;
+        if (calls === 2) throw new Error('bad entry: PRIVATE-TEXT');
+        return NOW;
+      },
+      warn: (msg, fields) => void warns.push({ msg, fields }),
+    });
+    await sink.buffer(wire('a'), []);
+    await sink.buffer(wire('bad', 'PRIVATE-TEXT'), []);
+    await sink.buffer(wire('c'), []);
+    await sink.flush();
+    expect((await rowsOf(runId)).map((r) => r.sourceId)).toEqual(['a', 'c']);
+    expect(warns.map((w) => w.fields)).toEqual([{ kind: 'agent', failed: 1 }]);
+    expect(JSON.stringify(warns)).not.toContain('PRIVATE-TEXT');
+  });
+
+  it('a flush with nothing buffered opens no transaction', async () => {
+    const runId = await seedRun();
+    let transactions = 0;
+    const counting = {
+      ...db,
+      orm: {
+        transaction: (fn: never) => {
+          transactions += 1;
+          return (db.orm.transaction as (f: never) => Promise<unknown>)(fn);
+        },
+      },
+    } as unknown as Db;
+    const sink = sinkFor(runId, [], counting);
+    await sink.flush();
+    await sink.store(wire('a'), []);
+    const after = transactions;
+    await sink.flush();
+    expect(transactions).toBe(after);
+  });
 
   it('redacts with the given secrets before storing', async () => {
     const runId = await seedRun();
