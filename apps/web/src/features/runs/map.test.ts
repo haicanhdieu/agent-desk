@@ -237,15 +237,19 @@ describe('toRunSummary, the task line of the run list', () => {
   const idle = { status: 'idle', startedAt: local(14, 9), finishedAt: null, idleSince: local(14, 17) } as const;
   const note = (over: Partial<RunDto>) => toRunSummary(run({ finishedAt: null, ...over }), now);
 
-  it('a running run has no task line and no background note (#563)', () => {
+  it('a running run shows the task text alone, with no prefix and no background note (#563)', () => {
     const s = note({ status: 'running', waitingOn: 'background', ...task('Add the CSV export', 1) });
-    expect(s.taskNote).toBeUndefined();
+    expect(s.taskNote).toBe('Add the CSV export');
     expect(s.statusNote).toBeUndefined();
   });
 
-  it('a running run whose question was answered has no task line (#563)', () => {
+  it('a running run whose question was answered shows the task and no question', () => {
     const s = note({ status: 'running', agentNote: 'Which format?', ...task('Add the CSV export') });
-    expect(s.taskNote).toBeUndefined();
+    expect(s.taskNote).toBe('Add the CSV export');
+  });
+
+  it('a running run without activity has no task line', () => {
+    expect(note({ status: 'running', activity: null }).taskNote).toBeUndefined();
   });
 
   it('an idle run with a question and an active helper shows both (BR-25)', () => {
