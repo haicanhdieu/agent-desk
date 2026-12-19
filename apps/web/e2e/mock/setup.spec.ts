@@ -108,7 +108,7 @@ test('a failing setup test warns on the Ready step and does not block going to r
   await page.getByRole('button', { name: 'Save spawners and finish' }).click();
 
   await expect(page.getByRole('heading', { name: 'Trigger your first run from GitHub', level: 1 })).toBeVisible();
-  await expect(page.getByText('The last workspace setup test failed')).toBeVisible();
+  await expect(page.getByText('The last setup test of runner Default failed')).toBeVisible();
   await page.getByRole('link', { name: 'Go to runs' }).click();
   await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/[0-9a-f-]+/runs$`));
 });
@@ -375,5 +375,93 @@ test.describe('BR-37: Exit setup', () => {
     expect(inRow.filter((t) => t && t.trim() !== '' && t.trim() !== 'Exit setup')).toEqual([]);
     await exitSetup(page).click();
     await expect(page).toHaveURL(new RegExp(`/o/${ORG}/projects$`));
+  });
+});
+
+/** From the wizard's last step, finish (every optional step skipped) and open the project's Runners page in the app. */
+async function finishAndOpenRunners(page: Page) {
+  await expect(page).toHaveURL(/\/new\/ready\?project=/);
+  await page.getByRole('link', { name: 'Go to runs' }).click();
+  await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/[0-9a-f-]+/runs$`));
+  await page
+    .getByRole('navigation', { name: 'Project menu' })
+    .getByRole('link', { name: /^Runners/ })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Runners', level: 1 })).toBeVisible();
+}
+
+const runnersList = (page: Page) => page.getByRole('navigation', { name: 'Runners list' });
+
+test.describe('BR-34: the wizard spawner step has no runner choice (runners spec)', () => {
+  test('BR-34: TC-34.1: the spawner step has no Where section and no runner choice', async ({ page }) => {
+    await openSpawnerStep(page);
+    await expect(page.getByRole('heading', { name: 'Where', exact: true })).toHaveCount(0);
+    await expect(page.getByText('The runner each run starts on')).toHaveCount(0);
+    await expect(page.getByRole('radio', { name: /^Project default/ })).toHaveCount(0);
+  });
+
+  test('BR-34: TC-34.2: the spawner the wizard made shows no runner chip and has Project default picked', async ({
+    page,
+  }) => {
+    await openSpawnerStep(page);
+    await page.getByRole('textbox', { name: 'Command' }).fill('update-wiki');
+    await page.getByRole('button', { name: 'Save spawners and finish' }).click();
+    await expect(page).toHaveURL(/\/new\/ready\?project=/);
+    await page.getByRole('link', { name: 'Go to runs' }).click();
+    await page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: 'Spawners' }).click();
+    await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
+
+    const open = page.getByRole('button', { name: /^Edit spawner .*update-wiki/ });
+    await expect(open).toBeVisible();
+    const row = open.locator('xpath=ancestor::div[contains(@class, "ruleRow")][1]');
+    await expect(row).not.toContainText(/Runner /);
+    await open.click();
+    const pane = page.getByRole('complementary', { name: 'Edit spawner' });
+    await expect(pane.getByRole('radio', { name: /^Project default/ })).toBeChecked();
+  });
+});
+
+test.describe('BR-54: the wizard writes the default runner (runners spec)', () => {
+  test('BR-54: TC-54.1: the runner size set in the Add agent step lands on the only runner, Default', async ({
+    page,
+  }) => {
+    await openAgentStep(page);
+    await page.getByRole('radio', { name: 'Claude Code' }).check();
+    await page.getByRole('textbox', { name: 'Token' }).fill('sk-ant-oat01-e2e-not-a-real-token');
+    await page.getByLabel('CPU (cores)', { exact: true }).fill('3');
+    await page.getByLabel('Memory (GB)', { exact: true }).fill('6');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByText('Step 3 of 5, optional')).toBeVisible();
+    await page.getByRole('button', { name: 'Skip' }).click();
+    await page.getByRole('button', { name: 'Skip' }).click();
+    await page.getByRole('button', { name: 'Skip' }).click();
+
+    await finishAndOpenRunners(page);
+    const rows = runnersList(page).getByRole('link');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('Default');
+    await expect(rows.first()).toContainText('3 cores · 6 GB');
+  });
+
+  test('BR-54: TC-54.2: the setup script saved in Prepare workspace is Default setup version 1', async ({ page }) => {
+    await openAgentStep(page);
+    await page.getByRole('radio', { name: 'Claude Code' }).check();
+    await page.getByRole('textbox', { name: 'Token' }).fill('sk-ant-oat01-e2e-not-a-real-token');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByRole('heading', { name: 'Prepare the workspace', level: 1 })).toBeVisible();
+    const editor = page.getByRole('textbox', { name: 'Setup script' });
+    await editor.click();
+    await editor.press('ControlOrMeta+A');
+    await editor.pressSequentially('echo hello e2e');
+    await page.getByRole('button', { name: 'Save and continue' }).click();
+    await expect(page.getByText('Step 4 of 5, optional')).toBeVisible();
+    await page.getByRole('button', { name: 'Skip' }).click();
+    await page.getByRole('button', { name: 'Skip' }).click();
+
+    await finishAndOpenRunners(page);
+    const row = runnersList(page).getByRole('link', { name: /^Default/ });
+    await expect(row).toContainText('setup v1');
+    await page.getByRole('tab', { name: 'Setup script' }).click();
+    await expect(page.getByRole('textbox', { name: 'Setup script' })).toHaveValue(/^echo hello e2e\n?$/);
   });
 });

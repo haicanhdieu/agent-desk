@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { runnerIds } from '../../src/mocks/dto/runners';
 import { INVOICER_API, ORG, seedLists, USAGE_RUNS } from './mock';
 
 /** The spawner command of run 65 (src/mocks/dto/runs.ts), long enough to be truncated in the Run List. */
@@ -603,4 +604,32 @@ test('TC-12.2: at a narrow viewport the usage cell stays on one line and the pag
 test('TC-15.2: a run that reached the call cap carries a + after the cost in the list', async ({ page }) => {
   await openUsageRuns(page);
   expect(await visibleText(await usageCell(page, USAGE_RUNS.capPartial))).toBe('48.2k · ~$0.42+');
+});
+
+test.describe('BR-46: the Runs header counts slots from the default runner (runners spec)', () => {
+  test('BR-46: TC-46.3: "Slots <r> of 4 in use" becomes "Slots <r> of 2 in use" once Large build is the default', async ({
+    page,
+  }) => {
+    const nav = page.getByRole('navigation', { name: 'Project menu' });
+    const slots = page.getByText(/^Slots \d+ of \d+ in use$/);
+
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
+    await expect(slots).toHaveText(/^Slots \d+ of 4 in use$/);
+    const running = /^Slots (\d+) of 4 in use$/.exec((await slots.textContent()) ?? '')?.[1];
+    expect(running).toBeDefined();
+
+    // The mock store lives in the page: move by the menu, never by a reload.
+    await nav.getByRole('link', { name: /^Runners/ }).click();
+    await page
+      .getByRole('navigation', { name: 'Runners list' })
+      .getByRole('link', { name: /^Large build/ })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`runner=${runnerIds.largeBuild}`));
+    await page.getByRole('checkbox', { name: 'Use as the project default' }).check();
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(page.getByText('Large build is now the default runner')).toBeVisible();
+
+    await nav.getByRole('link', { name: /^Runs/ }).click();
+    await expect(slots).toHaveText(new RegExp(`^Slots ${running} of 2 in use$`));
+  });
 });

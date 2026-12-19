@@ -9,7 +9,14 @@ import { usageRunFixtures } from '../dto/usageRuns';
 import { sessionEventFixtures, sessionRunFixtures, sessionTranscriptFixtures } from '../dto/sessionRuns';
 import { mockDb } from './db';
 import { applyMockLists, MOCK_LISTS_KEY, mockListHandlers, parseMockLists } from './e2eLists';
-import { handlers, PROJECT_CONNECTION_MISSING_SCENARIO_KEY, type ProjectConnectionMissing } from './handlers';
+import {
+  handlers,
+  PROJECT_CONNECTION_MISSING_SCENARIO_KEY,
+  RUNNERS_SCENARIO_KEY,
+  applyRunnersScenario,
+  parseRunnersScenario,
+  type ProjectConnectionMissing,
+} from './handlers';
 import { HOLD_KEY, holdHandlers, parseHoldConfig, type HeldRead, type ReadMode } from './holdScenarios';
 import { PR_STATES_SCENARIO_KEY } from './prStates';
 import { LOGIN_SCENARIO_KEY, parseLoginScenario } from './loginMethods';
@@ -277,6 +284,19 @@ function loadPlatform(): void {
   if (name !== undefined) scenarios.platform(name);
 }
 
+// The mocked e2e specs pick the runners-migrated scenario here before the first load (the spawners spec).
+// An unknown name is ignored.
+function loadRunners(): void {
+  let raw: string | null = null;
+  try {
+    raw = sessionStorage.getItem(RUNNERS_SCENARIO_KEY);
+  } catch {
+    // Storage blocked: the seed stays.
+  }
+  const scenario = parseRunnersScenario(raw);
+  if (scenario !== undefined) applyRunnersScenario(scenario);
+}
+
 // The mocked e2e specs pick a plugins scenario here before the first load (the plugin pages and pickers specs,
 // plugins.ts). An unknown name is ignored.
 function loadPlugins(): void {
@@ -386,6 +406,7 @@ export function startMockWorker(opts: { quiet?: boolean } = {}): Promise<unknown
     loadAgentModels();
     loadAgents();
     loadPlugins();
+    loadRunners();
     loadPrStates();
     loadProfile();
     loadLoginMethods();
