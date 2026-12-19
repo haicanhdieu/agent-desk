@@ -1,7 +1,14 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
-import { AgentDto, RuleDto, SetupTestDto, type AllocationLimits, type RunnerSize } from '@agentdesk/contracts';
+import {
+  AgentDto,
+  RuleDto,
+  RunEventDto,
+  SetupTestDto,
+  type AllocationLimits,
+  type RunnerSize,
+} from '@agentdesk/contracts';
 import {
   exclusivePlatform,
   AMPLE_LIMITS,
@@ -58,6 +65,23 @@ let testId = '';
 
 /** Whether the fake cluster has the setup test's pod. */
 const podExists = (id: string): boolean => existsSync(`${FAKE_STATE_DIR}/kube/setup-test-${id}`);
+
+/** When the test's `running` status event was recorded, read from its event stream (which ends once the test has). */
+async function runningSince(id: string): Promise<number | null> {
+  const res = await page.request.get(`/api/setup-tests/${id}/events`, {
+    headers: { accept: 'text/event-stream' },
+    timeout: 30_000,
+  });
+  for (const frame of (await res.text()).split('\n\n')) {
+    const lines = frame.split('\n');
+    if (!lines.includes('event: event')) continue;
+    const data = lines.find((l) => l.startsWith('data: '));
+    if (data === undefined) continue;
+    const event = RunEventDto.parse(JSON.parse(data.slice('data: '.length)));
+    if (event.type === 'status' && event.payload['status'] === 'running') return Date.parse(event.ts);
+  }
+  return null;
+}
 
 /** The project's latest setup test. */
 async function latestTest(): Promise<SetupTestDto | null> {
@@ -169,9 +193,16 @@ test('#574: a setup test waits while a run holds the project capacity, then star
   expect((await runOf(page, runId)).status, 'the run still holds its slot').toBe('idle');
 
   // Free the slot: the test gets its slot, its pod is created and it runs to the end.
+  const cancelledAt = Date.now();
   await ok(await page.request.post(`/api/runs/${runId}/cancel`), 202, 'cancel');
   await waitForStatus(page, runId, 'cancelled', 90_000);
   await expect
     .poll(async () => (await latestTest())?.status, { timeout: 120_000, intervals: [100, 200, 500] })
     .toBe('passed');
+
+  // The test became `running` (its pod was created) only after the cancel freed the slot. Without the capacity gate it
+  // would have started while the run held the project's memory, so its running event would predate the cancel.
+  const since = await runningSince(testId);
+  expect(since, 'the test recorded a running status').not.toBeNull();
+  expect(since ?? 0, 'the test started only after the run was cancelled').toBeGreaterThanOrEqual(cancelledAt);
 });
