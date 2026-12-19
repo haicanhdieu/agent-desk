@@ -209,14 +209,11 @@ describe('toRunSummary', () => {
 });
 
 describe('toRunSummary, agent state notes', () => {
-  it('running on background work has no note in the list (#563)', () => {
-    const s = toRunSummary(run({ status: 'running', waitingOn: 'background', finishedAt: null }), now);
-    expect(s.statusNote).toBeUndefined();
-  });
-
-  it('running with nothing to wait on has no note', () => {
-    const s = toRunSummary(run({ status: 'running', waitingOn: null, finishedAt: null }), now);
-    expect(s.statusNote).toBeUndefined();
+  it('running has no note in the list, with or without background work (#563)', () => {
+    for (const waitingOn of ['background', null] as const) {
+      const s = toRunSummary(run({ status: 'running', waitingOn, finishedAt: null }), now);
+      expect(s.statusNote).toBeUndefined();
+    }
   });
 
   it('done: how long ago and the auto-finish time', () => {

@@ -243,7 +243,7 @@ test.describe('BR-10: reload and finished run', () => {
 });
 
 test.describe('BR-24: the run stays Running while a helper works', () => {
-  test('TC-24.1: after the main agent stops, the run is Running and "ABC" shows on the list, the chip and the Current task line', async ({
+  test('TC-24.1: after the main agent stops, the run is Running and "ABC" shows on the chip and the Current task line, not on the list', async ({
     page,
   }) => {
     const s = await startRun(page, '--fake-activity-background');
@@ -251,7 +251,8 @@ test.describe('BR-24: the run stays Running while a helper works', () => {
     expect((await runOf(page, s.runId)).status).toBe('running');
 
     await page.goto(listUrl(s));
-    await expect(listRow(page, s)).toContainText('ABC');
+    await expect(listRow(page, s)).toContainText('Running');
+    await expect(listRow(page, s)).not.toContainText('ABC');
 
     await openRun(page, s);
     await expect(chip(page)).toHaveAttribute('aria-label', /: ABC \(/);
