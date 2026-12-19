@@ -55,6 +55,8 @@ test('TC-432.1: one new skill is stored once and readable through every configur
 
     await page.goto(`/o/${handle}/p/${projectId}/desk/skills`);
     const region = page.getByRole('region', { name: 'Agent skill links' });
+    // The setup commits template skills before the Codex agent exists, so Codex still lacks links to those: repair them.
+    await page.getByRole('button', { name: 'Create missing symlinks' }).click();
     await expect(region.getByText('Linked')).toHaveCount(2);
     await expect(page.getByRole('button', { name: 'Create missing symlinks' })).toHaveCount(0);
   } finally {
