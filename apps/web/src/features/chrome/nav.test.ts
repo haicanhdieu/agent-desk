@@ -194,7 +194,7 @@ describe('projectMenuModel', () => {
     Runs: `${paths(P1)}/runs`,
     Spawners: `${paths(P1)}/desk/spawners`,
     Skills: `${paths(P1)}/desk/skills`,
-    'Workspace setup': `${paths(P1)}/desk/setup`,
+    Runners: `${paths(P1)}/desk/runners`,
     Connections: `${paths(P1)}/desk/connections`,
     'Repository and board': `${paths(P1)}/desk/agent?tab=github`,
     Limits: `${paths(P1)}/desk/agent?tab=limits`,
@@ -219,7 +219,7 @@ describe('projectMenuModel', () => {
     const m = menu(tenantAccessFixtures.owner, P1, { repo });
     expect(m.groups.map((g) => [g.heading, g.items?.map((i) => i.label)])).toEqual([
       [undefined, ['Runs']],
-      ['Configure', ['Spawners', 'Skills', 'Workspace setup', 'Connections', 'Repository and board', 'Limits']],
+      ['Configure', ['Spawners', 'Skills', 'Runners', 'Connections', 'Repository and board', 'Limits']],
       ['Access', ['Members', 'Audit log']],
       ['Danger zone', ['Delete project']],
     ]);
@@ -240,7 +240,7 @@ describe('projectMenuModel', () => {
       'Runs',
       'Spawners',
       'Skills',
-      'Workspace setup',
+      'Runners',
       'Connections',
       'Repository and board',
       'Limits',
@@ -259,7 +259,7 @@ describe('projectMenuModel', () => {
       'Runs',
       'Spawners',
       'Skills',
-      'Workspace setup',
+      'Runners',
       'Connections',
       'Repository and board',
       'Limits',
@@ -304,7 +304,7 @@ describe('projectMenuModel', () => {
   it.each([
     ['rule:read', ['Spawners'], 'Configure'],
     ['skill:read', ['Skills'], 'Configure'],
-    ['setup:read', ['Workspace setup'], 'Configure'],
+    ['setup:read', ['Runners'], 'Configure'],
     ['agent:read', ['Limits'], 'Configure'],
     ['connection:read', ['Connections'], 'Configure'],
     ['assignment:read', ['Members'], 'Access'],

@@ -36,10 +36,10 @@ test.describe.configure({ timeout: 60_000 });
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
 const P1 = ids.project.invoicerApi;
-const TABS = ['agent', 'setup', 'skills', 'rules'] as const;
+const TABS = ['agent', 'runners', 'skills', 'rules'] as const;
 /** The API paths that carry Desk configuration (agent, skills, rules, setup script, plugins, setup tests, models). */
 const DESK_DATA =
-  /\/api\/(projects\/[^/]+\/(agent|skills|rules|setup-script|plugins|setup-tests)|agents\/|rules\/|setup-tests\/)/;
+  /\/api\/(projects\/[^/]+\/(agent|skills|rules|setup-script|runners|plugins|setup-tests)|agents\/|rules\/|setup-tests\/)/;
 
 /** Records every API request the page sends from now on. */
 function watchRequests(page: Page): string[] {

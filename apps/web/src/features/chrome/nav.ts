@@ -99,7 +99,7 @@ export function projectMenuModel(i: {
     const configure = [
       rights.rules && item('rules', current, 'Spawners', paths.rules, 'rule'),
       rights.skills && item('skills', current, 'Skills', paths.skills, 'skill-file'),
-      rights.setup && item('setup', current, 'Workspace setup', paths.setup, 'terminal'),
+      rights.setup && item('setup', current, 'Runners', paths.setup, 'terminal'),
       rights.connections && item('connections', current, 'Connections', paths.connections, 'key'),
       rights.agent &&
         rights.connections &&

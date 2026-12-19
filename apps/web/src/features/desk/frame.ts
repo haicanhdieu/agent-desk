@@ -21,7 +21,7 @@ export function projectPaths(org: string, projectId: string) {
     /** The Repository and board tab of Agent & settings. */
     repositoryAndBoard: `${projectPath}/desk/agent?tab=github`,
     connections: `${projectPath}/desk/connections`,
-    setup: `${projectPath}/desk/setup`,
+    setup: `${projectPath}/desk/runners`,
     /** The Runners page, on `runnerId` (the default runner when omitted) and one of its tabs. */
     runner: (runnerId?: string, tab?: 'general' | 'environment' | 'script') => {
       const search = new URLSearchParams();

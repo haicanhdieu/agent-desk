@@ -141,7 +141,7 @@ test.describe('BR-61: drawer content and picking', () => {
       'Runs',
       'Spawners',
       'Skills',
-      'Workspace setup',
+      'Runners',
       'Connections',
       'Repository and board',
       'Limits',
