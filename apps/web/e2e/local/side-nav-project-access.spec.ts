@@ -35,7 +35,7 @@ test.describe.configure({ timeout: 300_000 });
 
 const FIRST = { timeout: 30_000 };
 // Connections is a project item since #461 (apps/web/src/features/chrome/nav.ts: rights.connections).
-const CONFIGURE = ['Spawners', 'Skills', 'Workspace setup', 'Connections', 'Repository and board', 'Limits'];
+const CONFIGURE = ['Spawners', 'Skills', 'Runners', 'Connections', 'Repository and board', 'Limits'];
 const ACCESS = ['Members', 'Audit log'];
 /** A project admin has agent:read but no org-level project:delete, so the Danger zone group is absent for them. */
 const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Open repository'];
@@ -591,7 +591,7 @@ test.describe('The project switcher', () => {
     };
     page.on('dialog', onDialog);
     try {
-      await page.goto(projectUrl(cast.p1, 'desk/setup'));
+      await page.goto(projectUrl(cast.p1, 'desk/runners?tab=script'));
       const editor = page.getByRole('textbox', { name: 'Setup script' });
       await expect(editor).toHaveValue(p1Script, FIRST);
       await editor.click();
@@ -603,7 +603,7 @@ test.describe('The project switcher', () => {
       await expect(editor).toHaveValue(`${p1Script}\n${marker}`);
 
       await switchTo(page, p2Names.project);
-      await expect(page).toHaveURL(new RegExp(`/o/${cast.slug}/p/${cast.p2}/desk/setup`), FIRST);
+      await expect(page).toHaveURL(new RegExp(`/o/${cast.slug}/p/${cast.p2}/desk/runners`), FIRST);
       await expect(editor).toHaveValue(p2Script, FIRST);
       await expect(page.getByText(marker)).toHaveCount(0);
       await expect(page.getByText('Unsaved changes')).toHaveCount(0);

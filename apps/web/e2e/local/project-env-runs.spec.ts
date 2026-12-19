@@ -51,7 +51,7 @@ async function addEntry(page: Page, projectId: string, kind: Kind, name: string,
 }
 
 async function openEnv(page: Page, handle: string, projectId: string): Promise<void> {
-  await page.goto(`/o/${handle}/p/${projectId}/desk/setup?tab=environment`);
+  await page.goto(`/o/${handle}/p/${projectId}/desk/runners?tab=environment`);
   await expect(vars(page).getByRole('button', { name: 'Add variable' })).toBeVisible();
 }
 

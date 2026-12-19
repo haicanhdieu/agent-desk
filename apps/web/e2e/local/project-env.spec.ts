@@ -19,7 +19,7 @@ test.beforeAll(async ({ request }) => {
 
 const rand = () => randomBytes(4).toString('hex');
 const envUrl = (handle: string, projectId: string, query = '') =>
-  `/o/${handle}/p/${projectId}/desk/setup?tab=environment${query}`;
+  `/o/${handle}/p/${projectId}/desk/runners?tab=environment${query}`;
 
 const vars = (page: Page) => page.getByRole('region', { name: 'Environment variables' });
 const secrets = (page: Page) => page.getByRole('region', { name: 'Secrets' });

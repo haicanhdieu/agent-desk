@@ -228,7 +228,7 @@ test.describe('BR-20: paging through a list while no rows change', () => {
       );
     }
 
-    await page.goto(`${projectUrl(handle, projectId)}/desk/setup`);
+    await page.goto(`${projectUrl(handle, projectId)}/desk/runners?tab=script`);
     await expect(rangeOf(page)).toHaveText('Showing 1–20 of 23');
     const versions = async () => {
       const items = page.getByRole('list', { name: 'Setup script versions' }).getByRole('listitem');
@@ -642,7 +642,7 @@ test.describe('BR-27: the Environment tab lists', () => {
     const sequence = (prefix: string, from: number, to: number) =>
       Array.from({ length: to - from + 1 }, (_, i) => `${prefix}_${two(from + i)}`);
 
-    await page.goto(`/o/${handle}/p/${projectId}/desk/setup?tab=environment`);
+    await page.goto(`/o/${handle}/p/${projectId}/desk/runners?tab=environment`);
     await expect(vars.getByText('E2E_PV_01', { exact: true })).toBeVisible();
     await expect(secrets.getByText('E2E_PS_01', { exact: true })).toBeVisible();
     await expect(vars.getByText('21 variables', { exact: true })).toBeVisible();
