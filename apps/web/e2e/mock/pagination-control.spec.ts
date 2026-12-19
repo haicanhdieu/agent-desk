@@ -825,7 +825,7 @@ test.describe('Environment lists (workspace setup)', () => {
   test('BR-27: the Environment lists use the same control and "Rows per page" as the other lists', async ({ page }) => {
     await seedOnboarding(page, 'owner');
     await seedLists(page, { env: { variables: 23, secrets: 22 } });
-    await page.goto(`/o/acme/p/${ids.project.invoicerApi}/desk/setup?tab=environment`);
+    await page.goto(`/o/acme/p/${ids.project.invoicerApi}/desk/runners?tab=environment`);
     const vars = page.getByRole('region', { name: 'Environment variables' });
     const secrets = page.getByRole('region', { name: 'Secrets' });
     const bar = (group: Locator) => group.getByRole('navigation', { name: 'Pagination' });

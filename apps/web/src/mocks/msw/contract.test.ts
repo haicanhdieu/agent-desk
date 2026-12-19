@@ -2999,12 +2999,13 @@ describe('runners', () => {
 
   it('lists invoicer-api runners, the default first then by name, with the counts as drawn', async () => {
     const page = await list();
-    expect(page.total).toBe(5);
+    expect(page.total).toBe(6);
     expect(page.items.map((r) => r.name)).toEqual([
       'Default',
       'GPU experiments',
       'Large build',
       'Nightly dependency check',
+      'Nightly full regression with browser matrix and load',
       'Triage',
     ]);
     expect(page.items[0]).toMatchObject({ isDefault: true, usage: { rules: 5, blockingRuns: 1 } });
@@ -3043,11 +3044,11 @@ describe('runners', () => {
     const e = await rejection(create({ name: 'alpha' }));
     expect(e.status).toBe(409);
     expect(e.errors).toEqual([{ pointer: '/name', detail: NAME_TAKEN }]);
-    expect((await list()).total).toBe(6);
+    expect((await list()).total).toBe(7);
   });
 
   it('refuses the 21st runner with 409 and no field', async () => {
-    for (let i = 0; i < 15; i += 1) await create({ name: `Extra ${i}` });
+    for (let i = 0; i < 14; i += 1) await create({ name: `Extra ${i}` });
     expect((await list()).total).toBe(20);
     const e = await rejection(create({ name: 'One too many' }));
     expect(e.status).toBe(409);
@@ -3078,14 +3079,14 @@ describe('runners', () => {
     mockDb.state.runnerFaults.copyFails = true;
     const failed = await rejection(create({ name: 'Copy', sourceRunnerId: runnerIds.largeBuild }));
     expect(failed.status).toBe(500);
-    expect((await list()).total).toBe(5);
+    expect((await list()).total).toBe(6);
   });
 
   it('duplicate is 403 without secret:update and creates nothing; a blank create still works', async () => {
     scenarios.onboarding('setupNoSecretUpdate');
     const e = await rejection(create({ name: 'Copy', sourceRunnerId: runnerIds.largeBuild }));
     expect(e.status).toBe(403);
-    expect((await list()).total).toBe(5);
+    expect((await list()).total).toBe(6);
     await expect(create({ name: 'Blank' })).resolves.toMatchObject({ name: 'Blank' });
   });
 
@@ -3218,7 +3219,7 @@ describe('runners', () => {
     const going = await rejection(del(runnerIds.gpu));
     expect(going.status).toBe(409);
     expect(going.detail).toContain(`Run ${live.number}`);
-    expect((await list()).total).toBe(5);
+    expect((await list()).total).toBe(6);
   });
 
   it('delete removes a free runner (204), keeps finished runs by name, and drops its environment', async () => {

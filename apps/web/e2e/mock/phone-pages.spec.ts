@@ -1518,17 +1518,17 @@ test.describe('BR-65: the Agent & settings pane at 390, 1023 and 1024', () => {
  * scrolls, its content area does, so the fit check also reads the scroll area. General is a plain page: it never scrolls
  * sideways and keeps its gutters.
  */
-const setupPath = `/o/${ORG}/p/${INVOICER_API}/desk/setup`;
+const setupPath = `/o/${ORG}/p/${INVOICER_API}/desk/runners?tab=script`;
 const generalPath = `/o/${ORG}/settings/general`;
 
-test.describe('BR-65: Workspace setup at 390', () => {
+test.describe('BR-65: Runners at 390', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test('TC-65.12: the editor is full width and tall enough; versions, phases and Environment are usable', async ({
     page,
   }) => {
     await page.goto(setupPath);
-    await expect(heading(page, 'Workspace setup')).toBeVisible();
+    await expect(heading(page, 'Runners')).toBeVisible();
     await expect(page.getByText('Version 1, saved by kim-hale')).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     const scrollArea = page.locator('[class*="setupDeskRow"]');

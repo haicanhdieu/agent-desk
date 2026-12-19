@@ -12,7 +12,7 @@ test.describe.configure({ timeout: 60_000 });
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
 const P1 = ids.project.invoicerApi;
-const ENV = `/o/acme/p/${P1}/desk/setup?tab=environment`;
+const ENV = `/o/acme/p/${P1}/desk/runners?tab=environment`;
 
 const vars = (page: Page) => page.getByRole('region', { name: 'Environment variables' });
 const form = (page: Page) => vars(page).getByRole('group', { name: 'Add variable' });
@@ -283,5 +283,173 @@ test.describe('BR-25: value size', () => {
     await expect(row(page, 'BIG_ONE')).toBeVisible();
     await expect(page.getByText('Use 8 KiB or less.')).toHaveCount(0);
     await expect(editButtons(page)).toHaveCount(4);
+  });
+});
+
+// Runners: variables and names are kept per runner (BR-20, BR-22). The drawn set holds Large build (2 variables,
+// 1 secret) and Triage (none). A row always opens a runner on General, so each switch is a row click and a tab click.
+
+const rowLink = (page: Page, name: RegExp) =>
+  page.getByRole('navigation', { name: 'Runners list' }).getByRole('link', { name });
+const entry = (page: Page, name: string): Locator => vars(page).getByRole('listitem').filter({ hasText: name });
+const secretRegion = (page: Page) => page.getByRole('region', { name: 'Secrets' });
+const secretEntry = (page: Page, name: string): Locator =>
+  secretRegion(page).getByRole('listitem').filter({ hasText: name });
+
+async function openRunnerEnv(page: Page, name: RegExp) {
+  await rowLink(page, name).click();
+  await page.getByRole('tab', { name: 'Environment' }).click();
+  await expect(vars(page).getByRole('button', { name: 'Add variable' })).toBeVisible();
+}
+
+async function addVariable(page: Page, name: string, value: string) {
+  await vars(page).getByRole('button', { name: 'Add variable' }).click();
+  await fillAndSubmit(page, name, value);
+}
+
+async function addSecret(page: Page, name: string, value: string) {
+  await secretRegion(page).getByRole('button', { name: 'Add secret' }).click();
+  const secretForm = secretRegion(page).getByRole('group', { name: 'Add secret' });
+  await secretForm.getByRole('textbox', { name: 'Name' }).fill(name);
+  await secretForm.getByLabel('Value', { exact: true }).fill(value);
+  await secretForm.getByRole('button', { name: 'Add secret' }).click();
+}
+
+test.describe('BR-20: a variable or secret belongs to one runner', () => {
+  test('BR-20: TC-20.1: a variable added on Large build shows there, also after coming back', async ({ page }) => {
+    await open(page);
+    await openRunnerEnv(page, /^Large build/);
+    await addVariable(page, 'E2E_ONLY_LARGE', '1');
+    await expect(page.getByText('Added E2E_ONLY_LARGE')).toBeVisible();
+    await openRunnerEnv(page, /^Triage/);
+    await openRunnerEnv(page, /^Large build/);
+    await expect(entry(page, 'E2E_ONLY_LARGE')).toContainText('1');
+  });
+
+  test('BR-20: TC-20.2: the variable added on Large build is not on Triage', async ({ page }) => {
+    await open(page);
+    await openRunnerEnv(page, /^Large build/);
+    await addVariable(page, 'E2E_ONLY_LARGE', '1');
+    await expect(row(page, 'E2E_ONLY_LARGE')).toBeVisible();
+    await openRunnerEnv(page, /^Triage/);
+    await expect(row(page, 'E2E_ONLY_LARGE')).toHaveCount(0);
+  });
+
+  test('BR-20: TC-20.3: a secret added on Large build shows masked there and is not on Triage', async ({ page }) => {
+    await open(page);
+    await openRunnerEnv(page, /^Large build/);
+    await addSecret(page, 'E2E_LARGE_TOKEN', 'secret-123');
+    const item = secretEntry(page, 'E2E_LARGE_TOKEN');
+    await expect(item.getByText('••••••••')).toBeVisible();
+    await expect(item.getByText(/^Set just now by .+/)).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('secret-123');
+    await openRunnerEnv(page, /^Triage/);
+    await expect(secretRegion(page).getByText('E2E_LARGE_TOKEN', { exact: true })).toHaveCount(0);
+  });
+
+  test('BR-20: TC-20.4: editing E2E_SHARED on Large build leaves Triage with its own value', async ({ page }) => {
+    await open(page);
+    await openRunnerEnv(page, /^Large build/);
+    await addVariable(page, 'E2E_SHARED', 'a');
+    await expect(row(page, 'E2E_SHARED')).toBeVisible();
+    await openRunnerEnv(page, /^Triage/);
+    await addVariable(page, 'E2E_SHARED', 'b');
+    await expect(row(page, 'E2E_SHARED')).toBeVisible();
+    await openRunnerEnv(page, /^Large build/);
+    await vars(page).getByRole('button', { name: 'Edit E2E_SHARED' }).click();
+    await vars(page).getByRole('textbox', { name: 'Value' }).fill('c');
+    await vars(page).getByRole('button', { name: 'Save' }).click();
+    await expect(vars(page).getByRole('button', { name: 'Save' })).toHaveCount(0);
+    await expect(entry(page, 'E2E_SHARED')).toContainText('c');
+    await openRunnerEnv(page, /^Triage/);
+    await expect(entry(page, 'E2E_SHARED')).toContainText('b');
+    await expect(entry(page, 'E2E_SHARED')).not.toContainText('c');
+  });
+
+  test('BR-20: TC-20.5: replacing a secret on Large build shows "Set just now by" and no value', async ({ page }) => {
+    await open(page);
+    await openRunnerEnv(page, /^Large build/);
+    await addSecret(page, 'E2E_LARGE_TOKEN', 'secret-123');
+    await expect(secretRegion(page).getByText('E2E_LARGE_TOKEN', { exact: true })).toBeVisible();
+    await secretRegion(page).getByRole('button', { name: 'Replace E2E_LARGE_TOKEN' }).click();
+    await secretRegion(page).getByLabel('New value', { exact: true }).fill('secret-456');
+    await secretRegion(page).getByRole('button', { name: 'Save' }).click();
+    await expect(secretEntry(page, 'E2E_LARGE_TOKEN').getByText(/^Set just now by .+/)).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('secret-456');
+  });
+
+  test('BR-20: TC-20.6: removing E2E_SHARED on Large build leaves it on Triage', async ({ page }) => {
+    await open(page);
+    await openRunnerEnv(page, /^Large build/);
+    await addVariable(page, 'E2E_SHARED', 'a');
+    await expect(row(page, 'E2E_SHARED')).toBeVisible();
+    await openRunnerEnv(page, /^Triage/);
+    await addVariable(page, 'E2E_SHARED', 'b');
+    await expect(row(page, 'E2E_SHARED')).toBeVisible();
+    await openRunnerEnv(page, /^Large build/);
+    await vars(page).getByRole('button', { name: 'Remove E2E_SHARED' }).click();
+    await page
+      .getByRole('dialog', { name: 'Remove E2E_SHARED?' })
+      .getByRole('button', { name: 'Remove variable' })
+      .click();
+    await expect(row(page, 'E2E_SHARED')).toHaveCount(0);
+    await openRunnerEnv(page, /^Triage/);
+    await expect(row(page, 'E2E_SHARED')).toBeVisible();
+  });
+
+  test('BR-20: TC-20.7: removing a secret on Large build drops it from that runner', async ({ page }) => {
+    await open(page);
+    await openRunnerEnv(page, /^Large build/);
+    await addSecret(page, 'E2E_LARGE_TOKEN', 'secret-123');
+    await expect(secretRegion(page).getByText('E2E_LARGE_TOKEN', { exact: true })).toBeVisible();
+    await secretRegion(page).getByRole('button', { name: 'Remove E2E_LARGE_TOKEN' }).click();
+    await page
+      .getByRole('dialog', { name: 'Remove E2E_LARGE_TOKEN?' })
+      .getByRole('button', { name: 'Remove secret' })
+      .click();
+    await expect(secretRegion(page).getByText('E2E_LARGE_TOKEN', { exact: true })).toHaveCount(0);
+    await openRunnerEnv(page, /^Triage/);
+    await openRunnerEnv(page, /^Large build/);
+    await expect(secretRegion(page).getByText('E2E_LARGE_TOKEN', { exact: true })).toHaveCount(0);
+  });
+});
+
+test.describe('BR-22: a name is unique on its runner only', () => {
+  test('BR-22: TC-22.1: adding E2E_DUP twice on Large build shows "already exists" and keeps the first value', async ({
+    page,
+  }) => {
+    await open(page);
+    await openRunnerEnv(page, /^Large build/);
+    await addVariable(page, 'E2E_DUP', '1');
+    await expect(row(page, 'E2E_DUP')).toBeVisible();
+    await addVariable(page, 'E2E_DUP', '2');
+    await expect(form(page).getByText(EXISTS('E2E_DUP'))).toBeVisible();
+    await expect(form(page).getByRole('textbox', { name: 'Value' })).toHaveValue('2');
+    await expect(entry(page, 'E2E_DUP').getByText('1', { exact: true })).toBeVisible();
+  });
+
+  test('BR-22: TC-22.2: a secret named like a variable on Large build shows "already exists" and is not listed', async ({
+    page,
+  }) => {
+    await open(page);
+    await openRunnerEnv(page, /^Large build/);
+    await addVariable(page, 'E2E_DUP', '1');
+    await expect(row(page, 'E2E_DUP')).toBeVisible();
+    await addSecret(page, 'E2E_DUP', 'secret-123');
+    await expect(secretRegion(page).getByText(EXISTS('E2E_DUP'))).toBeVisible();
+    await expect(secretRegion(page).getByRole('listitem').filter({ hasText: 'E2E_DUP' })).toHaveCount(0);
+  });
+
+  test('BR-22: TC-22.3: the same name is allowed on Triage and Large build keeps its own value', async ({ page }) => {
+    await open(page);
+    await openRunnerEnv(page, /^Large build/);
+    await addVariable(page, 'E2E_DUP', '1');
+    await expect(row(page, 'E2E_DUP')).toBeVisible();
+    await openRunnerEnv(page, /^Triage/);
+    await addVariable(page, 'E2E_DUP', '3');
+    await expect(entry(page, 'E2E_DUP')).toContainText('3');
+    await openRunnerEnv(page, /^Large build/);
+    await expect(entry(page, 'E2E_DUP')).toContainText('1');
+    await expect(entry(page, 'E2E_DUP')).not.toContainText('3');
   });
 });

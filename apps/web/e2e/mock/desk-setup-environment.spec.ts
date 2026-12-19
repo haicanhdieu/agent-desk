@@ -14,7 +14,7 @@ test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
 const P1 = ids.project.invoicerApi;
 const P2 = ids.project.invoicerWeb;
-const ENV = `/o/acme/p/${P1}/desk/setup?tab=environment`;
+const ENV = `/o/acme/p/${P1}/desk/runners?tab=environment`;
 
 const forbidden = (page: Page) => page.getByRole('heading', { name: "You don't have access" });
 const vars = (page: Page) => page.getByRole('region', { name: 'Environment variables' });
@@ -68,7 +68,7 @@ test.describe('BR-1: a member or viewer sees Forbidden and no entry', () => {
   });
 
   test('BR-1: TC-1.3: a member opening the setup page without a tab sees Forbidden', async ({ page }) => {
-    await open(page, 'member', `/o/acme/p/${P1}/desk/setup`);
+    await open(page, 'member', `/o/acme/p/${P1}/desk/runners?tab=script`);
     await expect(forbidden(page)).toBeVisible();
     await expect(page.getByRole('tab')).toHaveCount(0);
   });
@@ -93,7 +93,7 @@ test.describe('BR-3: an owner or admin sees both lists with write controls', () 
   test('BR-3: TC-3.1: the owner presses the Environment tab and sees both lists with Add, Edit, Replace and Remove', async ({
     page,
   }) => {
-    await open(page, 'owner', `/o/acme/p/${P1}/desk/setup`);
+    await open(page, 'owner', `/o/acme/p/${P1}/desk/runners?tab=script`);
     await page.getByRole('tab', { name: 'Environment' }).click();
     await expect(page).toHaveURL(/\?tab=environment/);
     await expectWriteControls(page);
@@ -115,7 +115,7 @@ test.describe('BR-5: empty states', () => {
   test('BR-5: TC-5.1: a project with no entries shows both empty states with Add buttons and no count', async ({
     page,
   }) => {
-    await open(page, 'owner', `/o/acme/p/${P2}/desk/setup?tab=environment`);
+    await open(page, 'owner', `/o/acme/p/${P2}/desk/runners?tab=environment`);
     await expect(vars(page).getByText(VAR_EMPTY)).toBeVisible();
     await expect(vars(page).getByRole('button', { name: 'Add variable' })).toBeVisible();
     await expect(secrets(page).getByText(SECRET_EMPTY)).toBeVisible();
@@ -132,7 +132,7 @@ test.describe('BR-5: empty states', () => {
   });
 
   test('BR-5: TC-5.3: adding DB_HOST removes the variables empty text and keeps the secrets one', async ({ page }) => {
-    await open(page, 'owner', `/o/acme/p/${P2}/desk/setup?tab=environment`);
+    await open(page, 'owner', `/o/acme/p/${P2}/desk/runners?tab=environment`);
     await expect(vars(page).getByText(VAR_EMPTY)).toBeVisible();
     await vars(page).getByRole('button', { name: 'Add variable' }).click();
     await vars(page).getByRole('textbox', { name: 'Name' }).fill('DB_HOST');
@@ -151,7 +151,7 @@ test.describe('BR-20: the tab says what a change reaches', () => {
     await open(page, 'owner', ENV);
     await expect(
       page.getByText(
-        'Every run and setup test in this project gets these as environment variables. Runs and tests that start after you save use the new values. A running run keeps its old ones: stop its session and resume it to pick up the change.',
+        'Every run and setup test on this runner gets these as environment variables. Runs and tests that start after you save use the new values. A running run keeps its old ones: stop its session and resume it to pick up the change.',
       ),
     ).toBeVisible();
     await expect(page.getByText('A running run keeps its old ones')).toBeVisible();
@@ -179,7 +179,7 @@ test.describe('BR-24: plain values and the script hint', () => {
   });
 
   test('BR-24: TC-24.2: the Setup script tab points secrets to the Environment tab', async ({ page }) => {
-    await open(page, 'owner', `/o/acme/p/${P1}/desk/setup`);
+    await open(page, 'owner', `/o/acme/p/${P1}/desk/runners?tab=script`);
     await expect(
       page.getByText(
         "Don't put passwords or tokens here. Add them as secrets on the Environment tab. Runs that start after you save use the new version; running runs keep theirs.",
@@ -225,5 +225,148 @@ test.describe('BR-29: a role that reads setup but cannot change it', () => {
     await expect(vars(page).getByRole('button', { name: 'Add variable' })).toBeVisible();
     await expect(secrets(page).getByRole('button', { name: 'Add secret' })).toBeVisible();
     await expect(page.getByText(READ_ONLY)).toHaveCount(0);
+  });
+});
+
+// Runners: the limits of 500 entries and 256 KiB belong to one runner (BR-21). Large build is filled through the API
+// the mock answers in the page (the same routes the page uses), so the cap is reached without 500 clicks.
+
+interface Fill {
+  name: string;
+  value: string;
+}
+
+async function fillRunner(page: Page, runnerName: string, entries: Fill[]) {
+  await page.evaluate(
+    async ({ project, runnerName: name, entries: toAdd }) => {
+      const listed: { items: Array<{ id: string; name: string }> } = await (
+        await fetch(`/api/projects/${project}/runners`)
+      ).json();
+      const runner = listed.items.find((r) => r.name === name);
+      if (!runner) throw new Error(`no runner ${name}`);
+      for (const entry of toAdd) {
+        const res = await fetch(`/api/runners/${runner.id}/env-vars`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(entry),
+        });
+        if (!res.ok) throw new Error(`could not add ${entry.name}: ${res.status}`);
+      }
+    },
+    { project: P1, runnerName, entries },
+  );
+}
+
+/** The bytes of the names and plain values a runner holds (the size rule counts both). */
+async function usedBytes(page: Page, runnerName: string): Promise<number> {
+  return page.evaluate(
+    async ({ project, runnerName: name }) => {
+      const listed: { items: Array<{ id: string; name: string }> } = await (
+        await fetch(`/api/projects/${project}/runners`)
+      ).json();
+      const runner = listed.items.find((r) => r.name === name);
+      if (!runner) throw new Error(`no runner ${name}`);
+      let used = 0;
+      for (const kind of ['plain', 'secret']) {
+        const env: { items: Array<{ name: string; value: string | null }> } = await (
+          await fetch(`/api/runners/${runner.id}/env?kind=${kind}&page=1&pageSize=100`)
+        ).json();
+        for (const e of env.items) used += new TextEncoder().encode(e.name + (e.value ?? '')).length;
+      }
+      return used;
+    },
+    { project: P1, runnerName },
+  );
+}
+
+const rowFor = (page: Page, name: RegExp) =>
+  page.getByRole('navigation', { name: 'Runners list' }).getByRole('link', { name });
+
+async function openEnvOf(page: Page, name: RegExp) {
+  await rowFor(page, name).click();
+  await page.getByRole('tab', { name: 'Environment' }).click();
+  await expect(vars(page).getByRole('button', { name: 'Add variable' })).toBeVisible();
+}
+
+async function addExtra(page: Page) {
+  await vars(page).getByRole('button', { name: 'Add variable' }).click();
+  const addForm = vars(page).getByRole('group', { name: 'Add variable' });
+  await addForm.getByRole('textbox', { name: 'Name' }).fill('E2E_EXTRA');
+  await addForm.getByRole('textbox', { name: 'Value' }).fill('1');
+  await addForm.getByRole('button', { name: 'Add variable' }).click();
+  return addForm;
+}
+
+test.describe('BR-21: the entry and size limits are per runner', () => {
+  async function atEntryCap(page: Page) {
+    await open(page, 'owner', ENV);
+    await expect(vars(page).getByText('DB_HOST', { exact: true })).toBeVisible();
+    const have = 3; // Large build: 2 variables and 1 secret
+    await fillRunner(
+      page,
+      'Large build',
+      Array.from({ length: 500 - have }, (_, i) => ({
+        name: `E2E_FILL_${String(i + 1).padStart(3, '0')}`,
+        value: '1',
+      })),
+    );
+  }
+
+  async function atSizeCap(page: Page) {
+    await open(page, 'owner', ENV);
+    await expect(vars(page).getByText('DB_HOST', { exact: true })).toBeVisible();
+    const full = Array.from({ length: 31 }, (_, i) => ({
+      name: `E2E_FILL_${String(i + 1).padStart(2, '0')}`,
+      value: 'n'.repeat(8192),
+    }));
+    await fillRunner(page, 'Large build', full);
+    // One more entry leaves 5 bytes of room: too little for E2E_EXTRA = 1 (10 bytes).
+    const room = 262144 - (await usedBytes(page, 'Large build'));
+    const name = 'E2E_PAD';
+    await fillRunner(page, 'Large build', [{ name, value: 'p'.repeat(room - name.length - 5) }]);
+  }
+
+  test('BR-21: TC-21.1: at 500 entries, adding on Large build shows "Too many entries" and keeps the input', async ({
+    page,
+  }) => {
+    await atEntryCap(page);
+    await openEnvOf(page, /^Large build/);
+    const addForm = await addExtra(page);
+    await expect(addForm.getByText('Too many entries', { exact: true })).toBeVisible();
+    await expect(addForm.getByText(/maximum of 500/)).toBeVisible();
+    await expect(addForm.getByRole('textbox', { name: 'Name' })).toHaveValue('E2E_EXTRA');
+    await expect(addForm.getByRole('textbox', { name: 'Value' })).toHaveValue('1');
+    await expect(vars(page).getByRole('listitem').filter({ hasText: 'E2E_EXTRA' })).toHaveCount(0);
+  });
+
+  test('BR-21: TC-21.2: with Large build at 500 entries, adding on Triage still works', async ({ page }) => {
+    await atEntryCap(page);
+    await openEnvOf(page, /^Large build/);
+    await addExtra(page);
+    await expect(page.getByText('Too many entries', { exact: true })).toBeVisible();
+    await openEnvOf(page, /^Triage/);
+    await addExtra(page);
+    await expect(page.getByText('Added E2E_EXTRA')).toBeVisible();
+    await expect(vars(page).getByRole('listitem').filter({ hasText: 'E2E_EXTRA' })).toHaveCount(1);
+  });
+
+  test('BR-21: TC-21.3: at 256 KiB, adding on Large build shows "Too large" and keeps the input', async ({ page }) => {
+    await atSizeCap(page);
+    await openEnvOf(page, /^Large build/);
+    const addForm = await addExtra(page);
+    await expect(addForm.getByText('Too large', { exact: true })).toBeVisible();
+    await expect(addForm.getByRole('textbox', { name: 'Name' })).toHaveValue('E2E_EXTRA');
+    await expect(addForm.getByRole('textbox', { name: 'Value' })).toHaveValue('1');
+    await expect(vars(page).getByRole('listitem').filter({ hasText: 'E2E_EXTRA' })).toHaveCount(0);
+  });
+
+  test('BR-21: TC-21.4: with Large build at 256 KiB, adding on Triage still works', async ({ page }) => {
+    await atSizeCap(page);
+    await openEnvOf(page, /^Large build/);
+    await addExtra(page);
+    await expect(page.getByText('Too large', { exact: true })).toBeVisible();
+    await openEnvOf(page, /^Triage/);
+    await addExtra(page);
+    await expect(vars(page).getByRole('listitem').filter({ hasText: 'E2E_EXTRA' })).toHaveCount(1);
   });
 });
