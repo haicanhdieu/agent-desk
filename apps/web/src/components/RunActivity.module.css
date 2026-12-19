@@ -75,13 +75,16 @@
   color: var(--faint);
   font-size: var(--fs-11_5);
 }
-.kindNote {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: var(--fs-12_5);
-}
 .empty {
   color: var(--faint);
   font-size: var(--fs-12_5);
+}
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.body[hidden] {
+  display: none;
 }

@@ -19,6 +19,8 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Running: Story = {};
+/** The section collapsed behind its Show button. */
+export const Collapsed: Story = { args: { defaultOpen: false } };
 export const Loading: Story = { args: { activity: activityFixtures.loading } };
 export const Empty: Story = { args: { activity: activityFixtures.empty } };
 export const ErrorState: Story = { args: { activity: activityFixtures.error, onRetry: () => undefined } };

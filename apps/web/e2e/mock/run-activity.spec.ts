@@ -343,27 +343,24 @@ test.describe('BR-15: live changes without a reload', () => {
 });
 
 test.describe('BR-22: a run from before the feature', () => {
-  test('TC-22.1: every group reads "No activity reported yet": no error, no 0, no chip', async ({ page }) => {
+  test('TC-22.1: the section reads "No activity reported yet" once: no error, no 0, no chip', async ({ page }) => {
     await open(
       page,
       activity({ capabilities: { tasks: 'unknown', subagents: 'unknown', background: 'unknown' }, rev: 0 }),
       FINISHED_RUN,
     );
-    await expect(page.getByText('No activity reported yet')).toHaveCount(3);
+    await expect(page.getByText('No activity reported yet')).toHaveCount(1);
     await expect(page.getByText('Could not load activity')).toHaveCount(0);
     await expect(chip(page)).toHaveCount(0);
     await expect(page.getByText(/^0$/)).toHaveCount(0);
   });
 
-  test('TC-22.2: a provider that cannot report tasks and background reads "Not reported by this provider"', async ({
-    page,
-  }) => {
+  test('TC-22.2: a provider that cannot report tasks and background adds no per-kind note', async ({ page }) => {
     await open(
       page,
       activity({ capabilities: { tasks: 'unsupported', subagents: 'reported', background: 'unsupported' } }),
     );
-    await expect(page.getByText('Not reported by this provider')).toHaveCount(2);
-    await expect(page.getByText('No activity reported yet')).toHaveCount(0);
+    await expect(page.getByText('Not reported by this provider')).toHaveCount(0);
   });
 });
 
@@ -375,11 +372,9 @@ test.describe('BR-31: a Codex-like run', () => {
       capabilities: { tasks: 'unsupported', subagents: 'reported', background: 'unsupported' },
     });
 
-  test('TC-31.1: Tasks and Background read "Not reported by this provider"; subagents are named Subagent 1 and 2', async ({
-    page,
-  }) => {
+  test('TC-31.1: no Tasks or Background notes; subagents are named Subagent 1 and 2', async ({ page }) => {
     await open(page, codex(true));
-    await expect(page.getByText('Not reported by this provider')).toHaveCount(2);
+    await expect(page.getByText('Not reported by this provider')).toHaveCount(0);
     const list = page.getByRole('list', { name: 'Activity' });
     await expect(list.locator('[data-kind="task"]')).toHaveCount(0);
     await expect(list.locator('[data-kind="background"]')).toHaveCount(0);
@@ -398,13 +393,38 @@ test.describe('BR-31: a Codex-like run', () => {
     await expect(page.getByRole('list', { name: 'Activity' }).locator('[data-kind="task"]')).toHaveCount(0);
   });
 
-  test('TC-31.3: with no goal Tasks and Background still read "Not reported by this provider" and name no provider', async ({
+  test('TC-31.3: with no goal the list names no provider and shows no per-kind notes', async ({ page }) => {
+    await open(page, codex(false));
+    await expect(page.getByText('Not reported by this provider')).toHaveCount(0);
+    await expect(chip(page)).toHaveCount(0);
+    expect(await page.getByRole('list', { name: 'Activity' }).innerText()).not.toMatch(/codex|openai|claude|opencode/i);
+  });
+});
+
+test.describe('The Activity section collapses and expands', () => {
+  test('hiding the section removes the list and showing it again restores the same rows in the same order', async ({
     page,
   }) => {
-    await open(page, codex(false));
-    const note = page.getByText('Not reported by this provider');
-    await expect(note).toHaveCount(2);
-    await expect(chip(page)).toHaveCount(0);
-    expect((await note.allTextContents()).join(' ')).not.toMatch(/codex|openai|claude|opencode/i);
+    await open(
+      page,
+      activity({
+        tasks: [item('t1', 'Write tests', 'running')],
+        subagents: [{ ...item('sa1', 'Review diff', 'completed', 'delegated'), startedAt: T1 }],
+      }),
+    );
+    const list = page.getByRole('list', { name: 'Activity' });
+    const rows = list.locator('li');
+    await expect(rows).toHaveCount(2);
+    const before = await rows.allInnerTexts();
+    const toggle = page.getByRole('button', { name: 'Hide', exact: true });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await toggle.click();
+    await expect(list).toBeHidden();
+    const show = page.getByRole('button', { name: 'Show', exact: true });
+    await expect(show).toHaveAttribute('aria-expanded', 'false');
+    await show.click();
+    await expect(page.getByRole('button', { name: 'Hide', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await expect(rows).toHaveCount(2);
+    expect(await rows.allInnerTexts()).toEqual(before);
   });
 });
