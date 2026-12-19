@@ -64,7 +64,8 @@ export class SetupTestStream implements OnModuleDestroy {
         .limit(1);
       const row = rows[0];
       if (!row) return null;
-      const current = (await this.scripts.current(tx, row.projectId))?.body ?? null;
+      // runner_id is null once the test's runner is deleted: then there is no current script to compare with.
+      const current = row.runnerId ? ((await this.scripts.currentOfRunner(tx, row.runnerId))?.body ?? null) : null;
       const events = await tx
         .select({
           seq: setupTestEvents.seq,

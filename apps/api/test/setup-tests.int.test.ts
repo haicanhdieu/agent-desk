@@ -584,6 +584,34 @@ describe('setup tests per runner (BR-24, BR-26, BR-54)', () => {
     expect(latestB.matchesCurrentScript).toBe(false);
   });
 
+  it('the events stream status compares with the test runner own saved script', async () => {
+    const def = await defaultRunnerId(t, aliceOrg, projectId);
+    const rb = await createRunner(t, alice, projectId, { name: 'stream-b' });
+    await savedScript(def, 'echo saved-default', null);
+    await savedScript(rb.id, 'echo saved-b', null);
+    const dto = expectContract('runnerSetupTests.create', await rcreate(rb.id, 'echo saved-b')) as SetupTestDto;
+    await finalize(dto.id);
+    const s = await open(`/api/setup-tests/${dto.id}/events`, alice);
+    await s.closed;
+    const status = SetupTestDto.parse(JSON.parse(ofType(s.messages, 'status')[0]?.data ?? ''));
+    expect(status.matchesCurrentScript).toBe(true);
+  });
+
+  it('the events stream of a test whose runner was deleted has no current script', async () => {
+    const def = await defaultRunnerId(t, aliceOrg, projectId);
+    const rb = await createRunner(t, alice, projectId, { name: 'stream-gone' });
+    await savedScript(def, 'echo orphan', null);
+    const dto = expectContract('runnerSetupTests.create', await rcreate(rb.id, 'echo orphan')) as SetupTestDto;
+    await finalize(dto.id);
+    const del = await t.app.inject({ method: 'DELETE', url: `/api/runners/${rb.id}`, headers: { cookie: alice } });
+    expect(del.statusCode).toBeLessThan(300);
+    const s = await open(`/api/setup-tests/${dto.id}/events`, alice);
+    await s.closed;
+    const status = SetupTestDto.parse(JSON.parse(ofType(s.messages, 'status')[0]?.data ?? ''));
+    expect(status.runnerId).toBeNull();
+    expect(status.matchesCurrentScript).toBe(false);
+  });
+
   it('a test started on runner B ends the one running on runner A (one active test per project)', async () => {
     const ra = await createRunner(t, alice, projectId, { name: 'end-a' });
     const rb = await createRunner(t, alice, projectId, { name: 'end-b' });
