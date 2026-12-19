@@ -798,3 +798,20 @@ describe('agent kinds in the run Job', () => {
     expect(model?.valueFrom).toBeUndefined();
   });
 });
+
+describe('runner name in the Job spec (BR-49)', () => {
+  it('a runner name with spaces and shell characters is not a label value or an env name', () => {
+    const hostile = 'big one; $(id) `x`';
+    // The Job input has no runner name: only the size reaches the pod, so the name cannot become a label or env name.
+    const job = buildRunJob({ ...input(), runnerSize: { cpuMillicores: 4000, memoryMiB: 8192 } });
+    const labelValues = [
+      ...Object.values(job.metadata?.labels ?? {}),
+      ...Object.values(job.spec?.template.metadata?.labels ?? {}),
+    ];
+    const envNames = (job.spec?.template.spec?.containers ?? []).flatMap((c) => (c.env ?? []).map((e) => e.name));
+    expect(labelValues).not.toContain(hostile);
+    expect(envNames).not.toContain(hostile);
+    expect(JSON.stringify(job)).not.toContain('big one');
+    for (const v of labelValues) expect(v).toMatch(/^[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$/);
+  });
+});

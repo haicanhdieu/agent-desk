@@ -22,6 +22,7 @@ import {
   type Tx,
 } from '@agentdesk/db';
 import { loadAccess } from '../access/load-access';
+import { intakeRunner } from '../runners/resolve';
 import { ConnectionUnavailableError } from '../providers/errors';
 import type { PluginHost } from '../providers/host';
 import type { ProviderRegistry } from '../providers/registry';
@@ -195,6 +196,8 @@ async function decide(
     .limit(1);
   if (!agent)
     throw new Error('no agent to run on: the spawner agent is not in this project or the project has no default');
+  // Freeze the runner (the spawner's, else the project's default as it is now) and its name.
+  const runner = await intakeRunner(tx, { projectId, runnerId: rule.runnerId });
   const [person] = await tx.select({ name: user.name }).from(user).where(eq(user.id, runnerId)).limit(1);
 
   const [run] = await tx
@@ -205,6 +208,8 @@ async function decide(
       ruleId: rule.id,
       agentId: agent.id,
       agentName: agent.name,
+      runnerId: runner?.id ?? null,
+      runnerName: runner?.name ?? null,
       model: rule.model ?? agent.model,
       effort: rule.effort ?? null,
       ...runTriggerConfigColumns({
