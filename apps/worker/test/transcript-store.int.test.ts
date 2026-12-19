@@ -213,6 +213,29 @@ describe('createTranscriptSink', () => {
     expect(rows.at(-1)?.sourceId).toBe(TRANSCRIPT_LIMIT_SOURCE_ID);
   }, 60_000);
 
+  it('stores a large burst in a few transactions, not one per entry (a Stop must not wait behind a backlog)', async () => {
+    const runId = await seedRun();
+    let transactions = 0;
+    const counting = {
+      ...db,
+      orm: {
+        transaction: (fn: never) => {
+          transactions += 1;
+          return (db.orm.transaction as (f: never) => Promise<unknown>)(fn);
+        },
+      },
+    } as unknown as Db;
+    const sink = sinkFor(runId, [], counting);
+    for (let i = 0; i < 1200; i += 1) await sink.buffer(wire(`burst-${i}`, `reply ${i}`), []);
+    await sink.flush();
+    const rows = await rowsOf(runId);
+    expect(rows).toHaveLength(1200);
+    expect(rows.map((r) => r.seq)).toEqual(Array.from({ length: 1200 }, (_, i) => i + 1));
+    expect(rows[0]?.sourceId).toBe('burst-0');
+    expect(rows.at(-1)?.sourceId).toBe('burst-1199');
+    expect(transactions).toBeLessThanOrEqual(5);
+  }, 60_000);
+
   it('redacts with the given secrets before storing', async () => {
     const runId = await seedRun();
     await sinkFor(runId).store(wire('a', 'token s3cr3t here'), ['s3cr3t']);
