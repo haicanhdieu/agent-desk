@@ -106,6 +106,19 @@ async function open(page: Page, lists: MockLists = {}, search = ''): Promise<voi
   await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
 }
 
+/**
+ * Leaves the Spawners page by the project nav (Runs) and comes back by the nav (Spawners). A reload would reseed the
+ * mock store, so this is the in-app proof that the change is what the page reads back; a reload is not proven here.
+ */
+async function leaveAndReturn(page: Page): Promise<void> {
+  await projectNav(page).getByRole('link', { name: /^Runs/ }).click();
+  await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
+  await projectNav(page)
+    .getByRole('link', { name: /^Spawners/ })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
+}
+
 async function openNew(page: Page, lists: MockLists = {}): Promise<Locator> {
   await open(page, lists);
   await page.getByRole('button', { name: 'New spawner' }).click();
@@ -940,6 +953,9 @@ test.describe('BR-16: the header switch saves with the form', () => {
     await expect(pane(page)).toHaveCount(0);
     await expect(rowSwitch(page, MONDAY)).toHaveAttribute('aria-checked', 'false');
     await expect(statOf(page, MONDAY)).toHaveText('Next run: none while off');
+    await leaveAndReturn(page);
+    await expect(rowSwitch(page, MONDAY)).toHaveAttribute('aria-checked', 'false');
+    await expect(statOf(page, MONDAY)).toHaveText('Next run: none while off');
   });
 
   test('TC-16.3: On then Save changes turns an Off spawner On with a next run', async ({ page }) => {
@@ -977,6 +993,8 @@ test.describe('BR-17: the row switch saves at once', () => {
     await rowSwitch(page, MONDAY).click();
     await expect(rowSwitch(page, MONDAY)).toHaveAttribute('aria-checked', 'false');
     await expect(pane(page)).toHaveCount(0);
+    await leaveAndReturn(page);
+    await expect(rowSwitch(page, MONDAY)).toHaveAttribute('aria-checked', 'false');
   });
 
   test('TC-17.2: turning a spawner On needs no pane', async ({ page }) => {
@@ -984,6 +1002,8 @@ test.describe('BR-17: the row switch saves at once', () => {
     await rowSwitch(page, CLEANUP).click();
     await expect(rowSwitch(page, CLEANUP)).toHaveAttribute('aria-checked', 'true');
     await expect(pane(page)).toHaveCount(0);
+    await leaveAndReturn(page);
+    await expect(rowSwitch(page, CLEANUP)).toHaveAttribute('aria-checked', 'true');
   });
 
   test('TC-17.3: a failed save flips the switch back and shows an error toast', async ({ page }) => {
@@ -1093,6 +1113,8 @@ test.describe('BR-19 and BR-20: Delete asks first', () => {
     await page.evaluate(() => (window as unknown as { __releaseHeldRequest: () => void }).__releaseHeldRequest());
     await expect(dialog(page)).toHaveCount(0);
     await expect(pane(page)).toHaveCount(0);
+    await expect(rowButton(page, MONDAY)).toHaveCount(0);
+    await leaveAndReturn(page);
     await expect(rowButton(page, MONDAY)).toHaveCount(0);
   });
 
