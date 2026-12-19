@@ -361,7 +361,13 @@ test.describe('BR-32: Run now while a run from the spawner is active', () => {
 
     // The Runs page still has one run from it.
     await page.goto(runsUrl(w.handle, w.projectId));
-    await expect(page.getByRole('row').filter({ hasText: 'Spawned by Nightly docs' })).toHaveCount(1);
+    // Count run rows only: the ticketless group header row repeats the "Spawned by" text.
+    await expect(
+      page
+        .getByRole('row')
+        .filter({ has: page.getByRole('link', { name: /^Run \d+$/ }) })
+        .filter({ hasText: 'Spawned by Nightly docs' }),
+    ).toHaveCount(1);
   });
 
   test('TC-32.2: once that run has reached a final state, Run now starts a second run', async ({ page }) => {
