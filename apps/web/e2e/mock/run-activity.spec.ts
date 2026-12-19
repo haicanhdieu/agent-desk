@@ -400,3 +400,31 @@ test.describe('BR-31: a Codex-like run', () => {
     expect(await page.getByRole('list', { name: 'Activity' }).innerText()).not.toMatch(/codex|openai|claude|opencode/i);
   });
 });
+
+test.describe('The Activity section collapses and expands', () => {
+  test('hiding the section removes the list and showing it again restores the same rows in the same order', async ({
+    page,
+  }) => {
+    await open(
+      page,
+      activity({
+        tasks: [item('t1', 'Write tests', 'running')],
+        subagents: [{ ...item('sa1', 'Review diff', 'completed', 'delegated'), startedAt: T1 }],
+      }),
+    );
+    const list = page.getByRole('list', { name: 'Activity' });
+    const rows = list.locator('li');
+    await expect(rows).toHaveCount(2);
+    const before = await rows.allInnerTexts();
+    const toggle = page.getByRole('button', { name: 'Hide' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await toggle.click();
+    await expect(list).toHaveCount(0);
+    const show = page.getByRole('button', { name: 'Show' });
+    await expect(show).toHaveAttribute('aria-expanded', 'false');
+    await show.click();
+    await expect(page.getByRole('button', { name: 'Hide' })).toHaveAttribute('aria-expanded', 'true');
+    await expect(rows).toHaveCount(2);
+    expect(await rows.allInnerTexts()).toEqual(before);
+  });
+});
