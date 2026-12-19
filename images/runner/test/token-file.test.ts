@@ -220,7 +220,12 @@ describe('entrypoint token file', () => {
     const configIdx = git.findIndex((a) => a[0] === 'config' && a.includes('credential.helper'));
     const cloneIdx = git.findIndex((a) => a[0] === 'clone');
     expect(configIdx).toBeGreaterThan(-1);
-    expect(git[configIdx]).toEqual(['config', '--global', 'credential.helper', join(await defaultLibDir(), 'git-credential-agentdesk')]);
+    expect(git[configIdx]).toEqual([
+      'config',
+      '--global',
+      'credential.helper',
+      join(await defaultLibDir(), 'git-credential-agentdesk'),
+    ]);
     expect(configIdx).toBeLessThan(cloneIdx);
   });
 
