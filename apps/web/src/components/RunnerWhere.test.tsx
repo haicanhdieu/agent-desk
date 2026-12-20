@@ -58,6 +58,11 @@ describe('RunnerWhere', () => {
     ).toBeInTheDocument();
   });
 
+  it('marks an above-maximum runner card with a warn-tone chip (BR-32)', () => {
+    setup();
+    expect(screen.getByText('Above maximum').closest('.lbl')).toHaveClass('warn');
+  });
+
   it('shows the kept runner and a locked line without the runner list (BR-35)', () => {
     setup({ locked: true, value: large.id, currentName: large.name });
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
