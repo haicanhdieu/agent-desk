@@ -273,6 +273,16 @@ describe('encoded forms of a secret', () => {
     expect(redact(`x ${within.toLowerCase()} y`, [within])).toBe('x *** y');
   });
 
+  it('masks the lines and leaves of a value over 256 characters as written only, so its target list stays small', () => {
+    const lines = Array.from({ length: 500 }, (_, i) => `Line${String(i).padStart(3, '0')}-AbCdEfGhIjKl`);
+    const multi = lines.join('\n');
+    expect(redact(`x ${lines[7]} y`, [multi])).toBe('x *** y');
+    expect(redact(`x ${lines[7].toLowerCase()} y`, [multi])).toBe(`x ${lines[7].toLowerCase()} y`);
+    const json = JSON.stringify({ items: lines });
+    expect(redact(`x ${lines[9]} y`, [json])).toBe('x *** y');
+    expect(redact(`x ${lines[9].toUpperCase()} y`, [json])).toBe(`x ${lines[9].toUpperCase()} y`);
+  });
+
   it('leaves ordinary text alone', () => {
     expect(redact('nothing secret in this line at all', [secret])).toBe('nothing secret in this line at all');
   });
