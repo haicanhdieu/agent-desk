@@ -15,6 +15,7 @@ import type { RunDetailData, RunDetailKey } from '@/mocks/types';
 import type { RunWaiting } from '@/screens/RunDetail';
 import { clockElapsed, formatLimit } from '../duration';
 import { relativeTime, timeLeft } from '../relativeTime';
+import { formatCores, formatGb } from '../resources/format';
 import {
   dateTime,
   duration,
@@ -686,7 +687,14 @@ export function toRunDetail(
           : end,
     }),
     ...(run.failureStage !== null && run.status === 'failed' && { failureStage: run.failureStage }),
-    ...(run.runner !== null && { runner: { name: run.runner.name } }),
+    ...(run.runner !== null && {
+      runner: {
+        name: run.runner.name,
+        ...(run.runner.size !== null && {
+          size: `${formatCores(run.runner.size.cpuMillicores)} CPU, ${formatGb(run.runner.size.memoryMiB)} GB`,
+        }),
+      },
+    }),
     ...(run.setupScriptVersion !== null && {
       setup: {
         version: run.setupScriptVersion,

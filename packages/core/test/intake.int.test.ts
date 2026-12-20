@@ -2694,6 +2694,19 @@ describe('runner resolution (BR-36, BR-39, BR-49)', () => {
     expect((await runsOf(s))[0]).toMatchObject({ runnerId: r.largeId, runnerName: 'Large' });
   });
 
+  it('a command run records the size of its runner, and a spawner run on the default records null', async () => {
+    const s = await seed();
+    const r = await addRunners(s);
+    await pinRule(s, r.largeId);
+    await processTicketEvent(harness().deps, eventFor(s), 'webhook');
+    expect((await runsOf(s))[0]).toMatchObject({ runnerSize: LARGE });
+    await finish(s);
+    const id = await addSpawner(s, null);
+    await fireManual(s, id);
+    const spawned = (await runsOf(s)).find((x) => x.runnerId === r.defaultId);
+    expect(spawned).toMatchObject({ runnerSize: null });
+  });
+
   it('a Run now run on a spawner pinned to Large records Large id and name', async () => {
     const s = await seed();
     const r = await addRunners(s);

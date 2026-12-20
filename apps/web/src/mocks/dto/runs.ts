@@ -273,11 +273,21 @@ const runnerRun = (number: number, runner: RunDto['runner'], setupFailed: boolea
 });
 export const runnerRunFixtures: RunDto[] = [
   runnerRun(190, null, false, 1),
-  runnerRun(191, { id: runnerIds.largeBuild, name: 'Large build' }, false, 2),
-  runnerRun(192, { id: null, name: 'Old build box' }, false, 1),
+  runnerRun(
+    191,
+    { id: runnerIds.largeBuild, name: 'Large build', size: { cpuMillicores: 2000, memoryMiB: 4096 } },
+    false,
+    2,
+  ),
+  runnerRun(192, { id: null, name: 'Old build box', size: null }, false, 1),
   runnerRun(193, null, true, 1),
-  runnerRun(194, { id: runnerIds.largeBuild, name: 'Large build' }, true, 2),
-  runnerRun(195, { id: null, name: 'Old build box' }, true, 1),
+  runnerRun(
+    194,
+    { id: runnerIds.largeBuild, name: 'Large build', size: { cpuMillicores: 2000, memoryMiB: 4096 } },
+    true,
+    2,
+  ),
+  runnerRun(195, { id: null, name: 'Old build box', size: null }, true, 1),
 ];
 
 /**

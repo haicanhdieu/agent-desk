@@ -470,8 +470,16 @@ describe('RunDto runner', () => {
   it('requires runner, nullable, with a nullable id and a name', () => {
     const { runner: _omit, ...rest } = run;
     expect(RunDto.safeParse(rest).success).toBe(false);
-    expect(RunDto.safeParse({ ...run, runner: { id: ID, name: 'Large' } }).success).toBe(true);
-    expect(RunDto.safeParse({ ...run, runner: { id: null, name: 'Large' } }).success).toBe(true);
-    expect(RunDto.safeParse({ ...run, runner: { id: ID, name: 'L', extra: 1 } }).success).toBe(false);
+    expect(RunDto.safeParse({ ...run, runner: { id: ID, name: 'Large', size: null } }).success).toBe(true);
+    expect(RunDto.safeParse({ ...run, runner: { id: null, name: 'Large', size: null } }).success).toBe(true);
+    expect(RunDto.safeParse({ ...run, runner: { id: ID, name: 'L', size: null, extra: 1 } }).success).toBe(false);
+  });
+
+  it('carries the size the run was given, or null for the platform default', () => {
+    const size = { cpuMillicores: 2000, memoryMiB: 4096 };
+    expect(RunDto.safeParse({ ...run, runner: { id: ID, name: 'Large', size } }).success).toBe(true);
+    expect(RunDto.safeParse({ ...run, runner: { id: ID, name: 'Large' } }).success).toBe(false);
+    const zero = { cpuMillicores: 0, memoryMiB: 1 };
+    expect(RunDto.safeParse({ ...run, runner: { id: ID, name: 'Large', size: zero } }).success).toBe(false);
   });
 });

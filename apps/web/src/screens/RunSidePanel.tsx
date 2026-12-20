@@ -113,6 +113,7 @@ export function RunSidePanel({
             value: (
               <>
                 {links?.runner ? <AppLink href={links.runner}>{data.runner.name}</AppLink> : data.runner.name}
+                {data.runner.size && <>, {data.runner.size}</>}
                 {data.setup && <>, setup v{data.setup.version}</>}
                 {data.setup?.note && (
                   <>

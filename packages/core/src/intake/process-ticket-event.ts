@@ -857,6 +857,7 @@ async function decideInTx(
           agentName: agent.name,
           runnerId: runner?.id ?? null,
           runnerName: runner?.name ?? null,
+          runnerSize: runner?.size ?? null,
           model: runModel,
           effort: decision.rule.effort ?? null,
           // The trigger snapshot is what new code reads; the old command and args columns are still written.

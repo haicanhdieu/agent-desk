@@ -467,6 +467,8 @@ export const runs = pgTable(
     runnerId: uuid('runner_id').references(() => runners.id, { onDelete: 'set null' }),
     /** The runner's name when the run was queued; shown once the runner is deleted. Null on older runs. */
     runnerName: text('runner_name'),
+    /** The runner's size when the run was queued (what the run was given); null: the platform default, or a run from before this column. Frozen: survives a resize or delete of the runner. */
+    runnerSize: jsonb('runner_size').$type<RunnerSize>(),
     /** Old column: still written for command runs (null for schedule and manual runs), read by no new code. */
     command: text('command'),
     /** The spawner's name when the run was queued; survives rename and delete. Null on older runs. */

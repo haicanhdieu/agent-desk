@@ -292,7 +292,7 @@ export class RunsService {
       setupScriptVersion: row.setupScriptVersion,
       // Null for a run from before runners; else the name frozen at queue time, kept after a rename (BR-39) and after
       // the runner is deleted (runner_id is then set null).
-      runner: row.runnerName === null ? null : { id: row.runnerId, name: row.runnerName },
+      runner: row.runnerName === null ? null : { id: row.runnerId, name: row.runnerName, size: row.runnerSize },
       costUsd: row.costUsd === null ? null : Number(row.costUsd),
       timeoutSeconds: limits?.timeoutSeconds ?? AGENT_TIMEOUT_SECONDS_DEFAULT,
       idleEndSeconds: limits?.idleEndSeconds ?? AGENT_IDLE_END_SECONDS_DEFAULT,

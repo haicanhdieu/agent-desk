@@ -210,6 +210,7 @@ async function decide(
       agentName: agent.name,
       runnerId: runner?.id ?? null,
       runnerName: runner?.name ?? null,
+      runnerSize: runner?.size ?? null,
       model: rule.model ?? agent.model,
       effort: rule.effort ?? null,
       ...runTriggerConfigColumns({

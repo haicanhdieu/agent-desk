@@ -2462,7 +2462,7 @@ describe('run runner', () => {
     const runner = await createRunner(t, alice, projectId, { name: 'run-runner' });
     const r = await insertRun({ runnerId: runner.id, runnerName: 'run-runner' });
     expect(expectContract('runs.get', await get(`/api/runs/${r.id}`))).toMatchObject({
-      runner: { id: runner.id, name: 'run-runner' },
+      runner: { id: runner.id, name: 'run-runner', size: null },
     });
     await t.app.inject({
       method: 'PATCH',
@@ -2471,10 +2471,25 @@ describe('run runner', () => {
       payload: { name: 'run-runner-2' },
     });
     expect(expectContract('runs.get', await get(`/api/runs/${r.id}`))).toMatchObject({
-      runner: { id: runner.id, name: 'run-runner' },
+      runner: { id: runner.id, name: 'run-runner', size: null },
     });
     const list = expectContract('runs.list', await listRuns('')) as RunListResponse;
-    expect(list.items.find((i) => i.id === r.id)?.runner).toEqual({ id: runner.id, name: 'run-runner' });
+    expect(list.items.find((i) => i.id === r.id)?.runner).toEqual({ id: runner.id, name: 'run-runner', size: null });
+  });
+
+  it('runner carries the size frozen at queue time, kept after the runner is resized', async () => {
+    const runner = await createRunner(t, alice, projectId, { name: 'run-runner-size' });
+    const size = { cpuMillicores: 2000, memoryMiB: 4096 };
+    const r = await insertRun({ runnerId: runner.id, runnerName: 'run-runner-size', runnerSize: size });
+    await withOrg(t.db, orgId, (tx) =>
+      tx
+        .update(runners)
+        .set({ size: { cpuMillicores: 500, memoryMiB: 512 } })
+        .where(eq(runners.id, runner.id)),
+    );
+    expect(expectContract('runs.get', await get(`/api/runs/${r.id}`))).toMatchObject({
+      runner: { id: runner.id, name: 'run-runner-size', size },
+    });
   });
 
   it('BR-44: runner is { id: null, name } with the queue-time name once the runner is deleted', async () => {
@@ -2482,7 +2497,7 @@ describe('run runner', () => {
     const r = await insertRun({ runnerId: runner.id, runnerName: 'run-runner-del' });
     await withOrg(t.db, orgId, (tx) => tx.delete(runners).where(eq(runners.id, runner.id)));
     expect(expectContract('runs.get', await get(`/api/runs/${r.id}`))).toMatchObject({
-      runner: { id: null, name: 'run-runner-del' },
+      runner: { id: null, name: 'run-runner-del', size: null },
     });
   });
 });

@@ -909,7 +909,7 @@ describe('toRunDetail', () => {
       const pr = { kind: 'pr' as const, ref: 'o/r#7', title: 'Fix', labels: [], url: 'https://example.com/pr/7' };
 
       it('with a runner, opens that runner then the ticket (BR-37)', () => {
-        const r = setupFailed({ runner: { id: 'r1', name: 'Large build' } });
+        const r = setupFailed({ runner: { id: 'r1', name: 'Large build', size: null } });
         const d = toRunDetail(r, events, project, [r], now, runnerLinks);
         const [first, second] = d.endNote?.actions ?? [];
         expect(first).toMatchObject({ label: 'Open runner Large build', href: runnerLinks.runner });
@@ -917,7 +917,7 @@ describe('toRunDetail', () => {
       });
 
       it('with a deleted runner, only the ticket link is left', () => {
-        const r = setupFailed({ runner: { id: null, name: 'Old box' }, ticket: pr });
+        const r = setupFailed({ runner: { id: null, name: 'Old box', size: null }, ticket: pr });
         const d = toRunDetail(r, events, project, [r], now, setupLinks);
         expect(d.endNote?.actions.map((a) => a.label)).toEqual(['Open PR #7']);
       });
@@ -938,8 +938,17 @@ describe('toRunDetail', () => {
 
     describe('runner fact', () => {
       it('carries the runner name, and nothing without a runner', () => {
-        expect(detail(ended({ runner: { id: 'r1', name: 'Large build' } })).runner).toEqual({ name: 'Large build' });
-        expect(detail(ended({ runner: { id: null, name: 'Old box' } })).runner).toEqual({ name: 'Old box' });
+        expect(detail(ended({ runner: { id: 'r1', name: 'Large build', size: null } })).runner).toEqual({
+          name: 'Large build',
+        });
+        const size = { cpuMillicores: 2000, memoryMiB: 4096 };
+        expect(detail(ended({ runner: { id: 'r1', name: 'Large build', size } })).runner).toEqual({
+          name: 'Large build',
+          size: '2 CPU, 4 GB',
+        });
+        expect(detail(ended({ runner: { id: null, name: 'Old box', size: null } })).runner).toEqual({
+          name: 'Old box',
+        });
         expect(detail(ended({ runner: null })).runner).toBeUndefined();
       });
     });

@@ -458,7 +458,7 @@ describe('run detail route, failed in setup', () => {
       failureReason: 'setup failed (exit 1)',
       failureStage: 'setup',
       setupScriptVersion: 2,
-      runner: { id: runnerIds.largeBuild, name: 'Large build' },
+      runner: { id: runnerIds.largeBuild, name: 'Large build', size: null },
     });
     await renderRoute(`${base}/runs/60`);
     const href = `${base}/desk/runners?runner=${runnerIds.largeBuild}&tab=script`;
