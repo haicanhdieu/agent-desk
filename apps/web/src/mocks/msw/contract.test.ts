@@ -295,9 +295,10 @@ describe('MSW handlers cover the contract', () => {
     expect(stats.idleRun).toMatchObject({ number: 62, ticketRunCount: expect.any(Number) });
     expect(stats.idleRun).not.toHaveProperty('prompt');
     expect(stats.nextQueuedNumber).toBe(63);
-    expect(stats.capacity.cpuMillicores).toEqual({ used: 4000, total: 8000 });
-    expect(stats.capacity.memoryMiB).toEqual({ used: 8192, total: 32768 });
-    expect(stats.capacity.free.find((f) => f.name === 'code-build')?.count).toBe(1);
+    expect(stats.capacity.cpuMillicores).toEqual({ used: 4000, total: 64000 });
+    expect(stats.capacity.memoryMiB).toEqual({ used: 8192, total: 262144 });
+    // code-build runs on a 4000 mCPU / 16384 MiB runner: min(floor(60000 / 4000), floor(253952 / 16384)) = 15.
+    expect(stats.capacity.free.find((f) => f.name === 'code-build')?.count).toBe(15);
     const none = await api.runs.stats({ params: { projectId: P }, query: { since: '2999-01-01T00:00:00.000Z' } });
     expect(none.today).toEqual({ total: 0, failed: 0 });
     await expect(api.runs.byNumber({ params: { projectId: P, number: 62 } })).resolves.toMatchObject({ number: 62 });
