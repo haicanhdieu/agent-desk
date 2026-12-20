@@ -106,7 +106,8 @@ function encodedForms(value: string): string[] {
   const forms = [
     value.toLowerCase(),
     value.toUpperCase(),
-    encodeURIComponent(value.toWellFormed()),
+    // encodeURIComponent throws on a lone surrogate (a crafted pasted value); encode a copy with each one replaced.
+    encodeURIComponent(value.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '�')),
     hex,
     hex.toUpperCase(),
   ];
