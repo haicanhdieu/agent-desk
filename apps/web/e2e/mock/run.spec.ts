@@ -1184,7 +1184,7 @@ test.describe('BR-37: the Runner fact on run detail', () => {
   });
 });
 
-test.describe('BR-46: slot texts use the default runner size (runners spec)', () => {
+test.describe('BR-46: slot texts use the run own runner size, else the project count (runners spec)', () => {
   const idleNote = (slots: number) =>
     `It holds one of your ${slots} slots. It ends on its own after 30 minutes with nobody attached.`;
 
@@ -1197,15 +1197,15 @@ test.describe('BR-46: slot texts use the default runner size (runners spec)', ()
     await expect(page.getByText('Large build is now the default runner')).toBeVisible();
   }
 
-  test('BR-46: TC-46.1: the idle run on Large build reads the default runner Runs at once, 4 slots', async ({
-    page,
-  }) => {
+  test('BR-46: TC-46.1: a run with no count of its own runner reads the project count, 4 slots', async ({ page }) => {
     await patchRun(page, IDLE_RUN, { runner: LINKED_RUNNER });
     await page.goto(runUrl(IDLE_RUN));
     await expect(page.getByText(idleNote(4), { exact: true })).toBeVisible();
   });
 
-  test('BR-46: TC-46.2: after Large build becomes the default, the same run reads 2 slots', async ({ page }) => {
+  test('BR-46: TC-46.2: with no count of its own runner, the project count follows the new default (2 slots)', async ({
+    page,
+  }) => {
     await patchRun(page, IDLE_RUN, { runner: LINKED_RUNNER });
     await page.goto(runUrl(IDLE_RUN));
     await expect(page.getByText(idleNote(4), { exact: true })).toBeVisible();
