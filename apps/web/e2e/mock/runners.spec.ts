@@ -956,6 +956,11 @@ test.describe('BR-14: make default through General', () => {
     await expect(page.getByText('Make another runner the default to change this.')).toBeVisible();
   });
 
+  test("BR-56: Default's box has the help text as its accessible description", async ({ page }) => {
+    await open(page);
+    await expect(defaultBox(page)).toHaveAccessibleDescription('Make another runner the default to change this.');
+  });
+
   test("BR-56: TC-56.2: Large build's box is unchecked and enabled, and Save changes is disabled", async ({ page }) => {
     await open(page);
     await pick(page, 'Large build');

@@ -172,6 +172,19 @@ test.describe('BR-23 and BR-25: the default agent', () => {
     await expect(box).toBeDisabled();
     await expect(pane.getByText('Set another agent as default to change this.', { exact: true })).toBeVisible();
   });
+
+  test('Edit on the default agent gives "Use as the project default" the help as its accessible description', async ({
+    page,
+  }) => {
+    await open(page);
+    await rowOf(page, PERSONAL)
+      .getByRole('button', { name: `Edit ${PERSONAL}`, exact: true })
+      .click();
+    const pane = page.getByRole('complementary', { name: 'Edit agent' });
+    await expect(pane.getByRole('checkbox', { name: 'Use as the project default' })).toHaveAccessibleDescription(
+      'Set another agent as default to change this.',
+    );
+  });
 });
 
 test.describe('BR-62: the first agent of a project', () => {
