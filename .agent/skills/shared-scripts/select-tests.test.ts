@@ -347,6 +347,18 @@ describe('select-tests.mjs', () => {
     expect(picked(base, '--since', 'HEAD~1', '--e2e-ids', ids)).toEqual([`${spec}::TC-1.2: second (line 5)`]);
   });
 
+  it('with --since adds the mock ticket cases on a product change, never the local ones', () => {
+    const ids = join(dir, 'ids.md');
+    writeFileSync(ids, '| TC-1.1 | first |\n');
+    const mock = 'apps/web/e2e/mock/s.spec.ts';
+    const local = 'apps/web/e2e/local/s.spec.ts';
+    const base = commit({ README: 'x' }, 'base');
+    const first = commit({ [mock]: SPEC, [local]: SPEC }, 'specs');
+    commit({ 'apps/api/src/p.ts': 'export const p = 1;' }, 'fix');
+    expect(picked(base, '--since', first, '--e2e-ids', ids)).toEqual([`${mock}::TC-1.1: first (line 2)`]);
+    expect(picked(base, '--e2e-ids', ids)).toContain(`${local}::TC-1.1: first (line 2)`);
+  });
+
   it('lists every package the branch touches under LIGHT, also with --since', () => {
     const base = commit({ 'README.md': 'x' }, 'base');
     commit({ 'packages/a/src/x.ts': '1' }, 'one');

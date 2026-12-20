@@ -19,6 +19,7 @@ Give it these inputs:
 - judgment calls: {JUDGMENT_CALLS}
 - e2e, under verification: {E2E}
 - size reason, when {SIZE_REASON} is not `none`: the PR is over about 5,000 changed lines. State {SIZE_REASON} in the body as the reason for its size, as the create-pr skill says for an oversized PR, in its words, adding nothing.
+- skipped, when `{SKIPPED}` is not `none`: say in the body under verification, plainly, that it was skipped on human instruction: {SKIPPED}
 - sensitive: {SENSITIVE}. When yes, the PR gets `review:sensitive`.
 - findings from the self-reviews declined as not valid, with the reason: {DECLINED}
 

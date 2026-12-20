@@ -10,7 +10,8 @@
 #   mem-guard.sh used                          memory in use in MiB: current minus inactive_file (the k8s working set)
 #   mem-guard.sh status                        used, limit, peak and the 5 largest processes (names only: safe to log)
 #   mem-guard.sh tick                          the same on one line, for the watchdog
-#   mem-guard.sh wait-headroom <MB> [--timeout S]  wait until limit - used >= MB; exit 0, or 75 after S s (default 300)
+#   mem-guard.sh wait-headroom <MB> [--timeout S] [--stall S]  wait until limit - used >= MB; exit 0, or 75 after --timeout
+#                                                  s (default 300), or once used memory has not dropped for --stall s (default 60)
 #   mem-guard.sh run [--label X] [--headroom MB] [--stop-pct 92] [--retry-low] -- <command> [args…]
 #       waits for headroom, runs the command as its own process group, samples memory every 2 s to the log, and when
 #       the pod reaches --stop-pct of its limit stops the command (TERM, then KILL) and exits 76 with
@@ -341,20 +342,25 @@ case ${1:-} in
     need=${1:-}
     shift || true
     timeout=300
+    stall=60
     while [ $# -gt 0 ]; do
       case $1 in
         --timeout) [ $# -ge 2 ] || die 'usage: --timeout needs seconds'; timeout=$2; shift 2 ;;
         --timeout=*) timeout=${1#*=}; shift ;;
-        *) die "usage: wait-headroom <MB> [--timeout S] (got $1)" ;;
+        --stall) [ $# -ge 2 ] || die 'usage: --stall needs seconds'; stall=$2; shift 2 ;;
+        --stall=*) stall=${1#*=}; shift ;;
+        *) die "usage: wait-headroom <MB> [--timeout S] [--stall S] (got $1)" ;;
       esac
     done
-    case $need in '' | *[!0-9]*) die 'usage: wait-headroom <MB> [--timeout S]' ;; esac
+    case $need in '' | *[!0-9]*) die 'usage: wait-headroom <MB> [--timeout S] [--stall S]' ;; esac
     case $timeout in '' | *[!0-9]*) die '--timeout takes whole seconds' ;; esac
-    if ! _mg_wait "$need" "$timeout" 0; then
-      echo "mem-guard: no $need MiB free after ${timeout}s" >&2
+    case $stall in '' | *[!0-9]*) die '--stall takes whole seconds' ;; esac
+    started=$SECONDS
+    if ! _mg_wait "$need" "$timeout" "$stall"; then
+      echo "mem-guard: no $need MiB free after $((SECONDS - started))s" >&2
       exit "$MG_TIMEOUT_EXIT"
     fi
     ;;
   run) shift; mg_run "$@" ;;
-  *) die 'usage: mem-guard.sh limit | used | status | tick | wait-headroom <MB> [--timeout S] | run [opts] -- <command…>' ;;
+  *) die 'usage: mem-guard.sh limit | used | status | tick | wait-headroom <MB> [--timeout S] [--stall S] | run [opts] -- <command…>' ;;
 esac

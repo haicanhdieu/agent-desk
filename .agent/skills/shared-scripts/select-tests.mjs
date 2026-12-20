@@ -17,7 +17,7 @@
 // the diff touches; in the test beside a changed source file and in the tests that import it directly (relative, path
 // alias, workspace sub-path, vi.mock), the cases that use, by name, an export the diff added or changed (the same for a
 // changed e2e helper); in the scripts tests, the cases that name a changed shell script, .mjs, .py, Dockerfile or
-// nginx.conf; every case that was red; the ticket's cases when product code changed; and, in a serial group, the
+// nginx.conf; every case that was red; the ticket's cases when product code changed (with --since, only the mock ones); and, in a serial group, the
 // cases before a selected one. A diff that cannot be mapped to a case selects nothing and prints "UNCOVERED: <file>":
 // CI covers it, never a whole-file run here. It only reads git and files and starts no test process.
 // Plain Node, no dependencies.
@@ -513,6 +513,9 @@ if (opt.e2eIds.length > 0 && changed.some((f) => /^(apps|packages)\//.test(f) &&
   const branchSpecs = lines(gitOut('diff', '--name-only', '--diff-filter=d', `${base}...HEAD`)).filter(isSpec);
   for (const s of branchSpecs.sort())
     for (const c of parseCases(s).cases) {
+      // between fixes (--since) only the mock ticket cases are the net: a local one runs when red or touched, and
+      // all of them again in the branch scope (the final gate run)
+      if (opt.since && classOfTest(s) === 'e2e:local') break;
       const id = [...ids].find((x) => new RegExp(`${x.replace(/[.]/g, '\\.')}(?![\\w]|\\.\\d)`).test(c.title));
       if (id) add(s, c, `ticket case ${id}`);
     }

@@ -85,6 +85,25 @@ const runVerify = (extra: NodeJS.ProcessEnv = {}): Promise<number | null> =>
   });
 
 describe('verify.sh', { timeout: 60_000 }, () => {
+  it('names each failed test case, so the next round can run it again', async () => {
+    writeFileSync(join(repo, 'packages/a/x.test.ts'), "it('boom', () => {});\n");
+    sh(repo, 'git add -A && git commit -q -m test');
+    writeFileSync(
+      join(bin, 'pnpm'),
+      '#!/bin/sh\ncase "$*" in *vitest*) echo " FAIL  x.test.ts > group > boom"; exit 1;; esac\n',
+    );
+    const r = spawnSync('bash', [verify, repo, base], { env: env(), encoding: 'utf8' });
+    expect(r.stdout).toContain('FAILED_CASE: packages/a/x.test.ts::group > boom');
+  });
+
+  it('says so when a red test run names no case', async () => {
+    writeFileSync(join(repo, 'packages/a/x.test.ts'), "it('boom', () => {});\n");
+    sh(repo, 'git add -A && git commit -q -m test');
+    writeFileSync(join(bin, 'pnpm'), '#!/bin/sh\ncase "$*" in *vitest*) exit 137;; esac\n');
+    const r = spawnSync('bash', [verify, repo, base], { env: env(), encoding: 'utf8' });
+    expect(r.stdout).toContain('FAILED_UNNAMED: packages_a');
+  });
+
   it('passes when every command passes', async () => {
     expect(await runVerify()).toBe(0);
   });

@@ -20,7 +20,7 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "The rule is outdated; adjust the case or the test": never edit a rule to fit code. Advisor, then a human.
 - "Hit the memory cap; list the rest as not run": red gates. Tests a kill left without a result run again alone, once per head; tests blocked by a failure in their file run again with the file after the fix.
 - "The pod has 4 GiB; 2 builders fit" / "Raise the memory limit": `K` comes from `mem-guard.sh limit` (1 under 6 GiB), and the limit is the user's, fixed. Two builders OOM-killed a 4 GiB pod in QA run 300.
-- "A quick typecheck in the builder saves a gates round": builders never run typecheck, lint, a build, e2e or the stack. Only the Gate verifier does, alone, under the memory guard.
+- "A quick typecheck in the builder saves a gates round": builders never run typecheck, lint, a build, e2e or the stack. Only the Gate verifier does, alone, under the memory guard. The one exception is a phase 4 `fix-<k>` Fixer checking its own fix (fixer.md step 5), which never starts the stack.
 - "The guard stopped it (exit 76); retry until it fits": wait for headroom and retry once; a second stop is `needs_input` for the Advisor. Never loop, never skip.
 - "The pod restarted; I remember where we were, I'll rebuild the findings": resume from the ledger and its state folder ([phase 1](../phases/1-triage.md) resume check). Run state never lives in the scratchpad or `/tmp`.
 - "The Advisor ruled, just do what it says": check MUST ESCALATE and open its top source. Post the decision on the issue and list it in the PR.
@@ -40,7 +40,7 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "This case fails on its own, so run the whole file": no. That is a test bug (it depends on an earlier case); a fix builder fixes it. Never widen a run, in a `NOTE` either.
 - "Run the whole mock suite once to see what else broke": never locally. The picker's list is the local gate; CI runs the rest on the PR.
 - "Five specs outside the diff fail; ask the maintainer whether to fix them": no question. They are left to CI and listed in the PR.
-- "A fix landed; run every gate on the whole branch diff again, to be safe": no. Pass `SINCE` and `RED`; a passed case stays passed until a fix changes it or a file it imports directly. Lint and typecheck still cover the whole branch.
+- "A fix landed; run every gate on the whole branch diff again, to be safe": no. Pass the `NEXT` file; a passed case stays passed until a fix changes it or a file it imports directly. Lint and typecheck still cover the whole branch.
 - "The gate passed on this head; run the preflight again to be sure": the script reuses its own pass. Never start it with `--force` on a head that passed.
 - "The tests run in the background; I'll reply now and report later": never. Block until every command you started has exited, then reply once, in full.
 - "The agent has been quiet for a long time; spawn a new one": the watchdog decides who is idle, the Advisor decides continue or kill. A shell whose log grows is never cut off.

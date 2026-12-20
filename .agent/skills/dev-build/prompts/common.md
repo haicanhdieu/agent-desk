@@ -20,7 +20,7 @@ Builders (Implementer, Fixer) edit {CHECKOUT}, the run's one checkout, on branch
 - **Forbidden git.** Never run `git add -A`, `git add .`, `git commit` (any form), `git stash`, `checkout`, `restore`, `reset`, `switch`, `rebase`, `clean` or `merge`: they act on the whole tree and would wipe or sweep in other builders' unfinished files. You commit only through `commit-task.sh` (your role file), always as `cd {CHECKOUT} && bash {MAIN}/.agent/skills/dev-build/scripts/commit-task.sh …` with absolute paths: it commits in the checkout of its working directory.
 - **Read-only git** is allowed as `GIT_OPTIONAL_LOCKS=0 git -C {CHECKOUT} <status|diff|log|show> … -- <your owned paths>`. Scope it to your paths: whole-tree output shows other builders' work in progress.
 - **Never run a whole-tree `fix`** (`devbox run fix`, `fix-changed.mjs` with no `--paths`): it rewrites and re-stages every changed file, other builders' half-written files included. `commit-task.sh` formats only your paths.
-- **Never run typecheck, lint or a build** (`pnpm typecheck`, `pnpm lint`, `tsc`, `vite build`, `pnpm build`, any package's), **e2e or the stack**: the Gate verifier runs them in phase 4, alone and under the memory guard, because one web typecheck alone takes about 2 GiB of the pod's fixed limit. The repo's test-scope hook (`scripts/test-scope-guard.mjs`) denies them for builders too. A failing test outside your change is left to CI: do not fix or run it.
+- **Never run typecheck, lint or a build** (`pnpm typecheck`, `pnpm lint`, `tsc`, `vite build`, `pnpm build`, any package's), **e2e or the stack** (one exception: a phase 4 `fix-<k>` Fixer checks its own fix, [fixer.md](fixer.md) step 5; never the stack): the Gate verifier runs them in phase 4, alone and under the memory guard, because one web typecheck alone takes about 2 GiB of the pod's fixed limit. The repo's test-scope hook (`scripts/test-scope-guard.mjs`) denies unfiltered runs. A failing test outside your change is left to CI: do not fix or run it.
 
 ## Tests: cases only
 
@@ -29,7 +29,7 @@ Every test run names its test files **and** the cases. Never a whole suite, pack
 - `pnpm --filter @agentdesk/<pkg> exec vitest run <file> -t "<case name>|<case name>"`
 - `pnpm exec vitest run --root scripts <file> -t "<case name>"`
 
-An e2e case you write or change (`playwright test`) you do not run: it needs a build and the stack, which only the Gate verifier runs. Say so in `VERIFICATION`.
+An e2e case you write or change (`playwright test`) you do not run (except a `fix-<k>`'s mock cases, fixer.md step 5): the Gate verifier runs it. Say so in `VERIFICATION`.
 
 `-t` and `-g` are regular expressions: escape `. ( ) [ ] ? + *` in a name (`-g "TC-5\.1:"`). A case in a serial group needs the earlier cases of the group: name them too. Never `pnpm test*`, `test:e2e:*`, `turbo run test` or `devbox run check|test|e2e-*`; a hook denies them and unfiltered runs.
 
@@ -45,7 +45,7 @@ bash {MAIN}/.agent/skills/shared-scripts/pod-lock.sh bash {MAIN}/.agent/skills/s
 
 In a runner pod (no devbox): `. scripts/runner-env.sh` first. There `pod-lock.sh` waits until no other install or test is running, and the guard waits for memory headroom; waiting is not a failure, so run the command in the background when it may outlast your tool's timeout. Never wrap `verify.sh`. The Self-reviewer runs nothing.
 
-**Exit 76** means the guard stopped your command before the pod ran out of memory: retryable, not a test result. Run `bash {MAIN}/.agent/skills/shared-scripts/mem-guard.sh wait-headroom 2048 --timeout 900`, then the same command once more. If it ends 76 again (or the wait ends 75), do not loop and do not shrink or skip the run: stop with `STATUS: blocked`, `QUESTION: MEMORY: needs_input (<label> stopped twice by mem-guard)` and the output of `bash {MAIN}/.agent/skills/shared-scripts/mem-guard.sh status`.
+**Exit 76** means the guard stopped your command before the pod ran out of memory: retryable, not a test result. Run `bash {MAIN}/.agent/skills/shared-scripts/mem-guard.sh wait-headroom 2048 --timeout 900` (it gives up by itself once memory stops dropping), then the same command once more. If it ends 76 again, do not loop and do not shrink or skip the run: stop with `STATUS: blocked`, `QUESTION: MEMORY: needs_input (<label> stopped twice by mem-guard)` and the output of `bash {MAIN}/.agent/skills/shared-scripts/mem-guard.sh status`.
 
 **Wait for your own jobs.** Never use a Monitor tool, a scheduled wake-up or a background notification to wait: your turn ends and nothing wakes you. Never reply, and never end your turn, while a command you started still runs. Start a long command in the background, then block on it until it exits: use your tool's wait for a background command, or wait on its process id. Repeat the wait as often as your tool's timeout makes you; never count the waits and never give up. Do not wrap a test or gate command in `timeout`. Do not watch for a line in the log: a killed process never writes it. A process that is gone without an exit code was killed; that is a result to report ("killed, no result"), not a reason to keep waiting.
 
