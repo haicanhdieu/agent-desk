@@ -43,13 +43,19 @@ export function targetUrl(upstream, path) {
   if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) return null;
   const q = path.indexOf('?');
   const pathname = q === -1 ? path : path.slice(0, q);
-  // A dot segment (plain or percent-encoded) would climb out of the upstream's path prefix.
-  if (pathname.split('/').some((seg) => /^(?:\.|%2e){1,2}$/i.test(seg))) return null;
+  // An https URL reads `\` as `/`, and a dot segment (plain or percent-encoded) climbs: either could leave the
+  // upstream's path prefix.
+  if (pathname.includes('\\') || pathname.split('/').some((seg) => /^(?:\.|%2e){1,2}$/i.test(seg))) return null;
   const search = q === -1 ? '' : path.slice(q);
   const target = new URL(upstream.href);
   target.pathname = `${upstream.pathname.replace(/\/+$/, '')}${pathname}`;
   target.search = search;
   target.hash = '';
+  // Whatever the URL rules did with the path, the result must still sit under the upstream's prefix on its host.
+  const prefix = upstream.pathname.replace(/\/+$/, '');
+  if (target.host !== upstream.host || (target.pathname !== prefix && !target.pathname.startsWith(`${prefix}/`))) {
+    return null;
+  }
   return target;
 }
 
@@ -114,7 +120,9 @@ export function createProxy(o) {
         res.writeHead(upRes.statusCode ?? 502, upRes.headers);
         upRes.pipe(res);
         // A truncated upstream answer ends the agent's response too, rather than leaving it open.
-        upRes.on('aborted', () => res.destroy());
+        upRes.on('close', () => {
+          if (!upRes.complete) res.destroy();
+        });
       },
     );
     // Only a fixed text leaves: an error can quote the request, and the request carries the credential.

@@ -5083,6 +5083,39 @@ describe('per-kind credentials and the run own agent', () => {
       expect(o.env).toMatchObject({ AGENT_MODEL: 'agentdesk/my-model' });
     });
 
+    it('credential proxy on: a key the proxy cannot carry (no address) fails the run before any Secret exists', async () => {
+      const KEY = 'sk-no-address-KEY-4242';
+      const id = await seedAgent({
+        provider: 'opencode',
+        model: 'm',
+        credType: 'api_key',
+        secret: { type: 'api_key', value: KEY },
+      });
+      const runId = await seedRunFor(id, 'm');
+      const err = (await createRunActivities(deps({ config: { ...config, RUN_CREDENTIAL_PROXY: 'on' } }))
+        .createRunSecretAndJob(await ctxFor(runId))
+        .catch((e: unknown) => e)) as ApplicationFailure;
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect(err.nonRetryable).toBe(true);
+      expect(err.type).toBe('CredentialProxyUnavailable');
+      expect(err.message).not.toContain(KEY);
+      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+      expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
+    });
+
+    it('credential proxy off: the same key reaches the agent env, as before', async () => {
+      const KEY = 'sk-no-address-KEY-4343';
+      const id = await seedAgent({
+        provider: 'opencode',
+        model: 'm',
+        credType: 'api_key',
+        secret: { type: 'api_key', value: KEY },
+      });
+      const o = await launch(await seedRunFor(id, 'm'));
+      expect(o.env?.AGENTDESK_LLM_API_KEY).toBe(KEY);
+      expect(o.env).not.toHaveProperty('AGENTDESK_CREDENTIAL_PROXY_PORT');
+    });
+
     it('own endpoint with an empty frozen model fails at start with the fixed reason and creates nothing', async () => {
       const id = await seedAgent({
         provider: 'opencode',

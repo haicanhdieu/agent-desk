@@ -996,6 +996,30 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       // The board's own credentials (ADR 0107): the agent reads the ticket and its comments itself, as they change.
       const boardEnv = await boardPodEnvOf(ctx.orgId, d);
       known = [...known, ...secretValues(boardEnv)];
+      // The agent credential stays in the proxy container (ADR 0107) when the agent kind proxies its type; a
+      // credentials file the CLI refreshes itself stays with the agent.
+      const proxySpec =
+        stored && deps.config.RUN_CREDENTIAL_PROXY === 'on' ? (adapter.credentialProxy?.(stored.type) ?? null) : null;
+      const proxyKey = stored ? adapter.credentialEnv(stored.type) : null;
+      const proxyUpstream = proxySpec ? (d.baseUrl ?? proxySpec.upstream) : null;
+      const credentialProxy: CredentialProxyInput | undefined =
+        proxySpec && proxyKey !== null && proxyUpstream !== null && Object.hasOwn(cred, proxyKey)
+          ? {
+              key: proxyKey,
+              placeholder: proxySpec.placeholder,
+              upstream: proxyUpstream,
+              auth: proxySpec.auth,
+              customEndpoint: d.baseUrl,
+            }
+          : undefined;
+      // A kind that proxies this type but cannot be proxied here (no address, no env key) fails closed: the
+      // credential never falls back into the agent's env while the proxy is on. Decided before the run Secret exists.
+      if (proxySpec && !credentialProxy) {
+        throw ApplicationFailure.nonRetryable(
+          'the agent credential cannot go through the credential proxy (no API address for it)',
+          'CredentialProxyUnavailable',
+        );
+      }
       const secretData: Record<string, string> = {
         [REPO_URL_KEY]: repoUrl,
         [WORKSPACE_TOKEN_KEY]: token,
@@ -1047,30 +1071,6 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           .set({ finalPrompt })
           .where(and(eq(runs.id, ctx.runId), isNull(runs.finalPrompt))),
       );
-      // The agent credential stays in the proxy container (ADR 0107) when the agent kind proxies its type; a
-      // credentials file the CLI refreshes itself stays with the agent.
-      const proxySpec =
-        stored && deps.config.RUN_CREDENTIAL_PROXY === 'on' ? (adapter.credentialProxy?.(stored.type) ?? null) : null;
-      const proxyKey = stored ? adapter.credentialEnv(stored.type) : null;
-      const proxyUpstream = proxySpec ? (d.baseUrl ?? proxySpec.upstream) : null;
-      const credentialProxy: CredentialProxyInput | undefined =
-        proxySpec && proxyKey !== null && proxyUpstream !== null && Object.hasOwn(cred, proxyKey)
-          ? {
-              key: proxyKey,
-              placeholder: proxySpec.placeholder,
-              upstream: proxyUpstream,
-              auth: proxySpec.auth,
-              customEndpoint: d.baseUrl,
-            }
-          : undefined;
-      // A kind that proxies this type but cannot be proxied here (no address, no env key) fails closed: the
-      // credential never falls back into the agent's env while the proxy is on.
-      if (proxySpec && !credentialProxy) {
-        throw ApplicationFailure.nonRetryable(
-          'the agent credential cannot go through the credential proxy (no API address for it)',
-          'CredentialProxyUnavailable',
-        );
-      }
       const job = buildRunJob({
         runId: ctx.runId,
         orgId: ctx.orgId,

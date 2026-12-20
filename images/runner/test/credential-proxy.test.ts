@@ -29,7 +29,7 @@ describe('credential proxy: target URL', () => {
     expect(targetUrl(upstream, '/..%2f..%2f/x')?.host).toBe('gateway.example.com');
   });
 
-  it.each(['/../x', '/v1/../../x', '/%2e%2e/x', '/%2E./x', '/./x'])(
+  it.each(['/../x', '/v1/../../x', '/%2e%2e/x', '/%2E./x', '/./x', '/..\\x', '/v1/..\\..\\x', '/v1\\x'])(
     'refuses the dot segment in %s, so a path cannot climb out of the upstream prefix',
     (path) => {
       expect(targetUrl(upstream, path)).toBeNull();
@@ -119,6 +119,34 @@ describe('credential proxy: end to end on loopback', () => {
     expect(seen.url).toBe('/base/v1/messages?x=1');
     expect(seen.headers?.['x-api-key']).toBe(SECRET);
     expect(seen.body).toBe('{"hello":1}');
+  });
+
+  it('ends the agent response when the upstream answer breaks off, instead of leaving it open', async () => {
+    const upPort = await listen(
+      createServer((_req, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write('event: a\n\n');
+        setTimeout(() => res.socket?.destroy(), 20);
+      }),
+    );
+    const proxyPort = await listen(
+      createProxy({
+        upstream: new URL('https://api.example.com'),
+        auth: 'bearer',
+        credential: SECRET,
+        request: ((url: URL, opts: { method?: string; headers?: Record<string, string> }, cb: never) =>
+          httpRequest({ host: '127.0.0.1', port: upPort, path: `${url.pathname}${url.search}`, ...opts }, cb)) as never,
+      }),
+    );
+    const complete = await new Promise<boolean>((resolve) => {
+      const r = httpRequest({ host: '127.0.0.1', port: proxyPort, path: '/v1/x' }, (res) => {
+        res.on('data', () => undefined);
+        res.on('close', () => resolve(res.complete));
+      });
+      r.on('error', () => resolve(false));
+      r.end();
+    });
+    expect(complete).toBe(false);
   });
 
   it('answers 400 for a target that names another host, and 502 with a fixed text when the upstream fails', async () => {
