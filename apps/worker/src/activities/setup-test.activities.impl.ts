@@ -17,7 +17,7 @@ import {
   type SecretStore,
   MIN_SECRET_LENGTH,
 } from '@agentdesk/core';
-import { projects, setupTestEvents, setupTests, withOrg, type Db } from '@agentdesk/db';
+import { projects, runners, setupTestEvents, setupTests, withOrg, type Db } from '@agentdesk/db';
 import { guarded, safeError, secretValues, sleep } from './activity-utils';
 import { loadProjectEnv } from './project-env';
 import { followPodLog, outputBudget } from './follow-core';
@@ -125,6 +125,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
           endedAt: setupTests.endedAt,
           projectId: setupTests.projectId,
           runnerId: setupTests.runnerId,
+          runnerSize: runners.size,
           script: setupTests.scriptBody,
           repoPath: projects.repoPath,
           defaultBranch: projects.defaultBranch,
@@ -132,6 +133,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         })
         .from(setupTests)
         .innerJoin(projects, eq(projects.id, setupTests.projectId))
+        .leftJoin(runners, eq(runners.id, setupTests.runnerId))
         .where(eq(setupTests.id, ref.setupTestId));
       return r;
     });
@@ -161,7 +163,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         projectId: row.projectId,
       });
       // The test's own runner's variables: plain values go into the Job env, secrets into the test Secret; none
-      // leaves this activity. The pod gets the platform default size whatever the runner's size.
+      // leaves this activity. The pod gets the runner's size (the setup test default when it has none).
       const loadedEnv = await loadProjectEnv(db, deps.secrets, {
         orgId: ref.orgId,
         projectId: row.projectId,
@@ -204,6 +206,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         gitHost: new URL(repoUrl).host,
         cliTokenEnvName: code.cliTokenEnvName(),
         pod: runPodConfigFrom(deps.config),
+        runnerSize: row.runnerSize ?? null,
         projectEnv: { plain: projectEnv.plain, secretNames: Object.keys(projectEnv.secrets) },
       });
       try {

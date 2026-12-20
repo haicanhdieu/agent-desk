@@ -7,7 +7,7 @@ import {
   setupTestWorkflowId,
   type Config,
 } from '@agentdesk/core';
-import { platformOrgAllocations, resourceAllocations, setupTests, withOrg, type Db } from '@agentdesk/db';
+import { platformOrgAllocations, resourceAllocations, runners, setupTests, withOrg, type Db } from '@agentdesk/db';
 import type { ReconcileLogger } from './reconcile.activity';
 import type { RequestSlotResult } from './run.activities';
 import { limitsFrom, newestUpdate } from './run.activities.impl';
@@ -33,7 +33,7 @@ export type SetupTestSlotConfig = Pick<
 export const SETUP_TEST_NOT_FOUND = 'SetupTestNotFound';
 
 /**
- * Asks the platform resource gate for the slot a setup test's pod needs: the test size (`setupTestReservation`) counted
+ * Asks the platform resource gate for the slot a setup test's pod needs: the test's runner's size, else the default test size (`setupTestReservation`) counted
  * against the test's own project, org and the platform pool, like a run's. The limits are read under `withOrg`, filtered
  * by the test's project; the gate's id for the test is its setup test id, and it signals `granted` to the test's workflow.
  */
@@ -43,8 +43,9 @@ export async function requestSetupTestSlot(
 ): Promise<RequestSlotResult> {
   const found = await withOrg(deps.db, ref.orgId, async (tx) => {
     const [test] = await tx
-      .select({ projectId: setupTests.projectId, endedAt: setupTests.endedAt })
+      .select({ projectId: setupTests.projectId, endedAt: setupTests.endedAt, runnerSize: runners.size })
       .from(setupTests)
+      .leftJoin(runners, eq(runners.id, setupTests.runnerId))
       .where(and(eq(setupTests.id, ref.setupTestId), eq(setupTests.orgId, ref.orgId)));
     // A test the API already closed (superseded before its workflow started) is as good as gone: it must not queue.
     if (!test || test.endedAt !== null) return undefined;
@@ -67,7 +68,7 @@ export async function requestSetupTestSlot(
       })
       .from(platformOrgAllocations)
       .where(eq(platformOrgAllocations.targetOrgId, ref.orgId));
-    return { projectId: test.projectId, projectRows, orgRows };
+    return { projectId: test.projectId, runnerSize: test.runnerSize ?? null, projectRows, orgRows };
   });
   if (!found) throw ApplicationFailure.nonRetryable('setup test not found', SETUP_TEST_NOT_FOUND);
   const orgVersion = newestUpdate(found.orgRows);
@@ -79,7 +80,7 @@ export async function requestSetupTestSlot(
       workflowId: setupTestWorkflowId(ref.setupTestId),
       orgId: ref.orgId,
       projectId: found.projectId,
-      vector: setupTestReservation(runPodConfigFrom(deps.config)),
+      vector: setupTestReservation(runPodConfigFrom(deps.config), found.runnerSize),
       kind: 'new',
       seed: {
         project: found.projectRows.length === 0 ? null : limitsFrom(found.projectRows),

@@ -61,9 +61,12 @@ export function runPodReservation(o: { runnerSize?: ResourceVector | null; pod: 
 /** The memory limit of a setup-test pod, MiB: a test implements nothing, so it does not take a run-sized pod. */
 export const SETUP_TEST_MEMORY_MIB = 2048;
 
-/** What a setup test reserves at the gate, and its pod's limits: the run CPU limit and a fixed 2Gi of memory. */
-export function setupTestReservation(pod: RunPodConfig): ResourceVector {
-  return { cpuMillicores: cpuQuantityToMillicores(pod.cpuLimit), memoryMiB: SETUP_TEST_MEMORY_MIB };
+/**
+ * What a setup test reserves at the gate, and its pod's limits: the size of the runner it tests, or, for a runner with
+ * no size, the run CPU limit and a fixed 2Gi of memory.
+ */
+export function setupTestReservation(pod: RunPodConfig, runnerSize?: ResourceVector | null): ResourceVector {
+  return runnerSize ?? { cpuMillicores: cpuQuantityToMillicores(pod.cpuLimit), memoryMiB: SETUP_TEST_MEMORY_MIB };
 }
 
 /** Container cpu and memory: limits are the reservation; requests are the env request, capped at the limit. */
@@ -466,6 +469,8 @@ export interface SetupTestJobInput {
   /** Env var name the code host's CLI reads its token from (from the adapter). */
   cliTokenEnvName: string;
   pod: RunPodConfig;
+  /** The size of the runner under test; null or absent means the setup test default. */
+  runnerSize?: ResourceVector | null;
   /** The project's env vars and secret names; absent means none. */
   projectEnv?: ProjectEnvInput;
 }
@@ -509,7 +514,7 @@ export function buildSetupTestJob(input: SetupTestJobInput): V1Job {
     cliTokenEnvName: input.cliTokenEnvName,
     activeDeadlineSeconds: input.setupTimeoutSeconds + SETUP_TEST_DEADLINE_MARGIN_SECONDS,
     pod: input.pod,
-    runnerSize: setupTestReservation(input.pod),
+    runnerSize: setupTestReservation(input.pod, input.runnerSize),
     projectEnv: input.projectEnv,
   });
 }

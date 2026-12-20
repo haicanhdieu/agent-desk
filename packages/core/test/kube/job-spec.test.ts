@@ -479,6 +479,14 @@ describe('buildSetupTestJob', () => {
     expect(setupTestReservation(input().pod)).toEqual({ cpuMillicores: 2000, memoryMiB: 2048 });
   });
 
+  it('gives a setup-test pod the size of the runner it tests, and reserves the same', () => {
+    const runnerSize = { cpuMillicores: 3000, memoryMiB: 6144 };
+    const pod = buildSetupTestJob({ ...setupInput(), runnerSize }).spec?.template.spec;
+    expect(pod?.containers[0]?.resources?.limits).toMatchObject({ cpu: '3', memory: '6Gi' });
+    expect(setupTestReservation(input().pod, runnerSize)).toEqual(runnerSize);
+    expect(setupTestReservation(input().pod, null)).toEqual({ cpuMillicores: 2000, memoryMiB: 2048 });
+  });
+
   it('mounts the in-memory /run/agentdesk volume in run and setup-test pods', () => {
     expect(RUN_DIR).toBe('/run/agentdesk');
     for (const job of [buildRunJob(input()), buildSetupTestJob(setupInput())]) {
