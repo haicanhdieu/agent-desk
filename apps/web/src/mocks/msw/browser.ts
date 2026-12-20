@@ -5,6 +5,7 @@ import { ids } from '../dto/ids';
 import { lifecycleEventFixtures, lifecycleRunFixtures } from '../dto/lifecycleRuns';
 import { AGENT_MODELS_SCENARIO_KEY, type AgentModelsScenario } from './agentModels';
 import { AGENT_SCENARIO_KEY, parseAgentScenario } from './agentScenarios';
+import { runnerRunFixtures } from '../dto/runs';
 import { usageRunFixtures } from '../dto/usageRuns';
 import { sessionEventFixtures, sessionRunFixtures, sessionTranscriptFixtures } from '../dto/sessionRuns';
 import { mockDb } from './db';
@@ -421,6 +422,8 @@ export function startMockWorker(opts: { quiet?: boolean } = {}): Promise<unknown
     mockDb.addTranscripts(sessionTranscriptFixtures);
     // Runs with recorded token usage and cost, for the mocked e2e specs (dto/usageRuns.ts).
     mockDb.addRuns(usageRunFixtures, {});
+    // Runs on a runner, with and without a recorded size (dto/runs.ts), for the mocked e2e specs.
+    mockDb.addRuns(runnerRunFixtures, {});
     // After the extra fixtures: a seeded run count replaces every invoicer-api run, these included.
     loadLists();
     // Last, so these handlers answer before the ones above.

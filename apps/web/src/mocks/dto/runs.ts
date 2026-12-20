@@ -250,7 +250,7 @@ export const tooBigRunFixture: RunDto = {
 /**
  * Runs of invoicer-api that show their runner in the three shapes (BR-50): from before the upgrade (null), on a runner
  * that still exists, and on one since deleted (`id` null, name kept). Each shape has a succeeded run and one that
- * failed in setup, all with the script version they ran. Not in `runFixtures`, so no list or count moves.
+ * failed in setup, all with the script version they ran. Not in `runFixtures`, so the unit tests' lists and counts stay; the browser mock seeds them (msw/browser.ts).
  */
 const runnerRun = (number: number, runner: RunDto['runner'], setupFailed: boolean, version: number): RunDto => ({
   ...ended(
