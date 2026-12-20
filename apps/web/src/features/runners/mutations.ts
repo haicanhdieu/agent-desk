@@ -111,6 +111,7 @@ export function useSaveRunnerGeneral(
     setSaving(true);
     let wrote = false;
     let defaultChanged = false;
+    let sizeWritten = false;
     try {
       const description = draft.description.trim() === '' ? null : draft.description;
       const fields = {
@@ -133,6 +134,7 @@ export function useSaveRunnerGeneral(
         try {
           await api.runners.size({ params: { runnerId: runner.id }, body: { size } });
           wrote = true;
+          sizeWritten = true;
         } catch (e) {
           const sizeErrors = e instanceof ApiError ? runnerErrorsOf(e) : {};
           if (Object.keys(sizeErrors).length > 0) return failure(sizeErrors);
@@ -158,7 +160,8 @@ export function useSaveRunnerGeneral(
           qc.invalidateQueries({ queryKey: runnersKey(org, projectId) }),
           qc.invalidateQueries({ queryKey: ['org', org, 'runners', runner.id] }),
           qc.invalidateQueries({ queryKey: rulesKey(org, projectId) }),
-          ...(defaultChanged
+          // The project's size and slot count mirror the default runner, so a size write there refreshes it too.
+          ...(defaultChanged || (sizeWritten && runner.isDefault)
             ? [qc.invalidateQueries({ queryKey: projectsQueries.detail(org, projectId).queryKey })]
             : []),
         ];

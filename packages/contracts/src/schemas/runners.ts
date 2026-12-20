@@ -3,10 +3,14 @@ import { Id, Timestamp } from './common';
 import { RunnerSizeSchema } from './resources';
 import { SetupTestStatus } from './setup';
 
-export const RunnerName = z.string().trim().min(1).max(64);
+/** Longest runner name and description, in characters. */
+export const RUNNER_NAME_MAX = 64;
+export const RUNNER_DESCRIPTION_MAX = 200;
+
+export const RunnerName = z.string().trim().min(1).max(RUNNER_NAME_MAX);
 export type RunnerName = z.infer<typeof RunnerName>;
 
-export const RunnerDescription = z.string().max(200);
+export const RunnerDescription = z.string().max(RUNNER_DESCRIPTION_MAX);
 export type RunnerDescription = z.infer<typeof RunnerDescription>;
 
 export const RUNNERS_MAX_PER_PROJECT = 20;

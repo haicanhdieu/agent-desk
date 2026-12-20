@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { RunnerSize } from '@agentdesk/contracts';
+import { RUNNER_DESCRIPTION_MAX, RUNNER_NAME_MAX, type RunnerSize } from '@agentdesk/contracts';
 import { Banner, Button, Checkbox, Field, Icon, LabelChip, Skeleton, TabPanel, Tabs, TextInput } from '@/ds';
 import {
   DeleteRunnerDialog,
@@ -24,9 +24,6 @@ const PANE_TABS: { value: RunnerPaneTab; label: string }[] = [
   { value: 'script', label: 'Setup script' },
 ];
 const TAB_PREFIX = 'runner';
-
-/** Longest description the API accepts (`RunnerDescription`). */
-const DESCRIPTION_MAX = 200;
 
 /** The open runner as its General tab shows it. */
 export interface RunnerGeneralView {
@@ -140,10 +137,13 @@ function RunnerGeneralForm({
     ? undefined
     : value.name.trim() === ''
       ? 'Give the runner a name.'
-      : value.name.trim().length > 64
-        ? 'Use 64 characters or fewer.'
+      : value.name.trim().length > RUNNER_NAME_MAX
+        ? `Use ${RUNNER_NAME_MAX} characters or fewer.`
         : undefined;
-  const descriptionProblem = value.description.length > DESCRIPTION_MAX ? 'Use 200 characters or fewer.' : undefined;
+  const descriptionProblem =
+    value.description.length > RUNNER_DESCRIPTION_MAX
+      ? `Use ${RUNNER_DESCRIPTION_MAX} characters or fewer.`
+      : undefined;
   const canSave = permissions.update || permissions.resize;
   return (
     <>
@@ -173,7 +173,7 @@ function RunnerGeneralForm({
                 Description <span className="faint">optional</span>
               </>
             }
-            help="Up to 200 characters."
+            help={`Up to ${RUNNER_DESCRIPTION_MAX} characters.`}
             error={errors.description ?? descriptionProblem}
           >
             {({ id, describedBy, invalid }) => (
@@ -233,7 +233,7 @@ function RunnerGeneralForm({
             aria-busy={saving || undefined}
             onClick={() => {
               setTried(true);
-              if (value.name.trim() === '' || value.name.trim().length > 64 || descriptionProblem) return;
+              if (value.name.trim() === '' || value.name.trim().length > RUNNER_NAME_MAX || descriptionProblem) return;
               onSave?.({ ...value, name: value.name.trim() });
             }}
           >

@@ -88,6 +88,47 @@ describe('runners route', () => {
   });
 });
 
+describe('runners route: pane and delete dialog under access and refetch failures', () => {
+  const withoutPermission = (permission: string) => {
+    const access = tenantAccessFixtures.admin;
+    server.use(
+      routeHandler('me.access', async () =>
+        Response.json({
+          ...access,
+          assignments: access.assignments.map((a) => ({
+            ...a,
+            permissions: a.permissions.filter((l) => l.permission !== permission),
+          })),
+        }),
+      ),
+    );
+  };
+
+  it('a role with setup:update and without rule:read gets the Delete warning with the count and no spawner names', async () => {
+    withoutPermission('rule:read');
+    const { user } = await renderRoute(runnersPage(`?runner=${runnerIds.largeBuild}`));
+    await screen.findByRole('heading', { level: 2, name: 'Large build' });
+    await user.click(screen.getByRole('button', { name: 'Delete runner' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('A spawner uses this runner')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('Move it to another runner under Where, then delete this one.'),
+    ).toBeInTheDocument();
+  });
+
+  it('a failed background refetch keeps the open pane and its General draft', async () => {
+    const { user, queryClient } = await renderRoute(runnersPage(`?runner=${runnerIds.largeBuild}`));
+    await screen.findByRole('heading', { level: 2, name: 'Large build' });
+    const description = screen.getByLabelText(/Description/);
+    await user.type(description, ' typed draft');
+    server.use(routeHandler('runners.list', async () => problemResponse({ status: 500, title: 'Boom' })));
+    await queryClient.invalidateQueries({ queryKey: ['org', 'alice', 'projects', projectId, 'runners'] });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.getByRole('heading', { level: 2, name: 'Large build' })).toBeInTheDocument();
+    expect((screen.getByLabelText(/Description/) as HTMLInputElement).value).toContain('typed draft');
+  });
+});
+
 describe('runners route: New runner', () => {
   it('a create answered with the cap 409 shows the limit sentence and adds no row (TC-10.4)', async () => {
     server.use(

@@ -92,7 +92,8 @@ function DeskRunnersPage() {
   const runners = list.data?.items ?? [];
   const active = runners.find((r) => r.id === search.runner) ?? runners.find((r) => r.isDefault) ?? runners[0];
 
-  if (!list.isSuccess || active === undefined) {
+  // A failed background refetch keeps the open pane (and its General draft); the error state is for no data at all.
+  if (list.data === undefined || active === undefined) {
     return (
       <DeskRunners
         frame={frame}
@@ -137,7 +138,8 @@ interface LoadedProps {
   permissions: DeskRunnersProps['permissions'];
 }
 
-type Dialog = { kind: 'new' } | { kind: 'duplicate' } | { kind: 'delete' };
+/** The runner is the one open when the dialog was opened: it stays the subject while the list refetches or the pane moves. */
+type Dialog = { kind: 'new' } | { kind: 'duplicate'; runner: RunnerDto } | { kind: 'delete'; runner: RunnerDto };
 
 function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permissions }: LoadedProps) {
   const navigate = useNavigate({ from: Route.fullPath });
@@ -215,7 +217,7 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
     try {
       const made = await create.mutateAsync({
         name,
-        ...(dialog?.kind === 'duplicate' && { sourceRunnerId: active.id }),
+        ...(dialog?.kind === 'duplicate' && { sourceRunnerId: dialog.runner.id }),
       });
       closeDialog();
       await open(made.id);
@@ -242,10 +244,14 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
   const deleting = dialog?.kind === 'delete';
   const canReadRules = useCan(org, 'rule:read', { projectId });
   const rules = useQuery({ ...deskQueries.allRules(org, projectId), enabled: deleting && canReadRules });
-  const spawnerNames = (rules.data?.items ?? []).filter((r) => r.runnerId === active.id).map((r) => r.name);
+  const deleteTarget = dialog?.kind === 'delete' ? dialog.runner : undefined;
+  // Usage and the default flag are read live; the name and the id stay those of the runner the dialog was opened on.
+  const liveTarget = runners.find((r) => r.id === deleteTarget?.id) ?? deleteTarget;
+  const spawnerNames = (rules.data?.items ?? []).filter((r) => r.runnerId === deleteTarget?.id).map((r) => r.name);
   const onDelete = async () => {
+    if (deleteTarget === undefined) return;
     try {
-      await remove.mutateAsync(active.id);
+      await remove.mutateAsync(deleteTarget.id);
       closeDialog();
       await open(undefined);
       focusPane();
@@ -254,17 +260,17 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
     }
   };
   const deleteDialog = ((): DeleteRunnerDialogProps | undefined => {
-    if (!deleting) return undefined;
-    const base = { name: active.name, onKeep: closeDialog, onDelete: () => void onDelete() };
-    if (active.isDefault) return { ...base, state: 'blockedDefault' };
-    if (active.usage.rules > 0) {
+    if (!deleting || deleteTarget === undefined || liveTarget === undefined) return undefined;
+    const base = { name: deleteTarget.name, onKeep: closeDialog, onDelete: () => void onDelete() };
+    if (liveTarget.isDefault) return { ...base, state: 'blockedDefault' };
+    if (liveTarget.usage.rules > 0) {
       return {
         ...base,
         state: 'blockedSpawners',
-        spawners: { count: active.usage.rules, ...(spawnerNames.length > 0 && { names: spawnerNames }) },
+        spawners: { count: liveTarget.usage.rules, ...(spawnerNames.length > 0 && { names: spawnerNames }) },
       };
     }
-    if (active.usage.blockingRuns > 0) return { ...base, state: 'blockedRuns' };
+    if (liveTarget.usage.blockingRuns > 0) return { ...base, state: 'blockedRuns' };
     if (remove.isPending) return { ...base, state: 'deleting' };
     if (remove.error instanceof ApiError && remove.error.status === 409) {
       return {
@@ -289,7 +295,7 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
     dialog?.kind === 'new' || dialog?.kind === 'duplicate'
       ? {
           mode: dialog.kind,
-          ...(dialog.kind === 'duplicate' && { sourceName: active.name }),
+          ...(dialog.kind === 'duplicate' && { sourceName: dialog.runner.name }),
           saving: create.isPending,
           limitReached: capRefused || runners.length >= RUNNERS_MAX_PER_PROJECT,
           ...(nameError !== undefined && { nameError }),
@@ -321,8 +327,8 @@ function RunnersLoaded({ org, projectId, frame, now, runners, active, tab, permi
       environment={environment}
       {...(script && { script })}
       onNew={() => setDialog({ kind: 'new' })}
-      onDuplicate={() => setDialog({ kind: 'duplicate' })}
-      onDelete={() => setDialog({ kind: 'delete' })}
+      onDuplicate={() => setDialog({ kind: 'duplicate', runner: active })}
+      onDelete={() => setDialog({ kind: 'delete', runner: active })}
       {...(runnerDialog && { runnerDialog })}
       {...(deleteDialog && { deleteDialog })}
     />

@@ -177,7 +177,12 @@ export function useDeleteRule(org: string, projectId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.rules.remove({ params: { ruleId: id } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: rulesKey(org, projectId) }),
+    onSuccess: () =>
+      // The runners list counts each runner's spawners (usage), so a deleted spawner refreshes it too.
+      Promise.all([
+        qc.invalidateQueries({ queryKey: rulesKey(org, projectId) }),
+        qc.invalidateQueries({ queryKey: runnersKey(org, projectId) }),
+      ]),
   });
 }
 

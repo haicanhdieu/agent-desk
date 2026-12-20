@@ -284,6 +284,28 @@ describe('useSaveRunnerGeneral: the save sequence', () => {
   });
 });
 
+describe('useSaveRunnerGeneral: the project detail after a size write (BR-46)', () => {
+  const size = { cpuMillicores: 3000, memoryMiB: 6144 };
+  const projectKey = projectsQueries.detail('alice', projectId).queryKey;
+
+  it('a size-only save on the default runner refreshes the project detail', async () => {
+    const def = fixture(runnerIds.default);
+    const { result, keys } = open(def);
+    await act(async () => {
+      await result.current.save(draftOf(def, { size }));
+    });
+    expect(keys).toContainEqual(projectKey);
+  });
+
+  it('a size-only save on a runner that is not the default leaves the project detail alone', async () => {
+    const { result, keys } = open(largeBuild);
+    await act(async () => {
+      await result.current.save(draftOf(largeBuild, { size }));
+    });
+    expect(keys).not.toContainEqual(projectKey);
+  });
+});
+
 describe('useCreateRunner', () => {
   it('creates a blank runner with a name and description', async () => {
     const sent = writes();

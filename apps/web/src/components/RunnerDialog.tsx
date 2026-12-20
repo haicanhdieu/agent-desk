@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Banner, Button, Dialog, Field, Icon, TextInput } from '@/ds';
+import { RUNNER_NAME_MAX, RUNNERS_MAX_PER_PROJECT } from '@agentdesk/contracts';
 import styles from './RunnerDialog.module.css';
 
-/** Longest runner name the API accepts (`RunnerName`). */
-export const RUNNER_NAME_MAX = 64;
-/** The most runners a project can have (`RUNNERS_MAX_PER_PROJECT`). */
-export const RUNNERS_MAX = 20;
+/** Kept under their old names for the callers of this component; the values come from the contract. */
+export { RUNNER_NAME_MAX };
+export const RUNNERS_MAX = RUNNERS_MAX_PER_PROJECT;
 
 export interface RunnerDialogProps {
   /** `new`: a blank runner; `duplicate`: a copy of `sourceName`. */
