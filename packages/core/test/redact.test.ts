@@ -254,6 +254,23 @@ describe('encoded forms of a secret', () => {
     expect(redact(`x ${pem[5]} y`, secrets)).toBe('x *** y');
   });
 
+  it('keeps the expansion of every secret in the list cached, so a full list is not recomputed on each line', () => {
+    const secrets = Array.from({ length: 300 }, (_, i) => `cache-fill-secret-${i}-abc`);
+    redact('one line', secrets);
+    expect(maskCacheSize()).toBeGreaterThanOrEqual(300);
+  });
+
+  it('masks a value over 256 characters as written only: no case, hex or base64 form', () => {
+    const long = `Ab${'Cd'.repeat(150)}`;
+    expect(long.length).toBeGreaterThan(256);
+    expect(redact(`x ${long} y`, [long])).toBe('x *** y');
+    const hex = Buffer.from(long).toString('hex');
+    const b64 = Buffer.from(long).toString('base64');
+    for (const form of [long.toLowerCase(), hex, b64]) expect(redact(`x ${form} y`, [long])).toBe(`x ${form} y`);
+    const within = `Ab${'Cd'.repeat(20)}`;
+    expect(redact(`x ${within.toLowerCase()} y`, [within])).toBe('x *** y');
+  });
+
   it('leaves ordinary text alone', () => {
     expect(redact('nothing secret in this line at all', [secret])).toBe('nothing secret in this line at all');
   });
