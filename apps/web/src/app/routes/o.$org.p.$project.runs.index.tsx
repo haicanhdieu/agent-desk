@@ -242,6 +242,13 @@ function ListView({
     access !== undefined &&
     can(access, 'run:update', { projectId, ownerUserId: idle.ownerUserId });
 
+  // Finish from a row: the same rule as the banner, per run (run:update, own run for a member).
+  // A row's summary id is the run number; the finish call needs the run's own id.
+  const listedByNumber = new Map(listed.items.map((r) => [r.number, r]));
+  const mayFinishRow = (run: { id: number }) =>
+    access !== undefined &&
+    can(access, 'run:update', { projectId, ownerUserId: listedByNumber.get(run.id)?.ownerUserId });
+
   // Sides that are not set and connections that need a person or lost their plugin; "Open Connections" (the project's
   // Connections page) only for who may connect on this project (`connection:create`, project level).
   const providers = useQuery(providersQuery(org));
@@ -277,6 +284,11 @@ function ListView({
       }
       waitingRun={stats.nextQueuedNumber ?? undefined}
       {...(mayFinishIdle && idle && { onFinishIdle: () => finish({ id: idle.id, number: idle.number }) })}
+      onFinishRun={(r) => {
+        const listedRun = listedByNumber.get(r.id);
+        if (listedRun) finish({ id: listedRun.id, number: listedRun.number });
+      }}
+      canFinishRun={mayFinishRow}
       runHref={(r) => runHref(paths, r.id)}
       showAllHref={paths.runs}
       pagination={pagination}

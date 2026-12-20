@@ -1,4 +1,5 @@
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { ids } from '@/mocks/dto/ids';
 import { mockDb } from '@/mocks/msw/db';
@@ -114,6 +115,23 @@ describe('runs board banner', () => {
     await open(`${base}/runs`, 'member', { [IDLE]: OTHER });
     expect(await screen.findByText(/Run 62 needs you\./)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Finish run' })).not.toBeInTheDocument();
+  });
+});
+
+describe('runs list row Finish', () => {
+  it("a member finishes their own idle run from the row's Finish button", async () => {
+    await open(`${base}/runs`, 'member', { [IDLE]: ALICE });
+    await screen.findByText(/Run 62 needs you\./);
+    await userEvent.click(screen.getByRole('button', { name: 'Finish' }));
+    await waitFor(() =>
+      expect(mockDb.state.runs.find((r) => r.projectId === P1 && r.number === IDLE)?.status).toBe('succeeded'),
+    );
+  });
+
+  it("a member sees no row Finish on someone else's idle run", async () => {
+    await open(`${base}/runs`, 'member', { [IDLE]: OTHER });
+    await screen.findByText(/Run 62 needs you\./);
+    expect(screen.queryByRole('button', { name: 'Finish' })).not.toBeInTheDocument();
   });
 });
 

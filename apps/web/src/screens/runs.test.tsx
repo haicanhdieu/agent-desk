@@ -298,6 +298,19 @@ describe('Runs', () => {
     expect(screen.queryByRole('button', { name: 'Finish run' })).not.toBeInTheDocument();
   });
 
+  it('the Finish button on an idle run row finishes that run', async () => {
+    const onFinishRun = vi.fn();
+    render(<Runs {...base} filter="all" onFinishRun={onFinishRun} canFinishRun={() => true} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Finish' }));
+    expect(onFinishRun).toHaveBeenCalledTimes(1);
+    expect(onFinishRun.mock.calls[0][0]).toMatchObject({ id: 62 });
+  });
+
+  it('a run row has no Finish button where the viewer may not finish that run', () => {
+    render(<Runs {...base} filter="all" onFinishRun={vi.fn()} canFinishRun={() => false} />);
+    expect(screen.queryByRole('button', { name: 'Finish' })).not.toBeInTheDocument();
+  });
+
   it('the idle banner wins over waitingRun, which would repeat its slot note', () => {
     render(<Runs {...base} filter="all" needsYouRun={needsYouRun} waitingRun={63} />);
     expect(screen.getByText('Run 62 needs you.')).toBeInTheDocument();
