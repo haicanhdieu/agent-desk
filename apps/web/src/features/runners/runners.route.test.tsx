@@ -112,7 +112,7 @@ describe('runners route: pane and delete dialog under access and refetch failure
     await user.click(screen.getByRole('button', { name: 'Delete runner' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('A spawner uses this runner')).toBeInTheDocument();
-    for (const name of runnerSpawnerNames) expect(within(dialog).queryByText(name)).not.toBeInTheDocument();
+    for (const name of runnerSpawnerNames) expect(within(dialog).queryByText(new RegExp(name))).not.toBeInTheDocument();
     expect(
       within(dialog).getByText('Move it to another runner under Where, then delete this one.'),
     ).toBeInTheDocument();
