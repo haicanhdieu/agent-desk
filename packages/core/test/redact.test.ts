@@ -273,6 +273,15 @@ describe('encoded forms of a secret', () => {
     expect(redact(`x ${within.toLowerCase()} y`, [within])).toBe('x *** y');
   });
 
+  it('adds the encoded forms at exactly 256 characters and not at 257', () => {
+    const at256 = `Ab${'Cd'.repeat(127)}`;
+    const at257 = `${at256}e`;
+    expect(at256.length).toBe(256);
+    expect(at257.length).toBe(257);
+    expect(redact(`x ${at256.toLowerCase()} y`, [at256])).toBe('x *** y');
+    expect(redact(`x ${at257.toLowerCase()} y`, [at257])).toBe(`x ${at257.toLowerCase()} y`);
+  });
+
   it('masks the lines and leaves of a value over 256 characters as written only, so its target list stays small', () => {
     const lines = Array.from({ length: 500 }, (_, i) => `Line${String(i).padStart(3, '0')}-AbCdEfGhIjKl`);
     const multi = lines.join('\n');
