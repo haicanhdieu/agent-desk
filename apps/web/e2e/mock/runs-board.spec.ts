@@ -615,10 +615,12 @@ test.describe('BR-46: the Runs header counts CPU and RAM at each runner own size
     const free = page.getByText(/^free for /);
 
     await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
-    // The used figures come from the seeded live runs at the default runner's size: read them, never hardcode them.
-    await expect(usage).toHaveText(/^CPU \d+ \/ 64 cores · RAM \d+ \/ 256 GiB$/);
-    await expect(free).toContainText('code-build');
-    const usedBefore = (await usage.textContent()) ?? '';
+    // The seeded live runs of invoicer-api (22) each hold the default runner's 1 core and 2 GiB, against the mock total
+    // of 64 cores and 256 GiB: 22 / 64 cores, 44 / 256 GiB.
+    await expect(usage).toHaveText('CPU 22 / 64 cores · RAM 44 / 256 GiB');
+    await expect(free).toHaveText(
+      'free for 10 code-build, 21 code-review, 21 code-e2e, 21 docs-update, 21 triage, 21 Monday report, 21 Weekly dependency audit, 21 Daily triage sweep, 21 Friday release notes, 21 Update the wiki',
+    );
     const before = (await free.textContent()) ?? '';
 
     // The mock store lives in the page: move by the menu, never by a reload.
@@ -633,8 +635,12 @@ test.describe('BR-46: the Runs header counts CPU and RAM at each runner own size
     await expect(page.getByText('Large build is now the default runner')).toBeVisible();
 
     await nav.getByRole('link', { name: /^Runs/ }).click();
+    // The same 22 runs now hold Large build's 2 cores and 4 GiB each: 44 / 64 cores, 88 / 256 GiB.
+    await expect(usage).toHaveText('CPU 44 / 64 cores · RAM 88 / 256 GiB');
     await expect(free).not.toHaveText(before);
-    await expect(usage).not.toHaveText(usedBefore);
+    await expect(free).toHaveText(
+      'free for 5 code-build, 10 code-review, 5 code-e2e, 5 docs-update, 5 triage, 5 Monday report, 5 Weekly dependency audit, 5 Daily triage sweep, 5 Friday release notes, 5 Update the wiki',
+    );
   });
 });
 
