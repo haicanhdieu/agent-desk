@@ -19,7 +19,7 @@ ADRs are the long-term record of Agent Desk's architecture, one file per topic. 
 | [0110](0110-live-view-terminal-sse-transcript.md) | Live view: terminal, updates, transcript | WebSocket terminal, server-sent events, transcript lines                    |
 | [0111](0111-agents-models-prompts-usage.md)       | Agents, models, prompts and usage        | Agent kinds and configs, rules, prompt templates, cost                      |
 | [0112](0112-skills-store-and-writes.md)           | Skills store and writes                  | Where skills live and how they are written to the repo                      |
-| [0113](0113-build-ci-and-deployment.md)           | Build, CI and deployment                 | Images, CI gates, coverage, platform settings, planned infrastructure       |
+| [0113](0113-build-ci-and-deployment.md)           | Build, CI and deployment                 | Images, CI gates, coverage, releases, platform settings, planned infra      |
 | [0114](0114-plugin-availability.md)               | Plugin availability                      | Platform and org switches, effective plugins, hard disable                  |
 
 ## When to write or change an ADR
