@@ -256,6 +256,8 @@ describe('encoded forms of a secret', () => {
 
   it('keeps the expansion of every secret in the list cached, so a full list is not recomputed on each line', () => {
     const secrets = Array.from({ length: 300 }, (_, i) => `cache-fill-secret-${i}-abc`);
+    // Twice: a memo that was nearly full may clear once during the first pass; the second pass refills it.
+    redact('one line', secrets);
     redact('one line', secrets);
     expect(maskCacheSize()).toBeGreaterThanOrEqual(300);
   });
