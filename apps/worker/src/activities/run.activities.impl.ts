@@ -1063,6 +1063,14 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
               customEndpoint: d.baseUrl,
             }
           : undefined;
+      // A kind that proxies this type but cannot be proxied here (no address, no env key) fails closed: the
+      // credential never falls back into the agent's env while the proxy is on.
+      if (proxySpec && !credentialProxy) {
+        throw ApplicationFailure.nonRetryable(
+          'the agent credential cannot go through the credential proxy (no API address for it)',
+          'CredentialProxyUnavailable',
+        );
+      }
       const job = buildRunJob({
         runId: ctx.runId,
         orgId: ctx.orgId,

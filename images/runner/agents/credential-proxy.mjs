@@ -43,6 +43,8 @@ export function targetUrl(upstream, path) {
   if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) return null;
   const q = path.indexOf('?');
   const pathname = q === -1 ? path : path.slice(0, q);
+  // A dot segment (plain or percent-encoded) would climb out of the upstream's path prefix.
+  if (pathname.split('/').some((seg) => /^(?:\.|%2e){1,2}$/i.test(seg))) return null;
   const search = q === -1 ? '' : path.slice(q);
   const target = new URL(upstream.href);
   target.pathname = `${upstream.pathname.replace(/\/+$/, '')}${pathname}`;
@@ -111,6 +113,8 @@ export function createProxy(o) {
       (upRes) => {
         res.writeHead(upRes.statusCode ?? 502, upRes.headers);
         upRes.pipe(res);
+        // A truncated upstream answer ends the agent's response too, rather than leaving it open.
+        upRes.on('aborted', () => res.destroy());
       },
     );
     // Only a fixed text leaves: an error can quote the request, and the request carries the credential.
@@ -118,7 +122,10 @@ export function createProxy(o) {
       if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain' });
       res.end('agentdesk credential proxy: upstream unavailable\n');
     });
-    req.on('aborted', () => up.destroy());
+    // The agent going away (mid-request or mid-answer) stops the upstream call.
+    res.on('close', () => {
+      if (!res.writableFinished) up.destroy();
+    });
     req.pipe(up);
   });
 }

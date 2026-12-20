@@ -28,6 +28,13 @@ describe('credential proxy: target URL', () => {
     expect(targetUrl(upstream, '/@evil.example/x')?.host).toBe('gateway.example.com');
     expect(targetUrl(upstream, '/..%2f..%2f/x')?.host).toBe('gateway.example.com');
   });
+
+  it.each(['/../x', '/v1/../../x', '/%2e%2e/x', '/%2E./x', '/./x'])(
+    'refuses the dot segment in %s, so a path cannot climb out of the upstream prefix',
+    (path) => {
+      expect(targetUrl(upstream, path)).toBeNull();
+    },
+  );
 });
 
 describe('credential proxy: headers', () => {

@@ -169,6 +169,22 @@ describe('fake-pod.mjs', () => {
       );
     });
 
+    it('with the credential proxy, shows the address the proxy forwards to, never the loopback one', async () => {
+      await boot({
+        ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
+        AGENTDESK_CREDENTIAL_PROXY_PORT: '8787',
+        AGENTDESK_AGENT_ENDPOINT: 'https://llm.example.com/v1',
+      });
+      expect(logLines()[0]).toBe(
+        'agentdesk: agent claude model default effort default endpoint https://llm.example.com',
+      );
+    });
+
+    it('with the credential proxy and the default address, shows endpoint default', async () => {
+      await boot({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787', AGENTDESK_CREDENTIAL_PROXY_PORT: '8787' });
+      expect(logLines()[0]).toBe('agentdesk: agent claude model default effort default endpoint default');
+    });
+
     it('shows the effort between the model and the endpoint', async () => {
       await boot({ AGENT_MODEL: 'haiku', AGENT_EFFORT: 'high' });
       expect(logLines()[0]).toBe('agentdesk: agent claude model haiku effort high endpoint default');

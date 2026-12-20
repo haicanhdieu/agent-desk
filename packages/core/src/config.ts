@@ -94,18 +94,19 @@ export const ConfigSchema = z
     RUN_POD_TOLERATIONS: optional(jsonValue(z.array(TolerationSchema))),
     RUN_POD_RUNTIME_CLASS: optional(z.string()),
     /**
-     * The NetworkPolicy that fences run and setup-test pods (ADR 0107): `managed` (the worker creates and keeps it in
-     * RUNS_NAMESPACE at start), `external` (the operator ships an equivalent one), or `off` (dev only).
-     */
-    /**
      * The run pod's credential proxy (ADR 0107): `on` keeps an agent API key or token in its own container, so the
      * agent and anything it runs never see it; `off` hands the credential to the agent as an env var (the old way).
      */
     RUN_CREDENTIAL_PROXY: blankDefault(z.enum(['on', 'off']).default('on')),
+    /**
+     * The NetworkPolicy that fences run and setup-test pods (ADR 0107): `managed` (the worker creates and keeps it in
+     * RUNS_NAMESPACE at start), `external` (the operator ships an equivalent one), or `off` (dev only).
+     */
     RUN_NETWORK_POLICY: blankDefault(z.enum(['managed', 'external', 'off']).default('managed')),
     /**
-     * Extra CIDRs a run pod may reach although they are private, comma separated (a private model gateway or git
-     * host, a node-local DNS cache). Everything public is reachable; everything private is not, unless listed here.
+     * Extra CIDRs a run pod may reach although they are private, comma separated (a private git host or package
+     * mirror, a node-local DNS cache). Everything public is reachable; everything private is not, unless listed here.
+     * An agent's API address must still be public: the agent address checks refuse a private one.
      */
     RUN_EGRESS_ALLOW_CIDRS: blankDefault(
       z

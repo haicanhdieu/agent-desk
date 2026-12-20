@@ -22,12 +22,24 @@ export const RUN_EGRESS_BLOCKED_IPV4 = [
   '192.0.0.0/24',
   '192.168.0.0/16',
   '198.18.0.0/15',
+  // Azure's wire server (DHCP, metadata and agent traffic of the node), outside the private ranges.
+  '168.63.129.16/32',
   '224.0.0.0/4',
   '240.0.0.0/4',
 ] as const;
 
-/** The IPv6 counterparts: unique-local, link-local, site-local, loopback and IPv4-mapped (a way back into the above). */
-export const RUN_EGRESS_BLOCKED_IPV6 = ['::1/128', '::ffff:0:0/96', 'fc00::/7', 'fe80::/10', 'fec0::/10'] as const;
+/**
+ * The IPv6 counterparts: unique-local, link-local, site-local, loopback, IPv4-mapped and NAT64 (both ways back into the
+ * ranges above).
+ */
+export const RUN_EGRESS_BLOCKED_IPV6 = [
+  '::1/128',
+  '::ffff:0:0/96',
+  '64:ff9b::/96',
+  'fc00::/7',
+  'fe80::/10',
+  'fec0::/10',
+] as const;
 
 /**
  * The sandbox NetworkPolicy: nothing connects in; out, only cluster DNS, the public internet (model APIs, the code

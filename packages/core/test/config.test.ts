@@ -310,6 +310,15 @@ describe('Temporal connection security', () => {
   });
 });
 
+describe('RUN_CREDENTIAL_PROXY', () => {
+  it('is on by default and takes on or off only', () => {
+    expect(parseConfig(base).RUN_CREDENTIAL_PROXY).toBe('on');
+    expect(parseConfig({ ...base, RUN_CREDENTIAL_PROXY: '' }).RUN_CREDENTIAL_PROXY).toBe('on');
+    expect(parseConfig({ ...base, RUN_CREDENTIAL_PROXY: 'off' }).RUN_CREDENTIAL_PROXY).toBe('off');
+    expect(() => parseConfig({ ...base, RUN_CREDENTIAL_PROXY: 'yes' })).toThrow(/RUN_CREDENTIAL_PROXY/);
+  });
+});
+
 describe('run network policy', () => {
   const prod = {
     ...base,

@@ -1,7 +1,7 @@
 # 0107. Run sandbox and secrets
 
 - Status: Accepted
-- Last verified: 2026-12-20 against 8fa2829b (plus this change)
+- Last verified: 2026-12-20 against e371214a
 - Replaces: ADR-0010, ADR-0011, ADR-0012, ADR-0019, ADR-0021 (token part), ADR-0022 (volume part), ADR-0038 (project env vars and secrets), ADR-0046 (old numbers, for search)
 
 ## Scope
@@ -33,11 +33,11 @@ The runner routes name a `:runnerId`; the project routes for env, setup script a
 - `backoffLimit: 0`; `activeDeadlineSeconds` is the pod's time allowance + 120 s (a backstop to the workflow's timer); `ttlSecondsAfterFinished: 3600`. `packages/core/src/kube/job-spec.ts`
 - Untrusted text (the prompt, setup script, refs, project values, model) MUST reach the pod only as env `value:` fields, never in a command line. Every `$` in a plain value is doubled so the kubelet does not expand `$(NAME)`. `packages/core/src/kube/job-spec.ts`
 - Optional node selector, tolerations and runtime class come from `RUN_POD_*` config. `packages/core/src/config.ts`
-- No run checks out a change request whose head is in a fork: its code (repo hooks, `.mcp.json`, scripts) is written by someone outside the repository and would run with the project's credentials. Before minting anything for a fresh pod on a `pr` ticket, the worker asks the code plugin's `changeRequestSource` (GitHub: the PR's head and base repository ids, a deleted fork counts as a fork; GitLab: source and target project ids); `fork`, or a plugin without the method, fails the run non-retryably (`ForkChangeRequest`) before a Secret or Job exists. A resume checks nothing out and asks nothing. `packages/plugin-sdk/src/plugins.ts`, `plugins/github-scm/src/code.ts`, `plugins/gitlab-scm/src/code.ts`, `apps/worker/src/activities/run.activities.impl.ts`
+- No run checks out a change request whose head is in a fork: its code (repo hooks, `.mcp.json`, scripts) is written by someone outside the repository and would run with the project's credentials. Before minting anything for a fresh pod on a `pr` ticket, the worker asks the code plugin's `changeRequestSource` (GitHub: the PR's head and base repository ids, a deleted fork counts as a fork; GitLab: source and target project ids); `fork`, or a plugin without the method, fails the run non-retryably (`ForkChangeRequest`) before a token, Secret, volume or Job exists; the run row and its ticket comment are still made at intake. A resume checks nothing out and asks nothing. `packages/plugin-sdk/src/plugins.ts`, `plugins/github-scm/src/code.ts`, `plugins/gitlab-scm/src/code.ts`, `apps/worker/src/activities/run.activities.impl.ts`
 
 ### Network
 
-- Run and setup-test pods (label `app.kubernetes.io/managed-by: agentdesk`) are fenced by the NetworkPolicy `agentdesk-run-pods` in `RUNS_NAMESPACE`: no ingress; egress only to cluster DNS (`k8s-app: kube-dns` in `kube-system`, port 53) and to public addresses, with private, shared, loopback, link-local (cloud metadata) and reserved IPv4 and IPv6 ranges excepted; `RUN_EGRESS_ALLOW_CIDRS` adds private CIDRs an operator needs (a private model gateway or git host, a node-local DNS cache). So code in a pod cannot reach Postgres, Temporal, the API, the Kubernetes API's cluster address or node credentials. `packages/core/src/kube/network-policy.ts`
+- Run and setup-test pods (label `app.kubernetes.io/managed-by: agentdesk`) are fenced by the NetworkPolicy `agentdesk-run-pods` in `RUNS_NAMESPACE`: no ingress; egress only to cluster DNS (`k8s-app: kube-dns` in `kube-system`, port 53) and to public addresses, with private, shared, loopback, link-local (cloud metadata) and reserved IPv4 and IPv6 ranges excepted (Azure's wire server `168.63.129.16` and NAT64 included); `RUN_EGRESS_ALLOW_CIDRS` adds private CIDRs an operator needs (a private git host or package mirror, a node-local DNS cache; an agent's API address must still be public). So code in a pod cannot reach Postgres, Temporal, the API, the Kubernetes API's cluster address or node credentials. `packages/core/src/kube/network-policy.ts`
 - With `RUN_NETWORK_POLICY=managed` (the default) the worker creates or replaces the policy at start, before it polls for work, and does not start when it cannot (most often missing RBAC on `networkpolicies`); `external` means the operator ships an equivalent policy; `off` is refused in production. The policy only binds on a CNI that enforces NetworkPolicy. `apps/worker/src/main.ts`, `packages/core/src/config.ts`
 
 ### Credential proxy
@@ -96,6 +96,7 @@ A fresh pod per start bounds time, memory and disk, and cancel is a Job delete. 
 ## Consequences and known gaps
 
 - Not built: the workspace token file, the board variables and the runner's secrets stay readable by the agent inside the run pod (they let it post as the connection's account, and a stored personal token lasts as long as it is valid), as do credentials files (Codex and OpenCode sign-in files) and every credential when `RUN_CREDENTIAL_PROXY=off`, as `docs/conventions/security.md` records; the agent can still spend the proxied credential through the proxy while its run lives; a Pod Security label, RBAC and a ResourceQuota for the run namespace; a host allow-list for egress (the policy fences private ranges, not public hosts); and a signed marker, so the agent can still print protocol lines.
+- The proxy sidecar needs native sidecars (Kubernetes 1.29+); on an older cluster the pod stays in Init until its deadline, and the worker does not check the server version. Its small requests (50m CPU, 64Mi) are not counted in admission or the fake gateway. The NetworkPolicy is applied once at worker start, so a policy deleted later is not noticed until the next start, and `external` is not checked at all.
 - The credential proxy's behaviour with each agent CLI (Claude Code with an API key and with a subscription token, Codex and OpenCode with an API key) is pinned by unit tests of the proxy and the pod spec, not by a run against the real APIs.
 - Plain project values are stored and shown in clear and are not redacted.
 - The built-in redaction patterns name GitHub token prefixes in core, outside a plugin.

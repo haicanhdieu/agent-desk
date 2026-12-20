@@ -48,7 +48,10 @@ describe('buildRunNetworkPolicy', () => {
     expect(v4?.ipBlock?.except).toEqual(expect.arrayContaining(['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']));
     expect(v4?.ipBlock?.except).toEqual(expect.arrayContaining(['169.254.0.0/16', '127.0.0.0/8', '100.64.0.0/10']));
     const v6 = policy.spec?.egress?.flatMap((r) => r.to ?? []).find((p) => p.ipBlock?.cidr === '::/0');
-    expect(v6?.ipBlock?.except).toEqual(expect.arrayContaining(['fc00::/7', 'fe80::/10', '::ffff:0:0/96']));
+    expect(v6?.ipBlock?.except).toEqual(
+      expect.arrayContaining(['fc00::/7', 'fe80::/10', '::ffff:0:0/96', '64:ff9b::/96']),
+    );
+    expect(v4?.ipBlock?.except).toContain('168.63.129.16/32');
   });
 
   it('allows cluster DNS on port 53 only', () => {
