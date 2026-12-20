@@ -11,6 +11,7 @@ import {
   runActivity,
   runActivityState,
   runEvents,
+  runners,
   runTranscriptEntries,
   runs,
   withOrg,
@@ -68,13 +69,20 @@ import {
   UPDATE,
   WORKFLOW,
   deriveCurrentTask,
+  derivedMaxConcurrentRuns,
+  effectiveProjectNode,
+  poolFromConfig,
+  runPodConfigFrom,
+  runPodReservation,
   runWorkflowId,
   toUsageSummary,
   type AgentRegistry,
 } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
+import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
 import { AGENT_REGISTRY } from '../plugins/plugins.module';
+import { loadLimits } from '../runners/runners.service';
 import { TEMPORAL_CLIENT } from '../temporal/temporal-client.module';
 import { assembleLinkedTickets, newestLinks, newestSnapshots } from './linked-tickets';
 import { runSearchCondition } from './run-search';
@@ -132,6 +140,9 @@ interface ProjectLimits {
   codeProvider: string | null;
   /** The provider of each repository connection a run of the project was stamped with (a run keeps its own, BR-38). */
   stampedCodeProviders: ReadonlyMap<string, string>;
+  /** Runs at once at each runner's current size (BR-9), by runner id; the project's default runner stands in for a deleted one. */
+  runnerSlots: ReadonlyMap<string, number | null>;
+  defaultRunnerSlots: number | null;
 }
 
 /** The activity of a run with no state row: nothing reported, and what the agent can report is not known. */
@@ -195,6 +206,7 @@ export class RunsService {
     @Inject(DB) private readonly db: Db,
     @Inject(TEMPORAL_CLIENT) private readonly temporal: Client,
     @Inject(AGENT_REGISTRY) private readonly registry: AgentRegistry,
+    @Inject(CONFIG) private readonly config: Config,
   ) {}
 
   private toDto(
@@ -382,6 +394,40 @@ export class RunsService {
     return out;
   }
 
+  /** BR-9, per runner: the runs at once its current size allows under the project's, the org's and the pool's maximum. */
+  private async runnerSlotsFor(
+    tx: Tx,
+    orgId: string,
+    projectIds: string[],
+  ): Promise<{ byRunner: Map<string, number | null>; defaultOf: Map<string, number | null> }> {
+    const byRunner = new Map<string, number | null>();
+    const defaultOf = new Map<string, number | null>();
+    const limits = await loadLimits(tx, orgId, projectIds);
+    const pod = runPodConfigFrom(this.config);
+    const poolMax = poolFromConfig(this.config);
+    const found = await tx
+      .select({ id: runners.id, projectId: runners.projectId, size: runners.size, isDefault: runners.isDefault })
+      .from(runners)
+      .where(inArray(runners.projectId, projectIds));
+    const slotsOf = (projectId: string, size: { cpuMillicores: number; memoryMiB: number } | null) =>
+      derivedMaxConcurrentRuns({
+        runner: runPodReservation({ runnerSize: size, pod }),
+        projectMax: effectiveProjectNode({
+          project: limits.byProject.get(projectId) ?? null,
+          org: limits.org,
+          reserved: { cpuMillicores: 0, memoryMiB: 0 },
+        }).maximum,
+        orgMax: { cpuMillicores: limits.org.cpu.maximum, memoryMiB: limits.org.memory.maximum },
+        poolMax,
+      });
+    for (const r of found) {
+      const n = slotsOf(r.projectId, r.size);
+      byRunner.set(r.id, n);
+      if (r.isDefault) defaultOf.set(r.projectId, n);
+    }
+    return { byRunner, defaultOf };
+  }
+
   private async limitsFor(tx: Tx, rows: RunRow[]): Promise<Map<string, ProjectLimits>> {
     const out = new Map<string, ProjectLimits>();
     const ids = [...new Set(rows.map((r) => r.projectId))];
@@ -412,7 +458,15 @@ export class RunsService {
         .where(inArray(connections.id, stamps));
       for (const c of own) stamped.set(c.id, c.provider);
     }
-    for (const p of found) out.set(p.id, { ...p, stampedCodeProviders: stamped });
+    const slots = await this.runnerSlotsFor(tx, rows[0]?.orgId ?? '', ids);
+    for (const p of found) {
+      out.set(p.id, {
+        ...p,
+        stampedCodeProviders: stamped,
+        runnerSlots: slots.byRunner,
+        defaultRunnerSlots: slots.defaultOf.get(p.id) ?? null,
+      });
+    }
     return out;
   }
 
