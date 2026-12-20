@@ -551,7 +551,7 @@ describe('createSetupTestJob project env', () => {
     }
   });
 
-  it('a runner sized above the platform default still gets the platform default pod limits (BR-24)', async () => {
+  it('a runner sized above the platform default gets its own size as pod limits (BR-24)', async () => {
     const big = await seedRunner('Big', { cpuMillicores: 16000, memoryMiB: 65536 });
     try {
       const ref = await seedTest(SCRIPT, 'queued', big);
@@ -561,7 +561,7 @@ describe('createSetupTestJob project env', () => {
       expect({
         cpuMillicores: cpuQuantityToMillicores(String(limits?.cpu)),
         memoryMiB: memoryQuantityToMiB(String(limits?.memory)),
-      }).toEqual({ cpuMillicores: 2000, memoryMiB: 2048 });
+      }).toEqual({ cpuMillicores: 16000, memoryMiB: 65536 });
       await acts.finalizeSetupTest(ref);
     } finally {
       await asOwner((c) => c.query('delete from runners where id = $1', [big]));

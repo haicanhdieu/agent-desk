@@ -1,7 +1,11 @@
 # 0109. Capacity and admission
 
 - Status: Accepted
+<<<<<<< HEAD
 - Last verified: 2026-12-20 against 780e3d3c
+=======
+- Last verified: 2026-12-20 against 3e126e80
+>>>>>>> 1bf2486d (fix(worker): expect a runner's own size in the setup test pod limits test)
 - Replaces: ADR-0043, ADR-0044 (admission side), ADR-0016 (concurrency part) (old numbers, for search)
 
 ## Scope
