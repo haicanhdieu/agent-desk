@@ -171,6 +171,7 @@ describe('PROVIDER_PLUGINS', () => {
       NODE_ENV: 'production',
       KUBE_MODE: 'incluster',
       RUN_VOLUME_STORAGE_CLASS: 'standard',
+      TEMPORAL_ALLOW_PLAINTEXT: 'true',
     };
     expect(() => parseConfig({ ...prod, PROVIDER_PLUGINS: 'github-code,fake-code' })).toThrow(/PROVIDER_PLUGINS/);
     expect(() => parseConfig({ ...prod, PROVIDER_PLUGINS: 'fake-board-board' })).toThrow(/PROVIDER_PLUGINS/);
@@ -245,13 +246,19 @@ describe('production refuses dev-only settings', () => {
   });
 
   it('accepts a real KUBE_MODE in production and keeps the fake default in development', () => {
-    const prod = { ...base, NODE_ENV: 'production', KUBE_MODE: 'incluster', RUN_VOLUME_STORAGE_CLASS: 'delete-class' };
+    const prod = {
+      ...base,
+      NODE_ENV: 'production',
+      KUBE_MODE: 'incluster',
+      RUN_VOLUME_STORAGE_CLASS: 'delete-class',
+      TEMPORAL_ALLOW_PLAINTEXT: 'true',
+    };
     expect(parseConfig(prod).KUBE_MODE).toBe('incluster');
     expect(parseConfig(base).KUBE_MODE).toBe('fake');
   });
 
   describe('RUN_VOLUME_STORAGE_CLASS', () => {
-    const prod = { ...base, NODE_ENV: 'production', KUBE_MODE: 'incluster' };
+    const prod = { ...base, NODE_ENV: 'production', KUBE_MODE: 'incluster', TEMPORAL_ALLOW_PLAINTEXT: 'true' };
 
     it('is required in production, so run volumes never land on a retaining cluster default', () => {
       expect(() => parseConfig(prod)).toThrow(/RUN_VOLUME_STORAGE_CLASS/);
@@ -269,6 +276,77 @@ describe('production refuses dev-only settings', () => {
       expect(parseConfig(base).RUN_VOLUME_STORAGE_CLASS).toBeUndefined();
       expect(parseConfig({ ...base, NODE_ENV: 'test' }).RUN_VOLUME_STORAGE_CLASS).toBeUndefined();
     });
+  });
+});
+
+describe('Temporal connection security', () => {
+  const prod = { ...base, NODE_ENV: 'production', KUBE_MODE: 'incluster', RUN_VOLUME_STORAGE_CLASS: 'sc' };
+
+  it('production refuses a Temporal connection that proves nothing about the caller', () => {
+    expect(() => parseConfig(prod)).toThrow(/TEMPORAL_TLS/);
+    // TLS with the system CAs encrypts, but anyone may still call: not enough on its own.
+    expect(() => parseConfig({ ...prod, TEMPORAL_TLS: 'true' })).toThrow(/TEMPORAL_TLS/);
+  });
+
+  it('production accepts mTLS, an API key, or an explicit plaintext opt-in', () => {
+    expect(
+      parseConfig({ ...prod, TEMPORAL_TLS_CERT_FILE: '/c.pem', TEMPORAL_TLS_KEY_FILE: '/k.pem' })
+        .TEMPORAL_TLS_CERT_FILE,
+    ).toBe('/c.pem');
+    expect(parseConfig({ ...prod, TEMPORAL_API_KEY: 'k' }).TEMPORAL_API_KEY).toBe('k');
+    expect(parseConfig({ ...prod, TEMPORAL_ALLOW_PLAINTEXT: 'true' }).TEMPORAL_ALLOW_PLAINTEXT).toBe(true);
+  });
+
+  it('a client certificate and its key come together', () => {
+    expect(() => parseConfig({ ...base, TEMPORAL_TLS_CERT_FILE: '/c.pem' })).toThrow(/TEMPORAL_TLS_CERT_FILE/);
+    expect(() => parseConfig({ ...base, TEMPORAL_TLS_KEY_FILE: '/k.pem' })).toThrow(/TEMPORAL_TLS_CERT_FILE/);
+  });
+
+  it('development keeps a plain connection by default', () => {
+    const c = parseConfig(base);
+    expect(c.TEMPORAL_TLS).toBe(false);
+    expect(c.TEMPORAL_API_KEY).toBeUndefined();
+    expect(c.TEMPORAL_ALLOW_PLAINTEXT).toBe(false);
+  });
+});
+
+describe('RUN_CREDENTIAL_PROXY', () => {
+  it('is on by default and takes on or off only', () => {
+    expect(parseConfig(base).RUN_CREDENTIAL_PROXY).toBe('on');
+    expect(parseConfig({ ...base, RUN_CREDENTIAL_PROXY: '' }).RUN_CREDENTIAL_PROXY).toBe('on');
+    expect(parseConfig({ ...base, RUN_CREDENTIAL_PROXY: 'off' }).RUN_CREDENTIAL_PROXY).toBe('off');
+    expect(() => parseConfig({ ...base, RUN_CREDENTIAL_PROXY: 'yes' })).toThrow(/RUN_CREDENTIAL_PROXY/);
+  });
+});
+
+describe('run network policy', () => {
+  const prod = {
+    ...base,
+    NODE_ENV: 'production',
+    KUBE_MODE: 'incluster',
+    RUN_VOLUME_STORAGE_CLASS: 'sc',
+    TEMPORAL_ALLOW_PLAINTEXT: 'true',
+  };
+
+  it('defaults to managed with no extra CIDRs', () => {
+    const c = parseConfig(base);
+    expect(c.RUN_NETWORK_POLICY).toBe('managed');
+    expect(c.RUN_EGRESS_ALLOW_CIDRS).toEqual([]);
+  });
+
+  it('production refuses off and accepts managed or external', () => {
+    expect(() => parseConfig({ ...prod, RUN_NETWORK_POLICY: 'off' })).toThrow(/RUN_NETWORK_POLICY/);
+    expect(parseConfig({ ...prod, RUN_NETWORK_POLICY: 'external' }).RUN_NETWORK_POLICY).toBe('external');
+    expect(parseConfig(prod).RUN_NETWORK_POLICY).toBe('managed');
+    expect(parseConfig({ ...base, RUN_NETWORK_POLICY: 'off' }).RUN_NETWORK_POLICY).toBe('off');
+  });
+
+  it('reads extra CIDRs from a comma list and refuses anything that is not a CIDR', () => {
+    expect(parseConfig({ ...base, RUN_EGRESS_ALLOW_CIDRS: ' 10.1.2.0/24, fd00::/8 ,' }).RUN_EGRESS_ALLOW_CIDRS).toEqual(
+      ['10.1.2.0/24', 'fd00::/8'],
+    );
+    expect(() => parseConfig({ ...base, RUN_EGRESS_ALLOW_CIDRS: '10.1.2.0' })).toThrow(/RUN_EGRESS_ALLOW_CIDRS/);
+    expect(() => parseConfig({ ...base, RUN_EGRESS_ALLOW_CIDRS: 'example.com/24' })).toThrow(/RUN_EGRESS_ALLOW_CIDRS/);
   });
 });
 

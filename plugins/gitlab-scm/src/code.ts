@@ -45,6 +45,8 @@ const MergeRequest = z.object({
   web_url: z.string(),
   labels: z.array(z.union([z.string(), z.object({ name: z.string().min(1), color: z.string().nullish() })])),
 });
+/** A merge request's source and target projects: they differ when the source branch is in a fork. */
+const MergeRequestSource = z.object({ source_project_id: z.number().int(), target_project_id: z.number().int() });
 const MergeRequestFound = z.array(z.object({ iid: z.number().int(), web_url: z.string() }));
 const ClosedIssues = z.array(z.object({ iid: z.number().int() }));
 const UpdatedList = z.array(z.object({ iid: z.number().int(), updated_at: z.string() }));
@@ -317,6 +319,17 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
         ),
         linkedRefs: client.parse(ClosedIssues, closes.data).map((i) => formatIssueRef(i.iid)),
       };
+    },
+
+    async changeRequestSource(ctx, { repoPath, ref }) {
+      const iid = mergeRequestNumber(ref);
+      const res = await client.request(
+        client.tokenFor(ctx),
+        'GET',
+        `/projects/${projectSegment(repoPath)}/merge_requests/${iid}`,
+      );
+      const mr = client.parse(MergeRequestSource, res.data);
+      return mr.source_project_id === mr.target_project_id ? 'same_repo' : 'fork';
     },
 
     async commentOnChangeRequest(ctx, { repoPath, ref, text }) {

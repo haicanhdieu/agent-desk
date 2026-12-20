@@ -247,7 +247,12 @@ const launchLine = () => {
       : raw;
   const model = shown || 'default';
   const effort = (process.env.AGENT_EFFORT ?? '') || 'default';
-  const endpoint = launchEndpoint(ENDPOINT_OF[agentKind]());
+  // Like the runner: with the credential proxy the agent's own address is the proxy on loopback, so the line shows
+  // the address the proxy forwards to (AGENTDESK_AGENT_ENDPOINT, set only for a custom one).
+  const address = process.env.AGENTDESK_CREDENTIAL_PROXY_PORT
+    ? (process.env.AGENTDESK_AGENT_ENDPOINT ?? '')
+    : ENDPOINT_OF[agentKind]();
+  const endpoint = launchEndpoint(address);
   log(
     `agentdesk: agent ${agentKind} model ${model.replace(LAUNCH_SAFE, '?')} effort ${effort.replace(LAUNCH_SAFE, '?')} endpoint ${endpoint.replace(LAUNCH_SAFE, '?')}`,
   );
@@ -259,6 +264,9 @@ const logIdentity = () => {
 // when the prompt names it. The value is data: hashed or printed, never executed.
 const logEnv = () => {
   for (const [name, value] of Object.entries(process.env)) {
+    // The credential proxy's placeholder in an env var (never a real credential): proof the agent container holds none.
+    if ((value ?? '').endsWith('agentdesk-credential-proxy'))
+      log(`agentdesk: credential ${name} is the proxy placeholder`);
     // FAKE_BOARD_TOKEN is what the fake board plugin hands the pod (ADR 0107): proof it arrived, never its value.
     if (!name.startsWith('E2E_') && name !== 'FAKE_BOARD_TOKEN') continue;
     log(

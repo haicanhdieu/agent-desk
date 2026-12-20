@@ -266,6 +266,15 @@ describe('claude agent credentialEnv and launchEnv', () => {
     expect(rt.credentialEnv('api_key')).toBe('ANTHROPIC_API_KEY');
   });
 
+  it('credentialProxy carries both env types through the pod proxy, each in its own header', () => {
+    expect(rt.credentialProxy?.('api_key')).toMatchObject({ upstream: 'https://api.anthropic.com', auth: 'x-api-key' });
+    expect(rt.credentialProxy?.('oauth_token')).toMatchObject({
+      upstream: 'https://api.anthropic.com',
+      auth: 'bearer',
+    });
+    expect(rt.credentialProxy?.('auth_json')).toBeNull();
+  });
+
   it('launchEnv sets the agent, model and address in order', () => {
     expect(rt.launchEnv({ model: 'sonnet[1m]', baseUrl: 'https://gw.example.com/a', credentialType: null })).toEqual([
       { name: 'AGENT', value: 'claude' },

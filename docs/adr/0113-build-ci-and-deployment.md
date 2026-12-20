@@ -1,7 +1,7 @@
 # 0113. Build, CI and deployment
 
 - Status: Accepted
-- Last verified: 2026-12-17 against 23c05950
+- Last verified: 2026-12-20 against e371214a
 - Replaces: ADR-0016, ADR-0017, ADR-0018 (old numbers, for search)
 
 ## Scope
@@ -28,7 +28,9 @@ Container images, the runtime contract, configuration, CI and the coverage gate,
 ### Config
 
 - Platform wiring MUST come from environment variables, parsed by `ConfigSchema` and the plugins' config schemas. An invalid value stops boot and values are not echoed. `packages/core/src/config.ts`
-- With `NODE_ENV=production` the config MUST refuse: dev login, fake plugins, the fake price source, `KUBE_MODE=fake`, and an unset `RUN_VOLUME_STORAGE_CLASS`. `packages/core/src/config.ts`
+- With `NODE_ENV=production` the config MUST refuse: dev login, fake plugins, the fake price source, `KUBE_MODE=fake`, an unset `RUN_VOLUME_STORAGE_CLASS`, `RUN_NETWORK_POLICY=off`, and a Temporal connection that does not authenticate the caller (neither a client certificate nor an API key) unless `TEMPORAL_ALLOW_PLAINTEXT=true` says the network keeps everyone else away from Temporal. `packages/core/src/config.ts`
+- The api and the worker open every Temporal connection from one helper: TLS with `TEMPORAL_TLS` or any `TEMPORAL_TLS_*` file (CA, client certificate and key, server name) and always with `TEMPORAL_API_KEY`, which never travels in clear. A configured file that cannot be read stops boot instead of falling back to a plain connection. `packages/core/src/temporal-connection.ts`, `apps/worker/src/main.ts`, `apps/api/src/temporal/temporal-client.module.ts`
+- With `RUN_NETWORK_POLICY=managed` (the default) the worker's service account needs `create` and `update` on `networkpolicies` in `RUNS_NAMESPACE`; the worker does not start without them ([0107](0107-run-sandbox-and-secrets.md)). `packages/core/src/kube/network-policy.ts`
 - An `http` OIDC issuer is refused unless dev login is on. `packages/core/src/config.ts`
 - A deployment MUST set `NODE_ENV=production`; the `api` and `worker` images set it, so the refusals above apply to them by default. `apps/api/Dockerfile`, `apps/worker/Dockerfile`, `packages/core/src/config.ts`
 - `DATABASE_OWNER_URL` and `DATABASE_ADMIN_URL` are optional in the shared config; only the migrate entrypoint reads the admin URL, and it fails if it is missing. `packages/core/src/config.ts`, `apps/api/src/migrate.ts`
@@ -71,6 +73,7 @@ CI proves each image builds and starts the way it is meant to run. Env-only wiri
 - No amd64 images and no release artifact exist.
 - Deployment, routing and host setup are provided by the platform, not by this repo.
 - `web` and the API must be put on one origin by something outside this repo.
+- The worker's RBAC for `networkpolicies`, Temporal's TLS and authorizer, and the CNI that enforces NetworkPolicy are provided by the platform; `scripts/e2e-local.ts` still connects to the local Temporal in clear.
 - Plugin packages have no baseline entry, so the ratchet does not apply to them.
 - The gate runs the PR's own copy of the workflow and scripts; edits to them need human review.
 

@@ -7,6 +7,7 @@ export * from './adapters/types';
 export * from './adapters/project';
 export * from './plugins/select-plugins';
 export * from './temporal-names';
+export * from './temporal-connection';
 export * from './secrets/secret-store';
 export * from './secrets/credential-secret';
 export { MemorySecretStore } from './secrets/memory-secret-store';

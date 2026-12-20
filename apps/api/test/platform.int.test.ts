@@ -648,6 +648,7 @@ describe('platform admin sign-up (BR-62, N9)', () => {
         PROVIDER_PLUGINS: 'github-code,github-board',
         KUBE_MODE: 'incluster',
         RUN_VOLUME_STORAGE_CLASS: 'delete-on-release',
+        TEMPORAL_ALLOW_PLAINTEXT: 'true',
       },
       kube: new FakeKubeGateway(join(freshStateDir(), 'kube')),
     });

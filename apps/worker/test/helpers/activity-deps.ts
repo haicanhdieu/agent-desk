@@ -109,6 +109,8 @@ export interface RunHostOptions {
   cliName?: () => string;
   /** What the board plugin hands the run pod for one board connection (default: nothing). */
   boardPodEnv?: (connectionId: string) => Record<string, string>;
+  /** Where a change request's head lives (default: the same repository); null: the stub has no such method. */
+  changeRequestSource?: ((connectionId: string, repoPath: string, ref: string) => 'same_repo' | 'fork') | null;
 }
 
 /**
@@ -144,6 +146,12 @@ export function runPluginHost(o: RunHostOptions): PluginHost {
     get runnerTools() {
       return o.runnerTools?.() ?? [];
     },
+    ...(o.changeRequestSource === null
+      ? {}
+      : {
+          changeRequestSource: async (ctx: { connectionId: string }, i: { repoPath: string; ref: string }) =>
+            o.changeRequestSource?.(ctx.connectionId, i.repoPath, i.ref) ?? 'same_repo',
+        }),
   } as unknown as Runtime['code'];
   const board = {
     podEnv: (ctx: { connectionId: string }) => o.boardPodEnv?.(ctx.connectionId) ?? {},

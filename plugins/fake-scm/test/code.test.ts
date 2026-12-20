@@ -310,6 +310,40 @@ describe('fake code part: change requests', () => {
     });
   });
 
+  it('changeRequestSource is same_repo for any change request it knows, and not_found otherwise', async () => {
+    await store.addTicket({ repoPath: 'dev/demo', number: 5, kind: 'pr', title: 'P', labels: [] });
+    expect(await code.changeRequestSource?.(ctx, { repoPath: 'dev/demo', ref: '#5' })).toBe('same_repo');
+    await expect(code.changeRequestSource?.(ctx, { repoPath: 'dev/demo', ref: '#9' })).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    await expect(code.changeRequestSource?.(ctx, { repoPath: 'dev/demo', ref: 'x' })).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    await store.setBranchProtected('dev/demo', true);
+    const r = await code.writeSkill(ctx, target, { name: 'fix', body: 'v1', message: 'add' });
+    if (r.kind !== 'change_request') throw new Error('expected a change request');
+    expect(await code.changeRequestSource?.(ctx, { repoPath: 'dev/demo', ref: `#${r.id}` })).toBe('same_repo');
+  });
+
+  it('changeRequestSource is fork only for a pull request with the test-only fake-fork label', async () => {
+    await store.addTicket({
+      repoPath: 'dev/demo',
+      number: 6,
+      kind: 'pr',
+      title: 'P',
+      labels: [{ name: 'fake-fork', color: 'ededed' }],
+    });
+    await store.addTicket({
+      repoPath: 'dev/demo',
+      number: 7,
+      kind: 'pr',
+      title: 'P',
+      labels: [{ name: 'other', color: 'ededed' }],
+    });
+    expect(await code.changeRequestSource?.(ctx, { repoPath: 'dev/demo', ref: '#6' })).toBe('fork');
+    expect(await code.changeRequestSource?.(ctx, { repoPath: 'dev/demo', ref: '#7' })).toBe('same_repo');
+  });
+
   it("getChangeRequest gives a PR's linkedRefs as the board does: its own linked plus the issues whose linked lists it", async () => {
     const base = { repoPath: 'dev/demo', title: 'T', labels: [] };
     await store.addTicket({ ...base, number: 10, kind: 'pr', linked: [3] });

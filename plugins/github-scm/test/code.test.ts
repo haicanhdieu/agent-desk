@@ -412,6 +412,42 @@ describe('change requests', () => {
     expect(ticket.linkedRefs).toEqual(['#5', '#12']);
   });
 
+  const pull = (head: { id: number } | null): RecordedExchange => ({
+    method: 'GET',
+    url: `${API}/repos/acme/widgets/pulls/7`,
+    status: 200,
+    body: { number: 7, head: { repo: head }, base: { repo: { id: 100 } } },
+  });
+
+  it('changeRequestSource is same_repo when the head and base repositories are one', async () => {
+    const t = spied([mint, pull({ id: 100 })]);
+    await expect(codeOf(t.fetch).changeRequestSource?.(appConn, { repoPath: 'acme/widgets', ref: '#7' })).resolves.toBe(
+      'same_repo',
+    );
+  });
+
+  it('changeRequestSource is fork when the head is in another repository', async () => {
+    const t = spied([mint, pull({ id: 200 })]);
+    await expect(codeOf(t.fetch).changeRequestSource?.(appConn, { repoPath: 'acme/widgets', ref: '#7' })).resolves.toBe(
+      'fork',
+    );
+  });
+
+  it('changeRequestSource is fork when the head repository was deleted', async () => {
+    const t = spied([mint, pull(null)]);
+    await expect(codeOf(t.fetch).changeRequestSource?.(appConn, { repoPath: 'acme/widgets', ref: '#7' })).resolves.toBe(
+      'fork',
+    );
+  });
+
+  it('changeRequestSource asks nothing for a ref that is no PR number', async () => {
+    const t = spied([mint]);
+    await expect(
+      codeOf(t.fetch).changeRequestSource?.(appConn, { repoPath: 'acme/widgets', ref: 'main' }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    expect(t.seen).toEqual([]);
+  });
+
   it('commentOnChangeRequest posts on the PR issue endpoint and returns the comment id', async () => {
     const t = spied([
       mint,

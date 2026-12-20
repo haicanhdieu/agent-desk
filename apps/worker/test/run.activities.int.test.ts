@@ -22,6 +22,7 @@ import {
   memoryQuantityToMiB,
   parseConfig,
   projectEnvSecretName,
+  runJobName,
   type Clock,
   type Config,
   type KubeGateway,
@@ -164,6 +165,9 @@ let mintFailure: Error | null = null;
 let pluginCli = 'gh';
 /** What the stub board plugin hands the pod, by board connection id. */
 let pluginBoardEnv: Record<string, Record<string, string>> = {};
+/** Where the stub code plugin says a change request's head lives; null: the stub has no such method. */
+let pluginSource: 'same_repo' | 'fork' | null = 'same_repo';
+const sourceAsked: { connectionId: string; repoPath: string; ref: string }[] = [];
 
 /** A real plugin host over the stub `fake` provider (see `runPluginHost`), recording what the run asked of it. */
 function pluginHost(mint?: () => { token: string; expiresAt: string }): PluginHost {
@@ -186,6 +190,13 @@ function pluginHost(mint?: () => { token: string; expiresAt: string }): PluginHo
     runnerTools: () => pluginRunnerTools,
     cliName: () => pluginCli,
     boardPodEnv: (connectionId) => pluginBoardEnv[connectionId] ?? {},
+    changeRequestSource:
+      pluginSource === null
+        ? null
+        : (connectionId, repoPath, ref) => {
+            sourceAsked.push({ connectionId, repoPath, ref });
+            return pluginSource ?? 'same_repo';
+          },
   });
 }
 
@@ -273,6 +284,9 @@ beforeAll(async () => {
     RUNNER_IMAGE: 'agentdesk/runner-claude:test',
     PROVIDER_PLUGINS: 'fake-code,fake-board',
     FAKE_STATE_DIR: join(dir, 'fake'),
+    // The tests below read the credential in the agent's env, the way a pod without the proxy gets it; the proxy has
+    // its own tests ("credential proxy").
+    RUN_CREDENTIAL_PROXY: 'off',
   });
   store = new PostedComments();
   const c = new pg.Client({ connectionString: pgx.ownerUrl });
@@ -891,6 +905,43 @@ describe('createRunSecretAndJob', () => {
     expect(expected.RUN_AUTHOR_NAME).toBe('bob');
     expect(authorKeys(await envOf(followUp))).toEqual(expected);
     expect(authorKeys(await envOf(followUp, true))).toEqual(expected);
+  });
+
+  it('credential proxy: the agent container gets a placeholder and the proxy address; only the sidecar reads the credential (ADR 0107)', async () => {
+    const runId = await seedRun('proxied');
+    const ctx = await ctxFor(runId);
+    const jobs: V1Job[] = [];
+    const acts = createRunActivities(
+      deps({
+        config: { ...config, RUN_CREDENTIAL_PROXY: 'on' },
+        kube: wrapKube({
+          ensureJob: async (j) => {
+            jobs.push(j);
+            await kube.ensureJob(j);
+          },
+        }),
+      }),
+    );
+    await acts.createRunSecretAndJob(ctx);
+    const name = `run-${runId}`;
+    expect(await kube.readSecret(name)).toMatchObject({ CLAUDE_CODE_OAUTH_TOKEN: CRED });
+    const env = await kube.podEnv(name);
+    expect(env?.CLAUDE_CODE_OAUTH_TOKEN).toBe('sk-ant-oat01-agentdesk-credential-proxy');
+    expect(env?.ANTHROPIC_BASE_URL).toBe('http://127.0.0.1:8787');
+    expect(env?.AGENTDESK_CREDENTIAL_PROXY_PORT).toBe('8787');
+    expect(JSON.stringify(env)).not.toContain(CRED);
+    const pod = jobs[0]?.spec?.template.spec;
+    expect(JSON.stringify(pod?.containers)).not.toContain('"key":"CLAUDE_CODE_OAUTH_TOKEN"');
+    const sidecar = pod?.initContainers?.[0];
+    expect(sidecar?.restartPolicy).toBe('Always');
+    expect(sidecar?.env).toContainEqual({
+      name: 'AGENTDESK_PROXY_CREDENTIAL',
+      valueFrom: { secretKeyRef: { name, key: 'CLAUDE_CODE_OAUTH_TOKEN' } },
+    });
+    expect(sidecar?.env).toContainEqual({ name: 'AGENTDESK_PROXY_UPSTREAM', value: 'https://api.anthropic.com' });
+    expect(sidecar?.env).toContainEqual({ name: 'AGENTDESK_PROXY_AUTH', value: 'bearer' });
+    await acts.deleteJob(ctx);
+    await acts.deleteRunVolume(ctx);
   });
 
   it('creates Secret and Job run-{id} once, with the clone URL and the agent credential in the Secret', async () => {
@@ -3059,6 +3110,8 @@ describe('run activities on the plugin host', () => {
     pluginCli = 'gh';
     pluginBoardEnv = {};
     mintFailure = null;
+    pluginSource = 'same_repo';
+    sourceAsked.length = 0;
   };
   beforeEach(resetStub);
   afterEach(resetStub);
@@ -3098,6 +3151,47 @@ describe('run activities on the plugin host', () => {
     expect(seen.changeRequestComments).toEqual([]);
     await acts.deleteJob(ctx);
     await acts.deleteRunVolume(ctx);
+  });
+
+  const launchFailure = async (runId: string, resume = false) =>
+    (await createRunActivities(deps())
+      .createRunSecretAndJob(await ctxFor(runId), resume ? { resume: true } : {})
+      .catch((e: unknown) => e)) as ApplicationFailure;
+
+  it('a run on a pull request from a fork is refused before anything is minted or created (ADR 0107)', async () => {
+    pluginSource = 'fork';
+    const runId = await seedSplitRun('code', '12');
+    const err = await launchFailure(runId);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect(err.nonRetryable).toBe(true);
+    expect(err.type).toBe('ForkChangeRequest');
+    expect(err.message).toMatch(/pull request from a fork/);
+    expect(sourceAsked).toEqual([{ connectionId: codeConnection, repoPath: 'dev/demo', ref: '12' }]);
+    expect(seen.mints).toEqual([]);
+    expect(await kube.readSecret(runJobName(runId))).toBeNull();
+  });
+
+  it('a run on a pull request is refused when the code plugin cannot tell where its head lives', async () => {
+    pluginSource = null;
+    const err = await launchFailure(await seedSplitRun('code', '12'));
+    expect(err.type).toBe('ForkChangeRequest');
+    expect(seen.mints).toEqual([]);
+  });
+
+  it('a run on a pull request in the same repository starts, and an issue run asks nothing about forks', async () => {
+    const prRun = await seedSplitRun('code', '12');
+    const acts = createRunActivities(deps());
+    await acts.createRunSecretAndJob(await ctxFor(prRun));
+    expect(sourceAsked).toHaveLength(1);
+    expect(seen.mints).toHaveLength(1);
+    const issueRun = await seedSplitRun('board', 'FB-2');
+    await acts.createRunSecretAndJob(await ctxFor(issueRun));
+    expect(sourceAsked).toHaveLength(1);
+    for (const id of [prRun, issueRun]) {
+      const ctx = await ctxFor(id);
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+    }
   });
 
   it('a code-side run posts on the change request', async () => {
@@ -4987,6 +5081,39 @@ describe('per-kind credentials and the run own agent', () => {
       expect(o.env?.OPENCODE_CONFIG_CONTENT).toContain('https://llm.example.com/v1');
       expect(o.env?.OPENCODE_CONFIG_CONTENT).not.toContain(KEY);
       expect(o.env).toMatchObject({ AGENT_MODEL: 'agentdesk/my-model' });
+    });
+
+    it('credential proxy on: a key the proxy cannot carry (no address) fails the run before any Secret exists', async () => {
+      const KEY = 'sk-no-address-KEY-4242';
+      const id = await seedAgent({
+        provider: 'opencode',
+        model: 'm',
+        credType: 'api_key',
+        secret: { type: 'api_key', value: KEY },
+      });
+      const runId = await seedRunFor(id, 'm');
+      const err = (await createRunActivities(deps({ config: { ...config, RUN_CREDENTIAL_PROXY: 'on' } }))
+        .createRunSecretAndJob(await ctxFor(runId))
+        .catch((e: unknown) => e)) as ApplicationFailure;
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect(err.nonRetryable).toBe(true);
+      expect(err.type).toBe('CredentialProxyUnavailable');
+      expect(err.message).not.toContain(KEY);
+      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+      expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
+    });
+
+    it('credential proxy off: the same key reaches the agent env, as before', async () => {
+      const KEY = 'sk-no-address-KEY-4343';
+      const id = await seedAgent({
+        provider: 'opencode',
+        model: 'm',
+        credType: 'api_key',
+        secret: { type: 'api_key', value: KEY },
+      });
+      const o = await launch(await seedRunFor(id, 'm'));
+      expect(o.env?.AGENTDESK_LLM_API_KEY).toBe(KEY);
+      expect(o.env).not.toHaveProperty('AGENTDESK_CREDENTIAL_PROXY_PORT');
     });
 
     it('own endpoint with an empty frozen model fails at start with the fixed reason and creates nothing', async () => {

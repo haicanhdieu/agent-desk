@@ -46,8 +46,10 @@ export interface HostConnectionRow {
   ownerProjectId?: string | null;
 }
 
+/** A method with its connection context bound; distributes over `undefined`, so an optional method stays optional. */
+type BoundMethod<F> = F extends (ctx: ConnectionContext, ...a: infer A) => infer R ? (...a: A) => R : F;
 type Bound<T> = {
-  [K in keyof T]: T[K] extends (ctx: ConnectionContext, ...a: infer A) => infer R ? (...a: A) => R : T[K];
+  [K in keyof T]: BoundMethod<T[K]>;
 };
 export type BoundCode = Bound<CodePart>;
 export type BoundBoard = Bound<BoardPart>;

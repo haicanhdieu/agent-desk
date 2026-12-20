@@ -79,9 +79,30 @@ export const AgentManifestSchema = z.object({
 });
 export type AgentManifest = z.infer<typeof AgentManifestSchema>;
 
+/**
+ * How the run pod's credential proxy carries one credential type (ADR 0107). The proxy runs in its own container and
+ * is the only process that holds the credential: the agent gets `placeholder` in the credential's env var and the
+ * proxy's loopback address as its API address, and the proxy sends each request on with the real credential.
+ */
+export interface AgentCredentialProxy {
+  /** The API address when the agent has no custom one (https; its path is kept as a prefix); null: always custom. */
+  upstream: string | null;
+  /** The header the credential travels in: `x-api-key`, or `authorization: Bearer`. */
+  auth: 'x-api-key' | 'bearer';
+  /** What the agent's env var holds instead of the credential (shaped like a real one, never valid anywhere). */
+  placeholder: string;
+  /** An env var the agent reads its API address from when `launchEnv` sets none from `baseUrl` (Codex: OPENAI_BASE_URL). */
+  baseUrlEnv?: string;
+}
+
 export interface AgentRuntime {
   /** The runner env var for a credential type, or null for a type the agent delivers as a file. */
   credentialEnv(type: AgentCredentialType): string | null;
+  /**
+   * The credential proxy for a type, or null when the agent itself must hold the credential (a credentials file the
+   * CLI refreshes). Omitted: no proxy for any type.
+   */
+  credentialProxy?(type: AgentCredentialType): AgentCredentialProxy | null;
   launchEnv(input: {
     model: string;
     baseUrl: string | null;

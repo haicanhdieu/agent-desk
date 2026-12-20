@@ -150,6 +150,12 @@ describe('fake-pod.mjs', () => {
       expect(readFileSync(join(vol, 'pane'), 'utf8')).toContain('hello-raw');
     });
 
+    it('names an env var that holds the credential proxy placeholder, and no other, without its value', async () => {
+      await boot({ CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-agentdesk-credential-proxy', OTHER: 'sk-ant-real-token' });
+      expect(logLines()).toContain('agentdesk: credential CLAUDE_CODE_OAUTH_TOKEN is the proxy placeholder');
+      expect(logLines().filter((l) => l.includes('OTHER') || l.includes('sk-ant-real-token'))).toEqual([]);
+    });
+
     it('keeps the raw value out of the log and pane without the flag', async () => {
       await boot({ E2E_A: 'hello-raw' });
       advance(TURN_MS * 2);
@@ -167,6 +173,22 @@ describe('fake-pod.mjs', () => {
       expect(logLines()[0]).toBe(
         'agentdesk: agent claude model haiku effort default endpoint https://gateway.harbor-labs.com',
       );
+    });
+
+    it('with the credential proxy, shows the address the proxy forwards to, never the loopback one', async () => {
+      await boot({
+        ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
+        AGENTDESK_CREDENTIAL_PROXY_PORT: '8787',
+        AGENTDESK_AGENT_ENDPOINT: 'https://llm.example.com/v1',
+      });
+      expect(logLines()[0]).toBe(
+        'agentdesk: agent claude model default effort default endpoint https://llm.example.com',
+      );
+    });
+
+    it('with the credential proxy and the default address, shows endpoint default', async () => {
+      await boot({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787', AGENTDESK_CREDENTIAL_PROXY_PORT: '8787' });
+      expect(logLines()[0]).toBe('agentdesk: agent claude model default effort default endpoint default');
     });
 
     it('shows the effort between the model and the endpoint', async () => {

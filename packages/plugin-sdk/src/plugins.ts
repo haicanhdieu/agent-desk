@@ -146,6 +146,13 @@ export interface CodePart {
     i: { repoPath: string; branch: string },
   ): Promise<{ ref: string; url: string } | null>;
   getChangeRequest(ctx: ConnectionContext, i: { repoPath: string; ref: string }): Promise<Ticket>;
+  /**
+   * Where a change request's head lives: `same_repo` when its branch is in the repository it targets, `fork` when it
+   * is in another repository (or one the provider no longer knows). A fork's code is written by someone outside the
+   * repository, so the host never checks it out in a run pod, which holds the project's credentials (ADR 0107).
+   * Omitted: the host treats every change request as a fork.
+   */
+  changeRequestSource?(ctx: ConnectionContext, i: { repoPath: string; ref: string }): Promise<'same_repo' | 'fork'>;
   commentOnChangeRequest(
     ctx: ConnectionContext,
     i: { repoPath: string; ref: string; text: string },

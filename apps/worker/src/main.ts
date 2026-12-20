@@ -8,7 +8,9 @@ import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import {
   TASK_QUEUE,
+  applyRunNetworkPolicy,
   poolFromConfig,
+  temporalConnectionOptions,
   systemClock,
   type AgentRegistry,
   type Config,
@@ -41,8 +43,14 @@ async function main(): Promise<void> {
   const config = app.get<Config>(CONFIG);
   const db = app.get<Db>(DB);
 
-  const connection = await Connection.connect({ address: config.TEMPORAL_ADDRESS });
-  const nativeConnection = await NativeConnection.connect({ address: config.TEMPORAL_ADDRESS });
+  // Before anything can start a run: a run pod must never come up unfenced (ADR 0107). A failure stops the worker.
+  const fence = await applyRunNetworkPolicy(config);
+  console.log(`worker: run network policy ${fence} (RUN_NETWORK_POLICY=${config.RUN_NETWORK_POLICY})`);
+
+  // TLS, a client certificate and an API key as configured (ADR 0113); production refuses none of them by default.
+  const temporal = temporalConnectionOptions(config);
+  const connection = await Connection.connect(temporal);
+  const nativeConnection = await NativeConnection.connect(temporal);
   try {
     const client = new Client({ connection, namespace: config.TEMPORAL_NAMESPACE, plugins: tracing.plugins });
     await ensureSchedules(client);

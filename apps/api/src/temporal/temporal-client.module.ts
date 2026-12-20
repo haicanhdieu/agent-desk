@@ -1,5 +1,6 @@
 import { Global, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { Client, Connection } from '@temporalio/client';
+import { temporalConnectionOptions } from '@agentdesk/core';
 import { CONFIG, type Config } from '../config/config.module';
 import { tracing } from '../tracing';
 
@@ -14,7 +15,8 @@ export const TEMPORAL_CLIENT = Symbol('TEMPORAL_CLIENT');
       // lazy: the API boots without Temporal; /readyz reports its availability.
       useFactory: (config: Config): Client =>
         new Client({
-          connection: Connection.lazy({ address: config.TEMPORAL_ADDRESS }),
+          // TLS, a client certificate and an API key as configured (ADR 0113).
+          connection: Connection.lazy(temporalConnectionOptions(config)),
           namespace: config.TEMPORAL_NAMESPACE,
           // OTel trace propagation into workflows; empty unless OTEL_EXPORTER_OTLP_ENDPOINT is set.
           interceptors: { workflow: tracing.workflowInterceptors },
