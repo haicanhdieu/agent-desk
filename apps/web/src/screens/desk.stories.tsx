@@ -1551,6 +1551,28 @@ export const DeskRunnerScriptTest: Story = scriptStory(', test failed, terminal 
   },
 }));
 
+/** A runner with its own size: the "This test" facts show it instead of "Platform default". */
+export const DeskRunnerScriptTestSized: Story = runnerStory('Runners, setup script, test on a sized runner', () =>
+  scriptScreen(
+    {
+      runnerName: 'Large build',
+      runnerSize: '4 cores · 8 GB',
+      draft: setupDraft,
+      changedLines: [10],
+      test: {
+        status: 'failed',
+        phases: setupPhases.failed,
+        plugins: setupPlugins.result,
+        lines: setupTestTerminal,
+        scriptLabel: 'Draft, 1 line changed from v4',
+        checkout: 'main a91c3e2',
+        started: '14:31:05 by kim-hale',
+      },
+    },
+    runnerIds.largeBuild,
+  ),
+);
+
 export const DeskRunnerScriptStale: Story = scriptStory(', changed since the last pass', () => ({
   lastTest: {
     result: 'passed',
