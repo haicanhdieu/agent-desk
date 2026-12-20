@@ -83,6 +83,10 @@ describe('describeAction: runner targets (BR-42, BR-54)', () => {
     expect(joined('POST projectEnv.createVar')).toBe(' created an environment variable on runner Large build');
   });
 
+  it('BR-42 words a runner size change', () => {
+    expect(joined('PUT runners.size')).toBe(' resized runner Large build');
+  });
+
   it('BR-42 words a secret on the runner', () => {
     expect(joined('PUT runnerEnv.updateSecret')).toBe(' updated a secret on runner Large build');
     expect(joined('POST runnerEnv.createSecret')).toBe(' created a secret on runner Large build');

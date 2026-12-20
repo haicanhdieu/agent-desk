@@ -32,9 +32,10 @@ beforeAll(async () => {
       values (${ORG_A}, ${a.projectId}, ${a.runId}, 'task', 'seed', 'x', 'running', 'declared', 1, 1)`);
     await tx.execute(sql`insert into run_activity_state (org_id, project_id, run_id, capabilities)
       values (${ORG_A}, ${a.projectId}, ${a.runId}, '{"task":"reported"}')`);
-    // The RLS loop reads at least one runner as org A.
+    // The RLS loop reads at least one runner as org A. It is the project's default, so the rollout trigger gives
+    // env var and setup rows inserted without a runner a runner_id, and the (runner_id, name) unique key applies.
     await tx.execute(
-      sql`insert into runners (org_id, project_id, name) values (${ORG_A}, ${a.projectId}, 'Seed runner')`,
+      sql`insert into runners (org_id, project_id, name, is_default) values (${ORG_A}, ${a.projectId}, 'Seed runner', true)`,
     );
   });
 });

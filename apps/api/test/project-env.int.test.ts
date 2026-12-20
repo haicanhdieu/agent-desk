@@ -766,6 +766,8 @@ describe('secrets (BR-9 to BR-17, BR-23, BR-28)', () => {
 describe('audit', () => {
   it('each variable route writes one row with action, actor, project, name and kind, and no value', async () => {
     await clear(a, a.p1);
+    // The compat project routes act on the project's default runner, so the rows target that runner.
+    const runnerId = await defaultRunnerId(t, a.orgId, a.p1);
     const before = await auditRows();
     await send(t, 'POST', varsUrl(a.p1), a.owner, { name: 'AUD_ONE', value: 'audit-secret-text' });
     await send(t, 'PUT', varsUrl(a.p1, 'AUD_ONE'), a.owner, { value: 'audit-secret-text-2' });
@@ -778,7 +780,7 @@ describe('audit', () => {
       'DELETE projectEnv.removeVar',
     ]);
     for (const r of fresh) {
-      expect(r).toMatchObject({ target_id: a.p1, payload: { name: 'AUD_ONE', kind: 'plain' } });
+      expect(r).toMatchObject({ target_id: runnerId, payload: { name: 'AUD_ONE', kind: 'plain' } });
       expect(r.actor_user_id).not.toBeNull();
       expect(JSON.stringify(r)).not.toContain('audit-secret-text');
     }
@@ -786,6 +788,7 @@ describe('audit', () => {
 
   it('each secret route writes one row with kind secret, the name and no value', async () => {
     await clear(a, a.p1);
+    const runnerId = await defaultRunnerId(t, a.orgId, a.p1);
     const before = await auditRows();
     await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'AUD_SEC', value: 'audit-secret-text' });
     await send(t, 'PUT', secretsUrl(a.p1, 'AUD_SEC'), a.owner, { value: 'audit-secret-text-2' });
@@ -797,7 +800,7 @@ describe('audit', () => {
       'DELETE projectEnv.removeSecret',
     ]);
     for (const r of fresh) {
-      expect(r).toMatchObject({ target_id: a.p1, payload: { name: 'AUD_SEC', kind: 'secret' } });
+      expect(r).toMatchObject({ target_id: runnerId, payload: { name: 'AUD_SEC', kind: 'secret' } });
       expect(JSON.stringify(r)).not.toContain('audit-secret-text');
     }
   });

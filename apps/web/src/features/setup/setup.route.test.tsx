@@ -431,9 +431,11 @@ describe('setup flow', () => {
 
   it('Test setup starts a test with the editor text from the step', async () => {
     const id = seedAt('setup');
+    // invoicer-api already has seeded runner tests; the click adds one.
+    const before = mockDb.state.setupTests.length;
     const { user } = await renderRoute(`${base}/setup?project=${id}`);
     await user.click(await screen.findByRole('button', { name: 'Test setup' }));
-    await waitFor(() => expect(mockDb.state.setupTests).toHaveLength(1));
+    await waitFor(() => expect(mockDb.state.setupTests).toHaveLength(before + 1));
     expect(await screen.findByText('Testing in a throwaway workspace')).toBeInTheDocument();
   });
 

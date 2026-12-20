@@ -199,8 +199,10 @@ describe('setup script API', () => {
     await freshProject();
     const body = 'echo SECRET_VALUE_DO_NOT_LOG 🚀';
     await put({ body, baseVersion: null, note: 'audited' });
+    // The compat project route acts on the project's default runner, so the row targets that runner.
+    const runnerId = await defaultRunnerId(t, aliceOrg, projectId);
     const rows = await withOrg(t.db, aliceOrg, (tx) =>
-      tx.execute(sql`select payload from audit_log where action = 'PUT setupScript.put' and target_id = ${projectId}`),
+      tx.execute(sql`select payload from audit_log where action = 'PUT setupScript.put' and target_id = ${runnerId}`),
     );
     expect(rows.rows).toHaveLength(1);
     const payload = (rows.rows[0] as { payload: Record<string, unknown> }).payload;

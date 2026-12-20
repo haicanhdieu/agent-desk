@@ -18,6 +18,7 @@ import {
 import { ProjectsService } from '../src/projects/projects.service';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
+import { defaultRunnerId } from './helpers/runners';
 import { expectContract } from './helpers/contract';
 import { routeEntryFor } from '../src/access/route-entry';
 import { registeredRoutes } from './helpers/routes';
@@ -46,6 +47,7 @@ let runP2Number: number;
 let agentP2: string;
 let ruleP2: string;
 let setupTestP2: string;
+let runnerP2: string;
 let memUserId: string;
 let memberRoleId: string;
 
@@ -115,6 +117,7 @@ beforeAll(async () => {
     prompt: 'Say hello.',
   });
   ruleP2 = (expectContract('rules.create', ruleRes) as RuleDto).id;
+  runnerP2 = await defaultRunnerId(t, orgId, p2);
   setupTestP2 = await withOrg(t.db, orgId, async (tx) => {
     const [row] = await tx
       .insert(setupTests)
@@ -270,6 +273,31 @@ describe('BR-28: a project outside the caller scope is 404', () => {
     ['rules.promptPreview', 'GET', `/api/projects/${p2}/rules/prompt-preview`, undefined],
     ['rules.remove', 'DELETE', `/api/rules/${ruleP2}`, undefined],
     ['rules.runNow', 'POST', `/api/rules/${ruleP2}/runs`, undefined],
+    ['runners.list', 'GET', `/api/projects/${p2}/runners`, undefined],
+    ['runners.create', 'POST', `/api/projects/${p2}/runners`, { name: 'Other runner' }],
+    ['runners.get', 'GET', `/api/runners/${runnerP2}`, undefined],
+    ['runners.update', 'PATCH', `/api/runners/${runnerP2}`, { name: 'Renamed' }],
+    ['runners.size', 'PUT', `/api/runners/${runnerP2}/size`, { size: null }],
+    ['runners.setDefault', 'POST', `/api/runners/${runnerP2}/default`, undefined],
+    ['runners.remove', 'DELETE', `/api/runners/${runnerP2}`, undefined],
+    ['runnerEnv.list', 'GET', `/api/runners/${runnerP2}/env`, undefined],
+    ['runnerEnv.createVar', 'POST', `/api/runners/${runnerP2}/env-vars`, { name: 'OTHER_VAR', value: 'x' }],
+    ['runnerEnv.updateVar', 'PUT', `/api/runners/${runnerP2}/env-vars/OTHER_VAR`, { value: 'x' }],
+    ['runnerEnv.removeVar', 'DELETE', `/api/runners/${runnerP2}/env-vars/OTHER_VAR`, undefined],
+    [
+      'runnerEnv.createSecret',
+      'POST',
+      `/api/runners/${runnerP2}/env-secrets`,
+      { name: 'OTHER_SECRET', value: 'other-secret' },
+    ],
+    ['runnerEnv.updateSecret', 'PUT', `/api/runners/${runnerP2}/env-secrets/OTHER_SECRET`, { value: 'other-secret' }],
+    ['runnerEnv.removeSecret', 'DELETE', `/api/runners/${runnerP2}/env-secrets/OTHER_SECRET`, undefined],
+    ['runnerSetupScript.get', 'GET', `/api/runners/${runnerP2}/setup-script`, undefined],
+    ['runnerSetupScript.put', 'PUT', `/api/runners/${runnerP2}/setup-script`, { body: 'echo hi', baseVersion: null }],
+    ['runnerSetupScript.versions', 'GET', `/api/runners/${runnerP2}/setup-script/versions`, undefined],
+    ['runnerSetupScript.version', 'GET', `/api/runners/${runnerP2}/setup-script/versions/1`, undefined],
+    ['runnerSetupTests.create', 'POST', `/api/runners/${runnerP2}/setup-tests`, { script: 'echo hi' }],
+    ['runnerSetupTests.latest', 'GET', `/api/runners/${runnerP2}/setup-tests/latest`, undefined],
     ['setupScript.get', 'GET', `/api/projects/${p2}/setup-script`, undefined],
     ['setupScript.put', 'PUT', `/api/projects/${p2}/setup-script`, { body: 'echo hi', baseVersion: null }],
     ['setupScript.versions', 'GET', `/api/projects/${p2}/setup-script/versions`, undefined],

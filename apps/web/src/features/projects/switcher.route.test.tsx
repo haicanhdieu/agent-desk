@@ -367,7 +367,7 @@ describe('the switcher keeps the page (BR-48 to BR-52)', () => {
 
   it.each([
     ['skills', 'skills'],
-    ['setup', 'setup'],
+    ['setup', 'runners'],
     ['members', 'members'],
     ['audit', 'audit'],
   ])('BR-51: from %s the other project opens on the same page', async (page, target) => {

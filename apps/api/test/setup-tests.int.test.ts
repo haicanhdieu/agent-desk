@@ -145,14 +145,20 @@ describe('setup test create', () => {
   it('audit row carries sha256 and bytes, never the script', async () => {
     const script = 'echo AUDIT_MARKER ☃';
     const dto = await created(script);
+    // The compat project route acts on the project's default runner, so the row targets that runner.
+    const runnerId = await defaultRunnerId(t, aliceOrg, projectId);
     const rows = await withOrg(t.db, aliceOrg, (tx) =>
       tx.execute(
-        sql`select payload from audit_log where action = 'POST setupTests.create' and target_id = ${projectId}`,
+        sql`select payload from audit_log where action = 'POST setupTests.create' and target_id = ${runnerId}`,
       ),
     );
     expect(rows.rows).toHaveLength(1);
     const payload = (rows.rows[0] as { payload: Record<string, unknown> }).payload;
-    expect(payload).toEqual({ sha256: sha(script), bytes: Buffer.byteLength(script, 'utf8') });
+    expect(payload).toEqual({
+      sha256: sha(script),
+      bytes: Buffer.byteLength(script, 'utf8'),
+      runnerName: expect.any(String),
+    });
     expect(JSON.stringify(payload)).not.toContain('AUDIT_MARKER');
     expect(dto.scriptSha256).toBe(sha(script));
   });
