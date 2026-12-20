@@ -103,7 +103,13 @@ function computeMaskTargets(secret: string): string[] {
 function encodedForms(value: string): string[] {
   const bytes = Buffer.from(value, 'utf8');
   const hex = bytes.toString('hex');
-  const forms = [value.toLowerCase(), value.toUpperCase(), encodeURIComponent(value), hex, hex.toUpperCase()];
+  const forms = [
+    value.toLowerCase(),
+    value.toUpperCase(),
+    encodeURIComponent(value.toWellFormed()),
+    hex,
+    hex.toUpperCase(),
+  ];
   for (let offset = 0; offset < 3; offset++) {
     const shifted = Buffer.concat([Buffer.alloc(offset), bytes])
       .toString('base64')

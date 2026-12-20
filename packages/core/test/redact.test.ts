@@ -292,6 +292,13 @@ describe('encoded forms of a secret', () => {
     expect(redact(`x ${lines[9].toUpperCase()} y`, [json])).toBe(`x ${lines[9].toUpperCase()} y`);
   });
 
+  it('does not throw for a pasted JSON credential with a lone surrogate, and still masks it', () => {
+    const json = '{"token":"abcdefgh\\ud800ijkl"}';
+    const leaf = 'abcdefgh\ud800ijkl';
+    expect(() => redact('x y', [json])).not.toThrow();
+    expect(redact(`x ${leaf} y`, [json])).toBe('x *** y');
+  });
+
   it('leaves ordinary text alone', () => {
     expect(redact('nothing secret in this line at all', [secret])).toBe('nothing secret in this line at all');
   });
