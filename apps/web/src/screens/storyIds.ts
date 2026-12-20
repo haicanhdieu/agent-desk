@@ -1112,6 +1112,7 @@ export const screenStories = {
   'desk.DeskRunnerDeleteBlocked': { title: 'Screens/Desk', exportName: 'DeskRunnerDeleteBlocked' },
   'desk.DeskRunnerScript': { title: 'Screens/Desk', exportName: 'DeskRunnerScript' },
   'desk.DeskRunnerScriptTest': { title: 'Screens/Desk', exportName: 'DeskRunnerScriptTest' },
+  'desk.DeskRunnerScriptTestSized': { title: 'Screens/Desk', exportName: 'DeskRunnerScriptTestSized' },
   'desk.DeskRunnerScriptStale': { title: 'Screens/Desk', exportName: 'DeskRunnerScriptStale' },
   'desk.DeskRunnerScriptConflict': { title: 'Screens/Desk', exportName: 'DeskRunnerScriptConflict' },
   'desk.DeskRunnerScriptEmpty': { title: 'Screens/Desk', exportName: 'DeskRunnerScriptEmpty' },
