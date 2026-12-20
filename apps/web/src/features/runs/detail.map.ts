@@ -713,7 +713,7 @@ export function toRunDetail(
           endsAt: idleEndsAt(run.idleSince, run.idleEndSeconds),
           endMinutes: idleEndMinutes(run.idleEndSeconds),
           slotNote: idleSlotNote(
-            run.runner === null ? project.maxConcurrentRuns : run.runner.maxConcurrentRuns,
+            run.runnerMaxConcurrentRuns ?? project.maxConcurrentRuns,
             undefined,
             run.idleEndSeconds,
           ),

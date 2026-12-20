@@ -154,6 +154,30 @@ describe('toRunDetail, agent note', () => {
   });
 });
 
+describe('toRunDetail, idle slot note per runner (#555)', () => {
+  const idle = (runner: RunDto['runner'], runnerMaxConcurrentRuns: number | null) =>
+    detail(
+      run({
+        status: 'idle',
+        startedAt: local(14, 5),
+        finishedAt: null,
+        idleSince: local(14, 10),
+        runner,
+        runnerMaxConcurrentRuns,
+      }),
+    );
+
+  it('counts the slots at the size of the runner the run used, not the default runner', () => {
+    const note = idle({ id: 'a3a2f0e1-0000-4000-8000-000000000001', name: 'Small' }, 7).idle?.slotNote;
+    expect(note).toContain('one of your 7 slots');
+  });
+
+  it('falls back to the project count for a run from before runners', () => {
+    const note = idle(null, null).idle?.slotNote;
+    expect(note).toContain(`one of your ${project.maxConcurrentRuns} slots`);
+  });
+});
+
 describe('toRunDetail, paused, kept and expired sessions', () => {
   const HOUR = 3_600_000;
   const ahead = (ms: number) => new Date(now.getTime() + ms).toISOString();

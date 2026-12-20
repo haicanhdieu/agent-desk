@@ -293,6 +293,13 @@ export class RunsService {
       // Null for a run from before runners; else the name and size (replaced at start by the reserved size), kept after a rename (BR-39) and after
       // the runner is deleted (runner_id is then set null).
       runner: row.runnerName === null ? null : { id: row.runnerId, name: row.runnerName, size: row.runnerSize },
+      // The runs at once at that runner's current size; the default runner's once it is deleted; null before runners.
+      runnerMaxConcurrentRuns:
+        row.runnerName === null
+          ? null
+          : ((row.runnerId === null ? undefined : limits?.runnerSlots.get(row.runnerId)) ??
+            limits?.defaultRunnerSlots ??
+            null),
       costUsd: row.costUsd === null ? null : Number(row.costUsd),
       timeoutSeconds: limits?.timeoutSeconds ?? AGENT_TIMEOUT_SECONDS_DEFAULT,
       idleEndSeconds: limits?.idleEndSeconds ?? AGENT_IDLE_END_SECONDS_DEFAULT,

@@ -222,7 +222,7 @@ function ListView({
     run: toRunSummary(idle, now),
     askedAgo: relativeTime(idle.idleSince ?? idle.startedAt ?? idle.queuedAt, now),
     slotNote: idleSlotNote(
-      idle.runner === null ? dto.maxConcurrentRuns : idle.runner.maxConcurrentRuns,
+      idle.runnerMaxConcurrentRuns ?? dto.maxConcurrentRuns,
       stats.nextQueuedNumber ?? undefined,
       idle.idleEndSeconds,
     ),
