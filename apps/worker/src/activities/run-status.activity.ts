@@ -172,7 +172,12 @@ export async function setRunStatusTx(
     status === 'paused' || isFinal(status)
       ? { reservedCpuMillicores: null, reservedMemoryMib: null }
       : holding && input.reserved
-        ? { reservedCpuMillicores: input.reserved.cpuMillicores, reservedMemoryMib: input.reserved.memoryMiB }
+        ? {
+            reservedCpuMillicores: input.reserved.cpuMillicores,
+            reservedMemoryMib: input.reserved.memoryMiB,
+            // The size the run is given, kept after the reservation is cleared and shown on run detail (#554).
+            runnerSize: input.reserved,
+          }
         : {};
 
   await tx

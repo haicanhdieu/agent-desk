@@ -2719,7 +2719,7 @@ describe('runner resolution (BR-36, BR-39, BR-49)', () => {
     expect((await runsOf(s))[0]).toMatchObject({ runnerSize: LARGE });
   });
 
-  it('a run on a runner with no size records the RUN_POD_* default size, and so does a run with no runner', async () => {
+  it('a run on a runner with no size records the RUN_POD_* default size, and a run with no runner records none', async () => {
     const s = await seed();
     const r = await addRunners(s);
     const id = await addSpawner(s, null);
@@ -2728,7 +2728,7 @@ describe('runner resolution (BR-36, BR-39, BR-49)', () => {
     expect(spawned).toMatchObject({ runnerSize: POD_DEFAULT_SIZE });
     const bare = await seed();
     expect((await processTicketEvent(harness().deps, eventFor(bare), 'webhook')).outcome).toBe('run_created');
-    expect((await runsOf(bare))[0]).toMatchObject({ runnerId: null, runnerSize: POD_DEFAULT_SIZE });
+    expect((await runsOf(bare))[0]).toMatchObject({ runnerId: null, runnerSize: null });
   });
 
   it('a Run now run on a spawner pinned to Large records Large id and name', async () => {

@@ -176,10 +176,13 @@ test.describe('BR-3: a project admin saves the runner size', () => {
     const next = await startRun();
     await waitForStatus(owner, next, 'idle', 120_000);
     expect(await podLimits(next), "the new run's pod is created with CPU 2 and 4 GB").toEqual(NEW);
+    // The size the run was given reaches the run detail through intake, the worker and the API (#554).
+    expect((await runOf(owner, next)).runner?.size, 'the run records CPU 2 and 4 GB').toEqual(NEW);
   });
 
   test('TC-3.3: the run started before the change keeps its old size and keeps running', async () => {
     expect((await runOf(owner, earlier)).status, 'the earlier run is still running').toBe('idle');
     expect(await podLimits(earlier), 'its pod still has the old size').toEqual(OLD);
+    expect((await runOf(owner, earlier)).runner?.size, 'it still records the old size').toEqual(OLD);
   });
 });

@@ -213,7 +213,7 @@ async function decide(
       agentName: agent.name,
       runnerId: runner?.id ?? null,
       runnerName: runner?.name ?? null,
-      runnerSize: effectiveRunnerSize(runner?.size ?? null, deps.pod),
+      runnerSize: runner ? effectiveRunnerSize(runner.size, deps.pod) : null,
       model: rule.model ?? agent.model,
       effort: rule.effort ?? null,
       ...runTriggerConfigColumns({

@@ -315,6 +315,31 @@ describe('setRunStatus', () => {
     expect(await held()).toEqual([null, null]);
   });
 
+  it('records the reserved size as runs.runner_size when a run starts, and keeps it after the run ends', async () => {
+    const runId = await seedRun();
+    const size = async () => (await load(runId)).run?.runnerSize ?? null;
+    await withOrg(db, ORG, (tx) =>
+      tx
+        .update(runs)
+        .set({ runnerSize: { cpuMillicores: 500, memoryMiB: 512 } })
+        .where(eq(runs.id, runId)),
+    );
+    // The queue-time size stays while the run only waits.
+    await setRunStatus(db, { orgId: ORG, runId, status: 'queued', at: '2026-11-12T10:00:00.000Z' });
+    expect(await size()).toEqual({ cpuMillicores: 500, memoryMiB: 512 });
+    // The size the gate reserved replaces it at start.
+    await setRunStatus(db, {
+      orgId: ORG,
+      runId,
+      status: 'starting',
+      reserved: { cpuMillicores: 2000, memoryMiB: 2048 },
+      at: '2026-11-12T10:01:00.000Z',
+    });
+    expect(await size()).toEqual({ cpuMillicores: 2000, memoryMiB: 2048 });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'succeeded', exitCode: 0, at: '2026-11-12T10:02:00.000Z' });
+    expect(await size()).toEqual({ cpuMillicores: 2000, memoryMiB: 2048 });
+  });
+
   it('does not reserve for a queued run', async () => {
     const runId = await seedRun();
     await setRunStatus(db, {

@@ -468,9 +468,9 @@ export const runs = pgTable(
     /** The runner's name when the run was queued; shown once the runner is deleted. Null on older runs. */
     runnerName: text('runner_name'),
     /**
-     * The size the run was given when it was queued: the runner's size, or the RUN_POD_* limits when the runner has none
-     * or there is no runner. Frozen: survives a resize or delete of the runner. Null only on a run from before this column.
-     * (The worker still reads the runner row live when it starts the run, so a runner resized while queued can differ.)
+     * The size the run was given. Intake writes it when the run is queued (the runner's size, or the RUN_POD_* limits when
+     * the runner has none; null with no runner); the worker overwrites it with the size it reserves when the run starts.
+     * Survives a resize or delete of the runner. Null only on a run from before this column.
      */
     runnerSize: jsonb('runner_size').$type<RunnerSize>(),
     /** Old column: still written for command runs (null for schedule and manual runs), read by no new code. */

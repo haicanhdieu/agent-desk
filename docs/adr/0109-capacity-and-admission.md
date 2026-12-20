@@ -1,7 +1,7 @@
 # 0109. Capacity and admission
 
 - Status: Accepted
-- Last verified: 2026-12-20 against 83f66409
+- Last verified: 2026-12-20 against 9381049c
 - Replaces: ADR-0043, ADR-0044 (admission side), ADR-0016 (concurrency part) (old numbers, for search)
 
 ## Scope
@@ -32,7 +32,7 @@ How many runs may hold a pod at once: the platform pool, org and project CPU and
 ### Reservation
 
 - A run reserves the size of its own runner (`runs.runner_id`; a run with none recorded takes the project's current default runner once and keeps it), or the `RUN_POD_CPU_LIMIT` / `RUN_POD_MEMORY_LIMIT` defaults when that runner has no size. A project with no runner row, or a run whose runner was deleted, reads the `projects.runner_*` mirror. The project DTO carries the default as `defaultRunnerSize` (the Limits and setup screens show it while `runnerSize` is null), and its `runnerSize` and the runs-at-once slot texts come from the project's default runner. `packages/core/src/runners/resolve.ts`, `apps/worker/src/activities/run.activities.impl.ts`, `apps/api/src/projects/projects.service.ts`. The pod's CPU and memory limits MUST equal this reservation; requests are the env requests capped at it. One function serves both, `runPodReservation`. `packages/core/src/kube/job-spec.ts`, `packages/core/src/resources/reservation.ts`
-- A run records the size it was given when it is queued: `runs.runner_size`, written at intake as the runner's size or, when the runner has none or the run has no runner, the `RUN_POD_*` size (`effectiveRunnerSize`), and shown on the run detail. It stays after the runner is resized or deleted; null means a run from before the column. The worker still reads the runner row live when it starts the run, so a runner resized while the run was queued can differ from the recorded size. `packages/db/src/schema/app.ts`, `packages/core/src/intake/process-ticket-event.ts`, `packages/core/src/intake/process-spawner-firing.ts`
+- A run records the size it was given: `runs.runner_size`, shown on the run detail. Intake writes it when the run is queued, as the runner's size or, when the runner has none, the `RUN_POD_*` size (`effectiveRunnerSize`); a run with no runner is queued with null. `setRunStatus` overwrites it with the vector the run reserves whenever it writes `reserved` with a holding status, so a run that started shows the size its pod got, even when the runner was resized while it was queued or has no row. A run that never starts keeps the queue-time value. It stays after the runner is resized or deleted; null means a run from before the column. `packages/db/src/schema/app.ts`, `packages/core/src/intake/process-ticket-event.ts`, `packages/core/src/intake/process-spawner-firing.ts`, `apps/worker/src/activities/run-status.activity.ts`
 - A setup test reserves a fixed size: the `RUN_POD_CPU_LIMIT` CPU and 2Gi of memory, whatever the runner's size. Its pod limits equal this reservation (`setupTestReservation`), so a setup script that needs more than 2Gi fails in a test even if it works in a real run. `packages/core/src/kube/job-spec.ts`
 - `setRunStatus` writes `runs.reserved_cpu_millicores` and `reserved_memory_mib` with a holding status (`starting`, `running`, `idle`, `done`) and clears them at `paused` and every final status. Nothing else writes them. `apps/worker/src/activities/run-status.activity.ts`
 
