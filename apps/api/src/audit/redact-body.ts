@@ -14,6 +14,8 @@ function isDropped(key: string): boolean {
 export const SCRIPT_FIELD_BY_ACTION: Record<string, string> = {
   'PUT setupScript.put': 'body',
   'POST setupTests.create': 'script',
+  'PUT runnerSetupScript.put': 'body',
+  'POST runnerSetupTests.create': 'script',
   'POST rules.create': 'prompt',
   'PATCH rules.update': 'prompt',
 };

@@ -557,6 +557,26 @@ describe('setup tests per runner (BR-24, BR-26, BR-54)', () => {
       payload: { body, baseVersion },
     });
 
+  it('audit rows of the runner routes carry sha256 and bytes, never the script text', async () => {
+    const ra = await createRunner(t, alice, projectId, { name: 'audit-a' });
+    const text = 'echo RUNNER_AUDIT_MARKER';
+    expect((await savedScript(ra.id, text, null)).statusCode).toBe(200);
+    expect((await rcreate(ra.id, text)).statusCode).toBe(200);
+    const rows = await withOrg(t.db, aliceOrg, (tx) =>
+      tx.execute(
+        sql`select action, payload from audit_log where target_id = ${ra.id} and action in ('PUT runnerSetupScript.put', 'POST runnerSetupTests.create')`,
+      ),
+    );
+    const found = rows.rows as { action: string; payload: Record<string, unknown> }[];
+    expect(found.map((r) => r.action).sort()).toEqual(['POST runnerSetupTests.create', 'PUT runnerSetupScript.put']);
+    for (const r of found) {
+      expect(r.payload).toMatchObject({ sha256: sha(text), bytes: Buffer.byteLength(text, 'utf8') });
+      expect(r.payload).not.toHaveProperty('body');
+      expect(r.payload).not.toHaveProperty('script');
+    }
+    expect(JSON.stringify(found)).not.toContain('RUNNER_AUDIT_MARKER');
+  });
+
   it('stores the runner on the test and returns runnerId on the DTO', async () => {
     const ra = await createRunner(t, alice, projectId, { name: 'tests-a' });
     const dto = expectContract('runnerSetupTests.create', await rcreate(ra.id, 'echo a')) as SetupTestDto;
