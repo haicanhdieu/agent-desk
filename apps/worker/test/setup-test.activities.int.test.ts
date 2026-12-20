@@ -1175,6 +1175,41 @@ describe('requestSetupTestSlot', () => {
     }
   });
 
+  it('when another attempt records a size first, asks the gate for the stored size', async () => {
+    const runner = await runnerWithSize({ cpuMillicores: 1000, memoryMiB: 1024 });
+    try {
+      const ref = await seedTest(SCRIPT, 'queued', runner);
+      // Stands in for a concurrent attempt: it records another size, and this attempt's own write then changes 0 rows.
+      await asOwner(async (c) => {
+        await c.query(`create function test_race_record() returns trigger language plpgsql as $f$
+          begin
+            if pg_trigger_depth() = 1 then
+              update setup_tests set reserved_cpu_millicores = 500, reserved_memory_mib = 512 where id = old.id;
+              return null;
+            end if;
+            return new;
+          end $f$`);
+        await c.query(
+          'create trigger test_race_record before update on setup_tests for each row execute function test_race_record()',
+        );
+      });
+      try {
+        const { client, sent } = gate();
+        await requestSetupTestSlot({ db, gate: client, config }, ref);
+        expect(sent.map((s) => (s.signalArgs[0] as { vector: unknown }).vector)).toEqual([
+          { cpuMillicores: 500, memoryMiB: 512 },
+        ]);
+      } finally {
+        await asOwner(async (c) => {
+          await c.query('drop trigger if exists test_race_record on setup_tests');
+          await c.query('drop function if exists test_race_record()');
+        });
+      }
+    } finally {
+      await asOwner((c) => c.query('delete from runners where id = $1', [runner]));
+    }
+  });
+
   it('a runner with no size, or a deleted runner, asks for the setup test default', async () => {
     const plain = await runnerWithSize(null);
     const gone = await runnerWithSize({ cpuMillicores: 1000, memoryMiB: 1024 });

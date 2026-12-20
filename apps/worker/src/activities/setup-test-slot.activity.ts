@@ -81,7 +81,7 @@ export async function requestSetupTestSlot(
       vector = { cpuMillicores: test.reservedCpu, memoryMiB: test.reservedMemory };
     } else {
       vector = setupTestReservation(runPodConfigFrom(deps.config), test.runnerSize ?? null);
-      await tx
+      const written = await tx
         .update(setupTests)
         .set({ reservedCpuMillicores: vector.cpuMillicores, reservedMemoryMib: vector.memoryMiB })
         .where(
@@ -90,7 +90,18 @@ export async function requestSetupTestSlot(
             eq(setupTests.orgId, ref.orgId),
             isNull(setupTests.reservedCpuMillicores),
           ),
-        );
+        )
+        .returning({ id: setupTests.id });
+      // Another attempt recorded a size first: ask for that one, so the gate, the pod and a restored lease agree.
+      if (written.length === 0) {
+        const [stored] = await tx
+          .select({ cpu: setupTests.reservedCpuMillicores, memory: setupTests.reservedMemoryMib })
+          .from(setupTests)
+          .where(and(eq(setupTests.id, ref.setupTestId), eq(setupTests.orgId, ref.orgId)));
+        if (stored?.cpu != null && stored.memory != null) {
+          vector = { cpuMillicores: stored.cpu, memoryMiB: stored.memory };
+        }
+      }
     }
     return { projectId: test.projectId, vector, projectRows, orgRows };
   });
