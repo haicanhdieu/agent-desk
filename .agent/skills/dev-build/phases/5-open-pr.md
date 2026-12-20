@@ -2,8 +2,11 @@
 
 Ends with the PR open against `main` and the card in `In review`.
 
+**Check first** that nothing was skipped: `node <main checkout>/.agent/skills/dev-build/scripts/gate-verdict.mjs ready <checkout> <state folder>`. `SKIPPED: …` sends you back to [phase 4](4-verify.md). Only a human instruction that names self-review or the final gate lets you go on; then `SKIPPED` (below) is that line plus the instruction quoted.
+
 Spawn the **PR agent**. It runs the **`create-pr`** skill, which owns the title, body template, labels, local preflight and `gh pr create`. Neither you nor the agent writes a PR body or runs `gh pr create` by hand for a PR to `main`. Its values:
 
+- `SKIPPED`: `none`, or what was skipped and the human's words;
 - `TYPE` `bugfix` or `feature` (Triage's `KIND`), the issue number (it writes `Closes #<n>`, so merging closes the issue);
 - `VERIFY`: the head the last `pr-gates.sh` pass (the `FINAL: yes` Gate verifier, which also ran the branch's e2e cases on that head) ran on and its `VERIFY_LOG` path, so `create-pr` reuses it;
 - the summary, root cause (bugs), plan path (feature), and the judgment calls of the builders, Self-reviewers, Advisor and you (ownership extensions included);

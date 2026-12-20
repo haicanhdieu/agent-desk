@@ -10,7 +10,7 @@
 # not an ancestor of HEAD falls back to the branch scope. --red lists cases ("<file>::<title>") that were red or had no
 # result: they always run. Nothing selected for a class starts no test process. Never a full suite: the runner's resources are capped.
 # Prints SCOPE, the picker's list, one COMMAND / EXIT / OUTPUT block per command, a TIMING line per job and a final
-# VERIFY line; exit 0 only if all pass. On exit it appends one row to <git dir>/dev-build/gates.tsv (a killed run
+# VERIFY line (and, per red test job, FAILED_CASE: <file>::<title> or FAILED_UNNAMED: <job>); exit 0 only if all pass. On exit it appends one row to <git dir>/dev-build/gates.tsv (a killed run
 # writes none: that is the signal "no result").
 #
 # Memory: `fix` and every job run under the repo's memory guard (shared-scripts/mem-guard.sh run --label <job> --retry-low),
@@ -166,6 +166,21 @@ for j in ${light[@]+"${light[@]}"} ${tests[@]+"${tests[@]}"}; do
   echo "COMMAND: $cmd"; echo "EXIT: $rc"; echo "OUTPUT (last 20 lines):"; tail -20 "$out/$id.log"
   [ "$rc" -ne 76 ] || echo "MEMGUARD: $id stopped (exit 76, retryable)"
   [ "$rc" -eq 0 ] || fail=1
+done
+# Red test jobs by name, from the whole job log: the next run's --red file is built from these, not from anyone's memory.
+for j in ${tests[@]+"${tests[@]}"}; do
+  id=${j%%|*}; [ "$(cat "$out/$id.rc" 2>/dev/null || echo 1)" -ne 0 ] || continue
+  dir=$(printf '%s\n' "$j" | sed -nE 's#.*--root ([^ ]+) .*#\1#p')
+  if [ -z "$dir" ]; then
+    name=$(printf '%s\n' "$j" | sed -nE 's#.*--filter ([^ ]+) .*#\1#p')
+    for d in $pkgs; do [ "$(pkgname "$d")" != "$name" ] || dir=$d; done
+  fi
+  named=$(sed "s/$(printf '\033')\[[0-9;]*m//g" "$out/$id.log" | sed -nE 's#^ *FAIL +([^ ]+\.tsx?) > (.*)$#\1::\2#p' | sort -u)
+  if [ -n "$dir" ] && [ -n "$named" ]; then
+    printf '%s\n' "$named" | sed "s#^#FAILED_CASE: $dir/#"
+  else
+    echo "FAILED_UNNAMED: $id"
+  fi
 done
 for j in ${light[@]+"${light[@]}"} ${tests[@]+"${tests[@]}"}; do
   id=${j%%|*}; echo "TIMING: $id $(cat "$out/$id.sec" 2>/dev/null || echo 0)"

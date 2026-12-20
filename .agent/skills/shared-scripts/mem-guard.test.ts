@@ -170,6 +170,15 @@ describe('mem-guard.sh wait-headroom', () => {
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 
+  it('gives up early when used memory stops dropping', () => {
+    cgroup(1000, 900);
+    const started = Date.now();
+    const r = sync(['wait-headroom', '500', '--timeout', '20', '--stall', '1']);
+    expect(r.status).toBe(75);
+    expect(r.stderr).toContain('mem-guard: no 500 MiB free');
+    expect(Date.now() - started).toBeLessThan(10_000);
+  }, 30_000);
+
   it('returns 0 once memory is given back', async () => {
     cgroup(1000, 900);
     const waiting = shell('bash "$GUARD" wait-headroom 500 --timeout 20');
