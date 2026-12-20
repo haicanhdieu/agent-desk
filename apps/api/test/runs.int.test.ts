@@ -416,6 +416,26 @@ describe('runs.stats', () => {
       }
     });
 
+    it('keeps the header total at the project and org maximums when the pool is smaller', async () => {
+      const { pid } = await capacityProject();
+      await withOrg(t.db, orgId, (tx) => tx.delete(runs).where(eq(runs.orgId, orgId)));
+      const read = vi.spyOn(t.app.get(GateTotalsClient), 'read').mockResolvedValue({
+        // The pool is 100000 / 200000: 2000m of CPU is left, below the project's 4000m.
+        poolReserved: { cpuMillicores: 98000, memoryMiB: 1000 },
+        byOrg: {},
+      });
+      try {
+        const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+        expect(res.capacity.cpuMillicores.total).toBe(4000);
+        expect(res.capacity.free.map((f) => [f.name, f.count]).sort()).toEqual([
+          ['dev-build', 2],
+          ['dev-review', 4],
+        ]);
+      } finally {
+        read.mockRestore();
+      }
+    });
+
     it("takes the org's used room from the gate when it answers (it also counts setup-test leases)", async () => {
       const { pid } = await capacityProject();
       await withOrg(t.db, orgId, (tx) => tx.delete(runs).where(eq(runs.orgId, orgId)));

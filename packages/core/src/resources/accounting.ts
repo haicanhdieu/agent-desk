@@ -73,7 +73,8 @@ const room = (max: number, used: number): number => Math.max(0, max - used);
 
 /**
  * The project's CPU and RAM: the lower of the project and org maximums (never the pool's, whose figures are for
- * platform admins), what its live runs hold, and how many more runs each spawner could start. "Free" mirrors the gate: the project, the org and the pool must each have room, and an unset pool has none.
+ * platform admins), what its live runs hold, and how many more runs each spawner could start. "Free" mirrors the
+ * gate: the project, the org and the pool must each have room, and an unset pool has none.
  */
 export function runCapacity(input: RunCapacityInput): RunCapacity {
   const { projectMax, orgMax, poolMax, used, orgUsed, spawners } = input;

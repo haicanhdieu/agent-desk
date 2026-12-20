@@ -6,7 +6,7 @@ const big = v(100000, 100000);
 const none = v(0, 0);
 
 describe('runCapacity', () => {
-  it('totals the lowest maximum and reports what the project holds', () => {
+  it('totals the lower of the project and org maximums and reports what the project holds', () => {
     const c = runCapacity({
       projectMax: v(6000, 9216),
       orgMax: big,
