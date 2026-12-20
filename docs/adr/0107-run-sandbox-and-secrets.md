@@ -1,7 +1,7 @@
 # 0107. Run sandbox and secrets
 
 - Status: Accepted
-- Last verified: 2026-12-20 against fe34f436
+- Last verified: 2026-12-20 against 5e2c345d
 - Replaces: ADR-0010, ADR-0011, ADR-0012, ADR-0019, ADR-0021 (token part), ADR-0022 (volume part), ADR-0038 (project env vars and secrets), ADR-0046 (old numbers, for search)
 
 ## Scope
@@ -86,7 +86,7 @@ The runner routes name a `:runnerId`; the project routes for env, setup script a
 
 ### Redaction
 
-- Stored run output, notes, transcripts, the final prompt, comments and errors are redacted with: every value in the run Secret, the board variables included (except the credential version marker), the agent credential (and the values inside a pasted JSON credential), built-in token patterns, PEM private keys and the token shapes plugins declare. Values shorter than 6 characters are not used, so shorter project secrets are refused. Each value is also masked in upper and lower case, percent-encoded, as hex and as base64 or base64url, including the part of a longer base64 text (a Basic auth header) that encodes it. `packages/core/src/redact.ts`, `apps/worker/src/activities/run.activities.impl.ts`
+- Stored run output, notes, transcripts, the final prompt, comments and errors are redacted with: every value in the run Secret, the board variables included (except the credential version marker), the agent credential (and the values inside a pasted JSON credential), built-in token patterns, PEM private keys and the token shapes plugins declare. Values shorter than 6 characters are not used, so shorter project secrets are refused. Each value of at most 256 characters is also masked in upper and lower case, percent-encoded, as hex and as base64 or base64url, including the part of a longer base64 text (a Basic auth header) that encodes it; a longer secret (a pasted key or credentials file), with its lines and values, is masked as written only. `packages/core/src/redact.ts`, `apps/worker/src/activities/run.activities.impl.ts`
 - During a run the list is re-read every 30 s; first-read values plus the 8 most recent new ones are kept. A token the refresh activity has just written is also reported to the follower of that Job in the same worker, which redacts it at once; the re-read is the fallback when the follower is in another worker process. `apps/worker/src/activities/follow-core.ts`, `apps/worker/src/activities/run.activities.impl.ts`
 
 ## Why
@@ -99,7 +99,7 @@ A fresh pod per start bounds time, memory and disk, and cancel is a Job delete. 
 - The proxy sidecar needs native sidecars (Kubernetes 1.29+); on an older cluster the pod stays in Init until its deadline, and the worker does not check the server version. Its small requests (50m CPU, 64Mi) are not counted in admission or the fake gateway. The NetworkPolicy is applied once at worker start, so a policy deleted later is not noticed until the next start, and `external` is not checked at all.
 - The credential proxy's behaviour with each agent CLI (Claude Code with an API key and with a subscription token, Codex and OpenCode with an API key) is pinned by unit tests of the proxy and the pod spec, not by a run against the real APIs.
 - Plain project values are stored and shown in clear and are not redacted.
-- Redaction is literal matching of known forms: a value split across lines or output pieces, or encoded another way (gzip, a custom alphabet, character by character), still passes. The kubelet PID limit, `readOnlyRootFilesystem` for the agent container and a check that the configured runtime class exists are not done.
+- Redaction is literal matching of known forms: a secret over 256 characters has no case, hex, base64 or percent-encoded forms, and a value split across lines or output pieces, or encoded another way (gzip, a custom alphabet, character by character), still passes. The kubelet PID limit, `readOnlyRootFilesystem` for the agent container and a check that the configured runtime class exists are not done.
 - The built-in redaction patterns name GitHub token prefixes in core, outside a plugin.
 - Plugin installs, tool downloads and clones need egress to GitHub and artifact hosts.
 - `runs_runner_idx` is created in the same transaction as the runner columns, not with `CREATE INDEX CONCURRENTLY` in its own migration, so the migration blocks writes to `runs` while the index builds. `packages/db/migrations/0081_runners.sql`
