@@ -337,7 +337,7 @@ export function DeskRunners({
                 {active.name}
               </h2>
               {active.isDefault && <LabelChip name="Default" />}
-              {active.aboveMaximum && <LabelChip name="Above maximum" tone="idle" />}
+              {active.aboveMaximum && <LabelChip name="Above maximum" tone="warn" />}
             </span>
             {permissions.duplicate && (
               <Button size="sm" icon="copy" onClick={onDuplicate}>

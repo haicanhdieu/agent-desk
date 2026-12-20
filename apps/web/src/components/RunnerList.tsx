@@ -58,7 +58,7 @@ export function RunnerList({ runners, activeId, onSelect, footer }: RunnerListPr
                       {r.name}
                     </b>
                     {r.isDefault && <LabelChip name="Default" />}
-                    {r.aboveMaximum && <LabelChip name="Above maximum" tone="idle" />}
+                    {r.aboveMaximum && <LabelChip name="Above maximum" tone="warn" />}
                   </span>
                   <span className={styles.meta}>{r.size}</span>
                   <span className={styles.meta}>{r.contents}</span>
