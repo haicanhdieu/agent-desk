@@ -71,6 +71,8 @@ COPY --from=build /app /app
 ENV HOME=/tmp
 # The production refusals (dev login, fake kube, fake plugins) apply only when this is set.
 ENV NODE_ENV=production
+# A container listens on every interface; outside a container the API defaults to this machine only.
+ENV HOST=0.0.0.0
 USER 10001:10001
 WORKDIR /app/apps/api
 EXPOSE 3000

@@ -41,6 +41,7 @@ export type SetupTestActivityConfig = Pick<
   | 'RUN_POD_NODE_SELECTOR'
   | 'RUN_POD_TOLERATIONS'
   | 'RUN_POD_RUNTIME_CLASS'
+  | 'RUN_POD_USER_NAMESPACE'
 >;
 
 export interface SetupTestActivityTiming {

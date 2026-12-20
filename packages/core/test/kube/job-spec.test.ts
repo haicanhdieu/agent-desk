@@ -378,6 +378,12 @@ describe('buildRunJob', () => {
     expect(pod?.runtimeClassName).toBe('gvisor');
   });
 
+  it('gives the pod its own user namespace only when configured', () => {
+    expect(buildRunJob(input()).spec?.template.spec?.hostUsers).toBeUndefined();
+    const job = buildRunJob(input({ pod: { ...input().pod, userNamespace: true } }));
+    expect(job.spec?.template.spec?.hostUsers).toBe(false);
+  });
+
   it('runPodConfigFrom maps RUN_POD_* config', () => {
     expect(
       runPodConfigFrom({
@@ -400,6 +406,20 @@ describe('buildRunJob', () => {
       workspaceSizeLimit: '3Gi',
       runtimeClassName: 'kata',
     });
+    expect(
+      runPodConfigFrom({
+        RUN_POD_CPU_REQUEST: '1',
+        RUN_POD_CPU_LIMIT: '3',
+        RUN_POD_MEMORY_REQUEST: '2Gi',
+        RUN_POD_MEMORY_LIMIT: '5Gi',
+        RUN_POD_EPHEMERAL_STORAGE_LIMIT: '6Gi',
+        RUN_POD_WORKSPACE_SIZE_LIMIT: '3Gi',
+        RUN_POD_NODE_SELECTOR: undefined,
+        RUN_POD_TOLERATIONS: undefined,
+        RUN_POD_RUNTIME_CLASS: undefined,
+        RUN_POD_USER_NAMESPACE: true,
+      }).userNamespace,
+    ).toBe(true);
   });
 });
 

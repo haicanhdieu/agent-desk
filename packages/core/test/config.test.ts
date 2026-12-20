@@ -97,10 +97,19 @@ describe('plugin and setup config', () => {
   it.each(['0', '-1', '1.5', 'abc'])('PROJECT_ENV_MAX_ENTRIES %j is refused', (v) => {
     expect(() => parseConfig({ ...base, PROJECT_ENV_MAX_ENTRIES: v })).toThrow('PROJECT_ENV_MAX_ENTRIES');
   });
-  it('HOST defaults to all interfaces, can be narrowed, and blank falls back to the default', () => {
-    expect(parseConfig(base).HOST).toBe('0.0.0.0');
-    expect(parseConfig({ ...base, HOST: '127.0.0.1' }).HOST).toBe('127.0.0.1');
-    expect(parseConfig({ ...base, HOST: '' }).HOST).toBe('0.0.0.0');
+  it('HOST defaults to this machine outside production, can be widened, and blank falls back to the default', () => {
+    expect(parseConfig(base).HOST).toBe('127.0.0.1');
+    expect(parseConfig({ ...base, NODE_ENV: 'test' }).HOST).toBe('127.0.0.1');
+    expect(parseConfig({ ...base, HOST: '0.0.0.0' }).HOST).toBe('0.0.0.0');
+    expect(parseConfig({ ...base, HOST: '' }).HOST).toBe('127.0.0.1');
+  });
+  it('TRUSTED_PROXY_CIDRS reads a comma separated CIDR list, empty by default, and refuses a bare address', () => {
+    expect(parseConfig(base).TRUSTED_PROXY_CIDRS).toEqual([]);
+    expect(parseConfig({ ...base, TRUSTED_PROXY_CIDRS: ' 10.0.0.0/8 , fd00::/8 ,' }).TRUSTED_PROXY_CIDRS).toEqual([
+      '10.0.0.0/8',
+      'fd00::/8',
+    ]);
+    expect(() => parseConfig({ ...base, TRUSTED_PROXY_CIDRS: '10.0.0.5' })).toThrow('TRUSTED_PROXY_CIDRS');
   });
   it('RUN_IDLE_END_SECONDS is a test seam: blank is the default, below 1 is refused', () => {
     expect(parseConfig({ ...base, RUN_IDLE_END_SECONDS: '5' }).RUN_IDLE_END_SECONDS).toBe(5);
@@ -172,6 +181,7 @@ describe('PROVIDER_PLUGINS', () => {
       KUBE_MODE: 'incluster',
       RUN_VOLUME_STORAGE_CLASS: 'standard',
       TEMPORAL_ALLOW_PLAINTEXT: 'true',
+      RUN_POD_RUNTIME_CLASS: 'gvisor',
     };
     expect(() => parseConfig({ ...prod, PROVIDER_PLUGINS: 'github-code,fake-code' })).toThrow(/PROVIDER_PLUGINS/);
     expect(() => parseConfig({ ...prod, PROVIDER_PLUGINS: 'fake-board-board' })).toThrow(/PROVIDER_PLUGINS/);
@@ -252,13 +262,20 @@ describe('production refuses dev-only settings', () => {
       KUBE_MODE: 'incluster',
       RUN_VOLUME_STORAGE_CLASS: 'delete-class',
       TEMPORAL_ALLOW_PLAINTEXT: 'true',
+      RUN_POD_RUNTIME_CLASS: 'gvisor',
     };
     expect(parseConfig(prod).KUBE_MODE).toBe('incluster');
     expect(parseConfig(base).KUBE_MODE).toBe('fake');
   });
 
   describe('RUN_VOLUME_STORAGE_CLASS', () => {
-    const prod = { ...base, NODE_ENV: 'production', KUBE_MODE: 'incluster', TEMPORAL_ALLOW_PLAINTEXT: 'true' };
+    const prod = {
+      ...base,
+      NODE_ENV: 'production',
+      KUBE_MODE: 'incluster',
+      TEMPORAL_ALLOW_PLAINTEXT: 'true',
+      RUN_POD_RUNTIME_CLASS: 'gvisor',
+    };
 
     it('is required in production, so run volumes never land on a retaining cluster default', () => {
       expect(() => parseConfig(prod)).toThrow(/RUN_VOLUME_STORAGE_CLASS/);
@@ -280,7 +297,13 @@ describe('production refuses dev-only settings', () => {
 });
 
 describe('Temporal connection security', () => {
-  const prod = { ...base, NODE_ENV: 'production', KUBE_MODE: 'incluster', RUN_VOLUME_STORAGE_CLASS: 'sc' };
+  const prod = {
+    ...base,
+    NODE_ENV: 'production',
+    KUBE_MODE: 'incluster',
+    RUN_VOLUME_STORAGE_CLASS: 'sc',
+    RUN_POD_RUNTIME_CLASS: 'gvisor',
+  };
 
   it('production refuses a Temporal connection that proves nothing about the caller', () => {
     expect(() => parseConfig(prod)).toThrow(/TEMPORAL_TLS/);
@@ -310,6 +333,30 @@ describe('Temporal connection security', () => {
   });
 });
 
+describe('run pod runtime', () => {
+  const prod = {
+    ...base,
+    NODE_ENV: 'production',
+    KUBE_MODE: 'incluster',
+    RUN_VOLUME_STORAGE_CLASS: 'sc',
+    TEMPORAL_ALLOW_PLAINTEXT: 'true',
+  };
+
+  it('production refuses run pods on the shared node kernel unless an operator opts in', () => {
+    expect(() => parseConfig(prod)).toThrow(/RUN_POD_RUNTIME_CLASS/);
+    expect(parseConfig({ ...prod, RUN_POD_RUNTIME_CLASS: 'gvisor' }).RUN_POD_RUNTIME_CLASS).toBe('gvisor');
+    expect(parseConfig({ ...prod, RUN_POD_ALLOW_SHARED_KERNEL: 'true' }).RUN_POD_ALLOW_SHARED_KERNEL).toBe(true);
+  });
+
+  it('development needs no runtime class, and the user namespace is off unless set', () => {
+    const c = parseConfig(base);
+    expect(c.RUN_POD_RUNTIME_CLASS).toBeUndefined();
+    expect(c.RUN_POD_ALLOW_SHARED_KERNEL).toBe(false);
+    expect(c.RUN_POD_USER_NAMESPACE).toBe(false);
+    expect(parseConfig({ ...base, RUN_POD_USER_NAMESPACE: 'true' }).RUN_POD_USER_NAMESPACE).toBe(true);
+  });
+});
+
 describe('RUN_CREDENTIAL_PROXY', () => {
   it('is on by default and takes on or off only', () => {
     expect(parseConfig(base).RUN_CREDENTIAL_PROXY).toBe('on');
@@ -326,6 +373,7 @@ describe('run network policy', () => {
     KUBE_MODE: 'incluster',
     RUN_VOLUME_STORAGE_CLASS: 'sc',
     TEMPORAL_ALLOW_PLAINTEXT: 'true',
+    RUN_POD_RUNTIME_CLASS: 'gvisor',
   };
 
   it('defaults to managed with no extra CIDRs', () => {

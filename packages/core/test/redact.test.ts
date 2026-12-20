@@ -212,3 +212,30 @@ describe('redact: hostile and repeated secrets', () => {
     expect(redact('a repeat-secret-value b', [secret])).toBe(first);
   });
 });
+
+describe('encoded forms of a secret', () => {
+  const secret = 'tok-Abc123XyZ789';
+
+  it('masks the value in base64, base64url, hex, percent-encoded and case-changed', () => {
+    const b64 = Buffer.from(secret).toString('base64');
+    const b64url = Buffer.from(secret).toString('base64url');
+    const hex = Buffer.from(secret).toString('hex');
+    for (const form of [b64, b64url, hex, hex.toUpperCase(), secret.toUpperCase(), secret.toLowerCase()]) {
+      expect(redact(`before ${form} after`, [secret])).not.toContain(form);
+    }
+    expect(redact(`p=${encodeURIComponent('a b&c=d/e?f')}`, ['a b&c=d/e?f'])).toBe('p=***');
+  });
+
+  it('masks the value inside a longer base64 text, such as a Basic auth header, at any byte offset', () => {
+    for (const user of ['x', 'xy', 'xyz', 'x-access-token']) {
+      const header = Buffer.from(`${user}:${secret}`).toString('base64');
+      const out = redact(`Authorization: Basic ${header}`, [secret]);
+      expect(out).toContain('***');
+      expect(out).not.toContain(header);
+    }
+  });
+
+  it('leaves ordinary text alone', () => {
+    expect(redact('nothing secret in this line at all', [secret])).toBe('nothing secret in this line at all');
+  });
+});

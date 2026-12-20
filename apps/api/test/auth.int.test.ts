@@ -7,6 +7,7 @@ import { startPg } from '@agentdesk/db/testing';
 import { isPlatformAdmin } from '../src/access/platform-admin';
 import { AUTH } from '../src/auth/auth';
 import { AuthFacade } from '../src/auth/auth-facade';
+import { CLIENT_IP_HEADER } from '../src/auth/client-ip';
 import { requestContext } from '../src/common/request-context';
 import { createTestApp, type TestApp } from './helpers/app';
 import {
@@ -595,6 +596,65 @@ describe('auth', () => {
       tx.execute(sql`select action from audit_log where action like 'GET %'`),
     );
     expect(found.rows).toHaveLength(0);
+  });
+});
+
+describe('client address handed to better-auth', () => {
+  async function seenClientIp(opts: {
+    remoteAddress: string;
+    headers?: Record<string, string>;
+  }): Promise<string | null> {
+    const facade = t.app.get<AuthFacade>(AUTH, { strict: false });
+    const spy = vi.spyOn(facade, 'handler');
+    try {
+      await t.app.inject({ method: 'GET', url: '/auth/get-session', ...opts });
+      const request = spy.mock.calls[0]?.[0];
+      return request?.headers.get(CLIENT_IP_HEADER) ?? null;
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it('is the socket address, and a client cannot set it or pick one through X-Forwarded-For', async () => {
+    expect(
+      await seenClientIp({
+        remoteAddress: '203.0.113.7',
+        headers: { [CLIENT_IP_HEADER]: '198.51.100.1', 'x-forwarded-for': '198.51.100.2' },
+      }),
+    ).toBe('203.0.113.7');
+  });
+});
+
+describe('dev login from another machine', () => {
+  it('404s dev-login and the fake OIDC issuer for a client that is not on this machine', async () => {
+    for (const remoteAddress of ['192.168.1.20', '10.0.0.5', '::ffff:192.168.1.20', 'fe80::1']) {
+      const login = await t.app.inject({ method: 'GET', url: '/auth/dev-login?handle=lanuser', remoteAddress });
+      expect(login.statusCode).toBe(404);
+      expect(login.headers['set-cookie']).toBeUndefined();
+      const issuer = await t.app.inject({
+        method: 'GET',
+        url: '/dev/oidc/.well-known/openid-configuration',
+        remoteAddress,
+      });
+      expect(issuer.statusCode).toBe(404);
+    }
+  });
+
+  it('a forwarded header does not make a remote client local', async () => {
+    const res = await t.app.inject({
+      method: 'GET',
+      url: '/auth/dev-login?handle=lanuser',
+      remoteAddress: '192.168.1.20',
+      headers: { 'x-forwarded-for': '127.0.0.1' },
+    });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('lets a loopback client in, IPv6 and IPv4-mapped included', async () => {
+    for (const remoteAddress of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
+      const res = await t.app.inject({ method: 'GET', url: '/auth/dev-login?handle=localuser', remoteAddress });
+      expect(res.statusCode).toBe(302);
+    }
   });
 });
 

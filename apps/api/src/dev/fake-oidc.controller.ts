@@ -12,12 +12,14 @@ import {
   Query,
   Res,
   UnauthorizedException,
+  UseGuards,
 } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { ZodPipe } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
 import { createFakeOidcKeys, type FakeOidcKeys } from './fake-oidc-keys';
+import { LoopbackOnlyGuard } from './loopback-only.guard';
 
 const TOKEN_TTL_SECONDS = 24 * 60 * 60;
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -67,9 +69,11 @@ function oauthError(error: string): BadRequestException {
 /**
  * A fake OpenID Connect issuer for local development and e2e only. It signs in whoever types an email, so it must never
  * be reachable in production: every route answers 404 unless AUTH_DEV_LOGIN is on and NODE_ENV is not production (the
- * config also refuses AUTH_DEV_LOGIN in production), and the signing key is not even generated otherwise.
+ * config also refuses AUTH_DEV_LOGIN in production), and the signing key is not even generated otherwise. Every route
+ * also answers 404 to a client that is not on this machine.
  */
 @Controller('dev/oidc')
+@UseGuards(LoopbackOnlyGuard)
 export class FakeOidcController {
   private readonly enabled: boolean;
   private readonly keys: FakeOidcKeys | undefined;

@@ -54,7 +54,8 @@ export const ConfigSchema = z
   .object({
     NODE_ENV: blankDefault(z.enum(['development', 'test', 'production']).default('development')),
     PORT: blankDefault(z.coerce.number().int().min(1).max(65535).default(3000)),
-    HOST: blankDefault(z.string().min(1).default('0.0.0.0')),
+    /** The API's bind address. Unset: every interface in production (the container), this machine only otherwise. */
+    HOST: optional(z.string().min(1)),
     PUBLIC_ORIGIN: z.url(),
     DATABASE_APP_URL: z.string().min(1),
     // Migrate entrypoint only (apps/api/src/migrate.ts reads them from the environment); api and worker run without.
@@ -92,7 +93,18 @@ export const ConfigSchema = z
     RUN_POD_WORKSPACE_SIZE_LIMIT: blankDefault(z.string().default('4Gi')),
     RUN_POD_NODE_SELECTOR: optional(jsonValue(z.record(z.string(), z.string()))),
     RUN_POD_TOLERATIONS: optional(jsonValue(z.array(TolerationSchema))),
+    /**
+     * The RuntimeClass run and setup-test pods use: a sandboxed runtime (gVisor, Kata) so untrusted code does not share
+     * the node's kernel with other tenants. Required in production unless RUN_POD_ALLOW_SHARED_KERNEL is set.
+     */
     RUN_POD_RUNTIME_CLASS: optional(z.string()),
+    /** Production only: run pods with the node's default runtime (shared kernel). Only for single-tenant clusters. */
+    RUN_POD_ALLOW_SHARED_KERNEL: blankDefault(bool.default(false)),
+    /**
+     * Run pods in their own user namespace (`hostUsers: false`), so uid 10001 in the pod is an unprivileged uid on the
+     * node. Needs Kubernetes 1.33+ (or 1.30+ with the UserNamespacesSupport gate) and a runtime that supports it.
+     */
+    RUN_POD_USER_NAMESPACE: blankDefault(bool.default(false)),
     /**
      * The run pod's credential proxy (ADR 0107): `on` keeps an agent API key or token in its own container, so the
      * agent and anything it runs never see it; `off` hands the credential to the agent as an env var (the old way).
@@ -103,6 +115,24 @@ export const ConfigSchema = z
      * RUNS_NAMESPACE at start), `external` (the operator ships an equivalent one), or `off` (dev only).
      */
     RUN_NETWORK_POLICY: blankDefault(z.enum(['managed', 'external', 'off']).default('managed')),
+    /**
+     * The reverse proxies in front of the API (an ingress, a load balancer), as CIDRs, comma separated. A request from
+     * one of them is attributed to the address it forwards in `X-Forwarded-For`; any other caller is attributed to its
+     * own address and its forwarded header is ignored. Sign-in rate limits count per attributed address, so leaving
+     * the ingress out puts every client in its one bucket.
+     */
+    TRUSTED_PROXY_CIDRS: blankDefault(
+      z
+        .string()
+        .default('')
+        .transform((v) =>
+          v
+            .split(',')
+            .map((c) => c.trim())
+            .filter((c) => c.length > 0),
+        )
+        .pipe(z.array(z.string().regex(CIDR, 'each entry must be an IPv4 or IPv6 CIDR such as 10.1.2.0/24'))),
+    ),
     /**
      * Extra CIDRs a run pod may reach although they are private, comma separated (a private git host or package
      * mirror, a node-local DNS cache). Everything public is reachable; everything private is not, unless listed here.
@@ -236,6 +266,14 @@ export const ConfigSchema = z
             'production needs TLS (with a client certificate) or an API key for Temporal; set TEMPORAL_ALLOW_PLAINTEXT=true only when the network keeps run pods and everything else away from it',
         });
       }
+      if (cfg.RUN_POD_RUNTIME_CLASS === undefined && !cfg.RUN_POD_ALLOW_SHARED_KERNEL) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['RUN_POD_RUNTIME_CLASS'],
+          message:
+            'production needs a sandboxed runtime class (gVisor, Kata) for run pods; set RUN_POD_ALLOW_SHARED_KERNEL=true only when every tenant on the cluster is trusted',
+        });
+      }
       if (cfg.RUN_NETWORK_POLICY === 'off') {
         ctx.addIssue({
           code: 'custom',
@@ -275,6 +313,7 @@ export const ConfigSchema = z
   })
   .transform((cfg) => ({
     ...cfg,
+    HOST: cfg.HOST ?? (cfg.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1'),
     BOT_NAME: cfg.BOT_NAME ?? 'agentdesk[bot]',
   }));
 

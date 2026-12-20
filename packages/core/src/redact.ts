@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+
 interface TokenPattern {
   /** Literal start of the token. */
   prefix: string;
@@ -79,11 +81,35 @@ function computeMaskTargets(secret: string): string[] {
     for (const line of secret.split(/\r?\n/)) if (line.trim().length >= MIN_SECRET_LENGTH) out.push(line.trim());
   }
   // The same values as a JSON string body (`\n` as two characters, quotes escaped), as they appear inside logged JSON.
-  for (const v of [...out]) {
+  const plain = [...out];
+  for (const v of plain) {
     const escaped = JSON.stringify(v).slice(1, -1);
     if (escaped !== v) out.push(escaped);
   }
+  // Common encodings of each value, so a token copied as base64 (a Basic auth header), hex, percent-encoded or with
+  // its case changed is masked too. Best effort: a value split across lines or encoded some other way still passes.
+  for (const v of plain) if (v.length >= MIN_SECRET_LENGTH) out.push(...encodedForms(v));
   return out.filter((v) => v.length > 0 && (v === secret || v.length >= MIN_SECRET_LENGTH));
+}
+
+/**
+ * The value in upper and lower case, percent-encoded, as hex (both cases), and as base64 and base64url. For base64 it
+ * adds, for each of the three byte offsets the value can start at inside a longer encoded text, the run of characters
+ * that depends on the value's bytes alone: `user:token` encoded together still shows the token's part.
+ */
+function encodedForms(value: string): string[] {
+  const bytes = Buffer.from(value, 'utf8');
+  const hex = bytes.toString('hex');
+  const forms = [value.toLowerCase(), value.toUpperCase(), encodeURIComponent(value), hex, hex.toUpperCase()];
+  for (let offset = 0; offset < 3; offset++) {
+    const shifted = Buffer.concat([Buffer.alloc(offset), bytes])
+      .toString('base64')
+      .replace(/=+$/, '');
+    // Characters fully inside the value's bits: from ceil(8*offset/6) to floor(8*(offset+n)/6).
+    const core = shifted.slice(Math.ceil((8 * offset) / 6), Math.floor((8 * (offset + bytes.length)) / 6));
+    forms.push(core, core.replace(/\+/g, '-').replace(/\//g, '_'));
+  }
+  return forms.filter((f) => f !== value);
 }
 
 const MASK_CACHE_MAX = 64;
