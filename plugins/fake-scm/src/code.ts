@@ -285,6 +285,18 @@ export function createCodePart(store: FakeStore, deps: CodeDeps): CodePart {
       };
     },
 
+    async changeRequestSource(ctx, { repoPath, ref }) {
+      // The fake host has no forks: every change request it knows is in the repository it targets.
+      await store.assertActive(ctx.externalId);
+      const n = parseTicketNumber(ref);
+      if (n === null) throw new PluginError('not_found');
+      const t = await store.getTicket(repoPath, n);
+      if (t?.kind === 'pr') return 'same_repo';
+      const cr = (await store.listChangeRequests()).find((c) => c.repoPath === repoPath && c.id === String(n));
+      if (!cr) throw new PluginError('not_found');
+      return 'same_repo';
+    },
+
     async commentOnChangeRequest(ctx, { repoPath, ref, text }) {
       await store.assertActive(ctx.externalId);
       return { commentId: await store.postBotComment(repoPath, await store.canonicalRef(repoPath, ref), text) };

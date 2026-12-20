@@ -54,6 +54,73 @@ const input = (over: Partial<RunJobInput> = {}): RunJobInput => ({
   ...over,
 });
 
+describe('buildRunJob: credential proxy (ADR 0107)', () => {
+  const proxy = {
+    key: 'CLAUDE_CODE_OAUTH_TOKEN',
+    placeholder: 'sk-ant-oat01-agentdesk-credential-proxy',
+    upstream: 'https://gw.example.com/anthropic',
+    auth: 'bearer' as const,
+    customEndpoint: 'https://gw.example.com/anthropic',
+  };
+  const job = buildRunJob(input({ credentialProxy: proxy }));
+  const pod = job.spec?.template.spec;
+  const agent = pod?.containers[0];
+  const sidecar = pod?.initContainers?.[0];
+
+  it('gives the agent container a placeholder, never a reference to the credential', () => {
+    expect(agent?.env).toContainEqual({ name: 'CLAUDE_CODE_OAUTH_TOKEN', value: proxy.placeholder });
+    expect(JSON.stringify(agent)).not.toContain('"key":"CLAUDE_CODE_OAUTH_TOKEN"');
+    expect(agent?.env).toContainEqual({ name: 'AGENTDESK_CREDENTIAL_PROXY_PORT', value: '8787' });
+    expect(agent?.env).toContainEqual({ name: 'AGENTDESK_AGENT_ENDPOINT', value: 'https://gw.example.com/anthropic' });
+  });
+
+  it('runs the proxy as a native sidecar, as its own user, with the one credential reference', () => {
+    expect(sidecar?.name).toBe('credential-proxy');
+    expect(sidecar?.restartPolicy).toBe('Always');
+    expect(sidecar?.securityContext).toMatchObject({
+      runAsUser: 10002,
+      runAsNonRoot: true,
+      readOnlyRootFilesystem: true,
+      allowPrivilegeEscalation: false,
+      capabilities: { drop: ['ALL'] },
+    });
+    expect(sidecar?.volumeMounts).toBeUndefined();
+    const refs = (sidecar?.env ?? []).filter((e) => e.valueFrom !== undefined);
+    expect(refs).toEqual([
+      {
+        name: 'AGENTDESK_PROXY_CREDENTIAL',
+        valueFrom: { secretKeyRef: { name: `run-${RUN}`, key: 'CLAUDE_CODE_OAUTH_TOKEN' } },
+      },
+    ]);
+    expect(sidecar?.env).toContainEqual({ name: 'AGENTDESK_PROXY_UPSTREAM', value: proxy.upstream });
+    expect(sidecar?.env).toContainEqual({ name: 'AGENTDESK_PROXY_AUTH', value: 'bearer' });
+  });
+
+  it('a project env var cannot take the placeholder name', () => {
+    expect(() =>
+      buildRunJob(
+        input({ credentialProxy: proxy, projectEnv: { plain: [], secretNames: ['AGENTDESK_CREDENTIAL_PROXY_PORT'] } }),
+      ),
+    ).toThrow(ProjectEnvClashError);
+  });
+
+  it('without a proxy the pod has no sidecar and the agent reads the credential itself', () => {
+    const plain = buildRunJob(input()).spec?.template.spec;
+    expect(plain?.initContainers).toBeUndefined();
+    expect(plain?.containers[0]?.env).toContainEqual({
+      name: 'CLAUDE_CODE_OAUTH_TOKEN',
+      valueFrom: { secretKeyRef: { name: `run-${RUN}`, key: 'CLAUDE_CODE_OAUTH_TOKEN' } },
+    });
+  });
+
+  it('leaves no custom address for the default API', () => {
+    const env =
+      buildRunJob(input({ credentialProxy: { ...proxy, customEndpoint: null } })).spec?.template.spec?.containers[0]
+        ?.env ?? [];
+    expect(env.some((e) => e.name === 'AGENTDESK_AGENT_ENDPOINT')).toBe(false);
+  });
+});
+
 describe('buildRunJob', () => {
   it('passes plugin marketplaces and the setup timeout as env values', () => {
     const env = buildRunJob(input()).spec?.template.spec?.containers[0]?.env ?? [];

@@ -29,7 +29,9 @@ import {
   buildPrompt,
   classifyKubeError,
   promptSourceOf,
+  CREDENTIAL_PROXY_URL,
   buildRunJob,
+  type CredentialProxyInput,
   credentialMatchesAddress,
   credentialSecretName,
   parseCredentialSecret,
@@ -206,6 +208,17 @@ const QUESTION_NOTE_CHARS = 500;
 /** Every line terminator a quoted note is split at (CR, LF, U+2028, U+2029). */
 const QUOTE_LINE_BREAK = /\r\n|[\r\n\u2028\u2029]/;
 const REPLY_HINT = 'To answer, comment `/reply <your answer>` on this ticket.';
+/** Why a run on a change request from a fork does not start (ADR 0107); posted to the ticket as the failure reason. */
+export const FORK_REFUSED_MESSAGE =
+  "runs on a pull request from a fork are refused: its code would run with this project's credentials";
+
+/** The change request's head is in a fork (or the code host cannot say): the run is refused before a pod exists. */
+class ForkChangeRequestError extends Error {
+  constructor() {
+    super(FORK_REFUSED_MESSAGE);
+    this.name = 'ForkChangeRequestError';
+  }
+}
 
 const SetupMarkerPayload = z.object({
   kind: z.string(),
@@ -956,6 +969,14 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       // The script is untrusted text: keep it out of an error too (the failure reason is posted to the ticket).
       if (setupScript !== null && setupScript.length >= MIN_SECRET_LENGTH) known = [...known, setupScript];
       const codeHost = await codeOf(ctx.orgId, d);
+      // A fork's head is code from outside the repository: it never runs in a pod that holds the project's credentials
+      // (ADR 0107). Checked before anything is minted or created; a resumed pod checks nothing out.
+      if (!resume && d.ticketKind === 'pr' && d.ticketRef !== null) {
+        const source = codeHost.changeRequestSource
+          ? await codeHost.changeRequestSource({ repoPath: d.repoPath, ref: d.ticketRef })
+          : 'fork';
+        if (source !== 'same_repo') throw new ForkChangeRequestError();
+      }
       // The token stays inside this activity: it goes into the run Secret and nowhere else (ruling R19).
       const { token, expiresAt } = await codeHost.mintWorkspaceToken({ repoPath: d.repoPath });
       known = [...known, token];
@@ -1025,6 +1046,22 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           .set({ finalPrompt })
           .where(and(eq(runs.id, ctx.runId), isNull(runs.finalPrompt))),
       );
+      // The agent credential stays in the proxy container (ADR 0107) when the agent kind proxies its type; a
+      // credentials file the CLI refreshes itself stays with the agent.
+      const proxySpec =
+        stored && deps.config.RUN_CREDENTIAL_PROXY === 'on' ? (adapter.credentialProxy?.(stored.type) ?? null) : null;
+      const proxyKey = stored ? adapter.credentialEnv(stored.type) : null;
+      const proxyUpstream = proxySpec ? (d.baseUrl ?? proxySpec.upstream) : null;
+      const credentialProxy: CredentialProxyInput | undefined =
+        proxySpec && proxyKey !== null && proxyUpstream !== null && Object.hasOwn(cred, proxyKey)
+          ? {
+              key: proxyKey,
+              placeholder: proxySpec.placeholder,
+              upstream: proxyUpstream,
+              auth: proxySpec.auth,
+              customEndpoint: d.baseUrl,
+            }
+          : undefined;
       const job = buildRunJob({
         runId: ctx.runId,
         orgId: ctx.orgId,
@@ -1038,12 +1075,19 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         gitHost: new URL(repoUrl).host,
         cliTokenEnvName: codeHost.cliTokenEnvName(),
         maxTurns: d.maxTurns,
-        agentEnv: adapter.launchEnv({
-          model: d.model,
-          effort: d.effort,
-          baseUrl: d.baseUrl,
-          credentialType: stored?.type ?? null,
-        }),
+        // With the credential proxy the agent's API address is the proxy on the pod's loopback (ADR 0107).
+        agentEnv: [
+          ...adapter.launchEnv({
+            model: d.model,
+            effort: d.effort,
+            baseUrl: credentialProxy ? CREDENTIAL_PROXY_URL : d.baseUrl,
+            credentialType: stored?.type ?? null,
+          }),
+          ...(credentialProxy && proxySpec?.baseUrlEnv
+            ? [{ name: proxySpec.baseUrlEnv, value: CREDENTIAL_PROXY_URL }]
+            : []),
+        ],
+        ...(credentialProxy ? { credentialProxy } : {}),
         deadlineSeconds: opts.deadlineSeconds ?? ctx.timeoutSeconds,
         resume,
         resumeNote: resume && opts.note ? resumeNoteText(opts.note, deps.config.RUN_POD_MEMORY_LIMIT) : undefined,
@@ -1081,6 +1125,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         throw err;
       }
     } catch (err) {
+      if (err instanceof ForkChangeRequestError) {
+        // Refused for good: the change request's head stays in its fork. Nothing was created yet.
+        throw ApplicationFailure.nonRetryable(FORK_REFUSED_MESSAGE, 'ForkChangeRequest');
+      }
       if (err instanceof ProjectEnvClashError) {
         // A name clash never clears by retrying. Only the variable name is in the message.
         await kube.deleteSecret(name).catch(() => undefined);

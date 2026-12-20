@@ -39,6 +39,11 @@ const RepoList = z.array(
 const InstallationRepos = z.object({ repositories: RepoList });
 const TokenResponse = z.object({ token: z.string().min(1), expires_at: z.string() });
 const PullList = z.array(z.object({ number: z.number().int(), html_url: z.string() }));
+/** A pull request's head and base repositories; GitHub answers `head.repo: null` once a fork is deleted. */
+const PullSource = z.object({
+  head: z.object({ repo: z.object({ id: z.number().int() }).nullable() }),
+  base: z.object({ repo: z.object({ id: z.number().int() }) }),
+});
 
 const PrStateNode = z.object({
   number: z.number().int(),
@@ -277,6 +282,16 @@ export function createCodePart(deps: PluginDeps, client: GithubClient): CodePart
     },
 
     getChangeRequest: (ctx, { repoPath, ref }) => board.getTicket(ctx, { boardPath: repoPath, ref }),
+
+    async changeRequestSource(ctx, { repoPath, ref }) {
+      const { owner, repo } = splitRepoPath(repoPath);
+      const n = parseGithubRef(ref);
+      if (n === null) throw new PluginError('not_found');
+      const res = await client.request(client.authOf(ctx), 'GET', `/repos/${owner}/${repo}/pulls/${n}`);
+      const pr = client.parse(PullSource, res.data);
+      // Compared by repository id, which a rename or transfer keeps; a deleted fork has no head repository at all.
+      return pr.head.repo !== null && pr.head.repo.id === pr.base.repo.id ? 'same_repo' : 'fork';
+    },
     commentOnChangeRequest: (ctx, { repoPath, ref, text }) => board.comment(ctx, { boardPath: repoPath, ref, text }),
     pollChangeRequestEvents: (ctx, { repoPath, cursor }) => board.pollEvents(ctx, { boardPath: repoPath, cursor }),
   };

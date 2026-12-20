@@ -19,6 +19,9 @@ const blankDefault = <T extends z.ZodType>(schema: T) => z.preprocess(blankToUnd
 
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
 
+/** An IPv4 (`10.1.2.0/24`) or IPv6 (`fd00::/8`) CIDR, by shape; the cluster checks the rest. */
+const CIDR = /^(?:(?:\d{1,3}\.){3}\d{1,3}\/(?:[12]?\d|3[0-2])|[0-9a-fA-F:]{2,39}\/(?:\d{1,2}|1[01]\d|12[0-8]))$/;
+
 const jsonValue = <T extends z.ZodType>(schema: T) =>
   z.string().transform((raw, ctx): z.infer<T> => {
     try {
@@ -59,6 +62,22 @@ export const ConfigSchema = z
     DATABASE_ADMIN_URL: optional(z.string().min(1)),
     TEMPORAL_ADDRESS: z.string().min(1),
     TEMPORAL_NAMESPACE: z.string().min(1),
+    /** TLS to the Temporal frontend with the system CAs (implied by any TEMPORAL_TLS_* file and by TEMPORAL_API_KEY). */
+    TEMPORAL_TLS: blankDefault(bool.default(false)),
+    /** PEM file of the CA that signed the Temporal frontend's certificate; unset uses the system CAs. */
+    TEMPORAL_TLS_CA_FILE: optional(z.string().min(1)),
+    /** PEM client certificate and key for mTLS; both or neither. */
+    TEMPORAL_TLS_CERT_FILE: optional(z.string().min(1)),
+    TEMPORAL_TLS_KEY_FILE: optional(z.string().min(1)),
+    /** Name to check the frontend's certificate against, when it differs from the host in TEMPORAL_ADDRESS. */
+    TEMPORAL_TLS_SERVER_NAME: optional(z.string().min(1)),
+    /** API key sent with every Temporal call (Temporal Cloud, or a frontend with an API-key authorizer). */
+    TEMPORAL_API_KEY: optional(z.string().min(1)),
+    /**
+     * Production refuses an unauthenticated Temporal connection unless this is true: anyone who reaches the frontend
+     * can then read and signal every tenant's workflows. Set it only when the network keeps everything else away.
+     */
+    TEMPORAL_ALLOW_PLAINTEXT: blankDefault(bool.default(false)),
     BETTER_AUTH_SECRET: z.string().min(32),
     KUBE_MODE: blankDefault(z.enum(['fake', 'kubeconfig', 'incluster']).default('fake')),
     KUBECONFIG: optional(z.string()),
@@ -74,6 +93,32 @@ export const ConfigSchema = z
     RUN_POD_NODE_SELECTOR: optional(jsonValue(z.record(z.string(), z.string()))),
     RUN_POD_TOLERATIONS: optional(jsonValue(z.array(TolerationSchema))),
     RUN_POD_RUNTIME_CLASS: optional(z.string()),
+    /**
+     * The NetworkPolicy that fences run and setup-test pods (ADR 0107): `managed` (the worker creates and keeps it in
+     * RUNS_NAMESPACE at start), `external` (the operator ships an equivalent one), or `off` (dev only).
+     */
+    /**
+     * The run pod's credential proxy (ADR 0107): `on` keeps an agent API key or token in its own container, so the
+     * agent and anything it runs never see it; `off` hands the credential to the agent as an env var (the old way).
+     */
+    RUN_CREDENTIAL_PROXY: blankDefault(z.enum(['on', 'off']).default('on')),
+    RUN_NETWORK_POLICY: blankDefault(z.enum(['managed', 'external', 'off']).default('managed')),
+    /**
+     * Extra CIDRs a run pod may reach although they are private, comma separated (a private model gateway or git
+     * host, a node-local DNS cache). Everything public is reachable; everything private is not, unless listed here.
+     */
+    RUN_EGRESS_ALLOW_CIDRS: blankDefault(
+      z
+        .string()
+        .default('')
+        .transform((v) =>
+          v
+            .split(',')
+            .map((c) => c.trim())
+            .filter((c) => c.length > 0),
+        )
+        .pipe(z.array(z.string().regex(CIDR, 'each entry must be an IPv4 or IPv6 CIDR such as 10.1.2.0/24'))),
+    ),
     /**
      * Approved plugin stores: store name -> marketplace source, or `builtin` for a store built in to the Claude Code
      * CLI (nothing to register). Platform config only, never repo text.
@@ -174,7 +219,29 @@ export const ConfigSchema = z
           'must be at most half of RUN_LEASE_TTL_SECONDS (in ms), so one missed lease signal does not drop a terminal',
       });
     }
+    if ((cfg.TEMPORAL_TLS_CERT_FILE === undefined) !== (cfg.TEMPORAL_TLS_KEY_FILE === undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TEMPORAL_TLS_CERT_FILE'],
+        message: 'TEMPORAL_TLS_CERT_FILE and TEMPORAL_TLS_KEY_FILE are set together or not at all',
+      });
+    }
     if (cfg.NODE_ENV === 'production') {
+      if (!temporalAuthenticated(cfg) && !cfg.TEMPORAL_ALLOW_PLAINTEXT) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['TEMPORAL_TLS'],
+          message:
+            'production needs TLS (with a client certificate) or an API key for Temporal; set TEMPORAL_ALLOW_PLAINTEXT=true only when the network keeps run pods and everything else away from it',
+        });
+      }
+      if (cfg.RUN_NETWORK_POLICY === 'off') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['RUN_NETWORK_POLICY'],
+          message: 'must be managed or external in production (run pods run untrusted code)',
+        });
+      }
       if (cfg.AUTH_DEV_LOGIN) {
         ctx.addIssue({ code: 'custom', path: ['AUTH_DEV_LOGIN'], message: 'must not be true in production' });
       }
@@ -211,6 +278,18 @@ export const ConfigSchema = z
   }));
 
 export type Config = z.infer<typeof ConfigSchema>;
+
+/** True when the Temporal connection proves who is calling: a client certificate or an API key (TLS alone does not). */
+function temporalAuthenticated(cfg: {
+  TEMPORAL_TLS_CERT_FILE?: string | undefined;
+  TEMPORAL_TLS_KEY_FILE?: string | undefined;
+  TEMPORAL_API_KEY?: string | undefined;
+}): boolean {
+  return (
+    (cfg.TEMPORAL_TLS_CERT_FILE !== undefined && cfg.TEMPORAL_TLS_KEY_FILE !== undefined) ||
+    cfg.TEMPORAL_API_KEY !== undefined
+  );
+}
 
 /** The config keys of every builtin provider package, merged. Each package's own schema decides what its keys must be. */
 const PluginConfigSchema = z.object(

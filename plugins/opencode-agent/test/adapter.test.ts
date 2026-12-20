@@ -76,6 +76,12 @@ describe('opencode agent plugin env', () => {
     expect(rt.credentialEnv('auth_json')).toBeNull();
   });
 
+  it('proxies an API key to its own endpoint, and leaves a credentials file to the CLI', () => {
+    const { rt } = runtime();
+    expect(rt.credentialProxy?.('api_key')).toMatchObject({ upstream: null, auth: 'bearer' });
+    expect(rt.credentialProxy?.('auth_json')).toBeNull();
+  });
+
   it('own endpoint: AGENT, autoupdate off, prefixed model, and exactly the inline config', () => {
     const env = runtime().rt.launchEnv({ model: 'org/model-a', baseUrl: EP, credentialType: 'api_key', effort: null });
     expect(env.slice(0, 3)).toEqual([

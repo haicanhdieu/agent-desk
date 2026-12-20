@@ -163,6 +163,22 @@ describe('GitLab code part', () => {
     });
   });
 
+  it('changeRequestSource tells a merge request in the same project from one in a fork', async () => {
+    const url = `${API}/projects/acme%2Fwidgets/merge_requests/5`;
+    const same = setup([{ method: 'GET', url, status: 200, body: { source_project_id: 9, target_project_id: 9 } }]);
+    expect(await same.code.changeRequestSource?.(ctx, { repoPath: 'acme/widgets', ref: '!5' })).toBe('same_repo');
+    const fork = setup([{ method: 'GET', url, status: 200, body: { source_project_id: 12, target_project_id: 9 } }]);
+    expect(await fork.code.changeRequestSource?.(ctx, { repoPath: 'acme/widgets', ref: '!5' })).toBe('fork');
+  });
+
+  it('changeRequestSource asks nothing for a ref that is no merge request', async () => {
+    const { code, calls } = setup();
+    await expect(code.changeRequestSource?.(ctx, { repoPath: 'acme/widgets', ref: '#3' })).rejects.toBeInstanceOf(
+      PluginError,
+    );
+    expect(calls).toEqual([]);
+  });
+
   it('commentOnChangeRequest posts a note on the merge request', async () => {
     const { code, calls } = setup([
       { method: 'POST', url: `${API}/projects/acme%2Fwidgets/merge_requests/5/notes`, status: 201, body: { id: 77 } },
