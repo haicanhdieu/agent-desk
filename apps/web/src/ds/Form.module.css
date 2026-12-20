@@ -380,3 +380,21 @@ select.input {
 .lblinput > input::placeholder {
   color: var(--faint);
 }
+
+/* Checkbox with a visible label and description */
+.cbx-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.cbx-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.cbx-desc {
+  font-size: var(--fs-12);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

@@ -194,6 +194,12 @@ function ToggleDemo() {
         <Checkbox checked={c} onChange={setC} />
         <span>Remember this choice</span>
       </label>
+      <Checkbox
+        checked={c}
+        onChange={setC}
+        label="Use as the project default"
+        description="Set another one as default to change this."
+      />
     </>
   );
 }

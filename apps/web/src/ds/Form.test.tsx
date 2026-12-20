@@ -243,6 +243,19 @@ describe('Checkbox / RadioCard', () => {
     expect(onChange).toHaveBeenCalledWith(true);
   });
 
+  it('Checkbox ties its description to the input with aria-describedby', () => {
+    render(
+      <Checkbox
+        checked={false}
+        onChange={() => {}}
+        label="Use as the project default"
+        description="Set another agent as default to change this."
+      />,
+    );
+    const box = screen.getByRole('checkbox', { name: 'Use as the project default' });
+    expect(box).toHaveAccessibleDescription('Set another agent as default to change this.');
+  });
+
   it('RadioCard is selectable by clicking its title text', async () => {
     const onChange = vi.fn();
     render(

@@ -58,16 +58,6 @@
   font-size: var(--fs-13);
   font-weight: 500;
 }
-.check {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-.checkText {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
 .progress {
   margin: 0;
   color: var(--muted);
