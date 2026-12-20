@@ -207,8 +207,99 @@ describe('redact: hostile and repeated secrets', () => {
     const first = redact('a repeat-secret-value b', [secret]);
     expect(redact('a repeat-secret-value b', [secret])).toBe(first);
     expect(first).not.toContain('repeat-secret-value');
-    for (let i = 0; i < 500; i += 1) redact('x', [`distinct-secret-${i}`]);
-    expect(maskCacheSize()).toBeLessThanOrEqual(64);
+    for (let i = 0; i < 1500; i += 1) redact('x', [`distinct-secret-${i}`]);
+    expect(maskCacheSize()).toBeLessThanOrEqual(1024);
     expect(redact('a repeat-secret-value b', [secret])).toBe(first);
+  });
+});
+
+describe('encoded forms of a secret', () => {
+  const secret = 'tok-Abc123XyZ789';
+
+  it('masks the value in base64, base64url, hex, percent-encoded and case-changed', () => {
+    const b64 = Buffer.from(secret).toString('base64');
+    const b64url = Buffer.from(secret).toString('base64url');
+    const hex = Buffer.from(secret).toString('hex');
+    for (const form of [b64, b64url, hex, hex.toUpperCase(), secret.toUpperCase(), secret.toLowerCase()]) {
+      expect(redact(`before ${form} after`, [secret])).not.toContain(form);
+    }
+    expect(redact(`p=${encodeURIComponent('a b&c=d/e?f')}`, ['a b&c=d/e?f'])).toBe('p=***');
+  });
+
+  it('masks the value inside a longer base64 text, such as a Basic auth header, at any byte offset', () => {
+    for (const user of ['x', 'xy', 'xyz', 'x-access-token']) {
+      const header = Buffer.from(`${user}:${secret}`).toString('base64');
+      const out = redact(`Authorization: Basic ${header}`, [secret]);
+      expect(out).toContain('***');
+      expect(out).not.toContain(header);
+      // The part of the header that depends on the secret's bytes alone is gone, not only the whole header.
+      const core = Buffer.from(`${user}:${secret}`).toString('base64').slice(8, -4);
+      expect(out).not.toContain(core);
+    }
+  });
+
+  it('a short secret (the 6 character minimum) also masks its other case in ordinary text', () => {
+    expect(redact('Secret and secret and SECRET and other', ['Secret'])).toBe('*** and *** and *** and other');
+    expect(redact('Secrets stay', ['Secret'])).toBe('***s stay');
+  });
+
+  it('keeps a few hundred secrets over many lines within a time bound, long multi-line values included', () => {
+    const secrets = Array.from({ length: 300 }, (_, i) => `secret-value-number-${i}-xyz`);
+    const pem = ['-----BEGIN PRIVATE KEY-----', ...Array.from({ length: 60 }, (_, i) => `line${i}-${'Qk'.repeat(30)}`)];
+    secrets.push(pem.join('\n'));
+    const started = Date.now();
+    for (let i = 0; i < 300; i += 1) redact(`output line ${i} secret-value-number-${i}-xyz end`, secrets);
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(redact('see secret-value-number-7-xyz', secrets)).toBe('see ***');
+    expect(redact(`x ${pem[5]} y`, secrets)).toBe('x *** y');
+  });
+
+  it('keeps the expansion of every secret in the list cached, so a full list is not recomputed on each line', () => {
+    const secrets = Array.from({ length: 300 }, (_, i) => `cache-fill-secret-${i}-abc`);
+    // Twice: a memo that was nearly full may clear once during the first pass; the second pass refills it.
+    redact('one line', secrets);
+    redact('one line', secrets);
+    expect(maskCacheSize()).toBeGreaterThanOrEqual(300);
+  });
+
+  it('masks a value over 256 characters as written only: no case, hex or base64 form', () => {
+    const long = `Ab${'Cd'.repeat(150)}`;
+    expect(long.length).toBeGreaterThan(256);
+    expect(redact(`x ${long} y`, [long])).toBe('x *** y');
+    const hex = Buffer.from(long).toString('hex');
+    const b64 = Buffer.from(long).toString('base64');
+    for (const form of [long.toLowerCase(), hex, b64]) expect(redact(`x ${form} y`, [long])).toBe(`x ${form} y`);
+    const within = `Ab${'Cd'.repeat(20)}`;
+    expect(redact(`x ${within.toLowerCase()} y`, [within])).toBe('x *** y');
+  });
+
+  it('adds the encoded forms at exactly 256 characters and not at 257', () => {
+    const at256 = `Ab${'Cd'.repeat(127)}`;
+    const at257 = `${at256}e`;
+    expect(at256.length).toBe(256);
+    expect(at257.length).toBe(257);
+    expect(redact(`x ${at256.toLowerCase()} y`, [at256])).toBe('x *** y');
+    expect(redact(`x ${at257.toLowerCase()} y`, [at257])).toBe(`x ${at257.toLowerCase()} y`);
+  });
+
+  it('masks the lines and leaves of a value over 256 characters as written only, so its target list stays small', () => {
+    const lines = Array.from({ length: 500 }, (_, i) => `Line${String(i).padStart(3, '0')}-AbCdEfGhIjKl`);
+    const multi = lines.join('\n');
+    expect(redact(`x ${lines[7]} y`, [multi])).toBe('x *** y');
+    expect(redact(`x ${lines[7].toLowerCase()} y`, [multi])).toBe(`x ${lines[7].toLowerCase()} y`);
+    const json = JSON.stringify({ items: lines });
+    expect(redact(`x ${lines[9]} y`, [json])).toBe('x *** y');
+    expect(redact(`x ${lines[9].toUpperCase()} y`, [json])).toBe(`x ${lines[9].toUpperCase()} y`);
+  });
+
+  it('does not throw for a pasted JSON credential with a lone surrogate, and still masks it', () => {
+    const json = '{"token":"abcdefgh\\ud800ijkl"}';
+    const leaf = 'abcdefgh\ud800ijkl';
+    expect(() => redact('x y', [json])).not.toThrow();
+    expect(redact(`x ${leaf} y`, [json])).toBe('x *** y');
+  });
+
+  it('leaves ordinary text alone', () => {
+    expect(redact('nothing secret in this line at all', [secret])).toBe('nothing secret in this line at all');
   });
 });

@@ -21,6 +21,7 @@ import {
 import { isPlatformAdmin } from '../access/platform-admin';
 import { requestContext } from '../common/request-context';
 import type { Config } from '../config/config.schema';
+import { CLIENT_IP_HEADER } from './client-ip';
 import { devSignUp } from './dev-signup';
 import { isEmailTaken, mapLoginProfile } from './identity-provider-source';
 
@@ -194,8 +195,13 @@ export function createAuth(config: Config, db: Db, methods: readonly ResolvedLog
     },
     trustedOrigins: [config.PUBLIC_ORIGIN],
     database: drizzleAdapter(orm, { provider: 'pg', schema }),
-    // Ids double as uuid org ids for organizations, so every generated id is a uuid.
-    advanced: { database: { generateId: () => randomUUID() } },
+    advanced: {
+      // Ids double as uuid org ids for organizations, so every generated id is a uuid.
+      database: { generateId: () => randomUUID() },
+      // Rate limits count per client: the auth controller resolves the address (socket, or X-Forwarded-For from a
+      // trusted proxy) and sets this header, dropping any value the client sent. Without it every client shares one bucket.
+      ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
+    },
     emailAndPassword: { enabled: config.AUTH_DEV_LOGIN && config.NODE_ENV !== 'production', autoSignIn: true },
     user: { additionalFields: { handle: { type: 'string', required: false, input: false } } },
     // Linking is on so the Profile's explicit `linkSocial` calls (GitHub and OIDC alike) work, but sign-in never attaches a

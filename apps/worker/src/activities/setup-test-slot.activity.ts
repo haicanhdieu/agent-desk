@@ -28,6 +28,7 @@ export type SetupTestSlotConfig = Pick<
   | 'RUN_POD_NODE_SELECTOR'
   | 'RUN_POD_TOLERATIONS'
   | 'RUN_POD_RUNTIME_CLASS'
+  | 'RUN_POD_USER_NAMESPACE'
 >;
 
 /** The failure type of a slot request for a setup test whose row is gone or already ended; the workflow ends its wait on it. */

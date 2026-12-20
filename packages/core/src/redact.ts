@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+
 interface TokenPattern {
   /** Literal start of the token. */
   prefix: string;
@@ -79,14 +81,52 @@ function computeMaskTargets(secret: string): string[] {
     for (const line of secret.split(/\r?\n/)) if (line.trim().length >= MIN_SECRET_LENGTH) out.push(line.trim());
   }
   // The same values as a JSON string body (`\n` as two characters, quotes escaped), as they appear inside logged JSON.
-  for (const v of [...out]) {
+  const plain = [...out];
+  for (const v of plain) {
     const escaped = JSON.stringify(v).slice(1, -1);
     if (escaped !== v) out.push(escaped);
+  }
+  // Common encodings of each value, so a token copied as base64 (a Basic auth header), hex, percent-encoded or with
+  // its case changed is masked too. Best effort: a value split across lines or encoded some other way still passes.
+  // Judged on the whole secret, not each piece: the lines or leaves of a long value are short, but there can be many.
+  if (secret.length <= MAX_ENCODED_FORM_LENGTH) {
+    for (const v of plain) if (v.length >= MIN_SECRET_LENGTH) out.push(...encodedForms(v));
   }
   return out.filter((v) => v.length > 0 && (v === secret || v.length >= MIN_SECRET_LENGTH));
 }
 
-const MASK_CACHE_MAX = 64;
+/**
+ * The value in upper and lower case, percent-encoded, as hex (both cases), and as base64 and base64url. For base64 it
+ * adds, for each of the three byte offsets the value can start at inside a longer encoded text, the run of characters
+ * that depends on the value's bytes alone: `user:token` encoded together still shows the token's part.
+ */
+function encodedForms(value: string): string[] {
+  const bytes = Buffer.from(value, 'utf8');
+  const hex = bytes.toString('hex');
+  const forms = [
+    value.toLowerCase(),
+    value.toUpperCase(),
+    // encodeURIComponent throws on a lone surrogate (a crafted pasted value); encode a copy with each one replaced.
+    encodeURIComponent(value.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '�')),
+    hex,
+    hex.toUpperCase(),
+  ];
+  for (let offset = 0; offset < 3; offset++) {
+    const shifted = Buffer.concat([Buffer.alloc(offset), bytes])
+      .toString('base64')
+      .replace(/=+$/, '');
+    // Characters fully inside the value's bits: from ceil(8*offset/6) to floor(8*(offset+n)/6).
+    const core = shifted.slice(Math.ceil((8 * offset) / 6), Math.floor((8 * (offset + bytes.length)) / 6));
+    forms.push(core, core.replace(/\+/g, '-').replace(/\//g, '_'));
+  }
+  return forms.filter((f) => f !== value);
+}
+
+/** Secrets longer than this (a pasted key, a credentials file), with their lines and leaves, are masked as written only: no case, hex or base64 forms. */
+const MAX_ENCODED_FORM_LENGTH = 256;
+
+/** Above PROJECT_ENV_MAX_ENTRIES, so a full secret list never makes the memo clear itself on every line. */
+const MASK_CACHE_MAX = 1024;
 /** Per-secret expansion, kept in memory only (never logged); `redact` runs per output line with the same list. */
 const maskCache = new Map<string, string[]>();
 

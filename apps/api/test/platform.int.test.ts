@@ -649,6 +649,7 @@ describe('platform admin sign-up (BR-62, N9)', () => {
         KUBE_MODE: 'incluster',
         RUN_VOLUME_STORAGE_CLASS: 'delete-on-release',
         TEMPORAL_ALLOW_PLAINTEXT: 'true',
+        RUN_POD_RUNTIME_CLASS: 'gvisor',
       },
       kube: new FakeKubeGateway(join(freshStateDir(), 'kube')),
     });
