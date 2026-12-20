@@ -128,6 +128,12 @@ describe('runs list row Finish', () => {
     );
   });
 
+  it("an admin sees the row Finish on someone else's idle run", async () => {
+    await open(`${base}/runs`, 'orgAdmin', { [IDLE]: OTHER });
+    await screen.findByText(/Run 62 needs you\./);
+    expect(screen.getByRole('button', { name: 'Finish' })).toBeInTheDocument();
+  });
+
   it("a member sees no row Finish on someone else's idle run", async () => {
     await open(`${base}/runs`, 'member', { [IDLE]: OTHER });
     await screen.findByText(/Run 62 needs you\./);

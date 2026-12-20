@@ -245,9 +245,14 @@ function ListView({
   // Finish from a row: the same rule as the banner, per run (run:update, own run for a member).
   // A row's summary id is the run number; the finish call needs the run's own id.
   const listedByNumber = new Map(listed.items.map((r) => [r.number, r]));
-  const mayFinishRow = (run: { id: number }) =>
-    access !== undefined &&
-    can(access, 'run:update', { projectId, ownerUserId: listedByNumber.get(run.id)?.ownerUserId });
+  const mayFinishRow = (run: { id: number }) => {
+    const listedRun = listedByNumber.get(run.id);
+    return (
+      access !== undefined &&
+      listedRun !== undefined &&
+      can(access, 'run:update', { projectId, ownerUserId: listedRun.ownerUserId })
+    );
+  };
 
   // Sides that are not set and connections that need a person or lost their plugin; "Open Connections" (the project's
   // Connections page) only for who may connect on this project (`connection:create`, project level).

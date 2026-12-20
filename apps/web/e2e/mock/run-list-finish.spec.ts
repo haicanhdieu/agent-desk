@@ -20,8 +20,9 @@ test('run list Finish: clicking Finish on a Needs you row finishes the run', asy
   await openNeedsYou(page);
   await expect(row(page)).toBeVisible();
   await row(page).getByRole('button', { name: 'Finish', exact: true }).click();
-  // The finished run leaves "Needs you".
-  await expect(row(page)).toHaveCount(0);
+  await expect(row(page).getByText('Finishing…')).toBeVisible();
+  // The finished run leaves "Needs you" (the mock answers after 3 s).
+  await expect(row(page)).toHaveCount(0, { timeout: 15_000 });
 });
 
 test('run list Finish: a viewer without run:update sees no row Finish button', async ({ page }) => {
