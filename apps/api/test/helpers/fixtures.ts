@@ -15,7 +15,7 @@ import type { TestApp } from './app';
 export const DEVELOP_REPO = 'dev/on-develop';
 
 const WIDE_FAKE_REPOS = [
-  ...Array.from({ length: 60 }, (_, i) => ({
+  ...Array.from({ length: 120 }, (_, i) => ({
     repoPath: `dev/p-${i}`,
     private: false,
     defaultBranch: 'main',

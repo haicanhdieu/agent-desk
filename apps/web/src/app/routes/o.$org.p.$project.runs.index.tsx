@@ -221,7 +221,11 @@ function ListView({
   const needsYouRun = idle && {
     run: toRunSummary(idle, now),
     askedAgo: relativeTime(idle.idleSince ?? idle.startedAt ?? idle.queuedAt, now),
-    slotNote: idleSlotNote(dto.maxConcurrentRuns, stats.nextQueuedNumber ?? undefined, idle.idleEndSeconds),
+    slotNote: idleSlotNote(
+      idle.runnerMaxConcurrentRuns ?? dto.maxConcurrentRuns,
+      stats.nextQueuedNumber ?? undefined,
+      idle.idleEndSeconds,
+    ),
     href: runHref(paths, idle.number),
   };
 

@@ -95,6 +95,7 @@ function fromSummary(r: RunSummary): MockRun {
     failureCode: null,
     setupScriptVersion: null,
     runner: null,
+    runnerMaxConcurrentRuns: null,
     costUsd: final ? Math.round(duration * 0.35) / 100 : null,
     timeoutSeconds: 1800,
     idleEndSeconds: 1800,
@@ -157,6 +158,7 @@ const ended = (
   failureCode: null,
   setupScriptVersion: null,
   runner: null,
+  runnerMaxConcurrentRuns: null,
   costUsd: 1.2,
   timeoutSeconds: 1800,
   idleEndSeconds: 1800,
@@ -262,6 +264,7 @@ const runnerRun = (number: number, runner: RunDto['runner'], setupFailed: boolea
     issue(160 + (number - 190), 'Tidy the invoice export'),
   ),
   runner,
+  runnerMaxConcurrentRuns: runner === null ? null : 2,
   setupScriptVersion: version,
   ...(setupFailed && {
     status: 'failed' as const,

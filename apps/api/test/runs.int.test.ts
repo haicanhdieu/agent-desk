@@ -30,7 +30,7 @@ import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject, seedProjectWithConnections } from './helpers/fixtures';
-import { createRunner } from './helpers/runners';
+import { createRunner, defaultRunnerId, putRunnerSize } from './helpers/runners';
 import { insertManyUsage, insertUsage, makeUsageEntry, type UsageInsert } from './helpers/usage';
 import { usageFor } from '../src/runs/run-usage';
 
@@ -2498,6 +2498,88 @@ describe('run runner', () => {
     await withOrg(t.db, orgId, (tx) => tx.delete(runners).where(eq(runners.id, runner.id)));
     expect(expectContract('runs.get', await get(`/api/runs/${r.id}`))).toMatchObject({
       runner: { id: null, name: 'run-runner-del', size: null },
+    });
+  });
+
+  describe('runnerMaxConcurrentRuns (slots at the size of the run own runner)', () => {
+    /** Project and org maximum for cpu and memory, as the resources screen sets them. */
+    async function setMaximum(pid: string, cpu: number, memory: number): Promise<void> {
+      for (const [dimension, maximum] of [
+        ['cpu', cpu],
+        ['memory', memory],
+      ] as const) {
+        await t.db.pool.query(
+          `insert into platform_org_allocations (target_org_id, dimension, guaranteed, maximum)
+           values ($1, $2, 0, $3)
+           on conflict (target_org_id, dimension) do update set maximum = excluded.maximum`,
+          [orgId, dimension, maximum * 4],
+        );
+        await withOrg(t.db, orgId, (tx) =>
+          tx.execute(sql`insert into resource_allocations (org_id, project_id, dimension, guaranteed, maximum)
+            values (${orgId}, ${pid}, ${dimension}, 0, ${maximum})
+            on conflict (org_id, project_id, dimension) do update set maximum = excluded.maximum`),
+        );
+      }
+    }
+
+    /** A project with maximum 4000 mC / 8192 MiB and three runners: default 8 slots, A 4, B 2. */
+    async function sizedProject() {
+      const pid = (await makeProject(t, alice, await installFake(t, alice))).projectId;
+      await setMaximum(pid, 4000, 8192);
+      const def = await defaultRunnerId(t, orgId, pid);
+      const a = await createRunner(t, alice, pid, { name: 'slots-a' });
+      const b = await createRunner(t, alice, pid, { name: 'slots-b' });
+      for (const [id, size] of [
+        [def, { cpuMillicores: 500, memoryMiB: 1024 }],
+        [a.id, { cpuMillicores: 1000, memoryMiB: 2048 }],
+        [b.id, { cpuMillicores: 2000, memoryMiB: 2048 }],
+      ] as const)
+        expect((await putRunnerSize(t, alice, id, size)).statusCode).toBe(200);
+      const runA = await insertRun({ runnerId: a.id, runnerName: 'slots-a' }, pid);
+      const runB = await insertRun({ runnerId: b.id, runnerName: 'slots-b' }, pid);
+      return { pid, b, runA, runB };
+    }
+
+    const slotsOf = async (pid: string, runId: string) => {
+      const one = expectContract('runs.get', await get(`/api/runs/${runId}`)) as RunDto;
+      const list = expectContract('runs.list', await listRuns('', pid)) as RunListResponse;
+      expect(list.items.find((i) => i.id === runId)?.runnerMaxConcurrentRuns).toBe(one.runnerMaxConcurrentRuns);
+      return one.runnerMaxConcurrentRuns;
+    };
+
+    it('two runners of different sizes in one project give each run its own count, in get and in the list', async () => {
+      const { pid, runA, runB } = await sizedProject();
+      expect(await slotsOf(pid, runA.id)).toBe(4);
+      expect(await slotsOf(pid, runB.id)).toBe(2);
+    });
+
+    it('a deleted runner falls back to the default runner count', async () => {
+      const { pid, b, runB } = await sizedProject();
+      await withOrg(t.db, orgId, (tx) => tx.delete(runners).where(eq(runners.id, b.id)));
+      expect(await slotsOf(pid, runB.id)).toBe(8);
+    });
+
+    it('a run with no runner has a null count', async () => {
+      const { pid } = await sizedProject();
+      const r = await insertRun({ runnerId: null, runnerName: null }, pid);
+      expect(await slotsOf(pid, r.id)).toBeNull();
+    });
+
+    it('a lower project Maximum lowers every runner count', async () => {
+      const { pid, runA, runB } = await sizedProject();
+      await setMaximum(pid, 2000, 4096);
+      expect(await slotsOf(pid, runA.id)).toBe(2);
+      expect(await slotsOf(pid, runB.id)).toBe(1);
+    });
+
+    it('stats.idleRun carries the count of the idle run own runner, not the default runner count', async () => {
+      const { pid, b } = await sizedProject();
+      await insertRun({ status: 'idle', runnerId: b.id, runnerName: 'slots-b' }, pid);
+      const res = expectContract(
+        'runs.stats',
+        await get(`/api/projects/${pid}/runs/stats?since=2026-01-01T00:00:00Z`),
+      ) as RunStatsDto;
+      expect(res.idleRun?.runnerMaxConcurrentRuns).toBe(2);
     });
   });
 });

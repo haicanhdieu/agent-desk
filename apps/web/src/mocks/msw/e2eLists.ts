@@ -146,6 +146,7 @@ function runOf(spec: RunSpec): RunDto {
     failureCode: null,
     setupScriptVersion: null,
     runner: null,
+    runnerMaxConcurrentRuns: null,
     costUsd: final ? 1.2 : null,
     timeoutSeconds: 1800,
     idleEndSeconds: 1800,

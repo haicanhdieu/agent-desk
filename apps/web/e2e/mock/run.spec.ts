@@ -1094,8 +1094,8 @@ test.describe('run detail Usage section', () => {
  * deleted since, or none for a run from before the upgrade), the setup version, and for BR-50 a setup failure on a PR.
  * A run's fields are read from the mock as they are; only the ones named here change.
  */
-const LINKED_RUNNER = { id: runnerIds.largeBuild, name: 'Large build' };
-const DELETED_RUNNER = { id: null, name: 'Old build box' };
+const LINKED_RUNNER = { id: runnerIds.largeBuild, name: 'Large build', size: null };
+const DELETED_RUNNER = { id: null, name: 'Old build box', size: null };
 const PR_TICKET = {
   ref: '148',
   kind: 'pr',
@@ -1184,7 +1184,7 @@ test.describe('BR-37: the Runner fact on run detail', () => {
   });
 });
 
-test.describe('BR-46: slot texts use the default runner size (runners spec)', () => {
+test.describe('BR-46: slot texts use the run own runner size, else the project count (runners spec)', () => {
   const idleNote = (slots: number) =>
     `It holds one of your ${slots} slots. It ends on its own after 30 minutes with nobody attached.`;
 
@@ -1197,21 +1197,32 @@ test.describe('BR-46: slot texts use the default runner size (runners spec)', ()
     await expect(page.getByText('Large build is now the default runner')).toBeVisible();
   }
 
-  test('BR-46: TC-46.1: the idle run on Large build reads the default runner Runs at once, 4 slots', async ({
+  test('BR-46: TC-46.1: a run from before runners (no runner, no count) reads the project count, 4 slots', async ({
     page,
   }) => {
-    await patchRun(page, IDLE_RUN, { runner: LINKED_RUNNER });
+    await patchRun(page, IDLE_RUN, { runner: null });
     await page.goto(runUrl(IDLE_RUN));
     await expect(page.getByText(idleNote(4), { exact: true })).toBeVisible();
   });
 
-  test('BR-46: TC-46.2: after Large build becomes the default, the same run reads 2 slots', async ({ page }) => {
-    await patchRun(page, IDLE_RUN, { runner: LINKED_RUNNER });
+  test('BR-46: TC-46.2: a run from before runners reads the project count, which follows the new default (2 slots)', async ({
+    page,
+  }) => {
+    await patchRun(page, IDLE_RUN, { runner: null });
     await page.goto(runUrl(IDLE_RUN));
     await expect(page.getByText(idleNote(4), { exact: true })).toBeVisible();
     await makeLargeBuildDefault(page);
     await goClient(page, runUrl(IDLE_RUN));
     await expect(page.getByText(idleNote(2), { exact: true })).toBeVisible();
+  });
+
+  test('BR-46: TC-46.3: the idle run reads the Runs at once of its own runner (3), not the project default (4)', async ({
+    page,
+  }) => {
+    await patchRun(page, IDLE_RUN, { runner: LINKED_RUNNER, runnerMaxConcurrentRuns: 3 });
+    await page.goto(runUrl(IDLE_RUN));
+    await expect(page.getByText(idleNote(3), { exact: true })).toBeVisible();
+    await expect(page.getByText(idleNote(4), { exact: true })).toHaveCount(0);
   });
 });
 

@@ -125,6 +125,8 @@ export const RunDto = z.object({
   setupScriptVersion: z.number().int().nullable(),
   /** The runner the run used (id null once deleted; name frozen at queue time); size is what the run was given (set at queue time, replaced by the size reserved at start), null only for a run from before the size was recorded. Null for a run from before runners. */
   runner: z.strictObject({ id: Id.nullable(), name: z.string(), size: RunnerSizeSchema.nullable() }).nullable(),
+  /** Runs at once at the size of the runner the run used (its current size; the default runner's once it is deleted); null for a run from before runners. */
+  runnerMaxConcurrentRuns: z.number().int().nullable(),
   costUsd: z.number().nullable(),
   timeoutSeconds: z.number().int(),
   /** The agent's idle end: how long an idle run waits unattended before it pauses. */

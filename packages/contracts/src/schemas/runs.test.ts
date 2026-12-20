@@ -42,6 +42,7 @@ const run = {
   failureStage: null,
   failureCode: null,
   runner: null,
+  runnerMaxConcurrentRuns: null,
   setupScriptVersion: null,
   costUsd: null,
   timeoutSeconds: 3600,
@@ -481,5 +482,8 @@ describe('RunDto runner', () => {
     expect(RunDto.safeParse({ ...run, runner: { id: ID, name: 'Large' } }).success).toBe(false);
     const zero = { cpuMillicores: 0, memoryMiB: 1 };
     expect(RunDto.safeParse({ ...run, runner: { id: ID, name: 'Large', size: zero } }).success).toBe(false);
+    expect(RunDto.safeParse({ ...run, runnerMaxConcurrentRuns: 2 }).success).toBe(true);
+    const { runnerMaxConcurrentRuns: _omitSlots, ...noSlots } = run;
+    expect(RunDto.safeParse(noSlots).success).toBe(false);
   });
 });
