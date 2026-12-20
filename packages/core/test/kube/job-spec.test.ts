@@ -396,6 +396,7 @@ describe('buildRunJob', () => {
         RUN_POD_NODE_SELECTOR: undefined,
         RUN_POD_TOLERATIONS: undefined,
         RUN_POD_RUNTIME_CLASS: 'kata',
+        RUN_POD_USER_NAMESPACE: false,
       }),
     ).toEqual({
       cpuRequest: '1',

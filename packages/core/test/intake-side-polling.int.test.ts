@@ -120,6 +120,7 @@ function harness() {
       RUN_POD_NODE_SELECTOR: undefined,
       RUN_POD_TOLERATIONS: undefined,
       RUN_POD_RUNTIME_CLASS: undefined,
+      RUN_POD_USER_NAMESPACE: false,
     }),
   };
   return { deps, startRun };

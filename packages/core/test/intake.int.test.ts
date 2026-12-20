@@ -57,6 +57,7 @@ const POD = runPodConfigFrom({
   RUN_POD_NODE_SELECTOR: undefined,
   RUN_POD_TOLERATIONS: undefined,
   RUN_POD_RUNTIME_CLASS: undefined,
+  RUN_POD_USER_NAMESPACE: false,
 });
 const POD_DEFAULT_SIZE = { cpuMillicores: 2000, memoryMiB: 2048 };
 

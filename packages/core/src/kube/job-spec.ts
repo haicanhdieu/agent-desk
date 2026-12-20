@@ -253,8 +253,8 @@ export function runPodConfigFrom(
     | 'RUN_POD_NODE_SELECTOR'
     | 'RUN_POD_TOLERATIONS'
     | 'RUN_POD_RUNTIME_CLASS'
-  > &
-    Partial<Pick<Config, 'RUN_POD_USER_NAMESPACE'>>,
+    | 'RUN_POD_USER_NAMESPACE'
+  >,
 ): RunPodConfig {
   return {
     cpuRequest: c.RUN_POD_CPU_REQUEST,

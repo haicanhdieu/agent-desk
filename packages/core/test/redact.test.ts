@@ -207,8 +207,8 @@ describe('redact: hostile and repeated secrets', () => {
     const first = redact('a repeat-secret-value b', [secret]);
     expect(redact('a repeat-secret-value b', [secret])).toBe(first);
     expect(first).not.toContain('repeat-secret-value');
-    for (let i = 0; i < 500; i += 1) redact('x', [`distinct-secret-${i}`]);
-    expect(maskCacheSize()).toBeLessThanOrEqual(64);
+    for (let i = 0; i < 1500; i += 1) redact('x', [`distinct-secret-${i}`]);
+    expect(maskCacheSize()).toBeLessThanOrEqual(1024);
     expect(redact('a repeat-secret-value b', [secret])).toBe(first);
   });
 });
@@ -232,7 +232,26 @@ describe('encoded forms of a secret', () => {
       const out = redact(`Authorization: Basic ${header}`, [secret]);
       expect(out).toContain('***');
       expect(out).not.toContain(header);
+      // The part of the header that depends on the secret's bytes alone is gone, not only the whole header.
+      const core = Buffer.from(`${user}:${secret}`).toString('base64').slice(8, -4);
+      expect(out).not.toContain(core);
     }
+  });
+
+  it('a short secret (the 6 character minimum) also masks its other case in ordinary text', () => {
+    expect(redact('Secret and secret and SECRET and other', ['Secret'])).toBe('*** and *** and *** and other');
+    expect(redact('Secrets stay', ['Secret'])).toBe('***s stay');
+  });
+
+  it('keeps a few hundred secrets over many lines within a time bound, long multi-line values included', () => {
+    const secrets = Array.from({ length: 300 }, (_, i) => `secret-value-number-${i}-xyz`);
+    const pem = ['-----BEGIN PRIVATE KEY-----', ...Array.from({ length: 60 }, (_, i) => `line${i}-${'Qk'.repeat(30)}`)];
+    secrets.push(pem.join('\n'));
+    const started = Date.now();
+    for (let i = 0; i < 300; i += 1) redact(`output line ${i} secret-value-number-${i}-xyz end`, secrets);
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(redact('see secret-value-number-7-xyz', secrets)).toBe('see ***');
+    expect(redact(`x ${pem[5]} y`, secrets)).toBe('x *** y');
   });
 
   it('leaves ordinary text alone', () => {

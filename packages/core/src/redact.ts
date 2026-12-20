@@ -88,7 +88,9 @@ function computeMaskTargets(secret: string): string[] {
   }
   // Common encodings of each value, so a token copied as base64 (a Basic auth header), hex, percent-encoded or with
   // its case changed is masked too. Best effort: a value split across lines or encoded some other way still passes.
-  for (const v of plain) if (v.length >= MIN_SECRET_LENGTH) out.push(...encodedForms(v));
+  for (const v of plain) {
+    if (v.length >= MIN_SECRET_LENGTH && v.length <= MAX_ENCODED_FORM_LENGTH) out.push(...encodedForms(v));
+  }
   return out.filter((v) => v.length > 0 && (v === secret || v.length >= MIN_SECRET_LENGTH));
 }
 
@@ -112,7 +114,11 @@ function encodedForms(value: string): string[] {
   return forms.filter((f) => f !== value);
 }
 
-const MASK_CACHE_MAX = 64;
+/** Values longer than this (a pasted key, a credentials file) are masked as written only: no case, hex or base64 forms. */
+const MAX_ENCODED_FORM_LENGTH = 256;
+
+/** Above PROJECT_ENV_MAX_ENTRIES, so a full secret list never makes the memo clear itself on every line. */
+const MASK_CACHE_MAX = 1024;
 /** Per-secret expansion, kept in memory only (never logged); `redact` runs per output line with the same list. */
 const maskCache = new Map<string, string[]>();
 

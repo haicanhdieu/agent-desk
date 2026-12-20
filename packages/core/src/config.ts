@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
 import { agentPluginId, type AgentManifest } from '@agentdesk/plugin-sdk';
@@ -131,7 +132,15 @@ export const ConfigSchema = z
             .map((c) => c.trim())
             .filter((c) => c.length > 0),
         )
-        .pipe(z.array(z.string().regex(CIDR, 'each entry must be an IPv4 or IPv6 CIDR such as 10.1.2.0/24'))),
+        .pipe(
+          z.array(
+            z
+              .string()
+              .regex(CIDR, 'each entry must be an IPv4 or IPv6 CIDR such as 10.1.2.0/24')
+              .refine((c) => isIP(c.slice(0, c.lastIndexOf('/'))) !== 0, 'each entry must hold a valid IP address')
+              .refine((c) => Number(c.slice(c.lastIndexOf('/') + 1)) > 0, 'a /0 prefix would trust every client'),
+          ),
+        ),
     ),
     /**
      * Extra CIDRs a run pod may reach although they are private, comma separated (a private git host or package

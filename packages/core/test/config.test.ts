@@ -111,6 +111,11 @@ describe('plugin and setup config', () => {
     ]);
     expect(() => parseConfig({ ...base, TRUSTED_PROXY_CIDRS: '10.0.0.5' })).toThrow('TRUSTED_PROXY_CIDRS');
   });
+  it('TRUSTED_PROXY_CIDRS refuses an address that is not an IP and a /0 prefix', () => {
+    expect(() => parseConfig({ ...base, TRUSTED_PROXY_CIDRS: '999.1.1.1/8' })).toThrow('valid IP address');
+    expect(() => parseConfig({ ...base, TRUSTED_PROXY_CIDRS: '0.0.0.0/0' })).toThrow('/0 prefix');
+    expect(() => parseConfig({ ...base, TRUSTED_PROXY_CIDRS: '10.0.0.0/8,::/0' })).toThrow('/0 prefix');
+  });
   it('RUN_IDLE_END_SECONDS is a test seam: blank is the default, below 1 is refused', () => {
     expect(parseConfig({ ...base, RUN_IDLE_END_SECONDS: '5' }).RUN_IDLE_END_SECONDS).toBe(5);
     expect(parseConfig({ ...base, RUN_IDLE_END_SECONDS: '' }).RUN_IDLE_END_SECONDS).toBe(1800);

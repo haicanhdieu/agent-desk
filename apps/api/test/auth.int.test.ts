@@ -625,6 +625,33 @@ describe('client address handed to better-auth', () => {
   });
 });
 
+describe('client address behind a trusted proxy', () => {
+  it('reads X-Forwarded-For from a peer in TRUSTED_PROXY_CIDRS only', async () => {
+    const proxied = await createTestApp({ env: { TRUSTED_PROXY_CIDRS: '10.1.0.0/16' } });
+    try {
+      const facade = proxied.app.get<AuthFacade>(AUTH, { strict: false });
+      const seen = async (remoteAddress: string, forwarded: string): Promise<string | null> => {
+        const spy = vi.spyOn(facade, 'handler');
+        try {
+          await proxied.app.inject({
+            method: 'GET',
+            url: '/auth/get-session',
+            remoteAddress,
+            headers: { 'x-forwarded-for': forwarded },
+          });
+          return spy.mock.calls[0]?.[0].headers.get(CLIENT_IP_HEADER) ?? null;
+        } finally {
+          spy.mockRestore();
+        }
+      };
+      expect(await seen('10.1.2.3', '198.51.100.9, 10.1.0.7')).toBe('198.51.100.9');
+      expect(await seen('10.2.2.3', '198.51.100.9')).toBe('10.2.2.3');
+    } finally {
+      await proxied.close();
+    }
+  });
+});
+
 describe('dev login from another machine', () => {
   it('404s dev-login and the fake OIDC issuer for a client that is not on this machine', async () => {
     for (const remoteAddress of ['192.168.1.20', '10.0.0.5', '::ffff:192.168.1.20', 'fe80::1']) {
