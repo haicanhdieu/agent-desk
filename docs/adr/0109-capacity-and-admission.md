@@ -1,11 +1,7 @@
 # 0109. Capacity and admission
 
 - Status: Accepted
-<<<<<<< HEAD
-- Last verified: 2026-12-20 against d0788198
-=======
-- Last verified: 2026-12-20 against 37734282
->>>>>>> eacf80c3 (fix(api): address review: skip runner reads without runners, keep null counts, cover Runs page idle note (#555))
+- Last verified: 2026-12-20 against 26bc9293
 - Replaces: ADR-0043, ADR-0044 (admission side), ADR-0016 (concurrency part) (old numbers, for search)
 
 ## Scope
