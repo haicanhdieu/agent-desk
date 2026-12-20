@@ -671,6 +671,9 @@ describe('processSpawnerFiring', () => {
       promptTemplate: DEFAULT_SCHEDULE_PROMPT_TEMPLATE,
       agentName: 'default',
       model: 'sonnet',
+      // No runner in the project: no size is recorded either.
+      runnerId: null,
+      runnerSize: null,
     });
     expect(h.startRun).toHaveBeenCalledTimes(1);
     expect(h.startRun).toHaveBeenCalledWith(s.orgId, run!.id);

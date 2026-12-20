@@ -2477,7 +2477,7 @@ describe('run runner', () => {
     expect(list.items.find((i) => i.id === r.id)?.runner).toEqual({ id: runner.id, name: 'run-runner', size: null });
   });
 
-  it('runner carries the size frozen at queue time, kept after the runner is resized', async () => {
+  it('runner carries the size recorded on the run, kept after the runner is resized', async () => {
     const runner = await createRunner(t, alice, projectId, { name: 'run-runner-size' });
     const size = { cpuMillicores: 2000, memoryMiB: 4096 };
     const r = await insertRun({ runnerId: runner.id, runnerName: 'run-runner-size', runnerSize: size });

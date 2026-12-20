@@ -336,6 +336,9 @@ describe('setRunStatus', () => {
       at: '2026-11-12T10:01:00.000Z',
     });
     expect(await size()).toEqual({ cpuMillicores: 2000, memoryMiB: 2048 });
+    // A holding status without a vector keeps the size.
+    await setRunStatus(db, { orgId: ORG, runId, status: 'running', at: '2026-11-12T10:01:30.000Z' });
+    expect(await size()).toEqual({ cpuMillicores: 2000, memoryMiB: 2048 });
     await setRunStatus(db, { orgId: ORG, runId, status: 'succeeded', exitCode: 0, at: '2026-11-12T10:02:00.000Z' });
     expect(await size()).toEqual({ cpuMillicores: 2000, memoryMiB: 2048 });
   });
@@ -351,6 +354,8 @@ describe('setRunStatus', () => {
     });
     const run = (await load(runId)).run;
     expect([run?.reservedCpuMillicores, run?.reservedMemoryMib]).toEqual([null, null]);
+    // A non-holding status does not write the size either.
+    expect(run?.runnerSize ?? null).toBeNull();
   });
 
   it('stores wait_reason while queued and the run_exceeds_allocation failure code on failure', async () => {
