@@ -11,6 +11,7 @@ import {
   runActivity,
   runActivityState,
   runEvents,
+  rules,
   runners,
   runTranscriptEntries,
   runs,
@@ -73,6 +74,7 @@ import {
   effectiveProjectNode,
   poolFromConfig,
   runPodConfigFrom,
+  runCapacity,
   runPodReservation,
   runWorkflowId,
   toUsageSummary,
@@ -750,8 +752,53 @@ export class RunsService {
         today: { total: c?.todayTotal ?? 0, failed: c?.todayFailed ?? 0 },
         idleRun,
         nextQueuedNumber: queuedRow?.number ?? null,
+        capacity: await this.capacityOf(tx, org.orgId, projectId),
       };
     });
+  }
+
+  /** The project's CPU and RAM against its lowest maximum, and the runs each enabled spawner could still start at its runner's size. */
+  private async capacityOf(tx: Tx, orgId: string, projectId: string): Promise<RunStatsDto['capacity']> {
+    const limits = await loadLimits(tx, orgId, [projectId]);
+    const pod = runPodConfigFrom(this.config);
+    const reserve = (size: { cpuMillicores: number; memoryMiB: number } | null) =>
+      runPodReservation({ runnerSize: size, pod });
+    const live = await tx
+      .select({ size: runs.runnerSize })
+      .from(runs)
+      .where(and(eq(runs.projectId, projectId), inArray(runs.status, [...ACTIVE_RUN_STATUSES])));
+    const sizes = await tx
+      .select({ id: runners.id, size: runners.size, isDefault: runners.isDefault })
+      .from(runners)
+      .where(eq(runners.projectId, projectId));
+    const sizeOfRunner = new Map(sizes.map((r) => [r.id, r.size] as const));
+    const defaultSize = sizes.find((r) => r.isDefault)?.size ?? null;
+    const spawners = await tx
+      .select({ id: rules.id, name: rules.name, triggerConfig: rules.triggerConfig, runnerId: rules.runnerId })
+      .from(rules)
+      .where(and(eq(rules.projectId, projectId), eq(rules.enabled, true)))
+      .orderBy(asc(rules.createdAt), asc(rules.id));
+    const c = runCapacity({
+      projectMax: effectiveProjectNode({
+        project: limits.byProject.get(projectId) ?? null,
+        org: limits.org,
+        reserved: { cpuMillicores: 0, memoryMiB: 0 },
+      }).maximum,
+      orgMax: { cpuMillicores: limits.org.cpu.maximum, memoryMiB: limits.org.memory.maximum },
+      poolMax: poolFromConfig(this.config),
+      live: live.map((r) => reserve(r.size)),
+      spawners: spawners.map((r) => ({
+        id: r.id,
+        // A row written before the name backfill reads as its command.
+        name: r.name ?? (r.triggerConfig !== null && 'command' in r.triggerConfig ? r.triggerConfig.command : ''),
+        runner: reserve(r.runnerId === null ? defaultSize : (sizeOfRunner.get(r.runnerId) ?? defaultSize)),
+      })),
+    });
+    return {
+      cpuMillicores: { used: c.used.cpuMillicores, total: c.total.cpuMillicores },
+      memoryMiB: { used: c.used.memoryMiB, total: c.total.memoryMiB },
+      free: c.free,
+    };
   }
 
   async byNumber(org: OrgContext, projectId: string, number: number): Promise<RunDto> {

@@ -213,7 +213,21 @@ describe('RunListItem ticketRunCount', () => {
       today: { total: 2, failed: 1 },
       idleRun: { ...item, ticketRunCount: 1, linkedTickets: [] },
       nextQueuedNumber: 7,
+      capacity: {
+        cpuMillicores: { used: 2000, total: 6000 },
+        memoryMiB: { used: 4096, total: 9216 },
+        free: [{ id: ID, name: 'dev-build', count: 1 }],
+      },
     };
+
+    it('needs the capacity line: CPU, RAM and how many runs each spawner can still start', () => {
+      expect(RunStatsDto.safeParse({ ...stats, capacity: undefined }).success).toBe(false);
+      expect(RunStatsDto.safeParse({ ...stats, capacity: { ...stats.capacity, free: [] } }).success).toBe(true);
+      expect(
+        RunStatsDto.safeParse({ ...stats, capacity: { ...stats.capacity, free: [{ id: ID, name: 'x', count: -1 }] } })
+          .success,
+      ).toBe(false);
+    });
 
     it('parses a full example and null idleRun and nextQueuedNumber', () => {
       expect(RunStatsDto.safeParse(stats).success).toBe(true);
@@ -270,6 +284,7 @@ describe('LinkedTicketDto and RunListItem.linkedTickets', () => {
       today: { total: 0, failed: 0 },
       idleRun: { ...item, ticketRunCount: 1, linkedTickets: [entry] },
       nextQueuedNumber: null,
+      capacity: { cpuMillicores: { used: 0, total: 0 }, memoryMiB: { used: 0, total: 0 }, free: [] },
     });
     expect(r.success).toBe(true);
   });
@@ -349,6 +364,7 @@ describe('run usage on the DTOs', () => {
       today: { total: 0, failed: 0 },
       idleRun: { ...listItem, usage: detail },
       nextQueuedNumber: null,
+      capacity: { cpuMillicores: { used: 0, total: 0 }, memoryMiB: { used: 0, total: 0 }, free: [] },
     });
     expect(stats.idleRun?.usage).toEqual(summary);
   });

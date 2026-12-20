@@ -1,4 +1,5 @@
 import type {
+  ResourceVector,
   DerivedConcurrencyInput,
   EffectiveProjectNodeInput,
   FiguresInput,
@@ -44,5 +45,50 @@ export function effectiveProjectNode(input: EffectiveProjectNodeInput): TenantNo
     guaranteed: { cpuMillicores: limits.cpu.guaranteed, memoryMiB: limits.memory.guaranteed },
     maximum: { cpuMillicores: limits.cpu.maximum, memoryMiB: limits.memory.maximum },
     reserved,
+  };
+}
+
+export interface RunCapacityInput {
+  projectMax: ResourceVector;
+  orgMax: ResourceVector;
+  poolMax: ResourceVector | null;
+  /** What each live run of the project holds. */
+  live: ResourceVector[];
+  /** The active spawners and the size of the runner each one runs on. */
+  spawners: { id: string; name: string; runner: ResourceVector }[];
+}
+
+export interface RunCapacity {
+  total: ResourceVector;
+  used: ResourceVector;
+  free: { id: string; name: string; count: number }[];
+}
+
+/** The project's CPU and RAM: the lowest maximum, what live runs hold, and how many more runs each spawner could start. */
+export function runCapacity(input: RunCapacityInput): RunCapacity {
+  const { projectMax, orgMax, poolMax, live, spawners } = input;
+  const total = {
+    cpuMillicores: Math.min(projectMax.cpuMillicores, orgMax.cpuMillicores, poolMax?.cpuMillicores ?? Infinity),
+    memoryMiB: Math.min(projectMax.memoryMiB, orgMax.memoryMiB, poolMax?.memoryMiB ?? Infinity),
+  };
+  const used = {
+    cpuMillicores: live.reduce((n, r) => n + r.cpuMillicores, 0),
+    memoryMiB: live.reduce((n, r) => n + r.memoryMiB, 0),
+  };
+  const left = {
+    cpuMillicores: Math.max(0, total.cpuMillicores - used.cpuMillicores),
+    memoryMiB: Math.max(0, total.memoryMiB - used.memoryMiB),
+  };
+  return {
+    total,
+    used,
+    free: spawners.map((s) => ({
+      id: s.id,
+      name: s.name,
+      count: Math.min(
+        s.runner.cpuMillicores > 0 ? Math.floor(left.cpuMillicores / s.runner.cpuMillicores) : Infinity,
+        s.runner.memoryMiB > 0 ? Math.floor(left.memoryMiB / s.runner.memoryMiB) : Infinity,
+      ),
+    })),
   };
 }

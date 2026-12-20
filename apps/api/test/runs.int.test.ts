@@ -11,6 +11,7 @@ import {
   projects,
   runEvents,
   runners,
+  rules,
   runTranscriptEntries,
   runs,
   withOrg,
@@ -287,6 +288,75 @@ describe('runs.stats', () => {
     const oldest = await insertRun({ status: 'queued', queuedAt: new Date('2026-01-01T00:00:00Z') }, pid);
     const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
     expect(res.nextQueuedNumber).toBe(oldest.number);
+  });
+
+  describe('capacity (CPU, RAM and the runs each enabled spawner can still start)', () => {
+    async function capacityProject() {
+      const pid = (await makeProject(t, alice, await installFake(t, alice))).projectId;
+      for (const [dimension, maximum] of [
+        ['cpu', 4000],
+        ['memory', 8192],
+      ] as const) {
+        await t.db.pool.query(
+          `insert into platform_org_allocations (target_org_id, dimension, guaranteed, maximum)
+           values ($1, $2, 0, $3)
+           on conflict (target_org_id, dimension) do update set maximum = excluded.maximum`,
+          [orgId, dimension, maximum * 4],
+        );
+        await withOrg(t.db, orgId, (tx) =>
+          tx.execute(sql`insert into resource_allocations (org_id, project_id, dimension, guaranteed, maximum)
+            values (${orgId}, ${pid}, ${dimension}, 0, ${maximum})
+            on conflict (org_id, project_id, dimension) do update set maximum = excluded.maximum`),
+        );
+      }
+      const def = await defaultRunnerId(t, orgId, pid);
+      const big = await createRunner(t, alice, pid, { name: 'cap-big' });
+      expect((await putRunnerSize(t, alice, def, { cpuMillicores: 500, memoryMiB: 1024 })).statusCode).toBe(200);
+      expect((await putRunnerSize(t, alice, big.id, { cpuMillicores: 1000, memoryMiB: 2048 })).statusCode).toBe(200);
+      const spawner = (name: string, runnerId: string | null, enabled = true) =>
+        withOrg(t.db, orgId, (tx) =>
+          tx.insert(rules).values({
+            orgId,
+            projectId: pid,
+            name,
+            command: name,
+            triggerType: 'command',
+            triggerConfig: { command: name, target: 'any', labelFilter: [] },
+            prompt: 'p',
+            runnerId,
+            enabled,
+          }),
+        );
+      await spawner('dev-build', big.id);
+      await spawner('dev-review', null);
+      await spawner('switched-off', big.id, false);
+      return { pid, big };
+    }
+
+    it('counts what live runs hold and the runs each enabled spawner fits at its own runner size', async () => {
+      const { pid, big } = await capacityProject();
+      await insertRun(
+        { status: 'running', runnerId: big.id, runnerSize: { cpuMillicores: 1000, memoryMiB: 2048 } },
+        pid,
+      );
+      // A queued run holds nothing yet.
+      await insertRun(
+        { status: 'queued', runnerId: big.id, runnerSize: { cpuMillicores: 1000, memoryMiB: 2048 } },
+        pid,
+      );
+      const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+      expect(res.capacity.cpuMillicores).toEqual({ used: 1000, total: 4000 });
+      expect(res.capacity.memoryMiB).toEqual({ used: 2048, total: 8192 });
+      expect(res.capacity.free.map((f) => [f.name, f.count]).sort()).toEqual([
+        ['dev-build', 3],
+        ['dev-review', 6],
+      ]);
+    });
+
+    it('is not shown to another org: its project is a 404', async () => {
+      const { pid } = await capacityProject();
+      expect((await stats(`?since=${SINCE}`, pid, bob)).statusCode).toBe(404);
+    });
   });
 
   it('a missing or malformed since is 400', async () => {

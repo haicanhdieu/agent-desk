@@ -108,6 +108,7 @@ describe('runs route', () => {
       today: { total: 9, failed: 1 },
       idleRun: { ...idle62, number: 70, ticketRunCount: 1, linkedTickets: [] },
       nextQueuedNumber: 63,
+      capacity: { cpuMillicores: { used: 1000, total: 4000 }, memoryMiB: { used: 2048, total: 8192 }, free: [] },
     };
 
     it('feeds the chips, the Today line and the banner, whatever the list holds', async () => {

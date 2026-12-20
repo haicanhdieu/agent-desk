@@ -14,7 +14,8 @@ export interface RunsSearch {
 }
 
 export interface RunsPageProps {
-  slots: { used: number; total: number };
+  /** The project's CPU and RAM line and the runs each active spawner could still start (from `capacityOf`). */
+  capacity: { usage: string; free: string };
   today: string;
   filter: RunsFilter;
   counts: Record<RunsFilter, number>;
@@ -41,7 +42,7 @@ const chips: { filter: RunsFilter; label: string }[] = [
 
 /** The single <main> shared by the Runs boards: header, search, chips. */
 export function RunsPage({
-  slots,
+  capacity,
   today,
   filter,
   counts,
@@ -57,13 +58,9 @@ export function RunsPage({
     <span className={`muted ${styles.runsMeta}`}>
       <span className={styles.runsSlots}>
         <Icon name="play" size={12} />
-        <span>
-          Slots{' '}
-          <b className={styles.slotNum}>
-            {slots.used} of {slots.total}
-          </b>{' '}
-          in use
-        </span>
+        <b className={styles.slotNum}>{capacity.usage}</b>
+        <span>|</span>
+        <span>{capacity.free}</span>
       </span>
       <span>{today}</span>
     </span>

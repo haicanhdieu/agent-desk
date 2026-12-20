@@ -208,6 +208,12 @@ export const RunStatsDto = z.object({
   today: z.object({ total: count, failed: count }),
   idleRun: RunListItem.nullable(),
   nextQueuedNumber: z.number().int().nullable(),
+  /** The project's CPU and RAM (in use of the lowest maximum) and, per enabled spawner, how many more runs fit at its runner's size. */
+  capacity: z.object({
+    cpuMillicores: z.object({ used: count, total: count }),
+    memoryMiB: z.object({ used: count, total: count }),
+    free: z.array(z.object({ id: Id, name: z.string(), count })),
+  }),
 });
 export type RunStatsDto = z.infer<typeof RunStatsDto>;
 

@@ -606,17 +606,18 @@ test('TC-15.2: a run that reached the call cap carries a + after the cost in the
   expect(await visibleText(await usageCell(page, USAGE_RUNS.capPartial))).toBe('48.2k · ~$0.42+');
 });
 
-test.describe('BR-46: the Runs header counts slots from the default runner (runners spec)', () => {
-  test('BR-46: TC-46.3: "Slots <r> of 4 in use" becomes "Slots <r> of 2 in use" once Large build is the default', async ({
+test.describe('BR-46: the Runs header counts CPU and RAM at each runner own size (runners spec)', () => {
+  test('BR-46: TC-46.3: the CPU and RAM line and the runs the default-runner spawners can still start change once Large build is the default', async ({
     page,
   }) => {
     const nav = page.getByRole('navigation', { name: 'Project menu' });
-    const slots = page.getByText(/^Slots \d+ of \d+ in use$/);
+    const usage = page.getByText(/^CPU .* cores · RAM .* GiB$/);
+    const free = page.getByText(/^free for /);
 
     await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
-    await expect(slots).toHaveText(/^Slots \d+ of 4 in use$/);
-    const running = /^Slots (\d+) of 4 in use$/.exec((await slots.textContent()) ?? '')?.[1];
-    expect(running).toBeDefined();
+    await expect(usage).toHaveText('CPU 4 / 8 cores · RAM 8 / 32 GiB');
+    await expect(free).toContainText('1 code-build');
+    const before = (await free.textContent()) ?? '';
 
     // The mock store lives in the page: move by the menu, never by a reload.
     await nav.getByRole('link', { name: /^Runners/ }).click();
@@ -630,7 +631,7 @@ test.describe('BR-46: the Runs header counts slots from the default runner (runn
     await expect(page.getByText('Large build is now the default runner')).toBeVisible();
 
     await nav.getByRole('link', { name: /^Runs/ }).click();
-    await expect(slots).toHaveText(new RegExp(`^Slots ${running} of 2 in use$`));
+    await expect(free).not.toHaveText(before);
   });
 });
 
