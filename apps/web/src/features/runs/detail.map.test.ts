@@ -168,7 +168,7 @@ describe('toRunDetail, idle slot note per runner (#555)', () => {
     );
 
   it('counts the slots at the size of the runner the run used, not the default runner', () => {
-    const note = idle({ id: 'a3a2f0e1-0000-4000-8000-000000000001', name: 'Small' }, 7).idle?.slotNote;
+    const note = idle({ id: 'a3a2f0e1-0000-4000-8000-000000000001', name: 'Small', size: null }, 7).idle?.slotNote;
     expect(note).toContain('one of your 7 slots');
   });
 
