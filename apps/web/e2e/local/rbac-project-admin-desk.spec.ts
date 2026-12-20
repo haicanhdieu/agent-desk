@@ -204,18 +204,17 @@ test('TC-22.4 A changes the trigger mode of P1 to Polling, and Polling shows aft
 test('TC-22.5 A changes the concurrency of P1, saves it, and the new value shows after a reload', async () => {
   // Concurrency is no longer typed: P1's "Runs at once" is worked out from the runner size and the project maximum
   // (the cast: maximum 64 cores and 128 GB, runner size 0.5 core and 1 GB), so A changes it through the runner size.
-  const { a, slug, p1 } = cast;
+  // The runner size moved from Limits to the Runners page (ADR-0109): the default runner's General tab.
+  const { a } = cast;
   const cpu = (): ReturnType<Page['getByLabel']> => a.page.getByLabel('CPU (cores)', { exact: true });
   const runsAtOnce = (): ReturnType<Page['getByLabel']> => a.page.getByLabel('Runs at once', { exact: true });
-  await openAgent(a.page, slug, p1, 'limits');
+  await a.page.goto(desk('runners?tab=general'));
   await expect(runsAtOnce()).toHaveText('128');
   await cpu().fill('1');
-  const saved = answerTo(a.page, 'PATCH', projectPath);
-  await a.page.getByRole('button', { name: 'Save limits' }).click();
-  expect((await saved).status(), 'the limits save is accepted').toBe(200);
-  await expect(a.page.getByText('Limits saved')).toBeVisible();
+  await a.page.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(a.page.getByText('Runner saved', { exact: true })).toBeVisible();
 
-  await openAgent(a.page, slug, p1, 'limits');
+  await a.page.goto(desk('runners?tab=general'));
   await expect(cpu()).toHaveValue('1');
   await expect(runsAtOnce()).toHaveText('64');
 });

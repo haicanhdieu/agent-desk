@@ -113,6 +113,15 @@ const NAMED_PHRASE: Record<string, string> = {
   'POST runs.cancel': 'cancelled run',
 };
 
+/**
+ * A project's setup script and setup tests are written to its default runner, so the log names that runner
+ * ("alice updated the setup script on runner Default", #550): the sentence after the actor's name, then the runner's name.
+ */
+const RUNNER_PHRASE: Record<string, string> = {
+  'PUT setupScript.put': 'updated the setup script on runner',
+  'POST setupTests.create': 'started a setup test on runner',
+};
+
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The exact sentence of `who` for the request `key` when its target is not named, for example "alice updated an agent". */
@@ -126,6 +135,8 @@ function sentenceOf(who: string, key: string): string {
 function sentencePattern(who: string, key: string): string {
   const named = NAMED_PHRASE[key];
   const plain = escaped(sentenceOf(who, key));
+  const onRunner = RUNNER_PHRASE[key];
+  if (onRunner !== undefined) return `(?:${plain}|${escaped(`${who} ${onRunner}`)} \\S.*?)`;
   return named === undefined ? plain : `(?:${plain}|${escaped(`${who} ${named}`)} \\S.*?)`;
 }
 
