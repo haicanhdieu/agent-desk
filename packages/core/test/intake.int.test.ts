@@ -31,6 +31,7 @@ import {
   OWNER_UNDETECTED_NOTICE,
   processSpawnerFiring,
   processTicketEvent,
+  runPodConfigFrom,
   spawnerPauseReason,
   startRunWorkflow,
   stubProviderPackage,
@@ -44,6 +45,20 @@ import {
 } from '../src';
 import { botTriggerEvent } from './fixtures/bot-comment';
 import { replyEvent } from './fixtures/reply-event';
+
+/** The run pod limits the intake reads: 2 CPU and 2Gi, the `RUN_POD_*` defaults. */
+const POD = runPodConfigFrom({
+  RUN_POD_CPU_REQUEST: '500m',
+  RUN_POD_CPU_LIMIT: '2',
+  RUN_POD_MEMORY_REQUEST: '1Gi',
+  RUN_POD_MEMORY_LIMIT: '2Gi',
+  RUN_POD_EPHEMERAL_STORAGE_LIMIT: '4Gi',
+  RUN_POD_WORKSPACE_SIZE_LIMIT: '2Gi',
+  RUN_POD_NODE_SELECTOR: undefined,
+  RUN_POD_TOLERATIONS: undefined,
+  RUN_POD_RUNTIME_CLASS: undefined,
+});
+const POD_DEFAULT_SIZE = { cpuMillicores: 2000, memoryMiB: 2048 };
 
 let pgServer: TestPg;
 let db: Db;
@@ -278,6 +293,7 @@ function harness(
     deliverReply,
     clock: { now: () => new Date('2026-11-12T00:00:00Z') },
     botLogin: 'agentdesk[bot]',
+    pod: POD,
     ...over,
   };
   return { deps, startRun, getTicket, comment, getChangeRequest, commentOnChangeRequest, deliverReply };
@@ -551,7 +567,7 @@ describe('processSpawnerFiring', () => {
         t.kind === 'pr' ? `refs/pull/${t.ref}/head` : (t.defaultBranch ?? 'main'),
     } as unknown as CodePart;
     const host = makeHost({ board: {} as BoardPart, code }, opts.installed ?? true);
-    const deps: SpawnerFiringDeps = { db, host, startRun, log: { warn, info } };
+    const deps: SpawnerFiringDeps = { db, host, startRun, pod: POD, log: { warn, info } };
     return { deps, startRun, warn, info };
   }
 
@@ -655,6 +671,9 @@ describe('processSpawnerFiring', () => {
       promptTemplate: DEFAULT_SCHEDULE_PROMPT_TEMPLATE,
       agentName: 'default',
       model: 'sonnet',
+      // No runner in the project: no size is recorded either.
+      runnerId: null,
+      runnerSize: null,
     });
     expect(h.startRun).toHaveBeenCalledTimes(1);
     expect(h.startRun).toHaveBeenCalledWith(s.orgId, run!.id);
@@ -2651,6 +2670,7 @@ describe('runner resolution (BR-36, BR-39, BR-49)', () => {
       db,
       host: makeHost({ board: {} as BoardPart, code }),
       startRun,
+      pod: POD,
       log: { warn: vi.fn(), info: vi.fn() },
     };
     return deps;
@@ -2692,6 +2712,26 @@ describe('runner resolution (BR-36, BR-39, BR-49)', () => {
     await pinRule(s, r.largeId);
     expect((await processTicketEvent(harness().deps, eventFor(s), 'webhook')).outcome).toBe('run_created');
     expect((await runsOf(s))[0]).toMatchObject({ runnerId: r.largeId, runnerName: 'Large' });
+  });
+
+  it('a command run records the size of its runner', async () => {
+    const s = await seed();
+    const r = await addRunners(s);
+    await pinRule(s, r.largeId);
+    await processTicketEvent(harness().deps, eventFor(s), 'webhook');
+    expect((await runsOf(s))[0]).toMatchObject({ runnerSize: LARGE });
+  });
+
+  it('a run on a runner with no size records the RUN_POD_* default size, and a run with no runner records none', async () => {
+    const s = await seed();
+    const r = await addRunners(s);
+    const id = await addSpawner(s, null);
+    await fireManual(s, id);
+    const spawned = (await runsOf(s)).find((x) => x.runnerId === r.defaultId);
+    expect(spawned).toMatchObject({ runnerSize: POD_DEFAULT_SIZE });
+    const bare = await seed();
+    expect((await processTicketEvent(harness().deps, eventFor(bare), 'webhook')).outcome).toBe('run_created');
+    expect((await runsOf(bare))[0]).toMatchObject({ runnerId: null, runnerSize: null });
   });
 
   it('a Run now run on a spawner pinned to Large records Large id and name', async () => {

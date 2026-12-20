@@ -2989,8 +2989,17 @@ describe('runners', () => {
     expect(ruleFixtures.filter((r) => r.runnerId === null)).toHaveLength(ruleFixtures.length - 2);
     const shapes = runnerRunFixtures.map((r) => r.runner);
     expect(shapes).toContainEqual(null);
-    expect(shapes).toContainEqual({ id: runnerIds.largeBuild, name: 'Large build' });
-    expect(shapes).toContainEqual({ id: null, name: 'Old build box' });
+    expect(shapes).toContainEqual({
+      id: runnerIds.largeBuild,
+      name: 'Large build',
+      size: { cpuMillicores: 2000, memoryMiB: 4096 },
+    });
+    expect(shapes).toContainEqual({
+      id: null,
+      name: 'Old build box',
+      size: { cpuMillicores: 2000, memoryMiB: 2048 },
+    });
+    expect(shapes).toContainEqual({ id: null, name: 'Old build box', size: null });
     const failed = runnerRunFixtures.filter((r) => r.failureStage === 'setup');
     expect(failed.map((r) => r.runner === null)).toContain(true);
     expect(failed.length).toBe(3);
@@ -3224,7 +3233,7 @@ describe('runners', () => {
     expect(picked.detail).toContain('code-build');
     const live = mockDb.state.runs.find((r) => r.projectId === P && r.status === 'running');
     if (!live) throw new Error('no live run');
-    live.runner = { id: runnerIds.gpu, name: 'GPU experiments' };
+    live.runner = { id: runnerIds.gpu, name: 'GPU experiments', size: null };
     const going = await rejection(del(runnerIds.gpu));
     expect(going.status).toBe(409);
     expect(going.detail).toContain(`Run ${live.number}`);
@@ -3234,11 +3243,11 @@ describe('runners', () => {
   it('delete removes a free runner (204), keeps finished runs by name, and drops its environment', async () => {
     const finished = mockDb.state.runs.find((r) => r.projectId === P && r.status === 'succeeded');
     if (!finished) throw new Error('no finished run');
-    finished.runner = { id: runnerIds.triage, name: 'Triage' };
+    finished.runner = { id: runnerIds.triage, name: 'Triage', size: null };
     const res = await fetch(`${BASE_URL}/api/runners/${runnerIds.triage}`, { method: 'DELETE' });
     expect(res.status).toBe(204);
     expect((await list()).items.map((r) => r.name)).not.toContain('Triage');
-    expect(finished.runner).toEqual({ id: null, name: 'Triage' });
+    expect(finished.runner).toEqual({ id: null, name: 'Triage', size: null });
     expect((await rejection(api.runners.get({ params: { runnerId: runnerIds.triage } }))).status).toBe(404);
   });
 

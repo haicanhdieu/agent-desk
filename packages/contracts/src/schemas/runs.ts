@@ -16,7 +16,7 @@ import { AgentNote, WaitingOn } from './agent-state';
 import { AgentEffort } from './agents';
 import { Id, Timestamp } from './common';
 import { PageQuery, pageOf } from './page';
-import { WaitReasonSchema } from './resources';
+import { RunnerSizeSchema, WaitReasonSchema } from './resources';
 import { RunUsageDetail, RunUsageSummary } from './usage';
 
 export const TicketDto = z.object({
@@ -123,8 +123,8 @@ export const RunDto = z.object({
   failureCode: FailureCode.nullable(),
   /** Setup script version the run used; null when the project had no script. */
   setupScriptVersion: z.number().int().nullable(),
-  /** The runner the run used (id null once deleted, name frozen); null for a run from before runners. */
-  runner: z.strictObject({ id: Id.nullable(), name: z.string() }).nullable(),
+  /** The runner the run used (id null once deleted; name frozen at queue time); size is what the run was given (set at queue time, replaced by the size reserved at start), null only for a run from before the size was recorded. Null for a run from before runners. */
+  runner: z.strictObject({ id: Id.nullable(), name: z.string(), size: RunnerSizeSchema.nullable() }).nullable(),
   costUsd: z.number().nullable(),
   timeoutSeconds: z.number().int(),
   /** The agent's idle end: how long an idle run waits unattended before it pauses. */

@@ -250,7 +250,7 @@ export const tooBigRunFixture: RunDto = {
 /**
  * Runs of invoicer-api that show their runner in the three shapes (BR-50): from before the upgrade (null), on a runner
  * that still exists, and on one since deleted (`id` null, name kept). Each shape has a succeeded run and one that
- * failed in setup, all with the script version they ran. Not in `runFixtures`, so no list or count moves.
+ * failed in setup, all with the script version they ran. Not in `runFixtures`, so the unit tests' lists and counts stay; the browser mock seeds them (msw/browser.ts).
  */
 const runnerRun = (number: number, runner: RunDto['runner'], setupFailed: boolean, version: number): RunDto => ({
   ...ended(
@@ -273,11 +273,23 @@ const runnerRun = (number: number, runner: RunDto['runner'], setupFailed: boolea
 });
 export const runnerRunFixtures: RunDto[] = [
   runnerRun(190, null, false, 1),
-  runnerRun(191, { id: runnerIds.largeBuild, name: 'Large build' }, false, 2),
-  runnerRun(192, { id: null, name: 'Old build box' }, false, 1),
+  runnerRun(
+    191,
+    { id: runnerIds.largeBuild, name: 'Large build', size: { cpuMillicores: 2000, memoryMiB: 4096 } },
+    false,
+    2,
+  ),
+  // Run on a runner with no size of its own: it was recorded with the platform default (RUN_POD_*: 2 CPU, 2 GB).
+  runnerRun(192, { id: null, name: 'Old build box', size: { cpuMillicores: 2000, memoryMiB: 2048 } }, false, 1),
   runnerRun(193, null, true, 1),
-  runnerRun(194, { id: runnerIds.largeBuild, name: 'Large build' }, true, 2),
-  runnerRun(195, { id: null, name: 'Old build box' }, true, 1),
+  runnerRun(
+    194,
+    { id: runnerIds.largeBuild, name: 'Large build', size: { cpuMillicores: 2000, memoryMiB: 4096 } },
+    true,
+    2,
+  ),
+  // Run from before the size was recorded: null shows no size.
+  runnerRun(195, { id: null, name: 'Old build box', size: null }, true, 1),
 ];
 
 /**

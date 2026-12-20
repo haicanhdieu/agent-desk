@@ -22,7 +22,8 @@ import {
   type Tx,
 } from '@agentdesk/db';
 import { loadAccess } from '../access/load-access';
-import { intakeRunner } from '../runners/resolve';
+import type { RunPodConfig } from '../kube/job-spec';
+import { effectiveRunnerSize, intakeRunner } from '../runners/resolve';
 import { ConnectionUnavailableError } from '../providers/errors';
 import type { PluginHost } from '../providers/host';
 import type { ProviderRegistry } from '../providers/registry';
@@ -52,6 +53,8 @@ export interface SpawnerFiringDeps {
   host: PluginHost;
   /** Called after the run row is committed. */
   startRun: (orgId: string, runId: string) => Promise<void>;
+  /** The run pod limits (`RUN_POD_*`): a run on no runner size is recorded with the size these give it. */
+  pod: RunPodConfig;
   log?: IntakeLogger;
 }
 
@@ -210,6 +213,7 @@ async function decide(
       agentName: agent.name,
       runnerId: runner?.id ?? null,
       runnerName: runner?.name ?? null,
+      runnerSize: runner ? effectiveRunnerSize(runner.size, deps.pod) : null,
       model: rule.model ?? agent.model,
       effort: rule.effort ?? null,
       ...runTriggerConfigColumns({

@@ -1357,7 +1357,8 @@ function removeRunner(row: RunnerDto): null {
   delete s.runnerEnv[row.id];
   delete s.runnerScripts[row.id];
   // Its finished runs keep the name; the link is gone.
-  for (const run of s.runs) if (run.runner?.id === row.id) run.runner = { id: null, name: run.runner.name };
+  for (const run of s.runs)
+    if (run.runner?.id === row.id) run.runner = { id: null, name: run.runner.name, size: run.runner.size };
   for (const t of s.setupTests) if (t.runnerId === row.id) t.runnerId = null;
   return null;
 }

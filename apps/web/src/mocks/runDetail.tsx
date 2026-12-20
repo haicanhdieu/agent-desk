@@ -614,7 +614,11 @@ const withoutRunnerActions = (labels: string[]) =>
 /** Run detail with the Runner fact (Runners spec BR-37, BR-19, BR-50): the runner it started on, frozen at intake. */
 export const runnerRunDetails = {
   /** The runner exists: the fact's name opens its Setup script tab. */
-  linked: { ...runDetailsBase.RunSucceeded, runner: { name: 'Large build' }, setup: { version: 2 } },
+  linked: {
+    ...runDetailsBase.RunSucceeded,
+    runner: { name: 'Large build', size: '2 CPU, 4 GB' },
+    setup: { version: 2 },
+  },
   /** The run used no setup script: the name only. */
   noSetupScript: { ...runDetailsBase.RunSucceeded, runner: { name: 'Triage' }, setup: undefined },
   /** Failed in setup, and its runner was deleted since: the note keeps its text and offers no runner action. */

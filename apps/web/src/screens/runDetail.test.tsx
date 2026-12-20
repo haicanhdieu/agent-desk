@@ -1292,7 +1292,7 @@ describe('RunDetail Runner fact (BR-37)', () => {
     render(<RunDetail data={runnerRunDetails.linked} links={runnerRunLinks} />);
     const link = screen.getByRole('link', { name: 'Large build' });
     expect(link).toHaveAttribute('href', runnerRunLinks.runner);
-    expect(link.closest('dd, div, li')?.parentElement).toHaveTextContent('Large build, setup v2');
+    expect(link.closest('dd, div, li')?.parentElement).toHaveTextContent('Large build, 2 CPU, 4 GB, setup v2');
   });
 
   it('shows the name as plain text when no runner link is given (the runner was deleted)', () => {
