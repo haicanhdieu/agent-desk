@@ -1,37 +1,98 @@
-# Agent Desk
+<p align="center">
+  <img src="apps/web/public/agent-desk-horizontal.svg" alt="Agent Desk" width="360">
+</p>
 
-**Turn tickets into Claude Code runs, each in its own Kubernetes sandbox, that you can watch and attach to.**
+<p align="center"><strong>Your ticket board, staffed by coding agents.</strong></p>
 
-[![CI](https://github.com/haicanhdieu/agent-desk/actions/workflows/ci.yml/badge.svg)](https://github.com/haicanhdieu/agent-desk/actions/workflows/ci.yml) [![GitHub Stars](https://img.shields.io/github/stars/haicanhdieu/agent-desk)](https://github.com/haicanhdieu/agent-desk/stargazers) [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+<p align="center">
+  <a href="https://github.com/haicanhdieu/agent-desk/actions/workflows/ci.yml"><img src="https://github.com/haicanhdieu/agent-desk/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License"></a>
+</p>
 
-[Quick Start](#quick-start) · [Usage](#usage) · [How It Works](#how-it-works) · [Documentation](#documentation) · [Contributing](AGENTS.md)
+<p align="center">
+  <a href="https://agent-desk-docs.myairi.app/">Docs</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#security">Security</a>
+</p>
 
-Agent Desk lets you delegate work to AI coding agents through the ticket board your team already uses. You write the skills an agent follows and the routing rules that pick them. Agent Desk then runs each ticket as an isolated Kubernetes Job, writes the result back to the ticket, and shows every run live in a web dashboard.
+<img src="docs/images/run-detail.jpg" alt="A live run: the agent terminal beside its ticket, time and token usage">
+
+## What is Agent Desk?
+
+Agent Desk turns tickets into coding agent runs. Comment `/code-review` on a pull request, or set a schedule, and an agent does the work in its own Kubernetes sandbox. You watch it live, step into its terminal when it needs you, and get the result back on the ticket.
+
+It is for teams that want agents working from the board they already use, with control over who can start what.
 
 > **Status:** proof of concept, moving toward a multi-tenant product. Expect breaking changes.
 
-## Example: a ticket that starts an agent
+## How it works
 
-A skill is a procedure saved in your repo at `<name>/SKILL.md` under the project's default agent folder (`.claude/skills/` for Claude Code; Codex also reads `.agents/skills/`; OpenCode reads `.agents/skills/` and `.claude/skills/`). A routing rule says "when a ticket comment matches X, run skill Y with agent Z". With a `code-review` skill and a matching rule, a comment on a pull request is all it takes:
-
-```text
-/code-review please focus on the auth changes
+```mermaid
+flowchart LR
+  A[Ticket comment<br>or schedule] --> B[Spawner]
+  B --> C[Sandboxed run]
+  C --> D[Result on the ticket]
+  C <--> E[Live view and terminal]
 ```
 
-Agent Desk picks up the comment (by webhook, or by polling when you have no public URL), starts a fresh Job with the repo checked out, and runs the skill. The agent posts its result back as a comment, and that comment can trigger the next skill, such as `code-build`, `code-review`, then `qa-e2e`. You can follow each run live and cancel it.
+1. **Write a skill.** A procedure the agent follows, stored in your repository.
+2. **Add a spawner.** It says which command or schedule runs which skill, with which agent.
+3. **Trigger it.** Comment on a ticket, wait for the schedule, or press **Run now**.
+4. **Follow along.** Watch the run, attach to its terminal, or answer its question with `/reply`.
 
-## Why Agent Desk?
+The agent reports back on the ticket. A skill can also have it post the next command, so a build run can hand over to a review run.
 
-- **Reuse your board.** GitHub Issues and pull requests are the queue and the audit trail. There is no new board to adopt.
-- **Isolate every run.** Each run gets its own Kubernetes Job with the repo cloned as its working directory.
-- **Chain agents through the ticket.** The ticket is the only handoff channel, so every step is visible and reviewable.
-- **Watch and attach.** See runs as they happen, attach to the terminal, and cancel, pause or resume.
-- **Configure in the UI.** Manage projects, skills and routing rules in the web app. Skills are committed to your repo.
-- **Keep secrets out of the way.** Secrets are referenced by name, never stored in Postgres, and run output is redacted.
+## Features
 
-## Quick Start
+### Watch and step in
 
-You need [devbox](https://www.jetify.com/devbox) and a Docker-compatible engine (Docker Desktop or Podman). devbox provides Node 22 and pnpm 10.
+<img src="docs/images/runs.jpg" alt="Active runs grouped by ticket, with status, trigger and cost">
+
+Live status, activity and terminal for every run. Stop it, resume it later with its session intact, or cancel it.
+
+### Skills and spawners
+
+<img src="docs/images/spawners.jpg" alt="Spawners that start runs from comment commands">
+
+Manage both in the web app. Every skill edit opens a pull or merge request, so a person reviews each change to what your agents are told.
+
+### Runners and limits
+
+<img src="docs/images/runners.jpg" alt="Runner settings with CPU, memory and runs at once">
+
+Give each project named runners with their own CPU, memory, setup script, variables and secrets. Set capacity limits per organization and project; extra runs wait in a queue.
+
+### Teams and access
+
+Organizations, projects and four roles (owner, admin, member, viewer), with invitations and an audit log.
+
+## Works with
+
+| Area            | Supported                                  |
+| --------------- | ------------------------------------------ |
+| Agents          | Claude Code, OpenAI Codex, OpenCode        |
+| Code hosts      | GitHub, GitLab                             |
+| Ticket trackers | GitHub Issues, GitLab Issues, Jira, Trello |
+| Sign-in         | GitHub, GitLab, Google, Keycloak, OIDC     |
+| Triggers        | Comment commands, schedules, Run now       |
+
+Providers are plugins, switched on or off per platform and per organization.
+
+## Security
+
+- **One sandbox per run.** A separate Kubernetes Job, non-root, with all Linux capabilities dropped and no Kubernetes API token.
+- **Secrets stay out of the database.** They live in Kubernetes Secrets, and stored run output is redacted.
+- **Checked triggers.** Webhook signatures are verified, and a comment starts a run only if its author is mapped to a user allowed to run it.
+- **Separated tenants.** Organizations are isolated with Postgres row-level security, and every API route has a permission check.
+
+Agents run without permission prompts inside their sandbox. Give them only the access you would give the job.
+
+To report a vulnerability, use GitHub's private vulnerability reporting, not a public issue.
+
+## Quick start
+
+Try it on your laptop with a built-in fake provider: no GitHub App or Kubernetes needed. You need [devbox](https://www.jetify.com/devbox) and Docker or Podman.
 
 ```bash
 git clone https://github.com/haicanhdieu/agent-desk.git
@@ -39,112 +100,18 @@ cd agent-desk
 devbox run dev
 ```
 
-This copies `.env.example` to `.env`, installs dependencies, then starts Postgres, Temporal, the API, the worker and the web app. No GitHub App or Kubernetes is needed locally: the stack uses a built-in fake provider and fake pods.
+Then open <http://localhost:5173/auth/dev-login?handle=admin&redirect=/>. To trigger your first run, follow [Run Agent Desk locally](docs/runbooks/local-dev.md).
 
-Open <http://localhost:5173/auth/dev-login?handle=me&redirect=/> to sign in and follow the setup flow.
+## Learn more
 
-```bash
-devbox run stop       # stop the stack (data is kept)
-devbox run db-reset   # wipe local Postgres, Temporal and fake-provider state
-```
+- [Docs](https://agent-desk-docs.myairi.app/)
+- [Runbooks](docs/runbooks/README.md): local setup, tests, connecting providers
+- [Architecture decisions](docs/adr/README.md)
 
-## Usage
+## Contributing
 
-### Run a ticket locally with the fake provider
-
-1. In the setup flow, choose the **fake** connection and the repo `dev/demo`. Add any string as the agent credential, add the `code-review` skill, and create a rule `code-review`.
-2. Map the commenter: a comment starts a run only when its author is mapped to an Agent Desk user. Open the project's **Connections** page, choose **Provider users** in the fake connection's menu, and map the fake user `e2e-1` to yourself ([ADR-0105](docs/adr/0105-provider-plugins-and-connections.md)).
-3. Create a ticket and post a comment as if it came from the provider:
-
-```bash
-curl -c cookies.txt -o /dev/null 'http://localhost:3000/auth/dev-login?handle=me&redirect=/'
-
-curl -s -X POST http://localhost:3000/dev/fake/tickets \
-  -H 'content-type: application/json' -b cookies.txt \
-  -d '{"repoPath":"dev/demo","number":1,"kind":"issue","title":"Try Agent Desk"}'
-
-curl -s -X POST http://localhost:3000/dev/fake/comments \
-  -H 'content-type: application/json' -b cookies.txt \
-  -d '{"repoPath":"dev/demo","ticketNumber":1,"body":"/code-review please","author":"e2e-1","authorId":"fake-user-1","deliver":"webhook"}'
-```
-
-4. The run appears in the dashboard and reaches **Idle**. Attach to its terminal, type `ok`, and press Enter. Then click **Finish**.
-
-### Use a real GitHub repository
-
-Create a GitHub App, then connect it on the project's Connections page and install it on one repo. Steps: [connect-github-app-local.md](docs/runbooks/connect-github-app-local.md).
-
-### Run the checks
-
-```bash
-devbox run check      # format check, lint, typecheck and tests
-devbox run e2e-local  # end-to-end tests against the running stack
-```
-
-More options, including running without devbox: [local-dev.md](docs/runbooks/local-dev.md) and [tests-and-e2e.md](docs/runbooks/tests-and-e2e.md).
-
-## What You Can Build
-
-- **Ticket-to-PR pipelines:** chain build, review and QA skills so an issue ends as a merged pull request.
-- **Automated code review:** run a review skill on every pull request, or only when someone asks for it.
-- **Interactive agent sessions:** attach to a live run, steer the agent in its terminal, then finish or resume it later.
-- **Team-wide agent rules:** route tickets to different skills and agents by slash command and label.
-
-## How It Works
-
-A ticket event reaches the API, which verifies it and hands it to a Temporal workflow. The router matches your rules, and the worker starts a Kubernetes Job for the run. The run's output is redacted and streamed to the dashboard and the terminal relay, and the agent's result goes back to the ticket.
-
-### Core Primitives
-
-| Concept      | Purpose                                                                |
-| ------------ | ---------------------------------------------------------------------- |
-| Project      | Top-level container. Holds one workspace, one board, agents and rules. |
-| Desk         | The admin area of a project where you configure everything below.      |
-| Workspace    | The code and skill base an agent is launched in (the repo).            |
-| Board        | Where tickets live and where agents report (GitHub Issues and PRs).    |
-| Skill        | A named, user-written procedure the agent follows.                     |
-| Agent        | A CLI agent profile: provider, model, credentials and limits.          |
-| Routing rule | "When a ticket matches X, run skill Y with agent Z."                   |
-| Run          | One execution of one skill by one agent for one ticket (one Job).      |
-
-The PoC supports GitHub as the board and Claude Code as the agent. Provider and agent code live behind adapters so others can be added. Details: [Architecture](<docs/Agent Desk — Architecture (PoC).md>).
-
-### Repository layout
-
-| Path                 | What                                                          |
-| -------------------- | ------------------------------------------------------------- |
-| `apps/api`           | NestJS/Fastify: HTTP, auth, webhook intake, terminal relay    |
-| `apps/worker`        | Temporal workflows and activities                             |
-| `apps/web`           | Vite SPA (TanStack Router/Query), design system, Storybook    |
-| `packages/contracts` | Zod schemas and the route table, the API source of truth      |
-| `packages/core`      | Domain logic, provider adapters, router, KubeGateway, secrets |
-| `packages/db`        | Drizzle schema, migrations, per-org row-level security        |
-
-## Documentation
-
-| Need                     | Documentation                                                                          |
-| ------------------------ | -------------------------------------------------------------------------------------- |
-| Start the stack locally  | [docs/runbooks/local-dev.md](docs/runbooks/local-dev.md)                               |
-| Run tests and e2e        | [docs/runbooks/tests-and-e2e.md](docs/runbooks/tests-and-e2e.md)                       |
-| Use a real GitHub App    | [docs/runbooks/connect-github-app-local.md](docs/runbooks/connect-github-app-local.md) |
-| All runbooks             | [docs/runbooks/](docs/runbooks/README.md)                                              |
-| Code rules for each area | [docs/conventions/](docs/conventions/README.md)                                        |
-| Product requirements     | [PRD](<docs/Agent Desk — PRD (PoC).md>)                                                |
-| Architecture, decisions  | [Architecture](<docs/Agent Desk — Architecture (PoC).md>) and [ADRs](docs/adr/)        |
-
-## Development
-
-```bash
-devbox run dev        # start the stack
-devbox run fix        # prettier + eslint --fix on changed files
-devbox run check      # format check, lint, typecheck and tests
-pnpm test:unit:coverage  # unit coverage report per package
-```
-
-Read [AGENTS.md](AGENTS.md) and the [conventions](docs/conventions/README.md) before sending a change. Commits use Conventional Commits with the package as scope, and PRs stay small and focused.
-
-To report a vulnerability or a leaked secret, do not open a public issue. Use GitHub's private vulnerability reporting on this repository.
+Read [AGENTS.md](AGENTS.md) and the [conventions](docs/conventions/README.md) before sending a change.
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE). If you redistribute this project or a modified version, you must keep the copyright notice, include the [NOTICE](NOTICE) file, and state your changes.
+[Apache License 2.0](LICENSE). If you redistribute this project, keep the copyright notice, include [NOTICE](NOTICE) and state your changes.
