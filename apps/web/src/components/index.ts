@@ -225,7 +225,7 @@ export { RangeSlider, type RangeSliderProps, type RangeSliderValue } from './Ran
 export { AllocationForm, type AllocationFormProps, type AllocationValue } from './AllocationForm';
 export { RunnerSizeFields, type RunnerSizeFieldsProps } from './RunnerSizeFields';
 export { RunnerList, type RunnerListItem, type RunnerListProps } from './RunnerList';
-export { RunnerDialog, RUNNERS_MAX, RUNNER_NAME_MAX, type RunnerDialogProps } from './RunnerDialog';
+export { RunnerDialog, type RunnerDialogProps } from './RunnerDialog';
 export { DeleteRunnerDialog, type DeleteRunnerDialogProps } from './DeleteRunnerDialog';
 export { RunnerWhere, RunnerWhereSection, type RunnerWhereOption, type RunnerWhereProps } from './RunnerWhere';
 export { ReviewChangesDialog, type ReviewChange, type ReviewChangesDialogProps } from './ReviewChangesDialog';

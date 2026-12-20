@@ -3,10 +3,6 @@ import { Banner, Button, Dialog, Field, Icon, TextInput } from '@/ds';
 import { RUNNER_NAME_MAX, RUNNERS_MAX_PER_PROJECT } from '@agentdesk/contracts';
 import styles from './RunnerDialog.module.css';
 
-/** Kept under their old names for the callers of this component; the values come from the contract. */
-export { RUNNER_NAME_MAX };
-export const RUNNERS_MAX = RUNNERS_MAX_PER_PROJECT;
-
 export interface RunnerDialogProps {
   /** `new`: a blank runner; `duplicate`: a copy of `sourceName`. */
   mode: 'new' | 'duplicate';
@@ -75,7 +71,7 @@ export function RunnerDialog({
       <div className={styles.body}>
         {limitReached ? (
           <Banner tone="warn" icon={<Icon name="warning" size={16} />} live="polite">
-            This project has {RUNNERS_MAX} runners, the most it can have. Delete one to add another.
+            This project has {RUNNERS_MAX_PER_PROJECT} runners, the most it can have. Delete one to add another.
           </Banner>
         ) : (
           <>

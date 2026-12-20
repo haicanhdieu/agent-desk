@@ -4,8 +4,9 @@ import pg, { type QueryResultRow } from 'pg';
 import { Logger } from '@nestjs/common';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { projectEnvSecretName } from '@agentdesk/core';
-import { projectEnvVars, rules, runners, runs, setupScriptVersions, setupTests, withOrg } from '@agentdesk/db';
+import { projectEnvVars, rules, runners, runs, setupScriptVersions, setupTests, withOrg, type Db } from '@agentdesk/db';
 import { RUNNERS_MAX_PER_PROJECT, type Page, type ProjectDto, type RunnerDto } from '@agentdesk/contracts';
+import { duplicateRunner } from '../src/runners/runner-duplicate';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
@@ -473,6 +474,74 @@ describe('runners duplicate', () => {
     expect(envSecretNames().sort()).toEqual(before.sort());
     const orphans = await asOrg(orgA, 'select count(*)::int as n from project_env_vars where project_id = $1', [p]);
     expect(orphans.rows[0]?.['n']).toBe(3);
+  });
+
+  /** A Db whose transaction number `failAt` (1 = the source read) runs for real, then throws: a lost commit response. */
+  function dbLosingCommit(failAt: number): Db {
+    let n = 0;
+    const orm = new Proxy(t.db.orm, {
+      get(target, prop, receiver) {
+        if (prop !== 'transaction') return Reflect.get(target, prop, receiver);
+        return async (...args: Parameters<typeof target.transaction>) => {
+          n += 1;
+          const result = await target.transaction(...args);
+          if (n === failAt) throw new Error('connection lost');
+          return result;
+        };
+      },
+    });
+    return { pool: t.db.pool, orm, close: () => t.db.close() };
+  }
+
+  const dupInput = (p: string, src: RunnerDto, name: string) => ({
+    orgId: orgA,
+    projectId: p,
+    source: { id: src.id, name: src.name },
+    name,
+    description: null,
+    createdBy: 'tester',
+  });
+
+  it('a lost commit response keeps the copied Secrets of the committed runner and rethrows the original error', async () => {
+    const { p, src } = await seedSource();
+    const before = envSecretNames();
+    // Transaction 1 reads the source, 2 writes the copy: it commits, then the response is lost.
+    await expect(
+      duplicateRunner(
+        { db: dbLosingCommit(2), secrets: t.secrets, log: new Logger('test') },
+        dupInput(p, src, 'Lost commit'),
+      ),
+    ).rejects.toThrow('connection lost');
+    const copy = (await listOf(p)).find((r) => r.name === 'Lost commit');
+    expect(copy).toBeDefined();
+    expect(envSecretNames()).toHaveLength(before.length + 2);
+    for (const e of await entriesOf(copy?.id ?? '')) {
+      if (e.kind === 'secret') expect(await t.secrets.get(projectEnvSecretName(orgA, e.id))).not.toBeNull();
+    }
+  });
+
+  it('a failing copy-row check keeps the copied Secrets and rethrows the original error', async () => {
+    const { p, src } = await seedSource();
+    const before = envSecretNames();
+    let n = 0;
+    const orm = new Proxy(t.db.orm, {
+      get(target, prop, receiver) {
+        if (prop !== 'transaction') return Reflect.get(target, prop, receiver);
+        return async (...args: Parameters<typeof target.transaction>) => {
+          n += 1;
+          // 2: the write fails before it runs; 3: the check that looks for a copied row fails as well.
+          if (n >= 2) throw new Error(n === 2 ? 'write failed' : 'check failed');
+          return target.transaction(...args);
+        };
+      },
+    });
+    const db: Db = { pool: t.db.pool, orm, close: () => t.db.close() };
+    await expect(
+      duplicateRunner({ db, secrets: t.secrets, log: new Logger('test') }, dupInput(p, src, 'Check fails')),
+    ).rejects.toThrow('write failed');
+    expect(n).toBe(3);
+    expect(await listOf(p)).toHaveLength(1);
+    expect(envSecretNames()).toHaveLength(before.length + 2);
   });
 
   it('a name taken at the end removes the copied Secrets', async () => {

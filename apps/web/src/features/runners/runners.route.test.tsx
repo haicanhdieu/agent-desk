@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { tenantAccessFixtures } from '@/mocks/dto/access';
 import { ids } from '@/mocks/dto/ids';
 import { runnerIds } from '@/mocks/dto/runners';
+import { runnerSpawnerNames } from '@/mocks/runners';
 import { mockDb } from '@/mocks/msw/db';
 import { conflict, problemResponse, routeHandler } from '@/mocks/msw/http';
 import { server } from '@/mocks/msw/node';
@@ -111,6 +112,7 @@ describe('runners route: pane and delete dialog under access and refetch failure
     await user.click(screen.getByRole('button', { name: 'Delete runner' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('A spawner uses this runner')).toBeInTheDocument();
+    for (const name of runnerSpawnerNames) expect(within(dialog).queryByText(name)).not.toBeInTheDocument();
     expect(
       within(dialog).getByText('Move it to another runner under Where, then delete this one.'),
     ).toBeInTheDocument();
