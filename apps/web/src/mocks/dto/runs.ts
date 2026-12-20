@@ -279,7 +279,8 @@ export const runnerRunFixtures: RunDto[] = [
     false,
     2,
   ),
-  runnerRun(192, { id: null, name: 'Old build box', size: null }, false, 1),
+  // Run on a runner with no size of its own: it was recorded with the platform default (RUN_POD_*: 2 CPU, 2 GB).
+  runnerRun(192, { id: null, name: 'Old build box', size: { cpuMillicores: 2000, memoryMiB: 2048 } }, false, 1),
   runnerRun(193, null, true, 1),
   runnerRun(
     194,
@@ -287,6 +288,7 @@ export const runnerRunFixtures: RunDto[] = [
     true,
     2,
   ),
+  // Run from before the size was recorded: null shows no size.
   runnerRun(195, { id: null, name: 'Old build box', size: null }, true, 1),
 ];
 

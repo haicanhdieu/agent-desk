@@ -5,6 +5,7 @@ import {
   ProviderUnavailableError,
   processTicketEvent,
   makeDeliverReply,
+  runPodConfigFrom,
   startRunWorkflow,
   type BoundBoard,
   type Clock,
@@ -81,7 +82,7 @@ export interface PollDeps {
   host: PluginHost;
   starter: WorkflowStarter & ReplyUpdater;
   clock: Clock;
-  config: Pick<Config, 'POLL_MAX_BACKOFF_SECONDS' | 'BOT_NAME'>;
+  config: Pick<Config, 'POLL_MAX_BACKOFF_SECONDS' | 'BOT_NAME'> & Parameters<typeof runPodConfigFrom>[0];
   schedules: PollScheduleOps;
   log?: ReconcileLogger;
 }
@@ -257,6 +258,7 @@ async function pollSide(
         host: deps.host,
         clock: deps.clock,
         botLogin: deps.config.BOT_NAME,
+        pod: runPodConfigFrom(deps.config),
         ...(log ? { log } : {}),
         startRun: async (orgId, runId) => void (await startRunWorkflow(deps.starter, deps.db, orgId, runId, log)),
         deliverReply: makeDeliverReply(deps.starter, log),

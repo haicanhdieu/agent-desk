@@ -27,6 +27,7 @@ import {
   processTicketEvent,
   stubProviderPackage,
   type DeliverReply,
+  runPodConfigFrom,
   type IntakeDeps,
   type IntakeTicketEvent,
 } from '../src';
@@ -109,6 +110,17 @@ function harness() {
     deliverReply: vi.fn<DeliverReply>(async () => 'delivered'),
     clock: { now: () => new Date('2026-11-12T00:00:00Z') },
     botLogin: 'agentdesk[bot]',
+    pod: runPodConfigFrom({
+      RUN_POD_CPU_REQUEST: '500m',
+      RUN_POD_CPU_LIMIT: '2',
+      RUN_POD_MEMORY_REQUEST: '1Gi',
+      RUN_POD_MEMORY_LIMIT: '2Gi',
+      RUN_POD_EPHEMERAL_STORAGE_LIMIT: '4Gi',
+      RUN_POD_WORKSPACE_SIZE_LIMIT: '2Gi',
+      RUN_POD_NODE_SELECTOR: undefined,
+      RUN_POD_TOLERATIONS: undefined,
+      RUN_POD_RUNTIME_CLASS: undefined,
+    }),
   };
   return { deps, startRun };
 }

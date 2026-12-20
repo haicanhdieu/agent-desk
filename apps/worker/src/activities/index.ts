@@ -90,7 +90,13 @@ export function createActivities(deps: ActivityDeps): Activities {
     pollOnce: (input) => pollOnce(pollDeps, input),
     fireSpawner: (input) =>
       fireSpawner(
-        { db: deps.db, host: deps.host, starter: deps.starter, ...(deps.log ? { log: deps.log } : {}) },
+        {
+          db: deps.db,
+          host: deps.host,
+          starter: deps.starter,
+          pod: runPodConfigFrom(deps.config),
+          ...(deps.log ? { log: deps.log } : {}),
+        },
         input,
       ),
     pausePollSchedule: (input) => pausePollSchedule(pollDeps, input),

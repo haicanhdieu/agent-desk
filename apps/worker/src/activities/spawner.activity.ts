@@ -3,6 +3,7 @@ import {
   startRunWorkflow,
   type PluginHost,
   type ReplyUpdater,
+  type RunPodConfig,
   type SpawnerFiringOutcome,
   type WorkflowStarter,
 } from '@agentdesk/core';
@@ -25,6 +26,8 @@ export interface SpawnerDeps {
   db: Db;
   host: PluginHost;
   starter: WorkflowStarter & ReplyUpdater;
+  /** The run pod limits (`RUN_POD_*`) the intake records a default-size run with. */
+  pod: RunPodConfig;
   log?: ReconcileLogger;
 }
 
@@ -37,6 +40,7 @@ export function fireSpawner(deps: SpawnerDeps, input: FireSpawnerInput): Promise
     {
       db: deps.db,
       host: deps.host,
+      pod: deps.pod,
       startRun: async (orgId, runId) => void (await startRunWorkflow(deps.starter, deps.db, orgId, runId, log)),
       ...(log ? { log } : {}),
     },

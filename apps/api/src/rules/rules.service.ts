@@ -24,6 +24,7 @@ import {
   loadTicketPromptTemplate,
   processSpawnerFiring,
   renderPromptTemplate,
+  runPodConfigFrom,
   SkillNotFoundError,
   spawnerPauseReason,
   startRunWorkflow,
@@ -33,6 +34,7 @@ import {
 } from '@agentdesk/core';
 import { recordAuditChange } from '../audit/audit-changes';
 import type { OrgContext } from '../auth/org-context';
+import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
 import { foreignKeyViolationConstraint, isUniqueViolation, uniqueViolationConstraint } from '../common/pg-errors';
 import { ConflictProblemException, UnprocessableProblemException } from '../common/zod-validation';
@@ -103,6 +105,7 @@ export class RulesService {
     @Inject(PLUGIN_HOST) private readonly host: PluginHost,
     @Inject(TEMPORAL_CLIENT) temporal: Client,
     @Inject(SpawnerSchedules) private readonly schedules: SpawnerSchedules,
+    @Inject(CONFIG) config: Config,
   ) {
     const log = {
       warn: (obj: object, msg: string) => this.log.warn(`${msg} ${JSON.stringify(obj)}`),
@@ -112,6 +115,7 @@ export class RulesService {
       db,
       host,
       log,
+      pod: runPodConfigFrom(config),
       startRun: async (orgId, runId) => void (await startRunWorkflow(temporal.workflow, db, orgId, runId, log)),
     };
   }

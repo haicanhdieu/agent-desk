@@ -2994,6 +2994,11 @@ describe('runners', () => {
       name: 'Large build',
       size: { cpuMillicores: 2000, memoryMiB: 4096 },
     });
+    expect(shapes).toContainEqual({
+      id: null,
+      name: 'Old build box',
+      size: { cpuMillicores: 2000, memoryMiB: 2048 },
+    });
     expect(shapes).toContainEqual({ id: null, name: 'Old build box', size: null });
     const failed = runnerRunFixtures.filter((r) => r.failureStage === 'setup');
     expect(failed.map((r) => r.runner === null)).toContain(true);

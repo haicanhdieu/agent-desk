@@ -21,7 +21,8 @@ import {
   type TicketSide,
 } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
-import { intakeRunner } from '../runners/resolve';
+import type { RunPodConfig } from '../kube/job-spec';
+import { effectiveRunnerSize, intakeRunner } from '../runners/resolve';
 import { isDeskAuthor } from '../router/desk-author';
 import { parseCommand } from '../router/parse-command';
 import { parseReply } from '../router/parse-reply';
@@ -56,6 +57,8 @@ export interface IntakeDeps {
   log?: IntakeLogger;
   /** Bound on one board ticket fetch (default 5 s); a timeout counts as "ticket unavailable". */
   ticketTimeoutMs?: number;
+  /** The run pod limits (`RUN_POD_*`): a run on no runner size is recorded with the size these give it. */
+  pod: RunPodConfig;
 }
 
 /**
@@ -857,7 +860,7 @@ async function decideInTx(
           agentName: agent.name,
           runnerId: runner?.id ?? null,
           runnerName: runner?.name ?? null,
-          runnerSize: runner?.size ?? null,
+          runnerSize: effectiveRunnerSize(runner?.size ?? null, deps.pod),
           model: runModel,
           effort: decision.rule.effort ?? null,
           // The trigger snapshot is what new code reads; the old command and args columns are still written.
