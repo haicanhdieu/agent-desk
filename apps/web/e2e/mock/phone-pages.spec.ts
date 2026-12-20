@@ -1518,17 +1518,17 @@ test.describe('BR-65: the Agent & settings pane at 390, 1023 and 1024', () => {
  * scrolls, its content area does, so the fit check also reads the scroll area. General is a plain page: it never scrolls
  * sideways and keeps its gutters.
  */
-const setupPath = `/o/${ORG}/p/${INVOICER_API}/desk/setup`;
+const setupPath = `/o/${ORG}/p/${INVOICER_API}/desk/runners?tab=script`;
 const generalPath = `/o/${ORG}/settings/general`;
 
-test.describe('BR-65: Workspace setup at 390', () => {
+test.describe('BR-65: Runners at 390', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test('TC-65.12: the editor is full width and tall enough; versions, phases and Environment are usable', async ({
     page,
   }) => {
     await page.goto(setupPath);
-    await expect(heading(page, 'Workspace setup')).toBeVisible();
+    await expect(heading(page, 'Runners')).toBeVisible();
     await expect(page.getByText('Version 1, saved by kim-hale')).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     const scrollArea = page.locator('[class*="setupDeskRow"]');
@@ -1551,7 +1551,9 @@ test.describe('BR-65: Workspace setup at 390', () => {
     const versions = page.getByRole('list', { name: 'Setup script versions' });
     await versions.scrollIntoViewIfNeeded();
     const versionsBox = await boxOf(versions);
-    expect(versionsBox.y).toBeGreaterThanOrEqual(editorBox.y + editorBox.height - 1);
+    // Both boxes are viewport coordinates: measure the editor again in the scroll position the versions were measured in.
+    const editorNow = await boxOf(script.locator('xpath=ancestor::div[2]'));
+    expect(versionsBox.y).toBeGreaterThanOrEqual(editorNow.y + editorNow.height - 1);
     expect(versionsBox.width).toBeGreaterThan(0);
     expect(versionsBox.x + versionsBox.width).toBeLessThanOrEqual(390 + 1);
     await expectFillPageFits(page, [scrollArea]);
@@ -1578,7 +1580,7 @@ test.describe('BR-65: Workspace setup at 390', () => {
     await env.click();
     await expect(env).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('tabpanel')).toBeVisible();
-    await expectFillPageFits(page, [scrollArea, page.getByRole('tabpanel')]);
+    await expectFillPageFits(page, [page.getByRole('tabpanel')]); // the script row belongs to the Setup script tab
   });
 });
 

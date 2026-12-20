@@ -690,6 +690,69 @@ describe('projects', () => {
       expect(row).toMatchObject({ runnerSize: runner, maxConcurrentRuns: 2 });
       // The signal path is gone: saving a runner size starts or signals no gate.
       expect(t.temporal.callsOfKind('signalWithStart')).toHaveLength(0);
+      // The size is the default runner's, and projects.runner_* mirrors it.
+      const def = await asOrg(aliceOrg, 'select size from runners where project_id = $1 and is_default', [p.id]);
+      expect(def.rows).toEqual([{ size: runner }]);
+      expect(
+        (
+          await asOrg(
+            aliceOrg,
+            'select runner_cpu_millicores as cpu, runner_memory_mib as mem from projects where id = $1',
+            [p.id],
+          )
+        ).rows,
+      ).toEqual([{ cpu: 1000, mem: 2048 }]);
+    });
+
+    it('BR-46: a non-default runner size leaves maxConcurrentRuns and projects.runner_* unchanged; making it default changes both', async () => {
+      await setOrgLimits(aliceOrg, 16000, 65536);
+      const p = (await createProject({})).json() as ProjectDto;
+      await setProjectLimits(p.id, 4000, 4096);
+      const before = (
+        await t.app.inject({ method: 'GET', url: `/api/projects/${p.id}`, headers: { cookie: alice } })
+      ).json() as ProjectDto;
+      const created = await t.app.inject({
+        method: 'POST',
+        url: `/api/projects/${p.id}/runners`,
+        headers: { cookie: alice },
+        payload: { name: 'Large' },
+      });
+      expect(created.statusCode).toBe(201);
+      const id = (created.json() as { id: string }).id;
+      const size = await t.app.inject({
+        method: 'PUT',
+        url: `/api/runners/${id}/size`,
+        headers: { cookie: alice },
+        payload: { size: runner },
+      });
+      expect(size.statusCode).toBe(200);
+      const mid = (
+        await t.app.inject({ method: 'GET', url: `/api/projects/${p.id}`, headers: { cookie: alice } })
+      ).json() as ProjectDto;
+      expect(mid.runnerSize).toBeNull();
+      expect(mid.maxConcurrentRuns).toBe(before.maxConcurrentRuns);
+      const mirror = () =>
+        asOrg(aliceOrg, 'select runner_cpu_millicores as cpu, runner_memory_mib as mem from projects where id = $1', [
+          p.id,
+        ]);
+      expect((await mirror()).rows).toEqual([{ cpu: null, mem: null }]);
+      const made = await t.app.inject({
+        method: 'POST',
+        url: `/api/runners/${id}/default`,
+        headers: { cookie: alice },
+      });
+      expect(made.statusCode).toBe(200);
+      const after = (
+        await t.app.inject({ method: 'GET', url: `/api/projects/${p.id}`, headers: { cookie: alice } })
+      ).json() as ProjectDto;
+      expect(after).toMatchObject({ runnerSize: runner, maxConcurrentRuns: 2 });
+      expect((await mirror()).rows).toEqual([{ cpu: 1000, mem: 2048 }]);
+    });
+
+    it('BR-46: project create seeds one Default runner with no size', async () => {
+      const p = (await createProject({})).json() as ProjectDto;
+      const rows = await asOrg(aliceOrg, 'select name, is_default, size from runners where project_id = $1', [p.id]);
+      expect(rows.rows).toEqual([{ name: 'Default', is_default: true, size: null }]);
     });
 
     it('a runner size above the project maximum is 409 runner_over_maximum and nothing is saved', async () => {
@@ -780,10 +843,19 @@ describe('projects', () => {
       expect(rows).toHaveLength(2);
       expect(rows.map((r) => r['payload'])).toEqual(
         expect.arrayContaining([
-          { actorKind: 'member', projectId: p.id, before: null, after: runner },
           {
             actorKind: 'member',
             projectId: p.id,
+            runnerName: 'Default',
+            runnerId: expect.any(String),
+            before: null,
+            after: runner,
+          },
+          {
+            actorKind: 'member',
+            projectId: p.id,
+            runnerName: 'Default',
+            runnerId: expect.any(String),
             before: runner,
             after: { cpuMillicores: 2000, memoryMiB: 4096 },
           },

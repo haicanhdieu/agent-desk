@@ -28,6 +28,7 @@ import {
   type SpawnerTrigger,
 } from './RuleSentence';
 import own from './RuleForm.module.css';
+import { RunnerWhereSection, type RunnerWhereProps } from './RunnerWhere';
 import styles from './Composites.module.css';
 
 export interface RuleFormProps {
@@ -51,9 +52,14 @@ export interface RuleFormProps {
   spacious?: boolean;
   /** Field-level messages (e.g. from a problem+json response); the field is marked invalid and described by it. */
   errors?: Partial<
-    Record<'name' | 'command' | 'labels' | 'target' | 'skill' | 'prompt' | 'model' | 'effort', string> &
+    Record<'name' | 'command' | 'labels' | 'target' | 'skill' | 'prompt' | 'model' | 'effort' | 'runnerId', string> &
       Record<'repeats' | 'minute' | 'time' | 'cron' | 'timeZone', string>
   >;
+  /**
+   * With it, the form ends with the Where section (the runner each run starts on), after its other sections. The pick
+   * is `value.runnerId`. Absent in the setup wizard: no Where, and the rule uses Project default (BR-34).
+   */
+  where?: Pick<RunnerWhereProps, 'runners' | 'state' | 'locked'>;
   /** The system lines Agent Desk adds to a custom prompt. With it, the form offers Skill / Custom prompt; without it, skill only. */
   promptPreview?: PromptPreview;
   /** The setup step: the spawner is By command, with no When choice. */
@@ -137,6 +143,7 @@ export function RuleForm({
   defaultTimeZone = 'UTC',
   nextRuns,
   headingLevel = 3,
+  where,
 }: RuleFormProps) {
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
   const set = (patch: Partial<RuleDraft>) => onChange({ ...value, ...patch });
@@ -424,6 +431,15 @@ export function RuleForm({
           )}
         </div>
       </section>
+      {where && (
+        <RunnerWhereSection
+          {...where}
+          value={value.runnerId ?? null}
+          currentName={value.runnerLabel}
+          error={errors?.runnerId}
+          onChange={(runnerId) => set({ runnerId, runnerLabel: where.runners.find((r) => r.id === runnerId)?.name })}
+        />
+      )}
     </div>
   );
 }

@@ -177,7 +177,7 @@ describe('contracts', () => {
       method: 'POST',
       path: '/api/projects/:projectId/connection/poll',
     });
-    expect(Object.keys(flat)).toHaveLength(150);
+    expect(Object.keys(flat)).toHaveLength(170);
     expect(flat['providers.list']).toMatchObject({ method: 'GET', path: '/api/providers' });
     expect(flat['projectConnections.connect']).toMatchObject({
       method: 'POST',
@@ -484,5 +484,46 @@ describe('project limits', () => {
     ]) {
       expect(UpdateProjectRequest.safeParse(bad).success).toBe(false);
     }
+  });
+});
+
+describe('runner routes', () => {
+  const P = '00000000-0000-4000-8000-000000000001';
+  const flat = flattenRoutes(routes);
+  const want = {
+    'runners.list': ['GET', '/api/projects/:projectId/runners'],
+    'runners.create': ['POST', '/api/projects/:projectId/runners'],
+    'runners.get': ['GET', '/api/runners/:runnerId'],
+    'runners.update': ['PATCH', '/api/runners/:runnerId'],
+    'runners.size': ['PUT', '/api/runners/:runnerId/size'],
+    'runners.setDefault': ['POST', '/api/runners/:runnerId/default'],
+    'runners.remove': ['DELETE', '/api/runners/:runnerId'],
+    'runnerEnv.list': ['GET', '/api/runners/:runnerId/env'],
+    'runnerEnv.createVar': ['POST', '/api/runners/:runnerId/env-vars'],
+    'runnerEnv.updateVar': ['PUT', '/api/runners/:runnerId/env-vars/:name'],
+    'runnerEnv.removeVar': ['DELETE', '/api/runners/:runnerId/env-vars/:name'],
+    'runnerEnv.createSecret': ['POST', '/api/runners/:runnerId/env-secrets'],
+    'runnerEnv.updateSecret': ['PUT', '/api/runners/:runnerId/env-secrets/:name'],
+    'runnerEnv.removeSecret': ['DELETE', '/api/runners/:runnerId/env-secrets/:name'],
+    'runnerSetupScript.get': ['GET', '/api/runners/:runnerId/setup-script'],
+    'runnerSetupScript.put': ['PUT', '/api/runners/:runnerId/setup-script'],
+    'runnerSetupScript.versions': ['GET', '/api/runners/:runnerId/setup-script/versions'],
+    'runnerSetupScript.version': ['GET', '/api/runners/:runnerId/setup-script/versions/:version'],
+    'runnerSetupTests.create': ['POST', '/api/runners/:runnerId/setup-tests'],
+    'runnerSetupTests.latest': ['GET', '/api/runners/:runnerId/setup-tests/latest'],
+  } as const;
+
+  it('registers the runner routes with their methods and paths', () => {
+    for (const [key, [method, path]] of Object.entries(want)) {
+      expect([flat[key]?.method, flat[key]?.path], key).toEqual([method, path]);
+    }
+  });
+
+  it('validates the env name and the setup version in the path', () => {
+    expect(routes.runnerEnv.updateVar.params.safeParse({ runnerId: P, name: 'DB_HOST' }).success).toBe(true);
+    expect(routes.runnerEnv.updateVar.params.safeParse({ runnerId: P, name: '../x' }).success).toBe(false);
+    expect(routes.runnerEnv.removeSecret.params.safeParse({ runnerId: P, name: 'PATH' }).success).toBe(false);
+    expect(routes.runnerSetupScript.version.params.safeParse({ runnerId: P, version: '3' }).success).toBe(true);
+    expect(routes.runnerSetupScript.version.params.safeParse({ runnerId: P, version: '0' }).success).toBe(false);
   });
 });

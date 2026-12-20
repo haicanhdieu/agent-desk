@@ -1,10 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { runnerIds } from '../../src/mocks/dto/runners';
 import { projectResourceFixtures } from '../../src/mocks/dto/resources';
 import type { ProjectSpaceRole } from '../../src/mocks/msw/projectSpaceScenarios';
 import {
   answerJson,
   INVOICER_API,
-  openAgentDestination,
   ORG,
   nameProjectAndResumeSetup,
   queuedRun,
@@ -15,31 +15,42 @@ import {
 } from './mock';
 
 /*
- * The project Limits tab and the new-project Agent step (ADR-0109:
- * TC-3.1, TC-4.2, TC-5.1, TC-5.2, TC-8.1 to TC-8.4, TC-9.1 to TC-9.5, TC-27.1, TC-27.3).
+ * The project Limits tab, the runner General tab and the new-project Agent step (ADR-0109:
+ * TC-3.1, TC-4.2, TC-5.1, TC-5.2, TC-8.1 to TC-8.4, TC-9.1 to TC-9.5, TC-27.1, TC-27.3), and the runners spec BR-28
+ * (Limits has no Runner size). The runner size lives on each runner's General tab since runners: the cases that
+ * edited it on Limits (TC-3.1, the runner half of TC-4.2, TC-8.x, TC-9.1 to TC-9.4 and the #499 case) run on Large
+ * build's General tab, relabelled with "General tab" in the title and otherwise unchanged.
  *
- * The mock project (invoicer-api, "P1" of the cases) has a runner size of 4 CPU and 16 GB, and its Maximum is 8 CPU and
- * 32 GB (src/mocks/dto/resources.ts). A case that states another Maximum (4 CPU and 8 GB) serves it with `answerJson`;
+ * The mock project (invoicer-api, "P1" of the cases) has a Maximum of 8 CPU and 32 GB (src/mocks/dto/resources.ts). A
+ * case that states another Maximum (4 CPU and 8 GB) serves it with `answerJson`;
  * the runner size the case starts from is typed in. A save goes to the mock API, and a page load reseeds its store, so
  * "after a reload" is read after leaving the page by the project menu and coming back (client-side navigation).
  */
 test.describe.configure({ timeout: 60_000 });
 
 const LIMITS = `/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=limits`;
+const GENERAL = (runnerId: string) => `/o/${ORG}/p/${INVOICER_API}/desk/runners?runner=${runnerId}&tab=general`;
 const projectResources = '^/api/projects/[^/]+/resources$';
 
-async function open(page: Page, role?: ProjectSpaceRole): Promise<void> {
+/** Opens the project's Limits tab. */
+async function openLimits(page: Page, role?: ProjectSpaceRole): Promise<void> {
   if (role) await seedProjectSpace(page, { role });
   await page.goto(LIMITS);
   await expect(page.getByRole('heading', { level: 1, name: 'Limits', exact: true })).toBeVisible();
+}
+
+/** Opens a runner's General tab (Large build unless stated): the runner size fields live here. */
+async function open(page: Page, runnerId: string = runnerIds.largeBuild, name = 'Large build'): Promise<void> {
+  await page.goto(GENERAL(runnerId));
+  await expect(page.getByRole('heading', { level: 2, name, exact: true })).toBeVisible();
   await expect(cpu(page)).toBeVisible();
 }
 
 const cpu = (page: Page): Locator => page.getByLabel('CPU (cores)', { exact: true });
 const memory = (page: Page): Locator => page.getByLabel('Memory (GB)', { exact: true });
 const runsAtOnce = (page: Page): Locator => page.getByRole('status', { name: 'Runs at once', exact: true });
-const saveButton = (page: Page): Locator => page.getByRole('button', { name: 'Save limits', exact: true });
-const limitsSaved = (page: Page): Locator => page.getByText('Limits saved', { exact: true });
+const saveButton = (page: Page): Locator => page.getByRole('button', { name: 'Save changes', exact: true });
+const limitsSaved = (page: Page): Locator => page.getByText('Runner saved', { exact: true });
 const tooBig = (page: Page): Locator =>
   page.getByText("Runner size is larger than this project's maximum", { exact: true });
 
@@ -54,15 +65,23 @@ async function openSmall(page: Page): Promise<void> {
 async function leaveAndReturn(page: Page): Promise<void> {
   await page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: /^Runs/ }).click();
   await expect(page.getByRole('link', { name: /^Run \d+$/ }).first()).toBeVisible();
-  await openAgentDestination(page, 'Limits');
+  await page
+    .getByRole('navigation', { name: 'Project menu' })
+    .getByRole('link', { name: /^Runners/ })
+    .click();
+  await page
+    .getByRole('navigation', { name: 'Runners list' })
+    .getByRole('link', { name: /^Large build/ })
+    .click();
   await expect(cpu(page)).toBeVisible();
 }
 
 test.describe('BR-3: a project admin saves the runner size', () => {
-  test('TC-3.1: the runner size fields are editable, and the saved size shows after leaving and returning', async ({
+  test('TC-3.1: on the runner General tab, the runner size fields are editable, and the saved size shows after leaving and returning', async ({
     page,
   }) => {
-    await open(page, 'projectAdmin');
+    await seedProjectSpace(page, { role: 'projectAdmin' });
+    await open(page);
     await expect(cpu(page)).toBeEditable();
     await expect(memory(page)).toBeEditable();
     await cpu(page).fill('2');
@@ -77,15 +96,20 @@ test.describe('BR-3: a project admin saves the runner size', () => {
 });
 
 test.describe('BR-4: a project admin cannot edit the project limits', () => {
-  test("TC-4.2: the project's Guaranteed and Maximum show with no edit control, and the runner size is editable", async ({
-    page,
-  }) => {
-    await open(page, 'projectAdmin');
+  test("TC-4.2: the project's Guaranteed and Maximum show with no edit control on Limits", async ({ page }) => {
+    await openLimits(page, 'projectAdmin');
 
     await expect(page.getByRole('heading', { name: 'Capacity', level: 2 })).toBeVisible();
     await expect(page.getByRole('meter').first()).toBeVisible();
     // Guaranteed and Maximum are set at the level above: no field of this page carries those names.
     await expect(page.getByRole('textbox', { name: /Guaranteed|Maximum/ })).toHaveCount(0);
+  });
+
+  test('TC-4.2: the runner half: on the runner General tab the runner size is editable and Save changes is offered', async ({
+    page,
+  }) => {
+    await seedProjectSpace(page, { role: 'projectAdmin' });
+    await open(page);
     await expect(cpu(page)).toBeEditable();
     await expect(memory(page)).toBeEditable();
     await expect(saveButton(page)).toBeVisible();
@@ -118,7 +142,9 @@ test.describe('BR-5: Limits is for project owners and admins only (#444)', () =>
 
 // The mock API checks a save against the fixtures' Maximum of the project (8 CPU and 32 GB), so these cases use it.
 test.describe('BR-8: a runner size above the project Maximum', () => {
-  test('TC-8.1: a CPU above the Maximum shows an inline error, keeps the entry and saves nothing', async ({ page }) => {
+  test('TC-8.1: on the runner General tab, a CPU above the Maximum shows an inline error, keeps the entry and saves nothing', async ({
+    page,
+  }) => {
     await open(page);
     await cpu(page).fill('9');
     await saveButton(page).click();
@@ -129,7 +155,9 @@ test.describe('BR-8: a runner size above the project Maximum', () => {
     await expect(limitsSaved(page)).toHaveCount(0);
   });
 
-  test('TC-8.2: a memory above the Maximum shows the same inline error and saves nothing', async ({ page }) => {
+  test('TC-8.2: on the runner General tab, a memory above the Maximum shows the same inline error and saves nothing', async ({
+    page,
+  }) => {
     await open(page);
     await memory(page).fill('33');
     await saveButton(page).click();
@@ -139,7 +167,7 @@ test.describe('BR-8: a runner size above the project Maximum', () => {
     await expect(limitsSaved(page)).toHaveCount(0);
   });
 
-  test('TC-8.3: a runner size equal to the Maximum is saved', async ({ page }) => {
+  test('TC-8.3: on the runner General tab, a runner size equal to the Maximum is saved', async ({ page }) => {
     await open(page);
     await cpu(page).fill('8');
     await memory(page).fill('32');
@@ -148,7 +176,7 @@ test.describe('BR-8: a runner size above the project Maximum', () => {
     await expect(limitsSaved(page)).toBeVisible();
   });
 
-  test('TC-8.4: a CPU of 0 shows an inline error and saves nothing', async ({ page }) => {
+  test('TC-8.4: on the runner General tab, a CPU of 0 shows an inline error and saves nothing', async ({ page }) => {
     await open(page);
     await cpu(page).fill('0');
     await saveButton(page).click();
@@ -159,7 +187,7 @@ test.describe('BR-8: a runner size above the project Maximum', () => {
 });
 
 test.describe('BR-9: "Runs at once" is calculated and read-only', () => {
-  test('TC-9.1: Runs at once shows 4 and cannot be typed into', async ({ page }) => {
+  test('TC-9.1: on the runner General tab, Runs at once shows 4 and cannot be typed into', async ({ page }) => {
     await openSmall(page);
 
     await expect(runsAtOnce(page)).toHaveText('4');
@@ -168,7 +196,7 @@ test.describe('BR-9: "Runs at once" is calculated and read-only', () => {
     await expect(page.getByLabel('Runs at once', { exact: true })).toHaveJSProperty('tagName', 'OUTPUT');
   });
 
-  test('TC-9.2: a runner CPU of 2 makes Runs at once 2 (CPU-bound)', async ({ page }) => {
+  test('TC-9.2: on the runner General tab, a runner CPU of 2 makes Runs at once 2 (CPU-bound)', async ({ page }) => {
     await openSmall(page);
     await cpu(page).fill('2');
 
@@ -176,7 +204,9 @@ test.describe('BR-9: "Runs at once" is calculated and read-only', () => {
     await expect(runsAtOnce(page)).toHaveText('2');
   });
 
-  test('TC-9.3: a runner memory of 3 GB makes Runs at once 2 (RAM-bound)', async ({ page }) => {
+  test('TC-9.3: on the runner General tab, a runner memory of 3 GB makes Runs at once 2 (RAM-bound)', async ({
+    page,
+  }) => {
     await openSmall(page);
     await memory(page).fill('3');
     await cpu(page).fill('1');
@@ -185,7 +215,9 @@ test.describe('BR-9: "Runs at once" is calculated and read-only', () => {
     await expect(runsAtOnce(page)).toHaveText('2');
   });
 
-  test('TC-9.4: a project with no limits shows Runs at once 0 with the hint "No limits set yet."', async ({ page }) => {
+  test('TC-9.4: on the runner General tab, a project with no limits shows Runs at once 0 with the hint "No limits set yet."', async ({
+    page,
+  }) => {
     await answerJson(page, [{ path: projectResources, body: projectResourceFixtures.empty }]);
     await open(page);
 
@@ -213,8 +245,8 @@ test.describe('BR-9: "Runs at once" is calculated and read-only', () => {
   });
 });
 
-test.describe('a project with no saved runner size shows the platform default (#499)', () => {
-  test('with no saved runner size the Limits page and the new-project Agent step show the platform default (#499)', async ({
+test.describe('a runner with no saved size shows the platform default (#499)', () => {
+  test('with no saved runner size the runner General tab and the new-project Agent step show the platform default (#499)', async ({
     page,
   }) => {
     // Every project the API sends has no runner size saved and a platform default of 2 CPU and 4 GB: not the old
@@ -227,17 +259,21 @@ test.describe('a project with no saved runner size shows the platform default (#
         if (typeof value !== 'object' || value === null) return value;
         if ('items' in value && Array.isArray(value.items)) return { ...value, items: value.items.map(unsave) };
         if ('defaultRunnerSize' in value) return { ...value, runnerSize: null, defaultRunnerSize: platformDefault };
+        // A runner with no saved size shows the platform default as its effective size.
+        if ('effectiveSize' in value && 'size' in value && value.size === null)
+          return { ...value, effectiveSize: platformDefault };
         return value;
       };
       window.fetch = async (input, init) => {
         const res = await original(input, init);
         const req = input instanceof Request ? input : undefined;
         const url = new URL(req ? req.url : String(input), window.location.href);
-        if (!/^\/api\/projects(\/[0-9a-f-]{36})?$/.test(url.pathname) || !res.ok) return res;
+        if (!/^\/api\/(projects(\/[0-9a-f-]{36}(\/runners)?)?|runners\/[0-9a-f-]{36})$/.test(url.pathname) || !res.ok)
+          return res;
         return new Response(JSON.stringify(unsave(await res.json())), { status: res.status, headers: res.headers });
       };
     });
-    await open(page);
+    await open(page, runnerIds.nightly, 'Nightly dependency check');
 
     await expect(cpu(page)).toHaveValue('2');
     await expect(memory(page)).toHaveValue('4');
@@ -288,5 +324,19 @@ test.describe('BR-27: a project without limits uses the org Maximum', () => {
 
     await page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: /^Runs/ }).click();
     await expect(page.getByText('Blocked: no capacity allocated to this project').first()).toBeVisible();
+  });
+});
+
+test.describe('BR-28: Limits has no Runner size (runners spec)', () => {
+  test('BR-28: TC-28.1: Limits shows Capacity and Run lifecycle, with no Runner size section and no CPU (cores) field', async ({
+    page,
+  }) => {
+    await openLimits(page, 'projectAdmin');
+
+    await expect(page.getByRole('heading', { name: 'Capacity', level: 2 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Run lifecycle' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Runner size' })).toHaveCount(0);
+    await expect(page.getByText('Runner size', { exact: true })).toHaveCount(0);
+    await expect(cpu(page)).toHaveCount(0);
   });
 });

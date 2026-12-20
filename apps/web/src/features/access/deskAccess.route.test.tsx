@@ -15,7 +15,7 @@ import { renderRoute } from '@/test/renderRoute';
 const P1 = ids.project.invoicerApi;
 const P2 = ids.project.invoicerWeb;
 const desk = (project: string, tab: string) => `/o/acme/p/${project}/desk/${tab}`;
-const DESK_TABS = ['connections', 'setup', 'skills', 'spawners'] as const;
+const DESK_TABS = ['connections', 'runners', 'skills', 'spawners'] as const;
 const FORBIDDEN = { name: "You don't have access" } as const;
 
 /** Paths the app requests while a test runs (API calls only). */
@@ -97,7 +97,7 @@ describe.each(['owner', 'orgAdmin'] as const)('an %s', (role) => {
     await open(desk(P1, tab), role);
     // The shell's Project menu marks the page's own item current; the page replaces its first render once its data
     // has loaded, so it is polled rather than found once.
-    const item = { connections: 'Connections', setup: 'Workspace setup', skills: 'Skills', spawners: 'Spawners' }[tab];
+    const item = { connections: 'Connections', runners: 'Runners', skills: 'Skills', spawners: 'Spawners' }[tab];
     const nav = await screen.findByRole('navigation', { name: 'Project menu' });
     await waitFor(() => expect(within(nav).getByRole('link', { name: item })).toHaveAttribute('aria-current', 'page'));
     expect(screen.queryByRole('heading', FORBIDDEN)).not.toBeInTheDocument();
@@ -207,7 +207,7 @@ describe('the project pages in the app shell', () => {
     'runs',
     'desk/spawners',
     'desk/skills',
-    'desk/setup',
+    'desk/runners',
     'desk/connections',
     'desk/members',
     'desk/audit',
@@ -230,7 +230,7 @@ describe('the project pages in the app shell', () => {
       'Runs',
       'Spawners',
       'Skills',
-      'Workspace setup',
+      'Runners',
       'Connections',
       'Repository and board',
       'Limits',
@@ -265,7 +265,7 @@ describe('the project pages in the app shell', () => {
     expect(deskCalls()).toEqual([]);
   });
 
-  it.each(['spawners', 'skills', 'setup', 'connections'])(
+  it.each(['spawners', 'skills', 'runners', 'connections'])(
     'a forbidden %s address keeps the Project menu',
     async (tab) => {
       await openAs(`desk/${tab}`, 'member');
@@ -287,6 +287,7 @@ describe('the setup warning in the app shell', () => {
     mockDb.state.setupTests.push({
       id: ids.created(901),
       projectId: P1,
+      runnerId: null,
       status: 'failed',
       scriptSha256: 'a'.repeat(64),
       matchesCurrentScript: true,
@@ -300,7 +301,7 @@ describe('the setup warning in the app shell', () => {
     });
 
   it.each(['desk/spawners', 'desk/skills', 'desk/agent?tab=limits', 'desk/members'])(
-    '%s shows it inside main, once, with a link to Workspace setup',
+    '%s shows it inside main, once, with a link to the runner',
     async (page) => {
       await renderRoute(`/o/alice/p/${P1}/${page}`, {
         scenario: () => {
@@ -308,12 +309,12 @@ describe('the setup warning in the app shell', () => {
           failedTest();
         },
       });
-      const text = await screen.findByText('The last workspace setup test failed');
-      expect(screen.getAllByText('The last workspace setup test failed')).toHaveLength(1);
+      const text = await screen.findByText('The last setup test of runner Default failed');
+      expect(screen.getAllByText('The last setup test of runner Default failed')).toHaveLength(1);
       expect(screen.getByRole('main')).toContainElement(text);
-      expect(screen.getByRole('link', { name: 'Open workspace setup' })).toHaveAttribute(
+      expect(screen.getByRole('link', { name: 'Open runner' })).toHaveAttribute(
         'href',
-        `/o/alice/p/${P1}/desk/setup`,
+        expect.stringMatching(new RegExp(`^/o/alice/p/${P1}/desk/runners\\?runner=[^&]+&tab=script$`)),
       );
     },
   );
@@ -323,6 +324,6 @@ describe('the setup warning in the app shell', () => {
       scenario: () => applyProjectSpace(mockDb, { role: 'owner' }),
     });
     await screen.findByRole('heading', { level: 1, name: 'Spawners' });
-    expect(screen.queryByText('The last workspace setup test failed')).not.toBeInTheDocument();
+    expect(screen.queryByText('The last setup test of runner Default failed')).not.toBeInTheDocument();
   });
 });

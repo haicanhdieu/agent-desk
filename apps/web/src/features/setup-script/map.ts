@@ -4,24 +4,29 @@ import {
   type EnvEntryDto,
   type PluginsDto,
   type RunEventDto,
+  type RunnerDto,
+  type RunnerSetupState,
   type SetupScriptDto,
   type SetupScriptVersionDto,
   type SetupTestDto,
 } from '@agentdesk/contracts';
 import { z } from 'zod';
 import type { EnvEntryRow, ScriptVersion, SetupPhase, TermLine, TermTone } from '@/components';
-import type { DeskSetupProps, LastSetupTest, SetupStepTest, SetupTestView } from '@/screens';
+import type { LastSetupTest, RunnerSetupScriptProps, SetupStepTest, SetupTestView } from '@/screens';
+import type { FrameWarning } from '@/screens/DeskFrame';
 import { relativeTime } from '../relativeTime';
 import { plainLines, SCROLLBACK_MAX_LINES } from '../runs/detail.map';
 import { clockTime } from '../runs/map';
 
-/** What the Desk Setup screen shows, without the frame and the callbacks the route adds. */
+/** What a runner's Setup script tab shows, without the callbacks the route adds. */
 export type SetupViewProps = Omit<
-  DeskSetupProps,
-  'frame' | 'onSave' | 'onTest' | 'onEndTest' | 'onViewLog' | 'onViewVersion' | 'onRestore'
+  RunnerSetupScriptProps,
+  'onSave' | 'onTest' | 'onEndTest' | 'onViewLog' | 'onViewVersion' | 'onRestore'
 >;
 
 export interface SetupData {
+  /** The runner the script belongs to. */
+  runnerName: string;
   script: SetupScriptDto | null;
   versions: SetupScriptVersionDto[];
   plugins: PluginsDto;
@@ -326,16 +331,21 @@ function testView(test: SetupTestDto, parsed: Parsed[], script: SetupScriptDto |
 }
 
 /**
- * The Desk Setup screen's data. `latest` is the project's newest setup test and `events` its log (from
+ * A runner's Setup script tab data. `latest` is the runner's newest setup test and `events` its log (from
  * the stream); an open test (not ended) is the test workspace, a finished one also gives the last-test banner.
  * `showEnded` opens an ended test as a read-only log. Times are local; `now` is `useNow()`.
  */
-export function toDeskSetupProps(data: SetupData, now: Date, opts: { showEnded?: boolean } = {}): SetupViewProps {
-  const { script, versions, plugins, latest, events } = data;
+export function toRunnerSetupScriptProps(
+  data: SetupData,
+  now: Date,
+  opts: { showEnded?: boolean } = {},
+): SetupViewProps {
+  const { script, runnerName, versions, plugins, latest, events } = data;
   const parsed = parseEvents(events);
   const open = latest !== null && (isOpen(latest) || opts.showEnded === true);
   const lastTest = latest === null ? undefined : lastTestOf(latest, parsed, now);
   return {
+    runnerName,
     script:
       script === null
         ? null
@@ -394,36 +404,97 @@ export interface SetupWarning {
   detail: string;
 }
 
+type LastTestState = NonNullable<RunnerSetupState['lastTest']>;
+
+/** The result of a test row, as `resultOf` reads it: status, then a recorded finish. Undefined: no result. */
+function stateResultOf(test: LastTestState): Result | undefined {
+  if (test.status === 'passed' || test.status === 'failed') return test.status;
+  if (test.finishedAt !== null) return test.exitCode === null || test.exitCode === 0 ? 'passed' : 'failed';
+  return undefined;
+}
+
 /**
- * Warns when the project has a saved script and the latest test of that script failed, or no passing test matches the
- * script (it changed since the last passing test, or it was never tested). A project without a script (none saved, or
- * an empty one) has nothing to warn about, even if a draft was tested; a failed test of an unsaved draft is not
- * blamed on the saved script. The result is read as the Desk Setup tab reads it (status, then `finishedAt`;
- * a test that ended without a result says nothing), from the test row alone: the log is not loaded here.
+ * What a runner's raw setup fields warn about: nothing without a saved script (`version` null: none saved, or an empty
+ * one), `failed` when the latest test of the script failed, `changed` when the script changed since the last passing
+ * test, `untested` when no passing test exists. A failed test of an unsaved draft is not blamed on the saved script; a
+ * test that ended without a result says nothing about it.
  */
-export function setupWarningOf(script: SetupScriptDto | null, latest: SetupTestDto | null): SetupWarning | undefined {
-  if (script === null || script.body === '') return undefined;
-  const result = latest === null ? undefined : resultOf(latest, []);
-  if (latest !== null && result === 'failed' && latest.matchesCurrentScript) {
-    return {
-      kind: 'failed',
-      title: 'The last workspace setup test failed',
-      detail: 'Runs still start, but setup may fail in them. Open Workspace setup to see the log.',
-    };
-  }
-  if (latest !== null && result === 'passed' && latest.matchesCurrentScript) return undefined;
-  if (latest !== null && result === 'passed') {
-    return {
-      kind: 'changed',
-      title: 'The setup script changed since the last passing test',
-      detail: 'Runs use the saved script as it is. Test it again to be sure it still works.',
-    };
-  }
-  return {
-    kind: 'untested',
+export function setupStateWarningOf(state: RunnerSetupState): SetupWarning['kind'] | undefined {
+  if (state.version === null) return undefined;
+  const { lastTest } = state;
+  const result = lastTest === null ? undefined : stateResultOf(lastTest);
+  if (lastTest !== null && result === 'failed' && lastTest.matchesCurrentScript) return 'failed';
+  if (lastTest !== null && result === 'passed' && lastTest.matchesCurrentScript) return undefined;
+  if (lastTest !== null && result === 'passed') return 'changed';
+  return 'untested';
+}
+
+const WARNINGS: Record<SetupWarning['kind'], Omit<SetupWarning, 'kind'>> = {
+  failed: {
+    title: 'The last workspace setup test failed',
+    detail: 'Runs still start, but setup may fail in them. Open Workspace setup to see the log.',
+  },
+  changed: {
+    title: 'The setup script changed since the last passing test',
+    detail: 'Runs use the saved script as it is. Test it again to be sure it still works.',
+  },
+  untested: {
     title: 'The setup script has not passed a test yet',
     detail: 'Runs use the saved script as it is. Test it in Workspace setup to be sure it works.',
-  };
+  },
+};
+
+/**
+ * Warns about a saved script and its latest test (see `setupStateWarningOf`). The result is read as the Setup script
+ * tab reads it, from the test row alone: the log is not loaded here.
+ */
+export function setupWarningOf(script: SetupScriptDto | null, latest: SetupTestDto | null): SetupWarning | undefined {
+  const kind = setupStateWarningOf({
+    version: script === null || script.body === '' ? null : script.version,
+    lastTest:
+      latest === null
+        ? null
+        : {
+            status: latest.status,
+            exitCode: latest.exitCode,
+            finishedAt: latest.finishedAt,
+            matchesCurrentScript: latest.matchesCurrentScript,
+          },
+  });
+  return kind === undefined ? undefined : { kind, ...WARNINGS[kind] };
+}
+
+const RUNNER_WARNINGS = (name: string): Record<SetupWarning['kind'], Omit<FrameWarning, 'href'>> => ({
+  failed: {
+    title: `The last setup test of runner ${name} failed`,
+    detail: 'Runs on it still start, but setup may fail in them. Open the runner to see the log.',
+  },
+  changed: {
+    title: `The setup script of runner ${name} changed since the last passing test`,
+    detail: 'Runs on it use the saved script as it is. Test it again to be sure it still works.',
+  },
+  untested: {
+    title: `The setup script of runner ${name} has not passed a test yet`,
+    detail: 'Runs on it use the saved script as it is. Test it on its Setup script tab to be sure it works.',
+  },
+});
+
+/**
+ * The banner above the Desk pages: the first runner in a warning state among those in use (the default, or one a spawner picks), the default first,
+ * then by name. `hrefOf` gives the link to a runner's Setup script tab. Undefined when none warns.
+ */
+export function runnerSetupWarningOf(
+  runners: RunnerDto[],
+  hrefOf: (runnerId: string) => string,
+): FrameWarning | undefined {
+  const ordered = runners
+    .filter((r) => r.isDefault || r.usage.rules > 0)
+    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name));
+  for (const r of ordered) {
+    const kind = setupStateWarningOf(r.setupState);
+    if (kind !== undefined) return { ...RUNNER_WARNINGS(r.name)[kind], href: hrefOf(r.id) };
+  }
+  return undefined;
 }
 
 const MINUTE = 60_000;

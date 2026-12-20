@@ -158,7 +158,7 @@ describe.each(['member', 'viewer'] as const)('the old Agents address for a %s (B
 describe('the rest of /desk is untouched (BR-82)', () => {
   // /desk/rules is the old bookmark: it lands on /desk/spawners (BR-2).
   it.each([
-    ['setup', 'setup', 'Workspace setup'],
+    ['setup', 'runners', 'Runners'],
     ['skills', 'skills', 'Skills'],
     ['rules', 'spawners', 'Spawners'],
     ['spawners', 'spawners', 'Spawners'],

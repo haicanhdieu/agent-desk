@@ -1,4 +1,4 @@
-import { Button, Icon, IconButton, InlineStatus, Popover, Toggle } from '@/ds';
+import { Button, Icon, IconButton, InlineStatus, LabelChip, Popover, Toggle } from '@/ds';
 import { useId } from 'react';
 import { RuleSentence, spawnerName, type RuleDraft } from './RuleSentence';
 import own from './RuleRow.module.css';
@@ -83,6 +83,14 @@ export function RuleRow({
           <InlineStatus tone="off" icon={<Icon name="pause" size={14} />}>
             Paused: {paused}
           </InlineStatus>
+        )}
+        {/* The runner the rule names, also while it is the current default; Project default shows none (BR-33). The
+            plain sentence leaves the runner out, so the chip is not repeated. */}
+        {rule.runnerId != null && (
+          <span>
+            <span className="sr-only">Runner </span>
+            <LabelChip name={rule.runnerLabel ?? rule.runnerId} />
+          </span>
         )}
         {warning && (
           <InlineStatus tone="idle" icon={<Icon name="warning" size={14} />}>

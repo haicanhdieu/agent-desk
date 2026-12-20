@@ -128,6 +128,7 @@ import {
   UpdateEnvSecretRequest,
   UpdateEnvVarRequest,
 } from './schemas/env';
+import { CreateRunnerRequest, PutRunnerSizeRequest, RunnerDto, UpdateRunnerRequest } from './schemas/runners';
 import { AgentActivity } from './schemas/activity';
 import { RunStatusEvent, ProjectRunEvent } from './schemas/events';
 import { RunTranscriptQuery, RunTranscriptResponse } from './schemas/transcript';
@@ -175,6 +176,10 @@ const skillParams = z.object({ projectId: z.uuid(), name: SkillName });
 const envEntryParams = z.object({ projectId: z.uuid(), name: EnvName });
 const setupTestParams = z.object({ setupTestId: z.uuid() });
 const setupVersionParams = z.object({ projectId: z.uuid(), version: z.coerce.number().int().min(1).max(2147483647) });
+/** Runner-scoped twins of the project env and setup version params. */
+const runnerParams = z.object({ runnerId: z.uuid() });
+const runnerEnvEntryParams = z.object({ runnerId: z.uuid(), name: EnvName });
+const runnerSetupVersionParams = z.object({ runnerId: z.uuid(), version: setupVersionParams.shape.version });
 const orgParams = z.object({ orgId: z.uuid() });
 const orgMemberParams = z.object({ orgId: z.uuid(), userId: MemberUserId });
 const orgAssignmentParams = z.object({ orgId: z.uuid(), assignmentId: z.uuid() });
@@ -618,6 +623,131 @@ export const routes = {
       params: setupTestParams,
       query: z.object(orgQuery),
       response: empty,
+    },
+  },
+  runners: {
+    list: {
+      method: 'GET',
+      path: '/api/projects/:projectId/runners',
+      params: projectParams,
+      query: PageQuery,
+      response: pageOf(RunnerDto),
+    },
+    create: {
+      method: 'POST',
+      path: '/api/projects/:projectId/runners',
+      params: projectParams,
+      body: CreateRunnerRequest,
+      response: RunnerDto,
+    },
+    get: { method: 'GET', path: '/api/runners/:runnerId', params: runnerParams, response: RunnerDto },
+    update: {
+      method: 'PATCH',
+      path: '/api/runners/:runnerId',
+      params: runnerParams,
+      body: UpdateRunnerRequest,
+      response: RunnerDto,
+    },
+    size: {
+      method: 'PUT',
+      path: '/api/runners/:runnerId/size',
+      params: runnerParams,
+      body: PutRunnerSizeRequest,
+      response: RunnerDto,
+    },
+    setDefault: { method: 'POST', path: '/api/runners/:runnerId/default', params: runnerParams, response: RunnerDto },
+    remove: { method: 'DELETE', path: '/api/runners/:runnerId', params: runnerParams, response: empty },
+  },
+  runnerEnv: {
+    list: {
+      method: 'GET',
+      path: '/api/runners/:runnerId/env',
+      params: runnerParams,
+      query: EnvListQuery,
+      response: pageOf(EnvEntryDto),
+    },
+    createVar: {
+      method: 'POST',
+      path: '/api/runners/:runnerId/env-vars',
+      params: runnerParams,
+      body: CreateEnvVarRequest,
+      response: EnvEntryDto,
+    },
+    updateVar: {
+      method: 'PUT',
+      path: '/api/runners/:runnerId/env-vars/:name',
+      params: runnerEnvEntryParams,
+      body: UpdateEnvVarRequest,
+      response: EnvEntryDto,
+    },
+    removeVar: {
+      method: 'DELETE',
+      path: '/api/runners/:runnerId/env-vars/:name',
+      params: runnerEnvEntryParams,
+      response: empty,
+    },
+    createSecret: {
+      method: 'POST',
+      path: '/api/runners/:runnerId/env-secrets',
+      params: runnerParams,
+      body: CreateEnvSecretRequest,
+      response: EnvEntryDto,
+    },
+    updateSecret: {
+      method: 'PUT',
+      path: '/api/runners/:runnerId/env-secrets/:name',
+      params: runnerEnvEntryParams,
+      body: UpdateEnvSecretRequest,
+      response: EnvEntryDto,
+    },
+    removeSecret: {
+      method: 'DELETE',
+      path: '/api/runners/:runnerId/env-secrets/:name',
+      params: runnerEnvEntryParams,
+      response: empty,
+    },
+  },
+  runnerSetupScript: {
+    get: {
+      method: 'GET',
+      path: '/api/runners/:runnerId/setup-script',
+      params: runnerParams,
+      response: SetupScriptDto.nullable(),
+    },
+    put: {
+      method: 'PUT',
+      path: '/api/runners/:runnerId/setup-script',
+      params: runnerParams,
+      body: PutSetupScriptRequest,
+      response: SetupScriptDto,
+    },
+    versions: {
+      method: 'GET',
+      path: '/api/runners/:runnerId/setup-script/versions',
+      params: runnerParams,
+      query: PageQuery,
+      response: pageOf(SetupScriptVersionDto),
+    },
+    version: {
+      method: 'GET',
+      path: '/api/runners/:runnerId/setup-script/versions/:version',
+      params: runnerSetupVersionParams,
+      response: SetupScriptDto,
+    },
+  },
+  runnerSetupTests: {
+    create: {
+      method: 'POST',
+      path: '/api/runners/:runnerId/setup-tests',
+      params: runnerParams,
+      body: CreateSetupTestRequest,
+      response: SetupTestDto,
+    },
+    latest: {
+      method: 'GET',
+      path: '/api/runners/:runnerId/setup-tests/latest',
+      params: runnerParams,
+      response: SetupTestDto.nullable(),
     },
   },
   runs: {

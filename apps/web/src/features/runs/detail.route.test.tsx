@@ -3,6 +3,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { scrollbackText } from '@/mocks/dto/events';
 import { agentListId, ids } from '@/mocks/dto/ids';
+import { runnerIds } from '@/mocks/dto/runners';
 import {
   FINISHED_AFTER_PAUSE_RUN,
   NOTHING_ENDED_RUN,
@@ -440,10 +441,30 @@ describe('run detail route, failed in setup', () => {
     });
     await renderRoute(`${base}/runs/60`);
     expect(await screen.findAllByText('Setup failed')).not.toHaveLength(0);
-    expect(screen.getByRole('link', { name: 'Version 5' })).toHaveAttribute('href', `${base}/desk/setup`);
+    expect(screen.getByRole('link', { name: 'Version 5' })).toHaveAttribute('href', `${base}/desk/runners?tab=script`);
     expect(screen.getByText(/The agent did not start\. Setup version 5/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open workspace setup' })).toHaveAttribute('href', `${base}/desk/setup`);
+    expect(screen.getByRole('link', { name: 'Open Runners' })).toHaveAttribute(
+      'href',
+      `${base}/desk/runners?tab=script`,
+    );
     expect(document.body.textContent).not.toMatch(/NaN|Invalid/);
+  });
+
+  it('on a run with a runner, links the runner own Setup script tab', async () => {
+    Object.assign(dbRun(60), {
+      status: 'failed',
+      startedAt: null,
+      exitCode: 1,
+      failureReason: 'setup failed (exit 1)',
+      failureStage: 'setup',
+      setupScriptVersion: 2,
+      runner: { id: runnerIds.largeBuild, name: 'Large build' },
+    });
+    await renderRoute(`${base}/runs/60`);
+    const href = `${base}/desk/runners?runner=${runnerIds.largeBuild}&tab=script`;
+    expect(await screen.findByRole('link', { name: 'Large build' })).toHaveAttribute('href', href);
+    expect(screen.getByRole('link', { name: 'Open runner Large build' })).toHaveAttribute('href', href);
+    expect(screen.queryByRole('link', { name: 'Open Runners' })).not.toBeInTheDocument();
   });
 });
 

@@ -68,3 +68,59 @@ describe('describeAction: project connections', () => {
     ).toBe(' disconnected connection GitHub');
   });
 });
+
+describe('describeAction: runner targets (BR-42, BR-54)', () => {
+  const runner = (label: string | null) => ({ type: 'runners', id: 'a9200000-0000-4000-8000-000000000002', label });
+  const named = (action: string, label: string | null = 'Large build') =>
+    describeAction(entry({ action, target: runner(label) }));
+  const joined = (action: string, label: string | null = 'Large build') =>
+    named(action, label)
+      .map((p) => p.text)
+      .join('');
+
+  it('BR-42 words an environment variable on the runner', () => {
+    expect(joined('PUT runnerEnv.updateVar')).toBe(' updated an environment variable on runner Large build');
+    expect(joined('POST projectEnv.createVar')).toBe(' created an environment variable on runner Large build');
+  });
+
+  it('BR-42 words a runner size change', () => {
+    expect(joined('PUT runners.size')).toBe(' resized runner Large build');
+  });
+
+  it('BR-42 words a secret on the runner', () => {
+    expect(joined('PUT runnerEnv.updateSecret')).toBe(' updated a secret on runner Large build');
+    expect(joined('POST runnerEnv.createSecret')).toBe(' created a secret on runner Large build');
+  });
+
+  it('BR-42 words the setup script on the runner', () => {
+    expect(joined('PUT runnerSetupScript.put')).toBe(' updated the setup script on runner Large build');
+    expect(joined('PUT setupScript.put')).toBe(' updated the setup script on runner Large build');
+  });
+
+  it('BR-54 words a setup test on the runner, the compat route like the runner route', () => {
+    expect(joined('POST setupTests.create', 'Default')).toBe(' started a setup test on runner Default');
+    expect(joined('POST runnerSetupTests.create', 'Default')).toBe(' started a setup test on runner Default');
+  });
+
+  it('bolds the runner name only', () => {
+    expect(
+      named('PUT runnerEnv.updateVar')
+        .filter((p) => p.strong)
+        .map((p) => p.text),
+    ).toEqual(['Large build']);
+  });
+
+  it('BR-54 words the runner rows', () => {
+    expect(joined('POST runners.create')).toBe(' created runner Large build');
+    expect(joined('PATCH runners.update')).toBe(' updated runner Large build');
+    expect(joined('DELETE runners.remove', 'Old build box')).toBe(' removed runner Old build box');
+    expect(joined('POST runners.setDefault')).toBe(' set default runner Large build');
+    expect(joined('POST runners.create', 'Large build copy')).toBe(' created runner Large build copy');
+  });
+
+  it('falls back to the label-less sentence for a runner target with no label', () => {
+    expect(joined('PUT runnerEnv.updateVar', null)).toBe(' updated an environment variable');
+    expect(joined('PUT runnerSetupScript.put', null)).toBe(' updated a setup script');
+    expect(joined('POST runners.create', null)).toBe(' created a runner');
+  });
+});

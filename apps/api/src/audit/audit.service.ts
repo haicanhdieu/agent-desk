@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
-import { agents, auditLog, invitations, projects, rules, runs, user, withOrg, type Db } from '@agentdesk/db';
+import { agents, auditLog, invitations, projects, rules, runners, runs, user, withOrg, type Db } from '@agentdesk/db';
 import {
   Id,
   pageWindow,
@@ -116,6 +116,14 @@ export class AuditService {
               })
               .from(rules)
               .where(and(eq(rules.orgId, orgId), inArray(rules.id, ruleIds)));
+      const runnerIds = targetIds('runners');
+      const runnerTargets =
+        runnerIds.length === 0
+          ? []
+          : await tx
+              .select({ id: runners.id, name: runners.name, projectId: runners.projectId })
+              .from(runners)
+              .where(and(eq(runners.orgId, orgId), inArray(runners.id, runnerIds)));
       const agentTargets =
         agentIds.length === 0
           ? []
@@ -148,6 +156,7 @@ export class AuditService {
             (t) => [`rules:${t.id}`, { label: t.name ?? t.command ?? '', projectId: t.projectId }] as const,
           ),
           ...agentTargets.map((t) => [`agents:${t.id}`, { label: t.name, projectId: t.projectId }] as const),
+          ...runnerTargets.map((t) => [`runners:${t.id}`, { label: t.name, projectId: t.projectId }] as const),
         ]),
         roleNames: new Map((await loadAllRoles(tx)).map((r) => [r.key, r.name])),
       };

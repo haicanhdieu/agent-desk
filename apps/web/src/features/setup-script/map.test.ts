@@ -1,5 +1,7 @@
 import type {
   EnvEntryDto,
+  RunnerDto,
+  RunnerSetupState,
   PluginsDto,
   RunEventDto,
   SetupScriptDto,
@@ -7,8 +9,16 @@ import type {
   SetupTestDto,
 } from '@agentdesk/contracts';
 import { describe, expect, it } from 'vitest';
-import { SETUP_SCRIPT_STARTER } from '@/screens/DeskSetup';
-import { setupScriptSaveProblem, setupWarningOf, toDeskSetupProps, toEnvRows, toSetupStepTest } from './map';
+import { SETUP_SCRIPT_STARTER } from '@/screens/RunnerSetupScript';
+import {
+  runnerSetupWarningOf,
+  setupScriptSaveProblem,
+  setupStateWarningOf,
+  setupWarningOf,
+  toEnvRows,
+  toRunnerSetupScriptProps,
+  toSetupStepTest,
+} from './map';
 
 const ID = 'b0000000-0000-4000-8000-000000000001';
 const PROJECT = 'a0000000-0000-4000-8000-000000000001';
@@ -28,6 +38,7 @@ const noPlugins: PluginsDto = { approvedStores: ['claude-plugins-official'], plu
 const test = (over: Partial<SetupTestDto> = {}): SetupTestDto => ({
   id: ID,
   projectId: PROJECT,
+  runnerId: null,
   status: 'running',
   scriptSha256: 'a'.repeat(64),
   matchesCurrentScript: true,
@@ -48,17 +59,23 @@ const ev = (ts: string, payload: Record<string, unknown>): RunEventDto => ({
   payload,
 });
 const SHA = 'a91c3e2' + '0'.repeat(33);
-const data = (over: Partial<Parameters<typeof toDeskSetupProps>[0]> = {}) => ({
+const data = (over: Partial<Parameters<typeof toRunnerSetupScriptProps>[0]> = {}) => ({
   script: script(),
+  runnerName: 'Default',
   versions: [] as SetupScriptVersionDto[],
   plugins: noPlugins,
   latest: null,
   events: [] as RunEventDto[],
   ...over,
 });
-const props = (over: Partial<Parameters<typeof toDeskSetupProps>[0]> = {}) => toDeskSetupProps(data(over), now);
+const props = (over: Partial<Parameters<typeof toRunnerSetupScriptProps>[0]> = {}) =>
+  toRunnerSetupScriptProps(data(over), now);
 
-describe('toDeskSetupProps', () => {
+describe('toRunnerSetupScriptProps', () => {
+  it('names the runner the script belongs to', () => {
+    expect(props({ runnerName: 'Large build' }).runnerName).toBe('Large build');
+  });
+
   it('no script yet: script null (the screen shows the starter text and its empty copy), no test, no history', () => {
     const p = props({ script: null });
     expect(p.script).toBeNull();
@@ -190,7 +207,7 @@ describe('toDeskSetupProps', () => {
 
       for (const shape of shapes) {
         it(`${shape.name}: banner and the ended log agree`, () => {
-          const p = toDeskSetupProps(data({ latest: test(shape.latest), events: [...shape.events] }), now, {
+          const p = toRunnerSetupScriptProps(data({ latest: test(shape.latest), events: [...shape.events] }), now, {
             showEnded: true,
           });
           expect(p.lastTest?.result).toBe(shape.result);
@@ -207,7 +224,7 @@ describe('toDeskSetupProps', () => {
 
       it('ended without a result (status ended): the banner says so; the log shows as failed', () => {
         const latest = test({ status: 'ended', exitCode: null, finishedAt: null, endedAt: local(14, 25) });
-        const p = toDeskSetupProps(data({ latest }), now, { showEnded: true });
+        const p = toRunnerSetupScriptProps(data({ latest }), now, { showEnded: true });
         expect(p.lastTest).toMatchObject({ result: 'ended', matchesSaved: false });
         expect(p.lastTest?.summary).toContain('ended before setup finished');
         expect(p.test).toMatchObject({ status: 'failed' });
@@ -396,7 +413,7 @@ describe('toDeskSetupProps', () => {
   });
 
   it('an ended test shown as a log keeps its result', () => {
-    const p = toDeskSetupProps(
+    const p = toRunnerSetupScriptProps(
       data({ latest: test({ status: 'passed', exitCode: null, endedAt: local(14, 25) }) }),
       now,
       {
@@ -473,6 +490,120 @@ describe('setupWarningOf', () => {
   });
 });
 
+describe('setupStateWarningOf', () => {
+  const lastTest = (over: Partial<NonNullable<RunnerSetupState['lastTest']>> = {}) => ({
+    status: 'passed' as const,
+    exitCode: 0,
+    finishedAt: local(14, 23),
+    matchesCurrentScript: true,
+    ...over,
+  });
+
+  it('has nothing to warn about without a script', () => {
+    expect(setupStateWarningOf({ version: null, lastTest: null })).toBeUndefined();
+    expect(
+      setupStateWarningOf({ version: null, lastTest: lastTest({ status: 'failed', exitCode: 1 }) }),
+    ).toBeUndefined();
+  });
+
+  it('reads the raw fields as the script and test would give them', () => {
+    expect(setupStateWarningOf({ version: 2, lastTest: lastTest({ status: 'failed', exitCode: 1 }) })).toBe('failed');
+    expect(setupStateWarningOf({ version: 2, lastTest: lastTest({ matchesCurrentScript: false }) })).toBe('changed');
+    expect(setupStateWarningOf({ version: 2, lastTest: null })).toBe('untested');
+    expect(setupStateWarningOf({ version: 2, lastTest: lastTest() })).toBeUndefined();
+    expect(
+      setupStateWarningOf({ version: 2, lastTest: lastTest({ status: 'failed', matchesCurrentScript: false }) }),
+    ).toBe('untested');
+  });
+
+  it('a test that ended without a result says untested', () => {
+    expect(
+      setupStateWarningOf({ version: 2, lastTest: lastTest({ status: 'ended', exitCode: null, finishedAt: null }) }),
+    ).toBe('untested');
+  });
+});
+
+describe('runnerSetupWarningOf', () => {
+  const runner = (over: Partial<RunnerDto> & { name: string; id: string }): RunnerDto => ({
+    projectId: PROJECT,
+    description: null,
+    isDefault: false,
+    size: null,
+    effectiveSize: { cpuMillicores: 1000, memoryMiB: 2048 },
+    aboveMaximum: false,
+    variables: 0,
+    secrets: 0,
+    setupState: { version: 1, lastTest: null },
+    usage: { rules: 1, blockingRuns: 0 },
+    createdAt: local(9, 0),
+    updatedAt: local(9, 0),
+    ...over,
+  });
+  const failed = {
+    version: 3,
+    lastTest: { status: 'failed' as const, exitCode: 1, finishedAt: local(14, 23), matchesCurrentScript: true },
+  };
+  const hrefOf = (id: string) => `/runners/${id}`;
+
+  it('names the default runner first, then by name, and links its Setup script tab', () => {
+    const warning = runnerSetupWarningOf(
+      [
+        runner({ id: 'z', name: 'Zed', setupState: failed }),
+        runner({ id: 'a', name: 'Alpha', setupState: failed }),
+        runner({ id: 'd', name: 'Default', isDefault: true, setupState: failed }),
+      ],
+      hrefOf,
+    );
+    expect(warning).toEqual({
+      title: 'The last setup test of runner Default failed',
+      detail: 'Runs on it still start, but setup may fail in them. Open the runner to see the log.',
+      href: '/runners/d',
+    });
+  });
+
+  it('orders unordered input by name when no runner is the default', () => {
+    const warning = runnerSetupWarningOf(
+      [runner({ id: 'z', name: 'Zed' }), runner({ id: 'a', name: 'Alpha' })],
+      hrefOf,
+    );
+    expect(warning).toMatchObject({
+      title: 'The setup script of runner Alpha has not passed a test yet',
+      href: '/runners/a',
+    });
+  });
+
+  it('ignores a runner no spawner uses', () => {
+    const warning = runnerSetupWarningOf(
+      [
+        runner({ id: 'u', name: 'Alpha', usage: { rules: 0, blockingRuns: 0 } }),
+        runner({
+          id: 'b',
+          name: 'Beta',
+          setupState: {
+            ...failed,
+            lastTest: { ...failed.lastTest, status: 'passed', exitCode: 0, matchesCurrentScript: false },
+          },
+        }),
+      ],
+      hrefOf,
+    );
+    expect(warning).toMatchObject({
+      title: 'The setup script of runner Beta changed since the last passing test',
+      detail: 'Runs on it use the saved script as it is. Test it again to be sure it still works.',
+    });
+  });
+
+  it('skips a runner in a good state and gives nothing when none is in a warning state or used', () => {
+    expect(runnerSetupWarningOf([], hrefOf)).toBeUndefined();
+    expect(
+      runnerSetupWarningOf([runner({ id: 'u', name: 'Alpha', usage: { rules: 0, blockingRuns: 0 } })], hrefOf),
+    ).toBeUndefined();
+    expect(
+      runnerSetupWarningOf([runner({ id: 'n', name: 'Alpha', setupState: { version: null, lastTest: null } })], hrefOf),
+    ).toBeUndefined();
+  });
+});
+
 describe('toSetupStepTest', () => {
   it('is idle without a test', () => {
     expect(toSetupStepTest({})).toEqual({ state: 'idle' });
@@ -480,7 +611,7 @@ describe('toSetupStepTest', () => {
 
   // The workspace is deleted as soon as the result is recorded, so a finished test is always an ended one.
   it('still reports the result of a test whose workspace is already deleted', () => {
-    const base = { script: script(), versions: [], plugins: noPlugins, events: [] };
+    const base = { script: script(), runnerName: 'Default', versions: [], plugins: noPlugins, events: [] };
     const passed = test({
       status: 'passed',
       exitCode: null,
@@ -495,12 +626,12 @@ describe('toSetupStepTest', () => {
       endedAt: local(14, 23),
       checkoutSha: SHA,
     });
-    expect(toSetupStepTest(toDeskSetupProps({ ...base, latest: passed }, now))).toMatchObject({
+    expect(toSetupStepTest(toRunnerSetupScriptProps({ ...base, latest: passed }, now))).toMatchObject({
       state: 'passed',
       title: 'Setup passed',
       detail: expect.stringContaining('setup passed'),
     });
-    expect(toSetupStepTest(toDeskSetupProps({ ...base, latest: failed }, now))).toMatchObject({
+    expect(toSetupStepTest(toRunnerSetupScriptProps({ ...base, latest: failed }, now))).toMatchObject({
       state: 'failed',
       title: 'Setup failed',
     });
@@ -508,13 +639,16 @@ describe('toSetupStepTest', () => {
 
   it('is idle for a test that ended without a result', () => {
     const latest = test({ status: 'ended', exitCode: null, finishedAt: null, endedAt: local(14, 25) });
-    const view = toDeskSetupProps({ script: script(), versions: [], plugins: noPlugins, latest, events: [] }, now);
+    const view = toRunnerSetupScriptProps(
+      { script: script(), runnerName: 'Default', versions: [], plugins: noPlugins, latest, events: [] },
+      now,
+    );
     expect(toSetupStepTest(view)).toEqual({ state: 'idle' });
   });
 
   it('shows a running test with the phase it is in', () => {
-    const view = toDeskSetupProps(
-      { script: script(), versions: [], plugins: noPlugins, latest: test(), events: [] },
+    const view = toRunnerSetupScriptProps(
+      { script: script(), runnerName: 'Default', versions: [], plugins: noPlugins, latest: test(), events: [] },
       now,
     );
     expect(toSetupStepTest(view)).toMatchObject({ state: 'running', detail: expect.stringContaining('Clone') });
@@ -522,7 +656,10 @@ describe('toSetupStepTest', () => {
 
   it('shows a settled test as passed or failed with the last-test summary', () => {
     const latest = test({ status: 'failed', exitCode: 1, finishedAt: local(14, 23), checkoutSha: SHA });
-    const view = toDeskSetupProps({ script: script(), versions: [], plugins: noPlugins, latest, events: [] }, now);
+    const view = toRunnerSetupScriptProps(
+      { script: script(), runnerName: 'Default', versions: [], plugins: noPlugins, latest, events: [] },
+      now,
+    );
     expect(toSetupStepTest(view)).toMatchObject({ state: 'failed', title: 'Setup failed' });
   });
 });

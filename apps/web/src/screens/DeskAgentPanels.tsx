@@ -17,17 +17,15 @@ import {
 } from '@/ds';
 import {
   DangerZone,
-  CapacityNote,
   KeyValue,
   ResourceSummary,
-  RunnerSizeFields,
   SettingsSection,
   TriggerModeSetting,
   type ResourceSummaryProps,
 } from '@/components';
 import { DisconnectDialog } from '@/components/DisconnectDialog';
 import { SidePicker, type SidePickerProps } from '@/components/SidePicker';
-import type { ConnectionHealth, RunnerSize, SideTarget, WebhookReadyDto } from '@agentdesk/contracts';
+import type { ConnectionHealth, SideTarget, WebhookReadyDto } from '@agentdesk/contracts';
 import { connectionCopy as c, disconnectCopy as d, triggerSideCopy as t } from '@/mocks/connection';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
 import styles from './Screens.module.css';
@@ -46,7 +44,6 @@ export type AgentLimits = Record<LimitField, number>;
 type DurationUnit = ReturnType<typeof splitMinutes>['unit'];
 
 /** Used only when a caller shows no capacity: the panel never displays it. */
-const DEFAULT_RUNNER: RunnerSize = { cpuMillicores: 1000, memoryMiB: 2048 };
 
 /** The one scroll area of a tab: focusable and named, so a keyboard user can scroll it. */
 function PanelScroll({ label, lead, children }: { label: string; lead?: ReactNode; children: ReactNode }) {
@@ -618,8 +615,7 @@ export function ConnectionPanel({
 }
 
 /** The limits as the person is editing them. Lives in the Limits tab, so leaving the tab drops unsaved edits. */
-export function useLimitsForm(initial: AgentLimits, initialRunner: RunnerSize = DEFAULT_RUNNER) {
-  const [runner, setRunner] = useState<RunnerSize>(initialRunner);
+export function useLimitsForm(initial: AgentLimits) {
   const [units, setUnits] = useState<Record<'timeout' | 'pausedKeep' | 'doneKeep', DurationUnit>>(() => ({
     timeout: splitMinutes(initial.timeoutMinutes).unit,
     pausedKeep: splitMinutes(initial.pausedKeepMinutes).unit,
@@ -637,8 +633,6 @@ export function useLimitsForm(initial: AgentLimits, initialRunner: RunnerSize = 
   return {
     units,
     values,
-    runner,
-    setRunner,
     setUnit: (k: keyof typeof units) => (unit: DurationUnit) => setUnits({ ...units, [k]: unit }),
     set: (k: keyof typeof values) => (e: { target: { value: string } }) =>
       setValues({ ...values, [k]: e.target.value }),
@@ -657,17 +651,15 @@ export function useLimitsForm(initial: AgentLimits, initialRunner: RunnerSize = 
 export interface LimitsCapacity {
   /** The project's figures (guaranteed, maximum, running now) and the state of that read. */
   summary: ResourceSummaryProps;
-  /** The runner size as saved, the project maximum, and a refused save's messages. */
-  runner: { value: RunnerSize; maximum: RunnerSize; errors?: { cpu?: string; memory?: string } };
   /** The platform total is not set: runs wait. */
   platformUnset?: boolean;
 }
 
 export interface LimitsPanelProps {
   form: ReturnType<typeof useLimitsForm>;
-  /** The runner size is the second argument when the panel shows `capacity`. */
-  onSave?(limits: AgentLimits, runnerSize?: RunnerSize): void;
-  /** What the organization gave this project, and the runner size of one run. Without it the panel shows neither. */
+  /** Saves the run-lifecycle limits only; each runner's size is set on Runners. */
+  onSave?(limits: AgentLimits): void;
+  /** What the organization gave this project. Without it the panel does not show it. */
   capacity?: LimitsCapacity;
   /** Per-field messages from a refused save; the typed values stay. */
   errors?: Partial<Record<LimitField, string>>;
@@ -694,40 +686,25 @@ export function LimitsPanel({
   capacity,
 }: LimitsPanelProps) {
   const { values, units, set, setUnit } = form;
-  // A runner size box holds text that is not a number: Save waits, so it never saves the old number.
-  const [sizeBad, setSizeBad] = useState(false);
   // No intro column: the description is the page header's meta row (#365), so only the fields are left here.
   return (
     <>
       <PanelScroll label="Limits" lead={lead}>
         <div className={`${styles.agentPanelBody} ${styles.agentPanelBodyUncapped}`}>
           {capacity && (
-            <>
-              <SettingsSection
-                nested
-                title="Capacity"
-                badge={<LabelChip name="Set by your organization" tone="idle" />}
-                description="What this project can reserve. Organization admins change it."
-              >
-                {capacity.platformUnset && (
-                  <Banner tone="warn" icon={<Icon name="warning" size={16} />}>
-                    Platform capacity is not set. Runs wait until the operator sets it.
-                  </Banner>
-                )}
-                <ResourceSummary {...capacity.summary} />
-              </SettingsSection>
-              <SettingsSection nested title="Runner size" description="The size of one run.">
-                <RunnerSizeFields
-                  value={form.runner}
-                  maximum={capacity.runner.maximum}
-                  readOnly={readOnly}
-                  errors={capacity.runner.errors ?? {}}
-                  onChange={form.setRunner}
-                  onInvalidChange={setSizeBad}
-                />
-                <CapacityNote kind="applies" />
-              </SettingsSection>
-            </>
+            <SettingsSection
+              nested
+              title="Capacity"
+              badge={<LabelChip name="Set by your organization" tone="idle" />}
+              description="What this project can reserve. Organization admins change it."
+            >
+              {capacity.platformUnset && (
+                <Banner tone="warn" icon={<Icon name="warning" size={16} />}>
+                  Platform capacity is not set. Runs wait until the operator sets it.
+                </Banner>
+              )}
+              <ResourceSummary {...capacity.summary} />
+            </SettingsSection>
           )}
           <SettingsSection nested title="Run lifecycle" description="How long a run and its sessions last.">
             <fieldset disabled={readOnly} className={styles.limitsFields}>
@@ -854,9 +831,9 @@ export function LimitsPanel({
             {!readOnly && (
               <Button
                 variant="primary"
-                disabled={saving || (capacity !== undefined && sizeBad)}
+                disabled={saving}
                 aria-busy={saving || undefined}
-                onClick={() => (capacity ? onSave?.(form.toLimits(), form.runner) : onSave?.(form.toLimits()))}
+                onClick={() => onSave?.(form.toLimits())}
               >
                 Save limits
               </Button>

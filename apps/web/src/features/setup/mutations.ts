@@ -21,6 +21,7 @@ import { agentsKey, deskQueries, rulesKey, skillsKey } from '../desk/queries';
 import { agentCapabilitiesOf } from '@/mocks/agent';
 import { checklistKey } from '../onboarding/checklist';
 import { projectsListKey, projectsQueries } from '../projects/queries';
+import { runnerQueries } from '../runners/queries';
 import { setupQueries as scriptQueries, versionsKey } from '../setup-script/queries';
 import { stepIndex } from './steps';
 import { SKILL_TEMPLATES } from './templates';
@@ -65,7 +66,11 @@ async function finishStep(
   const next =
     Object.keys(body).length > 0 ? await api.projects.update({ params: { projectId: project.id }, body }) : project;
   qc.setQueryData(projectsQueries.detail(org, project.id).queryKey, next);
-  await qc.invalidateQueries({ queryKey: projectsListKey(org) });
+  await Promise.all([
+    qc.invalidateQueries({ queryKey: projectsListKey(org) }),
+    // The size lands on the default runner too (BR-54): its row in the runners list must not stay as it was.
+    ...(extra.runnerSize ? [qc.invalidateQueries({ queryKey: runnerQueries.list(org, project.id).queryKey })] : []),
+  ]);
   return next;
 }
 
@@ -329,6 +334,8 @@ export function useSaveWorkspaceStep(org: string) {
         await Promise.all([
           qc.invalidateQueries({ queryKey: versionsKey(org, project.id) }),
           qc.invalidateQueries({ queryKey: scriptQueries.latest(org, project.id).queryKey }),
+          // The script is the default runner's (BR-54): its setup version in the runners list changes.
+          qc.invalidateQueries({ queryKey: runnerQueries.list(org, project.id).queryKey }),
         ]);
       }
       return finishStep(qc, org, project, 'skills');

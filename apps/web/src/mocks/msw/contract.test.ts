@@ -41,6 +41,7 @@ import {
   RunListItem,
   WebhookNotReady,
   RunListResponse,
+  RunnerDto,
   SetupScriptDto,
   SkillDto,
   canResume,
@@ -73,6 +74,7 @@ import { addPlatformOrg, getPlatformOrg, listPlatformOrgs, setPlatformOrgStatus 
 import { Problem } from './http';
 import {
   auditEntryFixtures,
+  runnerAuditFixtures,
   pagedAuditFixtures,
   pagedProjectAuditFixtures,
   otherProjectAuditFixtures,
@@ -91,14 +93,15 @@ import { ignoredFixtures, projectConnectionFixtures, projectFixtures, triggerSid
 import { webhookReasonCopy } from '../connection';
 import { applyManagedWebhookScenario, resetWebhookMock, webhookMock, type ManagedWebhookScenario } from './connections';
 import { ruleFixtures, spawnerIds } from '../dto/rules';
-import { runFixtures, type MockRun } from '../dto/runs';
+import { longNameRunnerFixture, migratedRunnerFixtures, runnerFixtures, runnerIds } from '../dto/runners';
+import { runFixtures, runnerRunFixtures, type MockRun } from '../dto/runs';
 import { usageRunFixtures } from '../dto/usageRuns';
 import { prStateFixtures } from '../dto/prStates';
 import { environmentFixtures, pluginFixtures, setupScriptFixtures } from '../dto/setup';
 import { skillFixtures } from '../dto/skills';
 import { mockDb } from './db';
 import { applyMockLists } from './e2eLists';
-import { routeHandlers, setActivityScenario } from './handlers';
+import { RUNNERS_SCENARIO_KEY, applyRunnersScenario, routeHandlers, setActivityScenario } from './handlers';
 import { linkedTicketsFor } from './linkedTickets';
 import { seedPlatformAdmins, withLastWorkingAdmin } from './platformAdmins';
 import { scenarios } from './scenarios';
@@ -2935,5 +2938,414 @@ describe('plugin management mock', () => {
     scenarios.pluginsError();
     expect((await fetch(`${root}/platform/plugins`)).status).toBe(500);
     expect((await fetch(`${root}/projects/${P}/available-plugins`)).status).toBe(500);
+  });
+});
+
+describe('runners', () => {
+  const BASE_URL = 'http://localhost:3000';
+  const pageQuery = { page: 1, pageSize: 20 } as const;
+  const list = (projectId = P) => api.runners.list({ params: { projectId }, query: pageQuery });
+  const create = (body: { name: string; description?: string | null; sourceRunnerId?: string }) =>
+    api.runners.create({ params: { projectId: P }, body });
+  const byName = async (name: string) => {
+    const found = (await list()).items.find((r) => r.name === name);
+    if (!found) throw new Error(`no runner ${name}`);
+    return found;
+  };
+  const NAME_TAKEN = 'A runner with this name already exists in this project';
+
+  it('every runner, rule, run and audit fixture parses, migratedRunnerFixtures included', () => {
+    const lists: [z.ZodType, unknown[]][] = [
+      [RunnerDto, runnerFixtures],
+      [RunnerDto, [longNameRunnerFixture]],
+      [RunnerDto, migratedRunnerFixtures],
+      [RuleDto, ruleFixtures],
+      [RunDto, runnerRunFixtures],
+      [AuditEntryDto, runnerAuditFixtures()],
+    ];
+    for (const [schema, items] of lists) {
+      expect(items.length).toBeGreaterThan(0);
+      for (const item of items) expect(() => schema.parse(item)).not.toThrow();
+    }
+  });
+
+  it("migratedRunnerFixtures is invoicer-api's one Default runner as 0082 backfills it", () => {
+    expect(migratedRunnerFixtures).toHaveLength(1);
+    expect(migratedRunnerFixtures[0]).toMatchObject({
+      name: 'Default',
+      isDefault: true,
+      size: { cpuMillicores: 4000, memoryMiB: 16384 },
+      variables: 3,
+      secrets: 2,
+      setupState: { version: 1 },
+    });
+  });
+
+  it('draws the rules and runs with their runner', () => {
+    const r1 = ruleFixtures.find((r) => r.id === ids.rule.r1);
+    const r2 = ruleFixtures.find((r) => r.id === ids.rule.r2);
+    expect(r1).toMatchObject({ runnerId: runnerIds.largeBuild, runnerName: 'Large build' });
+    expect(r2).toMatchObject({ runnerId: runnerIds.default, runnerName: 'Default' });
+    expect(ruleFixtures.filter((r) => r.runnerId === null)).toHaveLength(ruleFixtures.length - 2);
+    const shapes = runnerRunFixtures.map((r) => r.runner);
+    expect(shapes).toContainEqual(null);
+    expect(shapes).toContainEqual({ id: runnerIds.largeBuild, name: 'Large build' });
+    expect(shapes).toContainEqual({ id: null, name: 'Old build box' });
+    const failed = runnerRunFixtures.filter((r) => r.failureStage === 'setup');
+    expect(failed.map((r) => r.runner === null)).toContain(true);
+    expect(failed.length).toBe(3);
+    expect(failed.find((r) => r.runner === null)?.setupScriptVersion).not.toBeNull();
+  });
+
+  it('lists invoicer-api runners, the default first then by name, with the counts as drawn', async () => {
+    const page = await list();
+    expect(page.total).toBe(6);
+    expect(page.items.map((r) => r.name)).toEqual([
+      'Default',
+      'GPU experiments',
+      'Large build',
+      'Nightly dependency check',
+      'Nightly full regression with browser matrix and load',
+      'Triage',
+    ]);
+    expect(page.items[0]).toMatchObject({ isDefault: true, usage: { rules: 5, blockingRuns: 1 } });
+    expect(page.items[1]).toMatchObject({ aboveMaximum: true, effectiveSize: { cpuMillicores: 12000 } });
+    await expect(list(ids.project.docsSite)).resolves.toMatchObject({ total: 1 });
+    expect((await list(ids.project.docsSite)).items[0]).toMatchObject({ name: 'Default', isDefault: true });
+  });
+
+  it('recomputes the usage of each runner from the spawners that name it and, for the default, those on Project default', async () => {
+    const usage = async () => Object.fromEntries((await list()).items.map((r) => [r.id, r.usage.rules]));
+    expect(await usage()).toMatchObject({ [runnerIds.default]: 5, [runnerIds.largeBuild]: 1 });
+    const follower = mockDb.state.rules.find((r) => r.runnerId === null);
+    if (!follower) throw new Error('no spawner on Project default');
+    follower.runnerId = runnerIds.largeBuild;
+    expect(await usage()).toMatchObject({ [runnerIds.default]: 4, [runnerIds.largeBuild]: 2 });
+  });
+
+  it('gets one runner and answers 404 for an unknown one', async () => {
+    await expect(api.runners.get({ params: { runnerId: runnerIds.largeBuild } })).resolves.toMatchObject({
+      name: 'Large build',
+      usage: { rules: 1 },
+    });
+    expect((await rejection(api.runners.get({ params: { runnerId: ids.created(999) } }))).status).toBe(404);
+  });
+
+  it('a runner with no size of its own takes effectiveSize from the project defaultRunnerSize', async () => {
+    const project = mockDb.state.projects.find((p) => p.id === P);
+    if (!project) throw new Error('no project');
+    project.defaultRunnerSize = { cpuMillicores: 3000, memoryMiB: 6144 };
+    const nightly = await byName('Nightly dependency check');
+    expect(nightly.size).toBeNull();
+    expect(nightly.effectiveSize).toEqual({ cpuMillicores: 3000, memoryMiB: 6144 });
+  });
+
+  it('creates a blank runner (201), listed by name, and a second create of the same name in any case is 409 on /name', async () => {
+    const res = await fetch(`${BASE_URL}/api/projects/${P}/runners`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Alpha', description: 'First' }),
+    });
+    expect(res.status).toBe(201);
+    const made = await byName('Alpha');
+    expect(made).toMatchObject({ isDefault: false, size: null, description: 'First', variables: 0, secrets: 0 });
+    expect(made.setupState).toEqual({ version: null, lastTest: null });
+    const e = await rejection(create({ name: 'alpha' }));
+    expect(e.status).toBe(409);
+    expect(e.errors).toEqual([{ pointer: '/name', detail: NAME_TAKEN }]);
+    expect((await list()).total).toBe(7);
+  });
+
+  it('refuses the 21st runner with 409 and no field', async () => {
+    for (let i = 0; i < 14; i += 1) await create({ name: `Extra ${i}` });
+    expect((await list()).total).toBe(20);
+    const e = await rejection(create({ name: 'One too many' }));
+    expect(e.status).toBe(409);
+    expect(e.errors ?? []).toEqual([]);
+    expect(e.detail).toBe('A project can have at most 20 runners');
+  });
+
+  it('duplicates: the copy gets the source environment and setup script, secrets without a value', async () => {
+    const source = await byName('Default');
+    const copy = await create({ name: 'Default copy', sourceRunnerId: source.id });
+    expect(copy).toMatchObject({ variables: 3, secrets: 2, isDefault: false });
+    expect(copy.setupState.version).toBe(1);
+    const vars = await api.runnerEnv.list({ params: { runnerId: copy.id }, query: { kind: 'plain', ...pageQuery } });
+    expect(vars.items.map((v) => v.name)).toEqual(['DB_HOST', 'LOG_LEVEL', 'REGION']);
+    const secrets = await api.runnerEnv.list({
+      params: { runnerId: copy.id },
+      query: { kind: 'secret', ...pageQuery },
+    });
+    expect(secrets.items.every((s) => s.value === null)).toBe(true);
+    const script = await api.runnerSetupScript.get({ params: { runnerId: copy.id } });
+    expect(script?.body).toContain('set -euo pipefail');
+  });
+
+  it('duplicate: 422 on /sourceRunnerId when it is not in the project, 500 when the copy fails, nothing created', async () => {
+    const e = await rejection(create({ name: 'Copy', sourceRunnerId: ids.created(998) }));
+    expect(e.status).toBe(422);
+    expect(e.errors?.[0]?.pointer).toBe('/sourceRunnerId');
+    mockDb.state.runnerFaults.copyFails = true;
+    const failed = await rejection(create({ name: 'Copy', sourceRunnerId: runnerIds.largeBuild }));
+    expect(failed.status).toBe(500);
+    expect((await list()).total).toBe(6);
+  });
+
+  it('duplicate is 403 without secret:update and creates nothing; a blank create still works', async () => {
+    scenarios.onboarding('setupNoSecretUpdate');
+    const e = await rejection(create({ name: 'Copy', sourceRunnerId: runnerIds.largeBuild }));
+    expect(e.status).toBe(403);
+    expect((await list()).total).toBe(6);
+    await expect(create({ name: 'Blank' })).resolves.toMatchObject({ name: 'Blank' });
+  });
+
+  it('update changes name and description; a taken name is 409 on /name and the runner keeps its values', async () => {
+    const triage = await byName('Triage');
+    await expect(
+      api.runners.update({ params: { runnerId: triage.id }, body: { name: 'Light jobs', description: null } }),
+    ).resolves.toMatchObject({ name: 'Light jobs', description: null });
+    const e = await rejection(api.runners.update({ params: { runnerId: triage.id }, body: { name: 'large BUILD' } }));
+    expect(e.status).toBe(409);
+    expect(e.errors?.[0]).toMatchObject({ pointer: '/name' });
+    await expect(api.runners.get({ params: { runnerId: triage.id } })).resolves.toMatchObject({ name: 'Light jobs' });
+    await expect(
+      api.runners.update({ params: { runnerId: triage.id }, body: { name: 'Light jobs' } }),
+    ).resolves.toMatchObject({ name: 'Light jobs' });
+  });
+
+  it('update answers a 409 with no field pointer when the fault is set', async () => {
+    mockDb.state.runnerFaults.updateFails = true;
+    const e = await rejection(api.runners.update({ params: { runnerId: runnerIds.triage }, body: { name: 'Other' } }));
+    expect(e.status).toBe(409);
+    expect(e.errors ?? []).toEqual([]);
+    expect(e.title).not.toBe('');
+  });
+
+  it('size writes the store, effectiveSize follows, and null returns to the project default', async () => {
+    const put = (size: { cpuMillicores: number; memoryMiB: number } | null) =>
+      api.runners.size({ params: { runnerId: runnerIds.triage }, body: { size } });
+    await expect(put({ cpuMillicores: 2000, memoryMiB: 4096 })).resolves.toMatchObject({
+      size: { cpuMillicores: 2000, memoryMiB: 4096 },
+      effectiveSize: { cpuMillicores: 2000, memoryMiB: 4096 },
+      aboveMaximum: false,
+    });
+    await expect(api.runners.get({ params: { runnerId: runnerIds.triage } })).resolves.toMatchObject({
+      size: { cpuMillicores: 2000, memoryMiB: 4096 },
+    });
+    await expect(put(null)).resolves.toMatchObject({
+      size: null,
+      effectiveSize: { cpuMillicores: 1000, memoryMiB: 2048 },
+    });
+  });
+
+  it('size above the project maximum is 409 runner_over_maximum on /size/<field> and leaves the stored size', async () => {
+    const e = await rejection(
+      api.runners.size({
+        params: { runnerId: runnerIds.triage },
+        body: { size: { cpuMillicores: 9000, memoryMiB: 40000 } },
+      }),
+    );
+    expect(e.status).toBe(409);
+    expect(e.errors).toEqual([
+      { pointer: '/size/cpuMillicores', detail: 'runner_over_maximum' },
+      { pointer: '/size/memoryMiB', detail: 'runner_over_maximum' },
+    ]);
+    await expect(api.runners.get({ params: { runnerId: runnerIds.triage } })).resolves.toMatchObject({
+      size: { cpuMillicores: 500, memoryMiB: 1024 },
+    });
+  });
+
+  it('size without project:update is 403', async () => {
+    scenarios.onboarding('setupNoProjectUpdate');
+    const e = await rejection(
+      api.runners.size({
+        params: { runnerId: runnerIds.triage },
+        body: { size: { cpuMillicores: 1000, memoryMiB: 1024 } },
+      }),
+    );
+    expect(e.status).toBe(403);
+  });
+
+  it('keeps invoicer-api runnerSize and maxConcurrentRuns in step with its default runner: 2 / 4 and 4 at the start', async () => {
+    await expect(api.projects.get({ params: { projectId: P } })).resolves.toMatchObject({
+      runnerSize: { cpuMillicores: 2000, memoryMiB: 4096 },
+      maxConcurrentRuns: 4,
+    });
+    await api.runners.size({
+      params: { runnerId: runnerIds.default },
+      body: { size: { cpuMillicores: 4000, memoryMiB: 16384 } },
+    });
+    await expect(api.projects.get({ params: { projectId: P } })).resolves.toMatchObject({
+      runnerSize: { cpuMillicores: 4000, memoryMiB: 16384 },
+      maxConcurrentRuns: 2,
+    });
+  });
+
+  it('make default flips the default, mirrors its size onto the project, and the rules keep their runnerName', async () => {
+    const res = await api.runners.setDefault({ params: { runnerId: runnerIds.largeBuild } });
+    expect(res).toMatchObject({ isDefault: true, name: 'Large build' });
+    const items = (await list()).items;
+    expect(items.map((r) => r.name)[0]).toBe('Large build');
+    expect(items.filter((r) => r.isDefault)).toHaveLength(1);
+    await expect(api.projects.get({ params: { projectId: P } })).resolves.toMatchObject({
+      runnerSize: { cpuMillicores: 4000, memoryMiB: 8192 },
+      maxConcurrentRuns: 2,
+    });
+    const rules = await api.rules.list({ params: { projectId: P }, query: pageQuery });
+    expect(rules.items.find((r) => r.id === ids.rule.r2)).toMatchObject({ runnerName: 'Default' });
+    // The environment follows the runner, not the default flag.
+    const env = await api.projectEnv.list({ params: { projectId: P }, query: { kind: 'plain', ...pageQuery } });
+    expect(env.items.map((e) => e.name)).toEqual(await largeBuildVars());
+  });
+
+  async function largeBuildVars() {
+    const l = await api.runnerEnv.list({
+      params: { runnerId: runnerIds.largeBuild },
+      query: { kind: 'plain', ...pageQuery },
+    });
+    return l.items.map((e) => e.name);
+  }
+
+  it('make default failure answers a problem with a title and changes nothing', async () => {
+    mockDb.state.runnerFaults.makeDefaultFails = true;
+    const e = await rejection(api.runners.setDefault({ params: { runnerId: runnerIds.largeBuild } }));
+    expect(e.status).toBe(500);
+    expect(e.title).toBe('The default runner could not be changed');
+    expect((await byName('Default')).isDefault).toBe(true);
+  });
+
+  it('delete: the default is 409, a runner a spawner picks is 409 naming the spawners, a runner with a live run is 409', async () => {
+    const del = (runnerId: string) => api.runners.remove({ params: { runnerId } });
+    const d = await rejection(del(runnerIds.default));
+    expect(d.status).toBe(409);
+    expect(d.detail).toBe('This is the default runner. Make another runner the default first.');
+    const picked = await rejection(del(runnerIds.largeBuild));
+    expect(picked.status).toBe(409);
+    expect(picked.detail).toContain('code-build');
+    const live = mockDb.state.runs.find((r) => r.projectId === P && r.status === 'running');
+    if (!live) throw new Error('no live run');
+    live.runner = { id: runnerIds.gpu, name: 'GPU experiments' };
+    const going = await rejection(del(runnerIds.gpu));
+    expect(going.status).toBe(409);
+    expect(going.detail).toContain(`Run ${live.number}`);
+    expect((await list()).total).toBe(6);
+  });
+
+  it('delete removes a free runner (204), keeps finished runs by name, and drops its environment', async () => {
+    const finished = mockDb.state.runs.find((r) => r.projectId === P && r.status === 'succeeded');
+    if (!finished) throw new Error('no finished run');
+    finished.runner = { id: runnerIds.triage, name: 'Triage' };
+    const res = await fetch(`${BASE_URL}/api/runners/${runnerIds.triage}`, { method: 'DELETE' });
+    expect(res.status).toBe(204);
+    expect((await list()).items.map((r) => r.name)).not.toContain('Triage');
+    expect(finished.runner).toEqual({ id: null, name: 'Triage' });
+    expect((await rejection(api.runners.get({ params: { runnerId: runnerIds.triage } }))).status).toBe(404);
+  });
+
+  it("a runner of another project is never served from this project's list", async () => {
+    const other = (await list(ids.project.docsSite)).items[0];
+    if (!other) throw new Error('no runner');
+    expect((await list()).items.map((r) => r.id)).not.toContain(other.id);
+  });
+
+  it('environment and setup script are kept per runner', async () => {
+    const a = runnerIds.largeBuild;
+    const b = runnerIds.gpu;
+    await api.runnerEnv.createVar({ params: { runnerId: a }, body: { name: 'ONLY_ON_A', value: '1' } });
+    const onB = await api.runnerEnv.list({ params: { runnerId: b }, query: { kind: 'plain', ...pageQuery } });
+    expect(onB.items.map((e) => e.name)).not.toContain('ONLY_ON_A');
+    expect((await api.runners.get({ params: { runnerId: a } })).variables).toBe(3);
+    await api.runnerEnv.createSecret({ params: { runnerId: a }, body: { name: 'TOKEN_A', value: 'x-fake' } });
+    expect((await api.runners.get({ params: { runnerId: a } })).secrets).toBe(2);
+    await expect(
+      api.runnerEnv.updateVar({ params: { runnerId: a, name: 'ONLY_ON_A' }, body: { value: '2' } }),
+    ).resolves.toMatchObject({ value: '2' });
+    await api.runnerEnv.removeVar({ params: { runnerId: a, name: 'ONLY_ON_A' } });
+    expect((await api.runners.get({ params: { runnerId: a } })).variables).toBe(2);
+    await expect(
+      api.runnerEnv.updateSecret({ params: { runnerId: a, name: 'TOKEN_A' }, body: { value: 'y-fake' } }),
+    ).resolves.toMatchObject({ value: null });
+    await api.runnerEnv.removeSecret({ params: { runnerId: a, name: 'TOKEN_A' } });
+
+    const saved = await api.runnerSetupScript.put({
+      params: { runnerId: a },
+      body: { body: 'echo hi', baseVersion: 2 },
+    });
+    expect(saved.version).toBe(3);
+    expect((await api.runners.get({ params: { runnerId: a } })).setupState.version).toBe(3);
+    expect((await api.runners.get({ params: { runnerId: b } })).setupState.version).toBe(1);
+    const versions = await api.runnerSetupScript.versions({ params: { runnerId: a }, query: pageQuery });
+    expect(versions.items.map((v) => v.version)).toEqual([3, 2, 1]);
+    await expect(api.runnerSetupScript.version({ params: { runnerId: a, version: 3 } })).resolves.toMatchObject({
+      body: 'echo hi',
+    });
+    const stale = await rejection(
+      api.runnerSetupScript.put({ params: { runnerId: a }, body: { body: 'x', baseVersion: 1 } }),
+    );
+    expect(stale.status).toBe(409);
+  });
+
+  it("a setup test is kept per runner and shows in that runner's setupState", async () => {
+    const test = await api.runnerSetupTests.create({
+      params: { runnerId: runnerIds.triage },
+      body: { script: 'echo' },
+    });
+    expect(test.runnerId).toBe(runnerIds.triage);
+    await expect(api.runnerSetupTests.latest({ params: { runnerId: runnerIds.triage } })).resolves.toMatchObject({
+      id: test.id,
+    });
+    await expect(api.runnerSetupTests.latest({ params: { runnerId: runnerIds.gpu } })).resolves.toBeNull();
+    expect((await api.runners.get({ params: { runnerId: runnerIds.triage } })).setupState.lastTest?.status).toBe(
+      'queued',
+    );
+  });
+
+  it('compat project routes act on the default runner', async () => {
+    await api.projectEnv.createVar({ params: { projectId: P }, body: { name: 'COMPAT', value: '1' } });
+    const def = await byName('Default');
+    expect(def.variables).toBe(4);
+    const onRunner = await api.runnerEnv.list({ params: { runnerId: def.id }, query: { kind: 'plain', ...pageQuery } });
+    expect(onRunner.items.map((e) => e.name)).toContain('COMPAT');
+    await api.projects.update({
+      params: { projectId: P },
+      body: { runnerSize: { cpuMillicores: 3000, memoryMiB: 8192 } },
+    });
+    await expect(api.runners.get({ params: { runnerId: def.id } })).resolves.toMatchObject({
+      size: { cpuMillicores: 3000, memoryMiB: 8192 },
+    });
+    const test = await api.setupTests.create({ params: { projectId: P }, body: { script: 'echo' } });
+    expect(test.runnerId).toBe(def.id);
+  });
+
+  it('a spawner picks a runner of the project (422 on /runnerId otherwise) and keeps its name when the default moves', async () => {
+    const r3 = ids.rule.r3;
+    await expect(
+      api.rules.update({ params: { ruleId: r3 }, body: { runnerId: runnerIds.gpu } }),
+    ).resolves.toMatchObject({ runnerId: runnerIds.gpu, runnerName: 'GPU experiments' });
+    const e = await rejection(api.rules.update({ params: { ruleId: r3 }, body: { runnerId: ids.created(997) } }));
+    expect(e.status).toBe(422);
+    expect(e.errors?.[0]?.pointer).toBe('/runnerId');
+    await expect(api.rules.update({ params: { ruleId: r3 }, body: { runnerId: null } })).resolves.toMatchObject({
+      runnerId: null,
+      runnerName: null,
+    });
+  });
+
+  it('scenario runners-migrated leaves invoicer-api one Default runner with its pre-upgrade values', async () => {
+    expect(RUNNERS_SCENARIO_KEY).toBe('agentdesk.mock.runners');
+    applyRunnersScenario('runners-migrated');
+    const page = await list();
+    expect(page.items.map((r) => r.name)).toEqual(['Default']);
+    expect(page.items[0]).toMatchObject({
+      size: { cpuMillicores: 4000, memoryMiB: 16384 },
+      variables: 3,
+      secrets: 2,
+      setupState: { version: 1 },
+    });
+    const rules = await api.rules.list({ params: { projectId: P }, query: pageQuery });
+    expect(rules.items.every((r) => r.runnerId === null && r.runnerName === null)).toBe(true);
+    await expect(api.projects.get({ params: { projectId: P } })).resolves.toMatchObject({
+      runnerSize: { cpuMillicores: 4000, memoryMiB: 16384 },
+    });
   });
 });

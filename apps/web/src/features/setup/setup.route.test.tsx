@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupConnections } from '@/mocks/dto/boards';
 import { ids } from '@/mocks/dto/ids';
 import { agentPluginDtos } from '@/mocks/dto/plugins';
+import { runnerIds } from '@/mocks/dto/runners';
 import { projectFixtures } from '@/mocks/dto/projects';
 import { mockDb } from '@/mocks/msw/db';
 import { problemResponse, routeHandler } from '@/mocks/msw/http';
@@ -12,6 +13,7 @@ import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
 import { setViewportWidth } from '@/test/fakeMatchMedia';
 import { renderRoute } from '@/test/renderRoute';
+import { browserLocation } from './location';
 import { useSaveAgentStep } from './mutations';
 import { createElement, type ReactNode } from 'react';
 
@@ -417,11 +419,23 @@ describe('setup flow', () => {
     expect(projectRow(id).setupStep).toBe('skills');
   });
 
+  it('View log opens the Setup script tab of the default runner in a new tab', async () => {
+    const id = seedAt('setup');
+    seedTest(id, 'failed', true);
+    const open = vi.spyOn(browserLocation, 'openInNewTab').mockImplementation(() => undefined);
+    const { user } = await renderRoute(`${base}/setup?project=${id}`);
+    await user.click(await screen.findByRole('button', { name: 'View log' }));
+    expect(open).toHaveBeenCalledWith(`/o/alice/p/${id}/desk/runners?tab=script`);
+    open.mockRestore();
+  });
+
   it('Test setup starts a test with the editor text from the step', async () => {
     const id = seedAt('setup');
+    // invoicer-api already has seeded runner tests; the click adds one.
+    const before = mockDb.state.setupTests.length;
     const { user } = await renderRoute(`${base}/setup?project=${id}`);
     await user.click(await screen.findByRole('button', { name: 'Test setup' }));
-    await waitFor(() => expect(mockDb.state.setupTests).toHaveLength(1));
+    await waitFor(() => expect(mockDb.state.setupTests).toHaveLength(before + 1));
     expect(await screen.findByText('Testing in a throwaway workspace')).toBeInTheDocument();
   });
 
@@ -499,6 +513,7 @@ function seedTest(projectId: string, status: 'passed' | 'failed', matchesCurrent
   mockDb.state.setupTests.push({
     id: ids.created(900),
     projectId,
+    runnerId: null,
     status,
     scriptSha256: 'a'.repeat(64),
     matchesCurrentScript,
@@ -521,10 +536,14 @@ describe('setup warnings on the Ready step', () => {
     projectRow(id).setupStep = 'ready';
     seedTest(id, 'failed', true);
     await renderRoute(`${base}/ready?project=${id}`);
-    expect(await warning(/last workspace setup test failed/)).toBeInTheDocument();
+    expect(await warning(/last setup test of runner Default failed/)).toBeInTheDocument();
     const go = screen.getByRole('link', { name: 'Go to runs' });
     expect(go).toHaveAttribute('href', `/o/alice/p/${id}/runs`);
     expect(go).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByRole('link', { name: 'Open workspace setup' })).toHaveAttribute(
+      'href',
+      `/o/alice/p/${id}/desk/runners?runner=${runnerIds.default}&tab=script`,
+    );
   });
 
   it('warns when the script changed since the last passing test', async () => {
@@ -532,15 +551,17 @@ describe('setup warnings on the Ready step', () => {
     projectRow(id).setupStep = 'ready';
     seedTest(id, 'passed', false);
     await renderRoute(`${base}/ready?project=${id}`);
-    expect(await warning(/changed since the last passing test/)).toBeInTheDocument();
+    expect(await warning(/setup script of runner Default changed since the last passing test/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Go to runs' })).toBeInTheDocument();
   });
 
   it('warns about a saved script that was never tested', async () => {
     const id = ids.project.invoicerApi;
     projectRow(id).setupStep = 'ready';
+    const runner = mockDb.state.runners[id]?.find((r) => r.isDefault);
+    if (runner) runner.setupState.lastTest = null;
     await renderRoute(`${base}/ready?project=${id}`);
-    expect(await warning(/has not passed a test yet/)).toBeInTheDocument();
+    expect(await warning(/setup script of runner Default has not passed a test yet/)).toBeInTheDocument();
   });
 
   it('does not warn when the latest test passed on the saved script', async () => {
@@ -549,9 +570,9 @@ describe('setup warnings on the Ready step', () => {
     seedTest(id, 'passed', true);
     await renderRoute(`${base}/ready?project=${id}`);
     await screen.findByRole('heading', { name: 'Trigger your first run from GitHub' });
-    await waitFor(() => expect(mockDb.requests('GET', `/api/projects/${id}/setup-tests/latest`)).toBeGreaterThan(0));
+    await waitFor(() => expect(mockDb.requests('GET', `/api/projects/${id}/runners`)).toBeGreaterThan(0));
     expect(
-      screen.queryByText(/workspace setup test failed|changed since the last passing|has not passed a test/),
+      screen.queryByText(/setup test of runner .* failed|changed since the last passing|has not passed a test/),
     ).toBeNull();
   });
 
@@ -560,9 +581,9 @@ describe('setup warnings on the Ready step', () => {
     projectRow(id).setupStep = 'ready';
     await renderRoute(`${base}/ready?project=${id}`);
     await screen.findByRole('heading', { name: 'Add a spawner to trigger runs' });
-    await waitFor(() => expect(mockDb.requests('GET', `/api/projects/${id}/setup-script`)).toBeGreaterThan(0));
+    await waitFor(() => expect(mockDb.requests('GET', `/api/projects/${id}/runners`)).toBeGreaterThan(0));
     expect(
-      screen.queryByText(/workspace setup test failed|changed since the last passing|has not passed a test/),
+      screen.queryByText(/setup test of runner .* failed|changed since the last passing|has not passed a test/),
     ).toBeNull();
   });
 });
@@ -1473,5 +1494,34 @@ describe('wizard Agent step: pick and set up any runnable agent (BR-53, BR-63 to
     const { router, user } = await renderRoute(`${base}/agent?project=${id}`);
     await user.type(await tokenBox(user), TOKEN);
     await next(user, router);
+  });
+});
+
+describe('setup wizard spawner step runner', () => {
+  it('BR-34: the spawners the wizard creates are sent with no runnerId and store Project default', async () => {
+    const id = seedAt('rules');
+    mockDb.state.rules = mockDb.state.rules.filter((r) => r.projectId !== id);
+    const posts: Record<string, unknown>[] = [];
+    const listener = ({ request }: { request: Request }) => {
+      if (request.method === 'POST' && new URL(request.url).pathname === `/api/projects/${id}/rules`)
+        void request
+          .clone()
+          .json()
+          .then((b: Record<string, unknown>) => posts.push(b));
+    };
+    server.events.on('request:start', listener);
+    try {
+      const { router, user } = await renderRoute(`${base}/rules?project=${id}`);
+      expect(screen.queryByText('Where')).not.toBeInTheDocument();
+      await user.click(await screen.findByRole('button', { name: 'Save spawners and finish' }));
+      await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/ready`));
+    } finally {
+      server.events.removeListener('request:start', listener);
+    }
+    expect(posts.length).toBeGreaterThan(0);
+    for (const body of posts) expect(body.runnerId ?? null).toBeNull();
+    const created = mockDb.state.rules.filter((r) => r.projectId === id);
+    expect(created.length).toBeGreaterThan(0);
+    for (const r of created) expect(r.runnerId).toBeNull();
   });
 });

@@ -525,7 +525,7 @@ const projectMenu = (page: Page): Locator => page.getByRole('navigation', { name
 const runsUrl = (project = P1) => `/o/${ORG}/p/${project}/runs`;
 const deskUrl = (page: string, project = P1) => `/o/${ORG}/p/${project}/desk/${page}`;
 const WARNING = 'The setup script has not passed a test yet';
-const CONFIGURE = ['Spawners', 'Skills', 'Workspace setup', 'Connections', 'Repository and board', 'Limits'];
+const CONFIGURE = ['Spawners', 'Skills', 'Runners', 'Connections', 'Repository and board', 'Limits'];
 const ACCESS = ['Members', 'Audit log'];
 const OWNER_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Delete project', 'Open repository'];
 /** Each Agent destination has its own h1; other menu items keep their name. */
@@ -1423,7 +1423,7 @@ test.describe('The project switcher', () => {
       let asked = 0;
       page.on('dialog', () => (asked += 1));
       await seedShell(page, 'distinctProjects');
-      await page.goto(deskUrl('setup'));
+      await page.goto(deskUrl('runners?tab=script'));
       const editor = page.getByRole('textbox', { name: 'Setup script' });
       await expect(editor).toHaveValue(P1_SCRIPT);
       await editor.click();
@@ -1432,12 +1432,16 @@ test.describe('The project switcher', () => {
       await expect(editor).toHaveValue(`${P1_SCRIPT}\n${MARKER}`);
 
       await switchTo(page, 'invoicer-web');
-      await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${P2}/desk/setup$`));
+      await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${P2}/desk/runners$`));
+      // The switch keeps the page but not its tab: open the Setup script tab on the other project.
+      await page.getByRole('tab', { name: 'Setup script' }).click();
       await expect(editor).toHaveValue(P2_SCRIPT);
       await expect(page.getByText(MARKER)).toHaveCount(0);
       await expect(page.getByText('Unsaved changes')).toHaveCount(0);
 
       await switchTo(page, 'invoicer-api');
+      // The switch keeps the page but not its tab: open the Setup script tab on the other project.
+      await page.getByRole('tab', { name: 'Setup script' }).click();
       await expect(editor).toHaveValue(P1_SCRIPT);
       await expect(page.getByText('Unsaved changes')).toHaveCount(0);
       expect(asked).toBe(0);
@@ -2271,7 +2275,7 @@ test.describe('BR-7: the current item', () => {
       { heading: 'Runs', item: 'Runs', path: 'runs' },
       { heading: 'Spawners', item: 'Spawners', path: 'desk/spawners' },
       { heading: 'Skills', item: 'Skills', path: 'desk/skills' },
-      { heading: 'Workspace setup', item: 'Workspace setup', path: 'desk/setup' },
+      { heading: 'Runners', item: 'Runners', path: 'desk/runners' },
       { heading: 'Connections', item: 'Connections', path: 'desk/connections' },
       { heading: 'Members', item: 'Members', path: 'desk/members' },
       { heading: 'Audit log', item: 'Audit log', path: 'desk/audit' },
@@ -2313,7 +2317,7 @@ test.describe('BR-8: one page header', () => {
       [runsUrl(), 'Runs'],
       [deskUrl('spawners'), 'Spawners'],
       [deskUrl('skills'), 'Skills'],
-      [deskUrl('setup'), 'Workspace setup'],
+      [deskUrl('runners'), 'Runners'],
       [deskUrl('connections'), 'Connections'],
       [runUrl(IDLE_RUN), `Run ${IDLE_RUN}`],
       [ORGS, 'Organizations'],
@@ -2333,24 +2337,43 @@ test.describe('BR-8: one page header', () => {
     }
   });
 
-  test('TC-8.2: Skills has "New skill" and Workspace setup has "Test setup" on the right of the h1', async ({
-    page,
-  }) => {
+  test('TC-8.2: Skills has "New skill" and Runners has "New runner" on the right of the h1', async ({ page }) => {
     await seedProjectSpace(page, { role: 'owner' });
     for (const [path, title, action] of [
       [deskUrl('skills'), 'Skills', 'New skill'],
-      [deskUrl('setup'), 'Workspace setup', 'Test setup'],
+      [deskUrl('runners'), 'Runners', 'New runner'],
     ] as const) {
       await page.goto(path);
       const h1 = page.getByRole('heading', { level: 1, name: title });
       await expect(h1).toBeVisible();
       const control = page.getByRole('main').getByText(action, { exact: true }).first();
       await expect(control).toBeVisible();
-      const [h, a] = [await box(h1), await box(control)];
-      expect(a.x).toBeGreaterThanOrEqual(h.x + h.width);
-      expect(a.y).toBeLessThan(h.y + h.height);
-      expect(a.y + a.height).toBeGreaterThan(h.y);
+      // The Runners page swaps its loading frame for the loaded one, so measure both boxes again until they settle.
+      await expect(async () => {
+        const [h, a] = [await box(h1), await box(control)];
+        expect(a.x).toBeGreaterThanOrEqual(h.x + h.width);
+        expect(a.y).toBeLessThan(h.y + h.height);
+        expect(a.y + a.height).toBeGreaterThan(h.y);
+      }).toPass();
     }
+  });
+
+  test('TC-8.2: on the Runners Setup script tab "Test setup" sits on the right of the version line, in the same row', async ({
+    page,
+  }) => {
+    await seedProjectSpace(page, { role: 'owner' });
+    await page.goto(deskUrl('runners?tab=script'));
+    await expect(page.getByRole('heading', { level: 1, name: 'Runners' })).toBeVisible();
+    const line = page.getByText(/^Version \d+, saved by /).first();
+    const control = page.getByRole('button', { name: 'Test setup', exact: true });
+    await expect(line).toBeVisible();
+    await expect(control).toBeVisible();
+    await expect(async () => {
+      const [l, c] = [await box(line), await box(control)];
+      expect(c.x).toBeGreaterThanOrEqual(l.x + l.width - 1);
+      expect(c.y).toBeLessThan(l.y + l.height);
+      expect(c.y + c.height).toBeGreaterThan(l.y);
+    }).toPass();
   });
 
   test('TC-8.3: a wizard step has exactly one h1 of the same size as on other pages', async ({ page }) => {
@@ -2399,7 +2422,7 @@ test.describe('BR-10: no old crumbs; the document title', () => {
       ...['settings/members', 'settings/invitations', 'settings/audit', 'settings/general'].map(
         (p) => [orgUrl(p), 'Organization menu', ['Settings']] as const,
       ),
-      ...['desk/spawners', 'desk/skills', 'desk/setup', 'desk/connections', 'desk/members', 'desk/audit'].map(
+      ...['desk/spawners', 'desk/skills', 'desk/runners', 'desk/connections', 'desk/members', 'desk/audit'].map(
         (p) => [`/o/${ORG}/p/${P1}/${p}`, 'Project menu', ['Configure', 'Access']] as const,
       ),
     ];

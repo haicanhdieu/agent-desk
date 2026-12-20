@@ -455,8 +455,14 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 20px;
+  padding: 8px 20px;
+  min-height: 48px;
   border-bottom: 1px solid var(--line);
+}
+.setupDeskHead > p {
+  align-self: stretch;
+  min-height: 0;
+  overflow-y: auto;
 }
 .setupDeskBody {
   padding: 16px 20px;
@@ -496,11 +502,13 @@
 .setupTestEditorFit {
   height: auto;
   flex: 1 1 0;
-  min-height: 96px;
+  /* Low enough that header, tabs, head and phase bar plus both areas fit a 520px window (the runner pane has more chrome than the old page). */
+  min-height: 48px;
 }
 .setupLogBox {
   flex: 1 1 0;
-  min-height: 96px;
+  /* The 38px log bar is part of these 82px, so the log keeps about 44px (the case needs at least 40px). */
+  min-height: 82px;
   display: flex;
   flex-direction: column;
 }
@@ -511,7 +519,7 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 10px 16px;
+  padding: 6px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
 }

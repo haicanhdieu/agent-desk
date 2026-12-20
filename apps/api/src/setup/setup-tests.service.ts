@@ -7,9 +7,10 @@ import { SIGNAL, TASK_QUEUE, WORKFLOW, setupTestWorkflowId } from '@agentdesk/co
 import { SetupTestDto, type CreateSetupTestRequest } from '@agentdesk/contracts';
 import type { OrgContext } from '../auth/org-context';
 import { DB } from '../db/db.module';
+import { recordAuditRunner } from '../audit/audit-changes';
 import { assertProjectVisible } from '../projects/project-access';
 import { TEMPORAL_CLIENT } from '../temporal/temporal-client.module';
-import { SetupScriptService } from './setup-script.service';
+import { lockRunner, SetupScriptService } from './setup-script.service';
 
 export const sha256Hex = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
@@ -17,6 +18,7 @@ export const sha256Hex = (text: string): string => createHash('sha256').update(t
 export const setupTestColumns = {
   id: setupTests.id,
   projectId: setupTests.projectId,
+  runnerId: setupTests.runnerId,
   status: setupTests.status,
   scriptSha256: setupTests.scriptSha256,
   checkoutSha: setupTests.checkoutSha,
@@ -31,6 +33,7 @@ export const setupTestColumns = {
 export interface SetupTestRow {
   id: string;
   projectId: string;
+  runnerId: string | null;
   status: string;
   scriptSha256: string;
   checkoutSha: string | null;
@@ -54,11 +57,12 @@ function pluginNames(list: unknown[]): string[] {
   return out;
 }
 
-/** `currentScript` is the project's newest saved script body (null when none was saved, which counts as empty). */
+/** `currentScript` is the test's runner's newest saved script body (null when none was saved, which counts as empty). */
 export function toSetupTestDto(row: SetupTestRow, currentScript: string | null): SetupTestDto {
   return SetupTestDto.parse({
     id: row.id,
     projectId: row.projectId,
+    runnerId: row.runnerId,
     status: row.status,
     scriptSha256: row.scriptSha256,
     matchesCurrentScript: row.scriptSha256 === sha256Hex(currentScript ?? ''),
@@ -94,9 +98,10 @@ export class SetupTestsService {
    * workflow finalizes its own row (`ended_at`), the API never writes it. The script text goes only into the row:
    * workflow arguments carry ids.
    */
-  async create(org: OrgContext, projectId: string, req: CreateSetupTestRequest): Promise<SetupTestDto> {
+  async create(org: OrgContext, runnerId: string, req: CreateSetupTestRequest): Promise<SetupTestDto> {
     const { dto, previous } = await withOrg(this.db, org.orgId, async (tx) => {
-      await assertProjectVisible(tx, projectId);
+      const runner = await lockRunner(tx, runnerId, false);
+      const projectId = runner.projectId;
       await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).for('update');
       const prev = await tx
         .select({ id: setupTests.id })
@@ -107,6 +112,7 @@ export class SetupTestsService {
         .values({
           orgId: org.orgId,
           projectId,
+          runnerId,
           status: 'queued',
           scriptSha256: sha256Hex(req.script),
           scriptBody: req.script,
@@ -125,7 +131,8 @@ export class SetupTestsService {
         .limit(1);
       const row = rows[0];
       if (!row) throw new Error('setup test vanished after insert');
-      const current = (await this.scripts.current(tx, projectId))?.body ?? null;
+      const current = (await this.scripts.currentOfRunner(tx, runnerId))?.body ?? null;
+      recordAuditRunner(runner);
       return {
         dto: toSetupTestDto(row, current),
         previous: prev.map((p) => p.id),
@@ -182,19 +189,25 @@ export class SetupTestsService {
     }
   }
 
-  async latest(org: OrgContext, projectId: string): Promise<SetupTestDto | null> {
+  /** The project's default runner id, for the compat project routes (404 for a project the caller cannot see). */
+  defaultRunnerId(org: OrgContext, projectId: string): Promise<string> {
+    return this.scripts.defaultRunnerId(org, projectId);
+  }
+
+  /** The runner's newest test (one per runner; the project's active test stays one). */
+  async latest(org: OrgContext, runnerId: string): Promise<SetupTestDto | null> {
     return withOrg(this.db, org.orgId, async (tx) => {
-      await assertProjectVisible(tx, projectId);
+      await lockRunner(tx, runnerId, false);
       const rows = await tx
         .select(setupTestColumns)
         .from(setupTests)
         .leftJoin(user, eq(user.id, setupTests.startedBy))
-        .where(eq(setupTests.projectId, projectId))
+        .where(eq(setupTests.runnerId, runnerId))
         .orderBy(desc(setupTests.createdAt), desc(setupTests.id))
         .limit(1);
       const row = rows[0];
       if (!row) return null;
-      const current = (await this.scripts.current(tx, projectId))?.body ?? null;
+      const current = (await this.scripts.currentOfRunner(tx, runnerId))?.body ?? null;
       return toSetupTestDto(row, current);
     });
   }

@@ -3,19 +3,27 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ids } from '@/mocks/dto/ids';
+import { runnerIds } from '@/mocks/dto/runners';
 import { setupScript } from '@/mocks/setup';
 import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
-import { SETUP_SCRIPT_STARTER } from '@/screens/DeskSetup';
+import { SETUP_SCRIPT_STARTER } from '@/screens/RunnerSetupScript';
 import { FakeEventSource } from '@/test/fakeEventSource';
 import { FakeWebSocket } from '@/test/fakeWebSocket';
 import { renderRoute } from '@/test/renderRoute';
 
 const projectId = ids.project.invoicerApi;
 const emptyProjectId = ids.project.docsSite;
-const base = (id = projectId) => `/o/alice/p/${id}/desk/setup`;
-const scriptPath = (id = projectId) => `/api/projects/${id}/setup-script`;
+/** The project's default runner: its Setup script and Environment tabs are what `/desk/setup` used to be. */
+const defaultRunnerId = (id = projectId) => {
+  const found = mockDb.state.runners[id]?.find((r) => r.isDefault);
+  if (!found) throw new Error('no default runner in the mock store');
+  return found.id;
+};
+const runnersPage = (id = projectId) => `/o/alice/p/${id}/desk/runners`;
+const base = (id = projectId) => `${runnersPage(id)}?tab=script`;
+const scriptPath = (id = projectId) => `/api/runners/${defaultRunnerId(id)}/setup-script`;
 const SHA = 'a91c3e2' + '0'.repeat(33);
 
 /** Records the JSON bodies the app sends with `method` to paths ending in `suffix`. */
@@ -58,7 +66,7 @@ describe('desk setup route', () => {
   it('loads the saved script, the plugins and the version history', async () => {
     await renderRoute(base());
     expect(await screen.findByText(/Version 1, saved by kim-hale/)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'Workspace setup' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Runners' })).toBeInTheDocument();
     expect(editor()).toHaveValue(setupScript);
     expect(screen.getByText(/Version 1, saved by kim-hale/)).toBeInTheDocument();
     expect(await screen.findByText('superpowers')).toBeInTheDocument();
@@ -90,7 +98,7 @@ describe('desk setup route', () => {
       expect(versionRows()).toHaveLength(20);
       await user.click(screen.getAllByRole('button', { name: 'Page 2' })[0] as HTMLElement);
       await waitFor(() => expect(versionRows()).toHaveLength(3));
-      expect(router.state.location.search).toEqual({ page: '2' });
+      expect(router.state.location.search).toEqual({ tab: 'script', page: '2' });
       expect(nav()).toHaveTextContent('Showing 21–23 of 23');
       expect(screen.getByText('23 versions')).toBeInTheDocument();
     });
@@ -136,8 +144,8 @@ describe('desk setup route', () => {
 
     it('?page=5 is replaced by ?page=2', async () => {
       seedVersions(23);
-      const { router } = await renderRoute(`${base()}?page=5`);
-      await waitFor(() => expect(router.state.location.search).toEqual({ page: '2' }));
+      const { router } = await renderRoute(`${base()}&page=5`);
+      await waitFor(() => expect(router.state.location.search).toEqual({ tab: 'script', page: '2' }));
       await waitFor(() => expect(versionRows()).toHaveLength(3));
     });
 
@@ -149,7 +157,7 @@ describe('desk setup route', () => {
 
     it('while loading and when failing there is no pagination control', async () => {
       seedVersions(23);
-      scenarios.serverError('setupScript.versions', { delayMs: 150 });
+      scenarios.serverError('runnerSetupScript.versions', { delayMs: 150 });
       await renderRoute(base());
       await screen.findByRole('textbox', { name: 'Setup script' });
       expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
@@ -159,10 +167,13 @@ describe('desk setup route', () => {
     });
   });
 
-  it('the Project menu links to workspace setup', async () => {
+  it('the Project menu links to Runners, which opens the Runners page', async () => {
     await renderRoute(base());
     const menu = await screen.findByRole('navigation', { name: 'Project menu' });
-    expect(within(menu).getByRole('link', { name: /Workspace setup/ })).toHaveAttribute('href', base());
+    expect(within(menu).getByRole('link', { name: /Runners/ })).toHaveAttribute(
+      'href',
+      `/o/alice/p/${projectId}/desk/runners`,
+    );
   });
 
   it('saves a new version with baseVersion and the note (v1 → v2)', async () => {
@@ -208,7 +219,9 @@ describe('desk setup route', () => {
   it('a project without a script: starter text, the empty copy, and the first save sends baseVersion null', async () => {
     const puts = capture('PUT', '/setup-script');
     const { user } = await renderRoute(base(emptyProjectId));
-    expect(await screen.findByText('No setup script: runs start the agent right after cloning.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('No setup script: runs on this runner start the agent right after cloning.'),
+    ).toBeInTheDocument();
     expect(editor()).toHaveValue(SETUP_SCRIPT_STARTER);
     expect(await screen.findByText(/No versions yet/)).toBeInTheDocument();
     expect(await screen.findByText(/enables no plugins/)).toBeInTheDocument();
@@ -232,7 +245,7 @@ describe('desk setup route', () => {
       expect(mockDb.requests('PUT', scriptPath())).toBe(0);
       // Test setup refuses it too.
       await user.click(screen.getByRole('button', { name: 'Test setup' }));
-      expect(mockDb.requests('POST', `/api/projects/${projectId}/setup-tests`)).toBe(0);
+      expect(mockDb.requests('POST', `/api/runners/${defaultRunnerId()}/setup-tests`)).toBe(0);
       expect(puts).toEqual([]);
     });
 
@@ -372,7 +385,7 @@ describe('desk setup route', () => {
 
   describe('loading and errors', () => {
     it('shows a loading state while the script loads, then the error when it fails', async () => {
-      scenarios.serverError('setupScript.get', { delayMs: 30 });
+      scenarios.serverError('runnerSetupScript.get', { delayMs: 30 });
       await renderRoute(base());
       expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
       expect(await screen.findByText('Could not load the setup script')).toBeInTheDocument();
@@ -380,7 +393,7 @@ describe('desk setup route', () => {
     });
 
     it('the version history failing shows why, the rest still works', async () => {
-      scenarios.serverError('setupScript.versions');
+      scenarios.serverError('runnerSetupScript.versions');
       await renderRoute(base());
       expect(await screen.findByText(/Could not load the version history/)).toBeInTheDocument();
       expect(editor()).toHaveValue(setupScript);
@@ -403,7 +416,7 @@ describe('desk setup route', () => {
     it('a failing test start shows the problem and keeps the editor', async () => {
       const { user } = await renderRoute(base());
       await screen.findByText(/Version 1, saved by/);
-      scenarios.serverError('setupTests.create');
+      scenarios.serverError('runnerSetupTests.create');
       await user.click(screen.getByRole('button', { name: 'Test setup' }));
       expect(await screen.findByText('Internal server error')).toBeInTheDocument();
       expect(editor()).toHaveValue(setupScript);
@@ -411,8 +424,8 @@ describe('desk setup route', () => {
   });
 
   describe('environment tab', () => {
-    const env = (more = '') => `${base()}?tab=environment${more}`;
-    const acmeEnv = `/o/acme/p/${projectId}/desk/setup?tab=environment`;
+    const env = (more = '') => `${runnersPage()}?tab=environment${more}`;
+    const acmeEnv = `/o/acme/p/${projectId}/desk/runners?tab=environment`;
     const varsNav = () => screen.getByRole('navigation', { name: 'Variables pagination' });
     const secretsNav = () => screen.getByRole('navigation', { name: 'Secrets pagination' });
     const entry = (kind: 'plain' | 'secret', i: number) => ({
@@ -437,10 +450,10 @@ describe('desk setup route', () => {
       expect(screen.queryByText('DB_HOST')).not.toBeInTheDocument();
     });
 
-    it('?tab=bogus falls back to the script tab', async () => {
-      await renderRoute(`${base()}?tab=bogus`);
-      expect(await screen.findByRole('textbox', { name: 'Setup script' })).toBeInTheDocument();
-      expect(tab('Setup script')).toHaveAttribute('aria-selected', 'true');
+    it('?tab=bogus falls back to the General tab', async () => {
+      await renderRoute(`${runnersPage()}?tab=bogus`);
+      expect(await screen.findByRole('heading', { level: 2, name: 'Default' })).toBeInTheDocument();
+      expect(tab('General')).toHaveAttribute('aria-selected', 'true');
     });
 
     it('?tab=environment opens the tab, and the tab choice is kept in the URL', async () => {
@@ -448,7 +461,7 @@ describe('desk setup route', () => {
       expect(await screen.findByText('DB_HOST')).toBeInTheDocument();
       expect(tab('Environment')).toHaveAttribute('aria-selected', 'true');
       await user.click(tab('Setup script'));
-      await waitFor(() => expect(router.state.location.search).toEqual({}));
+      await waitFor(() => expect(router.state.location.search).toEqual({ tab: 'script' }));
       await user.click(tab('Environment'));
       await waitFor(() => expect(router.state.location.search).toEqual({ tab: 'environment' }));
     });
@@ -475,7 +488,7 @@ describe('desk setup route', () => {
     });
 
     it('loading, then the error with Retry on each list, then the lists after a retry (BR-5)', async () => {
-      scenarios.serverError('projectEnv.list', { delayMs: 30 });
+      scenarios.serverError('runnerEnv.list', { delayMs: 30 });
       const { user } = await renderRoute(env());
       expect(await screen.findByText('Loading variables')).toBeInTheDocument();
       expect(screen.getByText('Loading secrets')).toBeInTheDocument();
@@ -573,7 +586,7 @@ describe('desk setup route', () => {
           release = resolve;
         });
         server.use(
-          http.get(`*/api/projects/${projectId}/env`, async () => {
+          http.get(`*/api/runners/${runnerIds.default}/env`, async () => {
             await held;
             return undefined;
           }),
@@ -594,7 +607,7 @@ describe('desk setup route', () => {
         await user.click(screen.getByRole('button', { name: 'Add variable' }));
         await user.type(screen.getByLabelText('Name'), 'NEW_ONE');
         await user.type(screen.getByLabelText(/^Value/), 'kept-text');
-        scenarios.serverError('projectEnv.createVar');
+        scenarios.serverError('runnerEnv.createVar');
         await user.click(within(addForm('Add variable')).getByRole('button', { name: 'Add variable' }));
         expect(await screen.findByText('Internal server error')).toBeInTheDocument();
         expect(screen.getByLabelText('Name')).toHaveValue('NEW_ONE');

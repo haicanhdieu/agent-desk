@@ -32,6 +32,11 @@ beforeAll(async () => {
       values (${ORG_A}, ${a.projectId}, ${a.runId}, 'task', 'seed', 'x', 'running', 'declared', 1, 1)`);
     await tx.execute(sql`insert into run_activity_state (org_id, project_id, run_id, capabilities)
       values (${ORG_A}, ${a.projectId}, ${a.runId}, '{"task":"reported"}')`);
+    // The RLS loop reads at least one runner as org A. It is the project's default, so the rollout trigger gives
+    // env var and setup rows inserted without a runner a runner_id, and the (runner_id, name) unique key applies.
+    await tx.execute(
+      sql`insert into runners (org_id, project_id, name, is_default) values (${ORG_A}, ${a.projectId}, 'Seed runner', true)`,
+    );
   });
 });
 
@@ -69,6 +74,9 @@ const inserts: Record<string, (tx: Tx, orgId: string) => Promise<unknown>> = {
     tx.execute(sql`insert into run_usage_entries (org_id, run_id, source_id, model, input_tokens, output_tokens,
       price_input, price_output, price_cache_read, price_cache_write, price_cache_write_long, price_as_of, price_source)
       values (${o}, ${a.runId}, ${`u-${Math.random()}`}, 'm', 1, 2, 3, 15, 0.3, 3.75, 6, now(), 'litellm')`),
+  runners: (tx, o) =>
+    tx.execute(sql`insert into runners (org_id, project_id, name)
+      values (${o}, ${a.projectId}, ${`rn-${Math.random()}`})`),
   run_activity: (tx, o) =>
     tx.execute(sql`insert into run_activity (org_id, project_id, run_id, kind, item_id, text, status, source, src_seq, rev)
       values (${o}, ${a.projectId}, ${a.runId}, 'task', ${`i-${Math.random()}`}, 'x', 'running', 'declared', 1, 1)`),
@@ -269,15 +277,27 @@ describe('setup_script_versions is append-only for the app role', () => {
     expect(pgCode(await big('x', 'n'.repeat(201)))).toBe('23514');
   });
 
-  it('enforces unique (project_id, version)', async () => {
-    const err = await withOrg(db, ORG_A, (tx) =>
-      tx.execute(sql`insert into setup_script_versions (org_id, project_id, version, body, created_by)
-        values (${ORG_A}, ${a.projectId}, 1, 'dup', 'u1')`),
-    ).then(
-      () => undefined,
-      (e: unknown) => e,
-    );
-    expect(pgCode(err)).toBe('23505');
+  it('enforces unique (runner_id, version) and allows the same version on another runner', async () => {
+    const put = (runnerId: string) =>
+      withOrg(db, ORG_A, (tx) =>
+        tx.execute(sql`insert into setup_script_versions (org_id, project_id, runner_id, version, body, created_by)
+          values (${ORG_A}, ${a.projectId}, ${runnerId}, 1, 'dup', 'u1')`),
+      ).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    const mk = async (name: string) =>
+      (
+        await withOrg(db, ORG_A, (tx) =>
+          tx.execute<{ id: string }>(
+            sql`insert into runners (org_id, project_id, name) values (${ORG_A}, ${a.projectId}, ${name}) returning id`,
+          ),
+        )
+      ).rows[0]?.id ?? '';
+    const [r1, r2] = [await mk('Ver one'), await mk('Ver two')];
+    expect(await put(r1)).toBeUndefined();
+    expect(pgCode(await put(r1))).toBe('23505');
+    expect(await put(r2)).toBeUndefined();
   });
 });
 

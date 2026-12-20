@@ -112,11 +112,20 @@ describe('DeskAudit in the shell', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
-  it('the setup warning follows the h1 and keeps Open workspace setup', () => {
+  it('the setup warning follows the h1 and keeps Open runner', () => {
     inShell(<DeskAudit {...ready()} frame={warnFrame} />);
     const main = expectShellOwnedPage('Audit log', { menu });
     const header = screen.getByRole('heading', { level: 1 }).closest('header')!;
     expect(within(header).getByText('Workspace setup needs attention')).toBeInTheDocument();
-    expect(within(main).getByRole('link', { name: 'Open workspace setup' })).toBeInTheDocument();
+    expect(within(main).getByRole('link', { name: 'Open runner' })).toBeInTheDocument();
+  });
+  it('the project menu labels the setup destination Runners', () => {
+    inShell(<DeskAudit {...ready()} />);
+    const nav = screen.getByRole('navigation', { name: 'Project menu' });
+    expect(within(nav).getByRole('link', { name: 'Runners' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/\/desk\/runners$/),
+    );
+    expect(within(nav).queryByRole('link', { name: 'Workspace setup' })).toBeNull();
   });
 });

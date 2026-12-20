@@ -23,6 +23,8 @@ import {
   PlatformResourceAllocationsResponse,
   type PlatformOrgAllocationRow,
   PlatformResourcePoolSchema,
+  type CreateRunnerRequest,
+  RunnerDto,
   type RunnerSize,
   type ProviderId,
   AssignmentDto,
@@ -400,13 +402,51 @@ export async function seedProjectLimits(
   );
 }
 
-/** Sets a project's runner size (what one run reserves) through the project route. */
-export async function setRunnerSize(api: APIRequestContext, projectId: string, size: RunnerSize): Promise<void> {
-  await ok(
-    await api.patch(`/api/projects/${projectId}`, { data: { runnerSize: size } }),
-    200,
-    `set runner size ${projectId}`,
+/** The default runner of a project (the one a spawner on Project default and the project-level routes act on). */
+export async function defaultRunnerId(api: APIRequestContext, projectId: string): Promise<string> {
+  const page = pageOf(RunnerDto).parse(
+    await ok(await api.get(`/api/projects/${projectId}/runners`), 200, `list runners ${projectId}`),
   );
+  const found = page.items.find((r) => r.isDefault);
+  if (!found) throw new Error(`project ${projectId} has no default runner`);
+  return found.id;
+}
+
+/** Makes a runner in a project; the size is not set, so the runner follows the platform default until `setRunnerSizeById`. */
+export async function createRunner(
+  api: APIRequestContext,
+  projectId: string,
+  body: CreateRunnerRequest,
+): Promise<RunnerDto> {
+  return RunnerDto.parse(
+    await ok(await api.post(`/api/projects/${projectId}/runners`, { data: body }), 201, `create runner ${body.name}`),
+  );
+}
+
+/** Sets one runner's size (`PUT /api/runners/:runnerId/size`). */
+export async function setRunnerSizeById(api: APIRequestContext, runnerId: string, size: RunnerSize): Promise<void> {
+  await ok(await api.put(`/api/runners/${runnerId}/size`, { data: { size } }), 200, `set runner size ${runnerId}`);
+}
+
+/** Sets a project's runner size (what one run reserves): the size of its default runner. */
+export async function setRunnerSize(api: APIRequestContext, projectId: string, size: RunnerSize): Promise<void> {
+  await setRunnerSizeById(api, await defaultRunnerId(api, projectId), size);
+}
+
+/** What the fake cluster kept for a Job: its limits and when it was created (null while the Job does not exist yet). */
+export async function podJob(
+  id: string,
+  kind: 'run' | 'setup-test' = 'run',
+): Promise<{ limits: RunnerSize | null; createdAt: string } | null> {
+  const raw = await readFile(`${FAKE_STATE_DIR}/kube/${kind}-${id}/job.json`, 'utf8').catch(() => null);
+  if (raw === null) return null;
+  const parsed = JSON.parse(raw) as { limits?: RunnerSize; createdAt: string };
+  return { limits: parsed.limits ?? null, createdAt: parsed.createdAt };
+}
+
+/** The cpu and memory limits the fake cluster kept for the Job of a run (or of a setup test); null while it does not exist yet. */
+export async function podLimits(id: string, kind: 'run' | 'setup-test' = 'run'): Promise<RunnerSize | null> {
+  return (await podJob(id, kind))?.limits ?? null;
 }
 
 export async function createOrg(pa: APIRequestContext, name: string, slug: string): Promise<CreateOrgResponse> {
@@ -1855,4 +1895,10 @@ export async function providerNameOf(page: Page, provider: string): Promise<stri
   const found = all.find((p) => p.id === provider);
   expect(found, `provider ${provider} is installed`).toBeTruthy();
   return found?.displayName ?? provider;
+}
+
+/** Lines of the fake pod's log of a setup test ([] when none yet). */
+export async function setupTestLogLines(setupTestId: string): Promise<string[]> {
+  const log = await readFile(`${FAKE_STATE_DIR}/kube/setup-test-${setupTestId}/log`, 'utf8').catch(() => '');
+  return log === '' ? [] : log.split('\n');
 }

@@ -101,6 +101,22 @@ describe('RuleSentence', () => {
       'When /code-build is posted on a pull request, run skill code-build with Claude',
     );
   });
+  it('slots variant ends with "on runner <name>" when the rule names a runner (BR-31)', () => {
+    const { container } = render(
+      <RuleSentence rule={{ ...rule, runnerId: 'r1', runnerLabel: 'Large build' }} variant="slots" />,
+    );
+    expect(container.textContent).toBe(
+      'When /code-build is posted on an issue labelled user-story, run skill code-build with agent Claude on runner Large build.',
+    );
+  });
+  it('slots variant ends with "on the project default runner" when runnerId is null (BR-31)', () => {
+    const { container } = render(<RuleSentence rule={{ ...rule, runnerId: null }} variant="slots" />);
+    expect(container.textContent).toContain('with agent Claude on the project default runner.');
+  });
+  it('slots variant has no runner clause when the draft has no runnerId (BR-31)', () => {
+    const { container } = render(<RuleSentence rule={rule} variant="slots" />);
+    expect(container.textContent).not.toContain('runner');
+  });
   it('plain variant names the project default agent for a skill spawner (TC-21.2)', () => {
     const { container } = render(<RuleSentence rule={{ ...rule, agentId: null }} variant="plain" />);
     expect(container.textContent).toContain('run skill code-build with the project default agent');
@@ -302,6 +318,23 @@ describe('RuleRow', () => {
     expect(container.querySelector('[aria-current="true"]')).not.toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Edit spawner /code-build' }));
     expect(onSelect).toHaveBeenCalled();
+  });
+});
+
+describe('RuleRow runner chip', () => {
+  const row = { ...rule, id: 'r1' };
+  it('shows the runner name chip whenever runnerId is set, also for the current default (BR-33)', () => {
+    render(<RuleRow rule={{ ...row, runnerId: 'r-default', runnerLabel: 'Default' }} stats="x" onToggle={() => {}} />);
+    expect(screen.getByText('Runner', { exact: false, selector: '.sr-only' })).toBeInTheDocument();
+    expect(screen.getByText('Default')).toBeInTheDocument();
+  });
+  it('shows no runner chip when the spawner follows the project default (BR-33)', () => {
+    render(<RuleRow rule={{ ...row, runnerId: null }} stats="x" onToggle={() => {}} />);
+    expect(screen.queryByText('Runner', { exact: false, selector: '.sr-only' })).not.toBeInTheDocument();
+  });
+  it('shows no runner chip when the draft has no runner (BR-53)', () => {
+    render(<RuleRow rule={row} stats="x" onToggle={() => {}} />);
+    expect(screen.queryByText('Runner', { exact: false, selector: '.sr-only' })).not.toBeInTheDocument();
   });
 });
 

@@ -258,6 +258,50 @@ export const agents = pgTable(
   ],
 );
 
+/** jsonb shape of runners.size; mirrors RunnerSizeSchema in @agentdesk/contracts (db cannot import contracts). */
+export type RunnerSize = { cpuMillicores: number; memoryMiB: number };
+
+/** A named run environment of a project (size, env vars, setup script). Exactly one per project is the default. */
+export const runners = pgTable(
+  'runners',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description'),
+    /** The project's default runner; at most one per project (runners_project_default_key). */
+    isDefault: boolean('is_default').notNull().default(false),
+    /** Null means the platform default size. */
+    size: jsonb('size').$type<RunnerSize>(),
+    createdBy: text('created_by'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('runners_org_idx').on(t.orgId),
+    uniqueIndex('runners_project_name_lower_key').on(t.projectId, sql`lower(${t.name})`),
+    uniqueIndex('runners_project_default_key')
+      .on(t.projectId)
+      .where(sql`${t.isDefault}`),
+    check('runners_name_check', sql`char_length(${t.name}) between 1 and 64`),
+    check('runners_description_check', sql`${t.description} is null or char_length(${t.description}) <= 200`),
+    check(
+      'runners_size_check',
+      sql`${t.size} is null or (jsonb_typeof(${t.size}) = 'object'
+        and ${t.size} ?& array['cpuMillicores','memoryMiB']
+        and ${t.size} - array['cpuMillicores','memoryMiB'] = '{}'::jsonb
+        and jsonb_typeof(${t.size}->'cpuMillicores') = 'number'
+        and jsonb_typeof(${t.size}->'memoryMiB') = 'number'
+        and (${t.size}->>'cpuMillicores')::numeric >= 1
+        and (${t.size}->>'memoryMiB')::numeric >= 1)`,
+    ),
+    orgPolicy(),
+  ],
+);
+
 // jsonb shapes of rules.trigger_config and runs.trigger_config. db cannot import contracts, so these mirror the
 // contracts CommandTriggerConfig, ScheduleTriggerConfig, CommandRunTriggerConfig and ScheduleRunTriggerConfig; every
 // read is parsed with the contracts union (parseTriggerConfig / parseRunTriggerConfig).
@@ -296,6 +340,8 @@ export const rules = pgTable(
     ownerUserId: text('owner_user_id').references(() => user.id, { onDelete: 'set null' }),
     /** Null follows the project's default agent. */
     agentId: uuid('agent_id').references(() => agents.id),
+    /** Null follows the project's default runner. No action on delete: a runner a spawner names cannot be deleted. */
+    runnerId: uuid('runner_id').references(() => runners.id),
     /** Exactly one of skillName and prompt is set (rules_skill_or_prompt_check). */
     skillName: text('skill_name'),
     /** Custom prompt, up to 4000 characters; stored as written. */
@@ -311,6 +357,7 @@ export const rules = pgTable(
     unique('rules_project_command_key').on(t.projectId, t.command),
     uniqueIndex('rules_project_name_lower_key').on(t.projectId, sql`lower(${t.name})`),
     // One command spawner per command in a project; a schedule spawner has no command.
+    index('rules_runner_idx').on(t.runnerId),
     uniqueIndex('rules_project_trigger_command_key')
       .on(t.projectId, sql`(${t.triggerConfig}->>'command')`)
       .where(sql`${t.triggerType} = 'command'`),
@@ -416,6 +463,10 @@ export const runs = pgTable(
     agentId: uuid('agent_id').references(() => agents.id, { onDelete: 'set null' }),
     /** The agent's name when the run was queued; shown once the agent is deleted. Null on older runs. */
     agentName: text('agent_name'),
+    /** The runner the run was queued on; set null when the runner is deleted. Old runs and rows are null. */
+    runnerId: uuid('runner_id').references(() => runners.id, { onDelete: 'set null' }),
+    /** The runner's name when the run was queued; shown once the runner is deleted. Null on older runs. */
+    runnerName: text('runner_name'),
     /** Old column: still written for command runs (null for schedule and manual runs), read by no new code. */
     command: text('command'),
     /** The spawner's name when the run was queued; survives rename and delete. Null on older runs. */
@@ -521,6 +572,7 @@ export const runs = pgTable(
       .using('gin', t.linkedIssueRefs)
       .where(sql`${t.ticketKind} = 'pr'`),
     index('runs_rule_queued_idx').on(t.ruleId, t.queuedAt),
+    index('runs_runner_idx').on(t.runnerId),
     // One run per firing: the dedupe on spawner id plus fire time. A Run now run has no scheduledFor.
     uniqueIndex('runs_rule_scheduled_for_key')
       .on(t.ruleId, sql`(${t.triggerConfig}->>'scheduledFor')`)
@@ -738,6 +790,8 @@ export const setupTests = pgTable(
     projectId: uuid('project_id')
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
+    /** The runner the script was tested on; set null when it is deleted so a running test ends normally. */
+    runnerId: uuid('runner_id').references(() => runners.id, { onDelete: 'set null' }),
     status: text('status').notNull(),
     scriptSha256: text('script_sha256').notNull(),
     scriptBody: text('script_body'),
@@ -756,6 +810,7 @@ export const setupTests = pgTable(
   },
   (t) => [
     index('setup_tests_project_created_idx').on(t.projectId, t.createdAt.desc()),
+    index('setup_tests_runner_created_idx').on(t.runnerId, t.createdAt.desc()),
     index('setup_tests_org_idx').on(t.orgId),
     check('setup_tests_status_check', sql`${t.status} in ('queued','running','passed','failed','ended')`),
     check('setup_tests_script_body_check', sql`octet_length(${t.scriptBody}) <= 65536`),
@@ -841,6 +896,8 @@ export const setupScriptVersions = pgTable(
     projectId: uuid('project_id')
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
+    /** Versions are numbered per runner. Null only until the backfill; the rollout trigger fills it. */
+    runnerId: uuid('runner_id').references(() => runners.id, { onDelete: 'cascade' }),
     version: integer('version').notNull(),
     body: text('body').notNull(),
     note: text('note'),
@@ -848,7 +905,7 @@ export const setupScriptVersions = pgTable(
     createdAt: ts('created_at').notNull().defaultNow(),
   },
   (t) => [
-    unique('setup_script_versions_project_version_key').on(t.projectId, t.version),
+    unique('setup_script_versions_runner_version_key').on(t.runnerId, t.version),
     index('setup_script_versions_org_idx').on(t.orgId),
     check('setup_script_versions_body_check', sql`octet_length(${t.body}) <= 65536`),
     check('setup_script_versions_note_check', sql`${t.note} is null or char_length(${t.note}) <= 200`),
@@ -864,6 +921,8 @@ export const projectEnvVars = pgTable(
     projectId: uuid('project_id')
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
+    /** Each runner owns its entries. Null only until the backfill; the rollout trigger fills it. */
+    runnerId: uuid('runner_id').references(() => runners.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     kind: text('kind').notNull(),
     /** Plain values only. A secret row keeps null: its value lives in a per-entry Kubernetes Secret. */
@@ -874,7 +933,8 @@ export const projectEnvVars = pgTable(
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },
   (t) => [
-    unique('project_env_vars_project_name_key').on(t.projectId, t.name),
+    unique('project_env_vars_runner_name_key').on(t.runnerId, t.name),
+    index('project_env_vars_runner_kind_name_idx').on(t.runnerId, t.kind, sql`${t.name} COLLATE "C"`),
     index('project_env_vars_org_idx').on(t.orgId),
     index('project_env_vars_project_kind_name_idx').on(t.projectId, t.kind, sql`${t.name} COLLATE "C"`),
     check('project_env_vars_name_check', sql`${t.name} ~ '^[A-Za-z_][A-Za-z0-9_]*$'`),

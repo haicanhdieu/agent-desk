@@ -25,6 +25,10 @@ const roleId = {
   projectCreator: uuid('b1000000', 6),
   auditReader: uuid('b1000000', 7),
   orgUpdater: uuid('b1000000', 8),
+  setupNoProjectUpdate: uuid('b1000000', 9),
+  setupNoSecretUpdate: uuid('b1000000', 10),
+  ruleEditorNoSetupRead: uuid('b1000000', 11),
+  setupReaderNoRuleRead: uuid('b1000000', 12),
 };
 
 const TENANT_PERMISSIONS = Permission.options.filter((p) => !isPlatformPermission(p));
@@ -81,6 +85,43 @@ export const roleFixtures: RoleDto[] = [
     builtIn: false,
     assignableScopes: ['org', 'project'],
     permissions: (['project:read', 'setup:read'] as const).map(any),
+  },
+  // Test fixtures for the Runners page (none a built-in role), each one right short of a full setup editor.
+  // Can change a runner's setup and copy its secrets, but not its size (R48: size read-only, Duplicate offered).
+  {
+    id: roleId.setupNoProjectUpdate,
+    key: 'setup-no-project-update',
+    name: 'Setup editor without project update',
+    builtIn: false,
+    assignableScopes: ['org', 'project'],
+    permissions: (['project:read', 'setup:read', 'setup:update', 'secret:update'] as const).map(any),
+  },
+  // Can change a runner's setup and size but not secrets: Duplicate is not offered and the API answers 403.
+  {
+    id: roleId.setupNoSecretUpdate,
+    key: 'setup-no-secret-update',
+    name: 'Setup editor without secret update',
+    builtIn: false,
+    assignableScopes: ['org', 'project'],
+    permissions: (['project:read', 'project:update', 'setup:read', 'setup:update'] as const).map(any),
+  },
+  // Edits spawners but cannot read a runner's setup: the row chip still shows from the rule's runnerName (BR-35).
+  {
+    id: roleId.ruleEditorNoSetupRead,
+    key: 'rule-editor-no-setup-read',
+    name: 'Rule editor without setup read',
+    builtIn: false,
+    assignableScopes: ['org', 'project'],
+    permissions: (['project:read', 'agent:read', 'rule:read', 'rule:update', 'skill:read'] as const).map(any),
+  },
+  // Reads runners (counts only) but not the spawners that use them (N9).
+  {
+    id: roleId.setupReaderNoRuleRead,
+    key: 'setup-reader-no-rule-read',
+    name: 'Setup reader without rule read',
+    builtIn: false,
+    assignableScopes: ['org', 'project'],
+    permissions: (['project:read', 'run:read', 'setup:read'] as const).map(any),
   },
   // Test fixtures for the shell scenarios (shellScenarios.ts), none a built-in role: a creator that cannot read agents,
   // and two roles that hold one org settings right each, so the org menu shows a single item.

@@ -61,6 +61,8 @@ const QUALIFIER_NOUN: Record<string, string> = {
 const KEY_NOUN: Record<string, string> = {
   'me.unlink': 'linked account',
   'rules.runNow': 'spawner',
+  'runners.setDefault': 'default runner',
+  'runners.size': 'runner',
   'projectConnections.webhookConfigurationReplace': 'connection webhook',
   'projectConnections.webhookCreate': 'connection webhook',
   'projectConnections.webhookRemove': 'connection webhook',
@@ -69,6 +71,7 @@ const KEY_NOUN: Record<string, string> = {
 /** Route keys whose verb reads better than the generic past tense (removing a project's connection is disconnecting it). */
 const KEY_PAST: Record<string, string> = {
   'rules.runNow': 'ran',
+  'runners.size': 'resized',
   'projectConnections.remove': 'disconnected',
   'projectConnections.webhookConfigurationReplace': 'configured',
   'projectConnections.webhookCreate': 'created',
@@ -87,6 +90,10 @@ const GROUP_NOUN: Record<string, string> = {
   agent: 'agent',
   skills: 'skill',
   rules: 'spawner',
+  runners: 'runner',
+  runnerEnv: 'environment variable',
+  runnerSetupScript: 'setup script',
+  runnerSetupTests: 'setup test',
   setupScript: 'setup script',
   projectEnv: 'environment variable',
   setupTests: 'setup test',
@@ -136,6 +143,29 @@ function requestPhrase(routeKey: string, label: string | null): AuditTextPart[] 
   const noun = KEY_NOUN[routeKey] ?? (rest === '' ? GROUP_NOUN[group] : QUALIFIER_NOUN[rest]);
   if (noun === undefined) return null;
   return label === null ? [plain(` ${past} ${withArticle(noun)}`)] : [plain(` ${past} ${noun} `), strong(label)];
+}
+
+/** Route groups whose rows write to one runner: the sentence ends "on runner <name>". */
+const RUNNER_SUB_GROUPS = new Set([
+  'runnerEnv',
+  'runnerSetupScript',
+  'runnerSetupTests',
+  'projectEnv',
+  'setupScript',
+  'setupTests',
+]);
+
+/** `updated a secret on runner Large build`: a runner sub-resource row, or null when it is not one. */
+function runnerSubPhrase(routeKey: string, label: string): AuditTextPart[] | null {
+  const group = routeKey.split('.')[0];
+  if (group === undefined || !RUNNER_SUB_GROUPS.has(group)) return null;
+  const what =
+    group === 'runnerSetupScript' || group === 'setupScript'
+      ? [plain(' updated the setup script')]
+      : group === 'runnerSetupTests' || group === 'setupTests'
+        ? [plain(' started a setup test')]
+        : requestPhrase(routeKey, null);
+  return what === null ? null : [...what, plain(' on runner '), strong(label)];
 }
 
 /** `performed the action "widgets frobnicate all"`: understandable, never a bare method or route. */
@@ -206,7 +236,10 @@ export function describeAction(dto: AuditEntryDto): AuditTextPart[] {
       return [plain(' tried to connect a provider and it was refused')];
     default: {
       const request = /^(?:POST|PUT|PATCH|DELETE) (\S+)$/.exec(dto.action);
-      const phrase = request?.[1] === undefined ? null : requestPhrase(request[1], label);
+      const key = request?.[1];
+      const onRunner =
+        key !== undefined && dto.target.type === 'runners' && label !== null ? runnerSubPhrase(key, label) : null;
+      const phrase = onRunner ?? (key === undefined ? null : requestPhrase(key, label));
       return phrase ?? unknownPhrase(dto.action);
     }
   }

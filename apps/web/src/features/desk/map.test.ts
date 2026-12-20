@@ -26,6 +26,8 @@ const rule = (command: string, skillName: string, enabled = true): RuleDto => ({
   prompt: null,
   enabled,
   paused: null,
+  runnerId: null,
+  runnerName: null,
   stats: { runs30d: 0, lastRunAt: null, nextRunAt: null },
 });
 
@@ -161,6 +163,25 @@ describe('toRule', () => {
 
   it('no skill list, no warning', () => {
     expect(toRule(rule('docs-update', 'docs-update'), [agent], now).warning).toBeUndefined();
+  });
+});
+
+describe('toRule runner chip', () => {
+  const dto = (runnerId: string | null, runnerName: string | null): RuleDto => ({
+    ...rule('code-build', 'code-build'),
+    runnerId,
+    runnerName,
+  });
+
+  it('BR-33: a spawner that names a runner carries its id and name for the chip', () => {
+    const r = toRule(dto('00000000-0000-4000-8000-0000000000b1', 'Large build'), [agent], now);
+    expect(r).toMatchObject({ runnerId: '00000000-0000-4000-8000-0000000000b1', runnerLabel: 'Large build' });
+  });
+
+  it('BR-33: a spawner on Project default carries no runner', () => {
+    const r = toRule(dto(null, null), [agent], now);
+    expect(r.runnerId ?? null).toBeNull();
+    expect(r.runnerLabel).toBeUndefined();
   });
 });
 

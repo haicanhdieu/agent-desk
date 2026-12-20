@@ -1,9 +1,10 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auditLog, connections, rules, runs, withOrg } from '@agentdesk/db';
 import type { AuditEntryDto, Page } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
+import { createRunner, defaultRunnerId, putRunnerSize } from './helpers/runners';
 import {
   adoptConnection,
   freshStateDir,
@@ -358,5 +359,178 @@ describe('token-shaped values in an allowlisted field', () => {
     expect(text).not.toContain(token);
     expect(text).not.toContain('a1B2c3D4e5');
     expect(text).toContain('Leaky');
+  });
+});
+
+describe('audit rows name the runner', () => {
+  const SIZE = { cpuMillicores: 1000, memoryMiB: 2048 };
+
+  /** The org's audit rows of one action on a project, as stored: the payload is read to prove what it never holds. */
+  const stored = (action: string, projectId: string) =>
+    withOrg(t.db, orgId, (tx) =>
+      tx
+        .select({ targetType: auditLog.targetType, targetId: auditLog.targetId, payload: auditLog.payload })
+        .from(auditLog)
+        .where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, action), sql`${projectId} = any(project_ids)`)),
+    );
+
+  async function setLimits(projectId: string): Promise<void> {
+    for (const dimension of ['cpu', 'memory'] as const) {
+      await t.db.pool.query(
+        `insert into platform_org_allocations (target_org_id, dimension, guaranteed, maximum)
+         values ($1, $2, 0, 40000)
+         on conflict (target_org_id, dimension) do update set maximum = excluded.maximum`,
+        [orgId, dimension],
+      );
+      await withOrg(t.db, orgId, (tx) =>
+        tx.execute(
+          sql`insert into resource_allocations (org_id, project_id, dimension, guaranteed, maximum)
+              values (${orgId}, ${projectId}, ${dimension}, 0, 10000)
+              on conflict (org_id, project_id, dimension) do update set maximum = excluded.maximum`,
+        ),
+      );
+    }
+  }
+
+  it('BR-42: create, update, size, make default, duplicate and delete rows target runners:<id> and carry runnerName', async () => {
+    const project = (await makeProject(t, owner, await installFake(t, owner), { sides: false })).projectId;
+    await setLimits(project);
+    const made = await createRunner(t, owner, project, { name: 'Large' });
+    const renamed = await send('PATCH', `/api/runners/${made.id}`, owner, { name: 'Large 2' });
+    expect(renamed.statusCode, renamed.body).toBe(200);
+    expect((await putRunnerSize(t, owner, made.id, SIZE)).statusCode).toBe(200);
+    expect((await send('POST', `/api/runners/${made.id}/default`, owner)).statusCode).toBe(200);
+    const copy = await createRunner(t, owner, project, { name: 'Copy', sourceRunnerId: made.id });
+    expect((await send('DELETE', `/api/runners/${copy.id}`, owner)).statusCode).toBe(204);
+
+    const named = (action: string, id: string, name: string) =>
+      stored(action, project).then((rows) =>
+        expect(rows).toContainEqual(
+          expect.objectContaining({
+            targetType: 'runners',
+            targetId: id,
+            payload: expect.objectContaining({ runnerName: name }),
+          }),
+        ),
+      );
+    await named('POST runners.create', made.id, 'Large');
+    await named('PATCH runners.update', made.id, 'Large 2');
+    await named('PUT runners.size', made.id, 'Large 2');
+    await named('POST runners.setDefault', made.id, 'Large 2');
+    await named('POST runners.create', copy.id, 'Copy');
+    await named('DELETE runners.remove', copy.id, 'Copy');
+    // the project feed labels the live runner by its name and the deleted one by the stored name
+    const feed = await projectEntries(project, owner);
+    expect(feed.find((e) => e.action === 'PATCH runners.update')?.target).toEqual({
+      type: 'runners',
+      id: made.id,
+      label: 'Large 2',
+    });
+    expect(feed.find((e) => e.action === 'DELETE runners.remove')?.target).toEqual({
+      type: 'runners',
+      id: copy.id,
+      label: 'Copy',
+    });
+  });
+
+  it('BR-54: a size change row carries { projectId, runnerId, runnerName, before, after }', async () => {
+    const project = (await makeProject(t, owner, await installFake(t, owner), { sides: false })).projectId;
+    await setLimits(project);
+    const r = await createRunner(t, owner, project, { name: 'Sized' });
+    expect((await putRunnerSize(t, owner, r.id, SIZE)).statusCode).toBe(200);
+    const rows = await stored('project.runner_size.updated', project);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      targetType: 'runners',
+      targetId: r.id,
+      payload: { projectId: project, runnerId: r.id, runnerName: 'Sized', before: null, after: SIZE },
+    });
+  });
+
+  it('BR-54: a forged runnerName in the body never reaches the row', async () => {
+    const project = (await makeProject(t, owner, await installFake(t, owner), { sides: false })).projectId;
+    const r = await createRunner(t, owner, project, { name: 'Real' });
+    const res = await send('PATCH', `/api/runners/${r.id}`, owner, { description: 'd', runnerName: 'Forged' });
+    expect(res.statusCode, res.body).toBeLessThan(500);
+    const rows = await stored('PATCH runners.update', project);
+    expect(JSON.stringify(rows)).not.toContain('Forged');
+  });
+
+  it('BR-55: each compat route writes the default runner and its row names it like the runner-route row', async () => {
+    const project = (await makeProject(t, owner, await installFake(t, owner), { sides: false })).projectId;
+    await setLimits(project);
+    const def = await defaultRunnerId(t, orgId, project);
+    const secret = 'compat-secret-value-123';
+    expect(
+      (await send('POST', `/api/projects/${project}/env-vars`, owner, { name: 'COMPAT_VAR', value: 'plain-value-9' }))
+        .statusCode,
+    ).toBe(201);
+    expect(
+      (await send('POST', `/api/projects/${project}/env-secrets`, owner, { name: 'COMPAT_SECRET', value: secret }))
+        .statusCode,
+    ).toBe(201);
+    const script = await send('PUT', `/api/projects/${project}/setup-script`, owner, {
+      body: 'echo compat-script',
+      baseVersion: null,
+    });
+    expect(script.statusCode, script.body).toBeLessThan(300);
+    const test = await send('POST', `/api/projects/${project}/setup-tests`, owner, { script: 'echo compat-test' });
+    expect(test.statusCode, test.body).toBeLessThan(300);
+    const sized = await send('PATCH', `/api/projects/${project}`, owner, { runnerSize: SIZE });
+    expect(sized.statusCode, sized.body).toBe(200);
+
+    for (const action of [
+      'POST projectEnv.createVar',
+      'POST projectEnv.createSecret',
+      'PUT setupScript.put',
+      'POST setupTests.create',
+    ]) {
+      const rows = await stored(action, project);
+      expect(rows, action).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ targetType: 'runners', targetId: def });
+      expect(rows[0]?.payload).toMatchObject({ runnerName: 'Default' });
+    }
+    expect(await stored('project.runner_size.updated', project)).toMatchObject([
+      { targetType: 'runners', targetId: def, payload: { runnerName: 'Default' } },
+    ]);
+    const all = JSON.stringify(await withOrg(t.db, orgId, (tx) => tx.select({ p: auditLog.payload }).from(auditLog)));
+    for (const text of [secret, 'plain-value-9', 'echo compat-script', 'echo compat-test'])
+      expect(all).not.toContain(text);
+  });
+
+  it('BR-55: after make default a compat write names the new default', async () => {
+    const project = (await makeProject(t, owner, await installFake(t, owner), { sides: false })).projectId;
+    const next = await createRunner(t, owner, project, { name: 'Second' });
+    expect((await send('POST', `/api/runners/${next.id}/default`, owner)).statusCode).toBe(200);
+    const res = await send('POST', `/api/projects/${project}/env-vars`, owner, { name: 'AFTER_DEFAULT', value: 'v-1' });
+    expect(res.statusCode, res.body).toBe(201);
+    const rows = await stored('POST projectEnv.createVar', project);
+    expect(rows).toMatchObject([{ targetType: 'runners', targetId: next.id, payload: { runnerName: 'Second' } }]);
+  });
+
+  it('BR-55: runnerEnv rows carry { kind, name } and no value', async () => {
+    const project = (await makeProject(t, owner, await installFake(t, owner), { sides: false })).projectId;
+    const r = await createRunner(t, owner, project, { name: 'EnvRunner' });
+    const res = await send('POST', `/api/runners/${r.id}/env-vars`, owner, {
+      name: 'RUNNER_VAR',
+      value: 'rv-value-77',
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const rows = await stored('POST runnerEnv.createVar', project);
+    expect(rows).toEqual([
+      {
+        targetType: 'runners',
+        targetId: r.id,
+        payload: { name: 'RUNNER_VAR', kind: 'plain', runnerName: 'EnvRunner' },
+      },
+    ]);
+  });
+
+  it('BR-54: a project-admin of another project sees no runner name of this project', async () => {
+    const project = (await makeProject(t, owner, await installFake(t, owner), { sides: false })).projectId;
+    await createRunner(t, owner, project, { name: 'Hidden Name' });
+    expect((await send('GET', `/api/projects/${project}/audit`, p1admin)).statusCode).toBe(404);
+    const p1Feed = JSON.stringify(await projectEntries(p1, p1admin));
+    expect(p1Feed).not.toContain('Hidden Name');
   });
 });

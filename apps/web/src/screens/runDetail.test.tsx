@@ -4,6 +4,8 @@ import {
   activityFixtures,
   runDetailPrMerged,
   runDetails,
+  runnerRunDetails,
+  runnerRunLinks,
   runUsageDetails,
   terminalByRun,
   transcriptFixtures,
@@ -1282,5 +1284,49 @@ describe('RunDetail activity chip and retry', () => {
     });
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onRetryActivity).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('RunDetail Runner fact (BR-37)', () => {
+  it('links the runner name to its Setup script tab when the runner still exists, with its setup version', () => {
+    render(<RunDetail data={runnerRunDetails.linked} links={runnerRunLinks} />);
+    const link = screen.getByRole('link', { name: 'Large build' });
+    expect(link).toHaveAttribute('href', runnerRunLinks.runner);
+    expect(link.closest('dd, div, li')?.parentElement).toHaveTextContent('Large build, setup v2');
+  });
+
+  it('shows the name as plain text when no runner link is given (the runner was deleted)', () => {
+    render(<RunDetail data={runnerRunDetails.setupFailedRunnerDeleted} lines={terminalByRun[58]} />);
+    expect(screen.queryByRole('link', { name: 'Old build box' })).toBeNull();
+    expect(screen.getByText(/Old build box/)).toBeInTheDocument();
+  });
+
+  it('shows the name only when the run used no setup script', () => {
+    render(<RunDetail data={runnerRunDetails.noSetupScript} links={runnerRunLinks} />);
+    expect(screen.getByRole('link', { name: 'Triage' })).toBeInTheDocument();
+    expect(screen.queryByText(/setup v/)).toBeNull();
+  });
+
+  it('the Runner fact replaces the Setup fact: the version shows once', () => {
+    render(<RunDetail data={runnerRunDetails.linked} links={{ ...runnerRunLinks, setup: '/runners' }} />);
+    expect(screen.queryByText('Setup', { selector: 'dt' })).toBeNull();
+    expect(screen.getAllByText(/setup v2/)).toHaveLength(1);
+    expect(screen.queryByText('Version 2')).toBeNull();
+  });
+
+  it('a pre-upgrade run keeps the Setup fact with its setup link and no Runner fact', () => {
+    render(
+      <RunDetail
+        data={runnerRunDetails.setupFailedPreUpgrade}
+        lines={terminalByRun[58]}
+        links={{ setup: '/o/harbor-labs/p/invoicer-api/desk/runners?tab=script' }}
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'Version 5' })).toHaveAttribute(
+      'href',
+      '/o/harbor-labs/p/invoicer-api/desk/runners?tab=script',
+    );
+    expect(screen.queryByText('Runner', { selector: 'dt' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open Runners' })).toBeInTheDocument();
   });
 });

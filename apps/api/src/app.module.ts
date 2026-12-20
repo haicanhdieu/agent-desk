@@ -23,6 +23,7 @@ import { OrgsModule } from './orgs/orgs.module';
 import { PlatformAdminsModule } from './platform-admins/platform-admins.module';
 import { PromptTemplatesModule } from './prompt-templates/prompt-templates.module';
 import { ResourcesModule } from './resources/resources.module';
+import { RunnersModule } from './runners/runners.module';
 import { TerminalModule } from './terminal/terminal.module';
 import { HealthController } from './health/health.controller';
 import { PluginsModule } from './plugins/plugins.module';
@@ -60,6 +61,7 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
     KubeGatewayModule,
     TerminalModule,
     SetupModule,
+    RunnersModule,
     OrgsModule,
     InvitationsModule,
     AssignmentsModule,

@@ -6,7 +6,8 @@
 //     logs the identity it gives git, on a resume too; the fake pod runs no git, so this line is how a test sees the
 //     trigger person reach the pod), then `agentdesk: checkout <sha>`, `plugins begin`, `plugins end`, the setup markers (`setup skipped (no script)`, or
 //     `setup begin` + `setup passed` | `setup failed exit=1` when SETUP_SCRIPT contains `--fake-setup-fail`; the script is
-//     never executed), then `agentdesk: session started`, write a banner and PROMPT to `pane`;
+//     never executed; with `--fake-setup-hold` in the script the result line waits for a `release-setup` file in the
+//     state dir, so a test can inspect the live setup-test pod before it ends), then `agentdesk: session started`, write a banner and PROMPT to `pane`;
 //   - for every env name starting `E2E_` log `agentdesk: env <NAME> <first 12 hex of sha256(value)>` (an empty value is
 //     allowed), right after the identity line, so a test sees which project env reached the pod without the value ever
 //     being logged; only when PROMPT contains `--fake-echo-env=<NAME>` is that variable's raw value also printed to the
@@ -379,6 +380,7 @@ if (prompt.includes('--fake-pending')) {
   }, TICK_MS);
 } else {
   writeFileSync(file('started'), new Date().toISOString());
+  let settleSetup = () => {}; // logs the setup result (and ends a failed real run); held by `--fake-setup-hold`
   let startFresh = null; // the fresh start's tail, from the volume marker to the pane banner
   if (!setupTest) launchLine();
   if (resume) {
@@ -406,17 +408,18 @@ if (prompt.includes('--fake-pending')) {
     log(`agentdesk: checkout ${'0'.repeat(40)}`);
     log('agentdesk: plugins begin');
     log('agentdesk: plugins end');
-    let setupFailed = false;
     if (setupScript === '') {
       log('agentdesk: setup skipped (no script)');
     } else {
       log('agentdesk: setup begin');
-      setupFailed = setupScript.includes('--fake-setup-fail');
-      log(setupFailed ? 'agentdesk: setup failed exit=1' : 'agentdesk: setup passed');
-    }
-    if (setupFailed && !setupTest) {
-      writeFileSync(file('exit'), '78');
-      process.exit(78);
+      settleSetup = () => {
+        const setupFailed = setupScript.includes('--fake-setup-fail');
+        log(setupFailed ? 'agentdesk: setup failed exit=1' : 'agentdesk: setup passed');
+        if (setupFailed && !setupTest) {
+          writeFileSync(file('exit'), '78');
+          process.exit(78);
+        }
+      };
     }
     startFresh = () => {
       if (volumeDir !== '' && !setupTest) {
@@ -565,18 +568,33 @@ if (prompt.includes('--fake-pending')) {
     }, TICK_MS);
   }
 
-  if (!resume && prompt.includes('--fake-hold-start')) {
-    // Held after the setup markers until the test releases it (a pod that is Running but has not started the agent).
-    const hold = setInterval(() => {
-      if (existsSync(file('hardkill'))) hardKill();
-      if (existsSync(file('kill')) || expired()) process.exit(0);
-      if (!existsSync(file('release-start'))) return;
-      clearInterval(hold);
+  const proceed = () => {
+    settleSetup();
+    if (!resume && prompt.includes('--fake-hold-start')) {
+      // Held after the setup markers until the test releases it (a pod that is Running but has not started the agent).
+      const hold = setInterval(() => {
+        if (existsSync(file('hardkill'))) hardKill();
+        if (existsSync(file('kill')) || expired()) process.exit(0);
+        if (!existsSync(file('release-start'))) return;
+        clearInterval(hold);
+        startFresh?.();
+        runTurns();
+      }, TICK_MS);
+    } else {
       startFresh?.();
       runTurns();
+    }
+  };
+  if (!resume && setupScript.includes('--fake-setup-hold')) {
+    // Held after `setup begin` until the test creates `release-setup` (a setup test whose pod a test can still inspect).
+    const holdSetup = setInterval(() => {
+      if (existsSync(file('hardkill'))) hardKill();
+      if (existsSync(file('kill')) || expired()) process.exit(0);
+      if (!existsSync(file('release-setup'))) return;
+      clearInterval(holdSetup);
+      proceed();
     }, TICK_MS);
   } else {
-    startFresh?.();
-    runTurns();
+    proceed();
   }
 }

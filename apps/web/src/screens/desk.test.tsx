@@ -1033,30 +1033,28 @@ describe('DeskAgent', () => {
       expect(onSaveLimits).toHaveBeenCalledWith(expect.objectContaining({ autoResumeMax: 2 }));
     });
 
+    // The runner size cases moved to Runners (deskRunners.test.tsx): each runner has its own size now.
     describe('runner size and capacity (#367)', () => {
-      const GB = 1024;
       const capacity = (over: Partial<NonNullable<React.ComponentProps<typeof DeskAgent>['capacity']>> = {}) => ({
         summary: { figures: projectResourceFixtures.ready, state: 'ready' as const, onRetry: vi.fn() },
-        runner: {
-          value: { cpuMillicores: 4000, memoryMiB: 16 * GB },
-          maximum: { cpuMillicores: 8000, memoryMiB: 32 * GB },
-        },
         ...over,
       });
 
-      it('shows the capacity the organization gave, the runner size and a read-only Runs at once', () => {
+      it('shows the capacity the organization gave and no Runner size section', () => {
         open({ capacity: capacity() });
         const region = screen.getByRole('region', { name: 'Limits' });
         expect(within(region).getByText('Set by your organization')).toBeInTheDocument();
         expect(within(region).getByRole('meter', { name: /CPU/ })).toBeInTheDocument();
-        expect(within(region).getByLabelText('CPU (cores)')).toHaveValue('4');
-        expect(within(region).getByLabelText('Memory (GB)')).toHaveValue('16');
-        const runs = within(region).getByLabelText('Runs at once');
-        expect(runs.tagName).toBe('OUTPUT');
-        expect(runs).toHaveTextContent('2');
-        expect(
-          within(region).getByText('Applies to new runs. Running runs keep their reservation.'),
-        ).toBeInTheDocument();
+        expect(within(region).queryByText('Runner size')).toBeNull();
+        expect(within(region).queryByLabelText('CPU (cores)')).toBeNull();
+        expect(within(region).queryByLabelText('Memory (GB)')).toBeNull();
+        expect(within(region).queryByLabelText('Runs at once')).toBeNull();
+      });
+
+      it('no Runner size section', () => {
+        open({ capacity: capacity() });
+        expect(screen.queryByRole('heading', { name: 'Runner size' })).toBeNull();
+        expect(screen.queryByText(/Applies to new runs\. Running runs keep their reservation\./)).toBeNull();
       });
 
       it('has no editable Concurrent runs field any more', () => {
@@ -1064,74 +1062,20 @@ describe('DeskAgent', () => {
         expect(screen.queryByLabelText('Concurrent runs')).toBeNull();
       });
 
-      it('Runs at once follows the typed runner size', async () => {
-        open({ capacity: capacity() });
-        const cpu = screen.getByLabelText('CPU (cores)');
-        await userEvent.clear(cpu);
-        await userEvent.type(cpu, '8');
-        expect(screen.getByLabelText('Runs at once')).toHaveTextContent('1');
-      });
-
-      it('Save limits sends the typed runner size in millicores and MiB', async () => {
+      it('Save limits calls onSaveLimits with the limits only (one argument)', async () => {
         const onSaveLimits = vi.fn();
         open({ capacity: capacity(), onSaveLimits });
-        const memory = screen.getByLabelText('Memory (GB)');
-        await userEvent.clear(memory);
-        await userEvent.type(memory, '8');
+        const timeout = screen.getByLabelText('Run time limit');
+        await userEvent.clear(timeout);
+        await userEvent.type(timeout, '45');
         await userEvent.click(screen.getByRole('button', { name: 'Save limits' }));
-        expect(onSaveLimits).toHaveBeenCalledWith(expect.objectContaining({ timeoutMinutes: 30 }), {
-          cpuMillicores: 4000,
-          memoryMiB: 8 * GB,
-        });
+        expect(onSaveLimits).toHaveBeenCalledOnce();
+        expect(onSaveLimits.mock.calls[0]).toHaveLength(1);
+        expect(onSaveLimits).toHaveBeenCalledWith(expect.objectContaining({ timeoutMinutes: 45 }));
       });
 
-      it('Save limits is disabled while a runner size box holds text that is not a number', async () => {
-        const onSaveLimits = vi.fn();
-        open({ capacity: capacity(), onSaveLimits });
-        const save = screen.getByRole('button', { name: 'Save limits' });
-        expect(save).toBeEnabled();
-        const cpu = screen.getByLabelText('CPU (cores)');
-        await userEvent.clear(cpu);
-        await userEvent.type(cpu, 'abc');
-        expect(save).toBeDisabled();
-        await userEvent.clear(cpu);
-        await userEvent.type(cpu, '2');
-        expect(save).toBeEnabled();
-      });
-
-      it('warns when the runner size is above the project maximum', () => {
-        open({
-          capacity: capacity({ runner: { ...capacity().runner, value: { cpuMillicores: 16000, memoryMiB: 16 * GB } } }),
-        });
-        expect(
-          screen.getByText('Runner size is above the project maximum. New runs will fail until you lower it.'),
-        ).toBeInTheDocument();
-      });
-
-      it('a refused runner size shows its field error and keeps the entry', () => {
-        open({
-          capacity: capacity({
-            runner: {
-              ...capacity().runner,
-              errors: { cpu: "Runner size is larger than this project's maximum" },
-            },
-          }),
-        });
-        const cpu = screen.getByLabelText('CPU (cores)');
-        expect(cpu).toHaveAttribute('aria-invalid', 'true');
-        expect(cpu).toHaveAccessibleDescription(
-          expect.stringContaining("Runner size is larger than this project's maximum"),
-        );
-      });
-
-      it('no limits set: Runs at once is 0 with the hint and the summary says so', () => {
-        open({
-          capacity: capacity({
-            summary: { figures: null, state: 'empty', onRetry: vi.fn() },
-            runner: { ...capacity().runner, maximum: { cpuMillicores: 0, memoryMiB: 0 } },
-          }),
-        });
-        expect(screen.getByLabelText('Runs at once')).toHaveTextContent('0');
+      it('no limits set: the summary says so', () => {
+        open({ capacity: capacity({ summary: { figures: null, state: 'empty', onRetry: vi.fn() } }) });
         expect(screen.getAllByText(/No limits set yet/).length).toBeGreaterThan(0);
       });
 
@@ -1149,24 +1093,20 @@ describe('DeskAgent', () => {
         expect(screen.queryByText(/Platform capacity is not set/)).toBeNull();
       });
 
-      it('usage loading shows a busy card and the runner size stays', () => {
+      it('usage loading shows a busy card', () => {
         open({ capacity: capacity({ summary: { figures: null, state: 'loading', onRetry: vi.fn() } }) });
         expect(screen.getByRole('group', { name: 'Loading resources' })).toHaveAttribute('aria-busy', 'true');
-        expect(screen.getByLabelText('CPU (cores)')).toHaveValue('4');
       });
 
-      it('usage error shows Retry and the runner size stays', async () => {
+      it('usage error shows Retry', async () => {
         const onRetry = vi.fn();
         open({ capacity: capacity({ summary: { figures: null, state: 'error', onRetry } }) });
         await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
         expect(onRetry).toHaveBeenCalledOnce();
-        expect(screen.getByLabelText('CPU (cores)')).toHaveValue('4');
       });
 
-      it('read-only: the runner size is not editable, the usage is shown, there is no Save limits', () => {
+      it('read-only: the usage is shown, there is no Save limits', () => {
         open({ capacity: capacity(), limitsReadOnly: true });
-        expect(screen.getByLabelText('CPU (cores)')).toHaveAttribute('readonly');
-        expect(screen.getByLabelText('Memory (GB)')).toHaveAttribute('readonly');
         expect(screen.getByRole('meter', { name: /CPU/ })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Save limits' })).toBeNull();
       });

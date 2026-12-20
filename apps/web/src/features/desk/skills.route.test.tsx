@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ids } from '@/mocks/dto/ids';
+import { runnerIds } from '@/mocks/dto/runners';
 import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
@@ -38,10 +39,11 @@ afterEach(() => {
 });
 
 describe('desk setup warning', () => {
-  it('shows the warning above the Desk boards, with a link to Workspace setup, and nothing blocks', async () => {
+  it('shows the warning above the Desk boards, with a link to the runner, and nothing blocks', async () => {
     mockDb.state.setupTests.push({
       id: ids.created(901),
       projectId,
+      runnerId: null,
       status: 'failed',
       scriptSha256: 'a'.repeat(64),
       matchesCurrentScript: true,
@@ -54,8 +56,11 @@ describe('desk setup warning', () => {
       endedAt: '2026-11-12T09:20:00.000Z',
     });
     await renderRoute(`${base}/skills`);
-    expect(await screen.findByText('The last workspace setup test failed')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open workspace setup' })).toHaveAttribute('href', `${base}/setup`);
+    expect(await screen.findByText('The last setup test of runner Default failed')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open runner' })).toHaveAttribute(
+      'href',
+      `${base}/runners?runner=${runnerIds.default}&tab=script`,
+    );
     expect(screen.getByRole('navigation', { name: 'Project menu' })).toBeInTheDocument();
   });
 

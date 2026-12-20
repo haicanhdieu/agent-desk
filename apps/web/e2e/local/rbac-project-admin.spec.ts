@@ -806,7 +806,7 @@ async function addVar(who: Actor, projectId: string, name: string, value: string
   expect(res.status(), await res.text()).toBeLessThan(300);
 }
 
-const envPath = (slug: string, projectId: string): string => `/o/${slug}/p/${projectId}/desk/setup?tab=environment`;
+const envPath = (slug: string, projectId: string): string => `/o/${slug}/p/${projectId}/desk/runners?tab=environment`;
 
 test.describe('BR-4: the env of a project is scoped to the project and the org', () => {
   const rand = randomBytes(3).toString('hex');

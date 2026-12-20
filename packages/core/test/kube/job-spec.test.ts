@@ -798,3 +798,17 @@ describe('agent kinds in the run Job', () => {
     expect(model?.valueFrom).toBeUndefined();
   });
 });
+
+describe('runner name in the Job spec (BR-49)', () => {
+  it('the Job carries no runner name: no runner label key and no runner name env, only the size shapes the pod', () => {
+    // buildRunJob takes no runner name, so it cannot reach a label or an env name; this pins that the output stays so.
+    const job = buildRunJob({ ...input(), runnerSize: { cpuMillicores: 4000, memoryMiB: 8192 } });
+    const labelKeys = [
+      ...Object.keys(job.metadata?.labels ?? {}),
+      ...Object.keys(job.spec?.template.metadata?.labels ?? {}),
+    ];
+    const envNames = (job.spec?.template.spec?.containers ?? []).flatMap((c) => (c.env ?? []).map((e) => e.name));
+    expect(labelKeys.filter((k) => /runner/i.test(k))).toEqual([]);
+    expect(envNames.filter((n) => /^AGENTDESK_RUNNER_(NAME|ID)$/.test(n))).toEqual([]);
+  });
+});

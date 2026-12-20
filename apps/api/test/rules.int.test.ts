@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { ScheduleAlreadyRunning } from '@temporalio/client';
-import { agents, connections, projects, rules as rulesTable, runs, withOrg } from '@agentdesk/db';
+import { agents, connections, projects, rules as rulesTable, runners, runs, withOrg } from '@agentdesk/db';
 import { createHash } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { renderPromptTemplate } from '@agentdesk/core';
@@ -10,6 +10,7 @@ import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
+import { createRunner } from './helpers/runners';
 
 let t: TestApp;
 let alice: string;
@@ -1300,5 +1301,63 @@ describe('spawners: schedule kind, owner, paused, next run and Run now', () => {
       (await t.app.inject({ method: 'DELETE', url: `/api/rules/${made.id}`, headers: { cookie: member } })).statusCode,
     ).toBe(403);
     expect((await allRules(pid)).find((r) => r.id === made.id)).toEqual(made);
+  });
+});
+
+describe('rule runner', () => {
+  const runnerRule = (command: string, runnerId?: string | null) => ({
+    ...valid,
+    trigger: { ...valid.trigger, command },
+    ...(runnerId === undefined ? {} : { runnerId }),
+  });
+  const rename = (runnerId: string, name: string) =>
+    t.app.inject({ method: 'PATCH', url: `/api/runners/${runnerId}`, headers: { cookie: alice }, payload: { name } });
+
+  it('BR-19: create and update with a runner of the project return runnerId and runnerName; null keeps Project default', async () => {
+    const runner = await createRunner(t, alice, projectId, { name: 'rule-runner-a' });
+    const made = expectContract('rules.create', await create(runnerRule('rr-a', runner.id))) as RuleDto;
+    expect(made).toMatchObject({ runnerId: runner.id, runnerName: 'rule-runner-a' });
+    const plain = expectContract('rules.create', await create(runnerRule('rr-plain'))) as RuleDto;
+    expect(plain).toMatchObject({ runnerId: null, runnerName: null });
+    const moved = expectContract('rules.update', await patch(plain.id, { runnerId: runner.id }));
+    expect(moved).toMatchObject({ runnerId: runner.id, runnerName: 'rule-runner-a' });
+    const reset = expectContract('rules.update', await patch(plain.id, { runnerId: null }));
+    expect(reset).toMatchObject({ runnerId: null, runnerName: null });
+    const kept = expectContract('rules.update', await patch(made.id, { enabled: false }));
+    expect(kept).toMatchObject({ runnerId: runner.id });
+  });
+
+  it('BR-37: a runner of another project or another org is 422 on /runnerId and creates nothing', async () => {
+    const other = (await makeProject(t, alice, await installFake(t, alice))).projectId;
+    const foreign = await createRunner(t, alice, other, { name: 'rule-runner-foreign' });
+    const bobProject = (await makeProject(t, bob, await installFake(t, bob))).projectId;
+    const bobRunner = await createRunner(t, bob, bobProject, { name: 'rule-runner-bob' });
+    const before = (await allRules()).length;
+    for (const id of [foreign.id, bobRunner.id]) {
+      const res = await create(runnerRule('rr-foreign', id));
+      expect(res.statusCode).toBe(422);
+      expect(errorsOf(res)).toEqual([{ pointer: '/runnerId', detail: 'Runner not found in this project' }]);
+    }
+    expect((await allRules()).length).toBe(before);
+    const own = expectContract('rules.create', await create(runnerRule('rr-foreign-upd'))) as RuleDto;
+    const res = await patch(own.id, { runnerId: foreign.id });
+    expect(res.statusCode).toBe(422);
+    expect(errorsOf(res)).toEqual([{ pointer: '/runnerId', detail: 'Runner not found in this project' }]);
+  });
+
+  it('BR-39: a runner deleted since the form opened is 422 on /runnerId', async () => {
+    const runner = await createRunner(t, alice, projectId, { name: 'rule-runner-gone' });
+    await withOrg(t.db, orgId, (tx) => tx.delete(runners).where(eq(runners.id, runner.id)));
+    const res = await create(runnerRule('rr-gone', runner.id));
+    expect(res.statusCode).toBe(422);
+    expect(errorsOf(res)).toEqual([{ pointer: '/runnerId', detail: 'Runner not found in this project' }]);
+  });
+
+  it('BR-41: a rename shows the new runnerName on the rule', async () => {
+    const runner = await createRunner(t, alice, projectId, { name: 'rule-runner-old' });
+    const made = expectContract('rules.create', await create(runnerRule('rr-rename', runner.id))) as RuleDto;
+    expect((await rename(runner.id, 'rule-runner-new')).statusCode).toBe(200);
+    const found = (await allRules()).find((r) => r.id === made.id);
+    expect(found).toMatchObject({ runnerId: runner.id, runnerName: 'rule-runner-new' });
   });
 });

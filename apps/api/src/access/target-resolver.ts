@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ProjectParam } from '@agentdesk/contracts';
-import { agents, projects, rules, runs, setupTests, type Tx } from '@agentdesk/db';
+import { agents, projects, rules, runners, runs, setupTests, type Tx } from '@agentdesk/db';
 
 export interface ResolvedTarget {
   projectId: string;
@@ -41,6 +41,10 @@ export async function resolveTarget(
     }
     case 'agentId': {
       const [row] = await tx.select({ projectId: agents.projectId }).from(agents).where(eq(agents.id, id)).limit(1);
+      return row ?? null;
+    }
+    case 'runnerId': {
+      const [row] = await tx.select({ projectId: runners.projectId }).from(runners).where(eq(runners.id, id)).limit(1);
       return row ?? null;
     }
     case 'setupTestId': {

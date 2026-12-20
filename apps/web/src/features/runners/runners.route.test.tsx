@@ -1,0 +1,291 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { tenantAccessFixtures } from '@/mocks/dto/access';
+import { ids } from '@/mocks/dto/ids';
+import { runnerIds } from '@/mocks/dto/runners';
+import { runnerSpawnerNames } from '@/mocks/runners';
+import { mockDb } from '@/mocks/msw/db';
+import { conflict, problemResponse, routeHandler } from '@/mocks/msw/http';
+import { server } from '@/mocks/msw/node';
+import { applyProjectSpace } from '@/mocks/msw/projectSpaceScenarios';
+import { resourcesScenarioHandlers } from '@/mocks/msw/resourcesScenarios';
+import { renderRoute } from '@/test/renderRoute';
+
+const projectId = ids.project.invoicerApi;
+const base = `/o/alice/p/${projectId}/desk`;
+const runnersPage = (search = '') => `${base}/runners${search}`;
+
+interface Sent {
+  method: string;
+  path: string;
+  body: unknown;
+}
+
+let stopCapture: (() => void) | undefined;
+afterEach(() => {
+  stopCapture?.();
+  stopCapture = undefined;
+});
+
+/** Records the writes (method, pathname, JSON body) the app sends, in order. */
+function captureWrites() {
+  const sent: Sent[] = [];
+  const listener = ({ request }: { request: Request }) => {
+    if (request.method === 'GET') return;
+    const entry: Sent = { method: request.method, path: new URL(request.url).pathname, body: undefined };
+    sent.push(entry);
+    void request
+      .clone()
+      .text()
+      .then((t) => {
+        entry.body = t === '' ? undefined : (JSON.parse(t) as unknown);
+      });
+  };
+  server.events.on('request:start', listener);
+  stopCapture = () => server.events.removeListener('request:start', listener);
+  return sent;
+}
+
+const runnerRow = (id: string) => {
+  const row = mockDb.state.runners[projectId]?.find((r) => r.id === id);
+  if (!row) throw new Error('runner not in the mock store');
+  return row;
+};
+
+describe('desk setup redirect', () => {
+  it('BR-2: /desk/setup opens the default runner on its Setup script tab', async () => {
+    const { router } = await renderRoute(`${base}/setup`);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Default' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Runners' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(`${base}/runners`);
+    expect(router.state.location.search).toMatchObject({ tab: 'script' });
+    expect(screen.getByRole('tab', { name: 'Setup script' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('BR-2: /desk/setup?tab=environment opens the Environment tab and keeps the paging params', async () => {
+    const { router } = await renderRoute(`${base}/setup?tab=environment&varsPage=2&secretsPage=3`);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Default' })).toBeInTheDocument();
+    expect(router.state.location.search).toMatchObject({ tab: 'environment', varsPage: '2', secretsPage: '3' });
+    expect(screen.getByRole('tab', { name: 'Environment' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('BR-2: the redirect replaces the old address in the history', async () => {
+    const { router } = await renderRoute(`${base}/setup`);
+    await screen.findByRole('heading', { level: 2, name: 'Default' });
+    expect(router.history.length).toBe(1);
+  });
+});
+
+describe('runners route', () => {
+  it('no or an unknown runner in the address opens the default runner', async () => {
+    await renderRoute(runnersPage(`?runner=${ids.created(4040)}`));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Default' })).toBeInTheDocument();
+  });
+
+  it('a member without setup:read gets the Forbidden page', async () => {
+    await renderRoute(runnersPage(), { scenario: () => applyProjectSpace(mockDb, { role: 'member' }) });
+    expect(await screen.findByRole('heading', { name: "You don't have access" })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Runners' })).toBeNull();
+  });
+});
+
+describe('runners route: pane and delete dialog under access and refetch failures', () => {
+  const withoutPermission = (permission: string) => {
+    const access = tenantAccessFixtures.admin;
+    server.use(
+      routeHandler('me.access', async () =>
+        Response.json({
+          ...access,
+          assignments: access.assignments.map((a) => ({
+            ...a,
+            permissions: a.permissions.filter((l) => l.permission !== permission),
+          })),
+        }),
+      ),
+    );
+  };
+
+  it('a role with setup:update and without rule:read gets the Delete warning with the count and no spawner names', async () => {
+    withoutPermission('rule:read');
+    const { user } = await renderRoute(runnersPage(`?runner=${runnerIds.largeBuild}`));
+    await screen.findByRole('heading', { level: 2, name: 'Large build' });
+    await user.click(screen.getByRole('button', { name: 'Delete runner' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('A spawner uses this runner')).toBeInTheDocument();
+    for (const name of runnerSpawnerNames) expect(within(dialog).queryByText(new RegExp(name))).not.toBeInTheDocument();
+    expect(
+      within(dialog).getByText('Move it to another runner under Where, then delete this one.'),
+    ).toBeInTheDocument();
+  });
+
+  it('a failed background refetch keeps the open pane and its General draft', async () => {
+    const { user, queryClient } = await renderRoute(runnersPage(`?runner=${runnerIds.largeBuild}`));
+    await screen.findByRole('heading', { level: 2, name: 'Large build' });
+    const description = screen.getByLabelText(/Description/);
+    await user.type(description, ' typed draft');
+    server.use(routeHandler('runners.list', async () => problemResponse({ status: 500, title: 'Boom' })));
+    await queryClient.invalidateQueries({ queryKey: ['org', 'alice', 'projects', projectId, 'runners'] });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.getByRole('heading', { level: 2, name: 'Large build' })).toBeInTheDocument();
+    expect((screen.getByLabelText(/Description/) as HTMLInputElement).value).toContain('typed draft');
+  });
+});
+
+describe('runners route: New runner', () => {
+  it('a create answered with the cap 409 shows the limit sentence and adds no row (TC-10.4)', async () => {
+    server.use(
+      routeHandler('runners.create', async () =>
+        problemResponse(conflict('Too many runners', undefined, 'A project can have at most 20 runners').init),
+      ),
+    );
+    const { user } = await renderRoute(runnersPage());
+    await screen.findByRole('heading', { level: 2, name: 'Default' });
+    await user.click(screen.getAllByRole('button', { name: 'New runner' })[0] as HTMLElement);
+    const dialog = await screen.findByRole('dialog', { name: 'New runner' });
+    await user.type(within(dialog).getByLabelText('Name'), 'Late runner');
+    await user.click(within(dialog).getByRole('button', { name: 'Create runner' }));
+    expect(
+      await within(dialog).findByText('This project has 20 runners, the most it can have. Delete one to add another.'),
+    ).toBeInTheDocument();
+    expect(mockDb.state.runners[projectId]?.some((r) => r.name === 'Late runner')).toBe(false);
+  });
+});
+
+describe('runners route: General size and derived concurrency (#367)', () => {
+  const largePage = () => runnersPage(`?runner=${runnerIds.largeBuild}&tab=general`);
+  const runsAtOnce = () => screen.getByRole('status', { name: 'Runs at once' });
+  const cpu = () => screen.getByLabelText('CPU (cores)');
+  const memory = () => screen.getByLabelText('Memory (GB)');
+  const save = () => screen.getByRole('button', { name: 'Save changes' });
+
+  /** Large build as the #367 cases drew it: 4 cores and 16 GB. */
+  const seedLarge = () => {
+    const row = runnerRow(runnerIds.largeBuild);
+    row.size = { cpuMillicores: 4000, memoryMiB: 16384 };
+    row.effectiveSize = row.size;
+  };
+  const openLarge = async () => {
+    seedLarge();
+    const rendered = await renderRoute(largePage());
+    expect(await screen.findByRole('heading', { level: 2, name: 'Large build' })).toBeInTheDocument();
+    return rendered;
+  };
+
+  const withoutProjectUpdate = () => {
+    const access = tenantAccessFixtures.admin;
+    server.use(
+      routeHandler('me.access', async () =>
+        Response.json({
+          ...access,
+          assignments: access.assignments.map((a) => ({
+            ...a,
+            permissions: a.permissions.filter((l) => l.permission !== 'project:update'),
+          })),
+        }),
+      ),
+    );
+  };
+
+  it('Runs at once recalculates live from the typed size and cannot be typed (TC-9.1 to 9.3)', async () => {
+    const { user } = await openLarge();
+    // The project maximum is 8 cores and 32 GB; the saved runner is 4 cores and 16 GB: both fit twice.
+    await waitFor(() => expect(runsAtOnce()).toHaveTextContent('2'));
+    expect(screen.queryByRole('textbox', { name: 'Runs at once' })).toBeNull();
+
+    await user.clear(cpu());
+    await user.type(cpu(), '1');
+    // CPU would fit 8, memory fits 2: the lower wins.
+    expect(runsAtOnce()).toHaveTextContent('2');
+
+    await user.clear(memory());
+    await user.type(memory(), '5');
+    // floor(8 / 1) = 8 and floor(32 / 5) = 6.
+    expect(runsAtOnce()).toHaveTextContent('6');
+
+    await user.clear(cpu());
+    await user.type(cpu(), '4');
+    // floor(8 / 4) = 2 and floor(32 / 5) = 6.
+    expect(runsAtOnce()).toHaveTextContent('2');
+  });
+
+  it('a runner with no saved size shows the platform default, not a fixed 1 core and 2 GB (#499)', async () => {
+    const project = mockDb.state.projects.find((p) => p.id === projectId);
+    if (!project) throw new Error('project not in the mock store');
+    project.defaultRunnerSize = { cpuMillicores: 2000, memoryMiB: 4096 };
+    await renderRoute(runnersPage(`?runner=${runnerIds.nightly}&tab=general`));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Nightly dependency check' })).toBeInTheDocument();
+    await waitFor(() => expect(cpu()).toHaveValue('2'));
+    expect(memory()).toHaveValue('4');
+  });
+
+  it('saving a changed size sends one PUT of the size and no project request (TC-3.1)', async () => {
+    const sent = captureWrites();
+    const { user } = await openLarge();
+    await user.clear(cpu());
+    await user.type(cpu(), '2');
+    await user.clear(memory());
+    await user.type(memory(), '4');
+    await user.click(save());
+
+    expect(await screen.findByText('Runner saved')).toBeInTheDocument();
+    await waitFor(() => expect(sent.every((s) => s.body !== undefined)).toBe(true));
+    expect(sent).toEqual([
+      {
+        method: 'PUT',
+        path: `/api/runners/${runnerIds.largeBuild}/size`,
+        body: { size: { cpuMillicores: 2000, memoryMiB: 4096 } },
+      },
+    ]);
+    expect(runnerRow(runnerIds.largeBuild).size).toEqual({ cpuMillicores: 2000, memoryMiB: 4096 });
+  });
+
+  it('a size above the maximum shows the inline error, keeps the entry and saves nothing (TC-8.1)', async () => {
+    const { user } = await openLarge();
+    await user.clear(cpu());
+    await user.type(cpu(), '9');
+    await user.click(save());
+
+    expect(await screen.findByText("Runner size is larger than this project's maximum")).toBeInTheDocument();
+    expect(cpu()).toHaveValue('9');
+    expect(cpu()).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByText('Runner saved')).toBeNull();
+    expect(runnerRow(runnerIds.largeBuild).size).toEqual({ cpuMillicores: 4000, memoryMiB: 16384 });
+  });
+
+  it('a size of 0 is refused inline and nothing is sent (TC-8.4)', async () => {
+    const sent = captureWrites();
+    const { user } = await openLarge();
+    await user.clear(cpu());
+    await user.type(cpu(), '0');
+    await user.click(save());
+
+    await waitFor(() => expect(cpu()).toHaveAttribute('aria-invalid', 'true'));
+    expect(sent).toEqual([]);
+  });
+
+  it('without project:update the size is read-only, no maximum is drawn and Save sends no size (TC-5.1)', async () => {
+    withoutProjectUpdate();
+    const sent = captureWrites();
+    const { user } = await openLarge();
+    await waitFor(() => expect(cpu()).toHaveAttribute('readonly'));
+    expect(memory()).toHaveAttribute('readonly');
+    expect(screen.queryByRole('status', { name: 'Runs at once' })).toBeNull();
+
+    const description = screen.getByLabelText(/Description/);
+    await user.clear(description);
+    await user.type(description, 'Heavy builds');
+    await user.click(save());
+    expect(await screen.findByText('Runner saved')).toBeInTheDocument();
+    await waitFor(() => expect(sent.every((s) => s.body !== undefined)).toBe(true));
+    expect(sent).toEqual([
+      { method: 'PATCH', path: `/api/runners/${runnerIds.largeBuild}`, body: { description: 'Heavy builds' } },
+    ]);
+  });
+
+  it('a project without limits shows Runs at once 0 with the hint (TC-9.4)', async () => {
+    server.use(...resourcesScenarioHandlers('resourcesEmpty'));
+    await openLarge();
+    await waitFor(() => expect(runsAtOnce()).toHaveTextContent('0'));
+    expect(screen.getByText('No limits set yet.')).toBeInTheDocument();
+  });
+});

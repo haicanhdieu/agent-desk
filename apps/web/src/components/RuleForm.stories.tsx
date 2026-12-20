@@ -8,6 +8,8 @@ import {
   promptSystemLines,
   ruleAgentOptions,
   scheduleSystemLines,
+  runnerIds,
+  runnerWhereOptions,
   scheduleTimeZones,
   TRIAGE_PROMPT,
   weeklyNextRuns,
@@ -331,4 +333,50 @@ export const AgentCredentialWarning: Story = {
 /** The setup step: By command only, no When choice. */
 export const SetupCommandOnly: Story = {
   args: { ...withDefault, commandOnly: true, spacious: true, value: { ...triage, kind: 'skill', skill: 'code-build' } },
+};
+
+// Where (Runners): the section after the form's other sections; the sentence ends with the runner clause.
+const whereValue: RuleDraft = {
+  command: 'code-build',
+  target: 'issue',
+  labels: ['user-story'],
+  skill: 'code-build',
+  agentId: 'agent-claude',
+  agentLabel: 'Claude',
+  enabled: true,
+  runnerId: null,
+};
+const whereBase = { skills, agents, onChange: () => {} };
+export const WhereProjectDefault: Story = {
+  args: { ...whereBase, value: whereValue, where: { runners: runnerWhereOptions } },
+};
+export const WhereRunnerPicked: Story = {
+  args: {
+    ...whereBase,
+    value: { ...whereValue, runnerId: runnerIds.largeBuild, runnerLabel: 'Large build' },
+    where: { runners: runnerWhereOptions },
+  },
+};
+export const WhereAboveMaximum: Story = {
+  args: {
+    ...whereBase,
+    value: { ...whereValue, runnerId: runnerIds.gpu, runnerLabel: 'GPU experiments' },
+    where: { runners: runnerWhereOptions },
+  },
+};
+/** The picked runner was deleted since the form opened: a Where error, the save is refused (BR-44). */
+export const WhereGone: Story = {
+  args: {
+    ...whereBase,
+    value: { ...whereValue, runnerId: 'a9200000-0000-4000-8000-000000000099', runnerLabel: 'Old build box' },
+    where: { runners: runnerWhereOptions },
+  },
+};
+/** No `setup:read`: Where is locked and the spawner keeps its runner (BR-35). */
+export const WhereLocked: Story = {
+  args: {
+    ...whereBase,
+    value: { ...whereValue, runnerId: runnerIds.largeBuild, runnerLabel: 'Large build' },
+    where: { runners: [], locked: true },
+  },
 };

@@ -3,14 +3,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 import { eq } from 'drizzle-orm';
+import type { V1Job } from '@kubernetes/client-node';
 import { ApplicationFailure } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   FakeKubeGateway,
   MemorySecretStore,
+  cpuQuantityToMillicores,
   createPluginHost,
   createProviderRegistry,
+  memoryQuantityToMiB,
   parseConfig,
   projectEnvSecretName,
   setupTestJobName,
@@ -36,6 +39,7 @@ let db: Db;
 let dir: string;
 let projectId: string;
 let codeConnectionId: string;
+let defaultRunnerId: string;
 let kube: FakeKubeGateway;
 let config: Config;
 const secrets = new MemorySecretStore();
@@ -105,12 +109,17 @@ async function asOrg<T>(org: string, fn: (c: pg.Client) => Promise<T>): Promise<
   }
 }
 
-async function seedTest(script: string | null = SCRIPT, status = 'queued'): Promise<SetupTestRef> {
+/** A queued test; with no `runnerId` the rollout trigger puts it on the project's default runner. */
+async function seedTest(
+  script: string | null = SCRIPT,
+  status = 'queued',
+  runnerId: string | null = null,
+): Promise<SetupTestRef> {
   const id = await asOwner(async (c) => {
     const r = await c.query<{ id: string }>(
-      `insert into setup_tests (org_id, project_id, status, script_sha256, script_body, started_by)
-       values ($1, $2, $3, 'sha', $4, 'user-1') returning id`,
-      [ORG, projectId, status, script],
+      `insert into setup_tests (org_id, project_id, runner_id, status, script_sha256, script_body, started_by)
+       values ($1, $2, $5, $3, 'sha', $4, 'user-1') returning id`,
+      [ORG, projectId, status, script, runnerId],
     );
     const v = r.rows[0]?.id;
     if (!v) throw new Error('seed failed');
@@ -252,6 +261,11 @@ beforeAll(async () => {
       [proj.rows[0]?.id, conn.rows[0]?.id],
     );
     codeConnectionId = conn.rows[0]?.id ?? '';
+    const runner = await cl.query<{ id: string }>(
+      `insert into runners (org_id, project_id, name, is_default) values ($1, $2, 'Default', true) returning id`,
+      [ORG, proj.rows[0]?.id],
+    );
+    defaultRunnerId = runner.rows[0]?.id ?? '';
     return proj.rows[0]?.id ?? '';
   });
 }, 180_000);
@@ -415,12 +429,17 @@ describe('createSetupTestJob project env', () => {
       },
     });
 
-  async function setEntry(name: string, kind: 'plain' | 'secret', value: string): Promise<void> {
+  async function setEntry(
+    name: string,
+    kind: 'plain' | 'secret',
+    value: string,
+    runnerId: string = defaultRunnerId,
+  ): Promise<void> {
     const id = await asOwner(async (c) => {
       const r = await c.query<{ id: string }>(
-        `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
-         values ($1, $2, $3, $4, $5, 10, 'tester') returning id`,
-        [ORG, projectId, name, kind, kind === 'plain' ? value : null],
+        `insert into project_env_vars (org_id, project_id, runner_id, name, kind, value, size_bytes, updated_by)
+         values ($1, $2, $6, $3, $4, $5, 10, 'tester') returning id`,
+        [ORG, projectId, name, kind, kind === 'plain' ? value : null, runnerId],
       );
       return r.rows[0]?.id ?? '';
     });
@@ -497,6 +516,69 @@ describe('createSetupTestJob project env', () => {
     const refs = JSON.stringify(jobs).match(/"key":"[^"]+"/g) ?? [];
     expect(new Set(refs)).toEqual(new Set(['"key":"REPO_CLONE_URL"', '"key":"workspace-token"']));
     await acts.finalizeSetupTest(ref);
+  });
+
+  async function seedRunner(name: string, size: { cpuMillicores: number; memoryMiB: number } | null = null) {
+    return asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into runners (org_id, project_id, name, size) values ($1, $2, $3, $4) returning id`,
+        [ORG, projectId, name, size ? JSON.stringify(size) : null],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+  }
+
+  it("the test gets the env of its own runner; another runner's variables and secrets never reach it (BR-38)", async () => {
+    const other = await seedRunner('Other');
+    try {
+      await setEntry('E2E_PLAIN', 'plain', PLAIN, other);
+      await setEntry('E2E_SECRET', 'secret', SECRET_A, other);
+      await setEntry('DEFAULT_PLAIN', 'plain', 'dp');
+      await setEntry('DEFAULT_SECRET', 'secret', 'default-secret-value');
+      const ref = await seedTest('echo "$E2E_SECRET $DEFAULT_SECRET"', 'queued', other);
+      const acts = createSetupTestActivities(deps());
+      await acts.createSetupTestJob(ref);
+      const name = setupTestJobName(ref.setupTestId);
+      expect(await kube.readSecret(name)).toMatchObject({ E2E_SECRET: SECRET_A });
+      expect(Object.keys((await kube.readSecret(name)) ?? {})).not.toContain('DEFAULT_SECRET');
+      const podEnv = (await kube.podEnv(name)) ?? {};
+      expect(podEnv).toMatchObject({ E2E_PLAIN: PLAIN });
+      expect(Object.keys(podEnv)).not.toContain('DEFAULT_PLAIN');
+      expect(Object.keys(podEnv)).not.toContain('DEFAULT_SECRET');
+      await acts.finalizeSetupTest(ref);
+    } finally {
+      await asOwner((c) => c.query('delete from runners where id = $1', [other]));
+    }
+  });
+
+  it('a runner sized above the platform default still gets the platform default pod limits (BR-24)', async () => {
+    const big = await seedRunner('Big', { cpuMillicores: 16000, memoryMiB: 65536 });
+    try {
+      const ref = await seedTest(SCRIPT, 'queued', big);
+      const acts = createSetupTestActivities(deps({ kube: capturing() }));
+      await acts.createSetupTestJob(ref);
+      const limits = (jobs[0] as V1Job).spec?.template.spec?.containers[0]?.resources?.limits;
+      expect({
+        cpuMillicores: cpuQuantityToMillicores(String(limits?.cpu)),
+        memoryMiB: memoryQuantityToMiB(String(limits?.memory)),
+      }).toEqual({ cpuMillicores: 2000, memoryMiB: 2048 });
+      await acts.finalizeSetupTest(ref);
+    } finally {
+      await asOwner((c) => c.query('delete from runners where id = $1', [big]));
+    }
+  });
+
+  it('a test whose runner was deleted fails non-retryably and creates nothing (BR-36)', async () => {
+    const gone = await seedRunner('Gone');
+    const ref = await seedTest(SCRIPT, 'queued', gone);
+    await asOwner((c) => c.query('delete from runners where id = $1', [gone]));
+    const err = await createSetupTestActivities(deps())
+      .createSetupTestJob(ref)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect(await kube.readSecret(setupTestJobName(ref.setupTestId))).toBeNull();
+    expect(await kube.getRunPod(setupTestJobName(ref.setupTestId))).toBeNull();
   });
 
   it('a printed secret value is *** in the stored setup log and events', async () => {

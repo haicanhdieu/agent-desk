@@ -279,4 +279,13 @@ describe('DeskMembers in the shell', () => {
     const header = screen.getByRole('heading', { level: 1 }).closest('header')!;
     expect(within(header).getByText('Workspace setup needs attention')).toBeInTheDocument();
   });
+  it('the project menu labels the setup destination Runners', () => {
+    inShell(<DeskMembers {...ready()} />);
+    const nav = screen.getByRole('navigation', { name: 'Project menu' });
+    expect(within(nav).getByRole('link', { name: 'Runners' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/\/desk\/runners$/),
+    );
+    expect(within(nav).queryByRole('link', { name: 'Workspace setup' })).toBeNull();
+  });
 });

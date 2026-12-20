@@ -30,6 +30,7 @@ import { createTestApp, type TestApp } from './helpers/app';
 import { asPlatformAdmin, createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 import { registeredRoutes } from './helpers/routes';
+import { defaultRunnerId } from './helpers/runners';
 import { makeUsageEntry } from './helpers/usage';
 
 /**
@@ -466,6 +467,9 @@ describe('permission and project scope', () => {
   let ruleP2: string;
   let agentP1: string;
   let agentB: string;
+  let runnerP1: string;
+  let runnerP2: string;
+  let runnerB: string;
   let setupTestP1: string;
 
   const personOf = async (handle: string, orgId: string): Promise<Person> => ({
@@ -539,6 +543,9 @@ describe('permission and project scope', () => {
     runP2 = await seedRun(orgA, p2, people.owner.userId, 'r-p2');
     agentP1 = await agentOf(owner, p1);
     agentB = await agentOf(bob, pb);
+    runnerP1 = await defaultRunnerId(t, orgA, p1);
+    runnerP2 = await defaultRunnerId(t, orgA, p2);
+    runnerB = await defaultRunnerId(t, orgB, pb);
     ruleP1 = await seedRule(orgA, p1, agentP1, 'one');
     ruleP2 = await seedRule(orgA, p2, await agentOf(owner, p2), 'two');
     setupTestP1 = await withOrg(t.db, orgA, async (tx) => {
@@ -579,6 +586,11 @@ describe('permission and project scope', () => {
       await expect(r.result).resolves.toBe(true);
       expect(r.req['authz']).toMatchObject({ projectId: p1, ownerUserId: people.pm.userId });
     });
+    it('the project of a runner', async () => {
+      const r = guard(people.adm, call('PATCH', '/api/runners/:runnerId'), { runnerId: runnerP1 });
+      await expect(r.result).resolves.toBe(true);
+      expect(r.req['authz']).toMatchObject({ routeKey: 'runners.update', projectId: p1 });
+    });
     it('the project of a rule and of an agent', async () => {
       const a = guard(people.adm, call('PATCH', '/api/rules/:ruleId'), { ruleId: ruleP1 });
       await expect(a.result).resolves.toBe(true);
@@ -596,6 +608,10 @@ describe('permission and project scope', () => {
         [call('GET', '/api/runs/:runId'), { runId: runP2 }],
         [call('POST', '/api/runs/:runId/cancel'), { runId: runP2 }],
         [call('PATCH', '/api/rules/:ruleId'), { ruleId: ruleP2 }],
+        [call('GET', '/api/runners/:runnerId'), { runnerId: runnerP2 }],
+        [call('PUT', '/api/runners/:runnerId/size'), { runnerId: runnerP2 }],
+        [call('POST', '/api/runners/:runnerId/default'), { runnerId: runnerP2 }],
+        [call('DELETE', '/api/runners/:runnerId'), { runnerId: runnerP2 }],
       ];
       for (const [c, params] of cases) {
         await expect(guard(people.adm, c, params).result, c.routeUrl).rejects.toBeInstanceOf(NotFoundException);
@@ -651,6 +667,13 @@ describe('permission and project scope', () => {
         expect((await send('POST', `/api/agents/${id}/default`, mem)).statusCode, id).toBe(403);
       }
     });
+    it('a member gets 403 on every runner route of any org, whatever the id', async () => {
+      for (const id of [runnerP1, runnerB, RANDOM]) {
+        expect((await send('GET', `/api/runners/${id}`, mem)).statusCode, id).toBe(403);
+        expect((await send('PUT', `/api/runners/${id}/size`, mem, { size: null })).statusCode, id).toBe(403);
+        expect((await send('DELETE', `/api/runners/${id}`, mem)).statusCode, id).toBe(403);
+      }
+    });
     it('a member gets 403 on another org’s agent credential', async () => {
       const res = await send('PUT', `/api/agents/${agentB}/credential`, mem, { type: 'api_key', value: 'x' });
       expect(res.statusCode).toBe(403);
@@ -691,6 +714,16 @@ describe('permission and project scope', () => {
         expect((await send('PATCH', `/api/agents/${agentB}`, cookie, { name: 'x' })).statusCode).toBe(404);
         expect((await send('POST', `/api/agents/${agentB}/default`, cookie)).statusCode).toBe(404);
         expect((await send('GET', `/api/projects/${pb}/agents`, cookie)).statusCode).toBe(404);
+      }
+    });
+    it('the owner of org A and the admin of P1 get 404 for another org’s runner on every runner route (never 403)', async () => {
+      for (const cookie of [owner, adm]) {
+        expect((await send('GET', `/api/runners/${runnerB}`, cookie)).statusCode).toBe(404);
+        expect((await send('PATCH', `/api/runners/${runnerB}`, cookie, { name: 'x' })).statusCode).toBe(404);
+        expect((await send('PUT', `/api/runners/${runnerB}/size`, cookie, { size: null })).statusCode).toBe(404);
+        expect((await send('POST', `/api/runners/${runnerB}/default`, cookie)).statusCode).toBe(404);
+        expect((await send('DELETE', `/api/runners/${runnerB}`, cookie)).statusCode).toBe(404);
+        expect((await send('GET', `/api/projects/${pb}/runners`, cookie)).statusCode).toBe(404);
       }
     });
     it('an owner gets 404 for a malformed project id', async () => {
@@ -853,6 +886,26 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'setupTests.latest': tenant(403),
   'setupTests.end': tenant(403),
   'setupTests.events': tenant(403),
+  'runners.list': tenant(403),
+  'runners.create': tenant(403),
+  'runners.get': tenant(403),
+  'runners.update': tenant(403),
+  'runners.size': tenant(403),
+  'runners.setDefault': tenant(403),
+  'runners.remove': tenant(403),
+  'runnerEnv.list': tenant(403),
+  'runnerEnv.createVar': tenant(403),
+  'runnerEnv.updateVar': tenant(403),
+  'runnerEnv.removeVar': tenant(403),
+  'runnerEnv.createSecret': tenant(403),
+  'runnerEnv.updateSecret': tenant(403),
+  'runnerEnv.removeSecret': tenant(403),
+  'runnerSetupScript.get': tenant(403),
+  'runnerSetupScript.put': tenant(403),
+  'runnerSetupScript.versions': tenant(403),
+  'runnerSetupScript.version': tenant(403),
+  'runnerSetupTests.create': tenant(403),
+  'runnerSetupTests.latest': tenant(403),
   'runs.list': tenant(200),
   'runs.stats': tenant(200),
   'tickets.prStates': tenant(200),
@@ -1043,7 +1096,7 @@ describe('denial table over every route, stream and terminal', () => {
       for (const orgId of orgIds) {
         await client.query('begin');
         await client.query("select set_config('app.org_id', $1, true)", [orgId]);
-        for (const table of ['projects', 'rules', 'role_assignments', 'invitations', 'audit_log']) {
+        for (const table of ['projects', 'rules', 'runners', 'role_assignments', 'invitations', 'audit_log']) {
           const res = await client.query<{ n: number }>(`select count(*)::int as n from ${table}`);
           out[`${orgId}:${table}`] = Number(res.rows[0]?.n);
         }
@@ -1259,6 +1312,7 @@ describe('denial table over every route, stream and terminal', () => {
       runId,
       ruleId: rule.json<{ id: string }>().id,
       agentId,
+      runnerId: await defaultRunnerId(t, orgA, p1),
       setupTestId: setupTerminalId,
       assignmentId: spareAssignment.id,
       invitationId: invite.json<{ id: string }>().id,
@@ -1291,11 +1345,20 @@ describe('denial table over every route, stream and terminal', () => {
         enabled: true,
       },
       'rules.update': { enabled: false },
+      'runners.create': { name: 'Denied runner' },
+      'runners.update': { name: 'Denied rename' },
+      'runners.size': { size: null },
       'setupScript.put': { body: 'echo denied', baseVersion: null },
       'projectEnv.createVar': { name: 'DENIED_VAR', value: 'denied' },
       'projectEnv.updateVar': { value: 'denied' },
       'projectEnv.createSecret': { name: 'DENIED_SECRET', value: 'denied-secret' },
       'projectEnv.updateSecret': { value: 'denied-secret' },
+      'runnerEnv.createVar': { name: 'DENIED_VAR', value: 'denied' },
+      'runnerEnv.updateVar': { value: 'denied' },
+      'runnerEnv.createSecret': { name: 'DENIED_SECRET', value: 'denied-secret' },
+      'runnerEnv.updateSecret': { value: 'denied-secret' },
+      'runnerSetupScript.put': { body: 'echo denied', baseVersion: null },
+      'runnerSetupTests.create': { script: 'echo denied' },
       'setupTests.create': { script: 'echo denied' },
       'assignments.create': { userId: spareId, roleId: memberRole, scope: { type: 'project', projectId: p1 } },
       'members.updateRole': { roleId: viewerRole },

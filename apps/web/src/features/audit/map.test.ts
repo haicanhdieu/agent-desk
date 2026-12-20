@@ -382,9 +382,40 @@ describe('toAuditRow: resource allocation (#367)', () => {
     );
     expect(sentence(row).title).toBe('Ada Admin updated resource limits for invoicer-api, docs-site');
   });
-  it('words a runner size change', () => {
+  it('BR-55 words a runner size change on an old project target', () => {
     const row = toAuditRow(
       entry({ action: 'project.runner_size.updated', actor: ADA, projects: [proj('invoicer-api')] }),
+      NOW,
+      TZ,
+    );
+    expect(sentence(row).title).toBe('Ada Admin changed the runner size for invoicer-api');
+  });
+  it('BR-55 words a runner size change on a runner target', () => {
+    const row = toAuditRow(
+      entry({
+        action: 'project.runner_size.updated',
+        actor: ADA,
+        target: { type: 'runners', id: 'a9200000-0000-4000-8000-000000000002', label: 'Large build' },
+        projects: [proj('invoicer-api')],
+      }),
+      NOW,
+      TZ,
+    );
+    expect(sentence(row).title).toBe('Ada Admin changed the size of runner Large build for invoicer-api');
+    expect(
+      sentence(row)
+        .parts.filter((p) => p.strong)
+        .map((p) => p.text),
+    ).toEqual(['Ada Admin', 'Large build', 'invoicer-api']);
+  });
+  it('BR-55 keeps a runner size change with no runner label as before', () => {
+    const row = toAuditRow(
+      entry({
+        action: 'project.runner_size.updated',
+        actor: ADA,
+        target: { type: 'runners', id: 'a9200000-0000-4000-8000-000000000002', label: null },
+        projects: [proj('invoicer-api')],
+      }),
       NOW,
       TZ,
     );

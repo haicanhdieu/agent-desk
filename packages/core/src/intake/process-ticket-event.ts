@@ -21,6 +21,7 @@ import {
   type TicketSide,
 } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
+import { intakeRunner } from '../runners/resolve';
 import { isDeskAuthor } from '../router/desk-author';
 import { parseCommand } from '../router/parse-command';
 import { parseReply } from '../router/parse-reply';
@@ -833,6 +834,13 @@ async function decideInTx(
   if (!agent)
     throw new Error('no agent to run on: the rule agent is not in this project or the project has no default');
   const runModel = decision.rule.model ?? agent.model;
+  // Freeze the runner (the rule's, else the project's default as it is now) and its name; a runner outside the project throws.
+  const [ruleRunner] = await tx
+    .select({ runnerId: rules.runnerId })
+    .from(rules)
+    .where(and(eq(rules.id, decision.rule.id), eq(rules.projectId, projectId)))
+    .limit(1);
+  const runner = await intakeRunner(tx, { projectId, runnerId: ruleRunner?.runnerId ?? null });
   // Freeze the platform's ticket prompt template on the run (null: the built-in default), so a later save changes only later runs.
   const promptTemplate = await loadTicketPromptTemplate(tx);
 
@@ -847,6 +855,8 @@ async function decideInTx(
           ruleId: decision.rule.id,
           agentId: agent.id,
           agentName: agent.name,
+          runnerId: runner?.id ?? null,
+          runnerName: runner?.name ?? null,
           model: runModel,
           effort: decision.rule.effort ?? null,
           // The trigger snapshot is what new code reads; the old command and args columns are still written.

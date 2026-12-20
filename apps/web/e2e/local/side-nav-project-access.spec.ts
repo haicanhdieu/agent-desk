@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { ProjectDto, SetupScriptDto } from '@agentdesk/contracts';
+import { ProjectDto } from '@agentdesk/contracts';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import {
   API,
@@ -27,22 +27,21 @@ import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type C
  * and P2, C member on P1, V viewer on the org, runs RB (B, P1), RC (C, P1) and RP2 (O, P2), all idle (they need a
  * person). Two more people are made for the cross-project and cross-org cases: M (admin of P1, member of P2) and X
  * (admin of the org, member of org Y). One cast, one second org Y and these people serve every case of a worker, built
- * in `beforeAll` and disposed in `afterAll`. Only TC-68.1 writes (the setup scripts of P1 and P2). TC-25.3 needs a
- * project with no run that needs a person, so it makes its own owner and project.
+ * in `beforeAll` and disposed in `afterAll`. No case here writes. TC-22.2, TC-24.1 and TC-68.1 (the project switch cases)
+ * are in side-nav-project-switch.spec.ts, which builds only the cast and M. TC-25.3 needs a project with no run that
+ * needs a person, so it makes its own owner and project.
  */
 
 test.describe.configure({ timeout: 300_000 });
 
 const FIRST = { timeout: 30_000 };
 // Connections is a project item since #461 (apps/web/src/features/chrome/nav.ts: rights.connections).
-const CONFIGURE = ['Spawners', 'Skills', 'Workspace setup', 'Connections', 'Repository and board', 'Limits'];
+const CONFIGURE = ['Spawners', 'Skills', 'Runners', 'Connections', 'Repository and board', 'Limits'];
 const ACCESS = ['Members', 'Audit log'];
 /** A project admin has agent:read but no org-level project:delete, so the Danger zone group is absent for them. */
 const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Open repository'];
 const FULL = [...PROJECT_MENU.slice(0, -1), 'Delete project', 'Open repository'];
 const RUNS_ONLY = ['All projects', 'Runs', 'Open repository'];
-/** Each Agent destination now uses its own name as the h1. */
-const headingOf = (name: string): string => name;
 const RUN_ACTION = /^(Finish run|Finish|Stop session|Cancel run|Resume|Close session)$/;
 
 let cast: Cast;
@@ -69,6 +68,8 @@ async function newPerson(
   extraContexts.push(ctx);
   const page = await ctx.newPage();
   const { userId } = await inviteAndSignIn(page, cast.pa, cast.orgId, handle, roleKey, scope);
+  // Park the page on a light same-origin JSON document, so no actor page keeps the app (and its memory) open.
+  await page.goto('/api/me/access');
   return { handle, userId, ctx, page, api: ctx.request };
 }
 
@@ -100,6 +101,13 @@ test.beforeAll(async ({ browser, request }) => {
   await acceptViaApi(crossOrg.page, invitation.id);
 });
 
+/** Every actor page goes back to the light JSON document after a case, so one app page is open at a time. */
+test.afterEach(async () => {
+  const actors: Actor[] = [cast.o, cast.d, cast.a, cast.b, cast.c, cast.v, mixed, crossOrg, orgMember];
+  if (second) actors.push(second.owner);
+  for (const who of actors) await who.page.goto('/api/me/access').catch(() => null);
+});
+
 test.afterAll(async () => {
   for (const ctx of extraContexts.splice(0)) await ctx.close().catch(() => null);
   if (second) await disposeSecondOrg(second);
@@ -114,7 +122,6 @@ const projectUrl = (project: string, path: string): string => `/o/${cast.slug}/p
 
 const projectMenu = (page: Page): Locator => page.getByRole('navigation', { name: 'Project menu' });
 const orgMenu = (page: Page): Locator => page.getByRole('navigation', { name: 'Organization menu' });
-const current = (menu: Locator): Locator => menu.locator('[aria-current]');
 const notFound = (page: Page): Locator => page.getByRole('main').getByRole('heading', { name: 'Page not found' });
 const forbidden = (page: Page): Locator => page.getByText("You don't have access");
 const runsHeading = (page: Page): Locator => page.getByRole('heading', { name: 'Runs', level: 1 });
@@ -193,23 +200,8 @@ test.describe('BR-22: the project menu for owner, org admin and project admin', 
       expect(order.every((i) => i >= 0)).toBe(true);
       expect([...order].sort((x, y) => x - y)).toEqual(order);
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
+      await page.goto('/api/me/access');
     }
-  });
-
-  test('TC-22.2: the admin of P1 opens each Configure and Access item, each with the same menu and that item current', async () => {
-    const page = cast.a.page;
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(projectUrl(cast.p1, 'runs'));
-    const menu = projectMenu(page);
-    await expect(menu.getByRole('link', { name: 'Audit log' })).toBeVisible(FIRST);
-    for (const name of [...CONFIGURE, ...ACCESS]) {
-      await menu.getByRole('link', { name, exact: true }).click();
-      await expect(page.getByRole('heading', { level: 1, name: headingOf(name) })).toBeVisible(FIRST);
-      await expect(menu.getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
-      await expect(current(menu)).toHaveCount(1);
-      await expect.poll(() => menuLabels(menu), FIRST).toEqual(PROJECT_MENU);
-    }
-    await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
   });
 });
 
@@ -245,29 +237,6 @@ test.describe('BR-23: the project menu for a member and a viewer', () => {
 });
 
 test.describe('BR-24: rights do not carry across projects or orgs', () => {
-  test('TC-24.1: an admin of P1 and member of P2 sees Configure and Access on P1, and Runs and the repository only on P2 and its run page', async () => {
-    const page = mixed.page;
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(projectUrl(cast.p1, 'runs'));
-    const menu = projectMenu(page);
-    await expect(menu.getByRole('link', { name: 'Audit log' })).toBeVisible(FIRST);
-    await expect.poll(() => menuLabels(menu), FIRST).toEqual(PROJECT_MENU);
-    await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
-
-    await page.goto(projectUrl(cast.p2, 'runs'));
-    await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible(FIRST);
-    await expect.poll(() => menuLabels(menu), FIRST).toEqual(RUNS_ONLY);
-    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
-    await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
-
-    await page.goto(await runPage(mixed, cast.p2, cast.rp2));
-    await expect(runHeader(page).getByRole('heading', { level: 1 })).toBeVisible(FIRST);
-    await expandButton(page).click();
-    await expect.poll(() => menuLabels(menu), FIRST).toEqual(RUNS_ONLY);
-    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
-    await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
-  });
-
   test("TC-24.2: an admin of the org who is a member of org Y sees only Projects in Y's org menu and no Configure or Access in its project", async () => {
     const page = crossOrg.page;
     const y = second;
@@ -562,59 +531,6 @@ test.describe('The project switcher', () => {
     await expect(page).toHaveURL(new RegExp(`/o/${cast.slug}/p/${cast.p2}/runs$`), FIRST);
     await expect(runsHeading(page)).toBeVisible(FIRST);
     await expect(forbidden(page)).toHaveCount(0);
-  });
-
-  test('TC-68.1: an unsaved setup line typed on P1 does not show on P2, which shows only its own saved script', async () => {
-    const p1Script = `#!/usr/bin/env bash\necho setup-p1-${randomBytes(3).toString('hex')}\n`;
-    const p2Script = `#!/usr/bin/env bash\necho setup-p2-${randomBytes(3).toString('hex')}\n`;
-    const marker = `P1-UNSAVED-${randomBytes(3).toString('hex')}`;
-    for (const [project, body] of [
-      [cast.p1, p1Script],
-      [cast.p2, p2Script],
-    ] as const) {
-      const before = SetupScriptDto.nullable().parse(
-        await ok(await cast.o.api.get(`/api/projects/${project}/setup-script`), 200, 'setupScript.get'),
-      );
-      await ok(
-        await cast.o.api.put(`/api/projects/${project}/setup-script`, {
-          data: { body, baseVersion: before?.version ?? null },
-        }),
-        200,
-        'setupScript.put',
-      );
-    }
-
-    const page = cast.o.page;
-    let asked = 0;
-    const onDialog = (): void => {
-      asked += 1;
-    };
-    page.on('dialog', onDialog);
-    try {
-      await page.goto(projectUrl(cast.p1, 'desk/setup'));
-      const editor = page.getByRole('textbox', { name: 'Setup script' });
-      await expect(editor).toHaveValue(p1Script, FIRST);
-      await editor.click();
-      // The caret goes to the very end of the script (Control+End is not "end of text" on every platform).
-      await editor.evaluate((el) => {
-        if (el instanceof HTMLTextAreaElement) el.setSelectionRange(el.value.length, el.value.length);
-      });
-      await page.keyboard.type(`\n${marker}`);
-      await expect(editor).toHaveValue(`${p1Script}\n${marker}`);
-
-      await switchTo(page, p2Names.project);
-      await expect(page).toHaveURL(new RegExp(`/o/${cast.slug}/p/${cast.p2}/desk/setup`), FIRST);
-      await expect(editor).toHaveValue(p2Script, FIRST);
-      await expect(page.getByText(marker)).toHaveCount(0);
-      await expect(page.getByText('Unsaved changes')).toHaveCount(0);
-
-      await switchTo(page, p1Names.project);
-      await expect(editor).toHaveValue(p1Script, FIRST);
-      await expect(page.getByText('Unsaved changes')).toHaveCount(0);
-      expect(asked, 'no confirm was asked').toBe(0);
-    } finally {
-      page.off('dialog', onDialog);
-    }
   });
 });
 
