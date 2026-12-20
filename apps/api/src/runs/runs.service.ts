@@ -75,6 +75,7 @@ import {
   poolFromConfig,
   runPodConfigFrom,
   runCapacity,
+  type RunCapacityInput,
   runPodReservation,
   runWorkflowId,
   toUsageSummary,
@@ -203,6 +204,9 @@ function buildActivity(
     rev: state.rev,
   };
 }
+
+/** What the transaction reads for the capacity line; the gate's totals are joined in afterwards. */
+type CapacityInputs = Omit<RunCapacityInput, 'orgUsed' | 'poolUsed'> & { orgUsedFromRuns: RunCapacityInput['orgUsed'] };
 
 @Injectable()
 export class RunsService {
@@ -703,9 +707,10 @@ export class RunsService {
   /** The Run list's numbers in one transaction: chip counts, today's runs, the idle run and the next queued number. */
   async stats(org: OrgContext, projectId: string, since: string): Promise<RunStatsDto> {
     const sinceDate = new Date(since);
-    // Read outside the transaction: the gate can take seconds to answer and a connection must not wait on it.
-    const totals = await this.gate.read();
-    return withOrg(this.db, org.orgId, async (tx) => {
+    // Start the gate read now and await it after the transaction: it can take seconds to answer, so it overlaps the
+    // database work and no connection waits on it. read() never throws.
+    const totalsRead = this.gate.read();
+    const result = await withOrg(this.db, org.orgId, async (tx) => {
       await this.requireProject(tx, projectId);
       const inStatuses = (statuses: readonly string[]) =>
         sql`${runs.status} in (${sql.join(
@@ -757,18 +762,15 @@ export class RunsService {
         today: { total: c?.todayTotal ?? 0, failed: c?.todayFailed ?? 0 },
         idleRun,
         nextQueuedNumber: queuedRow?.number ?? null,
-        capacity: await this.capacityOf(tx, org.orgId, projectId, totals),
+        capacityInputs: await this.capacityInputs(tx, org.orgId, projectId),
       };
     });
+    const { capacityInputs, ...rest } = result;
+    return { ...rest, capacity: this.capacityOf(capacityInputs, await totalsRead, org.orgId) };
   }
 
-  /** The project's CPU and RAM against its lowest maximum, and the runs each enabled spawner could still start at its runner's size. */
-  private async capacityOf(
-    tx: Tx,
-    orgId: string,
-    projectId: string,
-    totals: GateTotals | null,
-  ): Promise<RunStatsDto['capacity']> {
+  /** What the transaction reads for the capacity line: the project's and org's maximums, what runs hold and the spawners; the gate's totals join later. */
+  private async capacityInputs(tx: Tx, orgId: string, projectId: string): Promise<CapacityInputs> {
     const limits = await loadLimits(tx, orgId, [projectId]);
     const pod = runPodConfigFrom(this.config);
     const reserve = (size: { cpuMillicores: number; memoryMiB: number } | null) =>
@@ -812,7 +814,7 @@ export class RunsService {
       .from(rules)
       .where(and(eq(rules.projectId, projectId), eq(rules.enabled, true)))
       .orderBy(asc(rules.createdAt), asc(rules.id));
-    const c = runCapacity({
+    return {
       projectMax: effectiveProjectNode({
         project: limits.byProject.get(projectId) ?? null,
         org: limits.org,
@@ -821,15 +823,24 @@ export class RunsService {
       orgMax: { cpuMillicores: limits.org.cpu.maximum, memoryMiB: limits.org.memory.maximum },
       poolMax: poolFromConfig(this.config),
       used,
-      // The gate also counts setup-test leases; the run rows are the fallback when it does not answer.
-      orgUsed: totals === null ? orgUsed : (totals.byOrg[orgId] ?? { cpuMillicores: 0, memoryMiB: 0 }),
-      poolUsed: totals?.poolReserved ?? null,
+      orgUsedFromRuns: orgUsed,
       spawners: spawners.map((r) => ({
         id: r.id,
         // A row written before the name backfill reads as its command.
         name: r.name ?? (r.triggerConfig !== null && 'command' in r.triggerConfig ? r.triggerConfig.command : ''),
         runner: reserve(r.runnerId === null ? defaultSize : (sizeOfRunner.get(r.runnerId) ?? defaultSize)),
       })),
+    };
+  }
+
+  /** The project's CPU and RAM against the lower of its project and org maximums, and the runs each enabled spawner could still start at its runner's size, once the gate's totals are in (null when it did not answer). */
+  private capacityOf(inputs: CapacityInputs, totals: GateTotals | null, orgId: string): RunStatsDto['capacity'] {
+    const { orgUsedFromRuns, ...rest } = inputs;
+    const c = runCapacity({
+      ...rest,
+      // The gate also counts setup-test leases; the run rows are the fallback when it does not answer.
+      orgUsed: totals === null ? orgUsedFromRuns : (totals.byOrg[orgId] ?? { cpuMillicores: 0, memoryMiB: 0 }),
+      poolUsed: totals?.poolReserved ?? null,
     });
     return {
       cpuMillicores: { used: c.used.cpuMillicores, total: c.total.cpuMillicores },

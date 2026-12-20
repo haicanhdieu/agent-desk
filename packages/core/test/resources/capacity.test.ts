@@ -80,6 +80,20 @@ describe('runCapacity', () => {
     expect(c.free).toEqual([{ id: 'a', name: 'x', count: 1 }]);
   });
 
+  it('keeps the pool maximum out of the total while the pool still bounds the free counts', () => {
+    const c = runCapacity({
+      projectMax: v(6000, 6000),
+      orgMax: v(8000, 8000),
+      poolMax: v(3000, 3000),
+      used: none,
+      orgUsed: none,
+      poolUsed: v(1000, 1000),
+      spawners: [{ id: 'a', name: 'x', runner: v(1000, 1000) }],
+    });
+    expect(c.total).toEqual(v(6000, 6000));
+    expect(c.free).toEqual([{ id: 'a', name: 'x', count: 2 }]);
+  });
+
   it('has no room when the pool is unset, as the gate waits with pool_unset', () => {
     const c = runCapacity({
       projectMax: v(6000, 6000),

@@ -72,15 +72,15 @@ export interface RunCapacity {
 const room = (max: number, used: number): number => Math.max(0, max - used);
 
 /**
- * The project's CPU and RAM: the lowest maximum, what its live runs hold, and how many more runs each spawner could
- * start. "Free" mirrors the gate: the project, the org and the pool must each have room, and an unset pool has none.
+ * The project's CPU and RAM: the lower of the project and org maximums (never the pool's, whose figures are for
+ * platform admins), what its live runs hold, and how many more runs each spawner could start. "Free" mirrors the gate: the project, the org and the pool must each have room, and an unset pool has none.
  */
 export function runCapacity(input: RunCapacityInput): RunCapacity {
   const { projectMax, orgMax, poolMax, used, orgUsed, spawners } = input;
   const poolUsed = input.poolUsed ?? orgUsed;
   const total = {
-    cpuMillicores: Math.min(projectMax.cpuMillicores, orgMax.cpuMillicores, poolMax?.cpuMillicores ?? Infinity),
-    memoryMiB: Math.min(projectMax.memoryMiB, orgMax.memoryMiB, poolMax?.memoryMiB ?? Infinity),
+    cpuMillicores: Math.min(projectMax.cpuMillicores, orgMax.cpuMillicores),
+    memoryMiB: Math.min(projectMax.memoryMiB, orgMax.memoryMiB),
   };
   const left =
     poolMax === null

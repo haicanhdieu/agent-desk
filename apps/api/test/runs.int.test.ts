@@ -422,7 +422,11 @@ describe('runs.stats', () => {
       const read = vi.spyOn(t.app.get(GateTotalsClient), 'read').mockResolvedValue({
         poolReserved: { cpuMillicores: 14000, memoryMiB: 0 },
         // The org maximum is 16000: 2000m is left, though no run row holds any.
-        byOrg: { [orgId]: { cpuMillicores: 14000, memoryMiB: 0 } },
+        // Another org's large figure must not be read.
+        byOrg: {
+          [orgId]: { cpuMillicores: 14000, memoryMiB: 0 },
+          [randomUUID()]: { cpuMillicores: 99000, memoryMiB: 99000 },
+        },
       });
       try {
         const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
