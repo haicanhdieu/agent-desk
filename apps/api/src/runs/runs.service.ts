@@ -1,6 +1,6 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { ApplicationFailure, WorkflowNotFoundError, WorkflowUpdateFailedError, type Client } from '@temporalio/client';
-import { and, asc, desc, eq, inArray, lt, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import {
@@ -82,6 +82,7 @@ import {
 } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
 import { CONFIG, type Config } from '../config/config.module';
+import { GateTotalsClient } from '../resources/gate-totals.client';
 import { DB } from '../db/db.module';
 import { AGENT_REGISTRY } from '../plugins/plugins.module';
 import { loadLimits } from '../runners/runners.service';
@@ -209,6 +210,7 @@ export class RunsService {
     @Inject(TEMPORAL_CLIENT) private readonly temporal: Client,
     @Inject(AGENT_REGISTRY) private readonly registry: AgentRegistry,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(GateTotalsClient) private readonly gate: GateTotalsClient,
   ) {}
 
   private toDto(
@@ -763,10 +765,35 @@ export class RunsService {
     const pod = runPodConfigFrom(this.config);
     const reserve = (size: { cpuMillicores: number; memoryMiB: number } | null) =>
       runPodReservation({ runnerSize: size, pod });
-    const live = await tx
-      .select({ size: runs.runnerSize })
+    const sums = await tx
+      .select({
+        projectId: runs.projectId,
+        cpu: sql<number>`coalesce(sum(${runs.reservedCpuMillicores}), 0)::int`,
+        memory: sql<number>`coalesce(sum(${runs.reservedMemoryMib}), 0)::int`,
+      })
       .from(runs)
-      .where(and(eq(runs.projectId, projectId), inArray(runs.status, [...ACTIVE_RUN_STATUSES])));
+      .where(eq(runs.orgId, orgId))
+      .groupBy(runs.projectId);
+    // A live run from before the reserved columns holds what its runner size (or the default pod) would have reserved.
+    const unreserved = await tx
+      .select({ projectId: runs.projectId, size: runs.runnerSize })
+      .from(runs)
+      .where(
+        and(eq(runs.orgId, orgId), inArray(runs.status, [...ACTIVE_RUN_STATUSES]), isNull(runs.reservedCpuMillicores)),
+      );
+    const orgUsed = { cpuMillicores: 0, memoryMiB: 0 };
+    const used = { cpuMillicores: 0, memoryMiB: 0 };
+    const hold = (projectOf: string, v: { cpuMillicores: number; memoryMiB: number }) => {
+      orgUsed.cpuMillicores += v.cpuMillicores;
+      orgUsed.memoryMiB += v.memoryMiB;
+      if (projectOf === projectId) {
+        used.cpuMillicores += v.cpuMillicores;
+        used.memoryMiB += v.memoryMiB;
+      }
+    };
+    for (const s of sums) hold(s.projectId, { cpuMillicores: s.cpu, memoryMiB: s.memory });
+    for (const r of unreserved) hold(r.projectId, reserve(r.size));
+    const totals = await this.gate.read();
     const sizes = await tx
       .select({ id: runners.id, size: runners.size, isDefault: runners.isDefault })
       .from(runners)
@@ -786,7 +813,9 @@ export class RunsService {
       }).maximum,
       orgMax: { cpuMillicores: limits.org.cpu.maximum, memoryMiB: limits.org.memory.maximum },
       poolMax: poolFromConfig(this.config),
-      live: live.map((r) => reserve(r.size)),
+      used,
+      orgUsed,
+      poolUsed: totals?.poolReserved ?? null,
       spawners: spawners.map((r) => ({
         id: r.id,
         // A row written before the name backfill reads as its command.

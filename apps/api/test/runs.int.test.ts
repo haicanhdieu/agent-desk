@@ -47,6 +47,8 @@ beforeAll(async () => {
     env: {
       FAKE_STATE_DIR: freshStateDir(),
       PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,claude-agent,codex-agent,opencode-agent',
+      RESOURCE_POOL_CPU_MILLICORES: '100000',
+      RESOURCE_POOL_MEMORY_MIB: '200000',
     },
     wideFakeRepos: true,
   });
@@ -347,6 +349,91 @@ describe('runs.stats', () => {
       const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
       expect(res.capacity.cpuMillicores).toEqual({ used: 1000, total: 4000 });
       expect(res.capacity.memoryMiB).toEqual({ used: 2048, total: 8192 });
+      expect(res.capacity.free.map((f) => [f.name, f.count]).sort()).toEqual([
+        ['dev-build', 3],
+        ['dev-review', 6],
+      ]);
+    });
+
+    it('counts the reserved columns of a live run, not its runner size', async () => {
+      const { pid, big } = await capacityProject();
+      await insertRun(
+        {
+          status: 'running',
+          runnerId: big.id,
+          runnerSize: { cpuMillicores: 1000, memoryMiB: 2048 },
+          reservedCpuMillicores: 2000,
+          reservedMemoryMib: 4096,
+        },
+        pid,
+      );
+      const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+      expect(res.capacity.cpuMillicores.used).toBe(2000);
+      expect(res.capacity.memoryMiB.used).toBe(4096);
+      expect(res.capacity.free.map((f) => [f.name, f.count]).sort()).toEqual([
+        ['dev-build', 2],
+        ['dev-review', 4],
+      ]);
+    });
+
+    it('falls back to the default pod size for a live run with no runner size and no reservation', async () => {
+      const { pid } = await capacityProject();
+      await insertRun({ status: 'running', runnerSize: null }, pid);
+      const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+      expect(res.capacity.cpuMillicores.used).toBeGreaterThan(0);
+      expect(res.capacity.memoryMiB.used).toBeGreaterThan(0);
+    });
+
+    it('counts a spawner whose runner was deleted, or that has no name, at the default runner size', async () => {
+      const { pid } = await capacityProject();
+      await withOrg(t.db, orgId, (tx) =>
+        tx.insert(rules).values({
+          orgId,
+          projectId: pid,
+          name: null,
+          command: 'legacy',
+          triggerType: 'command',
+          triggerConfig: { command: 'legacy', target: 'any', labelFilter: [] },
+          prompt: 'p',
+          runnerId: null,
+          enabled: true,
+        }),
+      );
+      const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+      // The default runner is 500m / 1024 MiB: 4000 / 500 = 8 and 8192 / 1024 = 8.
+      expect(res.capacity.free.find((f) => f.name === 'legacy')?.count).toBe(8);
+    });
+
+    it("takes the org's room into account: another project's runs and spawners are not counted as this one's", async () => {
+      const { pid } = await capacityProject();
+      // Earlier cases leave live runs in this org; they would hold its room too.
+      await withOrg(t.db, orgId, (tx) => tx.delete(runs).where(eq(runs.orgId, orgId)));
+      const other = (await makeProject(t, alice, await installFake(t, alice))).projectId;
+      await insertRun(
+        { status: 'running', reservedCpuMillicores: 2000, reservedMemoryMib: 2048, runnerSize: null },
+        other,
+      );
+      await withOrg(t.db, orgId, (tx) =>
+        tx.insert(rules).values({
+          orgId,
+          projectId: other,
+          name: 'other-spawner',
+          command: 'other',
+          triggerType: 'command',
+          triggerConfig: { command: 'other', target: 'any', labelFilter: [] },
+          prompt: 'p',
+          enabled: true,
+        }),
+      );
+      // The org maximum (set to 4x the project's by capacityProject) is cut to 5000 / 100000.
+      await t.db.pool.query(
+        `update platform_org_allocations set maximum = 5000 where target_org_id = $1 and dimension = 'cpu'`,
+        [orgId],
+      );
+      const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+      expect(res.capacity.cpuMillicores).toEqual({ used: 0, total: 4000 });
+      expect(res.capacity.free.map((f) => f.name)).not.toContain('other-spawner');
+      // 5000 - 2000 held by the other project = 3000 of CPU left: dev-build (1000m) fits 3, dev-review (500m) fits 6.
       expect(res.capacity.free.map((f) => [f.name, f.count]).sort()).toEqual([
         ['dev-build', 3],
         ['dev-review', 6],

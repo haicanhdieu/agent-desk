@@ -150,6 +150,16 @@ export const RunsWaiting: Story = waitingBoard(
   'project_full',
   1,
 );
+/** Many active spawners: the capacity line wraps instead of overflowing the header. */
+export const RunsManySpawners: Story = waitingBoard(
+  'Runs, capacity line with many spawners',
+  {
+    usage: 'CPU 2 / 6 cores · RAM 4 / 9 GiB',
+    free: 'free for 1 dev-build, 2 dev-review, 2 dev-plan, 3 qa-write-e2e-test-cases, 1 triage, 4 docs-sync, 2 release-notes',
+  },
+  'project_full',
+  1,
+);
 /** The organization has no limits yet: nothing fits, so the totals are 0. */
 export const RunsBlockedNoLimits: Story = waitingBoard(
   'Runs, blocked: no capacity for the organization',

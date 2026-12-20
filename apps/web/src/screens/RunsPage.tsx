@@ -59,7 +59,7 @@ export function RunsPage({
       <span className={styles.runsSlots}>
         <Icon name="play" size={12} />
         <b className={styles.slotNum}>{capacity.usage}</b>
-        <span>|</span>
+        <span aria-hidden="true">|</span>
         <span>{capacity.free}</span>
       </span>
       <span>{today}</span>

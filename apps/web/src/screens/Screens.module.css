@@ -257,7 +257,8 @@
 .runsSlots {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 2px 6px;
 }
 .slotNum {
   font-family: var(--mono);
