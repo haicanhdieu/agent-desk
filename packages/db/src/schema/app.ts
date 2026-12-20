@@ -801,6 +801,9 @@ export const setupTests = pgTable(
     status: text('status').notNull(),
     scriptSha256: text('script_sha256').notNull(),
     scriptBody: text('script_body'),
+    /** The size asked of the resource gate at admission (null until then, and on older tests): the pod's limits and a restored lease use it, never the runner's later size. */
+    reservedCpuMillicores: integer('reserved_cpu_millicores'),
+    reservedMemoryMib: integer('reserved_memory_mib'),
     checkoutSha: text('checkout_sha'),
     plugins: jsonb('plugins')
       .$type<{ installed: unknown[]; skipped: unknown[]; failed: unknown[] }>()

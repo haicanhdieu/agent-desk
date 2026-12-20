@@ -1,5 +1,6 @@
 import { ApplicationFailure } from '@temporalio/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
+import type { ResourceVector } from '@agentdesk/contracts';
 import {
   poolFromConfig,
   runPodConfigFrom,
@@ -43,7 +44,13 @@ export async function requestSetupTestSlot(
 ): Promise<RequestSlotResult> {
   const found = await withOrg(deps.db, ref.orgId, async (tx) => {
     const [test] = await tx
-      .select({ projectId: setupTests.projectId, endedAt: setupTests.endedAt, runnerSize: runners.size })
+      .select({
+        projectId: setupTests.projectId,
+        endedAt: setupTests.endedAt,
+        runnerSize: runners.size,
+        reservedCpu: setupTests.reservedCpuMillicores,
+        reservedMemory: setupTests.reservedMemoryMib,
+      })
       .from(setupTests)
       .leftJoin(runners, eq(runners.id, setupTests.runnerId))
       .where(and(eq(setupTests.id, ref.setupTestId), eq(setupTests.orgId, ref.orgId)));
@@ -68,7 +75,24 @@ export async function requestSetupTestSlot(
       })
       .from(platformOrgAllocations)
       .where(eq(platformOrgAllocations.targetOrgId, ref.orgId));
-    return { projectId: test.projectId, runnerSize: test.runnerSize ?? null, projectRows, orgRows };
+    // One size for the whole test: the first admission records it, and every later ask, the pod and a restored lease use it.
+    let vector: ResourceVector;
+    if (test.reservedCpu !== null && test.reservedMemory !== null) {
+      vector = { cpuMillicores: test.reservedCpu, memoryMiB: test.reservedMemory };
+    } else {
+      vector = setupTestReservation(runPodConfigFrom(deps.config), test.runnerSize ?? null);
+      await tx
+        .update(setupTests)
+        .set({ reservedCpuMillicores: vector.cpuMillicores, reservedMemoryMib: vector.memoryMiB })
+        .where(
+          and(
+            eq(setupTests.id, ref.setupTestId),
+            eq(setupTests.orgId, ref.orgId),
+            isNull(setupTests.reservedCpuMillicores),
+          ),
+        );
+    }
+    return { projectId: test.projectId, vector, projectRows, orgRows };
   });
   if (!found) throw ApplicationFailure.nonRetryable('setup test not found', SETUP_TEST_NOT_FOUND);
   const orgVersion = newestUpdate(found.orgRows);
@@ -80,7 +104,7 @@ export async function requestSetupTestSlot(
       workflowId: setupTestWorkflowId(ref.setupTestId),
       orgId: ref.orgId,
       projectId: found.projectId,
-      vector: setupTestReservation(runPodConfigFrom(deps.config), found.runnerSize),
+      vector: found.vector,
       kind: 'new',
       seed: {
         project: found.projectRows.length === 0 ? null : limitsFrom(found.projectRows),

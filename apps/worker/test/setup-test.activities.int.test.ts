@@ -1144,4 +1144,82 @@ describe('requestSetupTestSlot', () => {
       });
     }
   });
+
+  async function runnerWithSize(size: { cpuMillicores: number; memoryMiB: number } | null): Promise<string> {
+    return asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into runners (org_id, project_id, name, size) values ($1, $2, $3, $4) returning id`,
+        [ORG, projectId, `sized-${Math.random()}`, size ? JSON.stringify(size) : null],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+  }
+
+  it("asks the gate for the runner's own size, and keeps that size when the runner is resized later", async () => {
+    const runner = await runnerWithSize({ cpuMillicores: 1000, memoryMiB: 1024 });
+    try {
+      const ref = await seedTest(SCRIPT, 'queued', runner);
+      const { client, sent } = gate();
+      await requestSetupTestSlot({ db, gate: client, config }, ref);
+      await asOwner((c) =>
+        c.query(`update runners set size = '{"cpuMillicores":8000,"memoryMiB":16384}' where id = $1`, [runner]),
+      );
+      await requestSetupTestSlot({ db, gate: client, config }, ref);
+      const vectors = sent.map((s) => (s.signalArgs[0] as { vector: unknown }).vector);
+      expect(vectors).toEqual([
+        { cpuMillicores: 1000, memoryMiB: 1024 },
+        { cpuMillicores: 1000, memoryMiB: 1024 },
+      ]);
+    } finally {
+      await asOwner((c) => c.query('delete from runners where id = $1', [runner]));
+    }
+  });
+
+  it('a runner with no size, or a deleted runner, asks for the setup test default', async () => {
+    const plain = await runnerWithSize(null);
+    const gone = await runnerWithSize({ cpuMillicores: 1000, memoryMiB: 1024 });
+    try {
+      const a = await seedTest(SCRIPT, 'queued', plain);
+      const b = await seedTest(SCRIPT, 'queued', gone);
+      await asOwner((c) => c.query('delete from runners where id = $1', [gone]));
+      const { client, sent } = gate();
+      await requestSetupTestSlot({ db, gate: client, config }, a);
+      await requestSetupTestSlot({ db, gate: client, config }, b);
+      const vectors = sent.map((s) => (s.signalArgs[0] as { vector: { memoryMiB: number } }).vector.memoryMiB);
+      expect(vectors).toEqual([2048, 2048]);
+    } finally {
+      await asOwner((c) => c.query('delete from runners where id = $1', [plain]));
+    }
+  });
+
+  it('the pod is created at the size the gate granted, not the runner size at pod creation', async () => {
+    const runner = await runnerWithSize({ cpuMillicores: 1000, memoryMiB: 1024 });
+    try {
+      const ref = await seedTest(SCRIPT, 'queued', runner);
+      await requestSetupTestSlot({ db, gate: gate().client, config }, ref);
+      await asOwner((c) =>
+        c.query(`update runners set size = '{"cpuMillicores":8000,"memoryMiB":16384}' where id = $1`, [runner]),
+      );
+      const created: unknown[] = [];
+      const acts = createSetupTestActivities(
+        deps({
+          kube: wrapKube({
+            ensureJob: async (j) => {
+              created.push(j);
+              return kube.ensureJob(j);
+            },
+          }),
+        }),
+      );
+      await acts.createSetupTestJob(ref);
+      const limits = (created[0] as V1Job).spec?.template.spec?.containers[0]?.resources?.limits;
+      expect({
+        cpuMillicores: cpuQuantityToMillicores(String(limits?.cpu)),
+        memoryMiB: memoryQuantityToMiB(String(limits?.memory)),
+      }).toEqual({ cpuMillicores: 1000, memoryMiB: 1024 });
+      await acts.finalizeSetupTest(ref);
+    } finally {
+      await asOwner((c) => c.query('delete from runners where id = $1', [runner]));
+    }
+  });
 });

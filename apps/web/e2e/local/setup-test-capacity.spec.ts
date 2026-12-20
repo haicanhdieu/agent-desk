@@ -33,8 +33,9 @@ exclusivePlatform();
 
 /*
  * Local end-to-end for #574: a setup test waits for a free slot in the capacity gate (ADR-0109), the same way a run
- * does, and creates its pod only once it has one. The test's slot is 2 GiB of memory. The project's memory maximum is
- * exactly that, and a held run takes part of it, so the test cannot start until the run is cancelled.
+ * does, and creates its pod only once it has one. The test's slot is its runner's size (1536 MiB of memory here). The
+ * project's memory maximum is 2048 MiB and a held run takes 1536 MiB of it, so the runner-sized test (1536 MiB more)
+ * does not fit beside it and cannot start until the run is cancelled.
  *
  * That the pod is created only after the slot is granted is proved by the worker test "waits for a free slot in the
  * capacity gate before it creates the pod" (apps/worker/test/setup-test.workflow.test.ts). It is not checked here: the
@@ -45,13 +46,13 @@ exclusivePlatform();
  */
 test.describe.configure({ timeout: 300_000, mode: 'serial' });
 
-/** The memory of a setup test's slot (SETUP_TEST_MEMORY_MIB). */
-const TEST_MEMORY_MIB = 2048;
-/** One held run: it leaves less than a test's slot of the project's memory maximum. */
+/** The project's memory maximum, MiB: room for one 1536 MiB slot (a run or a runner-sized test), not for two. */
+const PROJECT_MEMORY_MAX_MIB = 2048;
+/** One held run: it leaves less than a runner-sized test's slot of the project's memory maximum. */
 const RUN_SIZE: RunnerSize = { cpuMillicores: 500, memoryMiB: 1536 };
 const PROJECT_LIMITS: AllocationLimits = {
   cpu: { guaranteed: 0, maximum: AMPLE_LIMITS.cpu.maximum },
-  memory: { guaranteed: 0, maximum: TEST_MEMORY_MIB },
+  memory: { guaranteed: 0, maximum: PROJECT_MEMORY_MAX_MIB },
 };
 const NO_LIMITS: AllocationLimits = { cpu: { guaranteed: 0, maximum: 0 }, memory: { guaranteed: 0, maximum: 0 } };
 

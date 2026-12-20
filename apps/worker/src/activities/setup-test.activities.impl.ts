@@ -126,6 +126,8 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
           projectId: setupTests.projectId,
           runnerId: setupTests.runnerId,
           runnerSize: runners.size,
+          reservedCpu: setupTests.reservedCpuMillicores,
+          reservedMemory: setupTests.reservedMemoryMib,
           script: setupTests.scriptBody,
           repoPath: projects.repoPath,
           defaultBranch: projects.defaultBranch,
@@ -206,7 +208,11 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         gitHost: new URL(repoUrl).host,
         cliTokenEnvName: code.cliTokenEnvName(),
         pod: runPodConfigFrom(deps.config),
-        runnerSize: row.runnerSize ?? null,
+        // The size the gate granted at admission; a test admitted before it was recorded falls back to its runner's size.
+        runnerSize:
+          row.reservedCpu !== null && row.reservedMemory !== null
+            ? { cpuMillicores: row.reservedCpu, memoryMiB: row.reservedMemory }
+            : (row.runnerSize ?? null),
         projectEnv: { plain: projectEnv.plain, secretNames: Object.keys(projectEnv.secrets) },
       });
       try {

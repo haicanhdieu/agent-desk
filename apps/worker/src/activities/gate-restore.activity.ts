@@ -27,7 +27,7 @@ async function orgIds(db: Db): Promise<string[]> {
 
 /**
  * Runs that still hold capacity: a holding status and a full reservation. One `withOrg` per org. With `setupTestSize`,
- * also the setup tests whose pod lives (status `running`, not ended), each at its runner's size, else that size, and signalled at its own workflow.
+ * also the setup tests whose pod lives (status `running`, not ended), each at the size recorded when it was admitted, else its runner's size, else that size, and signalled at its own workflow.
  */
 export async function readHeldLeases(db: Db, setupTestSize?: ResourceVector): Promise<Lease[]> {
   const leases: Lease[] = [];
@@ -62,7 +62,13 @@ export async function readHeldLeases(db: Db, setupTestSize?: ResourceVector): Pr
     if (setupTestSize === undefined) continue;
     const tests = await withOrg(db, orgId, (tx) =>
       tx
-        .select({ id: setupTests.id, projectId: setupTests.projectId, runnerSize: runners.size })
+        .select({
+          id: setupTests.id,
+          projectId: setupTests.projectId,
+          runnerSize: runners.size,
+          reservedCpu: setupTests.reservedCpuMillicores,
+          reservedMemory: setupTests.reservedMemoryMib,
+        })
         .from(setupTests)
         .leftJoin(runners, eq(runners.id, setupTests.runnerId))
         .where(and(eq(setupTests.orgId, orgId), eq(setupTests.status, 'running'), isNull(setupTests.endedAt))),
@@ -73,9 +79,12 @@ export async function readHeldLeases(db: Db, setupTestSize?: ResourceVector): Pr
         workflowId: setupTestWorkflowId(t.id),
         orgId,
         projectId: t.projectId,
-        vector: t.runnerSize
-          ? { cpuMillicores: t.runnerSize.cpuMillicores, memoryMiB: t.runnerSize.memoryMiB }
-          : setupTestSize,
+        vector:
+          t.reservedCpu !== null && t.reservedMemory !== null
+            ? { cpuMillicores: t.reservedCpu, memoryMiB: t.reservedMemory }
+            : t.runnerSize
+              ? { cpuMillicores: t.runnerSize.cpuMillicores, memoryMiB: t.runnerSize.memoryMiB }
+              : setupTestSize,
       });
     }
   }

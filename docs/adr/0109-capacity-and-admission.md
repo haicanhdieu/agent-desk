@@ -1,11 +1,7 @@
 # 0109. Capacity and admission
 
 - Status: Accepted
-<<<<<<< HEAD
-- Last verified: 2026-12-20 against 780e3d3c
-=======
-- Last verified: 2026-12-20 against 3e126e80
->>>>>>> 1bf2486d (fix(worker): expect a runner's own size in the setup test pod limits test)
+- Last verified: 2026-12-20 against a90f99a3
 - Replaces: ADR-0043, ADR-0044 (admission side), ADR-0016 (concurrency part) (old numbers, for search)
 
 ## Scope
@@ -37,7 +33,7 @@ How many runs may hold a pod at once: the platform pool, org and project CPU and
 
 - A run reserves the size of its own runner (`runs.runner_id`; a run with none recorded takes the project's current default runner once and keeps it), or the `RUN_POD_CPU_LIMIT` / `RUN_POD_MEMORY_LIMIT` defaults when that runner has no size. A project with no runner row, or a run whose runner was deleted, reads the `projects.runner_*` mirror. The project DTO carries the default as `defaultRunnerSize` (the Limits and setup screens show it while `runnerSize` is null), and its `runnerSize` and the runs-at-once slot texts come from the project's default runner. `packages/core/src/runners/resolve.ts`, `apps/worker/src/activities/run.activities.impl.ts`, `apps/api/src/projects/projects.service.ts`. The pod's CPU and memory limits MUST equal this reservation; requests are the env requests capped at it. One function serves both, `runPodReservation`. `packages/core/src/kube/job-spec.ts`, `packages/core/src/resources/reservation.ts`
 - A run records the size it was given: `runs.runner_size`, shown on the run detail. Intake writes it when the run is queued, as the runner's size or, when the runner has none, the `RUN_POD_*` size (`effectiveRunnerSize`); a run with no runner is queued with null. `setRunStatus` overwrites it with the vector the run reserves whenever it writes `reserved` with a holding status, so a run that started shows the size its pod got, even when the runner was resized while it was queued or has no row. A run that never starts keeps the queue-time value. It stays after the runner is resized or deleted; null means a run from before the column. `packages/db/src/schema/app.ts`, `packages/core/src/intake/process-ticket-event.ts`, `packages/core/src/intake/process-spawner-firing.ts`, `apps/worker/src/activities/run-status.activity.ts`
-- A setup test reserves the size of the runner it tests; a runner with no size gives the `RUN_POD_CPU_LIMIT` CPU and 2Gi of memory. Its pod limits equal this reservation (`setupTestReservation`), so a test sees the CPU and memory a real run on that runner gets. `packages/core/src/kube/job-spec.ts`
+- A setup test reserves the size of the runner it tests; a runner with no size (or one deleted before admission) gives the `RUN_POD_CPU_LIMIT` CPU and 2Gi of memory. The first admission records that size on the test (`setup_tests.reserved_cpu_millicores`, `reserved_memory_mib`), and every later ask, the pod limits and a restored lease use the recorded size, so a runner resized while the test waits cannot make the pod larger than its lease. Pod limits equal this reservation (`setupTestReservation`). A test with no recorded size (started before the columns existed) falls back to its runner's current size. `packages/core/src/kube/job-spec.ts`, `apps/worker/src/activities/setup-test-slot.activity.ts`, `apps/worker/src/activities/setup-test.activities.impl.ts`
 - `setRunStatus` writes `runs.reserved_cpu_millicores` and `reserved_memory_mib` with a holding status (`starting`, `running`, `idle`, `done`) and clears them at `paused` and every final status. Nothing else writes them. `apps/worker/src/activities/run-status.activity.ts`
 
 ### The gate
@@ -50,7 +46,7 @@ How many runs may hold a pod at once: the platform pool, org and project CPU and
 - Verdicts for a `new` or person `resume` request: wait `pool_unset`, `no_allocation_org`, `no_allocation_project`, or the largest full level (`platform_full`, `org_full`, `project_full`); fail at once `run_exceeds_allocation` when the run is larger than any maximum; else grant. A queued run's wait reason is updated when it changes. `apps/worker/src/workflows/resource-gate-algo.ts`, `apps/worker/src/workflows/run.workflow.ts`
 - An automatic crash `restart` and a `reopen` of a kept succeeded session hold a lease that counts against later admissions. `apps/worker/src/workflows/resource-gate-algo.ts`, `apps/worker/src/workflows/run.workflow.ts`
 - While runs wait on an unset pool the gate re-reads the pool every 30 s. `apps/worker/src/workflows/resource-gate.workflow.ts`
-- A gate that starts fresh (not continued as new) first runs `restoreGateState`: it reads, one org at a time under `withOrg`, the runs in a holding status with a full reservation, the setup tests with status `running` and no `ended_at` (at the size of the test's runner, else the setup test default), and their org and project limits, then signals `setAllocation` and one `restoreLeases`. It admits nothing until that activity succeeds; it retries without a cap. A restored lease for a run that queued after the reset is granted. `apps/worker/src/activities/gate-restore.activity.ts`, `apps/worker/src/workflows/resource-gate.workflow.ts`
+- A gate that starts fresh (not continued as new) first runs `restoreGateState`: it reads, one org at a time under `withOrg`, the runs in a holding status with a full reservation, the setup tests with status `running` and no `ended_at` (at the size recorded when the test was admitted, else its runner's size, else the setup test default), and their org and project limits, then signals `setAllocation` and one `restoreLeases`. It admits nothing until that activity succeeds; it retries without a cap. A restored lease for a run that queued after the reset is granted. `apps/worker/src/activities/gate-restore.activity.ts`, `apps/worker/src/workflows/resource-gate.workflow.ts`
 - Runs that started before the `resource-gate` patch keep asking their old `gate-{projectId}` and carry no reservation. `apps/worker/src/workflows/run.workflow.ts`
 
 ## Why
