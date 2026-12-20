@@ -160,7 +160,7 @@ test.describe('BR-3: a project admin saves the runner size', () => {
     await admin.goto(runnersUrl);
     await expect(admin.getByRole('heading', { level: 1, name: 'Runners', exact: true })).toBeVisible();
     // Before: floor(4 / 1) = 4 and floor(8 / 2) = 4.
-    await expect(admin.locator('output')).toHaveText('4');
+    await expect(admin.getByLabel('Runs at once', { exact: true })).toHaveText('4');
     expect(await podLimits(earlier), 'the earlier run has a pod of the old size').toEqual(OLD);
 
     await admin.getByLabel('CPU (cores)', { exact: true }).fill('2');
@@ -171,7 +171,7 @@ test.describe('BR-3: a project admin saves the runner size', () => {
     await expect(admin.getByLabel('CPU (cores)', { exact: true })).toHaveValue('2');
     await expect(admin.getByLabel('Memory (GB)', { exact: true })).toHaveValue('4');
     // After: floor(4 / 2) = 2 and floor(8 / 4) = 2, the lower of the two.
-    await expect(admin.locator('output')).toHaveText('2');
+    await expect(admin.getByLabel('Runs at once', { exact: true })).toHaveText('2');
 
     const next = await startRun();
     await waitForStatus(owner, next, 'idle', 120_000);

@@ -1,7 +1,7 @@
 # 0107. Run sandbox and secrets
 
 - Status: Accepted
-- Last verified: 2026-12-19 against 35f8ddbe
+- Last verified: 2026-12-20 against 52415c8d
 - Replaces: ADR-0010, ADR-0011, ADR-0012, ADR-0019, ADR-0021 (token part), ADR-0022 (volume part), ADR-0038 (project env vars and secrets), ADR-0046 (old numbers, for search)
 
 ## Scope
@@ -88,6 +88,7 @@ A fresh pod per start bounds time, memory and disk, and cancel is a Job delete. 
 - Plain project values are stored and shown in clear and are not redacted.
 - The built-in redaction patterns name GitHub token prefixes in core, outside a plugin.
 - Plugin installs, tool downloads and clones need egress to GitHub and artifact hosts.
+- `runs_runner_idx` is created in the same transaction as the runner columns, not with `CREATE INDEX CONCURRENTLY` in its own migration, so the migration blocks writes to `runs` while the index builds. `packages/db/migrations/0081_runners.sql`
 - OpenCode's own approvals are not switched off; a permission prompt is reported as `needs_input approval`.
 
 ## Related

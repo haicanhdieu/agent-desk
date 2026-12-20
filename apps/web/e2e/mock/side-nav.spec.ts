@@ -2358,6 +2358,24 @@ test.describe('BR-8: one page header', () => {
     }
   });
 
+  test('TC-8.2: on the Runners Setup script tab "Test setup" sits on the right of the version line, in the same row', async ({
+    page,
+  }) => {
+    await seedProjectSpace(page, { role: 'owner' });
+    await page.goto(deskUrl('runners?tab=script'));
+    await expect(page.getByRole('heading', { level: 1, name: 'Runners' })).toBeVisible();
+    const line = page.getByText(/^Version \d+, saved by /).first();
+    const control = page.getByRole('button', { name: 'Test setup', exact: true });
+    await expect(line).toBeVisible();
+    await expect(control).toBeVisible();
+    await expect(async () => {
+      const [l, c] = [await box(line), await box(control)];
+      expect(c.x).toBeGreaterThanOrEqual(l.x + l.width - 1);
+      expect(c.y).toBeLessThan(l.y + l.height);
+      expect(c.y + c.height).toBeGreaterThan(l.y);
+    }).toPass();
+  });
+
   test('TC-8.3: a wizard step has exactly one h1 of the same size as on other pages', async ({ page }) => {
     await seedTenantAdmin(page, 'twoOwners');
     await page.goto(orgUrl('projects'));

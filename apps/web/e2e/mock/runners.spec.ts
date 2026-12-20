@@ -1516,3 +1516,36 @@ test.describe('BR-60: General is read-only without setup:update', () => {
     await expect(defaultBox(page)).toBeDisabled();
   });
 });
+
+// Roles one right short of a full setup editor: what each one still sees and cannot do.
+test.describe('Runners: roles one right short', () => {
+  test('without project:update the size is read-only and the rest of General still saves', async ({ page }) => {
+    await seedOnboarding(page, 'setupNoProjectUpdate');
+    await page.goto(ACME_RUNNERS);
+    await expect(paneTitle(page)).toHaveText('Default');
+    await pick(page, 'Large build');
+    await expect(cpuField(page)).not.toBeEditable();
+    await expect(memoryField(page)).not.toBeEditable();
+    await expect(nameField(page)).toBeEditable();
+    await expect(descriptionField(page)).toBeEditable();
+  });
+
+  test('without secret:update the secrets are read-only and variables can still be added', async ({ page }) => {
+    await seedOnboarding(page, 'setupNoSecretUpdate');
+    await page.goto(`${ACME_RUNNERS}?tab=environment`);
+    await expect(paneTitle(page)).toHaveText('Default');
+    await expect(vars(page).getByRole('button', { name: 'Add variable' })).toBeVisible();
+    await expect(secrets(page).getByRole('button', { name: 'Add secret' })).toHaveCount(0);
+    await expect(page.getByText('You can see these but not change them.')).toHaveCount(1);
+  });
+
+  test('a setup reader sees no New runner, Duplicate or Delete runner', async ({ page }) => {
+    await seedOnboarding(page, 'setupReaderNoRuleRead');
+    await page.goto(ACME_RUNNERS);
+    await expect(paneTitle(page)).toHaveText('Default');
+    await pick(page, 'Large build');
+    await expect(page.getByRole('button', { name: 'New runner' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Duplicate', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Delete runner' })).toHaveCount(0);
+  });
+});
