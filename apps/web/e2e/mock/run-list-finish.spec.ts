@@ -1,0 +1,33 @@
+import { expect, test, type Page } from '@playwright/test';
+import { INVOICER_API, ORG, STOP_IDLE_RUN, seedProjectSpace } from './mock';
+
+/*
+ * Finish from a run row in the run list (#586). Run 73 is an idle run (src/mocks/dto/sessionRuns.ts) listed under "Needs you". The row's
+ * Finish button finishes the run; it shows only where the viewer holds run:update on that run.
+ */
+test.describe.configure({ timeout: 60_000 });
+
+const runsUrl = `/o/${ORG}/p/${INVOICER_API}/runs`;
+const row = (page: Page) =>
+  page.getByRole('row').filter({ has: page.getByRole('link', { name: `Run ${STOP_IDLE_RUN}`, exact: true }) });
+
+async function openNeedsYou(page: Page): Promise<void> {
+  await page.goto(runsUrl);
+  await page.getByLabel('Filter by status').getByText('Needs you', { exact: false }).first().click();
+}
+
+test('run list Finish: clicking Finish on a Needs you row finishes the run', async ({ page }) => {
+  await openNeedsYou(page);
+  await expect(row(page)).toBeVisible();
+  await row(page).getByRole('button', { name: 'Finish', exact: true }).click();
+  // The finished run leaves "Needs you".
+  await expect(row(page)).toHaveCount(0);
+});
+
+test('run list Finish: a viewer without run:update sees no row Finish button', async ({ page }) => {
+  await seedProjectSpace(page, { role: 'viewer' });
+  await openNeedsYou(page);
+  await expect(row(page)).toBeVisible();
+  await expect(row(page).getByRole('link', { name: 'Open terminal' })).toBeVisible();
+  await expect(row(page).getByRole('button', { name: 'Finish', exact: true })).toHaveCount(0);
+});
