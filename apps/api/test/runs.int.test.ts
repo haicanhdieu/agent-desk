@@ -27,6 +27,7 @@ import type {
   RunUsageDetail,
   RunUsageSummary,
 } from '@agentdesk/contracts';
+import { GateTotalsClient } from '../src/resources/gate-totals.client';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
@@ -380,8 +381,59 @@ describe('runs.stats', () => {
       const { pid } = await capacityProject();
       await insertRun({ status: 'running', runnerSize: null }, pid);
       const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
-      expect(res.capacity.cpuMillicores.used).toBeGreaterThan(0);
-      expect(res.capacity.memoryMiB.used).toBeGreaterThan(0);
+      // The RUN_POD_* defaults: 2 CPU and 2Gi.
+      expect(res.capacity.cpuMillicores.used).toBe(2000);
+      expect(res.capacity.memoryMiB.used).toBe(2048);
+    });
+
+    it('falls back to the default pod size for a live run whose runner was deleted', async () => {
+      const { pid } = await capacityProject();
+      const gone = await createRunner(t, alice, pid, { name: 'cap-gone' });
+      const run = await insertRun({ status: 'running', runnerId: gone.id, runnerSize: null }, pid);
+      await withOrg(t.db, orgId, (tx) => tx.delete(runners).where(eq(runners.id, gone.id)));
+      const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+      expect(run.reservedCpuMillicores).toBeNull();
+      expect(res.capacity.cpuMillicores.used).toBe(2000);
+      expect(res.capacity.memoryMiB.used).toBe(2048);
+    });
+
+    it('bounds the free counts by the pool room the gate reports', async () => {
+      const { pid } = await capacityProject();
+      await withOrg(t.db, orgId, (tx) => tx.delete(runs).where(eq(runs.orgId, orgId)));
+      const read = vi.spyOn(t.app.get(GateTotalsClient), 'read').mockResolvedValue({
+        // The pool is 100000 / 200000: 1000m of CPU is left.
+        poolReserved: { cpuMillicores: 99000, memoryMiB: 1000 },
+        byOrg: {},
+      });
+      try {
+        const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+        expect(res.capacity.free.map((f) => [f.name, f.count]).sort()).toEqual([
+          ['dev-build', 1],
+          ['dev-review', 2],
+        ]);
+      } finally {
+        read.mockRestore();
+      }
+    });
+
+    it("takes the org's used room from the gate when it answers (it also counts setup-test leases)", async () => {
+      const { pid } = await capacityProject();
+      await withOrg(t.db, orgId, (tx) => tx.delete(runs).where(eq(runs.orgId, orgId)));
+      const read = vi.spyOn(t.app.get(GateTotalsClient), 'read').mockResolvedValue({
+        poolReserved: { cpuMillicores: 14000, memoryMiB: 0 },
+        // The org maximum is 16000: 2000m is left, though no run row holds any.
+        byOrg: { [orgId]: { cpuMillicores: 14000, memoryMiB: 0 } },
+      });
+      try {
+        const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+        expect(res.capacity.cpuMillicores.used).toBe(0);
+        expect(res.capacity.free.map((f) => [f.name, f.count]).sort()).toEqual([
+          ['dev-build', 2],
+          ['dev-review', 4],
+        ]);
+      } finally {
+        read.mockRestore();
+      }
     });
 
     it('counts a spawner whose runner was deleted, or that has no name, at the default runner size', async () => {

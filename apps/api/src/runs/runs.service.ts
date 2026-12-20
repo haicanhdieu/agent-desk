@@ -79,6 +79,7 @@ import {
   runWorkflowId,
   toUsageSummary,
   type AgentRegistry,
+  type GateTotals,
 } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
 import { CONFIG, type Config } from '../config/config.module';
@@ -702,6 +703,8 @@ export class RunsService {
   /** The Run list's numbers in one transaction: chip counts, today's runs, the idle run and the next queued number. */
   async stats(org: OrgContext, projectId: string, since: string): Promise<RunStatsDto> {
     const sinceDate = new Date(since);
+    // Read outside the transaction: the gate can take seconds to answer and a connection must not wait on it.
+    const totals = await this.gate.read();
     return withOrg(this.db, org.orgId, async (tx) => {
       await this.requireProject(tx, projectId);
       const inStatuses = (statuses: readonly string[]) =>
@@ -754,13 +757,18 @@ export class RunsService {
         today: { total: c?.todayTotal ?? 0, failed: c?.todayFailed ?? 0 },
         idleRun,
         nextQueuedNumber: queuedRow?.number ?? null,
-        capacity: await this.capacityOf(tx, org.orgId, projectId),
+        capacity: await this.capacityOf(tx, org.orgId, projectId, totals),
       };
     });
   }
 
   /** The project's CPU and RAM against its lowest maximum, and the runs each enabled spawner could still start at its runner's size. */
-  private async capacityOf(tx: Tx, orgId: string, projectId: string): Promise<RunStatsDto['capacity']> {
+  private async capacityOf(
+    tx: Tx,
+    orgId: string,
+    projectId: string,
+    totals: GateTotals | null,
+  ): Promise<RunStatsDto['capacity']> {
     const limits = await loadLimits(tx, orgId, [projectId]);
     const pod = runPodConfigFrom(this.config);
     const reserve = (size: { cpuMillicores: number; memoryMiB: number } | null) =>
@@ -793,7 +801,6 @@ export class RunsService {
     };
     for (const s of sums) hold(s.projectId, { cpuMillicores: s.cpu, memoryMiB: s.memory });
     for (const r of unreserved) hold(r.projectId, reserve(r.size));
-    const totals = await this.gate.read();
     const sizes = await tx
       .select({ id: runners.id, size: runners.size, isDefault: runners.isDefault })
       .from(runners)
@@ -814,7 +821,8 @@ export class RunsService {
       orgMax: { cpuMillicores: limits.org.cpu.maximum, memoryMiB: limits.org.memory.maximum },
       poolMax: poolFromConfig(this.config),
       used,
-      orgUsed,
+      // The gate also counts setup-test leases; the run rows are the fallback when it does not answer.
+      orgUsed: totals === null ? orgUsed : (totals.byOrg[orgId] ?? { cpuMillicores: 0, memoryMiB: 0 }),
       poolUsed: totals?.poolReserved ?? null,
       spawners: spawners.map((r) => ({
         id: r.id,
