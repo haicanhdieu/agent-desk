@@ -205,20 +205,13 @@ function RunnerGeneralForm({
               Use
             </h3>
             <p className={styles.usage}>{runner.usage}</p>
-            <div className={styles.check}>
-              <Checkbox
-                aria-label="Use as the project default"
-                checked={value.makeDefault}
-                disabled={runner.isDefault || !permissions.update || saving}
-                onChange={(makeDefault) => set({ makeDefault })}
-              />
-              <span className={styles.checkText}>
-                <span>Use as the project default</span>
-                {runner.isDefault && (
-                  <span className={styles.help}>Make another runner the default to change this.</span>
-                )}
-              </span>
-            </div>
+            <Checkbox
+              label="Use as the project default"
+              description={runner.isDefault ? 'Make another runner the default to change this.' : undefined}
+              checked={value.makeDefault}
+              disabled={runner.isDefault || !permissions.update || saving}
+              onChange={(makeDefault) => set({ makeDefault })}
+            />
           </section>
         </fieldset>
       </div>

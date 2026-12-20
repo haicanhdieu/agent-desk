@@ -9,16 +9,25 @@ export interface CheckboxProps {
   onChange(v: boolean): void;
   'aria-label'?: string;
   disabled?: boolean;
+  /** Visible label beside the box; names the input. */
+  label?: ReactNode;
+  /** Help text under the label; tied to the input with aria-describedby. */
+  description?: ReactNode;
 }
 
-export function Checkbox({ checked, onChange, disabled, ...aria }: CheckboxProps) {
-  return (
+export function Checkbox({ checked, onChange, disabled, label, description, ...aria }: CheckboxProps) {
+  const id = useId();
+  const labelId = `${id}-label`;
+  const descId = `${id}-desc`;
+  const box = (
     <span className={styles.choice}>
       <input
         type="checkbox"
         className={styles.native}
         checked={checked}
         disabled={disabled}
+        aria-labelledby={label ? labelId : undefined}
+        aria-describedby={description ? descId : undefined}
         onChange={(e) => onChange(e.target.checked)}
         {...aria}
       />
@@ -26,6 +35,20 @@ export function Checkbox({ checked, onChange, disabled, ...aria }: CheckboxProps
         {checked && <Icon name="check" size={12} />}
       </span>
     </span>
+  );
+  if (!label && !description) return box;
+  return (
+    <label className={styles['cbx-row']}>
+      {box}
+      <span className={styles['cbx-body']}>
+        {label && <span id={labelId}>{label}</span>}
+        {description && (
+          <span id={descId} className={styles['cbx-desc']}>
+            {description}
+          </span>
+        )}
+      </span>
+    </label>
   );
 }
 

@@ -505,20 +505,13 @@ export function AgentPane({
                   )}
                 </Field>
               )}
-              <div className={styles.check}>
-                <Checkbox
-                  aria-label="Use as the project default"
-                  checked={makeDefault}
-                  disabled={agent?.isDefault === true}
-                  onChange={setMakeDefault}
-                />
-                <span className={styles.checkText}>
-                  <span>Use as the project default</span>
-                  {agent?.isDefault && (
-                    <span className={styles.help}>Set another agent as default to change this.</span>
-                  )}
-                </span>
-              </div>
+              <Checkbox
+                label="Use as the project default"
+                description={agent?.isDefault ? 'Set another agent as default to change this.' : undefined}
+                checked={makeDefault}
+                disabled={agent?.isDefault === true}
+                onChange={setMakeDefault}
+              />
             </>
           )}
         </fieldset>

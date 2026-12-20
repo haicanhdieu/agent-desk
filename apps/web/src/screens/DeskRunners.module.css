@@ -96,20 +96,6 @@
   font-size: var(--fs-13);
   color: var(--muted);
 }
-.check {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-.checkText {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.help {
-  font-size: var(--fs-12);
-  color: var(--muted);
-}
 .footer {
   flex: 0 0 auto;
   display: flex;
