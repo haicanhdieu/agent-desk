@@ -327,20 +327,20 @@ describe('RunnerSetupScript on one runner', () => {
     expect(screen.getByText('Same for every runner')).toBeInTheDocument();
   });
 
-  it('BR-47: a saved script with a last test says setup tests run at the platform default size', () => {
+  it("BR-47: a saved script with a last test says setup tests run at this runner's size", () => {
     render(
       <RunnerSetupScript
         {...props}
         lastTest={{ result: 'passed', matchesSaved: true, summary: 'Today 14:22 by kim-hale.' }}
       />,
     );
-    expect(screen.getByText(/Setup tests run at the platform default size\./)).toBeInTheDocument();
+    expect(screen.getByText(/Setup tests run at this runner's size\./)).toBeInTheDocument();
   });
 
   it('BR-47: the not-tested banner says it too, and a test names the runner and the platform default size', () => {
     const { rerender } = render(<RunnerSetupScript {...props} />);
     expect(screen.getByText('Not tested yet')).toBeInTheDocument();
-    expect(screen.getByText(/Setup tests run at the platform default size\./)).toBeInTheDocument();
+    expect(screen.getByText(/Setup tests run at this runner's size\./)).toBeInTheDocument();
     rerender(
       <RunnerSetupScript
         {...props}
