@@ -1,18 +1,18 @@
 # 0113. Build, CI and deployment
 
 - Status: Accepted
-- Last verified: 2026-12-20 against 5e2c345d
+- Last verified: 2026-12-20 against 59e8bd26
 - Replaces: ADR-0016, ADR-0017, ADR-0018 (old numbers, for search)
 
 ## Scope
 
-Container images, the runtime contract, configuration, CI and the coverage gate, and the local cluster. The run pod and its hardening are in [0107](0107-run-sandbox-and-secrets.md); capacity in [0109](0109-capacity-and-admission.md). This repo holds no deployment manifests. No route or permission is defined here.
+Container images, the runtime contract, configuration, CI and the coverage gate, versioned releases, and the local cluster. The run pod and its hardening are in [0107](0107-run-sandbox-and-secrets.md); capacity in [0109](0109-capacity-and-admission.md). This repo holds no deployment manifests. No route or permission is defined here.
 
 ## Decision
 
 ### Images
 
-- There are four images: `api`, `worker`, `web`, `runner`. They are built for `linux/arm64` only, smoke-tested in CI and not pushed anywhere. `.github/workflows/ci.yml`, `scripts/smoke-app-images.sh`
+- There are four images: `api`, `worker`, `web`, `runner`. They are built for `linux/arm64` only and smoke-tested in CI; only a release pushes them (see Releases). `.github/workflows/ci.yml`, `scripts/smoke-app-images.sh`
 - The `api`, `worker`, `web` and `runner` base images MUST be pinned by digest. `scripts/app-images.test.ts`, `images/runner/Dockerfile`
 - The runner's agent CLIs MUST be pinned to exact versions in each plugin's `runner.json`, and `gh` in the Dockerfile. `plugins/*/runner/runner.json`, `images/runner/Dockerfile`
 - `api` and `worker` run TypeScript source through `tsx`; there is no build output. `apps/api/Dockerfile`, `apps/worker/Dockerfile`
@@ -41,7 +41,17 @@ Container images, the runtime contract, configuration, CI and the coverage gate,
 
 - `gate / ci-passed` aggregates every job and is meant to be the only required check. Branch protection is set on the hosting platform, not in this repo. `.github/workflows/ci.yml`
 - A Markdown-only PR skips the code gates; format still runs. Anything unrecognised, an empty diff, or a push to `main` runs everything. `scripts/ci-changes.ts`
+- The release workflow (`.github/workflows/release.yml`) runs only on pushes to `main` and `release/**`; it is not part of the gate.
 - Integration shard counts come from `.github/ci-shards.json`; worker and web unit shards are listed in the workflow. A new package with tests MUST be added to the unit matrix. `scripts/ci-matrix.ts`, `.github/workflows/ci.yml`
+
+### Releases
+
+- `main` is the development branch. A release is a `vX.Y.Z` tag on a commit of `main` (or of a `release/X.Y` branch for a fix release), made by release-please when its release PR merges. `.github/workflows/release.yml`, `release-please-config.json`
+- One version covers the whole platform: the four images and every plugin, which are built into them. The version lives in `.release-please-manifest.json` and `version.txt`; the workspace `package.json` versions stay `0.0.0`. `release-please-config.json`
+- The next version MUST come from the Conventional Commit titles merged since the last release: before 1.0 a breaking change bumps the minor and `feat` or `fix` the patch; from 1.0 on, plain semver. `release-please-config.json`
+- The release PR MUST be opened with a GitHub App token (`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`), so that `ci.yml` runs on it; without the App id the workflow skips itself. `.github/workflows/release.yml`
+- A release builds each image from the tag, runs the same smoke check as CI, then pushes it to `ghcr.io/<owner>/agent-desk-<image>` as `X.Y.Z` and `X.Y`, and as `latest` only when no existing release tag is higher. `.github/workflows/release.yml`, `scripts/release-image-tags.mjs`
+- A fix release lands on `main` first and is cherry-picked to `release/X.Y`; it MUST NOT add a migration. `docs/runbooks/releases.md`
 
 ### Coverage gate
 
@@ -62,7 +72,7 @@ Container images, the runtime contract, configuration, CI and the coverage gate,
 None of the following exists in this repo. Do not design against it as if it did.
 
 - A QA host: a separate capped k3s container on a shared Mac mini, exposed through its own tunnel.
-- One Helm chart with a values file per target, delivered by Flux from OCI release bundles, with images pushed to a registry and promotion by tag.
+- One Helm chart with a values file per target, delivered by Flux from OCI release bundles, with promotion by tag.
 - A portable split between platform and app: Gateway API routing (`/api`, `/auth`, `/webhooks` to the API, `/` to web), Secrets with fixed names supplied per target, and AWS and Azure targets.
 - A conftest portability and hardening gate (rules P1 to P5) run against each target's render.
 
@@ -72,7 +82,7 @@ CI proves each image builds and starts the way it is meant to run. Env-only wiri
 
 ## Consequences and known gaps
 
-- No amd64 images and no release artifact exist.
+- No amd64 images exist: the worker image copies the arm64 `@swc/core` addon and the opencode runner manifest verifies the arm64 binary.
 - Deployment, routing and host setup are provided by the platform, not by this repo.
 - `web` and the API must be put on one origin by something outside this repo.
 - The worker's RBAC for `networkpolicies`, Temporal's TLS and authorizer, and the CNI that enforces NetworkPolicy are provided by the platform; `scripts/e2e-local.ts` still connects to the local Temporal in clear.
@@ -83,4 +93,4 @@ CI proves each image builds and starts the way it is meant to run. Env-only wiri
 
 ## Related
 
-[0100](0100-system-architecture-and-layering.md), [0101](0101-web-app.md), [0102](0102-tenancy-and-data-access.md), [0107](0107-run-sandbox-and-secrets.md), [0109](0109-capacity-and-admission.md). Issue #29.
+[0100](0100-system-architecture-and-layering.md), [0101](0101-web-app.md), [0102](0102-tenancy-and-data-access.md), [0107](0107-run-sandbox-and-secrets.md), [0109](0109-capacity-and-admission.md). Issue #29. Runbook: `docs/runbooks/releases.md`.
