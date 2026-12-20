@@ -47,15 +47,18 @@ test('a proxied run: the launch line shows the real address and the agent contai
   );
   const runId = await commentOnNewTicket(page, handle, projectId, '/code-review');
   try {
+    const placeholder = /^agentdesk: credential \S+ is the proxy placeholder$/;
     await expect
-      .poll(async () => (await podLogLines(runId)).length, { timeout: 60_000, intervals: [200, 500, 1000] })
-      .toBeGreaterThan(0);
+      .poll(async () => (await podLogLines(runId)).some((l) => placeholder.test(l)), {
+        timeout: 60_000,
+        intervals: [200, 500, 1000],
+      })
+      .toBe(true);
     const lines = await podLogLines(runId);
     expect(lines[0], 'the launch line names the address the proxy forwards to, not the loopback one').toMatch(
       new RegExp(`^agentdesk: agent claude model \\S+ effort default endpoint ${GATEWAY}$`),
     );
-    expect(lines.some((l) => /^agentdesk: credential \S+ is the proxy placeholder$/.test(l))).toBe(true);
-    expect(lines.join('\n'), 'the real credential is nowhere in the pod').not.toContain(token);
+    expect(lines.join('\n'), 'the real credential is not in the pod log').not.toContain(token);
   } finally {
     await cancelRun(page, runId);
   }

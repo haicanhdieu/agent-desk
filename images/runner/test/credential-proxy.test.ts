@@ -149,6 +149,39 @@ describe('credential proxy: end to end on loopback', () => {
     expect(complete).toBe(false);
   });
 
+  it('closes the upstream call when the agent aborts mid-answer', async () => {
+    let upstreamClosed: () => void = () => undefined;
+    const closed = new Promise<void>((resolve) => (upstreamClosed = resolve));
+    const upPort = await listen(
+      createServer((_req, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write('event: a\n\n');
+        res.on('close', upstreamClosed);
+      }),
+    );
+    const proxyPort = await listen(
+      createProxy({
+        upstream: new URL('https://api.example.com'),
+        auth: 'bearer',
+        credential: SECRET,
+        request: ((url: URL, opts: { method?: string; headers?: Record<string, string> }, cb: never) =>
+          httpRequest({ host: '127.0.0.1', port: upPort, path: `${url.pathname}${url.search}`, ...opts }, cb)) as never,
+      }),
+    );
+    await new Promise<void>((resolve) => {
+      const r = httpRequest({ host: '127.0.0.1', port: proxyPort, path: '/v1/x' }, (res) => {
+        res.on('error', () => undefined);
+        res.once('data', () => {
+          r.destroy();
+          resolve();
+        });
+      });
+      r.on('error', () => undefined);
+      r.end();
+    });
+    await closed;
+  });
+
   it('answers 400 for a target that names another host, and 502 with a fixed text when the upstream fails', async () => {
     const proxyPort = await listen(
       createProxy({
