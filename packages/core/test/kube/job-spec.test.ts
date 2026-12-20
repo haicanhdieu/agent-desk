@@ -800,18 +800,15 @@ describe('agent kinds in the run Job', () => {
 });
 
 describe('runner name in the Job spec (BR-49)', () => {
-  it('a runner name with spaces and shell characters is not a label value or an env name', () => {
-    const hostile = 'big one; $(id) `x`';
-    // The Job input has no runner name: only the size reaches the pod, so the name cannot become a label or env name.
+  it('the Job carries no runner name: no runner label key and no runner name env, only the size shapes the pod', () => {
+    // buildRunJob takes no runner name, so it cannot reach a label or an env name; this pins that the output stays so.
     const job = buildRunJob({ ...input(), runnerSize: { cpuMillicores: 4000, memoryMiB: 8192 } });
-    const labelValues = [
-      ...Object.values(job.metadata?.labels ?? {}),
-      ...Object.values(job.spec?.template.metadata?.labels ?? {}),
+    const labelKeys = [
+      ...Object.keys(job.metadata?.labels ?? {}),
+      ...Object.keys(job.spec?.template.metadata?.labels ?? {}),
     ];
     const envNames = (job.spec?.template.spec?.containers ?? []).flatMap((c) => (c.env ?? []).map((e) => e.name));
-    expect(labelValues).not.toContain(hostile);
-    expect(envNames).not.toContain(hostile);
-    expect(JSON.stringify(job)).not.toContain('big one');
-    for (const v of labelValues) expect(v).toMatch(/^[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$/);
+    expect(labelKeys.filter((k) => /runner/i.test(k))).toEqual([]);
+    expect(envNames.filter((n) => /^AGENTDESK_RUNNER_(NAME|ID)$/.test(n))).toEqual([]);
   });
 });

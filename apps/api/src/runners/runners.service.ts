@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import {
   auditLog,
   platformOrgAllocations,
@@ -146,17 +146,14 @@ export async function writeRunnerSizeAudit(
     after: RunnerSize | null;
   },
 ): Promise<void> {
-  const { targetType, ...entry } = runnerSizeAuditEntry(input);
   const row = buildAuditRow({
-    ...entry,
+    ...runnerSizeAuditEntry(input),
     orgId: org.orgId,
     actorUserId: org.userId,
     actorKind: 'member',
-    // AuditEntry's target type list has no runners yet; the column is free text, so the row keeps its own.
-    targetType: 'org',
     projectIds: [input.projectId],
   });
-  await tx.insert(auditLog).values({ ...row, targetType });
+  await tx.insert(auditLog).values(row);
 }
 
 function blockingRunText(number: number, status: string): string {
@@ -211,16 +208,34 @@ export class RunnersService {
       .from(runs)
       .where(and(eq(runs.projectId, projectId), inArray(runs.runnerId, ids), blockingRunsCondition()))
       .groupBy(runs.runnerId);
-    const scripts = await tx
+    // Pick each runner's newest version first (cheap, on the key), then hash only that row's body.
+    const latestVersions = await tx
       .selectDistinctOn([setupScriptVersions.runnerId], {
         id: setupScriptVersions.runnerId,
         version: setupScriptVersions.version,
-        empty: sql<boolean>`${setupScriptVersions.body} = ''`,
-        sha: sql<string>`encode(sha256(convert_to(${setupScriptVersions.body}, 'UTF8')), 'hex')`,
       })
       .from(setupScriptVersions)
       .where(inArray(setupScriptVersions.runnerId, ids))
       .orderBy(setupScriptVersions.runnerId, desc(setupScriptVersions.version));
+    const latest = latestVersions.flatMap((l) => (l.id === null ? [] : [{ id: l.id, version: l.version }]));
+    const scripts =
+      latest.length === 0
+        ? []
+        : await tx
+            .select({
+              id: setupScriptVersions.runnerId,
+              version: setupScriptVersions.version,
+              empty: sql<boolean>`${setupScriptVersions.body} = ''`,
+              sha: sql<string>`encode(sha256(convert_to(${setupScriptVersions.body}, 'UTF8')), 'hex')`,
+            })
+            .from(setupScriptVersions)
+            .where(
+              or(
+                ...latest.map((l) =>
+                  and(eq(setupScriptVersions.runnerId, l.id), eq(setupScriptVersions.version, l.version)),
+                ),
+              ),
+            );
     const tests = await tx
       .selectDistinctOn([setupTests.runnerId], {
         id: setupTests.runnerId,

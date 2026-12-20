@@ -931,6 +931,28 @@ describe('env per runner (BR-20, BR-21, BR-54)', () => {
     expect(listed.items.map((e) => e.name)).toEqual(['COMPAT_TWO']);
   });
 
+  it('on the runner routes a role with secret:update only writes secrets and one with setup:update only writes variables', async () => {
+    const ra = await createRunner(t, a.owner, a.p1, { name: 'env-split' });
+    const secretWriter = await loginWithRole(t, a.orgId, 'pe-a-rsw', await customRole(t, a.orgId, ['secret:update']));
+    const varWriter = await loginWithRole(t, a.orgId, 'pe-a-rvw', await customRole(t, a.orgId, ['setup:update']));
+    // The secret writer can create, update and remove a secret, and is refused a variable.
+    expect((await send(t, 'POST', rs(ra.id), secretWriter, { name: 'SPLIT_S', value: 'secret-one' })).statusCode).toBe(
+      201,
+    );
+    expect((await send(t, 'PUT', rs(ra.id, 'SPLIT_S'), secretWriter, { value: 'secret-two' })).statusCode).toBe(200);
+    expect((await send(t, 'POST', rv(ra.id), secretWriter, { name: 'SPLIT_V', value: '1' })).statusCode).toBe(403);
+    // The variable writer is refused every secret write, and a refused write changes nothing.
+    const before = envSecretNames(a);
+    expect((await send(t, 'POST', rs(ra.id), varWriter, { name: 'SPLIT_S2', value: 'secret-three' })).statusCode).toBe(
+      403,
+    );
+    expect((await send(t, 'PUT', rs(ra.id, 'SPLIT_S'), varWriter, { value: 'secret-four' })).statusCode).toBe(403);
+    expect((await send(t, 'DELETE', rs(ra.id, 'SPLIT_S'), varWriter)).statusCode).toBe(403);
+    expect(envSecretNames(a)).toEqual(before);
+    expect((await send(t, 'POST', rv(ra.id), varWriter, { name: 'SPLIT_V', value: '1' })).statusCode).toBe(201);
+    expect((await send(t, 'DELETE', rs(ra.id, 'SPLIT_S'), secretWriter)).statusCode).toBe(204);
+  });
+
   it('is 403 for a member and a viewer, 404 for a runner of another project of an admin, another org and an unknown id', async () => {
     const ra = await createRunner(t, a.owner, a.p1, { name: 'env-access' });
     const p2runner = await defaultRunnerId(t, a.orgId, a.p2);

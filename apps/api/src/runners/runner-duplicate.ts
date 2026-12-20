@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException, NotFoundException, type Logger } from '@nestjs/common';
-import { count, desc, eq } from 'drizzle-orm';
+import { count, desc, eq, inArray } from 'drizzle-orm';
 import { projectEnvVars, projects, runners, setupScriptVersions, withOrg, type Db } from '@agentdesk/db';
 import { RUNNERS_MAX_PER_PROJECT } from '@agentdesk/contracts';
 import { projectEnvSecretName, type SecretStore } from '@agentdesk/core';
@@ -91,6 +91,23 @@ export async function duplicateRunner(
     }
   };
 
+  const copyRowExists = async (): Promise<boolean> => {
+    if (copies.length === 0) return false;
+    const found = await withOrg(db, orgId, (tx) =>
+      tx
+        .select({ id: projectEnvVars.id })
+        .from(projectEnvVars)
+        .where(
+          inArray(
+            projectEnvVars.id,
+            copies.map((c) => c.newId),
+          ),
+        )
+        .limit(1),
+    );
+    return found.length > 0;
+  };
+
   try {
     await forEachLimited(copies, COPY_CONCURRENCY, async ({ entry, newId }) => {
       let data: Record<string, string> | null;
@@ -170,8 +187,13 @@ export async function duplicateRunner(
       return row;
     });
   } catch (err) {
-    // Nothing was committed: the copies go and the original error stays.
-    await deleteCopies();
+    // Usually nothing was committed: the copies go and the original error stays. A lost commit response may have
+    // committed the rows, so the copies stay when any row that points to one exists (or when that check fails: inert).
+    try {
+      if (!(await copyRowExists())) await deleteCopies();
+    } catch {
+      // The check failed: keep the copies and surface the original error.
+    }
     throw err;
   }
 }
