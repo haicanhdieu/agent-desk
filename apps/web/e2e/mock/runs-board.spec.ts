@@ -615,8 +615,10 @@ test.describe('BR-46: the Runs header counts CPU and RAM at each runner own size
     const free = page.getByText(/^free for /);
 
     await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
-    await expect(usage).toHaveText('CPU 4 / 8 cores · RAM 8 / 32 GiB');
-    await expect(free).toContainText('1 code-build');
+    // The used figures come from the seeded live runs at the default runner's size: read them, never hardcode them.
+    await expect(usage).toHaveText(/^CPU \d+ \/ 64 cores · RAM \d+ \/ 256 GiB$/);
+    await expect(free).toContainText('code-build');
+    const usedBefore = (await usage.textContent()) ?? '';
     const before = (await free.textContent()) ?? '';
 
     // The mock store lives in the page: move by the menu, never by a reload.
@@ -632,6 +634,7 @@ test.describe('BR-46: the Runs header counts CPU and RAM at each runner own size
 
     await nav.getByRole('link', { name: /^Runs/ }).click();
     await expect(free).not.toHaveText(before);
+    await expect(usage).not.toHaveText(usedBefore);
   });
 });
 

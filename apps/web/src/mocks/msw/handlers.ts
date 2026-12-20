@@ -974,6 +974,12 @@ const setupTestsOf = (r: RunnerDto): SetupTestDto[] =>
 
 const SIZE_LIMITS = projectResourceFixtures.ready;
 
+/**
+ * The project maximum the Runs header counts against. In the API it is the project's own maximum, not the per-runner
+ * ceiling of SIZE_LIMITS: the seeded live runs (22 on invoicer-api) must fit under it, so "free for" starts above 0.
+ */
+const CAPACITY_TOTAL = { cpuMillicores: 64_000, memoryMiB: 256 * 1024 };
+
 /** As the API's `runCapacity`: the maximum, what the live runs hold at their runner's size, and the runs each enabled spawner fits. */
 function capacityFor(projectId: string) {
   const project = projectRow(projectId);
@@ -991,7 +997,7 @@ function capacityFor(projectId: string) {
     },
     { cpuMillicores: 0, memoryMiB: 0 },
   );
-  const total = { cpuMillicores: SIZE_LIMITS.cpu.maximum, memoryMiB: SIZE_LIMITS.memory.maximum };
+  const total = CAPACITY_TOTAL;
   return {
     cpuMillicores: { used: used.cpuMillicores, total: total.cpuMillicores },
     memoryMiB: { used: used.memoryMiB, total: total.memoryMiB },

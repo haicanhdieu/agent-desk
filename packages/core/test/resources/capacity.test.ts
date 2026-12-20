@@ -42,6 +42,7 @@ describe('runCapacity', () => {
       live: [v(2000, 2048)],
       spawners: [{ id: 'a', name: 'x', runner: v(500, 512) }],
     });
+    expect(c.used).toEqual(v(2000, 2048));
     expect(c.free).toEqual([{ id: 'a', name: 'x', count: 0 }]);
   });
 });
