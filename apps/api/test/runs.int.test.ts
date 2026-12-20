@@ -2571,5 +2571,15 @@ describe('run runner', () => {
       expect(await slotsOf(pid, runA.id)).toBe(2);
       expect(await slotsOf(pid, runB.id)).toBe(1);
     });
+
+    it('stats.idleRun carries the count of the idle run own runner, not the default runner count', async () => {
+      const { pid, b } = await sizedProject();
+      await insertRun({ status: 'idle', runnerId: b.id, runnerName: 'slots-b' }, pid);
+      const res = expectContract(
+        'runs.stats',
+        await get(`/api/projects/${pid}/runs/stats?since=2026-01-01T00:00:00Z`),
+      ) as RunStatsDto;
+      expect(res.idleRun?.runnerMaxConcurrentRuns).toBe(2);
+    });
   });
 });

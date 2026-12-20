@@ -633,3 +633,31 @@ test.describe('BR-46: the Runs header counts slots from the default runner (runn
     await expect(slots).toHaveText(new RegExp(`^Slots ${running} of 2 in use$`));
   });
 });
+
+test.describe('BR-46: the Runs page idle note uses the idle run own runner count (runners spec)', () => {
+  test('BR-46: TC-46.4: the idle note reads the Runs at once of the idle run own runner (3), not the project count (4)', async ({
+    page,
+  }) => {
+    // The mock stats answer is patched in the page: the idle run gets a runner and its own count.
+    await page.addInitScript(() => {
+      const original = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const res = await original(input, init);
+        const req = input instanceof Request ? input : undefined;
+        const url = new URL(req ? req.url : String(input), window.location.href);
+        if (!res.ok || !/^\/api\/projects\/[^/]+\/runs\/stats$/.test(url.pathname)) return res;
+        const body: unknown = await res.json();
+        if (typeof body !== 'object' || body === null || !('idleRun' in body) || !body.idleRun) return res;
+        const idleRun = {
+          ...body.idleRun,
+          runner: { id: null, name: 'Large build', size: null },
+          runnerMaxConcurrentRuns: 3,
+        };
+        return new Response(JSON.stringify({ ...body, idleRun }), { status: res.status, headers: res.headers });
+      };
+    });
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
+    await expect(page.getByText(/It holds one of your 3 slots/)).toBeVisible();
+    await expect(page.getByText(/It holds one of your 4 slots/)).toHaveCount(0);
+  });
+});

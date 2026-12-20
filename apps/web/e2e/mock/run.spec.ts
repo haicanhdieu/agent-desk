@@ -1094,8 +1094,8 @@ test.describe('run detail Usage section', () => {
  * deleted since, or none for a run from before the upgrade), the setup version, and for BR-50 a setup failure on a PR.
  * A run's fields are read from the mock as they are; only the ones named here change.
  */
-const LINKED_RUNNER = { id: runnerIds.largeBuild, name: 'Large build' };
-const DELETED_RUNNER = { id: null, name: 'Old build box' };
+const LINKED_RUNNER = { id: runnerIds.largeBuild, name: 'Large build', size: null };
+const DELETED_RUNNER = { id: null, name: 'Old build box', size: null };
 const PR_TICKET = {
   ref: '148',
   kind: 'pr',
@@ -1197,16 +1197,18 @@ test.describe('BR-46: slot texts use the run own runner size, else the project c
     await expect(page.getByText('Large build is now the default runner')).toBeVisible();
   }
 
-  test('BR-46: TC-46.1: a run with no count of its own runner reads the project count, 4 slots', async ({ page }) => {
-    await patchRun(page, IDLE_RUN, { runner: LINKED_RUNNER });
+  test('BR-46: TC-46.1: a run from before runners (no runner, no count) reads the project count, 4 slots', async ({
+    page,
+  }) => {
+    await patchRun(page, IDLE_RUN, { runner: null });
     await page.goto(runUrl(IDLE_RUN));
     await expect(page.getByText(idleNote(4), { exact: true })).toBeVisible();
   });
 
-  test('BR-46: TC-46.2: with no count of its own runner, the project count follows the new default (2 slots)', async ({
+  test('BR-46: TC-46.2: a run from before runners reads the project count, which follows the new default (2 slots)', async ({
     page,
   }) => {
-    await patchRun(page, IDLE_RUN, { runner: LINKED_RUNNER });
+    await patchRun(page, IDLE_RUN, { runner: null });
     await page.goto(runUrl(IDLE_RUN));
     await expect(page.getByText(idleNote(4), { exact: true })).toBeVisible();
     await makeLargeBuildDefault(page);

@@ -309,9 +309,9 @@ export class RunsService {
       runnerMaxConcurrentRuns:
         row.runnerName === null
           ? null
-          : ((row.runnerId === null ? undefined : limits?.runnerSlots.get(row.runnerId)) ??
-            limits?.defaultRunnerSlots ??
-            null),
+          : row.runnerId !== null && limits?.runnerSlots.has(row.runnerId)
+            ? (limits.runnerSlots.get(row.runnerId) ?? null)
+            : (limits?.defaultRunnerSlots ?? null),
       costUsd: row.costUsd === null ? null : Number(row.costUsd),
       timeoutSeconds: limits?.timeoutSeconds ?? AGENT_TIMEOUT_SECONDS_DEFAULT,
       idleEndSeconds: limits?.idleEndSeconds ?? AGENT_IDLE_END_SECONDS_DEFAULT,
@@ -399,6 +399,7 @@ export class RunsService {
     tx: Tx,
     orgId: string,
     projectIds: string[],
+    runnerIds: string[],
   ): Promise<{ byRunner: Map<string, number | null>; defaultOf: Map<string, number | null> }> {
     const byRunner = new Map<string, number | null>();
     const defaultOf = new Map<string, number | null>();
@@ -408,7 +409,13 @@ export class RunsService {
     const found = await tx
       .select({ id: runners.id, projectId: runners.projectId, size: runners.size, isDefault: runners.isDefault })
       .from(runners)
-      .where(inArray(runners.projectId, projectIds));
+      // Only the runners the rows name, plus each project's default (the fallback for a deleted runner).
+      .where(
+        and(
+          inArray(runners.projectId, projectIds),
+          or(eq(runners.isDefault, true), runnerIds.length > 0 ? inArray(runners.id, runnerIds) : undefined),
+        ),
+      );
     const slotsOf = (projectId: string, size: { cpuMillicores: number; memoryMiB: number } | null) =>
       derivedMaxConcurrentRuns({
         runner: runPodReservation({ runnerSize: size, pod }),
@@ -458,7 +465,11 @@ export class RunsService {
         .where(inArray(connections.id, stamps));
       for (const c of own) stamped.set(c.id, c.provider);
     }
-    const slots = await this.runnerSlotsFor(tx, rows[0]?.orgId ?? '', ids);
+    // No row has a runner (all from before runners): nothing to size, so skip the allocation and runner reads.
+    const runnerIds = [...new Set(rows.flatMap((r) => (r.runnerId === null ? [] : [r.runnerId])))];
+    const slots = rows.some((r) => r.runnerName !== null)
+      ? await this.runnerSlotsFor(tx, rows[0]?.orgId ?? '', ids, runnerIds)
+      : { byRunner: new Map<string, number | null>(), defaultOf: new Map<string, number | null>() };
     for (const p of found) {
       out.set(p.id, {
         ...p,
