@@ -1,5 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { Controller, Get, Inject, NotFoundException, Query, Res, UnauthorizedException } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Inject,
+  NotFoundException,
+  Query,
+  Res,
+  UnauthorizedException,
+  UseGuards,
+} from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -8,6 +17,7 @@ import { account, user, type Db } from '@agentdesk/db';
 import { ZodPipe } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
+import { LoopbackOnlyGuard } from '../dev/loopback-only.guard';
 import { AUTH, devPassword, type Auth } from './auth';
 import { devSignUp } from './dev-signup';
 
@@ -38,8 +48,12 @@ async function isNoInvitation(response: Response): Promise<boolean> {
   }
 }
 
-/** Dev only: `GET /auth/dev-login?handle=alice&redirect=/`. Disabled (404) unless AUTH_DEV_LOGIN and not production. */
+/**
+ * Dev only: `GET /auth/dev-login?handle=alice&redirect=/`. Disabled (404) unless AUTH_DEV_LOGIN and not production, and
+ * 404 to any client that is not on this machine (it signs in as any handle with no credential).
+ */
 @Controller('auth')
+@UseGuards(LoopbackOnlyGuard)
 export class DevLoginController {
   constructor(
     @Inject(AUTH) private readonly auth: Auth,

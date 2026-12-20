@@ -90,6 +90,8 @@ export interface RunPodConfig {
   nodeSelector?: Record<string, string>;
   tolerations?: V1Toleration[];
   runtimeClassName?: string;
+  /** `hostUsers: false`: the pod gets its own user namespace. */
+  userNamespace?: boolean;
 }
 
 /**
@@ -251,6 +253,7 @@ export function runPodConfigFrom(
     | 'RUN_POD_NODE_SELECTOR'
     | 'RUN_POD_TOLERATIONS'
     | 'RUN_POD_RUNTIME_CLASS'
+    | 'RUN_POD_USER_NAMESPACE'
   >,
 ): RunPodConfig {
   return {
@@ -263,6 +266,7 @@ export function runPodConfigFrom(
     ...(c.RUN_POD_NODE_SELECTOR ? { nodeSelector: c.RUN_POD_NODE_SELECTOR } : {}),
     ...(c.RUN_POD_TOLERATIONS ? { tolerations: c.RUN_POD_TOLERATIONS } : {}),
     ...(c.RUN_POD_RUNTIME_CLASS ? { runtimeClassName: c.RUN_POD_RUNTIME_CLASS } : {}),
+    ...(c.RUN_POD_USER_NAMESPACE ? { userNamespace: true } : {}),
   };
 }
 
@@ -382,6 +386,7 @@ function podJob(o: {
           ...(p.nodeSelector ? { nodeSelector: p.nodeSelector } : {}),
           ...(p.tolerations ? { tolerations: p.tolerations } : {}),
           ...(p.runtimeClassName ? { runtimeClassName: p.runtimeClassName } : {}),
+          ...(p.userNamespace ? { hostUsers: false } : {}),
           ...(proxy ? { initContainers: [credentialProxyContainer(name, o.image, proxy)] } : {}),
           containers: [
             {

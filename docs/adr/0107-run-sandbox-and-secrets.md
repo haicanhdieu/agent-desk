@@ -1,7 +1,7 @@
 # 0107. Run sandbox and secrets
 
 - Status: Accepted
-- Last verified: 2026-12-20 against e371214a
+- Last verified: 2026-12-20 against 5e2c345d
 - Replaces: ADR-0010, ADR-0011, ADR-0012, ADR-0019, ADR-0021 (token part), ADR-0022 (volume part), ADR-0038 (project env vars and secrets), ADR-0046 (old numbers, for search)
 
 ## Scope
@@ -32,7 +32,7 @@ The runner routes name a `:runnerId`; the project routes for env, setup script a
 - Pod hardening: uid, gid and fsGroup 10001, `runAsNonRoot`, `RuntimeDefault` seccomp, all capabilities dropped, no privilege escalation, `automountServiceAccountToken: false`, `enableServiceLinks: false`, `restartPolicy: Never`. `packages/core/src/kube/job-spec.ts`
 - `backoffLimit: 0`; `activeDeadlineSeconds` is the pod's time allowance + 120 s (a backstop to the workflow's timer); `ttlSecondsAfterFinished: 3600`. `packages/core/src/kube/job-spec.ts`
 - Untrusted text (the prompt, setup script, refs, project values, model) MUST reach the pod only as env `value:` fields, never in a command line. Every `$` in a plain value is doubled so the kubelet does not expand `$(NAME)`. `packages/core/src/kube/job-spec.ts`
-- Optional node selector, tolerations and runtime class come from `RUN_POD_*` config. `packages/core/src/config.ts`
+- Optional node selector, tolerations and runtime class come from `RUN_POD_*` config. Production refuses to start without `RUN_POD_RUNTIME_CLASS` (a sandboxed runtime such as gVisor or Kata, so untrusted code does not share the node kernel with other tenants) unless `RUN_POD_ALLOW_SHARED_KERNEL=true`. `RUN_POD_USER_NAMESPACE=true` sets `hostUsers: false` (off by default: it needs Kubernetes 1.33+, or 1.30+ with the UserNamespacesSupport gate). `packages/core/src/config.ts`, `packages/core/src/kube/job-spec.ts`
 - No run checks out a change request whose head is in a fork: its code (repo hooks, `.mcp.json`, scripts) is written by someone outside the repository and would run with the project's credentials. Before minting anything for a fresh pod on a `pr` ticket, the worker asks the code plugin's `changeRequestSource` (GitHub: the PR's head and base repository ids, a deleted fork counts as a fork; GitLab: source and target project ids); `fork`, or a plugin without the method, fails the run non-retryably (`ForkChangeRequest`) before a token, Secret, volume or Job exists; the run row and its ticket comment are still made at intake. A resume checks nothing out and asks nothing. `packages/plugin-sdk/src/plugins.ts`, `plugins/github-scm/src/code.ts`, `plugins/gitlab-scm/src/code.ts`, `apps/worker/src/activities/run.activities.impl.ts`
 
 ### Network
@@ -86,7 +86,7 @@ The runner routes name a `:runnerId`; the project routes for env, setup script a
 
 ### Redaction
 
-- Stored run output, notes, transcripts, the final prompt, comments and errors are redacted with: every value in the run Secret, the board variables included (except the credential version marker), the agent credential (and the values inside a pasted JSON credential), built-in token patterns, PEM private keys and the token shapes plugins declare. Values shorter than 6 characters are not used, so shorter project secrets are refused. `packages/core/src/redact.ts`, `apps/worker/src/activities/run.activities.impl.ts`
+- Stored run output, notes, transcripts, the final prompt, comments and errors are redacted with: every value in the run Secret, the board variables included (except the credential version marker), the agent credential (and the values inside a pasted JSON credential), built-in token patterns, PEM private keys and the token shapes plugins declare. Values shorter than 6 characters are not used, so shorter project secrets are refused. Each value of at most 256 characters is also masked in upper and lower case, percent-encoded, as hex and as base64 or base64url, including the part of a longer base64 text (a Basic auth header) that encodes it; a longer secret (a pasted key or credentials file), with its lines and values, is masked as written (and its JSON-escaped form and a copy without whitespace), with no case, hex or base64 forms. `packages/core/src/redact.ts`, `apps/worker/src/activities/run.activities.impl.ts`
 - During a run the list is re-read every 30 s; first-read values plus the 8 most recent new ones are kept. A token the refresh activity has just written is also reported to the follower of that Job in the same worker, which redacts it at once; the re-read is the fallback when the follower is in another worker process. `apps/worker/src/activities/follow-core.ts`, `apps/worker/src/activities/run.activities.impl.ts`
 
 ## Why
@@ -99,6 +99,7 @@ A fresh pod per start bounds time, memory and disk, and cancel is a Job delete. 
 - The proxy sidecar needs native sidecars (Kubernetes 1.29+); on an older cluster the pod stays in Init until its deadline, and the worker does not check the server version. Its small requests (50m CPU, 64Mi) are not counted in admission or the fake gateway. The NetworkPolicy is applied once at worker start, so a policy deleted later is not noticed until the next start, and `external` is not checked at all.
 - The credential proxy's behaviour with each agent CLI (Claude Code with an API key and with a subscription token, Codex and OpenCode with an API key) is pinned by unit tests of the proxy and the pod spec, not by a run against the real APIs.
 - Plain project values are stored and shown in clear and are not redacted.
+- Redaction is literal matching of known forms: a secret over 256 characters has no case, hex, base64 or percent-encoded forms, and a value split across lines or output pieces, or encoded another way (gzip, a custom alphabet, character by character), still passes. The kubelet PID limit, `readOnlyRootFilesystem` for the agent container and a check that the configured runtime class exists are not done.
 - The built-in redaction patterns name GitHub token prefixes in core, outside a plugin.
 - Plugin installs, tool downloads and clones need egress to GitHub and artifact hosts.
 - `runs_runner_idx` is created in the same transaction as the runner columns, not with `CREATE INDEX CONCURRENTLY` in its own migration, so the migration blocks writes to `runs` while the index builds. `packages/db/migrations/0081_runners.sql`
