@@ -230,7 +230,7 @@ test.describe("BR-47: setup tests run at the runner's own size", () => {
     await expect(page.getByText(SETUP_TEST_SIZE_NOTE)).toBeVisible();
   });
 
-  test('BR-47: TC-47.3: testing Large build shows Runner "Large build" and Size "Platform default"', async ({
+  test('BR-47: TC-47.3: testing Large build shows Runner "Large build" and its own Size "4 cores · 8 GB"', async ({
     page,
   }) => {
     await openRunners(page);
@@ -240,6 +240,7 @@ test.describe("BR-47: setup tests run at the runner's own size", () => {
     await expect(facts.getByText('Runner', { exact: true })).toBeVisible();
     await expect(facts.getByText('Large build', { exact: true })).toBeVisible();
     await expect(facts.getByText('Size', { exact: true })).toBeVisible();
-    await expect(facts.getByText('Platform default', { exact: true })).toBeVisible();
+    await expect(facts.getByText('4 cores · 8 GB', { exact: true })).toBeVisible();
+    await expect(facts.getByText('Platform default', { exact: true })).toHaveCount(0);
   });
 });

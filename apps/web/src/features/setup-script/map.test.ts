@@ -76,6 +76,12 @@ describe('toRunnerSetupScriptProps', () => {
     expect(props({ runnerName: 'Large build' }).runnerName).toBe('Large build');
   });
 
+  it("gives the runner's own size as text, and none for a runner that follows the default", () => {
+    expect(props({ runnerSize: { cpuMillicores: 4000, memoryMiB: 8192 } }).runnerSize).toBe('4 cores · 8 GB');
+    expect(props({ runnerSize: null })).not.toHaveProperty('runnerSize');
+    expect(props()).not.toHaveProperty('runnerSize');
+  });
+
   it('no script yet: script null (the screen shows the starter text and its empty copy), no test, no history', () => {
     const p = props({ script: null });
     expect(p.script).toBeNull();
