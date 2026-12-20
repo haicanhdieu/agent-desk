@@ -15,6 +15,8 @@ import { linkedRefsOf } from './board';
 import { FAKE_REPOS, FakeStore, formatTicketRef, parseTicketNumber, sha1 } from './store';
 
 const TOKEN_TTL_MS = 60 * 60 * 1000;
+/** Test-only: a fake pull request with this label reports its head as a fork (the e2e of the fork refusal). */
+export const FAKE_FORK_LABEL = 'fake-fork';
 const FAKE_LOGIN = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
 
 type CodeDeps = Pick<PluginDeps, 'now' | 'publicOrigin'>;
@@ -286,12 +288,13 @@ export function createCodePart(store: FakeStore, deps: CodeDeps): CodePart {
     },
 
     async changeRequestSource(ctx, { repoPath, ref }) {
-      // The fake host has no forks: every change request it knows is in the repository it targets.
+      // The fake host has no forks, except a pull request that carries the test-only label `${FAKE_FORK_LABEL}` (a
+      // seam for the e2e of the fork refusal); every other change request is in the repository it targets.
       await store.assertActive(ctx.externalId);
       const n = parseTicketNumber(ref);
       if (n === null) throw new PluginError('not_found');
       const t = await store.getTicket(repoPath, n);
-      if (t?.kind === 'pr') return 'same_repo';
+      if (t?.kind === 'pr') return t.labels.some((l) => l.name === FAKE_FORK_LABEL) ? 'fork' : 'same_repo';
       const cr = (await store.listChangeRequests()).find((c) => c.repoPath === repoPath && c.id === String(n));
       if (!cr) throw new PluginError('not_found');
       return 'same_repo';

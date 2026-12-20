@@ -264,6 +264,9 @@ const logIdentity = () => {
 // when the prompt names it. The value is data: hashed or printed, never executed.
 const logEnv = () => {
   for (const [name, value] of Object.entries(process.env)) {
+    // The credential proxy's placeholder in an env var (never a real credential): proof the agent container holds none.
+    if ((value ?? '').endsWith('agentdesk-credential-proxy'))
+      log(`agentdesk: credential ${name} is the proxy placeholder`);
     // FAKE_BOARD_TOKEN is what the fake board plugin hands the pod (ADR 0107): proof it arrived, never its value.
     if (!name.startsWith('E2E_') && name !== 'FAKE_BOARD_TOKEN') continue;
     log(

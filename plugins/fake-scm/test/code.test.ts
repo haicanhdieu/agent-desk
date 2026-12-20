@@ -325,6 +325,25 @@ describe('fake code part: change requests', () => {
     expect(await code.changeRequestSource?.(ctx, { repoPath: 'dev/demo', ref: `#${r.id}` })).toBe('same_repo');
   });
 
+  it('changeRequestSource is fork only for a pull request with the test-only fake-fork label', async () => {
+    await store.addTicket({
+      repoPath: 'dev/demo',
+      number: 6,
+      kind: 'pr',
+      title: 'P',
+      labels: [{ name: 'fake-fork', color: 'ededed' }],
+    });
+    await store.addTicket({
+      repoPath: 'dev/demo',
+      number: 7,
+      kind: 'pr',
+      title: 'P',
+      labels: [{ name: 'other', color: 'ededed' }],
+    });
+    expect(await code.changeRequestSource?.(ctx, { repoPath: 'dev/demo', ref: '#6' })).toBe('fork');
+    expect(await code.changeRequestSource?.(ctx, { repoPath: 'dev/demo', ref: '#7' })).toBe('same_repo');
+  });
+
   it("getChangeRequest gives a PR's linkedRefs as the board does: its own linked plus the issues whose linked lists it", async () => {
     const base = { repoPath: 'dev/demo', title: 'T', labels: [] };
     await store.addTicket({ ...base, number: 10, kind: 'pr', linked: [3] });
