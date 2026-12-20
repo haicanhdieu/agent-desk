@@ -1213,6 +1213,15 @@ test.describe('BR-46: slot texts use the default runner size (runners spec)', ()
     await goClient(page, runUrl(IDLE_RUN));
     await expect(page.getByText(idleNote(2), { exact: true })).toBeVisible();
   });
+
+  test('BR-46: TC-46.3: the idle run reads the Runs at once of its own runner (3), not the project default (4)', async ({
+    page,
+  }) => {
+    await patchRun(page, IDLE_RUN, { runner: LINKED_RUNNER, runnerMaxConcurrentRuns: 3 });
+    await page.goto(runUrl(IDLE_RUN));
+    await expect(page.getByText(idleNote(3), { exact: true })).toBeVisible();
+    await expect(page.getByText(idleNote(4), { exact: true })).toHaveCount(0);
+  });
 });
 
 test.describe('BR-50: the setup-failed end note (runners spec)', () => {
