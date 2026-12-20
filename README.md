@@ -29,8 +29,6 @@ Agent Desk lets you assign the same ticket to an AI agent instead. The agent fol
 
 The first version ships what a software development workflow needs (build, review, fix). The model is not tied to code, and the plan is to extend it to any business workflow. See [Beyond software](#beyond-software) for what that takes today.
 
-> **Status:** proof of concept, moving toward a multi-tenant product. Expect breaking changes.
-
 ## Where it fits
 
 ```mermaid
