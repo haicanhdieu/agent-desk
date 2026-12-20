@@ -327,24 +327,25 @@ describe('RunnerSetupScript on one runner', () => {
     expect(screen.getByText('Same for every runner')).toBeInTheDocument();
   });
 
-  it('BR-47: a saved script with a last test says setup tests run at the platform default size', () => {
+  it("BR-47: a saved script with a last test says setup tests run at this runner's size", () => {
     render(
       <RunnerSetupScript
         {...props}
         lastTest={{ result: 'passed', matchesSaved: true, summary: 'Today 14:22 by kim-hale.' }}
       />,
     );
-    expect(screen.getByText(/Setup tests run at the platform default size\./)).toBeInTheDocument();
+    expect(screen.getByText(/Setup tests run at this runner's size\./)).toBeInTheDocument();
   });
 
-  it('BR-47: the not-tested banner says it too, and a test names the runner and the platform default size', () => {
+  it('BR-47: the not-tested banner says it too, and a test names the runner and the size it runs at', () => {
     const { rerender } = render(<RunnerSetupScript {...props} />);
     expect(screen.getByText('Not tested yet')).toBeInTheDocument();
-    expect(screen.getByText(/Setup tests run at the platform default size\./)).toBeInTheDocument();
+    expect(screen.getByText(/Setup tests run at this runner's size\./)).toBeInTheDocument();
     rerender(
       <RunnerSetupScript
         {...props}
         runnerName="Large build"
+        runnerSize="4 cores · 8 GB"
         test={{
           status: 'running',
           phases: setupPhases.failed,
@@ -358,6 +359,26 @@ describe('RunnerSetupScript on one runner', () => {
     );
     const facts = screen.getByRole('complementary', { name: 'Test result' });
     expect(within(facts).getByText('Large build')).toBeInTheDocument();
+    expect(within(facts).getByText('4 cores · 8 GB')).toBeInTheDocument();
+    expect(within(facts).queryByText('Platform default')).not.toBeInTheDocument();
+  });
+
+  it('BR-47: a runner with no size of its own shows the platform default in the test facts', () => {
+    render(
+      <RunnerSetupScript
+        {...props}
+        test={{
+          status: 'running',
+          phases: setupPhases.failed,
+          plugins: setupPlugins.result,
+          lines: setupTestTerminal,
+          scriptLabel: 'Draft',
+          checkout: 'main a91c3e2',
+          started: '14:31',
+        }}
+      />,
+    );
+    const facts = screen.getByRole('complementary', { name: 'Test result' });
     expect(within(facts).getByText('Platform default')).toBeInTheDocument();
   });
 

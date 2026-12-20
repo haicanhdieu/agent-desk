@@ -518,6 +518,7 @@ function useRunnerScript(args: {
   const view = toRunnerSetupScriptProps(
     {
       runnerName: runner.name,
+      runnerSize: runner.size,
       script: saved,
       versions: versions.data?.items ?? [],
       plugins: plugins.data ?? { approvedStores: [], plugins: [], settingsError: null },

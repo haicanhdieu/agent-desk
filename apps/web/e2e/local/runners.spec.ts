@@ -756,9 +756,9 @@ test.describe('BR-40: a project member', () => {
 // ---- BR-24 and BR-47: setup tests per runner (the last cases: they save a failing script on Large) ----
 
 test.describe('BR-24 and BR-47: setup tests', () => {
-  test('TC-47.4: a setup test on Large runs at the platform default size, not Large size', async () => {
+  test('TC-47.4: a setup test on Large runs at the Large runner size, not the default size', async () => {
     const project = ProjectDto.parse(await ok(await owner.request.get(`/api/projects/${projectId}`), 200, 'project'));
-    expect(LARGE_SIZE.cpuMillicores, 'Large is larger than the platform default').toBeGreaterThan(
+    expect(LARGE_SIZE.cpuMillicores, 'Large is larger than the default size').toBeGreaterThan(
       project.defaultRunnerSize.cpuMillicores,
     );
     await testSetup(
@@ -770,8 +770,8 @@ test.describe('BR-24 and BR-47: setup tests', () => {
       },
       async (id) => {
         await expect.poll(async () => await podLimits(id, 'setup-test'), { timeout: 30_000 }).not.toBeNull();
-        expect(await podLimits(id, 'setup-test')).toEqual(project.defaultRunnerSize);
-        expect(await podLimits(id, 'setup-test')).not.toEqual(LARGE_SIZE);
+        expect(await podLimits(id, 'setup-test')).toEqual(LARGE_SIZE);
+        expect(await podLimits(id, 'setup-test')).not.toEqual(project.defaultRunnerSize);
       },
     );
   });

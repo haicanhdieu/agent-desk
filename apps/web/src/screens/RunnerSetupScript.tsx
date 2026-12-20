@@ -63,13 +63,15 @@ export interface SetupTestView {
   started: string;
 }
 
-/** What a setup test runs at: the platform default size, whatever the runner's size (BR-47). */
-export const SETUP_TEST_SIZE_NOTE = 'Setup tests run at the platform default size.';
+/** What a setup test runs at: the size of the runner it tests (BR-47). */
+export const SETUP_TEST_SIZE_NOTE = "Setup tests run at this runner's size.";
 
 /** The Setup script tab of one runner: its editor, last test, test workspace, plugins and version history. */
 export interface RunnerSetupScriptProps {
   /** The runner this script belongs to, named in the test facts. */
   runnerName: string;
+  /** The runner's own size as text ("4 cores · 8 GB"); absent for a runner with no size of its own. */
+  runnerSize?: string;
   loading?: boolean;
   loadError?: string;
   /** `null`: the runner has no setup script yet. */
@@ -222,6 +224,7 @@ function SetupLog({ lines, onEndTest }: { lines: TermLine[]; onEndTest?(): void 
 
 export function RunnerSetupScript({
   runnerName,
+  runnerSize,
   loading,
   loadError,
   script,
@@ -393,7 +396,7 @@ export function RunnerSetupScript({
               <KeyValue
                 items={[
                   { term: 'Runner', value: runnerName },
-                  { term: 'Size', value: 'Platform default' },
+                  { term: 'Size', value: runnerSize ?? 'Platform default' },
                   { term: 'Script', value: test.scriptLabel },
                   { term: 'Checkout', value: <span className="mono">{test.checkout}</span> },
                   { term: 'Started', value: test.started },

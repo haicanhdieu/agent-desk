@@ -187,6 +187,42 @@ describe('readHeldLeases with setup tests', () => {
     // Runs are read as before.
     expect(leases.filter((l) => l.orgId === ORG_A)).toHaveLength(4);
   });
+
+  it("restores a test's lease at the size recorded when it was admitted, else its runner's size, else the test size", async () => {
+    const size = { cpuMillicores: 2000, memoryMiB: 2048 };
+    const mk = (cpu: number | null, mem: number | null, runner: string | null) =>
+      owner(ORG_C, async (c) => {
+        const r = await c.query<{ id: string }>(
+          `insert into setup_tests (org_id, project_id, runner_id, status, script_sha256, started_by,
+                                    reserved_cpu_millicores, reserved_memory_mib)
+           values ($1, $2, $3, 'running', 'sha', 'u', $4, $5) returning id`,
+          [ORG_C, project[ORG_C], runner, cpu, mem],
+        );
+        return r.rows[0]?.id ?? '';
+      });
+    const runner = await owner(ORG_C, async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into runners (org_id, project_id, name, size)
+         values ($1, $2, 'r-restore', '{"cpuMillicores":8000,"memoryMiB":16384}') returning id`,
+        [ORG_C, project[ORG_C]],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+    const recorded = await mk(1000, 1024, runner);
+    const fromRunner = await mk(null, null, runner);
+    const orphan = await mk(null, null, null);
+    try {
+      const byId = new Map((await readHeldLeases(db, size)).map((l) => [l.runId, l.vector]));
+      expect(byId.get(recorded)).toEqual({ cpuMillicores: 1000, memoryMiB: 1024 });
+      expect(byId.get(fromRunner)).toEqual({ cpuMillicores: 8000, memoryMiB: 16384 });
+      expect(byId.get(orphan)).toEqual(size);
+    } finally {
+      await owner(ORG_C, async (c) => {
+        await c.query('delete from setup_tests where id = any($1)', [[recorded, fromRunner, orphan]]);
+        await c.query('delete from runners where id = $1', [runner]);
+      });
+    }
+  });
 });
 
 describe('readRestoreLimits', () => {

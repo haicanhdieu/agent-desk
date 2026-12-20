@@ -6,6 +6,7 @@ import {
   type RunEventDto,
   type RunnerDto,
   type RunnerSetupState,
+  type RunnerSize,
   type SetupScriptDto,
   type SetupScriptVersionDto,
   type SetupTestDto,
@@ -14,6 +15,7 @@ import { z } from 'zod';
 import type { EnvEntryRow, ScriptVersion, SetupPhase, TermLine, TermTone } from '@/components';
 import type { LastSetupTest, RunnerSetupScriptProps, SetupStepTest, SetupTestView } from '@/screens';
 import type { FrameWarning } from '@/screens/DeskFrame';
+import { runnerSizeText } from '../runners/map';
 import { relativeTime } from '../relativeTime';
 import { plainLines, SCROLLBACK_MAX_LINES } from '../runs/detail.map';
 import { clockTime } from '../runs/map';
@@ -27,6 +29,8 @@ export type SetupViewProps = Omit<
 export interface SetupData {
   /** The runner the script belongs to. */
   runnerName: string;
+  /** The runner's own size; null or absent when it follows the project's (no size of its own). */
+  runnerSize?: RunnerSize | null;
   script: SetupScriptDto | null;
   versions: SetupScriptVersionDto[];
   plugins: PluginsDto;
@@ -340,12 +344,13 @@ export function toRunnerSetupScriptProps(
   now: Date,
   opts: { showEnded?: boolean } = {},
 ): SetupViewProps {
-  const { script, runnerName, versions, plugins, latest, events } = data;
+  const { script, runnerName, runnerSize, versions, plugins, latest, events } = data;
   const parsed = parseEvents(events);
   const open = latest !== null && (isOpen(latest) || opts.showEnded === true);
   const lastTest = latest === null ? undefined : lastTestOf(latest, parsed, now);
   return {
     runnerName,
+    ...(runnerSize && { runnerSize: runnerSizeText(runnerSize) }),
     script:
       script === null
         ? null

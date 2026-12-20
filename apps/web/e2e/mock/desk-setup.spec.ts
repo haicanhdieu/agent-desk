@@ -73,7 +73,7 @@ test('find marks matches in the setup log and Copy all puts the log on the clipb
 // seed: Default, GPU experiments, Large build, Nightly dependency check, Triage and the long-name runner. The store is
 // lost on a full reload, so each test goes to another runner by clicking its row, then its tab.
 
-const SETUP_TEST_SIZE_NOTE = 'Setup tests run at the platform default size.';
+const SETUP_TEST_SIZE_NOTE = "Setup tests run at this runner's size.";
 const LONG_NAME = 'Nightly full regression with browser matrix and load';
 
 const rowOf = (page: Page, name: RegExp) =>
@@ -213,8 +213,8 @@ test.describe('BR-27: the Plugins panel is the same on every runner', () => {
   });
 });
 
-test.describe('BR-47: setup tests run at the platform default size', () => {
-  test('BR-47: TC-47.1: Large build, with a last test, says setup tests run at the platform default size', async ({
+test.describe("BR-47: setup tests run at the runner's own size", () => {
+  test("BR-47: TC-47.1: Large build, with a last test, says setup tests run at this runner's size", async ({
     page,
   }) => {
     await openRunners(page);
@@ -230,7 +230,7 @@ test.describe('BR-47: setup tests run at the platform default size', () => {
     await expect(page.getByText(SETUP_TEST_SIZE_NOTE)).toBeVisible();
   });
 
-  test('BR-47: TC-47.3: testing Large build shows Runner "Large build" and Size "Platform default"', async ({
+  test('BR-47: TC-47.3: testing Large build shows Runner "Large build" and its own Size "4 cores · 8 GB"', async ({
     page,
   }) => {
     await openRunners(page);
@@ -240,6 +240,7 @@ test.describe('BR-47: setup tests run at the platform default size', () => {
     await expect(facts.getByText('Runner', { exact: true })).toBeVisible();
     await expect(facts.getByText('Large build', { exact: true })).toBeVisible();
     await expect(facts.getByText('Size', { exact: true })).toBeVisible();
-    await expect(facts.getByText('Platform default', { exact: true })).toBeVisible();
+    await expect(facts.getByText('4 cores · 8 GB', { exact: true })).toBeVisible();
+    await expect(facts.getByText('Platform default', { exact: true })).toHaveCount(0);
   });
 });
