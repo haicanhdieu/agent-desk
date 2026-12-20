@@ -21,6 +21,7 @@ function Gallery() {
         <LabelChip name="bug" color="var(--label-bug)" />
         <LabelChip name="e2e" color="var(--label-e2e)" />
         <LabelChip name="Unsaved changes" tone="idle" />
+        <LabelChip name="Above maximum" tone="warn" />
         <LabelChip name="removable" color="var(--label-story)" onRemove={() => {}} />
       </section>
       <section className="row" style={{ gap: 16 }}>

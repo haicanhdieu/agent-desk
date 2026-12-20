@@ -151,7 +151,7 @@ export function RunnerWhere({
             title={
               <span className={styles.cardTitle}>
                 <span>{r.name}</span>
-                {r.aboveMaximum && <LabelChip name="Above maximum" tone="idle" />}
+                {r.aboveMaximum && <LabelChip name="Above maximum" tone="warn" />}
               </span>
             }
             description={r.description}

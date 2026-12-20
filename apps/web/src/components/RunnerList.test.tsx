@@ -29,6 +29,11 @@ describe('RunnerList', () => {
     }
   });
 
+  it('shows Above maximum in the warn tone', () => {
+    render(<RunnerList runners={runnerListItems} />);
+    expect(screen.getAllByText('Above maximum')[0]!.closest('.lbl')).toHaveClass('warn');
+  });
+
   it('shows Above maximum on a runner whose size is above the maximum (BR-12)', () => {
     render(<RunnerList runners={runnerListItems} />);
     const gpu = rows().find((r) => within(r).queryByText('GPU experiments'));

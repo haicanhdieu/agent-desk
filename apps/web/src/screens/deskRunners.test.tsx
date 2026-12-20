@@ -402,6 +402,11 @@ describe('DeskRunners page', () => {
       expect(
         within(screen.getByRole('heading', { level: 2 }).parentElement!).getByText('Above maximum'),
       ).toBeInTheDocument();
+      expect(
+        within(screen.getByRole('heading', { level: 2 }).parentElement!)
+          .getByText('Above maximum')
+          .closest('.lbl'),
+      ).toHaveClass('warn');
     });
   });
 

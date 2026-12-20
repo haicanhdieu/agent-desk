@@ -122,6 +122,10 @@ describe('LabelChip', () => {
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByText('Unsaved changes').closest('.lbl')).toHaveClass('idle');
   });
+  it('warn tone class', () => {
+    render(<LabelChip name="Above maximum" tone="warn" />);
+    expect(screen.getByText('Above maximum').closest('.lbl')).toHaveClass('warn');
+  });
 });
 
 describe('StepNumber', () => {

@@ -90,6 +90,10 @@
   color: var(--idle);
   border-color: var(--idle);
 }
+.lbl.warn {
+  color: var(--late);
+  border-color: var(--late);
+}
 .lbl .lbl-x {
   display: inline-flex;
   align-items: center;
