@@ -252,7 +252,7 @@ async function runsOfSpawner(name: string): Promise<{ id: string; number: number
   const listed = RunListResponse.parse(
     await ok(await owner.request.get(`/api/projects/${projectId}/runs?pageSize=100`), 200, 'runs'),
   );
-  return listed.items.filter((r) => r.spawnerName === name).map((r) => ({ id: r.id, number: r.number }));
+  return listed.items.filter((r) => r.ruleName === name).map((r) => ({ id: r.id, number: r.number }));
 }
 
 /** `POST /api/runs/:id/stop`, then waits for the stopped state. */
