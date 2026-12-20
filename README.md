@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="apps/web/public/agent-desk-horizontal.svg" alt="Agent Desk" width="360">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="apps/web/public/agent-desk-horizontal.svg" alt="Agent Desk" width="360">
+  </picture>
 </p>
 
 <p align="center"><strong>Your ticket board, staffed by coding agents.</strong></p>
