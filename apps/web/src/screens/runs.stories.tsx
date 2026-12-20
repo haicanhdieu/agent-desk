@@ -84,6 +84,26 @@ export const Runs: Story = {
         href: '/runs/62',
       }}
       onFinishIdle={() => undefined}
+      onFinishRun={() => undefined}
+      canFinishRun={() => true}
+    />
+  ),
+};
+
+/** The viewer may not finish this run (no `run:update`): the idle row has no Finish button. */
+export const RunsNoFinish: Story = {
+  name: 'Runs, row Finish hidden',
+  decorators: artboard(1000),
+  globals: viewport(1440, 1000),
+  render: () => (
+    <RunsScreen
+      search={search}
+      {...common}
+      filter="all"
+      counts={counts}
+      groups={ticketGroups}
+      onFinishRun={() => undefined}
+      canFinishRun={() => false}
     />
   ),
 };
@@ -632,6 +652,8 @@ const shellRuns = (frame: Partial<ProjectShellFrameProps> = {}, body?: ReactNode
         groups={ticketGroups}
         needsYouRun={idleRun}
         onFinishIdle={() => undefined}
+        onFinishRun={() => undefined}
+        canFinishRun={() => true}
       />
     )}
   </ProjectShellFrame>
@@ -930,6 +952,8 @@ const runsPhonePage = () => (
       href: '/runs/62',
     }}
     onFinishIdle={() => undefined}
+    onFinishRun={() => undefined}
+    canFinishRun={() => true}
   />
 );
 export const RunsPhone: Story = {

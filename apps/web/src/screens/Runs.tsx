@@ -24,6 +24,10 @@ export interface RunsProps extends Omit<RunsPageProps, 'children'> {
   waitingRun?: number;
   /** Finishes the idle run from its banner; the banner's Finish run button shows only with it. */
   onFinishIdle?(): void;
+  /** Finishes a run from its row's Finish button; the button shows only with it and `canFinishRun`. */
+  onFinishRun?(run: RunSummary): void;
+  /** Whether the viewer may finish this run (the row's Finish button shows only where it is true). */
+  canFinishRun?(run: RunSummary): boolean;
   /** In-app href of a run; defaults to the prototype's `/runs/<id>`. */
   runHref?(run: RunSummary): string;
   /** Href for the empty state's "Show all runs" (a link instead of the `onFilter('all')` button). */
@@ -69,14 +73,23 @@ const columns = [
 
 const defaultRunHref = (r: RunSummary) => `/runs/${r.id}`;
 
-function rowActions(run: RunSummary, runHref: (r: RunSummary) => string) {
+function rowActions(
+  run: RunSummary,
+  runHref: (r: RunSummary) => string,
+  onFinishRun?: (run: RunSummary) => void,
+  canFinishRun?: (run: RunSummary) => boolean,
+) {
   if (run.status === 'idle') {
     return (
       <>
         <Button variant="go" size="sm" href={runHref(run)}>
           Open terminal
         </Button>{' '}
-        <Button size="sm">Finish</Button>
+        {onFinishRun && canFinishRun?.(run) && (
+          <Button size="sm" onClick={() => onFinishRun(run)}>
+            Finish
+          </Button>
+        )}
       </>
     );
   }
@@ -94,6 +107,8 @@ export function Runs({
   needsYouRun,
   waitingRun,
   onFinishIdle,
+  onFinishRun,
+  canFinishRun,
   filter,
   runHref = defaultRunHref,
   showAllHref,
@@ -181,7 +196,7 @@ export function Runs({
                         run={r}
                         tree={i === g.runs.length - 1 ? 'last' : 'mid'}
                         href={runHref(r)}
-                        actions={rowActions(r, runHref)}
+                        actions={rowActions(r, runHref, onFinishRun, canFinishRun)}
                         {...refsOf?.(r)}
                       />
                     )),
@@ -192,7 +207,7 @@ export function Runs({
                       run={r}
                       tree="none"
                       href={runHref(r)}
-                      actions={rowActions(r, runHref)}
+                      actions={rowActions(r, runHref, onFinishRun, canFinishRun)}
                       {...refsOf?.(r)}
                     />
                   ))}
