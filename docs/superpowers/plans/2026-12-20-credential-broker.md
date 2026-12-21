@@ -1,4 +1,4 @@
-<!-- dev-plan: kind=plan id=credential-broker rev=5 hash=5a4337da9ca1 spec=docs/superpowers/specs/2026-12-20-credential-broker-design.md spec-hash=5c9f8469fbb0 -->
+<!-- dev-plan: kind=plan id=credential-broker rev=5 hash=5a4337da9ca1 spec=docs/superpowers/specs/2026-12-20-credential-broker-design.md spec-hash=18c4539418e0 -->
 # Credential Broker Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

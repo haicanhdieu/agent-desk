@@ -1098,6 +1098,7 @@ export const screenStories = {
   'runDetail.RunRunNow': { title: 'Screens/Run detail', exportName: 'RunRunNow' },
   'runs.RunsSpawned': { title: 'Screens/Runs', exportName: 'RunsSpawned' },
   'runs.RunsSpawnedUngrouped': { title: 'Screens/Runs', exportName: 'RunsSpawnedUngrouped' },
+  'runs.RunsManySpawners': { title: 'Screens/Runs', exportName: 'RunsManySpawners' },
   'desk.DeskSkillsSetupWarningFailed': { title: 'Screens/Desk', exportName: 'DeskSkillsSetupWarningFailed' },
   'desk.DeskSkillsSetupWarningUntested': { title: 'Screens/Desk', exportName: 'DeskSkillsSetupWarningUntested' },
   'desk.DeskRulesWhere': { title: 'Screens/Desk', exportName: 'DeskRulesWhere' },

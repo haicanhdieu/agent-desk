@@ -1,7 +1,7 @@
 {
   "slug": "credential-broker",
   "spec": "docs/superpowers/specs/2026-12-20-credential-broker-design.md",
-  "base": "525ac6dd45a1ea3957890a0f410d9f0b57cc30d9",
+  "base": "b9e7cbbd6d4b60107d1df514c0ebe4fb5b9d4407",
   "files": [
     {
       "op": "clone",
@@ -1340,7 +1340,7 @@
     {
       "op": "clone",
       "product": "apps/web/src/screens/runs.stories.tsx",
-      "baseBlob": "4b1b9dd67a4850488604bb6c4222fd4d0aa97884",
+      "baseBlob": "12222b2a78f60a031971e4f1d9aa4df00cb2272a",
       "rewrites": [
         {
           "from": "./viewports",
@@ -1392,7 +1392,7 @@
     {
       "op": "clone",
       "product": "apps/web/src/screens/storyIds.ts",
-      "baseBlob": "1f845be2e427cd9fe9c9c15c2e90fbe2acab3f78",
+      "baseBlob": "994954a7a1a6b674a44bb6a9c899cb85b37adfe9",
       "rewrites": []
     }
   ]

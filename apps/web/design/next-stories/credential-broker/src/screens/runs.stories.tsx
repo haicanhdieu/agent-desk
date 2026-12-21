@@ -59,7 +59,7 @@ const artboard = (height: number): NonNullable<Story['decorators']> => [
 ];
 
 const common = {
-  slots: { used: 2, total: 2 },
+  capacity: { usage: 'CPU 2 / 6 cores · RAM 4 / 9 GiB', free: 'free for 1 dev-build, 2 dev-review' },
   today: 'Today: 9 runs, 1 failed',
 };
 const search = { value: '', applied: '', onChange: () => undefined };
@@ -118,7 +118,7 @@ export const RunsQueuedOnly: Story = {
   ),
 };
 
-// A queued run says why it waits in its status note (#367); the page counts its slots from the derived total.
+// A queued run says why it waits in its status note (#367); the header shows CPU and RAM.
 const waitingGroups = (note: string): TicketGroup[] =>
   linkedTicketGroups.map((g) => ({
     ...g,
@@ -126,7 +126,7 @@ const waitingGroups = (note: string): TicketGroup[] =>
   }));
 const waitingBoard = (
   name: string,
-  slots: { used: number; total: number },
+  capacity: { usage: string; free: string },
   reason: Parameters<typeof waitNote>[0],
   position: number,
 ): Story => ({
@@ -134,23 +134,43 @@ const waitingBoard = (
   decorators: artboard(1000),
   globals: viewport(1440, 1000),
   render: () => (
-    <RunsScreen search={search} {...linkedCommon} slots={slots} groups={waitingGroups(waitNote(reason, position))} />
+    <RunsScreen
+      search={search}
+      {...linkedCommon}
+      capacity={capacity}
+      groups={waitingGroups(waitNote(reason, position))}
+    />
   ),
 });
 
 /** Run 63 waits for room: the level that is full and its place in the queue. */
-export const RunsWaiting: Story = waitingBoard('Runs, waiting for capacity', { used: 2, total: 2 }, 'project_full', 1);
-/** The organization has no limits yet: nothing fits, so the slot total is 0. */
+export const RunsWaiting: Story = waitingBoard(
+  'Runs, waiting for capacity',
+  { usage: 'CPU 2 / 2 cores · RAM 4 / 4 GiB', free: 'free for 0 dev-build, 0 dev-review' },
+  'project_full',
+  1,
+);
+/** Many active spawners: the capacity line wraps instead of overflowing the header. */
+export const RunsManySpawners: Story = waitingBoard(
+  'Runs, capacity line with many spawners',
+  {
+    usage: 'CPU 2 / 6 cores · RAM 4 / 9 GiB',
+    free: 'free for 1 dev-build, 2 dev-review, 2 dev-plan, 3 qa-write-e2e-test-cases, 1 triage, 4 docs-sync, 2 release-notes',
+  },
+  'project_full',
+  1,
+);
+/** The organization has no limits yet: nothing fits, so the totals are 0. */
 export const RunsBlockedNoLimits: Story = waitingBoard(
   'Runs, blocked: no capacity for the organization',
-  { used: 0, total: 0 },
+  { usage: 'CPU 0 / 0 cores · RAM 0 / 0 GiB', free: 'free for 0 dev-build, 0 dev-review' },
   'no_allocation_org',
   1,
 );
 /** The platform total is not set. */
 export const RunsBlockedPlatformUnset: Story = waitingBoard(
   'Runs, blocked: platform capacity not set',
-  { used: 0, total: 0 },
+  { usage: 'CPU 0 / 0 cores · RAM 0 / 0 GiB', free: 'free for 0 dev-build, 0 dev-review' },
   'pool_unset',
   1,
 );
@@ -158,7 +178,7 @@ export const RunsBlockedPlatformUnset: Story = waitingBoard(
 /** The credential broker is unhealthy: run 63 stays queued with the blocked note, no queue position. */
 export const RunsBlockedBrokerUnavailable: Story = waitingBoard(
   'Runs, blocked: the credential broker is unavailable',
-  { used: 0, total: 2 },
+  { usage: 'CPU 0 / 2 cores · RAM 0 / 4 GiB', free: 'free for 2 dev-build, 2 dev-review' },
   'broker_unavailable',
   1,
 );
@@ -339,7 +359,7 @@ export const RunsFlatPaged: Story = {
     <RunsScreen
       search={search}
       {...pagedCommon}
-      slots={{ used: 0, total: 2 }}
+      capacity={{ usage: 'CPU 0 / 2 cores · RAM 0 / 4 GiB', free: 'free for 2 dev-build, 2 dev-review' }}
       filter="all"
       grouped={false}
       counts={{ needs_you: 0, active: 0, queued: 0, ended: 1004, all: 1004, ignored: 3 }}
@@ -516,7 +536,7 @@ export const RunsEmpty: Story = {
     <RunsScreen
       search={search}
       {...pagedCommon}
-      slots={{ used: 0, total: 2 }}
+      capacity={{ usage: 'CPU 0 / 2 cores · RAM 0 / 4 GiB', free: 'free for 2 dev-build, 2 dev-review' }}
       filter="active"
       counts={{ needs_you: 0, active: 0, queued: 0, ended: 63, all: 63, ignored: 3 }}
       groups={[]}
