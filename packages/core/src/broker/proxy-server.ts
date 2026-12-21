@@ -12,8 +12,8 @@ import type { Clock } from '../clock';
 import { issueLeaf } from './ca';
 import { grantSecretName, proxyKeyMatches, type CompiledRoute, type Grant, type GrantSubject } from './grant';
 import type { GrantReader } from './grant-store';
-import { checkSourcePod, type PodDirectory } from './pod-directory';
-import { matchRequest } from './route-match';
+import { checkSourcePod, podGrantName, type PodDirectory } from './pod-directory';
+import { matchRequest, routesOnHost } from './route-match';
 import { createScrubber } from './scrub';
 import { swapIntoSlot } from './swap';
 
@@ -34,9 +34,40 @@ export type BrokerLogLine = {
     | 'path'
     | 'blocked'
     | 'upstream'
-    | 'upgrade';
+    | 'upgrade'
+    | 'limit';
   status?: number;
   bytes?: number;
+};
+
+/** What one run pod (untrusted code) may cost the shared broker. Every field has a default. */
+export interface BrokerLimits {
+  /** Client connections open at once, all pods together. */
+  maxConnections: number;
+  /** Client connections open at once from one source address. */
+  maxConnectionsPerIp: number;
+  /** A client or tunnel socket with no traffic for this long is closed. */
+  idleMs: number;
+  /** Time a client has, after `200 Connection Established`, to start the TLS handshake and finish it. */
+  handshakeMs: number;
+  /** Time to open the upstream connection, TLS included. */
+  connectMs: number;
+  /** Time a client has to send a full request head; and the whole request. */
+  headersMs: number;
+  requestMs: number;
+  /** Leaf certificates kept; the oldest goes first. */
+  leafCacheMax: number;
+}
+
+export const DEFAULT_BROKER_LIMITS: BrokerLimits = {
+  maxConnections: 1024,
+  maxConnectionsPerIp: 128,
+  idleMs: 120_000,
+  handshakeMs: 10_000,
+  connectMs: 10_000,
+  headersMs: 15_000,
+  requestMs: 300_000,
+  leafCacheMax: 1000,
 };
 
 export interface BrokerProxyOptions {
@@ -49,6 +80,7 @@ export interface BrokerProxyOptions {
   resolve?: (host: string) => Promise<string[]>;
   log: (line: BrokerLogLine) => void;
   clock: Clock;
+  limits?: Partial<BrokerLimits>;
 }
 
 const TEXT = {
@@ -60,7 +92,6 @@ const TEXT = {
 } as const;
 
 const LEAF_TTL_MS = 3_600_000;
-const LEAF_CACHE_MAX = 1000;
 const HOP_BY_HOP = new Set([
   'connection',
   'keep-alive',
@@ -164,7 +195,9 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     const family = isIP(base);
     if (family !== 0) allow.addSubnet(base, Number(bits), family === 6 ? 'ipv6' : 'ipv4');
   }
+  const limits: BrokerLimits = { ...DEFAULT_BROKER_LIMITS, ...o.limits };
   const sockets = new Set<Socket>();
+  const perIp = new Map<string, number>();
   const leaves = new Map<string, { at: number; ctx: Promise<SecureContext> }>();
   const contexts = new WeakMap<object, Context>();
 
@@ -206,6 +239,12 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     if (colon === -1) return { reason: 'no_grant' };
     const name = decoded.slice(0, colon);
     const key = decoded.slice(colon + 1);
+    // The pod's own labels fix the one grant name it may ask for: any other name is refused before a read, so a pod
+    // cannot make the broker read, or cache, names it made up.
+    if (!o.skipPodCheck) {
+      const pod = o.pods.lookup(clientAddress(socket));
+      if (pod === null || podGrantName(pod) !== name) return { reason: 'wrong_pod' };
+    }
     let grant: Grant | null;
     try {
       grant = await o.grants.read(name);
@@ -247,10 +286,15 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     const key = `${sha256(grant.ca.certPem)}|${hostname}`;
     const hit = leaves.get(key);
     if (hit !== undefined && now - hit.at < LEAF_TTL_MS) return hit.ctx;
+    leaves.delete(key);
     const ctx = issueLeaf(grant.ca, hostname, { clock: o.clock }).then((leaf) =>
       createSecureContext({ key: leaf.keyPem, cert: leaf.certPem }),
     );
-    if (leaves.size >= LEAF_CACHE_MAX) leaves.clear();
+    while (leaves.size >= limits.leafCacheMax) {
+      const oldest = leaves.keys().next();
+      if (oldest.done === true) break;
+      leaves.delete(oldest.value);
+    }
     leaves.set(key, { at: now, ctx });
     ctx.catch(() => leaves.delete(key));
     return ctx;
@@ -288,9 +332,11 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     const path = req.url ?? '';
     const match = matchRequest(grant, { host: ctx.target, method, path });
     if (match.kind !== 'route') {
-      const methodOk = grant.routes.some((r) => r.methods.length === 0 || r.methods.includes(method));
+      const methodOk = routesOnHost(grant, ctx.target).some(
+        (r) => r.methods.length === 0 || r.methods.includes(method),
+      );
       refuse(res, 403, TEXT.route);
-      done({ ...who, status: 403, reason: match.kind === 'refused' && methodOk ? 'path' : 'method' });
+      done({ ...who, status: 403, reason: match.kind === 'undeclared' ? 'route' : methodOk ? 'path' : 'method' });
       return;
     }
     const route = match.route;
@@ -338,7 +384,13 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       headers,
       agent: false,
       ca: roots,
+      timeout: limits.connectMs,
     });
+    up.on('socket', (s) => {
+      // Past the handshake the limit is idle time, not connect time.
+      s.once('secureConnect', () => s.setTimeout(limits.idleMs));
+    });
+    up.on('timeout', () => up.destroy(new Error('upstream timeout')));
     let answered = false;
     res.on('close', () => up.destroy());
     req.on('error', () => up.destroy());
@@ -396,7 +448,8 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     req.pipe(up);
   };
 
-  const inner = createServer((req, res) => {
+  const httpOptions = { headersTimeout: limits.headersMs, requestTimeout: limits.requestMs };
+  const inner = createServer(httpOptions, (req, res) => {
     const ctx = contexts.get(req.socket);
     if (ctx === undefined) {
       req.socket.destroy();
@@ -411,7 +464,7 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     });
   });
 
-  const server = createServer((req, res) => {
+  const server = createServer(httpOptions, (req, res) => {
     void (async () => {
       const done = begin({ method: req.method ?? '' }, 'broker.request');
       const auth = await authenticate(req.headers['proxy-authorization'], req.socket);
@@ -431,6 +484,7 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     })().catch(() => res.destroy());
   });
 
+  server.maxConnections = limits.maxConnections;
   server.on('connection', (s: Socket) => {
     s.on('error', noop);
     // Before a byte is read: only a live sandbox pod in the runs namespace may talk to the broker at all.
@@ -444,8 +498,22 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       begin({}, 'broker.connection')({ reason: 'not_run_pod' });
       return;
     }
+    const ip = clientAddress(s);
+    const open = perIp.get(ip) ?? 0;
+    if (open >= limits.maxConnectionsPerIp) {
+      s.destroy();
+      begin({}, 'broker.connection')({ reason: 'limit' });
+      return;
+    }
+    perIp.set(ip, open + 1);
     sockets.add(s);
-    s.on('close', () => sockets.delete(s));
+    s.setTimeout(limits.idleMs, () => s.destroy());
+    s.on('close', () => {
+      sockets.delete(s);
+      const left = (perIp.get(ip) ?? 1) - 1;
+      if (left <= 0) perIp.delete(ip);
+      else perIp.set(ip, left);
+    });
   });
 
   server.on('connect', (req: IncomingMessage, socket: Socket, head: Buffer) => {
@@ -485,6 +553,10 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
         socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         const tls = new TLSSocket(socket, { isServer: true, secureContext });
         tls.on('error', noop);
+        // A client that never finishes the handshake must not hold the socket.
+        const late = setTimeout(() => tls.destroy(), limits.handshakeMs);
+        tls.once('secure', () => clearTimeout(late));
+        tls.once('close', () => clearTimeout(late));
         contexts.set(tls, {
           name,
           keySha256: grant.proxyKeySha256,
@@ -510,8 +582,15 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
         done({ ...who, status: 502, reason: 'blocked' });
         return;
       }
-      const up = netConnect({ host: address, port: parsed.port });
+      const up = netConnect({ host: address, port: parsed.port, timeout: limits.connectMs });
       sockets.add(up);
+      up.on('timeout', () => {
+        if (up.connecting) {
+          socket.end(plain(502, TEXT.upstream));
+          done({ ...who, status: 502, reason: 'upstream' });
+        }
+        up.destroy();
+      });
       up.on('close', () => {
         sockets.delete(up);
         socket.destroy();
@@ -525,6 +604,7 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
         socket.destroy();
       });
       up.once('connect', () => {
+        up.setTimeout(limits.idleMs);
         socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         if (head.length > 0) up.write(head);
         socket.pipe(up);

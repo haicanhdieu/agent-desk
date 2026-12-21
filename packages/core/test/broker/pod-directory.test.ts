@@ -1,7 +1,13 @@
 import type { CoreV1Api, V1Pod, Watch } from '@kubernetes/client-node';
 import { describe, expect, it } from 'vitest';
-import { checkSourcePod, createKubePodDirectory, skipPodDirectory } from '../../src/broker';
-import { RUNS_NAMESPACE, SOURCE_POD_CASES, runPodLabels, type PodSpec } from './source-pod-cases';
+import {
+  checkSourcePod,
+  createKubePodDirectory,
+  grantSecretName,
+  podGrantName,
+  skipPodDirectory,
+} from '../../src/broker';
+import { ORG_A, RUN_A, RUNS_NAMESPACE, SOURCE_POD_CASES, runPodLabels, type PodSpec } from './source-pod-cases';
 
 const toPod = (p: PodSpec): V1Pod => ({
   metadata: { uid: p.uid, name: p.name, namespace: p.namespace ?? RUNS_NAMESPACE, labels: p.labels },
@@ -73,5 +79,39 @@ describe('pod directory', () => {
     f.watchers[1]?.done(null);
     await new Promise((r) => setTimeout(r, 20));
     expect(f.watchers).toHaveLength(2);
+  });
+
+  it('stops trusting its pods after a bounded time of failing to list, and trusts them again once a list works', async () => {
+    const pod: PodSpec = { uid: 'u1', name: 'p', ip: '10.1.1.1', labels: runPodLabels('o', 'r') };
+    let fail = false;
+    const f = fakes([pod]);
+    const api = {
+      listNamespacedPod: (a: { namespace: string }) =>
+        fail ? Promise.reject(new Error('api down')) : (f.api.listNamespacedPod as (a: unknown) => Promise<unknown>)(a),
+    } as unknown as CoreV1Api;
+    const dir = await createKubePodDirectory({ api, watch: f.watch, runsNamespace: RUNS_NAMESPACE, staleAfterMs: 50 });
+    fail = true;
+    f.watchers[0]?.done(null);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(dir.lookup('10.1.1.1')).not.toBeNull();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(dir.lookup('10.1.1.1')).toBeNull();
+    fail = false;
+    await new Promise((r) => setTimeout(r, 400));
+    expect(dir.lookup('10.1.1.1')?.labels['agentdesk/run-id']).toBe('r');
+    dir.close();
+  });
+
+  it('derives the grant name of a pod from its labels, and none without them', () => {
+    const entry = (labels: Record<string, string>) => ({ ip: '10.0.0.1', namespace: RUNS_NAMESPACE, labels });
+    expect(podGrantName(entry(runPodLabels(ORG_A, RUN_A)))).toBe(grantSecretName(ORG_A, 'run', RUN_A));
+    expect(
+      podGrantName(
+        entry({ 'agentdesk/org-id': ORG_A, 'agentdesk/kind': 'setup-test', 'agentdesk/setup-test-id': RUN_A }),
+      ),
+    ).toBe(grantSecretName(ORG_A, 'setup-test', RUN_A));
+    expect(podGrantName(entry({ 'agentdesk/run-id': RUN_A }))).toBeNull();
+    expect(podGrantName(entry({ 'agentdesk/org-id': ORG_A }))).toBeNull();
+    expect(podGrantName(entry({ 'agentdesk/org-id': 'not-a-uuid', 'agentdesk/run-id': RUN_A }))).toBeNull();
   });
 });

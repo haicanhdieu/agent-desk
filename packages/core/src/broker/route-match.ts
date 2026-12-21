@@ -52,19 +52,24 @@ function pathMatches(templates: string[], segments: string[]): boolean {
   });
 }
 
-/**
- * The first route of the grant that covers the request. A host no route declares is `undeclared`; a declared host
- * whose routes do not cover the method or path is `refused`.
- */
-export function matchRequest(grant: Grant, req: { host: string; method: string; path: string }): RouteMatch {
-  const target = hostPort(req.host);
-  if (target === null) return { kind: 'undeclared' };
-  const onHost = grant.routes.filter((r) =>
+/** The routes of the grant that declare `host` (with its port; none means 443). */
+export function routesOnHost(grant: Grant, host: string): CompiledRoute[] {
+  const target = hostPort(host);
+  if (target === null) return [];
+  return grant.routes.filter((r) =>
     r.hosts.some((h) => {
       const hp = hostPort(h);
       return hp !== null && hp.host === target.host && hp.port === target.port;
     }),
   );
+}
+
+/**
+ * The first route of the grant that covers the request. A host no route declares is `undeclared`; a declared host
+ * whose routes do not cover the method or path is `refused`.
+ */
+export function matchRequest(grant: Grant, req: { host: string; method: string; path: string }): RouteMatch {
+  const onHost = routesOnHost(grant, req.host);
   if (onHost.length === 0) return { kind: 'undeclared' };
   const segments = normalisedSegments(req.path);
   if (segments === null) return { kind: 'refused' };

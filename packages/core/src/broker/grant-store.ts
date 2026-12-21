@@ -13,7 +13,7 @@ export interface GrantBackend {
   put(name: string, data: Record<string, string>, labels: Record<string, string>): Promise<void>;
   get(name: string): Promise<Record<string, string> | null>;
   delete(name: string): Promise<void>;
-  list(): Promise<{ name: string; labels: Record<string, string> }[]>;
+  list(o?: { limit?: number }): Promise<{ name: string; labels: Record<string, string> }[]>;
 }
 
 const KIND_LABEL = 'agentdesk/kind';
@@ -81,10 +81,11 @@ export class KubeGrantBackend implements GrantBackend {
     }
   }
 
-  async list(): Promise<{ name: string; labels: Record<string, string> }[]> {
+  async list(o: { limit?: number } = {}): Promise<{ name: string; labels: Record<string, string> }[]> {
     const res = await this.api.listNamespacedSecret({
       namespace: this.namespace,
       labelSelector: `${KIND_LABEL}=grant`,
+      ...(o.limit !== undefined ? { limit: o.limit } : {}),
     });
     const out: { name: string; labels: Record<string, string> }[] = [];
     for (const item of res.items) {
@@ -239,12 +240,13 @@ export class GrantWriter {
   }
 }
 
-/** Most entries the reader keeps; at the cap it starts over, so a pod cannot grow it by asking for many names. */
+/** Most entries the reader keeps; at the cap the oldest entry is dropped, so a pod cannot grow it by asking for many names. */
 export const GRANT_CACHE_MAX = 1000;
 
 /** Reads grants through a short in-memory cache; a rotated or removed grant shows within `ttlMs`. Never logs a value. */
 export class GrantReader {
   private readonly cache = new Map<string, { grant: Grant | null; at: number }>();
+  private readonly inflight = new Map<string, Promise<Grant | null>>();
   constructor(
     private readonly backend: GrantBackend,
     private readonly o: { ttlMs: number; clock: Clock },
@@ -262,6 +264,15 @@ export class GrantReader {
       if (now - hit.at < this.o.ttlMs) return hit.grant;
       this.cache.delete(name);
     }
+    // Concurrent reads of one name share one backend call.
+    const pending = this.inflight.get(name);
+    if (pending !== undefined) return pending;
+    const load = this.load(name, now).finally(() => this.inflight.delete(name));
+    this.inflight.set(name, load);
+    return load;
+  }
+
+  private async load(name: string, now: number): Promise<Grant | null> {
     const data = await this.backend.get(name);
     let grant: Grant | null = null;
     if (data !== null) {
@@ -272,7 +283,12 @@ export class GrantReader {
         throw new Error('grant secret is unreadable');
       }
     }
-    if (this.cache.size >= GRANT_CACHE_MAX) this.cache.clear();
+    // At the cap the oldest entry goes, so a flood of made-up names never drops every real grant at once.
+    while (this.cache.size >= GRANT_CACHE_MAX) {
+      const oldest = this.cache.keys().next();
+      if (oldest.done === true) break;
+      this.cache.delete(oldest.value);
+    }
     this.cache.set(name, { grant, at: now });
     return grant;
   }

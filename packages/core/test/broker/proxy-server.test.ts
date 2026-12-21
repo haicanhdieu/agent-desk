@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
-import { connect as netConnect, type AddressInfo, type Socket } from 'node:net';
+import { connect as netConnect, createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect as tlsConnect } from 'node:tls';
@@ -20,6 +20,7 @@ import {
   newPlaceholder,
   newProxyKey,
   skipPodDirectory,
+  type BrokerLimits,
   type BrokerLogLine,
   type PodDirectory,
   type CompiledRoute,
@@ -90,7 +91,14 @@ class ValueBreakingReader extends GrantReader {
 }
 
 async function startProxy(
-  o: { allowCidrs?: string[]; skipPodCheck?: boolean; pods?: PodDirectory; breakValues?: boolean } = {},
+  o: {
+    allowCidrs?: string[];
+    skipPodCheck?: boolean;
+    pods?: PodDirectory;
+    breakValues?: boolean;
+    resolve?: () => Promise<string[]>;
+    limits?: Partial<BrokerLimits>;
+  } = {},
 ): Promise<Harness> {
   const backend = new MemoryGrantBackend();
   const logs: BrokerLogLine[] = [];
@@ -101,9 +109,10 @@ async function startProxy(
     skipPodCheck: o.skipPodCheck ?? true,
     allowCidrs: o.allowCidrs ?? LOOPBACK,
     upstreamCa: [upstream.ca.certPem],
-    resolve: () => Promise.resolve(['127.0.0.1']),
+    resolve: o.resolve ?? (() => Promise.resolve(['127.0.0.1'])),
     log: (line) => logs.push(line),
     clock,
+    ...(o.limits ? { limits: o.limits } : {}),
   });
   await new Promise<void>((resolve) => proxy.server.listen(0, '127.0.0.1', resolve));
   cleanups.push(() => proxy.close());
@@ -1042,5 +1051,205 @@ describe('createBrokerProxy: a plugin the broker has never seen', () => {
     expect(r.status).toBe(200);
     expect(api.requests[0]?.headers['x-other']).toBe(run.placeholder);
     expect(api.requests[0]?.body).toBe(`p=${run.placeholder}`);
+  });
+});
+
+/** A TCP server that accepts and never says a word: a peer that hangs. */
+async function startSilent(): Promise<{ port: number }> {
+  const held = new Set<Socket>();
+  const server = createTcpServer((s) => {
+    held.add(s);
+    s.on('error', () => undefined);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  cleanups.push(() => {
+    for (const s of held) s.destroy();
+    server.close();
+  });
+  return { port: (server.address() as AddressInfo).port };
+}
+
+const closedWithin = (socket: Socket, ms: number): Promise<boolean> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    socket.once('close', () => {
+      clearTimeout(timer);
+      resolve(true);
+    });
+    socket.resume();
+  });
+
+describe('createBrokerProxy: limits on a pod', () => {
+  it('closes a connection that sends nothing', async () => {
+    const h = await startProxy({ limits: { idleMs: 100 } });
+    const socket = netConnect({ port: h.port, host: '127.0.0.1' });
+    socket.on('error', () => undefined);
+    cleanups.push(() => void socket.destroy());
+    expect(await closedWithin(socket, 3000)).toBe(true);
+  });
+
+  it('closes a tunnel whose client never starts the TLS handshake', async () => {
+    const api = await apiEcho();
+    const h = await startProxy({ limits: { handshakeMs: 100 } });
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const t = await tunnel(h, api.host, basic(run.name, run.key));
+    expect(t.status).toBe(200);
+    expect(await closedWithin(t.socket, 3000)).toBe(true);
+  });
+
+  it('closes a plain tunnel that carries no traffic', async () => {
+    const silent = await startSilent();
+    const h = await startProxy({ limits: { idleMs: 150 } });
+    const run = await addRun(h, { routes: [headerRoute('declared.test')] });
+    const t = await tunnel(h, `localhost:${silent.port}`, basic(run.name, run.key));
+    expect(t.status).toBe(200);
+    expect(await closedWithin(t.socket, 3000)).toBe(true);
+  });
+
+  it('answers 502 when the upstream never completes the TLS handshake', async () => {
+    const silent = await startSilent();
+    const h = await startProxy({ limits: { connectMs: 150 } });
+    const target = `localhost:${silent.port}`;
+    const run = await addRun(h, { routes: [headerRoute(target)] });
+    const reply = await viaProxy(h, run, {
+      target,
+      trust: run.ca.certPem,
+      path: '/v1/things',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+    expect(reply.status).toBe(502);
+    expect(h.logs.at(-1)?.reason).toBe('upstream');
+  });
+
+  it('refuses a source address past its connection cap and logs it', async () => {
+    const h = await startProxy({ limits: { maxConnectionsPerIp: 1 } });
+    const first = netConnect({ port: h.port, host: '127.0.0.1' });
+    first.on('error', () => undefined);
+    cleanups.push(() => void first.destroy());
+    await new Promise<void>((resolve) => first.once('connect', () => resolve()));
+    const second = netConnect({ port: h.port, host: '127.0.0.1' });
+    second.on('error', () => undefined);
+    cleanups.push(() => void second.destroy());
+    expect(await closedWithin(second, 3000)).toBe(true);
+    expect(h.logs).toContainEqual({ reason: 'limit' });
+    // The first one is still open, and a slot frees when it closes.
+    expect(first.destroyed).toBe(false);
+    first.destroy();
+    await new Promise((r) => setTimeout(r, 50));
+    const third = netConnect({ port: h.port, host: '127.0.0.1' });
+    third.on('error', () => undefined);
+    cleanups.push(() => void third.destroy());
+    expect(await closedWithin(third, 300)).toBe(false);
+  });
+
+  it('refuses a connection past the total cap', async () => {
+    const h = await startProxy({ limits: { maxConnections: 1 } });
+    const first = netConnect({ port: h.port, host: '127.0.0.1' });
+    first.on('error', () => undefined);
+    cleanups.push(() => void first.destroy());
+    await new Promise<void>((resolve) => first.once('connect', () => resolve()));
+    const second = netConnect({ port: h.port, host: '127.0.0.1' });
+    second.on('error', () => undefined);
+    cleanups.push(() => void second.destroy());
+    expect(await closedWithin(second, 3000)).toBe(true);
+    expect(first.destroyed).toBe(false);
+  });
+});
+
+describe('createBrokerProxy: a grant name the pod made up', () => {
+  it('makes no backend read for a name that is not the name of the source pod', async () => {
+    const api = await apiEcho();
+    const pods = await directory([podOf(ORG_A, RUN_A, '127.0.0.1')]);
+    const h = await startProxy({ skipPodCheck: false, pods });
+    const a = await addRun(h, { orgId: ORG_A, runId: RUN_A, routes: [headerRoute(api.host)] });
+    const b = await addRun(h, { orgId: ORG_B, runId: RUN_B, routes: [headerRoute(api.host)] });
+    let reads = 0;
+    const get = h.backend.get.bind(h.backend);
+    h.backend.get = (name: string) => {
+      reads += 1;
+      return get(name);
+    };
+    for (const name of [b.name, 'org-made-up-grant-1', 'org-made-up-grant-2']) {
+      const t = await tunnel(h, api.host, basic(name, b.key));
+      expect(t.status).toBe(407);
+      expect(h.logs.at(-1)?.reason).toBe('wrong_pod');
+    }
+    expect(reads).toBe(0);
+    expect((await tunnel(h, api.host, basic(a.name, a.key))).status).toBe(200);
+    expect(reads).toBe(1);
+  });
+});
+
+describe('createBrokerProxy: refusals and caches', () => {
+  it('cuts a swapped response whose Content-Encoding it cannot decode', async () => {
+    const d = await startDouble(upstream, (_req, res) => {
+      res.setHeader('content-encoding', 'zstd');
+      res.end(`token ${REAL}`);
+    });
+    cleanups.push(() => d.close());
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(d.host)] });
+    await expect(
+      viaProxy(h, run, {
+        target: d.host,
+        trust: run.ca.certPem,
+        path: '/v1/zip',
+        headers: { authorization: `Bearer ${run.placeholder}` },
+      }),
+    ).rejects.toThrow();
+    expect(h.logs.at(-1)).toMatchObject({ reason: 'upstream', status: 502 });
+  });
+
+  it('refuses a declared host when one of its DNS answers is in a blocked range', async () => {
+    const h = await startProxy({ resolve: () => Promise.resolve(['127.0.0.1', '10.0.0.1']) });
+    const run = await addRun(h, { routes: [headerRoute('mixed.test:443')] });
+    const reply = await viaProxy(h, run, {
+      target: 'mixed.test:443',
+      trust: run.ca.certPem,
+      path: '/v1/things',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+    expect(reply.status).toBe(502);
+    expect(h.logs.at(-1)?.reason).toBe('blocked');
+  });
+
+  it('logs a method refusal by the routes of the matched host, and an undeclared route as route', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, {
+      routes: [
+        headerRoute(api.host, { methods: ['GET'] }),
+        headerRoute('other.test:443', { index: 1, methods: ['DELETE'] }),
+      ],
+    });
+    const headers = { authorization: `Bearer ${run.placeholder}` };
+    await viaProxy(h, run, { target: api.host, trust: run.ca.certPem, method: 'DELETE', path: '/v1/x', headers });
+    expect(h.logs.at(-1)?.reason).toBe('method');
+    await viaProxy(h, run, { target: api.host, trust: run.ca.certPem, path: '/admin', headers });
+    expect(h.logs.at(-1)?.reason).toBe('path');
+  });
+
+  it('keeps the newest leaf certificates and drops the oldest at the cap', async () => {
+    const h = await startProxy({ limits: { leafCacheMax: 2 } });
+    const hosts = ['a.test', 'b.test', 'c.test'];
+    const run = await addRun(h, { routes: [headerRoute('a.test:443', { hosts: hosts.map((x) => `${x}:443`) })] });
+    const fingerprint = async (host: string): Promise<string> => {
+      const t = await tunnel(h, `${host}:443`, basic(run.name, run.key));
+      t.socket.resume();
+      const tls = tlsConnect({ socket: t.socket, servername: host, ca: run.ca.certPem });
+      cleanups.push(() => void tls.destroy());
+      return new Promise((resolve, reject) => {
+        tls.once('secureConnect', () => {
+          resolve(tls.getPeerCertificate().fingerprint256);
+          tls.destroy();
+        });
+        tls.once('error', reject);
+      });
+    };
+    const a1 = await fingerprint('a.test');
+    const b1 = await fingerprint('b.test');
+    await fingerprint('c.test');
+    expect(await fingerprint('b.test')).toBe(b1);
+    expect(await fingerprint('a.test')).not.toBe(a1);
   });
 });

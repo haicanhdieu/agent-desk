@@ -134,6 +134,37 @@ describe('broker grant store', () => {
     expect(reader.size).toBeGreaterThan(0);
   });
 
+  it('drops the oldest entry at the cap and keeps a real grant a flood of made-up names does not reach', async () => {
+    const memory = new MemoryGrantBackend();
+    const backend = countingBackend(memory);
+    await new GrantWriter(backend).write(grant());
+    const reader = new GrantReader(backend, { ttlMs: 10_000, clock: testClock() });
+    for (let i = 0; i < GRANT_CACHE_MAX - 1; i += 1) await reader.read(`agentdesk-grant-missing-${i}`);
+    const real = grantSecretName(ORG, 'run', RUN);
+    await reader.read(real);
+    await reader.read('agentdesk-grant-missing-extra');
+    expect(reader.size).toBe(GRANT_CACHE_MAX);
+    const before = backend.gets;
+    // The oldest made-up name went; the real grant is still cached.
+    expect(await reader.read(real)).not.toBeNull();
+    expect(backend.gets).toBe(before);
+    await reader.read('agentdesk-grant-missing-0');
+    expect(backend.gets).toBe(before + 1);
+  });
+
+  it('merges concurrent reads of one name into one backend read', async () => {
+    const memory = new MemoryGrantBackend();
+    const backend = countingBackend(memory);
+    await new GrantWriter(backend).write(grant());
+    const reader = new GrantReader(backend, { ttlMs: 0, clock: testClock() });
+    const name = grantSecretName(ORG, 'run', RUN);
+    const all = await Promise.all([reader.read(name), reader.read(name), reader.read(name)]);
+    expect(all.every((g) => g !== null)).toBe(true);
+    expect(backend.gets).toBe(1);
+    await reader.read(name);
+    expect(backend.gets).toBe(2);
+  });
+
   it('does not echo a value when a stored grant is damaged', async () => {
     const backend = new MemoryGrantBackend();
     await backend.put('org-x-grant-y', { grant: '{"secret-value-123":', digest: 'zz' }, {});
