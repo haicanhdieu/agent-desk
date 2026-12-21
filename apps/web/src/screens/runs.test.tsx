@@ -334,7 +334,7 @@ describe('Runs', () => {
     expect(screen.getByRole('button', { name: 'Finish run' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open terminal' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Watch' })).toBeInTheDocument();
-    expect(screen.getByText('2 of 2')).toBeInTheDocument();
+    expect(screen.getByText('CPU 2 / 6 cores · RAM 4 / 9 GiB')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Grouped by ticket' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByPlaceholderText('Ticket number or title')).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();

@@ -295,6 +295,8 @@ describe('runs.stats', () => {
 
   describe('capacity (CPU, RAM and the runs each enabled spawner can still start)', () => {
     async function capacityProject() {
+      // The org's room counts every project's live runs: start from none, whatever earlier cases left behind.
+      await withOrg(t.db, orgId, (tx) => tx.delete(runs).where(eq(runs.orgId, orgId)));
       const pid = (await makeProject(t, alice, await installFake(t, alice))).projectId;
       for (const [dimension, maximum] of [
         ['cpu', 4000],
