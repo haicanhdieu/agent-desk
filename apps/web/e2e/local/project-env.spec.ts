@@ -427,7 +427,7 @@ test.describe('BR-28: edit of an entry removed meanwhile', () => {
     await addEntry(page, projectId, 'secret', name, `secret-${rand()}`);
     await openEnv(page, handle, projectId);
     await secrets(page)
-      .getByRole('button', { name: `Replace ${name}` })
+      .getByRole('button', { name: `Edit ${name}` })
       .click();
     await secrets(page).getByLabel('New value', { exact: true }).fill(`typed-${rand()}`);
     await withAdminD(browser, handle, async (d) => {
@@ -439,7 +439,7 @@ test.describe('BR-28: edit of an entry removed meanwhile', () => {
     await secrets(page).getByRole('button', { name: 'Cancel' }).click();
     await expect(secrets(page).getByText(GONE, { exact: true })).toHaveCount(0);
     await expect(secrets(page).getByText(name, { exact: true })).toHaveCount(0);
-    await expect(secrets(page).getByRole('button', { name: `Replace ${name}` })).toHaveCount(0);
+    await expect(secrets(page).getByRole('button', { name: `Edit ${name}` })).toHaveCount(0);
     await expect(secrets(page).getByRole('button', { name: 'Add secret' })).toBeVisible();
     expect(await listEnv(page, projectId, 'secret')).toEqual([]);
     await page.reload();

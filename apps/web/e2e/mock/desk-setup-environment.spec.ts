@@ -85,7 +85,7 @@ test.describe('BR-3: an owner or admin sees both lists with write controls', () 
     await expect(secrets(page).getByRole('heading', { name: 'Secrets' })).toBeVisible();
     await expect(secrets(page).getByRole('button', { name: 'Add secret' })).toBeVisible();
     for (const name of ['NPM_TOKEN', 'SENTRY_DSN']) {
-      await expect(secrets(page).getByRole('button', { name: `Replace ${name}` })).toBeVisible();
+      await expect(secrets(page).getByRole('button', { name: `Edit ${name}` })).toBeVisible();
       await expect(secrets(page).getByRole('button', { name: `Remove ${name}` })).toBeVisible();
     }
   }

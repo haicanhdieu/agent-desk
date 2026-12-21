@@ -130,7 +130,7 @@ test.describe('BR-10: a replaced secret reaches the next run', () => {
     await addEntry(page, projectId, 'secret', name, oldValue);
     await openEnv(page, handle, projectId);
     await secrets(page)
-      .getByRole('button', { name: `Replace ${name}` })
+      .getByRole('button', { name: `Edit ${name}` })
       .click();
     await secrets(page).getByLabel('New value', { exact: true }).fill(newValue);
     await secrets(page).getByRole('button', { name: 'Save' }).click();
@@ -154,7 +154,7 @@ test.describe('BR-10: a replaced secret reaches the next run', () => {
     await addEntry(page, projectId, 'secret', name, oldValue);
     await openEnv(page, handle, projectId);
     await secrets(page)
-      .getByRole('button', { name: `Replace ${name}` })
+      .getByRole('button', { name: `Edit ${name}` })
       .click();
     await expect(secrets(page).getByLabel('New value', { exact: true })).toHaveValue('');
     // "Save" cannot be pressed while "New value" is empty (TC-10.3): nothing can be sent.
