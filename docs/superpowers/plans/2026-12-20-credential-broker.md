@@ -680,11 +680,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `Grant`, `grantSecretName`, `encodeGrantSecret`, `decodeGrantSecret` (Task 2).
 - Produces: the real `GrantBackend` implementations (Kubernetes Secrets in `BROKER_NAMESPACE` with labels `agentdesk/kind=grant`, `agentdesk/org-id`, `agentdesk/run-id` or `agentdesk/setup-test-id`; create-or-replace; a 404 delete is success; file backend under `FAKE_STATE_DIR/grants` with 0600 files; `MemoryGrantBackend` recording `namespace`), `GrantWriter` and `GrantReader` (in-memory TTL cache of `ttlMs`, a miss re-reads, a removed grant is gone after the TTL, values never logged).
 
-- [ ] **Step 1:** Write failing cases: write then read; replace keeps one object with the same name; remove then read after the TTL is null (fake timers); a read inside the TTL is served from cache, after it re-read (rotation visible within 10 s); `list` parses org, subject and id from labels and skips a Secret without them; the memory backend records the broker namespace; the Kubernetes backend's calls (a fake `CoreV1Api`) target `BROKER_NAMESPACE`.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): broker grant store`.
+- [x] **Step 1:** Write failing cases: write then read; replace keeps one object with the same name; remove then read after the TTL is null (fake timers); a read inside the TTL is served from cache, after it re-read (rotation visible within 10 s); `list` parses org, subject and id from labels and skips a Secret without them; the memory backend records the broker namespace; the Kubernetes backend's calls (a fake `CoreV1Api`) target `BROKER_NAMESPACE`.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): broker grant store`.
 
 ---
 
