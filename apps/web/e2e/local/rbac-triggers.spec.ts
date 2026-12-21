@@ -568,6 +568,26 @@ test.describe('BR-53: a bot-written trigger inherits the owner of the run that c
     const res = await b.api.post(`/api/runs/${followUp}/cancel`);
     expect(res.ok(), `runs.cancel: ${res.status()} ${await res.text()}`).toBe(true);
   });
+
+  test('TC-53.3: a held bot command claimed while the follow-up run of its rule is still active is refused, the ignored list shows the active run, and no run starts', async () => {
+    const { o, p1, rb } = cast;
+    // Given: the first follow-up run is active on RB's ticket.
+    const { ticket, followUp } = await botTriggerFromRb(cast);
+    const before = await runsOnTicket(o, p1, ticket);
+    expect(idsOf(before), 'RB and the follow-up are on the ticket').toEqual(expect.arrayContaining([rb, followUp]));
+
+    // Steps: a second bot command of the same rule is held (no claim yet), then RB claims its comment.
+    const second = await commentAs(o, BOT_COMMENTER, p1, REPO_P1, ticket, 'webhook', FOLLOW_UP);
+    expect(second.outcome, 'the second bot command is held until a run claims the comment').toBe(HELD);
+    await claimComment(rb, second.commentId);
+
+    // Expected: the router refuses it at claim time, the ignored list shows the active-run refusal, no run starts.
+    const refused = async (): Promise<IgnoredEventDto[]> =>
+      (await ignoredOf(o, p1)).filter((e) => isTicket(e.ticketRef, ticket) && e.outcome === 'ignored_active_run');
+    await expect.poll(async () => (await refused()).length, { timeout: 60_000, intervals: [500, 1000] }).toBe(1);
+    expect((await refused())[0]?.author, 'the ignored entry names the bot').toBe(BOT);
+    expect(idsOf(await runsOnTicket(o, p1, ticket)), 'no run was added on the ticket').toEqual(idsOf(before));
+  });
 });
 
 test.describe('BR-71: a bot-written trigger without a single same-project origin starts nothing', () => {
