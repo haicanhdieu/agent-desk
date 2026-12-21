@@ -1500,6 +1500,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         .where(eq(runCommentClaims.runId, ctx.runId));
       const room = Math.max(0, MAX_COMMENT_CLAIMS_PER_RUN - (stored?.n ?? 0));
       const ids = allIds.slice(0, room);
+      if (ids.length < allIds.length) {
+        log.warn('comment claims over the per-run cap dropped', {
+          runId: ctx.runId,
+          dropped: allIds.length - ids.length,
+        });
+      }
       if (ids.length > 0) {
         await tx
           .insert(runCommentClaims)

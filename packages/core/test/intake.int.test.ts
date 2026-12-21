@@ -3101,6 +3101,23 @@ describe('pending trigger', () => {
     expect((await inboundById(s, t.inboundId))?.outcome).toBe('ignored_org_suspended');
     expect(await runsOf(s)).toHaveLength(1);
     expect(h.startRun).not.toHaveBeenCalled();
+    expect(h.getTicket).not.toHaveBeenCalled();
+  });
+
+  it('a late claim on a refused-unlinked trigger in a suspended org is unchanged and fetches no ticket', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    await setOrgStatus(s.orgId, 'suspended');
+    try {
+      expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('unchanged');
+    } finally {
+      await setOrgStatus(s.orgId, 'active');
+    }
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked' });
+    expect(await runsOf(s)).toHaveLength(1);
+    expect(h.getTicket).not.toHaveBeenCalled();
   });
 
   it('a claimed waiting trigger whose ticket cannot be read is refused only after the hold and the grace', async () => {

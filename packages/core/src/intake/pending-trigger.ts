@@ -110,7 +110,7 @@ async function settleRefused(
   row: Row,
   reason: 'ignored_owner_unlinked' | 'ignored_owner_not_permitted',
   outcome: string,
-  detail: string,
+  detail: string | null,
 ): Promise<void> {
   await tx
     .update(pendingTriggers)
@@ -176,6 +176,8 @@ export async function resolvePendingTrigger(
     if (!row || !resolvable(row)) return undefined;
     const proj = await loadProjectContext(tx, projectId);
     if (!proj || (row.side === 'board' && !proj.board)) return undefined;
+    // A suspended org starts nothing, so its ticket is not fetched (the transaction below settles the row).
+    if (await isOrgSuspended(tx, orgId)) return { proj: undefined, event: undefined };
     const verdict = await verdictOf(tx, deps, row, proj);
     return verdict.kind === 'start' ? { proj, event: eventOf(row, proj) } : { proj: undefined, event: undefined };
   });
@@ -207,8 +209,10 @@ export async function resolvePendingTrigger(
       if (!row || !resolvable(row)) return { outcome: 'unchanged' };
       const proj = await loadProjectContext(tx, projectId);
       if (!proj || (row.side === 'board' && !proj.board)) return { outcome: 'unchanged' };
-      // A suspended org starts nothing, as at intake: a waiting command settles as refused, terminal.
-      if (row.status === 'waiting' && (await isOrgSuspended(tx, orgId))) {
+      // A suspended org starts nothing, as at intake: a waiting command settles as refused, terminal; a refused
+      // one stays as it is.
+      if (await isOrgSuspended(tx, orgId)) {
+        if (row.status !== 'waiting') return { outcome: 'unchanged' };
         await settleRefused(tx, row, 'ignored_owner_not_permitted', 'ignored_org_suspended', 'organization suspended');
         return { outcome: 'refused_not_permitted' };
       }
@@ -230,16 +234,7 @@ export async function resolvePendingTrigger(
           // claim-first path. The row has no status for this, so it takes the terminal not-permitted refusal (never
           // adoptable, never resolved again); the inbound event keeps the router's own outcome for the Ignored list.
           if (row.status !== 'waiting') return { outcome: 'unchanged' };
-          await tx
-            .update(pendingTriggers)
-            .set({ status: 'refused', reason: 'ignored_owner_not_permitted', holdUntil: null, updatedAt: sql`now()` })
-            .where(eq(pendingTriggers.id, row.id));
-          if (row.inboundEventId !== null) {
-            await tx
-              .update(inboundEvents)
-              .set({ outcome: routed.outcome, detail: routed.detail ?? null })
-              .where(eq(inboundEvents.id, row.inboundEventId));
-          }
+          await settleRefused(tx, row, 'ignored_owner_not_permitted', routed.outcome, routed.detail ?? null);
           return { outcome: 'refused_router' };
         }
         await tx
@@ -252,21 +247,8 @@ export async function resolvePendingTrigger(
       // A refused trigger changes only when exactly one claim by a permitted owner arrives.
       if (row.status !== 'waiting') return { outcome: 'unchanged' };
 
-      const refuse = async (
-        reason: 'ignored_owner_unlinked' | 'ignored_owner_not_permitted',
-        detail: string,
-      ): Promise<void> => {
-        await tx
-          .update(pendingTriggers)
-          .set({ status: 'refused', reason, holdUntil: null, updatedAt: sql`now()` })
-          .where(eq(pendingTriggers.id, row.id));
-        if (row.inboundEventId !== null) {
-          await tx
-            .update(inboundEvents)
-            .set({ outcome: reason, detail })
-            .where(eq(inboundEvents.id, row.inboundEventId));
-        }
-      };
+      const refuse = (reason: 'ignored_owner_unlinked' | 'ignored_owner_not_permitted', detail: string) =>
+        settleRefused(tx, row, reason, reason, detail);
       const notice: OwnerNotice = { side: eventOf(row, proj).side, project: proj, ticketRef: row.ticketRef };
       if (verdict.kind === 'unlinked') {
         await refuse('ignored_owner_unlinked', verdict.detail);
