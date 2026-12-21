@@ -2674,10 +2674,36 @@ describe('processTicketEvent: intake on the plugin host, by ticket side', () => 
   });
 
   describe('the owner notice', () => {
+    /** Two runs claim the comment: it cannot be tied to one run, so the notice is posted at once (no hold). */
+    const claimedTwice = async (s: Seed, ticketRef: string, e: { commentId: string }) => {
+      for (let i = 0; i < 2; i++) {
+        const runId = await withOrg(db, s.orgId, async (tx) => {
+          const [r] = await tx
+            .insert(runs)
+            .values({
+              orgId: s.orgId,
+              projectId: s.projectId,
+              command: 'origin',
+              ticketRef,
+              ticketKind: 'issue',
+              checkoutRef: 'main',
+              triggerSource: 'webhook',
+              status: 'running',
+              ownerUserId: s.ownerId,
+              startedAt: new Date('2026-11-11T23:00:00Z'),
+            })
+            .returning({ id: runs.id });
+          return r!.id;
+        });
+        await seedClaim(db, { orgId: s.orgId, projectId: s.projectId, runId, commentId: e.commentId });
+      }
+    };
+
     it('comments through the board connection for a board-side trigger', async () => {
       const s = await seed();
       const h = harness();
       const e = botTriggerEvent(eventFor(s), '2026-11-12T00:00:00Z');
+      await claimedTwice(s, '7', e);
       expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
       expect(h.comment).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
         boardPath: s.repoPath,
@@ -2694,6 +2720,7 @@ describe('processTicketEvent: intake on the plugin host, by ticket side', () => 
         eventFor(s, { side: 'code', ticketRef: '8', ticketKind: 'pr' }),
         '2026-11-12T00:00:00Z',
       );
+      await claimedTwice(s, '8', e);
       expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
       expect(h.commentOnChangeRequest).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
         repoPath: s.repoPath,
