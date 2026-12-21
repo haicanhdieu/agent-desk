@@ -372,11 +372,11 @@ graph LR
   - `LogLineKind` gains `'posted_comments'`; `ParsedLogLine.postedCommentIds?: string[]` (only for that kind; `text` is then `''`). `parseLogLine('agentdesk: posted <base64>')` decodes base64 JSON; keeps it only when it is an array of 1..20 strings each matching `/^[\x21-\x7e]{1,64}$/` and the line is at most 4096 characters; anything else → `{ kind: 'posted_comments', text: '', postedCommentIds: [] }`.
   - `RunJobInput.commentIdShapes?: readonly CommentIdShape[]`; `buildRunJob` parses it with `CommentIdShapes` (invalid throws before any spec is built, like `runnerTools`) and sets `{ name: 'AGENTDESK_COMMENT_ID_SHAPES', value: JSON.stringify(shapes ?? []) }` in `common` (fresh and resume pods).
 
-- [ ] **Step 1:** Write failing cases: `log-parser.test.ts` (N7) valid line → ids; malformed base64, non-array, a non-string, an id of 65 chars, 21 ids, an oversized line → empty ids and empty text; only ids come out. `job-spec.test.ts` (N6, next to `AGENTDESK_RUNNER_TOOLS` ~441): the env equals the plugin's validated JSON on a fresh and a resume pod; `[]` when none; an invalid shape throws; no ticket, comment or prompt text in it.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/core exec vitest run src/kube/log-parser.test.ts -t "posted"` and `pnpm --filter @agentdesk/core exec vitest run test/kube/job-spec.test.ts -t "AGENTDESK_COMMENT_ID_SHAPES"`. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run the cases from Step 2; `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** `devbox run fix`; commit `feat(core): posted comment log line and comment id shapes pod env`.
+- [x] **Step 1:** Write failing cases: `log-parser.test.ts` (N7) valid line → ids; malformed base64, non-array, a non-string, an id of 65 chars, 21 ids, an oversized line → empty ids and empty text; only ids come out. `job-spec.test.ts` (N6, next to `AGENTDESK_RUNNER_TOOLS` ~441): the env equals the plugin's validated JSON on a fresh and a resume pod; `[]` when none; an invalid shape throws; no ticket, comment or prompt text in it.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/core exec vitest run src/kube/log-parser.test.ts -t "posted"` and `pnpm --filter @agentdesk/core exec vitest run test/kube/job-spec.test.ts -t "AGENTDESK_COMMENT_ID_SHAPES"`. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run the cases from Step 2; `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** `devbox run fix`; commit `feat(core): posted comment log line and comment id shapes pod env`.
 
 ---
 
