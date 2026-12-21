@@ -178,7 +178,7 @@ export const RunsBlockedPlatformUnset: Story = waitingBoard(
 /** The credential broker is unhealthy: run 63 stays queued with the blocked note, no queue position. */
 export const RunsBlockedBrokerUnavailable: Story = waitingBoard(
   'Runs, blocked: the credential broker is unavailable',
-  { used: 0, total: 2 },
+  { usage: 'CPU 0 / 2 cores · RAM 0 / 4 GiB', free: 'free for 0 dev-build, 0 dev-review' },
   'broker_unavailable',
   1,
 );

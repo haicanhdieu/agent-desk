@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtemp } from 'node:fs/promises';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:https';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createServer } from 'node:https';
 import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -136,7 +137,7 @@ export async function startChunkWriter(
     write: (chunk) =>
       new Promise<void>((resolve, reject) => {
         if (current === undefined) return reject(new Error('no request yet'));
-        current.write(chunk, (err) => (err ? reject(err) : resolve()));
+        current.write(chunk, (err: Error | null | undefined) => (err ? reject(err) : resolve()));
       }),
     end: () => current?.end(),
     destroy: () => current?.socket?.destroy(),

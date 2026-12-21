@@ -170,7 +170,7 @@ describe('broker grant store', () => {
 
   it('keeps the file backend from escaping its directory', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'grants-'));
-    await expect(new FileGrantBackend(dir).get('../etc')).rejects.toThrow('invalid secret name');
+    await expect(new FileGrantBackend(dir, 'agentdesk').get('../etc')).rejects.toThrow('invalid secret name');
   });
 });
 
