@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -444,5 +444,41 @@ describe('opencode status plugin pushed branches (ADR-0108)', () => {
     await declareWith(['a b', 5]);
     await run([ev('session.execution.succeeded')]);
     expect((await lines()).filter((l) => l.startsWith('agentdesk: pushed'))).toEqual([]);
+  });
+});
+
+describe('opencode status plugin posted comment claims', () => {
+  const claimFile = join(import.meta.dirname, 'fixtures', 'opencode-hooks', 'comment-claims.jsonl');
+  const agentsDir = join(import.meta.dirname, '..', '..', '..', '..', 'images', 'runner', 'agents');
+  const posted = async () => (await lines()).filter((l) => l.startsWith('agentdesk: posted'));
+  beforeEach(async () => {
+    const lib = join(root, 'lib');
+    await mkdir(join(lib, 'agents'), { recursive: true });
+    await symlink(join(agentsDir, 'comment-claims.mjs'), join(lib, 'agents', 'comment-claims.mjs'));
+    env.AGENTDESK_LIB_DIR = lib;
+    env.AGENTDESK_COMMENT_ID_SHAPES = JSON.stringify([{ kind: 'link', pattern: '#issuecomment-(\\d+)' }]);
+  });
+  const called = (input: Record<string, unknown>): Event => ev('session.tool.called', { id: 'c1', input });
+  const success = (text: string, id = 'c1'): Event =>
+    ev('session.tool.success', { id, content: [{ type: 'text', text }] });
+
+  it('a called then success event with one id prints one posted line and no tool output', async () => {
+    await run(await recorded(claimFile));
+    expect(await lines()).toEqual([`agentdesk: posted ${b64(JSON.stringify(['1234567890']))}`]);
+  });
+
+  it('a success with no remembered call prints no posted line', async () => {
+    await run([success('see #issuecomment-5')]);
+    expect(await posted()).toEqual([]);
+  });
+
+  it('an id in the remembered input prints no posted line', async () => {
+    await run([called({ command: 'echo #issuecomment-5' }), success('see #issuecomment-5')]);
+    expect(await posted()).toEqual([]);
+  });
+
+  it('two ids print no posted line', async () => {
+    await run([called({ command: 'gh pr view' }), success('#issuecomment-5 and #issuecomment-6')]);
+    expect(await posted()).toEqual([]);
   });
 });

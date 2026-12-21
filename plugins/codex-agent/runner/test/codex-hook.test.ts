@@ -228,3 +228,44 @@ describe('codex hook state lock', () => {
     expect(existsSync(lock)).toBe(false);
   });
 });
+
+describe('codex hook posted comment claims', () => {
+  const shapes = JSON.stringify([{ kind: 'link', pattern: '#issuecomment-(\\d+)' }]);
+  const sendClaim = async (patch: Event = {}) =>
+    spawnSync(process.execPath, [hook], {
+      input: JSON.stringify({ ...(await recorded()).PostToolUse, ...patch }),
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        HOME: root,
+        AGENTDESK_STATE_DIR: stateDir,
+        AGENTDESK_STATUS_OUT: out,
+        AGENTDESK_RUN_DIR: join(root, 'run'),
+        AGENTDESK_COMMENT_ID_SHAPES: shapes,
+      },
+    });
+  const posted = async () => (await rawLines()).filter((l) => l.startsWith('agentdesk: posted'));
+
+  it('a gh comment PostToolUse prints one posted line and no tool output', async () => {
+    const r = await sendClaim();
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe('');
+    expect(await posted()).toEqual([`agentdesk: posted ${b64(JSON.stringify(['1234567890']))}`]);
+    expect((await rawLines()).join('\n')).not.toContain('acme/widgets');
+  });
+
+  it('a list of comments PostToolUse prints no posted line', async () => {
+    const r = await sendClaim({
+      tool_input: { command: 'gh pr view 7 --comments' },
+      tool_response: 'x#issuecomment-11 y#issuecomment-12',
+    });
+    expect(r.status).toBe(0);
+    expect(await posted()).toEqual([]);
+  });
+
+  it('a PostToolUse with no result prints no posted line', async () => {
+    const r = await sendClaim({ tool_response: undefined });
+    expect(r.status).toBe(0);
+    expect(await posted()).toEqual([]);
+  });
+});
