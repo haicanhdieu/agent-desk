@@ -20,7 +20,6 @@ import {
   REPO,
   asPlatformAdmin,
   createOrg,
-  deskAgentUrl,
   inviteAndSignIn,
   mappedAuthorOn,
   ok,
@@ -263,8 +262,9 @@ test.describe('BR-9 and BR-11: a project that fits two runs holds the third', ()
 
   test('TC-9.6: "Runs at once" is 2, two of three runs start and the third stays queued', async () => {
     const { page } = org.owner;
-    await page.goto(`${deskAgentUrl(org.name, project.id)}?tab=limits`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Limits', exact: true })).toBeVisible();
+    // "Runs at once" moved from Limits to the Runners page (ADR-0109): the default runner's General tab.
+    await page.goto(`/o/${org.name}/p/${project.id}/desk/runners?tab=general`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Runners', exact: true })).toBeVisible();
     await expect(page.getByLabel('Runs at once', { exact: true })).toHaveText('2');
 
     for (let i = 0; i < 2; i++) {

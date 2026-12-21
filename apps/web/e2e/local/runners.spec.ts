@@ -295,6 +295,9 @@ const paneTitle = (page: Page): Locator => page.locator('h2[tabindex="-1"]');
 const scriptEditor = (page: Page): Locator => page.getByRole('textbox', { name: 'Setup script' });
 const spawnerPane = (page: Page): Locator => page.getByRole('complementary', { name: /^(New|Edit) spawner$/ });
 const whereOf = (pane: Locator): Locator => pane.getByRole('region', { name: 'Where', exact: true });
+/** The run's recorded size, now part of the Runner fact ("Large, 4 CPU, 8 GB, setup v2", #554). */
+const RUNNER_SIZE = '(?:, \\d+(?:\\.\\d+)? CPU, \\d+(?:\\.\\d+)? GB)?';
+
 const runnerFact = (page: Page): Locator =>
   page.locator('dt', { hasText: /^Runner$/ }).locator('xpath=following-sibling::dd[1]');
 
@@ -458,13 +461,13 @@ test.describe('BR-36: a run starts on its spawner runner', () => {
   test('TC-36.3: the run detail Runner fact reads "Large, setup v<latest>"', async () => {
     const v = await scriptVersion(largeId);
     await openRun(admin, largeRun);
-    await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large, setup v${v}`));
+    await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large${RUNNER_SIZE}, setup v${v}`));
   });
 
   test('TC-37.4: the fact reads "Large, setup v<latest>" and clicking the runner name opens Large Setup script tab', async () => {
     const v = await scriptVersion(largeId);
     await openRun(admin, largeRun);
-    await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large, setup v${v}`));
+    await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large${RUNNER_SIZE}, setup v${v}`));
     await runnerFact(admin).getByRole('link', { name: 'Large' }).click();
     await expect(admin).toHaveURL(new RegExp(`/desk/runners\\?runner=${largeId}&tab=script$`));
     await expect(admin.getByRole('tab', { name: 'Setup script' })).toHaveAttribute('aria-selected', 'true');
@@ -480,7 +483,7 @@ test.describe('BR-36: a run starts on its spawner runner', () => {
     expect(linesOf(await podLogLines(runId), LARGE_SECRET)).toEqual([]);
     const v = await scriptVersion(defaultId);
     await openRun(admin, runId);
-    await expect(runnerFact(admin)).toHaveText(new RegExp(`^${defaultName}, setup v${v}`));
+    await expect(runnerFact(admin)).toHaveText(new RegExp(`^${defaultName}${RUNNER_SIZE}, setup v${v}`));
     await endRuns();
   });
 
@@ -502,7 +505,7 @@ test.describe('BR-36: a run starts on its spawner runner', () => {
     expect(await podLimits(started.id)).toEqual(LARGE_SIZE);
     const v = await scriptVersion(largeId);
     await admin.goto(`/o/${orgName}/p/${projectId}/runs/${started.number}`);
-    await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large, setup v${v}`));
+    await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large${RUNNER_SIZE}, setup v${v}`));
     await endRuns();
   });
 });
@@ -559,12 +562,12 @@ test.describe('BR-38: a run and its resumes', () => {
     const v = await scriptVersion(largeId);
     try {
       await openRun(admin, runId);
-      await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large, setup v${v}`));
+      await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large${RUNNER_SIZE}, setup v${v}`));
       await putScript(largeId, `${CLEAN_LARGE_SCRIPT}echo another\n`, 'three');
       await stopRun(runId);
       await resumeRun(runId);
       await openRun(admin, runId);
-      await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large, setup v${v}`));
+      await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large${RUNNER_SIZE}, setup v${v}`));
     } finally {
       await endRuns();
     }
@@ -608,7 +611,7 @@ test.describe('BR-39: renaming Large', () => {
     await admin.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect(admin.getByText('Runner saved', { exact: true })).toBeVisible();
     await openRun(admin, finished);
-    await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large, setup v${v}`));
+    await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large${RUNNER_SIZE}, setup v${v}`));
   });
 
   test('TC-39.2: the spawner row chip and Where show the new name', async () => {
@@ -627,7 +630,7 @@ test.describe('BR-39: renaming Large', () => {
       const runId = await startIdleRun('e2e-large');
       const v = await scriptVersion(largeId);
       await openRun(admin, runId);
-      await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large renamed, setup v${v}`));
+      await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large renamed${RUNNER_SIZE}, setup v${v}`));
     } finally {
       await endRuns();
       await ok(await owner.request.patch(`/api/runners/${largeId}`, { data: { name: 'Large' } }), 200, 'rename back');
@@ -665,7 +668,7 @@ test.describe('BR-49: a new default takes the next run of a Project default spaw
       const runId = await startIdleRun('e2e-default');
       const v = await scriptVersion(largeId);
       await openRun(admin, runId);
-      await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large, setup v${v}`));
+      await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large${RUNNER_SIZE}, setup v${v}`));
     } finally {
       await endRuns();
     }
@@ -674,7 +677,7 @@ test.describe('BR-49: a new default takes the next run of a Project default spaw
   test('TC-49.4: the earlier run still shows "Default, setup v<n>"', async () => {
     try {
       await openRun(admin, earlier);
-      await expect(runnerFact(admin)).toHaveText(new RegExp(`^${defaultName}, setup v${earlierVersion}`));
+      await expect(runnerFact(admin)).toHaveText(new RegExp(`^${defaultName}${RUNNER_SIZE}, setup v${earlierVersion}`));
     } finally {
       await ok(await owner.request.post(`/api/runners/${defaultId}/default`), 200, 'restore the default');
     }
@@ -699,7 +702,7 @@ test('TC-19.1: after Spare is deleted, its finished run still reads "Spare, setu
     .click();
   await expect(runnerRow(admin, 'Spare')).toHaveCount(0);
   await openRun(admin, runId);
-  await expect(runnerFact(admin)).toHaveText(/^Spare, setup v1/);
+  await expect(runnerFact(admin)).toHaveText(new RegExp(`^Spare${RUNNER_SIZE}, setup v1`));
   await expect(runnerFact(admin).getByRole('link')).toHaveCount(0);
 });
 
