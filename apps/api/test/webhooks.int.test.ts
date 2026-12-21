@@ -2,9 +2,12 @@ import { createHmac } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
 import { and, eq } from 'drizzle-orm';
-import { connections, projects, providerUserMappings, runs, withOrg } from '@agentdesk/db';
+import { connections, projects, providerUserMappings, runCommentClaims, runs, withOrg } from '@agentdesk/db';
 import {
   connectionWebhookSecretName,
+  runPodConfigFrom,
+  settleWaitingPendingTriggers,
+  systemClock,
   type PluginAvailability,
   type PluginHost,
   type SecretStore,
@@ -1578,6 +1581,28 @@ describe('run owner by webhook', () => {
   const makeLive = (runId: string) =>
     admin.query(`update runs set status = 'running', started_at = now() - interval '1 hour' where id = $1`, [runId]);
 
+  /** A run says it posted the comment: one `run_comment_claims` row, in the run's own project. */
+  const claimBy = (runId: string, p: { id: string }, commentId: string) =>
+    withOrg(t.db, c.orgId, (tx) =>
+      tx.insert(runCommentClaims).values({ orgId: c.orgId, projectId: p.id, runId, commentId }),
+    );
+
+  /** Runs out the hold of every waiting bot command and sweeps: no claim by then means refused as unlinked. */
+  const endHold = async () => {
+    await admin.query(
+      "update pending_triggers set hold_until = now() - interval '1 minute' where org_id = $1 and status = 'waiting'",
+      [c.orgId],
+    );
+    return settleWaitingPendingTriggers({
+      db: t.db,
+      host: t.app.get<PluginHost>(PLUGIN_HOST),
+      clock: systemClock,
+      botLogin: bot(),
+      pod: runPodConfigFrom(t.config),
+      startRun: async () => {},
+    });
+  };
+
   /** Ends every live run so the next scenario's bot comment has no stale origin candidates. */
   const endAllRuns = () =>
     admin.query(
@@ -1637,16 +1662,18 @@ describe('run owner by webhook', () => {
     expect(t.temporal.callsOfKind('start')).toHaveLength(0);
   });
 
-  it("BR-53: a bot trigger during B's live run starts a follow-up run owned by B", async () => {
+  it("BR-53: a bot trigger that B's live run claimed starts a follow-up run owned by B", async () => {
     await endAllRuns();
     const ref = await newTicket(c.p1);
     await comment(c.p1, ref, { author: 'own-b', body: '/fix' });
     const [origin] = await runsOn(c.p1, ref);
     await makeLive(origin?.id ?? '');
     t.temporal.reset();
+    await claimBy(origin?.id ?? '', c.p1, 'bot-br53');
     const res = await comment(c.p1, ref, {
       author: bot(),
       authorAssociation: '',
+      commentId: 'bot-br53',
       body: '/second',
       createdAt: new Date().toISOString(),
     });
@@ -1658,27 +1685,42 @@ describe('run owner by webhook', () => {
   });
 
   describe('BR-71: a bot trigger without a single same-project origin', () => {
-    const botComment = (p: { repoPath: string }, ref: string) =>
-      comment(p, ref, { author: bot(), authorAssociation: '', body: '/second', createdAt: new Date().toISOString() });
+    let botSeq = 0;
+    const botComment = (p: { repoPath: string }, ref: string) => {
+      botSeq += 1;
+      return comment(p, ref, {
+        author: bot(),
+        authorAssociation: '',
+        commentId: `bot-br71-${botSeq}`,
+        body: '/second',
+        createdAt: new Date().toISOString(),
+      });
+    };
 
-    it('with no live run at all starts nothing', async () => {
+    it('with no run that claimed it is held, then refused as unlinked, and starts nothing', async () => {
       await endAllRuns();
       t.temporal.reset();
       const ref = await newTicket(c.p1);
-      expect((await botComment(c.p1, ref)).json()).toEqual({ outcome: 'ignored_owner_unlinked' });
+      expect((await botComment(c.p1, ref)).json()).toEqual({ outcome: 'pending_owner' });
+      expect(await runsOn(c.p1, ref)).toHaveLength(0);
+      await endHold();
       expect(await runsOn(c.p1, ref)).toHaveLength(0);
       expect(await ignoredFor(c.p1, ref)).toMatchObject([{ outcome: 'ignored_owner_unlinked' }]);
       expect(t.temporal.callsOfKind('start')).toHaveLength(0);
     });
 
-    it('whose only live run is in P1 while it comments on P2 starts nothing', async () => {
+    it('whose only claiming run is in P1 while it comments on P2 is held, then refused, and starts nothing', async () => {
       await endAllRuns();
       const origin = await newTicket(c.p1);
       await comment(c.p1, origin, { author: 'own-b', body: '/fix' });
-      await makeLive((await runsOn(c.p1, origin))[0]?.id ?? '');
+      const p1Run = (await runsOn(c.p1, origin))[0]?.id ?? '';
+      await makeLive(p1Run);
+      await claimBy(p1Run, c.p1, `bot-br71-${botSeq + 1}`);
       t.temporal.reset();
       const ref = await newTicket(c.p2);
-      expect((await botComment(c.p2, ref)).json()).toEqual({ outcome: 'ignored_owner_unlinked' });
+      expect((await botComment(c.p2, ref)).json()).toEqual({ outcome: 'pending_owner' });
+      expect(await runsOn(c.p2, ref)).toHaveLength(0);
+      await endHold();
       expect(await runsOn(c.p2, ref)).toHaveLength(0);
       expect(await ignoredFor(c.p2, ref)).toMatchObject([{ outcome: 'ignored_owner_unlinked' }]);
       expect(t.temporal.callsOfKind('start')).toHaveLength(0);
@@ -1691,6 +1733,7 @@ describe('run owner by webhook', () => {
       const [origin] = await runsOn(c.p1, ref);
       await makeLive(origin?.id ?? '');
       await admin.query('update runs set owner_user_id = null where id = $1', [origin?.id]);
+      await claimBy(origin?.id ?? '', c.p1, `bot-br71-${botSeq + 1}`);
       t.temporal.reset();
       expect((await botComment(c.p1, ref)).json()).toEqual({ outcome: 'ignored_owner_unlinked' });
       expect(await runsOn(c.p1, ref)).toHaveLength(1);
@@ -1699,7 +1742,7 @@ describe('run owner by webhook', () => {
     });
   });
 
-  it("BR-72: after B's P1 assignment is revoked, a bot trigger from B's earlier P1 run is not permitted", async () => {
+  it("BR-72: after B's P1 assignment is revoked, a bot trigger that B's P1 run claimed is not permitted", async () => {
     await endAllRuns();
     const ref = await newTicket(c.p1);
     await comment(c.p1, ref, { author: 'own-b', body: '/fix' });
@@ -1711,10 +1754,12 @@ describe('run owner by webhook', () => {
       headers: { cookie: c.o },
     });
     expect(revoked.statusCode).toBe(204);
+    await claimBy(origin?.id ?? '', c.p1, 'bot-br72');
     t.temporal.reset();
     const res = await comment(c.p1, ref, {
       author: bot(),
       authorAssociation: '',
+      commentId: 'bot-br72',
       body: '/second',
       createdAt: new Date().toISOString(),
     });
@@ -2269,7 +2314,16 @@ describe('GitLab signed deliveries', () => {
     // The bot is not mapped to anyone: only the saved bot id lets its comment take the run's owner. Without the saved id
     // it is an unmapped commenter and gets `ignored_owner_unlinked`.
     const at = `${new Date(Date.now() + 60_000).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
-    const bot = await note('Issue', { user: 43, iid, at }).send();
+    const botNote = note('Issue', { user: 43, iid, at });
+    // The first run claims the bot's comment (GitLab note ids are the comment ids), so the comment takes its owner.
+    const [claimer] = (
+      await admin.query('select id from runs where project_id = $1 and ticket_ref = $2', [glProject, '#9100'])
+    ).rows as { id: string }[];
+    await admin.query(
+      'insert into run_comment_claims (org_id, project_id, run_id, comment_id) values ($1, $2, $3, $4)',
+      [glOrg, glProject, claimer?.id, String(noteSeq)],
+    );
+    const bot = await botNote.send();
     expect(bot.json()).toEqual({ outcome: 'ignored_active_run' });
     // The same comment is an unmapped commenter's when the saved id is another account's.
     const saved = (await admin.query('select config from connections where id = $1', [glConnection])).rows[0] as {
