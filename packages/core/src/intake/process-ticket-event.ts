@@ -5,6 +5,7 @@ import {
   connections,
   inboundEvents,
   organization,
+  pendingTriggers,
   projects,
   resolveProjects,
   rules,
@@ -37,6 +38,7 @@ import { resolveRunOwner, runOwnerLogFields } from '../access/run-owner';
 import { isUniqueViolation } from './pg-errors';
 import { loadTicketPromptTemplate } from '../prompt-template-store';
 import type { IntakeLogger } from './start-run';
+import { PENDING_TRIGGER_HOLD_SECONDS, resolvePendingTrigger, type PendingTriggerRef } from './pending-trigger';
 
 export type IntakeChannel = 'webhook' | 'poll';
 
@@ -197,7 +199,7 @@ interface PendingReply {
   reply: RunReply;
 }
 
-type Routed = IntakeResult & { notice?: OwnerNotice; delivery?: PendingReply };
+type Routed = IntakeResult & { notice?: OwnerNotice; delivery?: PendingReply; resolve?: PendingTriggerRef };
 
 export interface IntakeResult {
   /** `run_created`, `duplicate`, `duplicate_comment`, `ignored_*`. */
@@ -317,6 +319,17 @@ async function processForProject(
   const prefetched = await prefetchTicket(deps, event, channel, target);
   const routed = await withOrg(deps.db, target.orgId, (tx) => routeInTx(deps, tx, event, channel, target, prefetched));
   if (routed.notice) await postOwnerNotice(deps, routed.notice);
+  // A redelivery of a held or refused comment: settle its pending trigger now the intake transaction has committed.
+  if (routed.resolve) {
+    try {
+      await resolvePendingTrigger(deps, routed.resolve);
+    } catch (err) {
+      deps.log?.warn(
+        { pendingTriggerId: routed.resolve.pendingTriggerId, err: err instanceof Error ? err.name : 'unknown' },
+        'pending trigger resolve failed',
+      );
+    }
+  }
   if (routed.delivery) return deliverPendingReply(deps, target, routed.delivery, routed.runId);
   const result: IntakeResult = {
     outcome: routed.outcome,
@@ -586,7 +599,12 @@ function personalBoardEvent(event: IntakeTicketEvent, proj: ProjectContext): Int
  * `rules_project_trigger_command_key` index serves the command lookup). A row with a null or unreadable
  * `trigger_config` (written by the previous app version after the backfill) is skipped with a warning.
  */
-async function loadCommandRules(deps: IntakeDeps, tx: Tx, projectId: string, body: string): Promise<RuleRow[]> {
+async function loadCommandRules(
+  deps: Pick<IntakeDeps, 'log'>,
+  tx: Tx,
+  projectId: string,
+  body: string,
+): Promise<RuleRow[]> {
   const parsed = parseCommand(body);
   if (!parsed) return [];
   const rows = await tx
@@ -708,6 +726,21 @@ async function decideInTx(
     .limit(1);
   if (sameComment) return finish('duplicate_comment', 'a run already exists for this comment');
 
+  // A held or refused bot command for this comment already has its pending trigger: this delivery adds nothing, and the
+  // trigger is resolved after this transaction commits (it takes the same advisory lock in a transaction of its own).
+  const [existing] = await tx
+    .select({ id: pendingTriggers.id })
+    .from(pendingTriggers)
+    .where(and(eq(pendingTriggers.projectId, projectId), eq(pendingTriggers.commentId, event.commentId)))
+    .limit(1);
+  if (existing) {
+    const result = await finish('duplicate_comment', 'a pending trigger already exists for this comment');
+    return { ...result, resolve: { orgId, projectId, pendingTriggerId: existing.id } };
+  }
+
+  /** Set by the owner check when a bot command is to be held or refused with a row of its own. */
+  const hold: { held?: HeldCommand } = {};
+
   /** The prefetched ticket (or its failure); a lazy, bounded fetch only when nothing was prefetched. */
   let fetched: Promise<Ticket> | undefined;
   const fetchTicket = (): Promise<Ticket> =>
@@ -735,22 +768,66 @@ async function decideInTx(
       // The decision row keeps the mapped user (null when unmapped or a bot comment) next to the author id.
       await tx
         .update(inboundEvents)
-        .set({ mappedUserId: owner.mappedUserId ?? null })
+        .set({ mappedUserId: owner.kind === 'unclaimed' ? null : (owner.mappedUserId ?? null) })
         .where(eq(inboundEvents.id, inboundId));
+      const verdict: OwnerCheck =
+        owner.kind === 'owner'
+          ? { kind: 'ok', userId: owner.userId, originRunId: owner.originRunId }
+          : owner.kind === 'unclaimed'
+            ? { kind: 'ignored', outcome: 'ignored_owner_unlinked', detail: 'bot comment has no claiming run' }
+            : { kind: 'ignored', outcome: owner.outcome, detail: owner.detail };
+      // A bot command with an enabled spawner that cannot start now keeps a pending trigger of its own.
+      const parsed = parseCommand(event.body);
+      if (verdict.kind === 'ignored' && parsed && isDeskAuthor(event, deps.botLogin)) {
+        const spawners = await loadCommandRules(deps, tx, projectId, event.body);
+        if (spawners.some((r) => r.enabled && r.trigger.type === 'command' && r.trigger.command === parsed.command)) {
+          hold.held = {
+            outcome: verdict.outcome,
+            command: parsed.command,
+            args: parsed.args,
+            waiting: owner.kind === 'unclaimed',
+          };
+        }
+      }
       deps.log?.info?.(
-        { deliveryId: event.deliveryId, projectId, channel, ...runOwnerLogFields(owner, event, deps.botLogin) },
+        {
+          deliveryId: event.deliveryId,
+          projectId,
+          channel,
+          ...runOwnerLogFields(owner, event, deps.botLogin),
+          pending: hold.held?.waiting === true,
+        },
         'intake run owner decided',
       );
-      if (owner.kind === 'owner') return { kind: 'ok', userId: owner.userId, originRunId: owner.originRunId };
-      // Placeholder until the hold: a bot comment no run claimed is refused at once, with the notice.
-      if (owner.kind === 'unclaimed') {
-        return { kind: 'ignored', outcome: 'ignored_owner_unlinked', detail: 'bot comment has no claiming run' };
-      }
-      return { kind: 'ignored', outcome: owner.outcome, detail: owner.detail };
+      return verdict;
     },
   });
   if (routed.outcome === 'run_created') {
     return { outcome: 'run_created', ...(routed.runId !== undefined ? { runId: routed.runId } : {}) };
+  }
+  const held = hold.held;
+  if (held && routed.outcome === held.outcome) {
+    await tx.insert(pendingTriggers).values({
+      orgId,
+      projectId,
+      inboundEventId: inboundId,
+      commentId: event.commentId,
+      side: event.side,
+      ticketRef: event.ticketRef,
+      ticketKind: event.ticketKind ?? null,
+      command: held.command,
+      args: held.args === '' ? null : held.args,
+      author: event.author,
+      authorExternalId: event.authorId ?? null,
+      // The raw provider string: stored as given and never used to pick an owner.
+      commentCreatedAt: event.createdAt,
+      channel,
+      status: held.waiting ? 'waiting' : 'refused',
+      reason: held.waiting ? null : held.outcome,
+      holdUntil: held.waiting ? sql`now() + make_interval(secs => ${PENDING_TRIGGER_HOLD_SECONDS})` : null,
+    });
+    // No run claimed the comment yet: the command waits, with no notice and no ignored row.
+    if (held.waiting) return finish('pending_owner', 'waiting for a run to claim the comment');
   }
   const result = await finish(routed.outcome, routed.detail);
   if (routed.outcome !== 'ignored_owner_unlinked' || !isDeskAuthor(event, deps.botLogin)) return result;
@@ -773,6 +850,15 @@ async function decideInTx(
     .limit(1);
   if (earlier) return result;
   return { ...result, notice: { side: event.side, project: proj, ticketRef: event.ticketRef } };
+}
+
+/** A bot command kept as a pending trigger: why it cannot start now, and the command the row stores. */
+interface HeldCommand {
+  outcome: 'ignored_owner_unlinked' | 'ignored_owner_not_permitted';
+  command: string;
+  args: string;
+  /** No run claimed the comment yet: held up to the hold, not refused. */
+  waiting: boolean;
 }
 
 export type StoredOwner = { userId: string; originRunId: string | null };

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import {
   agents,
   connections,
@@ -1276,6 +1276,7 @@ describe('processTicketEvent: run owner', () => {
         outcome: 'owner',
         ownerUserId: s.ownerId,
         providerUserId: s.author,
+        pending: false,
       },
       'intake run owner decided',
     );
@@ -1507,20 +1508,20 @@ describe('processTicketEvent: run owner', () => {
     expect(chained).toMatchObject({ ownerUserId: s.ownerId, originRunId: run348 });
   });
 
-  it('a bot comment with no originating run is unlinked and starts nothing', async () => {
+  it('a bot comment with no originating run is held and starts nothing', async () => {
     const s = await seed();
     const h = harness();
     const e = botTriggerEvent(eventFor(s), BOT_AT);
-    expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
+    expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'pending_owner' });
     expect(await runsOf(s)).toHaveLength(0);
     expect(h.startRun).not.toHaveBeenCalled();
   });
 
-  it('a desk-flagged board comment on a shared board and code connection with no origin run is unlinked (#493)', async () => {
+  it('a desk-flagged board comment on a shared board and code connection with no origin run is held (#493)', async () => {
     const s = await seed();
     const h = harness();
     const e = { ...eventFor(s), authorIsDesk: true };
-    expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
+    expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'pending_owner' });
     expect(await runsOf(s)).toHaveLength(0);
     expect(h.startRun).not.toHaveBeenCalled();
   });
@@ -1563,27 +1564,33 @@ describe('processTicketEvent: run owner', () => {
       expect(chained).toMatchObject({ ownerUserId: s.ownerId, originRunId: claimer, ticketRef: '209' });
     });
 
-    it('a linked issue run with no claim is refused, even when it is the only run', async () => {
+    it('a linked issue run with no claim is not its owner, even when it is the only run: the command is held', async () => {
       const s = await seed();
       await originRun(s, { ticketRef: '208' });
       const h = harness({}, async (ref) => (ref === '209' ? prTicket(['208']) : ticket(Number(ref))));
-      expect((await processTicketEvent(h.deps, prEvent(s), 'webhook')).outcome).toBe('ignored_owner_unlinked');
+      expect((await processTicketEvent(h.deps, prEvent(s), 'webhook')).outcome).toBe('pending_owner');
       expect(await runsOf(s)).toHaveLength(1);
     });
   });
 
   describe('the notice for a bot trigger whose owner cannot be detected', () => {
-    it('is posted once on the ticket and starts no run', async () => {
+    /** Two runs claim the comment: it cannot be tied to one run, so it is refused at once (no hold). */
+    const ambiguous = async (s: Seed, e: { commentId: string }) => {
+      await claim(s, await originRun(s), e);
+      await claim(s, await originRun(s), e);
+    };
+    it('is posted once on the ticket and starts no run besides the claiming runs', async () => {
       const s = await seed();
       const h = harness();
       const e = botTriggerEvent(eventFor(s), BOT_AT);
+      await ambiguous(s, e);
       expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
       expect(h.comment).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
         boardPath: s.repoPath,
         ref: '7',
         text: OWNER_UNDETECTED_NOTICE,
       });
-      expect(await runsOf(s)).toHaveLength(0);
+      expect(await runsOf(s)).toHaveLength(2);
       expect(h.startRun).not.toHaveBeenCalled();
     });
 
@@ -1591,9 +1598,10 @@ describe('processTicketEvent: run owner', () => {
       const s = await seed();
       const h = harness();
       const first = botTriggerEvent(eventFor(s), BOT_AT);
+      await ambiguous(s, first);
       await processTicketEvent(h.deps, first, 'webhook');
       const again = { ...first, deliveryId: `d-${randomUUID()}` };
-      expect((await processTicketEvent(h.deps, again, 'poll')).outcome).toBe('ignored_owner_unlinked');
+      expect((await processTicketEvent(h.deps, again, 'poll')).outcome).toBe('duplicate_comment');
       expect(h.comment).toHaveBeenCalledTimes(1);
     });
 
@@ -1626,15 +1634,17 @@ describe('processTicketEvent: run owner', () => {
       const warn = vi.fn();
       const h = harness({ log: { warn }, ticketTimeoutMs: 20 });
       h.comment.mockRejectedValueOnce(new Error('secret-looking detail'));
-      expect(await processTicketEvent(h.deps, botTriggerEvent(eventFor(s), BOT_AT), 'webhook')).toEqual({
+      const failing = botTriggerEvent(eventFor(s), BOT_AT);
+      await ambiguous(s, failing);
+      expect(await processTicketEvent(h.deps, failing, 'webhook')).toEqual({
         outcome: 'ignored_owner_unlinked',
       });
       expect(warn).toHaveBeenCalledWith({ err: 'Error' }, 'owner notice not posted');
 
       h.comment.mockImplementationOnce(() => new Promise<{ commentId: string }>(() => {}));
-      expect((await processTicketEvent(h.deps, botTriggerEvent(eventFor(s), BOT_AT), 'webhook')).outcome).toBe(
-        'ignored_owner_unlinked',
-      );
+      const hanging = botTriggerEvent(eventFor(s), BOT_AT);
+      await ambiguous(s, hanging);
+      expect((await processTicketEvent(h.deps, hanging, 'webhook')).outcome).toBe('ignored_owner_unlinked');
       expect(warn).toHaveBeenCalledWith({ err: 'TicketFetchTimeoutError' }, 'owner notice not posted');
     });
 
@@ -3132,6 +3142,250 @@ describe('pending trigger', () => {
     const r = await resolvePendingTrigger(h.deps, { ...t.ref, projectId: b.projectId });
     expect(r.outcome).toBe('unchanged');
     expect((await rowOf(a, t.id))?.status).toBe('waiting');
+  });
+
+  describe('intake: hold, refusal rows and redelivery', () => {
+    const BOT_AT = '2026-11-12T00:00:00Z';
+    const triggersFor = (s: Seed, commentId: string) =>
+      withOrg(db, s.orgId, (tx) =>
+        tx
+          .select()
+          .from(pendingTriggers)
+          .where(and(eq(pendingTriggers.projectId, s.projectId), eq(pendingTriggers.commentId, commentId))),
+      );
+    const eventsFor = async (s: Seed, commentId: string) =>
+      (
+        await withOrg(db, s.orgId, (tx) =>
+          tx.select().from(inboundEvents).where(eq(inboundEvents.commentId, commentId)),
+        )
+      )
+        .map((r) => r.outcome)
+        .sort();
+    const redeliver = (e: TicketEvent) => ({ ...e, deliveryId: `d-${randomUUID()}` });
+
+    it('BR-19: a bot command no run claimed is held: pending_owner, a waiting row, no notice, not in the ignored filter', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), BOT_AT);
+      expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'pending_owner' });
+      const [row] = await triggersFor(s, e.commentId);
+      expect(row).toMatchObject({
+        status: 'waiting',
+        reason: null,
+        side: 'board',
+        ticketRef: '7',
+        ticketKind: 'issue',
+        command: 'code-review',
+        args: 'fast',
+        author: 'agentdesk[bot]',
+        authorExternalId: 'agentdesk[bot]',
+        commentCreatedAt: BOT_AT,
+        channel: 'webhook',
+      });
+      const [inbound] = await withOrg(db, s.orgId, (tx) =>
+        tx.select().from(inboundEvents).where(eq(inboundEvents.commentId, e.commentId)),
+      );
+      expect(inbound).toMatchObject({ outcome: 'pending_owner' });
+      expect(row?.inboundEventId).toBe(inbound?.id);
+      const ignored = await withOrg(db, s.orgId, (tx) =>
+        tx
+          .select()
+          .from(inboundEvents)
+          .where(and(eq(inboundEvents.projectId, s.projectId), sql`starts_with(${inboundEvents.outcome}, 'ignored_')`)),
+      );
+      expect(ignored).toHaveLength(0);
+      expect(notices(h, s)).toBe(0);
+      expect(await runsOf(s)).toHaveLength(0);
+      expect(h.startRun).not.toHaveBeenCalled();
+    });
+
+    it('BR-5 through intake: the hold running out and the sweep refuse once, with one notice, by no time', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), BOT_AT);
+      await processTicketEvent(h.deps, e, 'webhook');
+      await withOrg(db, s.orgId, (tx) =>
+        tx
+          .update(pendingTriggers)
+          .set({ holdUntil: sql`now() - interval '1 minute'` })
+          .where(eq(pendingTriggers.commentId, e.commentId)),
+      );
+      await sweepOutbox(sweepDeps(okStarter, h));
+      expect((await triggersFor(s, e.commentId))[0]).toMatchObject({
+        status: 'refused',
+        reason: 'ignored_owner_unlinked',
+      });
+      expect(await eventsFor(s, e.commentId)).toEqual(['ignored_owner_unlinked']);
+      expect(notices(h, s)).toBe(1);
+      await sweepOutbox(sweepDeps(okStarter, h));
+      expect(notices(h, s)).toBe(1);
+      expect(await runsOf(s)).toHaveLength(0);
+    });
+
+    it('BR-6: two claiming runs refuse a bot command at once, with no hold and one notice', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), BOT_AT);
+      await claim(s, await claimerRun(s), e.commentId);
+      await claim(s, await claimerRun(s), e.commentId);
+      expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
+      const [row] = await triggersFor(s, e.commentId);
+      expect(row).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked', holdUntil: null });
+      expect(notices(h, s)).toBe(1);
+      expect(await runsOf(s)).toHaveLength(2);
+    });
+
+    it('BR-6: a claiming run without an owner refuses a bot command at once with one notice', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), BOT_AT);
+      await claim(s, await claimerRun(s, null), e.commentId);
+      expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_unlinked');
+      expect((await triggersFor(s, e.commentId))[0]).toMatchObject({ status: 'refused', holdUntil: null });
+      expect(notices(h, s)).toBe(1);
+    });
+
+    it('BR-3: one claimer without run:create refuses a bot command as not permitted, with no notice', async () => {
+      const s = await seed({ role: 'viewer' });
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), BOT_AT);
+      await claim(s, await claimerRun(s), e.commentId);
+      expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_not_permitted');
+      expect((await triggersFor(s, e.commentId))[0]).toMatchObject({
+        status: 'refused',
+        reason: 'ignored_owner_not_permitted',
+      });
+      expect(notices(h, s)).toBe(0);
+    });
+
+    it('N13 (a) and (h): a waiting trigger redelivered with no claim keeps one row and its hold; the new event is a duplicate', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), BOT_AT);
+      await processTicketEvent(h.deps, e, 'webhook');
+      const [before] = await triggersFor(s, e.commentId);
+      expect((await processTicketEvent(h.deps, redeliver(e), 'poll')).outcome).toBe('duplicate_comment');
+      const after = await triggersFor(s, e.commentId);
+      expect(after).toHaveLength(1);
+      expect(after[0]).toMatchObject({ id: before?.id, status: 'waiting' });
+      expect(after[0]?.holdUntil?.getTime()).toBe(before?.holdUntil?.getTime());
+      expect(await eventsFor(s, e.commentId)).toEqual(['duplicate_comment', 'pending_owner']);
+      expect(await runsOf(s)).toHaveLength(0);
+    });
+
+    it('N13 (b) and (h): a waiting trigger redelivered after the claim starts one run; the original event is run_created', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), BOT_AT);
+      await processTicketEvent(h.deps, e, 'webhook');
+      const claimer = await claimerRun(s);
+      await claim(s, claimer, e.commentId);
+      expect((await processTicketEvent(h.deps, redeliver(e), 'poll')).outcome).toBe('duplicate_comment');
+      const [row] = await triggersFor(s, e.commentId);
+      const started = (await runsOf(s)).filter((r) => r.triggerCommentId === e.commentId);
+      expect(started).toHaveLength(1);
+      expect(started[0]).toMatchObject({ ownerUserId: s.ownerId, originRunId: claimer });
+      expect(row).toMatchObject({ status: 'started', runId: started[0]?.id });
+      expect(await eventsFor(s, e.commentId)).toEqual(['duplicate_comment', 'run_created']);
+      expect(started[0]?.inboundEventId).toBe(row?.inboundEventId);
+      expect(h.startRun).toHaveBeenCalledExactlyOnceWith(s.orgId, started[0]?.id);
+    });
+
+    it('N13 (d) and (h): a refused trigger redelivered after one permitted claim starts the run, with no second notice', async () => {
+      const s = await seed();
+      const h = harness();
+      const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+      const claimer = await claimerRun(s);
+      await claim(s, claimer, t.e.commentId);
+      expect((await processTicketEvent(h.deps, redeliver(t.e), 'poll')).outcome).toBe('duplicate_comment');
+      expect((await triggersFor(s, t.e.commentId))[0]).toMatchObject({ status: 'started' });
+      const started = (await runsOf(s)).filter((r) => r.triggerCommentId === t.e.commentId);
+      expect(started).toHaveLength(1);
+      expect(started[0]).toMatchObject({ originRunId: claimer, inboundEventId: t.inboundId });
+      expect((await inboundById(s, t.inboundId))?.outcome).toBe('run_created');
+      expect(await eventsFor(s, t.e.commentId)).toEqual(['duplicate_comment', 'run_created']);
+      expect(notices(h, s)).toBe(0);
+    });
+
+    it('N13 (h): a refused trigger redelivered with no claim leaves exactly one ignored row for the comment', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), BOT_AT);
+      await claim(s, await claimerRun(s), e.commentId);
+      await claim(s, await claimerRun(s), e.commentId);
+      await processTicketEvent(h.deps, e, 'webhook');
+      expect((await processTicketEvent(h.deps, redeliver(e), 'poll')).outcome).toBe('duplicate_comment');
+      expect(await eventsFor(s, e.commentId)).toEqual(['duplicate_comment', 'ignored_owner_unlinked']);
+      expect(notices(h, s)).toBe(1);
+    });
+
+    it('BR-10: a webhook, a poll, a claim-resolve and a sweep on one comment start one run', async () => {
+      const s = await seed();
+      const h = harness();
+      for (let round = 0; round < 3; round += 1) {
+        const e = botTriggerEvent(eventFor(s, { ticketRef: String(20 + round) }), BOT_AT);
+        await processTicketEvent(h.deps, e, 'webhook');
+        const [row] = await triggersFor(s, e.commentId);
+        await claim(s, await claimerRun(s), e.commentId);
+        await Promise.all([
+          processTicketEvent(h.deps, redeliver(e), 'webhook'),
+          processTicketEvent(h.deps, redeliver(e), 'poll'),
+          resolvePendingTrigger(h.deps, { orgId: s.orgId, projectId: s.projectId, pendingTriggerId: row!.id }),
+          settleWaitingPendingTriggers(h.deps),
+        ]);
+        expect((await runsOf(s)).filter((r) => r.triggerCommentId === e.commentId)).toHaveLength(1);
+        expect((await triggersFor(s, e.commentId))[0]?.status).toBe('started');
+      }
+    });
+
+    it('N18: a held event with no authorId and no ticketKind stores nulls, and a non-ISO createdAt is stored as-is', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), 'last tuesday, around noon');
+      const bare: TicketEvent = { ...e };
+      delete bare.authorId;
+      delete bare.ticketKind;
+      expect((await processTicketEvent(h.deps, bare, 'webhook')).outcome).toBe('pending_owner');
+      expect((await triggersFor(s, e.commentId))[0]).toMatchObject({
+        status: 'waiting',
+        authorExternalId: null,
+        ticketKind: null,
+        commentCreatedAt: 'last tuesday, around noon',
+      });
+    });
+
+    it('a bot comment with no enabled spawner gets no row, as before', async () => {
+      const s = await seed();
+      const h = harness();
+      const noRule = { ...botTriggerEvent(eventFor(s), BOT_AT), body: '/no-such-command' };
+      expect((await processTicketEvent(h.deps, noRule, 'webhook')).outcome).toBe('ignored_owner_unlinked');
+      expect(await triggersFor(s, noRule.commentId)).toHaveLength(0);
+      await withOrg(db, s.orgId, (tx) =>
+        tx.update(rules).set({ enabled: false }).where(eq(rules.projectId, s.projectId)),
+      );
+      const off = botTriggerEvent(eventFor(s), BOT_AT);
+      expect((await processTicketEvent(h.deps, off, 'webhook')).outcome).toBe('ignored_owner_unlinked');
+      expect(await triggersFor(s, off.commentId)).toHaveLength(0);
+    });
+
+    it('a human comment from an unmapped author gets no row', async () => {
+      const s = await seed();
+      const h = harness();
+      const human = eventFor(s, { author: 'stranger', authorId: `stranger-${randomUUID()}` });
+      expect((await processTicketEvent(h.deps, human, 'webhook')).outcome).toBe('ignored_owner_unlinked');
+      expect(await triggersFor(s, human.commentId)).toHaveLength(0);
+    });
+
+    it('logs the claim count and whether the command is held', async () => {
+      const s = await seed();
+      const info = vi.fn();
+      const h = harness({ log: { warn: () => undefined, info } });
+      await processTicketEvent(h.deps, botTriggerEvent(eventFor(s), BOT_AT), 'webhook');
+      expect(info).toHaveBeenCalledWith(
+        expect.objectContaining({ claims: 0, pending: true }),
+        'intake run owner decided',
+      );
+    });
   });
 
   describe('adopt', () => {
