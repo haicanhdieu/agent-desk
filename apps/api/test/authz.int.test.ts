@@ -37,7 +37,7 @@ import { makeUsageEntry } from './helpers/usage';
  * Route keys whose controllers are added by later tasks of the RBAC plan. Each entry is asserted to be still
  * unregistered, so the task that adds the controller must delete its line here.
  */
-const NOT_REGISTERED_YET: RouteKey[] = ['pendingTriggers.runsCreate'];
+const NOT_REGISTERED_YET: RouteKey[] = [];
 
 /** Served through a WebSocket gateway, not a Nest HTTP controller. */
 const TERMINAL_KEYS: RouteKey[] = ['runs.terminal', 'setupTests.terminal'];
@@ -1323,6 +1323,7 @@ describe('denial table over every route, stream and terminal', () => {
       pluginId: 'fake',
       mappingId: '7c1e9a40-3b2d-4f6a-8e55-1d0b4c9a2f77',
       webhookId: '3a8d51c2-6f04-4b7e-9c13-52e7d0a4b8f6',
+      pendingTriggerId: '9b2f4c70-1d3e-4a58-b6c1-7e0a5d8f3c24',
       name: 'fix',
       version: '1',
       number: '1',
