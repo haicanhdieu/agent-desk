@@ -627,6 +627,8 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
 
   const close = (): Promise<void> =>
     new Promise((resolve) => {
+      // The inner server never listens, but 'listening' was emitted on it, which started its check timer.
+      inner.close();
       server.close(() => resolve());
       for (const s of sockets) s.destroy();
       if (!server.listening) resolve();

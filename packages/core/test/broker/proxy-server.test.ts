@@ -1,12 +1,12 @@
 import { execFile } from 'node:child_process';
 import { mkdtemp, writeFile } from 'node:fs/promises';
-import { request as httpRequest } from 'node:http';
+import { request as httpRequest, Server as HttpServer } from 'node:http';
 import { connect as netConnect, createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect as tlsConnect } from 'node:tls';
 import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   GrantReader,
   GrantWriter,
@@ -1126,6 +1126,22 @@ describe('createBrokerProxy: limits on a pod', () => {
     expect(api.requests).toHaveLength(0);
   });
 
+  it('close() also closes the inner server so its check timer stops', async () => {
+    const closed = new Set<unknown>();
+    const real = HttpServer.prototype.close;
+    const spy = vi.spyOn(HttpServer.prototype, 'close').mockImplementation(function (this: HttpServer, cb) {
+      closed.add(this);
+      return real.call(this, cb);
+    });
+    try {
+      await startProxy();
+      await cleanups.pop()?.();
+      expect(closed.size).toBe(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('keeps a plain tunnel that carries traffic open past idleMs', async () => {
     const echo = createTcpServer((s) => {
       s.on('error', () => undefined);
@@ -1133,16 +1149,39 @@ describe('createBrokerProxy: limits on a pod', () => {
     });
     await new Promise<void>((resolve) => echo.listen(0, '127.0.0.1', resolve));
     cleanups.push(() => void echo.close());
-    const h = await startProxy({ limits: { idleMs: 300 } });
+    const h = await startProxy({ limits: { idleMs: 900 } });
     const run = await addRun(h, { routes: [headerRoute('declared.test')] });
     const t = await tunnel(h, `localhost:${(echo.address() as AddressInfo).port}`, basic(run.name, run.key));
     expect(t.status).toBe(200);
     t.socket.resume();
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 12; i++) {
       t.socket.write('ping');
       await new Promise((r) => setTimeout(r, 100));
     }
     expect(t.socket.destroyed).toBe(false);
+  });
+
+  it('keeps a slow but steady response on a declared host open past idleMs', async () => {
+    const writer = await startChunkWriter(upstream);
+    cleanups.push(() => writer.double.close());
+    const h = await startProxy({ limits: { idleMs: 900 } });
+    const run = await addRun(h, { routes: [headerRoute(writer.double.host)] });
+    const reply = await viaProxy(h, run, {
+      target: writer.double.host,
+      trust: run.ca.certPem,
+      path: '/v1/stream',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+      keepOpen: async () => {
+        await writer.ready;
+        for (let i = 0; i < 12; i++) {
+          await writer.write('tick ');
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        writer.end();
+      },
+    });
+    expect(reply.status).toBe(200);
+    expect(reply.body).toBe('tick '.repeat(12));
   });
 
   it('ends a request whose upstream goes silent after the handshake, and logs it as an upstream failure', async () => {
