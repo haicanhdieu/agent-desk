@@ -121,7 +121,7 @@ Not built yet, and subject to change:
 
 - More agents (Gemini, Grok and others) and more trackers (Monday, Asana and others).
 - Templates and integrations for workflows outside software development.
-- A supported way to deploy it: today there is no install package, and images are built in CI but not published.
+- A supported way to deploy it: releases publish versioned images, but there is no install package or chart yet.
 
 ## Security
 
@@ -146,6 +146,10 @@ devbox run dev
 ```
 
 Then open <http://localhost:5173/auth/dev-login?handle=admin&redirect=/>. To trigger your first run, follow [Run Agent Desk locally](docs/runbooks/local-dev.md). For real agents on a local Kubernetes, see [connect-github-app-local.md](docs/runbooks/connect-github-app-local.md).
+
+## Use a stable release
+
+`main` is where development happens and can be unstable. To run a stable Agent Desk, pin a release from the [releases page](https://github.com/haicanhdieu/agent-desk/releases): clone its tag (`git clone --branch vX.Y.Z https://github.com/haicanhdieu/agent-desk.git`) or use its images, `ghcr.io/haicanhdieu/agent-desk-{api,worker,web,runner}:X.Y.Z` (linux/arm64). Each release lists its changes and image references. To upgrade, see [releases.md](docs/runbooks/releases.md).
 
 ## Learn more
 

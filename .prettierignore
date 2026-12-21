@@ -19,3 +19,4 @@ test-results
 docs/superpowers
 **/migrations/meta
 apps/web/public/mockServiceWorker.js
+CHANGELOG.md

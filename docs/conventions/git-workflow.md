@@ -6,7 +6,8 @@ How changes move from a branch to `main`: branch names, commits, PR size, requir
 
 ## 1. Branches
 
-- `main` is always releasable. Never push directly to it. Automatic deployment is planned, not built ([ADR-0113](../adr/0113-build-ci-and-deployment.md)).
+- `main` is the development branch and is always releasable. Never push directly to it. Releases are `vX.Y.Z` tags cut from it by release-please; automatic deployment is planned, not built ([ADR-0113](../adr/0113-build-ci-and-deployment.md), [releases.md](../runbooks/releases.md)).
+- `release/X.Y` branches exist only to ship fixes to a released line. They take cherry-picks of fixes already on `main`, through a PR, and are never force-pushed or deleted.
 - Branch off the latest `main`. Name branches `<type>/<short-kebab-topic>`, using the commit types below:
 
 | Prefix      | Use for                    | Example                   |
@@ -28,6 +29,7 @@ How changes move from a branch to `main`: branch names, commits, PR size, requir
 Use [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): summary`.
 
 - **Types:** `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `chore`, `ci`, `build`, `revert`.
+- **Versions:** the type in the squash title sets the next release number (`fix` and `feat` bump the patch, a breaking change the minor, before 1.0); `chore`, `docs`, `test`, `ci` and `refactor` don't start a release ([releases.md](../runbooks/releases.md)).
 - **Summary:** imperative, lower case, no trailing period, at most 72 characters. Say what changes, not how (`feat(api): reject webhook with bad signature`).
 - **Body (optional):** why the change is needed, and anything a reviewer can't see in the diff. Wrap at 72 characters.
 - **Breaking change:** add `!` after the scope and a `BREAKING CHANGE:` footer (`feat(contracts)!: rename run status values`).

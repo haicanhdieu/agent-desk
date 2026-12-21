@@ -1,0 +1,131 @@
+name: release
+
+# Versioned releases (docs/runbooks/releases.md, ADR 0113).
+# release-please keeps a release PR open on main (and on each release/X.Y branch) with the next version, worked out
+# from the Conventional Commit titles merged since the last release, and the CHANGELOG. Merging that PR tags the
+# commit vX.Y.Z and creates the GitHub Release; the jobs below then build, smoke and push the images for that tag.
+on:
+  push:
+    branches: [main, 'release/**']
+
+# One release run per branch at a time, and never cancel one halfway through a push to the registry.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release-please:
+    name: release / version
+    # The release PR must be opened by a GitHub App: a PR opened with GITHUB_TOKEN does not start ci.yml, so it
+    # could never pass `gate / ci-passed`. Until the App is configured this job is skipped and main stays green.
+    if: vars.RELEASE_APP_ID != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Get a token for the release App
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      - name: Open or update the release PR, or tag and release a merged one
+        id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ steps.app.outputs.token }}
+          target-branch: ${{ github.ref_name }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  images:
+    name: release / image (${{ matrix.image }})
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    # Native arm64 runner: the images are linux/arm64 only (ADR 0113). Add a platform here once amd64 builds.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api, worker, web, runner]
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+      VERSION: ${{ needs.release-please.outputs.version }}
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          fetch-depth: 0
+      - name: Build the image from the release tag
+        run: |
+          revision="$(git rev-parse HEAD)"
+          labels=(
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}"
+            --label "org.opencontainers.image.version=${VERSION}"
+            --label "org.opencontainers.image.revision=${revision}"
+            --label "org.opencontainers.image.licenses=Apache-2.0"
+          )
+          if [ "$IMAGE" = runner ]; then
+            ctx="$(mktemp -d)"
+            node scripts/runner-context.mjs "$ctx"
+            docker buildx build --platform linux/arm64 --load "${labels[@]}" -f "$ctx/Dockerfile" -t "agentdesk-$IMAGE:ci" "$ctx"
+          else
+            docker buildx build --platform linux/arm64 --load "${labels[@]}" -f "apps/$IMAGE/Dockerfile" -t "agentdesk-$IMAGE:ci" .
+          fi
+      - name: Smoke the image before it is published
+        run: bash scripts/smoke-app-images.sh "$IMAGE"
+      - name: Log in to the GitHub container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push X.Y.Z, X.Y and (for the newest release only) latest
+        run: |
+          owner="$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          repo="ghcr.io/${owner}/agent-desk-${IMAGE}"
+          mapfile -t tags < <(node scripts/release-image-tags.mjs "$VERSION" $(git tag -l 'v*'))
+          for t in "${tags[@]}"; do
+            docker tag "agentdesk-$IMAGE:ci" "$repo:$t"
+            docker push "$repo:$t"
+          done
+          {
+            echo "### ${repo}"
+            for t in "${tags[@]}"; do echo "- \`${repo}:${t}\`"; done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  notes:
+    name: release / notes
+    needs: [release-please, images]
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+      VERSION: ${{ needs.release-please.outputs.version }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Add the image references to the GitHub Release
+        run: |
+          owner="$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          body="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq .body)"
+          images=$'\n\n## Container images (linux/arm64)\n\n'
+          for i in api worker web runner; do
+            images+="- \`ghcr.io/${owner}/agent-desk-${i}:${VERSION}\`"$'\n'
+          done
+          images+=$'\nSet `RUNNER_IMAGE` to the runner image of the same version. Upgrade notes: docs/runbooks/releases.md.\n'
+          id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq .id)"
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${id}" -f body="${body}${images}" >/dev/null
