@@ -1,5 +1,5 @@
 import type { CoreV1Api, V1Pod, Watch } from '@kubernetes/client-node';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   checkSourcePod,
   createKubePodDirectory,
@@ -89,17 +89,28 @@ describe('pod directory', () => {
       listNamespacedPod: (a: { namespace: string }) =>
         fail ? Promise.reject(new Error('api down')) : (f.api.listNamespacedPod as (a: unknown) => Promise<unknown>)(a),
     } as unknown as CoreV1Api;
-    const dir = await createKubePodDirectory({ api, watch: f.watch, runsNamespace: RUNS_NAMESPACE, staleAfterMs: 50 });
-    fail = true;
-    f.watchers[0]?.done(null);
-    await new Promise((r) => setTimeout(r, 10));
-    expect(dir.lookup('10.1.1.1')).not.toBeNull();
-    await new Promise((r) => setTimeout(r, 80));
-    expect(dir.lookup('10.1.1.1')).toBeNull();
-    fail = false;
-    await new Promise((r) => setTimeout(r, 400));
-    expect(dir.lookup('10.1.1.1')?.labels['agentdesk/run-id']).toBe('r');
-    dir.close();
+    vi.useFakeTimers();
+    try {
+      const dir = await createKubePodDirectory({
+        api,
+        watch: f.watch,
+        runsNamespace: RUNS_NAMESPACE,
+        staleAfterMs: 50,
+      });
+      fail = true;
+      f.watchers[0]?.done(null);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(dir.lookup('10.1.1.1')).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(80);
+      expect(dir.lookup('10.1.1.1')).toBeNull();
+      fail = false;
+      // The relist backoff doubles up to its cap; run past it.
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(dir.lookup('10.1.1.1')?.labels['agentdesk/run-id']).toBe('r');
+      dir.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('derives the grant name of a pod from its labels, and none without them', () => {

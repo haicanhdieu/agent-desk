@@ -448,7 +448,12 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     req.pipe(up);
   };
 
-  const httpOptions = { headersTimeout: limits.headersMs, requestTimeout: limits.requestMs };
+  const httpOptions = {
+    headersTimeout: limits.headersMs,
+    requestTimeout: limits.requestMs,
+    // Node checks these timeouts on an interval; its default (30 s) would hide a short limit.
+    connectionsCheckingInterval: Math.max(1, Math.min(limits.headersMs, limits.requestMs, 30_000)),
+  };
   const inner = createServer(httpOptions, (req, res) => {
     const ctx = contexts.get(req.socket);
     if (ctx === undefined) {
@@ -484,7 +489,12 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     })().catch(() => res.destroy());
   });
 
+  // The inner server never listens (sockets are handed in), and Node starts the header and request timeout
+  // checks on 'listening'. Emit it so those limits run on the requests inside a tunnel.
+  inner.emit('listening');
   server.maxConnections = limits.maxConnections;
+  // Node drops a connection past maxConnections before 'connection'; leave a trace of it.
+  server.on('drop', () => begin({}, 'broker.connection')({ reason: 'limit' }));
   server.on('connection', (s: Socket) => {
     s.on('error', noop);
     // Before a byte is read: only a live sandbox pod in the runs namespace may talk to the broker at all.

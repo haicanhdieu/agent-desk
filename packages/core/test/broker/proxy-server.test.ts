@@ -1106,6 +1106,80 @@ describe('createBrokerProxy: limits on a pod', () => {
     expect(await closedWithin(t.socket, 3000)).toBe(true);
   });
 
+  it('closes a request on a declared host whose headers never finish, even while bytes keep coming', async () => {
+    const api = await apiEcho();
+    const h = await startProxy({ limits: { headersMs: 200, requestMs: 400 } });
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const t = await tunnel(h, api.host, basic(run.name, run.key));
+    expect(t.status).toBe(200);
+    t.socket.resume();
+    const tls = tlsConnect({ socket: t.socket, servername: api.host.split(':')[0] ?? '', ca: run.ca.certPem });
+    tls.on('error', () => undefined);
+    cleanups.push(() => void tls.destroy());
+    tls.write(`GET /v1/things HTTP/1.1\r\nhost: ${api.host}\r\n`);
+    const drip = setInterval(() => {
+      if (!tls.destroyed) tls.write('x-a: b\r\n');
+    }, 50);
+    cleanups.push(() => clearInterval(drip));
+    expect(await closedWithin(tls, 3000)).toBe(true);
+    clearInterval(drip);
+    expect(api.requests).toHaveLength(0);
+  });
+
+  it('keeps a plain tunnel that carries traffic open past idleMs', async () => {
+    const echo = createTcpServer((s) => {
+      s.on('error', () => undefined);
+      s.pipe(s);
+    });
+    await new Promise<void>((resolve) => echo.listen(0, '127.0.0.1', resolve));
+    cleanups.push(() => void echo.close());
+    const h = await startProxy({ limits: { idleMs: 300 } });
+    const run = await addRun(h, { routes: [headerRoute('declared.test')] });
+    const t = await tunnel(h, `localhost:${(echo.address() as AddressInfo).port}`, basic(run.name, run.key));
+    expect(t.status).toBe(200);
+    t.socket.resume();
+    for (let i = 0; i < 8; i++) {
+      t.socket.write('ping');
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(t.socket.destroyed).toBe(false);
+  });
+
+  it('ends a request whose upstream goes silent after the handshake, and logs it as an upstream failure', async () => {
+    const stall = await startDouble(upstream, () => undefined);
+    cleanups.push(() => void stall.close());
+    const h = await startProxy({ limits: { idleMs: 200 } });
+    const run = await addRun(h, { routes: [headerRoute(stall.host)] });
+    const outcome = await Promise.race([
+      viaProxy(h, run, {
+        target: stall.host,
+        trust: run.ca.certPem,
+        path: '/v1/things',
+        headers: { authorization: `Bearer ${run.placeholder}` },
+      }).then(
+        (r) => `status ${r.status}`,
+        () => 'closed',
+      ),
+      new Promise<string>((r) => setTimeout(() => r('hung'), 3000)),
+    ]);
+    expect(outcome).not.toBe('hung');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(h.logs.some((l) => l.reason === 'upstream')).toBe(true);
+  });
+
+  it('logs a connection refused by the total cap', async () => {
+    const h = await startProxy({ limits: { maxConnections: 1 } });
+    const first = netConnect({ port: h.port, host: '127.0.0.1' });
+    first.on('error', () => undefined);
+    cleanups.push(() => void first.destroy());
+    await new Promise<void>((resolve) => first.once('connect', () => resolve()));
+    const second = netConnect({ port: h.port, host: '127.0.0.1' });
+    second.on('error', () => undefined);
+    cleanups.push(() => void second.destroy());
+    expect(await closedWithin(second, 3000)).toBe(true);
+    expect(h.logs).toContainEqual({ reason: 'limit' });
+  });
+
   it('answers 502 when the upstream never completes the TLS handshake', async () => {
     const silent = await startSilent();
     const h = await startProxy({ limits: { connectMs: 150 } });
