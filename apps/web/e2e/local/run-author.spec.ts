@@ -31,7 +31,7 @@ import { REPO_P1 } from './rbac-cast';
  * TC-34.1 and TC-34.2). Person A comments on a board ticket; run 1 starts owned by A and logs the git identity it
  * commits as (the pod log line `agentdesk: git identity <name> <email>`; the fake pod runs no git, the real commit is
  * proved in the worker integration tests). The desk's bot then comments on a change request of the same project; run 2
- * starts owned by A (the single active run of the project is its origin) and must log the same identity.
+ * starts owned by A (run 1, which claimed the comment, is its origin) and must log the same identity.
  *
  * The run list does not expose a run's origin (`originRunId` lives in the database; `packages/core/test/intake.int.test.ts`
  * proves it), so the cases assert the follow-up run's owner and identity at the surface.

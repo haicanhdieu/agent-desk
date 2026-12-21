@@ -3056,6 +3056,36 @@ describe('pending trigger', () => {
     expect(notices(h, s)).toBe(0);
   });
 
+  it('a waiting trigger the router refuses at claim time settles with the router outcome and stops waiting', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting' });
+    // Another run of the same spawner is live on the ticket, so the active-run guard refuses the command.
+    await withOrg(db, s.orgId, (tx) =>
+      tx.insert(runs).values({
+        orgId: s.orgId,
+        projectId: s.projectId,
+        command: 'code-review',
+        skillName: 'code-review',
+        ticketRef: '7',
+        ticketKind: 'issue',
+        checkoutRef: 'main',
+        triggerSource: 'webhook',
+        status: 'running',
+        ownerUserId: s.ownerId,
+      }),
+    );
+    await claim(s, await claimerRun(s), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('refused_router');
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_not_permitted' });
+    expect((await inboundById(s, t.inboundId))?.outcome).toBe('ignored_active_run');
+    expect(notices(h, s)).toBe(0);
+    expect(h.startRun).not.toHaveBeenCalled();
+    // Settled: neither a redelivery nor the sweep takes it up again.
+    expect((await resolvePendingTrigger(h.deps, t.ref, { holdOver: true })).outcome).toBe('unchanged');
+    expect((await runsOf(s)).filter((r) => r.triggerCommentId === t.e.commentId)).toHaveLength(0);
+  });
+
   it('N13 (c): a refused-unlinked trigger resolved with no claim is unchanged, with no second notice', async () => {
     const s = await seed();
     const h = harness();

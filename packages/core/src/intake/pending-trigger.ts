@@ -30,7 +30,8 @@ export interface PendingTriggerRef {
   pendingTriggerId: string;
 }
 
-export type ResolveOutcome = 'started' | 'refused_unlinked' | 'refused_not_permitted' | 'waiting' | 'unchanged';
+export type ResolveOutcome =
+  'started' | 'refused_unlinked' | 'refused_not_permitted' | 'waiting' | 'unchanged' | 'refused_router';
 
 type Row = typeof pendingTriggers.$inferSelect;
 type RowWithHold = Row & { holdOver: boolean };
@@ -168,11 +169,21 @@ export async function resolvePendingTrigger(
           ...(prefetched ? { fetchTicket: () => Promise.resolve(prefetched) } : {}),
         });
         if (routed.outcome !== 'run_created' || routed.runId === undefined) {
-          deps.log?.warn(
-            { pendingTriggerId: row.id, outcome: routed.outcome },
-            'pending trigger not started: the router refused it',
-          );
-          return { outcome: 'unchanged' };
+          // The router's guards (active run, max runs, connection...) refused it: the command settles as on the
+          // claim-first path. The row has no status for this, so it takes the terminal not-permitted refusal (never
+          // adoptable, never resolved again); the inbound event keeps the router's own outcome for the Ignored list.
+          if (row.status !== 'waiting') return { outcome: 'unchanged' };
+          await tx
+            .update(pendingTriggers)
+            .set({ status: 'refused', reason: 'ignored_owner_not_permitted', holdUntil: null, updatedAt: sql`now()` })
+            .where(eq(pendingTriggers.id, row.id));
+          if (row.inboundEventId !== null) {
+            await tx
+              .update(inboundEvents)
+              .set({ outcome: routed.outcome, detail: routed.detail ?? null })
+              .where(eq(inboundEvents.id, row.inboundEventId));
+          }
+          return { outcome: 'refused_router' };
         }
         await tx
           .update(pendingTriggers)
