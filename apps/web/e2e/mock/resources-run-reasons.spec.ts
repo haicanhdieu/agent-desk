@@ -46,6 +46,20 @@ test.describe('BR-11 and BR-28: waiting for capacity', () => {
     await expect(rowOf(page, 203)).toContainText('Waiting for capacity: platform is full');
   });
 
+  test('a queued run blocked on the credential broker says so on the list and the detail, with no queue place', async ({
+    page,
+  }) => {
+    await answerJson(page, queuedRunsOf([queuedRun(205, 'broker_unavailable', 1)]));
+    await openList(page);
+
+    await expect(rowOf(page, 205)).toContainText('Blocked: the credential broker is unavailable');
+
+    await runLink(page, 205).click();
+    const notice = page.getByRole('status', { name: 'Waiting for the credential broker' });
+    await expect(notice).toContainText('Blocked: the credential broker is unavailable');
+    await expect(notice).not.toContainText('Queue position');
+  });
+
   test('TC-28.1: with the platform total not set, a queued run is blocked, and the Limits and Resources tabs say so', async ({
     page,
   }) => {
