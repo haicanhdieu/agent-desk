@@ -27,14 +27,15 @@ devbox services ls    # status of each process
 1. `devbox run setup` copies `.env.example` to `.env` if `.env` is missing, then runs `pnpm install --frozen-lockfile`.
 2. `devbox services up` starts `process-compose.yaml`:
 
-| Process    | What                                                                    | Ready when           |
-| ---------- | ----------------------------------------------------------------------- | -------------------- |
-| `postgres` | `postgres:18` on `localhost:54329` (user/password `postgres`)           | `pg_isready`         |
-| `temporal` | Temporal dev server on `localhost:7233`, namespace `agentdesk`          | cluster health OK    |
-| `migrate`  | One-shot: roles and migrations (`pnpm --filter @agentdesk/api migrate`) | exits 0              |
-| `api`      | NestJS on `localhost:3000`                                              | `GET /readyz` is 200 |
-| `worker`   | Temporal worker                                                         | —                    |
-| `web`      | Vite on `127.0.0.1:5173`                                                | `GET /` is 200       |
+| Process    | What                                                                          | Ready when                 |
+| ---------- | ----------------------------------------------------------------------------- | -------------------------- |
+| `postgres` | `postgres:18` on `localhost:54329` (user/password `postgres`)                 | `pg_isready`               |
+| `temporal` | Temporal dev server on `localhost:7233`, namespace `agentdesk`                | cluster health OK          |
+| `migrate`  | One-shot: roles and migrations (`pnpm --filter @agentdesk/api migrate`)       | exits 0                    |
+| `api`      | NestJS on `localhost:3000`                                                    | `GET /readyz` is 200       |
+| `worker`   | Temporal worker                                                               | —                          |
+| `broker`   | Credential broker (needs `RUN_CREDENTIAL_BROKER=on` in `.env`, else it exits) | `GET :3129/healthz` is 200 |
+| `web`      | Vite on `127.0.0.1:5173`                                                      | `GET /` is 200             |
 
 App config comes from `.env`. If you change a port there, also change it in `process-compose.yaml`.
 

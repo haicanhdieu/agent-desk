@@ -51,10 +51,12 @@ async function devUpstreamCa(config: Config): Promise<string[] | undefined> {
   }
 }
 
-function listen(server: Server, port: number): Promise<number> {
+function listen(server: Server, port: number, host?: string): Promise<number> {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, () => resolve((server.address() as AddressInfo).port));
+    const done = (): void => resolve((server.address() as AddressInfo).port);
+    if (host === undefined) server.listen(port, done);
+    else server.listen(port, host, done);
   });
 }
 
@@ -112,8 +114,9 @@ export async function startBroker(config: Config, deps: Partial<BrokerDeps> = {}
   };
 
   try {
-    await grantBackend.list();
-    const proxyPort = await listen(proxy.server, config.BROKER_PROXY_PORT);
+    await grantBackend.list({ limit: 1 });
+    // Fake mode has no pod check, so the proxy stays on this machine.
+    const proxyPort = await listen(proxy.server, config.BROKER_PROXY_PORT, fake ? '127.0.0.1' : undefined);
     const healthPort = await listen(health, config.BROKER_HEALTH_PORT);
     ready = true;
     return { close, proxyPort, healthPort };

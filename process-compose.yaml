@@ -87,9 +87,10 @@ processes:
       migrate:
         condition: process_completed_successfully
 
-  # The credential broker (ADR 0107): swaps run placeholders for credentials. After the api, so the dev CA it trusts for
-  # the fake hosts (written by the api) exists before the broker reads it. Ports are BROKER_PROXY_PORT and
-  # BROKER_HEALTH_PORT in .env; if you change one there, change it here.
+  # The credential broker (ADR 0107): swaps run placeholders for credentials. It needs RUN_CREDENTIAL_BROKER=on in .env
+  # (as in .env.example); with it off or missing the process exits with an error and the rest of the stack still runs.
+  # It reads the dev CA of the fake hosts when that file exists (a later change makes the api write it). Ports are
+  # BROKER_PROXY_PORT and BROKER_HEALTH_PORT in .env; if you change one there, change it here.
   broker:
     command: pnpm --filter @agentdesk/worker broker
     depends_on:

@@ -42,6 +42,7 @@ function cfg(extra: Record<string, string> = {}): Config {
 
 interface Seen {
   upstreamCa?: readonly string[];
+  server?: Server;
 }
 
 function fakeDeps(seen: Seen) {
@@ -49,6 +50,7 @@ function fakeDeps(seen: Seen) {
     createProxy: (o: { upstreamCa?: readonly string[] }) => {
       seen.upstreamCa = o.upstreamCa;
       const server: Server = createServer();
+      seen.server = server;
       return { server, close: () => new Promise<void>((r) => server.close(() => r())) };
     },
     grantBackend: new MemoryGrantBackend(),
@@ -112,6 +114,26 @@ describe('broker entrypoint', () => {
 
   it('refuses to start outside fake mode with a missing key', async () => {
     await expect(startBroker(cfg({ KUBE_MODE: 'incluster' }), fakeDeps({}))).rejects.toThrow(/BROKER_PROXY_URL/);
+  });
+
+  it('binds the proxy to loopback in fake mode, where there is no pod check', async () => {
+    const seen: Seen = {};
+    await start(cfg(), seen);
+    expect(seen.server?.address()).toMatchObject({ address: '127.0.0.1' });
+  });
+
+  it('listens on every interface outside fake mode', async () => {
+    const seen: Seen = {};
+    await start(
+      cfg({
+        KUBE_MODE: 'incluster',
+        BROKER_PROXY_URL: 'http://broker:3128',
+        BROKER_HEALTH_URL: 'http://broker:3129/healthz',
+        BROKER_POD_SELECTOR: 'namespace=agentdesk-broker,app=agentdesk-broker',
+      }),
+      seen,
+    );
+    expect(['::', '0.0.0.0']).toContain((seen.server?.address() as { address: string }).address);
   });
 
   it('adds the dev CA file as upstreamCa in fake mode', async () => {
