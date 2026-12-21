@@ -138,7 +138,18 @@ export {
   type EnvEntryRow,
   type EnvSaveError,
   type EnvSaveResult,
+  type ExposedSecretPolicy,
+  type SecretPolicyState,
+  type SecretSetting,
 } from './EnvEntryList';
+export {
+  SecretModeFields,
+  type SecretModeFieldsProps,
+  type SecretModeDraft,
+  type SecretMode,
+  type GatewaySpec,
+  type GatewayAttach,
+} from './SecretModeFields';
 export { VersionHistory, type VersionHistoryProps, type ScriptVersion } from '@/components/VersionHistory';
 export { SkillDiff, type SkillDiffProps } from '@/components/SkillDiff';
 export { SkillPreviewPane, type SkillPreviewPaneProps, type SkillPreviewModule } from '@/components/SkillPreviewPane';

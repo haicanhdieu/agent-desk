@@ -17,7 +17,7 @@ import {
 import { resourceAuditRows } from '@/mocks/audit';
 import type { MemberRowView, ProjectGrantView } from '../mocks/types';
 import { OrgAudit as OrgAuditScreen, type OrgAuditProps } from '@/screens/OrgAudit';
-import { OrgGeneral as OrgGeneralScreen, type OrgGeneralProps } from './OrgGeneral';
+import { OrgGeneral as OrgGeneralScreen, type OrgGeneralProps, type RunnerSecretsSection } from './OrgGeneral';
 import { OrgMembers as OrgMembersScreen, type OrgMembersProps } from '@/screens/OrgMembers';
 import { OrgSettingsFrame, OrgShellFrame } from '@/screens/orgShellFrame';
 import { OrgPlugins as OrgPluginsScreen, type OrgPluginsProps } from '@/screens/OrgPlugins';
@@ -269,6 +269,18 @@ export const OrgMembersRemoveLastOwner: Story = {
     }),
 };
 
+// Runner secrets (credential broker): the org owner edits the exposed-secrets setting; an org admin reads it.
+const ownerSecrets = (
+  over: Partial<Extract<RunnerSecretsSection, { kind: 'edit' }>> = {},
+): RunnerSecretsSection => ({
+  kind: 'edit',
+  policy: 'allowed',
+  saved: 'allowed',
+  saving: false,
+  onChange: noop,
+  onSave: noop,
+  ...over,
+});
 const general = (
   over: Partial<OrgGeneralProps> = {},
   frame: Pick<Parameters<typeof OrgSettingsFrame>[0], 'role' | 'sideMenu' | 'orgName'> = { role: 'owner' },
@@ -281,6 +293,7 @@ const general = (
       dirty={false}
       saving={false}
       onSave={noop}
+      runnerSecrets={ownerSecrets()}
       {...over}
     />
   </OrgSettingsFrame>
@@ -351,6 +364,70 @@ export const OrgGeneralFormError: Story = {
       dirty: true,
       formError: { title: 'Internal server error', requestId: 'req_01JD7Q3M8V2K' },
     }),
+};
+export const OrgGeneralRunnerSecrets: Story = {
+  name: 'General, runner secrets: an owner picks Owner only',
+  render: () => general({ runnerSecrets: ownerSecrets({ policy: 'owner_only' }) }),
+};
+export const OrgGeneralRunnerSecretsForbiddenPicked: Story = {
+  name: 'General, runner secrets: Forbidden picked, with its help',
+  render: () => general({ runnerSecrets: ownerSecrets({ policy: 'forbidden' }) }),
+};
+export const OrgGeneralRunnerSecretsSaving: Story = {
+  name: 'General, runner secrets: saving',
+  render: () => general({ runnerSecrets: ownerSecrets({ policy: 'forbidden', saving: true }) }),
+};
+export const OrgGeneralRunnerSecretsSaved: Story = {
+  name: 'General, runner secrets: saved, toast',
+  render: () =>
+    general({
+      runnerSecrets: ownerSecrets({ policy: 'forbidden', saved: 'forbidden' }),
+      notice: { tone: 'ok', title: 'Saved', onDismiss: noop },
+    }),
+};
+export const OrgGeneralRunnerSecretsError: Story = {
+  name: 'General, runner secrets: save failed, choice kept',
+  render: () =>
+    general({
+      runnerSecrets: ownerSecrets({
+        policy: 'forbidden',
+        formError: { title: 'Internal server error', requestId: 'req_01JE2B7K4Q9D' },
+      }),
+    }),
+};
+export const OrgGeneralRunnerSecretsFieldError: Story = {
+  name: 'General, runner secrets: field error from the problem pointer',
+  render: () =>
+    general({
+      runnerSecrets: ownerSecrets({
+        policy: 'owner_only',
+        fieldError: 'Pick Allowed, Owner only or Forbidden.',
+      }),
+    }),
+};
+export const OrgGeneralRunnerSecretsReadOnly: Story = {
+  name: 'General, runner secrets: an org admin reads it',
+  render: () => general({ runnerSecrets: { kind: 'read', policy: 'owner_only' } }, { role: 'admin' }),
+};
+export const OrgGeneralRunnerSecretsLoading: Story = {
+  name: 'General, runner secrets: loading',
+  render: () => general({ runnerSecrets: { kind: 'loading' } }),
+};
+export const OrgGeneralRunnerSecretsLoadError: Story = {
+  name: 'General, runner secrets: could not load, Retry',
+  render: () =>
+    general({
+      runnerSecrets: {
+        kind: 'error',
+        message: 'Could not load this setting.',
+        requestId: 'req_01JE2B9P1M3R',
+        onRetry: noop,
+      },
+    }),
+};
+export const OrgGeneralRunnerSecretsHidden: Story = {
+  name: 'General, runner secrets: hidden without secret-policy:read',
+  render: () => general({ runnerSecrets: undefined }, { role: 'admin' }),
 };
 export const OrgGeneralForbidden: Story = {
   name: 'General URL opened by a project admin: no access inside the layout',
@@ -492,6 +569,7 @@ export const OrgGeneralPhone: Story = {
       dirty={false}
       saving={false}
       onSave={noop}
+      runnerSecrets={ownerSecrets()}
     />
   ),
 };

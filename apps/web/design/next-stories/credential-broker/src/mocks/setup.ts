@@ -1,5 +1,12 @@
 import type { TermLine, TermTone } from '../components';
-import type { EnvEntryRow, PluginState, ScriptVersion, SetupPhase } from '../components';
+import type {
+  EnvEntryRow,
+  GatewaySpec,
+  PluginState,
+  ScriptVersion,
+  SecretPolicyState,
+  SetupPhase,
+} from '../components';
 
 // Prototype boards: DeskSetup, DeskSetupTest, SetupWorkspace, RunSetupFailed.
 const t = (text: string, tone?: TermTone) => (tone ? { text, tone } : { text });
@@ -101,10 +108,55 @@ export const envVariableRows: EnvEntryRow[] = [
   { name: 'DOTNET_CLI_TELEMETRY_OPTOUT', value: '1' },
 ];
 
+// Every secret saved before the upgrade is Exposed (BR-14).
 export const envSecretRows: EnvEntryRow[] = [
-  { name: 'NPM_TOKEN', meta: 'Set 2 days ago by kim-hale' },
-  { name: 'NUGET_FEED_PASSWORD', meta: 'Set 5 days ago by dana-ortiz' },
+  { name: 'NPM_TOKEN', meta: 'Set 2 days ago by kim-hale', mode: 'exposed' },
+  { name: 'NUGET_FEED_PASSWORD', meta: 'Set 5 days ago by dana-ortiz', mode: 'exposed' },
 ];
+
+/** Gateway to the npm registry: an Authorization header with the Bearer prefix, read-only methods. */
+export const envGatewayNpm: GatewaySpec = {
+  hosts: ['registry.npmjs.org'],
+  attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' },
+  methods: ['GET', 'HEAD'],
+};
+
+/** Gateway to GitHub Packages on three hosts, every method. */
+export const envGatewayPackages: GatewaySpec = {
+  hosts: ['npm.pkg.github.com', 'nuget.pkg.github.com', 'maven.pkg.github.com'],
+  attach: { kind: 'basic', username: 'harbor-ci' },
+};
+
+/** One secret per mode, plus a Gateway on three hosts. */
+export const envModeSecretRows: EnvEntryRow[] = [
+  { name: 'DB_PASSWORD', meta: 'Set 3 days ago by kim-hale', mode: 'exposed' },
+  { name: 'GITHUB_PACKAGES_TOKEN', meta: 'Set yesterday by dana-ortiz', mode: 'gateway', gateway: envGatewayPackages },
+  { name: 'NPM_TOKEN', meta: 'Set 2 days ago by kim-hale', mode: 'gateway', gateway: envGatewayNpm },
+  { name: 'NUGET_FEED_PASSWORD', meta: 'Set 5 days ago by dana-ortiz', mode: 'setup_only' },
+];
+
+/** A Gateway secret on ten long host names: the row shows the first one and +9. */
+export const envLongHostsRow: EnvEntryRow = {
+  name: 'ARTIFACT_MIRROR_TOKEN',
+  meta: 'Set today by kim-hale',
+  mode: 'gateway',
+  gateway: {
+    hosts: Array.from({ length: 10 }, (_, i) => `artifacts-${i + 1}.mirror.eu-central.harbor-labs.example.com`),
+    attach: { kind: 'query', param: 'access_token' },
+  },
+};
+
+/** The project secret-policy read (`ProjectSecretPolicyDto`) as the Environment tab gets it. */
+export const envSecretPolicies = {
+  allowed: { policy: 'allowed', canAddExposed: true },
+  /** Owner only, read by an org owner. */
+  ownerOnlyOwner: { policy: 'owner_only', canAddExposed: true },
+  /** Owner only, read by an org admin who is not an owner. */
+  ownerOnly: { policy: 'owner_only', canAddExposed: false },
+  forbidden: { policy: 'forbidden', canAddExposed: false },
+  loading: 'loading',
+  error: 'error',
+} as const satisfies Record<string, SecretPolicyState>;
 
 const byteOrder = (a: EnvEntryRow, b: EnvEntryRow) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
@@ -120,11 +172,12 @@ export function envPagedSecretRows(n: number): EnvEntryRow[] {
   return Array.from({ length: n }, (_, i): EnvEntryRow => ({
     name: `SECRET_${i + 1}`,
     meta: `Set ${i + 1} days ago by ${i % 2 === 0 ? 'kim-hale' : 'dana-ortiz'}`,
+    mode: 'exposed',
   })).sort(byteOrder);
 }
 
 /** The secrets of the Environment boards: the second one is set on a fixed date, not "ago". */
 export const envBoardSecretRows: EnvEntryRow[] = [
-  { name: 'NPM_TOKEN', meta: 'Set 2 days ago by kim-hale' },
-  { name: 'NUGET_API_KEY', meta: 'Set Nov 3 by dana-ortiz' },
+  { name: 'NPM_TOKEN', meta: 'Set 2 days ago by kim-hale', mode: 'gateway', gateway: envGatewayNpm },
+  { name: 'NUGET_API_KEY', meta: 'Set Nov 3 by dana-ortiz', mode: 'exposed' },
 ];

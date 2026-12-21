@@ -1,10 +1,12 @@
-import { Button, LabelChip, Popover } from '@/ds';
+import { Button, Icon, InlineStatus, LabelChip, Popover } from '@/ds';
 import { IconButton } from '@/ds';
 import type { AgentRowView } from '../mocks/types';
 import { AgentStatusMark } from '@/components/AgentStatus';
 import { ProviderMark } from '@/components/ProviderMark';
 import { useRowMenu } from '@/components/useRowMenu';
 import styles from './AgentRow.module.css';
+
+const RUNS_REFUSED_REASON = "Runs can't use this sign-in type here yet. Pick another, or ask your operator to allow it.";
 
 /** The row menu's height in px (three actions): a row near the bottom of the window opens it upward. */
 const MENU_HEIGHT = 120;
@@ -69,13 +71,24 @@ export function AgentRow({
         <span className={styles.detail}>{agent.detail}</span>
       </div>
       <span className={`${styles.model} model`}>{agent.model}</span>
-      {unavailable ? (
-        <AgentStatusMark tone="off" text="Unavailable" />
-      ) : testing ? (
-        <AgentStatusMark tone="off" text="Testing…" busy />
-      ) : (
-        <AgentStatusMark tone={agent.status.tone} text={agent.status.text} />
-      )}
+      <span className={styles.status}>
+        {unavailable ? (
+          <AgentStatusMark tone="off" text="Unavailable" />
+        ) : testing ? (
+          <AgentStatusMark tone="off" text="Testing…" busy />
+        ) : (
+          <AgentStatusMark tone={agent.status.tone} text={agent.status.text} />
+        )}
+        {/* A disabled plugin wins: "Unavailable" alone. */}
+        {agent.runsRefused && !unavailable && (
+          <span title={RUNS_REFUSED_REASON}>
+            <InlineStatus tone="err" icon={<Icon name="warning" size={12} />}>
+              Runs can&apos;t use this
+            </InlineStatus>
+            <span className="sr-only">{RUNS_REFUSED_REASON}</span>
+          </span>
+        )}
+      </span>
       <div className={styles.actions}>
         {readOnly || unavailable ? (
           <Button size="sm" onClick={() => onEdit(agent)}>

@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useId, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Button, Field, Icon, InlineStatus, PasswordInput, SegmentedControl, StatusIcon } from '@/ds';
 import styles from './SecretField.module.css';
 
@@ -26,8 +26,11 @@ export interface SecretFieldProps {
   onValueChange?(value: string): void;
   /** Texts for a replace panel opened by the surrounding flow (e.g. the API address changed). */
   replacing?: { title: string; note?: string; status?: string; help?: string };
-  /** The credential types this provider offers, with their names (from the capability table). Default: the Claude pair. */
-  credentialTypes?: { type: CredentialType; label: string }[];
+  /**
+   * The credential types this provider offers, with their names (from the capability table). Default: the Claude pair.
+   * A `disabled` type stays in view in the replace panel, not pickable, with its `reason` under the control.
+   */
+  credentialTypes?: { type: CredentialType; label: string; disabled?: boolean; reason?: string }[];
   /** Label of the secret input, from the provider (for example "API key"). Default: "Token" / "New token". */
   valueLabel?: string;
   /** Accessible name of the credential type control in the replace panel. Default: "Credential type". */
@@ -40,6 +43,8 @@ export interface SecretFieldProps {
   hideReplace?: boolean;
   /** The field sits inside another form: it renders no form of its own. Enter submits the value when it has its own submit button; otherwise the surrounding form takes it. */
   nested?: boolean;
+  /** The saved credential's type is one runs can't use here: the saved row shows "Runs can't use this". */
+  savedRunsRefused?: boolean;
 }
 
 const typeName: Record<CredentialType, string> = {
@@ -157,8 +162,16 @@ export function SecretField({
   submitDisabled,
   hideReplace,
   nested,
+  savedRunsRefused,
 }: SecretFieldProps) {
-  const options = credentialTypes?.map((t) => ({ value: t.type, label: t.label })) ?? typeOptions;
+  const reasonId = useId();
+  const reason = credentialTypes?.find((t) => t.disabled && t.reason)?.reason;
+  const options =
+    credentialTypes?.map((t) => ({
+      value: t.type,
+      label: t.label,
+      ...(t.disabled ? { disabled: true, 'aria-describedby': reasonId } : {}),
+    })) ?? typeOptions;
   const savedName = options.find((o) => o.value === credentialType)?.label ?? typeName[credentialType];
   if (state === 'empty' || state === 'entering') {
     return (
@@ -196,6 +209,11 @@ export function SecretField({
             {status.text}
           </InlineStatus>
         )}
+        {savedRunsRefused && (
+          <InlineStatus tone="err" icon={<Icon name="warning" size={12} />}>
+            Runs can&apos;t use this
+          </InlineStatus>
+        )}
         {!hideReplace && (
           <Button size="sm" aria-expanded={replacing} onClick={onReplace}>
             Replace
@@ -220,6 +238,14 @@ export function SecretField({
               options={options}
               onChange={(t) => onCredentialTypeChange?.(t)}
             />
+          )}
+          {options.length > 1 && reason && (
+            <p id={reasonId} className={styles.note}>
+              <span className={styles.noteIcon}>
+                <Icon name="info" size={13} />
+              </span>
+              <span>{reason}</span>
+            </p>
           )}
           <SecretEntry
             label={valueLabel ?? 'New token'}

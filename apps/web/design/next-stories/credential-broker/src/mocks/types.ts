@@ -465,6 +465,8 @@ export interface AgentRowView {
   model: string;
   isDefault: boolean;
   status: AgentStatusView;
+  /** Its saved sign-in type is one runs can't use on this deployment (`credentialTypes[].runsRefused`). */
+  runsRefused?: boolean;
 }
 export interface ProviderOptionView {
   kind: ProviderId;
@@ -486,7 +488,8 @@ export interface AgentKindView {
   kind: ProviderId;
   label: string;
   logo: string;
-  credentialTypes: { type: CredentialType; label: string; valueLabel: string; help: string }[];
+  /** `runsRefused`: runs can't use this sign-in type on this deployment (`credentialTypes[].runsRefused`). */
+  credentialTypes: { type: CredentialType; label: string; valueLabel: string; help: string; runsRefused?: boolean }[];
   baseUrl: { help: string; requiredFor: CredentialType[] } | null;
   modelHelp: string;
   supportsMaxTurns: boolean;

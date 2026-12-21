@@ -33,6 +33,8 @@ import {
   inviteRoleOptions,
   invitationLink,
   envBoardSecretRows,
+  envModeSecretRows,
+  envSecretPolicies,
   envPagedSecretRows,
   envPagedVariableRows,
   envVariableRows,
@@ -2013,13 +2015,14 @@ const done = () => Promise.resolve(null);
 const writable = (entries: EnvListGroup['entries'], more: Partial<EnvListGroup> = {}): EnvListGroup => ({
   entries,
   canWrite: true,
+  secretPolicy: envSecretPolicies.allowed,
   onCreate: fn(done),
   onUpdate: fn(done),
   onRemove: fn(done),
   onRetry: fn(),
   ...more,
 });
-const envSecrets = () => writable(envBoardSecretRows);
+const envSecrets = () => writable(envBoardSecretRows, { secretPolicy: envSecretPolicies.allowed });
 const envVariables = () => writable(envVariableRows);
 
 const environmentScreen = (environment: DeskSetupEnvironmentProps): ReactElement =>
@@ -2159,7 +2162,7 @@ export const DeskRunnerEnvironmentSaveError: Story = envStory(
   () => ({
     variables: envVariables(),
     secrets: writable(envBoardSecretRows, {
-      initial: { adding: true },
+      initial: { adding: true, draft: { mode: 'setup_only' } },
       onCreate: fn(() =>
         Promise.resolve<EnvSaveError>({
           banner: { title: 'Internal server error', requestId: 'req_01JDE8A4T2WX' },
@@ -2227,6 +2230,55 @@ export const DeskRunnerEnvironmentReadOnly: Story = envStory(', read-only', () =
 export const DeskRunnerEnvironmentSecretsReadOnly: Story = envStory(', secrets read-only', () => ({
   variables: envVariables(),
   secrets: writable(envBoardSecretRows, { canWrite: false }),
+}));
+
+// Secret modes (credential broker): each secret shows how runs get it; the org policy can turn Exposed off.
+const modeSecrets = (more: Partial<EnvListGroup> = {}) =>
+  writable(envModeSecretRows, { secretPolicy: envSecretPolicies.allowed, ...more });
+
+export const DeskRunnerEnvironmentModes: Story = envStory(', secrets with modes', () => ({
+  variables: envVariables(),
+  secrets: modeSecrets(),
+  exposedSecrets: 1,
+}));
+
+export const DeskRunnerEnvironmentAddGateway: Story = envStory(', adding a Gateway secret', () => ({
+  variables: envVariables(),
+  secrets: modeSecrets({
+    initial: { adding: true, draft: { mode: 'gateway', hosts: ['registry.npmjs.org'], methods: ['GET', 'HEAD'] } },
+  }),
+  exposedSecrets: 1,
+}));
+
+/** F7: Forbidden and the runner still has an Exposed secret: the banner above the list, the row marked "Turned off". */
+export const DeskRunnerEnvironmentForbidden: Story = envStory(', exposed secrets turned off', () => ({
+  variables: envVariables(),
+  secrets: modeSecrets({ secretPolicy: envSecretPolicies.forbidden }),
+  exposedSecrets: 1,
+}));
+
+/** F7, read-only (`setup:read` only): the same banner and markers, no buttons. */
+export const DeskRunnerEnvironmentForbiddenReadOnly: Story = envStory(
+  ', exposed secrets turned off, read-only',
+  () => ({
+    variables: writable(envVariableRows, { canWrite: false }),
+    secrets: modeSecrets({ secretPolicy: envSecretPolicies.forbidden, canWrite: false }),
+    exposedSecrets: 1,
+  }),
+);
+
+/** The policy read failed: no banner, Exposed disabled with its reason, the list still works. */
+export const DeskRunnerEnvironmentPolicyError: Story = envStory(', secret policy failed to load', () => ({
+  variables: envVariables(),
+  secrets: modeSecrets({ secretPolicy: envSecretPolicies.error, initial: { adding: true } }),
+  exposedSecrets: 1,
+}));
+
+/** The policy read is loading: no banner, Exposed disabled with no reason yet. */
+export const DeskRunnerEnvironmentPolicyLoading: Story = envStory(', secret policy loading', () => ({
+  variables: envVariables(),
+  secrets: modeSecrets({ secretPolicy: envSecretPolicies.loading, initial: { adding: true } }),
+  exposedSecrets: 1,
 }));
 
 /** A setup test is running: the tab strip stays and the running test keeps the values it started with. */

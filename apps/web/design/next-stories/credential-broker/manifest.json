@@ -248,6 +248,21 @@
       "rewrites": []
     },
     {
+      "op": "add",
+      "product": "apps/web/src/components/SecretModeFields.module.css",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/SecretModeFields.stories.tsx",
+      "rewrites": []
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/components/SecretModeFields.tsx",
+      "rewrites": []
+    },
+    {
       "op": "clone",
       "product": "apps/web/src/components/index.ts",
       "baseBlob": "610bb7cadb10b8769e7d7878a267aad974b49cae",
@@ -1032,6 +1047,11 @@
           "to": "../components"
         }
       ]
+    },
+    {
+      "op": "add",
+      "product": "apps/web/src/screens/OrgGeneral.module.css",
+      "rewrites": []
     },
     {
       "op": "clone",

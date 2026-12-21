@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn, userEvent, within } from 'storybook/test';
-import { agentRowViews } from '../mocks';
+import { agentRowViews, agentRowViewsSignInRefused } from '../mocks';
 import type { AgentRowView } from '../mocks/types';
 import { AgentRow } from './AgentRow';
 import { viewport } from '@/screens/viewports';
@@ -80,3 +80,11 @@ export const PhoneLongName: Story = {
 
 /** In the mixed Connections list the row carries its type chip beside the name. */
 export const WithTypeChip: Story = { args: { agent: named('Claude - Personal'), typeLabel: 'Agent' } };
+
+// Credential broker: the Codex agent's sign-in file is a type runs can't use on this deployment.
+const refusedCodex = agentRowViewsSignInRefused.find((r) => r.name === 'Codex');
+if (!refusedCodex) throw new Error('no agent fixture named Codex');
+/** "Runs can't use this" (err) beside its status; the reason in the tooltip and sr text. */
+export const RunsCannotUse: Story = { args: { agent: refusedCodex } };
+/** Its plugin is disabled as well: the existing "Unavailable" wins, no marker. */
+export const RunsCannotUsePluginDisabled: Story = { args: { agent: refusedCodex, unavailable: true } };

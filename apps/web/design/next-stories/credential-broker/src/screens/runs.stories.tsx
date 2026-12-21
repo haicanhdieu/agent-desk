@@ -155,6 +155,14 @@ export const RunsBlockedPlatformUnset: Story = waitingBoard(
   1,
 );
 
+/** The credential broker is unhealthy: run 63 stays queued with the blocked note, no queue position. */
+export const RunsBlockedBrokerUnavailable: Story = waitingBoard(
+  'Runs, blocked: the credential broker is unavailable',
+  { used: 0, total: 2 },
+  'broker_unavailable',
+  1,
+);
+
 /** A search that matches nothing: the query in the title and a Clear search action. */
 export const RunsSearchEmpty: Story = {
   name: 'Runs, search with no results',

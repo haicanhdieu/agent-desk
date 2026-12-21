@@ -31,7 +31,14 @@ export interface ConnectionRowProps {
   pluginDisabled?: boolean;
   /** The type chips beside the name in the mixed Connections list ("Repository", "Board"), as an agent row has "Agent". */
   typeLabels?: string[];
+  /**
+   * Made with a method runs can't use on this deployment (`ConnectionDto.method.runsRefused`): the status column adds
+   * "Runs can't use this". A disabled plugin wins: no marker then.
+   */
+  runsRefused?: boolean;
 }
+
+const RUNS_REFUSED_REASON = "Runs can't use it here: it holds a personal token. Reconnect it another way, or ask your operator to allow it.";
 
 /** The line about webhooks of a connection: off when its provider cannot send them, or nothing. */
 function webhookLine(webhook: ConnectionDto['webhook']): string | null {
@@ -68,6 +75,7 @@ export function ConnectionRow({
   mappingCount,
   pluginDisabled,
   typeLabels,
+  runsRefused,
 }: ConnectionRowProps) {
   const { menuAt, open, moreRef, toggleMenu, closeMenu } = useRowMenu(MENU_HEIGHT);
   const name = provider?.displayName ?? nameOf(connection.provider);
@@ -143,6 +151,14 @@ export function ConnectionRow({
         <InlineStatus tone={health.tone} icon={<Icon name={health.icon} size={12} />}>
           {health.text}
         </InlineStatus>
+        {runsRefused && !pluginDisabled && (
+          <span title={RUNS_REFUSED_REASON}>
+            <InlineStatus tone="err" icon={<Icon name="warning" size={12} />}>
+              Runs can&apos;t use this
+            </InlineStatus>
+            <span className="sr-only">{RUNS_REFUSED_REASON}</span>
+          </span>
+        )}
       </span>
       {canReconnect && connection.health === 'needs_reconnect' && (
         <Button onClick={() => onReconnect(connection)}>Reconnect</Button>

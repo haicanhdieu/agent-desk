@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef } from 'react';
-import { Banner, Button, Field, Icon, PrefixInput, TextInput, Toast, ToastRegion } from '@/ds';
-import { PageHeader, SettingsSection, SlugChangeConfirm } from '../components';
+import { Banner, Button, Field, Icon, PrefixInput, RadioCard, Skeleton, TextInput, Toast, ToastRegion } from '@/ds';
+import { PageHeader, SettingsSection, SlugChangeConfirm, type ExposedSecretPolicy } from '../components';
 import styles from '@/screens/Screens.module.css';
+import own from './OrgGeneral.module.css';
 
 interface FieldProps {
   value: string;
@@ -22,6 +23,149 @@ export interface OrgGeneralProps {
   slugConfirm?: { from: string; to: string; onConfirm: () => void; onCancel: () => void };
   /** The outcome of the last save, shown as a dismissible toast. */
   notice?: { tone: 'ok'; title: string; onDismiss: () => void };
+  /** The Runner secrets section, with its own Save (not the org PATCH). */
+  runnerSecrets?: RunnerSecretsSection;
+}
+
+/**
+ * The org's exposed-secrets setting (`GET/PUT /api/orgs/:orgId/secret-policy`). Undefined: the reader holds no
+ * `secret-policy:read` and the section is not shown.
+ */
+export type RunnerSecretsSection =
+  | { kind: 'loading' }
+  | { kind: 'error'; message: string; requestId?: string; onRetry: () => void }
+  /** `secret-policy:read` only (org admin). */
+  | { kind: 'read'; policy: ExposedSecretPolicy }
+  /** `secret-policy:update` (org owner). */
+  | {
+      kind: 'edit';
+      /** The picked value; Save stays disabled while it equals `saved`. */
+      policy: ExposedSecretPolicy;
+      saved: ExposedSecretPolicy;
+      saving: boolean;
+      /** Problem pointer `/policy`. */
+      fieldError?: string;
+      formError?: { title: string; requestId?: string };
+      onChange: (policy: ExposedSecretPolicy) => void;
+      onSave: () => void;
+    };
+
+const POLICY: Record<ExposedSecretPolicy, { title: string; description: string }> = {
+  allowed: { title: 'Allowed', description: 'Anyone who can edit secrets can add one.' },
+  owner_only: {
+    title: 'Owner only',
+    description: 'Only organization owners can add one or switch a secret to Exposed. Existing ones keep working.',
+  },
+  forbidden: { title: 'Forbidden', description: 'No run starts on a runner that has one.' },
+};
+const POLICIES: ExposedSecretPolicy[] = ['allowed', 'owner_only', 'forbidden'];
+
+function RunnerSecrets({ section }: { section: RunnerSecretsSection }) {
+  const id = useId();
+  if (section.kind === 'loading') {
+    return (
+      <SettingsSection title="Runner secrets">
+        <div role="status" aria-busy="true" className={own.loading}>
+          <span className="sr-only">Loading the runner secrets setting</span>
+          <Skeleton variant="text" lines={2} />
+        </div>
+      </SettingsSection>
+    );
+  }
+  if (section.kind === 'error') {
+    return (
+      <SettingsSection title="Runner secrets">
+        <Banner
+          tone="err"
+          icon={<Icon name="warning" size={16} />}
+          live="assertive"
+          actions={
+            <Button size="sm" onClick={section.onRetry}>
+              Retry
+            </Button>
+          }
+        >
+          {section.message}
+          {section.requestId && <span className={styles.requestId}> Request ID: {section.requestId}</span>}
+        </Banner>
+      </SettingsSection>
+    );
+  }
+  if (section.kind === 'read') {
+    return (
+      <SettingsSection title="Runner secrets">
+        <div className={own.group}>
+          <h3 className={own.legend}>Exposed secrets</h3>
+          <p className={own.readValue}>{POLICY[section.policy].title}</p>
+          <p className={own.readDesc}>{POLICY[section.policy].description}</p>
+          <p className={own.help}>Only an organization owner can change this.</p>
+        </div>
+      </SettingsSection>
+    );
+  }
+  const errorId = `${id}-error`;
+  const helpId = `${id}-help`;
+  const forbiddenPicked = section.policy === 'forbidden';
+  return (
+    <form
+      noValidate
+      aria-busy={section.saving || undefined}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (section.policy !== section.saved && !section.saving) section.onSave();
+      }}
+    >
+      <SettingsSection title="Runner secrets">
+        {section.formError && (
+          <Banner tone="err" icon={<Icon name="warning" size={16} />} title={section.formError.title} live="assertive">
+            {section.formError.requestId && (
+              <span className={styles.requestId}>Request ID: {section.formError.requestId}</span>
+            )}
+          </Banner>
+        )}
+        <fieldset
+          className={own.group}
+          aria-describedby={
+            [forbiddenPicked ? helpId : '', section.fieldError ? errorId : ''].filter(Boolean).join(' ') || undefined
+          }
+        >
+          <legend className={own.legend}>Exposed secrets</legend>
+          {POLICIES.map((p) => (
+            <RadioCard
+              key={p}
+              type="radio"
+              name="exposed-secrets"
+              checked={section.policy === p}
+              disabled={section.saving}
+              onChange={() => section.onChange(p)}
+              title={POLICY[p].title}
+              description={POLICY[p].description}
+            />
+          ))}
+          {forbiddenPicked && (
+            <p id={helpId} className={own.help}>
+              Runs on a runner that still has an exposed secret fail to start, naming the secret.
+            </p>
+          )}
+          {section.fieldError && (
+            <span id={errorId} className={own.error}>
+              {section.fieldError}
+            </span>
+          )}
+        </fieldset>
+        <div className={styles.generalActions}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={section.policy === section.saved || section.saving}
+            aria-busy={section.saving || undefined}
+          >
+            {section.saving ? 'Saving…' : 'Save'}
+          </Button>
+        </div>
+      </SettingsSection>
+    </form>
+  );
 }
 
 /** The org's General page: name and URL in one Organization section. Every value is text, never HTML. */
@@ -35,6 +179,7 @@ export function OrgGeneral({
   onSave,
   slugConfirm,
   notice,
+  runnerSecrets,
 }: OrgGeneralProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const prefixId = useId();
@@ -107,6 +252,7 @@ export function OrgGeneral({
             </div>
           </SettingsSection>
         </form>
+        {runnerSecrets && <RunnerSecrets section={runnerSecrets} />}
       </main>
       {slugConfirm && <SlugChangeConfirm {...slugConfirm} closing="Share the new link with your members." />}
       {notice && (

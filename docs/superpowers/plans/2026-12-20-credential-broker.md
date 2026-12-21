@@ -1,4 +1,4 @@
-<!-- dev-plan: kind=plan id=credential-broker rev=2 hash=93433a1df94e spec=docs/superpowers/specs/2026-12-20-credential-broker-design.md spec-hash=9eb0b1f4eee8 -->
+<!-- dev-plan: kind=plan id=credential-broker rev=4 hash=e4d6cc45da2f spec=docs/superpowers/specs/2026-12-20-credential-broker-design.md spec-hash=3123ef193ebe -->
 # Credential Broker Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -9,12 +9,12 @@
 
 **Tech Stack:** TypeScript, Zod, Node `net`/`http`/`tls`/`crypto`/`zlib`, `@peculiar/x509` (approved, `packages/core` only), `@kubernetes/client-node`, Drizzle/Postgres (RLS), NestJS/Fastify, Temporal, Vite/TanStack Router/Query, Storybook, MSW, Playwright, bash (CI smoke).
 
-**Spec:** `docs/superpowers/specs/2026-12-20-credential-broker-design.md` (rev 6)
+**Spec:** `docs/superpowers/specs/2026-12-20-credential-broker-design.md` (rev 7)
 
 ## Global Constraints
 
-- Steps and PRs: Task 1 to Task 24 and Task 73 are step 1, Task 25 to Task 41 step 2, Task 42 to Task 60 step 3, Task 61 to Task 72 step 4 (spec "Rules": four PRs of at most about 5,000 changed lines each). A build run takes one step's tasks; a task of a later step never lands in an earlier step's PR. Every task's heading starts with its step.
-- PR size: before each step's PR, count changed lines as dev-build does, without lockfiles or migration snapshots. Step 1 is the largest step (25 tasks). If its count is well over about 5,000, it ships as two PRs at this seam, in order. Step 1a is Tasks 1 to 10: the contract and the broker library with their tests, not yet wired. Step 1b is Tasks 11 to 24 and Task 73. No other step splits without asking.
+- Steps and PRs: Task 1 to Task 24, Task 73, Task 74 and Task 75 are step 1, Task 25 to Task 41 step 2 (Task 36 was folded into Task 37), Task 42 to Task 60 step 3, Task 61 to Task 72 step 4 (Task 68 was folded into Task 69) (spec "Rules": four PRs of at most about 5,000 changed lines each). A build run takes one step's tasks; a task of a later step never lands in an earlier step's PR. Every task's heading starts with its step.
+- PR size: before each step's PR, count changed lines as dev-build does, without lockfiles or migration snapshots. Step 1 is the largest step (27 tasks, and Task 1 alone moves the whole approved drawing, about 1,200 lines). If its count is well over about 5,000, it ships as two PRs at this seam, in order. Step 1a is Task 74 and Tasks 2 to 10: the contract and the broker library with their tests, not yet wired. Step 1b is Task 1, Tasks 11 to 24, Task 73 and Task 75. No other step splits without asking.
 - No new dependency beyond the two approved ones: `@peculiar/x509` in `packages/core` only at an exact pinned version (Task 6; the PR lists it and its transitive dependencies), and glab in the CI images-job smoke check fetched by the GitLab plugin's pinned URL and sha256 from `plugins/gitlab-scm/src/runner-tools.ts` (Task 39). Real `git`, `git http-backend`, `curl`, `gh` and `openssl`-free certs (issued by the broker's own `ca.ts`) only; no new test library.
 - Layering (AGENTS.md rule 2): `packages/core/src/broker/` imports only `@agentdesk/contracts`, `@agentdesk/plugin-sdk`, Node builtins, `@kubernetes/client-node`, `zod` and `@peculiar/x509` (enforced by `scripts/check-plugin-boundaries.ts`, Task 2). The broker process imports only `core` and `contracts`.
 - Provider-agnostic (rule 3): hosts, paths (`/{repoPath}.git/git-receive-pack`), Trello `key`/`token` slots and every other provider fact live in `plugins/<provider>/src/pod-access.ts`; core, tables, routes and web never name a provider.
@@ -54,9 +54,13 @@
 
 ## Notes on the plan
 
-- Stories first is a blocker from the spec ("**Blocker: stories first.**" in "## UI and Storybook"), not an ordering preference. Next stories were skipped, so the story tasks add the stories in `apps/web/src/{components,screens}` with their `@/mocks` fixtures: Task 21 (`broker_unavailable`, step 1), Task 36 (connect method and connection row, step 2), Task 51 and Task 52 (secret modes, Environment tab, org General, step 3), Task 68 (agent sign-in types, step 4). Every task that implements or wires that UI in `apps/web/src/{app,features}` depends on its story task: Task 37 on Task 36, Task 53 on Task 52, Task 69 on Task 68. Task 21's only `features/` edits are its own map tests, made after its stories in the same task.
+- Stories first is a blocker from the spec ("**Blocker: stories first.**" in "## UI and Storybook"), not an ordering preference. The spec names the approved next-stories folder `apps/web/design/next-stories/credential-broker`, so Task 1 promotes every story of all four steps with `next-stories.mjs`, and no other task writes those stories again. Every task that implements or wires that UI, or tests it, depends on Task 1: Task 21 and Task 75 (step 1), Task 37 (step 2), Task 51 and Task 52 (step 3; Task 53 through Task 51), Task 69 (step 4).
+- The old story tasks keep only their non-story work: Task 21 removes the `RunWaitReason` stand-in and adds the run DTO fixture and the note's tests; Task 51 replaces the secret-mode stand-ins with the contract types and adds the component tests; Task 52 keeps the screen tests of the Environment banner and the org Runner secrets section. Task 36 and Task 68 had only component tests left, too small alone, so they were folded into the wiring tasks of their step (Task 37, Task 69) and removed. Task 1 lists each drawing stand-in and the task that replaces it with the contract type when its step lands.
+- Agent call: the step 1 foundation that was Task 1 is now Task 74, because Task 1 must be the promote task; no other task was renumbered. Reason: the human asked to renumber only where needed.
+- Agent call: Task 1 is in step 1 (step 1b at the PR-size seam), not later. Reason: step 1 is the first step with UI (the `broker_unavailable` note) and promote moves the whole folder at once; the later steps' pieces it brings are presentational, behind optional props that today's routes do not pass, so steps 1 and 2 build and ship them unseen; step 1a stays the unwired library.
+- Agent call: Task 75 holds the drawn secret form back until step 3: while no `secretPolicy` is passed, `EnvEntryList` shows no mode group and `DeskSetupEnvironment` keeps today's paragraph; Task 53 removes that branch. Reason: the drawn form has no prop that turns the mode cards off, so without it step 1's PR would offer Gateway and Setup only before the API stores a mode (the secret would stay exposed) and would disable Exposed for everyone. The spec's rollout bullet in "Lifecycle, compatibility and side effects" states this hold.
 - Agent call: the three run-start refusals are built in the step that creates what they check: the person-credential refusal in step 2 (Task 33, with `personCredential`), the Forbidden + Exposed refusal in step 3 (Task 50, with the policy table), the unverified sign-in refusal in step 4 (Task 66, with `signInFile`/`brokerVerified`). Reason: the spec's rollout rule says no step warns about a refusal that does not exist yet, and the checks need those fields.
-- Agent call: the wait reason `broker_unavailable` is added to `packages/contracts/src/schemas/resources.ts` in Task 1 (the step 1 foundation) so the worker (Task 19) and the web (Task 21) code against it in parallel.
+- Agent call: the wait reason `broker_unavailable` is added to `packages/contracts/src/schemas/resources.ts` in Task 74 (the step 1 foundation) so the worker (Task 19) and the web (Task 21) code against it in parallel.
 - Agent call: `podAccess` signatures: `CodePart.podAccess?(ctx, i: { run: PodAccessRun; workspaceToken: string })`, `BoardPart.podAccess?(ctx, i: { run: PodAccessRun })`, `AgentRuntime.podAccess?(i: { credential: { type; value }; baseUrl: string | null })`; the host mints the workspace token and passes it in, so the token reaches only the grant. Reason: the spec says the minted token goes only into the grant and keeps `mintWorkspaceToken` as the minting method.
 - Agent call: path templates may end in `/**` (any deeper path under the prefix); every other template is an exact path. Reason: git smart HTTP and API sub-resources need a prefix, and the spec allows only `{repoPath}`, `{ticketRef}`, `{boardPath}` as placeholders.
 - Agent call: credential ids are namespaced by part when compiled (`code.<id>`, `board.<id>`, `agent.<id>`, `secret.<entryId>`), so two parts declaring the same id never collide in one grant.
@@ -83,26 +87,26 @@ Tasks in the same wave touch no common file and can be built in parallel; a task
 
 | Wave | Task | Depends on |
 | ---- | ---- | ---------- |
-| 1 | Task 1: Step 1 foundation: podAccess plugin contract, testkit probe and the broker_unavailable wait reason | none |
+| 1 | Task 1: Step 1 web: Promote next stories | none |
 | 1 | Task 3: Step 1 core: broker configuration and operator opt-ins | none |
 | 1 | Task 11: Step 1 core: run Job spec with the broker proxy, placeholders and the run CA mount | none |
 | 1 | Task 13: Step 1 core: fake pod --fake-broker-calls seam and credential hash lines | none |
-| 1 | Task 42: Step 3 foundation: secret modes, gateway spec, secret-policy contracts and routes, with placeholders | none |
 | 1 | Task 43: Step 3 DB: migrations 0085, 0086 and 0087 | none |
 | 1 | Task 62: Step 4 core: SecretStore.replaceIfVersion | none |
-| 2 | Task 2: Step 1 core: broker foundation: grant schema and compile, module skeletons and the import boundary | Task 1 |
+| 1 | Task 74: Step 1 foundation: podAccess plugin contract, testkit probe and the broker_unavailable wait reason | none |
+| 2 | Task 2: Step 1 core: broker foundation: grant schema and compile, module skeletons and the import boundary | Task 74 |
 | 2 | Task 12: Step 1 core: broker egress rule and the agentdesk-broker ingress policy | Task 3 |
-| 2 | Task 14: Step 1 plugins: fake SCM and fake board podAccess | Task 1 |
-| 2 | Task 15: Step 1 core: the provider host validates and collects podAccess | Task 1 |
-| 2 | Task 21: Step 1 web: broker_unavailable stories and blocked note | Task 1 |
-| 2 | Task 25: Step 2 foundation: person-credential methods, podEnv deprecation and runsRefused on connect methods and connections | Task 1 |
-| 2 | Task 28: Step 2 plugins: Trello podAccess | Task 1 |
-| 2 | Task 29: Step 2 plugins: Claude agent podAccess | Task 1 |
-| 2 | Task 30: Step 2 plugins: Codex agent podAccess (API key) | Task 1 |
-| 2 | Task 31: Step 2 plugins: OpenCode agent podAccess (API key) | Task 1 |
-| 2 | Task 44: Step 3 API: org and project secret-policy routes | Task 42, Task 43 |
-| 2 | Task 45: Step 3 API: runner duplicate keeps modes; RunnerDto.exposedSecrets | Task 42, Task 43 |
-| 2 | Task 51: Step 3 stories: SecretModeFields and EnvEntryList with secret modes | Task 42 |
+| 2 | Task 14: Step 1 plugins: fake SCM and fake board podAccess | Task 74 |
+| 2 | Task 15: Step 1 core: the provider host validates and collects podAccess | Task 74 |
+| 2 | Task 21: Step 1 web: the broker_unavailable note on the contract wait reason | Task 1, Task 74 |
+| 2 | Task 25: Step 2 foundation: person-credential methods, podEnv deprecation and runsRefused on connect methods and connections | Task 1, Task 74 |
+| 2 | Task 28: Step 2 plugins: Trello podAccess | Task 74 |
+| 2 | Task 29: Step 2 plugins: Claude agent podAccess | Task 74 |
+| 2 | Task 30: Step 2 plugins: Codex agent podAccess (API key) | Task 74 |
+| 2 | Task 31: Step 2 plugins: OpenCode agent podAccess (API key) | Task 74 |
+| 2 | Task 42: Step 3 foundation: secret modes, gateway spec, secret-policy contracts and routes, with placeholders | Task 1 |
+| 2 | Task 52: Step 3 web: Environment tab banner and org Runner secrets screen tests | Task 1 |
+| 2 | Task 75: Step 1 web: keep today's secret form until step 3; existing Environment tests follow the promoted rows | Task 1 |
 | 3 | Task 4: Step 1 core: broker route match and slot swap | Task 2 |
 | 3 | Task 5: Step 1 core: broker response scrub | Task 2 |
 | 3 | Task 6: Step 1 core: per-run CA with @peculiar/x509 | Task 2 |
@@ -112,19 +116,20 @@ Tasks in the same wave touch no common file and can be built in parallel; a task
 | 3 | Task 27: Step 2 plugins: GitLab podAccess and the personal-token flag | Task 25 |
 | 3 | Task 32: Step 2 core: the provider host fails closed without podAccess | Task 15, Task 25 |
 | 3 | Task 35: Step 2 API: runsRefused on connect methods and saved connections | Task 3, Task 25 |
-| 3 | Task 36: Step 2 stories: refused connect method and Runs can't use this connection | Task 25 |
-| 3 | Task 46: Step 3 API: secret modes on the env routes with the value and policy checks | Task 44 |
-| 3 | Task 52: Step 3 stories: Environment tab Forbidden banner and the org General Runner secrets section | Task 51 |
+| 3 | Task 37: Step 2 web: wire refused connect methods and the connection marker; component tests and mock e2e | Task 1, Task 25 |
+| 3 | Task 44: Step 3 API: org and project secret-policy routes | Task 42, Task 43 |
+| 3 | Task 45: Step 3 API: runner duplicate keeps modes; RunnerDto.exposedSecrets | Task 42, Task 43 |
+| 3 | Task 51: Step 3 web: secret mode fields and the Environment list on the contract types | Task 1, Task 42, Task 75 |
 | 4 | Task 9: Step 1 core: broker proxy server: CONNECT, TLS end, swap and scrub streaming, refusals | Task 4, Task 5, Task 6, Task 7, Task 8 |
 | 4 | Task 16: Step 1 worker: grants written, rotated and removed for runs; redaction from the grant | Task 2, Task 3, Task 6, Task 7, Task 11, Task 15 |
 | 4 | Task 20: Step 1 worker: the broker entrypoint and the local broker process | Task 2, Task 3, Task 6 |
-| 4 | Task 37: Step 2 web: wire refused connect methods and the connection marker; mock e2e | Task 36 |
-| 4 | Task 53: Step 3 web: secret modes, policy reads and the org setting wired to the API | Task 52 |
+| 4 | Task 46: Step 3 API: secret modes on the env routes with the value and policy checks | Task 44 |
+| 4 | Task 53: Step 3 web: secret modes, policy reads and the org setting wired to the API | Task 42, Task 51 |
 | 4 | Task 73: Step 1 API: dev fake hosts over HTTPS with a dev CA | Task 3, Task 6, Task 14 |
 | 5 | Task 10: Step 1 core: broker connection guard, two-org isolation and the new-plugin proof | Task 9 |
 | 5 | Task 17: Step 1 worker: setup-test grants | Task 16 |
 | 5 | Task 18: Step 1 worker: reconcile removes orphan grants | Task 16 |
-| 5 | Task 19: Step 1 worker: runs and setup tests wait while the broker is unhealthy | Task 1, Task 3, Task 16 |
+| 5 | Task 19: Step 1 worker: runs and setup tests wait while the broker is unhealthy | Task 3, Task 16, Task 74 |
 | 5 | Task 54: Step 3 mock e2e: add a secret with a mode, Gateway validation and rows | Task 53 |
 | 5 | Task 55: Step 3 mock e2e: value needed again, and Forbidden | Task 53 |
 | 6 | Task 22: Step 1 runner and CI: run CA trust and the images-job broker smoke check | Task 10, Task 20 |
@@ -139,13 +144,13 @@ Tasks in the same wave touch no common file and can be built in parallel; a task
 | 8 | Task 47: Step 3 core: the setup init container for Setup only secrets | Task 34 |
 | 8 | Task 48: Step 3 core and worker: streamLogs by container; the follower reads setup then agent | Task 34 |
 | 8 | Task 49: Step 3 runner and fake pod: prepare and agent phases | Task 22, Task 34 |
-| 8 | Task 61: Step 4 foundation: sign-in file flags, runsRefused on agent credential types, and the template and answer-route shapes in PodAccessSchema | Task 34, Task 35 |
+| 8 | Task 61: Step 4 foundation: sign-in file flags, runsRefused on agent credential types, and the template and answer-route shapes in PodAccessSchema | Task 1, Task 34, Task 35 |
 | 9 | Task 50: Step 3 worker: secret modes, Gateway secrets in the grant, delivered secrets, and the Forbidden refusal | Task 33, Task 42, Task 43, Task 47 |
 | 9 | Task 63: Step 4 plugins: Codex sign-in file through the broker | Task 30, Task 61 |
 | 9 | Task 64: Step 4 plugins: OpenCode credentials file through the broker | Task 31, Task 61 |
 | 9 | Task 65: Step 4 worker: the refreshAgentSignIn activity | Task 61, Task 62 |
 | 9 | Task 67: Step 4 API: runsRefused on agent sign-in types | Task 61 |
-| 9 | Task 68: Step 4 stories: refused sign-in types on the agent pane, secret field and agent row | Task 52, Task 61 |
+| 9 | Task 69: Step 4 web: wire refused sign-in types; component tests and mock e2e | Task 1, Task 61 |
 | 9 | Task 72: Step 4 core: env templates and answer routes in the broker | Task 38, Task 61 |
 | 10 | Task 56: Step 3 local e2e: placeholders only, Gateway and Setup only secrets, setup test at capacity | Task 23, Task 40, Task 46, Task 48, Task 49, Task 50, Task 73 |
 | 10 | Task 57: Step 3 local e2e: the org exposed-secrets setting, Owner only and audit | Task 44, Task 46, Task 50, Task 53 |
@@ -153,13 +158,13 @@ Tasks in the same wave touch no common file and can be built in parallel; a task
 | 10 | Task 59: Step 3 local e2e: upgraded secrets, audit and duplicate keep modes | Task 45, Task 46, Task 50, Task 53 |
 | 10 | Task 60: Step 3 docs: ADR 0107 and 0104 | Task 41, Task 44, Task 46, Task 50 |
 | 10 | Task 66: Step 4 worker: sign-in files as placeholders, the refresh timer and the unverified sign-in refusal | Task 19, Task 50, Task 65, Task 72 |
-| 10 | Task 69: Step 4 web: wire refused sign-in types; mock e2e | Task 68 |
 | 10 | Task 70: Step 4 CI: Codex and OpenCode sign-in refresh in the smoke check | Task 39, Task 63, Task 64, Task 72 |
 | 11 | Task 71: Step 4 docs: ADR 0111 and 0107 | Task 60, Task 66, Task 67, Task 69, Task 70 |
 
 ```mermaid
 graph LR
-  T1["1: Step 1 foundation: podAccess plugin contract, testkit probe and the broker_unavailable wait reason"]
+  T1["1: Step 1 web: Promote next stories"]
+  T74["74: Step 1 foundation: podAccess plugin contract, testkit probe and the broker_unavailable wait reason"]
   T2["2: Step 1 core: broker foundation: grant schema and compile, module skeletons and the import boundary"]
   T3["3: Step 1 core: broker configuration and operator opt-ins"]
   T4["4: Step 1 core: broker route match and slot swap"]
@@ -180,7 +185,8 @@ graph LR
   T18["18: Step 1 worker: reconcile removes orphan grants"]
   T19["19: Step 1 worker: runs and setup tests wait while the broker is unhealthy"]
   T20["20: Step 1 worker: the broker entrypoint and the local broker process"]
-  T21["21: Step 1 web: broker_unavailable stories and blocked note"]
+  T21["21: Step 1 web: the broker_unavailable note on the contract wait reason"]
+  T75["75: Step 1 web: keep today's secret form until step 3; existing Environment tests follow the promoted rows"]
   T22["22: Step 1 runner and CI: run CA trust and the images-job broker smoke check"]
   T23["23: Step 1 local e2e: runs through the credential broker, and the broker-outage phase"]
   T24["24: Step 1 docs: ADR 0107, 0109, 0113, security conventions and the broker coverage group"]
@@ -195,8 +201,7 @@ graph LR
   T33["33: Step 2 worker: no podEnv or workspace token in pods, the model key through the broker, and the personal-token refusal"]
   T34["34: Step 2 core: remove the per-pod credential proxy; pod limits equal the reservation"]
   T35["35: Step 2 API: runsRefused on connect methods and saved connections"]
-  T36["36: Step 2 stories: refused connect method and Runs can't use this connection"]
-  T37["37: Step 2 web: wire refused connect methods and the connection marker; mock e2e"]
+  T37["37: Step 2 web: wire refused connect methods and the connection marker; component tests and mock e2e"]
   T38["38: Step 2 core: real-tool broker cases for GitHub, GitLab and Trello"]
   T39["39: Step 2 CI: smoke check with gh, glab and a Trello read"]
   T40["40: Step 2 local e2e: capacity waits, resume and setup test at capacity, personal-token connection"]
@@ -210,8 +215,8 @@ graph LR
   T48["48: Step 3 core and worker: streamLogs by container; the follower reads setup then agent"]
   T49["49: Step 3 runner and fake pod: prepare and agent phases"]
   T50["50: Step 3 worker: secret modes, Gateway secrets in the grant, delivered secrets, and the Forbidden refusal"]
-  T51["51: Step 3 stories: SecretModeFields and EnvEntryList with secret modes"]
-  T52["52: Step 3 stories: Environment tab Forbidden banner and the org General Runner secrets section"]
+  T51["51: Step 3 web: secret mode fields and the Environment list on the contract types"]
+  T52["52: Step 3 web: Environment tab banner and org Runner secrets screen tests"]
   T53["53: Step 3 web: secret modes, policy reads and the org setting wired to the API"]
   T54["54: Step 3 mock e2e: add a secret with a mode, Gateway validation and rows"]
   T55["55: Step 3 mock e2e: value needed again, and Forbidden"]
@@ -228,11 +233,10 @@ graph LR
   T65["65: Step 4 worker: the refreshAgentSignIn activity"]
   T66["66: Step 4 worker: sign-in files as placeholders, the refresh timer and the unverified sign-in refusal"]
   T67["67: Step 4 API: runsRefused on agent sign-in types"]
-  T68["68: Step 4 stories: refused sign-in types on the agent pane, secret field and agent row"]
-  T69["69: Step 4 web: wire refused sign-in types; mock e2e"]
+  T69["69: Step 4 web: wire refused sign-in types; component tests and mock e2e"]
   T70["70: Step 4 CI: Codex and OpenCode sign-in refresh in the smoke check"]
   T71["71: Step 4 docs: ADR 0111 and 0107"]
-  T1 --> T2
+  T74 --> T2
   T2 --> T4
   T2 --> T5
   T2 --> T6
@@ -245,11 +249,11 @@ graph LR
   T8 --> T9
   T9 --> T10
   T3 --> T12
-  T1 --> T14
+  T74 --> T14
   T3 --> T73
   T6 --> T73
   T14 --> T73
-  T1 --> T15
+  T74 --> T15
   T2 --> T16
   T3 --> T16
   T6 --> T16
@@ -258,13 +262,15 @@ graph LR
   T15 --> T16
   T16 --> T17
   T16 --> T18
-  T1 --> T19
   T3 --> T19
   T16 --> T19
+  T74 --> T19
   T2 --> T20
   T3 --> T20
   T6 --> T20
   T1 --> T21
+  T74 --> T21
+  T1 --> T75
   T10 --> T22
   T20 --> T22
   T10 --> T23
@@ -283,12 +289,13 @@ graph LR
   T22 --> T24
   T73 --> T24
   T1 --> T25
+  T74 --> T25
   T25 --> T26
   T25 --> T27
-  T1 --> T28
-  T1 --> T29
-  T1 --> T30
-  T1 --> T31
+  T74 --> T28
+  T74 --> T29
+  T74 --> T30
+  T74 --> T31
   T15 --> T32
   T25 --> T32
   T17 --> T33
@@ -301,8 +308,8 @@ graph LR
   T33 --> T34
   T3 --> T35
   T25 --> T35
-  T25 --> T36
-  T36 --> T37
+  T1 --> T37
+  T25 --> T37
   T10 --> T38
   T26 --> T38
   T27 --> T38
@@ -318,6 +325,7 @@ graph LR
   T34 --> T41
   T35 --> T41
   T37 --> T41
+  T1 --> T42
   T42 --> T44
   T43 --> T44
   T42 --> T45
@@ -331,9 +339,12 @@ graph LR
   T42 --> T50
   T43 --> T50
   T47 --> T50
+  T1 --> T51
   T42 --> T51
-  T51 --> T52
-  T52 --> T53
+  T75 --> T51
+  T1 --> T52
+  T42 --> T53
+  T51 --> T53
   T53 --> T54
   T53 --> T55
   T23 --> T56
@@ -359,6 +370,7 @@ graph LR
   T44 --> T60
   T46 --> T60
   T50 --> T60
+  T1 --> T61
   T34 --> T61
   T35 --> T61
   T30 --> T63
@@ -374,9 +386,8 @@ graph LR
   T65 --> T66
   T72 --> T66
   T61 --> T67
-  T52 --> T68
-  T61 --> T68
-  T68 --> T69
+  T1 --> T69
+  T61 --> T69
   T39 --> T70
   T63 --> T70
   T64 --> T70
@@ -389,7 +400,85 @@ graph LR
 ```
 <!-- dev-plan:graph:end -->
 
-### Task 1: Step 1 foundation: `podAccess` plugin contract, testkit probe and the `broker_unavailable` wait reason
+## Needs approval
+
+None beyond the two the human already approved (`@peculiar/x509`, glab in the CI smoke check).
+### Task 1: Step 1 web: Promote next stories
+
+**Depends on:** none
+
+**Files:**
+
+- Modify: `apps/web/src/components/AgentPane.module.css`
+- Modify: `apps/web/src/components/AgentPane.stories.tsx`
+- Modify: `apps/web/src/components/AgentPane.tsx`
+- Modify: `apps/web/src/components/AgentRow.module.css`
+- Modify: `apps/web/src/components/AgentRow.stories.tsx`
+- Modify: `apps/web/src/components/AgentRow.tsx`
+- Modify: `apps/web/src/components/ConnectPane.module.css`
+- Modify: `apps/web/src/components/ConnectPane.stories.tsx`
+- Modify: `apps/web/src/components/ConnectPane.tsx`
+- Modify: `apps/web/src/components/ConnectionRow.module.css`
+- Modify: `apps/web/src/components/ConnectionRow.stories.tsx`
+- Modify: `apps/web/src/components/ConnectionRow.tsx`
+- Modify: `apps/web/src/components/EnvEntryList.module.css`
+- Modify: `apps/web/src/components/EnvEntryList.stories.tsx`
+- Modify: `apps/web/src/components/EnvEntryList.tsx`
+- Modify: `apps/web/src/components/ProjectPluginList.module.css`
+- Modify: `apps/web/src/components/ProjectPluginList.tsx`
+- Modify: `apps/web/src/components/SecretField.module.css`
+- Modify: `apps/web/src/components/SecretField.stories.tsx`
+- Modify: `apps/web/src/components/SecretField.tsx`
+- Create: `apps/web/src/components/SecretModeFields.module.css`
+- Create: `apps/web/src/components/SecretModeFields.stories.tsx`
+- Create: `apps/web/src/components/SecretModeFields.tsx`
+- Modify: `apps/web/src/components/index.ts`
+- Modify: `apps/web/src/mocks/agent.ts`
+- Modify: `apps/web/src/mocks/dto/connections.ts`
+- Modify: `apps/web/src/mocks/dto/plugins.ts`
+- Modify: `apps/web/src/mocks/dto/providers.ts`
+- Modify: `apps/web/src/mocks/dto/runners.ts`
+- Modify: `apps/web/src/mocks/dto/runs.ts`
+- Modify: `apps/web/src/mocks/index.ts`
+- Modify: `apps/web/src/mocks/orgSettings.ts`
+- Modify: `apps/web/src/mocks/setup.ts`
+- Modify: `apps/web/src/mocks/types.ts`
+- Modify: `apps/web/src/screens/DeskRunners.module.css`
+- Modify: `apps/web/src/screens/DeskRunners.tsx`
+- Modify: `apps/web/src/screens/DeskSetupEnvironment.tsx`
+- Create: `apps/web/src/screens/OrgGeneral.module.css`
+- Modify: `apps/web/src/screens/OrgGeneral.tsx`
+- Modify: `apps/web/src/screens/ProjectConnections.tsx`
+- Modify: `apps/web/src/screens/RunDetail.tsx`
+- Modify: `apps/web/src/screens/Runs.tsx`
+- Modify: `apps/web/src/screens/connections.stories.tsx`
+- Modify: `apps/web/src/screens/desk.stories.tsx`
+- Modify: `apps/web/src/screens/orgSettings.stories.tsx`
+- Modify: `apps/web/src/screens/runDetail.stories.tsx`
+- Modify: `apps/web/src/screens/runs.stories.tsx`
+- Modify: `apps/web/src/screens/storyIds.ts`
+- Modify: `apps/web/src/screens/storyIds.ts`
+- Delete: `apps/web/design/next-stories/credential-broker/`
+
+**Interfaces:**
+
+- Produces: the approved drawing in `apps/web/design/next-stories/credential-broker` moved into `apps/web/src/{components,screens,mocks}`: every story that the spec's "## UI and Storybook" lists, for all four steps, with its `@/mocks` fixtures and the new screen stories in `screens/storyIds.ts` `screenStories`; the folder deleted. Presentational components and stories only: no route, `features/*` hook, contract, API or e2e change, and no story is written again by any other task.
+- The promoted pieces of later steps are off until their route passes them: `ConnectPane` `refusedMethods` defaults to none, `ProjectPluginList` `runsRefusedConnectionIds`, `ConnectionRow` `runsRefused`, `SecretField` `savedRunsRefused` and `disabled` types, the view `runsRefused` flags, `OrgGeneral` `runnerSecrets` and `DeskSetupEnvironment` `exposedSecrets` are optional and unset by today's routes, and the `broker_unavailable` notice shows only for that reason. The one piece that is not off by default, the secret form's mode group and the reworded secrets paragraph, is held back by Task 75 until step 3.
+- Drawing stand-ins for contract types it brings, and where each is replaced when its step lands:
+  - `RunWaitReason` (`WaitReason | 'broker_unavailable'`) in `screens/RunDetail.tsx`: replaced by contracts `WaitReason`, which gains `broker_unavailable` in Task 74, in Task 21 (step 1).
+  - `SecretMode`, `GatewaySpec`, `GatewayAttach`, the field-error messages, `validateSecretMode` and `secretChangeNeedsValue` in `components/SecretModeFields.tsx`, and `ExposedSecretPolicy` in `components/EnvEntryList.tsx`: replaced by the `@agentdesk/contracts` exports of Task 42 in Task 51 (step 3).
+  - `DeskSetupEnvironment` `exposedSecrets` and `EnvEntryList` `secretPolicy`, which the drawing passes straight into the stories: fed from `RunnerDto.exposedSecrets` and the project secret-policy read (Task 42) by the runners route in Task 53 (step 3); the runner and env DTO fixtures get the drawn values there.
+  - The refused connect method and connection inputs (`runsRefusedMethods`, `githubTokenOnly`): no stand-in type; the connections route maps them from `ConnectMethodDto.runsRefused` and `ConnectionDto.method.runsRefused` (Task 25) in Task 37 (step 2).
+  - `runsRefused` on the agent credential type views and `AgentRowView` in `mocks/types.ts`: view fields, mapped from `AgentPluginDto.capabilities.credentialTypes[].runsRefused` (Task 61) in Task 69 (step 4).
+
+- [ ] **Step 1:** From the task's worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote credential-broker`. It writes the next version into `apps/web/src`, merging where the product changed since planning, and deletes the folder. Never copy, retype or redraw a file.
+- [ ] **Step 2:** On `CONFLICT=<path>` lines, resolve the markers in those files only, keeping both the product's change and the approved design, then run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote credential-broker --finish`. A conflict that needs a design decision: stop and report it.
+- [ ] **Step 3:** Run, by name, the cases of the touched files' existing tests that cover what was merged, and the cases of `apps/web/src/test/coverage.test.ts` and `apps/web/src/test/stories.smoke.test.tsx` for the promoted components and screens; check that `git ls-files apps/web/design/next-stories/credential-broker` prints nothing. Expected: PASS, except the `EnvEntryList.test.tsx` cases that click "Replace <name>" or add a secret without a mode, which Task 75 updates (those files are not this task's: list the failing cases in the report and leave them).
+- [ ] **Step 4:** Commit `feat(web): promote the credential-broker next stories`.
+
+---
+
+### Task 74: Step 1 foundation: `podAccess` plugin contract, testkit probe and the `broker_unavailable` wait reason
 
 **Depends on:** none
 
@@ -429,7 +518,7 @@ graph LR
 
 ### Task 2: Step 1 core: broker foundation: grant schema and compile, module skeletons and the import boundary
 
-**Depends on:** Task 1
+**Depends on:** Task 74
 
 **Files:**
 
@@ -449,7 +538,7 @@ graph LR
 
 **Interfaces:**
 
-- Consumes: `PodAccessSchema`, `PodAccess`, `PodAccessRun` (Task 1); `Clock` (`packages/core/src/clock.ts`).
+- Consumes: `PodAccessSchema`, `PodAccess`, `PodAccessRun` (Task 74); `Clock` (`packages/core/src/clock.ts`).
 - Produces in `grant.ts` (real):
   - `GrantSubject = 'run' | 'setup-test'`; `CompiledRoute = { index: number; credentialKey: string; hosts: string[]; methods: string[]; paths: string[]; attach: PodAccessAttach }`.
   - `GrantSchema = z.strictObject({ version: z.literal(1), orgId, projectId, subject, subjectId, routes: CompiledRoute[], values: z.record(z.string(), z.string()), proxyKeySha256: <64 hex>, ca: z.strictObject({ certPem, keyPem }), createdAt })`; `type Grant`.
@@ -728,7 +817,7 @@ graph LR
 
 ### Task 14: Step 1 plugins: fake SCM and fake board `podAccess`
 
-**Depends on:** Task 1
+**Depends on:** Task 74
 
 **Files:**
 
@@ -740,7 +829,7 @@ graph LR
 
 **Interfaces:**
 
-- Consumes: `PodAccess`, `CodePart.podAccess`, `BoardPart.podAccess` (Task 1).
+- Consumes: `PodAccess`, `CodePart.podAccess`, `BoardPart.podAccess` (Task 74).
 - Produces: `FakeConfigSchema` gains `FAKE_HOSTS_PORT` (default `3443`). `FAKE_SCM_HOST_PATH_PREFIX = '/scm'` and `FAKE_BOARD_HOST_PATH_PREFIX = '/board'` exported from `pod-access.ts`. Fake SCM `code.podAccess` (routes on host `localhost:${FAKE_HOSTS_PORT}` under `/scm/` for repo info, push and change request on `{repoPath}` only, plus the code echo endpoint; header attach with the workspace token) and fake board `board.podAccess` (same host under `/board/`: card read, comments read and comment post on `{boardPath}`/`{ticketRef}` only, plus the board echo endpoint; query attach `key`/`token`); env names as today's fake variables. The paths are the ones the dev fake host handlers serve (Task 73).
 
 - [ ] **Step 1:** Write failing cases in `pod-access.test.ts`: both declarations parse with `PodAccessSchema`; the host is `localhost:<FAKE_HOSTS_PORT>` (default and a set port); paths only from the run's ids and only under `/scm/` or `/board/`; board routes absent without a board ticket.
@@ -780,7 +869,7 @@ graph LR
 
 ### Task 15: Step 1 core: the provider host validates and collects `podAccess`
 
-**Depends on:** Task 1
+**Depends on:** Task 74
 
 **Files:**
 
@@ -872,7 +961,7 @@ graph LR
 
 ### Task 19: Step 1 worker: runs and setup tests wait while the broker is unhealthy
 
-**Depends on:** Task 1, Task 3, Task 16
+**Depends on:** Task 74, Task 3, Task 16
 
 **Files:**
 
@@ -887,7 +976,7 @@ graph LR
 
 **Interfaces:**
 
-- Consumes: `broker_unavailable` (Task 1), `BROKER_HEALTH_URL`, `RUN_CREDENTIAL_BROKER` (Task 3), the activity registration (Task 16).
+- Consumes: `broker_unavailable` (Task 74), `BROKER_HEALTH_URL`, `RUN_CREDENTIAL_BROKER` (Task 3), the activity registration (Task 16).
 - Produces: `checkBrokerHealth(): Promise<{ healthy: boolean }>` (GET `BROKER_HEALTH_URL`, 2 s timeout, no retries inside; always healthy when the broker is off). In the run workflow (fresh start, resume, crash restart) and the setup-test workflow, before `requestSlot`: while unhealthy, status `queued` with wait reason `broker_unavailable` and a re-check on a 30 s timer, holding no lease; guarded by `patched('broker-health-wait')`. The gate workflow is not changed.
 
 - [ ] **Step 1:** Write failing cases: activity healthy, 500, timeout and broker off; workflow (time-skipping): unhealthy then healthy starts by itself and clears the reason (BR-8 workflow half); no slot requested while waiting; resume and setup test wait the same way; cancel while waiting; a broker outage mid-run changes no status (BR-9 workflow half); a replay of a history recorded before the patch takes the old path.
@@ -923,30 +1012,54 @@ graph LR
 
 ---
 
-### Task 21: Step 1 web: `broker_unavailable` stories and blocked note
+### Task 21: Step 1 web: the `broker_unavailable` note on the contract wait reason
 
-**Depends on:** Task 1
+**Depends on:** Task 1, Task 74
 
 **Files:**
 
-- Modify: `apps/web/src/mocks/dto/runs.ts`
 - Modify: `apps/web/src/screens/RunDetail.tsx`
-- Modify: `apps/web/src/screens/runDetail.stories.tsx`
-- Modify: `apps/web/src/screens/runs.stories.tsx`
+- Modify: `apps/web/src/mocks/dto/runs.ts`
 - Modify: `apps/web/src/screens/runDetail.test.tsx`
 - Modify: `apps/web/src/features/runs/map.test.ts`
 - Modify: `apps/web/src/features/runs/detail.map.test.ts`
 
 **Interfaces:**
 
-- Consumes: `broker_unavailable` (Task 1).
-- Produces: `mocks/dto/runs.ts` `waiting('broker_unavailable', …)` fixture; `RunDetail.tsx` `BLOCKED.broker_unavailable` with note "Blocked: the credential broker is unavailable", body "No run can start until the credential broker is back. This run starts by itself then.", hint "Ask your operator to check the credential broker."; stories `RunBlockedBrokerUnavailable` (run detail) and the reason in the runs list story; no queue position (like `pool_unset`).
+- Consumes: `broker_unavailable` in `WaitReasonSchema` (Task 74); the promoted `BLOCKED.broker_unavailable`, `waitNote`, notice title and the stories `RunBlockedBrokerUnavailable` and `RunsBlockedBrokerUnavailable` (Task 1; the stories are not written again).
+- Produces: the `RunWaitReason` stand-in removed: `RunDetail.tsx` types the reason as contracts `WaitReason`; `mocks/dto/runs.ts` gains the `waiting('broker_unavailable', …)` DTO fixture (spec "Mocks"); no queue position (like `pool_unset`).
 
-- [ ] **Step 1:** Add the fixture and the stories first (blocker), then write failing cases: `runDetail.test.tsx` `waitNote('broker_unavailable', 1)` and the notice body and hint; `map.test.ts` list note; `detail.map.test.ts` `waitingOf` gives no position.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement the copy in `RunDetail.tsx` (`BLOCKED` map and `waitNote`). `features/runs/map.ts` and `detail.map.ts` already read `waitNote` and give no position for a reason that does not end in `_full`, so they stay unchanged (the spec lists them as changed only where they change); if a case shows they must change, stop and report.
-- [ ] **Step 4:** Run by name; check both stories render in Storybook. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): broker_unavailable wait note`.
+- [ ] **Step 1:** Write the cases: `runDetail.test.tsx`: `waitNote('broker_unavailable', 1)` is "Blocked: the credential broker is unavailable" with no position; the notice for `broker_unavailable` is a status named "Waiting for the credential broker" with that title, the body "No run can start until the credential broker is back. This run starts by itself then. You can leave this page." without "It starts by itself after that.", and the hint "Ask your operator to check the credential broker."; another blocked reason keeps "Waiting for capacity". `map.test.ts`: the list note from the new DTO fixture; `detail.map.test.ts`: `waitingOf` gives no position.
+- [ ] **Step 2:** Run by name. Expected: the fixture cases FAIL; the `RunDetail` cases already pass on the promoted code.
+- [ ] **Step 3:** Remove the stand-in and add the fixture. `features/runs/map.ts` and `detail.map.ts` already read `waitNote` and give no position for a reason that does not end in `_full`, so they stay unchanged; if a case shows they must change, stop and report.
+- [ ] **Step 4:** Run by name and `pnpm typecheck`. Expected: PASS.
+- [ ] **Step 5:** Commit `feat(web): broker_unavailable on the contract wait reason`.
+
+---
+
+### Task 75: Step 1 web: keep today's secret form until step 3; existing Environment tests follow the promoted rows
+
+**Depends on:** Task 1
+
+**Files:**
+
+- Modify: `apps/web/src/components/EnvEntryList.tsx`
+- Modify: `apps/web/src/components/EnvEntryList.test.tsx`
+- Modify: `apps/web/src/screens/DeskSetupEnvironment.tsx`
+- Modify: `apps/web/e2e/mock/desk-setup-environment-secrets.spec.ts`
+- Modify: `apps/web/e2e/mock/desk-setup-environment-vars.spec.ts`
+
+**Interfaces:**
+
+- Consumes: the promoted `EnvEntryList` and `DeskSetupEnvironment` (Task 1).
+- Produces (placeholder, removed by Task 53): while `secretPolicy` is undefined, which no route passes before Task 53, `EnvEntryList kind="secret"` shows no "How runs get it" group, validates and sends no `mode` or `gateway`, and shows no mode label, host or "Turned off" marker; `DeskSetupEnvironment` keeps today's secrets paragraph ("Setup scripts and the agent can read these values. Run output shows them as ***, but keep each secret to what this project needs.") and shows no banner. With a `secretPolicy` (every promoted story that shows modes passes one) the drawn behaviour is unchanged, so no story changes. Task 53 removes this branch when the runners and project-env routes start passing `secretPolicy` (`'loading'` while the read loads).
+- The secret row button "Edit <name>" (replacing "Replace <name>", spec "UI and Storybook") is live from step 1: the existing unit and mock e2e cases that click "Replace <name>" change to "Edit <name>" (spec "## Testing"); nothing else in those cases changes.
+
+- [ ] **Step 1:** Write failing cases in `EnvEntryList.test.tsx`: without `secretPolicy` the Add secret form has no "How runs get it" group, submits `{ name, value }` only and shows no mode label on rows; with a policy the group shows. Change the existing "Replace <name>" cases to "Edit <name>", in `EnvEntryList.test.tsx` and in the two mock e2e specs.
+- [ ] **Step 2:** Run each case by name / `-g`. Expected: the new cases FAIL.
+- [ ] **Step 3:** Implement the branch in `EnvEntryList.tsx` and `DeskSetupEnvironment.tsx`, with a comment naming Task 53 as the task that removes it.
+- [ ] **Step 4:** Run by name / `-g`, and the Task 1 cases listed as failing. Expected: PASS.
+- [ ] **Step 5:** Commit `feat(web): keep the secret form as today until secret modes land`.
 
 ---
 
@@ -1012,7 +1125,7 @@ graph LR
 
 **Interfaces:**
 
-- Consumes: merged code of Task 1 to Task 22 and Task 73.
+- Consumes: merged code of Task 2 to Task 22, Task 73 and Task 74.
 
 - [ ] **Step 1:** Rewrite in place, each claim checked against the branch and the `Last verified` line updated: ADR 0107 (credential proxy becomes the credential broker; grant copies in a broker-only namespace as a deliberate change from "references"; Secrets, Workspace token, Runner, Network with both broker fences, Redaction; still exposed); ADR 0109 (`broker_unavailable` wait); ADR 0113 (broker process from the worker image, RBAC for the worker SA on Secrets in `BROKER_NAMESPACE` and `networkpolicies` in the broker pods' namespace, the broker SA, config refusals, images-job smoke, local dev with the dev fake hosts and the fake-mode `upstreamCa`, `@peculiar/x509`, deploy order); `security.md` §1, §2, §4.
 - [ ] **Step 2:** Add the `credential-broker` sensitive group (globs `packages/core/src/broker/**`, `apps/worker/src/broker-main.ts`; 90 lines / 85 branches) to `coverage-thresholds.json` (raise only; the PR waits for a human).
@@ -1022,7 +1135,7 @@ graph LR
 
 ### Task 25: Step 2 foundation: person-credential methods, `podEnv` deprecation and `runsRefused` on connect methods and connections
 
-**Depends on:** Task 1
+**Depends on:** Task 1, Task 74
 
 **Files:**
 
@@ -1043,7 +1156,7 @@ graph LR
 **Interfaces:**
 
 - Produces: `ConnectMethodSchema` (both kinds) `personCredential?: boolean`; `podEnv` and `CodePart.mintWorkspaceToken` for pod use marked `@deprecated` (removed the release after; a plugin declaring only `podEnv` still loads). Contracts: `ConnectMethodDto` (both kinds) `runsRefused: boolean`; `ConnectionDto.method` `{ id; label; runsRefused: boolean } | null`. Fake SCM `token` ("Pasted token") sets `personCredential: true`.
-- Placeholders (compile only): `connections.service.ts` and `plugins.service.ts` set `runsRefused: false` ("not implemented: replaced by Task 35"); web fixtures carry `runsRefused: false` (refused fixtures added by Task 36).
+- Placeholders (compile only): `connections.service.ts` and `plugins.service.ts` set `runsRefused: false` ("not implemented: replaced by Task 35"); web fixtures carry `runsRefused: false` (the refusing scenario's fixtures are set by Task 37).
 
 - [ ] **Step 1:** Write failing cases: SDK schema accepts `personCredential`; a plugin with only `podEnv` passes manifest load; contracts parse `runsRefused` as boolean and reject a missing one; fake SCM manifest test asserts the flag on `token` only.
 - [ ] **Step 2:** Run by name. Expected: FAIL.
@@ -1068,7 +1181,7 @@ graph LR
 
 **Interfaces:**
 
-- Consumes: `CodePart.podAccess` (Task 1), `personCredential` (Task 25).
+- Consumes: `CodePart.podAccess` (Task 74), `personCredential` (Task 25).
 - Produces: `code.podAccess` with routes for `github.com` smart HTTP (`/{repoPath}.git/info/refs`, `git-upload-pack`, `git-receive-pack`, Basic attach with the workspace token), `api.github.com` repo and pull-request routes on `{repoPath}` (header `authorization`, prefix `Bearer`), env `GH_TOKEN` and the token file placeholder; `podEnv` removed from the part; manifest `token` sets `personCredential: true`, `app` does not.
 
 - [ ] **Step 1:** Write failing cases: the declaration parses; routes only on the run's repo; no route for another repo; flags per method.
@@ -1106,7 +1219,7 @@ graph LR
 
 ### Task 28: Step 2 plugins: Trello `podAccess`
 
-**Depends on:** Task 1
+**Depends on:** Task 74
 
 **Files:**
 
@@ -1129,7 +1242,7 @@ graph LR
 
 ### Task 29: Step 2 plugins: Claude agent `podAccess`
 
-**Depends on:** Task 1
+**Depends on:** Task 74
 
 **Files:**
 
@@ -1152,7 +1265,7 @@ graph LR
 
 ### Task 30: Step 2 plugins: Codex agent `podAccess` (API key)
 
-**Depends on:** Task 1
+**Depends on:** Task 74
 
 **Files:**
 
@@ -1175,7 +1288,7 @@ graph LR
 
 ### Task 31: Step 2 plugins: OpenCode agent `podAccess` (API key)
 
-**Depends on:** Task 1
+**Depends on:** Task 74
 
 **Files:**
 
@@ -1298,37 +1411,9 @@ graph LR
 
 ---
 
-### Task 36: Step 2 stories: refused connect method and "Runs can't use this" connection
+### Task 37: Step 2 web: wire refused connect methods and the connection marker; component tests and mock e2e
 
-**Depends on:** Task 25
-
-**Files:**
-
-- Modify: `apps/web/src/components/ConnectPane.tsx`
-- Modify: `apps/web/src/components/ConnectPane.stories.tsx`
-- Modify: `apps/web/src/components/ConnectPane.test.tsx`
-- Modify: `apps/web/src/components/ConnectionRow.tsx`
-- Modify: `apps/web/src/components/ConnectionRow.stories.tsx`
-- Modify: `apps/web/src/components/ConnectionRow.test.tsx`
-- Modify: `apps/web/src/screens/connections.stories.tsx`
-- Modify: `apps/web/src/mocks/connection.ts`
-
-**Interfaces:**
-
-- Consumes: `runsRefused` (Task 25).
-- Produces: `ConnectPane`: a refused method's `RadioCard` disabled with the reason "Runs can't use this here: it stores a personal credential. Pick another way, or ask your operator to allow it." as its description; the method step shown even for a one-method plugin when that method is refused, Continue disabled; reconnect opens on the method step with the saved method disabled. `ConnectionRow`: optional `runsRefused` adds `InlineStatus` tone `err` "Runs can't use this" in the status column (reason in tooltip and sr text); the existing disabled-plugin status wins. Stories `MethodRefused`, `OnlyMethodRefused`, `ReconnectRefusedMethod`, `RunsCannotUse`, and the connections screen list with such a connection; fixtures from the fake SCM "Pasted token" method.
-
-- [ ] **Step 1:** Add the fixtures and stories (blocker), then write failing component cases for each state above.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement the component changes.
-- [ ] **Step 4:** Run by name; check the stories. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): refused connect method and connection marker stories`.
-
----
-
-### Task 37: Step 2 web: wire refused connect methods and the connection marker; mock e2e
-
-**Depends on:** Task 36
+**Depends on:** Task 1, Task 25
 
 **Files:**
 
@@ -1336,19 +1421,25 @@ graph LR
 - Modify: `apps/web/src/features/connections/pluginRows.test.ts`
 - Modify: `apps/web/src/app/routes/o.$org.p.$project.desk.connections.tsx`
 - Modify: `apps/web/src/features/connections/connections.route.test.tsx`
+- Modify: `apps/web/src/components/ConnectPane.test.tsx`
+- Modify: `apps/web/src/components/ConnectionRow.test.tsx`
+- Modify: `apps/web/src/components/ProjectPluginList.test.tsx`
+- Modify: `apps/web/src/mocks/dto/providers.ts`
+- Modify: `apps/web/src/mocks/dto/connections.ts`
 - Modify: `apps/web/src/mocks/msw/connections.ts`
 - Modify: `apps/web/e2e/mock/connect-methods.spec.ts`
 - Modify: `apps/web/e2e/mock/project-connections.spec.ts`
 
 **Interfaces:**
 
-- Consumes: the components (Task 36).
-- Produces: the connections route passes `runsRefused` from `ConnectMethodDto` and `ConnectionDto.method` to `ConnectPane` and `ConnectionRow`; a disabled method is never submitted; a server field error on the method shows as today. MSW scenarios: refusing deployment, opt-in deployment, non-production deployment.
+- Consumes: `ConnectMethodDto.runsRefused` and `ConnectionDto.method.runsRefused` (Task 25); the promoted `ConnectPane` `refusedMethods`, `ProjectPluginList` `runsRefusedConnectionIds`, `ConnectionRow` `runsRefused`, the fixtures `runsRefusedMethods` and `githubTokenOnly`, and the stories (Task 1; not written again).
+- Produces: the connections route maps `ConnectMethodDto.runsRefused` into `refusedMethods` and `ConnectionDto.method.runsRefused` into `runsRefusedConnectionIds`; a disabled method is never submitted; a server field error on the method shows as today. DTO fixtures: GitHub's and GitLab's `pat` methods carry `runsRefused: true` in the refusing scenario (Task 25's `runsRefused: false` placeholders stay for the others). MSW scenarios: refusing deployment, opt-in deployment, non-production deployment.
+- Component tests (spec "## Testing": `ConnectPane` / `ConnectionRow` tests land in step 2): `ConnectPane`: a refused method's card is disabled and the reason "Runs can't use this here: it stores a personal credential. Pick another way, or ask your operator to allow it." replaces its description; a refused method is never preselected and never opens on its fields, even when it is the only or the saved method; only method refused: the method step is shown, Continue disabled; reconnect with the saved method refused; reconnect when the saved method is the only one and is refused. `ConnectionRow`: `InlineStatus` tone `err` "Runs can't use this" in the status column with the tooltip (`title`) and sr text "Runs can't use it here: it holds a personal token. Reconnect it another way, or ask your operator to allow it."; the disabled-plugin status wins. `ProjectPluginList`: a connection whose id is in `runsRefusedConnectionIds` gets the marker, others do not.
 - Covers, mock env: BR-31 TC-31.1 to TC-31.6 (`connect-methods.spec.ts`); BR-32 TC-32.1 to TC-32.4 (`project-connections.spec.ts`).
 
-- [ ] **Step 1:** Write failing route and map cases, then the mock e2e cases tagged by TC.
-- [ ] **Step 2:** Run by name / `-g`. Expected: FAIL.
-- [ ] **Step 3:** Implement the wiring and the MSW scenarios.
+- [ ] **Step 1:** Write the component cases, failing route and map cases, then the mock e2e cases tagged by TC.
+- [ ] **Step 2:** Run by name / `-g`. Expected: the route, map and e2e cases FAIL; the component cases already pass on the promoted code.
+- [ ] **Step 3:** Implement the mapping, the fixtures and the MSW scenarios.
 - [ ] **Step 4:** Run by name / `-g`. Expected: PASS.
 - [ ] **Step 5:** Commit `feat(web): show person-token refusal on connect and connections`.
 
@@ -1434,7 +1525,7 @@ graph LR
 
 ### Task 42: Step 3 foundation: secret modes, gateway spec, secret-policy contracts and routes, with placeholders
 
-**Depends on:** none
+**Depends on:** Task 1
 
 **Files:**
 
@@ -1465,12 +1556,12 @@ graph LR
 - Produces (exported from `@agentdesk/contracts`):
   - `schemas/env.ts`: `SecretMode = z.enum(['gateway', 'setup_only', 'exposed'])`; `GatewayHost` (lowercase DNS name with optional `:port`; no scheme, path, wildcard); `GatewayAttach = z.discriminatedUnion('kind', [{ kind: 'header'; name; scheme?: string }, { kind: 'basic'; username?: string }, { kind: 'query'; name }])`; `GatewaySpec = z.strictObject({ hosts: z.array(GatewayHost).min(1).max(10) (unique after normalising), attach: GatewayAttach, methods: z.array(z.enum(['GET','HEAD','POST','PUT','PATCH','DELETE'])).optional() })`; `CreateEnvSecretRequest` gains `mode: SecretMode` and `gateway?: GatewaySpec` (required iff `mode = gateway`); `UpdateEnvSecretRequest` gains `mode?`, `gateway?`; `EnvEntryDto` gains `mode: SecretMode | null` and `gateway: GatewaySpec | null`; `secretChangeNeedsValue(before: { mode: SecretMode; gateway: GatewaySpec | null }, after: { mode: SecretMode; gateway: GatewaySpec | null }): boolean`; `NEW_DESTINATION_VALUE_HELP = 'Enter the value again: it will go somewhere new.'`. Field errors are Zod messages, exactly: hosts empty "Add at least one host."; 11th host "Use 10 hosts or fewer."; scheme "Enter the host name without http:// or https://."; path "Enter the host name without a path."; wildcard "Enter each host name in full, without *."; any other invalid host "Enter a host name like api.example.com, with an optional :port."; duplicate host "This host is already listed."; missing header name "Enter a header name."; missing parameter name "Enter a parameter name."; missing value on a new-destination edit "Enter a value." (the existing `EnvSecretValue` message).
   - `schemas/runners.ts`: `RunnerDto.exposedSecrets: z.number().int().nonnegative()`.
-  - `schemas/secret-policy.ts`: `ExposedSecretPolicy = z.enum(['allowed', 'owner_only', 'forbidden'])`; `SecretPolicyDto = z.strictObject({ policy, updatedAt: Timestamp.nullable(), updatedBy: Id.nullable() })`; `PutSecretPolicyRequest = z.strictObject({ policy })`; `ProjectSecretPolicyDto = z.strictObject({ policy, canAddExposed: z.boolean() })`.
+  - `schemas/secret-policy.ts`: `ExposedSecretPolicy = z.enum(['allowed', 'owner_only', 'forbidden'])`; `SecretPolicyDto = z.strictObject({ policy, updatedAt: Timestamp.nullable(), updatedBy: Id.nullable() })`; `PutSecretPolicyRequest = z.strictObject({ policy })`, whose `policy` refuses any other value with the message "Pick Allowed, Owner only or Forbidden." (problem pointer `/policy`); `ProjectSecretPolicyDto = z.strictObject({ policy, canAddExposed: z.boolean() })`.
   - `access.ts`: `secret-policy:read` and `secret-policy:update`, org level.
   - `routes.ts`: `orgSecretPolicy.get` `GET /api/orgs/:orgId/secret-policy`, `orgSecretPolicy.put` `PUT /api/orgs/:orgId/secret-policy`, `projectSecretPolicy.get` `GET /api/projects/:projectId/secret-policy`; `route-access.ts`: `org('secret-policy:read')`, `org('secret-policy:update')`, `project('setup:read', 'projectId')`.
-- Placeholders (compile only): `project-env.service.ts` answers `mode: 'exposed'` for secrets and `null` for plain, `gateway: null`, and ignores a request `mode`/`gateway` (replaced by Task 46); `runners.service.ts` `exposedSecrets: 0` (replaced by Task 45); `authz.int.test.ts` the three keys in `NOT_REGISTERED_YET` with their `DENIAL_TABLE` rows (removed by Task 44); MSW `routeHandlers` entries answering 501 "not implemented: replaced by Task 53"; web fixtures `mode`, `gateway`, `exposedSecrets` (drawn values added by Task 51 and Task 52).
+- Placeholders (compile only): `project-env.service.ts` answers `mode: 'exposed'` for secrets and `null` for plain, `gateway: null`, and ignores a request `mode`/`gateway` (replaced by Task 46); `runners.service.ts` `exposedSecrets: 0` (replaced by Task 45); `authz.int.test.ts` the three keys in `NOT_REGISTERED_YET` with their `DENIAL_TABLE` rows (removed by Task 44); MSW `routeHandlers` entries answering 501 "not implemented: replaced by Task 53"; web fixtures `mode`, `gateway`, `exposedSecrets` (set to the drawn values by Task 53).
 
-- [ ] **Step 1:** Write failing cases: `env.test.ts` the full `secretChangeNeedsValue` table (spec "secretChangeNeedsValue": 9 mode pairs and every Gateway change), gateway host rules (1, 10, 11 hosts, scheme, path, wildcard, port, duplicates after normalising), attach and methods, each refusal asserting its exact message on its path; create without mode fails, gateway without spec fails; `secret-policy.test.ts` parses `policy` and rejects an `exposedSecrets` key; `runners.test.ts` non-negative integer; `routes.test.ts`, `route-access.test.ts`, `role-matrix.test.ts`, `access.test.ts` rows for the new keys and permissions.
+- [ ] **Step 1:** Write failing cases: `env.test.ts` the full `secretChangeNeedsValue` table (spec "secretChangeNeedsValue": 9 mode pairs and every Gateway change), gateway host rules (1, 10, 11 hosts, scheme, path, wildcard, port, duplicates after normalising), attach and methods, each refusal asserting its exact message on its path; create without mode fails, gateway without spec fails; `secret-policy.test.ts` parses `policy`, refuses another value with "Pick Allowed, Owner only or Forbidden." on `policy`, and rejects an `exposedSecrets` key; `runners.test.ts` non-negative integer; `routes.test.ts`, `route-access.test.ts`, `role-matrix.test.ts`, `access.test.ts` rows for the new keys and permissions.
 - [ ] **Step 2:** Run by name. Expected: FAIL.
 - [ ] **Step 3:** Implement the contracts and the placeholders.
 - [ ] **Step 4:** Run by name, the `authz.int.test.ts` registration and denial cases and `mocks/msw/contract.test.ts` by name; `pnpm typecheck`. Expected: PASS.
@@ -1681,89 +1772,93 @@ graph LR
 
 ---
 
-### Task 51: Step 3 stories: `SecretModeFields` and `EnvEntryList` with secret modes
+### Task 51: Step 3 web: secret mode fields and the Environment list on the contract types
 
-**Depends on:** Task 42
+**Depends on:** Task 1, Task 42, Task 75
 
 **Files:**
 
-- Create: `apps/web/src/components/SecretModeFields.tsx`
-- Create: `apps/web/src/components/SecretModeFields.stories.tsx`
+- Modify: `apps/web/src/components/SecretModeFields.tsx`
 - Create: `apps/web/src/components/SecretModeFields.test.tsx`
 - Modify: `apps/web/src/components/EnvEntryList.tsx`
-- Modify: `apps/web/src/components/EnvEntryList.stories.tsx`
 - Modify: `apps/web/src/components/EnvEntryList.test.tsx`
-- Modify: `apps/web/src/components/index.ts`
 - Modify: `apps/web/src/mocks/setup.ts`
 
 **Interfaces:**
 
-- Consumes: `SecretMode`, `GatewaySpec`, `secretChangeNeedsValue`, `CreateEnvSecretRequest`, `UpdateEnvSecretRequest` (Task 42).
-- Produces: `SecretModeFields` props `{ value: { mode: SecretMode | null; gateway: GatewaySpec draft }; exposed: { disabled: boolean; reason: string | null }; errors; onChange }` (fieldset "How runs get it", `RadioCard`s, Gateway hosts chip input, "Send it as" `SegmentedControl`, methods checkboxes; copy as the spec). `EnvEntryList` gains `secretPolicy: { policy: ExposedSecretPolicy; canAddExposed: boolean } | 'loading' | 'error'` and rows `mode`, `gateway`: mode group on add (none preselected), field errors from the contracts request schemas, value required when `secretChangeNeedsValue`, its "Enter a value." error shown with `NEW_DESTINATION_VALUE_HELP` beside it, the Edit of Exposed under Forbidden (no mode preselected, help), row mode label, first host +N with full list in `title` and sr text, "Turned off" err marker under Forbidden; gateway fields kept in local state across mode switches. Stories: `SecretModeFields` `Gateway`, `SetupOnly`, `Exposed`, `ExposedDisabled`, `Errors`; `EnvEntryList` `SecretModes`, `AddingSecretGateway`, `AddingSecretGatewayErrors`, `AddingSecretExposedOwnerOnly`, `AddingSecretExposedForbidden`, `EditingSecretNewDestination`, `EditingExposedToGatewayNeedsValue`, `EditingExposedToSetupOnly`, `EditingExposedUnderForbidden`, `ReadOnlySecretsWithModes`, `ForbiddenRows`, `LongHosts`; env fixtures with modes and gateway in `@/mocks`.
+- Consumes: `SecretMode`, `GatewaySpec`, `GatewayAttach`, `secretChangeNeedsValue`, `NEW_DESTINATION_VALUE_HELP`, `CreateEnvSecretRequest`, `UpdateEnvSecretRequest`, `ExposedSecretPolicy` (Task 42); the promoted `SecretModeFields`, `EnvEntryList` and their stories (Task 1; the stories are not written again).
+- Produces: the drawing stand-ins replaced by the contracts: `SecretModeFields.tsx` re-exports `SecretMode`, `GatewaySpec` and `GatewayAttach` from `@agentdesk/contracts` under the same names, so `EnvEntryList`, `OrgGeneral`, `components/index.ts` and the stories keep their imports; field errors come from parsing the draft with `CreateEnvSecretRequest` / `UpdateEnvSecretRequest`, each issue path mapped to its field (the exact spec messages); `secretChangeNeedsValue` is the contracts function; `EnvEntryList`'s `ExposedSecretPolicy` is the contracts type. Where a drawn field differs from the contract (the Query attach's `param` against the contract's `name`), the contract wins in `GatewaySpec` and in the `mocks/setup.ts` fixtures, and the form's local draft and error keys keep their drawn names through `gatewayOf` / `draftOf`.
+- Component tests (spec "## Testing"): `SecretModeFields`: each mode, Exposed disabled with the Owner only reason read through `aria-describedby`, no mode, Gateway errors (no host, Query with no parameter), Gateway with Basic, a new secret's Gateway fields start on Header "Authorization" with prefix "Bearer", the six method checkboxes, gateway fields kept across mode switches, the chip remove name "Remove label <host>". `EnvEntryList`: every state in the spec's `EnvEntryList` list, including value required on a new-destination edit with "Enter a value." and the help beside it, Exposed kept picked and enabled for a saved Exposed row while the policy loads, has failed or is Owner only, Exposed disabled with no mode preselected under Forbidden, Exposed disabled with no reason when Allowed but `canAddExposed` is false, the value cleared after a failed save (variables keep theirs), "Turned off" marker, first host +N with the full list in `title` and sr text, focus rules.
 
-- [ ] **Step 1:** Add the fixtures and stories (blocker), then write failing component cases for each state, the accessibility names and focus rules.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement the components.
-- [ ] **Step 4:** Run by name; check the stories. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): secret mode fields and Environment list stories`.
+- [ ] **Step 1:** Write the component cases; the stand-in cases are the ones that fail (contract messages and paths, the contract `secretChangeNeedsValue` table on the form).
+- [ ] **Step 2:** Run by name. Expected: those FAIL.
+- [ ] **Step 3:** Replace the stand-ins.
+- [ ] **Step 4:** Run by name, the promoted stories' smoke cases for both components, and `pnpm typecheck`. Expected: PASS.
+- [ ] **Step 5:** Commit `feat(web): secret mode fields on the contract types`.
 
 ---
 
-### Task 52: Step 3 stories: Environment tab Forbidden banner and the org General Runner secrets section
+### Task 52: Step 3 web: Environment tab banner and org Runner secrets screen tests
 
-**Depends on:** Task 51
+**Depends on:** Task 1
 
 **Files:**
 
-- Modify: `apps/web/src/screens/DeskSetupEnvironment.tsx`
-- Modify: `apps/web/src/screens/OrgGeneral.tsx`
-- Modify: `apps/web/src/screens/desk.stories.tsx`
-- Modify: `apps/web/src/screens/orgSettings.stories.tsx`
-- Modify: `apps/web/src/screens/storyIds.ts`
 - Modify: `apps/web/src/screens/deskRunners.test.tsx`
 - Modify: `apps/web/src/screens/orgGeneral.test.tsx`
-- Modify: `apps/web/src/mocks/runners.ts`
-- Modify: `apps/web/src/mocks/orgSettings.ts`
 
 **Interfaces:**
 
-- Produces: `DeskSetupEnvironment` takes `secretPolicy` and the runner's `exposedSecrets`; the changed secrets paragraph; a static err `Banner` (title and detail as the spec) when `policy = forbidden` and `exposedSecrets > 0`; loading and error states of the policy read never replace the tab. `OrgGeneral` gains a "Runner secrets" `SettingsSection` with a fieldset "Exposed secrets" of three `RadioCard`s and its own Save (editable), read-only text with "Only an organization owner can change this." (read only), hidden (neither); saving, save error Banner, field error from the problem pointer, Skeleton and section err Banner with Retry. Stories: Environment tab with modes and with the Forbidden banner; `OrgGeneral` Runner secrets editable, read-only, saving, error, listed in `screenStories`; runner fixtures with `exposedSecrets`; org and project secret-policy fixtures (`allowed`, `owner_only` with and without `canAddExposed`, `forbidden`).
+- Consumes: the promoted `DeskSetupEnvironment` (`exposedSecrets`, Forbidden banner) and `OrgGeneral` (`runnerSecrets`, `OrgGeneral.module.css`) with their stories (Task 1; not written again).
+- Produces: screen tests for the spec's states: `DeskSetupEnvironment`: the static err `Banner` "Exposed secrets are turned off for this organization" with its detail in the Secrets group, under the reworded paragraph and above the list, only when `policy = forbidden` and `exposedSecrets > 0`; no banner while the policy loads or has failed, the list still working; read-only; the tab intro line unchanged. `OrgGeneral` Runner secrets: editable (fieldset "Exposed secrets", three cards, Save disabled until the picked value differs from the saved one, cards disabled while saving), Forbidden picked shows its help, saving, saved toast, save error `Banner`, field error "Pick Allowed, Owner only or Forbidden." from the problem pointer, read-only (h3 "Exposed secrets", the value's title and description as text, "Only an organization owner can change this."), loading Skeleton, load error with Retry, hidden.
 
-- [ ] **Step 1:** Add the fixtures and stories (blocker), then write failing screen cases for each state.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement the screens.
-- [ ] **Step 4:** Run by name; check the stories. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): Environment tab banner and org Runner secrets stories`.
+- [ ] **Step 1:** Write the screen cases for each state.
+- [ ] **Step 2:** Run by name. Expected: PASS on the promoted screens; a failing case is a drawing bug: stop and report it; the screens are not this task's files.
+- [ ] **Step 3:** Commit `test(web): Environment tab banner and org Runner secrets screens`.
 
 ---
 
 ### Task 53: Step 3 web: secret modes, policy reads and the org setting wired to the API
 
-**Depends on:** Task 52
+**Depends on:** Task 42, Task 51
 
 **Files:**
 
 - Modify: `apps/web/src/features/setup-script/mutations.ts`
 - Modify: `apps/web/src/features/setup-script/queries.ts`
 - Modify: `apps/web/src/features/setup-script/env.mutations.test.tsx`
+- Modify: `apps/web/src/features/setup-script/setup.route.test.tsx`
 - Create: `apps/web/src/features/orgs/secretPolicy.ts`
 - Create: `apps/web/src/features/orgs/secretPolicy.test.tsx`
 - Modify: `apps/web/src/app/routes/o.$org.p.$project.desk.runners.tsx`
 - Modify: `apps/web/src/features/runners/runners.route.test.tsx`
 - Modify: `apps/web/src/app/routes/o.$org.settings.general.tsx`
 - Modify: `apps/web/src/features/orgSettings/general.route.test.tsx`
+- Modify: `apps/web/src/components/EnvEntryList.tsx`
+- Modify: `apps/web/src/components/EnvEntryList.test.tsx`
+- Modify: `apps/web/src/screens/DeskSetupEnvironment.tsx`
+- Modify: `apps/web/src/screens/runnerSetupScript.test.tsx`
+- Modify: `apps/web/src/mocks/dto/setup.ts`
+- Modify: `apps/web/src/mocks/dto/runners.ts`
 - Modify: `apps/web/src/mocks/msw/handlers.ts`
 - Modify: `apps/web/src/mocks/msw/db.ts`
+- Modify: `apps/web/e2e/mock/desk-setup-environment-secrets.spec.ts`
+- Modify: `apps/web/e2e/mock/desk-setup-environment.spec.ts`
+- Modify: `apps/web/e2e/mock/desk-setup-environment-vars.spec.ts`
+- Modify: `apps/web/e2e/mock/runners.spec.ts`
+- Modify: `apps/web/e2e/local/project-env.spec.ts`
+- Modify: `apps/web/e2e/local/project-env-runs.spec.ts`
 
 **Interfaces:**
 
-- Consumes: the screens and components (Task 51, Task 52), routes (Task 42).
-- Produces: env create and update send `mode` and `gateway` (only the picked mode's fields); `useProjectSecretPolicy(org, projectId)` with key `['org', org, 'project', project, 'secret-policy']`; `useOrgSecretPolicy(org)` and `useSaveOrgSecretPolicy(org)` in `features/orgs/secretPolicy.ts`, the PUT invalidating the `['org', org]`-prefixed secret-policy keys; the runners route passes `secretPolicy` and `exposedSecrets`; the general route shows the section per `secret-policy:read` / `secret-policy:update` (show/hide only). MSW handlers replace the Task 42 501 placeholders: env with modes, runners with counts, org and project secret-policy reads and PUT, scenarios for 409 `/mode`, 400 `/value` and a failed project policy read.
+- Consumes: the components on the contract types (Task 51), the promoted screens (Task 1), routes and DTOs (Task 42).
+- Produces: env create and update send `mode` and `gateway` (only the picked mode's fields); `useProjectSecretPolicy(org, projectId)` with key `['org', org, 'project', project, 'secret-policy']`; `useOrgSecretPolicy(org)` and `useSaveOrgSecretPolicy(org)` in `features/orgs/secretPolicy.ts`, the PUT invalidating the `['org', org]`-prefixed secret-policy keys; the runners route (and the project-env alias routes) passes `secretPolicy` (`'loading'` while the read loads, `'error'` when it failed) and `exposedSecrets` from `RunnerDto.exposedSecrets`; the general route builds `runnerSecrets` per `secret-policy:read` / `secret-policy:update` (show/hide only; `saved` is the read value). The Task 75 placeholder branch is removed from `EnvEntryList.tsx` and `DeskSetupEnvironment.tsx` (with its cases in `EnvEntryList.test.tsx`), so the mode group and the reworded paragraph show from here on. DTO fixtures in `mocks/dto/setup.ts` and `mocks/dto/runners.ts` carry the drawn modes, gateways and `exposedSecrets` (every pre-upgrade secret `exposed`). MSW handlers replace the Task 42 501 placeholders: env with modes, runners with counts, org and project secret-policy reads and PUT, scenarios for 409 `/mode`, 400 `/value` and a failed project policy read.
+- Existing cases that add or edit a secret, or read the old secrets paragraph, now pick a mode (Exposed, today's behaviour, under the default Allowed policy) or read the new paragraph: `setup.route.test.tsx`, `runnerSetupScript.test.tsx`, the four mock e2e specs and the two local e2e specs listed above; nothing else in those cases changes.
 
-- [ ] **Step 1:** Write failing hook and route cases (request bodies, keys, invalidation, role-based visibility).
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name and `mocks/msw/contract.test.ts` by name. Expected: PASS.
+- [ ] **Step 1:** Write failing hook and route cases (request bodies, keys, invalidation, role-based visibility, `'loading'` and `'error'` passed through), and update the existing cases above.
+- [ ] **Step 2:** Run by name / `-g`. Expected: the new cases FAIL.
+- [ ] **Step 3:** Implement, and remove the Task 75 branch.
+- [ ] **Step 4:** Run by name / `-g`, `mocks/msw/contract.test.ts` by name, and the two local e2e cases against the stack (if the stack cannot start, say so and list them). Expected: PASS.
 - [ ] **Step 5:** Commit `feat(web): wire secret modes and the exposed-secrets policy`.
 
 ---
@@ -1894,7 +1989,7 @@ graph LR
 
 ### Task 61: Step 4 foundation: sign-in file flags, `runsRefused` on agent credential types, and the template and answer-route shapes in `PodAccessSchema`
 
-**Depends on:** Task 34, Task 35
+**Depends on:** Task 1, Task 34, Task 35
 
 **Files:**
 
@@ -1923,7 +2018,7 @@ graph LR
   - Refinements (failing parse, so the host raises `PodAccessInvalidError`): every template token names a credential declared in the same `podAccess`; an answer route that overlaps a swap route on the same host, method and path is refused.
   - Type guards `isTemplateEnv(entry)` and `isAnswerRoute(route)`.
   - `CONTRACT_VERSION` gets another additive minor bump.
-- Placeholders (compile only): `grant.ts` `compileGrant` throws `GrantCompileError('not implemented: replaced by Task 72')` for a template env entry or an answer route; `plugins.service.ts` `runsRefused: false` (replaced by Task 67); web fixtures `runsRefused: false` (refused fixtures added by Task 68).
+- Placeholders (compile only): `grant.ts` `compileGrant` throws `GrantCompileError('not implemented: replaced by Task 72')` for a template env entry or an answer route; `plugins.service.ts` `runsRefused: false` (replaced by Task 67); web fixtures `runsRefused: false` (the refusing scenario's fixtures are set by Task 69).
 
 - [ ] **Step 1:** Write failing cases: `agent.test.ts` both flags; `agent.test.ts`: both methods are optional; `testkit.test.ts`: the probe fails a `signInFile` type with either method missing and passes with both; `plugins.test.ts` `runsRefused` parses as boolean; `schemas.test.ts` describe "PodAccessSchema templates and answer routes": a template env entry parses; a template over 16 KiB fails; a token naming an unknown credential fails; text that is not an exact token is kept as-is; an answer route with a status outside 200 to 299, another content type, no method or a `/**` path fails; an answer route overlapping a swap route on the same host, method and path fails; today's forms still parse. `testkit.test.ts`: the probe parses both forms.
 - [ ] **Step 2:** Run by name. Expected: FAIL.
@@ -2109,39 +2204,9 @@ graph LR
 
 ---
 
-### Task 68: Step 4 stories: refused sign-in types on the agent pane, secret field and agent row
+### Task 69: Step 4 web: wire refused sign-in types; component tests and mock e2e
 
-**Depends on:** Task 52, Task 61
-
-**Files:**
-
-- Modify: `apps/web/src/components/AgentPane.tsx`
-- Modify: `apps/web/src/components/AgentPane.stories.tsx`
-- Modify: `apps/web/src/components/AgentPane.test.tsx`
-- Modify: `apps/web/src/components/SecretField.tsx`
-- Modify: `apps/web/src/components/SecretField.stories.tsx`
-- Modify: `apps/web/src/components/SecretField.test.tsx`
-- Modify: `apps/web/src/components/AgentRow.tsx`
-- Modify: `apps/web/src/components/AgentRow.stories.tsx`
-- Modify: `apps/web/src/components/AgentRow.test.tsx`
-- Modify: `apps/web/src/screens/desk.stories.tsx`
-- Modify: `apps/web/src/mocks/agent.ts`
-
-**Interfaces:**
-
-- Produces: `SecretField` `credentialTypes` entries accept `disabled` and `reason` (passed to its replace-panel `SegmentedControl`, option focusable with `aria-disabled` and `aria-describedby`); `AgentPane` Authentication option disabled with "Runs can't use this sign-in type here yet. Pick another, or ask your operator to allow it.", the reason under Credential with Save disabled when it is the only type, the saved credential marked "Runs can't use this"; `AgentRow` optional `runsRefused` marker beside `AgentStatusMark` ("Unavailable" wins). Stories `SignInTypeRefused`, `OnlySignInTypeRefused`, `SavedRefusedType`, `ReplacingWithRefusedType`, `RunsCannotUse`, and the Agent tab with a refused type.
-
-- [ ] **Step 1:** Add the fixtures and stories (blocker), then write failing component cases.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name; check the stories. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): refused sign-in type stories`.
-
----
-
-### Task 69: Step 4 web: wire refused sign-in types; mock e2e
-
-**Depends on:** Task 68
+**Depends on:** Task 1, Task 61
 
 **Files:**
 
@@ -2149,17 +2214,23 @@ graph LR
 - Modify: `apps/web/src/features/desk/agents.map.ts`
 - Modify: `apps/web/src/features/desk/agents.map.test.ts`
 - Modify: `apps/web/src/features/desk/agent.route.test.tsx`
+- Modify: `apps/web/src/components/AgentPane.test.tsx`
+- Modify: `apps/web/src/components/SecretField.test.tsx`
+- Modify: `apps/web/src/components/AgentRow.test.tsx`
+- Modify: `apps/web/src/mocks/dto/plugins.ts`
 - Modify: `apps/web/src/mocks/msw/agentScenarios.ts`
 - Modify: `apps/web/e2e/mock/agents-editor.spec.ts`
 
 **Interfaces:**
 
-- Produces: `runsRefused` from `AgentPluginDto.capabilities.credentialTypes[]` passed to `AgentPane`, `SecretField` and `AgentRow`; a refused type is never submitted. MSW scenarios for a refusing deployment (Codex and OpenCode) and an opt-in one.
+- Consumes: `AgentPluginDto.capabilities.credentialTypes[].runsRefused` (Task 61); the promoted `AgentPane`, `SecretField` (`disabled` + `reason` types, `savedRunsRefused`), `AgentRow` marker, the view fields in `mocks/types.ts`, the fixtures `agentKindViewsSignInRefused`, `agentKindViewsOnlySignInRefused`, `agentRowViewsSignInRefused` and the stories (Task 1; not written again).
+- Produces: the route maps `credentialTypes[].runsRefused` into the optional `runsRefused` on the `AgentKindView` credential types and on `AgentRowView`; a refused type is never submitted. DTO fixtures: Codex's and OpenCode's `auth_json` carry `runsRefused: true` in the refusing scenario (Task 61's `runsRefused: false` placeholders stay for the others). MSW scenarios for a refusing deployment (Codex and OpenCode) and an opt-in one.
+- Component tests (spec "## Testing": `AgentPane` / `SecretField` / `AgentRow` tests land in step 4): `AgentPane`: the Authentication option disabled (focusable, `aria-disabled`, `aria-describedby`) with "Runs can't use this sign-in type here yet. Pick another, or ask your operator to allow it." under the control; a new agent starts on the first allowed type; only type refused: the reason under Credential and Save disabled; saved credential marked "Runs can't use this"; Replace on a saved refused type switches to the first allowed type and opens "Credential needed again" with the refused type in view and disabled; saved refused type that is the only type: no panel that can submit it, Test and replace, Enter submit and Save agent disabled. `SecretField`: disabled types with the reason under its `SegmentedControl`; `savedRunsRefused` marker. `AgentRow`: marker beside `AgentStatusMark` with the reason as tooltip and sr text; "Unavailable" wins.
 - Covers, mock env: BR-33 TC-33.1 to TC-33.7.
 
-- [ ] **Step 1:** Write failing map and route cases, then the mock e2e cases tagged by TC.
-- [ ] **Step 2:** Run by name / `-g`. Expected: FAIL.
-- [ ] **Step 3:** Implement.
+- [ ] **Step 1:** Write the component cases, failing map and route cases, then the mock e2e cases tagged by TC.
+- [ ] **Step 2:** Run by name / `-g`. Expected: the map, route and e2e cases FAIL; the component cases already pass on the promoted code.
+- [ ] **Step 3:** Implement the mapping, the fixtures and the MSW scenarios.
 - [ ] **Step 4:** Run by name / `-g`. Expected: PASS.
 - [ ] **Step 5:** Commit `feat(web): show refused sign-in types`.
 

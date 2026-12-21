@@ -146,6 +146,29 @@ export const agentKindViews: AgentKindView[] = AGENT_KINDS.map((kind) => ({
   logo: AGENT_KIND_LOGOS[kind] ?? kind,
 }));
 
+/**
+ * Credential broker: on a production deployment without the operator's opt-in, runs can't use the Codex and OpenCode
+ * sign-in files (`credentialTypes[].runsRefused`) until their broker smoke check is green.
+ */
+export const agentKindViewsSignInRefused: AgentKindView[] = agentKindViews.map((k) =>
+  k.kind === 'codex' || k.kind === 'opencode'
+    ? { ...k, credentialTypes: k.credentialTypes.map((t) => (t.type === 'auth_json' ? { ...t, runsRefused: true } : t)) }
+    : k,
+);
+
+/** A Codex plugin that offers only its sign-in file, refused here: the reason under Credential, Save disabled. */
+export const agentKindViewsOnlySignInRefused: AgentKindView[] = agentKindViewsSignInRefused.map((k) =>
+  k.kind === 'codex' ? { ...k, credentialTypes: k.credentialTypes.filter((t) => t.type === 'auth_json') } : k,
+);
+
+/** The agent rows on that deployment: the agents saved with a sign-in file say "Runs can't use this". */
+export const agentRowViewsSignInRefused: AgentRowView[] = agentsFixture.map((a) => ({
+  ...agentRowView(a),
+  ...(a.credential.type === 'auth_json' && (a.provider === 'codex' || a.provider === 'opencode')
+    ? { runsRefused: true }
+    : {}),
+}));
+
 /** The plugin id when it names an installed agent plugin the mocks know, else undefined. */
 export function agentKindOf(id: string): string | undefined {
   return AGENT_KINDS.find((k) => k === id);
