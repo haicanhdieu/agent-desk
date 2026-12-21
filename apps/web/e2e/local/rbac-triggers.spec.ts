@@ -7,6 +7,7 @@ import {
   AssignmentDto,
   IgnoredEventDto,
   RuleDto,
+  RunNowResponse,
   RunListResponse,
   pageOf,
   type RunDto,
@@ -659,6 +660,44 @@ test.describe('BO-1, BO-2: a bot-written trigger on a PR follows the comment cla
     const [notice] = await postedOn(o, REPO_P1, pr);
     expect(notice, 'the notice says no owner could be detected').toContain('could not work out which person');
     expect(notice?.startsWith('/'), 'the notice is not a command').toBe(false);
+  });
+
+  /** Given: a bot command on a new ticket of the project, held then refused as unlinked; returns the ticket and the id the Ignored list shows. */
+  async function refusedTrigger(projectId: string, repoPath: string): Promise<{ ticket: number; triggerId: string }> {
+    const { o } = cast;
+    const ticket = await newTicket(o, repoPath);
+    const comment = await commentAs(o, BOT_COMMENTER, projectId, repoPath, ticket, 'webhook');
+    expect(comment.outcome, 'the command is held, no run claimed the comment').toBe(HELD);
+    await endHold(projectId, comment.commentId);
+    await expectIgnored(o, projectId, ticket, BOT, UNMAPPED);
+    const [entry] = (await ignoredOf(o, projectId)).filter((e) => isTicket(e.ticketRef, ticket));
+    expect(entry?.pendingTriggerId, 'the Ignored entry carries the pending trigger id').toBeTruthy();
+    return { ticket, triggerId: entry?.pendingTriggerId ?? '' };
+  }
+  const adoptPath = (projectId: string, triggerId: string): string =>
+    `/api/projects/${projectId}/pending-triggers/${triggerId}/runs`;
+
+  test('TC-BO-2.2: a viewer cannot adopt a refused bot command (403), an admin of P1 gets 404 for a P2 one, and a member adopts it as the owner of the new run', async () => {
+    const { o, a, b, v, p1, p2 } = cast;
+    const mine = await refusedTrigger(p1, REPO_P1);
+    const other = await refusedTrigger(p2, REPO_P2);
+
+    await ok(await v.api.post(adoptPath(p1, mine.triggerId)), 403, 'viewer adopt');
+    await ok(await a.api.post(adoptPath(p2, other.triggerId)), 404, 'admin of P1 adopting in P2');
+    expect(
+      idsOf((await runsOf(o, p1)).filter((r) => isTicket(r.ticket?.ref ?? null, mine.ticket))),
+      'the refusals started no run',
+    ).toEqual([]);
+
+    const adopted = RunNowResponse.parse(
+      await ok(await b.api.post(adoptPath(p1, mine.triggerId)), 201, 'member adopt'),
+    );
+    started.push(adopted.runId);
+    expect((await runOf(o.page, adopted.runId)).ownerUserId, 'the run is owned by the member who adopted it').toBe(
+      b.userId,
+    );
+    const again = await b.api.post(adoptPath(p1, mine.triggerId));
+    expect(again.status(), 'an adopted command cannot be adopted twice').toBe(409);
   });
 });
 
