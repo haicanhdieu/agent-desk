@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createScrubber, scrubForms } from '../../src/broker';
 
 const SECRET = 'sk-live/abc+123="x"';
-const PLACEHOLDER = 'adph_PLACEHOLDERvalue00';
+const PLACEHOLDER = 'adph/PLACEHOLDER+00="y"';
 
 async function run(pairs: { value: string; placeholder: string }[], chunks: Buffer[]): Promise<Buffer> {
   const t = createScrubber(pairs);
