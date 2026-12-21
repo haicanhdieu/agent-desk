@@ -809,6 +809,7 @@ export const pendingTriggers = pgTable(
   (t) => [
     unique('pending_triggers_project_comment_key').on(t.projectId, t.commentId),
     index('pending_triggers_org_idx').on(t.orgId),
+    index('pending_triggers_inbound_event_idx').on(t.inboundEventId),
     index('pending_triggers_waiting_hold_idx')
       .on(t.holdUntil)
       .where(sql`${t.status} = 'waiting'`),

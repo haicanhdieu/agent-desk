@@ -801,5 +801,18 @@ describe('waitingPendingTriggers', () => {
     } finally {
       client.release();
     }
+
+    // A waiting row exists, and the owner role with no org context still counts none of it.
+    await trigger(ORG_A, a.projectId, 'blind-a', 'waiting');
+    const owner = new pg.Client({ connectionString: pgx.ownerUrl });
+    await owner.connect();
+    try {
+      await owner.query('begin');
+      const r = await owner.query<{ n: number }>('select count(*)::int as n from pending_triggers');
+      await owner.query('commit');
+      expect(r.rows[0]?.n).toBe(0);
+    } finally {
+      await owner.end();
+    }
   });
 });

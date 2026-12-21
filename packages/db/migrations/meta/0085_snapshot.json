@@ -1789,6 +1789,21 @@
           "method": "btree",
           "with": {}
         },
+        "pending_triggers_inbound_event_idx": {
+          "name": "pending_triggers_inbound_event_idx",
+          "columns": [
+            {
+              "expression": "inbound_event_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "pending_triggers_waiting_hold_idx": {
           "name": "pending_triggers_waiting_hold_idx",
           "columns": [

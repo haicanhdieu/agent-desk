@@ -51,6 +51,7 @@ ALTER TABLE "pending_triggers" ADD CONSTRAINT "pending_triggers_adopted_by_user_
 ALTER TABLE "run_comment_claims" ADD CONSTRAINT "run_comment_claims_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "run_comment_claims" ADD CONSTRAINT "run_comment_claims_run_id_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."runs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "pending_triggers_org_idx" ON "pending_triggers" USING btree ("org_id");--> statement-breakpoint
+CREATE INDEX "pending_triggers_inbound_event_idx" ON "pending_triggers" USING btree ("inbound_event_id");--> statement-breakpoint
 CREATE INDEX "pending_triggers_waiting_hold_idx" ON "pending_triggers" USING btree ("hold_until") WHERE "pending_triggers"."status" = 'waiting';--> statement-breakpoint
 CREATE INDEX "run_comment_claims_project_comment_idx" ON "run_comment_claims" USING btree ("project_id","comment_id");--> statement-breakpoint
 CREATE INDEX "run_comment_claims_org_idx" ON "run_comment_claims" USING btree ("org_id");--> statement-breakpoint
