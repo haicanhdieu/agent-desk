@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ProviderManifest } from './manifest';
+import type { PodAccess, PodAccessRun } from './pod-access';
 import type {
   BoardInfo,
   CompletedConnection,
@@ -100,10 +101,20 @@ export interface BoardPart {
    * or refresh secret; `{}` when the credential is incomplete. Omit it when the pod needs no board access.
    */
   podEnv?(ctx: ConnectionContext): Record<string, string>;
+  /**
+   * What the credential broker may send on for this board in a run: routes and the credentials they use. The values
+   * go to the broker only, never to the pod. Omit it, or return null, when the pod needs no board access.
+   */
+  podAccess?(ctx: ConnectionContext, i: { run: PodAccessRun }): Promise<PodAccess | null>;
 }
 
 export interface CodePart {
   listRepos(ctx: ConnectionContext): Promise<RepoInfo[]>;
+  /**
+   * What the credential broker may send on for this repository in a run, including the workspace token. The values go
+   * to the broker only, never to the pod. Omit it, or return null, when the pod needs no extra access.
+   */
+  podAccess?(ctx: ConnectionContext, i: { run: PodAccessRun; workspaceToken: string }): Promise<PodAccess | null>;
   mintWorkspaceToken(ctx: ConnectionContext, i: { repoPath: string }): Promise<{ token: string; expiresAt: string }>;
   repoUrl(ctx: ConnectionContext, i: { repoPath: string }): Promise<string>;
   fileUrlBase(ctx: ConnectionContext, i: { repoPath: string; ref: string }): Promise<string | null>;

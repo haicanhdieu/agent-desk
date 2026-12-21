@@ -38,3 +38,4 @@ export * from './plugins/availability';
 export * from './plugins/ids';
 export * from './agents/registry';
 export * from './activity/derive-current-task';
+export * from './broker';

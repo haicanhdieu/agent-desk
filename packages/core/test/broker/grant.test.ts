@@ -1,0 +1,219 @@
+import { randomUUID } from 'node:crypto';
+import { PodAccessSchema, type PodAccessRun } from '@agentdesk/plugin-sdk';
+import { describe, expect, it } from 'vitest';
+import {
+  GrantCompileError,
+  compileGrant,
+  decodeGrantSecret,
+  encodeGrantSecret,
+  fillPathTemplate,
+  grantSecretName,
+  hashProxyKey,
+  newPlaceholder,
+  newProxyKey,
+  proxyKeyMatches,
+  type Grant,
+} from '../../src/broker';
+
+const run: PodAccessRun = { repoPath: 'acme/web', ticketRef: '42', boardPath: 'b/board1' };
+
+// A plugin defined in the test: the broker never names a provider.
+const testAccess = PodAccessSchema.parse({
+  credentials: [
+    { id: 'token', value: 'real-token-value' },
+    { id: 'unused', value: 'never-swapped-value' },
+  ],
+  routes: [
+    {
+      credentialId: 'token',
+      hosts: ['code.example.test'],
+      methods: ['GET'],
+      paths: ['/repos/{repoPath}/**'],
+      attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+    },
+    {
+      credentialId: 'token',
+      hosts: ['board.example.test'],
+      paths: ['/boards/{boardPath}'],
+      attach: { kind: 'query', name: 'token' },
+    },
+  ],
+  env: [
+    { name: 'CODE_TOKEN', credentialId: 'token', placeholderPrefix: 'ghp_' },
+    { name: 'UNUSED_TOKEN', credentialId: 'unused' },
+  ],
+});
+
+describe('compileGrant', () => {
+  it('keeps only the values a route swaps in', () => {
+    const out = compileGrant({ parts: [{ partKey: 'code', access: testAccess }], run });
+    expect(out.values).toEqual({ 'code:token': 'real-token-value' });
+    expect(JSON.stringify(out.values)).not.toContain('never-swapped-value');
+  });
+
+  it('namespaces credential keys by part', () => {
+    const other = PodAccessSchema.parse({
+      credentials: [{ id: 'token', value: 'other-value' }],
+      routes: [{ credentialId: 'token', hosts: ['x.example.test'], paths: ['/a'], attach: { kind: 'basic' } }],
+      env: [],
+    });
+    const out = compileGrant({
+      parts: [
+        { partKey: 'code', access: testAccess },
+        { partKey: 'board', access: other },
+      ],
+      run,
+    });
+    expect(out.values).toEqual({ 'code:token': 'real-token-value', 'board:token': 'other-value' });
+    expect(out.routes.map((r) => r.credentialKey)).toEqual(['code:token', 'code:token', 'board:token']);
+    expect(out.routes.map((r) => r.index)).toEqual([0, 1, 2]);
+  });
+
+  it('gives each env entry a placeholder and never the value', () => {
+    const out = compileGrant({ parts: [{ partKey: 'code', access: testAccess }], run });
+    const code = out.env.find((e) => e.name === 'CODE_TOKEN');
+    expect(code?.value).toMatch(/^ghp_agentdesk-placeholder-[0-9a-f]{32}$/);
+    expect(out.env.find((e) => e.name === 'UNUSED_TOKEN')?.value).toMatch(/^agentdesk-placeholder-[0-9a-f]{32}$/);
+    expect(JSON.stringify(out.env)).not.toContain('real-token-value');
+    expect(out.placeholders['code:token']).toBe(code?.value);
+  });
+
+  it('gives each credential in one grant its own placeholder', () => {
+    const out = compileGrant({ parts: [{ partKey: 'code', access: testAccess }], run });
+    const values = out.env.map((e) => e.value);
+    expect(new Set(values).size).toBe(values.length);
+  });
+
+  it('fills path templates from the run and keeps a trailing wildcard', () => {
+    const out = compileGrant({ parts: [{ partKey: 'code', access: testAccess }], run });
+    expect(out.routes[0]?.paths).toEqual(['/repos/acme/web/**']);
+    expect(out.routes[1]?.paths).toEqual(['/boards/b/board1']);
+  });
+
+  it('drops a route whose template names a missing id', () => {
+    const out = compileGrant({
+      parts: [{ partKey: 'code', access: testAccess }],
+      run: { repoPath: 'acme/web', ticketRef: null, boardPath: null },
+    });
+    expect(out.routes).toHaveLength(1);
+    expect(out.routes[0]?.hosts).toEqual(['code.example.test']);
+  });
+
+  it('throws on a duplicate env name', () => {
+    expect(() =>
+      compileGrant({
+        parts: [
+          { partKey: 'code', access: testAccess },
+          { partKey: 'board', access: testAccess },
+        ],
+        run,
+      }),
+    ).toThrow(GrantCompileError);
+  });
+});
+
+describe('newPlaceholder', () => {
+  it('matches the shape and differs per call', () => {
+    expect(newPlaceholder()).toMatch(/^agentdesk-placeholder-[0-9a-f]{32}$/);
+    expect(newPlaceholder('tok_')).toMatch(/^tok_agentdesk-placeholder-[0-9a-f]{32}$/);
+    expect(newPlaceholder()).not.toBe(newPlaceholder());
+  });
+});
+
+describe('fillPathTemplate', () => {
+  it('fills a named id and percent-encodes each segment', () => {
+    expect(fillPathTemplate('/r/{repoPath}/x', { ...run, repoPath: 'a b/c' })).toBe('/r/a%20b/c/x');
+  });
+
+  it.each([
+    ['..', 'a/../b'],
+    ['percent-encoded slash', 'a%2fb'],
+    ['percent-encoded slash upper', 'a%2Fb'],
+    ['percent-encoded dot', '%2e%2e/x'],
+    ['backslash', 'a\\b'],
+    ['at sign', 'a@evil.com'],
+    ['carriage return', 'a\r\nHost: evil'],
+    ['host with scheme', 'https://evil.com/x'],
+    ['scheme-relative host', '//evil.com/x'],
+    ['empty segment', 'a//b'],
+    ['empty', ''],
+  ])('refuses an id with %s', (_name, bad) => {
+    expect(fillPathTemplate('/r/{repoPath}', { ...run, repoPath: bad })).toBeNull();
+  });
+
+  it('refuses a slash in a ticket reference so a path cannot widen', () => {
+    expect(fillPathTemplate('/issues/{ticketRef}', { ...run, ticketRef: 'evil.com/x' })).toBeNull();
+  });
+
+  it('returns null for a missing id and the template for none', () => {
+    expect(fillPathTemplate('/r/{repoPath}', { ...run, repoPath: null })).toBeNull();
+    expect(fillPathTemplate('/static', { repoPath: null, ticketRef: null, boardPath: null })).toBe('/static');
+  });
+});
+
+describe('grantSecretName', () => {
+  const id = randomUUID();
+  const org = randomUUID();
+  it('names a run and a setup-test grant', () => {
+    expect(grantSecretName(org, 'run', id)).toBe(`org-${org}-grant-${id}`);
+    expect(grantSecretName(org, 'setup-test', id)).toBe(`org-${org}-grant-setup-${id}`);
+  });
+  it('refuses a non-uuid id', () => {
+    expect(() => grantSecretName(org, 'run', '../x')).toThrow();
+    expect(() => grantSecretName('not-a-uuid', 'run', id)).toThrow();
+  });
+});
+
+describe('grant secret encoding', () => {
+  const grant = (): Grant => {
+    const key = newProxyKey();
+    return {
+      version: 1,
+      orgId: randomUUID(),
+      projectId: randomUUID(),
+      subject: 'run',
+      subjectId: randomUUID(),
+      routes: [
+        {
+          index: 0,
+          credentialKey: 'code:token',
+          hosts: ['code.example.test'],
+          methods: ['GET'],
+          paths: ['/a'],
+          attach: { kind: 'basic' },
+        },
+      ],
+      values: { 'code:token': 'real' },
+      placeholders: { 'code:token': newPlaceholder() },
+      proxyKeySha256: hashProxyKey(key),
+      ca: { certPem: 'CERT', keyPem: 'KEY' },
+      createdAt: '2026-12-21T00:00:00.000Z',
+    };
+  };
+
+  it('round trips', () => {
+    const g = grant();
+    expect(decodeGrantSecret(encodeGrantSecret(g))).toEqual(g);
+  });
+
+  it('refuses a tampered body', () => {
+    const data = encodeGrantSecret(grant());
+    const body = data['grant'] ?? '';
+    expect(() => decodeGrantSecret({ ...data, grant: body.replace('real', 'evil') })).toThrow();
+  });
+
+  it('refuses a body that does not match the schema', () => {
+    expect(() => decodeGrantSecret({})).toThrow();
+  });
+});
+
+describe('proxy key', () => {
+  it('matches only the key it was hashed from', () => {
+    const key = newProxyKey();
+    expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(hashProxyKey(key)).toMatch(/^[0-9a-f]{64}$/);
+    expect(proxyKeyMatches(key, hashProxyKey(key))).toBe(true);
+    expect(proxyKeyMatches(newProxyKey(), hashProxyKey(key))).toBe(false);
+    expect(proxyKeyMatches(key, 'short')).toBe(false);
+  });
+});

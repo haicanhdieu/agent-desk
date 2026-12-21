@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 
 const SDK = '@agentdesk/plugin-sdk';
+const BROKER_ROOT = 'packages/core/src/broker/';
 const SOURCE_RE = /\.(?:[cm]?[jt]sx?)$/;
 const SPECIFIER_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s*|\brequire\s*\(\s*)(['"])([^'"\n]+)\1/g;
 const DEP_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const;
@@ -22,13 +23,14 @@ const PLUGIN_FOLDER_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*-(?:agent|scm|tracker|login)$
 
 interface Scope {
   root: string;
-  kind: 'plugin' | 'sdk';
+  kind: 'plugin' | 'sdk' | 'broker';
 }
 
 function scopeOf(file: string): Scope | null {
   const plugin = /^(plugins\/[^/]+)\//.exec(file);
   if (plugin?.[1] !== undefined) return { root: plugin[1], kind: 'plugin' };
   if (file.startsWith('packages/plugin-sdk/')) return { root: 'packages/plugin-sdk', kind: 'sdk' };
+  if (file.startsWith(BROKER_ROOT)) return { root: BROKER_ROOT.slice(0, -1), kind: 'broker' };
   return null;
 }
 
@@ -38,10 +40,12 @@ function workspacePackage(specifier: string): string | null {
 }
 
 function allowed(kind: Scope['kind'], name: string): boolean {
+  if (kind === 'broker') return name === SDK || !name.startsWith('@agentdesk/plugin-');
   return kind === 'plugin' && name === SDK;
 }
 
 function reason(kind: Scope['kind'], verb: 'depend on' | 'import'): string {
+  if (kind === 'broker') return `the broker may import only ${SDK} among plugin packages`;
   if (kind === 'sdk') return `the SDK may not ${verb} any @agentdesk package`;
   return `a plugin may ${verb === 'import' ? 'import' : 'depend'} only ${verb === 'import' ? '' : 'on '}${SDK}`;
 }
@@ -79,7 +83,7 @@ function sourceViolations(file: string, text: string, scope: Scope): string[] {
     const name = workspacePackage(specifier);
     if (name !== null) {
       if (!allowed(scope.kind, name)) out.push(`${file}: imports ${name} (${reason(scope.kind, 'import')})`);
-    } else if (specifier.startsWith('.')) {
+    } else if (specifier.startsWith('.') && scope.kind !== 'broker') {
       const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier));
       if (resolved !== scope.root && !resolved.startsWith(`${scope.root}/`)) {
         out.push(`${file}: imports ${specifier} (a relative import may not leave its package)`);
@@ -105,7 +109,7 @@ export function findBoundaryViolations(files: Record<string, string>): string[] 
 function main(): void {
   const tracked = execFileSync(
     'git',
-    ['ls-files', '-z', '--cached', '--others', '--exclude-standard', 'plugins', 'packages/plugin-sdk'],
+    ['ls-files', '-z', '--cached', '--others', '--exclude-standard', 'plugins', 'packages/plugin-sdk', BROKER_ROOT],
     { encoding: 'utf8' },
   )
     .split('\0')

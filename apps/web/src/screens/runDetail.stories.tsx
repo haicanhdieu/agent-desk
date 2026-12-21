@@ -141,6 +141,8 @@ export const RunBlockedNoLimits: Story = waitingBoard({ reason: 'no_allocation_o
 export const RunBlockedNoProjectLimits: Story = waitingBoard({ reason: 'no_allocation_project', position: 1 });
 /** The operator has not set the platform total. */
 export const RunBlockedPlatformUnset: Story = waitingBoard({ reason: 'pool_unset', position: 1 });
+/** The credential broker is unhealthy: the run starts by itself once it is back. */
+export const RunBlockedBrokerUnavailable: Story = waitingBoard({ reason: 'broker_unavailable', position: 1 });
 
 /** Run 64 failed at admission: its runner size is above the project maximum (BR-17). The agent never started. */
 export const RunFailedTooBig: Story = {

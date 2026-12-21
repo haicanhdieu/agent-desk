@@ -1,0 +1,204 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { PodAccessAttachSchema, type PodAccess, type PodAccessAttach, type PodAccessRun } from '@agentdesk/plugin-sdk';
+import { z } from 'zod';
+
+export type GrantSubject = 'run' | 'setup-test';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const Uuid = z.string().regex(UUID);
+
+export interface CompiledRoute {
+  index: number;
+  credentialKey: string;
+  hosts: string[];
+  methods: string[];
+  paths: string[];
+  attach: PodAccessAttach;
+}
+
+const CompiledRouteSchema = z.strictObject({
+  index: z.number().int().nonnegative(),
+  credentialKey: z.string().min(1),
+  hosts: z.array(z.string()),
+  methods: z.array(z.string()),
+  paths: z.array(z.string()),
+  attach: PodAccessAttachSchema,
+});
+
+/**
+ * What the broker needs for one run or setup test: the compiled routes, the real values the routes swap in, the
+ * placeholder the pod holds for each, the hash of the pod's proxy key and the run's CA.
+ */
+export const GrantSchema = z.strictObject({
+  version: z.literal(1),
+  orgId: Uuid,
+  projectId: Uuid,
+  subject: z.enum(['run', 'setup-test']),
+  subjectId: Uuid,
+  routes: z.array(CompiledRouteSchema),
+  values: z.record(z.string(), z.string()),
+  placeholders: z.record(z.string(), z.string()),
+  proxyKeySha256: z.string().regex(/^[0-9a-f]{64}$/),
+  ca: z.strictObject({ certPem: z.string(), keyPem: z.string() }),
+  createdAt: z.iso.datetime(),
+});
+export type Grant = z.infer<typeof GrantSchema>;
+
+export class GrantCompileError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'GrantCompileError';
+  }
+}
+
+export function grantSecretName(orgId: string, subject: GrantSubject, subjectId: string): string {
+  if (!UUID.test(orgId)) throw new Error('grantSecretName: orgId is not a uuid');
+  if (!UUID.test(subjectId)) throw new Error('grantSecretName: subjectId is not a uuid');
+  return subject === 'run' ? `org-${orgId}-grant-${subjectId}` : `org-${orgId}-grant-setup-${subjectId}`;
+}
+
+const BAD_ID = /(?:%2f|%2e|%5c)|[\\@\r\n\0]/i;
+const HOSTLIKE = /^(?:\/\/|[a-z][a-z0-9+.-]*:)/i;
+
+/** Fills one named id; null when it is missing or could widen or redirect the path. */
+function fillId(value: string | null, allowSlash: boolean): string | null {
+  if (value === null || value === '') return null;
+  if (BAD_ID.test(value) || HOSTLIKE.test(value)) return null;
+  if (!allowSlash && value.includes('/')) return null;
+  const segments = value.split('/');
+  if (segments.some((s) => s === '' || s === '.' || s === '..')) return null;
+  return segments.map((s) => encodeURIComponent(s)).join('/');
+}
+
+export function fillPathTemplate(template: string, run: PodAccessRun): string | null {
+  const ids: Record<string, { value: string | null; slash: boolean }> = {
+    '{repoPath}': { value: run.repoPath, slash: true },
+    '{ticketRef}': { value: run.ticketRef, slash: false },
+    '{boardPath}': { value: run.boardPath, slash: true },
+  };
+  let failed = false;
+  const filled = template.replace(/\{[^{}]*\}/g, (token) => {
+    const id = ids[token];
+    const out = id === undefined ? null : fillId(id.value, id.slash);
+    if (out === null) {
+      failed = true;
+      return '';
+    }
+    return out;
+  });
+  return failed ? null : filled;
+}
+
+export function newPlaceholder(prefix = ''): string {
+  return `${prefix}agentdesk-placeholder-${randomBytes(16).toString('hex')}`;
+}
+
+export function newProxyKey(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+export function hashProxyKey(key: string): string {
+  return createHash('sha256').update(key).digest('hex');
+}
+
+export function proxyKeyMatches(key: string, sha256: string): boolean {
+  const a = Buffer.from(hashProxyKey(key), 'hex');
+  const b = Buffer.from(sha256, 'hex');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export type GrantPartKey = 'code' | 'board' | 'agent' | `secret.${string}`;
+
+export interface CompiledGrant {
+  routes: CompiledRoute[];
+  values: Record<string, string>;
+  placeholders: Record<string, string>;
+  env: { name: string; value: string }[];
+}
+
+export function compileGrant(input: {
+  parts: { partKey: GrantPartKey; access: PodAccess }[];
+  run: PodAccessRun;
+}): CompiledGrant {
+  const routes: CompiledRoute[] = [];
+  const values: Record<string, string> = {};
+  const placeholders: Record<string, string> = {};
+  const env: { name: string; value: string }[] = [];
+  const envNames = new Set<string>();
+
+  for (const { partKey, access } of input.parts) {
+    const key = (id: string): string => `${partKey}:${id}`;
+    const secrets = new Map(access.credentials.map((c) => [c.id, c.value]));
+    const own = new Map<string, { placeholder: string; prefix: string }>();
+    const placeholderFor = (id: string, prefix: string): string => {
+      const have = own.get(id);
+      if (have === undefined) {
+        const placeholder = newPlaceholder(prefix);
+        own.set(id, { placeholder, prefix });
+        return placeholder;
+      }
+      if (have.prefix !== prefix) {
+        throw new GrantCompileError(`credential ${key(id)} has env entries with different placeholder prefixes`);
+      }
+      return have.placeholder;
+    };
+
+    const prefixes = new Map(access.env.map((e) => [e.credentialId, e.placeholderPrefix ?? '']));
+
+    for (const r of access.routes) {
+      const paths: string[] = [];
+      for (const template of r.paths) {
+        const wild = template.endsWith('/**');
+        const filled = fillPathTemplate(wild ? template.slice(0, -3) : template, input.run);
+        if (filled !== null) paths.push(wild ? `${filled}/**` : filled);
+      }
+      if (paths.length === 0) continue;
+      const credentialKey = key(r.credentialId);
+      const value = secrets.get(r.credentialId);
+      if (value === undefined) throw new GrantCompileError(`route names undeclared credential ${credentialKey}`);
+      placeholders[credentialKey] ??= placeholderFor(r.credentialId, prefixes.get(r.credentialId) ?? '');
+      values[credentialKey] = value;
+      routes.push({
+        index: routes.length,
+        credentialKey,
+        hosts: r.hosts,
+        methods: r.methods,
+        paths,
+        attach: r.attach,
+      });
+    }
+
+    for (const e of access.env) {
+      if (envNames.has(e.name)) throw new GrantCompileError(`duplicate env name ${e.name}`);
+      envNames.add(e.name);
+      const prefix = e.placeholderPrefix ?? '';
+      env.push({ name: e.name, value: placeholderFor(e.credentialId, prefix) });
+    }
+    for (const [id, p] of own) {
+      if (key(id) in values) placeholders[key(id)] = p.placeholder;
+    }
+  }
+  return { routes, values, placeholders, env };
+}
+
+const DIGEST = 'digest';
+const BODY = 'grant';
+
+function digest(body: string): string {
+  return createHash('sha256').update(body).digest('hex');
+}
+
+export function encodeGrantSecret(grant: Grant): Record<string, string> {
+  const body = JSON.stringify(GrantSchema.parse(grant));
+  return { [BODY]: body, [DIGEST]: digest(body) };
+}
+
+export function decodeGrantSecret(data: Record<string, string>): Grant {
+  const body = data[BODY];
+  const sum = data[DIGEST];
+  if (body === undefined || sum === undefined) throw new Error('grant secret is incomplete');
+  const a = Buffer.from(digest(body), 'hex');
+  const b = Buffer.from(sum, 'hex');
+  if (a.length !== b.length || !timingSafeEqual(a, b)) throw new Error('grant secret failed its integrity check');
+  return GrantSchema.parse(JSON.parse(body));
+}

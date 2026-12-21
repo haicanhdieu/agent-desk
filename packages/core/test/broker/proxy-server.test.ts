@@ -1,0 +1,1370 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { request as httpRequest, Server as HttpServer } from 'node:http';
+import { connect as netConnect, createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { connect as tlsConnect } from 'node:tls';
+import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  GrantReader,
+  GrantWriter,
+  MemoryGrantBackend,
+  compileGrant,
+  createBrokerProxy,
+  createKubePodDirectory,
+  createRunCa,
+  grantSecretName,
+  hashProxyKey,
+  newPlaceholder,
+  newProxyKey,
+  skipPodDirectory,
+  type BrokerLimits,
+  type BrokerLogLine,
+  type PodDirectory,
+  type CompiledRoute,
+  type Grant,
+  type PemPair,
+} from '../../src/broker';
+import type { CoreV1Api, V1Pod, Watch } from '@kubernetes/client-node';
+import { PodAccessSchema, type PodAccess, type PodAccessRun } from '@agentdesk/plugin-sdk';
+import {
+  ORG_A,
+  ORG_B,
+  PROJECT,
+  RUNS_NAMESPACE,
+  RUN_A,
+  RUN_B,
+  SOURCE_POD_CASES,
+  runPodLabels,
+  type PodEvent,
+  type PodSpec,
+} from './source-pod-cases';
+import {
+  createUpstreamCa,
+  startApiEcho,
+  startChunkWriter,
+  startDouble,
+  startGitHttp,
+  startTokenEndpoint,
+  type UpstreamCa,
+  type UpstreamDouble,
+} from './upstream-doubles';
+
+const clock = { now: () => new Date() };
+const REAL = 'rea"l/sec+ret=value';
+const OTHER_REAL = 'other-real-value-9999';
+const LOOPBACK = ['127.0.0.0/8'];
+
+let upstream: UpstreamCa;
+let tmp: string;
+beforeAll(async () => {
+  upstream = await createUpstreamCa();
+  tmp = await mkdtemp(join(tmpdir(), 'broker-proxy-'));
+});
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  while (cleanups.length > 0) await cleanups.pop()?.();
+});
+
+interface Harness {
+  port: number;
+  logs: BrokerLogLine[];
+  backend: MemoryGrantBackend;
+  writer: GrantWriter;
+}
+
+/** A reader whose grants fail when the broker reads their values: the one way to break a request mid-flight. */
+class ValueBreakingReader extends GrantReader {
+  override async read(name: string): ReturnType<GrantReader['read']> {
+    const grant = await super.read(name);
+    if (grant === null) return null;
+    return {
+      ...grant,
+      get values(): Grant['values'] {
+        throw new Error('values unreadable');
+      },
+    };
+  }
+}
+
+async function startProxy(
+  o: {
+    allowCidrs?: string[];
+    skipPodCheck?: boolean;
+    pods?: PodDirectory;
+    breakValues?: boolean;
+    resolve?: () => Promise<string[]>;
+    limits?: Partial<BrokerLimits>;
+  } = {},
+): Promise<Harness> {
+  const backend = new MemoryGrantBackend();
+  const logs: BrokerLogLine[] = [];
+  const proxy = createBrokerProxy({
+    grants: new (o.breakValues === true ? ValueBreakingReader : GrantReader)(backend, { ttlMs: 0, clock }),
+    pods: o.pods ?? skipPodDirectory(),
+    runsNamespace: RUNS_NAMESPACE,
+    skipPodCheck: o.skipPodCheck ?? true,
+    allowCidrs: o.allowCidrs ?? LOOPBACK,
+    upstreamCa: [upstream.ca.certPem],
+    resolve: o.resolve ?? (() => Promise.resolve(['127.0.0.1'])),
+    log: (line) => logs.push(line),
+    clock,
+    ...(o.limits ? { limits: o.limits } : {}),
+  });
+  await new Promise<void>((resolve) => proxy.server.listen(0, '127.0.0.1', resolve));
+  cleanups.push(() => proxy.close());
+  return { port: (proxy.server.address() as AddressInfo).port, logs, backend, writer: new GrantWriter(backend) };
+}
+
+interface Run {
+  name: string;
+  key: string;
+  ca: PemPair;
+  placeholder: string;
+  grant: Grant;
+}
+
+function headerRoute(host: string, extra: Partial<CompiledRoute> = {}): CompiledRoute {
+  return {
+    index: 0,
+    credentialKey: 'secret.API',
+    hosts: [host],
+    methods: ['GET', 'POST'],
+    paths: ['/v1/**'],
+    attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+    ...extra,
+  };
+}
+
+async function addRun(
+  h: Harness,
+  o: { orgId?: string; runId?: string; routes: CompiledRoute[]; value?: string; credentialKey?: string },
+): Promise<Run> {
+  const orgId = o.orgId ?? ORG_A;
+  const runId = o.runId ?? RUN_A;
+  const key = newProxyKey();
+  const placeholder = newPlaceholder();
+  const ca = await createRunCa({ clock, validForMs: 3_600_000 });
+  const credentialKey = o.credentialKey ?? 'secret.API';
+  const grant: Grant = {
+    version: 1,
+    orgId,
+    projectId: PROJECT,
+    subject: 'run',
+    subjectId: runId,
+    routes: o.routes,
+    values: { [credentialKey]: o.value ?? REAL },
+    placeholders: { [credentialKey]: placeholder },
+    proxyKeySha256: hashProxyKey(key),
+    ca,
+    createdAt: new Date().toISOString(),
+  };
+  await h.writer.write(grant);
+  return { name: grantSecretName(orgId, 'run', runId), key, ca, placeholder, grant };
+}
+
+function basic(name: string, key: string): string {
+  return `Basic ${Buffer.from(`${name}:${key}`).toString('base64')}`;
+}
+
+function readHead(socket: Socket): Promise<{ status: number; head: string }> {
+  return new Promise((resolve, reject) => {
+    let buf = '';
+    const onData = (c: Buffer): void => {
+      buf += c.toString('latin1');
+      const end = buf.indexOf('\r\n\r\n');
+      if (end === -1) return;
+      socket.off('data', onData);
+      socket.pause();
+      resolve({ status: Number(buf.slice(9, 12)), head: buf.slice(0, end) });
+    };
+    socket.on('data', onData);
+    socket.once('error', reject);
+    socket.once('close', () => reject(new Error('closed before a head')));
+  });
+}
+
+async function tunnel(
+  h: Harness,
+  target: string,
+  auth: string | null,
+  from?: string,
+): Promise<{ status: number; head: string; socket: Socket }> {
+  const socket = netConnect({ port: h.port, host: '127.0.0.1', ...(from ? { localAddress: from } : {}) });
+  cleanups.push(() => void socket.destroy());
+  const lines = [`CONNECT ${target} HTTP/1.1`, `Host: ${target}`];
+  if (auth !== null) lines.push(`Proxy-Authorization: ${auth}`);
+  socket.write(`${lines.join('\r\n')}\r\n\r\n`);
+  const got = await readHead(socket);
+  return { ...got, socket };
+}
+
+interface Reply {
+  status: number;
+  headers: Record<string, string | string[] | undefined>;
+  body: string;
+}
+
+/** One HTTPS request through the broker, like a pod: CONNECT with the proxy key, TLS trusting `trust`. */
+async function viaProxy(
+  h: Harness,
+  run: { name: string; key: string },
+  o: {
+    target: string;
+    trust: string;
+    method?: string;
+    path: string;
+    headers?: Record<string, string>;
+    body?: string;
+    from?: string;
+    keepOpen?: (done: Promise<Reply>) => Promise<void>;
+  },
+): Promise<Reply> {
+  const t = await tunnel(h, o.target, basic(run.name, run.key), o.from);
+  if (t.status !== 200) return { status: t.status, headers: {}, body: '' };
+  t.socket.resume();
+  const hostname = o.target.split(':')[0] ?? '';
+  const tls = tlsConnect({ socket: t.socket, servername: hostname, ca: o.trust });
+  cleanups.push(() => void tls.destroy());
+  const done = new Promise<Reply>((resolve, reject) => {
+    const req = httpRequest({
+      createConnection: () => tls,
+      method: o.method ?? 'GET',
+      path: o.path,
+      headers: { host: o.target, ...o.headers },
+    });
+    req.on('error', reject);
+    req.on('response', (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('error', reject);
+      res.on('close', () => {
+        if (!res.complete) return reject(new Error('connection closed before the body ended'));
+        resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') });
+      });
+    });
+    req.end(o.body);
+  });
+  done.catch(() => undefined);
+  if (o.keepOpen) await o.keepOpen(done);
+  return done;
+}
+
+function curl(args: string[]): Promise<{ stdout: string; code: number }> {
+  return new Promise((resolve) => {
+    execFile('curl', ['-sS', '--max-time', '20', ...args], { env: { PATH: process.env.PATH } }, (err, stdout) => {
+      resolve({ stdout, code: err === null ? 0 : typeof err.code === 'number' ? err.code : 1 });
+    });
+  });
+}
+
+async function caFile(ca: PemPair, name: string): Promise<string> {
+  const file = join(tmp, name);
+  await writeFile(file, ca.certPem);
+  return file;
+}
+
+async function apiEcho(): Promise<UpstreamDouble> {
+  const d = await startApiEcho(upstream);
+  cleanups.push(() => d.close());
+  return d;
+}
+
+const noValue = (text: string): void => {
+  expect(text).not.toContain(REAL);
+  expect(text).not.toContain(encodeURIComponent(REAL));
+  expect(text).not.toContain(JSON.stringify(REAL).slice(1, -1));
+  expect(text).not.toContain(Buffer.from(`:${REAL}`).toString('base64'));
+};
+
+const toPod = (p: PodSpec): V1Pod => ({
+  metadata: { uid: p.uid, name: p.name, namespace: p.namespace ?? RUNS_NAMESPACE, labels: p.labels },
+  status: { podIP: p.ip, phase: p.phase ?? 'Running' },
+});
+
+/** A real pod directory fed by a fake list and watch: the events are replayed like the cluster sent them. */
+async function directory(initial: PodSpec[], events: PodEvent[] = []): Promise<PodDirectory> {
+  let cb: (phase: string, obj: V1Pod) => void = () => undefined;
+  const api = {
+    listNamespacedPod: () => Promise.resolve({ metadata: { resourceVersion: '1' }, items: initial.map(toPod) }),
+  } as unknown as CoreV1Api;
+  const watch = {
+    watch: (_p: string, _q: unknown, onEvent: typeof cb) => {
+      cb = onEvent;
+      return Promise.resolve({ abort: () => undefined } as unknown as AbortController);
+    },
+  } as unknown as Watch;
+  const dir = await createKubePodDirectory({ api, watch, runsNamespace: RUNS_NAMESPACE });
+  for (const e of events) cb(e.phase, toPod(e.pod));
+  cleanups.push(() => dir.close());
+  return dir;
+}
+
+const podOf = (orgId: string, runId: string, ip: string): PodSpec => ({
+  uid: `uid-${runId}`,
+  name: `run-${runId}`,
+  ip,
+  labels: runPodLabels(orgId, runId),
+});
+
+describe('createBrokerProxy: swap per attach kind through curl and HTTPS_PROXY', () => {
+  it('swaps a header placeholder and scrubs the echoed header and body', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const ca = await caFile(run.ca, 'ca-header.pem');
+    const out = await curl([
+      '--proxy',
+      `http://${run.name}:${run.key}@127.0.0.1:${h.port}`,
+      '--cacert',
+      ca,
+      '-D',
+      '-',
+      '-H',
+      `Authorization: Bearer ${run.placeholder}`,
+      `https://${api.host}/v1/things`,
+    ]);
+    expect(out.code).toBe(0);
+    expect(api.requests[0]?.headers.authorization).toBe(`Bearer ${REAL}`);
+    expect(api.requests[0]?.headers['accept-encoding']).toBe('identity');
+    noValue(out.stdout);
+    expect(out.stdout).toContain(`Bearer ${run.placeholder}`);
+  });
+
+  it('swaps a Basic password and scrubs the echoed Basic header in its user:value form', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, {
+      routes: [headerRoute(api.host, { attach: { kind: 'basic', username: 'x-access-token' } })],
+    });
+    const ca = await caFile(run.ca, 'ca-basic.pem');
+    const out = await curl([
+      '--proxy',
+      `http://${run.name}:${run.key}@127.0.0.1:${h.port}`,
+      '--cacert',
+      ca,
+      '-D',
+      '-',
+      '-u',
+      `anyone:${run.placeholder}`,
+      `https://${api.host}/v1/things`,
+    ]);
+    expect(out.code).toBe(0);
+    const sent = api.requests[0]?.headers.authorization;
+    expect(sent).toBe(`Basic ${Buffer.from(`x-access-token:${REAL}`).toString('base64')}`);
+    expect(out.stdout).not.toContain(String(sent));
+    expect(out.stdout).toContain(`Basic ${Buffer.from(`x-access-token:${run.placeholder}`).toString('base64')}`);
+    noValue(out.stdout);
+  });
+
+  it('swaps a query placeholder', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, {
+      routes: [headerRoute(api.host, { attach: { kind: 'query', name: 'api_key' } })],
+    });
+    const ca = await caFile(run.ca, 'ca-query.pem');
+    const out = await curl([
+      '--proxy',
+      `http://${run.name}:${run.key}@127.0.0.1:${h.port}`,
+      '--cacert',
+      ca,
+      `https://${api.host}/v1/things?api_key=${run.placeholder}&other=1`,
+    ]);
+    expect(out.code).toBe(0);
+    expect(api.requests[0]?.url).toContain(`api_key=${encodeURIComponent(REAL).replace(/%20/g, '+')}`);
+    expect(api.requests[0]?.url).toContain('other=1');
+    noValue(out.stdout);
+  });
+});
+
+describe('createBrokerProxy: request and response handling', () => {
+  it('sends a placeholder in a request body unchanged', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      method: 'POST',
+      path: '/v1/comment',
+      headers: { authorization: `Bearer ${run.placeholder}`, 'content-type': 'text/plain' },
+      body: `see ${run.placeholder}`,
+    });
+    expect(api.requests[0]?.body).toBe(`see ${run.placeholder}`);
+    expect(api.requests[0]?.headers.authorization).toBe(`Bearer ${REAL}`);
+  });
+
+  it('scrubs every form of the value in a streamed body, across chunk splits', async () => {
+    const writer = await startChunkWriter(upstream);
+    cleanups.push(() => writer.double.close());
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(writer.double.host)] });
+    const b64 = Buffer.from(`:${REAL}`).toString('base64');
+    const url = encodeURIComponent(REAL);
+    const json = JSON.stringify(REAL).slice(1, -1);
+    const text = `raw:${REAL} b64:${b64} url:${url} json:${json} end`;
+    const reply = await viaProxy(h, run, {
+      target: writer.double.host,
+      trust: run.ca.certPem,
+      path: '/v1/stream',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+      keepOpen: async () => {
+        await writer.ready;
+        for (let i = 0; i < text.length; i += 5) await writer.write(text.slice(i, i + 5));
+        writer.end();
+      },
+    });
+    noValue(reply.body);
+    expect(reply.body).toContain(`raw:${run.placeholder}`);
+    expect(reply.body).toContain(`url:${encodeURIComponent(run.placeholder)}`);
+  });
+
+  it.each([
+    ['gzip', gzipSync, 'gzip'],
+    ['deflate', deflateSync, 'deflate'],
+    ['br', brotliCompressSync, 'br'],
+  ])('decodes a %s response and scrubs it', async (_name, compress, encoding) => {
+    const d = await startDouble(upstream, (_req, res) => {
+      res.setHeader('content-encoding', encoding);
+      res.end(compress(Buffer.from(`token ${REAL} done`)));
+    });
+    cleanups.push(() => d.close());
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(d.host)] });
+    const reply = await viaProxy(h, run, {
+      target: d.host,
+      trust: run.ca.certPem,
+      path: '/v1/zip',
+      headers: { authorization: `Bearer ${run.placeholder}`, 'accept-encoding': 'gzip, br' },
+    });
+    expect(reply.body).toBe(`token ${run.placeholder} done`);
+    expect(reply.headers['content-encoding']).toBeUndefined();
+  });
+
+  it('refuses Upgrade on a swapped request', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const reply = await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      path: '/v1/ws',
+      headers: { authorization: `Bearer ${run.placeholder}`, connection: 'Upgrade', upgrade: 'websocket' },
+    });
+    expect(reply.status).toBe(400);
+    expect(api.requests).toHaveLength(0);
+    expect(h.logs.some((l) => l.reason === 'upgrade')).toBe(true);
+  });
+
+  it('answers 403 with fixed text for another path and another method, and reaches no upstream', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const headers = { authorization: `Bearer ${run.placeholder}` };
+    const path = await viaProxy(h, run, { target: api.host, trust: run.ca.certPem, path: '/admin', headers });
+    const method = await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      method: 'DELETE',
+      path: '/v1/things',
+      headers,
+    });
+    expect(path.status).toBe(403);
+    expect(method.status).toBe(403);
+    expect(path.body).toBe(method.body);
+    expect(path.body).not.toContain(run.placeholder);
+    expect(api.requests).toHaveLength(0);
+  });
+
+  it('answers a token endpoint call with the credential scrubbed', async () => {
+    const d = await startTokenEndpoint(upstream);
+    cleanups.push(() => d.close());
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(d.host, { paths: ['/oauth/token'] })] });
+    const reply = await viaProxy(h, run, {
+      target: d.host,
+      trust: run.ca.certPem,
+      method: 'POST',
+      path: '/oauth/token',
+      headers: { authorization: `Bearer ${run.placeholder}`, 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'grant_type=client_credentials',
+    });
+    expect(reply.status).toBe(200);
+    noValue(reply.body);
+    expect(d.requests[0]?.headers.authorization).toBe(`Bearer ${REAL}`);
+  });
+});
+
+describe('createBrokerProxy: refusals', () => {
+  it('answers 407 for a missing header, a missing grant, a wrong key and a removed grant', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const none = await tunnel(h, api.host, null);
+    expect(none.status).toBe(407);
+    expect(none.head.toLowerCase()).toContain('proxy-authenticate');
+    const unknown = await tunnel(h, api.host, basic(grantSecretName(ORG_A, 'run', RUN_B), run.key));
+    expect(unknown.status).toBe(407);
+    const wrong = await tunnel(h, api.host, basic(run.name, newProxyKey()));
+    expect(wrong.status).toBe(407);
+    const ok = await tunnel(h, api.host, basic(run.name, run.key));
+    expect(ok.status).toBe(200);
+    await h.writer.remove(ORG_A, 'run', RUN_A);
+    const removed = await tunnel(h, api.host, basic(run.name, run.key));
+    expect(removed.status).toBe(407);
+    expect(h.logs.filter((l) => l.status === 407).map((l) => l.reason)).toEqual([
+      'no_grant',
+      'no_grant',
+      'bad_key',
+      'no_grant',
+    ]);
+  });
+
+  it('answers 407 to a plain absolute-URI request without a valid key, and 400 once authenticated (no plaintext upstream)', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const noKey = await curl([
+      '-o',
+      '/dev/null',
+      '-w',
+      '%{http_code}',
+      '--proxy',
+      `http://127.0.0.1:${h.port}`,
+      'http://example.test/',
+    ]);
+    expect(noKey.stdout).toBe('407');
+    const keyed = await curl([
+      '-o',
+      '/dev/null',
+      '-w',
+      '%{http_code}',
+      '--proxy',
+      `http://${run.name}:${run.key}@127.0.0.1:${h.port}`,
+      `http://${api.host}/v1/things`,
+    ]);
+    expect(keyed.stdout).toBe('400');
+    expect(api.requests).toHaveLength(0);
+  });
+
+  it('answers 407 when the source pod is not the pod of the grant', async () => {
+    const api = await apiEcho();
+    const pods = await directory([podOf(ORG_B, RUN_B, '127.0.0.1')]);
+    const h = await startProxy({ skipPodCheck: false, pods });
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const t = await tunnel(h, api.host, basic(run.name, run.key));
+    expect(t.status).toBe(407);
+    expect(h.logs.at(-1)?.reason).toBe('wrong_pod');
+  });
+
+  it('answers 502 for a declared host that resolves to a blocked address', async () => {
+    const api = await apiEcho();
+    const h = await startProxy({ allowCidrs: [] });
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const reply = await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      path: '/v1/things',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+    expect(reply.status).toBe(502);
+    expect(api.connections).toBe(0);
+    expect(h.logs.at(-1)?.reason).toBe('blocked');
+  });
+
+  it('answers 502 when the upstream certificate is not signed by a trusted root (no plaintext fallback)', async () => {
+    const stranger = await createUpstreamCa();
+    const d = await startDouble(upstream, (_req, res) => res.end('x'), { leafFrom: stranger.ca });
+    cleanups.push(() => d.close());
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(d.host)] });
+    const reply = await viaProxy(h, run, {
+      target: d.host,
+      trust: run.ca.certPem,
+      path: '/v1/things',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+    expect(reply.status).toBe(502);
+    expect(d.requests).toHaveLength(0);
+    expect(h.logs.at(-1)?.reason).toBe('upstream');
+  });
+
+  it('gives the client a connection error when the upstream closes mid body', async () => {
+    const writer = await startChunkWriter(upstream);
+    cleanups.push(() => writer.double.close());
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(writer.double.host)] });
+    await expect(
+      viaProxy(h, run, {
+        target: writer.double.host,
+        trust: run.ca.certPem,
+        path: '/v1/stream',
+        headers: { authorization: `Bearer ${run.placeholder}` },
+        keepOpen: async (done) => {
+          await writer.ready;
+          await writer.write('partial');
+          writer.destroy();
+          await done.catch(() => undefined);
+        },
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('rejects, in a client that trusts only run B, the leaf of run A', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const a = await addRun(h, { runId: RUN_A, routes: [headerRoute(api.host)] });
+    const b = await addRun(h, { runId: RUN_B, routes: [headerRoute(api.host)] });
+    await expect(viaProxy(h, a, { target: api.host, trust: b.ca.certPem, path: '/v1/things' })).rejects.toThrow();
+    expect(api.requests).toHaveLength(0);
+  });
+});
+
+describe('createBrokerProxy: undeclared hosts', () => {
+  it('tunnels to an undeclared host and adds nothing', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute('declared.example:443')] });
+    const reply = await viaProxy(h, run, {
+      target: api.host,
+      trust: upstream.ca.certPem,
+      path: '/v1/things',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+    expect(reply.status).toBe(200);
+    expect(api.requests[0]?.headers.authorization).toBe(`Bearer ${run.placeholder}`);
+    expect(h.logs.some((l) => l.host === api.host && l.status === 200)).toBe(true);
+  });
+
+  it('refuses a private address with 502 before connecting', async () => {
+    const api = await apiEcho();
+    const h = await startProxy({ allowCidrs: [] });
+    const run = await addRun(h, { routes: [headerRoute('declared.example:443')] });
+    const t = await tunnel(h, api.host, basic(run.name, run.key));
+    expect(t.status).toBe(502);
+    expect(api.connections).toBe(0);
+    expect(h.logs.at(-1)?.reason).toBe('blocked');
+  });
+});
+
+describe('createBrokerProxy: git through the broker', () => {
+  it('clones and pushes with a placeholder password the broker swaps', async () => {
+    const git = await startGitHttp(upstream, { password: REAL });
+    cleanups.push(() => git.close());
+    const h = await startProxy();
+    const run = await addRun(h, {
+      routes: [
+        headerRoute(git.host, {
+          methods: ['GET', 'POST'],
+          paths: ['/repo.git/**'],
+          attach: { kind: 'basic', username: 'x-access-token' },
+        }),
+      ],
+    });
+    const ca = await caFile(run.ca, 'ca-git.pem');
+    const work = join(tmp, `work-${Date.now()}`);
+    const env = {
+      PATH: process.env.PATH ?? '',
+      HOME: tmp,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_TERMINAL_PROMPT: '0',
+      HTTPS_PROXY: `http://${run.name}:${run.key}@127.0.0.1:${h.port}`,
+    };
+    const run_git = (args: string[], cwd?: string): Promise<{ code: number; err: string }> =>
+      new Promise((resolve) => {
+        execFile(
+          'git',
+          [
+            '-c',
+            `http.sslCAInfo=${ca}`,
+            '-c',
+            'http.proxyAuthMethod=basic',
+            '-c',
+            'user.name=t',
+            '-c',
+            'user.email=t@e.test',
+            ...args,
+          ],
+          { env, ...(cwd ? { cwd } : {}) },
+          (err, _out, stderr) => resolve({ code: err === null ? 0 : 1, err: stderr }),
+        );
+      });
+    const url = `https://x:${run.placeholder}@${git.host}/repo.git`;
+    const clone = await run_git(['clone', url, work]);
+    expect(clone.err).not.toContain('fatal');
+    expect(clone.code).toBe(0);
+    await run_git(['commit', '--allow-empty', '-m', 'second'], work);
+    const push = await run_git(['push', 'origin', 'HEAD:refs/heads/feature'], work);
+    expect(push.code).toBe(0);
+    const seen = git.requests.map((r) => r.headers.authorization).filter((a) => a !== undefined);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((a) => a === `Basic ${Buffer.from(`x-access-token:${REAL}`).toString('base64')}`)).toBe(true);
+  });
+});
+
+describe('createBrokerProxy: logs', () => {
+  it('holds no value, key, query, header or body in a log line', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, {
+      routes: [headerRoute(api.host), headerRoute(api.host, { index: 1, attach: { kind: 'query', name: 'k' } })],
+    });
+    await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      method: 'POST',
+      path: `/v1/things?secret-query=1`,
+      headers: { authorization: `Bearer ${run.placeholder}`, 'x-secret-header': 'header-secret' },
+      body: 'body-secret',
+    });
+    await viaProxy(h, run, { target: api.host, trust: run.ca.certPem, path: '/nope' });
+    await tunnel(h, api.host, basic(run.name, 'wrong-key-value'));
+    const text = JSON.stringify(h.logs);
+    expect(h.logs.length).toBeGreaterThanOrEqual(3);
+    for (const secret of [
+      REAL,
+      run.key,
+      run.placeholder,
+      'secret-query',
+      'header-secret',
+      'body-secret',
+      'wrong-key-value',
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+    const first = h.logs.find((l) => l.status === 200);
+    expect(first).toMatchObject({
+      orgId: ORG_A,
+      subject: 'run',
+      subjectId: RUN_A,
+      host: api.host,
+      method: 'POST',
+      route: 0,
+    });
+  });
+
+  it('keeps two runs of two orgs apart (the key of run A does not open run B)', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const a = await addRun(h, { orgId: ORG_A, runId: RUN_A, routes: [headerRoute(api.host)] });
+    const b = await addRun(h, { orgId: ORG_B, runId: RUN_B, routes: [headerRoute(api.host)], value: OTHER_REAL });
+    const cross = await tunnel(h, api.host, basic(b.name, a.key));
+    expect(cross.status).toBe(407);
+    await viaProxy(h, b, {
+      target: api.host,
+      trust: b.ca.certPem,
+      path: '/v1/things',
+      headers: { authorization: `Bearer ${b.placeholder}` },
+    });
+    expect(api.requests[0]?.headers.authorization).toBe(`Bearer ${OTHER_REAL}`);
+  });
+});
+
+/** Opens a raw connection and reports what the proxy did with it: bytes back, how it ended, the status of a CONNECT. */
+async function rawConnect(h: Harness, auth: string): Promise<{ bytes: number; status: number | null }> {
+  const socket = netConnect({ port: h.port, host: '127.0.0.1' });
+  cleanups.push(() => void socket.destroy());
+  let bytes = 0;
+  let head = '';
+  socket.on('data', (c: Buffer) => {
+    bytes += c.length;
+    head += c.toString('latin1');
+  });
+  socket.on('error', () => undefined);
+  const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
+  const firstData = new Promise<void>((resolve) => socket.once('data', () => resolve()));
+  socket.write(`CONNECT localhost:1 HTTP/1.1\r\nHost: localhost:1\r\nProxy-Authorization: ${auth}\r\n\r\n`);
+  await Promise.race([closed, firstData]);
+  return { bytes, status: head.startsWith('HTTP/') ? Number(head.slice(9, 12)) : null };
+}
+
+describe('createBrokerProxy: connection guard', () => {
+  for (const c of SOURCE_POD_CASES) {
+    it(`source pod guard: ${c.name}`, async () => {
+      const at = (ip: string | undefined): string | undefined => (ip === c.ip ? '127.0.0.1' : ip);
+      const events = c.events.map((e) => ({ ...e, pod: { ...e.pod, ip: at(e.pod.ip) } }));
+      const pods = await directory([], events);
+      const api = await apiEcho();
+      const h = await startProxy({ skipPodCheck: c.skip ?? false, pods });
+      const run = await addRun(h, { routes: [headerRoute(api.host)] });
+      const got = await rawConnect(h, basic(run.name, 'not-the-key'));
+      if (c.result === 'not_run_pod') {
+        expect(got).toEqual({ bytes: 0, status: null });
+        expect(h.logs).toEqual([{ reason: 'not_run_pod' }]);
+      } else {
+        expect(got.status).toBe(407);
+      }
+      expect(api.connections).toBe(0);
+    });
+  }
+
+  it('answers a sandbox pod with a bad key 407 and a good key 200', async () => {
+    const api = await apiEcho();
+    const pods = await directory([podOf(ORG_A, RUN_A, '127.0.0.1')]);
+    const h = await startProxy({ skipPodCheck: false, pods });
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    expect((await tunnel(h, api.host, basic(run.name, newProxyKey()))).status).toBe(407);
+    expect((await tunnel(h, api.host, basic(run.name, run.key))).status).toBe(200);
+  });
+
+  it('lets an unknown address reach the per-request check in fake mode', async () => {
+    const api = await apiEcho();
+    const h = await startProxy({ skipPodCheck: true });
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    expect((await tunnel(h, api.host, basic(run.name, newProxyKey()))).status).toBe(407);
+    expect(h.logs.at(-1)?.reason).toBe('bad_key');
+    expect((await tunnel(h, api.host, basic(run.name, run.key))).status).toBe(200);
+  });
+});
+
+const RUN_FACTS = (repoPath: string, ticketRef: string): PodAccessRun => ({ repoPath, ticketRef, boardPath: null });
+
+/** A plugin defined in the test: it declares its own loopback host and one route per scm path and board card. */
+function scmAndBoard(host: string, value: string): PodAccess {
+  return PodAccessSchema.parse({
+    credentials: [{ id: 'token', value }],
+    routes: [
+      {
+        credentialId: 'token',
+        hosts: [host],
+        methods: ['GET'],
+        paths: ['/repos/{repoPath}/**'],
+        attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+      },
+      {
+        credentialId: 'token',
+        hosts: [host],
+        methods: ['GET'],
+        paths: ['/cards/{ticketRef}'],
+        attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+      },
+    ],
+    env: [{ name: 'TOKEN', credentialId: 'token' }],
+  });
+}
+
+async function addCompiled(
+  h: Harness,
+  o: { orgId: string; runId: string; access: PodAccess; facts: PodAccessRun },
+): Promise<Run> {
+  const key = newProxyKey();
+  const ca = await createRunCa({ clock, validForMs: 3_600_000 });
+  const compiled = compileGrant({ parts: [{ partKey: 'code', access: o.access }], run: o.facts });
+  const grant: Grant = {
+    version: 1,
+    orgId: o.orgId,
+    projectId: PROJECT,
+    subject: 'run',
+    subjectId: o.runId,
+    routes: compiled.routes,
+    values: compiled.values,
+    placeholders: compiled.placeholders,
+    proxyKeySha256: hashProxyKey(key),
+    ca,
+    createdAt: new Date().toISOString(),
+  };
+  await h.writer.write(grant);
+  const placeholder = compiled.env[0]?.value ?? '';
+  return { name: grantSecretName(o.orgId, 'run', o.runId), key, ca, placeholder, grant };
+}
+
+describe('createBrokerProxy: two orgs', () => {
+  const POD_A = '127.0.0.1';
+  const POD_B = '127.0.0.2';
+
+  async function twoOrgs() {
+    const api = await apiEcho();
+    const pods = await directory([podOf(ORG_A, RUN_A, POD_A), podOf(ORG_B, RUN_B, POD_B)]);
+    const h = await startProxy({ skipPodCheck: false, pods });
+    const a = await addCompiled(h, {
+      orgId: ORG_A,
+      runId: RUN_A,
+      access: scmAndBoard(api.host, REAL),
+      facts: RUN_FACTS('org-a/app', 'A-1'),
+    });
+    const b = await addCompiled(h, {
+      orgId: ORG_B,
+      runId: RUN_B,
+      access: scmAndBoard(api.host, OTHER_REAL),
+      facts: RUN_FACTS('org-b/app', 'B-1'),
+    });
+    return { api, h, a, b };
+  }
+
+  const ask = (h: Harness, run: Run, api: UpstreamDouble, from: string, path: string): Promise<Reply> =>
+    viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      path,
+      from,
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+
+  it('answers 407 to the key of run A from the pod of run B', async () => {
+    const { api, h, a } = await twoOrgs();
+    const t = await tunnel(h, api.host, basic(a.name, a.key), POD_B);
+    expect(t.status).toBe(407);
+    expect(h.logs.at(-1)?.reason).toBe('wrong_pod');
+    expect((await tunnel(h, api.host, basic(a.name, a.key), POD_A)).status).toBe(200);
+  });
+
+  it('answers 407 to the key of run A after its grant is removed', async () => {
+    const { api, h, a } = await twoOrgs();
+    await h.writer.remove(ORG_A, 'run', RUN_A);
+    expect((await tunnel(h, api.host, basic(a.name, a.key), POD_A)).status).toBe(407);
+  });
+
+  it('answers 403 when run B asks for the repo or the card of run A, and the reverse', async () => {
+    const { api, h, a, b } = await twoOrgs();
+    expect((await ask(h, b, api, POD_B, '/repos/org-a/app/info')).status).toBe(403);
+    expect((await ask(h, b, api, POD_B, '/cards/A-1')).status).toBe(403);
+    expect((await ask(h, a, api, POD_A, '/repos/org-b/app/info')).status).toBe(403);
+    expect((await ask(h, a, api, POD_A, '/cards/B-1')).status).toBe(403);
+    expect(api.requests).toHaveLength(0);
+  });
+
+  it('swaps each org its own value on its own repo and card', async () => {
+    const { api, h, a, b } = await twoOrgs();
+    expect((await ask(h, a, api, POD_A, '/repos/org-a/app/info')).status).toBe(200);
+    expect((await ask(h, b, api, POD_B, '/cards/B-1')).status).toBe(200);
+    expect(api.requests.map((r) => r.headers.authorization)).toEqual([`Bearer ${REAL}`, `Bearer ${OTHER_REAL}`]);
+  });
+});
+
+describe('createBrokerProxy: a plugin the broker has never seen', () => {
+  // Defined here only: the broker and the grant compile name no provider.
+  const newPlugin = (host: string): { podAccess(): PodAccess } => ({
+    podAccess: () =>
+      PodAccessSchema.parse({
+        credentials: [{ id: 'token', value: REAL }],
+        routes: [
+          {
+            credentialId: 'token',
+            hosts: [host],
+            methods: ['GET', 'POST'],
+            paths: ['/hdr/**'],
+            attach: { kind: 'header', name: 'x-api-key' },
+          },
+          {
+            credentialId: 'token',
+            hosts: [host],
+            methods: ['GET'],
+            paths: ['/basic/**'],
+            attach: { kind: 'basic', username: 'svc' },
+          },
+          {
+            credentialId: 'token',
+            hosts: [host],
+            methods: ['GET'],
+            paths: ['/query/{ticketRef}'],
+            attach: { kind: 'query', name: 'key' },
+          },
+        ],
+        env: [{ name: 'NEW_TOKEN', credentialId: 'token' }],
+      }),
+  });
+
+  async function setup() {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addCompiled(h, {
+      orgId: ORG_A,
+      runId: RUN_A,
+      access: newPlugin(api.host).podAccess(),
+      facts: RUN_FACTS('x/y', 'T-9'),
+    });
+    const go = (o: {
+      method?: string;
+      path: string;
+      headers?: Record<string, string>;
+      body?: string;
+    }): Promise<Reply> => viaProxy(h, run, { target: api.host, trust: run.ca.certPem, ...o });
+    return { api, run, go };
+  }
+
+  it('swaps into the header slot the plugin named', async () => {
+    const { api, run, go } = await setup();
+    const r = await go({ path: '/hdr/a', headers: { 'x-api-key': run.placeholder } });
+    expect(r.status).toBe(200);
+    expect(api.requests[0]?.headers['x-api-key']).toBe(REAL);
+  });
+
+  it('swaps into the Basic password the plugin named', async () => {
+    const { api, run, go } = await setup();
+    const wire = (v: string): string => `Basic ${Buffer.from(`svc:${v}`).toString('base64')}`;
+    const r = await go({ path: '/basic/a', headers: { authorization: wire(run.placeholder) } });
+    expect(r.status).toBe(200);
+    expect(api.requests[0]?.headers.authorization).toBe(wire(REAL));
+  });
+
+  it('swaps into the query parameter the plugin named', async () => {
+    const { api, run, go } = await setup();
+    const r = await go({ path: `/query/T-9?key=${run.placeholder}` });
+    expect(r.status).toBe(200);
+    expect(api.requests[0]?.url).toBe(`/query/T-9?key=${encodeURIComponent(REAL)}`);
+  });
+
+  it('answers 403 for another path or method and reaches no upstream', async () => {
+    const { api, run, go } = await setup();
+    expect((await go({ path: '/other', headers: { 'x-api-key': run.placeholder } })).status).toBe(403);
+    const basicAuth = `Basic ${Buffer.from(`svc:${run.placeholder}`).toString('base64')}`;
+    expect((await go({ method: 'POST', path: '/basic/a', headers: { authorization: basicAuth } })).status).toBe(403);
+    expect((await go({ path: '/query/T-8?key=' + run.placeholder })).status).toBe(403);
+    expect(api.requests).toHaveLength(0);
+  });
+
+  it('refuses a path whose dot segments lead back into a route, and sends nothing upstream', async () => {
+    const { api, run, go } = await setup();
+    const headers = { 'x-api-key': run.placeholder };
+    expect((await go({ path: '/other/%2e%2e/hdr/a', headers })).status).toBe(403);
+    expect((await go({ path: '/other/../hdr/a', headers })).status).toBe(403);
+    expect(api.requests).toHaveLength(0);
+  });
+
+  it('answers 502 and writes its log line when the request cannot be built', async () => {
+    const api = await apiEcho();
+    const h = await startProxy({ breakValues: true });
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const r = await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      path: '/v1/things',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+    expect(r.status).toBe(502);
+    expect(api.requests).toHaveLength(0);
+    expect(h.logs.at(-1)).toMatchObject({ status: 502, reason: 'upstream', host: api.host });
+  });
+
+  it('leaves the placeholder untouched in a body and in another header', async () => {
+    const { api, run, go } = await setup();
+    const r = await go({
+      method: 'POST',
+      path: '/hdr/a',
+      headers: { 'x-api-key': run.placeholder, 'x-other': run.placeholder },
+      body: `p=${run.placeholder}`,
+    });
+    expect(r.status).toBe(200);
+    expect(api.requests[0]?.headers['x-other']).toBe(run.placeholder);
+    expect(api.requests[0]?.body).toBe(`p=${run.placeholder}`);
+  });
+});
+
+/** A TCP server that accepts and never says a word: a peer that hangs. */
+async function startSilent(): Promise<{ port: number }> {
+  const held = new Set<Socket>();
+  const server = createTcpServer((s) => {
+    held.add(s);
+    s.on('error', () => undefined);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  cleanups.push(() => {
+    for (const s of held) s.destroy();
+    server.close();
+  });
+  return { port: (server.address() as AddressInfo).port };
+}
+
+const closedWithin = (socket: Socket, ms: number): Promise<boolean> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    socket.once('close', () => {
+      clearTimeout(timer);
+      resolve(true);
+    });
+    socket.resume();
+  });
+
+describe('createBrokerProxy: limits on a pod', () => {
+  it('closes a connection that sends nothing', async () => {
+    const h = await startProxy({ limits: { idleMs: 100 } });
+    const socket = netConnect({ port: h.port, host: '127.0.0.1' });
+    socket.on('error', () => undefined);
+    cleanups.push(() => void socket.destroy());
+    expect(await closedWithin(socket, 3000)).toBe(true);
+  });
+
+  it('closes a tunnel whose client never starts the TLS handshake', async () => {
+    const api = await apiEcho();
+    const h = await startProxy({ limits: { handshakeMs: 100 } });
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const t = await tunnel(h, api.host, basic(run.name, run.key));
+    expect(t.status).toBe(200);
+    expect(await closedWithin(t.socket, 3000)).toBe(true);
+  });
+
+  it('closes a plain tunnel that carries no traffic', async () => {
+    const silent = await startSilent();
+    const h = await startProxy({ limits: { idleMs: 150 } });
+    const run = await addRun(h, { routes: [headerRoute('declared.test')] });
+    const t = await tunnel(h, `localhost:${silent.port}`, basic(run.name, run.key));
+    expect(t.status).toBe(200);
+    expect(await closedWithin(t.socket, 3000)).toBe(true);
+  });
+
+  it('closes a request on a declared host whose headers never finish, even while bytes keep coming', async () => {
+    const api = await apiEcho();
+    const h = await startProxy({ limits: { headersMs: 200, requestMs: 400 } });
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const t = await tunnel(h, api.host, basic(run.name, run.key));
+    expect(t.status).toBe(200);
+    t.socket.resume();
+    const tls = tlsConnect({ socket: t.socket, servername: api.host.split(':')[0] ?? '', ca: run.ca.certPem });
+    tls.on('error', () => undefined);
+    cleanups.push(() => void tls.destroy());
+    tls.write(`GET /v1/things HTTP/1.1\r\nhost: ${api.host}\r\n`);
+    const drip = setInterval(() => {
+      if (!tls.destroyed) tls.write('x-a: b\r\n');
+    }, 50);
+    cleanups.push(() => clearInterval(drip));
+    expect(await closedWithin(tls, 3000)).toBe(true);
+    clearInterval(drip);
+    expect(api.requests).toHaveLength(0);
+  });
+
+  it('close() also closes the inner server so its check timer stops', async () => {
+    const closed = new Set<unknown>();
+    const real = HttpServer.prototype.close;
+    const spy = vi.spyOn(HttpServer.prototype, 'close').mockImplementation(function (this: HttpServer, cb) {
+      closed.add(this);
+      return real.call(this, cb);
+    });
+    try {
+      await startProxy();
+      await cleanups.pop()?.();
+      expect(closed.size).toBe(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('keeps a plain tunnel that carries traffic open past idleMs', async () => {
+    const echo = createTcpServer((s) => {
+      s.on('error', () => undefined);
+      s.pipe(s);
+    });
+    await new Promise<void>((resolve) => echo.listen(0, '127.0.0.1', resolve));
+    cleanups.push(() => void echo.close());
+    const h = await startProxy({ limits: { idleMs: 900 } });
+    const run = await addRun(h, { routes: [headerRoute('declared.test')] });
+    const t = await tunnel(h, `localhost:${(echo.address() as AddressInfo).port}`, basic(run.name, run.key));
+    expect(t.status).toBe(200);
+    t.socket.resume();
+    for (let i = 0; i < 12; i++) {
+      t.socket.write('ping');
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(t.socket.destroyed).toBe(false);
+  });
+
+  it('keeps a slow but steady response on a declared host open past idleMs', async () => {
+    const chunk = 'tick '.repeat(40);
+    const writer = await startChunkWriter(upstream);
+    cleanups.push(() => writer.double.close());
+    const h = await startProxy({ limits: { idleMs: 900 } });
+    const run = await addRun(h, { routes: [headerRoute(writer.double.host)] });
+    const reply = await viaProxy(h, run, {
+      target: writer.double.host,
+      trust: run.ca.certPem,
+      path: '/v1/stream',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+      keepOpen: async () => {
+        await writer.ready;
+        // Each chunk exceeds the scrubber's hold-back (longest form length - 1), so output leaves at once.
+        for (let i = 0; i < 12; i++) {
+          await writer.write(chunk);
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        writer.end();
+      },
+    });
+    expect(reply.status).toBe(200);
+    expect(reply.body).toBe(chunk.repeat(12));
+  });
+
+  it('ends a request whose upstream goes silent after the handshake, and logs it as an upstream failure', async () => {
+    const stall = await startDouble(upstream, () => undefined);
+    cleanups.push(() => void stall.close());
+    const h = await startProxy({ limits: { idleMs: 200 } });
+    const run = await addRun(h, { routes: [headerRoute(stall.host)] });
+    const outcome = await Promise.race([
+      viaProxy(h, run, {
+        target: stall.host,
+        trust: run.ca.certPem,
+        path: '/v1/things',
+        headers: { authorization: `Bearer ${run.placeholder}` },
+      }).then(
+        (r) => `status ${r.status}`,
+        () => 'closed',
+      ),
+      new Promise<string>((r) => setTimeout(() => r('hung'), 3000)),
+    ]);
+    expect(outcome).not.toBe('hung');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(h.logs.some((l) => l.reason === 'upstream')).toBe(true);
+  });
+
+  it('logs a connection refused by the total cap', async () => {
+    const h = await startProxy({ limits: { maxConnections: 1 } });
+    const first = netConnect({ port: h.port, host: '127.0.0.1' });
+    first.on('error', () => undefined);
+    cleanups.push(() => void first.destroy());
+    await new Promise<void>((resolve) => first.once('connect', () => resolve()));
+    const second = netConnect({ port: h.port, host: '127.0.0.1' });
+    second.on('error', () => undefined);
+    cleanups.push(() => void second.destroy());
+    expect(await closedWithin(second, 3000)).toBe(true);
+    expect(h.logs).toContainEqual({ reason: 'limit' });
+  });
+
+  it('answers 502 when the upstream never completes the TLS handshake', async () => {
+    const silent = await startSilent();
+    const h = await startProxy({ limits: { connectMs: 150 } });
+    const target = `localhost:${silent.port}`;
+    const run = await addRun(h, { routes: [headerRoute(target)] });
+    const reply = await viaProxy(h, run, {
+      target,
+      trust: run.ca.certPem,
+      path: '/v1/things',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+    expect(reply.status).toBe(502);
+    expect(h.logs.at(-1)?.reason).toBe('upstream');
+  });
+
+  it('refuses a source address past its connection cap and logs it', async () => {
+    const h = await startProxy({ limits: { maxConnectionsPerIp: 1 } });
+    const first = netConnect({ port: h.port, host: '127.0.0.1' });
+    first.on('error', () => undefined);
+    cleanups.push(() => void first.destroy());
+    await new Promise<void>((resolve) => first.once('connect', () => resolve()));
+    const second = netConnect({ port: h.port, host: '127.0.0.1' });
+    second.on('error', () => undefined);
+    cleanups.push(() => void second.destroy());
+    expect(await closedWithin(second, 3000)).toBe(true);
+    expect(h.logs).toContainEqual({ reason: 'limit' });
+    // The first one is still open, and a slot frees when it closes.
+    expect(first.destroyed).toBe(false);
+    first.destroy();
+    await new Promise((r) => setTimeout(r, 50));
+    const third = netConnect({ port: h.port, host: '127.0.0.1' });
+    third.on('error', () => undefined);
+    cleanups.push(() => void third.destroy());
+    expect(await closedWithin(third, 300)).toBe(false);
+  });
+
+  it('refuses a connection past the total cap', async () => {
+    const h = await startProxy({ limits: { maxConnections: 1 } });
+    const first = netConnect({ port: h.port, host: '127.0.0.1' });
+    first.on('error', () => undefined);
+    cleanups.push(() => void first.destroy());
+    await new Promise<void>((resolve) => first.once('connect', () => resolve()));
+    const second = netConnect({ port: h.port, host: '127.0.0.1' });
+    second.on('error', () => undefined);
+    cleanups.push(() => void second.destroy());
+    expect(await closedWithin(second, 3000)).toBe(true);
+    expect(first.destroyed).toBe(false);
+  });
+});
+
+describe('createBrokerProxy: a grant name the pod made up', () => {
+  it('makes no backend read for a name that is not the name of the source pod', async () => {
+    const api = await apiEcho();
+    const pods = await directory([podOf(ORG_A, RUN_A, '127.0.0.1')]);
+    const h = await startProxy({ skipPodCheck: false, pods });
+    const a = await addRun(h, { orgId: ORG_A, runId: RUN_A, routes: [headerRoute(api.host)] });
+    const b = await addRun(h, { orgId: ORG_B, runId: RUN_B, routes: [headerRoute(api.host)] });
+    let reads = 0;
+    const get = h.backend.get.bind(h.backend);
+    h.backend.get = (name: string) => {
+      reads += 1;
+      return get(name);
+    };
+    for (const name of [b.name, 'org-made-up-grant-1', 'org-made-up-grant-2']) {
+      const t = await tunnel(h, api.host, basic(name, b.key));
+      expect(t.status).toBe(407);
+      expect(h.logs.at(-1)?.reason).toBe('wrong_pod');
+    }
+    expect(reads).toBe(0);
+    expect((await tunnel(h, api.host, basic(a.name, a.key))).status).toBe(200);
+    expect(reads).toBe(1);
+  });
+});
+
+describe('createBrokerProxy: refusals and caches', () => {
+  it('cuts a swapped response whose Content-Encoding it cannot decode', async () => {
+    const d = await startDouble(upstream, (_req, res) => {
+      res.setHeader('content-encoding', 'zstd');
+      res.end(`token ${REAL}`);
+    });
+    cleanups.push(() => d.close());
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(d.host)] });
+    await expect(
+      viaProxy(h, run, {
+        target: d.host,
+        trust: run.ca.certPem,
+        path: '/v1/zip',
+        headers: { authorization: `Bearer ${run.placeholder}` },
+      }),
+    ).rejects.toThrow();
+    expect(h.logs.at(-1)).toMatchObject({ reason: 'upstream', status: 502 });
+  });
+
+  it('refuses a declared host when one of its DNS answers is in a blocked range', async () => {
+    const h = await startProxy({ resolve: () => Promise.resolve(['127.0.0.1', '10.0.0.1']) });
+    const run = await addRun(h, { routes: [headerRoute('mixed.test:443')] });
+    const reply = await viaProxy(h, run, {
+      target: 'mixed.test:443',
+      trust: run.ca.certPem,
+      path: '/v1/things',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+    expect(reply.status).toBe(502);
+    expect(h.logs.at(-1)?.reason).toBe('blocked');
+  });
+
+  it('logs a method refusal by the routes of the matched host, and an undeclared route as route', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, {
+      routes: [
+        headerRoute(api.host, { methods: ['GET'] }),
+        headerRoute('other.test:443', { index: 1, methods: ['DELETE'] }),
+      ],
+    });
+    const headers = { authorization: `Bearer ${run.placeholder}` };
+    await viaProxy(h, run, { target: api.host, trust: run.ca.certPem, method: 'DELETE', path: '/v1/x', headers });
+    expect(h.logs.at(-1)?.reason).toBe('method');
+    await viaProxy(h, run, { target: api.host, trust: run.ca.certPem, path: '/admin', headers });
+    expect(h.logs.at(-1)?.reason).toBe('path');
+  });
+
+  it('keeps the newest leaf certificates and drops the oldest at the cap', async () => {
+    const h = await startProxy({ limits: { leafCacheMax: 2 } });
+    const hosts = ['a.test', 'b.test', 'c.test'];
+    const run = await addRun(h, { routes: [headerRoute('a.test:443', { hosts: hosts.map((x) => `${x}:443`) })] });
+    const fingerprint = async (host: string): Promise<string> => {
+      const t = await tunnel(h, `${host}:443`, basic(run.name, run.key));
+      t.socket.resume();
+      const tls = tlsConnect({ socket: t.socket, servername: host, ca: run.ca.certPem });
+      cleanups.push(() => void tls.destroy());
+      return new Promise((resolve, reject) => {
+        tls.once('secureConnect', () => {
+          resolve(tls.getPeerCertificate().fingerprint256);
+          tls.destroy();
+        });
+        tls.once('error', reject);
+      });
+    };
+    const a1 = await fingerprint('a.test');
+    const b1 = await fingerprint('b.test');
+    await fingerprint('c.test');
+    expect(await fingerprint('b.test')).toBe(b1);
+    expect(await fingerprint('a.test')).not.toBe(a1);
+  });
+});

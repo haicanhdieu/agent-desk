@@ -2,7 +2,7 @@ import type { LinkedTicketDto, PauseReason, RunDto, RunEventDto, RunStatus } fro
 import { describe, expect, it } from 'vitest';
 import type { RunDetailKey } from '@/mocks/types';
 import { projectFixtures } from '@/mocks/dto/projects';
-import { runFixtures } from '@/mocks/dto/runs';
+import { queuedRunFixtures, runFixtures } from '@/mocks/dto/runs';
 import {
   pauseReasonText,
   plainText,
@@ -1347,6 +1347,13 @@ describe('toRunDetail, capacity (#367)', () => {
     });
     expect(waitingOf(run({ status: 'queued', waitReason: 'pool_unset', queuePosition: 1 }))).toEqual({
       reason: 'pool_unset',
+      position: null,
+    });
+  });
+
+  it('a run blocked on the credential broker gets no place in the queue', () => {
+    expect(waitingOf(queuedRunFixtures.broker_unavailable)).toEqual({
+      reason: 'broker_unavailable',
       position: null,
     });
   });

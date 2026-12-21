@@ -43,7 +43,17 @@ const FULL_LEVEL = {
   org_full: 'organization',
   platform_full: 'platform',
 } as const;
-const BLOCKED = {
+const BLOCKED: Record<
+  'pool_unset' | 'no_allocation_org' | 'no_allocation_project' | 'broker_unavailable',
+  { note: string; body: string; hint: string; startsBySelf?: true }
+> = {
+  broker_unavailable: {
+    note: 'Blocked: the credential broker is unavailable',
+    body: 'No run can start until the credential broker is back. This run starts by itself then.',
+    hint: 'Ask your operator to check the credential broker.',
+    // The body already says that the run starts by itself.
+    startsBySelf: true,
+  },
   pool_unset: {
     note: 'Blocked: platform capacity is not set',
     body: 'No run can start until the operator sets the platform capacity.',
@@ -59,7 +69,7 @@ const BLOCKED = {
     body: 'This run cannot start until an organization admin gives the project a maximum above 0.',
     hint: "Ask an organization admin to set this project's limits on the Resources tab.",
   },
-} as const;
+};
 
 /** The one line a queued run shows in a list and in the notice: the level that is full, or why it is blocked. */
 export function waitNote(reason: WaitReason, position: number | null): string {
@@ -70,16 +80,22 @@ export function waitNote(reason: WaitReason, position: number | null): string {
 
 function WaitingNotice({ reason, position, runSize }: RunWaiting) {
   const blocked = reason in BLOCKED ? BLOCKED[reason as keyof typeof BLOCKED] : null;
+  const title = reason === 'broker_unavailable' ? 'Waiting for the credential broker' : 'Waiting for capacity';
   return (
-    <div role="status" aria-label="Waiting for capacity">
+    <div role="status" aria-label={title}>
       <Banner
         tone={blocked ? 'warn' : 'idle'}
         icon={blocked ? <Icon name="warning" size={16} /> : <StatusIcon status="queued" size={16} />}
-        title="Waiting for capacity"
+        title={title}
       >
         {blocked ? (
           <>
-            <p>{blocked.body} It starts by itself after that. You can leave this page.</p>
+            <p>
+              {blocked.body}
+              {blocked.startsBySelf
+                ? ' You can leave this page.'
+                : ' It starts by itself after that. You can leave this page.'}
+            </p>
             <p>
               <b>{waitNote(reason, position)}</b>
             </p>

@@ -127,4 +127,15 @@ describe('findBoundaryViolations', () => {
     };
     expect(findBoundaryViolations(files)).toEqual([]);
   });
+
+  it('flags a broker file importing a provider plugin and passes the plugin SDK', () => {
+    const files = {
+      'packages/core/src/broker/a.ts': "import { x } from '@agentdesk/plugin-github-scm';\n",
+      'packages/core/src/broker/b.ts': "import type { PodAccess } from '@agentdesk/plugin-sdk';\n",
+      'packages/core/src/other.ts': "import { x } from '@agentdesk/plugin-github-scm';\n",
+    };
+    expect(findBoundaryViolations(files)).toEqual([
+      'packages/core/src/broker/a.ts: imports @agentdesk/plugin-github-scm (the broker may import only @agentdesk/plugin-sdk among plugin packages)',
+    ]);
+  });
 });

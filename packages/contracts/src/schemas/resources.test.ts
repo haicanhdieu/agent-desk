@@ -52,6 +52,7 @@ describe('resource vector and limits', () => {
       'no_allocation_project',
       'no_allocation_org',
       'pool_unset',
+      'broker_unavailable',
     ]);
   });
 

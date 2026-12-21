@@ -35,6 +35,37 @@ const jsonValue = <T extends z.ZodType>(schema: T) =>
     return z.NEVER;
   });
 
+const httpUrlNoUserinfo = z.string().refine((v) => {
+  try {
+    const u = new URL(v);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && u.username === '' && u.password === '';
+  } catch {
+    return false;
+  }
+}, 'must be an http URL without credentials');
+
+/** `namespace=<ns>,<k>=<v>,...`: a namespace and at least one label. */
+const podSelector = z.string().transform((raw, ctx): { namespace: string; labels: Record<string, string> } => {
+  const labels: Record<string, string> = {};
+  let namespace: string | undefined;
+  for (const part of raw.split(',')) {
+    const i = part.indexOf('=');
+    const k = part.slice(0, i).trim();
+    const v = part.slice(i + 1).trim();
+    if (i < 1 || v === '') {
+      ctx.addIssue({ code: 'custom', message: 'must be namespace=<ns>,<label>=<value>,...' });
+      return z.NEVER;
+    }
+    if (k === 'namespace') namespace = v;
+    else labels[k] = v;
+  }
+  if (namespace === undefined || Object.keys(labels).length === 0) {
+    ctx.addIssue({ code: 'custom', message: 'must be namespace=<ns>,<label>=<value>,... with at least one label' });
+    return z.NEVER;
+  }
+  return { namespace, labels };
+});
+
 const TolerationSchema = z.object({
   key: z.string().optional(),
   operator: z.enum(['Exists', 'Equal']).optional(),
@@ -111,6 +142,27 @@ export const ConfigSchema = z
      * agent and anything it runs never see it; `off` hands the credential to the agent as an env var (the old way).
      */
     RUN_CREDENTIAL_PROXY: blankDefault(z.enum(['on', 'off']).default('on')),
+    /**
+     * The credential broker: `on` sends a run's outbound calls through the broker, which swaps placeholders for
+     * credentials, `off` keeps today's path. Defaults to `off` until the cutover.
+     */
+    RUN_CREDENTIAL_BROKER: blankDefault(z.enum(['on', 'off']).default('off')),
+    /** Where run pods reach the broker proxy and its health check (http, no credentials). Needed with the broker on. */
+    BROKER_PROXY_URL: optional(httpUrlNoUserinfo),
+    BROKER_HEALTH_URL: optional(httpUrlNoUserinfo),
+    BROKER_NAMESPACE: blankDefault(z.string().min(1).default('agentdesk-broker')),
+    /** The broker pods as `namespace=<ns>,<k>=<v>,...`; the source-pod check and the NetworkPolicy use it. */
+    BROKER_POD_SELECTOR: optional(podSelector),
+    BROKER_PROXY_PORT: blankDefault(z.coerce.number().int().min(1).max(65535).default(3128)),
+    BROKER_HEALTH_PORT: blankDefault(z.coerce.number().int().min(1).max(65535).default(3129)),
+    BROKER_GRANT_CACHE_SECONDS: blankDefault(z.coerce.number().int().min(0).default(10)),
+    /** Production with the broker on refuses a person's own token for a run unless this is true. */
+    RUN_ALLOW_PERSON_TOKENS: blankDefault(bool.default(false)),
+    /** Production with the broker on refuses a sign-in with an unverified email unless this is true. */
+    RUN_ALLOW_UNVERIFIED_SIGNIN: blankDefault(bool.default(false)),
+    /** Ports of the local fake provider hosts and the fake gateway host (local dev and e2e). */
+    FAKE_HOSTS_PORT: blankDefault(z.coerce.number().int().min(1).max(65535).default(3443)),
+    FAKE_GATEWAY_HOST_PORT: blankDefault(z.coerce.number().int().min(1).max(65535).default(3444)),
     /**
      * The NetworkPolicy that fences run and setup-test pods (ADR 0107): `managed` (the worker creates and keeps it in
      * RUNS_NAMESPACE at start), `external` (the operator ships an equivalent one), or `off` (dev only).
@@ -327,6 +379,34 @@ export const ConfigSchema = z
   }));
 
 export type Config = z.infer<typeof ConfigSchema>;
+
+/**
+ * Throws when the broker is on outside `KUBE_MODE=fake` and a key run pods and the broker need is unset. The production
+ * refusal of `RUN_CREDENTIAL_BROKER=off` comes with the cutover.
+ */
+export function assertBrokerConfig(config: Config): void {
+  if (config.RUN_CREDENTIAL_BROKER !== 'on' || config.KUBE_MODE === 'fake') return;
+  const missing = (['BROKER_PROXY_URL', 'BROKER_HEALTH_URL', 'BROKER_POD_SELECTOR'] as const).filter(
+    (k) => config[k] === undefined,
+  );
+  if (missing.length > 0) {
+    throw new Error(`RUN_CREDENTIAL_BROKER=on needs ${missing.join(', ')} outside KUBE_MODE=fake`);
+  }
+}
+
+type BrokerOptIns = Pick<Config, 'NODE_ENV' | 'RUN_CREDENTIAL_BROKER'>;
+
+/** True only in production with the broker on and no RUN_ALLOW_PERSON_TOKENS opt-in. */
+export function refusesPersonTokens(config: BrokerOptIns & Pick<Config, 'RUN_ALLOW_PERSON_TOKENS'>): boolean {
+  return config.NODE_ENV === 'production' && config.RUN_CREDENTIAL_BROKER === 'on' && !config.RUN_ALLOW_PERSON_TOKENS;
+}
+
+/** True only in production with the broker on and no RUN_ALLOW_UNVERIFIED_SIGNIN opt-in. */
+export function refusesUnverifiedSignIn(config: BrokerOptIns & Pick<Config, 'RUN_ALLOW_UNVERIFIED_SIGNIN'>): boolean {
+  return (
+    config.NODE_ENV === 'production' && config.RUN_CREDENTIAL_BROKER === 'on' && !config.RUN_ALLOW_UNVERIFIED_SIGNIN
+  );
+}
 
 /** True when the Temporal connection proves who is calling: a client certificate or an API key (TLS alone does not). */
 function temporalAuthenticated(cfg: {

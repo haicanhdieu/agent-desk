@@ -1,6 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn, userEvent, within } from 'storybook/test';
-import { agentKindViews, agentPaneAgents, providerPickerOptions } from '@/mocks';
+import {
+  agentKindViews,
+  agentKindViewsOnlySignInRefused,
+  agentKindViewsSignInRefused,
+  agentPaneAgents,
+  providerPickerOptions,
+} from '@/mocks';
 import { agentModelsFixtures } from '@/mocks/dto/agentModels';
 import type { AgentPaneAgent } from '@/mocks/types';
 import { AgentPane } from './AgentPane';
@@ -185,4 +191,25 @@ export const PhoneAdd: Story = { args: opencode, globals: viewport(390, 844) };
 export const PhoneEdit: Story = {
   args: { mode: 'edit', agent: agentPaneAgents[0], modelList: live },
   globals: viewport(390, 844),
+};
+
+// Credential broker: production refuses the Codex and OpenCode sign-in files until the operator allows them.
+/** Add Codex: "Sign-in file (auth.json)" is a disabled option with the reason; API key is picked. */
+export const SignInTypeRefused: Story = { args: { ...codex, kinds: agentKindViewsSignInRefused } };
+/** The plugin's only type is refused: the reason under Credential, Save agent disabled. */
+export const OnlySignInTypeRefused: Story = { args: { ...codex, kinds: agentKindViewsOnlySignInRefused } };
+/** A saved Codex agent with a sign-in file: the saved credential says "Runs can't use this". */
+export const SavedRefusedType: Story = {
+  args: { mode: 'edit', agent: named('Codex'), modelList: live, kinds: agentKindViewsSignInRefused },
+};
+/** Replace on it: the allowed type is picked, the refused one stays disabled with its reason. */
+export const SavedRefusedTypeReplacing: Story = {
+  args: { mode: 'edit', agent: named('Codex'), modelList: live, kinds: agentKindViewsSignInRefused },
+  play: async ({ canvasElement }) => userEvent.click(within(canvasElement).getByRole('button', { name: 'Replace' })),
+};
+/** Codex offers only its sign-in file, refused here, and the agent has one saved. Replace opens no way to submit it:
+ * the reason shows under Credential, Test and replace and Save stay disabled, Cancel closes the panel. */
+export const SavedOnlyRefusedTypeReplacing: Story = {
+  args: { mode: 'edit', agent: named('Codex'), modelList: live, kinds: agentKindViewsOnlySignInRefused },
+  play: async ({ canvasElement }) => userEvent.click(within(canvasElement).getByRole('button', { name: 'Replace' })),
 };

@@ -1,0 +1,661 @@
+import { createHash } from 'node:crypto';
+import { promises as dns } from 'node:dns';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { BlockList, connect as netConnect, isIP, type Server, type Socket } from 'node:net';
+import { pipeline, Transform, type TransformCallback } from 'node:stream';
+import { createSecureContext, rootCertificates, TLSSocket, type SecureContext } from 'node:tls';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
+import { trace } from '@opentelemetry/api';
+import { isBlockedIp } from '@agentdesk/contracts';
+import type { Clock } from '../clock';
+import { issueLeaf } from './ca';
+import { grantSecretName, proxyKeyMatches, type CompiledRoute, type Grant, type GrantSubject } from './grant';
+import type { GrantReader } from './grant-store';
+import { checkSourcePod, podGrantName, type PodDirectory } from './pod-directory';
+import { matchRequest, routesOnHost } from './route-match';
+import { createScrubber } from './scrub';
+import { swapIntoSlot } from './swap';
+
+export type BrokerLogLine = {
+  orgId?: string;
+  subject?: GrantSubject;
+  subjectId?: string;
+  host?: string;
+  method?: string;
+  route?: number;
+  reason?:
+    | 'not_run_pod'
+    | 'bad_key'
+    | 'no_grant'
+    | 'wrong_pod'
+    | 'route'
+    | 'method'
+    | 'path'
+    | 'blocked'
+    | 'upstream'
+    | 'upgrade'
+    | 'limit';
+  status?: number;
+  bytes?: number;
+};
+
+/** What one run pod (untrusted code) may cost the shared broker. Every field has a default. */
+export interface BrokerLimits {
+  /** Client connections open at once, all pods together. */
+  maxConnections: number;
+  /** Client connections open at once from one source address. */
+  maxConnectionsPerIp: number;
+  /** A client or tunnel socket with no traffic for this long is closed. */
+  idleMs: number;
+  /** Time a client has, after `200 Connection Established`, to start the TLS handshake and finish it. */
+  handshakeMs: number;
+  /** Time to open the upstream connection, TLS included. */
+  connectMs: number;
+  /** Time a client has to send a full request head; and the whole request. */
+  headersMs: number;
+  requestMs: number;
+  /** Leaf certificates kept; the oldest goes first. */
+  leafCacheMax: number;
+}
+
+export const DEFAULT_BROKER_LIMITS: BrokerLimits = {
+  maxConnections: 1024,
+  maxConnectionsPerIp: 128,
+  idleMs: 120_000,
+  handshakeMs: 10_000,
+  connectMs: 10_000,
+  headersMs: 15_000,
+  requestMs: 300_000,
+  leafCacheMax: 1000,
+};
+
+export interface BrokerProxyOptions {
+  grants: GrantReader;
+  pods: PodDirectory;
+  runsNamespace: string;
+  skipPodCheck: boolean;
+  allowCidrs: readonly string[];
+  upstreamCa?: readonly string[];
+  resolve?: (host: string) => Promise<string[]>;
+  log: (line: BrokerLogLine) => void;
+  clock: Clock;
+  limits?: Partial<BrokerLimits>;
+}
+
+const TEXT = {
+  auth: 'proxy authentication required',
+  route: 'this request is not allowed by the run grant',
+  upstream: 'the broker could not reach the upstream host',
+  upgrade: 'upgrade is not allowed on this host',
+  badRequest: 'the broker only proxies HTTPS: use CONNECT',
+} as const;
+
+const LEAF_TTL_MS = 3_600_000;
+const HOP_BY_HOP = new Set([
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'proxy-connection',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+]);
+
+type Reason = NonNullable<BrokerLogLine['reason']>;
+
+interface Context {
+  name: string;
+  keySha256: string;
+  target: string;
+  hostname: string;
+  port: number;
+}
+
+const noop = (): void => undefined;
+
+function sha256(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+function plain(status: number, text: string, extra: Record<string, string> = {}): string {
+  const reasons: Record<number, string> = {
+    400: 'Bad Request',
+    403: 'Forbidden',
+    407: 'Proxy Authentication Required',
+    502: 'Bad Gateway',
+  };
+  const head = { 'Content-Type': 'text/plain', 'Content-Length': String(Buffer.byteLength(text)), Connection: 'close' };
+  const lines = Object.entries({ ...head, ...extra }).map(([k, v]) => `${k}: ${v}`);
+  return `HTTP/1.1 ${status} ${reasons[status] ?? 'Error'}\r\n${lines.join('\r\n')}\r\n\r\n${text}`;
+}
+
+function parseTarget(target: string): { hostname: string; port: number } | null {
+  const m = /^(?:\[([0-9a-fA-F:.]+)\]|([^:/@\s[\]]+)):(\d{1,5})$/.exec(target);
+  if (m === null) return null;
+  const port = Number(m[3]);
+  if (port < 1 || port > 65535) return null;
+  return { hostname: (m[1] ?? m[2] ?? '').toLowerCase(), port };
+}
+
+function clientAddress(socket: Socket): string {
+  const a = socket.remoteAddress ?? '';
+  return a.startsWith('::ffff:') ? a.slice(7) : a;
+}
+
+function cleanHeaders(headers: IncomingMessage['headers']): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {};
+  for (const [k, v] of Object.entries(headers)) if (v !== undefined) out[k] = v;
+  return out;
+}
+
+async function scrubString(pairs: { value: string; placeholder: string }[], text: string): Promise<string> {
+  const t = createScrubber(pairs);
+  const chunks: Buffer[] = [];
+  const done = new Promise<string>((resolve) => {
+    t.on('data', (c: Buffer) => chunks.push(c));
+    t.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+  });
+  t.end(Buffer.from(text));
+  return done;
+}
+
+function decoders(encoding: string | undefined): Transform[] | null {
+  if (encoding === undefined) return [];
+  const out: Transform[] = [];
+  const names = encoding
+    .toLowerCase()
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s !== '' && s !== 'identity');
+  for (const n of names.reverse()) {
+    if (n === 'gzip' || n === 'x-gzip') out.push(createGunzip());
+    else if (n === 'deflate') out.push(createInflate());
+    else if (n === 'br') out.push(createBrotliDecompress());
+    else return null;
+  }
+  return out;
+}
+
+/**
+ * The broker: a forward proxy for run pods. The pod names its grant and proves its proxy key in `Proxy-Authorization`
+ * (Basic, grant name as the user name). A host the grant declares gets its TLS ended with a leaf from the run's own
+ * CA, and each inner request is matched, swapped and its response scrubbed. Any other host is a plain tunnel after the
+ * blocked-range check. Upstream is always verified TLS.
+ */
+export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; close(): Promise<void> } {
+  const tracer = trace.getTracer('agentdesk-broker');
+  const roots = [...rootCertificates, ...(o.upstreamCa ?? [])];
+  const resolve = o.resolve ?? (async (host: string) => (await dns.lookup(host, { all: true })).map((a) => a.address));
+  const allow = new BlockList();
+  for (const cidr of o.allowCidrs) {
+    const [base = '', bits = ''] = cidr.split('/');
+    const family = isIP(base);
+    if (family !== 0) allow.addSubnet(base, Number(bits), family === 6 ? 'ipv6' : 'ipv4');
+  }
+  const limits: BrokerLimits = { ...DEFAULT_BROKER_LIMITS, ...o.limits };
+  const sockets = new Set<Socket>();
+  const perIp = new Map<string, number>();
+  const leaves = new Map<string, { at: number; ctx: Promise<SecureContext> }>();
+  const contexts = new WeakMap<object, Context>();
+
+  const begin = (base: BrokerLogLine, spanName: string): ((extra: BrokerLogLine) => void) => {
+    const span = tracer.startSpan(spanName, {
+      attributes: { 'broker.host': base.host ?? '', 'http.request.method': base.method ?? 'CONNECT' },
+    });
+    let ended = false;
+    return (extra) => {
+      if (ended) return;
+      ended = true;
+      const line = { ...base, ...extra };
+      try {
+        o.log(line);
+      } catch {
+        // A failing log sink must not break a request.
+      }
+      if (line.status !== undefined) span.setAttribute('http.response.status_code', line.status);
+      if (line.route !== undefined) span.setAttribute('broker.route', line.route);
+      if (line.reason !== undefined) span.setAttribute('broker.reason', line.reason);
+      span.end();
+    };
+  };
+
+  const identity = (grant: Grant): BrokerLogLine => ({
+    orgId: grant.orgId,
+    subject: grant.subject,
+    subjectId: grant.subjectId,
+  });
+
+  /** Reads the grant the header names and checks the key and the source pod. */
+  const authenticate = async (
+    header: string | undefined,
+    socket: Socket,
+  ): Promise<{ grant: Grant; name: string } | { reason: Reason; grant?: Grant }> => {
+    if (header === undefined || !/^basic /i.test(header)) return { reason: 'no_grant' };
+    const decoded = Buffer.from(header.slice(6).trim(), 'base64').toString('utf8');
+    const colon = decoded.indexOf(':');
+    if (colon === -1) return { reason: 'no_grant' };
+    const name = decoded.slice(0, colon);
+    const key = decoded.slice(colon + 1);
+    // The pod's own labels fix the one grant name it may ask for: any other name is refused before a read, so a pod
+    // cannot make the broker read, or cache, names it made up.
+    if (!o.skipPodCheck) {
+      const pod = o.pods.lookup(clientAddress(socket));
+      if (pod === null || podGrantName(pod) !== name) return { reason: 'wrong_pod' };
+    }
+    let grant: Grant | null;
+    try {
+      grant = await o.grants.read(name);
+    } catch {
+      return { reason: 'no_grant' };
+    }
+    if (grant === null || grantSecretName(grant.orgId, grant.subject, grant.subjectId) !== name) {
+      return { reason: 'no_grant' };
+    }
+    if (!proxyKeyMatches(key, grant.proxyKeySha256)) return { reason: 'bad_key', grant };
+    const pod = checkSourcePod(o.pods, clientAddress(socket), {
+      runsNamespace: o.runsNamespace,
+      expect: { orgId: grant.orgId, subject: grant.subject, subjectId: grant.subjectId },
+      skip: o.skipPodCheck,
+    });
+    if (pod !== 'ok') return { reason: pod, grant };
+    return { grant, name };
+  };
+
+  const isAllowed = (address: string): boolean => {
+    const v4 = address.startsWith('::ffff:') ? address.slice(7) : address;
+    return isIP(v4) === 4 ? allow.check(v4, 'ipv4') : allow.check(address, 'ipv6');
+  };
+
+  /** The address to connect to, or null when any DNS answer is in a blocked range. Throws when nothing resolves. */
+  const pin = async (hostname: string): Promise<string | null> => {
+    const addresses = isIP(hostname) !== 0 ? [hostname] : await resolve(hostname);
+    const first = addresses[0];
+    if (first === undefined) throw new Error('no address');
+    for (const a of addresses) {
+      const zone = a.split('%')[0] ?? '';
+      if (isIP(zone) === 0 || (isBlockedIp(zone) && !isAllowed(zone))) return null;
+    }
+    return first;
+  };
+
+  const leafContext = (grant: Grant, hostname: string): Promise<SecureContext> => {
+    const now = o.clock.now().getTime();
+    const key = `${sha256(grant.ca.certPem)}|${hostname}`;
+    const hit = leaves.get(key);
+    if (hit !== undefined && now - hit.at < LEAF_TTL_MS) return hit.ctx;
+    leaves.delete(key);
+    const ctx = issueLeaf(grant.ca, hostname, { clock: o.clock }).then((leaf) =>
+      createSecureContext({ key: leaf.keyPem, cert: leaf.certPem }),
+    );
+    while (leaves.size >= limits.leafCacheMax) {
+      const oldest = leaves.keys().next();
+      if (oldest.done === true) break;
+      leaves.delete(oldest.value);
+    }
+    leaves.set(key, { at: now, ctx });
+    ctx.catch(() => leaves.delete(key));
+    return ctx;
+  };
+
+  const refuse = (res: ServerResponse, status: number, text: string): void => {
+    res.writeHead(status, {
+      'content-type': 'text/plain',
+      'content-length': Buffer.byteLength(text),
+      connection: 'close',
+    });
+    res.end(text);
+  };
+
+  /** One request inside a TLS-ended tunnel to a declared host. */
+  const handleInner = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    ctx: Context,
+    done: (extra: BrokerLogLine) => void,
+  ): Promise<void> => {
+    const method = req.method ?? '';
+    let grant: Grant | null;
+    try {
+      grant = await o.grants.read(ctx.name);
+    } catch {
+      grant = null;
+    }
+    if (grant === null || grant.proxyKeySha256 !== ctx.keySha256) {
+      refuse(res, 407, TEXT.auth);
+      done({ status: 407, reason: 'no_grant' });
+      return;
+    }
+    const who = identity(grant);
+    const path = req.url ?? '';
+    const match = matchRequest(grant, { host: ctx.target, method, path });
+    if (match.kind !== 'route') {
+      const methodOk = routesOnHost(grant, ctx.target).some(
+        (r) => r.methods.length === 0 || r.methods.includes(method),
+      );
+      refuse(res, 403, TEXT.route);
+      done({ ...who, status: 403, reason: match.kind === 'undeclared' ? 'route' : methodOk ? 'path' : 'method' });
+      return;
+    }
+    const route = match.route;
+    if (req.headers.upgrade !== undefined) {
+      refuse(res, 400, TEXT.upgrade);
+      done({ ...who, route: route.index, status: 400, reason: 'upgrade' });
+      return;
+    }
+
+    const swap = swapIntoSlot(
+      route,
+      { headers: cleanHeaders(req.headers), url: new URL(path, `https://${ctx.target}`) },
+      grant.values,
+      grant.placeholders,
+    );
+    const swapped = swap.swapped.length > 0;
+    const headers: Record<string, string | string[]> = {};
+    for (const [k, v] of Object.entries(swap.headers)) if (!HOP_BY_HOP.has(k.toLowerCase())) headers[k] = v;
+    headers.host = ctx.port === 443 ? ctx.hostname : ctx.target;
+    headers['accept-encoding'] = 'identity';
+    const outPath =
+      swapped && route.attach.kind === 'query' ? `${path.split(/[?#]/, 1)[0] ?? ''}${swap.url.search}` : path;
+    const pairs = swapped ? scrubPairs(grant, route, req.headers.authorization) : [];
+
+    let address: string | null;
+    try {
+      address = await pin(ctx.hostname);
+    } catch {
+      refuse(res, 502, TEXT.upstream);
+      done({ ...who, route: route.index, status: 502, reason: 'upstream' });
+      return;
+    }
+    if (address === null) {
+      refuse(res, 502, TEXT.upstream);
+      done({ ...who, route: route.index, status: 502, reason: 'blocked' });
+      return;
+    }
+
+    const up = httpsRequest({
+      host: address,
+      port: ctx.port,
+      ...(isIP(ctx.hostname) === 0 ? { servername: ctx.hostname } : {}),
+      method,
+      path: outPath,
+      headers,
+      agent: false,
+      ca: roots,
+      timeout: limits.connectMs,
+    });
+    up.on('socket', (s) => {
+      // Past the handshake the limit is idle time, not connect time.
+      s.once('secureConnect', () => s.setTimeout(limits.idleMs));
+    });
+    up.on('timeout', () => up.destroy(new Error('upstream timeout')));
+    let answered = false;
+    res.on('close', () => up.destroy());
+    req.on('error', () => up.destroy());
+    up.on('error', () => {
+      if (answered) {
+        res.destroy();
+        done({ ...who, route: route.index, status: res.statusCode, reason: 'upstream' });
+        return;
+      }
+      answered = true;
+      refuse(res, 502, TEXT.upstream);
+      done({ ...who, route: route.index, status: 502, reason: 'upstream' });
+    });
+    up.on('response', (upRes) => {
+      void (async () => {
+        answered = true;
+        const out: Record<string, string | string[]> = {};
+        for (const [k, v] of Object.entries(upRes.headers)) {
+          if (v === undefined || HOP_BY_HOP.has(k)) continue;
+          out[k] = v;
+        }
+        let stages: Transform[] = [];
+        if (swapped) {
+          const chain = decoders(upRes.headers['content-encoding']);
+          if (chain === null) {
+            // An encoding the broker cannot decode cannot be scrubbed: fail closed.
+            upRes.destroy();
+            res.destroy();
+            done({ ...who, route: route.index, status: 502, reason: 'upstream' });
+            return;
+          }
+          delete out['content-length'];
+          if (chain.length > 0) delete out['content-encoding'];
+          for (const [k, v] of Object.entries(out)) {
+            out[k] = Array.isArray(v)
+              ? await Promise.all(v.map((x) => scrubString(pairs, x)))
+              : await scrubString(pairs, v);
+          }
+          stages = [...chain, createScrubber(pairs)];
+        }
+        let bytes = 0;
+        const counter = new Transform({
+          transform(chunk: Buffer, _enc: BufferEncoding, cb: TransformCallback): void {
+            bytes += chunk.length;
+            cb(null, chunk);
+          },
+        });
+        res.writeHead(upRes.statusCode ?? 502, out);
+        pipeline([upRes, ...stages, counter, res], (err) => {
+          if (err) res.destroy();
+          done({ ...who, route: route.index, status: upRes.statusCode, bytes, ...(err ? { reason: 'upstream' } : {}) });
+        });
+      })();
+    });
+    req.pipe(up);
+  };
+
+  const httpOptions = {
+    headersTimeout: limits.headersMs,
+    requestTimeout: limits.requestMs,
+    // Node checks these timeouts on an interval; its default (30 s) would hide a short limit.
+    connectionsCheckingInterval: Math.max(1, Math.min(limits.headersMs, limits.requestMs, 30_000)),
+  };
+  const inner = createServer(httpOptions, (req, res) => {
+    const ctx = contexts.get(req.socket);
+    if (ctx === undefined) {
+      req.socket.destroy();
+      return;
+    }
+    const done = begin({ host: ctx.target, method: req.method ?? '' }, 'broker.request');
+    void handleInner(req, res, ctx, done).catch(() => {
+      const answered = res.headersSent;
+      if (!answered) refuse(res, 502, TEXT.upstream);
+      else res.destroy();
+      done({ status: answered ? res.statusCode : 502, reason: 'upstream' });
+    });
+  });
+
+  const server = createServer(httpOptions, (req, res) => {
+    void (async () => {
+      const done = begin({ method: req.method ?? '' }, 'broker.request');
+      const auth = await authenticate(req.headers['proxy-authorization'], req.socket);
+      if ('reason' in auth) {
+        res.writeHead(407, {
+          'proxy-authenticate': 'Basic realm="agentdesk-broker"',
+          'content-type': 'text/plain',
+          connection: 'close',
+        });
+        res.end(TEXT.auth);
+        done({ ...(auth.grant ? identity(auth.grant) : {}), status: 407, reason: auth.reason });
+        return;
+      }
+      // Upstream is always TLS: a plain-HTTP proxy request has nowhere to go.
+      refuse(res, 400, TEXT.badRequest);
+      done({ ...identity(auth.grant), status: 400 });
+    })().catch(() => res.destroy());
+  });
+
+  // The inner server never listens (sockets are handed in), and Node starts the header and request timeout
+  // checks on 'listening'. Emit it so those limits run on the requests inside a tunnel.
+  inner.emit('listening');
+  server.maxConnections = limits.maxConnections;
+  // Node drops a connection past maxConnections before 'connection'; leave a trace of it.
+  server.on('drop', () => begin({}, 'broker.connection')({ reason: 'limit' }));
+  server.on('connection', (s: Socket) => {
+    s.on('error', noop);
+    // Before a byte is read: only a live sandbox pod in the runs namespace may talk to the broker at all.
+    const source = checkSourcePod(o.pods, clientAddress(s), {
+      runsNamespace: o.runsNamespace,
+      expect: null,
+      skip: o.skipPodCheck,
+    });
+    if (source !== 'ok') {
+      s.destroy();
+      begin({}, 'broker.connection')({ reason: 'not_run_pod' });
+      return;
+    }
+    const ip = clientAddress(s);
+    const open = perIp.get(ip) ?? 0;
+    if (open >= limits.maxConnectionsPerIp) {
+      s.destroy();
+      begin({}, 'broker.connection')({ reason: 'limit' });
+      return;
+    }
+    perIp.set(ip, open + 1);
+    sockets.add(s);
+    s.setTimeout(limits.idleMs, () => s.destroy());
+    s.on('close', () => {
+      sockets.delete(s);
+      const left = (perIp.get(ip) ?? 1) - 1;
+      if (left <= 0) perIp.delete(ip);
+      else perIp.set(ip, left);
+    });
+  });
+
+  server.on('connect', (req: IncomingMessage, socket: Socket, head: Buffer) => {
+    socket.pause();
+    void (async () => {
+      const target = req.url ?? '';
+      const parsed = parseTarget(target);
+      if (parsed === null) {
+        socket.end(plain(400, TEXT.badRequest));
+        return;
+      }
+      const done = begin({ host: target }, 'broker.connect');
+      const auth = await authenticate(req.headers['proxy-authorization'], socket);
+      if ('reason' in auth) {
+        socket.end(plain(407, TEXT.auth, { 'Proxy-Authenticate': 'Basic realm="agentdesk-broker"' }));
+        done({ ...(auth.grant ? identity(auth.grant) : {}), status: 407, reason: auth.reason });
+        return;
+      }
+      const { grant, name } = auth;
+      const who = identity(grant);
+      const hostPort = `${parsed.hostname}:${parsed.port}`;
+      const declared = matchRequest(grant, { host: hostPort, method: 'CONNECT', path: '/' }).kind !== 'undeclared';
+
+      if (declared) {
+        if (head.length > 0) {
+          socket.destroy();
+          return;
+        }
+        let secureContext: SecureContext;
+        try {
+          secureContext = await leafContext(grant, parsed.hostname);
+        } catch {
+          socket.end(plain(502, TEXT.upstream));
+          done({ ...who, status: 502, reason: 'upstream' });
+          return;
+        }
+        socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        const tls = new TLSSocket(socket, { isServer: true, secureContext });
+        tls.on('error', noop);
+        // A client that never finishes the handshake must not hold the socket.
+        const late = setTimeout(() => tls.destroy(), limits.handshakeMs);
+        tls.once('secure', () => clearTimeout(late));
+        tls.once('close', () => clearTimeout(late));
+        contexts.set(tls, {
+          name,
+          keySha256: grant.proxyKeySha256,
+          target: hostPort,
+          hostname: parsed.hostname,
+          port: parsed.port,
+        });
+        inner.emit('connection', tls);
+        socket.resume();
+        return;
+      }
+
+      let address: string | null;
+      try {
+        address = await pin(parsed.hostname);
+      } catch {
+        socket.end(plain(502, TEXT.upstream));
+        done({ ...who, status: 502, reason: 'upstream' });
+        return;
+      }
+      if (address === null) {
+        socket.end(plain(502, TEXT.upstream));
+        done({ ...who, status: 502, reason: 'blocked' });
+        return;
+      }
+      const up = netConnect({ host: address, port: parsed.port, timeout: limits.connectMs });
+      sockets.add(up);
+      up.on('timeout', () => {
+        if (up.connecting) {
+          socket.end(plain(502, TEXT.upstream));
+          done({ ...who, status: 502, reason: 'upstream' });
+        }
+        up.destroy();
+      });
+      up.on('close', () => {
+        sockets.delete(up);
+        socket.destroy();
+      });
+      socket.on('close', () => up.destroy());
+      up.on('error', () => {
+        if (up.connecting) {
+          socket.end(plain(502, TEXT.upstream));
+          done({ ...who, status: 502, reason: 'upstream' });
+        }
+        socket.destroy();
+      });
+      up.once('connect', () => {
+        up.setTimeout(limits.idleMs);
+        socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        if (head.length > 0) up.write(head);
+        socket.pipe(up);
+        up.pipe(socket);
+        socket.resume();
+        done({ ...who, status: 200 });
+      });
+    })().catch(() => socket.destroy());
+  });
+
+  const close = (): Promise<void> =>
+    new Promise((resolve) => {
+      // The inner server never listens, but 'listening' was emitted on it, which started its check timer.
+      inner.close();
+      server.close(() => resolve());
+      for (const s of sockets) s.destroy();
+      if (!server.listening) resolve();
+    });
+
+  return { server, close };
+}
+
+/** The (value, placeholder) pairs the response of a swapped request is scrubbed for. */
+function scrubPairs(
+  grant: Grant,
+  route: CompiledRoute,
+  authorization: string | undefined,
+): { value: string; placeholder: string }[] {
+  const value = grant.values[route.credentialKey];
+  const placeholder = grant.placeholders[route.credentialKey];
+  if (value === undefined || placeholder === undefined) return [];
+  const pairs = [{ value, placeholder }];
+  if (route.attach.kind === 'basic') {
+    // The scrubber's own Basic form has an empty user name; the real wire form is base64("user:value").
+    let user = route.attach.username;
+    if (user === undefined && authorization?.startsWith('Basic ')) {
+      const decoded = Buffer.from(authorization.slice(6), 'base64').toString('utf8');
+      user = decoded.slice(0, Math.max(0, decoded.indexOf(':')));
+    }
+    const b64 = (v: string): string => Buffer.from(`${user ?? ''}:${v}`, 'utf8').toString('base64');
+    pairs.push({ value: b64(value), placeholder: b64(placeholder) });
+  }
+  return pairs;
+}

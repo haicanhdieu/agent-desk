@@ -60,6 +60,9 @@
 }
 .status {
   display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 
 /* The page sections that hold the rows and the cards. */

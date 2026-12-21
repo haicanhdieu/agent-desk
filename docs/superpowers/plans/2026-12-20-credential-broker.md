@@ -479,10 +479,10 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
   - The refused connect method and connection inputs (`runsRefusedMethods`, `githubTokenOnly`): no stand-in type; the connections route maps them from `ConnectMethodDto.runsRefused` and `ConnectionDto.method.runsRefused` (Task 25) in Task 37 (step 2).
   - `runsRefused` on the agent credential type views and `AgentRowView` in `mocks/types.ts`: view fields, mapped from `AgentPluginDto.capabilities.credentialTypes[].runsRefused` (Task 61) in Task 69 (step 4).
 
-- [ ] **Step 1:** From the task's worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote credential-broker`. It writes the next version into `apps/web/src`, merging where the product changed since planning, and deletes the folder. Never copy, retype or redraw a file.
-- [ ] **Step 2:** On `CONFLICT=<path>` lines, resolve the markers in those files only, keeping both the product's change and the approved design, then run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote credential-broker --finish`. A conflict that needs a design decision: stop and report it.
-- [ ] **Step 3:** Run, by name, the cases of the touched files' existing tests that cover what was merged, and the cases of `apps/web/src/test/coverage.test.ts` and `apps/web/src/test/stories.smoke.test.tsx` for the promoted components and screens; check that `git ls-files apps/web/design/next-stories/credential-broker` prints nothing. Expected: PASS, except the `EnvEntryList.test.tsx` cases that click "Replace <name>" or add a secret without a mode, which Task 75 updates (those files are not this task's: list the failing cases in the report and leave them).
-- [ ] **Step 4:** Commit `feat(web): promote the credential-broker next stories`.
+- [x] **Step 1:** From the task's worktree run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote credential-broker`. It writes the next version into `apps/web/src`, merging where the product changed since planning, and deletes the folder. Never copy, retype or redraw a file.
+- [x] **Step 2:** On `CONFLICT=<path>` lines, resolve the markers in those files only, keeping both the product's change and the approved design, then run `node .agent/skills/dev-plan/scripts/next-stories.mjs promote credential-broker --finish`. A conflict that needs a design decision: stop and report it.
+- [x] **Step 3:** Run, by name, the cases of the touched files' existing tests that cover what was merged, and the cases of `apps/web/src/test/coverage.test.ts` and `apps/web/src/test/stories.smoke.test.tsx` for the promoted components and screens; check that `git ls-files apps/web/design/next-stories/credential-broker` prints nothing. Expected: PASS, except the `EnvEntryList.test.tsx` cases that click "Replace <name>" or add a secret without a mode, which Task 75 updates (those files are not this task's: list the failing cases in the report and leave them).
+- [x] **Step 4:** Commit `feat(web): promote the credential-broker next stories`.
 
 ---
 
@@ -516,11 +516,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
   - `CONTRACT_VERSION` minor bump (`2.7.0` to `2.8.0`).
 - Produces (contracts): `WaitReasonSchema` gains `'broker_unavailable'` (additive).
 
-- [ ] **Step 1:** Write failing cases: `schemas.test.ts` describe "PodAccessSchema": each attach kind parses; an unknown kind, a host with a scheme, a path, `*`, userinfo or upper case, 11 hosts, a template with `{other}`, `..`, `%2f`, `?` or a backslash, a route naming an undeclared credential, and a header prefix with CR/LF all fail; a template ending `/**` parses. `testkit.test.ts`: the probe passes a valid declaration, fails an invalid one, and is skipped for a part without `podAccess`. `resources.test.ts`: `broker_unavailable` parses.
-- [ ] **Step 2:** Run each case by name. Expected: FAIL.
-- [ ] **Step 3:** Implement `pod-access.ts`, the optional methods, the exports, the probe, the version bump and the wait reason.
-- [ ] **Step 4:** Run the cases and `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugin-sdk): podAccess contract; broker_unavailable wait reason`.
+- [x] **Step 1:** Write failing cases: `schemas.test.ts` describe "PodAccessSchema": each attach kind parses; an unknown kind, a host with a scheme, a path, `*`, userinfo or upper case, 11 hosts, a template with `{other}`, `..`, `%2f`, `?` or a backslash, a route naming an undeclared credential, and a header prefix with CR/LF all fail; a template ending `/**` parses. `testkit.test.ts`: the probe passes a valid declaration, fails an invalid one, and is skipped for a part without `podAccess`. `resources.test.ts`: `broker_unavailable` parses.
+- [x] **Step 2:** Run each case by name. Expected: FAIL.
+- [x] **Step 3:** Implement `pod-access.ts`, the optional methods, the exports, the probe, the version bump and the wait reason.
+- [x] **Step 4:** Run the cases and `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugin-sdk): podAccess contract; broker_unavailable wait reason`.
 
 ---
 
@@ -566,11 +566,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - `broker/index.ts` exports every module; `packages/core/src/index.ts` adds `export * from './broker'`.
 - `check-plugin-boundaries.ts`: a file under `packages/core/src/broker/` importing any `@agentdesk/plugin-*` package other than `@agentdesk/plugin-sdk` fails the check.
 
-- [ ] **Step 1:** Write failing cases: `grant.test.ts`: `compileGrant` over a test-only plugin's `podAccess` keeps only swapped values, namespaces credential keys by part, gives each env entry a placeholder, drops a route whose template names a missing id; `newPlaceholder` matches `^<prefix>agentdesk-placeholder-[0-9a-f]{32}$` and two calls differ; each credential in one grant gets its own placeholder; `fillPathTemplate` table (`..`, `%2f`, `%2e`, backslash, `@`, CR/LF, `evil.com/x` in an id) never widens a path; `grantSecretName` for both subjects and a non-uuid id; `encodeGrantSecret` / `decodeGrantSecret` round trip and a tampered body refused; `proxyKeyMatches` true/false. `check-plugin-boundaries.test.ts`: a broker file importing `@agentdesk/plugin-github-scm` fails, `@agentdesk/plugin-sdk` passes.
-- [ ] **Step 2:** Run each case by name. Expected: FAIL.
-- [ ] **Step 3:** Implement `grant.ts`, the placeholder modules with their exact signatures, both barrels and the boundary rule.
-- [ ] **Step 4:** Run the cases and `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): broker grant schema and module skeletons`.
+- [x] **Step 1:** Write failing cases: `grant.test.ts`: `compileGrant` over a test-only plugin's `podAccess` keeps only swapped values, namespaces credential keys by part, gives each env entry a placeholder, drops a route whose template names a missing id; `newPlaceholder` matches `^<prefix>agentdesk-placeholder-[0-9a-f]{32}$` and two calls differ; each credential in one grant gets its own placeholder; `fillPathTemplate` table (`..`, `%2f`, `%2e`, backslash, `@`, CR/LF, `evil.com/x` in an id) never widens a path; `grantSecretName` for both subjects and a non-uuid id; `encodeGrantSecret` / `decodeGrantSecret` round trip and a tampered body refused; `proxyKeyMatches` true/false. `check-plugin-boundaries.test.ts`: a broker file importing `@agentdesk/plugin-github-scm` fails, `@agentdesk/plugin-sdk` passes.
+- [x] **Step 2:** Run each case by name. Expected: FAIL.
+- [x] **Step 3:** Implement `grant.ts`, the placeholder modules with their exact signatures, both barrels and the boundary rule.
+- [x] **Step 4:** Run the cases and `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): broker grant schema and module skeletons`.
 
 ---
 
@@ -590,11 +590,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Produces: `assertBrokerConfig(config: Config): void` (throws outside `KUBE_MODE=fake` when the broker is on and `BROKER_PROXY_URL`, `BROKER_HEALTH_URL` or `BROKER_POD_SELECTOR` is unset; the production refusal of `off` comes with the cutover, Task 34); `refusesPersonTokens(config): boolean` and `refusesUnverifiedSignIn(config): boolean` (true only in production, with the broker on and without the opt-in).
 - `.env.example`: the new keys with local values (`RUN_CREDENTIAL_BROKER=on`, so local dev and local e2e run through the broker before the cutover, `BROKER_PROXY_URL=http://127.0.0.1:3128`, `BROKER_HEALTH_URL=http://127.0.0.1:3129/healthz`, `FAKE_HOSTS_PORT=3443`, `FAKE_GATEWAY_HOST_PORT=3444`, `RUN_EGRESS_ALLOW_CIDRS=127.0.0.0/8,::1/128` so the broker's blocked-range check passes for the dev fake hosts).
 
-- [ ] **Step 1:** Write failing cases in `config.test.ts` describe "credential broker config": defaults (the two fake host ports included, the broker `off`); `off` allowed in production and development until the cutover; each of the three missing keys refused outside fake mode and allowed in fake mode, and not checked with the broker off; selector parse and a bad selector; both refusal helpers in production with and without the opt-in, with the broker off (false) and outside production (BR-25, BR-26 unit half).
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement the keys, `assertBrokerConfig` and the helpers; update `.env.example`.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): credential broker configuration`.
+- [x] **Step 1:** Write failing cases in `config.test.ts` describe "credential broker config": defaults (the two fake host ports included, the broker `off`); `off` allowed in production and development until the cutover; each of the three missing keys refused outside fake mode and allowed in fake mode, and not checked with the broker off; selector parse and a bad selector; both refusal helpers in production with and without the opt-in, with the broker off (false) and outside production (BR-25, BR-26 unit half).
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement the keys, `assertBrokerConfig` and the helpers; update `.env.example`.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): credential broker configuration`.
 
 ---
 
@@ -614,11 +614,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `Grant`, `CompiledRoute` (Task 2).
 - Produces: the real `matchRequest` and `swapIntoSlot` (replacing the Task 2 placeholders): hosts compared lowercased; a route host without a port matches port 443 only, one with a port matches only that port (spec "Route hosts"); methods empty = all; a path matches an exact template or a `/**` prefix after dot-segment and percent-decoding normalisation; a declared host with no matching route or method is `refused`; an undeclared host is `undeclared`. Swap only into the route's slot (header by name with optional prefix, Basic password with the optional user name, query parameter by name) and only when the slot holds exactly the placeholder; anything else is left as sent.
 
-- [ ] **Step 1:** Write failing table-driven cases (security tests "Route templates…", "Swap only in the named slot…"): matching per attach kind; method refused; path refused; `..`, `%2e%2e`, `%2f`, double slashes and a trailing `?` cannot reach another repo's path; host case; `api.example.com` matches `:443` only and `localhost:3443` matches only port 3443; a placeholder in the body, another header or another query parameter is untouched; a slot with the placeholder plus extra text is untouched; a Basic header whose password is the placeholder gets the value with the route's user name.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement both modules.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): broker route match and slot swap`.
+- [x] **Step 1:** Write failing table-driven cases (security tests "Route templates…", "Swap only in the named slot…"): matching per attach kind; method refused; path refused; `..`, `%2e%2e`, `%2f`, double slashes and a trailing `?` cannot reach another repo's path; host case; `api.example.com` matches `:443` only and `localhost:3443` matches only port 3443; a placeholder in the body, another header or another query parameter is untouched; a slot with the placeholder plus extra text is untouched; a Basic header whose password is the placeholder gets the value with the route's user name.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement both modules.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): broker route match and slot swap`.
 
 ---
 
@@ -635,11 +635,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: the real `scrubForms` (raw, Basic base64 of `user:value` and `:value`, percent-encoded, JSON-escaped) and `createScrubber` (a streaming Transform replacing every form of every value with its placeholder's same form, keeping a tail of the longest form's length minus 1 byte across chunks, honouring backpressure, never buffering a whole body).
 
-- [ ] **Step 1:** Write failing cases: each form replaced; a value split across two, three and one-byte chunks; two values overlapping; output byte count equals input minus the differences; no value in the output for 1 MiB written in random chunk sizes from a fixed seed; backpressure (a paused reader stops the writer).
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): broker response scrub`.
+- [x] **Step 1:** Write failing cases: each form replaced; a value split across two, three and one-byte chunks; two values overlapping; output byte count equals input minus the differences; no value in the output for 1 MiB written in random chunk sizes from a fixed seed; backpressure (a paused reader stops the writer).
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): broker response scrub`.
 
 ---
 
@@ -658,11 +658,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: the real `createRunCa` (ECDSA P-256, CA basic constraints, valid from the clock's now for `validForMs` plus a 10-minute margin) and `issueLeaf` (ECDSA P-256 leaf for one host, SAN = that host, 24 h or the CA's end, whichever is first, signed by the CA). `@peculiar/x509` at an exact version (no `^`).
 
-- [ ] **Step 1:** Write failing cases: a leaf verifies against its CA with Node's `X509Certificate.verify`; another run's CA does not verify it; key type P-256; validity from an injected clock; SAN holds exactly the host; a host with a port or a wildcard is refused.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Add the pinned dependency (`pnpm --filter @agentdesk/core add -E @peculiar/x509@<version>`), implement `ca.ts`.
-- [ ] **Step 4:** Run by name. Expected: PASS. Record the package and its transitive dependencies for the PR body.
-- [ ] **Step 5:** Commit `feat(core): per-run broker CA`.
+- [x] **Step 1:** Write failing cases: a leaf verifies against its CA with Node's `X509Certificate.verify`; another run's CA does not verify it; key type P-256; validity from an injected clock; SAN holds exactly the host; a host with a port or a wildcard is refused.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Add the pinned dependency (`pnpm --filter @agentdesk/core add -E @peculiar/x509@<version>`), implement `ca.ts`.
+- [x] **Step 4:** Run by name. Expected: PASS. Record the package and its transitive dependencies for the PR body.
+- [x] **Step 5:** Commit `feat(core): per-run broker CA`.
 
 ---
 
@@ -680,11 +680,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `Grant`, `grantSecretName`, `encodeGrantSecret`, `decodeGrantSecret` (Task 2).
 - Produces: the real `GrantBackend` implementations (Kubernetes Secrets in `BROKER_NAMESPACE` with labels `agentdesk/kind=grant`, `agentdesk/org-id`, `agentdesk/run-id` or `agentdesk/setup-test-id`; create-or-replace; a 404 delete is success; file backend under `FAKE_STATE_DIR/grants` with 0600 files; `MemoryGrantBackend` recording `namespace`), `GrantWriter` and `GrantReader` (in-memory TTL cache of `ttlMs`, a miss re-reads, a removed grant is gone after the TTL, values never logged).
 
-- [ ] **Step 1:** Write failing cases: write then read; replace keeps one object with the same name; remove then read after the TTL is null (fake timers); a read inside the TTL is served from cache, after it re-read (rotation visible within 10 s); `list` parses org, subject and id from labels and skips a Secret without them; the memory backend records the broker namespace; the Kubernetes backend's calls (a fake `CoreV1Api`) target `BROKER_NAMESPACE`.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): broker grant store`.
+- [x] **Step 1:** Write failing cases: write then read; replace keeps one object with the same name; remove then read after the TTL is null (fake timers); a read inside the TTL is served from cache, after it re-read (rotation visible within 10 s); `list` parses org, subject and id from labels and skips a Secret without them; the memory backend records the broker namespace; the Kubernetes backend's calls (a fake `CoreV1Api`) target `BROKER_NAMESPACE`.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): broker grant store`.
 
 ---
 
@@ -703,11 +703,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Produces: the real `createKubePodDirectory` (list + watch of pods in `RUNS_NAMESPACE`, keyed by pod IP; a deleted pod is removed at once; an IP reused by a new pod maps to the new pod only), `skipPodDirectory` (fake mode) and `checkSourcePod` (`not_run_pod` for an unknown address, another namespace or a pod without `app.kubernetes.io/managed-by: agentdesk`; `wrong_pod` when the pod's org, run or setup-test labels differ from `expect`; `ok` otherwise; `skip` returns `ok`).
 - Produces `source-pod-cases.ts`: one exported table of cases (unknown IP, other namespace, unlabelled pod, pod not yet seen, deleted pod, reused IP, matching pod, other run's pod) used by this test and by the connection-level guard test (Task 10).
 
-- [ ] **Step 1:** Write failing cases from the shared table, with ordered watch events (ADDED, MODIFIED, DELETED, ADDED reusing the IP) and `skip`.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): broker pod directory and source-pod check`.
+- [x] **Step 1:** Write failing cases from the shared table, with ordered watch events (ADDED, MODIFIED, DELETED, ADDED reusing the IP) and `skip`.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): broker pod directory and source-pod check`.
 
 ---
 
@@ -727,11 +727,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Produces: the real `createBrokerProxy`: always goes upstream over verified TLS (no plaintext-upstream branch), trusting Node's bundled roots plus `upstreamCa` when given (added, never replacing them); reads `Proxy-Authorization` (grant name + key) on CONNECT and absolute-URI requests; 407 when the grant is missing, the key hash differs or the source pod is not the grant's; for a declared host, ends TLS with a leaf from the run's CA, matches each inner request (403 with fixed text on route, method or path), swaps, sends `accept-encoding: identity`, decodes gzip/deflate/br if the host compresses anyway, scrubs response headers and body, refuses `Upgrade` on swapped requests, streams with backpressure; for an undeclared host, a plain tunnel after every DNS answer passes the blocked-range check (`RUN_EGRESS_ALLOW_CIDRS` exceptions), 502 with fixed text otherwise; one structured log line per request (no query, header, body or value); OTel span per request through the existing tracing setup.
 - Produces `upstream-doubles.ts`: loopback HTTPS doubles (API echo, model API, token endpoint, smart-HTTP git via `git http-backend`) with certs issued by `ca.ts`, trusted by the broker through `upstreamCa`, port 0, a connection counter and explicit chunk writers.
 
-- [ ] **Step 1:** Write failing loopback cases (spec "Broker as a real forward proxy"): swap per attach kind with `curl` through `HTTPS_PROXY`; a placeholder in a body arrives unchanged; echo scrubbed in all forms and across chunk splits; gzip, deflate and br responses scrubbed; `Upgrade` refused; 403 for another path and method; 407 for a missing grant, a wrong key and a removed grant (BR-5 broker half); 502 for a blocked address; an undeclared host tunnelled with nothing added and a private address refused; real `git clone` and `git push` through the broker against the `git http-backend` double; a client trusting only run B's CA rejects run A's leaf; a closed upstream gives the client a connection error (BR-9 broker half); an upstream whose cert is not signed by a bundled root or `upstreamCa` fails with 502 (no plaintext fallback); log capture holds no value.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement the proxy server and the doubles.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): broker proxy server`.
+- [x] **Step 1:** Write failing loopback cases (spec "Broker as a real forward proxy"): swap per attach kind with `curl` through `HTTPS_PROXY`; a placeholder in a body arrives unchanged; echo scrubbed in all forms and across chunk splits; gzip, deflate and br responses scrubbed; `Upgrade` refused; 403 for another path and method; 407 for a missing grant, a wrong key and a removed grant (BR-5 broker half); 502 for a blocked address; an undeclared host tunnelled with nothing added and a private address refused; real `git clone` and `git push` through the broker against the `git http-backend` double; a client trusting only run B's CA rejects run A's leaf; a closed upstream gives the client a connection error (BR-9 broker half); an upstream whose cert is not signed by a bundled root or `upstreamCa` fails with 502 (no plaintext fallback); log capture holds no value.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement the proxy server and the doubles.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): broker proxy server`.
 
 ---
 
@@ -749,11 +749,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `source-pod-cases.ts` (Task 8), `upstream-doubles.ts` (Task 9).
 - Produces: in `createBrokerProxy`, a connection-level check before any byte is read: the source address must map to a live pod in `runsNamespace` with the sandbox label (the same `checkSourcePod` helper with `expect: null`); otherwise the socket is destroyed with nothing read, answered or tunnelled and one log line with reason `not_run_pod`; `skipPodCheck` turns it off.
 
-- [ ] **Step 1:** Write failing cases: the shared source-pod table run through the connection guard (client sees `end` with zero bytes, the upstream double counts no connection, no TLS handshake); a sandbox pod with a bad key still 407 and a good key 200; fake mode lets an unknown address reach the per-request check; two orgs with two grants: key A from pod B 407, key A after removal 407, run B to run A's repo or card 403, org B's repo in run A 403 (BR-29); the test-only plugin (defined in the test) whose `podAccess` declares its own loopback host, one credential and each attach kind: swap into the named slot, another path or method 403, placeholder untouched elsewhere.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement the connection guard.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): broker refuses connections not from a run pod`.
+- [x] **Step 1:** Write failing cases: the shared source-pod table run through the connection guard (client sees `end` with zero bytes, the upstream double counts no connection, no TLS handshake); a sandbox pod with a bad key still 407 and a good key 200; fake mode lets an unknown address reach the per-request check; two orgs with two grants: key A from pod B 407, key A after removal 407, run B to run A's repo or card 403, org B's repo in run A 403 (BR-29); the test-only plugin (defined in the test) whose `podAccess` declares its own loopback host, one credential and each attach kind: swap into the named slot, another path or method 403, placeholder untouched elsewhere.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement the connection guard.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): broker refuses connections not from a run pod`.
 
 ---
 
@@ -1012,11 +1012,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `createBrokerProxy`, `GrantReader`, `createGrantBackend`, `createKubePodDirectory`, `skipPodDirectory` (Task 2 signatures), config (Task 3).
 - Produces: `startBroker(config: Config, deps?: Partial<BrokerDeps>): Promise<{ close(): Promise<void>; proxyPort: number; healthPort: number }>`; refuses to start when `RUN_CREDENTIAL_BROKER=off` or `assertBrokerConfig` throws; proxy listener on `BROKER_PROXY_PORT`; health listener on `BROKER_HEALTH_PORT` answering only `GET /healthz` (200 once the grant backend and pod directory are ready) and refusing CONNECT and absolute-URI requests; `KUBE_MODE=fake` uses `skipPodDirectory` and the file grant backend, and only then sets `upstreamCa` from `${FAKE_STATE_DIR}/dev-hosts/ca.crt` (resolved as `FAKE_STATE_DIR` is; no file, nothing added; no config key). Script `broker` (`tsx src/broker-main.ts`). A `broker` process in `process-compose.yaml` and `docker-compose.yml` with the `.env` keys and `depends_on: api` (healthy), so the dev CA exists before the broker reads it.
 
-- [ ] **Step 1:** Write failing cases in `broker-main.test.ts` (like `main-boot.test.ts`): health answers; a CONNECT and an absolute-URI GET on the health port get no tunnel and no upstream call; start refused with the broker off in production and with a missing key outside fake mode; in fake mode `upstreamCa` holds the dev CA file's certificate, and nothing when the file is absent; outside fake mode it is never set even when the file exists.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement the entrypoint, the script and both compose entries.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): credential broker entrypoint`.
+- [x] **Step 1:** Write failing cases in `broker-main.test.ts` (like `main-boot.test.ts`): health answers; a CONNECT and an absolute-URI GET on the health port get no tunnel and no upstream call; start refused with the broker off in production and with a missing key outside fake mode; in fake mode `upstreamCa` holds the dev CA file's certificate, and nothing when the file is absent; outside fake mode it is never set even when the file exists.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement the entrypoint, the script and both compose entries.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): credential broker entrypoint`.
 
 ---
 
@@ -1037,11 +1037,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `broker_unavailable` in `WaitReasonSchema` (Task 74); the promoted `BLOCKED.broker_unavailable`, `waitNote`, notice title and the stories `RunBlockedBrokerUnavailable` and `RunsBlockedBrokerUnavailable` (Task 1; the stories are not written again).
 - Produces: the `RunWaitReason` stand-in removed: `RunDetail.tsx` types the reason as contracts `WaitReason`; `mocks/dto/runs.ts` gains the `waiting('broker_unavailable', …)` DTO fixture (spec "Mocks"); no queue position (like `pool_unset`).
 
-- [ ] **Step 1:** Write the cases: `runDetail.test.tsx`: `waitNote('broker_unavailable', 1)` is "Blocked: the credential broker is unavailable" with no position; the notice for `broker_unavailable` is a status named "Waiting for the credential broker" with that title, the body "No run can start until the credential broker is back. This run starts by itself then. You can leave this page." without "It starts by itself after that.", and the hint "Ask your operator to check the credential broker."; another blocked reason keeps "Waiting for capacity". `map.test.ts`: the list note from the new DTO fixture; `detail.map.test.ts`: `waitingOf` gives no position.
-- [ ] **Step 2:** Run by name. Expected: the fixture cases FAIL; the `RunDetail` cases already pass on the promoted code.
-- [ ] **Step 3:** Remove the stand-in and add the fixture. `features/runs/map.ts` and `detail.map.ts` already read `waitNote` and give no position for a reason that does not end in `_full`, so they stay unchanged; if a case shows they must change, stop and report.
-- [ ] **Step 4:** Run by name and `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): broker_unavailable on the contract wait reason`.
+- [x] **Step 1:** Write the cases: `runDetail.test.tsx`: `waitNote('broker_unavailable', 1)` is "Blocked: the credential broker is unavailable" with no position; the notice for `broker_unavailable` is a status named "Waiting for the credential broker" with that title, the body "No run can start until the credential broker is back. This run starts by itself then. You can leave this page." without "It starts by itself after that.", and the hint "Ask your operator to check the credential broker."; another blocked reason keeps "Waiting for capacity". `map.test.ts`: the list note from the new DTO fixture; `detail.map.test.ts`: `waitingOf` gives no position.
+- [x] **Step 2:** Run by name. Expected: the fixture cases FAIL; the `RunDetail` cases already pass on the promoted code.
+- [x] **Step 3:** Remove the stand-in and add the fixture. `features/runs/map.ts` and `detail.map.ts` already read `waitNote` and give no position for a reason that does not end in `_full`, so they stay unchanged; if a case shows they must change, stop and report.
+- [x] **Step 4:** Run by name and `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): broker_unavailable on the contract wait reason`.
 
 ---
 
@@ -1063,11 +1063,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Produces (placeholder, removed by Task 53): while `secretPolicy` is undefined, which no route passes before Task 53, `EnvEntryList kind="secret"` shows no "How runs get it" group, validates and sends no `mode` or `gateway`, and shows no mode label, host or "Turned off" marker; `DeskSetupEnvironment` keeps today's secrets paragraph ("Setup scripts and the agent can read these values. Run output shows them as ***, but keep each secret to what this project needs.") and shows no banner. With a `secretPolicy` (every promoted story that shows modes passes one) the drawn behaviour is unchanged, so no story changes. Task 53 removes this branch when the runners and project-env routes start passing `secretPolicy` (`'loading'` while the read loads).
 - The secret row button "Edit <name>" (replacing "Replace <name>", spec "UI and Storybook") is live from step 1: the existing unit and mock e2e cases that click "Replace <name>" change to "Edit <name>" (spec "## Testing"); nothing else in those cases changes.
 
-- [ ] **Step 1:** Write failing cases in `EnvEntryList.test.tsx`: without `secretPolicy` the Add secret form has no "How runs get it" group, submits `{ name, value }` only and shows no mode label on rows; with a policy the group shows. Change the existing "Replace <name>" cases to "Edit <name>", in `EnvEntryList.test.tsx` and in the two mock e2e specs.
-- [ ] **Step 2:** Run each case by name / `-g`. Expected: the new cases FAIL.
-- [ ] **Step 3:** Implement the branch in `EnvEntryList.tsx` and `DeskSetupEnvironment.tsx`, with a comment naming Task 53 as the task that removes it.
-- [ ] **Step 4:** Run by name / `-g`, and the Task 1 cases listed as failing. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): keep the secret form as today until secret modes land`.
+- [x] **Step 1:** Write failing cases in `EnvEntryList.test.tsx`: without `secretPolicy` the Add secret form has no "How runs get it" group, submits `{ name, value }` only and shows no mode label on rows; with a policy the group shows. Change the existing "Replace <name>" cases to "Edit <name>", in `EnvEntryList.test.tsx` and in the two mock e2e specs.
+- [x] **Step 2:** Run each case by name / `-g`. Expected: the new cases FAIL.
+- [x] **Step 3:** Implement the branch in `EnvEntryList.tsx` and `DeskSetupEnvironment.tsx`, with a comment naming Task 53 as the task that removes it.
+- [x] **Step 4:** Run by name / `-g`, and the Task 1 cases listed as failing. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): keep the secret form as today until secret modes land`.
 
 ---
 

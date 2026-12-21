@@ -6,7 +6,13 @@ import { agentRowViews } from '@/mocks';
 import { agentPluginDtos } from '@/mocks/dto/plugins';
 import { AgentPane } from '@/components/AgentPane';
 import { toModelList } from '@/components/ModelPicker';
-import { agentKindViews, agentPaneAgents, providerPickerOptions } from '@/mocks';
+import {
+  agentKindViews,
+  agentKindViewsSignInRefused,
+  agentPaneAgents,
+  agentRowViewsSignInRefused,
+  providerPickerOptions,
+} from '@/mocks';
 import { agentModelsFixtures } from '@/mocks/dto/agentModels';
 import { PLUGIN_KINDS, type PluginKind } from '../components/ProjectPluginList';
 import { AppShell } from '@/components';
@@ -14,7 +20,13 @@ import type { ConnectPaneProps } from '../components/ConnectPane';
 import { DisconnectDialog, type DisconnectDialogProps } from '@/components/DisconnectDialog';
 import { WebhookConfigDialog, type WebhookConfigDialogProps } from '@/components/WebhookConfigDialog';
 import { connectionShowcase, projectConnectionItems } from '@/mocks/dto/connections';
-import { gitlabIssuedSecret, providerFixtures, trelloManaged } from '@/mocks/dto/providers';
+import {
+  gitlabIssuedSecret,
+  githubTokenOnly,
+  providerFixtures,
+  runsRefusedMethods,
+  trelloManaged,
+} from '@/mocks/dto/providers';
 import type { ProjectPluginPickerProps } from '../components/ProjectPluginPicker';
 import { ProjectConnections, type ConnectorsPane, type ProjectConnectionsProps } from './ProjectConnections';
 import { ProviderReturn } from './ProviderReturn';
@@ -638,4 +650,76 @@ export const ProjectConnectionsJiraWebhookError: Story = {
       { connections: [jiraBoardOnly], onConfigureWebhook: noop },
       jiraWebhook({ config: undefined, loadError: true }),
     ),
+};
+
+// Credential broker: a production deployment whose runs can't use personal tokens or agent sign-in files.
+const codexAgent = agentPaneAgents.find((a) => a.name === 'Codex');
+if (!codexAgent) throw new Error('no agent fixture named Codex');
+const refusedAgents = agentRowViewsSignInRefused.filter((a) => a.name === 'Codex' || a.name === 'Claude - Personal');
+
+/** F10, F11: a GitLab connection made with a personal token and a Codex agent with a sign-in file: "Runs can't use this". */
+export const ProjectConnectionsRunsRefused: Story = {
+  name: "Connections, runs can't use a personal token or a sign-in file",
+  render: () =>
+    page({
+      agents: refusedAgents,
+      connections: [gitlabPersonalWorking, jiraBoardOnly],
+      runsRefusedConnectionIds: new Set([gitlabPersonalWorking.id]),
+    }),
+};
+/** F10: Add GitHub: the personal access token method disabled with the reason, the App picked. */
+export const ProjectConnectionsConnectMethodRefused: Story = {
+  name: 'Connections, connect: personal token method refused',
+  render: () => page({}, connectDialog({ provider: github, refusedMethods: runsRefusedMethods })),
+};
+/** F10: the plugin's only method is refused: the method step anyway, with the reason, Continue disabled. */
+export const ProjectConnectionsConnectOnlyMethodRefused: Story = {
+  name: 'Connections, connect: the only method refused',
+  render: () => page({}, connectDialog({ provider: githubTokenOnly, refusedMethods: runsRefusedMethods })),
+};
+/** F10: Reconnect a personal-token connection: the method step, the saved method disabled, Bot account picked. */
+export const ProjectConnectionsReconnectRefusedMethod: Story = {
+  name: 'Connections, reconnect: the saved personal token method refused',
+  render: () =>
+    page(
+      {
+        connections: [gitlabPersonalWorking, jiraBoardOnly],
+        runsRefusedConnectionIds: new Set([gitlabPersonalWorking.id]),
+      },
+      reconnectPane({
+        provider: gitlab,
+        connectionId: gitlabPersonalWorking.id,
+        initialMethod: 'pat',
+        refusedMethods: runsRefusedMethods,
+      }),
+    ),
+};
+const refusedAgentPane = (mode: 'add' | 'edit'): ConnectorsPane => ({
+  kind: 'agent',
+  content: (
+    <AgentPane
+      mode={mode}
+      {...(mode === 'add' ? { preselectedProvider: 'codex', onBack: noop } : { agent: codexAgent })}
+      kinds={agentKindViewsSignInRefused}
+      providers={agentProviders}
+      modelList={toModelList(
+        {
+          status: 'success',
+          data: { source: 'builtin', reason: 'no_credential', models: agentModelsFixtures.unreachable.models },
+        },
+        null,
+      )}
+      onClose={noop}
+    />
+  ),
+});
+/** F11: Add Codex: the sign-in file is a disabled Authentication option with the reason. */
+export const ProjectConnectionsAgentSignInRefused: Story = {
+  name: 'Connections, add agent: sign-in file refused',
+  render: () => page({ agents: refusedAgents }, refusedAgentPane('add')),
+};
+/** F11: a saved Codex agent with a sign-in file: the saved credential and the row say "Runs can't use this". */
+export const ProjectConnectionsAgentSavedRefused: Story = {
+  name: "Connections, edit agent: saved sign-in file runs can't use",
+  render: () => page({ agents: refusedAgents }, refusedAgentPane('edit')),
 };

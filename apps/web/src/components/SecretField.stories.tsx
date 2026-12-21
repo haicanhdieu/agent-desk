@@ -135,3 +135,36 @@ export const SubmitDisabled: Story = {
     submitLabel: 'Save and test',
   },
 };
+
+const refusedReason = "Runs can't use this sign-in type here yet. Pick another, or ask your operator to allow it.";
+const openCodeTypesRefused = [
+  { type: 'auth_json' as const, label: 'Credentials file', disabled: true, reason: refusedReason },
+  { type: 'api_key' as const, label: 'API endpoint and key' },
+];
+/** Credential broker: the saved sign-in file is a type runs can't use here. The saved row says so. */
+export const SavedRefusedType: Story = {
+  args: {
+    state: 'saved',
+    credentialType: 'auth_json',
+    credentialTypes: openCodeTypesRefused,
+    savedInfo: info,
+    savedRunsRefused: true,
+  },
+};
+/** Replacing it: the refused type stays in view, disabled, with the reason under the control. */
+export const ReplacingWithRefusedType: Story = {
+  args: {
+    state: 'replacing',
+    credentialType: 'api_key',
+    credentialTypes: openCodeTypesRefused,
+    typeLabel: 'Authentication',
+    valueLabel: 'API key',
+    savedInfo: info,
+    submitLabel: 'Save and test',
+    replacing: {
+      title: 'Credential needed again',
+      status: 'Replaced when you save',
+      note: 'The authentication changed. Paste the new credential.',
+    },
+  },
+};

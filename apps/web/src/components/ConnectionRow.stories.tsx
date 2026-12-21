@@ -123,3 +123,22 @@ export const WithoutLogo: Story = {
 
 /** In the mixed Connections list every row carries its type chips: Repository, Board, or both. */
 export const WithTypeChips: Story = { args: { typeLabels: ['Repository', 'Board'] } };
+
+// Credential broker: a connection made with a personal access token, on a deployment whose runs can't use one.
+const { gitlabPersonalWorking } = projectConnectionItems;
+const gitlab = providerFixtures[1];
+if (!gitlab) throw new Error('provider fixtures lost GitLab');
+/** "Runs can't use this" (err) under its normal health; the reason in the tooltip and sr text. */
+export const RunsCannotUse: Story = {
+  args: { ...projectArgs, connection: gitlabPersonalWorking, provider: gitlab, runsRefused: true },
+};
+/** The plugin is disabled as well: the existing "Unavailable" wins, no marker. */
+export const RunsCannotUsePluginDisabled: Story = {
+  args: {
+    ...projectArgs,
+    connection: gitlabPersonalWorking,
+    provider: gitlab,
+    runsRefused: true,
+    pluginDisabled: true,
+  },
+};

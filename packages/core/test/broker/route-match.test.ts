@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import { matchRequest, type CompiledRoute, type Grant } from '../../src/broker';
+
+function route(over: Partial<CompiledRoute> & Pick<CompiledRoute, 'index'>): CompiledRoute {
+  return {
+    credentialKey: 'code:token',
+    hosts: ['code.example.test'],
+    methods: [],
+    paths: ['/repos/acme/web/**'],
+    attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+    ...over,
+  };
+}
+
+function grantOf(routes: CompiledRoute[]): Grant {
+  const id = '11111111-1111-4111-8111-111111111111';
+  return {
+    version: 1,
+    orgId: id,
+    projectId: id,
+    subject: 'run',
+    subjectId: id,
+    routes,
+    values: {},
+    placeholders: {},
+    proxyKeySha256: 'a'.repeat(64),
+    ca: { certPem: '', keyPem: '' },
+    createdAt: new Date(0).toISOString(),
+  };
+}
+
+const grant = grantOf([
+  route({ index: 0, methods: ['GET', 'POST'] }),
+  route({
+    index: 1,
+    hosts: ['board.example.test', 'localhost:3443'],
+    paths: ['/boards/b1', '/boards/b1/cards/42'],
+    attach: { kind: 'query', name: 'token' },
+  }),
+  route({ index: 2, hosts: ['basic.example.test'], paths: ['/x'], attach: { kind: 'basic', username: 'u' } }),
+]);
+
+const req = (host: string, method: string, path: string) => ({ host, method, path });
+
+describe('matchRequest', () => {
+  it('matches a header route by host, method and prefix path', () => {
+    expect(matchRequest(grant, req('code.example.test:443', 'GET', '/repos/acme/web/info/refs'))).toEqual({
+      kind: 'route',
+      route: grant.routes[0],
+    });
+  });
+
+  it('matches a query route and a basic route by exact path', () => {
+    expect(matchRequest(grant, req('board.example.test', 'DELETE', '/boards/b1'))).toEqual({
+      kind: 'route',
+      route: grant.routes[1],
+    });
+    expect(matchRequest(grant, req('basic.example.test:443', 'PUT', '/x'))).toEqual({
+      kind: 'route',
+      route: grant.routes[2],
+    });
+  });
+
+  it('matches the prefix itself and anything below it', () => {
+    expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme/web')).kind).toBe('route');
+    expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme/web/a/b/c')).kind).toBe('route');
+  });
+
+  it('refuses a method the route does not list and treats empty methods as all', () => {
+    expect(matchRequest(grant, req('code.example.test', 'DELETE', '/repos/acme/web/x'))).toEqual({ kind: 'refused' });
+    expect(matchRequest(grant, req('board.example.test', 'PATCH', '/boards/b1')).kind).toBe('route');
+  });
+
+  it('refuses a path outside the template, an exact template with a suffix, and a sibling prefix', () => {
+    expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme/other'))).toEqual({ kind: 'refused' });
+    expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme/web-evil/x'))).toEqual({
+      kind: 'refused',
+    });
+    expect(matchRequest(grant, req('board.example.test', 'GET', '/boards/b1/other'))).toEqual({ kind: 'refused' });
+    expect(matchRequest(grant, req('board.example.test', 'GET', '/boards/b10'))).toEqual({ kind: 'refused' });
+  });
+
+  it.each([
+    ['dot-dot to a sibling repo', '/repos/acme/web/../other/x'],
+    ['dot-dot up to a repo', '/repos/acme/web/../../evil/x'],
+    ['encoded dot-dot', '/repos/acme/web/%2e%2e/other'],
+    ['mixed-case encoded dot-dot', '/repos/acme/web/%2E%2e/other'],
+    ['dot-dot that resolves back into the route', '/other/../repos/acme/web/x'],
+    ['encoded dot-dot that resolves back into the route', '/other/%2e%2e/repos/acme/web/x'],
+    ['single encoded dot', '/repos/acme/web/%2e/x'],
+    ['semicolon segment', '/repos/acme/web/..;/other'],
+    ['encoded semicolon', '/repos/acme/web/a%3bb/x'],
+    ['encoded slash', '/repos/acme%2fother/x'],
+    ['encoded backslash', '/repos/acme/web%5c..%5cother'],
+    ['double slash', '/repos//acme/web/x'],
+    ['bad percent escape', '/repos/acme/web/%zz'],
+    ['no leading slash', 'repos/acme/web/x'],
+  ])('refuses %s', (_name, path) => {
+    expect(matchRequest(grant, req('code.example.test', 'GET', path))).toEqual({ kind: 'refused' });
+  });
+
+  it('ignores a trailing ? and a query string when matching the path', () => {
+    expect(matchRequest(grant, req('board.example.test', 'GET', '/boards/b1?')).kind).toBe('route');
+    expect(matchRequest(grant, req('board.example.test', 'GET', '/boards/b1?x=/../other')).kind).toBe('route');
+    expect(matchRequest(grant, req('board.example.test', 'GET', '/boards/b2?/boards/b1'))).toEqual({
+      kind: 'refused',
+    });
+  });
+
+  it('matches a percent-encoded segment that decodes to the template segment', () => {
+    expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme/w%65b/x')).kind).toBe('route');
+  });
+
+  it('compares hosts lowercased', () => {
+    expect(matchRequest(grant, req('Code.Example.TEST:443', 'GET', '/repos/acme/web/x')).kind).toBe('route');
+  });
+
+  it('matches a portless route host on 443 only', () => {
+    expect(matchRequest(grant, req('code.example.test:8443', 'GET', '/repos/acme/web/x'))).toEqual({
+      kind: 'undeclared',
+    });
+  });
+
+  it('matches a route host with a port on that port only', () => {
+    expect(matchRequest(grant, req('localhost:3443', 'GET', '/boards/b1')).kind).toBe('route');
+    expect(matchRequest(grant, req('localhost:443', 'GET', '/boards/b1'))).toEqual({ kind: 'undeclared' });
+    expect(matchRequest(grant, req('localhost', 'GET', '/boards/b1'))).toEqual({ kind: 'undeclared' });
+    expect(matchRequest(grant, req('localhost:3444', 'GET', '/boards/b1'))).toEqual({ kind: 'undeclared' });
+  });
+
+  it('reports an undeclared host', () => {
+    expect(matchRequest(grant, req('evil.example.test', 'GET', '/repos/acme/web/x'))).toEqual({ kind: 'undeclared' });
+  });
+
+  it('chooses the first route that matches when several share a host', () => {
+    const g = grantOf([route({ index: 0, methods: ['POST'] }), route({ index: 1, credentialKey: 'code:other' })]);
+    expect(matchRequest(g, req('code.example.test', 'GET', '/repos/acme/web/x'))).toEqual({
+      kind: 'route',
+      route: g.routes[1],
+    });
+  });
+
+  it('refuses a malformed port', () => {
+    expect(matchRequest(grant, req('code.example.test:abc', 'GET', '/repos/acme/web/x'))).toEqual({
+      kind: 'undeclared',
+    });
+  });
+});
