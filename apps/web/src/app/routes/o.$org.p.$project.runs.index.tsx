@@ -28,7 +28,7 @@ import {
   linkedTicketsByRun,
   listRefsOf,
   idleSlotNote,
-  slotsOf,
+  capacityOf,
   prRefsOf,
   repoUrlOf,
   sideNoticesOf,
@@ -82,10 +82,10 @@ export const Route = createFileRoute('/o/$org/p/$project/runs/')({
   component: RunsRoute,
 });
 
-/** What both views share: the project page, and the numbers (chips, Today, slots) from the server. */
+/** What both views share: the project page, and the numbers (chips, Today, CPU and RAM) from the server. */
 function useRunsCommon(org: string, projectId: string, q: string | undefined, now: Date) {
   const page = useProjectPage(org, projectId, now);
-  const { paths, dto } = page;
+  const { paths } = page;
   const { data: stats } = useSuspenseQuery(runsQueries.stats(org, projectId, startOfLocalDay(now)));
   const searchQuery = q === undefined ? '' : new URLSearchParams({ q }).toString();
   const filterHref = (f: RunsFilter) => {
@@ -93,9 +93,7 @@ function useRunsCommon(org: string, projectId: string, q: string | undefined, no
     return query ? `${paths.runs}?${query}` : paths.runs;
   };
   const common = {
-    // Idle runs hold a slot too.
-    // counts.running is every live job (starting, running, idle): each holds a slot.
-    slots: slotsOf(dto.counts.running, dto.maxConcurrentRuns),
+    capacity: capacityOf(stats.capacity),
     today: todaySummary(stats.today),
     counts: stats.counts,
     filterHref,

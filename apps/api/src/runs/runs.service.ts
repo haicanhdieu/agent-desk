@@ -1,6 +1,6 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { ApplicationFailure, WorkflowNotFoundError, WorkflowUpdateFailedError, type Client } from '@temporalio/client';
-import { and, asc, desc, eq, inArray, lt, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import {
@@ -11,6 +11,7 @@ import {
   runActivity,
   runActivityState,
   runEvents,
+  rules,
   runners,
   runTranscriptEntries,
   runs,
@@ -73,13 +74,17 @@ import {
   effectiveProjectNode,
   poolFromConfig,
   runPodConfigFrom,
+  runCapacity,
+  type RunCapacityInput,
   runPodReservation,
   runWorkflowId,
   toUsageSummary,
   type AgentRegistry,
+  type GateTotals,
 } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
 import { CONFIG, type Config } from '../config/config.module';
+import { GateTotalsClient } from '../resources/gate-totals.client';
 import { DB } from '../db/db.module';
 import { AGENT_REGISTRY } from '../plugins/plugins.module';
 import { loadLimits } from '../runners/runners.service';
@@ -200,6 +205,9 @@ function buildActivity(
   };
 }
 
+/** What the transaction reads for the capacity line; the gate's totals are joined in afterwards. */
+type CapacityInputs = Omit<RunCapacityInput, 'orgUsed' | 'poolUsed'> & { orgUsedFromRuns: RunCapacityInput['orgUsed'] };
+
 @Injectable()
 export class RunsService {
   constructor(
@@ -207,6 +215,7 @@ export class RunsService {
     @Inject(TEMPORAL_CLIENT) private readonly temporal: Client,
     @Inject(AGENT_REGISTRY) private readonly registry: AgentRegistry,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(GateTotalsClient) private readonly gate: GateTotalsClient,
   ) {}
 
   private toDto(
@@ -698,7 +707,10 @@ export class RunsService {
   /** The Run list's numbers in one transaction: chip counts, today's runs, the idle run and the next queued number. */
   async stats(org: OrgContext, projectId: string, since: string): Promise<RunStatsDto> {
     const sinceDate = new Date(since);
-    return withOrg(this.db, org.orgId, async (tx) => {
+    // Start the gate read now and await it after the transaction: it can take seconds to answer, so it overlaps the
+    // database work and no connection waits on it. read() never throws.
+    const totalsRead = this.gate.read();
+    const result = await withOrg(this.db, org.orgId, async (tx) => {
       await this.requireProject(tx, projectId);
       const inStatuses = (statuses: readonly string[]) =>
         sql`${runs.status} in (${sql.join(
@@ -750,8 +762,91 @@ export class RunsService {
         today: { total: c?.todayTotal ?? 0, failed: c?.todayFailed ?? 0 },
         idleRun,
         nextQueuedNumber: queuedRow?.number ?? null,
+        capacityInputs: await this.capacityInputs(tx, org.orgId, projectId),
       };
     });
+    const { capacityInputs, ...rest } = result;
+    return { ...rest, capacity: this.capacityOf(capacityInputs, await totalsRead, org.orgId) };
+  }
+
+  /** What the transaction reads for the capacity line: the project's and org's maximums, what runs hold and the spawners; the gate's totals join later. */
+  private async capacityInputs(tx: Tx, orgId: string, projectId: string): Promise<CapacityInputs> {
+    const limits = await loadLimits(tx, orgId, [projectId]);
+    const pod = runPodConfigFrom(this.config);
+    const reserve = (size: { cpuMillicores: number; memoryMiB: number } | null) =>
+      runPodReservation({ runnerSize: size, pod });
+    const sums = await tx
+      .select({
+        projectId: runs.projectId,
+        cpu: sql<number>`coalesce(sum(${runs.reservedCpuMillicores}), 0)::int`,
+        memory: sql<number>`coalesce(sum(${runs.reservedMemoryMib}), 0)::int`,
+      })
+      .from(runs)
+      .where(eq(runs.orgId, orgId))
+      .groupBy(runs.projectId);
+    // A live run from before the reserved columns holds what its runner size (or the default pod) would have reserved.
+    const unreserved = await tx
+      .select({ projectId: runs.projectId, size: runs.runnerSize })
+      .from(runs)
+      .where(
+        and(eq(runs.orgId, orgId), inArray(runs.status, [...ACTIVE_RUN_STATUSES]), isNull(runs.reservedCpuMillicores)),
+      );
+    const orgUsed = { cpuMillicores: 0, memoryMiB: 0 };
+    const used = { cpuMillicores: 0, memoryMiB: 0 };
+    const hold = (projectOf: string, v: { cpuMillicores: number; memoryMiB: number }) => {
+      orgUsed.cpuMillicores += v.cpuMillicores;
+      orgUsed.memoryMiB += v.memoryMiB;
+      if (projectOf === projectId) {
+        used.cpuMillicores += v.cpuMillicores;
+        used.memoryMiB += v.memoryMiB;
+      }
+    };
+    for (const s of sums) hold(s.projectId, { cpuMillicores: s.cpu, memoryMiB: s.memory });
+    for (const r of unreserved) hold(r.projectId, reserve(r.size));
+    const sizes = await tx
+      .select({ id: runners.id, size: runners.size, isDefault: runners.isDefault })
+      .from(runners)
+      .where(eq(runners.projectId, projectId));
+    const sizeOfRunner = new Map(sizes.map((r) => [r.id, r.size] as const));
+    const defaultSize = sizes.find((r) => r.isDefault)?.size ?? null;
+    const spawners = await tx
+      .select({ id: rules.id, name: rules.name, triggerConfig: rules.triggerConfig, runnerId: rules.runnerId })
+      .from(rules)
+      .where(and(eq(rules.projectId, projectId), eq(rules.enabled, true)))
+      .orderBy(asc(rules.createdAt), asc(rules.id));
+    return {
+      projectMax: effectiveProjectNode({
+        project: limits.byProject.get(projectId) ?? null,
+        org: limits.org,
+        reserved: { cpuMillicores: 0, memoryMiB: 0 },
+      }).maximum,
+      orgMax: { cpuMillicores: limits.org.cpu.maximum, memoryMiB: limits.org.memory.maximum },
+      poolMax: poolFromConfig(this.config),
+      used,
+      orgUsedFromRuns: orgUsed,
+      spawners: spawners.map((r) => ({
+        id: r.id,
+        // A row written before the name backfill reads as its command.
+        name: r.name ?? (r.triggerConfig !== null && 'command' in r.triggerConfig ? r.triggerConfig.command : ''),
+        runner: reserve(r.runnerId === null ? defaultSize : (sizeOfRunner.get(r.runnerId) ?? defaultSize)),
+      })),
+    };
+  }
+
+  /** The project's CPU and RAM against the lower of its project and org maximums, and the runs each enabled spawner could still start at its runner's size, once the gate's totals are in (null when it did not answer). */
+  private capacityOf(inputs: CapacityInputs, totals: GateTotals | null, orgId: string): RunStatsDto['capacity'] {
+    const { orgUsedFromRuns, ...rest } = inputs;
+    const c = runCapacity({
+      ...rest,
+      // The gate also counts setup-test leases; the run rows are the fallback when it does not answer.
+      orgUsed: totals === null ? orgUsedFromRuns : (totals.byOrg[orgId] ?? { cpuMillicores: 0, memoryMiB: 0 }),
+      poolUsed: totals?.poolReserved ?? null,
+    });
+    return {
+      cpuMillicores: { used: c.used.cpuMillicores, total: c.total.cpuMillicores },
+      memoryMiB: { used: c.used.memoryMiB, total: c.total.memoryMiB },
+      free: c.free,
+    };
   }
 
   async byNumber(org: OrgContext, projectId: string, number: number): Promise<RunDto> {

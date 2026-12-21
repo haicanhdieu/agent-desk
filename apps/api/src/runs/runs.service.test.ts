@@ -5,6 +5,7 @@ import type { Db } from '@agentdesk/db';
 import { UPDATE, runWorkflowId, type AgentRegistry } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
 import type { Config } from '../config/config.module';
+import type { GateTotalsClient } from '../resources/gate-totals.client';
 import { RunsService, waitReasonOf } from './runs.service';
 
 const withOrg = vi.hoisted(() => vi.fn());
@@ -14,7 +15,13 @@ const org = { orgId: 'org1' } as OrgContext;
 const executeUpdate = vi.fn();
 const getHandle = vi.fn(() => ({ executeUpdate }));
 const registry = { get: () => undefined } as unknown as AgentRegistry;
-const service = new RunsService({} as Db, { workflow: { getHandle } } as unknown as Client, registry, {} as Config);
+const service = new RunsService(
+  {} as Db,
+  { workflow: { getHandle } } as unknown as Client,
+  registry,
+  {} as Config,
+  {} as GateTotalsClient,
+);
 
 /** The run row `loadRun` returns; only the fields the close/refuse checks read. */
 const row = (over: { status?: string; reopenedAt?: Date | null } = {}) => ({

@@ -415,9 +415,17 @@ export function todaySummary(today: RunStatsDto['today']): string {
   return `Today: ${total} ${total === 1 ? 'run' : 'runs'}${failed > 0 ? `, ${failed} failed` : ''}`;
 }
 
-/** "Slots n of m": the live runs against the derived total. `null` is unlimited, which is never shown as full. */
-export function slotsOf(used: number, total: number | null): { used: number; total: number } {
-  return { used, total: total ?? used };
+const trimmed = (n: number) => String(Math.round(n * 10) / 10);
+
+/** The Runs header line: CPU in cores and RAM in GiB, used of the project's total, and what each active spawner could still start. */
+export function capacityOf(c: RunStatsDto['capacity']): { usage: string; free: string } {
+  const cores = (m: number) => trimmed(m / 1000);
+  const gib = (m: number) => trimmed(m / 1024);
+  return {
+    usage: `CPU ${cores(c.cpuMillicores.used)} / ${cores(c.cpuMillicores.total)} cores · RAM ${gib(c.memoryMiB.used)} / ${gib(c.memoryMiB.total)} GiB`,
+    free:
+      c.free.length === 0 ? 'no active spawner' : `free for ${c.free.map((f) => `${f.count} ${f.name}`).join(', ')}`,
+  };
 }
 
 /** The pinned banner's slot sentence for an idle run. */

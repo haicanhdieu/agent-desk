@@ -11,6 +11,7 @@ import {
   projects,
   runEvents,
   runners,
+  rules,
   runTranscriptEntries,
   runs,
   withOrg,
@@ -26,6 +27,7 @@ import type {
   RunUsageDetail,
   RunUsageSummary,
 } from '@agentdesk/contracts';
+import { GateTotalsClient } from '../src/resources/gate-totals.client';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
@@ -46,6 +48,8 @@ beforeAll(async () => {
     env: {
       FAKE_STATE_DIR: freshStateDir(),
       PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,claude-agent,codex-agent,opencode-agent',
+      RESOURCE_POOL_CPU_MILLICORES: '100000',
+      RESOURCE_POOL_MEMORY_MIB: '200000',
     },
     wideFakeRepos: true,
   });
@@ -287,6 +291,237 @@ describe('runs.stats', () => {
     const oldest = await insertRun({ status: 'queued', queuedAt: new Date('2026-01-01T00:00:00Z') }, pid);
     const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
     expect(res.nextQueuedNumber).toBe(oldest.number);
+  });
+
+  describe('capacity (CPU, RAM and the runs each enabled spawner can still start)', () => {
+    async function capacityProject() {
+      // The org's room counts every project's live runs: start from none, whatever earlier cases left behind.
+      await withOrg(t.db, orgId, (tx) => tx.delete(runs).where(eq(runs.orgId, orgId)));
+      const pid = (await makeProject(t, alice, await installFake(t, alice))).projectId;
+      for (const [dimension, maximum] of [
+        ['cpu', 4000],
+        ['memory', 8192],
+      ] as const) {
+        await t.db.pool.query(
+          `insert into platform_org_allocations (target_org_id, dimension, guaranteed, maximum)
+           values ($1, $2, 0, $3)
+           on conflict (target_org_id, dimension) do update set maximum = excluded.maximum`,
+          [orgId, dimension, maximum * 4],
+        );
+        await withOrg(t.db, orgId, (tx) =>
+          tx.execute(sql`insert into resource_allocations (org_id, project_id, dimension, guaranteed, maximum)
+            values (${orgId}, ${pid}, ${dimension}, 0, ${maximum})
+            on conflict (org_id, project_id, dimension) do update set maximum = excluded.maximum`),
+        );
+      }
+      const def = await defaultRunnerId(t, orgId, pid);
+      const big = await createRunner(t, alice, pid, { name: 'cap-big' });
+      expect((await putRunnerSize(t, alice, def, { cpuMillicores: 500, memoryMiB: 1024 })).statusCode).toBe(200);
+      expect((await putRunnerSize(t, alice, big.id, { cpuMillicores: 1000, memoryMiB: 2048 })).statusCode).toBe(200);
+      const spawner = (name: string, runnerId: string | null, enabled = true) =>
+        withOrg(t.db, orgId, (tx) =>
+          tx.insert(rules).values({
+            orgId,
+            projectId: pid,
+            name,
+            command: name,
+            triggerType: 'command',
+            triggerConfig: { command: name, target: 'any', labelFilter: [] },
+            prompt: 'p',
+            runnerId,
+            enabled,
+          }),
+        );
+      await spawner('dev-build', big.id);
+      await spawner('dev-review', null);
+      await spawner('switched-off', big.id, false);
+      return { pid, big };
+    }
+
+    it('counts what live runs hold and the runs each enabled spawner fits at its own runner size', async () => {
+      const { pid, big } = await capacityProject();
+      await insertRun(
+        { status: 'running', runnerId: big.id, runnerSize: { cpuMillicores: 1000, memoryMiB: 2048 } },
+        pid,
+      );
+      // A queued run holds nothing yet.
+      await insertRun(
+        { status: 'queued', runnerId: big.id, runnerSize: { cpuMillicores: 1000, memoryMiB: 2048 } },
+        pid,
+      );
+      const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+      expect(res.capacity.cpuMillicores).toEqual({ used: 1000, total: 4000 });
+      expect(res.capacity.memoryMiB).toEqual({ used: 2048, total: 8192 });
+      expect(res.capacity.free.map((f) => [f.name, f.count]).sort()).toEqual([
+        ['dev-build', 3],
+        ['dev-review', 6],
+      ]);
+    });
+
+    it('counts the reserved columns of a live run, not its runner size', async () => {
+      const { pid, big } = await capacityProject();
+      await insertRun(
+        {
+          status: 'running',
+          runnerId: big.id,
+          runnerSize: { cpuMillicores: 1000, memoryMiB: 2048 },
+          reservedCpuMillicores: 2000,
+          reservedMemoryMib: 4096,
+        },
+        pid,
+      );
+      const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+      expect(res.capacity.cpuMillicores.used).toBe(2000);
+      expect(res.capacity.memoryMiB.used).toBe(4096);
+      expect(res.capacity.free.map((f) => [f.name, f.count]).sort()).toEqual([
+        ['dev-build', 2],
+        ['dev-review', 4],
+      ]);
+    });
+
+    it('falls back to the default pod size for a live run with no runner size and no reservation', async () => {
+      const { pid } = await capacityProject();
+      await insertRun({ status: 'running', runnerSize: null }, pid);
+      const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+      // The RUN_POD_* defaults: 2 CPU and 2Gi.
+      expect(res.capacity.cpuMillicores.used).toBe(2000);
+      expect(res.capacity.memoryMiB.used).toBe(2048);
+    });
+
+    it('falls back to the default pod size for a live run whose runner was deleted', async () => {
+      const { pid } = await capacityProject();
+      const gone = await createRunner(t, alice, pid, { name: 'cap-gone' });
+      const run = await insertRun({ status: 'running', runnerId: gone.id, runnerSize: null }, pid);
+      await withOrg(t.db, orgId, (tx) => tx.delete(runners).where(eq(runners.id, gone.id)));
+      const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+      expect(run.reservedCpuMillicores).toBeNull();
+      expect(res.capacity.cpuMillicores.used).toBe(2000);
+      expect(res.capacity.memoryMiB.used).toBe(2048);
+    });
+
+    it('bounds the free counts by the pool room the gate reports', async () => {
+      const { pid } = await capacityProject();
+      await withOrg(t.db, orgId, (tx) => tx.delete(runs).where(eq(runs.orgId, orgId)));
+      const read = vi.spyOn(t.app.get(GateTotalsClient), 'read').mockResolvedValue({
+        // The pool is 100000 / 200000: 1000m of CPU is left.
+        poolReserved: { cpuMillicores: 99000, memoryMiB: 1000 },
+        byOrg: {},
+      });
+      try {
+        const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+        expect(res.capacity.free.map((f) => [f.name, f.count]).sort()).toEqual([
+          ['dev-build', 1],
+          ['dev-review', 2],
+        ]);
+      } finally {
+        read.mockRestore();
+      }
+    });
+
+    it('keeps the header total at the project and org maximums when the pool is smaller', async () => {
+      const { pid } = await capacityProject();
+      await withOrg(t.db, orgId, (tx) => tx.delete(runs).where(eq(runs.orgId, orgId)));
+      const read = vi.spyOn(t.app.get(GateTotalsClient), 'read').mockResolvedValue({
+        // The pool is 100000 / 200000: 2000m of CPU is left, below the project's 4000m.
+        poolReserved: { cpuMillicores: 98000, memoryMiB: 1000 },
+        byOrg: {},
+      });
+      try {
+        const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+        expect(res.capacity.cpuMillicores.total).toBe(4000);
+        expect(res.capacity.free.map((f) => [f.name, f.count]).sort()).toEqual([
+          ['dev-build', 2],
+          ['dev-review', 4],
+        ]);
+      } finally {
+        read.mockRestore();
+      }
+    });
+
+    it("takes the org's used room from the gate when it answers (it also counts setup-test leases)", async () => {
+      const { pid } = await capacityProject();
+      await withOrg(t.db, orgId, (tx) => tx.delete(runs).where(eq(runs.orgId, orgId)));
+      const read = vi.spyOn(t.app.get(GateTotalsClient), 'read').mockResolvedValue({
+        poolReserved: { cpuMillicores: 14000, memoryMiB: 0 },
+        // The org maximum is 16000: 2000m is left, though no run row holds any.
+        // Another org's large figure must not be read.
+        byOrg: {
+          [orgId]: { cpuMillicores: 14000, memoryMiB: 0 },
+          [randomUUID()]: { cpuMillicores: 99000, memoryMiB: 99000 },
+        },
+      });
+      try {
+        const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+        expect(res.capacity.cpuMillicores.used).toBe(0);
+        expect(res.capacity.free.map((f) => [f.name, f.count]).sort()).toEqual([
+          ['dev-build', 2],
+          ['dev-review', 4],
+        ]);
+      } finally {
+        read.mockRestore();
+      }
+    });
+
+    it('counts a spawner whose runner was deleted, or that has no name, at the default runner size', async () => {
+      const { pid } = await capacityProject();
+      await withOrg(t.db, orgId, (tx) =>
+        tx.insert(rules).values({
+          orgId,
+          projectId: pid,
+          name: null,
+          command: 'legacy',
+          triggerType: 'command',
+          triggerConfig: { command: 'legacy', target: 'any', labelFilter: [] },
+          prompt: 'p',
+          runnerId: null,
+          enabled: true,
+        }),
+      );
+      const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+      // The default runner is 500m / 1024 MiB: 4000 / 500 = 8 and 8192 / 1024 = 8.
+      expect(res.capacity.free.find((f) => f.name === 'legacy')?.count).toBe(8);
+    });
+
+    it("takes the org's room into account: another project's runs and spawners are not counted as this one's", async () => {
+      const { pid } = await capacityProject();
+      // Earlier cases leave live runs in this org; they would hold its room too.
+      await withOrg(t.db, orgId, (tx) => tx.delete(runs).where(eq(runs.orgId, orgId)));
+      const other = (await makeProject(t, alice, await installFake(t, alice))).projectId;
+      await insertRun(
+        { status: 'running', reservedCpuMillicores: 2000, reservedMemoryMib: 2048, runnerSize: null },
+        other,
+      );
+      await withOrg(t.db, orgId, (tx) =>
+        tx.insert(rules).values({
+          orgId,
+          projectId: other,
+          name: 'other-spawner',
+          command: 'other',
+          triggerType: 'command',
+          triggerConfig: { command: 'other', target: 'any', labelFilter: [] },
+          prompt: 'p',
+          enabled: true,
+        }),
+      );
+      // The org maximum (set to 4x the project's by capacityProject) is cut to 5000 / 100000.
+      await t.db.pool.query(
+        `update platform_org_allocations set maximum = 5000 where target_org_id = $1 and dimension = 'cpu'`,
+        [orgId],
+      );
+      const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
+      expect(res.capacity.cpuMillicores).toEqual({ used: 0, total: 4000 });
+      expect(res.capacity.free.map((f) => f.name)).not.toContain('other-spawner');
+      // 5000 - 2000 held by the other project = 3000 of CPU left: dev-build (1000m) fits 3, dev-review (500m) fits 6.
+      expect(res.capacity.free.map((f) => [f.name, f.count]).sort()).toEqual([
+        ['dev-build', 3],
+        ['dev-review', 6],
+      ]);
+    });
+
+    it('is not shown to another org: its project is a 404', async () => {
+      const { pid } = await capacityProject();
+      expect((await stats(`?since=${SINCE}`, pid, bob)).statusCode).toBe(404);
+    });
   });
 
   it('a missing or malformed since is 400', async () => {

@@ -59,7 +59,7 @@ describe('runs route', () => {
     expect(screen.getByRole('link', { name: /^Ignored/ })).toHaveTextContent('5');
     expect(screen.getByText('Run 62 needs you.')).toBeInTheDocument();
     expect(screen.getByText('Waiting for a slot')).toBeInTheDocument();
-    expect(screen.getByText('2 of 4')).toBeInTheDocument();
+    expect(screen.getByText(/^CPU \d+ \/ 64 cores · RAM \d+ \/ 256 GiB$/)).toBeInTheDocument();
   });
 
   it('BR-24, BR-39: a schedule run shows "Spawned by <name>" in place of a ticket and "Schedule · <owner>"; a Run now run shows the person', async () => {
@@ -108,6 +108,7 @@ describe('runs route', () => {
       today: { total: 9, failed: 1 },
       idleRun: { ...idle62, number: 70, ticketRunCount: 1, linkedTickets: [] },
       nextQueuedNumber: 63,
+      capacity: { cpuMillicores: { used: 1000, total: 4000 }, memoryMiB: { used: 2048, total: 8192 }, free: [] },
     };
 
     it('feeds the chips, the Today line and the banner, whatever the list holds', async () => {

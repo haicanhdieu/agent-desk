@@ -27,6 +27,7 @@ const statsData: RunStatsDto = {
   today: { total: 3, failed: 0 },
   idleRun: null,
   nextQueuedNumber: 63,
+  capacity: { cpuMillicores: { used: 1000, total: 4000 }, memoryMiB: { used: 2048, total: 8192 }, free: [] },
 };
 const ref = { id: ids.run(1, 61), number: 61 };
 

@@ -26,7 +26,7 @@ import { expectShellOwnedPage, headerActions } from '@/test/shellAssert';
 
 const counts: Record<RunsFilter, number> = { needs_you: 1, active: 2, queued: 1, ended: 6, all: 9, ignored: 3 };
 const base = {
-  slots: { used: 2, total: 2 },
+  capacity: { usage: 'CPU 2 / 6 cores · RAM 4 / 9 GiB', free: 'free for 1 dev-build, 2 dev-review' },
   today: 'Today: 9 runs, 1 failed',
   counts,
   groups: ticketGroups,
@@ -334,7 +334,7 @@ describe('Runs', () => {
     expect(screen.getByRole('button', { name: 'Finish run' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open terminal' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Watch' })).toBeInTheDocument();
-    expect(screen.getByText('2 of 2')).toBeInTheDocument();
+    expect(screen.getByText('CPU 2 / 6 cores · RAM 4 / 9 GiB')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Grouped by ticket' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByPlaceholderText('Ticket number or title')).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
@@ -569,11 +569,12 @@ describe('Runs in the shell', () => {
     );
   const search = { value: '', applied: '', onChange: vi.fn() };
 
-  it('draws one main with the h1 Runs and the slots and today counts as header meta', () => {
+  it('draws one main with the h1 Runs and the CPU and RAM line and today counts as header meta', () => {
     inShell(<Runs {...base} filter="all" search={search} />);
     const main = expectShellOwnedPage('Runs', { menu });
     const header = screen.getByRole('heading', { level: 1 }).closest('header')!;
-    expect(within(header).getByText('2 of 2')).toBeInTheDocument();
+    expect(within(header).getByText('CPU 2 / 6 cores · RAM 4 / 9 GiB')).toBeInTheDocument();
+    expect(within(header).getByText('free for 1 dev-build, 2 dev-review')).toBeInTheDocument();
     expect(within(header).getByText('Today: 9 runs, 1 failed')).toBeInTheDocument();
     expect(within(main).getByRole('table')).toBeInTheDocument();
   });

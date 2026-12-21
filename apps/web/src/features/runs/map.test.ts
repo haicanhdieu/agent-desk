@@ -9,7 +9,7 @@ import {
   groupByTicket,
   groupKeyOf,
   idleSlotNote,
-  slotsOf,
+  capacityOf,
   linkedTicketsByRun,
   listRefsOf,
   numberOfRef,
@@ -1075,12 +1075,30 @@ describe('idleSlotNote, derived concurrency (#367)', () => {
   });
 });
 
-describe('slotsOf, derived concurrency (#367)', () => {
-  it('counts the used slots against the derived total', () => {
-    expect(slotsOf(1, 4)).toEqual({ used: 1, total: 4 });
+describe('capacityOf, the Runs header line (#555)', () => {
+  const dto = {
+    cpuMillicores: { used: 2000, total: 6000 },
+    memoryMiB: { used: 4096, total: 9216 },
+    free: [
+      { id: 'a', name: 'dev-build', count: 1 },
+      { id: 'b', name: 'dev-review', count: 2 },
+    ],
+  };
+
+  it('shows CPU in cores and RAM in GiB, used of total', () => {
+    expect(capacityOf(dto).usage).toBe('CPU 2 / 6 cores · RAM 4 / 9 GiB');
   });
 
-  it('an unlimited project (null) never shows as full', () => {
-    expect(slotsOf(3, null)).toEqual({ used: 3, total: 3 });
+  it('keeps a fraction of a core or a GiB, and nothing more', () => {
+    const c = capacityOf({ ...dto, cpuMillicores: { used: 500, total: 1500 }, memoryMiB: { used: 1536, total: 2048 } });
+    expect(c.usage).toBe('CPU 0.5 / 1.5 cores · RAM 1.5 / 2 GiB');
+  });
+
+  it('names how many more runs each active spawner can start', () => {
+    expect(capacityOf(dto).free).toBe('free for 1 dev-build, 2 dev-review');
+  });
+
+  it('says so when no spawner is active', () => {
+    expect(capacityOf({ ...dto, free: [] }).free).toBe('no active spawner');
   });
 });

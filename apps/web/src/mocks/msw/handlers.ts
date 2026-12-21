@@ -975,6 +975,52 @@ const setupTestsOf = (r: RunnerDto): SetupTestDto[] =>
 const SIZE_LIMITS = projectResourceFixtures.ready;
 
 /**
+ * The project maximum the Runs header counts against. In the API it is the project's own maximum, not the per-runner
+ * ceiling of SIZE_LIMITS: the seeded live runs (22 on invoicer-api) must fit under it, so "free for" starts above 0.
+ */
+const CAPACITY_TOTAL = { cpuMillicores: 64_000, memoryMiB: 256 * 1024 };
+
+/** As the API's `runCapacity`: the maximum, what the live runs hold at their runner's size, and the runs each enabled spawner fits. */
+function capacityFor(projectId: string) {
+  const project = projectRow(projectId);
+  const sizeOf = (match: (r: RunnerDto) => boolean) => {
+    const runner = runnersOf(projectId).find(match) ?? defaultRunnerOf(projectId);
+    return runner.size ?? project.defaultRunnerSize;
+  };
+  const live = db().runs.filter(
+    (r) => r.projectId === projectId && ['starting', 'running', 'idle', 'done'].includes(r.status),
+  );
+  const used = live.reduce(
+    (n, r) => {
+      const size = sizeOf((x) => x.name === r.runner?.name);
+      return { cpuMillicores: n.cpuMillicores + size.cpuMillicores, memoryMiB: n.memoryMiB + size.memoryMiB };
+    },
+    { cpuMillicores: 0, memoryMiB: 0 },
+  );
+  const total = CAPACITY_TOTAL;
+  return {
+    cpuMillicores: { used: used.cpuMillicores, total: total.cpuMillicores },
+    memoryMiB: { used: used.memoryMiB, total: total.memoryMiB },
+    free: db()
+      .rules.filter((r) => r.projectId === projectId && r.enabled)
+      .map((r) => {
+        const size = sizeOf((x) => x.id === r.runnerId);
+        return {
+          id: r.id,
+          name: r.name,
+          count: Math.max(
+            0,
+            Math.min(
+              Math.floor((total.cpuMillicores - used.cpuMillicores) / size.cpuMillicores),
+              Math.floor((total.memoryMiB - used.memoryMiB) / size.memoryMiB),
+            ),
+          ),
+        };
+      }),
+  };
+}
+
+/**
  * How many spawners use a runner, as the API counts them: those that name it, plus (for the default) those on Project
  * default. The drawn runners say how many spawners follow the default (their fixtures draw a few, not every rule
  * fixture), so the count starts from that and moves with each spawner saved since the seed.
@@ -2129,6 +2175,7 @@ const impl: Impl = {
       today: { total: today.length, failed: today.filter((r) => r.status === 'failed').length },
       idleRun: idle ? withTicketRunCount(withAgentIdleEnd(idle)) : null,
       nextQueuedNumber: nextQueued?.number ?? null,
+      capacity: capacityFor(projectId),
     };
   },
   'runs.byNumber': ({ params }) => {

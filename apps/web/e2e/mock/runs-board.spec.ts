@@ -606,17 +606,22 @@ test('TC-15.2: a run that reached the call cap carries a + after the cost in the
   expect(await visibleText(await usageCell(page, USAGE_RUNS.capPartial))).toBe('48.2k · ~$0.42+');
 });
 
-test.describe('BR-46: the Runs header counts slots from the default runner (runners spec)', () => {
-  test('BR-46: TC-46.3: "Slots <r> of 4 in use" becomes "Slots <r> of 2 in use" once Large build is the default', async ({
+test.describe('BR-46: the Runs header counts CPU and RAM at each runner own size (runners spec)', () => {
+  test('BR-46: TC-46.3: the CPU and RAM line and the runs the default-runner spawners can still start change once Large build is the default', async ({
     page,
   }) => {
     const nav = page.getByRole('navigation', { name: 'Project menu' });
-    const slots = page.getByText(/^Slots \d+ of \d+ in use$/);
+    const usage = page.getByText(/^CPU .* cores · RAM .* GiB$/);
+    const free = page.getByText(/^free for /);
 
     await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
-    await expect(slots).toHaveText(/^Slots \d+ of 4 in use$/);
-    const running = /^Slots (\d+) of 4 in use$/.exec((await slots.textContent()) ?? '')?.[1];
-    expect(running).toBeDefined();
+    // The seeded live runs of invoicer-api (22) each hold the default runner's 1 core and 2 GiB, against the mock total
+    // of 64 cores and 256 GiB: 22 / 64 cores, 44 / 256 GiB.
+    await expect(usage).toHaveText('CPU 22 / 64 cores · RAM 44 / 256 GiB');
+    await expect(free).toHaveText(
+      'free for 10 code-build, 21 code-review, 21 code-e2e, 21 docs-update, 21 triage, 21 Monday report, 21 Weekly dependency audit, 21 Daily triage sweep, 21 Friday release notes, 21 Update the wiki',
+    );
+    const before = (await free.textContent()) ?? '';
 
     // The mock store lives in the page: move by the menu, never by a reload.
     await nav.getByRole('link', { name: /^Runners/ }).click();
@@ -630,7 +635,12 @@ test.describe('BR-46: the Runs header counts slots from the default runner (runn
     await expect(page.getByText('Large build is now the default runner')).toBeVisible();
 
     await nav.getByRole('link', { name: /^Runs/ }).click();
-    await expect(slots).toHaveText(new RegExp(`^Slots ${running} of 2 in use$`));
+    // The same 22 runs now hold Large build's 2 cores and 4 GiB each: 44 / 64 cores, 88 / 256 GiB.
+    await expect(usage).toHaveText('CPU 44 / 64 cores · RAM 88 / 256 GiB');
+    await expect(free).not.toHaveText(before);
+    await expect(free).toHaveText(
+      'free for 5 code-build, 10 code-review, 5 code-e2e, 5 docs-update, 5 triage, 5 Monday report, 5 Weekly dependency audit, 5 Daily triage sweep, 5 Friday release notes, 5 Update the wiki',
+    );
   });
 });
 

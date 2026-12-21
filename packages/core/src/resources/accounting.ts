@@ -1,4 +1,5 @@
 import type {
+  ResourceVector,
   DerivedConcurrencyInput,
   EffectiveProjectNodeInput,
   FiguresInput,
@@ -44,5 +45,69 @@ export function effectiveProjectNode(input: EffectiveProjectNodeInput): TenantNo
     guaranteed: { cpuMillicores: limits.cpu.guaranteed, memoryMiB: limits.memory.guaranteed },
     maximum: { cpuMillicores: limits.cpu.maximum, memoryMiB: limits.memory.maximum },
     reserved,
+  };
+}
+
+export interface RunCapacityInput {
+  projectMax: ResourceVector;
+  orgMax: ResourceVector;
+  /** Null when the platform pool is not set: the gate admits nothing then. */
+  poolMax: ResourceVector | null;
+  /** What the project's live runs hold. */
+  used: ResourceVector;
+  /** What every project of the org holds. */
+  orgUsed: ResourceVector;
+  /** What the whole pool holds; null when unknown (it then counts as the org's own). */
+  poolUsed: ResourceVector | null;
+  /** The active spawners and the size of the runner each one runs on. */
+  spawners: { id: string; name: string; runner: ResourceVector }[];
+}
+
+export interface RunCapacity {
+  total: ResourceVector;
+  used: ResourceVector;
+  free: { id: string; name: string; count: number }[];
+}
+
+const room = (max: number, used: number): number => Math.max(0, max - used);
+
+/**
+ * The project's CPU and RAM: the lower of the project and org maximums (never the pool's, whose figures are for
+ * platform admins), what its live runs hold, and how many more runs each spawner could start. "Free" mirrors the
+ * gate: the project, the org and the pool must each have room, and an unset pool has none.
+ */
+export function runCapacity(input: RunCapacityInput): RunCapacity {
+  const { projectMax, orgMax, poolMax, used, orgUsed, spawners } = input;
+  const poolUsed = input.poolUsed ?? orgUsed;
+  const total = {
+    cpuMillicores: Math.min(projectMax.cpuMillicores, orgMax.cpuMillicores),
+    memoryMiB: Math.min(projectMax.memoryMiB, orgMax.memoryMiB),
+  };
+  const left =
+    poolMax === null
+      ? { cpuMillicores: 0, memoryMiB: 0 }
+      : {
+          cpuMillicores: Math.min(
+            room(projectMax.cpuMillicores, used.cpuMillicores),
+            room(orgMax.cpuMillicores, orgUsed.cpuMillicores),
+            room(poolMax.cpuMillicores, poolUsed.cpuMillicores),
+          ),
+          memoryMiB: Math.min(
+            room(projectMax.memoryMiB, used.memoryMiB),
+            room(orgMax.memoryMiB, orgUsed.memoryMiB),
+            room(poolMax.memoryMiB, poolUsed.memoryMiB),
+          ),
+        };
+  return {
+    total,
+    used,
+    free: spawners.map((s) => {
+      // A runner holding nothing in both dimensions cannot be counted; it fits none.
+      const fits = [
+        ...(s.runner.cpuMillicores > 0 ? [Math.floor(left.cpuMillicores / s.runner.cpuMillicores)] : []),
+        ...(s.runner.memoryMiB > 0 ? [Math.floor(left.memoryMiB / s.runner.memoryMiB)] : []),
+      ];
+      return { id: s.id, name: s.name, count: fits.length === 0 ? 0 : Math.min(...fits) };
+    }),
   };
 }
