@@ -13,6 +13,7 @@ import {
 } from '../values';
 import { ProviderManifestSchema } from '../manifest';
 import type { PluginDeps, ProviderPackage, ProviderRuntime } from '../plugins';
+import { PodAccessSchema, type PodAccessRun } from '../pod-access';
 import { CONTRACT_VERSION } from '../version';
 
 export interface ContractFixtures {
@@ -48,6 +49,8 @@ const TRANSPORT_MARKER = 'transport-text-must-not-leak';
 const HEX64 = /^[0-9a-f]{64}$/;
 /** The shape of a pod variable name the host accepts from `podEnv` (`POD_ENV_NAME` in `packages/core/src/providers/host.ts`). */
 const POD_ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
+/** Fixed fake inputs the `podAccess` probe calls a part with. */
+const POD_ACCESS_RUN: PodAccessRun = { repoPath: 'org/repo', ticketRef: '1', boardPath: 'board' };
 const major = (v: string): string => v.split('.')[0] ?? '';
 
 /** JSON-like data only: no class instances (Buffer, Date, Map), functions or symbols, at any depth. */
@@ -112,6 +115,13 @@ function probes(rt: ProviderRuntime, f: ContractFixtures): Probe[] {
         run: async () => board.podEnv?.(ctx),
       });
     }
+    if (board.podAccess) {
+      out.push({
+        label: 'board.podAccess',
+        schema: PodAccessSchema.nullable(),
+        run: async () => board.podAccess?.(ctx, { run: POD_ACCESS_RUN }),
+      });
+    }
     if (boardPath) {
       out.push({
         label: 'board.pollEvents',
@@ -130,6 +140,13 @@ function probes(rt: ProviderRuntime, f: ContractFixtures): Probe[] {
   if (rt.code) {
     const code = rt.code;
     out.push({ label: 'code.listRepos', schema: z.array(RepoInfoSchema), run: () => code.listRepos(ctx) });
+    if (code.podAccess) {
+      out.push({
+        label: 'code.podAccess',
+        schema: PodAccessSchema.nullable(),
+        run: async () => code.podAccess?.(ctx, { run: POD_ACCESS_RUN, workspaceToken: 'fake-workspace-token' }),
+      });
+    }
     if (repoPath) {
       out.push({
         label: 'code.pollChangeRequestEvents',

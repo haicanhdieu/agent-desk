@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ProviderIdSchema } from './ids';
 import type { PluginDeps } from './plugins';
+import type { PodAccess } from './pod-access';
 import { CONTRACT_VERSION } from './version';
 
 /** The credential kinds an agent plugin can accept. SDK-owned so a plugin never imports the contracts package. */
@@ -103,6 +104,8 @@ export interface AgentRuntime {
    * CLI refreshes). Omitted: no proxy for any type.
    */
   credentialProxy?(type: AgentCredentialType): AgentCredentialProxy | null;
+  /** What the credential broker may send on for the agent's own API; null when the agent needs none. */
+  podAccess?(i: { credential: { type: AgentCredentialType; value: string }; baseUrl: string | null }): PodAccess | null;
   launchEnv(input: {
     model: string;
     baseUrl: string | null;

@@ -516,11 +516,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
   - `CONTRACT_VERSION` minor bump (`2.7.0` to `2.8.0`).
 - Produces (contracts): `WaitReasonSchema` gains `'broker_unavailable'` (additive).
 
-- [ ] **Step 1:** Write failing cases: `schemas.test.ts` describe "PodAccessSchema": each attach kind parses; an unknown kind, a host with a scheme, a path, `*`, userinfo or upper case, 11 hosts, a template with `{other}`, `..`, `%2f`, `?` or a backslash, a route naming an undeclared credential, and a header prefix with CR/LF all fail; a template ending `/**` parses. `testkit.test.ts`: the probe passes a valid declaration, fails an invalid one, and is skipped for a part without `podAccess`. `resources.test.ts`: `broker_unavailable` parses.
-- [ ] **Step 2:** Run each case by name. Expected: FAIL.
-- [ ] **Step 3:** Implement `pod-access.ts`, the optional methods, the exports, the probe, the version bump and the wait reason.
-- [ ] **Step 4:** Run the cases and `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugin-sdk): podAccess contract; broker_unavailable wait reason`.
+- [x] **Step 1:** Write failing cases: `schemas.test.ts` describe "PodAccessSchema": each attach kind parses; an unknown kind, a host with a scheme, a path, `*`, userinfo or upper case, 11 hosts, a template with `{other}`, `..`, `%2f`, `?` or a backslash, a route naming an undeclared credential, and a header prefix with CR/LF all fail; a template ending `/**` parses. `testkit.test.ts`: the probe passes a valid declaration, fails an invalid one, and is skipped for a part without `podAccess`. `resources.test.ts`: `broker_unavailable` parses.
+- [x] **Step 2:** Run each case by name. Expected: FAIL.
+- [x] **Step 3:** Implement `pod-access.ts`, the optional methods, the exports, the probe, the version bump and the wait reason.
+- [x] **Step 4:** Run the cases and `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugin-sdk): podAccess contract; broker_unavailable wait reason`.
 
 ---
 

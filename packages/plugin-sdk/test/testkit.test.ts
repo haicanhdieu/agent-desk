@@ -4,6 +4,7 @@ import {
   PluginError,
   type DirectoryPart,
   type PluginDeps,
+  type PodAccess,
   type ProviderManifest,
   type ProviderPackage,
   type ProviderRuntime,
@@ -49,6 +50,8 @@ interface Overrides {
   directory?: DirectoryPart;
   webhookAdmin?: WebhookAdminPart;
   podEnv?: () => Record<string, string>;
+  codePodAccess?: () => unknown;
+  boardPodAccess?: () => unknown;
 }
 
 function stubPackage(o: Overrides = {}): ProviderPackage {
@@ -104,6 +107,7 @@ function stubPackage(o: Overrides = {}): ProviderPackage {
           },
           comment: () => Promise.resolve({ commentId: 'c' }),
           ...(o.podEnv ? { podEnv: o.podEnv } : {}),
+          ...(o.boardPodAccess ? { podAccess: () => Promise.resolve(o.boardPodAccess!() as PodAccess | null) } : {}),
         },
         code: {
           listRepos: () =>
@@ -128,6 +132,7 @@ function stubPackage(o: Overrides = {}): ProviderPackage {
           getChangeRequest: () => Promise.resolve(ticket),
           commentOnChangeRequest: () => Promise.resolve({ commentId: 'c' }),
           pollChangeRequestEvents: () => Promise.resolve({ kind: 'not_modified' }),
+          ...(o.codePodAccess ? { podAccess: () => Promise.resolve(o.codePodAccess!() as PodAccess | null) } : {}),
           runnerTools: o.runnerTools ?? [
             {
               name: 'stubctl',
@@ -286,6 +291,42 @@ describe('runContractChecks', () => {
     const failingDeps: PluginDeps = { ...deps, fetch: () => Promise.resolve(new Response('', { status: 200 })) };
     const report = await runContractChecks({ pkg, deps: failingDeps, fixtures });
     expect(failed(report)).toContain('PluginError only: board.getTicket');
+  });
+
+  describe('podAccess probe', () => {
+    const valid = {
+      credentials: [{ id: 'tok', value: SECRET }],
+      routes: [
+        {
+          credentialId: 'tok',
+          hosts: ['x.test'],
+          methods: [],
+          paths: ['/o/**'],
+          attach: { kind: 'basic' },
+        },
+      ],
+      env: [],
+    };
+    const invalid = { ...valid, routes: [{ ...valid.routes[0], credentialId: 'missing' }] };
+
+    it('passes a valid code and board declaration', async () => {
+      const pkg = stubPackage({ codePodAccess: () => valid, boardPodAccess: () => null });
+      const report = await runContractChecks({ pkg, deps, fixtures });
+      expect(failed(report)).toEqual([]);
+      expect(report.checks.map((c) => c.name)).toContain('output parses: code.podAccess');
+      expect(report.checks.map((c) => c.name)).toContain('output parses: board.podAccess');
+    });
+
+    it('fails an invalid declaration', async () => {
+      const pkg = stubPackage({ codePodAccess: () => invalid });
+      const report = await runContractChecks({ pkg, deps, fixtures });
+      expect(failed(report)).toContain('output parses: code.podAccess');
+    });
+
+    it('is skipped for a part without podAccess', async () => {
+      const report = await runContractChecks({ pkg: stubPackage(), deps, fixtures });
+      expect(report.checks.map((c) => c.name).filter((n) => n.includes('podAccess'))).toEqual([]);
+    });
   });
 
   it('a board podEnv with upper-case names passes, and one with a name the host refuses fails (#532)', async () => {
@@ -458,8 +499,8 @@ describe('webhookSetup', () => {
     expect(failed(report)).toContain('manifest parses');
   });
 
-  it('the SDK contract version is 2.7.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.7.0');
+  it('the SDK contract version is 2.8.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.8.0');
   });
 
   it('issuedSecret with usesSecret is recorded', async () => {

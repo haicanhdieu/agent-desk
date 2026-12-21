@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   CONTRACT_VERSION,
   CompletedConnectionSchema,
+  POD_ACCESS_ATTACH_KINDS,
+  PodAccessAttachSchema,
+  PodAccessPathTemplateSchema,
+  PodAccessSchema,
   ConnectMethodSchema,
   ProviderIdSchema,
   ProviderManifestSchema,
@@ -230,8 +234,8 @@ describe('ProviderManifestSchema tips', () => {
 });
 
 describe('CONTRACT_VERSION', () => {
-  it('CONTRACT_VERSION is 2.7.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.7.0');
+  it('CONTRACT_VERSION is 2.8.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.8.0');
   });
 });
 
@@ -314,5 +318,79 @@ describe('notImplementedPackage', () => {
         log: { warn: () => undefined },
       }),
     ).toThrow('not implemented: replaced by Task 6');
+  });
+});
+
+describe('PodAccessSchema', () => {
+  const route = (over: Record<string, unknown> = {}) => ({
+    credentialId: 'tok',
+    hosts: ['api.example.com'],
+    methods: [],
+    paths: ['/repos/{repoPath}/**'],
+    attach: { kind: 'header', name: 'Authorization', prefix: 'Bearer ' },
+    ...over,
+  });
+  const access = (over: Record<string, unknown> = {}) => ({
+    credentials: [{ id: 'tok', value: 'secret-value' }],
+    routes: [route()],
+    env: [],
+    ...over,
+  });
+  const ok = (v: unknown) => PodAccessSchema.safeParse(v).success;
+
+  it('parses each attach kind', () => {
+    expect(ok(access())).toBe(true);
+    expect(ok(access({ routes: [route({ attach: { kind: 'basic', username: 'x-access-token' } })] }))).toBe(true);
+    expect(ok(access({ routes: [route({ attach: { kind: 'basic' } })] }))).toBe(true);
+    expect(ok(access({ routes: [route({ attach: { kind: 'query', name: 'private_token' } })] }))).toBe(true);
+    expect(PodAccessAttachSchema.options.map((o) => o.shape.kind.value)).toEqual([...POD_ACCESS_ATTACH_KINDS]);
+  });
+
+  it('rejects an unknown attach kind', () => {
+    expect(ok(access({ routes: [route({ attach: { kind: 'cookie', name: 'a' } })] }))).toBe(false);
+  });
+
+  it.each([
+    ['a scheme', 'https://api.example.com'],
+    ['a path', 'api.example.com/v1'],
+    ['a wildcard', '*.example.com'],
+    ['userinfo', 'user@api.example.com'],
+    ['upper case', 'API.example.com'],
+  ])('rejects a host with %s', (_n, host) => {
+    expect(ok(access({ routes: [route({ hosts: [host] })] }))).toBe(false);
+  });
+
+  it('accepts a host with a port and rejects 11 hosts', () => {
+    expect(ok(access({ routes: [route({ hosts: ['git.example.com:8443'] })] }))).toBe(true);
+    const hosts = Array.from({ length: 11 }, (_, i) => `h${i}.example.com`);
+    expect(ok(access({ routes: [route({ hosts })] }))).toBe(false);
+  });
+
+  it.each([
+    ['an unknown placeholder', '/x/{other}'],
+    ['dot dot', '/x/../y'],
+    ['an encoded slash', '/x%2fy'],
+    ['a query', '/x?y=1'],
+    ['a backslash', '/x\\y'],
+    ['no leading slash', 'x/y'],
+  ])('rejects a path template with %s', (_n, p) => {
+    expect(ok(access({ routes: [route({ paths: [p] })] }))).toBe(false);
+  });
+
+  it('parses templates with each placeholder and a trailing /**', () => {
+    expect(PodAccessPathTemplateSchema.safeParse('/a/{repoPath}/{ticketRef}/{boardPath}').success).toBe(true);
+    expect(PodAccessPathTemplateSchema.safeParse('/api/**').success).toBe(true);
+  });
+
+  it('rejects a route naming an undeclared credential', () => {
+    expect(ok(access({ routes: [route({ credentialId: 'nope' })] }))).toBe(false);
+    expect(ok(access({ env: [{ name: 'GH_TOKEN', credentialId: 'nope' }] }))).toBe(false);
+    expect(ok(access({ env: [{ name: 'GH_TOKEN', credentialId: 'tok', placeholderPrefix: 'ghp_' }] }))).toBe(true);
+  });
+
+  it('rejects a header prefix with CR or LF', () => {
+    const attach = (prefix: string) => ({ kind: 'header', name: 'Authorization', prefix });
+    expect(ok(access({ routes: [route({ attach: attach('Bearer\r\nX: y') })] }))).toBe(false);
+    expect(ok(access({ routes: [route({ attach: attach('a\nb') })] }))).toBe(false);
   });
 });

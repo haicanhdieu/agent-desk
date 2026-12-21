@@ -42,6 +42,7 @@ export const WaitReasonSchema = z.enum([
   'no_allocation_project',
   'no_allocation_org',
   'pool_unset',
+  'broker_unavailable',
 ]);
 export type WaitReason = z.infer<typeof WaitReasonSchema>;
 
