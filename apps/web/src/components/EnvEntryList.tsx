@@ -196,11 +196,16 @@ function EntryForm({
   const formRef = useRef<HTMLFormElement>(null);
   const secret = kind === 'secret';
   const replace = secret && mode === 'edit';
-  const setting: SecretSetting | undefined = draft.mode
-    ? { mode: draft.mode, ...(draft.mode === 'gateway' ? { gateway: gatewayOf(draft) } : {}) }
-    : undefined;
+  // Placeholder until Task 53: no secretPolicy means the runners and project-env routes do not pass modes yet,
+  // so the form is the one from before secret modes. Task 53 removes this branch.
+  const modes = secret && secretPolicy !== undefined;
+  const setting: SecretSetting | undefined =
+    modes && draft.mode
+      ? { mode: draft.mode, ...(draft.mode === 'gateway' ? { gateway: gatewayOf(draft) } : {}) }
+      : undefined;
   const settingChanged =
     replace &&
+    modes &&
     (setting?.mode !== savedMode ||
       (setting?.mode === 'gateway' && JSON.stringify(setting.gateway) !== JSON.stringify(saved?.gateway)));
   const needsValue =
@@ -222,7 +227,7 @@ function EntryForm({
     const skipValue = replace && value === '' && !needsValue;
     const invalid = {
       ...(skipValue ? null : validate(kind, mode, name, value)),
-      ...(secret ? validateSecretMode(draft) : null),
+      ...(modes ? validateSecretMode(draft) : null),
       ...(needsValue && value === '' ? { value: 'Enter a value.' } : null),
     };
     setBanner(undefined);
@@ -333,7 +338,7 @@ function EntryForm({
           )}
           {valueField}
         </div>
-        {secret && (
+        {modes && (
           <SecretModeFields
             value={draft}
             onChange={setDraft}
@@ -533,7 +538,9 @@ export function EnvEntryList({
                     initialDraft={initial?.draft}
                     initialSaving={initial?.saving}
                     onSubmit={async (_n, value, setting) => {
-                      const result = (await onUpdate?.(entry.name, value, setting)) ?? null;
+                      const result =
+                        (await (setting ? onUpdate?.(entry.name, value, setting) : onUpdate?.(entry.name, value))) ??
+                        null;
                       if (result?.gone) setGoneName(entry.name);
                       if (result === null) closeForm({ type: 'row', name: entry.name });
                       return result;
@@ -560,7 +567,9 @@ export function EnvEntryList({
                           ••••••••
                         </span>
                         <span className="sr-only">Value hidden</span>
-                        {entry.mode && <SecretModeLabel entry={entry} forbidden={isForbidden(secretPolicy)} />}
+                        {secretPolicy !== undefined && entry.mode && (
+                          <SecretModeLabel entry={entry} forbidden={isForbidden(secretPolicy)} />
+                        )}
                         {entry.meta && <span className={styles.faint}>{entry.meta}</span>}
                       </span>
                     )}

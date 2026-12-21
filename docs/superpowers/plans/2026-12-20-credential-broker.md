@@ -1063,11 +1063,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Produces (placeholder, removed by Task 53): while `secretPolicy` is undefined, which no route passes before Task 53, `EnvEntryList kind="secret"` shows no "How runs get it" group, validates and sends no `mode` or `gateway`, and shows no mode label, host or "Turned off" marker; `DeskSetupEnvironment` keeps today's secrets paragraph ("Setup scripts and the agent can read these values. Run output shows them as ***, but keep each secret to what this project needs.") and shows no banner. With a `secretPolicy` (every promoted story that shows modes passes one) the drawn behaviour is unchanged, so no story changes. Task 53 removes this branch when the runners and project-env routes start passing `secretPolicy` (`'loading'` while the read loads).
 - The secret row button "Edit <name>" (replacing "Replace <name>", spec "UI and Storybook") is live from step 1: the existing unit and mock e2e cases that click "Replace <name>" change to "Edit <name>" (spec "## Testing"); nothing else in those cases changes.
 
-- [ ] **Step 1:** Write failing cases in `EnvEntryList.test.tsx`: without `secretPolicy` the Add secret form has no "How runs get it" group, submits `{ name, value }` only and shows no mode label on rows; with a policy the group shows. Change the existing "Replace <name>" cases to "Edit <name>", in `EnvEntryList.test.tsx` and in the two mock e2e specs.
-- [ ] **Step 2:** Run each case by name / `-g`. Expected: the new cases FAIL.
-- [ ] **Step 3:** Implement the branch in `EnvEntryList.tsx` and `DeskSetupEnvironment.tsx`, with a comment naming Task 53 as the task that removes it.
-- [ ] **Step 4:** Run by name / `-g`, and the Task 1 cases listed as failing. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): keep the secret form as today until secret modes land`.
+- [x] **Step 1:** Write failing cases in `EnvEntryList.test.tsx`: without `secretPolicy` the Add secret form has no "How runs get it" group, submits `{ name, value }` only and shows no mode label on rows; with a policy the group shows. Change the existing "Replace <name>" cases to "Edit <name>", in `EnvEntryList.test.tsx` and in the two mock e2e specs.
+- [x] **Step 2:** Run each case by name / `-g`. Expected: the new cases FAIL.
+- [x] **Step 3:** Implement the branch in `EnvEntryList.tsx` and `DeskSetupEnvironment.tsx`, with a comment naming Task 53 as the task that removes it.
+- [x] **Step 4:** Run by name / `-g`, and the Task 1 cases listed as failing. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): keep the secret form as today until secret modes land`.
 
 ---
 

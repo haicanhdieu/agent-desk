@@ -58,11 +58,11 @@ describe('EnvEntryList rows', () => {
     expect(btn('Remove DB_HOST')).toBeInTheDocument();
   });
 
-  it('names the secret button Replace', () => {
+  it('names the secret button Edit', () => {
     setup({ kind: 'secret', entries: secrets });
-    expect(btn('Replace NPM_TOKEN')).toBeInTheDocument();
+    expect(btn('Edit NPM_TOKEN')).toBeInTheDocument();
     expect(btn('Remove NPM_TOKEN')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Replace/ })).toBeNull();
   });
 
   it('shows the total in the header', () => {
@@ -223,13 +223,13 @@ describe('EnvEntryList Escape', () => {
     expect(props.onCreate).not.toHaveBeenCalled();
   });
 
-  it('cancels the Replace form on Escape and returns focus to the row Replace button', async () => {
+  it('cancels the secret edit form on Escape and returns focus to the row Edit button', async () => {
     const { user, props } = setup({ kind: 'secret', entries: secrets });
-    await user.click(btn('Replace NPM_TOKEN'));
+    await user.click(btn('Edit NPM_TOKEN'));
     await user.type(screen.getByLabelText('New value'), 'half-typed');
     await user.keyboard('{Escape}');
     expect(screen.queryByLabelText('New value')).toBeNull();
-    expect(btn('Replace NPM_TOKEN')).toHaveFocus();
+    expect(btn('Edit NPM_TOKEN')).toHaveFocus();
     expect(props.onUpdate).not.toHaveBeenCalled();
   });
 
@@ -271,9 +271,9 @@ describe('EnvEntryList secret entry', () => {
     expect(props.onCreate).not.toHaveBeenCalled();
   });
 
-  it('opens Replace with an empty New value, Save disabled while blank, and returns focus to Replace', async () => {
+  it('opens Edit with an empty New value, Save disabled while blank, and returns focus to Edit', async () => {
     const { user, props } = setup({ kind: 'secret', entries: secrets });
-    await user.click(btn('Replace NPM_TOKEN'));
+    await user.click(btn('Edit NPM_TOKEN'));
     const input = screen.getByLabelText('New value');
     expect(input).toHaveValue('');
     expect(input).toHaveAttribute('type', 'password');
@@ -282,7 +282,7 @@ describe('EnvEntryList secret entry', () => {
     await user.click(btn('Save'));
     expect(props.onUpdate).toHaveBeenCalledWith('NPM_TOKEN', 'brand-new-secret');
     expect(screen.queryByLabelText('New value')).toBeNull();
-    expect(btn('Replace NPM_TOKEN')).toHaveFocus();
+    expect(btn('Edit NPM_TOKEN')).toHaveFocus();
   });
 });
 
@@ -432,5 +432,47 @@ describe('EnvEntryList failures and initial states', () => {
     const dialog = screen.getByRole('dialog', { name: 'Remove DB_HOST?' });
     await user.click(within(dialog).getByRole('button', { name: 'Remove variable' }));
     expect(await within(dialog).findByText('Something went wrong. Try again.')).toBeInTheDocument();
+  });
+});
+
+describe('EnvEntryList secret form without a secret policy', () => {
+  it('shows no "How runs get it" group without secretPolicy, and shows it with one', async () => {
+    const { user, unmount } = setup({ kind: 'secret', entries: secrets });
+    await user.click(btn('Add secret'));
+    expect(screen.queryByText('How runs get it')).toBeNull();
+    unmount();
+    const second = setup({
+      kind: 'secret',
+      entries: secrets,
+      secretPolicy: { policy: 'allowed', canAddExposed: true },
+    });
+    await second.user.click(btn('Add secret'));
+    expect(screen.getByText('How runs get it')).toBeInTheDocument();
+  });
+
+  it('submits name and value only, with no mode or gateway, without secretPolicy', async () => {
+    const { user, props } = setup({ kind: 'secret', entries: secrets });
+    await user.click(btn('Add secret'));
+    const form = addGroup('Add secret');
+    await user.type(within(form).getByLabelText('Name'), 'TOKEN_X');
+    await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('button', { name: 'Add secret' }));
+    await waitFor(() => expect(props.onCreate).toHaveBeenCalledWith({ name: 'TOKEN_X', value: 'long-enough-secret' }));
+  });
+
+  it('shows no mode label, host or Turned off marker on rows without secretPolicy', () => {
+    setup({
+      kind: 'secret',
+      entries: [
+        {
+          name: 'NPM_TOKEN',
+          mode: 'gateway',
+          gateway: { hosts: ['registry.npmjs.org'], attach: { kind: 'header', name: 'Authorization' } },
+        },
+      ],
+    });
+    expect(screen.queryByText('registry.npmjs.org')).toBeNull();
+    expect(screen.queryByText('Gateway')).toBeNull();
+    expect(screen.queryByText('Turned off')).toBeNull();
   });
 });

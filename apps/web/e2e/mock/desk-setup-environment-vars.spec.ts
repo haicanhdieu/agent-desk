@@ -255,7 +255,7 @@ test.describe('BR-14: duplicate names', () => {
     await expect(editButtons(page)).toHaveCount(3);
     await expect(row(page, 'NPM_TOKEN')).toHaveCount(0);
     await expect(
-      page.getByRole('region', { name: 'Secrets' }).getByRole('button', { name: 'Replace NPM_TOKEN' }),
+      page.getByRole('region', { name: 'Secrets' }).getByRole('button', { name: 'Edit NPM_TOKEN' }),
     ).toBeVisible();
   });
 
@@ -371,7 +371,7 @@ test.describe('BR-20: a variable or secret belongs to one runner', () => {
     await openRunnerEnv(page, /^Large build/);
     await addSecret(page, 'E2E_LARGE_TOKEN', 'secret-123');
     await expect(secretRegion(page).getByText('E2E_LARGE_TOKEN', { exact: true })).toBeVisible();
-    await secretRegion(page).getByRole('button', { name: 'Replace E2E_LARGE_TOKEN' }).click();
+    await secretRegion(page).getByRole('button', { name: 'Edit E2E_LARGE_TOKEN' }).click();
     await secretRegion(page).getByLabel('New value', { exact: true }).fill('secret-456');
     await secretRegion(page).getByRole('button', { name: 'Save' }).click();
     await expect(secretEntry(page, 'E2E_LARGE_TOKEN').getByText(/^Set just now by .+/)).toBeVisible();

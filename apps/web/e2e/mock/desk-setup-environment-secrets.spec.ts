@@ -19,7 +19,7 @@ const form = (page: Page) => secrets(page).getByRole('group', { name: 'Add secre
 const submit = (page: Page) => form(page).getByRole('button', { name: 'Add secret' });
 const row = (page: Page, name: string) => secrets(page).getByText(name, { exact: true });
 const item = (page: Page, name: string): Locator => secrets(page).getByRole('listitem').filter({ hasText: name });
-const replaceButtons = (page: Page): Locator => secrets(page).getByRole('button', { name: /^Replace / });
+const replaceButtons = (page: Page): Locator => secrets(page).getByRole('button', { name: /^Edit / });
 const nameField = (page: Page) => form(page).getByRole('textbox', { name: 'Name' });
 const valueField = (page: Page) => form(page).getByLabel('Value', { exact: true });
 
@@ -72,11 +72,11 @@ test.describe('BR-9: add a secret', () => {
 });
 
 test.describe('BR-10: replace a secret', () => {
-  test('BR-10: TC-10.1: pressing Replace NPM_TOKEN shows an empty password input "New value" and not the stored value', async ({
+  test('BR-10: TC-10.1: pressing Edit NPM_TOKEN shows an empty password input "New value" and not the stored value', async ({
     page,
   }) => {
     await open(page);
-    await secrets(page).getByRole('button', { name: 'Replace NPM_TOKEN' }).click();
+    await secrets(page).getByRole('button', { name: 'Edit NPM_TOKEN' }).click();
     const input = secrets(page).getByLabel('New value', { exact: true });
     await expect(input).toBeVisible();
     await expect(input).toHaveAttribute('type', 'password');
@@ -88,7 +88,7 @@ test.describe('BR-10: replace a secret', () => {
   }) => {
     const value = 'test-token-not-real-2';
     await open(page);
-    await secrets(page).getByRole('button', { name: 'Replace NPM_TOKEN' }).click();
+    await secrets(page).getByRole('button', { name: 'Edit NPM_TOKEN' }).click();
     await secrets(page).getByLabel('New value', { exact: true }).fill(value);
     await secrets(page).getByRole('button', { name: 'Save' }).click();
     await expect(secrets(page).getByLabel('New value', { exact: true })).toHaveCount(0);
@@ -103,7 +103,7 @@ test.describe('BR-10: replace a secret', () => {
     const before = await item(page, 'NPM_TOKEN')
       .getByText(/^Set .+ by .+/)
       .innerText();
-    await secrets(page).getByRole('button', { name: 'Replace NPM_TOKEN' }).click();
+    await secrets(page).getByRole('button', { name: 'Edit NPM_TOKEN' }).click();
     await expect(secrets(page).getByLabel('New value', { exact: true })).toHaveValue('');
     await expect(secrets(page).getByRole('button', { name: 'Save' })).toBeDisabled();
     await secrets(page).getByRole('button', { name: 'Cancel' }).click();
@@ -235,7 +235,7 @@ test.describe('BR-15: secret value length', () => {
     const before = await item(page, 'NPM_TOKEN')
       .getByText(/^Set .+ by .+/)
       .innerText();
-    await secrets(page).getByRole('button', { name: 'Replace NPM_TOKEN' }).click();
+    await secrets(page).getByRole('button', { name: 'Edit NPM_TOKEN' }).click();
     await secrets(page).getByLabel('New value', { exact: true }).fill(value);
     await secrets(page).getByRole('button', { name: 'Save' }).click();
     await expect(secrets(page).getByText(TOO_SHORT)).toBeVisible();
@@ -258,7 +258,7 @@ test.describe('BR-17: no secret value on any screen', () => {
     await fillAndSubmit(page, 'API_KEY', value);
     await expect(row(page, 'API_KEY')).toBeVisible();
     await noValueOnPage(page, value);
-    await secrets(page).getByRole('button', { name: 'Replace API_KEY' }).click();
+    await secrets(page).getByRole('button', { name: 'Edit API_KEY' }).click();
     await expect(secrets(page).getByLabel('New value', { exact: true })).toHaveValue('');
     await noValueOnPage(page, value);
   });
@@ -289,7 +289,7 @@ test.describe('BR-17: no secret value on any screen', () => {
     await openForm(page);
     await fillAndSubmit(page, 'API_KEY', value);
     await expect(row(page, 'API_KEY')).toBeVisible();
-    await secrets(page).getByRole('button', { name: 'Replace API_KEY' }).click();
+    await secrets(page).getByRole('button', { name: 'Edit API_KEY' }).click();
     const input = secrets(page).getByLabel('New value', { exact: true });
     await expect(input).toHaveValue('');
     await noValueOnPage(page, value);
