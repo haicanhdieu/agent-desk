@@ -1162,6 +1162,7 @@ describe('createBrokerProxy: limits on a pod', () => {
   });
 
   it('keeps a slow but steady response on a declared host open past idleMs', async () => {
+    const chunk = 'tick '.repeat(40);
     const writer = await startChunkWriter(upstream);
     cleanups.push(() => writer.double.close());
     const h = await startProxy({ limits: { idleMs: 900 } });
@@ -1173,15 +1174,16 @@ describe('createBrokerProxy: limits on a pod', () => {
       headers: { authorization: `Bearer ${run.placeholder}` },
       keepOpen: async () => {
         await writer.ready;
+        // Each chunk exceeds the scrubber's hold-back (longest form length - 1), so output leaves at once.
         for (let i = 0; i < 12; i++) {
-          await writer.write('tick ');
+          await writer.write(chunk);
           await new Promise((r) => setTimeout(r, 100));
         }
         writer.end();
       },
     });
     expect(reply.status).toBe(200);
-    expect(reply.body).toBe('tick '.repeat(12));
+    expect(reply.body).toBe(chunk.repeat(12));
   });
 
   it('ends a request whose upstream goes silent after the handshake, and logs it as an upstream failure', async () => {
