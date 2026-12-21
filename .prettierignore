@@ -19,4 +19,6 @@ test-results
 docs/superpowers
 **/migrations/meta
 apps/web/public/mockServiceWorker.js
+# Written by release-please in its own format on every release PR.
 CHANGELOG.md
+.release-please-manifest.json
