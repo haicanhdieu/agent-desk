@@ -1012,11 +1012,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `createBrokerProxy`, `GrantReader`, `createGrantBackend`, `createKubePodDirectory`, `skipPodDirectory` (Task 2 signatures), config (Task 3).
 - Produces: `startBroker(config: Config, deps?: Partial<BrokerDeps>): Promise<{ close(): Promise<void>; proxyPort: number; healthPort: number }>`; refuses to start when `RUN_CREDENTIAL_BROKER=off` or `assertBrokerConfig` throws; proxy listener on `BROKER_PROXY_PORT`; health listener on `BROKER_HEALTH_PORT` answering only `GET /healthz` (200 once the grant backend and pod directory are ready) and refusing CONNECT and absolute-URI requests; `KUBE_MODE=fake` uses `skipPodDirectory` and the file grant backend, and only then sets `upstreamCa` from `${FAKE_STATE_DIR}/dev-hosts/ca.crt` (resolved as `FAKE_STATE_DIR` is; no file, nothing added; no config key). Script `broker` (`tsx src/broker-main.ts`). A `broker` process in `process-compose.yaml` and `docker-compose.yml` with the `.env` keys and `depends_on: api` (healthy), so the dev CA exists before the broker reads it.
 
-- [ ] **Step 1:** Write failing cases in `broker-main.test.ts` (like `main-boot.test.ts`): health answers; a CONNECT and an absolute-URI GET on the health port get no tunnel and no upstream call; start refused with the broker off in production and with a missing key outside fake mode; in fake mode `upstreamCa` holds the dev CA file's certificate, and nothing when the file is absent; outside fake mode it is never set even when the file exists.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement the entrypoint, the script and both compose entries.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): credential broker entrypoint`.
+- [x] **Step 1:** Write failing cases in `broker-main.test.ts` (like `main-boot.test.ts`): health answers; a CONNECT and an absolute-URI GET on the health port get no tunnel and no upstream call; start refused with the broker off in production and with a missing key outside fake mode; in fake mode `upstreamCa` holds the dev CA file's certificate, and nothing when the file is absent; outside fake mode it is never set even when the file exists.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement the entrypoint, the script and both compose entries.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): credential broker entrypoint`.
 
 ---
 

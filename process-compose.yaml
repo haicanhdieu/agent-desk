@@ -87,6 +87,24 @@ processes:
       migrate:
         condition: process_completed_successfully
 
+  # The credential broker (ADR 0107): swaps run placeholders for credentials. After the api, so the dev CA it trusts for
+  # the fake hosts (written by the api) exists before the broker reads it. Ports are BROKER_PROXY_PORT and
+  # BROKER_HEALTH_PORT in .env; if you change one there, change it here.
+  broker:
+    command: pnpm --filter @agentdesk/worker broker
+    depends_on:
+      api:
+        condition: process_healthy
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        port: 3129
+        path: /healthz
+      initial_delay_seconds: 2
+      period_seconds: 2
+      timeout_seconds: 3
+      failure_threshold: 30
+
   web:
     # Pin IPv4: on macOS Vite's default `localhost` binds ::1 only, which the probe below can't reach.
     command: pnpm --filter @agentdesk/web dev --host 127.0.0.1 --port 5173 --strictPort
