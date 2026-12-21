@@ -61,6 +61,7 @@ const QUALIFIER_NOUN: Record<string, string> = {
 const KEY_NOUN: Record<string, string> = {
   'me.unlink': 'linked account',
   'rules.runNow': 'spawner',
+  'pendingTriggers.runsCreate': 'run',
   'runners.setDefault': 'default runner',
   'runners.size': 'runner',
   'projectConnections.webhookConfigurationReplace': 'connection webhook',
@@ -71,6 +72,7 @@ const KEY_NOUN: Record<string, string> = {
 /** Route keys whose verb reads better than the generic past tense (removing a project's connection is disconnecting it). */
 const KEY_PAST: Record<string, string> = {
   'rules.runNow': 'ran',
+  'pendingTriggers.runsCreate': 'started',
   'runners.size': 'resized',
   'projectConnections.remove': 'disconnected',
   'projectConnections.webhookConfigurationReplace': 'configured',
