@@ -1,0 +1,99 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.footNote {
+  flex: 1 1 auto;
+  color: var(--faint);
+  font-size: var(--fs-12_5);
+}
+.note {
+  margin: 0;
+  color: var(--muted);
+}
+.hint {
+  margin: 0;
+  color: var(--muted);
+}
+.help {
+  color: var(--faint);
+  font-size: var(--fs-12_5);
+}
+.request {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--fs-12_5);
+}
+.providerStatic {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500;
+}
+.auth {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+.authLabel {
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+.progress {
+  margin: 0;
+  color: var(--muted);
+}
+.connection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.connectionTitle {
+  margin: 0;
+  font-size: var(--fs-14);
+}
+.connectionRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.connectionRow > button {
+  margin-left: auto;
+}
+
+/* Phone (BR-65): the footer wraps, with its note on a line of its own, so Cancel and Save agent stay reachable. */
+@media (max-width: 639px) {
+  .footer {
+    flex-wrap: wrap;
+  }
+  .footNote {
+    flex: 1 1 100%;
+  }
+  .providerStatic,
+  .help {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
