@@ -43,7 +43,7 @@ import {
   type SpawnerFiringInput,
   type WorkflowStarter,
 } from '../src';
-import { botTriggerEvent } from './fixtures/bot-comment';
+import { botTriggerEvent, seedClaim } from './fixtures/bot-comment';
 import { replyEvent } from './fixtures/reply-event';
 
 /** The run pod limits the intake reads: 2 CPU and 2Gi, the `RUN_POD_*` defaults. */
@@ -1246,6 +1246,9 @@ describe('processTicketEvent: run owner', () => {
       return r!.id;
     });
   const outcomes = async (s: Seed) => (await inboundOf(s)).map((r) => r.outcome);
+  /** The run says it posted the comment `e` (a claim stored by the worker from the pod log). */
+  const claim = (s: Seed, runId: string, e: { commentId: string }) =>
+    seedClaim(db, { orgId: s.orgId, projectId: s.projectId, runId, commentId: e.commentId });
 
   it('the run belongs to the linked commenter and has no origin run', async () => {
     const s = await seed();
@@ -1476,14 +1479,28 @@ describe('processTicketEvent: run owner', () => {
     expect(await runsOf(s)).toHaveLength(0);
   });
 
-  it("a bot comment during the owner's active run starts a run owned by that owner, with origin_run_id set", async () => {
+  it("a bot comment claimed by the owner's run starts a run owned by that owner, with origin_run_id set", async () => {
     const s = await seed();
     const originId = await originRun(s);
     const h = harness();
     const e = botTriggerEvent(eventFor(s), BOT_AT);
+    await claim(s, originId, e);
     expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('run_created');
     const chained = (await runsOf(s)).find((r) => r.id !== originId);
     expect(chained).toMatchObject({ ownerUserId: s.ownerId, originRunId: originId, triggeredBy: 'agentdesk[bot]' });
+  });
+
+  it('a bot comment while two runs are live starts a run owned by the run that claimed the comment, with origin_run_id = that run (#595)', async () => {
+    const s = await seed();
+    const other = await makeUser('other-owner');
+    const run347 = await originRun(s, { ownerUserId: other, ticketRef: '347' });
+    const run348 = await originRun(s, { ticketRef: '348' });
+    const h = harness();
+    const e = botTriggerEvent(eventFor(s), BOT_AT);
+    await claim(s, run348, e);
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('run_created');
+    const chained = (await runsOf(s)).find((r) => r.id !== run347 && r.id !== run348);
+    expect(chained).toMatchObject({ ownerUserId: s.ownerId, originRunId: run348 });
   });
 
   it('a bot comment with no originating run is unlinked and starts nothing', async () => {
@@ -1509,6 +1526,7 @@ describe('processTicketEvent: run owner', () => {
     const originId = await originRun(s);
     const h = harness();
     const e = { ...eventFor(s, { createdAt: BOT_AT }), authorIsDesk: true };
+    await claim(s, originId, e);
     expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('run_created');
     const chained = (await runsOf(s)).find((r) => r.id !== originId);
     expect(chained).toMatchObject({ ownerUserId: s.ownerId, originRunId: originId });
@@ -1529,32 +1547,24 @@ describe('processTicketEvent: run owner', () => {
     const prTicket = (linkedRefs: string[]): Ticket => ({ ...ticket(209), kind: 'pr', linkedRefs });
     const prEvent = (s: Seed) => botTriggerEvent(eventFor(s, { ticketRef: '209', ticketKind: 'pr' }), BOT_AT);
 
-    it('is owned by the owner of the linked issue run while two other runs are active in the project', async () => {
+    it('is owned by the owner of the run that claimed it while two other runs are active in the project', async () => {
       const s = await seed();
-      const linked = await originRun(s, { ticketRef: '208' });
+      const claimer = await originRun(s, { ticketRef: '208' });
       const other = await originRun(s, { ticketRef: '207' });
       const h = harness({}, async (ref) => (ref === '209' ? prTicket(['208']) : ticket(Number(ref))));
-      expect((await processTicketEvent(h.deps, prEvent(s), 'webhook')).outcome).toBe('run_created');
-      const chained = (await runsOf(s)).find((r) => r.id !== linked && r.id !== other);
-      expect(chained).toMatchObject({ ownerUserId: s.ownerId, originRunId: linked, ticketRef: '209' });
+      const e = prEvent(s);
+      await claim(s, claimer, e);
+      expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('run_created');
+      const chained = (await runsOf(s)).find((r) => r.id !== claimer && r.id !== other);
+      expect(chained).toMatchObject({ ownerUserId: s.ownerId, originRunId: claimer, ticketRef: '209' });
     });
 
-    it('falls back to the time match when the PR cannot be fetched, and never throws', async () => {
-      const failing = async (ref: string): Promise<Ticket> => {
-        if (ref === '209') throw new Error('board down');
-        return ticket(Number(ref));
-      };
-      const one = await seed();
-      const only = await originRun(one, { ticketRef: '300' });
-      const h1 = harness({}, failing);
-      expect((await processTicketEvent(h1.deps, prEvent(one), 'webhook')).outcome).toBe('run_created');
-      expect((await runsOf(one)).find((r) => r.id !== only)).toMatchObject({ originRunId: only });
-
-      const two = await seed();
-      await originRun(two, { ticketRef: '300' });
-      await originRun(two, { ticketRef: '301' });
-      const h2 = harness({}, failing);
-      expect((await processTicketEvent(h2.deps, prEvent(two), 'webhook')).outcome).toBe('ignored_owner_unlinked');
+    it('a linked issue run with no claim is refused, even when it is the only run', async () => {
+      const s = await seed();
+      await originRun(s, { ticketRef: '208' });
+      const h = harness({}, async (ref) => (ref === '209' ? prTicket(['208']) : ticket(Number(ref))));
+      expect((await processTicketEvent(h.deps, prEvent(s), 'webhook')).outcome).toBe('ignored_owner_unlinked');
+      expect(await runsOf(s)).toHaveLength(1);
     });
   });
 
@@ -1591,18 +1601,19 @@ describe('processTicketEvent: run owner', () => {
       expect(h1.comment).not.toHaveBeenCalled();
 
       const viewer = await seed({ role: 'viewer' });
-      await originRun(viewer);
+      const viewerRun = await originRun(viewer);
       const h2 = harness();
       const denied = botTriggerEvent(eventFor(viewer), BOT_AT);
+      await claim(viewer, viewerRun, denied);
       expect((await processTicketEvent(h2.deps, denied, 'webhook')).outcome).toBe('ignored_owner_not_permitted');
       expect(h2.comment).not.toHaveBeenCalled();
 
       const ok = await seed();
-      await originRun(ok);
+      const okRun = await originRun(ok);
       const h3 = harness();
-      expect((await processTicketEvent(h3.deps, botTriggerEvent(eventFor(ok), BOT_AT), 'webhook')).outcome).toBe(
-        'run_created',
-      );
+      const claimed = botTriggerEvent(eventFor(ok), BOT_AT);
+      await claim(ok, okRun, claimed);
+      expect((await processTicketEvent(h3.deps, claimed, 'webhook')).outcome).toBe('run_created');
       expect(h3.comment).not.toHaveBeenCalled();
     });
 
@@ -1634,42 +1645,71 @@ describe('processTicketEvent: run owner', () => {
 
   it('a bot comment whose originating run has no owner is unlinked', async () => {
     const s = await seed();
-    await originRun(s, { ownerUserId: null });
+    const ownerless = await originRun(s, { ownerUserId: null });
     const h = harness();
     const e = botTriggerEvent(eventFor(s), BOT_AT);
+    await claim(s, ownerless, e);
     expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_unlinked');
     expect(await runsOf(s)).toHaveLength(1);
   });
 
   it('a bot comment whose origin owner lost run:create is not permitted', async () => {
     const s = await seed({ role: 'viewer' });
-    await originRun(s);
+    const origin = await originRun(s);
     const h = harness();
     const e = botTriggerEvent(eventFor(s), BOT_AT);
+    await claim(s, origin, e);
     expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_not_permitted');
     expect(await runsOf(s)).toHaveLength(1);
   });
 
-  it('a bot comment is matched by the comment time: a run that ended before it is not its origin', async () => {
+  it('a bot comment claimed by a finished run starts a run owned by its owner', async () => {
     const s = await seed();
-    await withOrg(db, s.orgId, async (tx) => {
-      await tx.insert(runs).values({
-        orgId: s.orgId,
-        projectId: s.projectId,
-        command: 'origin',
-        ticketRef: '7',
-        ticketKind: 'issue',
-        checkoutRef: 'main',
-        triggerSource: 'webhook',
-        status: 'succeeded',
-        ownerUserId: s.ownerId,
-        startedAt: new Date(ORIGIN_START),
-        finishedAt: new Date('2026-11-11T23:30:00Z'),
-      });
+    const finished = await withOrg(db, s.orgId, async (tx) => {
+      const [r] = await tx
+        .insert(runs)
+        .values({
+          orgId: s.orgId,
+          projectId: s.projectId,
+          command: 'origin',
+          ticketRef: '7',
+          ticketKind: 'issue',
+          checkoutRef: 'main',
+          triggerSource: 'webhook',
+          status: 'succeeded',
+          ownerUserId: s.ownerId,
+          startedAt: new Date(ORIGIN_START),
+          finishedAt: new Date('2026-11-11T23:30:00Z'),
+        })
+        .returning({ id: runs.id });
+      return r!.id;
     });
     const h = harness();
     const e = botTriggerEvent(eventFor(s), BOT_AT);
-    expect((await processTicketEvent(h.deps, e, 'poll')).outcome).toBe('ignored_owner_unlinked');
+    await claim(s, finished, e);
+    expect((await processTicketEvent(h.deps, e, 'poll')).outcome).toBe('run_created');
+    expect((await runsOf(s)).find((r) => r.id !== finished)).toMatchObject({
+      ownerUserId: s.ownerId,
+      originRunId: finished,
+    });
+  });
+
+  it('a chain keeps one owner: run 2 posts, run 3 starts, and the owner is the same person throughout (BR-2)', async () => {
+    const s = await seed();
+    const run1 = await originRun(s, { ticketRef: '5' });
+    const h = harness();
+    const first = botTriggerEvent(eventFor(s), BOT_AT);
+    await claim(s, run1, first);
+    expect((await processTicketEvent(h.deps, first, 'webhook')).outcome).toBe('run_created');
+    const run2 = (await runsOf(s)).find((r) => r.id !== run1)!;
+    const second = botTriggerEvent(eventFor(s), BOT_AT);
+    // Run 2 has posted and ended (the same-skill guard allows one live run), and its claim still names its owner.
+    await withOrg(db, s.orgId, (tx) => tx.update(runs).set({ status: 'succeeded' }).where(eq(runs.id, run2.id)));
+    await claim(s, run2.id, second);
+    expect((await processTicketEvent(h.deps, second, 'webhook')).outcome).toBe('run_created');
+    const run3 = (await runsOf(s)).find((r) => r.id !== run1 && r.id !== run2.id)!;
+    expect(run2).toMatchObject({ ownerUserId: s.ownerId, originRunId: run1 });
+    expect(run3).toMatchObject({ ownerUserId: s.ownerId, originRunId: run2.id });
   });
 
   it('a refused comment replayed (webhook, then poll) stays refused and is not retried into a run', async () => {

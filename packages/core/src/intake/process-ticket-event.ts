@@ -451,7 +451,7 @@ async function prefetchTicket(
     // Judge the comment as `decideInTx` will: on a separate board a desk-flagged account is a person.
     const judged = personalBoardEvent(event, proj);
     if (!isAuthorizedAuthor(judged, deps.botLogin)) return undefined;
-    // The desk's own bot is trusted to cause a fetch: its owner comes from the PR's links, which need the ticket.
+    // The desk's own bot is trusted to cause a fetch: the ticket is needed for the run, and its owner is decided at routing.
     if (isDeskAuthor(judged, deps.botLogin)) return proj;
     // A comment whose owner would be refused is never fetched for: an untrusted commenter cannot make the desk call the provider.
     const owner = await resolveRunOwner(tx, {
@@ -490,17 +490,6 @@ async function isOrgSuspended(tx: Tx, orgId: string): Promise<boolean> {
     .where(eq(organization.id, orgId))
     .limit(1);
   return org?.status === 'suspended';
-}
-
-/** The issue refs a PR links to, for a bot comment's owner lookup; [] for an issue, or when the ticket is unavailable. */
-async function linkedIssueRefsOf(fetchTicket: () => Promise<Ticket>, log: IntakeLogger | undefined): Promise<string[]> {
-  try {
-    const ticket = await fetchTicket();
-    return ticket.kind === 'pr' ? normalizeLinkedRefs(ticket.linkedRefs) : [];
-  } catch (err) {
-    log?.warn({ err: err instanceof Error ? err.name : 'unknown' }, 'ticket unavailable for owner lookup');
-    return [];
-  }
 }
 
 async function recordUnknownProject(
@@ -744,16 +733,13 @@ async function decideInTx(
       activeRuleIdsOnTicket: [...new Set(active.flatMap((a) => (a.ruleId === null ? [] : [a.ruleId])))],
     },
     botLogin: deps.botLogin,
-    // The owner is the mapped commenter (or, for the bot, the origin run's owner) and must hold run:create here.
+    // The owner is the mapped commenter (or, for the bot, the owner of the run that claimed the comment) and must hold run:create here.
     owner: async () => {
       const owner = await resolveRunOwner(tx, {
         projectId,
         connectionId: sideConnectionId(proj, event),
         event,
         botLogin: deps.botLogin,
-        ...(isDeskAuthor(event, deps.botLogin)
-          ? { linkedIssueRefs: await linkedIssueRefsOf(fetchTicket, deps.log) }
-          : {}),
       });
       // The decision row keeps the mapped user (null when unmapped or a bot comment) next to the author id.
       await tx
@@ -764,9 +750,12 @@ async function decideInTx(
         { deliveryId: event.deliveryId, projectId, channel, ...runOwnerLogFields(owner, event, deps.botLogin) },
         'intake run owner decided',
       );
-      return owner.kind === 'owner'
-        ? { kind: 'ok', userId: owner.userId, originRunId: owner.originRunId }
-        : { kind: 'ignored', outcome: owner.outcome, detail: owner.detail };
+      if (owner.kind === 'owner') return { kind: 'ok', userId: owner.userId, originRunId: owner.originRunId };
+      // Placeholder until the hold: a bot comment no run claimed is refused at once, with the notice.
+      if (owner.kind === 'unclaimed') {
+        return { kind: 'ignored', outcome: 'ignored_owner_unlinked', detail: 'bot comment has no claiming run' };
+      }
+      return { kind: 'ignored', outcome: owner.outcome, detail: owner.detail };
     },
   });
   if (decision.kind === 'ignored') {
