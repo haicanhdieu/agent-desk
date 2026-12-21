@@ -1,7 +1,7 @@
 {
   "slug": "credential-broker",
   "spec": "docs/superpowers/specs/2026-12-20-credential-broker-design.md",
-  "base": "64006f2d731a60e5f4534c789c6fafdf11bf2cda",
+  "base": "525ac6dd45a1ea3957890a0f410d9f0b57cc30d9",
   "files": [
     {
       "op": "clone",
