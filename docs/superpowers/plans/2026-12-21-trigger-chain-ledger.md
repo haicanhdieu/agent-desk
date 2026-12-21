@@ -572,6 +572,6 @@ graph LR
   - 0107: the managed after-tool hook runs on every tool in the Claude, Codex and OpenCode runners; known gap: a run whose output hides the id while another run's tool shows it alone gives the hop to the wrong owner (no access gain; a forged second claim refuses the hop).
   - 0108: the `posted` line carries comment ids only; claim identity from the followed run's row; the sweep settles waiting triggers and needs the plugin host and pod config.
 
-- [ ] **Step 1:** Rewrite the four ADRs; verify each changed claim against the code on the branch.
-- [ ] **Step 2:** If an ADR conflicts with the code or another ADR, report it to the human with the Talking to humans template; do not resolve it silently.
-- [ ] **Step 3:** `devbox run fix`; commit `docs(adr): comment claims decide the bot command owner`.
+- [x] **Step 1:** Rewrite the four ADRs; verify each changed claim against the code on the branch.
+- [x] **Step 2:** If an ADR conflicts with the code or another ADR, report it to the human with the Talking to humans template; do not resolve it silently.
+- [x] **Step 3:** `devbox run fix`; commit `docs(adr): comment claims decide the bot command owner`.
