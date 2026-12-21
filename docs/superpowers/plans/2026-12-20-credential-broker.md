@@ -635,11 +635,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: the real `scrubForms` (raw, Basic base64 of `user:value` and `:value`, percent-encoded, JSON-escaped) and `createScrubber` (a streaming Transform replacing every form of every value with its placeholder's same form, keeping a tail of the longest form's length minus 1 byte across chunks, honouring backpressure, never buffering a whole body).
 
-- [ ] **Step 1:** Write failing cases: each form replaced; a value split across two, three and one-byte chunks; two values overlapping; output byte count equals input minus the differences; no value in the output for 1 MiB written in random chunk sizes from a fixed seed; backpressure (a paused reader stops the writer).
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): broker response scrub`.
+- [x] **Step 1:** Write failing cases: each form replaced; a value split across two, three and one-byte chunks; two values overlapping; output byte count equals input minus the differences; no value in the output for 1 MiB written in random chunk sizes from a fixed seed; backpressure (a paused reader stops the writer).
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): broker response scrub`.
 
 ---
 
