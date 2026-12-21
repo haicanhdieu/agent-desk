@@ -35,6 +35,8 @@ const APP_TABLES = [
   'run_activity',
   'run_activity_state',
   'runners',
+  'run_comment_claims',
+  'pending_triggers',
 ];
 
 let env: TestPg;
@@ -4948,5 +4950,90 @@ describe('migrations 0081 and 0082 on old-schema data', () => {
     expect(after.filter((r) => r.project_id !== ids.has)).toEqual(before.filter((r) => r.project_id !== ids.has));
     expect(await runners(otherOrgId)).toEqual(beforeOther);
     expect((await rows<{ n: string }>(`select count(*)::text as n from runners`))[0]?.n).toBe('4');
+  });
+});
+
+describe('migration 0085: run comment claims and pending triggers', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgId = randomUUID();
+  const ids = { project: '', run: '', runStarted: '' };
+  const owner = <T extends pg.QueryResultRow>(sql: string, params: unknown[] = []) =>
+    query<T>(old.ownerUrl, sql, params);
+  /** Runs statements as the table owner inside the org's RLS context (FORCE RLS binds the owner too). */
+  async function asOrg<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const r = await fn(client);
+      await client.query('commit');
+      return r;
+    } finally {
+      await client.end();
+    }
+  }
+  const insertRun = async (c: pg.Client): Promise<string> =>
+    (
+      await c.query<{ id: string }>(
+        `insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source)
+         values ($1, $2, '/fix', 'fix', '#1', 'issue', 'main', 'manual') returning id`,
+        [orgId, ids.project],
+      )
+    ).rows[0]?.id ?? '';
+  const count = (table: string) =>
+    asOrg((c) => c.query<{ n: string }>(`select count(*)::text as n from ${table}`)).then((r) => r.rows[0]?.n);
+
+  beforeAll(async () => {
+    old = await startPgAt('0084_setup_test_reserved_size');
+    await owner(`insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [orgId]);
+    await asOrg(async (c) => {
+      ids.project =
+        (
+          await c.query<{ id: string }>(
+            `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+           values ($1, 'p', '', null, null) returning id`,
+            [orgId],
+          )
+        ).rows[0]?.id ?? '';
+      ids.run = await insertRun(c);
+      ids.runStarted = await insertRun(c);
+    });
+    await old.migrateRest();
+  }, 240_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('0085 applies on existing runs and projects and leaves both tables empty', async () => {
+    expect(await count('run_comment_claims')).toBe('0');
+    expect(await count('pending_triggers')).toBe('0');
+    expect(await count('runs')).toBe('2');
+    expect(await count('projects')).toBe('1');
+  });
+
+  it('0085: deleting a run removes its claims', async () => {
+    await asOrg(async (c) => {
+      await c.query(
+        `insert into run_comment_claims (org_id, project_id, run_id, comment_id) values ($1, $2, $3, 'c1')`,
+        [orgId, ids.project, ids.run],
+      );
+      await c.query(`delete from runs where id = $1`, [ids.run]);
+    });
+    expect(await count('run_comment_claims')).toBe('0');
+  });
+
+  it('0085: deleting the run of a started trigger sets its run_id null', async () => {
+    await asOrg(async (c) => {
+      await c.query(
+        `insert into pending_triggers (org_id, project_id, comment_id, side, ticket_ref, command, author, comment_created_at, channel, status, hold_until, run_id)
+         values ($1, $2, 'c2', 'code', '#1', '/fix', 'bot', 'x', 'webhook', 'started', now(), $3)`,
+        [orgId, ids.project, ids.runStarted],
+      );
+      await c.query(`delete from runs where id = $1`, [ids.runStarted]);
+    });
+    const rows = await asOrg((c) => c.query(`select status, run_id from pending_triggers`)).then((r) => r.rows);
+    expect(rows).toEqual([{ status: 'started', run_id: null }]);
   });
 });

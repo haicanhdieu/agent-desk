@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -8,6 +9,7 @@ import {
   pendingInvitationsForEmail,
   platformOrgStats,
   queuedRunsWithoutWorkflow,
+  waitingPendingTriggers,
   resolveProjects,
   withOrg,
   type Db,
@@ -757,6 +759,44 @@ describe('owner role reads through the definer functions only', () => {
       await client.query(`select set_config('agentdesk.definer_fn', 'resolve_project', true)`);
       const r = await client.query('select 1 from projects');
       expect(r.rowCount).toBe(0);
+      await client.query('commit');
+    } finally {
+      client.release();
+    }
+  });
+});
+
+describe('waitingPendingTriggers', () => {
+  const trigger = (orgId: string, projectId: string, commentId: string, status: string) =>
+    withOrg(db, orgId, async (tx) => {
+      const rows = await tx.execute<{ id: string }>(
+        sql`insert into pending_triggers (org_id, project_id, comment_id, side, ticket_ref, command, author, comment_created_at, channel, status, reason, hold_until)
+          values (${orgId}, ${projectId}, ${commentId}, 'code', '#1', '/fix', 'bot', '2026-12-21T00:00:00Z', 'webhook', ${status},
+            ${status === 'refused' ? 'ignored_owner_unlinked' : null}, now() + interval '10 minutes')
+          returning id`,
+      );
+      return rows.rows[0]?.id ?? '';
+    });
+
+  it('returns only waiting rows of every org, as org and id only', async () => {
+    const waitingA = await trigger(ORG_A, a.projectId, 'w-a', 'waiting');
+    const waitingB = await trigger(ORG_B, b.projectId, 'w-b', 'waiting');
+    await trigger(ORG_A, a.projectId, 'r-a', 'refused');
+    await trigger(ORG_B, b.projectId, 's-b', 'started');
+    const found = await waitingPendingTriggers(db);
+    expect(found).toHaveLength(2);
+    expect(found).toContainEqual({ orgId: ORG_A, id: waitingA });
+    expect(found).toContainEqual({ orgId: ORG_B, id: waitingB });
+    for (const row of found) expect(Object.keys(row).sort()).toEqual(['id', 'orgId']);
+  });
+
+  it('clears the definer setting and leaves the owner blind outside the function', async () => {
+    const client = await db.pool.connect();
+    try {
+      await client.query('begin');
+      await client.query('select * from waiting_pending_triggers()');
+      const setting = await client.query(`select current_setting('agentdesk.definer_fn', true) as v`);
+      expect(setting.rows[0].v ?? '').toBe('');
       await client.query('commit');
     } finally {
       client.release();

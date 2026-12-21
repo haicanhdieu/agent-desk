@@ -198,23 +198,23 @@ graph LR
   - `waitingPendingTriggers(db: Db): Promise<{ orgId: string; id: string }[]>` in `functions.ts`, calling the SECURITY DEFINER `waiting_pending_triggers()` (returns `(org_id, id)` of `status = 'waiting'` rows only; `REVOKE ALL ... FROM PUBLIC`, `GRANT EXECUTE ... TO agentdesk_app`, as `queued_runs_without_workflow` in migration 0001).
 - Both tables: ENABLE + FORCE RLS with `orgPolicy()`, grants to `agentdesk_app` as the other org-scope tables.
 
-- [ ] **Step 1:** Write failing cases:
+- [x] **Step 1:** Write failing cases:
   - `migrate.int.test.ts`, new describe "migration 0085: run comment claims and pending triggers": "0085 applies on existing runs and projects and leaves both tables empty"; "0085: deleting a run removes its claims"; "0085: deleting the run of a started trigger sets its run_id null".
   - `pending-triggers.int.test.ts` (pattern of `provider-user-mappings.int.test.ts`, N18), describe "pending_triggers and run_comment_claims constraints": "rejects a bad side, ticket_kind, channel, status or reason, a reason without refused, refused without a reason, waiting without hold_until, and a comment_id of 0 or 65 characters"; "accepts a null author_external_id and ticket_kind and stores a non-ISO comment_created_at as-is"; "rejects a second pending trigger for the same project and comment"; "a claim inserted twice with on conflict do nothing is one row".
   - `rls.int.test.ts`: both tables in the `inserts` map, so the existing `describe.each` runs "RLS on pending_triggers" and "RLS on run_comment_claims" (two-org leak test).
   - `tenant-isolation-catalog.int.test.ts`: new case "pending_triggers and run_comment_claims are tenant tables with forced RLS, an org_isolation policy and app grants" (pattern of the `run_activity` case ~65).
   - `functions.int.test.ts`, new describe "waitingPendingTriggers": "returns only waiting rows of every org, as org and id only".
-- [ ] **Step 2:** Run each, expected FAIL:
+- [x] **Step 2:** Run each, expected FAIL:
   - `pnpm --filter @agentdesk/db exec vitest run test/migrate.int.test.ts -t "migration 0085: run comment claims and pending triggers"`
   - `pnpm --filter @agentdesk/db exec vitest run test/pending-triggers.int.test.ts -t "pending_triggers and run_comment_claims constraints"`
   - `pnpm --filter @agentdesk/db exec vitest run test/rls.int.test.ts -t "RLS on pending_triggers"`
   - `pnpm --filter @agentdesk/db exec vitest run test/rls.int.test.ts -t "RLS on run_comment_claims"`
   - `pnpm --filter @agentdesk/db exec vitest run test/tenant-isolation-catalog.int.test.ts -t "pending_triggers and run_comment_claims are tenant tables"`
   - `pnpm --filter @agentdesk/db exec vitest run test/functions.int.test.ts -t "waitingPendingTriggers"`
-- [ ] **Step 3:** Add the schema; `drizzle-kit generate` for 0085; append the hand-written function, RLS and grants to the generated SQL; add `waitingPendingTriggers`. Tests name the tables, never the file number (except `migrate.int.test.ts` where it reads the file). Leave `applied-migrations.sha256` unchanged.
-- [ ] **Step 4:** Run the six commands from Step 2, and `pnpm --filter @agentdesk/db exec vitest run test/tenant-isolation-catalog.int.test.ts -t "every table with an org_id column has FORCE RLS and an org_isolation policy covering all commands"`; `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** `devbox run fix`; commit `feat(db): run comment claims and pending triggers`.
-- [ ] **Step 6 (just before merge):** check `packages/db/migrations` on main. If 0085 is taken, renumber this migration to the next free number, regenerate its snapshot and journal entry, and update the file name in `migrate.int.test.ts`. No applied migration is touched.
+- [x] **Step 3:** Add the schema; `drizzle-kit generate` for 0085; append the hand-written function, RLS and grants to the generated SQL; add `waitingPendingTriggers`. Tests name the tables, never the file number (except `migrate.int.test.ts` where it reads the file). Leave `applied-migrations.sha256` unchanged.
+- [x] **Step 4:** Run the six commands from Step 2, and `pnpm --filter @agentdesk/db exec vitest run test/tenant-isolation-catalog.int.test.ts -t "every table with an org_id column has FORCE RLS and an org_isolation policy covering all commands"`; `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** `devbox run fix`; commit `feat(db): run comment claims and pending triggers`.
+- [x] **Step 6 (just before merge):** check `packages/db/migrations` on main. If 0085 is taken, renumber this migration to the next free number, regenerate its snapshot and journal entry, and update the file name in `migrate.int.test.ts`. No applied migration is touched.
 
 ---
 

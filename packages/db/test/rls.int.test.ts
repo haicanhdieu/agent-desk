@@ -37,6 +37,12 @@ beforeAll(async () => {
     await tx.execute(
       sql`insert into runners (org_id, project_id, name, is_default) values (${ORG_A}, ${a.projectId}, 'Seed runner', true)`,
     );
+    // The RLS loop reads at least one pending trigger and one comment claim as org A.
+    await tx.execute(sql`insert into pending_triggers (org_id, project_id, comment_id, side, ticket_ref, command, author, comment_created_at, channel, status, hold_until)
+      values (${ORG_A}, ${a.projectId}, 'seed-c', 'code', '#1', '/fix', 'bot', '2026-12-21T00:00:00Z', 'webhook', 'waiting', now() + interval '10 minutes')`);
+    await tx.execute(
+      sql`insert into run_comment_claims (org_id, project_id, run_id, comment_id) values (${ORG_A}, ${a.projectId}, ${a.runId}, 'seed-c')`,
+    );
   });
 });
 
@@ -65,6 +71,13 @@ const inserts: Record<string, (tx: Tx, orgId: string) => Promise<unknown>> = {
       values (${o}, ${a.projectId}, 'Nightly', 'schedule',
         '{"cron":"0 9 * * 1","timeZone":"Asia/Saigon","scheduledFor":"2026-12-21T02:00:00Z"}'::jsonb,
         'fix', 'main', 'schedule')`),
+  pending_triggers: (tx, o) =>
+    tx.execute(sql`insert into pending_triggers (org_id, project_id, comment_id, side, ticket_ref, command, author, comment_created_at, channel, status, hold_until)
+      values (${o}, ${a.projectId}, ${`c-${Math.random()}`}, 'code', '#1', '/fix', 'bot', '2026-12-21T00:00:00Z', 'webhook', 'waiting', now() + interval '10 minutes')`),
+  run_comment_claims: (tx, o) =>
+    tx.execute(
+      sql`insert into run_comment_claims (org_id, project_id, run_id, comment_id) values (${o}, ${a.projectId}, ${a.runId}, ${`c-${Math.random()}`})`,
+    ),
   run_events: (tx, o) =>
     tx.execute(sql`insert into run_events (org_id, run_id, seq, type) values (${o}, ${a.runId}, 99, 'status')`),
   run_transcript_entries: (tx, o) =>
