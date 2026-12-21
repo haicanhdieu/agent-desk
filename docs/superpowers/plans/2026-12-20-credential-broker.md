@@ -703,11 +703,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Produces: the real `createKubePodDirectory` (list + watch of pods in `RUNS_NAMESPACE`, keyed by pod IP; a deleted pod is removed at once; an IP reused by a new pod maps to the new pod only), `skipPodDirectory` (fake mode) and `checkSourcePod` (`not_run_pod` for an unknown address, another namespace or a pod without `app.kubernetes.io/managed-by: agentdesk`; `wrong_pod` when the pod's org, run or setup-test labels differ from `expect`; `ok` otherwise; `skip` returns `ok`).
 - Produces `source-pod-cases.ts`: one exported table of cases (unknown IP, other namespace, unlabelled pod, pod not yet seen, deleted pod, reused IP, matching pod, other run's pod) used by this test and by the connection-level guard test (Task 10).
 
-- [ ] **Step 1:** Write failing cases from the shared table, with ordered watch events (ADDED, MODIFIED, DELETED, ADDED reusing the IP) and `skip`.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): broker pod directory and source-pod check`.
+- [x] **Step 1:** Write failing cases from the shared table, with ordered watch events (ADDED, MODIFIED, DELETED, ADDED reusing the IP) and `skip`.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): broker pod directory and source-pod check`.
 
 ---
 
