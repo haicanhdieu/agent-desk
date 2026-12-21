@@ -1,0 +1,5 @@
+{
+  "toolInput": { "command": "gh pr comment 7 --body 'Done.'" },
+  "toolResult": "https://github.com/acme/widgets/pull/7#issuecomment-1234567890\n",
+  "expected": ["1234567890"]
+}

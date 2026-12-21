@@ -1,0 +1,12 @@
+{
+  "toolInput": { "command": "glab api projects/5/issues/7/notes -f body=Done." },
+  "toolResult": {
+    "id": 4242,
+    "type": null,
+    "body": "Done.",
+    "noteable_type": "Issue",
+    "discussion_id": "9a8b7c6d5e4f",
+    "noteable_iid": 7
+  },
+  "expected": ["4242"]
+}

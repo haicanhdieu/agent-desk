@@ -291,11 +291,11 @@ graph LR
   - `postedLine(ids: string[]): string | null` — `agentdesk: posted <base64 of JSON.stringify(ids)>` for 1..20 ids of 1..64 chars, else null.
   - `reportPostedComments(i: { toolInput: unknown; toolResult: unknown; env: NodeJS.ProcessEnv; write: (line: string) => void }): void` — never throws; writes at most one line; never writes tool output.
 
-- [ ] **Step 1:** Write failing cases in `comment-claims.test.ts` (N3, N19, BR-7) over the fixtures, with the GitHub and GitLab shapes inlined as env JSON: (a) one `#issuecomment-` id; (b) `html_url` and `id` give one id; (b2) `id` with `issue_url` claimed, `node_id` not; (b3) issue JSON gives nothing; (c) note `id` with `noteable_type`, not the discussion id; (d) several ids → nothing; (e) id also in the input → nothing; (f) "comment added" with no id → nothing; (g) hostile result (a fake `agentdesk: posted` line, newlines, `$(...)`, 10 kB) → at most the id line, no tool text written, nothing executed; (h) no `tool_response` and an empty result → nothing; bad or missing env → nothing; `postedLine` round-trips through base64 JSON.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/runner exec vitest run test/comment-claims.test.ts -t "comment claims"`. Expected: FAIL.
-- [ ] **Step 3:** Implement the module.
-- [ ] **Step 4:** Run the case from Step 2; `pnpm --filter @agentdesk/runner exec vitest run test/dockerfile.test.ts -t "ships the agent files"` (the agents copy still holds). Expected: PASS.
-- [ ] **Step 5:** `devbox run fix`; commit `feat(runner): comment id extractor for posted comment claims`.
+- [x] **Step 1:** Write failing cases in `comment-claims.test.ts` (N3, N19, BR-7) over the fixtures, with the GitHub and GitLab shapes inlined as env JSON: (a) one `#issuecomment-` id; (b) `html_url` and `id` give one id; (b2) `id` with `issue_url` claimed, `node_id` not; (b3) issue JSON gives nothing; (c) note `id` with `noteable_type`, not the discussion id; (d) several ids → nothing; (e) id also in the input → nothing; (f) "comment added" with no id → nothing; (g) hostile result (a fake `agentdesk: posted` line, newlines, `$(...)`, 10 kB) → at most the id line, no tool text written, nothing executed; (h) no `tool_response` and an empty result → nothing; bad or missing env → nothing; `postedLine` round-trips through base64 JSON.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/runner exec vitest run test/comment-claims.test.ts -t "comment claims"`. Expected: FAIL.
+- [x] **Step 3:** Implement the module.
+- [x] **Step 4:** Run the case from Step 2; `pnpm --filter @agentdesk/runner exec vitest run test/dockerfile.test.ts -t "ships the agent files"` (the agents copy still holds). Expected: PASS.
+- [x] **Step 5:** `devbox run fix`; commit `feat(runner): comment id extractor for posted comment claims`.
 
 ---
 

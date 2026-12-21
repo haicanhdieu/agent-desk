@@ -1,0 +1,5 @@
+{
+  "toolInput": { "issue": 7, "body": "Done." },
+  "toolResult": { "content": [{ "type": "text", "text": "Comment added successfully" }] },
+  "expected": []
+}
