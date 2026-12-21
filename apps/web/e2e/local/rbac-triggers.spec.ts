@@ -1,5 +1,6 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import pg from 'pg';
 import { z } from 'zod';
 import {
   AccessDto,
@@ -268,6 +269,53 @@ async function expectRuns(who: Actor, projectId: string, ids: string[], ticketNu
   expect(idsOf(runs), 'the project has only the runs it had').toEqual([...ids].sort());
 }
 
+const DATABASE_URL =
+  process.env['AGENTDESK_E2E_DATABASE_URL'] ?? 'postgres://postgres:postgres@localhost:54329/agentdesk';
+
+/** The outcome of a bot command no run has claimed yet: held, with no run and no ignored row, until a claim or the hold's end. */
+const HELD = 'pending_owner';
+
+/** Runs one statement in the stack's Postgres over a direct connection; every value reaches the SQL as a bound parameter. */
+async function psql(statement: string, params: string[]): Promise<number> {
+  const client = new pg.Client({ connectionString: DATABASE_URL });
+  await client.connect();
+  try {
+    return (await client.query(statement, params)).rowCount ?? 0;
+  } finally {
+    await client.end();
+  }
+}
+
+/** Given: the run `runId` posted the comment `commentId` (the claim the worker stores from the pod's `posted` line). */
+async function claimComment(runId: string, commentId: string): Promise<void> {
+  const claimed = await psql(
+    `INSERT INTO run_comment_claims (org_id, project_id, run_id, comment_id)
+     SELECT org_id, project_id, id, $2 FROM runs WHERE id = $1`,
+    [z.uuid().parse(runId), commentId],
+  );
+  expect(claimed, 'the claim row was stored').toBe(1);
+}
+
+/** Given: the hold of the project's pending trigger for the comment is over (the sweep then settles it). */
+async function endHold(projectId: string, commentId: string): Promise<void> {
+  const ended = await psql(
+    `UPDATE pending_triggers SET hold_until = now() - interval '1 second'
+     WHERE project_id = $1 AND comment_id = $2 AND status = 'waiting'`,
+    [z.uuid().parse(projectId), commentId],
+  );
+  expect(ended, 'the comment has a waiting pending trigger').toBe(1);
+}
+
+/** The run that appears on the ticket besides `known` ones; remembered for cancelling. */
+async function awaitNewRunOn(who: Actor, projectId: string, ticketNumber: number, known: string[]): Promise<RunDto> {
+  const fresh = async (): Promise<RunListResponse['items']> =>
+    (await runsOnTicket(who, projectId, ticketNumber)).filter((r) => !known.includes(r.id));
+  await expect.poll(async () => (await fresh()).length, { timeout: 90_000, intervals: [500, 1000] }).toBe(1);
+  const id = (await fresh())[0]?.id ?? '';
+  started.push(id);
+  return runOf(who.page, id);
+}
+
 /** O switches P1 to polling (30 minutes: a tick can still land on a wall-clock :00/:30, so every case switches back). */
 async function switchP1ToPolling(c: Cast): Promise<void> {
   await ok(
@@ -490,36 +538,33 @@ test.describe('BR-18: regression, someone else’s provider account starts nothi
   });
 });
 
-test.describe('BR-53: a bot-written trigger inherits the owner of the run that wrote it', () => {
+test.describe('BR-53: a bot-written trigger inherits the owner of the run that claimed its comment', () => {
   /** RB (B's run, active on its P1 ticket) writes the trigger on its own ticket: the bot comment, posted from O's session. */
-  async function botTriggerFromRb(c: Cast): Promise<{ ticket: number; followUp: string | undefined; outcome: string }> {
+  async function botTriggerFromRb(c: Cast): Promise<{ ticket: number; followUp: string }> {
     await addFollowUpRule(c);
     const ticket = Number.parseInt(((await runOf(c.o.page, c.rb)).ticket?.ref ?? '').replace(/^#/, ''), 10);
     const comment = await commentAs(c.o, BOT_COMMENTER, c.p1, REPO_P1, ticket, 'webhook', FOLLOW_UP);
-    if (comment.runId) started.push(comment.runId);
-    return { ticket, followUp: comment.runId, outcome: comment.outcome };
+    expect(comment.outcome, 'the bot command is held until a run claims the comment').toBe(HELD);
+    await claimComment(c.rb, comment.commentId);
+    const followUp = await awaitNewRunOn(c.o, c.p1, ticket, [c.rb, c.rc]);
+    return { ticket, followUp: followUp.id };
   }
 
   test('TC-53.1: the bot trigger on the ticket RB is active on starts a follow-up run in P1 that shows B as its owner', async () => {
     const { b, p1, rb, rc } = cast;
-    const { followUp, outcome } = await botTriggerFromRb(cast);
-    expect(followUp, `comment outcome ${outcome}`).toBeTruthy();
+    const { followUp } = await botTriggerFromRb(cast);
     await expect
-      .poll(async () => idsOf(await runsOf(b, p1)).includes(followUp ?? ''), {
-        timeout: 60_000,
-        intervals: [500, 1000],
-      })
+      .poll(async () => idsOf(await runsOf(b, p1)).includes(followUp), { timeout: 60_000, intervals: [500, 1000] })
       .toBe(true);
     const run = (await runsOf(b, p1)).find((r) => r.id === followUp);
     expect([rb, rc], 'the follow-up is a new run').not.toContain(run?.id);
     expect(run?.ownerUserId, 'the follow-up shows B (the owner of RB) as its owner').toBe(b.userId);
-    expect((await runOf(b.page, followUp ?? '')).ownerUserId).toBe(b.userId);
+    expect((await runOf(b.page, followUp)).ownerUserId).toBe(b.userId);
   });
 
   test('TC-53.2: B cancelling the follow-up run is accepted', async () => {
     const { b } = cast;
-    const { followUp, outcome } = await botTriggerFromRb(cast);
-    expect(followUp, `comment outcome ${outcome}`).toBeTruthy();
+    const { followUp } = await botTriggerFromRb(cast);
     const res = await b.api.post(`/api/runs/${followUp}/cancel`);
     expect(res.ok(), `runs.cancel: ${res.status()} ${await res.text()}`).toBe(true);
   });
@@ -530,7 +575,8 @@ test.describe('BR-71: a bot-written trigger without a single same-project origin
     const { o, p1, rb, rc } = cast;
     const ticket = await newTicket(o, REPO_P1);
     const comment = await commentAs(o, BOT_COMMENTER, p1, REPO_P1, ticket, 'webhook');
-    expect(comment.runId, `comment outcome ${comment.outcome}`).toBeUndefined();
+    expect(comment.outcome, 'the command is held, no run claimed the comment').toBe(HELD);
+    await endHold(p1, comment.commentId);
     await expectIgnored(o, p1, ticket, BOT, UNMAPPED);
     await expectRuns(o, p1, [rb, rc], ticket);
   });
@@ -544,14 +590,15 @@ test.describe('BR-71: a bot-written trigger without a single same-project origin
 
     const ticket = await newTicket(o, REPO_P2);
     const comment = await commentAs(o, BOT_COMMENTER, p2, REPO_P2, ticket, 'webhook');
-    expect(comment.runId, `comment outcome ${comment.outcome}`).toBeUndefined();
+    expect(comment.outcome, 'the command is held, no run claimed the comment').toBe(HELD);
+    await endHold(p2, comment.commentId);
     await expectIgnored(o, p2, ticket, BOT, UNMAPPED);
     await expectRuns(o, p2, [rp2], ticket);
     expect(idsOf(await runsOf(o, p1)), 'P1 got no run either').toEqual([rb, rc].sort());
   });
 });
 
-test.describe('BO-1, BO-4: a bot-written trigger on a PR takes the owner from the PR linked issue run', () => {
+test.describe('BO-1, BO-2: a bot-written trigger on a PR follows the comment claim, never the PR link', () => {
   /** The comments the desk posted on the ticket (the fake board's posted list for the repo). */
   async function postedOn(who: Actor, repoPath: string, ticket: number): Promise<string[]> {
     const res = await ok(await who.api.get(`/dev/fake/posted?repoPath=${encodeURIComponent(repoPath)}`), 200, 'posted');
@@ -562,35 +609,28 @@ test.describe('BO-1, BO-4: a bot-written trigger on a PR takes the owner from th
       .map((c) => c.body);
   }
 
-  test('TC-BO-1.1: the bot trigger on a PR linked to the issue B started, while RB and RC are active, starts a run that shows B as its owner', async () => {
+  test('TC-BO-1.1: the bot trigger on a PR linked to an issue whose run is live, with no claim, is refused after the hold and starts no run', async () => {
     const { o, b, p1, rb, rc } = cast;
     const issue = await newTicket(o, REPO_P1, { kind: 'issue' });
     await commentAs(o, await commenterOf(cast, b), p1, REPO_P1, issue, 'webhook');
     const issueRun = await awaitRunOn(b, p1, issue);
-    await waitForStatus(b.page, issueRun.id, 'idle', 90_000); // active, so its started_at is set
+    await waitForStatus(b.page, issueRun.id, 'idle', 90_000); // live
     expect(issueRun.ownerUserId, 'B owns the issue run').toBe(b.userId);
-    expect(idsOf(await runsOf(b, p1)), 'two other runs are active in P1 besides it').toEqual(
-      [rb, rc, issueRun.id].sort(),
-    );
 
     const pr = await newTicket(o, REPO_P1, { linked: [issue] });
     const comment = await commentAs(o, BOT_COMMENTER, p1, REPO_P1, pr, 'webhook');
-    expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
-    if (comment.runId) started.push(comment.runId);
-    await expect
-      .poll(async () => idsOf(await runsOf(b, p1)).includes(comment.runId ?? ''), {
-        timeout: 60_000,
-        intervals: [500, 1000],
-      })
-      .toBe(true);
-    expect((await runOf(b.page, comment.runId ?? '')).ownerUserId, 'the PR run shows B as its owner').toBe(b.userId);
+    expect(comment.outcome, 'the command is held, no run claimed the comment').toBe(HELD);
+    await endHold(p1, comment.commentId);
+    await expectIgnored(o, p1, pr, BOT, UNMAPPED);
+    await expectRuns(o, p1, [rb, rc, issueRun.id], pr);
   });
 
   test('TC-BO-2.1: the bot trigger on a PR with no link and two active runs starts no run, the ignored list shows not linked, and the PR shows the notice once', async () => {
     const { o, p1, rb, rc } = cast;
     const pr = await newTicket(o, REPO_P1);
     const comment = await commentAs(o, BOT_COMMENTER, p1, REPO_P1, pr, 'webhook');
-    expect(comment.runId, `comment outcome ${comment.outcome}`).toBeUndefined();
+    expect(comment.outcome, 'the command is held, no run claimed the comment').toBe(HELD);
+    await endHold(p1, comment.commentId);
     await expectIgnored(o, p1, pr, BOT, UNMAPPED);
     await expectRuns(o, p1, [rb, rc], pr);
     await expect
@@ -616,7 +656,8 @@ test.describe('BR-72: a bot-written trigger whose origin owner lost run:create s
     const ticket = Number.parseInt(((await runOf(o.page, rb)).ticket?.ref ?? '').replace(/^#/, ''), 10);
     const before = await runsOnTicket(o, p1, ticket);
     const comment = await commentAs(o, BOT_COMMENTER, p1, REPO_P1, ticket, 'webhook', FOLLOW_UP);
-    expect(comment.runId, `comment outcome ${comment.outcome}`).toBeUndefined();
+    expect(comment.outcome, 'the command is held until a run claims the comment').toBe(HELD);
+    await claimComment(rb, comment.commentId);
     await expectIgnored(o, p1, ticket, BOT, NOT_PERMITTED);
     expect(idsOf(await runsOnTicket(o, p1, ticket)), 'no run was added on the ticket').toEqual(idsOf(before));
     expect(idsOf(await runsOf(o, p1)), 'P1 has only the runs it had').toEqual([rb, rc].sort());

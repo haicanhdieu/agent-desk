@@ -547,9 +547,9 @@ graph LR
 - Consumes: the tables (Task 2), the hold (Task 10), the worker claim writer and sweep (Task 12).
 - Produces: after `postBotComment` / `commentAs` returns the held outcome, the spec inserts the claim row with `pg` (pattern of `run-model.spec.ts` ~202) and polls for the run with `expect.poll`; refusal cases set `hold_until` to the past with `pg` and poll the Ignored list. `rbac-triggers.spec.ts`: BR-53 TC-53.1/53.2 and BR-71 TC-71.1/71.2 seed a claim; the BO-1 linked-issue case is replaced (not deleted) by "a PR linked to an issue whose run is live, with no claim, is refused after the hold"; BO-2/BO-4 follow the claim rule (notice once); BR-72 seeds a claim, then expects not permitted. `run-author.spec.ts`: TC-34.1/34.2 via `runBoth` seed claims. No new spec, no helper change under `apps/web/e2e/`; `intake-linked.spec.ts` and `user-mappings.spec.ts` unchanged.
 
-- [ ] **Step 1:** Edit the two specs as above; timeouts and `expect.poll` only, no fixed waits.
-- [ ] **Step 2:** `pnpm typecheck` for `@agentdesk/web` (the specs compile). Do not run them: the human ruled out local e2e; the PR lists each changed case as written, not run.
-- [ ] **Step 3:** `devbox run fix`; commit `test(web): local trigger specs follow the comment claim rule`.
+- [x] **Step 1:** Edit the two specs as above; timeouts and `expect.poll` only, no fixed waits.
+- [x] **Step 2:** `pnpm typecheck` for `@agentdesk/web` (the specs compile). Do not run them: the human ruled out local e2e; the PR lists each changed case as written, not run.
+- [x] **Step 3:** `devbox run fix`; commit `test(web): local trigger specs follow the comment claim rule`.
 
 ---
 

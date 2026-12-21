@@ -1,6 +1,8 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { AgentDto, RuleDto } from '@agentdesk/contracts';
+import { AgentDto, RuleDto, RunListResponse } from '@agentdesk/contracts';
+import pg from 'pg';
+import { z } from 'zod';
 import {
   AMPLE_LIMITS,
   API,
@@ -164,6 +166,25 @@ async function identityOf(runId: string): Promise<{ name: string; email: string 
   return readIdentityLine(runId);
 }
 
+const DATABASE_URL =
+  process.env['AGENTDESK_E2E_DATABASE_URL'] ?? 'postgres://postgres:postgres@localhost:54329/agentdesk';
+
+/** Given: run `runId` posted the comment `commentId` (the claim the worker stores from the pod's `posted` line). */
+async function claimComment(runId: string, commentId: string): Promise<void> {
+  const client = new pg.Client({ connectionString: DATABASE_URL });
+  await client.connect();
+  try {
+    const result = await client.query(
+      `INSERT INTO run_comment_claims (org_id, project_id, run_id, comment_id)
+       SELECT org_id, project_id, id, $2 FROM runs WHERE id = $1`,
+      [z.uuid().parse(runId), commentId],
+    );
+    expect(result.rowCount, 'the claim row was stored').toBe(1);
+  } finally {
+    await client.end();
+  }
+}
+
 /** Steps 1 to 4: A comments on a board ticket, the bot comments on a change request; returns both runs' ids and identities. */
 async function runBoth(w: World): Promise<{
   run1: string;
@@ -211,8 +232,22 @@ async function runBoth(w: World): Promise<{
     projectId: w.projectId,
     deliver: 'webhook',
   });
-  expect(second.runId, `bot comment outcome ${second.outcome}`).toBeTruthy();
-  const run2 = second.runId ?? '';
+  expect(second.outcome, 'the bot command is held until run 1 claims the comment').toBe('pending_owner');
+  await claimComment(run1, second.commentId);
+  // The claim resolves the held command: the follow-up run appears for the change request.
+  let run2 = '';
+  await expect
+    .poll(
+      async () => {
+        const runs = RunListResponse.parse(
+          await ok(await api.get(`/api/projects/${w.projectId}/runs?filter=all&pageSize=100`), 200, 'run list'),
+        ).items;
+        run2 = runs.find((r) => r.id !== run1 && (r.ticket?.ref ?? '').replace(/^#/, '') === String(number))?.id ?? '';
+        return run2 !== '';
+      },
+      { timeout: 90_000, intervals: [500, 1000], message: 'the held follow-up run starts' },
+    )
+    .toBe(true);
   started.push(run2);
   // 4. Wait for run 2; read its identity line.
   await waitForStatus(w.a.page, run2, 'idle', 90_000);
