@@ -10,6 +10,14 @@ const fixtureDir = join(import.meta.dirname, 'fixtures', 'claude-hooks');
 const BLOCK_REASON =
   'Before ending your turn, run `agentdesk-status done "<summary>"` if the task is complete, or `agentdesk-status needs_input "<the question>"` if you need an answer from the human. Then end your turn.';
 
+const runnerAgents = join(import.meta.dirname, '..', '..', '..', '..', 'images', 'runner', 'agents');
+const commentClaims = join(runnerAgents, 'comment-claims.mjs');
+const shapes = JSON.stringify([
+  { kind: 'link', pattern: '#issuecomment-(\\d+)' },
+  { kind: 'json', field: 'id', whenKey: 'issue_url' },
+]);
+const managedSettings = join(import.meta.dirname, '..', 'managed-settings.json');
+
 const fixture = async (name: string): Promise<Record<string, unknown>> =>
   JSON.parse(await readFile(join(fixtureDir, `${name}.json`), 'utf8')) as Record<string, unknown>;
 
@@ -33,6 +41,8 @@ const feed = (input: string) =>
       AGENTDESK_STATE_DIR: stateDir,
       AGENTDESK_STATUS_OUT: out,
       AGENTDESK_RUN_DIR: join(root, 'run'),
+      AGENTDESK_COMMENT_CLAIMS: commentClaims,
+      AGENTDESK_COMMENT_ID_SHAPES: shapes,
     },
   });
 
@@ -309,5 +319,65 @@ describe('claude hook state lock', () => {
     expect(await done).toBe(0);
     expect((await lines()).filter((l) => !l.startsWith('agentdesk: activity '))).toEqual(['agentdesk: state working']);
     expect(existsSync(lock)).toBe(false);
+  });
+});
+
+describe('claude hook posted comment claims', () => {
+  it('the managed PostToolUse matcher is * so every tool is reported', async () => {
+    const settings = JSON.parse(await readFile(managedSettings, 'utf8')) as {
+      hooks: { PostToolUse: { matcher: string }[] };
+    };
+    expect(settings.hooks.PostToolUse.map((e) => e.matcher)).toEqual(['*']);
+  });
+
+  it('a gh comment PostToolUse prints exactly one posted line with the id and no activity line', async () => {
+    const r = await send('post-tool-bash-gh-comment');
+    expect(r.status).toBe(0);
+    expect(await lines()).toEqual([`agentdesk: posted ${b64(JSON.stringify(['1234567890']))}`]);
+  });
+
+  it.each(['post-tool-bash-gh-list-comments', 'post-tool-mcp-comment-added', 'post-tool-no-response'])(
+    '%s prints no posted line',
+    async (name) => {
+      const r = await send(name);
+      expect(r.status).toBe(0);
+      expect((await lines()).filter((l) => l.startsWith('agentdesk: posted'))).toEqual([]);
+    },
+  );
+
+  it('stdout never holds tool output', async () => {
+    const r = await send('post-tool-bash-gh-comment', {
+      tool_response: { stdout: `#issuecomment-42 $(touch x) ${'y'.repeat(5000)}` },
+    });
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toBe('');
+    expect(await lines()).toEqual([`agentdesk: posted ${b64(JSON.stringify(['42']))}`]);
+  });
+
+  it('a hook that overlaps another waits for the state lock, then prints the posted line', async () => {
+    await mkdir(stateDir, { recursive: true });
+    const lock = join(stateDir, 'hook.lock');
+    await writeFile(lock, '');
+    const child = spawn(process.execPath, [hook], {
+      env: {
+        PATH: process.env.PATH,
+        HOME: root,
+        AGENTDESK_STATE_DIR: stateDir,
+        AGENTDESK_STATUS_OUT: out,
+        AGENTDESK_RUN_DIR: join(root, 'run'),
+        AGENTDESK_COMMENT_CLAIMS: commentClaims,
+        AGENTDESK_COMMENT_ID_SHAPES: shapes,
+        AGENTDESK_ACTIVITY_LINE: join(runnerAgents, 'activity-line.mjs'),
+      },
+    });
+    const done = new Promise<number | null>((resolve) => child.on('close', resolve));
+    child.stdin.end(JSON.stringify(await fixture('post-tool-bash-gh-comment')));
+    await new Promise((r) => setTimeout(r, 400));
+    expect(await lines()).toEqual([]);
+    await rm(lock);
+    expect(await done).toBe(0);
+    expect((await lines()).filter((l) => l.startsWith('agentdesk: posted'))).toEqual([
+      `agentdesk: posted ${b64(JSON.stringify(['1234567890']))}`,
+    ]);
   });
 });

@@ -318,11 +318,11 @@ graph LR
 - Consumes: `reportPostedComments` (Task 4), loaded next to `activity-line.mjs` the way `hook.mjs` loads it (`AGENTDESK_COMMENT_CLAIMS` override for tests, else `../comment-claims.mjs`).
 - Produces: `managed-settings.json` PostToolUse `matcher: "*"` (managed, the repo cannot turn it off, ADR 0107). `hook.mjs` PostToolUse calls `reportPostedComments({ toolInput: payload.tool_input, toolResult: payload.tool_response, env: process.env, write })` for every tool; the activity mapping still acts only on `AskUserQuestion|TaskCreate|TaskUpdate|Agent`.
 
-- [ ] **Step 1:** Write failing cases in `claude-hook.test.ts` (N1, N19): the managed matcher is `*`; `post-tool-bash-gh-comment.json` prints exactly one `agentdesk: posted <base64>` line with the one id; list comments, MCP "comment added" and no `tool_response` print no `posted` line; a non-activity tool prints no activity line; stdout never holds tool output (same shape as the hostile-output case ~163); the existing state-lock overlap pattern still holds with the new call.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-claude-agent exec vitest run runner/test/claude-hook.test.ts -t "posted"`. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run the case from Step 2 and the existing PostToolUse and lock cases: `pnpm --filter @agentdesk/plugin-claude-agent exec vitest run runner/test/claude-hook.test.ts -t "AskUserQuestion: needs_input question, then working"`, `-t "a tool call after done emits working once; the next tool call emits nothing"` and `-t "waits for the state lock held by another hook process, then writes"` (same file). Expected: PASS.
-- [ ] **Step 5:** `devbox run fix`; commit `feat(plugin-claude-agent): report posted comment ids from every tool`.
+- [x] **Step 1:** Write failing cases in `claude-hook.test.ts` (N1, N19): the managed matcher is `*`; `post-tool-bash-gh-comment.json` prints exactly one `agentdesk: posted <base64>` line with the one id; list comments, MCP "comment added" and no `tool_response` print no `posted` line; a non-activity tool prints no activity line; stdout never holds tool output (same shape as the hostile-output case ~163); the existing state-lock overlap pattern still holds with the new call.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-claude-agent exec vitest run runner/test/claude-hook.test.ts -t "posted"`. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run the case from Step 2 and the existing PostToolUse and lock cases: `pnpm --filter @agentdesk/plugin-claude-agent exec vitest run runner/test/claude-hook.test.ts -t "AskUserQuestion: needs_input question, then working"`, `-t "a tool call after done emits working once; the next tool call emits nothing"` and `-t "waits for the state lock held by another hook process, then writes"` (same file). Expected: PASS.
+- [x] **Step 5:** `devbox run fix`; commit `feat(plugin-claude-agent): report posted comment ids from every tool`.
 
 ---
 

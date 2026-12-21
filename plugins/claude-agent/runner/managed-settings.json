@@ -11,7 +11,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "AskUserQuestion|TaskCreate|TaskUpdate|Agent",
+        "matcher": "*",
         "hooks": [{ "type": "command", "command": "node /usr/local/lib/agentdesk/agents/claude/hook.mjs" }]
       }
     ],

@@ -1,0 +1,9 @@
+{
+  "session_id": "s1",
+  "transcript_path": "/workspace/repo/.claude/t.jsonl",
+  "cwd": "/workspace/repo",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "mcp__tracker__add_comment",
+  "tool_input": { "issue": 7, "body": "Done." },
+  "tool_response": { "content": [{ "type": "text", "text": "Comment added successfully" }] }
+}

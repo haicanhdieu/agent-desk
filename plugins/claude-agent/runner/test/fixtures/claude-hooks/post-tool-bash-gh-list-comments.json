@@ -1,0 +1,12 @@
+{
+  "session_id": "s1",
+  "transcript_path": "/workspace/repo/.claude/t.jsonl",
+  "cwd": "/workspace/repo",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": { "command": "gh api repos/acme/widgets/issues/7/comments" },
+  "tool_response": {
+    "stdout": "[{\"id\":11,\"issue_url\":\"https://api.github.com/repos/acme/widgets/issues/7\",\"body\":\"one\"},{\"id\":12,\"issue_url\":\"https://api.github.com/repos/acme/widgets/issues/7\",\"body\":\"two\"}]",
+    "stderr": ""
+  }
+}
