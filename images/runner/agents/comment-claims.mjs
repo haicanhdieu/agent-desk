@@ -12,6 +12,7 @@ const MAX_FIELD_CHARS = 64;
 
 /** @typedef {{ kind: 'link', pattern: string } | { kind: 'json', field: string, whenKey: string }} Shape */
 
+/** @param {unknown} v @param {number} max @returns {v is string} */
 const isText = (v, max) => typeof v === 'string' && v.length >= 1 && v.length <= max;
 
 /**
@@ -56,8 +57,10 @@ export function parseShapes(envValue) {
  * @param {unknown} value @returns {string}
  */
 export function flatten(value) {
+  /** @type {string[]} */
   const parts = [];
   let size = 0;
+  /** @param {unknown} v @param {number} depth @returns {void} */
   const walk = (v, depth) => {
     if (size >= MAX_FLATTEN_CHARS || depth > MAX_DEPTH || v === null || v === undefined) return;
     if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
@@ -76,7 +79,10 @@ export function flatten(value) {
   return parts.join('\n').slice(0, MAX_FLATTEN_CHARS);
 }
 
-/** Every object inside a result, including those inside JSON a string value holds. */
+/**
+ * Every object inside a result, including those inside JSON a string value holds.
+ * @param {unknown} value @param {number} [depth] @returns {Generator<object>}
+ */
 function* objectsOf(value, depth = 0) {
   if (depth > MAX_DEPTH || value === null || value === undefined) return;
   if (typeof value === 'string') {
@@ -120,7 +126,7 @@ export function findPostedCommentIds({ toolInput, toolResult, shapes }) {
     for (const obj of objectsOf(toolResult)) {
       for (const s of jsonShapes) {
         if (!Object.hasOwn(obj, s.whenKey) || !Object.hasOwn(obj, s.field)) continue;
-        const v = obj[s.field];
+        const v = Reflect.get(obj, s.field);
         if (typeof v === 'string' && v !== '') found.add(v);
         else if (typeof v === 'number' && Number.isFinite(v)) found.add(String(v));
       }
