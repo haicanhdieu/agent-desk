@@ -8,6 +8,7 @@ import {
   connections,
   createDb,
   inboundEvents,
+  pendingTriggers,
   platformPromptTemplates,
   projects,
   providerUserMappings,
@@ -27,11 +28,14 @@ import {
   createPluginHost,
   createProviderRegistry,
   isUniqueViolation,
+  adoptPendingTrigger,
   MemorySecretStore,
   OWNER_UNDETECTED_NOTICE,
   processSpawnerFiring,
   processTicketEvent,
+  resolvePendingTrigger,
   runPodConfigFrom,
+  settleWaitingPendingTriggers,
   spawnerPauseReason,
   startRunWorkflow,
   stubProviderPackage,
@@ -43,7 +47,7 @@ import {
   type SpawnerFiringInput,
   type WorkflowStarter,
 } from '../src';
-import { botTriggerEvent, seedClaim } from './fixtures/bot-comment';
+import { botTriggerEvent, seedClaim, seedPendingTrigger } from './fixtures/bot-comment';
 import { replyEvent } from './fixtures/reply-event';
 
 /** The run pod limits the intake reads: 2 CPU and 2Gi, the `RUN_POD_*` defaults. */
@@ -2020,7 +2024,9 @@ describe('startRunWorkflow and sweepOutbox', () => {
 
     const ok = starter(async () => ({}));
     // too young: nothing to do (the cut-off is evaluated by the database clock)
-    expect(await sweepOutbox({ db, starter: ok.starter })).toBe(0);
+    expect(
+      await sweepOutbox({ db, starter: ok.starter, host: harness().deps.host, pod: POD, botLogin: 'agentdesk[bot]' }),
+    ).toBe(0);
     // "+31 s": age the run in the database instead of sleeping
     await withOrg(db, s.orgId, (tx) =>
       tx
@@ -2028,14 +2034,18 @@ describe('startRunWorkflow and sweepOutbox', () => {
         .set({ queuedAt: sql`queued_at - interval '31 seconds'` })
         .where(eq(runs.id, r.runId ?? '')),
     );
-    expect(await sweepOutbox({ db, starter: ok.starter })).toBe(1);
+    expect(
+      await sweepOutbox({ db, starter: ok.starter, host: harness().deps.host, pod: POD, botLogin: 'agentdesk[bot]' }),
+    ).toBe(1);
     expect(ok.start).toHaveBeenCalledWith('RunWorkflow', {
       taskQueue: 'agentdesk',
       workflowId: `run-${r.runId}`,
       args: [{ orgId: s.orgId, runId: r.runId }],
     });
     expect((await runsOf(s))[0]?.workflowId).toBe(`run-${r.runId}`);
-    expect(await sweepOutbox({ db, starter: ok.starter })).toBe(0);
+    expect(
+      await sweepOutbox({ db, starter: ok.starter, host: harness().deps.host, pod: POD, botLogin: 'agentdesk[bot]' }),
+    ).toBe(0);
   });
 
   it('a failing workflow_id update is logged, not thrown', async () => {
@@ -2817,5 +2827,465 @@ describe('runner resolution (BR-36, BR-39, BR-49)', () => {
     const id = await addSpawner(s, foreign.largeId);
     await expect(fireManual(s, id)).rejects.toThrow();
     expect(await runsOf(s)).toHaveLength(0);
+  });
+});
+
+describe('pending trigger', () => {
+  const sweepDeps = (starter: WorkflowStarter, h: ReturnType<typeof harness>) => ({
+    db,
+    starter,
+    host: h.deps.host,
+    pod: POD,
+    botLogin: h.deps.botLogin,
+    ...(h.deps.log ? { log: h.deps.log } : {}),
+  });
+  const okStarter: WorkflowStarter = { start: async () => ({}) };
+
+  /** A running run of `ownerUserId` on ticket 7 with no skill, so it does not trip the active-run guard. */
+  const claimerRun = (s: Seed, ownerUserId: string | null = s.ownerId) =>
+    withOrg(db, s.orgId, async (tx) => {
+      const [r] = await tx
+        .insert(runs)
+        .values({
+          orgId: s.orgId,
+          projectId: s.projectId,
+          command: 'origin',
+          ticketRef: '7',
+          ticketKind: 'issue',
+          checkoutRef: 'main',
+          triggerSource: 'webhook',
+          status: 'running',
+          ownerUserId,
+        })
+        .returning({ id: runs.id });
+      return r!.id;
+    });
+  const claim = (s: Seed, runId: string, commentId: string) =>
+    seedClaim(db, { orgId: s.orgId, projectId: s.projectId, runId, commentId });
+
+  const held = async (
+    s: Seed,
+    o: {
+      status: 'waiting' | 'refused' | 'started' | 'adopted';
+      reason?: 'ignored_owner_unlinked' | 'ignored_owner_not_permitted';
+      holdUntil?: 'past' | 'future';
+      noInbound?: boolean;
+      runId?: string;
+      ticketRef?: string;
+    },
+  ) => {
+    const e = botTriggerEvent(eventFor(s, { ticketRef: o.ticketRef ?? '7' }), '2026-11-12T00:00:00Z');
+    const outcome = o.status === 'waiting' ? 'pending_owner' : (o.reason ?? 'run_created');
+    const inboundId = o.noInbound
+      ? null
+      : await withOrg(db, s.orgId, async (tx) => {
+          const [r] = await tx
+            .insert(inboundEvents)
+            .values({
+              provider: 'fake',
+              channel: 'webhook',
+              deliveryId: e.deliveryId,
+              commentId: e.commentId,
+              orgId: s.orgId,
+              projectId: s.projectId,
+              outcome,
+              side: 'board',
+              ticketRef: e.ticketRef,
+              author: e.author,
+              command: 'code-review',
+            })
+            .returning({ id: inboundEvents.id });
+          return r!.id;
+        });
+    const id = await seedPendingTrigger(db, {
+      orgId: s.orgId,
+      projectId: s.projectId,
+      inboundEventId: inboundId,
+      event: e,
+      channel: 'webhook',
+      status: o.status,
+      ...(o.reason ? { reason: o.reason } : {}),
+      ...(o.holdUntil ? { holdUntil: o.holdUntil } : {}),
+      ...(o.runId ? { runId: o.runId } : {}),
+    });
+    return { e, id, inboundId, ref: { orgId: s.orgId, projectId: s.projectId, pendingTriggerId: id } };
+  };
+  const rowOf = async (s: Seed, id: string) =>
+    (await withOrg(db, s.orgId, (tx) => tx.select().from(pendingTriggers).where(eq(pendingTriggers.id, id))))[0];
+  const inboundById = async (s: Seed, id: string | null) =>
+    (
+      await withOrg(db, s.orgId, (tx) =>
+        tx
+          .select()
+          .from(inboundEvents)
+          .where(eq(inboundEvents.id, id ?? '')),
+      )
+    )[0];
+  /** Notices posted on this project's board; a sweep also settles other tests' rows, which are not counted. */
+  const notices = (h: ReturnType<typeof harness>, s: Seed) =>
+    h.comment.mock.calls.filter((c) => c[1].text === OWNER_UNDETECTED_NOTICE && c[1].boardPath === s.repoPath).length;
+
+  it('BR-4: a claim within the wait starts a run owned by the claimer, with that run as its origin', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting' });
+    const claimer = await claimerRun(s);
+    await claim(s, claimer, t.e.commentId);
+    const r = await resolvePendingTrigger(h.deps, t.ref);
+    expect(r.outcome).toBe('started');
+    const [run] = (await runsOf(s)).filter((x) => x.triggerCommentId === t.e.commentId);
+    expect(run).toMatchObject({
+      ownerUserId: s.ownerId,
+      originRunId: claimer,
+      inboundEventId: t.inboundId,
+      args: 'fast',
+      status: 'queued',
+    });
+    expect(r.runId).toBe(run?.id);
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'started', runId: run?.id });
+    expect((await inboundById(s, t.inboundId))?.outcome).toBe('run_created');
+    expect(h.startRun).toHaveBeenCalledWith(s.orgId, run?.id);
+  });
+
+  it('BR-5: a waiting trigger whose hold is over is refused once by the sweep, with one notice and no owner by time', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting', holdUntil: 'past' });
+    await sweepOutbox(sweepDeps(okStarter, h));
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked' });
+    expect((await inboundById(s, t.inboundId))?.outcome).toBe('ignored_owner_unlinked');
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(notices(h, s)).toBe(1);
+    await sweepOutbox(sweepDeps(okStarter, h));
+    expect(notices(h, s)).toBe(1);
+  });
+
+  it('a waiting trigger whose hold is not over and has no claim stays waiting', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting', holdUntil: 'future' });
+    expect((await resolvePendingTrigger(h.deps, t.ref, { holdOver: true })).outcome).toBe('waiting');
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('waiting');
+    expect((await rowOf(s, t.id))?.status).toBe('waiting');
+    expect(notices(h, s)).toBe(0);
+  });
+
+  it('a waiting trigger with no claim is not refused when the caller is not the sweep, even past the hold', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting', holdUntil: 'past' });
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('waiting');
+    expect((await rowOf(s, t.id))?.status).toBe('waiting');
+  });
+
+  it('N13 (i): two claiming runs refuse a waiting trigger as unlinked at once, with one notice', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting' });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    await claim(s, await claimerRun(s), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('refused_unlinked');
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked' });
+    expect(notices(h, s)).toBe(1);
+    expect(await runsOf(s)).toHaveLength(2);
+  });
+
+  it('a claiming run without an owner refuses a waiting trigger as unlinked', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting' });
+    await claim(s, await claimerRun(s, null), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('refused_unlinked');
+    expect(notices(h, s)).toBe(1);
+  });
+
+  it('N13 (j): one claimer without run:create refuses as not permitted with no notice, and the sweep never refuses it as unlinked', async () => {
+    const s = await seed({ role: 'viewer' });
+    const h = harness();
+    const t = await held(s, { status: 'waiting' });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('refused_not_permitted');
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_not_permitted' });
+    expect((await inboundById(s, t.inboundId))?.outcome).toBe('ignored_owner_not_permitted');
+    expect(notices(h, s)).toBe(0);
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(pendingTriggers)
+        .set({ holdUntil: sql`now() - interval '1 minute'` })
+        .where(eq(pendingTriggers.id, t.id)),
+    );
+    await sweepOutbox(sweepDeps(okStarter, h));
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_not_permitted' });
+    expect(notices(h, s)).toBe(0);
+  });
+
+  it('N13 (c): a refused-unlinked trigger resolved with no claim is unchanged, with no second notice', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+    expect((await resolvePendingTrigger(h.deps, t.ref, { holdOver: true })).outcome).toBe('unchanged');
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked' });
+    expect(notices(h, s)).toBe(0);
+  });
+
+  it('N13 (k): a late single claim by an owner without run:create leaves a refused-unlinked trigger unchanged', async () => {
+    const s = await seed({ role: 'viewer' });
+    const h = harness();
+    const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('unchanged');
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked' });
+    expect(await runsOf(s)).toHaveLength(1);
+    expect(notices(h, s)).toBe(0);
+  });
+
+  it('BR-20: a late single permitted claim starts the run on a refused-unlinked trigger, one notice in total', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting', holdUntil: 'past' });
+    await resolvePendingTrigger(h.deps, t.ref, { holdOver: true });
+    expect(notices(h, s)).toBe(1);
+    const claimer = await claimerRun(s);
+    await claim(s, claimer, t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('started');
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'started' });
+    const [run] = (await runsOf(s)).filter((x) => x.triggerCommentId === t.e.commentId);
+    expect(run).toMatchObject({ ownerUserId: s.ownerId, originRunId: claimer });
+    expect((await inboundById(s, t.inboundId))?.outcome).toBe('run_created');
+    expect(notices(h, s)).toBe(1);
+  });
+
+  it('N13 (e) and (g): started, adopted and refused-not-permitted triggers are never resolved again', async () => {
+    const s = await seed();
+    const h = harness();
+    const claimer = await claimerRun(s);
+    const done = await claimerRun(s);
+    const rows = [
+      await held(s, { status: 'started', runId: done }),
+      await held(s, { status: 'adopted', runId: done }),
+      await held(s, { status: 'refused', reason: 'ignored_owner_not_permitted' }),
+    ];
+    for (const t of rows) {
+      await claim(s, claimer, t.e.commentId);
+      expect((await resolvePendingTrigger(h.deps, t.ref, { holdOver: true })).outcome).toBe('unchanged');
+    }
+    expect(await runsOf(s)).toHaveLength(2);
+    expect(notices(h, s)).toBe(0);
+  });
+
+  it('resolving twice starts one run', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting' });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('started');
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('unchanged');
+    expect((await runsOf(s)).filter((x) => x.triggerCommentId === t.e.commentId)).toHaveLength(1);
+    expect(h.startRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('a ticket fetch that fails once leaves the trigger waiting; the next sweep starts the run', async () => {
+    const s = await seed();
+    let calls = 0;
+    const h = harness({}, async (ref) => {
+      calls += 1;
+      if (calls === 1) throw new Error('board down');
+      return ticket(Number(ref));
+    });
+    const t = await held(s, { status: 'waiting' });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('unchanged');
+    expect((await rowOf(s, t.id))?.status).toBe('waiting');
+    expect(await runsOf(s)).toHaveLength(1);
+    await sweepOutbox(sweepDeps(okStarter, h));
+    expect((await rowOf(s, t.id))?.status).toBe('started');
+  });
+
+  it('a claim-resolve and a sweep on the same trigger at once give one outcome', async () => {
+    const s = await seed();
+    const h = harness();
+    for (let round = 0; round < 3; round += 1) {
+      const t = await held(s, { status: 'waiting', ticketRef: String(10 + round) });
+      await claim(s, await claimerRun(s), t.e.commentId);
+      await Promise.all([resolvePendingTrigger(h.deps, t.ref), settleWaitingPendingTriggers(h.deps)]);
+      expect((await rowOf(s, t.id))?.status).toBe('started');
+      expect((await runsOf(s)).filter((x) => x.triggerCommentId === t.e.commentId)).toHaveLength(1);
+    }
+  });
+
+  it('a trigger with no inbound event starts a run with a null inbound_event_id', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting', noInbound: true });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('started');
+    const [run] = (await runsOf(s)).filter((x) => x.triggerCommentId === t.e.commentId);
+    expect(run?.inboundEventId).toBeNull();
+  });
+
+  it('a trigger of another project is not resolved through this project id', async () => {
+    const a = await seed();
+    const b = await seed();
+    const h = harness();
+    const t = await held(a, { status: 'waiting' });
+    await claim(a, await claimerRun(a), t.e.commentId);
+    const r = await resolvePendingTrigger(h.deps, { ...t.ref, projectId: b.projectId });
+    expect(r.outcome).toBe('unchanged');
+    expect((await rowOf(a, t.id))?.status).toBe('waiting');
+  });
+
+  describe('adopt', () => {
+    const presser = (s: Seed) => ({ orgId: s.orgId, projectId: s.projectId, userId: s.ownerId, login: s.author });
+
+    it('BR-11: a refused-unlinked trigger starts a run owned by the presser with the stored command and args', async () => {
+      const s = await seed();
+      const h = harness();
+      const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+      const r = await adoptPendingTrigger(h.deps, { ...presser(s), pendingTriggerId: t.id });
+      expect(r.kind).toBe('started');
+      const [run] = (await runsOf(s)).filter((x) => x.triggerCommentId === t.e.commentId);
+      expect(run).toMatchObject({
+        ownerUserId: s.ownerId,
+        originRunId: null,
+        triggerSource: 'manual',
+        command: 'code-review',
+        args: 'fast',
+        triggeredBy: s.author,
+        inboundEventId: t.inboundId,
+      });
+      expect(await rowOf(s, t.id)).toMatchObject({ status: 'adopted', runId: run?.id, adoptedByUserId: s.ownerId });
+      expect((await inboundById(s, t.inboundId))?.outcome).toBe('run_created');
+      expect(r).toEqual({ kind: 'started', runId: run?.id });
+      expect(h.startRun).toHaveBeenCalledWith(s.orgId, run?.id);
+    });
+
+    it('BR-14: started and adopted triggers answer conflict, with no second run', async () => {
+      const s = await seed();
+      const h = harness();
+      const done = await claimerRun(s);
+      for (const status of ['started', 'adopted'] as const) {
+        const t = await held(s, { status, runId: done });
+        expect((await adoptPendingTrigger(h.deps, { ...presser(s), pendingTriggerId: t.id })).kind).toBe('conflict');
+      }
+      expect(await runsOf(s)).toHaveLength(1);
+    });
+
+    it('BR-19 and BR-24: waiting and refused-not-permitted triggers answer conflict', async () => {
+      const s = await seed();
+      const h = harness();
+      const rows = [
+        await held(s, { status: 'waiting' }),
+        await held(s, { status: 'refused', reason: 'ignored_owner_not_permitted' }),
+      ];
+      for (const t of rows) {
+        expect((await adoptPendingTrigger(h.deps, { ...presser(s), pendingTriggerId: t.id })).kind).toBe('conflict');
+        expect((await rowOf(s, t.id))?.status).not.toBe('adopted');
+      }
+      expect(await runsOf(s)).toHaveLength(0);
+    });
+
+    it('an unknown id, another project and another org answer not_found', async () => {
+      const a = await seed();
+      const b = await seed();
+      const h = harness();
+      const t = await held(a, { status: 'refused', reason: 'ignored_owner_unlinked' });
+      expect(await adoptPendingTrigger(h.deps, { ...presser(a), pendingTriggerId: randomUUID() })).toEqual({
+        kind: 'not_found',
+      });
+      expect(await adoptPendingTrigger(h.deps, { ...presser(b), pendingTriggerId: t.id })).toEqual({
+        kind: 'not_found',
+      });
+      expect(
+        await adoptPendingTrigger(h.deps, { ...presser(a), projectId: b.projectId, pendingTriggerId: t.id }),
+      ).toEqual({ kind: 'not_found' });
+      expect(await runsOf(a)).toHaveLength(0);
+      expect((await rowOf(a, t.id))?.status).toBe('refused');
+    });
+
+    it('BR-16: a deleted or disabled spawner, max runs and an active run of the same spawner answer conflict and leave the trigger adoptable', async () => {
+      const s = await seed({ maxRunsPerTicket: 1 });
+      const h = harness();
+      const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+      const adopt = () => adoptPendingTrigger(h.deps, { ...presser(s), pendingTriggerId: t.id });
+      const setRule = (enabled: boolean) =>
+        withOrg(db, s.orgId, (tx) => tx.update(rules).set({ enabled }).where(eq(rules.projectId, s.projectId)));
+      await setRule(false);
+      expect(await adopt()).toMatchObject({ kind: 'conflict' });
+      await setRule(true);
+      // max runs: one run already on the ticket
+      const other = await claimerRun(s);
+      await withOrg(db, s.orgId, (tx) => tx.update(runs).set({ status: 'succeeded' }).where(eq(runs.id, other)));
+      expect(await adopt()).toMatchObject({ kind: 'conflict' });
+      await withOrg(db, s.orgId, (tx) => tx.delete(runs).where(eq(runs.id, other)));
+      // an active run of the same spawner
+      const s2 = await seed();
+      const t2 = await held(s2, { status: 'refused', reason: 'ignored_owner_unlinked' });
+      await withOrg(db, s2.orgId, async (tx) => {
+        const [rule] = await tx.select({ id: rules.id }).from(rules).where(eq(rules.projectId, s2.projectId));
+        await tx.insert(runs).values({
+          orgId: s2.orgId,
+          projectId: s2.projectId,
+          ruleId: rule!.id,
+          command: 'code-review',
+          ticketRef: '7',
+          ticketKind: 'issue',
+          checkoutRef: 'main',
+          triggerSource: 'webhook',
+          status: 'running',
+          skillName: 'code-review',
+        });
+      });
+      expect(await adoptPendingTrigger(h.deps, { ...presser(s2), pendingTriggerId: t2.id })).toMatchObject({
+        kind: 'conflict',
+      });
+      for (const [x, id] of [
+        [s, t.id],
+        [s2, t2.id],
+      ] as const) {
+        expect(await rowOf(x, id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked' });
+      }
+      // the spawner is deleted
+      await withOrg(db, s.orgId, (tx) => tx.delete(rules).where(eq(rules.projectId, s.projectId)));
+      expect(await adopt()).toMatchObject({ kind: 'conflict' });
+      expect((await rowOf(s, t.id))?.status).toBe('refused');
+    });
+
+    it('BR-16: a connection that needs a reconnect answers conflict with the reason', async () => {
+      const s = await seed({ connectionStatus: 'revoked' });
+      const h = harness();
+      const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+      const r = await adoptPendingTrigger(h.deps, { ...presser(s), pendingTriggerId: t.id });
+      expect(r).toMatchObject({ kind: 'conflict' });
+      expect(r.kind === 'conflict' ? r.detail : '').toContain('needs_reconnect');
+      expect((await rowOf(s, t.id))?.status).toBe('refused');
+    });
+
+    it('two concurrent adopts give one run and one conflict', async () => {
+      const s = await seed();
+      const h = harness();
+      const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+      const both = await Promise.all([
+        adoptPendingTrigger(h.deps, { ...presser(s), pendingTriggerId: t.id }),
+        adoptPendingTrigger(h.deps, { ...presser(s), pendingTriggerId: t.id }),
+      ]);
+      expect(both.map((r) => r.kind).sort()).toEqual(['conflict', 'started']);
+      expect((await runsOf(s)).filter((x) => x.triggerCommentId === t.e.commentId)).toHaveLength(1);
+    });
+
+    it('N9: a bot hop has an origin run and an adopted run has none, with a manual source and an adopted row', async () => {
+      const s = await seed();
+      const h = harness();
+      const hop = await held(s, { status: 'waiting' });
+      const claimer = await claimerRun(s);
+      await claim(s, claimer, hop.e.commentId);
+      await resolvePendingTrigger(h.deps, hop.ref);
+      const adopted = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked', ticketRef: '8' });
+      await adoptPendingTrigger(h.deps, { ...presser(s), pendingTriggerId: adopted.id });
+      const all = await runsOf(s);
+      expect(all.find((x) => x.triggerCommentId === hop.e.commentId)).toMatchObject({ originRunId: claimer });
+      const adoptedRun = all.find((x) => x.triggerCommentId === adopted.e.commentId);
+      expect(adoptedRun).toMatchObject({ originRunId: null, triggerSource: 'manual' });
+      expect(await rowOf(s, adopted.id)).toMatchObject({ status: 'adopted', runId: adoptedRun?.id });
+    });
   });
 });

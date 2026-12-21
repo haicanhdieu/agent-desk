@@ -65,6 +65,9 @@ export function createActivities(deps: ActivityDeps): Activities {
     // Reason codes only; the registration never hands over text from the provider.
     log: { info: (fields, msg) => deps.log?.info?.(msg, { ...fields }) },
   };
+  const sweepLog = deps.log && {
+    warn: (obj: object, msg: string) => deps.log?.warn(msg, Object.fromEntries(Object.entries(obj))),
+  };
   const webhookCheckLists: WebhookCheckLists = { db: deps.db, registry: deps.host.registry };
   return {
     ...createRunActivities(deps),
@@ -110,7 +113,15 @@ export function createActivities(deps: ActivityDeps): Activities {
         starter: deps.starter,
         sources: dbWebhookCheckSources(deps.host.registry),
       }),
-    sweepOutbox: () => sweepOutbox({ db: deps.db, starter: deps.starter }),
+    sweepOutbox: () =>
+      sweepOutbox({
+        db: deps.db,
+        starter: deps.starter,
+        host: deps.host,
+        pod: runPodConfigFrom(deps.config),
+        botLogin: deps.config.BOT_NAME,
+        ...(sweepLog ? { log: sweepLog } : {}),
+      }),
     syncModelPrices: () =>
       syncModelPrices({
         db: deps.db,

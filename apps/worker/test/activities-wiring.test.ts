@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { sweepOutbox } from '@agentdesk/core';
 import type { RunContext } from '../src/activities/run.activities';
 import { build, newRecorded, type Recorded } from './helpers/activity-deps';
+
+vi.mock('@agentdesk/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@agentdesk/core')>()),
+  sweepOutbox: vi.fn(async () => 0),
+}));
 
 describe('createActivities', () => {
   it('registers every activity the workflows call', () => {
@@ -25,6 +31,17 @@ describe('createActivities', () => {
     ] as const) {
       expect(acts[name], name).toBeTypeOf('function');
     }
+  });
+
+  it('sweepOutbox is built with the plugin host, the pod config and the bot login', async () => {
+    await expect(build().sweepOutbox()).resolves.toBe(0);
+    expect(sweepOutbox).toHaveBeenCalledWith(
+      expect.objectContaining({
+        host: expect.objectContaining({ registry: expect.anything() }),
+        pod: expect.objectContaining({ cpuRequest: expect.anything() }),
+        botLogin: 'agentdesk[bot]',
+      }),
+    );
   });
 
   it('requestSlot signals the platform resource gate with the run vector and kind', async () => {
