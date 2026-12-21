@@ -224,6 +224,7 @@ function generateIgnored(total: number): IgnoredEventDto[] {
       author: 'octo-visitor',
       outcome: 'ignored_unauthorized',
       detail: 'octo-visitor is not a collaborator on the repo.',
+      pendingTriggerId: null,
     };
   });
 }

@@ -1146,6 +1146,8 @@ export class RunsService {
         author: r.author,
         outcome: r.outcome,
         detail: r.detail,
+        // Placeholder until the pending trigger lookup lands.
+        pendingTriggerId: null,
       }));
       return toPage(items, counted?.total ?? 0, q);
     });

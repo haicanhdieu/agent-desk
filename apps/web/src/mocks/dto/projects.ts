@@ -281,6 +281,7 @@ const ignored = (
   author,
   outcome,
   detail,
+  pendingTriggerId: null,
 });
 
 export const ignoredFixtures: Record<string, IgnoredEventDto[]> = {
