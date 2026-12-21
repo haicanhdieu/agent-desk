@@ -221,6 +221,9 @@ const QUESTION_NOTE_CHARS = 500;
 /** Every line terminator a quoted note is split at (CR, LF, U+2028, U+2029). */
 const QUOTE_LINE_BREAK = /\r\n|[\r\n\u2028\u2029]/;
 const REPLY_HINT = 'To answer, comment `/reply <your answer>` on this ticket.';
+/** Most comment claims one run can store. */
+export const MAX_COMMENT_CLAIMS_PER_RUN = 100;
+
 /** Why a run on a change request from a fork does not start (ADR 0107); posted to the ticket as the failure reason. */
 export const FORK_REFUSED_MESSAGE =
   "runs on a pull request from a fork are refused: its code would run with this project's credentials";
@@ -1488,15 +1491,24 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
    * from the followed run, never from the line), then the held bot commands those comments name are settled. A resolve
    * failure is logged and never fails the follow: the sweep settles it later.
    */
-  async function storeCommentClaims(ctx: RunContext, commentIds: string[]): Promise<void> {
-    await withOrg(db, ctx.orgId, (tx) =>
-      tx
-        .insert(runCommentClaims)
-        .values(
-          commentIds.map((commentId) => ({ orgId: ctx.orgId, projectId: ctx.projectId, runId: ctx.runId, commentId })),
-        )
-        .onConflictDoNothing(),
-    );
+  async function storeCommentClaims(ctx: RunContext, allIds: string[]): Promise<void> {
+    // A run prints a bounded number of claims: the rest of a hostile run's lines are dropped.
+    const commentIds = await withOrg(db, ctx.orgId, async (tx) => {
+      const [stored] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(runCommentClaims)
+        .where(eq(runCommentClaims.runId, ctx.runId));
+      const room = Math.max(0, MAX_COMMENT_CLAIMS_PER_RUN - (stored?.n ?? 0));
+      const ids = allIds.slice(0, room);
+      if (ids.length > 0) {
+        await tx
+          .insert(runCommentClaims)
+          .values(ids.map((commentId) => ({ orgId: ctx.orgId, projectId: ctx.projectId, runId: ctx.runId, commentId })))
+          .onConflictDoNothing();
+      }
+      return ids;
+    });
+    if (commentIds.length === 0) return;
     log.info('comment claims stored', { runId: ctx.runId, count: commentIds.length });
     const starter = deps.starter;
     if (!starter) return;

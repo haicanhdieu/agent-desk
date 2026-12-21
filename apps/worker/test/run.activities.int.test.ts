@@ -5742,6 +5742,15 @@ describe('comment claims', () => {
     ]);
   });
 
+  it('comment claims: a run stores at most the per-run cap of claims', async () => {
+    const w = await world();
+    const lines = Array.from({ length: 6 }, (_, l) =>
+      postedLine(Array.from({ length: 20 }, (_, i) => `cap-${l}-${i}`)),
+    );
+    await followWith(w, w.runId, ['agentdesk: session started', ...lines]);
+    expect(await claimsOf(w)).toHaveLength(100);
+  });
+
   it('comment claims: a line with extra fields stores nothing, and ids come from the followed run only (N14)', async () => {
     const w = await world();
     const other = await liveRun(w);
