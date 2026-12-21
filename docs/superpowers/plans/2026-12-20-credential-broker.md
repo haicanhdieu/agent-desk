@@ -614,11 +614,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `Grant`, `CompiledRoute` (Task 2).
 - Produces: the real `matchRequest` and `swapIntoSlot` (replacing the Task 2 placeholders): hosts compared lowercased; a route host without a port matches port 443 only, one with a port matches only that port (spec "Route hosts"); methods empty = all; a path matches an exact template or a `/**` prefix after dot-segment and percent-decoding normalisation; a declared host with no matching route or method is `refused`; an undeclared host is `undeclared`. Swap only into the route's slot (header by name with optional prefix, Basic password with the optional user name, query parameter by name) and only when the slot holds exactly the placeholder; anything else is left as sent.
 
-- [ ] **Step 1:** Write failing table-driven cases (security tests "Route templates…", "Swap only in the named slot…"): matching per attach kind; method refused; path refused; `..`, `%2e%2e`, `%2f`, double slashes and a trailing `?` cannot reach another repo's path; host case; `api.example.com` matches `:443` only and `localhost:3443` matches only port 3443; a placeholder in the body, another header or another query parameter is untouched; a slot with the placeholder plus extra text is untouched; a Basic header whose password is the placeholder gets the value with the route's user name.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement both modules.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): broker route match and slot swap`.
+- [x] **Step 1:** Write failing table-driven cases (security tests "Route templates…", "Swap only in the named slot…"): matching per attach kind; method refused; path refused; `..`, `%2e%2e`, `%2f`, double slashes and a trailing `?` cannot reach another repo's path; host case; `api.example.com` matches `:443` only and `localhost:3443` matches only port 3443; a placeholder in the body, another header or another query parameter is untouched; a slot with the placeholder plus extra text is untouched; a Basic header whose password is the placeholder gets the value with the route's user name.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement both modules.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): broker route match and slot swap`.
 
 ---
 
