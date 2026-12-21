@@ -1,0 +1,8 @@
+{
+  "toolInput": { "command": "gh api repos/acme/widgets/issues/7/comments" },
+  "toolResult": [
+    { "id": 11, "issue_url": "https://api.github.com/repos/acme/widgets/issues/7", "body": "one" },
+    { "id": 12, "issue_url": "https://api.github.com/repos/acme/widgets/issues/7", "body": "two" }
+  ],
+  "expected": []
+}

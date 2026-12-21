@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connections, createDb, projects, roleAssignments, roles, runs, withOrg, type Db } from '@agentdesk/db';
 import { makeProviderUserMapping, startPg, type TestPg } from '@agentdesk/db/testing';
 import { copyRoleTemplates, resolveRunOwner, type RunOwnerInput } from '../../src';
+import { seedClaim } from '../fixtures/bot-comment';
 
 let pgServer: TestPg;
 let db: Db;
@@ -26,8 +27,6 @@ afterAll(async () => {
 const BOT = 'agent-desk[bot]';
 const T0 = '2026-01-01T10:00:00.000Z';
 const T1 = '2026-01-01T11:00:00.000Z';
-const T2 = '2026-01-01T12:00:00.000Z';
-const T3 = '2026-01-01T13:00:00.000Z';
 
 interface World {
   orgId: string;
@@ -145,12 +144,12 @@ const resolve = (w: World, input: Input, connectionId: string = w.connId) =>
 const human = (projectId: string, authorId: string | undefined): Input => ({
   projectId,
   botLogin: BOT,
-  event: { author: 'someone', authorId, ticketRef: 'acme/app#1', createdAt: T1 },
+  event: { author: 'someone', authorId, ticketRef: 'acme/app#1', commentId: 'h-1' },
 });
-const bot = (projectId: string, ticketRef: string, createdAt: string): Input => ({
+const bot = (projectId: string, ticketRef: string, commentId: string): Input => ({
   projectId,
   botLogin: BOT,
-  event: { author: BOT, authorId: 'bot-1', ticketRef, createdAt },
+  event: { author: BOT, authorId: 'bot-1', ticketRef, commentId },
 });
 const extId = async (userId: string) =>
   (
@@ -252,14 +251,6 @@ describe('resolveRunOwner: human commenter', () => {
     });
   });
 
-  it('BR-30: a bot comment has no mapped user', async () => {
-    const w = await makeWorld();
-    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
-    const r = await resolve(w, bot(w.p1, 'acme/app#1', T1));
-    expect(r).toMatchObject({ kind: 'owner', userId: w.b });
-    expect(r).not.toHaveProperty('mappedUserId');
-  });
-
   it('ignores an author id nobody is linked to', async () => {
     const w = await makeWorld();
     const r = await resolve(w, human(w.p1, 'no-such-id'));
@@ -280,99 +271,22 @@ describe('resolveRunOwner: human commenter', () => {
 });
 
 describe('resolveRunOwner: bot-written trigger', () => {
-  it('uses the single active run on the ticket as origin', async () => {
+  const claim = (w: World, runId: string, commentId: string, projectId: string = w.p1) =>
+    seedClaim(db, { orgId: w.orgId, projectId, runId, commentId });
+
+  it('BR-1: the one run that claimed the comment is the origin, and its owner is the owner', async () => {
     const w = await makeWorld();
     const origin = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
-    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#2', ownerUserId: w.v, startedAt: T0 });
-    expect(await resolve(w, bot(w.p1, 'acme/app#1', T1))).toEqual({
+    await claim(w, origin, 'c1');
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toEqual({
       kind: 'owner',
       userId: w.b,
       originRunId: origin,
+      claims: 1,
     });
   });
 
-  it('falls back to the single active run in the project when none is on the ticket', async () => {
-    const w = await makeWorld();
-    const origin = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#9', ownerUserId: w.b, startedAt: T0 });
-    expect(await resolve(w, bot(w.p1, 'acme/app#1', T1))).toEqual({
-      kind: 'owner',
-      userId: w.b,
-      originRunId: origin,
-    });
-  });
-
-  it('ignores a bot comment with two candidate runs on the ticket', async () => {
-    const w = await makeWorld();
-    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
-    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
-    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#2', ownerUserId: w.b, startedAt: T0 });
-    expect(await resolve(w, bot(w.p1, 'acme/app#1', T1))).toEqual({
-      kind: 'ignored',
-      outcome: 'ignored_owner_unlinked',
-      detail: 'bot comment has no single originating run',
-    });
-  });
-
-  it('ignores a bot comment with no run on the ticket and two in the project', async () => {
-    const w = await makeWorld();
-    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#8', ownerUserId: w.b, startedAt: T0 });
-    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#9', ownerUserId: w.b, startedAt: T0 });
-    expect(await resolve(w, bot(w.p1, 'acme/app#1', T1))).toMatchObject({
-      kind: 'ignored',
-      outcome: 'ignored_owner_unlinked',
-      detail: 'bot comment has no single originating run',
-    });
-  });
-
-  it('ignores a bot comment with no candidate run at all', async () => {
-    const w = await makeWorld();
-    expect(await resolve(w, bot(w.p1, 'acme/app#1', T1))).toMatchObject({
-      kind: 'ignored',
-      outcome: 'ignored_owner_unlinked',
-    });
-  });
-
-  it('never takes an origin from another project', async () => {
-    const w = await makeWorld();
-    await addRun(w, { projectId: w.p2, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
-    expect(await resolve(w, bot(w.p1, 'acme/app#1', T1))).toMatchObject({
-      kind: 'ignored',
-      outcome: 'ignored_owner_unlinked',
-    });
-  });
-
-  it('ignores an origin run that has no owner', async () => {
-    const w = await makeWorld();
-    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: null, startedAt: T0 });
-    expect(await resolve(w, bot(w.p1, 'acme/app#1', T1))).toEqual({
-      kind: 'ignored',
-      outcome: 'ignored_owner_unlinked',
-      detail: 'originating run has no owner',
-    });
-  });
-
-  it('ignores an origin whose owner lost the project assignment', async () => {
-    const w = await makeWorld();
-    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
-    await withOrg(db, w.orgId, (tx) => tx.delete(roleAssignments).where(eq(roleAssignments.userId, w.b)));
-    expect(await resolve(w, bot(w.p1, 'acme/app#1', T1))).toMatchObject({
-      kind: 'ignored',
-      outcome: 'ignored_owner_not_permitted',
-    });
-  });
-
-  it('does not take a run that finished before the comment, nor one that started after it', async () => {
-    const w = await makeWorld();
-    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0, finishedAt: T1 });
-    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T3 });
-    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: null });
-    expect(await resolve(w, bot(w.p1, 'acme/app#1', T2))).toMatchObject({
-      kind: 'ignored',
-      outcome: 'ignored_owner_unlinked',
-    });
-  });
-
-  it("a bot comment at the origin's started_at or finished_at still matches it", async () => {
+  it('BR-8: a claiming run that has finished is still the owner', async () => {
     const w = await makeWorld();
     const origin = await addRun(w, {
       projectId: w.p1,
@@ -381,162 +295,142 @@ describe('resolveRunOwner: bot-written trigger', () => {
       startedAt: T0,
       finishedAt: T1,
     });
-    for (const at of [T0, T1]) {
-      expect(await resolve(w, bot(w.p1, 'acme/app#1', at))).toEqual({
-        kind: 'owner',
-        userId: w.b,
-        originRunId: origin,
-      });
-    }
-  });
-
-  it('ignores a bot comment whose time cannot be parsed', async () => {
-    const w = await makeWorld();
-    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
-    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'not a time'))).toMatchObject({
-      kind: 'ignored',
-      outcome: 'ignored_owner_unlinked',
-    });
-  });
-
-  it.each([
-    '1',
-    'Jan 1, 2026 GMT+0100',
-    '2026/01/01 10:00 GMT',
-    '2026-02-30T00:00:00Z',
-    '2026-02-31T10:00:00Z',
-    '2026-04-31T00:00:00Z',
-    '2026-02-29T10:00:00Z',
-    '2026-13-01T00:00:00Z',
-  ])('ignores, without throwing, a bot comment time JS parses but Postgres rejects: %s', async (at) => {
-    const w = await makeWorld();
-    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
-    expect(await resolve(w, bot(w.p1, 'acme/app#1', at))).toMatchObject({
-      kind: 'ignored',
-      outcome: 'ignored_owner_unlinked',
-    });
-  });
-
-  it('accepts the leap day 2024-02-29 as a bot comment time', async () => {
-    const w = await makeWorld();
-    const origin = await addRun(w, {
-      projectId: w.p1,
-      ticketRef: 'acme/app#1',
-      ownerUserId: w.b,
-      startedAt: '2024-01-01T00:00:00.000Z',
-    });
-    expect(await resolve(w, bot(w.p1, 'acme/app#1', '2024-02-29T10:00:00Z'))).toEqual({
+    await claim(w, origin, 'c1');
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toMatchObject({
       kind: 'owner',
       userId: w.b,
       originRunId: origin,
     });
   });
 
-  it('treats a comment by the bot login as a bot comment even with a linked author id', async () => {
+  it('a comment no run claimed is unclaimed, whatever runs are live', async () => {
     const w = await makeWorld();
-    const input = bot(w.p1, 'acme/app#1', T1);
-    input.event.authorId = await extId(w.v);
-    // no run to originate from: must not fall through to the human path and resolve the viewer
-    expect(await resolve(w, input)).toMatchObject({ kind: 'ignored', outcome: 'ignored_owner_unlinked' });
-  });
-});
-
-describe('resolveRunOwner: bot comment on a PR with linked issues', () => {
-  const onPr = (projectId: string, linkedIssueRefs: string[], createdAt = T2): Input => ({
-    ...bot(projectId, '209', createdAt),
-    linkedIssueRefs,
+    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toEqual({ kind: 'unclaimed', claims: 0 });
   });
 
-  it('uses the owner of the linked issue run even when two other runs are active in the project', async () => {
+  it('BR-6: two runs that claimed the comment are unlinked, even when both have one owner', async () => {
     const w = await makeWorld();
-    const origin = await addRun(w, { projectId: w.p1, ticketRef: '208', ownerUserId: w.b, startedAt: T0 });
-    await addRun(w, { projectId: w.p1, ticketRef: '207', ownerUserId: w.b, startedAt: T0 });
-    expect(await resolve(w, onPr(w.p1, ['208']))).toEqual({ kind: 'owner', userId: w.b, originRunId: origin });
-  });
-
-  it('matches a provider ref written as #N, the form stored in runs.ticket_ref after migration 0055', async () => {
-    const w = await makeWorld();
-    const origin = await addRun(w, { projectId: w.p1, ticketRef: '#400', ownerUserId: w.b, startedAt: T0 });
-    await addRun(w, { projectId: w.p1, ticketRef: '#401', ownerUserId: w.v, startedAt: T0 });
-    await addRun(w, { projectId: w.p1, ticketRef: '#402', ownerUserId: w.v, startedAt: T0 });
-    expect(await resolve(w, onPr(w.p1, ['#400']))).toEqual({ kind: 'owner', userId: w.b, originRunId: origin });
-  });
-
-  it('takes the latest run when the linked issue has several runs of one owner', async () => {
-    const w = await makeWorld();
-    await addRun(w, { projectId: w.p1, ticketRef: '208', ownerUserId: w.b, startedAt: T0, finishedAt: T1 });
-    const latest = await addRun(w, {
-      projectId: w.p1,
-      ticketRef: '208',
-      ownerUserId: w.b,
-      startedAt: T1,
-      finishedAt: '2026-01-01T11:30:00.000Z',
-    });
-    expect(await resolve(w, onPr(w.p1, ['208']))).toEqual({ kind: 'owner', userId: w.b, originRunId: latest });
-  });
-
-  it('takes the nearest run when the linked issues have runs of two owners', async () => {
-    const w = await makeWorld();
-    await addRun(w, { projectId: w.p1, ticketRef: '206', ownerUserId: w.v, startedAt: T0 });
-    const nearest = await addRun(w, { projectId: w.p1, ticketRef: '208', ownerUserId: w.b, startedAt: T1 });
-    expect(await resolve(w, onPr(w.p1, ['206', '208']))).toEqual({ kind: 'owner', userId: w.b, originRunId: nearest });
-  });
-
-  it('lets the nearest run decide even when its owner may not run (the viewer)', async () => {
-    const w = await makeWorld();
-    await addRun(w, { projectId: w.p1, ticketRef: '206', ownerUserId: w.b, startedAt: T0 });
-    await addRun(w, { projectId: w.p1, ticketRef: '208', ownerUserId: w.v, startedAt: T1 });
-    expect(await resolve(w, onPr(w.p1, ['206', '208']))).toMatchObject({
+    const first = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
+    const second = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#2', ownerUserId: w.b, startedAt: T0 });
+    await claim(w, first, 'c1');
+    await claim(w, second, 'c1');
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toEqual({
       kind: 'ignored',
-      outcome: 'ignored_owner_not_permitted',
+      outcome: 'ignored_owner_unlinked',
+      detail: 'comment claimed by more than one run',
+      claims: 2,
     });
   });
 
-  it('does not take a linked issue run of another project', async () => {
+  it('BR-6: a forged second claim by another person is unlinked', async () => {
     const w = await makeWorld();
-    await addRun(w, { projectId: w.p2, ticketRef: '208', ownerUserId: w.b, startedAt: T0 });
-    expect(await resolve(w, onPr(w.p1, ['208']))).toMatchObject({ kind: 'ignored', outcome: 'ignored_owner_unlinked' });
-  });
-
-  it('does not take a linked issue run that started after the comment', async () => {
-    const w = await makeWorld();
-    await addRun(w, { projectId: w.p1, ticketRef: '208', ownerUserId: w.b, startedAt: T3 });
-    expect(await resolve(w, onPr(w.p1, ['208']))).toMatchObject({ kind: 'ignored', outcome: 'ignored_owner_unlinked' });
-  });
-
-  it('does not take a linked issue run that has no owner', async () => {
-    const w = await makeWorld();
-    await addRun(w, { projectId: w.p1, ticketRef: '208', ownerUserId: null, startedAt: T0 });
-    expect(await resolve(w, onPr(w.p1, ['208']))).toMatchObject({ kind: 'ignored', outcome: 'ignored_owner_unlinked' });
-  });
-
-  it('ignores refs that are not plain issue numbers', async () => {
-    const w = await makeWorld();
-    // finished before the comment, so only the linked-issue lookup could ever match it
-    await addRun(w, { projectId: w.p1, ticketRef: '208', ownerUserId: w.b, startedAt: T0, finishedAt: T1 });
-    expect(await resolve(w, onPr(w.p1, ['208 OR 1=1', '-1', '', '0208x']))).toMatchObject({
+    const mine = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
+    const forger = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#2', ownerUserId: w.v, startedAt: T0 });
+    await claim(w, mine, 'c1');
+    await claim(w, forger, 'c1');
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toMatchObject({
       kind: 'ignored',
       outcome: 'ignored_owner_unlinked',
     });
   });
 
-  it('the linked issue wins over a single active run on the ticket', async () => {
+  it('a claiming run with no owner is unlinked', async () => {
     const w = await makeWorld();
-    await addRun(w, { projectId: w.p1, ticketRef: '209', ownerUserId: w.v, startedAt: T1 });
-    const linked = await addRun(w, { projectId: w.p1, ticketRef: '208', ownerUserId: w.b, startedAt: T0 });
-    expect(await resolve(w, onPr(w.p1, ['208']))).toEqual({ kind: 'owner', userId: w.b, originRunId: linked });
+    const origin = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: null, startedAt: T0 });
+    await claim(w, origin, 'c1');
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toEqual({
+      kind: 'ignored',
+      outcome: 'ignored_owner_unlinked',
+      detail: 'claiming run has no owner',
+      claims: 1,
+    });
   });
 
-  it('with no linked issue match, the single active run on the ticket applies', async () => {
+  it('BR-9: a claim by a run of another project never counts', async () => {
     const w = await makeWorld();
-    const onTicket = await addRun(w, { projectId: w.p1, ticketRef: '209', ownerUserId: w.b, startedAt: T1 });
-    await addRun(w, { projectId: w.p1, ticketRef: '300', ownerUserId: w.v, startedAt: T1 });
-    expect(await resolve(w, onPr(w.p1, ['208']))).toEqual({ kind: 'owner', userId: w.b, originRunId: onTicket });
+    const elsewhere = await addRun(w, { projectId: w.p2, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
+    await claim(w, elsewhere, 'c1', w.p2);
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toEqual({ kind: 'unclaimed', claims: 0 });
   });
 
-  it('falls back to the project-wide single active run when the linked issue has no run', async () => {
+  it('BR-9: a claim in another org never counts', async () => {
     const w = await makeWorld();
-    const elsewhere = await addRun(w, { projectId: w.p1, ticketRef: '300', ownerUserId: w.b, startedAt: T0 });
-    expect(await resolve(w, onPr(w.p1, ['208']))).toEqual({ kind: 'owner', userId: w.b, originRunId: elsewhere });
+    const x = await makeWorld();
+    const theirs = await addRun(x, { projectId: x.p1, ticketRef: 'acme/app#1', ownerUserId: x.b, startedAt: T0 });
+    await seedClaim(db, { orgId: x.orgId, projectId: x.p1, runId: theirs, commentId: 'c1' });
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toEqual({ kind: 'unclaimed', claims: 0 });
+  });
+
+  it('BR-3: a claiming run whose owner lost run:create is not permitted', async () => {
+    const w = await makeWorld();
+    const origin = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
+    await claim(w, origin, 'c1');
+    await withOrg(db, w.orgId, (tx) => tx.delete(roleAssignments).where(eq(roleAssignments.userId, w.b)));
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toMatchObject({
+      kind: 'ignored',
+      outcome: 'ignored_owner_not_permitted',
+    });
+  });
+
+  it('BR-3: a claiming run owned by a viewer is not permitted', async () => {
+    const w = await makeWorld();
+    const origin = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.v, startedAt: T0 });
+    await claim(w, origin, 'c1');
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toMatchObject({
+      kind: 'ignored',
+      outcome: 'ignored_owner_not_permitted',
+    });
+  });
+
+  it("BR-21: another person's run live on the ticket does not change the owner: the claiming run's owner wins", async () => {
+    const w = await makeWorld();
+    const claimer = await addRun(w, {
+      projectId: w.p1,
+      ticketRef: 'acme/app#2',
+      ownerUserId: w.b,
+      startedAt: T0,
+      finishedAt: T1,
+    });
+    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.v, startedAt: T0 });
+    await claim(w, claimer, 'c1');
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toMatchObject({
+      kind: 'owner',
+      userId: w.b,
+      originRunId: claimer,
+    });
+  });
+
+  it('BR-22: a linked issue with a run but no claim is refused', async () => {
+    const w = await makeWorld();
+    await addRun(w, { projectId: w.p1, ticketRef: '208', ownerUserId: w.b, startedAt: T0 });
+    expect(await resolve(w, bot(w.p1, '209', 'c1'))).toEqual({ kind: 'unclaimed', claims: 0 });
+  });
+
+  it('BR-23: the single live run in the project, with no claim, is refused', async () => {
+    const w = await makeWorld();
+    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#9', ownerUserId: w.b, startedAt: T0 });
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toEqual({ kind: 'unclaimed', claims: 0 });
+  });
+
+  it('BR-23: the single run live on the ticket, with no claim, is refused', async () => {
+    const w = await makeWorld();
+    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toEqual({ kind: 'unclaimed', claims: 0 });
+  });
+
+  it('BR-30: a bot comment has no mapped user', async () => {
+    const w = await makeWorld();
+    const origin = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
+    await claim(w, origin, 'c1');
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).not.toHaveProperty('mappedUserId');
+  });
+
+  it('treats a comment by the bot login as a bot comment even with a linked author id', async () => {
+    const w = await makeWorld();
+    const input = bot(w.p1, 'acme/app#1', 'c1');
+    input.event.authorId = await extId(w.v);
+    // no claim: must not fall through to the human path and resolve the viewer
+    expect(await resolve(w, input)).toEqual({ kind: 'unclaimed', claims: 0 });
   });
 });

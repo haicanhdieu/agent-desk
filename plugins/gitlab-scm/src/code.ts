@@ -187,6 +187,10 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
 
   return {
     ...skills,
+    commentIdShapes: [
+      { kind: 'link', pattern: '#note_(\\d+)' },
+      { kind: 'json', field: 'id', whenKey: 'noteable_type' },
+    ],
     runnerTools: [glabRunnerTool],
 
     async listRepos(ctx): Promise<RepoInfo[]> {

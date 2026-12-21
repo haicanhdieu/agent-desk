@@ -248,6 +248,7 @@ describe('buildRunJob', () => {
       ANTHROPIC_MODEL: 'claude-opus-4-1',
       PLUGIN_MARKETPLACES: '{"claude-plugins-official":"anthropics/claude-plugins-official"}',
       AGENTDESK_RUNNER_TOOLS: '[]',
+      AGENTDESK_COMMENT_ID_SHAPES: '[]',
       SETUP_TIMEOUT_SECONDS: '600',
       AGENTDESK_TOKEN_FILE: '/var/run/agentdesk/workspace-token/token',
       AGENTDESK_GIT_USERNAME: 'x-access-token',
@@ -482,6 +483,39 @@ describe('runner tools in the run Job', () => {
     const env = envOf(job);
     expect(env.some((e) => e.name === 'GITLAB_TOKEN')).toBe(false);
     expect(JSON.stringify(job)).not.toContain('"key":"GITLAB_TOKEN"');
+  });
+});
+
+describe('AGENTDESK_COMMENT_ID_SHAPES in the run Job', () => {
+  const shapes = [
+    { kind: 'link' as const, pattern: '/issues/\\d+#issuecomment-(\\d+)' },
+    { kind: 'json' as const, field: 'id', whenKey: 'html_url' },
+  ];
+  const valueOf = (over: Partial<RunJobInput>) =>
+    (buildRunJob(input(over)).spec?.template.spec?.containers[0]?.env ?? []).find(
+      (e) => e.name === 'AGENTDESK_COMMENT_ID_SHAPES',
+    )?.value;
+
+  it('AGENTDESK_COMMENT_ID_SHAPES carries the validated shapes on a fresh pod', () => {
+    expect(JSON.parse(valueOf({ commentIdShapes: shapes }) ?? 'null')).toEqual(shapes);
+  });
+
+  it('AGENTDESK_COMMENT_ID_SHAPES carries the validated shapes on a resume pod', () => {
+    expect(JSON.parse(valueOf({ resume: true, commentIdShapes: shapes }) ?? 'null')).toEqual(shapes);
+  });
+
+  it('AGENTDESK_COMMENT_ID_SHAPES is an empty list when there are none', () => {
+    expect(valueOf({})).toBe('[]');
+    expect(valueOf({ resume: true })).toBe('[]');
+  });
+
+  it('AGENTDESK_COMMENT_ID_SHAPES with an invalid shape throws', () => {
+    const bad = [{ kind: 'link', pattern: '(a)(b)' }] as unknown as RunJobInput['commentIdShapes'];
+    expect(() => buildRunJob(input({ commentIdShapes: bad }))).toThrow();
+  });
+
+  it('AGENTDESK_COMMENT_ID_SHAPES holds no ticket, comment or prompt text', () => {
+    expect(valueOf({ commentIdShapes: shapes, prompt: 'TICKET-TEXT-MARKER' })).not.toContain('TICKET-TEXT-MARKER');
   });
 });
 

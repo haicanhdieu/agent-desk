@@ -19,7 +19,17 @@ export * from './router/parse-reply';
 export * from './router/route-event';
 export * from './router/prompt';
 export * from './prompt-template-store';
-export * from './intake/process-ticket-event';
+export {
+  IGNORED_SIDE_POLLING,
+  OWNER_UNDETECTED_NOTICE,
+  TicketFetchTimeoutError,
+  processTicketEvent,
+  type IntakeChannel,
+  type IntakeDeps,
+  type IntakeResult,
+  type IntakeTicketEvent,
+} from './intake/process-ticket-event';
+export * from './intake/pending-trigger';
 export * from './intake/start-run';
 export * from './intake/process-spawner-firing';
 export * from './intake/deliver-reply';

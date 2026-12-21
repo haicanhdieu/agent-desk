@@ -69,6 +69,7 @@ const paths = (env) => {
     // This file is copied alone into OpenCode's plugin folder, so the mapper and the neutral line builder are loaded
     // from the image's agent folder (plugin runner.json scripts.activity, images/runner/agents/activity-line.mjs).
     activity: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'opencode', 'activity.mjs'),
+    commentClaims: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'comment-claims.mjs'),
     activityLine: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'activity-line.mjs'),
   };
 };
@@ -103,6 +104,24 @@ const loadActivity = async (p) => {
     return undefined;
   }
 };
+
+/**
+ * Loads the neutral posted-comment extractor once. Without it (not installed, or broken) no claim is reported.
+ * @param {{ commentClaims: string }} p
+ * @returns {Promise<((input: unknown, result: unknown) => void) | undefined>}
+ */
+const loadCommentClaims = async (p, env, write) => {
+  try {
+    if (!existsSync(p.commentClaims)) return undefined;
+    const { reportPostedComments } = await import(pathToFileURL(p.commentClaims).href);
+    return (toolInput, toolResult) => reportPostedComments({ toolInput, toolResult, env, write });
+  } catch {
+    return undefined;
+  }
+};
+
+// Remembered tool inputs by call id: at most this many (the oldest goes first).
+const MAX_CALLS = 64;
 
 /** @param {string} file @returns {Record<string, unknown>} */
 const readState = (file) => {
@@ -263,6 +282,11 @@ export async function consume(events, env = process.env) {
   };
 
   const activityLines = await loadActivity(p);
+  const reportClaim = await loadCommentClaims(p, env, (/** @type {string} */ line) =>
+    appendFileSync(p.out, `${line}\n`),
+  );
+  /** @type {Map<string, unknown>} */
+  const calls = new Map();
   for await (const event of events) {
     // Activity lines (tasks, subagents, background jobs, current action). Never changes a status line or the loop.
     try {
@@ -309,6 +333,22 @@ export async function consume(events, env = process.env) {
           sendTranscript();
           break;
         }
+        case 'session.tool.called':
+          // Remember the input: the success event carries the result only.
+          if (typeof data.id === 'string') {
+            calls.delete(data.id);
+            calls.set(data.id, data.input);
+            if (calls.size > MAX_CALLS) calls.delete(calls.keys().next().value);
+          }
+          break;
+        case 'session.tool.success':
+          // One `agentdesk: posted` line when the call posted exactly one comment; an unknown call id gives none.
+          if (typeof data.id === 'string' && calls.has(data.id)) {
+            const toolInput = calls.get(data.id);
+            calls.delete(data.id);
+            if (reportClaim) reportClaim(toolInput, data.content);
+          }
+          break;
         case 'session.step.ended':
           // A completed step is a completed message: send its usage now, rate-limited.
           recordSession(data.sessionID);

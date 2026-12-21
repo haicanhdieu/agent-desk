@@ -37,6 +37,7 @@ import {
   roleAssignments,
   roles,
   rules,
+  runCommentClaims,
   runs,
   withOrg,
   type Db,
@@ -683,7 +684,7 @@ describe('pollOnce', () => {
     expect(inbound.map((e) => e.outcome)).toEqual(['ignored_owner_not_permitted']);
   });
 
-  it("a bot trigger written during the owner's live run starts a follow-up owned by the same user", async () => {
+  it("a bot trigger the owner's live run claimed starts a follow-up owned by the same user", async () => {
     reset();
     const s = await seed();
     await withOrg(db, s.orgId, async (tx) => {
@@ -710,6 +711,12 @@ describe('pollOnce', () => {
     ]);
     advance(300);
     const bot = await comment(s, '/second', config.BOT_NAME);
+    // The live run says it posted the comment: that claim, not the time, makes its owner the follow-up's owner.
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .insert(runCommentClaims)
+        .values({ orgId: s.orgId, projectId: s.projectId, runId: origin!.id, commentId: bot.id }),
+    );
     expect(await pollOnce(deps(), s)).toBe('ok');
     const followUp = (await runsOf(s)).find((r) => r.id !== origin!.id);
     expect(followUp).toMatchObject({ ownerUserId: s.ownerId, originRunId: origin!.id, triggerSource: 'polling' });

@@ -76,3 +76,9 @@ export async function platformOrgStats(db: Db, orgIds: readonly string[]): Promi
     ownerUserId: x.owner_user_id,
   }));
 }
+
+/** Sweep: org and id of every waiting pending trigger, across tenants (SECURITY DEFINER). Ids only. */
+export async function waitingPendingTriggers(db: Db): Promise<{ orgId: string; id: string }[]> {
+  const r = await db.pool.query<{ org_id: string; id: string }>('select org_id, id from waiting_pending_triggers()');
+  return r.rows.map((x) => ({ orgId: x.org_id, id: x.id }));
+}

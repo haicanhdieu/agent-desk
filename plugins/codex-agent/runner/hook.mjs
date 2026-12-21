@@ -28,6 +28,16 @@ const loadActivityLine = async () => {
   throw new Error('activity-line.mjs not found');
 };
 
+// The neutral posted-comment extractor sits next to it (agents/comment-claims.mjs, and images/runner/agents/ in the repo).
+const loadCommentClaims = async () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  for (const rel of ['../comment-claims.mjs', '../../../images/runner/agents/comment-claims.mjs']) {
+    const file = join(here, rel);
+    if (existsSync(file)) return import(pathToFileURL(file).href);
+  }
+  throw new Error('comment-claims.mjs not found');
+};
+
 // Twice the stored cap (AGENT_NOTE_MAX in contracts): the worker redacts the full text, then cuts to 500.
 // 1000 chars is at most 4000 UTF-8 bytes = 5336 base64 chars, within the parser's 5400 limit.
 const NOTE_MAX = 1000;
@@ -158,6 +168,20 @@ switch (input.hook_event_name) {
 // PreToolUse fires on every tool call: leave the disk alone when nothing changed.
 const next = snapshot();
 if (next !== initial) writeState(next);
+// After every tool: one `agentdesk: posted` line when the call posted exactly one comment (ids only, never output).
+if (input.hook_event_name === 'PostToolUse') {
+  try {
+    const { reportPostedComments } = await loadCommentClaims();
+    reportPostedComments({
+      toolInput: input.tool_input,
+      toolResult: input.tool_response,
+      env: process.env,
+      write: (line) => appendFileSync(out, `${line}\n`),
+    });
+  } catch {
+    // claims are best effort
+  }
+}
 // Activity lines (subagents, goal). Never changes the status above or the exit code.
 try {
   const activityFile = join(stateDir, 'activity-state.json');

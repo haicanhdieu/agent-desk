@@ -1787,6 +1787,10 @@ const impl: Impl = {
     return null;
   },
   'projects.ignored': ({ params, query }) => slicePage(db().ignored[projectRow(params.projectId).id] ?? [], query),
+  // No pending trigger exists in the mock: every id is unknown.
+  'pendingTriggers.runsCreate': () => {
+    throw notFound('Pending trigger');
+  },
 
   'agents.list': ({ params, query }) => slicePage(agentsOf(projectRow(params.projectId).id), query),
   'agents.create': ({ params, body }) => createAgent(projectRow(params.projectId), body),

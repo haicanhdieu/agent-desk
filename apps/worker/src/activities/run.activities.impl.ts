@@ -1,6 +1,6 @@
 import { log } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
-import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   DEFAULT_TICKET_PROMPT_TEMPLATE,
@@ -33,6 +33,10 @@ import {
   buildRunJob,
   type CredentialProxyInput,
   credentialMatchesAddress,
+  resolvePendingTrigger,
+  startRunWorkflow,
+  type PendingTriggerDeps,
+  type WorkflowStarter,
   credentialSecretName,
   parseCredentialSecret,
   parseLogLine,
@@ -69,9 +73,11 @@ import {
   connections,
   notifyRunStatus,
   organization,
+  pendingTriggers,
   platformOrgAllocations,
   projects,
   resourceAllocations,
+  runCommentClaims,
   runEvents,
   runs,
   setupScriptVersions,
@@ -183,6 +189,11 @@ export interface RunActivityDeps {
    * Required: a worker with no check fails every new run closed.
    */
   availability: PluginAvailability;
+  /**
+   * Starts a run's workflow when a posted comment claim settles a held bot command. Without it the claim is stored and
+   * the held command waits for the sweep.
+   */
+  starter?: WorkflowStarter;
 }
 
 /** The capability plugin id of an agent (`<id>-agent`), as the plugin SDK names it. */
@@ -210,6 +221,9 @@ const QUESTION_NOTE_CHARS = 500;
 /** Every line terminator a quoted note is split at (CR, LF, U+2028, U+2029). */
 const QUOTE_LINE_BREAK = /\r\n|[\r\n\u2028\u2029]/;
 const REPLY_HINT = 'To answer, comment `/reply <your answer>` on this ticket.';
+/** Most comment claims one run can store. */
+export const MAX_COMMENT_CLAIMS_PER_RUN = 100;
+
 /** Why a run on a change request from a fork does not start (ADR 0107); posted to the ticket as the failure reason. */
 export const FORK_REFUSED_MESSAGE =
   "runs on a pull request from a fork are refused: its code would run with this project's credentials";
@@ -1112,6 +1126,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         setupTimeoutSeconds: deps.config.RUN_SETUP_TIMEOUT_SECONDS,
         setupScript,
         runnerTools: codeHost.runnerTools,
+        ...(codeHost.commentIdShapes ? { commentIdShapes: codeHost.commentIdShapes } : {}),
         pod: runPodConfigFrom(deps.config),
         // The size the run reserved at the gate (read when it loaded), so the pod never outgrows its reservation. A
         // context recorded before the resource gate has none: it uses the project's current size.
@@ -1471,6 +1486,75 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     );
   }
 
+  /**
+   * The run's pod printed the ids of comments it posted: each is stored as a claim of this run (org, project and run come
+   * from the followed run, never from the line), then the held bot commands those comments name are settled. A resolve
+   * failure is logged and never fails the follow: the sweep settles it later.
+   */
+  async function storeCommentClaims(ctx: RunContext, allIds: string[]): Promise<void> {
+    // A run prints a bounded number of claims: the rest of a hostile run's lines are dropped.
+    const commentIds = await withOrg(db, ctx.orgId, async (tx) => {
+      const [stored] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(runCommentClaims)
+        .where(eq(runCommentClaims.runId, ctx.runId));
+      const room = Math.max(0, MAX_COMMENT_CLAIMS_PER_RUN - (stored?.n ?? 0));
+      const ids = allIds.slice(0, room);
+      if (ids.length < allIds.length) {
+        log.warn('comment claims over the per-run cap dropped', {
+          runId: ctx.runId,
+          dropped: allIds.length - ids.length,
+        });
+      }
+      if (ids.length > 0) {
+        await tx
+          .insert(runCommentClaims)
+          .values(ids.map((commentId) => ({ orgId: ctx.orgId, projectId: ctx.projectId, runId: ctx.runId, commentId })))
+          .onConflictDoNothing();
+      }
+      return ids;
+    });
+    if (commentIds.length === 0) return;
+    log.info('comment claims stored', { runId: ctx.runId, count: commentIds.length });
+    const starter = deps.starter;
+    if (!starter) return;
+    const intakeLog = { warn: (obj: object, msg: string) => log.warn(msg, Object.fromEntries(Object.entries(obj))) };
+    const pending: PendingTriggerDeps = {
+      db,
+      host: deps.host,
+      clock,
+      botLogin: deps.config.BOT_NAME,
+      pod: runPodConfigFrom(deps.config),
+      log: intakeLog,
+      startRun: async (orgId, runId) => void (await startRunWorkflow(starter, db, orgId, runId, intakeLog)),
+    };
+    const waiting = await withOrg(db, ctx.orgId, (tx) =>
+      tx
+        .select({ id: pendingTriggers.id })
+        .from(pendingTriggers)
+        .where(
+          and(
+            eq(pendingTriggers.projectId, ctx.projectId),
+            inArray(pendingTriggers.commentId, commentIds),
+            or(
+              eq(pendingTriggers.status, 'waiting'),
+              and(eq(pendingTriggers.status, 'refused'), eq(pendingTriggers.reason, 'ignored_owner_unlinked')),
+            ),
+          ),
+        ),
+    );
+    for (const { id } of waiting) {
+      try {
+        await resolvePendingTrigger(pending, { orgId: ctx.orgId, projectId: ctx.projectId, pendingTriggerId: id });
+      } catch (err) {
+        log.warn('pending trigger resolve failed', {
+          pendingTriggerId: id,
+          err: err instanceof Error ? err.name : 'unknown',
+        });
+      }
+    }
+  }
+
   async function followPodLogs(ctx: RunContext, opts: { resume?: boolean } = {}): Promise<FollowPodLogsResult> {
     const resume = opts.resume === true;
     // Read on first use (after the pod wait), once per attempt.
@@ -1668,6 +1752,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
               await deps.signaller.signalRun(ctx.runId, SIGNAL.agentState, agent.state);
           } else if (parsed.kind === 'pushed_branches' && parsed.pushedBranches) {
             await recordChangeRequest(ctx, parsed.pushedBranches);
+          } else if (parsed.kind === 'posted_comments' && parsed.postedCommentIds?.length) {
+            await storeCommentClaims(ctx, parsed.postedCommentIds);
           } else if (parsed.kind === 'scrollback_begin') {
             block = new ScrollbackBlock(index, SCROLLBACK_MAX_CHARS);
             return 'skipDurable';

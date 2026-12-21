@@ -661,6 +661,7 @@ describe('toIgnored', () => {
     author: 'octo-visitor',
     outcome,
     detail: 'octo-visitor is not a collaborator on the repo.',
+    pendingTriggerId: null,
     ...over,
   });
   const repo = 'https://github.com/harbor-labs/invoicer-api';

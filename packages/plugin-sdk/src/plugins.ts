@@ -108,7 +108,40 @@ export interface BoardPart {
   podAccess?(ctx: ConnectionContext, i: { run: PodAccessRun }): Promise<PodAccess | null>;
 }
 
+/** Number of capture groups of a regex source, or null when the source is not a valid regex. */
+function captureGroups(source: string): number | null {
+  try {
+    // Matching the empty string against `source|` always succeeds and lists one entry per group.
+    const m = new RegExp(`${source}|`).exec('');
+    return m ? m.length - 1 : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * How a code plugin's provider spells the id of a comment its CLI just posted, so a run pod can report it. A `link`
+ * is a regex source with exactly one capture group applied to the tool result text (the comment URL). A `json` takes
+ * `field` of a JSON object in the result, only when that object also has the key `whenKey` (a comment, not an issue).
+ */
+export const CommentIdShape = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('link'),
+    pattern: z
+      .string()
+      .refine((p) => captureGroups(p) === 1, 'pattern must be a valid regex with exactly one capture group'),
+  }),
+  z.strictObject({ kind: z.literal('json'), field: z.string().min(1).max(64), whenKey: z.string().min(1).max(64) }),
+]);
+export type CommentIdShape = z.infer<typeof CommentIdShape>;
+export const CommentIdShapes = z.array(CommentIdShape).max(8);
+
 export interface CodePart {
+  /**
+   * Shapes of the ids of comments the provider CLI posts. Data, not a method. Omitted means no comment claims (fail
+   * closed).
+   */
+  readonly commentIdShapes?: readonly CommentIdShape[];
   listRepos(ctx: ConnectionContext): Promise<RepoInfo[]>;
   /**
    * What the credential broker may send on for this repository in a run, including the workspace token. The values go

@@ -1,5 +1,5 @@
 import type { V1Container, V1EnvVar, V1Job, V1Toleration } from '@kubernetes/client-node';
-import type { RunnerTool } from '@agentdesk/plugin-sdk';
+import { CommentIdShapes, type CommentIdShape, type RunnerTool } from '@agentdesk/plugin-sdk';
 import { z } from 'zod';
 import type { Config } from '../config';
 import { runnerSizeOrDefault } from '../resources/reservation';
@@ -160,6 +160,8 @@ export interface RunJobInput {
   projectEnv?: ProjectEnvInput;
   /** CLI tools the connection plugins declare; installed at pod start (ADR 0107). Default none. */
   runnerTools?: readonly RunnerTool[];
+  /** How the code plugin spells a posted comment's id; the runner reports ids by these shapes. Default none. */
+  commentIdShapes?: readonly CommentIdShape[];
   /** The pod's credential proxy for the agent credential (ADR 0107); absent: the agent holds the credential itself. */
   credentialProxy?: CredentialProxyInput;
 }
@@ -477,6 +479,7 @@ export function buildRunJob(input: RunJobInput): V1Job {
   const deadline = Math.max(1, Math.floor(input.deadlineSeconds));
   // Invalid tools throw before any spec is built.
   const runnerTools = runnerToolsSchema.parse(input.runnerTools ?? []);
+  const commentIdShapes = CommentIdShapes.parse(input.commentIdShapes ?? []);
   // The agent's home lives on the volume so a resumed pod finds the conversation.
   const home: V1EnvVar = { name: 'HOME', value: '/workspace/home' };
   // Where the runner scripts keep their state (agentdesk-status, hooks, the branches baseline): one path for writer and readers.
@@ -484,6 +487,7 @@ export function buildRunJob(input: RunJobInput): V1Job {
   const common: V1EnvVar[] = [
     home,
     stateDir,
+    { name: 'AGENTDESK_COMMENT_ID_SHAPES', value: JSON.stringify(commentIdShapes) },
     { name: 'BOT_NAME', value: input.botName },
     { name: 'BOT_EMAIL', value: input.botEmail },
     { name: 'RUN_AUTHOR_NAME', value: input.author.name },

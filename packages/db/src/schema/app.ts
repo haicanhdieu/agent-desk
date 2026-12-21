@@ -741,6 +741,93 @@ export const runActivityState = pgTable(
 );
 
 /**
+ * The comment ids a run posted, reported by its pod and stored by the worker. A bot command's run is the owner of the
+ * one run that claimed its comment. Never changed after insert; removed with the run or project.
+ */
+export const runCommentClaims = pgTable(
+  'run_comment_claims',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => runs.id, { onDelete: 'cascade' }),
+    commentId: text('comment_id').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    unique('run_comment_claims_run_comment_key').on(t.runId, t.commentId),
+    index('run_comment_claims_project_comment_idx').on(t.projectId, t.commentId),
+    index('run_comment_claims_org_idx').on(t.orgId),
+    check('run_comment_claims_comment_id_check', sql`char_length(${t.commentId}) between 1 and 64`),
+    orgPolicy(),
+  ],
+);
+
+/** Literals mirror the `pending_triggers.status` check. */
+export type PendingTriggerStatus = 'waiting' | 'refused' | 'started' | 'adopted';
+/** Literals mirror the `pending_triggers.reason` check (the ignored outcome of a refusal). */
+export type PendingTriggerReason = 'ignored_owner_unlinked' | 'ignored_owner_not_permitted';
+
+/**
+ * A bot command comment that is held until a run claims it, refused, or turned into a run. One per project and
+ * comment. `args`, `command` and `author` are untrusted ticket text, used only as the run's own values.
+ */
+export const pendingTriggers = pgTable(
+  'pending_triggers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    /** The original held or refused event. */
+    inboundEventId: uuid('inbound_event_id').references(() => inboundEvents.id, { onDelete: 'set null' }),
+    commentId: text('comment_id').notNull(),
+    side: text('side').notNull(),
+    ticketRef: text('ticket_ref').notNull(),
+    ticketKind: text('ticket_kind'),
+    command: text('command').notNull(),
+    args: text('args'),
+    author: text('author').notNull(),
+    authorExternalId: text('author_external_id'),
+    /** The raw provider string, stored as-is so a bad date cannot fail the insert; never used to pick an owner. */
+    commentCreatedAt: text('comment_created_at').notNull(),
+    channel: text('channel').notNull(),
+    status: text('status').$type<PendingTriggerStatus>().notNull(),
+    reason: text('reason').$type<PendingTriggerReason>(),
+    holdUntil: ts('hold_until'),
+    /** The started or adopted run; set null with the run (no status check depends on it). */
+    runId: uuid('run_id').references(() => runs.id, { onDelete: 'set null' }),
+    adoptedByUserId: text('adopted_by_user_id').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    unique('pending_triggers_project_comment_key').on(t.projectId, t.commentId),
+    index('pending_triggers_org_idx').on(t.orgId),
+    index('pending_triggers_inbound_event_idx').on(t.inboundEventId),
+    index('pending_triggers_waiting_hold_idx')
+      .on(t.holdUntil)
+      .where(sql`${t.status} = 'waiting'`),
+    check('pending_triggers_side_check', sql`${t.side} in ('board','code')`),
+    check('pending_triggers_ticket_kind_check', sql`${t.ticketKind} is null or ${t.ticketKind} in ('issue','pr')`),
+    check('pending_triggers_channel_check', sql`${t.channel} in ('webhook','poll')`),
+    check('pending_triggers_status_check', sql`${t.status} in ('waiting','refused','started','adopted')`),
+    check(
+      'pending_triggers_reason_check',
+      sql`${t.reason} is null or ${t.reason} in ('ignored_owner_unlinked','ignored_owner_not_permitted')`,
+    ),
+    check('pending_triggers_reason_status_check', sql`(${t.reason} is not null) = (${t.status} = 'refused')`),
+    check('pending_triggers_waiting_hold_check', sql`${t.status} <> 'waiting' or ${t.holdUntil} is not null`),
+    check('pending_triggers_comment_id_check', sql`char_length(${t.commentId}) between 1 and 64`),
+    orgPolicy(),
+  ],
+);
+/**
  * One row per distinct model call of a run (`source_id` is the adapter's stable call id). Token counters only grow;
  * the price columns are a snapshot (USD per million tokens) fixed at the first insert, all null when the model had no price.
  */

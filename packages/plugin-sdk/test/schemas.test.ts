@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   CONTRACT_VERSION,
+  CommentIdShape,
+  CommentIdShapes,
   CompletedConnectionSchema,
   POD_ACCESS_ATTACH_KINDS,
   PodAccessAttachSchema,
@@ -392,5 +394,31 @@ describe('PodAccessSchema', () => {
     const attach = (prefix: string) => ({ kind: 'header', name: 'Authorization', prefix });
     expect(ok(access({ routes: [route({ attach: attach('Bearer\r\nX: y') })] }))).toBe(false);
     expect(ok(access({ routes: [route({ attach: attach('a\nb') })] }))).toBe(false);
+  });
+});
+
+describe('CommentIdShapes', () => {
+  it('a link shape with one capture group and a json shape parse', () => {
+    const shapes = [
+      { kind: 'link', pattern: '#issuecomment-(\\d+)' },
+      { kind: 'json', field: 'id', whenKey: 'issue_url' },
+    ];
+    expect(CommentIdShapes.parse(shapes)).toEqual(shapes);
+  });
+
+  it('rejects zero or two capture groups, an invalid regex, an empty field or whenKey, an unknown kind and an extra key', () => {
+    const bad: unknown[] = [
+      { kind: 'link', pattern: '#note_\\d+' },
+      { kind: 'link', pattern: '#(a)-(b)' },
+      { kind: 'link', pattern: '#note_(' },
+      { kind: 'json', field: '', whenKey: 'issue_url' },
+      { kind: 'json', field: 'id', whenKey: '' },
+      { kind: 'regex', pattern: '(a)' },
+      { kind: 'link', pattern: '#n(\\d+)', extra: 1 },
+    ];
+    for (const shape of bad) expect(CommentIdShape.safeParse(shape).success).toBe(false);
+    expect(CommentIdShapes.safeParse(Array.from({ length: 9 }, () => ({ kind: 'link', pattern: '(a)' }))).success).toBe(
+      false,
+    );
   });
 });

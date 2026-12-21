@@ -7,6 +7,7 @@ import {
   connections,
   createDb,
   inboundEvents,
+  pendingTriggers,
   projects,
   providerUserMappings,
   roleAssignments,
@@ -31,6 +32,7 @@ import {
   type IntakeDeps,
   type IntakeTicketEvent,
 } from '../src';
+import { botTriggerEvent, seedClaim } from './fixtures/bot-comment';
 
 type Mode = 'webhook' | 'polling';
 
@@ -438,5 +440,67 @@ describe('intake gate: webhook deliveries for a Polling side', () => {
     expect(startRun).toHaveBeenCalledTimes(1);
     expect((await inboundOf(polling))[0]).toMatchObject({ outcome: 'ignored_side_polling', side: 'board' });
     expect((await inboundOf(hooked))[0]).toMatchObject({ outcome: 'run_created', side: 'board' });
+  });
+});
+
+describe('pending trigger: the poll channel', () => {
+  /** A running run of the commenter on ticket 7, the run that will claim the bot's comment. */
+  const claimerRun = (s: Seed) =>
+    withOrg(db, s.orgId, async (tx) => {
+      const [r] = await tx
+        .insert(runs)
+        .values({
+          orgId: s.orgId,
+          projectId: s.projectId,
+          command: 'origin',
+          ticketRef: '7',
+          ticketKind: 'issue',
+          checkoutRef: 'main',
+          triggerSource: 'webhook',
+          status: 'running',
+          ownerUserId: s.ownerId,
+        })
+        .returning({ id: runs.id });
+      return r!.id;
+    });
+  const triggersOf = (s: Seed) =>
+    withOrg(db, s.orgId, (tx) => tx.select().from(pendingTriggers).where(eq(pendingTriggers.projectId, s.projectId)));
+
+  it('BR-10: a poll delivery after the claim starts the run at once', async () => {
+    const s = await seed({ board: 'polling', code: 'polling' });
+    const { deps, startRun } = harness();
+    const e = botTriggerEvent(boardEvent(s), '2026-11-12T00:00:00Z');
+    const claimer = await claimerRun(s);
+    await seedClaim(db, { orgId: s.orgId, projectId: s.projectId, runId: claimer, commentId: e.commentId });
+    expect((await processTicketEvent(deps, e, 'poll')).outcome).toBe('run_created');
+    expect(startRun).toHaveBeenCalledTimes(1);
+    expect(await triggersOf(s)).toHaveLength(0);
+  });
+
+  it('N17: an edited bot comment fed twice on the poll channel under one comment id holds once and starts at most one run', async () => {
+    const s = await seed({ board: 'polling', code: 'polling' });
+    const { deps } = harness();
+    const first = botTriggerEvent(boardEvent(s), '2026-11-12T00:00:00Z');
+    expect((await processTicketEvent(deps, first, 'poll')).outcome).toBe('pending_owner');
+    const [held] = await triggersOf(s);
+    const edited = { ...first, deliveryId: `d-${randomUUID()}`, body: '/code-review other' };
+    expect((await processTicketEvent(deps, edited, 'poll')).outcome).toBe('duplicate_comment');
+    const rows = await triggersOf(s);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: 'waiting', args: 'fast' });
+    expect(rows[0]?.holdUntil?.getTime()).toBe(held?.holdUntil?.getTime());
+    expect(await runsOf(s)).toHaveLength(0);
+
+    // The same after the trigger started: the claim arrives, one redelivery starts it, the next starts nothing more.
+    const claimer = await claimerRun(s);
+    await seedClaim(db, { orgId: s.orgId, projectId: s.projectId, runId: claimer, commentId: first.commentId });
+    const again = { ...first, deliveryId: `d-${randomUUID()}` };
+    expect((await processTicketEvent(deps, again, 'poll')).outcome).toBe('duplicate_comment');
+    expect((await triggersOf(s))[0]).toMatchObject({ status: 'started' });
+    expect(await runsOf(s)).toHaveLength(2);
+    const third = { ...edited, deliveryId: `d-${randomUUID()}` };
+    expect((await processTicketEvent(deps, third, 'poll')).outcome).toBe('duplicate_comment');
+    expect(await triggersOf(s)).toHaveLength(1);
+    expect(await runsOf(s)).toHaveLength(2);
   });
 });

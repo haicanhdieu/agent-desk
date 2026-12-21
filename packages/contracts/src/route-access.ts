@@ -52,6 +52,7 @@ export const routeAccess: Record<RouteKey, RouteAccess> = {
   'projects.pollNow': project('run:create'),
   'projects.ignored': project('project:read'),
   'projects.events': project('run:read'),
+  'pendingTriggers.runsCreate': project('run:create'),
   'agents.list': project('agent:read'),
   'agents.create': project('agent:update'),
   'agents.update': project('agent:update', 'agentId'),

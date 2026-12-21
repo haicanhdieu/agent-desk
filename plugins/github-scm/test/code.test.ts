@@ -1,4 +1,4 @@
-import { createVerify, generateKeyPairSync } from 'node:crypto';
+import { createHmac, createVerify, generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { CodePart, ConnectionContext, PluginDeps } from '@agentdesk/plugin-sdk';
 import { recordedTransport, type RecordedExchange } from '@agentdesk/plugin-sdk/testkit';
@@ -475,5 +475,84 @@ describe('change requests', () => {
     });
     expect(result.kind).toBe('events');
     if (result.kind === 'events') expect(result.events.map((e) => e.ticketRef)).toEqual(['#5', '#5']);
+  });
+});
+
+/** The hook's rules, in small: a link shape captures from the text, a json shape takes `field` of an object that has `whenKey`. */
+function claimedIds(shapes: CodePart['commentIdShapes'], resultText: string): string[] {
+  const ids = new Set<string>();
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (typeof v !== 'object' || v === null) return;
+    const o = v as Record<string, unknown>;
+    for (const s of shapes ?? []) {
+      if (s.kind === 'json' && s.whenKey in o && (typeof o[s.field] === 'number' || typeof o[s.field] === 'string')) {
+        ids.add(String(o[s.field]));
+      }
+    }
+    Object.values(o).forEach(walk);
+  };
+  for (const s of shapes ?? []) {
+    if (s.kind === 'link') for (const m of resultText.matchAll(new RegExp(s.pattern, 'g'))) if (m[1]) ids.add(m[1]);
+  }
+  try {
+    walk(JSON.parse(resultText));
+  } catch {
+    // plain text: only link shapes apply
+  }
+  return [...ids];
+}
+
+const text = (name: string): string => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
+
+describe('comment id shapes', () => {
+  const shapes = codeOf(() => Promise.reject(new Error('no network'))).commentIdShapes;
+
+  it('the gh comment link and the api comment id equal the webhook and poll commentId', async () => {
+    const hook = githubProvider.create({
+      config: {},
+      fetch: () => Promise.reject(new Error('no network')),
+      now: () => NOW,
+      publicOrigin: 'https://desk.test',
+      log: { warn: () => undefined },
+    }).webhook;
+    const body = text('issue_comment.created.json');
+    const sig = `sha256=${createHmac('sha256', 'whsec-test').update(body).digest('hex')}`;
+    const parsed = await hook?.parseWebhook({
+      headers: { 'x-github-event': 'issue_comment', 'x-github-delivery': 'd1', 'x-hub-signature-256': sig },
+      rawBody: body,
+    });
+    const webhookId = parsed?.event.commentId;
+    expect(webhookId).toBe('1234567890');
+
+    const t = spied([
+      mint,
+      {
+        method: 'GET',
+        url: /^https:\/\/api\.github\.com\/repos\/acme\/widgets\/issues\/comments\?/,
+        status: 200,
+        body: fixture('comments.list.json'),
+      },
+    ]);
+    const polled = await codeOf(t.fetch).pollChangeRequestEvents(appConn, {
+      repoPath: 'acme/widgets',
+      cursor: { since: '2026-11-12T10:00:00.000Z', etag: null },
+    });
+    if (polled.kind !== 'events') throw new Error('expected events');
+    const pollId = polled.events[0]?.commentId;
+    const polledComment = (fixture('comments.list.json') as { id: number }[]).find((c) => String(c.id) === pollId);
+
+    expect(claimedIds(shapes, text('tool-result-gh-comment-stdout.txt'))).toEqual([webhookId]);
+    expect(claimedIds(shapes, text('tool-result-gh-api-comment-no-html-url.json'))).toEqual([webhookId]);
+    expect(claimedIds(shapes, JSON.stringify(polledComment))).toEqual([pollId]);
+  });
+
+  it('an api comment with html_url and id gives one id', () => {
+    expect(claimedIds(shapes, text('tool-result-gh-api-comment.json'))).toEqual(['1234567890']);
+  });
+
+  it('issue JSON and node_id give no id', () => {
+    expect(claimedIds(shapes, text('tool-result-gh-api-issue.json'))).toEqual([]);
+    expect(claimedIds(shapes, '{"node_id":"IC_kwDOAbCdEs5Abcdef","issue_url":"x"}')).toEqual([]);
   });
 });

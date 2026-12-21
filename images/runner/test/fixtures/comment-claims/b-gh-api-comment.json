@@ -1,0 +1,12 @@
+{
+  "toolInput": { "command": "gh api repos/acme/widgets/issues/7/comments -f body=Done." },
+  "toolResult": {
+    "id": 1234567890,
+    "node_id": "IC_kwDOAbCdEs5Abcdef",
+    "url": "https://api.github.com/repos/acme/widgets/issues/comments/1234567890",
+    "html_url": "https://github.com/acme/widgets/pull/7#issuecomment-1234567890",
+    "issue_url": "https://api.github.com/repos/acme/widgets/issues/7",
+    "body": "Done."
+  },
+  "expected": ["1234567890"]
+}

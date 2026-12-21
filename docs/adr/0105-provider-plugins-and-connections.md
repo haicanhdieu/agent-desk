@@ -1,7 +1,7 @@
 # 0105. Provider plugins and connections
 
 - Status: Accepted
-- Last verified: 2026-12-17 against 23c05950
+- Last verified: 2026-12-21 against b6cf29b2
 - Replaces: ADR-0005 (adapter seams), ADR-0039 (connections part), ADR-0045, ADR-0047 (connections side), ADR-0051, ADR-0052, ADR-0054 (credentials)
 
 ## Scope
@@ -15,6 +15,7 @@ How a plugin is built and named: provider (connector) plugins (GitHub, GitLab, J
 - Each plugin is its own workspace package under `plugins/`, named for what it is: a connector `plugins/<provider>-scm` or `plugins/<provider>-tracker` (`@agentdesk/plugin-<provider>-scm`), an agent `plugins/<id>-agent` (`@agentdesk/plugin-<id>-agent`) or a login `plugins/<id>-login` (`@agentdesk/plugin-<id>-login`). It MUST import only `@agentdesk/plugin-sdk`, `zod` and Node built-ins, never `contracts`, `core`, `db` or an app. Lint and a script enforce this. `eslint.config.mjs`, `scripts/check-plugin-boundaries.ts`
 - Plugins run in the api and worker processes. GitLab running `git` as a child process in the api is an existing exception, not a pattern to copy. `plugins/gitlab-scm/src/git.ts`
 - A provider runtime has these parts: `connect` (required), `webhook`, `webhookAdmin`, `board`, `code` and `directory`. The manifest `offers` says which of `code`, `board` and `directory` it serves. `packages/plugin-sdk/src/plugins.ts`, `packages/plugin-sdk/src/manifest.ts`
+- `CodePart.commentIdShapes` says how the provider's CLI spells the id of a comment it just posted, so a run pod can report it ([0106](0106-ticket-intake-and-triggers.md) uses it to find who owns a bot command). It is data, not a method: a `link` (a regex with exactly one capture group, applied to the tool result text) or a `json` (a `field` of a JSON object that also has the key `whenKey`), at most 8. Omitted means the provider's runs claim no comments, so a bot command on it never finds an owner. GitHub, GitLab and the fake code provider declare it; Trello and Jira do not (they have no code part). `packages/plugin-sdk/src/plugins.ts`, `plugins/github-scm/src/code.ts`, `plugins/gitlab-scm/src/code.ts`, `plugins/fake-scm/src/code.ts`
 - `PluginDeps.fetch` is a guarded fetch: it refuses localhost, IP literals that are not public, a name that resolves to a non-public address when it connects, and a redirect to either (each hop is checked, at most 5). `packages/core/src/providers/registry.ts`
 - A plugin receives only `PluginDeps` (`config`, `fetch`, `now`, `publicOrigin`, `log`) and one `ConnectionContext` per call (connection id, external id, config, credential). It never sees the database, the SecretStore or another connection. `packages/core/src/providers/registry.ts`, `packages/core/src/providers/host.ts`
 - Every SDK input and output MUST be plain data described by Zod (no `Buffer`, class or function). Webhook bodies cross as strings. `packages/plugin-sdk/src/values.ts`

@@ -5,6 +5,7 @@ import {
   connections,
   inboundEvents,
   organization,
+  pendingTriggers,
   projects,
   resolveProjects,
   rules,
@@ -28,7 +29,7 @@ import { parseCommand } from '../router/parse-command';
 import { parseReply } from '../router/parse-reply';
 import { routeReply } from './route-reply';
 import type { DeliverReply } from './deliver-reply';
-import { isAuthorizedAuthor, routeEvent, type RuleRow } from '../router/route-event';
+import { isAuthorizedAuthor, routeEvent, type OwnerCheck, type RuleRow } from '../router/route-event';
 import { ConnectionUnavailableError } from '../providers/errors';
 import type { HostConnectionRow, PluginHost } from '../providers/host';
 import { connectionHealth } from '../providers/to-dto';
@@ -37,11 +38,15 @@ import { resolveRunOwner, runOwnerLogFields } from '../access/run-owner';
 import { isUniqueViolation } from './pg-errors';
 import { loadTicketPromptTemplate } from '../prompt-template-store';
 import type { IntakeLogger } from './start-run';
+import { PENDING_TRIGGER_HOLD_SECONDS, resolvePendingTrigger, type PendingTriggerRef } from './pending-trigger';
 
 export type IntakeChannel = 'webhook' | 'poll';
 
 /** A plugin's ticket event, with the provider it came from and the side of the project it was seen on. */
 export type IntakeTicketEvent = TicketEvent & { provider: ProviderId; side: TicketSide };
+
+/** What the routing tail and the notice read from the intake's dependencies. */
+export type RouteDeps = Pick<IntakeDeps, 'host' | 'botLogin' | 'pod' | 'log' | 'ticketTimeoutMs'>;
 
 export interface IntakeDeps {
   db: Db;
@@ -69,14 +74,14 @@ export const OWNER_UNDETECTED_NOTICE =
   "Agent Desk did not start this command: it could not work out which person's run posted the comment, so there is no owner to start it as. Post the command again yourself to start it.";
 
 /** Where to post `OWNER_UNDETECTED_NOTICE`, decided inside the intake transaction and posted after it commits. */
-interface OwnerNotice {
+export interface OwnerNotice {
   side: TicketSide;
   project: ProjectContext;
   ticketRef: string;
 }
 
 /** A project's paths and its two connections, read in the intake transaction. */
-interface ProjectContext {
+export interface ProjectContext {
   /** Trigger mode of the board side and of the code side. */
   triggerMode: string;
   codeTriggerMode: string;
@@ -90,7 +95,7 @@ interface ProjectContext {
   code: HostConnectionRow;
 }
 
-async function loadProjectContext(tx: Tx, projectId: string): Promise<ProjectContext | undefined> {
+export async function loadProjectContext(tx: Tx, projectId: string): Promise<ProjectContext | undefined> {
   const [proj] = await tx
     .select({
       triggerMode: projects.triggerMode,
@@ -146,7 +151,7 @@ async function loadProjectContext(tx: Tx, projectId: string): Promise<ProjectCon
 }
 
 /** Why a project cannot take events right now (a connection needs reconnecting or its plugin is gone), else null. */
-function connectionProblem(
+export function connectionProblem(
   host: PluginHost,
   p: ProjectContext,
   side: TicketSide,
@@ -172,7 +177,12 @@ function codeIsNotTicketSource(p: ProjectContext): boolean {
 }
 
 /** The ticket (board side) or change request (code side) through the connection of the event's side. */
-async function fetchBySide(deps: IntakeDeps, p: ProjectContext, side: TicketSide, ref: string): Promise<Ticket> {
+export async function fetchBySide(
+  deps: Pick<IntakeDeps, 'host'>,
+  p: ProjectContext,
+  side: TicketSide,
+  ref: string,
+): Promise<Ticket> {
   if (side === 'board') {
     // A board event on a project with no board is dropped before any fetch (`takesEvent`).
     if (!p.board) throw new Error('the project has no board connection');
@@ -189,7 +199,7 @@ interface PendingReply {
   reply: RunReply;
 }
 
-type Routed = IntakeResult & { notice?: OwnerNotice; delivery?: PendingReply };
+type Routed = IntakeResult & { notice?: OwnerNotice; delivery?: PendingReply; resolve?: PendingTriggerRef };
 
 export interface IntakeResult {
   /** `run_created`, `duplicate`, `duplicate_comment`, `ignored_*`. */
@@ -204,7 +214,7 @@ const RUN_COMMENT_UNIQUE = 'runs_project_trigger_comment_key';
 export const IGNORED_SIDE_POLLING = 'ignored_side_polling';
 
 const MAX_COMMAND_COLUMN = 100;
-const TICKET_TIMEOUT_MS = 5000;
+export const TICKET_TIMEOUT_MS = 5000;
 
 /** The board did not answer a ticket fetch in time. */
 export class TicketFetchTimeoutError extends Error {
@@ -214,7 +224,7 @@ export class TicketFetchTimeoutError extends Error {
   }
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new TicketFetchTimeoutError()), ms);
@@ -309,6 +319,17 @@ async function processForProject(
   const prefetched = await prefetchTicket(deps, event, channel, target);
   const routed = await withOrg(deps.db, target.orgId, (tx) => routeInTx(deps, tx, event, channel, target, prefetched));
   if (routed.notice) await postOwnerNotice(deps, routed.notice);
+  // A redelivery of a held or refused comment: settle its pending trigger now the intake transaction has committed.
+  if (routed.resolve) {
+    try {
+      await resolvePendingTrigger(deps, routed.resolve);
+    } catch (err) {
+      deps.log?.warn(
+        { pendingTriggerId: routed.resolve.pendingTriggerId, err: err instanceof Error ? err.name : 'unknown' },
+        'pending trigger resolve failed',
+      );
+    }
+  }
   if (routed.delivery) return deliverPendingReply(deps, target, routed.delivery, routed.runId);
   const result: IntakeResult = {
     outcome: routed.outcome,
@@ -368,7 +389,10 @@ async function deliverPendingReply(
 }
 
 /** Best effort: a failed or slow post is logged by error name and never changes the intake outcome. */
-async function postOwnerNotice(deps: IntakeDeps, notice: OwnerNotice): Promise<void> {
+export async function postOwnerNotice(
+  deps: Pick<IntakeDeps, 'host' | 'log' | 'ticketTimeoutMs'>,
+  notice: OwnerNotice,
+): Promise<void> {
   const { project, ticketRef } = notice;
   const post = async (): Promise<void> => {
     if (notice.side === 'board') {
@@ -451,7 +475,7 @@ async function prefetchTicket(
     // Judge the comment as `decideInTx` will: on a separate board a desk-flagged account is a person.
     const judged = personalBoardEvent(event, proj);
     if (!isAuthorizedAuthor(judged, deps.botLogin)) return undefined;
-    // The desk's own bot is trusted to cause a fetch: its owner comes from the PR's links, which need the ticket.
+    // The desk's own bot is trusted to cause a fetch: the ticket is needed for the run, and its owner is decided at routing.
     if (isDeskAuthor(judged, deps.botLogin)) return proj;
     // A comment whose owner would be refused is never fetched for: an untrusted commenter cannot make the desk call the provider.
     const owner = await resolveRunOwner(tx, {
@@ -475,7 +499,7 @@ async function prefetchTicket(
 }
 
 /** The connection a comment came in on: the board connection for a board-side event, the code connection otherwise. */
-function sideConnectionId(proj: ProjectContext, event: { side: TicketSide }): string {
+export function sideConnectionId(proj: ProjectContext, event: { side: TicketSide }): string {
   if (event.side === 'code') return proj.code.id;
   // A board event on a project with no board is dropped before this point (`takesEvent`, `routeInTx`).
   if (!proj.board) throw new Error('the project has no board connection');
@@ -483,24 +507,13 @@ function sideConnectionId(proj: ProjectContext, event: { side: TicketSide }): st
 }
 
 /** Whether the org is suspended, by its resolved id. A missing organization row counts as not suspended. */
-async function isOrgSuspended(tx: Tx, orgId: string): Promise<boolean> {
+export async function isOrgSuspended(tx: Tx, orgId: string): Promise<boolean> {
   const [org] = await tx
     .select({ status: organization.status })
     .from(organization)
     .where(eq(organization.id, orgId))
     .limit(1);
   return org?.status === 'suspended';
-}
-
-/** The issue refs a PR links to, for a bot comment's owner lookup; [] for an issue, or when the ticket is unavailable. */
-async function linkedIssueRefsOf(fetchTicket: () => Promise<Ticket>, log: IntakeLogger | undefined): Promise<string[]> {
-  try {
-    const ticket = await fetchTicket();
-    return ticket.kind === 'pr' ? normalizeLinkedRefs(ticket.linkedRefs) : [];
-  } catch (err) {
-    log?.warn({ err: err instanceof Error ? err.name : 'unknown' }, 'ticket unavailable for owner lookup');
-    return [];
-  }
 }
 
 async function recordUnknownProject(
@@ -586,7 +599,12 @@ function personalBoardEvent(event: IntakeTicketEvent, proj: ProjectContext): Int
  * `rules_project_trigger_command_key` index serves the command lookup). A row with a null or unreadable
  * `trigger_config` (written by the previous app version after the backfill) is skipped with a warning.
  */
-async function loadCommandRules(deps: IntakeDeps, tx: Tx, projectId: string, body: string): Promise<RuleRow[]> {
+async function loadCommandRules(
+  deps: Pick<IntakeDeps, 'log'>,
+  tx: Tx,
+  projectId: string,
+  body: string,
+): Promise<RuleRow[]> {
   const parsed = parseCommand(body);
   if (!parsed) return [];
   const rows = await tx
@@ -708,6 +726,21 @@ async function decideInTx(
     .limit(1);
   if (sameComment) return finish('duplicate_comment', 'a run already exists for this comment');
 
+  // A held or refused bot command for this comment already has its pending trigger: this delivery adds nothing, and the
+  // trigger is resolved after this transaction commits (it takes the same advisory lock in a transaction of its own).
+  const [existing] = await tx
+    .select({ id: pendingTriggers.id })
+    .from(pendingTriggers)
+    .where(and(eq(pendingTriggers.projectId, projectId), eq(pendingTriggers.commentId, event.commentId)))
+    .limit(1);
+  if (existing) {
+    const result = await finish('duplicate_comment', 'a pending trigger already exists for this comment');
+    return { ...result, resolve: { orgId, projectId, pendingTriggerId: existing.id } };
+  }
+
+  /** Set by the owner check when a bot command is to be held or refused with a row of its own. */
+  const hold: { held?: HeldCommand } = {};
+
   /** The prefetched ticket (or its failure); a lazy, bounded fetch only when nothing was prefetched. */
   let fetched: Promise<Ticket> | undefined;
   const fetchTicket = (): Promise<Ticket> =>
@@ -716,6 +749,177 @@ async function decideInTx(
         ? Promise.resolve(prefetched.ticket)
         : Promise.reject(prefetched.err)
       : withTimeout(fetchBySide(deps, proj, event.side, event.ticketRef), deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS));
+
+  const routed = await routeStoredEventInTx(deps, tx, {
+    event,
+    channel,
+    target,
+    inboundId,
+    project: proj,
+    fetchTicket,
+    // The owner is the mapped commenter (or, for the bot, the owner of the run that claimed the comment) and must hold run:create here.
+    owner: async () => {
+      const owner = await resolveRunOwner(tx, {
+        projectId,
+        connectionId: sideConnectionId(proj, event),
+        event,
+        botLogin: deps.botLogin,
+      });
+      // The decision row keeps the mapped user (null when unmapped or a bot comment) next to the author id.
+      await tx
+        .update(inboundEvents)
+        .set({ mappedUserId: owner.kind === 'unclaimed' ? null : (owner.mappedUserId ?? null) })
+        .where(eq(inboundEvents.id, inboundId));
+      const verdict: OwnerCheck =
+        owner.kind === 'owner'
+          ? { kind: 'ok', userId: owner.userId, originRunId: owner.originRunId }
+          : owner.kind === 'unclaimed'
+            ? { kind: 'ignored', outcome: 'ignored_owner_unlinked', detail: 'bot comment has no claiming run' }
+            : { kind: 'ignored', outcome: owner.outcome, detail: owner.detail };
+      // A bot command with an enabled spawner that cannot start now keeps a pending trigger of its own.
+      const parsed = parseCommand(event.body);
+      if (verdict.kind === 'ignored' && parsed && isDeskAuthor(event, deps.botLogin)) {
+        const spawners = await loadCommandRules(deps, tx, projectId, event.body);
+        if (spawners.some((r) => r.enabled && r.trigger.type === 'command' && r.trigger.command === parsed.command)) {
+          hold.held = {
+            outcome: verdict.outcome,
+            command: parsed.command,
+            args: parsed.args,
+            waiting: owner.kind === 'unclaimed',
+          };
+        }
+      }
+      deps.log?.info?.(
+        {
+          deliveryId: event.deliveryId,
+          projectId,
+          channel,
+          ...runOwnerLogFields(owner, event, deps.botLogin),
+          pending: hold.held?.waiting === true,
+        },
+        'intake run owner decided',
+      );
+      return verdict;
+    },
+  });
+  if (routed.outcome === 'run_created') {
+    return { outcome: 'run_created', ...(routed.runId !== undefined ? { runId: routed.runId } : {}) };
+  }
+  const held = hold.held;
+  if (held && routed.outcome === held.outcome) {
+    await tx.insert(pendingTriggers).values({
+      orgId,
+      projectId,
+      inboundEventId: inboundId,
+      commentId: event.commentId,
+      side: event.side,
+      ticketRef: event.ticketRef,
+      ticketKind: event.ticketKind ?? null,
+      command: held.command,
+      args: held.args === '' ? null : held.args,
+      author: event.author,
+      authorExternalId: event.authorId ?? null,
+      // The raw provider string: stored as given and never used to pick an owner.
+      commentCreatedAt: event.createdAt,
+      channel,
+      status: held.waiting ? 'waiting' : 'refused',
+      reason: held.waiting ? null : held.outcome,
+      holdUntil: held.waiting ? sql`now() + make_interval(secs => ${PENDING_TRIGGER_HOLD_SECONDS})` : null,
+    });
+    // No run claimed the comment yet: the command waits, with no notice and no ignored row.
+    if (held.waiting) return finish('pending_owner', 'waiting for a run to claim the comment');
+  }
+  const result = await finish(routed.outcome, routed.detail);
+  if (routed.outcome !== 'ignored_owner_unlinked' || !isDeskAuthor(event, deps.botLogin)) return result;
+  // Once per trigger comment: the same comment can come through both channels, and each delivery is routed.
+  const [earlier] = await tx
+    .select({ id: inboundEvents.id })
+    .from(inboundEvents)
+    .where(
+      and(
+        eq(inboundEvents.projectId, projectId),
+        // A comment belongs to one ticket; these two predicates let the planner use the partial
+        // inbound_events_project_ticket_ref_ignored_idx instead of scanning the project's events.
+        eq(inboundEvents.ticketRef, event.ticketRef),
+        sql`starts_with(${inboundEvents.outcome}, 'ignored_')`,
+        eq(inboundEvents.commentId, event.commentId),
+        eq(inboundEvents.outcome, 'ignored_owner_unlinked'),
+        ne(inboundEvents.id, inboundId),
+      ),
+    )
+    .limit(1);
+  if (earlier) return result;
+  return { ...result, notice: { side: event.side, project: proj, ticketRef: event.ticketRef } };
+}
+
+/** A bot command kept as a pending trigger: why it cannot start now, and the command the row stores. */
+interface HeldCommand {
+  outcome: 'ignored_owner_unlinked' | 'ignored_owner_not_permitted';
+  command: string;
+  args: string;
+  /** No run claimed the comment yet: held up to the hold, not refused. */
+  waiting: boolean;
+}
+
+export type StoredOwner = { userId: string; originRunId: string | null };
+
+/** Everything the shared routing tail needs from its caller (intake, resolve or adopt). */
+export interface StoredRouteInput {
+  event: IntakeTicketEvent;
+  channel: IntakeChannel;
+  target: { orgId: string; projectId: string };
+  /** The delivery row to finish with `run_created`; null when the trigger has none. */
+  inboundId: string | null;
+  /** A fixed owner (resolve, adopt), or the intake's own check, called once after the association check. */
+  owner: StoredOwner | (() => Promise<OwnerCheck>);
+  /** `manual` for an adopted trigger; otherwise the channel decides. */
+  source?: 'manual';
+  /** Who the run is attributed to when that is not the comment's author. */
+  triggeredBy?: { login: string; externalId: string | null };
+  /** The project context when the caller already read it. */
+  project?: ProjectContext;
+  /** The ticket fetch when the caller already made it; else a bounded fetch when the router needs it. */
+  fetchTicket?: () => Promise<Ticket>;
+}
+
+/** What the routing tail decided. Only `run_created` writes anything; every other outcome leaves the rows as they were. */
+export interface StoredRouteResult {
+  outcome: string;
+  detail: string | null;
+  runId?: string;
+}
+
+/**
+ * The tail of the intake decision, shared by intake, resolve and adopt (ADR 0106, one pipeline): the connection and
+ * target guards, the router with the given owner, the frozen run and its unique key. It writes the run and, when
+ * `inboundId` is set, the `run_created` outcome; an ignored outcome or a duplicate comment is returned, not written.
+ * Runs inside the caller's transaction, after the caller took the `projectId:commentId` advisory lock.
+ */
+export async function routeStoredEventInTx(deps: RouteDeps, tx: Tx, i: StoredRouteInput): Promise<StoredRouteResult> {
+  const { event, channel, target, inboundId } = i;
+  const { orgId, projectId } = target;
+  const proj = i.project ?? (await loadProjectContext(tx, projectId));
+  if (!proj) return { outcome: 'ignored_unknown_project', detail: 'project no longer exists' };
+  const problem = connectionProblem(deps.host, proj, event.side);
+  if (problem !== null) return { outcome: 'ignored_connection', detail: problem };
+  if (codeHostIssue(event, proj)) {
+    return {
+      outcome: 'ignored_target',
+      detail: 'a code-host issue is not a ticket here: this project keeps its tickets on the board',
+    };
+  }
+  const finish = (outcome: string, detail: string | null = null): StoredRouteResult => ({ outcome, detail });
+
+  let fetched: Promise<Ticket> | undefined;
+  const fetchTicket = (): Promise<Ticket> =>
+    (fetched ??=
+      i.fetchTicket?.() ??
+      withTimeout(fetchBySide(deps, proj, event.side, event.ticketRef), deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS));
+  const fixedOwner = i.owner;
+  const ownerCheck: () => Promise<OwnerCheck> =
+    typeof fixedOwner === 'function'
+      ? fixedOwner
+      : async () => ({ kind: 'ok', userId: fixedOwner.userId, originRunId: fixedOwner.originRunId });
 
   const ruleList = await loadCommandRules(deps, tx, projectId, event.body);
 
@@ -744,54 +948,9 @@ async function decideInTx(
       activeRuleIdsOnTicket: [...new Set(active.flatMap((a) => (a.ruleId === null ? [] : [a.ruleId])))],
     },
     botLogin: deps.botLogin,
-    // The owner is the mapped commenter (or, for the bot, the origin run's owner) and must hold run:create here.
-    owner: async () => {
-      const owner = await resolveRunOwner(tx, {
-        projectId,
-        connectionId: sideConnectionId(proj, event),
-        event,
-        botLogin: deps.botLogin,
-        ...(isDeskAuthor(event, deps.botLogin)
-          ? { linkedIssueRefs: await linkedIssueRefsOf(fetchTicket, deps.log) }
-          : {}),
-      });
-      // The decision row keeps the mapped user (null when unmapped or a bot comment) next to the author id.
-      await tx
-        .update(inboundEvents)
-        .set({ mappedUserId: owner.mappedUserId ?? null })
-        .where(eq(inboundEvents.id, inboundId));
-      deps.log?.info?.(
-        { deliveryId: event.deliveryId, projectId, channel, ...runOwnerLogFields(owner, event, deps.botLogin) },
-        'intake run owner decided',
-      );
-      return owner.kind === 'owner'
-        ? { kind: 'ok', userId: owner.userId, originRunId: owner.originRunId }
-        : { kind: 'ignored', outcome: owner.outcome, detail: owner.detail };
-    },
+    owner: ownerCheck,
   });
-  if (decision.kind === 'ignored') {
-    const result = await finish(decision.outcome, decision.detail);
-    if (decision.outcome !== 'ignored_owner_unlinked' || !isDeskAuthor(event, deps.botLogin)) return result;
-    // Once per trigger comment: the same comment can come through both channels, and each delivery is routed.
-    const [earlier] = await tx
-      .select({ id: inboundEvents.id })
-      .from(inboundEvents)
-      .where(
-        and(
-          eq(inboundEvents.projectId, projectId),
-          // A comment belongs to one ticket; these two predicates let the planner use the partial
-          // inbound_events_project_ticket_ref_ignored_idx instead of scanning the project's events.
-          eq(inboundEvents.ticketRef, event.ticketRef),
-          sql`starts_with(${inboundEvents.outcome}, 'ignored_')`,
-          eq(inboundEvents.commentId, event.commentId),
-          eq(inboundEvents.outcome, 'ignored_owner_unlinked'),
-          ne(inboundEvents.id, inboundId),
-        ),
-      )
-      .limit(1);
-    if (earlier) return result;
-    return { ...result, notice: { side: event.side, project: proj, ticketRef: event.ticketRef } };
-  }
+  if (decision.kind === 'ignored') return finish(decision.outcome, decision.detail);
 
   // The router fetches the ticket only when it needs it; the run's snapshot columns always want it.
   let ticket: Ticket | null = decision.ticket;
@@ -884,11 +1043,11 @@ async function decideInTx(
           checkoutRef,
           args: decision.args === '' ? null : decision.args,
           status: 'queued',
-          triggerSource: channel === 'webhook' ? 'webhook' : 'polling',
+          triggerSource: i.source ?? (channel === 'webhook' ? 'webhook' : 'polling'),
           triggerCommentId: event.commentId,
           inboundEventId: inboundId,
-          triggeredBy: event.author,
-          triggeredByExternalId: event.authorId ?? null,
+          triggeredBy: i.triggeredBy?.login ?? event.author,
+          triggeredByExternalId: i.triggeredBy ? i.triggeredBy.externalId : (event.authorId ?? null),
           ownerUserId: decision.owner.userId,
           originRunId: decision.owner.originRunId,
         })
@@ -896,8 +1055,10 @@ async function decideInTx(
       return row;
     });
     if (!run) throw new Error('run insert returned no row');
-    await tx.update(inboundEvents).set({ outcome: 'run_created' }).where(eq(inboundEvents.id, inboundId));
-    return { outcome: 'run_created', runId: run.id };
+    if (inboundId !== null) {
+      await tx.update(inboundEvents).set({ outcome: 'run_created' }).where(eq(inboundEvents.id, inboundId));
+    }
+    return { outcome: 'run_created', detail: null, runId: run.id };
   } catch (err) {
     if (!isUniqueViolation(err, RUN_COMMENT_UNIQUE)) throw err;
     return finish('duplicate_comment', 'a run already exists for this comment');

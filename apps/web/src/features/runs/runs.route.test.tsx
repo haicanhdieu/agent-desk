@@ -835,6 +835,7 @@ describe('runs route', () => {
         author: 'mallory',
         outcome: 'ignored_unauthorized',
         detail: 'not allowed',
+        pendingTriggerId: null,
       }));
     }
 

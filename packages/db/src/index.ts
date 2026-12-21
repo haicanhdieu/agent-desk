@@ -7,6 +7,7 @@ export { seedPlatformAdmin } from './platform-admins';
 export {
   resolveProjects,
   queuedRunsWithoutWorkflow,
+  waitingPendingTriggers,
   pendingInvitationsForEmail,
   invitationOrgForEmail,
   platformOrgStats,

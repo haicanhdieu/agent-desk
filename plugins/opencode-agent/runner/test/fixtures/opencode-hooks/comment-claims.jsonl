@@ -1,0 +1,2 @@
+{"type":"session.tool.called","data":{"sessionID":"ses_3","assistantMessageID":"msg_1","id":"call_c1","input":{"command":"gh pr comment 7 --body 'Done.'"},"executed":false}}
+{"type":"session.tool.success","data":{"sessionID":"ses_3","assistantMessageID":"msg_1","id":"call_c1","content":[{"type":"text","text":"https://github.com/acme/widgets/pull/7#issuecomment-1234567890\n"}]}}

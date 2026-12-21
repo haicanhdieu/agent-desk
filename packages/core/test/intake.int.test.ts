@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import {
   agents,
   connections,
   createDb,
   inboundEvents,
+  pendingTriggers,
   platformPromptTemplates,
   projects,
   providerUserMappings,
@@ -27,11 +28,14 @@ import {
   createPluginHost,
   createProviderRegistry,
   isUniqueViolation,
+  adoptPendingTrigger,
   MemorySecretStore,
   OWNER_UNDETECTED_NOTICE,
   processSpawnerFiring,
   processTicketEvent,
+  resolvePendingTrigger,
   runPodConfigFrom,
+  settleWaitingPendingTriggers,
   spawnerPauseReason,
   startRunWorkflow,
   stubProviderPackage,
@@ -43,7 +47,7 @@ import {
   type SpawnerFiringInput,
   type WorkflowStarter,
 } from '../src';
-import { botTriggerEvent } from './fixtures/bot-comment';
+import { botTriggerEvent, seedClaim, seedPendingTrigger } from './fixtures/bot-comment';
 import { replyEvent } from './fixtures/reply-event';
 
 /** The run pod limits the intake reads: 2 CPU and 2Gi, the `RUN_POD_*` defaults. */
@@ -1246,6 +1250,9 @@ describe('processTicketEvent: run owner', () => {
       return r!.id;
     });
   const outcomes = async (s: Seed) => (await inboundOf(s)).map((r) => r.outcome);
+  /** The run says it posted the comment `e` (a claim stored by the worker from the pod log). */
+  const claim = (s: Seed, runId: string, e: { commentId: string }) =>
+    seedClaim(db, { orgId: s.orgId, projectId: s.projectId, runId, commentId: e.commentId });
 
   it('the run belongs to the linked commenter and has no origin run', async () => {
     const s = await seed();
@@ -1269,6 +1276,7 @@ describe('processTicketEvent: run owner', () => {
         outcome: 'owner',
         ownerUserId: s.ownerId,
         providerUserId: s.author,
+        pending: false,
       },
       'intake run owner decided',
     );
@@ -1476,30 +1484,44 @@ describe('processTicketEvent: run owner', () => {
     expect(await runsOf(s)).toHaveLength(0);
   });
 
-  it("a bot comment during the owner's active run starts a run owned by that owner, with origin_run_id set", async () => {
+  it("a bot comment claimed by the owner's run starts a run owned by that owner, with origin_run_id set", async () => {
     const s = await seed();
     const originId = await originRun(s);
     const h = harness();
     const e = botTriggerEvent(eventFor(s), BOT_AT);
+    await claim(s, originId, e);
     expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('run_created');
     const chained = (await runsOf(s)).find((r) => r.id !== originId);
     expect(chained).toMatchObject({ ownerUserId: s.ownerId, originRunId: originId, triggeredBy: 'agentdesk[bot]' });
   });
 
-  it('a bot comment with no originating run is unlinked and starts nothing', async () => {
+  it('a bot comment while two runs are live starts a run owned by the run that claimed the comment, with origin_run_id = that run (#595)', async () => {
+    const s = await seed();
+    const other = await makeUser('other-owner');
+    const run347 = await originRun(s, { ownerUserId: other, ticketRef: '347' });
+    const run348 = await originRun(s, { ticketRef: '348' });
+    const h = harness();
+    const e = botTriggerEvent(eventFor(s), BOT_AT);
+    await claim(s, run348, e);
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('run_created');
+    const chained = (await runsOf(s)).find((r) => r.id !== run347 && r.id !== run348);
+    expect(chained).toMatchObject({ ownerUserId: s.ownerId, originRunId: run348 });
+  });
+
+  it('a bot comment with no originating run is held and starts nothing', async () => {
     const s = await seed();
     const h = harness();
     const e = botTriggerEvent(eventFor(s), BOT_AT);
-    expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
+    expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'pending_owner' });
     expect(await runsOf(s)).toHaveLength(0);
     expect(h.startRun).not.toHaveBeenCalled();
   });
 
-  it('a desk-flagged board comment on a shared board and code connection with no origin run is unlinked (#493)', async () => {
+  it('a desk-flagged board comment on a shared board and code connection with no origin run is held (#493)', async () => {
     const s = await seed();
     const h = harness();
     const e = { ...eventFor(s), authorIsDesk: true };
-    expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
+    expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'pending_owner' });
     expect(await runsOf(s)).toHaveLength(0);
     expect(h.startRun).not.toHaveBeenCalled();
   });
@@ -1509,6 +1531,7 @@ describe('processTicketEvent: run owner', () => {
     const originId = await originRun(s);
     const h = harness();
     const e = { ...eventFor(s, { createdAt: BOT_AT }), authorIsDesk: true };
+    await claim(s, originId, e);
     expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('run_created');
     const chained = (await runsOf(s)).find((r) => r.id !== originId);
     expect(chained).toMatchObject({ ownerUserId: s.ownerId, originRunId: originId });
@@ -1529,47 +1552,45 @@ describe('processTicketEvent: run owner', () => {
     const prTicket = (linkedRefs: string[]): Ticket => ({ ...ticket(209), kind: 'pr', linkedRefs });
     const prEvent = (s: Seed) => botTriggerEvent(eventFor(s, { ticketRef: '209', ticketKind: 'pr' }), BOT_AT);
 
-    it('is owned by the owner of the linked issue run while two other runs are active in the project', async () => {
+    it('is owned by the owner of the run that claimed it while two other runs are active in the project', async () => {
       const s = await seed();
-      const linked = await originRun(s, { ticketRef: '208' });
+      const claimer = await originRun(s, { ticketRef: '208' });
       const other = await originRun(s, { ticketRef: '207' });
       const h = harness({}, async (ref) => (ref === '209' ? prTicket(['208']) : ticket(Number(ref))));
-      expect((await processTicketEvent(h.deps, prEvent(s), 'webhook')).outcome).toBe('run_created');
-      const chained = (await runsOf(s)).find((r) => r.id !== linked && r.id !== other);
-      expect(chained).toMatchObject({ ownerUserId: s.ownerId, originRunId: linked, ticketRef: '209' });
+      const e = prEvent(s);
+      await claim(s, claimer, e);
+      expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('run_created');
+      const chained = (await runsOf(s)).find((r) => r.id !== claimer && r.id !== other);
+      expect(chained).toMatchObject({ ownerUserId: s.ownerId, originRunId: claimer, ticketRef: '209' });
     });
 
-    it('falls back to the time match when the PR cannot be fetched, and never throws', async () => {
-      const failing = async (ref: string): Promise<Ticket> => {
-        if (ref === '209') throw new Error('board down');
-        return ticket(Number(ref));
-      };
-      const one = await seed();
-      const only = await originRun(one, { ticketRef: '300' });
-      const h1 = harness({}, failing);
-      expect((await processTicketEvent(h1.deps, prEvent(one), 'webhook')).outcome).toBe('run_created');
-      expect((await runsOf(one)).find((r) => r.id !== only)).toMatchObject({ originRunId: only });
-
-      const two = await seed();
-      await originRun(two, { ticketRef: '300' });
-      await originRun(two, { ticketRef: '301' });
-      const h2 = harness({}, failing);
-      expect((await processTicketEvent(h2.deps, prEvent(two), 'webhook')).outcome).toBe('ignored_owner_unlinked');
+    it('a linked issue run with no claim is not its owner, even when it is the only run: the command is held', async () => {
+      const s = await seed();
+      await originRun(s, { ticketRef: '208' });
+      const h = harness({}, async (ref) => (ref === '209' ? prTicket(['208']) : ticket(Number(ref))));
+      expect((await processTicketEvent(h.deps, prEvent(s), 'webhook')).outcome).toBe('pending_owner');
+      expect(await runsOf(s)).toHaveLength(1);
     });
   });
 
   describe('the notice for a bot trigger whose owner cannot be detected', () => {
-    it('is posted once on the ticket and starts no run', async () => {
+    /** Two runs claim the comment: it cannot be tied to one run, so it is refused at once (no hold). */
+    const ambiguous = async (s: Seed, e: { commentId: string }) => {
+      await claim(s, await originRun(s), e);
+      await claim(s, await originRun(s), e);
+    };
+    it('is posted once on the ticket and starts no run besides the claiming runs', async () => {
       const s = await seed();
       const h = harness();
       const e = botTriggerEvent(eventFor(s), BOT_AT);
+      await ambiguous(s, e);
       expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
       expect(h.comment).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
         boardPath: s.repoPath,
         ref: '7',
         text: OWNER_UNDETECTED_NOTICE,
       });
-      expect(await runsOf(s)).toHaveLength(0);
+      expect(await runsOf(s)).toHaveLength(2);
       expect(h.startRun).not.toHaveBeenCalled();
     });
 
@@ -1577,9 +1598,10 @@ describe('processTicketEvent: run owner', () => {
       const s = await seed();
       const h = harness();
       const first = botTriggerEvent(eventFor(s), BOT_AT);
+      await ambiguous(s, first);
       await processTicketEvent(h.deps, first, 'webhook');
       const again = { ...first, deliveryId: `d-${randomUUID()}` };
-      expect((await processTicketEvent(h.deps, again, 'poll')).outcome).toBe('ignored_owner_unlinked');
+      expect((await processTicketEvent(h.deps, again, 'poll')).outcome).toBe('duplicate_comment');
       expect(h.comment).toHaveBeenCalledTimes(1);
     });
 
@@ -1591,18 +1613,19 @@ describe('processTicketEvent: run owner', () => {
       expect(h1.comment).not.toHaveBeenCalled();
 
       const viewer = await seed({ role: 'viewer' });
-      await originRun(viewer);
+      const viewerRun = await originRun(viewer);
       const h2 = harness();
       const denied = botTriggerEvent(eventFor(viewer), BOT_AT);
+      await claim(viewer, viewerRun, denied);
       expect((await processTicketEvent(h2.deps, denied, 'webhook')).outcome).toBe('ignored_owner_not_permitted');
       expect(h2.comment).not.toHaveBeenCalled();
 
       const ok = await seed();
-      await originRun(ok);
+      const okRun = await originRun(ok);
       const h3 = harness();
-      expect((await processTicketEvent(h3.deps, botTriggerEvent(eventFor(ok), BOT_AT), 'webhook')).outcome).toBe(
-        'run_created',
-      );
+      const claimed = botTriggerEvent(eventFor(ok), BOT_AT);
+      await claim(ok, okRun, claimed);
+      expect((await processTicketEvent(h3.deps, claimed, 'webhook')).outcome).toBe('run_created');
       expect(h3.comment).not.toHaveBeenCalled();
     });
 
@@ -1611,15 +1634,17 @@ describe('processTicketEvent: run owner', () => {
       const warn = vi.fn();
       const h = harness({ log: { warn }, ticketTimeoutMs: 20 });
       h.comment.mockRejectedValueOnce(new Error('secret-looking detail'));
-      expect(await processTicketEvent(h.deps, botTriggerEvent(eventFor(s), BOT_AT), 'webhook')).toEqual({
+      const failing = botTriggerEvent(eventFor(s), BOT_AT);
+      await ambiguous(s, failing);
+      expect(await processTicketEvent(h.deps, failing, 'webhook')).toEqual({
         outcome: 'ignored_owner_unlinked',
       });
       expect(warn).toHaveBeenCalledWith({ err: 'Error' }, 'owner notice not posted');
 
       h.comment.mockImplementationOnce(() => new Promise<{ commentId: string }>(() => {}));
-      expect((await processTicketEvent(h.deps, botTriggerEvent(eventFor(s), BOT_AT), 'webhook')).outcome).toBe(
-        'ignored_owner_unlinked',
-      );
+      const hanging = botTriggerEvent(eventFor(s), BOT_AT);
+      await ambiguous(s, hanging);
+      expect((await processTicketEvent(h.deps, hanging, 'webhook')).outcome).toBe('ignored_owner_unlinked');
       expect(warn).toHaveBeenCalledWith({ err: 'TicketFetchTimeoutError' }, 'owner notice not posted');
     });
 
@@ -1634,42 +1659,71 @@ describe('processTicketEvent: run owner', () => {
 
   it('a bot comment whose originating run has no owner is unlinked', async () => {
     const s = await seed();
-    await originRun(s, { ownerUserId: null });
+    const ownerless = await originRun(s, { ownerUserId: null });
     const h = harness();
     const e = botTriggerEvent(eventFor(s), BOT_AT);
+    await claim(s, ownerless, e);
     expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_unlinked');
     expect(await runsOf(s)).toHaveLength(1);
   });
 
   it('a bot comment whose origin owner lost run:create is not permitted', async () => {
     const s = await seed({ role: 'viewer' });
-    await originRun(s);
+    const origin = await originRun(s);
     const h = harness();
     const e = botTriggerEvent(eventFor(s), BOT_AT);
+    await claim(s, origin, e);
     expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_not_permitted');
     expect(await runsOf(s)).toHaveLength(1);
   });
 
-  it('a bot comment is matched by the comment time: a run that ended before it is not its origin', async () => {
+  it('a bot comment claimed by a finished run starts a run owned by its owner', async () => {
     const s = await seed();
-    await withOrg(db, s.orgId, async (tx) => {
-      await tx.insert(runs).values({
-        orgId: s.orgId,
-        projectId: s.projectId,
-        command: 'origin',
-        ticketRef: '7',
-        ticketKind: 'issue',
-        checkoutRef: 'main',
-        triggerSource: 'webhook',
-        status: 'succeeded',
-        ownerUserId: s.ownerId,
-        startedAt: new Date(ORIGIN_START),
-        finishedAt: new Date('2026-11-11T23:30:00Z'),
-      });
+    const finished = await withOrg(db, s.orgId, async (tx) => {
+      const [r] = await tx
+        .insert(runs)
+        .values({
+          orgId: s.orgId,
+          projectId: s.projectId,
+          command: 'origin',
+          ticketRef: '7',
+          ticketKind: 'issue',
+          checkoutRef: 'main',
+          triggerSource: 'webhook',
+          status: 'succeeded',
+          ownerUserId: s.ownerId,
+          startedAt: new Date(ORIGIN_START),
+          finishedAt: new Date('2026-11-11T23:30:00Z'),
+        })
+        .returning({ id: runs.id });
+      return r!.id;
     });
     const h = harness();
     const e = botTriggerEvent(eventFor(s), BOT_AT);
-    expect((await processTicketEvent(h.deps, e, 'poll')).outcome).toBe('ignored_owner_unlinked');
+    await claim(s, finished, e);
+    expect((await processTicketEvent(h.deps, e, 'poll')).outcome).toBe('run_created');
+    expect((await runsOf(s)).find((r) => r.id !== finished)).toMatchObject({
+      ownerUserId: s.ownerId,
+      originRunId: finished,
+    });
+  });
+
+  it('a chain keeps one owner: run 2 posts, run 3 starts, and the owner is the same person throughout (BR-2)', async () => {
+    const s = await seed();
+    const run1 = await originRun(s, { ticketRef: '5' });
+    const h = harness();
+    const first = botTriggerEvent(eventFor(s), BOT_AT);
+    await claim(s, run1, first);
+    expect((await processTicketEvent(h.deps, first, 'webhook')).outcome).toBe('run_created');
+    const run2 = (await runsOf(s)).find((r) => r.id !== run1)!;
+    const second = botTriggerEvent(eventFor(s), BOT_AT);
+    // Run 2 has posted and ended (the same-skill guard allows one live run), and its claim still names its owner.
+    await withOrg(db, s.orgId, (tx) => tx.update(runs).set({ status: 'succeeded' }).where(eq(runs.id, run2.id)));
+    await claim(s, run2.id, second);
+    expect((await processTicketEvent(h.deps, second, 'webhook')).outcome).toBe('run_created');
+    const run3 = (await runsOf(s)).find((r) => r.id !== run1 && r.id !== run2.id)!;
+    expect(run2).toMatchObject({ ownerUserId: s.ownerId, originRunId: run1 });
+    expect(run3).toMatchObject({ ownerUserId: s.ownerId, originRunId: run2.id });
   });
 
   it('a refused comment replayed (webhook, then poll) stays refused and is not retried into a run', async () => {
@@ -1980,7 +2034,9 @@ describe('startRunWorkflow and sweepOutbox', () => {
 
     const ok = starter(async () => ({}));
     // too young: nothing to do (the cut-off is evaluated by the database clock)
-    expect(await sweepOutbox({ db, starter: ok.starter })).toBe(0);
+    expect(
+      await sweepOutbox({ db, starter: ok.starter, host: harness().deps.host, pod: POD, botLogin: 'agentdesk[bot]' }),
+    ).toBe(0);
     // "+31 s": age the run in the database instead of sleeping
     await withOrg(db, s.orgId, (tx) =>
       tx
@@ -1988,14 +2044,18 @@ describe('startRunWorkflow and sweepOutbox', () => {
         .set({ queuedAt: sql`queued_at - interval '31 seconds'` })
         .where(eq(runs.id, r.runId ?? '')),
     );
-    expect(await sweepOutbox({ db, starter: ok.starter })).toBe(1);
+    expect(
+      await sweepOutbox({ db, starter: ok.starter, host: harness().deps.host, pod: POD, botLogin: 'agentdesk[bot]' }),
+    ).toBe(1);
     expect(ok.start).toHaveBeenCalledWith('RunWorkflow', {
       taskQueue: 'agentdesk',
       workflowId: `run-${r.runId}`,
       args: [{ orgId: s.orgId, runId: r.runId }],
     });
     expect((await runsOf(s))[0]?.workflowId).toBe(`run-${r.runId}`);
-    expect(await sweepOutbox({ db, starter: ok.starter })).toBe(0);
+    expect(
+      await sweepOutbox({ db, starter: ok.starter, host: harness().deps.host, pod: POD, botLogin: 'agentdesk[bot]' }),
+    ).toBe(0);
   });
 
   it('a failing workflow_id update is logged, not thrown', async () => {
@@ -2614,10 +2674,36 @@ describe('processTicketEvent: intake on the plugin host, by ticket side', () => 
   });
 
   describe('the owner notice', () => {
+    /** Two runs claim the comment: it cannot be tied to one run, so the notice is posted at once (no hold). */
+    const claimedTwice = async (s: Seed, ticketRef: string, e: { commentId: string }) => {
+      for (let i = 0; i < 2; i++) {
+        const runId = await withOrg(db, s.orgId, async (tx) => {
+          const [r] = await tx
+            .insert(runs)
+            .values({
+              orgId: s.orgId,
+              projectId: s.projectId,
+              command: 'origin',
+              ticketRef,
+              ticketKind: 'issue',
+              checkoutRef: 'main',
+              triggerSource: 'webhook',
+              status: 'running',
+              ownerUserId: s.ownerId,
+              startedAt: new Date('2026-11-11T23:00:00Z'),
+            })
+            .returning({ id: runs.id });
+          return r!.id;
+        });
+        await seedClaim(db, { orgId: s.orgId, projectId: s.projectId, runId, commentId: e.commentId });
+      }
+    };
+
     it('comments through the board connection for a board-side trigger', async () => {
       const s = await seed();
       const h = harness();
       const e = botTriggerEvent(eventFor(s), '2026-11-12T00:00:00Z');
+      await claimedTwice(s, '7', e);
       expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
       expect(h.comment).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
         boardPath: s.repoPath,
@@ -2634,6 +2720,7 @@ describe('processTicketEvent: intake on the plugin host, by ticket side', () => 
         eventFor(s, { side: 'code', ticketRef: '8', ticketKind: 'pr' }),
         '2026-11-12T00:00:00Z',
       );
+      await claimedTwice(s, '8', e);
       expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
       expect(h.commentOnChangeRequest).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
         repoPath: s.repoPath,
@@ -2777,5 +2864,795 @@ describe('runner resolution (BR-36, BR-39, BR-49)', () => {
     const id = await addSpawner(s, foreign.largeId);
     await expect(fireManual(s, id)).rejects.toThrow();
     expect(await runsOf(s)).toHaveLength(0);
+  });
+});
+
+describe('pending trigger', () => {
+  const sweepDeps = (starter: WorkflowStarter, h: ReturnType<typeof harness>) => ({
+    db,
+    starter,
+    host: h.deps.host,
+    pod: POD,
+    botLogin: h.deps.botLogin,
+    ...(h.deps.log ? { log: h.deps.log } : {}),
+  });
+  const okStarter: WorkflowStarter = { start: async () => ({}) };
+
+  /** A running run of `ownerUserId` on ticket 7 with no skill, so it does not trip the active-run guard. */
+  const claimerRun = (s: Seed, ownerUserId: string | null = s.ownerId) =>
+    withOrg(db, s.orgId, async (tx) => {
+      const [r] = await tx
+        .insert(runs)
+        .values({
+          orgId: s.orgId,
+          projectId: s.projectId,
+          command: 'origin',
+          ticketRef: '7',
+          ticketKind: 'issue',
+          checkoutRef: 'main',
+          triggerSource: 'webhook',
+          status: 'running',
+          ownerUserId,
+        })
+        .returning({ id: runs.id });
+      return r!.id;
+    });
+  const claim = (s: Seed, runId: string, commentId: string) =>
+    seedClaim(db, { orgId: s.orgId, projectId: s.projectId, runId, commentId });
+
+  const held = async (
+    s: Seed,
+    o: {
+      status: 'waiting' | 'refused' | 'started' | 'adopted';
+      reason?: 'ignored_owner_unlinked' | 'ignored_owner_not_permitted';
+      holdUntil?: 'past' | 'future';
+      noInbound?: boolean;
+      runId?: string;
+      ticketRef?: string;
+    },
+  ) => {
+    const e = botTriggerEvent(eventFor(s, { ticketRef: o.ticketRef ?? '7' }), '2026-11-12T00:00:00Z');
+    const outcome = o.status === 'waiting' ? 'pending_owner' : (o.reason ?? 'run_created');
+    const inboundId = o.noInbound
+      ? null
+      : await withOrg(db, s.orgId, async (tx) => {
+          const [r] = await tx
+            .insert(inboundEvents)
+            .values({
+              provider: 'fake',
+              channel: 'webhook',
+              deliveryId: e.deliveryId,
+              commentId: e.commentId,
+              orgId: s.orgId,
+              projectId: s.projectId,
+              outcome,
+              side: 'board',
+              ticketRef: e.ticketRef,
+              author: e.author,
+              command: 'code-review',
+            })
+            .returning({ id: inboundEvents.id });
+          return r!.id;
+        });
+    const id = await seedPendingTrigger(db, {
+      orgId: s.orgId,
+      projectId: s.projectId,
+      inboundEventId: inboundId,
+      event: e,
+      channel: 'webhook',
+      status: o.status,
+      ...(o.reason ? { reason: o.reason } : {}),
+      ...(o.holdUntil ? { holdUntil: o.holdUntil } : {}),
+      ...(o.runId ? { runId: o.runId } : {}),
+    });
+    return { e, id, inboundId, ref: { orgId: s.orgId, projectId: s.projectId, pendingTriggerId: id } };
+  };
+  const rowOf = async (s: Seed, id: string) =>
+    (await withOrg(db, s.orgId, (tx) => tx.select().from(pendingTriggers).where(eq(pendingTriggers.id, id))))[0];
+  const inboundById = async (s: Seed, id: string | null) =>
+    (
+      await withOrg(db, s.orgId, (tx) =>
+        tx
+          .select()
+          .from(inboundEvents)
+          .where(eq(inboundEvents.id, id ?? '')),
+      )
+    )[0];
+  /** Notices posted on this project's board; a sweep also settles other tests' rows, which are not counted. */
+  const notices = (h: ReturnType<typeof harness>, s: Seed) =>
+    h.comment.mock.calls.filter((c) => c[1].text === OWNER_UNDETECTED_NOTICE && c[1].boardPath === s.repoPath).length;
+
+  it('BR-4: a claim within the wait starts a run owned by the claimer, with that run as its origin', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting' });
+    const claimer = await claimerRun(s);
+    await claim(s, claimer, t.e.commentId);
+    const r = await resolvePendingTrigger(h.deps, t.ref);
+    expect(r.outcome).toBe('started');
+    const [run] = (await runsOf(s)).filter((x) => x.triggerCommentId === t.e.commentId);
+    expect(run).toMatchObject({
+      ownerUserId: s.ownerId,
+      originRunId: claimer,
+      inboundEventId: t.inboundId,
+      args: 'fast',
+      status: 'queued',
+    });
+    expect(r.runId).toBe(run?.id);
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'started', runId: run?.id });
+    expect((await inboundById(s, t.inboundId))?.outcome).toBe('run_created');
+    expect(h.startRun).toHaveBeenCalledWith(s.orgId, run?.id);
+  });
+
+  it('BR-5: a waiting trigger whose hold is over is refused once by the sweep, with one notice and no owner by time', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting', holdUntil: 'past' });
+    await sweepOutbox(sweepDeps(okStarter, h));
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked' });
+    expect((await inboundById(s, t.inboundId))?.outcome).toBe('ignored_owner_unlinked');
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(notices(h, s)).toBe(1);
+    await sweepOutbox(sweepDeps(okStarter, h));
+    expect(notices(h, s)).toBe(1);
+  });
+
+  it('a waiting trigger whose hold is not over and has no claim stays waiting', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting', holdUntil: 'future' });
+    expect((await resolvePendingTrigger(h.deps, t.ref, { holdOver: true })).outcome).toBe('waiting');
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('waiting');
+    expect((await rowOf(s, t.id))?.status).toBe('waiting');
+    expect(notices(h, s)).toBe(0);
+  });
+
+  it('a waiting trigger with no claim is not refused when the caller is not the sweep, even past the hold', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting', holdUntil: 'past' });
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('waiting');
+    expect((await rowOf(s, t.id))?.status).toBe('waiting');
+  });
+
+  it('N13 (i): two claiming runs refuse a waiting trigger as unlinked at once, with one notice', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting' });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    await claim(s, await claimerRun(s), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('refused_unlinked');
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked' });
+    expect(notices(h, s)).toBe(1);
+    expect(await runsOf(s)).toHaveLength(2);
+  });
+
+  it('a claiming run without an owner refuses a waiting trigger as unlinked', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting' });
+    await claim(s, await claimerRun(s, null), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('refused_unlinked');
+    expect(notices(h, s)).toBe(1);
+  });
+
+  it('N13 (j): one claimer without run:create refuses as not permitted with no notice, and the sweep never refuses it as unlinked', async () => {
+    const s = await seed({ role: 'viewer' });
+    const h = harness();
+    const t = await held(s, { status: 'waiting' });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('refused_not_permitted');
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_not_permitted' });
+    expect((await inboundById(s, t.inboundId))?.outcome).toBe('ignored_owner_not_permitted');
+    expect(notices(h, s)).toBe(0);
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(pendingTriggers)
+        .set({ holdUntil: sql`now() - interval '1 minute'` })
+        .where(eq(pendingTriggers.id, t.id)),
+    );
+    await sweepOutbox(sweepDeps(okStarter, h));
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_not_permitted' });
+    expect(notices(h, s)).toBe(0);
+  });
+
+  it('a waiting trigger the router refuses at claim time settles with the router outcome and stops waiting', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting' });
+    // Another run of the same spawner is live on the ticket, so the active-run guard refuses the command.
+    await withOrg(db, s.orgId, (tx) =>
+      tx.insert(runs).values({
+        orgId: s.orgId,
+        projectId: s.projectId,
+        command: 'code-review',
+        skillName: 'code-review',
+        ticketRef: '7',
+        ticketKind: 'issue',
+        checkoutRef: 'main',
+        triggerSource: 'webhook',
+        status: 'running',
+        ownerUserId: s.ownerId,
+      }),
+    );
+    await claim(s, await claimerRun(s), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('refused_router');
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_not_permitted' });
+    expect((await inboundById(s, t.inboundId))?.outcome).toBe('ignored_active_run');
+    expect(notices(h, s)).toBe(0);
+    expect(h.startRun).not.toHaveBeenCalled();
+    // Settled: neither a redelivery nor the sweep takes it up again.
+    expect((await resolvePendingTrigger(h.deps, t.ref, { holdOver: true })).outcome).toBe('unchanged');
+    expect((await runsOf(s)).filter((r) => r.triggerCommentId === t.e.commentId)).toHaveLength(0);
+  });
+
+  it('a waiting trigger claimed in an org suspended during the hold is refused, not started', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting' });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    await setOrgStatus(s.orgId, 'suspended');
+    try {
+      expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('refused_not_permitted');
+    } finally {
+      await setOrgStatus(s.orgId, 'active');
+    }
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_not_permitted' });
+    expect((await inboundById(s, t.inboundId))?.outcome).toBe('ignored_org_suspended');
+    expect(await runsOf(s)).toHaveLength(1);
+    expect(h.startRun).not.toHaveBeenCalled();
+    expect(h.getTicket).not.toHaveBeenCalled();
+  });
+
+  it('a late claim on a refused-unlinked trigger in a suspended org is unchanged and fetches no ticket', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    await setOrgStatus(s.orgId, 'suspended');
+    try {
+      expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('unchanged');
+    } finally {
+      await setOrgStatus(s.orgId, 'active');
+    }
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked' });
+    expect(await runsOf(s)).toHaveLength(1);
+    expect(h.getTicket).not.toHaveBeenCalled();
+  });
+
+  it('a claimed waiting trigger whose ticket cannot be read is refused only after the hold and the grace', async () => {
+    const s = await seed();
+    const h = harness({}, async () => {
+      throw new Error('gone');
+    });
+    const t = await held(s, { status: 'waiting', holdUntil: 'past' });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref, { holdOver: true })).outcome).toBe('unchanged');
+    expect((await rowOf(s, t.id))?.status).toBe('waiting');
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(pendingTriggers)
+        .set({ holdUntil: sql`now() - interval '30 minutes'` })
+        .where(eq(pendingTriggers.id, t.id)),
+    );
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('unchanged');
+    expect((await resolvePendingTrigger(h.deps, t.ref, { holdOver: true })).outcome).toBe('refused_not_permitted');
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_not_permitted' });
+    expect((await inboundById(s, t.inboundId))?.outcome).toBe('ignored_owner_not_permitted');
+    expect(h.startRun).not.toHaveBeenCalled();
+  });
+
+  it('N13 (c): a refused-unlinked trigger resolved with no claim is unchanged, with no second notice', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+    expect((await resolvePendingTrigger(h.deps, t.ref, { holdOver: true })).outcome).toBe('unchanged');
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked' });
+    expect(notices(h, s)).toBe(0);
+  });
+
+  it('N13 (k): a late single claim by an owner without run:create leaves a refused-unlinked trigger unchanged', async () => {
+    const s = await seed({ role: 'viewer' });
+    const h = harness();
+    const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('unchanged');
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked' });
+    expect(await runsOf(s)).toHaveLength(1);
+    expect(notices(h, s)).toBe(0);
+  });
+
+  it('BR-20: a late single permitted claim starts the run on a refused-unlinked trigger, one notice in total', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting', holdUntil: 'past' });
+    await resolvePendingTrigger(h.deps, t.ref, { holdOver: true });
+    expect(notices(h, s)).toBe(1);
+    const claimer = await claimerRun(s);
+    await claim(s, claimer, t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('started');
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'started' });
+    const [run] = (await runsOf(s)).filter((x) => x.triggerCommentId === t.e.commentId);
+    expect(run).toMatchObject({ ownerUserId: s.ownerId, originRunId: claimer });
+    expect((await inboundById(s, t.inboundId))?.outcome).toBe('run_created');
+    expect(notices(h, s)).toBe(1);
+  });
+
+  it('N13 (e) and (g): started, adopted and refused-not-permitted triggers are never resolved again', async () => {
+    const s = await seed();
+    const h = harness();
+    const claimer = await claimerRun(s);
+    const done = await claimerRun(s);
+    const rows = [
+      await held(s, { status: 'started', runId: done }),
+      await held(s, { status: 'adopted', runId: done }),
+      await held(s, { status: 'refused', reason: 'ignored_owner_not_permitted' }),
+    ];
+    for (const t of rows) {
+      await claim(s, claimer, t.e.commentId);
+      expect((await resolvePendingTrigger(h.deps, t.ref, { holdOver: true })).outcome).toBe('unchanged');
+    }
+    expect(await runsOf(s)).toHaveLength(2);
+    expect(notices(h, s)).toBe(0);
+  });
+
+  it('resolving twice starts one run', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting' });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('started');
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('unchanged');
+    expect((await runsOf(s)).filter((x) => x.triggerCommentId === t.e.commentId)).toHaveLength(1);
+    expect(h.startRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('a ticket fetch that fails once leaves the trigger waiting; the next sweep starts the run', async () => {
+    const s = await seed();
+    let calls = 0;
+    const h = harness({}, async (ref) => {
+      calls += 1;
+      if (calls === 1) throw new Error('board down');
+      return ticket(Number(ref));
+    });
+    const t = await held(s, { status: 'waiting' });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('unchanged');
+    expect((await rowOf(s, t.id))?.status).toBe('waiting');
+    expect(await runsOf(s)).toHaveLength(1);
+    await sweepOutbox(sweepDeps(okStarter, h));
+    expect((await rowOf(s, t.id))?.status).toBe('started');
+  });
+
+  it('a claim-resolve and a sweep on the same trigger at once give one outcome', async () => {
+    const s = await seed();
+    const h = harness();
+    for (let round = 0; round < 3; round += 1) {
+      const t = await held(s, { status: 'waiting', ticketRef: String(10 + round) });
+      await claim(s, await claimerRun(s), t.e.commentId);
+      await Promise.all([resolvePendingTrigger(h.deps, t.ref), settleWaitingPendingTriggers(h.deps)]);
+      expect((await rowOf(s, t.id))?.status).toBe('started');
+      expect((await runsOf(s)).filter((x) => x.triggerCommentId === t.e.commentId)).toHaveLength(1);
+    }
+  });
+
+  it('a trigger with no inbound event starts a run with a null inbound_event_id', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting', noInbound: true });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('started');
+    const [run] = (await runsOf(s)).filter((x) => x.triggerCommentId === t.e.commentId);
+    expect(run?.inboundEventId).toBeNull();
+  });
+
+  it('a trigger of another project is not resolved through this project id', async () => {
+    const a = await seed();
+    const b = await seed();
+    const h = harness();
+    const t = await held(a, { status: 'waiting' });
+    await claim(a, await claimerRun(a), t.e.commentId);
+    const r = await resolvePendingTrigger(h.deps, { ...t.ref, projectId: b.projectId });
+    expect(r.outcome).toBe('unchanged');
+    expect((await rowOf(a, t.id))?.status).toBe('waiting');
+  });
+
+  describe('intake: hold, refusal rows and redelivery', () => {
+    const BOT_AT = '2026-11-12T00:00:00Z';
+    const triggersFor = (s: Seed, commentId: string) =>
+      withOrg(db, s.orgId, (tx) =>
+        tx
+          .select()
+          .from(pendingTriggers)
+          .where(and(eq(pendingTriggers.projectId, s.projectId), eq(pendingTriggers.commentId, commentId))),
+      );
+    const eventsFor = async (s: Seed, commentId: string) =>
+      (
+        await withOrg(db, s.orgId, (tx) =>
+          tx.select().from(inboundEvents).where(eq(inboundEvents.commentId, commentId)),
+        )
+      )
+        .map((r) => r.outcome)
+        .sort();
+    const redeliver = (e: TicketEvent) => ({ ...e, deliveryId: `d-${randomUUID()}` });
+
+    it('BR-19: a bot command no run claimed is held: pending_owner, a waiting row, no notice, not in the ignored filter', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), BOT_AT);
+      expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'pending_owner' });
+      const [row] = await triggersFor(s, e.commentId);
+      expect(row).toMatchObject({
+        status: 'waiting',
+        reason: null,
+        side: 'board',
+        ticketRef: '7',
+        ticketKind: 'issue',
+        command: 'code-review',
+        args: 'fast',
+        author: 'agentdesk[bot]',
+        authorExternalId: 'agentdesk[bot]',
+        commentCreatedAt: BOT_AT,
+        channel: 'webhook',
+      });
+      const [inbound] = await withOrg(db, s.orgId, (tx) =>
+        tx.select().from(inboundEvents).where(eq(inboundEvents.commentId, e.commentId)),
+      );
+      expect(inbound).toMatchObject({ outcome: 'pending_owner' });
+      expect(row?.inboundEventId).toBe(inbound?.id);
+      const ignored = await withOrg(db, s.orgId, (tx) =>
+        tx
+          .select()
+          .from(inboundEvents)
+          .where(and(eq(inboundEvents.projectId, s.projectId), sql`starts_with(${inboundEvents.outcome}, 'ignored_')`)),
+      );
+      expect(ignored).toHaveLength(0);
+      expect(notices(h, s)).toBe(0);
+      expect(await runsOf(s)).toHaveLength(0);
+      expect(h.startRun).not.toHaveBeenCalled();
+    });
+
+    it('BR-5 through intake: the hold running out and the sweep refuse once, with one notice, by no time', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), BOT_AT);
+      await processTicketEvent(h.deps, e, 'webhook');
+      await withOrg(db, s.orgId, (tx) =>
+        tx
+          .update(pendingTriggers)
+          .set({ holdUntil: sql`now() - interval '1 minute'` })
+          .where(eq(pendingTriggers.commentId, e.commentId)),
+      );
+      await sweepOutbox(sweepDeps(okStarter, h));
+      expect((await triggersFor(s, e.commentId))[0]).toMatchObject({
+        status: 'refused',
+        reason: 'ignored_owner_unlinked',
+      });
+      expect(await eventsFor(s, e.commentId)).toEqual(['ignored_owner_unlinked']);
+      expect(notices(h, s)).toBe(1);
+      await sweepOutbox(sweepDeps(okStarter, h));
+      expect(notices(h, s)).toBe(1);
+      expect(await runsOf(s)).toHaveLength(0);
+    });
+
+    it('BR-6: two claiming runs refuse a bot command at once, with no hold and one notice', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), BOT_AT);
+      await claim(s, await claimerRun(s), e.commentId);
+      await claim(s, await claimerRun(s), e.commentId);
+      expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
+      const [row] = await triggersFor(s, e.commentId);
+      expect(row).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked', holdUntil: null });
+      expect(notices(h, s)).toBe(1);
+      expect(await runsOf(s)).toHaveLength(2);
+    });
+
+    it('BR-6: a claiming run without an owner refuses a bot command at once with one notice', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), BOT_AT);
+      await claim(s, await claimerRun(s, null), e.commentId);
+      expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_unlinked');
+      expect((await triggersFor(s, e.commentId))[0]).toMatchObject({ status: 'refused', holdUntil: null });
+      expect(notices(h, s)).toBe(1);
+    });
+
+    it('BR-3: one claimer without run:create refuses a bot command as not permitted, with no notice', async () => {
+      const s = await seed({ role: 'viewer' });
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), BOT_AT);
+      await claim(s, await claimerRun(s), e.commentId);
+      expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_not_permitted');
+      expect((await triggersFor(s, e.commentId))[0]).toMatchObject({
+        status: 'refused',
+        reason: 'ignored_owner_not_permitted',
+      });
+      expect(notices(h, s)).toBe(0);
+    });
+
+    it('N13 (a) and (h): a waiting trigger redelivered with no claim keeps one row and its hold; the new event is a duplicate', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), BOT_AT);
+      await processTicketEvent(h.deps, e, 'webhook');
+      const [before] = await triggersFor(s, e.commentId);
+      expect((await processTicketEvent(h.deps, redeliver(e), 'poll')).outcome).toBe('duplicate_comment');
+      const after = await triggersFor(s, e.commentId);
+      expect(after).toHaveLength(1);
+      expect(after[0]).toMatchObject({ id: before?.id, status: 'waiting' });
+      expect(after[0]?.holdUntil?.getTime()).toBe(before?.holdUntil?.getTime());
+      expect(await eventsFor(s, e.commentId)).toEqual(['duplicate_comment', 'pending_owner']);
+      expect(await runsOf(s)).toHaveLength(0);
+    });
+
+    it('N13 (b) and (h): a waiting trigger redelivered after the claim starts one run; the original event is run_created', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), BOT_AT);
+      await processTicketEvent(h.deps, e, 'webhook');
+      const claimer = await claimerRun(s);
+      await claim(s, claimer, e.commentId);
+      expect((await processTicketEvent(h.deps, redeliver(e), 'poll')).outcome).toBe('duplicate_comment');
+      const [row] = await triggersFor(s, e.commentId);
+      const started = (await runsOf(s)).filter((r) => r.triggerCommentId === e.commentId);
+      expect(started).toHaveLength(1);
+      expect(started[0]).toMatchObject({ ownerUserId: s.ownerId, originRunId: claimer });
+      expect(row).toMatchObject({ status: 'started', runId: started[0]?.id });
+      expect(await eventsFor(s, e.commentId)).toEqual(['duplicate_comment', 'run_created']);
+      expect(started[0]?.inboundEventId).toBe(row?.inboundEventId);
+      expect(h.startRun).toHaveBeenCalledExactlyOnceWith(s.orgId, started[0]?.id);
+    });
+
+    it('N13 (d) and (h): a refused trigger redelivered after one permitted claim starts the run, with no second notice', async () => {
+      const s = await seed();
+      const h = harness();
+      const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+      const claimer = await claimerRun(s);
+      await claim(s, claimer, t.e.commentId);
+      expect((await processTicketEvent(h.deps, redeliver(t.e), 'poll')).outcome).toBe('duplicate_comment');
+      expect((await triggersFor(s, t.e.commentId))[0]).toMatchObject({ status: 'started' });
+      const started = (await runsOf(s)).filter((r) => r.triggerCommentId === t.e.commentId);
+      expect(started).toHaveLength(1);
+      expect(started[0]).toMatchObject({ originRunId: claimer, inboundEventId: t.inboundId });
+      expect((await inboundById(s, t.inboundId))?.outcome).toBe('run_created');
+      expect(await eventsFor(s, t.e.commentId)).toEqual(['duplicate_comment', 'run_created']);
+      expect(notices(h, s)).toBe(0);
+    });
+
+    it('N13 (h): a refused trigger redelivered with no claim leaves exactly one ignored row for the comment', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), BOT_AT);
+      await claim(s, await claimerRun(s), e.commentId);
+      await claim(s, await claimerRun(s), e.commentId);
+      await processTicketEvent(h.deps, e, 'webhook');
+      expect((await processTicketEvent(h.deps, redeliver(e), 'poll')).outcome).toBe('duplicate_comment');
+      expect(await eventsFor(s, e.commentId)).toEqual(['duplicate_comment', 'ignored_owner_unlinked']);
+      expect(notices(h, s)).toBe(1);
+    });
+
+    it('BR-10: a webhook, a poll, a claim-resolve and a sweep on one comment start one run', async () => {
+      const s = await seed();
+      const h = harness();
+      for (let round = 0; round < 3; round += 1) {
+        const e = botTriggerEvent(eventFor(s, { ticketRef: String(20 + round) }), BOT_AT);
+        await processTicketEvent(h.deps, e, 'webhook');
+        const [row] = await triggersFor(s, e.commentId);
+        await claim(s, await claimerRun(s), e.commentId);
+        await Promise.all([
+          processTicketEvent(h.deps, redeliver(e), 'webhook'),
+          processTicketEvent(h.deps, redeliver(e), 'poll'),
+          resolvePendingTrigger(h.deps, { orgId: s.orgId, projectId: s.projectId, pendingTriggerId: row!.id }),
+          settleWaitingPendingTriggers(h.deps),
+        ]);
+        expect((await runsOf(s)).filter((r) => r.triggerCommentId === e.commentId)).toHaveLength(1);
+        expect((await triggersFor(s, e.commentId))[0]?.status).toBe('started');
+      }
+    });
+
+    it('N18: a held event with no authorId and no ticketKind stores nulls, and a non-ISO createdAt is stored as-is', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), 'last tuesday, around noon');
+      const bare: TicketEvent = { ...e };
+      delete bare.authorId;
+      delete bare.ticketKind;
+      expect((await processTicketEvent(h.deps, bare, 'webhook')).outcome).toBe('pending_owner');
+      expect((await triggersFor(s, e.commentId))[0]).toMatchObject({
+        status: 'waiting',
+        authorExternalId: null,
+        ticketKind: null,
+        commentCreatedAt: 'last tuesday, around noon',
+      });
+    });
+
+    it('a bot comment with no enabled spawner gets no row, as before', async () => {
+      const s = await seed();
+      const h = harness();
+      const noRule = { ...botTriggerEvent(eventFor(s), BOT_AT), body: '/no-such-command' };
+      expect((await processTicketEvent(h.deps, noRule, 'webhook')).outcome).toBe('ignored_owner_unlinked');
+      expect(await triggersFor(s, noRule.commentId)).toHaveLength(0);
+      await withOrg(db, s.orgId, (tx) =>
+        tx.update(rules).set({ enabled: false }).where(eq(rules.projectId, s.projectId)),
+      );
+      const off = botTriggerEvent(eventFor(s), BOT_AT);
+      expect((await processTicketEvent(h.deps, off, 'webhook')).outcome).toBe('ignored_owner_unlinked');
+      expect(await triggersFor(s, off.commentId)).toHaveLength(0);
+    });
+
+    it('a human comment from an unmapped author gets no row', async () => {
+      const s = await seed();
+      const h = harness();
+      const human = eventFor(s, { author: 'stranger', authorId: `stranger-${randomUUID()}` });
+      expect((await processTicketEvent(h.deps, human, 'webhook')).outcome).toBe('ignored_owner_unlinked');
+      expect(await triggersFor(s, human.commentId)).toHaveLength(0);
+    });
+
+    it('logs the claim count and whether the command is held', async () => {
+      const s = await seed();
+      const info = vi.fn();
+      const h = harness({ log: { warn: () => undefined, info } });
+      await processTicketEvent(h.deps, botTriggerEvent(eventFor(s), BOT_AT), 'webhook');
+      expect(info).toHaveBeenCalledWith(
+        expect.objectContaining({ claims: 0, pending: true }),
+        'intake run owner decided',
+      );
+    });
+  });
+
+  describe('adopt', () => {
+    const presser = (s: Seed) => ({ orgId: s.orgId, projectId: s.projectId, userId: s.ownerId, login: s.author });
+
+    it('BR-11: a refused-unlinked trigger starts a run owned by the presser with the stored command and args', async () => {
+      const s = await seed();
+      const h = harness();
+      const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+      const r = await adoptPendingTrigger(h.deps, { ...presser(s), pendingTriggerId: t.id });
+      expect(r.kind).toBe('started');
+      const [run] = (await runsOf(s)).filter((x) => x.triggerCommentId === t.e.commentId);
+      expect(run).toMatchObject({
+        ownerUserId: s.ownerId,
+        originRunId: null,
+        triggerSource: 'manual',
+        command: 'code-review',
+        args: 'fast',
+        triggeredBy: s.author,
+        inboundEventId: t.inboundId,
+      });
+      expect(await rowOf(s, t.id)).toMatchObject({ status: 'adopted', runId: run?.id, adoptedByUserId: s.ownerId });
+      expect((await inboundById(s, t.inboundId))?.outcome).toBe('run_created');
+      expect(r).toEqual({ kind: 'started', runId: run?.id });
+      expect(h.startRun).toHaveBeenCalledWith(s.orgId, run?.id);
+    });
+
+    it('BR-14: started and adopted triggers answer conflict, with no second run', async () => {
+      const s = await seed();
+      const h = harness();
+      const done = await claimerRun(s);
+      for (const status of ['started', 'adopted'] as const) {
+        const t = await held(s, { status, runId: done });
+        expect((await adoptPendingTrigger(h.deps, { ...presser(s), pendingTriggerId: t.id })).kind).toBe('conflict');
+      }
+      expect(await runsOf(s)).toHaveLength(1);
+    });
+
+    it('BR-19 and BR-24: waiting and refused-not-permitted triggers answer conflict', async () => {
+      const s = await seed();
+      const h = harness();
+      const rows = [
+        await held(s, { status: 'waiting' }),
+        await held(s, { status: 'refused', reason: 'ignored_owner_not_permitted' }),
+      ];
+      for (const t of rows) {
+        expect((await adoptPendingTrigger(h.deps, { ...presser(s), pendingTriggerId: t.id })).kind).toBe('conflict');
+        expect((await rowOf(s, t.id))?.status).not.toBe('adopted');
+      }
+      expect(await runsOf(s)).toHaveLength(0);
+    });
+
+    it('an unknown id, another project and another org answer not_found', async () => {
+      const a = await seed();
+      const b = await seed();
+      const h = harness();
+      const t = await held(a, { status: 'refused', reason: 'ignored_owner_unlinked' });
+      expect(await adoptPendingTrigger(h.deps, { ...presser(a), pendingTriggerId: randomUUID() })).toEqual({
+        kind: 'not_found',
+      });
+      expect(await adoptPendingTrigger(h.deps, { ...presser(b), pendingTriggerId: t.id })).toEqual({
+        kind: 'not_found',
+      });
+      expect(
+        await adoptPendingTrigger(h.deps, { ...presser(a), projectId: b.projectId, pendingTriggerId: t.id }),
+      ).toEqual({ kind: 'not_found' });
+      expect(await runsOf(a)).toHaveLength(0);
+      expect((await rowOf(a, t.id))?.status).toBe('refused');
+    });
+
+    it('BR-16: a deleted or disabled spawner, max runs and an active run of the same spawner answer conflict and leave the trigger adoptable', async () => {
+      const s = await seed({ maxRunsPerTicket: 1 });
+      const h = harness();
+      const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+      const adopt = () => adoptPendingTrigger(h.deps, { ...presser(s), pendingTriggerId: t.id });
+      const setRule = (enabled: boolean) =>
+        withOrg(db, s.orgId, (tx) => tx.update(rules).set({ enabled }).where(eq(rules.projectId, s.projectId)));
+      await setRule(false);
+      expect(await adopt()).toMatchObject({ kind: 'conflict' });
+      await setRule(true);
+      // max runs: one run already on the ticket
+      const other = await claimerRun(s);
+      await withOrg(db, s.orgId, (tx) => tx.update(runs).set({ status: 'succeeded' }).where(eq(runs.id, other)));
+      expect(await adopt()).toMatchObject({ kind: 'conflict' });
+      await withOrg(db, s.orgId, (tx) => tx.delete(runs).where(eq(runs.id, other)));
+      // an active run of the same spawner
+      const s2 = await seed();
+      const t2 = await held(s2, { status: 'refused', reason: 'ignored_owner_unlinked' });
+      await withOrg(db, s2.orgId, async (tx) => {
+        const [rule] = await tx.select({ id: rules.id }).from(rules).where(eq(rules.projectId, s2.projectId));
+        await tx.insert(runs).values({
+          orgId: s2.orgId,
+          projectId: s2.projectId,
+          ruleId: rule!.id,
+          command: 'code-review',
+          ticketRef: '7',
+          ticketKind: 'issue',
+          checkoutRef: 'main',
+          triggerSource: 'webhook',
+          status: 'running',
+          skillName: 'code-review',
+        });
+      });
+      expect(await adoptPendingTrigger(h.deps, { ...presser(s2), pendingTriggerId: t2.id })).toMatchObject({
+        kind: 'conflict',
+      });
+      for (const [x, id] of [
+        [s, t.id],
+        [s2, t2.id],
+      ] as const) {
+        expect(await rowOf(x, id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked' });
+      }
+      // the spawner is deleted
+      await withOrg(db, s.orgId, (tx) => tx.delete(rules).where(eq(rules.projectId, s.projectId)));
+      expect(await adopt()).toMatchObject({ kind: 'conflict' });
+      expect((await rowOf(s, t.id))?.status).toBe('refused');
+    });
+
+    it('BR-16: a connection that needs a reconnect answers conflict with the reason', async () => {
+      const s = await seed({ connectionStatus: 'revoked' });
+      const h = harness();
+      const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+      const r = await adoptPendingTrigger(h.deps, { ...presser(s), pendingTriggerId: t.id });
+      expect(r).toMatchObject({ kind: 'conflict' });
+      expect(r.kind === 'conflict' ? r.detail : '').toContain('needs_reconnect');
+      expect((await rowOf(s, t.id))?.status).toBe('refused');
+    });
+
+    it('two concurrent adopts give one run and one conflict', async () => {
+      const s = await seed();
+      const h = harness();
+      const t = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked' });
+      const both = await Promise.all([
+        adoptPendingTrigger(h.deps, { ...presser(s), pendingTriggerId: t.id }),
+        adoptPendingTrigger(h.deps, { ...presser(s), pendingTriggerId: t.id }),
+      ]);
+      expect(both.map((r) => r.kind).sort()).toEqual(['conflict', 'started']);
+      expect((await runsOf(s)).filter((x) => x.triggerCommentId === t.e.commentId)).toHaveLength(1);
+    });
+
+    it('N9: a bot hop has an origin run and an adopted run has none, with a manual source and an adopted row', async () => {
+      const s = await seed();
+      const h = harness();
+      const hop = await held(s, { status: 'waiting' });
+      const claimer = await claimerRun(s);
+      await claim(s, claimer, hop.e.commentId);
+      await resolvePendingTrigger(h.deps, hop.ref);
+      const adopted = await held(s, { status: 'refused', reason: 'ignored_owner_unlinked', ticketRef: '8' });
+      await adoptPendingTrigger(h.deps, { ...presser(s), pendingTriggerId: adopted.id });
+      const all = await runsOf(s);
+      expect(all.find((x) => x.triggerCommentId === hop.e.commentId)).toMatchObject({ originRunId: claimer });
+      const adoptedRun = all.find((x) => x.triggerCommentId === adopted.e.commentId);
+      expect(adoptedRun).toMatchObject({ originRunId: null, triggerSource: 'manual' });
+      expect(await rowOf(s, adopted.id)).toMatchObject({ status: 'adopted', runId: adoptedRun?.id });
+    });
   });
 });

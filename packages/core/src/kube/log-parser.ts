@@ -36,6 +36,7 @@ export type LogLineKind =
   | 'transcript'
   | 'usage'
   | 'pushed_branches'
+  | 'posted_comments'
   | 'activity'
   | 'activity-dropped'
   | 'text';
@@ -53,6 +54,8 @@ export interface ParsedLogLine {
   usage?: UsageWireEntry;
   /** Only for kind `pushed_branches` (ADR-0108); `text` is then empty. Plain ref names, at most 20. */
   pushedBranches?: string[];
+  /** Only for kind `posted_comments`; `text` is then empty. Ids of comments the run posted; empty when the line is bad. */
+  postedCommentIds?: string[];
   /** Only for kind `activity`; `text` is then empty. A bad, oversized or schema-invalid line is `activity-dropped`. */
   line?: ActivityWireLine;
   agent?: { state: AgentState; source?: AgentStateSource; waitingOn?: 'background'; note?: string };
@@ -100,6 +103,13 @@ const PUSHED_MAX_BASE64 = 8000;
 /** A plain ref name: nothing a shell, a URL or a template would treat specially. */
 const BRANCH_NAME = /^[A-Za-z0-9._/-]{1,200}$/;
 
+const POSTED = /^agentdesk: posted (.*)$/;
+const POSTED_MAX_LINE = 4096;
+const POSTED_MAX_IDS = 20;
+const POSTED_BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+/** A printable id with no whitespace; ids are only ever compared and stored, never interpolated. */
+const COMMENT_ID = /^[\x21-\x7e]{1,64}$/;
+
 const PLUGIN_KINDS = { installed: 'plugin_installed', failed: 'plugin_failed' } as const;
 
 export function parseLogLine(line: string): ParsedLogLine {
@@ -116,6 +126,7 @@ export function parseLogLine(line: string): ParsedLogLine {
   if (usage) return { kind: 'usage', text: '', usage };
   const pushedBranches = parsePushed(trimmed);
   if (pushedBranches) return { kind: 'pushed_branches', text: '', pushedBranches };
+  if (POSTED.test(trimmed)) return { kind: 'posted_comments', text: '', postedCommentIds: parsePosted(trimmed) };
   const activityBody = ACTIVITY.exec(trimmed)?.[1];
   if (activityBody !== undefined) {
     const activity = parseActivity(activityBody);
@@ -177,6 +188,26 @@ function parsePushed(trimmed: string): string[] | undefined {
     return names;
   } catch {
     return undefined;
+  }
+}
+
+/** The runner's claim of posted comment ids. A prefix match is claimed: a bad line yields no ids, never plain text. */
+function parsePosted(trimmed: string): string[] {
+  const body = POSTED.exec(trimmed)?.[1];
+  if (body === undefined || trimmed.length > POSTED_MAX_LINE || body.length % 4 !== 0 || !POSTED_BASE64.test(body)) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(body, 'base64').toString('utf8'));
+    if (!Array.isArray(parsed) || parsed.length > POSTED_MAX_IDS) return [];
+    const ids: string[] = [];
+    for (const item of parsed) {
+      if (typeof item !== 'string' || !COMMENT_ID.test(item)) return [];
+      ids.push(item);
+    }
+    return ids;
+  } catch {
+    return [];
   }
 }
 

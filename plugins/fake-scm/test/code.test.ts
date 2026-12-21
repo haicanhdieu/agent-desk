@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { CodePart, ConnectionContext, RepoTarget } from '@agentdesk/plugin-sdk';
 import { createCodePart } from '../src/code';
 import { FakeStore } from '../src/store';
+import { createWebhookPart } from '../src/webhook';
 
 let t = Date.parse('2026-11-12T10:00:00Z');
 const now = () => new Date((t += 1000));
@@ -381,5 +382,29 @@ describe('fake code part: revoked connection', () => {
         cursor: { since: new Date(0).toISOString(), etag: null },
       }),
     ).rejects.toMatchObject(reauth);
+  });
+});
+
+describe('comment id shapes', () => {
+  it('the fake comment link gives its webhook commentId', async () => {
+    const shapes = code.commentIdShapes ?? [];
+    const links = shapes.filter((s) => s.kind === 'link');
+    expect(links).toHaveLength(1);
+    const commentId = 'c-4f1a9b2e-7d3c-4e55-9a10-0123456789ab';
+    const body = JSON.stringify({
+      deliveryId: 'd1',
+      commentId,
+      repoPath: 'dev/demo',
+      ticketRef: '1',
+      body: '/fix',
+      author: 'me',
+      authorId: 'me',
+    });
+    const parsed = await createWebhookPart('dev', now).parseWebhook({ headers: {}, rawBody: body });
+    expect(parsed?.event.commentId).toBe(commentId);
+    const link = `${ORIGIN}/fake/dev/demo/issues/1#fake-comment-${commentId}`;
+    const [shape] = links;
+    const match = shape?.kind === 'link' ? new RegExp(shape.pattern).exec(link) : null;
+    expect(match?.[1]).toBe(parsed?.event.commentId);
   });
 });

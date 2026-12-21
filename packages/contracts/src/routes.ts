@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AuditEntryDto } from './schemas/audit';
+import { Id } from './schemas/common';
 import { SignInMethodsDto } from './schemas/auth-methods';
 import {
   CreateLoginMethodRequest,
@@ -360,6 +361,15 @@ export const routes = {
       params: projectParams,
       query: z.object(orgQuery),
       response: ProjectRunEvent,
+    },
+  },
+  pendingTriggers: {
+    /** POST (no body): starts the run for a refused pending trigger on behalf of the caller (adopt). Response `{ runId }`. */
+    runsCreate: {
+      method: 'POST',
+      path: '/api/projects/:projectId/pending-triggers/:pendingTriggerId/runs',
+      params: z.object({ projectId: Id, pendingTriggerId: Id }),
+      response: RunNowResponse,
     },
   },
   agents: {

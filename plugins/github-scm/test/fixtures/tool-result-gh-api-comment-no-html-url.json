@@ -1,0 +1,7 @@
+{
+  "id": 1234567890,
+  "node_id": "IC_kwDOAbCdEs5Abcdef",
+  "issue_url": "https://api.github.com/repos/acme/widgets/issues/7",
+  "user": { "login": "agentdesk-bot", "id": 900 },
+  "body": "Done."
+}

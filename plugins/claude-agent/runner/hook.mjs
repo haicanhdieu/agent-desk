@@ -81,7 +81,22 @@ const noteArg = (raw) => {
 // The neutral line builder sits next to the plugin dirs in the image; a test points AGENTDESK_ACTIVITY_LINE at it.
 const lineBuilder =
   process.env.AGENTDESK_ACTIVITY_LINE || join(fileURLToPath(new URL('.', import.meta.url)), '..', 'activity-line.mjs');
+// The neutral posted-comment extractor sits next to it; a test points AGENTDESK_COMMENT_CLAIMS at it.
+const commentClaims =
+  process.env.AGENTDESK_COMMENT_CLAIMS ||
+  join(fileURLToPath(new URL('.', import.meta.url)), '..', 'comment-claims.mjs');
 const activityFile = join(stateDir, 'activity-map.json');
+
+// After every tool: one `agentdesk: posted` line when the call posted exactly one comment (ids only, never output).
+async function commentStep(payload) {
+  const { reportPostedComments } = await import(pathToFileURL(commentClaims).href);
+  reportPostedComments({
+    toolInput: payload.tool_input,
+    toolResult: payload.tool_response,
+    env: process.env,
+    write: (line) => appendFileSync(out, `${line}\n`),
+  });
+}
 
 async function activityStep(payload) {
   const saved = (() => {
@@ -191,6 +206,14 @@ switch (input.hook_event_name) {
 // PreToolUse fires on every tool call: leave the disk alone when nothing changed.
 const next = snapshot();
 if (next !== initial) writeState(next);
+// Also report a comment the tool call posted. Like the steps below it never changes the status or the exit code.
+if (input.hook_event_name === 'PostToolUse') {
+  try {
+    await commentStep(input);
+  } catch {
+    // claims are best effort
+  }
+}
 // Also report what the agent works on (tasks, helpers, background jobs, the latest tool call). Like the transcript
 // step below it never changes the status above or the exit code: a missing line builder or a bad file is dropped.
 try {

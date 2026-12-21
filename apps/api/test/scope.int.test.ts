@@ -325,6 +325,7 @@ describe('BR-28: a project outside the caller scope is 404', () => {
     ['runs.byNumber', 'GET', `/api/projects/${p2}/runs/${runP2Number}`, undefined],
     ['runs.get', 'GET', `/api/runs/${runP2}`, undefined],
     ['runs.log', 'GET', `/api/runs/${runP2}/log`, undefined],
+    ['pendingTriggers.runsCreate', 'POST', `/api/projects/${p2}/pending-triggers/${randomUUID()}/runs`, undefined],
     ['runs.cancel', 'POST', `/api/runs/${runP2}/cancel`, undefined],
     ['runs.finish', 'POST', `/api/runs/${runP2}/finish`, undefined],
     ['runs.resume', 'POST', `/api/runs/${runP2}/resume`, undefined],

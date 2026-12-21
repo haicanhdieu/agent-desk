@@ -7,6 +7,7 @@ import {
   agents,
   connections,
   inboundEvents,
+  pendingTriggers,
   projects,
   runActivity,
   runActivityState,
@@ -1130,13 +1131,25 @@ export class RunsService {
         .from(inboundEvents)
         .where(where);
       const rows = await tx
-        .select()
+        .select({
+          event: inboundEvents,
+          triggerId: pendingTriggers.id,
+          triggerStatus: pendingTriggers.status,
+          triggerReason: pendingTriggers.reason,
+        })
         .from(inboundEvents)
+        .leftJoin(
+          pendingTriggers,
+          and(
+            eq(pendingTriggers.inboundEventId, inboundEvents.id),
+            eq(pendingTriggers.projectId, inboundEvents.projectId),
+          ),
+        )
         .where(where)
         .orderBy(desc(inboundEvents.receivedAt), asc(inboundEvents.id))
         .limit(limit)
         .offset(offset);
-      const items = rows.map((r) => ({
+      const items = rows.map(({ event: r, triggerId, triggerStatus, triggerReason }) => ({
         id: r.id,
         receivedAt: r.receivedAt.toISOString(),
         ticketRef: r.ticketRef,
@@ -1146,6 +1159,9 @@ export class RunsService {
         author: r.author,
         outcome: r.outcome,
         detail: r.detail,
+        // Only a command refused for want of a claiming run can be adopted.
+        pendingTriggerId:
+          triggerStatus === 'refused' && triggerReason === 'ignored_owner_unlinked' ? (triggerId ?? null) : null,
       }));
       return toPage(items, counted?.total ?? 0, q);
     });

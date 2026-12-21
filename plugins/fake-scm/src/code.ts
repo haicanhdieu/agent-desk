@@ -92,6 +92,7 @@ export function createCodePart(store: FakeStore, deps: CodeDeps): CodePart {
   }
 
   return {
+    commentIdShapes: [{ kind: 'link', pattern: '#fake-comment-([\\w-]+)' }],
     async listRepos(ctx) {
       await store.assertActive(ctx.externalId);
       return FAKE_REPOS.map((repoPath) => ({ repoPath, private: false, defaultBranch: 'main', updatedAt: null }));

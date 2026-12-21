@@ -1,0 +1,4 @@
+{
+  "toolInput": { "command": "gh pr comment 7 --body 'Done.'" },
+  "expected": []
+}

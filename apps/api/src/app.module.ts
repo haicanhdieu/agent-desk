@@ -32,6 +32,8 @@ import { ProjectSchedules } from './projects/project-schedules';
 import { SpawnerSchedules } from './rules/spawner-schedules';
 import { ProjectsController } from './projects/projects.controller';
 import { ProjectsService } from './projects/projects.service';
+import { PendingTriggersController } from './pending-triggers/pending-triggers.controller';
+import { PendingTriggersService } from './pending-triggers/pending-triggers.service';
 import { RunsController } from './runs/runs.controller';
 import { RunsService } from './runs/runs.service';
 import { RulesController } from './rules/rules.controller';
@@ -81,6 +83,7 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
     AgentsController,
     RulesController,
     SkillsController,
+    PendingTriggersController,
     RunsController,
     TicketsController,
     SseController,
@@ -96,6 +99,7 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
     AgentsService,
     RulesService,
     SkillsService,
+    PendingTriggersService,
     RunsService,
     TicketsService,
     { provide: PR_STATE_LOOKUP, useValue: { clock: systemClock, ...PR_STATE_LOOKUP_DEFAULTS } },

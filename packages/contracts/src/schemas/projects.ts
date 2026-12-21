@@ -191,5 +191,6 @@ export const IgnoredEventDto = z.object({
   author: z.string().nullable(),
   outcome: z.string(),
   detail: z.string().nullable(),
+  pendingTriggerId: Id.nullable(),
 });
 export type IgnoredEventDto = z.infer<typeof IgnoredEventDto>;
