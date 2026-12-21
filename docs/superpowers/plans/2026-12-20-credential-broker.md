@@ -658,11 +658,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: the real `createRunCa` (ECDSA P-256, CA basic constraints, valid from the clock's now for `validForMs` plus a 10-minute margin) and `issueLeaf` (ECDSA P-256 leaf for one host, SAN = that host, 24 h or the CA's end, whichever is first, signed by the CA). `@peculiar/x509` at an exact version (no `^`).
 
-- [ ] **Step 1:** Write failing cases: a leaf verifies against its CA with Node's `X509Certificate.verify`; another run's CA does not verify it; key type P-256; validity from an injected clock; SAN holds exactly the host; a host with a port or a wildcard is refused.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Add the pinned dependency (`pnpm --filter @agentdesk/core add -E @peculiar/x509@<version>`), implement `ca.ts`.
-- [ ] **Step 4:** Run by name. Expected: PASS. Record the package and its transitive dependencies for the PR body.
-- [ ] **Step 5:** Commit `feat(core): per-run broker CA`.
+- [x] **Step 1:** Write failing cases: a leaf verifies against its CA with Node's `X509Certificate.verify`; another run's CA does not verify it; key type P-256; validity from an injected clock; SAN holds exactly the host; a host with a port or a wildcard is refused.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Add the pinned dependency (`pnpm --filter @agentdesk/core add -E @peculiar/x509@<version>`), implement `ca.ts`.
+- [x] **Step 4:** Run by name. Expected: PASS. Record the package and its transitive dependencies for the PR body.
+- [x] **Step 5:** Commit `feat(core): per-run broker CA`.
 
 ---
 
