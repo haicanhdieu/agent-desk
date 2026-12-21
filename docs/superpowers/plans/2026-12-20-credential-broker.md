@@ -566,11 +566,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - `broker/index.ts` exports every module; `packages/core/src/index.ts` adds `export * from './broker'`.
 - `check-plugin-boundaries.ts`: a file under `packages/core/src/broker/` importing any `@agentdesk/plugin-*` package other than `@agentdesk/plugin-sdk` fails the check.
 
-- [ ] **Step 1:** Write failing cases: `grant.test.ts`: `compileGrant` over a test-only plugin's `podAccess` keeps only swapped values, namespaces credential keys by part, gives each env entry a placeholder, drops a route whose template names a missing id; `newPlaceholder` matches `^<prefix>agentdesk-placeholder-[0-9a-f]{32}$` and two calls differ; each credential in one grant gets its own placeholder; `fillPathTemplate` table (`..`, `%2f`, `%2e`, backslash, `@`, CR/LF, `evil.com/x` in an id) never widens a path; `grantSecretName` for both subjects and a non-uuid id; `encodeGrantSecret` / `decodeGrantSecret` round trip and a tampered body refused; `proxyKeyMatches` true/false. `check-plugin-boundaries.test.ts`: a broker file importing `@agentdesk/plugin-github-scm` fails, `@agentdesk/plugin-sdk` passes.
-- [ ] **Step 2:** Run each case by name. Expected: FAIL.
-- [ ] **Step 3:** Implement `grant.ts`, the placeholder modules with their exact signatures, both barrels and the boundary rule.
-- [ ] **Step 4:** Run the cases and `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): broker grant schema and module skeletons`.
+- [x] **Step 1:** Write failing cases: `grant.test.ts`: `compileGrant` over a test-only plugin's `podAccess` keeps only swapped values, namespaces credential keys by part, gives each env entry a placeholder, drops a route whose template names a missing id; `newPlaceholder` matches `^<prefix>agentdesk-placeholder-[0-9a-f]{32}$` and two calls differ; each credential in one grant gets its own placeholder; `fillPathTemplate` table (`..`, `%2f`, `%2e`, backslash, `@`, CR/LF, `evil.com/x` in an id) never widens a path; `grantSecretName` for both subjects and a non-uuid id; `encodeGrantSecret` / `decodeGrantSecret` round trip and a tampered body refused; `proxyKeyMatches` true/false. `check-plugin-boundaries.test.ts`: a broker file importing `@agentdesk/plugin-github-scm` fails, `@agentdesk/plugin-sdk` passes.
+- [x] **Step 2:** Run each case by name. Expected: FAIL.
+- [x] **Step 3:** Implement `grant.ts`, the placeholder modules with their exact signatures, both barrels and the boundary rule.
+- [x] **Step 4:** Run the cases and `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): broker grant schema and module skeletons`.
 
 ---
 
