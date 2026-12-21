@@ -425,8 +425,19 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
   });
 
   server.on('connection', (s: Socket) => {
-    sockets.add(s);
     s.on('error', noop);
+    // Before a byte is read: only a live sandbox pod in the runs namespace may talk to the broker at all.
+    const source = checkSourcePod(o.pods, clientAddress(s), {
+      runsNamespace: o.runsNamespace,
+      expect: null,
+      skip: o.skipPodCheck,
+    });
+    if (source !== 'ok') {
+      s.destroy();
+      begin({}, 'broker.connection')({ reason: 'not_run_pod' });
+      return;
+    }
+    sockets.add(s);
     s.on('close', () => sockets.delete(s));
   });
 

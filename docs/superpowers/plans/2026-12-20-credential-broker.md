@@ -749,11 +749,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `source-pod-cases.ts` (Task 8), `upstream-doubles.ts` (Task 9).
 - Produces: in `createBrokerProxy`, a connection-level check before any byte is read: the source address must map to a live pod in `runsNamespace` with the sandbox label (the same `checkSourcePod` helper with `expect: null`); otherwise the socket is destroyed with nothing read, answered or tunnelled and one log line with reason `not_run_pod`; `skipPodCheck` turns it off.
 
-- [ ] **Step 1:** Write failing cases: the shared source-pod table run through the connection guard (client sees `end` with zero bytes, the upstream double counts no connection, no TLS handshake); a sandbox pod with a bad key still 407 and a good key 200; fake mode lets an unknown address reach the per-request check; two orgs with two grants: key A from pod B 407, key A after removal 407, run B to run A's repo or card 403, org B's repo in run A 403 (BR-29); the test-only plugin (defined in the test) whose `podAccess` declares its own loopback host, one credential and each attach kind: swap into the named slot, another path or method 403, placeholder untouched elsewhere.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement the connection guard.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): broker refuses connections not from a run pod`.
+- [x] **Step 1:** Write failing cases: the shared source-pod table run through the connection guard (client sees `end` with zero bytes, the upstream double counts no connection, no TLS handshake); a sandbox pod with a bad key still 407 and a good key 200; fake mode lets an unknown address reach the per-request check; two orgs with two grants: key A from pod B 407, key A after removal 407, run B to run A's repo or card 403, org B's repo in run A 403 (BR-29); the test-only plugin (defined in the test) whose `podAccess` declares its own loopback host, one credential and each attach kind: swap into the named slot, another path or method 403, placeholder untouched elsewhere.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement the connection guard.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): broker refuses connections not from a run pod`.
 
 ---
 

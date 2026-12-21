@@ -11,7 +11,9 @@ import {
   GrantReader,
   GrantWriter,
   MemoryGrantBackend,
+  compileGrant,
   createBrokerProxy,
+  createKubePodDirectory,
   createRunCa,
   grantSecretName,
   hashProxyKey,
@@ -19,11 +21,25 @@ import {
   newProxyKey,
   skipPodDirectory,
   type BrokerLogLine,
+  type PodDirectory,
   type CompiledRoute,
   type Grant,
   type PemPair,
 } from '../../src/broker';
-import { ORG_A, ORG_B, PROJECT, RUN_A, RUN_B } from './source-pod-cases';
+import type { CoreV1Api, V1Pod, Watch } from '@kubernetes/client-node';
+import { PodAccessSchema, type PodAccess, type PodAccessRun } from '@agentdesk/plugin-sdk';
+import {
+  ORG_A,
+  ORG_B,
+  PROJECT,
+  RUNS_NAMESPACE,
+  RUN_A,
+  RUN_B,
+  SOURCE_POD_CASES,
+  runPodLabels,
+  type PodEvent,
+  type PodSpec,
+} from './source-pod-cases';
 import {
   createUpstreamCa,
   startApiEcho,
@@ -59,13 +75,15 @@ interface Harness {
   writer: GrantWriter;
 }
 
-async function startProxy(o: { allowCidrs?: string[]; skipPodCheck?: boolean } = {}): Promise<Harness> {
+async function startProxy(
+  o: { allowCidrs?: string[]; skipPodCheck?: boolean; pods?: PodDirectory } = {},
+): Promise<Harness> {
   const backend = new MemoryGrantBackend();
   const logs: BrokerLogLine[] = [];
   const proxy = createBrokerProxy({
     grants: new GrantReader(backend, { ttlMs: 0, clock }),
-    pods: skipPodDirectory(),
-    runsNamespace: 'agentdesk-runs',
+    pods: o.pods ?? skipPodDirectory(),
+    runsNamespace: RUNS_NAMESPACE,
     skipPodCheck: o.skipPodCheck ?? true,
     allowCidrs: o.allowCidrs ?? LOOPBACK,
     upstreamCa: [upstream.ca.certPem],
@@ -150,8 +168,9 @@ async function tunnel(
   h: Harness,
   target: string,
   auth: string | null,
+  from?: string,
 ): Promise<{ status: number; head: string; socket: Socket }> {
-  const socket = netConnect(h.port, '127.0.0.1');
+  const socket = netConnect({ port: h.port, host: '127.0.0.1', ...(from ? { localAddress: from } : {}) });
   cleanups.push(() => void socket.destroy());
   const lines = [`CONNECT ${target} HTTP/1.1`, `Host: ${target}`];
   if (auth !== null) lines.push(`Proxy-Authorization: ${auth}`);
@@ -177,10 +196,11 @@ async function viaProxy(
     path: string;
     headers?: Record<string, string>;
     body?: string;
+    from?: string;
     keepOpen?: (done: Promise<Reply>) => Promise<void>;
   },
 ): Promise<Reply> {
-  const t = await tunnel(h, o.target, basic(run.name, run.key));
+  const t = await tunnel(h, o.target, basic(run.name, run.key), o.from);
   if (t.status !== 200) return { status: t.status, headers: {}, body: '' };
   t.socket.resume();
   const hostname = o.target.split(':')[0] ?? '';
@@ -236,6 +256,36 @@ const noValue = (text: string): void => {
   expect(text).not.toContain(JSON.stringify(REAL).slice(1, -1));
   expect(text).not.toContain(Buffer.from(`:${REAL}`).toString('base64'));
 };
+
+const toPod = (p: PodSpec): V1Pod => ({
+  metadata: { uid: p.uid, name: p.name, namespace: p.namespace ?? RUNS_NAMESPACE, labels: p.labels },
+  status: { podIP: p.ip, phase: p.phase ?? 'Running' },
+});
+
+/** A real pod directory fed by a fake list and watch: the events are replayed like the cluster sent them. */
+async function directory(initial: PodSpec[], events: PodEvent[] = []): Promise<PodDirectory> {
+  let cb: (phase: string, obj: V1Pod) => void = () => undefined;
+  const api = {
+    listNamespacedPod: () => Promise.resolve({ metadata: { resourceVersion: '1' }, items: initial.map(toPod) }),
+  } as unknown as CoreV1Api;
+  const watch = {
+    watch: (_p: string, _q: unknown, onEvent: typeof cb) => {
+      cb = onEvent;
+      return Promise.resolve({ abort: () => undefined } as unknown as AbortController);
+    },
+  } as unknown as Watch;
+  const dir = await createKubePodDirectory({ api, watch, runsNamespace: RUNS_NAMESPACE });
+  for (const e of events) cb(e.phase, toPod(e.pod));
+  cleanups.push(() => dir.close());
+  return dir;
+}
+
+const podOf = (orgId: string, runId: string, ip: string): PodSpec => ({
+  uid: `uid-${runId}`,
+  name: `run-${runId}`,
+  ip,
+  labels: runPodLabels(orgId, runId),
+});
 
 describe('createBrokerProxy: swap per attach kind through curl and HTTPS_PROXY', () => {
   it('swaps a header placeholder and scrubs the echoed header and body', async () => {
@@ -480,11 +530,12 @@ describe('createBrokerProxy: refusals', () => {
 
   it('answers 407 when the source pod is not the pod of the grant', async () => {
     const api = await apiEcho();
-    const h = await startProxy({ skipPodCheck: false });
+    const pods = await directory([podOf(ORG_B, RUN_B, '127.0.0.1')]);
+    const h = await startProxy({ skipPodCheck: false, pods });
     const run = await addRun(h, { routes: [headerRoute(api.host)] });
     const t = await tunnel(h, api.host, basic(run.name, run.key));
     expect(t.status).toBe(407);
-    expect(h.logs.at(-1)?.reason).toBe('not_run_pod');
+    expect(h.logs.at(-1)?.reason).toBe('wrong_pod');
   });
 
   it('answers 502 for a declared host that resolves to a blocked address', async () => {
@@ -687,5 +738,272 @@ describe('createBrokerProxy: logs', () => {
       headers: { authorization: `Bearer ${b.placeholder}` },
     });
     expect(api.requests[0]?.headers.authorization).toBe(`Bearer ${OTHER_REAL}`);
+  });
+});
+
+/** Opens a raw connection and reports what the proxy did with it: bytes back, how it ended, the status of a CONNECT. */
+async function rawConnect(h: Harness, auth: string): Promise<{ bytes: number; status: number | null }> {
+  const socket = netConnect({ port: h.port, host: '127.0.0.1' });
+  cleanups.push(() => void socket.destroy());
+  let bytes = 0;
+  let head = '';
+  socket.on('data', (c: Buffer) => {
+    bytes += c.length;
+    head += c.toString('latin1');
+  });
+  socket.on('error', () => undefined);
+  const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
+  socket.write(`CONNECT localhost:1 HTTP/1.1\r\nHost: localhost:1\r\nProxy-Authorization: ${auth}\r\n\r\n`);
+  await Promise.race([closed, new Promise((r) => setTimeout(r, 400))]);
+  return { bytes, status: head.startsWith('HTTP/') ? Number(head.slice(9, 12)) : null };
+}
+
+describe('createBrokerProxy: connection guard', () => {
+  for (const c of SOURCE_POD_CASES) {
+    it(`source pod guard: ${c.name}`, async () => {
+      const at = (ip: string | undefined): string | undefined => (ip === c.ip ? '127.0.0.1' : ip);
+      const events = c.events.map((e) => ({ ...e, pod: { ...e.pod, ip: at(e.pod.ip) } }));
+      const pods = await directory([], events);
+      const api = await apiEcho();
+      const h = await startProxy({ skipPodCheck: c.skip ?? false, pods });
+      const run = await addRun(h, { routes: [headerRoute(api.host)] });
+      const got = await rawConnect(h, basic(run.name, 'not-the-key'));
+      if (c.result === 'not_run_pod') {
+        expect(got).toEqual({ bytes: 0, status: null });
+        expect(h.logs).toEqual([{ reason: 'not_run_pod' }]);
+      } else {
+        expect(got.status).toBe(407);
+      }
+      expect(api.connections).toBe(0);
+    });
+  }
+
+  it('answers a sandbox pod with a bad key 407 and a good key 200', async () => {
+    const api = await apiEcho();
+    const pods = await directory([podOf(ORG_A, RUN_A, '127.0.0.1')]);
+    const h = await startProxy({ skipPodCheck: false, pods });
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    expect((await tunnel(h, api.host, basic(run.name, newProxyKey()))).status).toBe(407);
+    expect((await tunnel(h, api.host, basic(run.name, run.key))).status).toBe(200);
+  });
+
+  it('lets an unknown address reach the per-request check in fake mode', async () => {
+    const api = await apiEcho();
+    const h = await startProxy({ skipPodCheck: true });
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    expect((await tunnel(h, api.host, basic(run.name, newProxyKey()))).status).toBe(407);
+    expect(h.logs.at(-1)?.reason).toBe('bad_key');
+    expect((await tunnel(h, api.host, basic(run.name, run.key))).status).toBe(200);
+  });
+});
+
+const RUN_FACTS = (repoPath: string, ticketRef: string): PodAccessRun => ({ repoPath, ticketRef, boardPath: null });
+
+/** A plugin defined in the test: it declares its own loopback host and one route per scm path and board card. */
+function scmAndBoard(host: string, value: string): PodAccess {
+  return PodAccessSchema.parse({
+    credentials: [{ id: 'token', value }],
+    routes: [
+      {
+        credentialId: 'token',
+        hosts: [host],
+        methods: ['GET'],
+        paths: ['/repos/{repoPath}/**'],
+        attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+      },
+      {
+        credentialId: 'token',
+        hosts: [host],
+        methods: ['GET'],
+        paths: ['/cards/{ticketRef}'],
+        attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+      },
+    ],
+    env: [{ name: 'TOKEN', credentialId: 'token' }],
+  });
+}
+
+async function addCompiled(
+  h: Harness,
+  o: { orgId: string; runId: string; access: PodAccess; facts: PodAccessRun },
+): Promise<Run> {
+  const key = newProxyKey();
+  const ca = await createRunCa({ clock, validForMs: 3_600_000 });
+  const compiled = compileGrant({ parts: [{ partKey: 'code', access: o.access }], run: o.facts });
+  const grant: Grant = {
+    version: 1,
+    orgId: o.orgId,
+    projectId: PROJECT,
+    subject: 'run',
+    subjectId: o.runId,
+    routes: compiled.routes,
+    values: compiled.values,
+    placeholders: compiled.placeholders,
+    proxyKeySha256: hashProxyKey(key),
+    ca,
+    createdAt: new Date().toISOString(),
+  };
+  await h.writer.write(grant);
+  const placeholder = compiled.env[0]?.value ?? '';
+  return { name: grantSecretName(o.orgId, 'run', o.runId), key, ca, placeholder, grant };
+}
+
+describe('createBrokerProxy: two orgs', () => {
+  const POD_A = '127.0.0.1';
+  const POD_B = '127.0.0.2';
+
+  async function twoOrgs() {
+    const api = await apiEcho();
+    const pods = await directory([podOf(ORG_A, RUN_A, POD_A), podOf(ORG_B, RUN_B, POD_B)]);
+    const h = await startProxy({ skipPodCheck: false, pods });
+    const a = await addCompiled(h, {
+      orgId: ORG_A,
+      runId: RUN_A,
+      access: scmAndBoard(api.host, REAL),
+      facts: RUN_FACTS('org-a/app', 'A-1'),
+    });
+    const b = await addCompiled(h, {
+      orgId: ORG_B,
+      runId: RUN_B,
+      access: scmAndBoard(api.host, OTHER_REAL),
+      facts: RUN_FACTS('org-b/app', 'B-1'),
+    });
+    return { api, h, a, b };
+  }
+
+  const ask = (h: Harness, run: Run, api: UpstreamDouble, from: string, path: string): Promise<Reply> =>
+    viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      path,
+      from,
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+
+  it('answers 407 to the key of run A from the pod of run B', async () => {
+    const { api, h, a } = await twoOrgs();
+    const t = await tunnel(h, api.host, basic(a.name, a.key), POD_B);
+    expect(t.status).toBe(407);
+    expect(h.logs.at(-1)?.reason).toBe('wrong_pod');
+    expect((await tunnel(h, api.host, basic(a.name, a.key), POD_A)).status).toBe(200);
+  });
+
+  it('answers 407 to the key of run A after its grant is removed', async () => {
+    const { api, h, a } = await twoOrgs();
+    await h.writer.remove(ORG_A, 'run', RUN_A);
+    expect((await tunnel(h, api.host, basic(a.name, a.key), POD_A)).status).toBe(407);
+  });
+
+  it('answers 403 when run B asks for the repo or the card of run A, and the reverse', async () => {
+    const { api, h, a, b } = await twoOrgs();
+    expect((await ask(h, b, api, POD_B, '/repos/org-a/app/info')).status).toBe(403);
+    expect((await ask(h, b, api, POD_B, '/cards/A-1')).status).toBe(403);
+    expect((await ask(h, a, api, POD_A, '/repos/org-b/app/info')).status).toBe(403);
+    expect((await ask(h, a, api, POD_A, '/cards/B-1')).status).toBe(403);
+    expect(api.requests).toHaveLength(0);
+  });
+
+  it('swaps each org its own value on its own repo and card', async () => {
+    const { api, h, a, b } = await twoOrgs();
+    expect((await ask(h, a, api, POD_A, '/repos/org-a/app/info')).status).toBe(200);
+    expect((await ask(h, b, api, POD_B, '/cards/B-1')).status).toBe(200);
+    expect(api.requests.map((r) => r.headers.authorization)).toEqual([`Bearer ${REAL}`, `Bearer ${OTHER_REAL}`]);
+  });
+});
+
+describe('createBrokerProxy: a plugin the broker has never seen', () => {
+  // Defined here only: the broker and the grant compile name no provider.
+  const newPlugin = (host: string): { podAccess(): PodAccess } => ({
+    podAccess: () =>
+      PodAccessSchema.parse({
+        credentials: [{ id: 'token', value: REAL }],
+        routes: [
+          {
+            credentialId: 'token',
+            hosts: [host],
+            methods: ['GET', 'POST'],
+            paths: ['/hdr/**'],
+            attach: { kind: 'header', name: 'x-api-key' },
+          },
+          {
+            credentialId: 'token',
+            hosts: [host],
+            methods: ['GET'],
+            paths: ['/basic/**'],
+            attach: { kind: 'basic', username: 'svc' },
+          },
+          {
+            credentialId: 'token',
+            hosts: [host],
+            methods: ['GET'],
+            paths: ['/query/{ticketRef}'],
+            attach: { kind: 'query', name: 'key' },
+          },
+        ],
+        env: [{ name: 'NEW_TOKEN', credentialId: 'token' }],
+      }),
+  });
+
+  async function setup() {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addCompiled(h, {
+      orgId: ORG_A,
+      runId: RUN_A,
+      access: newPlugin(api.host).podAccess(),
+      facts: RUN_FACTS('x/y', 'T-9'),
+    });
+    const go = (o: {
+      method?: string;
+      path: string;
+      headers?: Record<string, string>;
+      body?: string;
+    }): Promise<Reply> => viaProxy(h, run, { target: api.host, trust: run.ca.certPem, ...o });
+    return { api, run, go };
+  }
+
+  it('swaps into the header slot the plugin named', async () => {
+    const { api, run, go } = await setup();
+    const r = await go({ path: '/hdr/a', headers: { 'x-api-key': run.placeholder } });
+    expect(r.status).toBe(200);
+    expect(api.requests[0]?.headers['x-api-key']).toBe(REAL);
+  });
+
+  it('swaps into the Basic password the plugin named', async () => {
+    const { api, run, go } = await setup();
+    const wire = (v: string): string => `Basic ${Buffer.from(`svc:${v}`).toString('base64')}`;
+    const r = await go({ path: '/basic/a', headers: { authorization: wire(run.placeholder) } });
+    expect(r.status).toBe(200);
+    expect(api.requests[0]?.headers.authorization).toBe(wire(REAL));
+  });
+
+  it('swaps into the query parameter the plugin named', async () => {
+    const { api, run, go } = await setup();
+    const r = await go({ path: `/query/T-9?key=${run.placeholder}` });
+    expect(r.status).toBe(200);
+    expect(api.requests[0]?.url).toBe(`/query/T-9?key=${encodeURIComponent(REAL)}`);
+  });
+
+  it('answers 403 for another path or method and reaches no upstream', async () => {
+    const { api, run, go } = await setup();
+    expect((await go({ path: '/other', headers: { 'x-api-key': run.placeholder } })).status).toBe(403);
+    expect((await go({ method: 'POST', path: '/basic/a', headers: { 'x-api-key': run.placeholder } })).status).toBe(
+      403,
+    );
+    expect((await go({ path: '/query/T-8?key=' + run.placeholder })).status).toBe(403);
+    expect(api.requests).toHaveLength(0);
+  });
+
+  it('leaves the placeholder untouched in a body and in another header', async () => {
+    const { api, run, go } = await setup();
+    const r = await go({
+      method: 'POST',
+      path: '/hdr/a',
+      headers: { 'x-api-key': run.placeholder, 'x-other': run.placeholder },
+      body: `p=${run.placeholder}`,
+    });
+    expect(r.status).toBe(200);
+    expect(api.requests[0]?.headers['x-other']).toBe(run.placeholder);
+    expect(api.requests[0]?.body).toBe(`p=${run.placeholder}`);
   });
 });
