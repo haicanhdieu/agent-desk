@@ -239,6 +239,9 @@ export class GrantWriter {
   }
 }
 
+/** Most entries the reader keeps; at the cap it starts over, so a pod cannot grow it by asking for many names. */
+export const GRANT_CACHE_MAX = 1000;
+
 /** Reads grants through a short in-memory cache; a rotated or removed grant shows within `ttlMs`. Never logs a value. */
 export class GrantReader {
   private readonly cache = new Map<string, { grant: Grant | null; at: number }>();
@@ -247,10 +250,18 @@ export class GrantReader {
     private readonly o: { ttlMs: number; clock: Clock },
   ) {}
 
+  /** How many entries the cache holds. */
+  get size(): number {
+    return this.cache.size;
+  }
+
   async read(name: string): Promise<Grant | null> {
     const now = this.o.clock.now().getTime();
     const hit = this.cache.get(name);
-    if (hit !== undefined && now - hit.at < this.o.ttlMs) return hit.grant;
+    if (hit !== undefined) {
+      if (now - hit.at < this.o.ttlMs) return hit.grant;
+      this.cache.delete(name);
+    }
     const data = await this.backend.get(name);
     let grant: Grant | null = null;
     if (data !== null) {
@@ -261,6 +272,7 @@ export class GrantReader {
         throw new Error('grant secret is unreadable');
       }
     }
+    if (this.cache.size >= GRANT_CACHE_MAX) this.cache.clear();
     this.cache.set(name, { grant, at: now });
     return grant;
   }

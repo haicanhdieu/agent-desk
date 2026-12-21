@@ -5,6 +5,7 @@ import type { CoreV1Api } from '@kubernetes/client-node';
 import { describe, expect, it } from 'vitest';
 import {
   FileGrantBackend,
+  GRANT_CACHE_MAX,
   GrantReader,
   GrantWriter,
   KubeGrantBackend,
@@ -103,6 +104,34 @@ describe('broker grant store', () => {
     clock.advance(2);
     expect((await reader.read(name))?.values['code:token']).toBe('v2');
     expect(backend.gets).toBe(2);
+  });
+
+  it('drops an expired entry when it is read, even when the re-read fails', async () => {
+    const memory = new MemoryGrantBackend();
+    const clock = testClock();
+    let fail = false;
+    const backend: GrantBackend = {
+      namespace: memory.namespace,
+      put: (...a: Parameters<GrantBackend['put']>) => memory.put(...a),
+      get: (name: string) => (fail ? Promise.reject(new Error('backend down')) : memory.get(name)),
+      delete: (name: string) => memory.delete(name),
+      list: () => memory.list(),
+    };
+    await new GrantWriter(backend).write(grant());
+    const reader = new GrantReader(backend, { ttlMs: 10_000, clock });
+    await reader.read(grantSecretName(ORG, 'run', RUN));
+    expect(reader.size).toBe(1);
+    clock.advance(10_001);
+    fail = true;
+    await expect(reader.read(grantSecretName(ORG, 'run', RUN))).rejects.toThrow('backend down');
+    expect(reader.size).toBe(0);
+  });
+
+  it('keeps the cache within its cap when a pod asks for many distinct names', async () => {
+    const reader = new GrantReader(new MemoryGrantBackend(), { ttlMs: 10_000, clock: testClock() });
+    for (let i = 0; i < GRANT_CACHE_MAX + 5; i += 1) await reader.read(`agentdesk-grant-missing-${i}`);
+    expect(reader.size).toBeLessThanOrEqual(GRANT_CACHE_MAX);
+    expect(reader.size).toBeGreaterThan(0);
   });
 
   it('does not echo a value when a stored grant is damaged', async () => {

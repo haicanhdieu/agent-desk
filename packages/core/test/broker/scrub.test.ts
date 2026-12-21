@@ -39,6 +39,12 @@ describe('broker scrub forms', () => {
     expect(forms).toContain(JSON.stringify(SECRET).slice(1, -1));
   });
 
+  it('lists the lowercase-hex percent-encoded form too', () => {
+    const lower = encodeURIComponent(SECRET).replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase());
+    expect(lower).not.toBe(encodeURIComponent(SECRET));
+    expect(scrubForms(SECRET)).toContain(lower);
+  });
+
   it('lists a plain value once', () => {
     expect(scrubForms('plainvalue')).toContain('plainvalue');
     expect(new Set(scrubForms('plainvalue')).size).toBe(scrubForms('plainvalue').length);

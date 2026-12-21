@@ -6,11 +6,16 @@ const ENCODERS: ((v: string) => string)[] = [
   // Basic auth with an empty user name: base64(":value")
   (v) => Buffer.from(`:${v}`).toString('base64'),
   (v) => encodeURIComponent(v),
+  // Lowercase hex digits in the escapes, as some servers write them
+  (v) => encodeURIComponent(v).replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase()),
   // The text between the quotes of a JSON string
   (v) => JSON.stringify(v).slice(1, -1),
 ];
 
-/** The forms one value can take in a response: raw, Basic base64, percent-encoded and JSON-escaped. */
+/**
+ * The forms one value can take in a response: raw, Basic base64, percent-encoded (upper and lowercase hex) and
+ * JSON-escaped. Form encoding, which writes a space as `+`, is not covered.
+ */
 export function scrubForms(value: string): string[] {
   return [...new Set(ENCODERS.map((encode) => encode(value)))];
 }

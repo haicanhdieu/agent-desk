@@ -75,13 +75,27 @@ interface Harness {
   writer: GrantWriter;
 }
 
+/** A reader whose grants fail when the broker reads their values: the one way to break a request mid-flight. */
+class ValueBreakingReader extends GrantReader {
+  override async read(name: string): ReturnType<GrantReader['read']> {
+    const grant = await super.read(name);
+    if (grant === null) return null;
+    return {
+      ...grant,
+      get values(): Grant['values'] {
+        throw new Error('values unreadable');
+      },
+    };
+  }
+}
+
 async function startProxy(
-  o: { allowCidrs?: string[]; skipPodCheck?: boolean; pods?: PodDirectory } = {},
+  o: { allowCidrs?: string[]; skipPodCheck?: boolean; pods?: PodDirectory; breakValues?: boolean } = {},
 ): Promise<Harness> {
   const backend = new MemoryGrantBackend();
   const logs: BrokerLogLine[] = [];
   const proxy = createBrokerProxy({
-    grants: new GrantReader(backend, { ttlMs: 0, clock }),
+    grants: new (o.breakValues === true ? ValueBreakingReader : GrantReader)(backend, { ttlMs: 0, clock }),
     pods: o.pods ?? skipPodDirectory(),
     runsNamespace: RUNS_NAMESPACE,
     skipPodCheck: o.skipPodCheck ?? true,
@@ -753,8 +767,9 @@ async function rawConnect(h: Harness, auth: string): Promise<{ bytes: number; st
   });
   socket.on('error', () => undefined);
   const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
+  const firstData = new Promise<void>((resolve) => socket.once('data', () => resolve()));
   socket.write(`CONNECT localhost:1 HTTP/1.1\r\nHost: localhost:1\r\nProxy-Authorization: ${auth}\r\n\r\n`);
-  await Promise.race([closed, new Promise((r) => setTimeout(r, 400))]);
+  await Promise.race([closed, firstData]);
   return { bytes, status: head.startsWith('HTTP/') ? Number(head.slice(9, 12)) : null };
 }
 
@@ -987,11 +1002,33 @@ describe('createBrokerProxy: a plugin the broker has never seen', () => {
   it('answers 403 for another path or method and reaches no upstream', async () => {
     const { api, run, go } = await setup();
     expect((await go({ path: '/other', headers: { 'x-api-key': run.placeholder } })).status).toBe(403);
-    expect((await go({ method: 'POST', path: '/basic/a', headers: { 'x-api-key': run.placeholder } })).status).toBe(
-      403,
-    );
+    const basicAuth = `Basic ${Buffer.from(`svc:${run.placeholder}`).toString('base64')}`;
+    expect((await go({ method: 'POST', path: '/basic/a', headers: { authorization: basicAuth } })).status).toBe(403);
     expect((await go({ path: '/query/T-8?key=' + run.placeholder })).status).toBe(403);
     expect(api.requests).toHaveLength(0);
+  });
+
+  it('refuses a path whose dot segments lead back into a route, and sends nothing upstream', async () => {
+    const { api, run, go } = await setup();
+    const headers = { 'x-api-key': run.placeholder };
+    expect((await go({ path: '/other/%2e%2e/hdr/a', headers })).status).toBe(403);
+    expect((await go({ path: '/other/../hdr/a', headers })).status).toBe(403);
+    expect(api.requests).toHaveLength(0);
+  });
+
+  it('answers 502 and writes its log line when the request cannot be built', async () => {
+    const api = await apiEcho();
+    const h = await startProxy({ breakValues: true });
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const r = await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      path: '/v1/things',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+    expect(r.status).toBe(502);
+    expect(api.requests).toHaveLength(0);
+    expect(h.logs.at(-1)).toMatchObject({ status: 502, reason: 'upstream', host: api.host });
   });
 
   it('leaves the placeholder untouched in a body and in another header', async () => {

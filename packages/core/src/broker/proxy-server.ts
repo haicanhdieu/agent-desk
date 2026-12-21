@@ -266,14 +266,13 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
   };
 
   /** One request inside a TLS-ended tunnel to a declared host. */
-  const handleInner = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    const ctx = contexts.get(req.socket);
+  const handleInner = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    ctx: Context,
+    done: (extra: BrokerLogLine) => void,
+  ): Promise<void> => {
     const method = req.method ?? '';
-    if (ctx === undefined) {
-      req.socket.destroy();
-      return;
-    }
-    const done = begin({ host: ctx.target, method }, 'broker.request');
     let grant: Grant | null;
     try {
       grant = await o.grants.read(ctx.name);
@@ -398,9 +397,17 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
   };
 
   const inner = createServer((req, res) => {
-    void handleInner(req, res).catch(() => {
-      if (!res.headersSent) refuse(res, 502, TEXT.upstream);
+    const ctx = contexts.get(req.socket);
+    if (ctx === undefined) {
+      req.socket.destroy();
+      return;
+    }
+    const done = begin({ host: ctx.target, method: req.method ?? '' }, 'broker.request');
+    void handleInner(req, res, ctx, done).catch(() => {
+      const answered = res.headersSent;
+      if (!answered) refuse(res, 502, TEXT.upstream);
       else res.destroy();
+      done({ status: answered ? res.statusCode : 502, reason: 'upstream' });
     });
   });
 

@@ -18,9 +18,10 @@ function hostPort(value: string): HostPort | null {
 }
 
 /**
- * The segments of a request path after dropping the query, percent-decoding each segment once and resolving dot
- * segments. Null when it cannot be one safe path: no leading slash, an empty segment (double slash), a bad escape
- * or a decoded segment that holds a slash or backslash.
+ * The segments of a request path after dropping the query and percent-decoding each segment once. Null when it
+ * cannot be one safe path: no leading slash, an empty segment (double slash), a bad escape, a decoded segment that
+ * holds a slash, backslash or semicolon, or a dot segment (`.` or `..`, plain or encoded). The proxy forwards the
+ * raw path, so a path is never resolved here: one the matcher and the upstream could read differently is refused.
  */
 function normalisedSegments(path: string): string[] | null {
   const cut = path.search(/[?#]/);
@@ -34,12 +35,8 @@ function normalisedSegments(path: string): string[] | null {
     } catch {
       return null;
     }
-    if (segment === '' || segment.includes('/') || segment.includes('\\')) return null;
-    if (segment === '.') continue;
-    if (segment === '..') {
-      out.pop();
-      continue;
-    }
+    if (segment === '' || segment === '.' || segment === '..') return null;
+    if (segment.includes('/') || segment.includes('\\') || segment.includes(';')) return null;
     out.push(segment);
   }
   return out;
