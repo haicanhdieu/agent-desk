@@ -3086,6 +3086,45 @@ describe('pending trigger', () => {
     expect((await runsOf(s)).filter((r) => r.triggerCommentId === t.e.commentId)).toHaveLength(0);
   });
 
+  it('a waiting trigger claimed in an org suspended during the hold is refused, not started', async () => {
+    const s = await seed();
+    const h = harness();
+    const t = await held(s, { status: 'waiting' });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    await setOrgStatus(s.orgId, 'suspended');
+    try {
+      expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('refused_not_permitted');
+    } finally {
+      await setOrgStatus(s.orgId, 'active');
+    }
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_not_permitted' });
+    expect((await inboundById(s, t.inboundId))?.outcome).toBe('ignored_org_suspended');
+    expect(await runsOf(s)).toHaveLength(1);
+    expect(h.startRun).not.toHaveBeenCalled();
+  });
+
+  it('a claimed waiting trigger whose ticket cannot be read is refused only after the hold and the grace', async () => {
+    const s = await seed();
+    const h = harness({}, async () => {
+      throw new Error('gone');
+    });
+    const t = await held(s, { status: 'waiting', holdUntil: 'past' });
+    await claim(s, await claimerRun(s), t.e.commentId);
+    expect((await resolvePendingTrigger(h.deps, t.ref, { holdOver: true })).outcome).toBe('unchanged');
+    expect((await rowOf(s, t.id))?.status).toBe('waiting');
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(pendingTriggers)
+        .set({ holdUntil: sql`now() - interval '30 minutes'` })
+        .where(eq(pendingTriggers.id, t.id)),
+    );
+    expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('unchanged');
+    expect((await resolvePendingTrigger(h.deps, t.ref, { holdOver: true })).outcome).toBe('refused_not_permitted');
+    expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_not_permitted' });
+    expect((await inboundById(s, t.inboundId))?.outcome).toBe('ignored_owner_not_permitted');
+    expect(h.startRun).not.toHaveBeenCalled();
+  });
+
   it('N13 (c): a refused-unlinked trigger resolved with no claim is unchanged, with no second notice', async () => {
     const s = await seed();
     const h = harness();

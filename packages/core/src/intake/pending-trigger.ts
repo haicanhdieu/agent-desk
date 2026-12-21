@@ -5,6 +5,7 @@ import { resolveRunOwner } from '../access/run-owner';
 import {
   TICKET_TIMEOUT_MS,
   fetchBySide,
+  isOrgSuspended,
   loadProjectContext,
   postOwnerNotice,
   routeStoredEventInTx,
@@ -18,6 +19,9 @@ import {
 
 /** How long a bot command without a claim waits for a run to claim it. Measured on the database clock by the sweep. */
 export const PENDING_TRIGGER_HOLD_SECONDS = 600;
+
+/** Extra time a waiting trigger whose ticket cannot be read gets past its hold, before it is settled as refused. */
+export const PENDING_TRIGGER_UNREADABLE_GRACE_SECONDS = 600;
 
 export type PendingTriggerDeps = Pick<
   IntakeDeps,
@@ -100,6 +104,23 @@ async function verdictOf(tx: Tx, deps: Pick<IntakeDeps, 'botLogin'>, row: Row, p
     : { kind: 'not_permitted', detail: owner.detail };
 }
 
+/** Marks a trigger refused and gives its inbound event the outcome the Ignored list shows. */
+async function settleRefused(
+  tx: Tx,
+  row: Row,
+  reason: 'ignored_owner_unlinked' | 'ignored_owner_not_permitted',
+  outcome: string,
+  detail: string,
+): Promise<void> {
+  await tx
+    .update(pendingTriggers)
+    .set({ status: 'refused', reason, holdUntil: null, updatedAt: sql`now()` })
+    .where(eq(pendingTriggers.id, row.id));
+  if (row.inboundEventId !== null) {
+    await tx.update(inboundEvents).set({ outcome, detail }).where(eq(inboundEvents.id, row.inboundEventId));
+  }
+}
+
 /** A trigger can still be resolved while it waits, or after it was refused as unlinked. */
 const resolvable = (row: Row): boolean =>
   row.status === 'waiting' || (row.status === 'refused' && row.reason === 'ignored_owner_unlinked');
@@ -107,6 +128,35 @@ const resolvable = (row: Row): boolean =>
 /** Reads the ticket the way intake does: bounded, and any failure is the caller's to handle. */
 function fetchStored(deps: PendingTriggerDeps, proj: ProjectContext, event: IntakeTicketEvent): Promise<Ticket> {
   return withTimeout(fetchBySide(deps, proj, event.side, event.ticketRef), deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS);
+}
+
+/**
+ * A waiting trigger whose ticket cannot be read, once its hold and the grace are over on the database clock, settles
+ * as the terminal not-permitted refusal. Returns whether it did.
+ */
+async function settleUnreadable(deps: PendingTriggerDeps, ref: PendingTriggerRef): Promise<boolean> {
+  return withOrg(deps.db, ref.orgId, async (tx) => {
+    const first = await readRow(tx, ref);
+    if (!first) return false;
+    await lockComment(tx, ref.projectId, first.commentId);
+    const row = await readRow(tx, ref);
+    if (!row || row.status !== 'waiting') return false;
+    const [over] = await tx
+      .select({
+        over: sql<boolean>`${pendingTriggers.holdUntil} + make_interval(secs => ${PENDING_TRIGGER_UNREADABLE_GRACE_SECONDS}) <= now()`,
+      })
+      .from(pendingTriggers)
+      .where(eq(pendingTriggers.id, row.id));
+    if (over?.over !== true) return false;
+    await settleRefused(
+      tx,
+      row,
+      'ignored_owner_not_permitted',
+      'ignored_owner_not_permitted',
+      'the ticket could not be read',
+    );
+    return true;
+  });
 }
 
 /**
@@ -135,11 +185,13 @@ export async function resolvePendingTrigger(
     try {
       prefetched = await fetchStored(deps, pre.proj, pre.event);
     } catch (err) {
-      // The trigger stays as it is: the next claim, redelivery or sweep tries again.
+      // The trigger stays as it is: the next claim, redelivery or sweep tries again, until the hold and the grace
+      // are both over (a deleted ticket would otherwise keep a claimed row waiting for ever).
       deps.log?.warn(
         { pendingTriggerId: ref.pendingTriggerId, err: err instanceof Error ? err.name : 'unknown' },
         'pending trigger ticket unavailable',
       );
+      if (opts.holdOver === true && (await settleUnreadable(deps, ref))) return { outcome: 'refused_not_permitted' };
       return { outcome: 'unchanged' };
     }
   }
@@ -155,6 +207,11 @@ export async function resolvePendingTrigger(
       if (!row || !resolvable(row)) return { outcome: 'unchanged' };
       const proj = await loadProjectContext(tx, projectId);
       if (!proj || (row.side === 'board' && !proj.board)) return { outcome: 'unchanged' };
+      // A suspended org starts nothing, as at intake: a waiting command settles as refused, terminal.
+      if (row.status === 'waiting' && (await isOrgSuspended(tx, orgId))) {
+        await settleRefused(tx, row, 'ignored_owner_not_permitted', 'ignored_org_suspended', 'organization suspended');
+        return { outcome: 'refused_not_permitted' };
+      }
       const verdict = await verdictOf(tx, deps, row, proj);
 
       if (verdict.kind === 'start') {

@@ -507,7 +507,7 @@ export function sideConnectionId(proj: ProjectContext, event: { side: TicketSide
 }
 
 /** Whether the org is suspended, by its resolved id. A missing organization row counts as not suspended. */
-async function isOrgSuspended(tx: Tx, orgId: string): Promise<boolean> {
+export async function isOrgSuspended(tx: Tx, orgId: string): Promise<boolean> {
   const [org] = await tx
     .select({ status: organization.status })
     .from(organization)
