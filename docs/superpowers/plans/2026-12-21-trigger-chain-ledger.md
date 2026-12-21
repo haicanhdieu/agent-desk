@@ -525,11 +525,11 @@ graph LR
   - `buildRunJob` gets `commentIdShapes: codeHost.commentIdShapes` (fresh and resume pods).
   - `followPodLogs`: on kind `posted_comments` with ids, insert claims through `withOrg(ctx.orgId)` with `orgId`, `projectId`, `runId` from the followed run's context only, `on conflict do nothing`; log `comment claims stored` (runId, count); then select pending triggers of `ctx.projectId` with those comment ids whose status is `waiting`, or `refused` with reason `ignored_owner_unlinked`, and call `resolvePendingTrigger` for each with `PendingTriggerDeps` built from the activity deps (`startRun` = `startRunWorkflow`); a resolve throw is logged (`pending trigger resolve failed`) and never fails the follow.
 
-- [ ] **Step 1:** Write failing cases. `run.activities.int.test.ts` with the `logging(lines)` gateway helper: N8 a `posted` line stores one claim, the same line twice is one row; N14 a line with extra fields or naming another run stores the followed run's ids only; BR-2 / BR-4 chain: a bot comment held by real intake, then the posting run's pod prints the line → claim → the waiting trigger resolves → chained run with owner P and `origin_run_id` = the posting run; N13 (f) a late claim on a refused-unlinked row → run starts, row `started`, one notice in total; N9 bot-hop row shape; the job env holds `AGENTDESK_COMMENT_ID_SHAPES` from the fake code plugin.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/worker exec vitest run test/run.activities.int.test.ts -t "comment claims"`. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run the case from Step 2 and the existing follow cases `pnpm --filter @agentdesk/worker exec vitest run test/run.activities.int.test.ts -t "a pushed branch fills change_request_url with the https URL"` and `-t "a follower retry re-reading the log stores each entry once"` (same file); `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** `devbox run fix`; commit `feat(worker): store posted comment claims and resolve pending triggers`.
+- [x] **Step 1:** Write failing cases. `run.activities.int.test.ts` with the `logging(lines)` gateway helper: N8 a `posted` line stores one claim, the same line twice is one row; N14 a line with extra fields or naming another run stores the followed run's ids only; BR-2 / BR-4 chain: a bot comment held by real intake, then the posting run's pod prints the line → claim → the waiting trigger resolves → chained run with owner P and `origin_run_id` = the posting run; N13 (f) a late claim on a refused-unlinked row → run starts, row `started`, one notice in total; N9 bot-hop row shape; the job env holds `AGENTDESK_COMMENT_ID_SHAPES` from the fake code plugin.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/worker exec vitest run test/run.activities.int.test.ts -t "comment claims"`. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run the case from Step 2 and the existing follow cases `pnpm --filter @agentdesk/worker exec vitest run test/run.activities.int.test.ts -t "a pushed branch fills change_request_url with the https URL"` and `-t "a follower retry re-reading the log stores each entry once"` (same file); `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** `devbox run fix`; commit `feat(worker): store posted comment claims and resolve pending triggers`.
 
 ---
 

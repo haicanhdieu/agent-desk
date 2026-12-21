@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { V1Job } from '@kubernetes/client-node';
 import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
@@ -17,6 +17,14 @@ import {
   ProviderReauthRequiredError,
   FakePluginAvailability,
   connectionSecretName,
+  copyRoleTemplates,
+  createPluginHost,
+  createProviderRegistry,
+  processTicketEvent,
+  runPodConfigFrom,
+  settleWaitingPendingTriggers,
+  startRunWorkflow,
+  stubProviderPackage,
   cpuQuantityToMillicores,
   gateWorkflowId,
   memoryQuantityToMiB,
@@ -25,14 +33,23 @@ import {
   runJobName,
   type Clock,
   type Config,
+  type IntakeDeps,
+  type IntakeTicketEvent,
   type KubeGateway,
   type PluginHost,
   type RunPod,
+  type WorkflowStarter,
 } from '@agentdesk/core';
 import {
+  agents,
   connections,
   createDb,
+  pendingTriggers,
   projects,
+  roleAssignments,
+  roles,
+  rules,
+  runCommentClaims,
   runEvents,
   runs,
   runTranscriptEntries,
@@ -5533,4 +5550,244 @@ describe('a run on a migrated project (#550)', () => {
       await old.stop();
     }
   }, 180_000);
+});
+
+describe('comment claims', () => {
+  type Runtime = NonNullable<Parameters<typeof stubProviderPackage>[0]['runtime']>;
+  const BOT = 'agentdesk[bot]';
+  const SHAPES = [{ kind: 'link', pattern: '#fake-comment-([\\w-]+)' }];
+
+  interface World {
+    orgId: string;
+    projectId: string;
+    ownerId: string;
+    externalId: string;
+    repoPath: string;
+    agentId: string;
+  }
+  const notices: string[] = [];
+  const started: string[] = [];
+  const starter: WorkflowStarter = {
+    start: async (_type, o) => void started.push(o.workflowId),
+  };
+
+  /** A real plugin host over the stub provider whose parts answer only what intake and the pending trigger read. */
+  const chainHost = (): PluginHost => {
+    const ticket = { ref: '7', kind: 'issue', title: 'T', url: 'http://fake.invalid/7', labels: [], linkedRefs: [] };
+    const board = {
+      getTicket: async () => ticket,
+      comment: async (_c: unknown, i: { text: string }) => {
+        notices.push(i.text);
+        return { commentId: 'notice-1' };
+      },
+    } as unknown as Runtime['board'];
+    const code = {
+      commentIdShapes: SHAPES,
+      getChangeRequest: async () => ticket,
+      commentOnChangeRequest: async () => ({ commentId: 'notice-cr' }),
+      checkoutRef: () => 'main',
+    } as unknown as Runtime['code'];
+    const log = { warn: () => undefined };
+    return createPluginHost({
+      db,
+      secrets: new MemorySecretStore(),
+      registry: createProviderRegistry({
+        enabled: ['fake-code', 'fake-board'],
+        packages: [stubProviderPackage({ id: 'fake', runtime: { board, code } })],
+        deps: () => ({
+          config: {},
+          fetch: globalThis.fetch,
+          now: () => new Date(),
+          publicOrigin: 'http://localhost',
+          log,
+        }),
+        log,
+      }),
+      clock: { now: () => new Date() },
+      log,
+    });
+  };
+
+  /** A project with one connection, a member who may run `/code-review`, and a live run of that member on ticket 7. */
+  const world = async (): Promise<World & { runId: string }> => {
+    const orgId = randomUUID();
+    const ownerId = `owner-${randomUUID()}`;
+    await asOwner((c) =>
+      c.query('insert into "user" (id, name, email, handle) values ($1, $1, $2, $1)', [ownerId, `${ownerId}@x.test`]),
+    );
+    const externalId = `fake-${orgId}`;
+    const repoPath = `acme/app-${orgId.slice(0, 8)}`;
+    const w = await withOrg(db, orgId, async (tx) => {
+      await copyRoleTemplates(tx, orgId);
+      const [member] = await tx.select({ id: roles.id }).from(roles).where(eq(roles.key, 'member'));
+      const [p] = await tx
+        .insert(projects)
+        .values({ orgId, name: repoPath, repoPath: '', triggerMode: 'webhook', codeTriggerMode: 'webhook' })
+        .returning({ id: projects.id });
+      const [conn] = await tx
+        .insert(connections)
+        .values({
+          orgId,
+          ownerProjectId: p!.id,
+          provider: 'fake',
+          externalId,
+          accountName: 'acme',
+          capabilities: { code: true, board: true },
+        })
+        .returning({ id: connections.id });
+      await tx
+        .update(projects)
+        .set({ repoPath, boardPath: repoPath, codeConnectionId: conn!.id, boardConnectionId: conn!.id })
+        .where(eq(projects.id, p!.id));
+      const [a] = await tx
+        .insert(agents)
+        .values({ orgId, projectId: p!.id, name: 'default', provider: 'claude', model: 'sonnet', isDefault: true })
+        .returning({ id: agents.id });
+      await tx.insert(rules).values({
+        orgId,
+        projectId: p!.id,
+        name: 'code-review',
+        triggerType: 'command',
+        triggerConfig: { command: 'code-review', target: 'any', labelFilter: [] },
+        command: 'code-review',
+        skillName: 'code-review',
+        agentId: a!.id,
+        target: 'any',
+        labelFilter: [],
+      });
+      await tx
+        .insert(roleAssignments)
+        .values({ orgId, userId: ownerId, roleId: member!.id, scopeType: 'project', projectId: p!.id });
+      return { orgId, projectId: p!.id, ownerId, externalId, repoPath, agentId: a!.id };
+    });
+    return { ...w, runId: await liveRun(w) };
+  };
+  const liveRun = (w: World): Promise<string> =>
+    withOrg(db, w.orgId, async (tx) => {
+      const [r] = await tx
+        .insert(runs)
+        .values({
+          orgId: w.orgId,
+          projectId: w.projectId,
+          agentId: w.agentId,
+          command: 'origin',
+          ticketRef: '7',
+          ticketKind: 'issue',
+          checkoutRef: 'main',
+          triggerSource: 'webhook',
+          status: 'running',
+          ownerUserId: w.ownerId,
+        })
+        .returning({ id: runs.id });
+      return r!.id;
+    });
+
+  const postedLine = (ids: unknown): string =>
+    `agentdesk: posted ${Buffer.from(JSON.stringify(ids), 'utf8').toString('base64')}`;
+  const logLines = (lines: string[]): KubeGateway =>
+    wrapKube({
+      getRunPod: async (name) => ({ name, phase: 'Succeeded', pendingSince: null, reason: null, exitCode: 0 }),
+      streamLogs: async function* () {
+        for (const l of lines) yield l;
+      },
+      readSecret: async () => ({ x: 'y' }),
+    });
+  const followWith = async (w: World, runId: string, lines: string[]): Promise<void> => {
+    const d = deps({ kube: logLines(lines), host: chainHost(), starter });
+    const ctx = await createRunActivities(d).loadRun(w.orgId, runId);
+    await follow(ctx, d).promise;
+  };
+  const claimsOf = (w: World) =>
+    withOrg(db, w.orgId, (tx) => tx.select().from(runCommentClaims).where(eq(runCommentClaims.projectId, w.projectId)));
+  const runsOfWorld = (w: World) =>
+    withOrg(db, w.orgId, (tx) => tx.select().from(runs).where(eq(runs.projectId, w.projectId)));
+  const triggersOf = (w: World) =>
+    withOrg(db, w.orgId, (tx) => tx.select().from(pendingTriggers).where(eq(pendingTriggers.projectId, w.projectId)));
+  const intakeDeps = (): IntakeDeps => ({
+    db,
+    host: chainHost(),
+    startRun: async (orgId, runId) => void (await startRunWorkflow(starter, db, orgId, runId)),
+    deliverReply: async () => 'delivered',
+    clock: { now: () => new Date() },
+    botLogin: BOT,
+    pod: runPodConfigFrom(config),
+  });
+  const botComment = (w: World, commentId: string): IntakeTicketEvent => ({
+    provider: 'fake',
+    side: 'board',
+    deliveryId: `d-${commentId}`,
+    commentId,
+    externalId: w.externalId,
+    path: w.repoPath,
+    ticketRef: '7',
+    ticketKind: 'issue',
+    body: '/code-review fast',
+    author: BOT,
+    authorId: BOT,
+    authorIsDesk: true,
+    authorTrusted: false,
+    createdAt: new Date().toISOString(),
+  });
+
+  beforeEach(() => {
+    notices.length = 0;
+    started.length = 0;
+  });
+
+  it('comment claims: a posted line stores one claim and the same line twice is one row (N8)', async () => {
+    const w = await world();
+    await followWith(w, w.runId, ['agentdesk: session started', postedLine(['c-1']), postedLine(['c-1'])]);
+    expect(await claimsOf(w)).toMatchObject([
+      { orgId: w.orgId, projectId: w.projectId, runId: w.runId, commentId: 'c-1' },
+    ]);
+  });
+
+  it('comment claims: a line with extra fields stores nothing, and ids come from the followed run only (N14)', async () => {
+    const w = await world();
+    const other = await liveRun(w);
+    await followWith(w, w.runId, [
+      'agentdesk: session started',
+      postedLine({ ids: ['c-bad'], runId: other, orgId: randomUUID() }),
+      postedLine(['c-good']),
+    ]);
+    expect(await claimsOf(w)).toMatchObject([{ runId: w.runId, projectId: w.projectId, commentId: 'c-good' }]);
+  });
+
+  it('comment claims: a held bot comment resolves into a chained run when the posting run prints its id (BR-2, BR-4, N9)', async () => {
+    const w = await world();
+    const event = botComment(w, 'c-chain');
+    expect((await processTicketEvent(intakeDeps(), event, 'webhook')).outcome).toBe('pending_owner');
+    expect(await runsOfWorld(w)).toHaveLength(1);
+    await followWith(w, w.runId, ['agentdesk: session started', postedLine(['c-chain'])]);
+    const chained = (await runsOfWorld(w)).find((r) => r.id !== w.runId);
+    expect(chained).toMatchObject({ ownerUserId: w.ownerId, originRunId: w.runId, triggeredBy: BOT });
+    expect((await triggersOf(w))[0]).toMatchObject({ status: 'started', runId: chained?.id });
+    expect(started).toEqual([`run-${chained?.id}`]);
+  });
+
+  it('comment claims: a late claim on a command refused as unlinked starts the run, with one notice in total (N13)', async () => {
+    const w = await world();
+    expect((await processTicketEvent(intakeDeps(), botComment(w, 'c-late'), 'webhook')).outcome).toBe('pending_owner');
+    await withOrg(db, w.orgId, (tx) => tx.update(pendingTriggers).set({ holdUntil: sql`now() - interval '1 second'` }));
+    await settleWaitingPendingTriggers(intakeDeps());
+    expect((await triggersOf(w))[0]).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked' });
+    expect(notices).toHaveLength(1);
+    await followWith(w, w.runId, ['agentdesk: session started', postedLine(['c-late'])]);
+    expect((await triggersOf(w))[0]).toMatchObject({ status: 'started' });
+    expect((await runsOfWorld(w)).filter((r) => r.id !== w.runId)).toHaveLength(1);
+    expect(notices).toHaveLength(1);
+  });
+
+  it('comment claims: the pod env holds the comment id shapes of the code plugin', async () => {
+    const host = pluginHost();
+    const code = host.registry.get('fake')?.runtime().code;
+    Object.defineProperty(code, 'commentIdShapes', { value: SHAPES, configurable: true, enumerable: true });
+    const runId = await seedRun('x');
+    const acts = createRunActivities(deps({ host }));
+    const ctx = await ctxFor(runId);
+    await acts.createRunSecretAndJob(ctx);
+    const env = await kube.podEnv(`run-${runId}`);
+    await acts.deleteJob(ctx);
+    expect(JSON.parse(env?.AGENTDESK_COMMENT_ID_SHAPES ?? 'null')).toEqual(SHAPES);
+  });
 });
