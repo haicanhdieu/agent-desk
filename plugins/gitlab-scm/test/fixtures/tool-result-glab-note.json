@@ -1,0 +1,11 @@
+{
+  "id": 1241,
+  "type": null,
+  "body": "Done.",
+  "author": { "id": 900, "username": "agentdesk-bot" },
+  "noteable_id": 92,
+  "noteable_type": "Issue",
+  "noteable_iid": 17,
+  "system": false,
+  "discussion_id": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+}

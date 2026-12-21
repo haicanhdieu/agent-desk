@@ -123,6 +123,10 @@ export function createCodePart(deps: PluginDeps, client: GithubClient): CodePart
 
   return {
     ...skills,
+    commentIdShapes: [
+      { kind: 'link', pattern: '#issuecomment-(\\d+)' },
+      { kind: 'json', field: 'id', whenKey: 'issue_url' },
+    ],
     runnerTools: [], // `gh` stays baked into the runner image
 
     async listRepos(ctx): Promise<RepoInfo[]> {

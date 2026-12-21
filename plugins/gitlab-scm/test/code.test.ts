@@ -386,3 +386,104 @@ describe('GitLab code part', () => {
     });
   });
 });
+
+/** The hook's rules, in small: a link shape captures from the text, a json shape takes `field` of an object that has `whenKey`. */
+function claimedIds(shapes: CodePart['commentIdShapes'], resultText: string): string[] {
+  const ids = new Set<string>();
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (typeof v !== 'object' || v === null) return;
+    const o = v as Record<string, unknown>;
+    for (const s of shapes ?? []) {
+      if (s.kind === 'json' && s.whenKey in o && (typeof o[s.field] === 'number' || typeof o[s.field] === 'string')) {
+        ids.add(String(o[s.field]));
+      }
+    }
+    Object.values(o).forEach(walk);
+  };
+  for (const s of shapes ?? []) {
+    if (s.kind === 'link') for (const m of resultText.matchAll(new RegExp(s.pattern, 'g'))) if (m[1]) ids.add(m[1]);
+  }
+  try {
+    walk(JSON.parse(resultText));
+  } catch {
+    // plain text: only link shapes apply
+  }
+  return [...ids];
+}
+
+const fixtureText = (name: string): string => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
+
+describe('comment id shapes', () => {
+  const { code } = setup();
+  const shapes = code.commentIdShapes;
+
+  it('the note id and the note link equal the webhook, issue poll and MR poll commentId', async () => {
+    const deps: PluginDeps = {
+      config: {},
+      fetch: () => Promise.reject(new Error('no network')),
+      now: () => new Date('2026-11-12T10:00:00Z'),
+      publicOrigin: 'https://desk.test',
+      log: { warn: () => undefined },
+    };
+    const body = fixtureText('note.issue.json');
+    const parsed = await gitlabProvider.create(deps).webhook?.parseWebhook({
+      headers: { 'webhook-id': 'msg_1', 'x-gitlab-event': 'Note Hook' },
+      rawBody: body,
+    });
+    const webhookId = parsed?.event.commentId;
+    expect(webhookId).toBe('1241');
+    expect(claimedIds(shapes, fixtureText('tool-result-glab-note.json'))).toEqual([webhookId]);
+    expect(claimedIds(shapes, fixtureText('tool-result-glab-note-link.txt'))).toEqual([webhookId]);
+
+    // Issue poll: the note of issue.notes.json that the board turns into an event.
+    const t = recordedTransport([
+      { method: 'GET', url: /\/issues\?/, status: 200, body: [json('issue.json')] },
+      { method: 'GET', url: /\/issues\/5\/notes\?/, status: 200, body: json('issue.notes.json') },
+      { method: 'GET', url: /\/members\/all\?/, status: 200, body: json('project.members.json') },
+    ]);
+    const board = gitlabProvider.create({ ...deps, fetch: t.fetch }).board;
+    const issuePoll = await board?.pollEvents(ctx, {
+      boardPath: 'acme/widgets',
+      cursor: { since: '2026-11-12T08:30:00.000Z', etag: null },
+    });
+    if (issuePoll?.kind !== 'events') throw new Error('expected events');
+    const issueNote = (json('issue.notes.json') as { id: number }[]).find(
+      (n) => String(n.id) === issuePoll.events[0]?.commentId,
+    );
+    expect(issueNote).toBeDefined();
+    expect(claimedIds(shapes, JSON.stringify(issueNote))).toEqual([issuePoll.events[0]?.commentId]);
+
+    // MR poll: the note as the API returns it, which carries its noteable type.
+    const mrNote = {
+      id: 9,
+      body: '@desk go',
+      author: { id: 7, username: 'ada' },
+      created_at: '2026-11-12T09:00:00Z',
+      updated_at: '2026-11-12T09:00:00Z',
+      system: false,
+      noteable_type: 'MergeRequest',
+    };
+    const mr = setup([
+      {
+        method: 'GET',
+        url: /projects\/acme%2Fwidgets\/merge_requests\?.*updated_after=/,
+        status: 200,
+        body: [{ iid: 5, updated_at: '2026-11-12T09:00:00Z' }],
+      },
+      { method: 'GET', url: /merge_requests\/5\/notes\?/, status: 200, body: [mrNote] },
+      { method: 'GET', url: /members\/all\?/, status: 200, body: [{ id: 7, access_level: 30 }] },
+    ]);
+    const mrPoll = await mr.code.pollChangeRequestEvents(
+      { ...ctx, externalId: 'project:3', config: { userId: '9' } },
+      { repoPath: 'acme/widgets', cursor: { since: '2026-11-12T00:00:00Z', etag: null } },
+    );
+    if (mrPoll.kind !== 'events') throw new Error('expected events');
+    expect(claimedIds(shapes, JSON.stringify(mrNote))).toEqual([mrPoll.events[0]?.commentId]);
+  });
+
+  it('the discussion id gives no id', () => {
+    const discussion = '{"id":"a1b2c3d4e5f60718293a4b5c6d7e8f9012345678","individual_note":true,"notes":[]}';
+    expect(claimedIds(shapes, discussion)).toEqual([]);
+  });
+});
