@@ -590,11 +590,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Produces: `assertBrokerConfig(config: Config): void` (throws outside `KUBE_MODE=fake` when the broker is on and `BROKER_PROXY_URL`, `BROKER_HEALTH_URL` or `BROKER_POD_SELECTOR` is unset; the production refusal of `off` comes with the cutover, Task 34); `refusesPersonTokens(config): boolean` and `refusesUnverifiedSignIn(config): boolean` (true only in production, with the broker on and without the opt-in).
 - `.env.example`: the new keys with local values (`RUN_CREDENTIAL_BROKER=on`, so local dev and local e2e run through the broker before the cutover, `BROKER_PROXY_URL=http://127.0.0.1:3128`, `BROKER_HEALTH_URL=http://127.0.0.1:3129/healthz`, `FAKE_HOSTS_PORT=3443`, `FAKE_GATEWAY_HOST_PORT=3444`, `RUN_EGRESS_ALLOW_CIDRS=127.0.0.0/8,::1/128` so the broker's blocked-range check passes for the dev fake hosts).
 
-- [ ] **Step 1:** Write failing cases in `config.test.ts` describe "credential broker config": defaults (the two fake host ports included, the broker `off`); `off` allowed in production and development until the cutover; each of the three missing keys refused outside fake mode and allowed in fake mode, and not checked with the broker off; selector parse and a bad selector; both refusal helpers in production with and without the opt-in, with the broker off (false) and outside production (BR-25, BR-26 unit half).
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement the keys, `assertBrokerConfig` and the helpers; update `.env.example`.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): credential broker configuration`.
+- [x] **Step 1:** Write failing cases in `config.test.ts` describe "credential broker config": defaults (the two fake host ports included, the broker `off`); `off` allowed in production and development until the cutover; each of the three missing keys refused outside fake mode and allowed in fake mode, and not checked with the broker off; selector parse and a bad selector; both refusal helpers in production with and without the opt-in, with the broker off (false) and outside production (BR-25, BR-26 unit half).
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement the keys, `assertBrokerConfig` and the helpers; update `.env.example`.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): credential broker configuration`.
 
 ---
 

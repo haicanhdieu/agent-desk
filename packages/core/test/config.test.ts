@@ -4,7 +4,10 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { agentPluginId } from '@agentdesk/plugin-sdk';
 import {
+  assertBrokerConfig,
   findWorkspaceRoot,
+  refusesPersonTokens,
+  refusesUnverifiedSignIn,
   parseConfig,
   parsePluginConfig,
   poolFromConfig,
@@ -564,4 +567,100 @@ describe('app images run in production mode', () => {
       expect(runtime).toMatch(/^ENV NODE_ENV=production$/m);
     },
   );
+});
+
+describe('credential broker config', () => {
+  const prod = {
+    ...base,
+    NODE_ENV: 'production',
+    KUBE_MODE: 'incluster',
+    RUN_VOLUME_STORAGE_CLASS: 'delete-class',
+    TEMPORAL_ALLOW_PLAINTEXT: 'true',
+    RUN_POD_RUNTIME_CLASS: 'gvisor',
+  };
+  const wired = {
+    RUN_CREDENTIAL_BROKER: 'on',
+    BROKER_PROXY_URL: 'http://broker.agentdesk-broker:3128',
+    BROKER_HEALTH_URL: 'http://broker.agentdesk-broker:3129/healthz',
+    BROKER_POD_SELECTOR: 'namespace=agentdesk-broker,app=broker',
+  };
+
+  it('defaults: the broker off, ports, namespace, cache and the fake host ports', () => {
+    const c = parseConfig(base);
+    expect(c.RUN_CREDENTIAL_BROKER).toBe('off');
+    expect(c.BROKER_PROXY_URL).toBeUndefined();
+    expect(c.BROKER_HEALTH_URL).toBeUndefined();
+    expect(c.BROKER_POD_SELECTOR).toBeUndefined();
+    expect(c.BROKER_NAMESPACE).toBe('agentdesk-broker');
+    expect(c.BROKER_PROXY_PORT).toBe(3128);
+    expect(c.BROKER_HEALTH_PORT).toBe(3129);
+    expect(c.BROKER_GRANT_CACHE_SECONDS).toBe(10);
+    expect(c.RUN_ALLOW_PERSON_TOKENS).toBe(false);
+    expect(c.RUN_ALLOW_UNVERIFIED_SIGNIN).toBe(false);
+    expect(c.FAKE_HOSTS_PORT).toBe(3443);
+    expect(c.FAKE_GATEWAY_HOST_PORT).toBe(3444);
+  });
+
+  it('off is allowed in production and development until the cutover', () => {
+    expect(() => assertBrokerConfig(parseConfig(prod))).not.toThrow();
+    expect(() => assertBrokerConfig(parseConfig(base))).not.toThrow();
+  });
+
+  it('refuses a broker that is on without each of the three keys outside fake mode', () => {
+    for (const key of ['BROKER_PROXY_URL', 'BROKER_HEALTH_URL', 'BROKER_POD_SELECTOR']) {
+      const env = { ...prod, ...wired, [key]: '' };
+      expect(() => assertBrokerConfig(parseConfig(env))).toThrow(key);
+    }
+    expect(() => assertBrokerConfig(parseConfig({ ...prod, ...wired }))).not.toThrow();
+  });
+
+  it('allows the three keys unset in fake mode, and does not check them with the broker off', () => {
+    expect(() => assertBrokerConfig(parseConfig({ ...base, RUN_CREDENTIAL_BROKER: 'on' }))).not.toThrow();
+    expect(() => assertBrokerConfig(parseConfig({ ...prod, RUN_CREDENTIAL_BROKER: 'off' }))).not.toThrow();
+  });
+
+  it('parses the pod selector into a namespace and labels', () => {
+    expect(parseConfig({ ...base, ...wired }).BROKER_POD_SELECTOR).toEqual({
+      namespace: 'agentdesk-broker',
+      labels: { app: 'broker' },
+    });
+  });
+
+  it('refuses a bad pod selector, a proxy URL with userinfo and a non-http URL', () => {
+    expect(() => parseConfig({ ...base, BROKER_POD_SELECTOR: 'app=broker' })).toThrow('BROKER_POD_SELECTOR');
+    expect(() => parseConfig({ ...base, BROKER_POD_SELECTOR: 'namespace=x' })).toThrow('BROKER_POD_SELECTOR');
+    expect(() => parseConfig({ ...base, BROKER_POD_SELECTOR: 'namespace=x,broken' })).toThrow('BROKER_POD_SELECTOR');
+    expect(() => parseConfig({ ...base, BROKER_PROXY_URL: 'http://u:p@broker:3128' })).toThrow('BROKER_PROXY_URL');
+    expect(() => parseConfig({ ...base, BROKER_PROXY_URL: 'ftp://broker:3128' })).toThrow('BROKER_PROXY_URL');
+  });
+
+  it('refuses person tokens and unverified sign-in only in production with the broker on and no opt-in', () => {
+    const on = parseConfig({ ...prod, ...wired });
+    expect(refusesPersonTokens(on)).toBe(true);
+    expect(refusesUnverifiedSignIn(on)).toBe(true);
+    const opted = parseConfig({
+      ...prod,
+      ...wired,
+      RUN_ALLOW_PERSON_TOKENS: 'true',
+      RUN_ALLOW_UNVERIFIED_SIGNIN: 'true',
+    });
+    expect(refusesPersonTokens(opted)).toBe(false);
+    expect(refusesUnverifiedSignIn(opted)).toBe(false);
+    const off = parseConfig(prod);
+    expect(refusesPersonTokens(off)).toBe(false);
+    expect(refusesUnverifiedSignIn(off)).toBe(false);
+    const dev = parseConfig({ ...base, RUN_CREDENTIAL_BROKER: 'on' });
+    expect(refusesPersonTokens(dev)).toBe(false);
+    expect(refusesUnverifiedSignIn(dev)).toBe(false);
+  });
+
+  it('.env.example runs local dev through the broker', () => {
+    const text = readFileSync(resolve(__dirname, '../../../.env.example'), 'utf8');
+    expect(text).toMatch(/^RUN_CREDENTIAL_BROKER=on$/m);
+    expect(text).toMatch(/^BROKER_PROXY_URL=http:\/\/127\.0\.0\.1:3128$/m);
+    expect(text).toMatch(/^BROKER_HEALTH_URL=http:\/\/127\.0\.0\.1:3129\/healthz$/m);
+    expect(text).toMatch(/^FAKE_HOSTS_PORT=3443$/m);
+    expect(text).toMatch(/^FAKE_GATEWAY_HOST_PORT=3444$/m);
+    expect(text).toMatch(/^RUN_EGRESS_ALLOW_CIDRS=127\.0\.0\.0\/8,::1\/128$/m);
+  });
 });
