@@ -20,7 +20,7 @@ function Controlled(props: SecretModeFieldsProps) {
 }
 
 const meta = {
-  title: 'Next/credential-broker/Components/SecretModeFields',
+  title: 'Components/SecretModeFields',
   component: SecretModeFields,
   parameters: { layout: 'padded' },
   args: { value: emptySecretModeDraft, onChange: fn() },

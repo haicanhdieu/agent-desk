@@ -5,8 +5,21 @@ import {
   UpdateEnvSecretRequest,
   UpdateEnvVarRequest,
 } from '@agentdesk/contracts';
-import { Banner, Button, Dialog, Field, Icon, PasswordInput, Skeleton, TextInput } from '@/ds';
+import { Banner, Button, Dialog, Field, Icon, InlineStatus, LabelChip, PasswordInput, Skeleton, TextInput } from '@/ds';
 import { Pagination, type PaginationProps } from './Pagination';
+import {
+  draftOf,
+  emptySecretModeDraft,
+  gatewayOf,
+  SECRET_MODE_LABEL,
+  secretChangeNeedsValue,
+  SecretModeFields,
+  validateSecretMode,
+  type GatewaySpec,
+  type SecretMode,
+  type SecretModeDraft,
+  type SecretModeErrors,
+} from './SecretModeFields';
 import styles from './EnvEntryList.module.css';
 
 export interface EnvEntryRow {
@@ -15,10 +28,26 @@ export interface EnvEntryRow {
   value?: string;
   /** Secret rows only, e.g. "Set 2 days ago by kim-hale". */
   meta?: string;
+  /** Secret rows only: how runs get it. Every secret saved before the upgrade is `exposed`. */
+  mode?: SecretMode;
+  /** Secret rows only, set when `mode` is `gateway`. */
+  gateway?: GatewaySpec | null;
+}
+
+export type ExposedSecretPolicy = 'allowed' | 'owner_only' | 'forbidden';
+
+/** The project secret-policy read, for the caller: `loading` and `error` keep Exposed disabled. */
+export type SecretPolicyState = { policy: ExposedSecretPolicy; canAddExposed: boolean } | 'loading' | 'error';
+
+/** A secret's mode and gateway, sent only when they change (and on create). */
+export interface SecretSetting {
+  mode: SecretMode;
+  gateway?: GatewaySpec;
 }
 
 export interface EnvSaveError {
-  field?: { name?: string; value?: string };
+  /** `mode` comes from the problem pointer `/mode` (the org policy refused Exposed). */
+  field?: { name?: string; value?: string; mode?: string };
   banner?: { title: string; detail?: string; requestId?: string };
   /** The entry was removed meanwhile. */
   gone?: boolean;
@@ -35,14 +64,43 @@ export interface EnvEntryListProps {
   onRetry?(): void;
   canWrite: boolean;
   pagination?: PaginationProps;
-  onCreate?(input: { name: string; value: string }): EnvSaveResult;
-  onUpdate?(name: string, value: string): EnvSaveResult;
+  /** Secrets also send `mode` and, for Gateway, `gateway`. */
+  onCreate?(input: { name: string; value: string } & Partial<SecretSetting>): EnvSaveResult;
+  /** A secret edit may leave `value` empty (not sent) when only a narrowing setting change is saved. */
+  onUpdate?(name: string, value: string, setting?: SecretSetting): EnvSaveResult;
   onRemove?(name: string): EnvSaveResult;
-  /** Seeds story states only. */
-  initial?: { adding?: boolean; editing?: string; saving?: boolean; removing?: string };
+  /** Secret lists only. Undefined counts as `loading`: Exposed is never enabled without the read. */
+  secretPolicy?: SecretPolicyState;
+  /** Seeds story states only. `draft` presets the secret form's mode fields, `value` its value. */
+  initial?: {
+    adding?: boolean;
+    editing?: string;
+    saving?: boolean;
+    removing?: string;
+    draft?: Partial<SecretModeDraft>;
+    value?: string;
+  };
 }
 
 const GONE = 'This entry no longer exists. Reload the list.';
+const NEW_DESTINATION = 'Enter the value again: it will go somewhere new.';
+const FORBIDDEN = 'Exposed secrets are turned off for this organization.';
+
+/** Whether the Exposed card is pickable, and the reason under it when not. */
+function exposedDisabledFor(
+  policy: SecretPolicyState | undefined,
+  saved: SecretMode | undefined,
+): { reason?: string } | undefined {
+  if (policy === undefined || policy === 'loading') return saved === 'exposed' ? undefined : {};
+  if (policy === 'error')
+    return saved === 'exposed' ? undefined : { reason: "Couldn't check whether exposed secrets are allowed." };
+  if (policy.policy === 'forbidden') return { reason: FORBIDDEN };
+  if (policy.canAddExposed || saved === 'exposed') return undefined;
+  return policy.policy === 'owner_only' ? { reason: 'Only an organization owner can add an exposed secret.' } : {};
+}
+
+const isForbidden = (policy: SecretPolicyState | undefined) =>
+  typeof policy === 'object' && policy.policy === 'forbidden';
 
 const copy = {
   variable: {
@@ -65,7 +123,7 @@ const copy = {
   },
 } as const;
 
-type FieldErrors = { name?: string; value?: string };
+type FieldErrors = { name?: string; value?: string } & SecretModeErrors;
 
 function validate(
   kind: EnvEntryListProps['kind'],
@@ -100,7 +158,10 @@ function EntryForm({
   kind,
   mode,
   entryName,
+  saved,
+  secretPolicy,
   initialValue,
+  initialDraft,
   initialSaving,
   onSubmit,
   onCancel,
@@ -108,14 +169,25 @@ function EntryForm({
   kind: EnvEntryListProps['kind'];
   mode: 'add' | 'edit';
   entryName?: string;
+  /** The saved secret being edited. */
+  saved?: EnvEntryRow;
+  secretPolicy?: SecretPolicyState;
   initialValue: string;
+  initialDraft?: Partial<SecretModeDraft>;
   initialSaving?: boolean;
-  onSubmit(name: string, value: string): EnvSaveResult;
+  onSubmit(name: string, value: string, setting?: SecretSetting): EnvSaveResult;
   onCancel(): void;
 }) {
   const c = copy[kind];
+  const savedMode = saved?.mode;
+  // Under Forbidden a saved Exposed secret must move: no mode is preselected.
+  const forbiddenExposed = mode === 'edit' && savedMode === 'exposed' && isForbidden(secretPolicy);
   const [name, setName] = useState('');
   const [value, setValue] = useState(initialValue);
+  const [draft, setDraft] = useState<SecretModeDraft>(() => ({
+    ...(mode === 'edit' ? draftOf(forbiddenExposed ? undefined : savedMode, saved?.gateway) : emptySecretModeDraft),
+    ...initialDraft,
+  }));
   const [errors, setErrors] = useState<FieldErrors>({});
   const [banner, setBanner] = useState<EnvSaveError['banner']>();
   const [gone, setGone] = useState(false);
@@ -124,7 +196,21 @@ function EntryForm({
   const formRef = useRef<HTMLFormElement>(null);
   const secret = kind === 'secret';
   const replace = secret && mode === 'edit';
-  const blockedBlank = replace && value === '';
+  const setting: SecretSetting | undefined = draft.mode
+    ? { mode: draft.mode, ...(draft.mode === 'gateway' ? { gateway: gatewayOf(draft) } : {}) }
+    : undefined;
+  const settingChanged =
+    replace &&
+    (setting?.mode !== savedMode ||
+      (setting?.mode === 'gateway' && JSON.stringify(setting.gateway) !== JSON.stringify(saved?.gateway)));
+  const needsValue =
+    replace &&
+    settingChanged &&
+    setting !== undefined &&
+    savedMode !== undefined &&
+    secretChangeNeedsValue({ mode: savedMode, gateway: saved?.gateway }, setting);
+  // Nothing to save yet: no new value and the setting is as saved.
+  const blockedBlank = replace && value === '' && !settingChanged;
 
   useEffect(() => {
     formRef.current?.querySelector('input')?.focus();
@@ -133,10 +219,15 @@ function EntryForm({
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (inflight.current || blockedBlank) return;
-    const invalid = validate(kind, mode, name, value);
+    const skipValue = replace && value === '' && !needsValue;
+    const invalid = {
+      ...(skipValue ? null : validate(kind, mode, name, value)),
+      ...(secret ? validateSecretMode(draft) : null),
+      ...(needsValue && value === '' ? { value: 'Enter a value.' } : null),
+    };
     setBanner(undefined);
     setGone(false);
-    if (invalid) {
+    if (Object.keys(invalid).length > 0) {
       setErrors(invalid);
       return;
     }
@@ -145,22 +236,25 @@ function EntryForm({
     setPending(true);
     let result: EnvSaveError | null;
     try {
-      result = await onSubmit(name, value);
+      result = await onSubmit(name, value, replace && !settingChanged ? undefined : setting);
     } catch {
       result = { banner: { title: 'Something went wrong. Try again.' } };
     }
     if (result === null) return;
     inflight.current = false;
     setPending(false);
+    // The value field is cleared after a failed save; the rest of the input is kept.
+    if (secret) setValue('');
     setErrors(result.field ?? {});
     setBanner(result.banner);
     setGone(result.gone === true);
   };
 
-  const groupLabel = mode === 'add' ? c.add : secret ? `Replace ${entryName}` : `Edit ${entryName}`;
+  const groupLabel = mode === 'add' ? c.add : `Edit ${entryName}`;
   const valueLabel = replace ? 'New value' : 'Value';
+  const valueHelp = needsValue ? NEW_DESTINATION : secret ? 'At least 6 characters.' : undefined;
   const valueField = (
-    <Field label={valueLabel} help={secret ? 'At least 6 characters.' : undefined} error={errors.value}>
+    <Field label={valueLabel} help={valueHelp} error={errors.value}>
       {({ id, describedBy, invalid }) =>
         secret ? (
           <PasswordInput
@@ -239,6 +333,15 @@ function EntryForm({
           )}
           {valueField}
         </div>
+        {secret && (
+          <SecretModeFields
+            value={draft}
+            onChange={setDraft}
+            exposedDisabled={exposedDisabledFor(secretPolicy, mode === 'edit' ? savedMode : undefined)}
+            help={forbiddenExposed ? `${FORBIDDEN} Pick Gateway or Setup only.` : undefined}
+            errors={errors}
+          />
+        )}
         <div className={styles.actions}>
           <Button variant="ghost" onClick={onCancel}>
             Cancel
@@ -249,6 +352,31 @@ function EntryForm({
         </div>
       </form>
     </div>
+  );
+}
+
+/** A secret row's mode label, its first gateway host (+N, the full list in the title and sr text), and "Turned off" for an Exposed secret under Forbidden. */
+function SecretModeLabel({ entry, forbidden }: { entry: EnvEntryRow; forbidden: boolean }) {
+  const hosts = entry.mode === 'gateway' ? (entry.gateway?.hosts ?? []) : [];
+  const more = hosts.length - 1;
+  return (
+    <>
+      <LabelChip name={entry.mode ? SECRET_MODE_LABEL[entry.mode] : ''} />
+      {hosts.length > 0 && (
+        <span className={`${styles.hosts} mono`} title={hosts.join(', ')}>
+          <span aria-hidden="true">
+            {hosts[0]}
+            {more > 0 && ` +${more}`}
+          </span>
+          <span className="sr-only">Hosts: {hosts.join(', ')}</span>
+        </span>
+      )}
+      {forbidden && entry.mode === 'exposed' && (
+        <InlineStatus tone="err" icon={<Icon name="warning" size={14} />}>
+          Turned off
+        </InlineStatus>
+      )}
+    </>
   );
 }
 
@@ -267,6 +395,7 @@ export function EnvEntryList({
   onCreate,
   onUpdate,
   onRemove,
+  secretPolicy,
   initial,
 }: EnvEntryListProps) {
   const c = copy[kind];
@@ -398,10 +527,13 @@ export function EnvEntryList({
                     kind={kind}
                     mode="edit"
                     entryName={entry.name}
-                    initialValue={kind === 'variable' ? (entry.value ?? '') : ''}
+                    saved={entry}
+                    secretPolicy={secretPolicy}
+                    initialValue={kind === 'variable' ? (entry.value ?? '') : (initial?.value ?? '')}
+                    initialDraft={initial?.draft}
                     initialSaving={initial?.saving}
-                    onSubmit={async (_n, value) => {
-                      const result = (await onUpdate?.(entry.name, value)) ?? null;
+                    onSubmit={async (_n, value, setting) => {
+                      const result = (await onUpdate?.(entry.name, value, setting)) ?? null;
                       if (result?.gone) setGoneName(entry.name);
                       if (result === null) closeForm({ type: 'row', name: entry.name });
                       return result;
@@ -428,6 +560,7 @@ export function EnvEntryList({
                           ••••••••
                         </span>
                         <span className="sr-only">Value hidden</span>
+                        {entry.mode && <SecretModeLabel entry={entry} forbidden={isForbidden(secretPolicy)} />}
                         {entry.meta && <span className={styles.faint}>{entry.meta}</span>}
                       </span>
                     )}
@@ -437,13 +570,13 @@ export function EnvEntryList({
                           variant="ghost"
                           size="sm"
                           data-env-row-action={entry.name}
-                          aria-label={`${kind === 'secret' ? 'Replace' : 'Edit'} ${entry.name}`}
+                          aria-label={`Edit ${entry.name}`}
                           onClick={() => {
                             setGoneName(undefined);
                             setMode({ type: 'edit', name: entry.name });
                           }}
                         >
-                          {kind === 'secret' ? 'Replace' : 'Edit'}
+                          Edit
                         </Button>
                         <Button
                           variant="ghost"
@@ -467,10 +600,12 @@ export function EnvEntryList({
         <EntryForm
           kind={kind}
           mode="add"
-          initialValue=""
+          secretPolicy={secretPolicy}
+          initialValue={initial?.value ?? ''}
+          initialDraft={initial?.draft}
           initialSaving={initial?.saving}
-          onSubmit={async (name, value) => {
-            const result = (await onCreate?.({ name, value })) ?? null;
+          onSubmit={async (name, value, setting) => {
+            const result = (await onCreate?.({ name, value, ...setting })) ?? null;
             if (result === null) closeForm({ type: 'add' });
             return result;
           }}

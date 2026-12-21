@@ -1,3 +1,4 @@
+import { Banner, Icon } from '@/ds';
 import { EnvEntryList, type EnvEntryListProps } from '@/components';
 import styles from './Screens.module.css';
 
@@ -8,14 +9,24 @@ export interface DeskSetupEnvironmentProps {
   secrets: EnvListGroup;
   /** A setup test is running: it keeps the values it started with. */
   testRunning?: boolean;
+  /** `RunnerDto.exposedSecrets`: with the org policy Forbidden, a count above 0 shows the banner. */
+  exposedSecrets?: number;
 }
 
 const READ_ONLY = 'You can see these but not change them.';
 
 /** The Environment tab of one runner: the intro, the variables group and the secrets group. The tab strip and panel belong to `DeskRunners`. */
-export function DeskSetupEnvironment({ variables, secrets, testRunning }: DeskSetupEnvironmentProps) {
+export function DeskSetupEnvironment({
+  variables,
+  secrets,
+  testRunning,
+  exposedSecrets = 0,
+}: DeskSetupEnvironmentProps) {
   const noneWritable = !variables.canWrite && !secrets.canWrite;
   const onlySecretsReadOnly = variables.canWrite && !secrets.canWrite;
+  // Only a loaded Forbidden policy shows the banner; loading and error show none.
+  const forbidden =
+    typeof secrets.secretPolicy === 'object' && secrets.secretPolicy.policy === 'forbidden' && exposedSecrets > 0;
   return (
     <div className={styles.setupEnvBody}>
       <p className={`muted ${styles.setupEnvText}`}>
@@ -48,9 +59,19 @@ export function DeskSetupEnvironment({ variables, secrets, testRunning }: DeskSe
         </p>
         {onlySecretsReadOnly && <p className={`faint ${styles.setupEnvText}`}>{READ_ONLY}</p>}
         <p className={`faint ${styles.setupEnvText}`}>
-          Setup scripts and the agent can read these values. Run output shows them as ***, but keep each secret to what
-          this project needs.
+          What setup scripts and the agent can read depends on each secret&apos;s mode. Run output shows values as ***,
+          but keep each secret to what this project needs.
         </p>
+        {forbidden && (
+          <Banner
+            tone="err"
+            icon={<Icon name="warning" size={16} />}
+            title="Exposed secrets are turned off for this organization"
+          >
+            Runs on this runner fail to start until you switch its exposed secrets to Gateway or Setup only, or remove
+            them.
+          </Banner>
+        )}
         <EnvEntryList
           kind="secret"
           {...secrets}

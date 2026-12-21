@@ -462,6 +462,15 @@ export const managedProviderFixtures: ProviderDto[] = [trelloManaged, exampleBoa
 export const providerFixtures: ProviderDto[] = [github, gitlab, jira, trello, fake, fakeBoard];
 
 /**
+ * Credential broker: on a production deployment without the operator's opt-in, runs can't use a method that stores a
+ * personal credential (`ConnectMethodDto.runsRefused`). GitHub's and GitLab's personal access token methods.
+ */
+export const runsRefusedMethods = ['pat'];
+
+/** GitHub with only its personal access token method, so the one way to connect is refused. */
+export const githubTokenOnly: ProviderDto = { ...github, connect: github.connect.filter((m) => m.id === 'pat') };
+
+/**
  * Providers by what they offer, for the stories of the connection components: both types, repository only, board
  * only, and a provider whose plugin is gone (no catalog entry).
  */

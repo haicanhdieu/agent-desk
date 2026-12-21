@@ -297,9 +297,7 @@ export function SecretModeFields({ value, onChange, exposedDisabled, help, error
                   key={m}
                   label={m}
                   checked={value.methods.includes(m)}
-                  onChange={(on) =>
-                    set({ methods: on ? [...value.methods, m] : value.methods.filter((x) => x !== m) })
-                  }
+                  onChange={(on) => set({ methods: on ? [...value.methods, m] : value.methods.filter((x) => x !== m) })}
                 />
               ))}
             </div>

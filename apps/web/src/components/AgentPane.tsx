@@ -86,6 +86,7 @@ const CHANGED_ADDRESS_HELP =
   'We test the new token with one small call before saving. The address and the token are saved together; runs already in progress keep the ones they started with.';
 const CHANGED_AUTH_NOTE = 'The authentication changed. Paste the new credential.';
 const OWN_ADDRESS = 'the provider’s default address';
+const RUNS_REFUSED_TYPE = "Runs can't use this sign-in type here yet. Pick another, or ask your operator to allow it.";
 
 /** The fixed text under a status word in the Connection block. */
 const CONNECTION_MESSAGES: Record<string, string> = {
@@ -119,8 +120,11 @@ export function AgentPane({
   const canReplace = canReplaceCredential ?? !readOnly;
   const [provider, setProvider] = useState<string | null>(agent?.provider ?? preselectedProvider ?? null);
   const cap = kinds.find((k) => k.kind === provider);
+  // The first type runs can use; a plugin whose only types are refused starts on its first one (Save stays disabled).
   const firstType = (k: AgentKindView | undefined) =>
-    k && !k.credentialOptional ? k.credentialTypes[0]?.type : undefined;
+    k && !k.credentialOptional
+      ? (k.credentialTypes.find((t) => !t.runsRefused) ?? k.credentialTypes[0])?.type
+      : undefined;
   const [name, setName] = useState(agent?.name ?? '');
   const [accountLabel, setAccountLabel] = useState(agent?.accountLabel ?? '');
   const [authType, setAuthType] = useState<CredentialType | null>(
@@ -146,6 +150,16 @@ export function AgentPane({
   }
 
   const typeInfo = cap?.credentialTypes.find((t) => t.type === authType);
+  const isRefused = (t: CredentialType | null | undefined) =>
+    cap?.credentialTypes.some((c) => c.type === t && c.runsRefused === true) === true;
+  // Every type the plugin offers is refused here: the reason shows under Credential and Save is disabled.
+  const onlyRefused =
+    cap !== undefined && cap.credentialTypes.length > 0 && cap.credentialTypes.every((t) => t.runsRefused);
+  const typeOptions = (cap?.credentialTypes ?? []).map((t) => ({
+    type: t.type,
+    label: t.label,
+    ...(t.runsRefused ? { disabled: true, reason: RUNS_REFUSED_TYPE } : {}),
+  }));
   const saved = mode !== 'add' && agent?.credential.set === true;
   const baseUrl = cap?.baseUrl ?? null;
   const addressRequired = baseUrl !== null && authType !== null && baseUrl.requiredFor.includes(authType);
@@ -156,6 +170,8 @@ export function AgentPane({
   const authChanged = saved && authType !== agent?.credential.type;
   const needsAgain = addressChanged || authChanged;
   const secretState: SecretFieldState = !saved ? 'entering' : replacing || needsAgain ? 'replacing' : 'saved';
+  // No allowed type to enter or replace with: the reason shows under Credential, and nothing can submit the refused type.
+  const enteringRefused = (secretState === 'entering' || secretState === 'replacing') && onlyRefused;
 
   // Add: choosing no model is fine for a kind with built-in models (the API saves its first one); an address-requiring
   // choice needs one, and a model started and then emptied ("Other model…" with nothing typed) is an error.
@@ -290,7 +306,7 @@ export function AgentPane({
   }
 
   const backToChoices = mode === 'add' && preselectedProvider !== undefined && onBack !== undefined;
-  const blocked = saving || (mode === 'edit' && needsAgain) || cap === undefined;
+  const blocked = saving || (mode === 'edit' && needsAgain) || cap === undefined || enteringRefused;
   const footer = readOnly ? (
     <div className={styles.footer}>
       <Button onClick={onClose}>Close</Button>
@@ -396,10 +412,19 @@ export function AgentPane({
                   <SegmentedControl<CredentialType | ''>
                     aria-labelledby="agent-pane-auth"
                     value={authType ?? ''}
-                    options={cap.credentialTypes.map((t) => ({ value: t.type, label: t.label }))}
+                    options={cap.credentialTypes.map((t) => ({
+                      value: t.type,
+                      label: t.label,
+                      ...(t.runsRefused ? { disabled: true, 'aria-describedby': 'agent-pane-auth-refused' } : {}),
+                    }))}
                     onChange={pickAuth}
                   />
                   {cap.credentialOptional && <span className={styles.help}>{NO_LOGIN_LINE}</span>}
+                  {cap.credentialTypes.some((t) => t.runsRefused) && (
+                    <span className={styles.help} id="agent-pane-auth-refused">
+                      {RUNS_REFUSED_TYPE}
+                    </span>
+                  )}
                 </div>
               )}
               {addressShown && baseUrl && (
@@ -428,14 +453,15 @@ export function AgentPane({
                 </Field>
               )}
               {(authType !== null || secretState !== 'entering') && (
-                <Field label="Credential" labelAs="span">
+                <Field label="Credential" labelAs="span" help={enteringRefused ? RUNS_REFUSED_TYPE : undefined}>
                   {({ labelId }) => (
                     <div role="group" aria-labelledby={labelId}>
                       <SecretField
                         key={`${authType ?? ''}-${entryKey}`}
                         state={secretState}
                         credentialType={authType ?? cap.credentialTypes[0].type}
-                        credentialTypes={cap.credentialTypes}
+                        credentialTypes={typeOptions}
+                        savedRunsRefused={secretState === 'saved' && isRefused(agent?.credential.type)}
                         typeLabel="Authentication"
                         valueLabel={typeInfo?.valueLabel}
                         entryHelp={typeInfo?.help}
@@ -453,11 +479,18 @@ export function AgentPane({
                         hideSubmit={mode === 'add'}
                         hideReplace={!canReplace}
                         submitLabel="Save and test"
-                        submitDisabled={addressRequired && typedAddress === ''}
+                        submitDisabled={enteringRefused || (addressRequired && typedAddress === '')}
                         error={credentialError ?? fieldErrors.value ?? liveSecretError}
                         onValueChange={setSecret}
                         onCredentialTypeChange={pickAuth}
-                        onReplace={() => setReplacing(true)}
+                        onReplace={() => {
+                          setReplacing(true);
+                          // Replace offers the allowed types: a refused saved type moves to the first allowed one.
+                          if (isRefused(authType)) {
+                            const next = cap.credentialTypes.find((t) => !t.runsRefused)?.type;
+                            if (next) pickAuth(next);
+                          }
+                        }}
                         onCancel={() => {
                           setReplacing(false);
                           setAddress(agent?.baseUrl ?? '');

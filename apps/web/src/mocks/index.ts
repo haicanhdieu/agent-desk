@@ -86,6 +86,9 @@ export {
   providerPickerOptions,
   providerPickerChoices,
   agentKindViews,
+  agentKindViewsSignInRefused,
+  agentKindViewsOnlySignInRefused,
+  agentRowViewsSignInRefused,
   agentPaneAgent,
   agentPaneAgents,
 } from './agent';
@@ -107,6 +110,11 @@ export {
   envBoardSecretRows,
   envPagedVariableRows,
   envPagedSecretRows,
+  envGatewayNpm,
+  envGatewayPackages,
+  envModeSecretRows,
+  envLongHostsRow,
+  envSecretPolicies,
 } from './setup';
 export { pagedRuns, pagedIgnored, pagedNeedsYou, pagedProjects, pagedRules, pagedSkills, pagedVersions } from './paged';
 export { orgOptions, orgSwitchFixtures } from './orgs';
