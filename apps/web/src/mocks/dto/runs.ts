@@ -229,6 +229,7 @@ export const queuedRunFixtures: Record<WaitReason, RunDto> = {
   no_allocation_project: waiting('no_allocation_project', 1),
   no_allocation_org: waiting('no_allocation_org', 1),
   pool_unset: waiting('pool_unset', 1),
+  broker_unavailable: waiting('broker_unavailable', 1),
 };
 
 /** Run 64 of invoicer-api failed at admission: its runner size is larger than the project maximum (BR-17). */

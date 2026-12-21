@@ -1037,11 +1037,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `broker_unavailable` in `WaitReasonSchema` (Task 74); the promoted `BLOCKED.broker_unavailable`, `waitNote`, notice title and the stories `RunBlockedBrokerUnavailable` and `RunsBlockedBrokerUnavailable` (Task 1; the stories are not written again).
 - Produces: the `RunWaitReason` stand-in removed: `RunDetail.tsx` types the reason as contracts `WaitReason`; `mocks/dto/runs.ts` gains the `waiting('broker_unavailable', …)` DTO fixture (spec "Mocks"); no queue position (like `pool_unset`).
 
-- [ ] **Step 1:** Write the cases: `runDetail.test.tsx`: `waitNote('broker_unavailable', 1)` is "Blocked: the credential broker is unavailable" with no position; the notice for `broker_unavailable` is a status named "Waiting for the credential broker" with that title, the body "No run can start until the credential broker is back. This run starts by itself then. You can leave this page." without "It starts by itself after that.", and the hint "Ask your operator to check the credential broker."; another blocked reason keeps "Waiting for capacity". `map.test.ts`: the list note from the new DTO fixture; `detail.map.test.ts`: `waitingOf` gives no position.
-- [ ] **Step 2:** Run by name. Expected: the fixture cases FAIL; the `RunDetail` cases already pass on the promoted code.
-- [ ] **Step 3:** Remove the stand-in and add the fixture. `features/runs/map.ts` and `detail.map.ts` already read `waitNote` and give no position for a reason that does not end in `_full`, so they stay unchanged; if a case shows they must change, stop and report.
-- [ ] **Step 4:** Run by name and `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): broker_unavailable on the contract wait reason`.
+- [x] **Step 1:** Write the cases: `runDetail.test.tsx`: `waitNote('broker_unavailable', 1)` is "Blocked: the credential broker is unavailable" with no position; the notice for `broker_unavailable` is a status named "Waiting for the credential broker" with that title, the body "No run can start until the credential broker is back. This run starts by itself then. You can leave this page." without "It starts by itself after that.", and the hint "Ask your operator to check the credential broker."; another blocked reason keeps "Waiting for capacity". `map.test.ts`: the list note from the new DTO fixture; `detail.map.test.ts`: `waitingOf` gives no position.
+- [x] **Step 2:** Run by name. Expected: the fixture cases FAIL; the `RunDetail` cases already pass on the promoted code.
+- [x] **Step 3:** Remove the stand-in and add the fixture. `features/runs/map.ts` and `detail.map.ts` already read `waitNote` and give no position for a reason that does not end in `_full`, so they stay unchanged; if a case shows they must change, stop and report.
+- [x] **Step 4:** Run by name and `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): broker_unavailable on the contract wait reason`.
 
 ---
 

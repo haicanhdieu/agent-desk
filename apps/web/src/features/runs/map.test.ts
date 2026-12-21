@@ -2,7 +2,7 @@ import type { IgnoredEventDto, LinkedTicketDto, ProjectConnectionDto, RunDto, Ru
 import { describe, expect, it } from 'vitest';
 import type { ConnectionStatus, TicketGroup } from '@/mocks/types';
 import { providerFixtures } from '@/mocks/dto/providers';
-import { runFixtures } from '@/mocks/dto/runs';
+import { queuedRunFixtures, runFixtures } from '@/mocks/dto/runs';
 import {
   chainNoteOf,
   formatDuration,
@@ -1045,6 +1045,12 @@ describe('toRunSummary, capacity reasons (#367)', () => {
     );
     expect(toRunSummary(queued({ waitReason: 'no_allocation_project', queuePosition: 1 }), now).statusNote).toBe(
       'Blocked: no capacity allocated to this project',
+    );
+  });
+
+  it('a run blocked on the credential broker shows its note from the fixture, with no position', () => {
+    expect(toRunSummary(queuedRunFixtures.broker_unavailable, now).statusNote).toBe(
+      'Blocked: the credential broker is unavailable',
     );
   });
 

@@ -1164,6 +1164,19 @@ describe('RunDetail queued for capacity (#367)', () => {
     expect(notice).toHaveTextContent('It starts by itself after that.');
   });
 
+  it('broker_unavailable is a notice named for the credential broker, with its own body and hint', () => {
+    queued({ reason: 'broker_unavailable', position: 1 });
+    const notice = screen.getByRole('status', { name: 'Waiting for the credential broker' });
+    expect(within(notice).getByText('Blocked: the credential broker is unavailable')).toBeInTheDocument();
+    expect(notice).toHaveTextContent(
+      'No run can start until the credential broker is back. This run starts by itself then. You can leave this page.',
+    );
+    expect(notice).not.toHaveTextContent('It starts by itself after that.');
+    expect(notice).toHaveTextContent('Ask your operator to check the credential broker.');
+    expect(notice).not.toHaveTextContent('Position');
+    expect(screen.queryByRole('status', { name: 'Waiting for capacity' })).toBeNull();
+  });
+
   it('shows no capacity notice for a run that does not wait for it', () => {
     queued(undefined);
     expect(screen.queryByRole('status', { name: 'Waiting for capacity' })).toBeNull();
@@ -1184,6 +1197,7 @@ describe('waitNote (#367)', () => {
     expect(waitNote('pool_unset', 1)).toBe('Blocked: platform capacity is not set');
     expect(waitNote('no_allocation_org', 1)).toBe('Blocked: no capacity allocated to this organization');
     expect(waitNote('no_allocation_project', 1)).toBe('Blocked: no capacity allocated to this project');
+    expect(waitNote('broker_unavailable', 1)).toBe('Blocked: the credential broker is unavailable');
   });
 });
 

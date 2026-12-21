@@ -30,12 +30,9 @@ import styles from './Screens.module.css';
 import { RunSidePanel } from './RunSidePanel';
 import { RunTerminalArea } from './RunTerminalArea';
 
-/** `WaitReason` plus `broker_unavailable`, which contracts `WaitReasonSchema` gains with the credential broker. */
-export type RunWaitReason = WaitReason | 'broker_unavailable';
-
 /** What a queued run waits for: the reason from the API, its place in the project's queue and what it reserves. */
 export interface RunWaiting {
-  reason: RunWaitReason;
+  reason: WaitReason;
   /** 1 + the older queued runs of the project; names the place only for a run that waits for room (never a blocked one). */
   position: number | null;
   runSize?: RunnerSize;
@@ -75,7 +72,7 @@ const BLOCKED: Record<
 };
 
 /** The one line a queued run shows in a list and in the notice: the level that is full, or why it is blocked. */
-export function waitNote(reason: RunWaitReason, position: number | null): string {
+export function waitNote(reason: WaitReason, position: number | null): string {
   if (reason in BLOCKED) return BLOCKED[reason as keyof typeof BLOCKED].note;
   const text = `Waiting for capacity: ${FULL_LEVEL[reason as keyof typeof FULL_LEVEL]} is full`;
   return position === null ? text : `${text}. Queue position: ${position}`;
