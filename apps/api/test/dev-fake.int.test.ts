@@ -1,4 +1,4 @@
-import { mkdir, rm } from 'node:fs/promises';
+import { appendFile, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
@@ -322,6 +322,29 @@ describe('dev fake routes on the fake plugin package', () => {
     expect((await get('/dev/fake/posted?repoPath=dev/demo&ticketRef=../x')).statusCode).toBe(400);
   });
 
+  it('lists the branches pushed to a repo behind the session', async () => {
+    await appendFile(
+      join(stateDir, 'pushed-branches.jsonl'),
+      `${JSON.stringify({ repoPath: 'dev/demo', branch: 'feat/x' })}\n`,
+    );
+    const res = await get('/dev/fake/pushed-branches?repoPath=dev/demo');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual(['feat/x']);
+    expect((await get('/dev/fake/pushed-branches?repoPath=../x')).statusCode).toBe(400);
+    expect((await get('/dev/fake/pushed-branches?repoPath=dev/demo', null)).statusCode).toBe(401);
+  });
+
+  it('lists the comments posted on one card behind the session', async () => {
+    const store = new FakeStore(stateDir);
+    await store.postBotComment('dev/demo', 'FB-31', 'From a pod');
+    await store.postBotComment('dev/demo', '#32', 'Other card');
+    const res = await get('/dev/fake/posted-comments?repoPath=dev/demo&ticketRef=FB-31');
+    expect(res.statusCode).toBe(200);
+    expect((res.json() as { body: string }[]).map((c) => c.body)).toEqual(['From a pod']);
+    expect((await get('/dev/fake/posted-comments?repoPath=dev/demo')).statusCode).toBe(400);
+    expect((await get('/dev/fake/posted-comments?repoPath=dev/demo&ticketRef=FB-31', null)).statusCode).toBe(401);
+  });
+
   it('revoke then restore flips connection health', async () => {
     const externalId = await externalIdOf(codeConnectionId);
     expect(await healthOf(codeConnectionId)).toBe('working');
@@ -449,6 +472,8 @@ describe('dev fake routes on the fake plugin package', () => {
         await call('POST', '/dev/fake/comments', {}),
         await call('GET', '/dev/fake/posted?repoPath=a/b'),
         await call('GET', '/dev/fake/posted'),
+        await call('GET', '/dev/fake/pushed-branches?repoPath=a/b'),
+        await call('GET', '/dev/fake/posted-comments?repoPath=a/b&ticketRef=1'),
         await call('POST', '/dev/fake/connections/fake-1/revoke'),
         await call('POST', '/dev/fake/connections/fake-1/restore'),
         await call('GET', '/dev/fake/authorize?state=s&redirect_uri=http://localhost/cb&continue=1'),
