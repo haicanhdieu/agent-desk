@@ -10,7 +10,7 @@ export interface RepoBlockProps {
   status?: { tone: 'ok' | 'warn' | 'err' | 'off'; text: string };
   repoUrl: string;
   /** The board side, "{provider} · {account} / {name}" with its own health. Without it only the repository shows. */
-  board?: { provider: string; account: string; name: string; health: ConnectionHealth };
+  board?: { provider: string; account: string; name: string; health: ConnectionHealth; url?: string };
 }
 
 const STATUS_TONE = { warn: 'idle', err: 'err', off: 'off' } as const;
@@ -24,8 +24,12 @@ export function RepoBlock({ owner, name, branch, status, repoUrl, board }: RepoB
         </div>
         <div className={styles.grpBody}>
           <span className={styles.repoName}>
-            <span className={styles.repoOrg}>{owner} /</span>
-            {name}
+            <a href={repoUrl} target="_blank" rel="noopener noreferrer" className={styles.nameLink}>
+              <span className={styles.repoOrg}>{owner} /</span> {name}
+              <span className={styles.nameIcon}>
+                <Icon name="external" size={12} />
+              </span>
+            </a>
           </span>
           {branch && (
             <span className={styles.repoLine}>
@@ -44,10 +48,6 @@ export function RepoBlock({ owner, name, branch, status, repoUrl, board }: RepoB
               {status.text}
             </InlineStatus>
           )}
-          <a href={repoUrl} target="_blank" rel="noopener noreferrer" className={styles.repoLine}>
-            <Icon name="external" size={12} />
-            Open repository
-          </a>
         </div>
       </section>
       {board && (
@@ -60,7 +60,16 @@ export function RepoBlock({ owner, name, branch, status, repoUrl, board }: RepoB
               <span className={styles.repoOrg}>
                 {board.provider} · {board.account} /
               </span>
-              {board.name}
+              {board.url === undefined ? (
+                board.name
+              ) : (
+                <a href={board.url} target="_blank" rel="noopener noreferrer" className={styles.nameLink}>
+                  {board.name}
+                  <span className={styles.nameIcon}>
+                    <Icon name="external" size={12} />
+                  </span>
+                </a>
+              )}
             </span>
             {board.health === 'working' && (
               <span className={styles.connected}>

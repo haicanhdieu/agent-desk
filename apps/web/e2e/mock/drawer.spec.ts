@@ -148,7 +148,8 @@ test.describe('BR-61: drawer content and picking', () => {
       'Members',
       'Audit log',
       'Delete project',
-      'Open repository',
+      'harbor-labs / invoicer-api',
+      'harbor-labs/invoicer-api',
     ]);
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -174,7 +175,9 @@ test.describe('BR-61: drawer content and picking', () => {
     const panel = await openDrawer(page);
     const nav = panel.getByRole('navigation', { name: 'Project menu' });
     // Limits is for owners and admins only (#453), and a member holds no connection permission: no Configure item.
-    await expect.poll(() => labelsOf(nav)).toEqual(['All projects', 'Runs', 'Open repository']);
+    await expect
+      .poll(() => labelsOf(nav))
+      .toEqual(['All projects', 'Runs', 'harbor-labs / invoicer-api', 'harbor-labs/invoicer-api']);
     await expect(nav.getByRole('link', { name: /^Runs/ })).toHaveAccessibleName(/1 needs you/);
     await expect(nav.getByRole('region', { name: 'Repository' })).toBeVisible();
     await expect(nav.getByText('Access', { exact: true })).toHaveCount(0);

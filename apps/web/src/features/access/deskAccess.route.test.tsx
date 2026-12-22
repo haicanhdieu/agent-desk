@@ -237,7 +237,8 @@ describe('the project pages in the app shell', () => {
       'Members',
       'Audit log',
       'Delete project',
-      'Open repository',
+      'harbor-labs / invoicer-api',
+      'harbor-labs/invoicer-api',
     ]);
   });
 
@@ -245,7 +246,7 @@ describe('the project pages in the app shell', () => {
     track();
     await openAs('runs', role);
     await screen.findByRole('navigation', { name: 'Project menu' });
-    expect(links()).toEqual(['All projects', 'Runs', 'Open repository']);
+    expect(links()).toEqual(['All projects', 'Runs', 'harbor-labs / invoicer-api', 'harbor-labs/invoicer-api']);
     expect(within(menu()).getByRole('region', { name: 'Repository' })).toBeInTheDocument();
     await waitFor(() => expect(seen.length).toBeGreaterThan(0));
     expect(deskCalls()).toEqual([]);
@@ -261,7 +262,9 @@ describe('the project pages in the app shell', () => {
     track();
     await renderRoute(`/o/alice/p/${P2}/runs`, { scenario: () => applyShellScenario('adminP1ViewerP2') });
     await screen.findByRole('navigation', { name: 'Project menu' });
-    await waitFor(() => expect(links()).toEqual(['All projects', 'Runs', 'Open repository']));
+    await waitFor(() =>
+      expect(links()).toEqual(['All projects', 'Runs', 'harbor-labs / invoicer-web', 'harbor-labs/invoicer-web']),
+    );
     expect(deskCalls()).toEqual([]);
   });
 
@@ -271,7 +274,7 @@ describe('the project pages in the app shell', () => {
       await openAs(`desk/${tab}`, 'member');
       expect(await screen.findByRole('heading', FORBIDDEN)).toBeInTheDocument();
       expect(screen.getAllByRole('navigation', { name: 'Project menu' })).toHaveLength(1);
-      expect(links()).toEqual(['All projects', 'Runs', 'Open repository']);
+      expect(links()).toEqual(['All projects', 'Runs', 'harbor-labs / invoicer-api', 'harbor-labs/invoicer-api']);
     },
   );
 

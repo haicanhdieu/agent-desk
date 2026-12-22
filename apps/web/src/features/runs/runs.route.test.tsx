@@ -1240,7 +1240,7 @@ describe('runs route, in the app shell', () => {
     expect(within(menu()).getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/o/alice/projects');
   });
 
-  it('the repository block shows the repository, its branch and Open repository', async () => {
+  it('the repository block shows the repository, its branch and a repository link', async () => {
     const trigger = mockDb.state.triggers[projectId];
     if (!trigger) throw new Error('trigger missing');
     trigger.webhook = { lastEventAt: new Date().toISOString(), lastEventAction: null };
@@ -1248,7 +1248,7 @@ describe('runs route, in the app shell', () => {
     const block = await within(menu()).findByRole('region', { name: 'Repository' });
     expect(within(block).getByText('main')).toBeInTheDocument();
     expect(await within(block).findByText('Connected')).toBeInTheDocument();
-    expect(within(block).getByRole('link', { name: 'Open repository' })).toHaveAttribute('target', '_blank');
+    expect(within(block).getByRole('link', { name: 'harbor-labs / invoicer-api' })).toHaveAttribute('target', '_blank');
   });
 
   it('the repository block omits the branch when the project has none', async () => {
