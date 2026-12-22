@@ -7,6 +7,7 @@ import { createBoardPart } from '../src/board';
 import { createCodePart } from '../src/code';
 import { FakeConfigSchema } from '../src/config';
 import { FAKE_BOARD_HOST_PATH_PREFIX, FAKE_SCM_HOST_PATH_PREFIX } from '../src/pod-access';
+import { fakeBoardProvider, fakeProvider } from '../src/index';
 import { FakeStore } from '../src/store';
 
 const now = () => new Date('2026-11-12T10:00:00Z');
@@ -101,5 +102,26 @@ describe('fake podAccess (#602)', () => {
     const a = await boardAccess(undefined, run, { token: 't1' });
     expect(a?.credentials).toEqual([{ id: 'token', value: 't1' }]);
     expect(a?.env[0]?.credentialId).toBe('token');
+  });
+
+  it('the packages built through index.ts declare the FAKE_HOSTS_PORT host', async () => {
+    const deps = {
+      config: { FAKE_STATE_DIR: await mkdtemp(join(tmpdir(), 'fake-pod-access-cfg-')), FAKE_HOSTS_PORT: '5443' },
+      fetch,
+      now,
+      publicOrigin: 'http://localhost:3000',
+      log: { warn: () => undefined },
+    };
+    const boardCtx = { ...ctx, credential: { apiKey: 'k1', token: 't1' } };
+    const scm = fakeProvider.create(deps);
+    const accesses = [
+      await scm.code?.podAccess?.(ctx, { run, workspaceToken: 'w' }),
+      await scm.board?.podAccess?.(boardCtx, { run }),
+      await fakeBoardProvider.create(deps).board?.podAccess?.(boardCtx, { run }),
+    ];
+    for (const a of accesses) {
+      expect(a?.routes.length).toBeGreaterThan(0);
+      for (const r of a?.routes ?? []) expect(r.hosts).toEqual(['localhost:5443']);
+    }
   });
 });
