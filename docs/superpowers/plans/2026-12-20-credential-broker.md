@@ -770,11 +770,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `BROKER_PROXY_URL_KEY = 'broker-proxy-url'`, `BROKER_CA_KEY = 'broker-ca'`, `BROKER_CA_PATH = '/run/agentdesk/broker-ca.crt'`; `RunJobInput.broker?: { placeholderEnv: { name: string; value: string }[] }` and the same on `SetupTestJobInput`. With `broker` set: `HTTPS_PROXY` and `https_proxy` from `secretKeyRef` `BROKER_PROXY_URL_KEY` (never literal), `NO_PROXY`/`no_proxy` `127.0.0.1,localhost,::1`, placeholders as literal env values, the run Secret key `broker-ca` mounted read-only at `BROKER_CA_PATH` (mode 0444). Without `broker` the spec is today's (the step 1 path for providers without `podAccess` and `RUN_CREDENTIAL_BROKER=off`).
 
-- [ ] **Step 1:** Write failing cases: with `broker`, both proxy variables are `secretKeyRef`s, no literal env value holds the proxy key, the CA volume and mount, placeholders literal; without it, the spec equals today's; a placeholder env name outside `POD_ENV_NAME` throws.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name and the existing job-spec cases by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): run pods reach the credential broker`.
+- [x] **Step 1:** Write failing cases: with `broker`, both proxy variables are `secretKeyRef`s, no literal env value holds the proxy key, the CA volume and mount, placeholders literal; without it, the spec equals today's; a placeholder env name outside `POD_ENV_NAME` throws.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name and the existing job-spec cases by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): run pods reach the credential broker`.
 
 ---
 
