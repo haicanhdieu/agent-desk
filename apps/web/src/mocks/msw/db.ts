@@ -250,6 +250,8 @@ function syntheticEnv(variables: number, secrets: number): EnvEntryDto[] {
     name,
     kind,
     value: kind === 'plain' ? 'value' : null,
+    mode: kind === 'plain' ? null : 'exposed',
+    gateway: null,
     updatedAt: SEED_AT,
     updatedBy: 'kim-hale',
   });
@@ -339,6 +341,7 @@ function seedRunners(state: MockState): void {
         aboveMaximum: false,
         variables: 0,
         secrets: 0,
+        exposedSecrets: 0,
         setupState: { version: null, lastTest: null },
         usage: { rules: state.rules.filter((r) => r.projectId === project.id).length, blockingRuns: 0 },
         createdAt: project.createdAt,

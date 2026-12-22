@@ -198,4 +198,7 @@ export const routeAccess: Record<RouteKey, RouteAccess> = {
   'orgPlugins.update': org('plugin-setting:update'),
   'orgPlugins.available': org('project:create'),
   'projectPlugins.list': project('project:read'),
+  'orgSecretPolicy.get': org('secret-policy:read'),
+  'orgSecretPolicy.put': org('secret-policy:update'),
+  'projectSecretPolicy.get': project('setup:read', 'projectId'),
 };

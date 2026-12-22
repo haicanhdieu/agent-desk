@@ -197,6 +197,16 @@ const now = () => new Date().toISOString();
 const isFinal = (s: RunStatus) => FINAL_RUN_STATUSES.some((f) => f === s);
 const isActive = (s: RunStatus) => ACTIVE_RUN_STATUSES.some((a) => a === s);
 
+/** Placeholder for the secret-policy routes until plan Task 53. */
+function notImplementedUntilTask53(): never {
+  throw new Problem({
+    status: 501,
+    title: 'Not implemented',
+    type: 'not_implemented',
+    detail: 'not implemented: replaced by Task 53',
+  });
+}
+
 /** The routes whose access kind pins them to the session's org (`user`, `platform` and `public` routes ignore the header). */
 const isOrgPinned = (key: RouteKey): boolean => {
   const scope = routeAccess[key].scope;
@@ -929,6 +939,7 @@ function runnersOf(projectId: string): RunnerDto[] {
     aboveMaximum: false,
     variables: 0,
     secrets: 0,
+    exposedSecrets: 0,
     setupState: { version: null, lastTest: null },
     usage: { rules: 0, blockingRuns: 0 },
     createdAt,
@@ -1055,6 +1066,7 @@ function toRunnerDto(row: RunnerDto): RunnerDto {
       effectiveSize.cpuMillicores > SIZE_LIMITS.cpu.maximum || effectiveSize.memoryMiB > SIZE_LIMITS.memory.maximum,
     variables: env.filter((e) => e.kind === 'plain').length,
     secrets: env.filter((e) => e.kind === 'secret').length,
+    exposedSecrets: 0,
     setupState: {
       version: current && current.body.trim() !== '' ? current.version : null,
       lastTest: test
@@ -1180,6 +1192,8 @@ function createEnvEntry(runner: RunnerDto, kind: EnvKind, name: string, value: s
     name,
     kind,
     value: kind === 'plain' ? value : null,
+    mode: kind === 'plain' ? null : 'exposed',
+    gateway: null,
     updatedAt: now(),
     updatedBy: session().user.handle,
   };
@@ -1352,6 +1366,7 @@ function createRunner(
     aboveMaximum: false,
     variables: 0,
     secrets: 0,
+    exposedSecrets: 0,
     setupState: { version: null, lastTest: null },
     usage: { rules: 0, blockingRuns: 0 },
     createdAt: at,
@@ -2320,6 +2335,10 @@ const impl: Impl = {
     return availablePlugins(orgId);
   },
   'projectPlugins.list': ({ params }) => availablePlugins(projectInScope(params.projectId).orgId),
+  // Placeholder: answers 501 until plan Task 53 wires the secret-policy screens.
+  'orgSecretPolicy.get': notImplementedUntilTask53,
+  'orgSecretPolicy.put': notImplementedUntilTask53,
+  'projectSecretPolicy.get': notImplementedUntilTask53,
   'auth.methods': () => loginSignInMethods() ?? signInMethods(),
   'platformLoginPlugins.list': () => listLoginPlugins(),
   'platformLoginMethods.list': ({ query }) => listLoginMethods(query),

@@ -42,6 +42,9 @@ const envEntry = (name: string, kind: EnvEntryDto['kind'], value: string | null,
   name,
   kind,
   value: kind === 'secret' ? null : value,
+  // Placeholder drawn values: set by plan Task 53.
+  mode: kind === 'secret' ? 'exposed' : null,
+  gateway: null,
   updatedAt,
   updatedBy: 'kim-hale',
 });

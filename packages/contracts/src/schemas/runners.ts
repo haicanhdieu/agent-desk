@@ -42,6 +42,7 @@ export const RunnerDto = z.strictObject({
   aboveMaximum: z.boolean(),
   variables: z.number().int(),
   secrets: z.number().int(),
+  exposedSecrets: z.number().int().nonnegative(),
   setupState: RunnerSetupState,
   usage: z.strictObject({ rules: z.number().int(), blockingRuns: z.number().int() }),
   createdAt: Timestamp,

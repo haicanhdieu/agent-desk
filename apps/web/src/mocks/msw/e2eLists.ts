@@ -334,6 +334,8 @@ function generateEnv(counts: { variables: number; secrets: number }): EnvEntryDt
       name: `${kind === 'plain' ? 'VAR' : 'SEC'}_${n}`,
       kind,
       value: kind === 'plain' ? `value-${n}` : null,
+      mode: kind === 'plain' ? null : 'exposed',
+      gateway: null,
       updatedAt: new Date(Date.parse('2026-11-12T10:00:00.000Z') + i * minute).toISOString(),
       updatedBy: 'kim-hale',
     };

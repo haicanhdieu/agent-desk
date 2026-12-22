@@ -1569,11 +1569,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
   - `routes.ts`: `orgSecretPolicy.get` `GET /api/orgs/:orgId/secret-policy`, `orgSecretPolicy.put` `PUT /api/orgs/:orgId/secret-policy`, `projectSecretPolicy.get` `GET /api/projects/:projectId/secret-policy`; `route-access.ts`: `org('secret-policy:read')`, `org('secret-policy:update')`, `project('setup:read', 'projectId')`.
 - Placeholders (compile only): `project-env.service.ts` answers `mode: 'exposed'` for secrets and `null` for plain, `gateway: null`, and ignores a request `mode`/`gateway` (replaced by Task 46); `runners.service.ts` `exposedSecrets: 0` (replaced by Task 45); `authz.int.test.ts` the three keys in `NOT_REGISTERED_YET` with their `DENIAL_TABLE` rows (removed by Task 44); MSW `routeHandlers` entries answering 501 "not implemented: replaced by Task 53"; web fixtures `mode`, `gateway`, `exposedSecrets` (set to the drawn values by Task 53).
 
-- [ ] **Step 1:** Write failing cases: `env.test.ts` the full `secretChangeNeedsValue` table (spec "secretChangeNeedsValue": 9 mode pairs and every Gateway change), gateway host rules (1, 10, 11 hosts, scheme, path, wildcard, port, duplicates after normalising), attach and methods, each refusal asserting its exact message on its path; create without mode parses (Task 53 makes it fail), gateway without spec fails; `secret-policy.test.ts` parses `policy`, refuses another value with "Pick Allowed, Owner only or Forbidden." on `policy`, and rejects an `exposedSecrets` key; `runners.test.ts` non-negative integer; `routes.test.ts`, `route-access.test.ts`, `role-matrix.test.ts`, `access.test.ts` rows for the new keys and permissions.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement the contracts and the placeholders.
-- [ ] **Step 4:** Run by name, the `authz.int.test.ts` registration and denial cases and `mocks/msw/contract.test.ts` by name; `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(contracts): secret modes and exposed-secrets policy`.
+- [x] **Step 1:** Write failing cases: `env.test.ts` the full `secretChangeNeedsValue` table (spec "secretChangeNeedsValue": 9 mode pairs and every Gateway change), gateway host rules (1, 10, 11 hosts, scheme, path, wildcard, port, duplicates after normalising), attach and methods, each refusal asserting its exact message on its path; create without mode parses (Task 53 makes it fail), gateway without spec fails; `secret-policy.test.ts` parses `policy`, refuses another value with "Pick Allowed, Owner only or Forbidden." on `policy`, and rejects an `exposedSecrets` key; `runners.test.ts` non-negative integer; `routes.test.ts`, `route-access.test.ts`, `role-matrix.test.ts`, `access.test.ts` rows for the new keys and permissions.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement the contracts and the placeholders.
+- [x] **Step 4:** Run by name, the `authz.int.test.ts` registration and denial cases and `mocks/msw/contract.test.ts` by name; `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(contracts): secret modes and exposed-secrets policy`.
 
 ---
 

@@ -276,6 +276,8 @@ export class RunnersService {
         ),
         variables: entriesOf(row.id, 'plain'),
         secrets: entriesOf(row.id, 'secret'),
+        // Placeholder: replaced by the secret-modes work (plan Task 45).
+        exposedSecrets: 0,
         setupState: {
           version: script === undefined || script.empty ? null : script.version,
           lastTest: test

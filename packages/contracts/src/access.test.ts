@@ -24,7 +24,7 @@ const OWNABLE = ['run:update', 'run:cancel', 'terminal:attach'];
 const READS: Permission[] = ['project:read', 'run:read']; // the viewer's reads: no Desk configuration (issue 216)
 
 const OWNER = TENANT.map((p) => line(p));
-const ADMIN = TENANT.filter((p) => p !== 'org:delete').map((p) => line(p));
+const ADMIN = TENANT.filter((p) => p !== 'org:delete' && p !== 'secret-policy:update').map((p) => line(p));
 const MEMBER = [...READS.map((p) => line(p)), line('run:create'), ...OWNABLE.map((p) => line(p as Permission, 'own'))];
 const VIEWER = READS.map((p) => line(p));
 const READ_RUNS_ONLY = [line('run:read')];
@@ -181,6 +181,8 @@ describe('PERMISSION_LEVEL', () => {
         'resource-allocation:update',
         'plugin-setting:read',
         'plugin-setting:update',
+        'secret-policy:read',
+        'secret-policy:update',
       ].sort(),
     );
   });
@@ -195,9 +197,9 @@ describe('PERMISSION_LEVEL', () => {
       expect(PERMISSION_LEVEL[p]).toBe('project');
     }
   });
-  it('has 42 tenant and 21 platform permissions', () => {
-    expect(TENANT).toHaveLength(42);
-    expect(Permission.options).toHaveLength(63);
+  it('has 44 tenant and 21 platform permissions', () => {
+    expect(TENANT).toHaveLength(44);
+    expect(Permission.options).toHaveLength(65);
   });
   it('platform-audit:read is a platform permission the owner never holds (BR-45)', () => {
     expect(PERMISSION_LEVEL['platform-audit:read']).toBe('platform');

@@ -32,6 +32,7 @@ export interface RunnerDtoFixture {
   aboveMaximum: boolean;
   variables: number;
   secrets: number;
+  exposedSecrets: number;
   setupState: RunnerSetupStateFixture;
   /** `rules`: spawners whose runs start on it (the default runner also counts the ones on Project default). */
   usage: { rules: number; blockingRuns: number };
@@ -79,6 +80,8 @@ const runner = (over: Partial<RunnerDtoFixture> & Pick<RunnerDtoFixture, 'id' | 
   aboveMaximum: false,
   variables: 0,
   secrets: 0,
+  // Placeholder: set to the drawn values by plan Task 53.
+  exposedSecrets: 0,
   setupState: { version: null, lastTest: null },
   usage: { rules: 0, blockingRuns: 0 },
   createdAt: '2026-11-01T09:00:00.000Z',

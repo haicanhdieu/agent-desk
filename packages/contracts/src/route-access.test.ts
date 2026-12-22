@@ -191,13 +191,16 @@ const expected: Record<RouteKey, RouteAccess> = {
   'orgPlugins.update': org('plugin-setting:update'),
   'orgPlugins.available': org('project:create'),
   'projectPlugins.list': project('project:read'),
+  'orgSecretPolicy.get': org('secret-policy:read'),
+  'orgSecretPolicy.put': org('secret-policy:update'),
+  'projectSecretPolicy.get': project('setup:read', 'projectId'),
 };
 
 const flat = flattenRoutes(routes);
 
 describe('routeAccess', () => {
-  it('matches the approved permission map for all 171 keys', () => {
-    expect(Object.keys(expected)).toHaveLength(171);
+  it('matches the approved permission map for all 174 keys', () => {
+    expect(Object.keys(expected)).toHaveLength(174);
     expect(routeAccess).toEqual(expected);
   });
 

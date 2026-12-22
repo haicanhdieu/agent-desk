@@ -39,6 +39,9 @@ function toDto(row: EntryRow): EnvEntryDto {
     name: row.name,
     kind: row.kind === 'secret' ? 'secret' : 'plain',
     value: row.kind === 'secret' ? null : row.value,
+    // Placeholder: replaced by the secret-modes work (plan Task 46), which reads the stored mode and gateway.
+    mode: row.kind === 'secret' ? 'exposed' : null,
+    gateway: null,
     updatedAt: row.updatedAt.toISOString(),
     updatedBy: row.updatedBy,
   };
