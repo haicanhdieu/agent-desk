@@ -145,10 +145,13 @@ test.afterAll(async () => {
     .catch(() => null);
 });
 
-/** A run on a new ticket of the code side (an issue of R): its trigger comment carries `flags`. */
+/**
+ * A run started from the code side: the project keeps its tickets on the board, so a code-host issue is no
+ * ticket (BR-35); the trigger is a comment on a change request of R (BR-34). Its comment carries `flags`.
+ */
 async function startCodeRun(flags: string): Promise<{ runId: string; ticketRef: string }> {
   const { page, projectId, codeAuthor } = world;
-  const ticketRef = String(await addFakeTicket(page, 'issue'));
+  const ticketRef = String(await addFakeTicket(page, 'pr'));
   const res = await postFakeComment(page.request, {
     side: 'code',
     repoPath: REPO,
