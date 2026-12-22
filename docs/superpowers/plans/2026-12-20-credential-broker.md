@@ -889,11 +889,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces on `BoundConnection`: `codePodAccess(i: { run: PodAccessRun; workspaceToken: string }): Promise<PodAccess | null>` and `boardPodAccess(i: { run: PodAccessRun }): Promise<PodAccess | null>` (null when the part declares none; the result parsed with `PodAccessSchema`, a bad one throws `PodAccessInvalidError`); `PodAccessInvalidError` in `errors.ts`. Step 1 keeps `boardPodEnv` and today's path for a part without `podAccess`.
 
-- [ ] **Step 1:** Write failing cases in `host.test.ts`: a part declaring `podAccess` is collected and parsed; an unknown attach kind throws `PodAccessInvalidError`; a plugin error maps like other parts; "a provider without podAccess keeps today's path" (null, `boardPodEnv` still returned).
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): collect plugin podAccess`.
+- [x] **Step 1:** Write failing cases in `host.test.ts`: a part declaring `podAccess` is collected and parsed; an unknown attach kind throws `PodAccessInvalidError`; a plugin error maps like other parts; "a provider without podAccess keeps today's path" (null, `boardPodEnv` still returned).
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): collect plugin podAccess`.
 
 ---
 

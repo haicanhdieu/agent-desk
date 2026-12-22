@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { connections, withOrg, type Db } from '@agentdesk/db';
-import { isPluginError } from '@agentdesk/plugin-sdk';
+import { isPluginError, PodAccessSchema, type PodAccess, type PodAccessRun } from '@agentdesk/plugin-sdk';
 import type {
   BoardPart,
   CodePart,
@@ -17,6 +17,7 @@ import type { SecretStore } from '../secrets/secret-store';
 import { connectSetupSecretName, connectionSecretName, connectionWebhookSecretName, isExpiring } from './credential';
 import {
   ConnectionUnavailableError,
+  PodAccessInvalidError,
   PodEnvInvalidError,
   ProviderReauthRequiredError,
   translatePluginError,
@@ -68,6 +69,13 @@ export interface BoundConnection {
    * ProviderReauthRequiredError when the plugin reports the credential needs reauth.
    */
   boardPodEnv(): Promise<Record<string, string>>;
+  /**
+   * What the code plugin lets a run pod reach, parsed with PodAccessSchema; null when the part declares none. Values are
+   * secrets: callers hand them to the credential broker only. Throws PodAccessInvalidError for a malformed answer.
+   */
+  codePodAccess(i: { run: PodAccessRun; workspaceToken: string }): Promise<PodAccess | null>;
+  /** Like codePodAccess for the board part (no workspace token). */
+  boardPodAccess(i: { run: PodAccessRun }): Promise<PodAccess | null>;
   /** Null when the plugin offers no user directory (or is not installed). */
   directory(): BoundDirectory | null;
   check(): Promise<'ok' | 'reauth' | 'unavailable'>;
@@ -187,6 +195,23 @@ export function createPluginHost(d: {
     return credential;
   }
 
+  /** Calls a part's podAccess, maps a plugin failure like other parts and parses the answer; null when none is declared. */
+  async function collectPodAccess(
+    row: HostConnectionRow,
+    call: () => Promise<PodAccess | null> | undefined,
+  ): Promise<PodAccess | null> {
+    let raw: unknown;
+    try {
+      raw = await call();
+    } catch (e) {
+      return fail(row, e, []);
+    }
+    if (raw === null || raw === undefined) return null;
+    const parsed = PodAccessSchema.safeParse(raw);
+    if (!parsed.success) throw new PodAccessInvalidError();
+    return parsed.data;
+  }
+
   function bindPart<T extends object>(row: HostConnectionRow, part: T, ctx: ConnectionContext): Bound<T> {
     const out: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(part)) {
@@ -237,6 +262,14 @@ export function createPluginHost(d: {
           if (!POD_ENV_NAME.test(name)) throw new PodEnvInvalidError();
         }
         return env;
+      },
+      async codePodAccess(i) {
+        const part = provider?.capabilities.code ? provider.runtime().code : undefined;
+        return collectPodAccess(row, () => part?.podAccess?.(ctx, i));
+      },
+      async boardPodAccess(i) {
+        const part = provider?.capabilities.board ? provider.runtime().board : undefined;
+        return collectPodAccess(row, () => part?.podAccess?.(ctx, i));
       },
       directory() {
         const part = provider?.capabilities.directory ? provider.runtime().directory : undefined;
