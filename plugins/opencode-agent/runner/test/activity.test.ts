@@ -9,7 +9,7 @@ import { consume } from '../hook.mjs';
 type Event = { type: string; data: Record<string, unknown> };
 type Op = Record<string, unknown>;
 
-// Events shaped for OpenCode 2.4.4 (the pin in runner.json). Hand-written from the event shapes in
+// Events shaped for OpenCode 2.4.4 (the pin when written; runner.json has the current one). Hand-written from the event shapes in
 // events.jsonl and background-jobs.jsonl and the todowrite tool input, not recorded from a live CLI; scrubbed
 // placeholder ids. Re-capture by hand with an installed CLI when the pin changes.
 const fixture = async (name: string): Promise<Event[]> =>
