@@ -1309,11 +1309,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `runtime.podAccess` for the API key type on its provider host or the custom address's host; null for `auth_json` until step 4; `credentialProxy` removed.
 
-- [ ] **Step 1:** Write failing cases as Task 29, for OpenCode.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugins): OpenCode agent podAccess`.
+- [x] **Step 1:** Write failing cases as Task 29, for OpenCode.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugins): OpenCode agent podAccess`.
 
 ---
 

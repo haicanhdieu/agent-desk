@@ -1,5 +1,6 @@
 import type { AgentRuntime, PluginDeps } from '@agentdesk/plugin-sdk';
 import { BUILTIN_MODELS } from './manifest';
+import { opencodePodAccess } from './pod-access';
 import { AgentModelsError, fetchBearerModelList, modelsUrl, statusOf } from './models';
 
 /** The custom provider id; the run selects `agentdesk/<modelId>`. */
@@ -25,9 +26,8 @@ export function createOpencodeRuntime(deps: PluginDeps): AgentRuntime {
   const runtime: AgentRuntime = {
     // auth_json is imported with `opencode auth import`, not an env var.
     credentialEnv: (type) => (type === 'api_key' ? KEY_ENV : null),
-    // An API key always comes with the endpoint's own address; it goes through the pod's credential proxy (ADR 0107).
-    credentialProxy: (type) =>
-      type === 'api_key' ? { upstream: null, auth: 'bearer', placeholder: 'sk-agentdesk-credential-proxy' } : null,
+    // An API key reaches the pod through the credential broker, on its own endpoint's host; a credentials file has no pod access until a later step.
+    podAccess: ({ credential, baseUrl }) => opencodePodAccess(credential, baseUrl),
     launchEnv: ({ model, baseUrl, credentialType }) => {
       // The agentdesk/ prefix names the inline provider, so it applies only when that config is emitted.
       const inline = credentialType === 'api_key' && !!baseUrl;
