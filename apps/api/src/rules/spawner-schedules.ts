@@ -59,16 +59,13 @@ export class SpawnerSchedules {
     }
     const options = spawnerScheduleOptions({ ...s, cron: s.cron, timeZone: s.timeZone });
     const scheduleId = spawnScheduleId(s.spawnerId);
-    const cron = s.cron;
-    const timezone = s.timeZone;
     try {
       await this.client.schedule.create(options);
     } catch (err) {
       if (!(err instanceof ScheduleAlreadyRunning)) throw err;
       try {
-        await this.client.schedule
-          .getHandle(scheduleId)
-          .update((prev) => ({ ...prev, spec: { ...prev.spec, cronExpressions: [cron], timezone } }));
+        // Replace the whole spec: describe() returns the old cron compiled into `calendars`, which a merge would keep.
+        await this.client.schedule.getHandle(scheduleId).update((prev) => ({ ...prev, spec: options.spec }));
       } catch (updateErr) {
         if (!(updateErr instanceof ScheduleNotFoundError)) throw updateErr;
         await this.client.schedule.create(options);
