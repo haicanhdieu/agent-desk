@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1901,4 +1901,128 @@ export async function providerNameOf(page: Page, provider: string): Promise<stri
 export async function setupTestLogLines(setupTestId: string): Promise<string[]> {
   const log = await readFile(`${FAKE_STATE_DIR}/kube/setup-test-${setupTestId}/log`, 'utf8').catch(() => '');
   return log === '' ? [] : log.split('\n');
+}
+
+/** Port of the dev fake code host and fake board over HTTPS on loopback (`FAKE_HOSTS_PORT`; `/scm/` and `/board/`). */
+export const FAKE_HOSTS_PORT = process.env['FAKE_HOSTS_PORT'] ?? '3443';
+/** Port of the dev Gateway host over HTTPS on loopback (`FAKE_GATEWAY_HOST_PORT`). */
+export const FAKE_GATEWAY_HOST_PORT = process.env['FAKE_GATEWAY_HOST_PORT'] ?? '3444';
+/** The one value the dev Gateway host accepts in `Authorization` (the same literal as `plugins/fake-scm/src/dev.ts`). */
+export const FAKE_GATEWAY_SECRET_VALUE = 'test-token-not-real-gateway';
+/** What the broker puts in a pod where a real value belongs, after any prefix. */
+export const PLACEHOLDER_RE = /agentdesk-placeholder-[0-9a-f]{32}$/;
+
+export const fakeHostsUrl = (path: string): string => `https://localhost:${FAKE_HOSTS_PORT}${path}`;
+export const fakeGatewayHostUrl = (path: string): string => `https://localhost:${FAKE_GATEWAY_HOST_PORT}${path}`;
+
+/** One request the fake pod makes through the broker (`--fake-broker-calls`). */
+export interface BrokerCallSpec {
+  name: string;
+  method: string;
+  url: string;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+const encodeBrokerCalls = (calls: BrokerCallSpec[]): string => Buffer.from(JSON.stringify(calls)).toString('base64');
+
+/** The prompt flag that makes the fake pod send `calls` at its start (put it in the trigger comment). */
+export const brokerCallsFlag = (calls: BrokerCallSpec[]): string => `--fake-broker-calls=${encodeBrokerCalls(calls)}`;
+
+/** Queues `calls` for a running fake pod: it reads the `broker-calls` file once, then removes it. */
+export async function addBrokerCalls(runId: string, calls: BrokerCallSpec[]): Promise<void> {
+  const podDir = `${FAKE_STATE_DIR}/kube/run-${runId}`;
+  await mkdir(podDir, { recursive: true });
+  // Written aside and renamed in, so the pod never reads half a list.
+  const tmp = `${podDir}/broker-calls.${randomBytes(4).toString('hex')}.tmp`;
+  await writeFile(tmp, encodeBrokerCalls(calls));
+  await rename(tmp, `${podDir}/broker-calls`);
+}
+
+export interface BrokerCallResult {
+  name: string;
+  /** The HTTP status the call got, or `error` when the request itself failed. */
+  status: number | 'error';
+  /** The answer body (or the error text), decoded. */
+  body: string;
+}
+
+/** The `agentdesk: broker-call <name> <status|error> <b64 body>` lines of a run's pod log, parsed. */
+export async function brokerCalls(runId: string): Promise<BrokerCallResult[]> {
+  const out: BrokerCallResult[] = [];
+  for (const line of await podLogLines(runId)) {
+    const m = /^agentdesk: broker-call (\S+) (\d+|error) ?(\S*)$/.exec(line);
+    if (!m) continue;
+    out.push({
+      name: m[1] ?? '',
+      status: m[2] === 'error' ? 'error' : Number(m[2]),
+      body: Buffer.from(m[3] ?? '', 'base64').toString('utf8'),
+    });
+  }
+  return out;
+}
+
+/** The first 12 hex of sha256(value) the fake pod logged for env variable `name` (null when it logged none). */
+export async function envHash(runId: string, name: string): Promise<string | null> {
+  const prefix = `agentdesk: env ${name} `;
+  const line = (await podLogLines(runId)).find((l) => l.startsWith(prefix));
+  return line === undefined ? null : line.slice(prefix.length);
+}
+
+/**
+ * The raw value of env variable `name` the fake pod printed because the run's prompt held `--fake-echo-env=<name>`:
+ * the first plain log line after the variable's hash line (null when there is none yet).
+ */
+export async function echoEnv(runId: string, name: string): Promise<string | null> {
+  const lines = await podLogLines(runId);
+  const at = lines.findIndex((l) => l.startsWith(`agentdesk: env ${name} `));
+  if (at < 0) return null;
+  return lines.slice(at + 1).find((l) => l !== '' && !l.startsWith('agentdesk: ')) ?? null;
+}
+
+/** The branches a pod pushed to repository `repo` of the dev fake code host, oldest first. */
+export async function fakePushedBranches(page: Page, repo: string): Promise<string[]> {
+  const res = await page.request.get(`/dev/fake/pushed-branches?repoPath=${encodeURIComponent(repo)}`);
+  return z.array(z.string()).parse(await ok(res, 200, 'pushed branches'));
+}
+
+/** The comments posted on one card or ticket (by the desk or by a pod through the dev fake board), oldest first. */
+export async function fakeCardComments(
+  page: Page,
+  card: { repoPath: string; ticketRef: string },
+): Promise<{ ticketRef: string; body: string }[]> {
+  const query = `repoPath=${encodeURIComponent(card.repoPath)}&ticketRef=${encodeURIComponent(card.ticketRef)}`;
+  const res = await page.request.get(`/dev/fake/posted-comments?${query}`);
+  return z.array(z.object({ ticketRef: z.string(), body: z.string() })).parse(await ok(res, 200, 'card comments'));
+}
+
+/**
+ * What the real runner prints after a push (`agentdesk: pushed <b64 JSON list of branches>`, ADR 0108). The fake pod
+ * makes its pushes through the broker but prints no such line, so a spec that needs the run to learn of the change
+ * request appends it, as the runner would.
+ */
+export async function reportPushedBranches(runId: string, branches: string[]): Promise<void> {
+  const body = Buffer.from(JSON.stringify(branches)).toString('base64');
+  await appendFile(`${FAKE_STATE_DIR}/kube/run-${runId}/log`, `agentdesk: pushed ${body}\n`);
+}
+
+/** The change requests opened on repository `repo` of the dev fake code host (its `change-requests.jsonl`), oldest first. */
+export async function fakeChangeRequests(
+  repo: string,
+): Promise<{ sourceBranch: string; targetBranch: string; title: string; message: string }[]> {
+  const text = await readFile(`${FAKE_STATE_DIR}/change-requests.jsonl`, 'utf8').catch(() => '');
+  const Row = z.object({
+    repoPath: z.string(),
+    sourceBranch: z.string(),
+    targetBranch: z.string(),
+    title: z.string(),
+    message: z.string(),
+  });
+  return text
+    .split('\n')
+    .filter((l) => l.trim() !== '')
+    .flatMap((l) => {
+      const row = Row.safeParse(JSON.parse(l));
+      return row.success && row.data.repoPath === repo ? [row.data] : [];
+    });
 }

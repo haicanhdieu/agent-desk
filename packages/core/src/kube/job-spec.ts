@@ -112,6 +112,25 @@ export class ProjectEnvClashError extends Error {
   }
 }
 
+/** Key in the run Secret that holds the broker proxy URL (with the run's proxy credentials); only ever a `secretKeyRef`. */
+export const BROKER_PROXY_URL_KEY = 'broker-proxy-url';
+/** Key in the run Secret that holds the run CA the broker's TLS interception is trusted through. */
+export const BROKER_CA_KEY = 'broker-ca';
+/** Where the run CA is mounted in the pod (inside the in-memory run dir). */
+export const BROKER_CA_PATH = '/run/agentdesk/broker-ca.crt';
+const BROKER_CA_VOLUME = 'broker-ca';
+const BROKER_CA_FILE_MODE = 0o444;
+const BROKER_CA_FILE = 'broker-ca.crt';
+const BROKER_NO_PROXY = '127.0.0.1,localhost,::1';
+// Same rule as the provider host's podAccess env names (providers/host.ts).
+const BROKER_PLACEHOLDER_NAME = /^[A-Z][A-Z0-9_]*$/;
+
+/** Send the pod's HTTPS through the credential broker; the real credentials never reach the pod (ADR 0107). */
+export interface BrokerInput {
+  /** Placeholder values the tools read in place of credentials: literal env values, never secrets. */
+  placeholderEnv: { name: string; value: string }[];
+}
+
 export interface RunJobInput {
   runId: string;
   orgId: string;
@@ -164,6 +183,8 @@ export interface RunJobInput {
   commentIdShapes?: readonly CommentIdShape[];
   /** The pod's credential proxy for the agent credential (ADR 0107); absent: the agent holds the credential itself. */
   credentialProxy?: CredentialProxyInput;
+  /** Route the pod through the credential broker; absent is the spec without it. */
+  broker?: BrokerInput;
 }
 
 /**
@@ -314,6 +335,24 @@ function projectEnvVars(
   return [...plain, ...secret];
 }
 
+/** Proxy variables (from the run Secret, never literal) and the placeholders, for a pod behind the broker. */
+function brokerEnvVars(secretName: string, broker: BrokerInput): V1EnvVar[] {
+  for (const p of broker.placeholderEnv) {
+    if (!BROKER_PLACEHOLDER_NAME.test(p.name)) throw new Error(`invalid broker placeholder env name: ${p.name}`);
+  }
+  const proxyRef = (name: string): V1EnvVar => ({
+    name,
+    valueFrom: { secretKeyRef: { name: secretName, key: BROKER_PROXY_URL_KEY } },
+  });
+  return [
+    proxyRef('HTTPS_PROXY'),
+    proxyRef('https_proxy'),
+    { name: 'NO_PROXY', value: BROKER_NO_PROXY },
+    { name: 'no_proxy', value: BROKER_NO_PROXY },
+    ...broker.placeholderEnv.map((p) => ({ name: p.name, value: p.value })),
+  ];
+}
+
 /**
  * The one place a sandbox Job's pod shape lives (security context, resources, volumes, scheduling), so run Jobs and
  * setup-test Jobs cannot drift. `name` is also the Secret the pod reads: the repo URL and `secretEnvKeys` become env
@@ -336,6 +375,7 @@ function podJob(o: {
   runnerSize?: ResourceVector | null;
   projectEnv?: ProjectEnvInput;
   credentialProxy?: CredentialProxyInput;
+  broker?: BrokerInput;
 }): V1Job {
   const { name, labels, pod: p, credentialProxy: proxy } = o;
   const sized = podCpuMemory(o);
@@ -350,9 +390,11 @@ function podJob(o: {
         ...(proxy.customEndpoint !== null ? [{ name: 'AGENTDESK_AGENT_ENDPOINT', value: proxy.customEndpoint }] : []),
       ]
     : [];
+  const brokerEnv: V1EnvVar[] = o.broker ? brokerEnvVars(name, o.broker) : [];
   const platformEnv: V1EnvVar[] = [
     ...secretEnv,
     ...proxyEnv,
+    ...brokerEnv,
     { name: 'AGENTDESK_TOKEN_FILE', value: `${TOKEN_DIR}/${TOKEN_FILE}` },
     { name: 'AGENTDESK_GIT_USERNAME', value: o.gitUsername },
     { name: 'AGENTDESK_GIT_HOST', value: o.gitHost },
@@ -410,6 +452,9 @@ function podJob(o: {
                 { name: 'workspace', mountPath: '/workspace' },
                 { name: TOKEN_VOLUME, mountPath: TOKEN_DIR, readOnly: true },
                 { name: RUN_VOLUME, mountPath: RUN_DIR },
+                ...(o.broker
+                  ? [{ name: BROKER_CA_VOLUME, mountPath: BROKER_CA_PATH, subPath: BROKER_CA_FILE, readOnly: true }]
+                  : []),
               ],
             },
           ],
@@ -429,6 +474,18 @@ function podJob(o: {
               },
             },
             { name: RUN_VOLUME, emptyDir: { medium: 'Memory', sizeLimit: '1Mi' } },
+            ...(o.broker
+              ? [
+                  {
+                    name: BROKER_CA_VOLUME,
+                    secret: {
+                      secretName: name,
+                      items: [{ key: BROKER_CA_KEY, path: BROKER_CA_FILE }],
+                      defaultMode: BROKER_CA_FILE_MODE,
+                    },
+                  },
+                ]
+              : []),
           ],
         },
       },
@@ -526,6 +583,7 @@ export function buildRunJob(input: RunJobInput): V1Job {
     runnerSize: input.runnerSize ?? null,
     projectEnv: input.projectEnv,
     ...(input.credentialProxy ? { credentialProxy: input.credentialProxy } : {}),
+    ...(input.broker ? { broker: input.broker } : {}),
   });
 }
 
@@ -552,6 +610,8 @@ export interface SetupTestJobInput {
   runnerSize?: ResourceVector | null;
   /** The project's env vars and secret names; absent means none. */
   projectEnv?: ProjectEnvInput;
+  /** Route the pod through the credential broker; absent is the spec without it. */
+  broker?: BrokerInput;
 }
 
 export function setupTestLabels(input: {
@@ -595,5 +655,6 @@ export function buildSetupTestJob(input: SetupTestJobInput): V1Job {
     pod: input.pod,
     runnerSize: setupTestReservation(input.pod, input.runnerSize),
     projectEnv: input.projectEnv,
+    ...(input.broker ? { broker: input.broker } : {}),
   });
 }

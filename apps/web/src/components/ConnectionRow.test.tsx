@@ -386,3 +386,45 @@ describe('ConnectionRow, row menu placement', () => {
     }
   });
 });
+
+describe('ConnectionRow, runs refused', () => {
+  const gitlab = provider('gitlab');
+  const { gitlabPersonalWorking } = projectConnectionItems;
+  const REASON =
+    "Runs can't use it here: it holds a personal token. Reconnect it another way, or ask your operator to allow it.";
+
+  it('BR-32: a connection runs refuse shows the err status with the tooltip and the screen-reader reason', () => {
+    render(
+      <ConnectionRow
+        connection={gitlabPersonalWorking}
+        provider={gitlab}
+        canManage
+        onReconnect={vi.fn()}
+        runsRefused
+      />,
+    );
+    const marker = screen.getByText("Runs can't use this");
+    expect(marker.closest('[title]')).toHaveAttribute('title', REASON);
+    expect(screen.getByText(REASON)).toHaveClass('sr-only');
+    expect(screen.getByText('Working')).toBeInTheDocument();
+  });
+
+  it('BR-32: no marker when runs are not refused', () => {
+    render(<ConnectionRow connection={gitlabPersonalWorking} provider={gitlab} canManage onReconnect={vi.fn()} />);
+    expect(screen.queryByText("Runs can't use this")).toBeNull();
+  });
+
+  it('BR-32: the disabled-plugin status wins over the marker', () => {
+    render(
+      <ConnectionRow
+        connection={gitlabPersonalWorking}
+        provider={gitlab}
+        canManage
+        onReconnect={vi.fn()}
+        runsRefused
+        pluginDisabled
+      />,
+    );
+    expect(screen.queryByText("Runs can't use this")).toBeNull();
+  });
+});

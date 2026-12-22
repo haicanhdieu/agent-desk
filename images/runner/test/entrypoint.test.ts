@@ -1465,3 +1465,56 @@ describe('entrypoint kind-driven agent files (BR-52, BR-68)', () => {
     });
   });
 });
+
+describe('entrypoint run CA trust', () => {
+  const VARS = ['SSL_CERT_FILE', 'GIT_SSL_CAINFO', 'CURL_CA_BUNDLE', 'NODE_EXTRA_CA_CERTS', 'REQUESTS_CA_BUNDLE'];
+  const printVars = VARS.map((v) => `echo "CA ${v}=\${${v}-unset}"`).join('; ');
+  const caSetup = (withCa: boolean) => {
+    const root = mkdtempSync(join(tmpdir(), 'run-ca-'));
+    const runDir = join(root, 'run');
+    mkdirSync(runDir, { recursive: true });
+    const system = join(root, 'system.crt');
+    writeFileSync(system, '-----BEGIN CERTIFICATE-----\nSYSTEM\n-----END CERTIFICATE-----\n');
+    if (withCa)
+      writeFileSync(join(runDir, 'broker-ca.crt'), '-----BEGIN CERTIFICATE-----\nRUNCA\n-----END CERTIFICATE-----');
+    return { runDir, system, bundle: join(runDir, 'ca-bundle.crt') };
+  };
+
+  it('builds the bundle from the system roots and the run CA and exports the five variables', async () => {
+    const { runDir, system, bundle } = caSetup(true);
+    const r = await runEntrypoint(
+      { AGENTDESK_RUN_DIR: runDir, AGENTDESK_SYSTEM_CA_BUNDLE: system, SETUP_SCRIPT: printVars },
+      {},
+    );
+    expect(r.exitCode).toBe(0);
+    for (const v of VARS) expect(r.stdout).toContain(`setup| CA ${v}=${bundle}`);
+    const text = readFileSync(bundle, 'utf8');
+    expect(text).toContain('SYSTEM');
+    expect(text).toContain('RUNCA');
+    expect(text.indexOf('SYSTEM')).toBeLessThan(text.indexOf('RUNCA'));
+    // The system file's last line and the CA's first line must not run together.
+    expect(text).toMatch(/-----END CERTIFICATE-----\n+-----BEGIN CERTIFICATE-----/);
+  });
+
+  it('changes nothing without the run CA file', async () => {
+    const { runDir, system, bundle } = caSetup(false);
+    const r = await runEntrypoint(
+      { AGENTDESK_RUN_DIR: runDir, AGENTDESK_SYSTEM_CA_BUNDLE: system, SETUP_SCRIPT: printVars },
+      {},
+    );
+    expect(r.exitCode).toBe(0);
+    for (const v of VARS) expect(r.stdout).toContain(`setup| CA ${v}=unset`);
+    expect(existsSync(bundle)).toBe(false);
+  });
+
+  it('stops the pod when the bundle cannot be built', async () => {
+    const { runDir, bundle } = caSetup(true);
+    const r = await runEntrypoint(
+      { AGENTDESK_RUN_DIR: runDir, AGENTDESK_SYSTEM_CA_BUNDLE: join(runDir, 'missing.crt'), SETUP_SCRIPT: printVars },
+      {},
+    );
+    expect(r.exitCode).toBe(81);
+    expect(r.stdout).toContain('agentdesk: run CA bundle failed');
+    expect(existsSync(bundle)).toBe(false);
+  });
+});

@@ -10,6 +10,7 @@ import {
   type TicketEvent,
 } from '@agentdesk/plugin-sdk';
 import { projectSegment, type GitlabClient } from './client';
+import { gitlabPodAccess } from './pod-access';
 import { formatIssueRef, formatMergeRequestRef } from './refs';
 import { authorIdField, deskUserIdOf, isDeskUser } from './directory';
 import { glabRunnerTool } from './runner-tools';
@@ -216,6 +217,10 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
       if (GROUP_TOKEN_USER.test(user.username)) throw new PluginError('unavailable');
       const expiresAt = ctx.credential.expiresAt ?? new Date(deps.now().getTime() + STORED_TOKEN_TTL_MS).toISOString();
       return { token, expiresAt };
+    },
+
+    async podAccess(_ctx, { run, workspaceToken }) {
+      return gitlabPodAccess(run, workspaceToken, client.config.baseUrl);
     },
 
     repoUrl(_ctx, { repoPath }) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { KubeGateway } from '@agentdesk/core';
+import { GrantWriter, type GrantBackend, type KubeGateway } from '@agentdesk/core';
 import { createDb } from '@agentdesk/db';
 import { reconcile, startLostWebhookChecks, type ReconcileTemporal } from '../src/activities/reconcile.activity';
 
@@ -71,6 +71,7 @@ describe('reconcile with malformed labels', () => {
       releasedSlots: 0,
       deletedSetupTestJobs: 1,
       deletedSetupTestSecrets: 1,
+      deletedGrants: 0,
       deletedVolumes: 1,
       expiredRuns: 0,
     });
@@ -170,6 +171,7 @@ describe('reconcile failure handling', () => {
       releasedSlots: 0,
       deletedSetupTestJobs: 0,
       deletedSetupTestSecrets: 0,
+      deletedGrants: 0,
       deletedVolumes: 0,
       expiredRuns: 0,
     });
@@ -219,5 +221,58 @@ describe('reconcile of lost webhook checks', () => {
     });
     expect(count).toBe(2);
     expect(starts).toEqual(['webhook-check-c1', 'webhook-check-c2']);
+  });
+});
+
+describe('reconcile of broker grants without a database read', () => {
+  const grantBackend = (over: Partial<GrantBackend>): GrantBackend => ({
+    namespace: 'test',
+    put: async () => undefined,
+    get: async () => null,
+    delete: async () => undefined,
+    list: async () => [],
+    ...over,
+  });
+  const labelled = (name: string, runId: string) => ({
+    name,
+    labels: { 'agentdesk/org-id': 'not-a-uuid', 'agentdesk/run-id': runId },
+  });
+
+  it('logs only the error name and keeps going when the grant list fails', async () => {
+    const warnings: { msg: string; meta: Record<string, unknown> | undefined }[] = [];
+    const out = await reconcile({
+      db,
+      setupTest,
+      log: { warn: (msg, meta) => void warnings.push({ msg, meta }) },
+      temporal: temporal(),
+      kube: kubeWith({}),
+      grants: new GrantWriter(
+        grantBackend({
+          list: async () => {
+            throw new Error('token ghs_secretvalue leaked');
+          },
+        }),
+      ),
+    });
+    expect(out.deletedGrants).toBe(0);
+    expect(warnings.map((w) => w.msg)).toEqual(['reconcile: grant list failed']);
+    expect(JSON.stringify(warnings)).not.toContain('ghs_secretvalue');
+  });
+
+  it('a grant whose labels cannot name a secret is a warning per grant, never a thrown error', async () => {
+    const warnings: Record<string, unknown>[] = [];
+    const out = await reconcile({
+      db,
+      setupTest,
+      log: { warn: (_msg, meta) => void warnings.push(meta ?? {}) },
+      temporal: temporal(),
+      kube: kubeWith({}),
+      grants: new GrantWriter(grantBackend({ list: async () => [labelled('g-1', 'bad'), labelled('g-2', 'bad2')] })),
+    });
+    expect(out.deletedGrants).toBe(0);
+    expect(warnings).toEqual([
+      { grant: 'g-1', error: 'Error' },
+      { grant: 'g-2', error: 'Error' },
+    ]);
   });
 });

@@ -7,6 +7,7 @@ import { runContractChecks } from '@agentdesk/plugin-sdk/testkit';
 import { FakeStore } from '../src/store';
 import { fakeBoardProvider, fakeProvider } from '../src/index';
 import { fakeSignature } from '../src/webhook';
+import { fakeManifest } from '../src/manifest';
 
 const SECRET = 'contract-secret';
 
@@ -35,6 +36,14 @@ const body = JSON.stringify({
 });
 
 describe('fake plugins contract', () => {
+  it('only the pasted token method is a person credential', () => {
+    const flags = fakeManifest.connect.map((m) => [m.id, m.personCredential === true]);
+    expect(flags).toEqual([
+      ['app', false],
+      ['token', true],
+    ]);
+  });
+
   it('runContractChecks passes for fakeProvider and fakeBoardProvider', async () => {
     const credential = { token: 'fake-secret-abc123' };
     const fakeDeps = await setup();

@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { BUILTIN_AGENT_PACKAGES } from '../../src/providers/builtin';
 import {
   buildRunJob,
+  BROKER_CA_KEY,
+  BROKER_CA_PATH,
+  BROKER_PROXY_URL_KEY,
   buildSetupTestJob,
   ProjectEnvClashError,
   RUN_DIR,
@@ -940,5 +943,55 @@ describe('runner name in the Job spec (BR-49)', () => {
     const envNames = (job.spec?.template.spec?.containers ?? []).flatMap((c) => (c.env ?? []).map((e) => e.name));
     expect(labelKeys.filter((k) => /runner/i.test(k))).toEqual([]);
     expect(envNames.filter((n) => /^AGENTDESK_RUNNER_(NAME|ID)$/.test(n))).toEqual([]);
+  });
+});
+
+describe('credential broker in the Job spec', () => {
+  const broker = { placeholderEnv: [{ name: 'GH_TOKEN', value: 'agentdesk-placeholder-gh' }] };
+  const agentOf = (j: V1Job) => j.spec?.template.spec?.containers[0];
+  const proxyRef = { secretKeyRef: { name: `run-${RUN}`, key: BROKER_PROXY_URL_KEY } };
+
+  it('broker: points both proxy variables at the Secret, never a literal', () => {
+    const job = buildRunJob(input({ broker }));
+    const env = agentOf(job)?.env ?? [];
+    expect(env.find((e) => e.name === 'HTTPS_PROXY')?.valueFrom).toEqual(proxyRef);
+    expect(env.find((e) => e.name === 'https_proxy')?.valueFrom).toEqual(proxyRef);
+    expect(env.find((e) => e.name === 'HTTPS_PROXY')?.value).toBeUndefined();
+    expect(env.find((e) => e.name === 'NO_PROXY')?.value).toBe('127.0.0.1,localhost,::1');
+    expect(env.find((e) => e.name === 'no_proxy')?.value).toBe('127.0.0.1,localhost,::1');
+    expect(env.filter((e) => e.value?.includes('://') && /proxy/i.test(e.name))).toEqual([]);
+  });
+
+  it('broker: gives placeholders as literal env values', () => {
+    const env = agentOf(buildRunJob(input({ broker })))?.env ?? [];
+    expect(env).toContainEqual({ name: 'GH_TOKEN', value: 'agentdesk-placeholder-gh' });
+  });
+
+  it('broker: mounts the run CA read-only from the run Secret', () => {
+    const pod = buildRunJob(input({ broker })).spec?.template.spec;
+    const vol = pod?.volumes?.find((v) => v.secret?.items?.some((i) => i.key === BROKER_CA_KEY));
+    expect(vol?.secret).toMatchObject({ secretName: `run-${RUN}`, defaultMode: 0o444 });
+    expect(vol?.secret?.items).toEqual([{ key: BROKER_CA_KEY, path: 'broker-ca.crt' }]);
+    expect(BROKER_CA_PATH).toBe('/run/agentdesk/broker-ca.crt');
+    const mount = agentOf(buildRunJob(input({ broker })))?.volumeMounts?.find((m) => m.name === vol?.name);
+    expect(mount).toEqual({ name: vol?.name, mountPath: BROKER_CA_PATH, subPath: 'broker-ca.crt', readOnly: true });
+  });
+
+  it('broker: applies to a setup-test Job too', () => {
+    const job = buildSetupTestJob(setupInput({ broker }));
+    expect(agentOf(job)?.env?.find((e) => e.name === 'HTTPS_PROXY')?.valueFrom?.secretKeyRef).toEqual({
+      name: `setup-test-${TEST_ID}`,
+      key: BROKER_PROXY_URL_KEY,
+    });
+  });
+
+  it('without broker: the spec is unchanged', () => {
+    const job = buildRunJob(input());
+    expect(JSON.stringify(job)).not.toMatch(/HTTPS_PROXY|broker-ca/i);
+    expect(JSON.stringify(buildRunJob(input({ broker: undefined })))).toBe(JSON.stringify(job));
+  });
+
+  it('rejects a placeholder env name outside the pod env name rule', () => {
+    expect(() => buildRunJob(input({ broker: { placeholderEnv: [{ name: 'bad-name', value: 'x' }] } }))).toThrow();
   });
 });

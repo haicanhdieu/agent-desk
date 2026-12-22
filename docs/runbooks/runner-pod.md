@@ -67,14 +67,14 @@ With `TEST_PG_MODE=local`, every `startPg()` starts its own throwaway Postgres o
 ## 4. Run the local e2e
 
 ```sh
-scripts/runner-stack.sh up        # Postgres :54329, Temporal :7233 (namespace agentdesk), migrate, api :3000, worker
+scripts/runner-stack.sh up        # Postgres :54329, Temporal :7233 (namespace agentdesk), migrate, api :3000, worker, credential broker :3128/:3129
 pnpm test:e2e:local               # scripts/e2e-local.ts
 pnpm --filter @agentdesk/web exec playwright test e2e/local   # needs the full profile; Playwright starts Vite itself
 scripts/runner-stack.sh status
 scripts/runner-stack.sh down      # also stops KUBE_MODE=fake run "pods"
 ```
 
-Everything listens on 127.0.0.1. State, logs and PID files are in `.agentdesk/runner-stack/` (`RUNNER_STACK_DIR`); logs are in its `logs/` folder. `RUNNER_STACK_APPS=0` starts only Postgres, Temporal and the migration. The stack uses the ports and the Postgres admin login from `.env.example`; keep them if you edit `.env`. The stack ignores a `BOT_NAME` exported in the shell (the pod's own QA identity); set it in `.env` to change the bot login.
+Everything listens on 127.0.0.1. State, logs and PID files are in `.agentdesk/runner-stack/` (`RUNNER_STACK_DIR`); logs are in its `logs/` folder. `RUNNER_STACK_APPS=0` starts only Postgres, Temporal and the migration. The credential broker starts after the api is ready and `up` waits for `http://127.0.0.1:3129/healthz` (60 s); with `RUN_CREDENTIAL_BROKER=on` (`.env.example`) every run waits for it. To test an outage, stop it with `kill $(cat .agentdesk/runner-stack/broker.pid)` and start it again with `setsid pnpm --filter @agentdesk/worker broker`. The stack uses the ports and the Postgres admin login from `.env.example`; keep them if you edit `.env`. The stack ignores a `BOT_NAME` exported in the shell (the pod's own QA identity); set it in `.env` to change the bot login.
 
 The mocked suite needs no stack: `pnpm --filter @agentdesk/web test:e2e:mock` (full profile).
 

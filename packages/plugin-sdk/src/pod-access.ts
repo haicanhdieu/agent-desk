@@ -9,7 +9,7 @@ const PRINTABLE = /^[\x20-\x7e]+$/;
 const DNS_HOST =
   /^(?=.{1,253}(?::\d{1,5})?$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*(?::\d{1,5})?$/;
 const POD_ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
-const PLACEHOLDERS = new Set(['{repoPath}', '{ticketRef}', '{boardPath}']);
+const PLACEHOLDERS = new Set(['{repoPath}', '{repoPathEncoded}', '{ticketRef}', '{boardPath}']);
 
 export const PodAccessAttachSchema = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -32,7 +32,7 @@ export type PodAccessAttach = z.infer<typeof PodAccessAttachSchema>;
 /** A lowercase DNS name with an optional `:port`: no scheme, path, wildcard or userinfo. */
 export const PodAccessHostSchema = z.string().regex(DNS_HOST);
 
-/** A request path the route covers: placeholders `{repoPath}`, `{ticketRef}`, `{boardPath}` only; may end in `/**`. */
+/** A request path the route covers: placeholders `{repoPath}`, `{repoPathEncoded}` (the repo path as one `%2F`-joined segment), `{ticketRef}`, `{boardPath}` only; may end in `/**`. */
 export const PodAccessPathTemplateSchema = z
   .string()
   .max(512)
@@ -44,7 +44,7 @@ export const PodAccessPathTemplateSchema = z
     const braces = body.match(/[{}]/g) ?? [];
     const named = body.match(/\{[^{}]*\}/g) ?? [];
     return braces.length === named.length * 2 && named.every((n) => PLACEHOLDERS.has(n));
-  }, 'only {repoPath}, {ticketRef}, {boardPath} and a trailing /** are allowed');
+  }, 'only {repoPath}, {repoPathEncoded}, {ticketRef}, {boardPath} and a trailing /** are allowed');
 
 const CredentialId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 

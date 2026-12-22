@@ -1,4 +1,5 @@
 import type { ResourceVector } from '@agentdesk/contracts';
+import type { BrokerHealthActivities } from './broker-health.activity';
 import type { PollActivities } from './poll.activity';
 import type { RunActivities } from './run.activities';
 import type { SetupTestActivities, SetupTestSlotActivities } from './setup-test.activities';
@@ -10,6 +11,7 @@ import type { WebhookCheckActivities } from './webhook-check.activity';
 export interface Activities
   extends
     RunActivities,
+    BrokerHealthActivities,
     PollActivities,
     SetupTestActivities,
     SetupTestSlotActivities,

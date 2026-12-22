@@ -13,6 +13,7 @@ import {
 import { MemorySecretStore } from '../../src/secrets/memory-secret-store';
 import {
   ConnectionUnavailableError,
+  PodAccessInvalidError,
   PodEnvInvalidError,
   ProviderReauthRequiredError,
   ProviderUnavailableError,
@@ -183,6 +184,96 @@ describe('plugin host bind', () => {
     const { host, updates } = setup({ board: board as unknown as ProviderRuntime['board'] });
     const bound = await host.bind(row());
     await expect(bound.boardPodEnv()).rejects.toBeInstanceOf(ProviderReauthRequiredError);
+    expect(updates).toEqual([{ status: 'revoked' }]);
+  });
+
+  const RUN = { repoPath: 'o/r', ticketRef: '7', boardPath: null };
+  const VALID_ACCESS = {
+    credentials: [{ id: 'main', value: 'secret-value-1' }],
+    routes: [
+      {
+        credentialId: 'main',
+        hosts: ['api.example.com'],
+        methods: ['GET'],
+        paths: ['/repos/{repoPath}/**'],
+        attach: { kind: 'header', name: 'Authorization', prefix: 'Bearer' },
+      },
+    ],
+    env: [{ name: 'TOKEN', credentialId: 'main' }],
+  };
+
+  it('codePodAccess collects and parses what the code plugin declares, with the workspace token', async () => {
+    const seen: unknown[] = [];
+    const code = {
+      podAccess: async (ctx: ConnectionContext, i: unknown) => {
+        seen.push(i, ctx.credential.token);
+        return VALID_ACCESS;
+      },
+    };
+    const secrets = new MemorySecretStore();
+    await secrets.put(connectionSecretName(ORG, CONN), { token: 'mine' });
+    const { host } = setup({ code: code as unknown as CodePart }, secrets);
+    const got = await (await host.bind(row())).codePodAccess({ run: RUN, workspaceToken: 'ws-1' });
+    expect(got?.credentials).toEqual(VALID_ACCESS.credentials);
+    expect(got?.routes[0]?.methods).toEqual(['GET']);
+    expect(seen).toEqual([{ run: RUN, workspaceToken: 'ws-1' }, 'mine']);
+  });
+
+  it('boardPodAccess collects and parses what the board plugin declares', async () => {
+    const board = { podAccess: async () => VALID_ACCESS };
+    const { host } = setup({ board: board as unknown as ProviderRuntime['board'] });
+    const got = await (await host.bind(row())).boardPodAccess({ run: RUN });
+    expect(got?.env).toEqual(VALID_ACCESS.env);
+  });
+
+  it('podAccess is null for a part that declares none, a missing part, and boardPodEnv keeps working', async () => {
+    const board = { podEnv: () => ({ BOARD_TOKEN: 'v' }) };
+    const { host } = setup({ board: board as unknown as ProviderRuntime['board'], code: codePart({}) });
+    const bound = await host.bind(row());
+    expect(await bound.boardPodAccess({ run: RUN })).toBeNull();
+    expect(await bound.codePodAccess({ run: RUN, workspaceToken: 'w' })).toBeNull();
+    expect(await bound.boardPodEnv()).toEqual({ BOARD_TOKEN: 'v' });
+    const none = await setup({}).host.bind(row());
+    expect(await none.boardPodAccess({ run: RUN })).toBeNull();
+  });
+
+  it('declaresCodePodAccess and declaresBoardPodAccess report the capability, whatever the answer for a run', async () => {
+    const withBoth = setup({
+      board: { podAccess: async () => null } as unknown as ProviderRuntime['board'],
+      code: { podAccess: async () => null } as unknown as CodePart,
+    }).host;
+    const yes = await withBoth.bind(row());
+    expect([yes.declaresCodePodAccess(), yes.declaresBoardPodAccess()]).toEqual([true, true]);
+    const no = await setup({
+      board: { podEnv: () => ({}) } as unknown as ProviderRuntime['board'],
+      code: codePart({}),
+    }).host.bind(row());
+    expect([no.declaresCodePodAccess(), no.declaresBoardPodAccess()]).toEqual([false, false]);
+  });
+
+  it('podAccess with an unknown attach kind throws PodAccessInvalidError without the value', async () => {
+    const bad = {
+      ...VALID_ACCESS,
+      routes: [{ ...VALID_ACCESS.routes[0], attach: { kind: 'cookie', name: 'x' } }],
+    };
+    const board = { podAccess: async () => bad };
+    const { host } = setup({ board: board as unknown as ProviderRuntime['board'] });
+    const err = await (await host.bind(row())).boardPodAccess({ run: RUN }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PodAccessInvalidError);
+    expect((err as Error).message).not.toContain('secret-value-1');
+  });
+
+  it('podAccess turns a plugin failure like any other part call: reauth marks the row revoked', async () => {
+    const code = {
+      podAccess: async () => {
+        throw new PluginError('reauth');
+      },
+    };
+    const { host, updates } = setup({ code: code as unknown as CodePart });
+    const bound = await host.bind(row());
+    await expect(bound.codePodAccess({ run: RUN, workspaceToken: 'w' })).rejects.toBeInstanceOf(
+      ProviderReauthRequiredError,
+    );
     expect(updates).toEqual([{ status: 'revoked' }]);
   });
 

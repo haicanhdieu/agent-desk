@@ -346,20 +346,28 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       return;
     }
 
-    const swap = swapIntoSlot(
-      route,
-      { headers: cleanHeaders(req.headers), url: new URL(path, `https://${ctx.target}`) },
-      grant.values,
-      grant.placeholders,
-    );
-    const swapped = swap.swapped.length > 0;
+    // Every route that covers the request swaps its own slot, each on what the one before returned.
+    let current = { headers: cleanHeaders(req.headers), url: new URL(path, `https://${ctx.target}`) };
+    const swappedKeys: string[] = [];
+    const swappedRoutes: CompiledRoute[] = [];
+    for (const r of match.routes) {
+      if (swappedKeys.includes(r.credentialKey)) continue;
+      const step = swapIntoSlot(r, current, grant.values, grant.placeholders);
+      current = { headers: step.headers, url: step.url };
+      if (step.swapped.length === 0) continue;
+      swappedKeys.push(r.credentialKey);
+      swappedRoutes.push(r);
+    }
+    const swap = current;
+    const swapped = swappedRoutes.length > 0;
     const headers: Record<string, string | string[]> = {};
     for (const [k, v] of Object.entries(swap.headers)) if (!HOP_BY_HOP.has(k.toLowerCase())) headers[k] = v;
     headers.host = ctx.port === 443 ? ctx.hostname : ctx.target;
     headers['accept-encoding'] = 'identity';
-    const outPath =
-      swapped && route.attach.kind === 'query' ? `${path.split(/[?#]/, 1)[0] ?? ''}${swap.url.search}` : path;
-    const pairs = swapped ? scrubPairs(grant, route, req.headers.authorization) : [];
+    const outPath = swappedRoutes.some((r) => r.attach.kind === 'query')
+      ? `${path.split(/[?#]/, 1)[0] ?? ''}${swap.url.search}`
+      : path;
+    const pairs = swappedRoutes.flatMap((r) => scrubPairs(grant, r, req.headers.authorization));
 
     let address: string | null;
     try {

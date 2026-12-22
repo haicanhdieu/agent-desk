@@ -9,11 +9,16 @@ import {
   writeFileSync,
   existsSync,
 } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
+import type { IncomingHttpHeaders } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createServer as createTlsServer } from 'node:tls';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ActivityWireLine } from '@agentdesk/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createRunCa, issueLeaf } from '../../src/broker';
 
 // fake-pod.mjs is a script the FakeKubeGateway spawns; fake-gateway.test.ts covers it end to end as a subprocess. Here
 // it is imported in-process (a fresh module per boot) with fake timers, so each branch is exercised and measured fast.
@@ -41,6 +46,13 @@ const POD_ENV = [
   'OPENCODE_CONFIG_CONTENT',
   'AGENTDESK_LLM_API_KEY',
   'RESUME_NOTE',
+  'AGENTDESK_CREDENTIAL_ENV',
+  'AGENTDESK_TOKEN_FILE',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'BROKER_CA_PATH',
+  'AGENTDESK_CREDENTIAL_PROXY_PORT',
+  'AGENTDESK_AGENT_ENDPOINT',
 ];
 
 let dir: string;
@@ -161,6 +173,207 @@ describe('fake-pod.mjs', () => {
       advance(TURN_MS * 2);
       expect(read('pane')).not.toContain('hello-raw');
       expect(read('log')).not.toContain('hello-raw');
+    });
+  });
+
+  describe('broker calls and credential hash lines', () => {
+    const hash = (v: string): string => createHash('sha256').update(v).digest('hex').slice(0, 12);
+    const closers: Array<() => void> = [];
+    afterEach(() => {
+      for (const close of closers.splice(0)) close();
+    });
+
+    interface SeenRequest {
+      connect: string;
+      proxyAuth: string | undefined;
+      method: string;
+      url: string;
+      headers: IncomingHttpHeaders;
+      body: string;
+    }
+
+    // A loopback HTTP CONNECT proxy double that terminates TLS itself with a leaf from a run CA, so the pod must
+    // trust BROKER_CA_PATH and reach it through HTTPS_PROXY for the call to succeed.
+    async function proxyDouble(): Promise<{ port: number; caPath: string; seen: SeenRequest[] }> {
+      const clock = { now: () => new Date(Date.now() - 60_000) };
+      const ca = await createRunCa({ clock, validForMs: 3_600_000 });
+      const leaf = await issueLeaf(ca, 'localhost', { clock });
+      const caPath = join(dir, 'broker-ca.crt');
+      writeFileSync(caPath, ca.certPem);
+      const seen: SeenRequest[] = [];
+      let connect = '';
+      let proxyAuth: string | undefined;
+      const tls = createTlsServer({ key: leaf.keyPem, cert: leaf.certPem }, (socket) => {
+        let raw = '';
+        socket.on('data', (d) => {
+          raw += d.toString('utf8');
+          const end = raw.indexOf('\r\n\r\n');
+          if (end < 0) return;
+          const [first = '', ...headerLines] = raw.slice(0, end).split('\r\n');
+          const headers: IncomingHttpHeaders = {};
+          for (const l of headerLines) {
+            headers[l.slice(0, l.indexOf(':')).toLowerCase()] = l.slice(l.indexOf(':') + 1).trim();
+          }
+          const body = raw.slice(end + 4);
+          if (body.length < Number(headers['content-length'] ?? 0)) return;
+          const [method = '', url = ''] = first.split(' ');
+          seen.push({ connect, proxyAuth, method, url, headers, body });
+          const reply = `reply to ${url}`;
+          socket.end(`HTTP/1.1 201 Created\r\nContent-Length: ${reply.length}\r\nConnection: close\r\n\r\n${reply}`);
+        });
+      });
+      const proxy = createHttpServer();
+      proxy.on('connect', (req, clientSocket) => {
+        connect = req.url ?? '';
+        proxyAuth = req.headers['proxy-authorization'];
+        clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        tls.emit('connection', clientSocket);
+      });
+      await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+      closers.push(() => {
+        proxy.close();
+        proxy.closeAllConnections();
+        tls.close();
+      });
+      return { port: (proxy.address() as AddressInfo).port, caPath, seen };
+    }
+    const callsArg = (calls: unknown): string => `--fake-broker-calls=${b64(JSON.stringify(calls))}`;
+    const brokerLines = (): string[] => logLines().filter((l) => l.startsWith('agentdesk: broker-call '));
+
+    it('makes a call from the prompt through the proxy and logs its status and body', async () => {
+      const p = await proxyDouble();
+      await boot({
+        HTTPS_PROXY: `http://127.0.0.1:${p.port}`,
+        BROKER_CA_PATH: p.caPath,
+        PROMPT: callsArg([
+          { name: 'push', method: 'POST', url: 'https://localhost:3443/scm/push', headers: { 'x-a': 'b' }, body: 'hi' },
+        ]),
+      });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(brokerLines()[0]).toBe(`agentdesk: broker-call push 201 ${b64('reply to /scm/push')}`);
+      expect(p.seen).toHaveLength(1);
+      expect(p.seen[0]).toMatchObject({ connect: 'localhost:3443', method: 'POST', url: '/scm/push', body: 'hi' });
+      expect(p.seen[0]?.headers['x-a']).toBe('b');
+    });
+
+    it('sends the proxy credentials from HTTPS_PROXY in the CONNECT as Basic Proxy-Authorization', async () => {
+      const p = await proxyDouble();
+      await boot({
+        HTTPS_PROXY: `http://grant%2Fname:k%3Ay%40z@127.0.0.1:${p.port}`,
+        BROKER_CA_PATH: p.caPath,
+        PROMPT: callsArg([{ name: 'card', method: 'GET', url: 'https://localhost:3443/board/card' }]),
+      });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(p.seen[0]?.proxyAuth).toBe(`Basic ${Buffer.from('grant/name:k:y@z').toString('base64')}`);
+    });
+
+    it('goes through the proxy for localhost even when NO_PROXY holds localhost', async () => {
+      const p = await proxyDouble();
+      await boot({
+        HTTPS_PROXY: `http://127.0.0.1:${p.port}`,
+        NO_PROXY: 'localhost,127.0.0.1',
+        BROKER_CA_PATH: p.caPath,
+        PROMPT: callsArg([{ name: 'card', method: 'GET', url: 'https://localhost:3443/board/card' }]),
+      });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(p.seen.map((s) => s.connect)).toEqual(['localhost:3443']);
+    });
+
+    it('makes a later call read from the broker-calls state file, once', async () => {
+      const p = await proxyDouble();
+      await boot({ HTTPS_PROXY: `http://127.0.0.1:${p.port}`, BROKER_CA_PATH: p.caPath });
+      expect(brokerLines()).toEqual([]);
+      writeFileSync(
+        join(dir, 'broker-calls'),
+        b64(JSON.stringify([{ name: 'later', method: 'GET', url: 'https://localhost:3443/scm/later' }])),
+      );
+      advance(TICK_MS * 2);
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      advance(TICK_MS * 4);
+      expect(brokerLines()[0]).toContain('broker-call later 201');
+      expect(p.seen).toHaveLength(1);
+    });
+
+    it('logs a failure status when the call cannot be made, without throwing', async () => {
+      await boot({
+        HTTPS_PROXY: 'http://127.0.0.1:1',
+        PROMPT: callsArg([{ name: 'dead', method: 'GET', url: 'https://localhost:3443/x' }]),
+      });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(brokerLines()[0]).toMatch(/^agentdesk: broker-call dead error /);
+    });
+
+    it('logs a hash line for each listed credential name, the E2E_ names and no unlisted name', async () => {
+      await boot({
+        AGENTDESK_CREDENTIAL_ENV: 'GH_TOKEN,TRELLO_KEY',
+        GH_TOKEN: 'placeholder-gh',
+        TRELLO_KEY: 'placeholder-trello',
+        UNLISTED_TOKEN: 'secret-unlisted',
+        E2E_A: 'hello',
+      });
+      expect(logLines()).toContain(`agentdesk: env GH_TOKEN ${hash('placeholder-gh')}`);
+      expect(logLines()).toContain(`agentdesk: env TRELLO_KEY ${hash('placeholder-trello')}`);
+      expect(logLines()).toContain(`agentdesk: env E2E_A ${hash('hello')}`);
+      expect(logLines().filter((l) => l.includes('UNLISTED_TOKEN'))).toEqual([]);
+      expect(read('log')).not.toContain('placeholder-gh');
+    });
+
+    describe('--fake-echo-env for credential names', () => {
+      const PLACEHOLDER = `agentdesk-placeholder-${'0123456789abcdef'.repeat(2)}`;
+
+      it('echoes a listed credential name whose value is a placeholder', async () => {
+        await boot({ AGENTDESK_CREDENTIAL_ENV: 'GH_TOKEN', GH_TOKEN: PLACEHOLDER, PROMPT: '--fake-echo-env=GH_TOKEN' });
+        expect(read('log')).toContain(PLACEHOLDER);
+        expect(read('pane')).toContain(PLACEHOLDER);
+      });
+
+      it('echoes a listed credential name whose value is a prefix and a placeholder', async () => {
+        await boot({
+          AGENTDESK_CREDENTIAL_ENV: 'FAKE_BOARD_TOKEN',
+          FAKE_BOARD_TOKEN: `ghp_${PLACEHOLDER}`,
+          PROMPT: '--fake-echo-env=FAKE_BOARD_TOKEN',
+        });
+        expect(read('log')).toContain(`ghp_${PLACEHOLDER}`);
+      });
+
+      it('refuses a listed credential name whose value is not a placeholder', async () => {
+        await boot({
+          AGENTDESK_CREDENTIAL_ENV: 'GH_TOKEN',
+          GH_TOKEN: 'ghp_real-secret-value',
+          PROMPT: '--fake-echo-env=GH_TOKEN',
+        });
+        expect(read('log')).not.toContain('ghp_real-secret-value');
+        expect(read('pane')).not.toContain('ghp_real-secret-value');
+      });
+
+      it('refuses an unlisted name that is not E2E_, even with a placeholder value', async () => {
+        await boot({ UNLISTED_TOKEN: PLACEHOLDER, PROMPT: '--fake-echo-env=UNLISTED_TOKEN' });
+        expect(read('log')).not.toContain(PLACEHOLDER);
+        expect(read('pane')).not.toContain(PLACEHOLDER);
+      });
+
+      it('still echoes an E2E_ name with any value', async () => {
+        await boot({ AGENTDESK_CREDENTIAL_ENV: 'GH_TOKEN', E2E_B: 'plain-value', PROMPT: '--fake-echo-env=E2E_B' });
+        expect(read('log')).toContain('plain-value');
+      });
+    });
+
+    it('logs the hash of the workspace token file, never its content', async () => {
+      const tokenFile = join(dir, 'token');
+      writeFileSync(tokenFile, 'ws-token-value');
+      await boot({ AGENTDESK_TOKEN_FILE: tokenFile });
+      expect(logLines()).toContain(`agentdesk: file workspace-token ${hash('ws-token-value')}`);
+      expect(read('log')).not.toContain('ws-token-value');
+    });
+
+    it('never executes the prompt: a command in a call name only reaches the log as data', async () => {
+      const marker = join(dir, 'pwned');
+      await boot({
+        HTTPS_PROXY: 'http://127.0.0.1:1',
+        PROMPT: `$(touch ${marker}) ${callsArg([{ name: `n;touch ${marker}`, method: 'GET', url: 'https://localhost:1/' }])}`,
+      });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(existsSync(marker)).toBe(false);
     });
   });
 

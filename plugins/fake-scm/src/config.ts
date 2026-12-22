@@ -5,6 +5,8 @@ import { PluginError } from '@agentdesk/plugin-sdk';
 export const FakeConfigSchema = z.object({
   FAKE_STATE_DIR: z.string().default('.agentdesk/fake'),
   FAKE_WEBHOOK_SECRET: z.string().default('dev'),
+  /** The port of the dev fake host a run pod reaches through the credential broker. */
+  FAKE_HOSTS_PORT: z.coerce.number().int().min(1).max(65535).default(3443),
 });
 export type FakeConfig = z.infer<typeof FakeConfigSchema>;
 

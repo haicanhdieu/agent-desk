@@ -29,8 +29,10 @@ const jobFor = (
   resume = false,
   author = { name: 'bot', email: 'bot@x.invalid', authorizedBy: 'bot' },
   projectEnv?: ProjectEnvInput,
+  broker?: { placeholderEnv: { name: string; value: string }[] },
 ) =>
   buildRunJob({
+    ...(broker ? { broker } : {}),
     runId: id,
     orgId: ORG,
     projectId: PROJECT,
@@ -608,6 +610,26 @@ describe('FakeKubeGateway', () => {
     const env = (gw as unknown as { envs: Map<string, Record<string, string>> }).envs.get(name);
     expect(env?.REPO_CLONE_URL).toBe('https://x.invalid/r.git');
     expect(JSON.stringify(env)).not.toContain('tok-secret');
+  });
+
+  it('a broker run pod gets BROKER_CA_PATH pointing at a file holding the run CA from the Secret', async () => {
+    const id = runId();
+    const name = `run-${id}`;
+    const pem = '-----BEGIN CERTIFICATE-----\nRUNCA\n-----END CERTIFICATE-----';
+    await gw.ensureSecret(name, { 'workspace-token': 'tok-secret', 'broker-ca': pem }, {});
+    await gw.ensureJob(jobFor(id, 'p', false, undefined, undefined, { placeholderEnv: [] }));
+    const env = (gw as unknown as { envs: Map<string, Record<string, string>> }).envs.get(name);
+    expect(env?.BROKER_CA_PATH).toBeTruthy();
+    expect(await readFile(env?.BROKER_CA_PATH ?? '', 'utf8')).toBe(pem);
+  });
+
+  it('a run pod without the broker gets no BROKER_CA_PATH', async () => {
+    const id = runId();
+    const name = `run-${id}`;
+    await gw.ensureSecret(name, { 'workspace-token': 'tok-secret' }, {});
+    await gw.ensureJob(jobFor(id, 'p'));
+    const env = (gw as unknown as { envs: Map<string, Record<string, string>> }).envs.get(name);
+    expect(env?.BROKER_CA_PATH).toBeUndefined();
   });
 
   it('secrets: ensure/read/delete are idempotent; the Secret reaches the pod env; listRunJobs reads labels', async () => {

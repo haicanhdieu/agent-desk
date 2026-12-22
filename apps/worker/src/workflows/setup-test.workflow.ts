@@ -9,7 +9,9 @@ import {
   patched,
   proxyActivities,
   setHandler,
+  sleep,
 } from '@temporalio/workflow';
+import type { BrokerHealthActivities } from '../activities/broker-health.activity';
 import type {
   SetupTestActivities,
   SetupTestRef,
@@ -41,6 +43,13 @@ const NO_TTL_PATCH = 'setup-test-no-ttl';
  * finalize. An execution started before it replays without either step.
  */
 const GATES_CAPACITY_PATCH = 'setup-test-gates-capacity';
+/**
+ * Gates the wait for the credential broker (ADR 0107): a test whose broker is unhealthy waits, before it asks for a slot.
+ * An execution started before it asks the gate at once.
+ */
+const BROKER_HEALTH_WAIT_PATCH = 'broker-health-wait';
+/** A test waiting for the broker looks again this often. */
+const BROKER_RECHECK_MS = 30_000;
 /** The platform resource gate's workflow id (workflow code cannot import core). */
 const RESOURCE_GATE_ID = 'resource-gate';
 /** Set on a failure of the slot request: the test is larger than any allocation allows. */
@@ -78,6 +87,11 @@ const slotAct = proxyActivities<SetupTestSlotActivities>({
   retry: RETRY,
   cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
 });
+/** One look at the broker: a single attempt, because the wait loop is the retry. */
+const brokerAct = proxyActivities<BrokerHealthActivities>({
+  startToCloseTimeout: '10 seconds',
+  retry: { maximumAttempts: 1 },
+});
 const follow = proxyActivities<Pick<SetupTestActivities, 'followSetupTestLogs'>>({
   startToCloseTimeout: FOLLOW_TIMEOUT,
   heartbeatTimeout: FOLLOW_HEARTBEAT_TIMEOUT,
@@ -87,6 +101,16 @@ const fin = proxyActivities<Pick<SetupTestActivities, 'finalizeSetupTest'>>({
   startToCloseTimeout: '2 minutes',
   retry: RETRY,
 });
+
+/** Whether the broker answers. A check that fails counts as unhealthy (fail closed); a cancel ends the wait. */
+async function brokerHealthy(): Promise<boolean> {
+  try {
+    return (await brokerAct.checkBrokerHealth()).healthy;
+  } catch (err) {
+    if (isCancellation(err)) throw err;
+    return false;
+  }
+}
 
 /**
  * ADR 0108. One setup test: create the Job, follow its logs until the setup result is recorded, then always
@@ -103,6 +127,7 @@ export async function SetupTestWorkflow(input: SetupTestWorkflowInput): Promise<
   let ended = false;
   const noTtl = patched(NO_TTL_PATCH);
   const gatesCapacity = patched(GATES_CAPACITY_PATCH);
+  const waitsForBroker = patched(BROKER_HEALTH_WAIT_PATCH);
   let isGranted = false;
   let slotRequested = false;
   let legacyTtlSeconds = 0;
@@ -119,6 +144,10 @@ export async function SetupTestWorkflow(input: SetupTestWorkflowInput): Promise<
   try {
     try {
       await body.run(async () => {
+        // No slot is asked for while the broker is down, so the test holds no lease; the end signal cancels the wait.
+        if (waitsForBroker) {
+          while (!(await brokerHealthy())) await sleep(BROKER_RECHECK_MS);
+        }
         if (gatesCapacity) {
           // A cancel here waits for the request to land, so the release below always follows it.
           slotRequested = true;

@@ -1,6 +1,7 @@
 import type { CompiledRoute, Grant } from './grant';
 
-export type RouteMatch = { kind: 'route'; route: CompiledRoute } | { kind: 'refused' } | { kind: 'undeclared' };
+export type RouteMatch =
+  { kind: 'route'; route: CompiledRoute; routes: CompiledRoute[] } | { kind: 'refused' } | { kind: 'undeclared' };
 
 interface HostPort {
   host: string;
@@ -17,11 +18,28 @@ function hostPort(value: string): HostPort | null {
   return { host: lower.slice(0, at), port: Number(port) };
 }
 
+/** Decodes one raw path part once; null when it is a bad escape, empty, a dot segment or holds `/`, `\\` or `;`. */
+function decodePart(raw: string): string | null {
+  let part: string;
+  try {
+    part = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  if (part === '' || part === '.' || part === '..') return null;
+  if (part.includes('/') || part.includes('\\') || part.includes(';')) return null;
+  return part;
+}
+
 /**
  * The segments of a request path after dropping the query and percent-decoding each segment once. Null when it
  * cannot be one safe path: no leading slash, an empty segment (double slash), a bad escape, a decoded segment that
- * holds a slash, backslash or semicolon, or a dot segment (`.` or `..`, plain or encoded). The proxy forwards the
- * raw path, so a path is never resolved here: one the matcher and the upstream could read differently is refused.
+ * holds a backslash or semicolon, or a dot segment (`.` or `..`, plain or encoded). The proxy forwards the raw
+ * path, so a path is never resolved here: one the matcher and the upstream could read differently is refused.
+ *
+ * A segment holding `%2F` is one project segment (GitLab's `group%2Fproj`): each part between the escapes is
+ * checked as above and the parts are joined with `/`, which no plain segment can hold, so it equals only a template
+ * segment built the same way.
  */
 function normalisedSegments(path: string): string[] | null {
   const cut = path.search(/[?#]/);
@@ -29,15 +47,13 @@ function normalisedSegments(path: string): string[] | null {
   if (!bare.startsWith('/')) return null;
   const out: string[] = [];
   for (const raw of bare.slice(1).split('/')) {
-    let segment: string;
-    try {
-      segment = decodeURIComponent(raw);
-    } catch {
-      return null;
+    const parts: string[] = [];
+    for (const piece of raw.split(/%2f/i)) {
+      const part = decodePart(piece);
+      if (part === null) return null;
+      parts.push(part);
     }
-    if (segment === '' || segment === '.' || segment === '..') return null;
-    if (segment.includes('/') || segment.includes('\\') || segment.includes(';')) return null;
-    out.push(segment);
+    out.push(parts.join('/'));
   }
   return out;
 }
@@ -65,7 +81,8 @@ export function routesOnHost(grant: Grant, host: string): CompiledRoute[] {
 }
 
 /**
- * The first route of the grant that covers the request. A host no route declares is `undeclared`; a declared host
+ * The routes of the grant that cover the request: `route` is the first (the log index and refusal outcome) and
+ * `routes` lists every one, `routes[0]` being `route`. A host no route declares is `undeclared`; a declared host
  * whose routes do not cover the method or path is `refused`.
  */
 export function matchRequest(grant: Grant, req: { host: string; method: string; path: string }): RouteMatch {
@@ -73,8 +90,9 @@ export function matchRequest(grant: Grant, req: { host: string; method: string; 
   if (onHost.length === 0) return { kind: 'undeclared' };
   const segments = normalisedSegments(req.path);
   if (segments === null) return { kind: 'refused' };
-  const route = onHost.find(
+  const routes = onHost.filter(
     (r) => (r.methods.length === 0 || r.methods.includes(req.method)) && pathMatches(r.paths, segments),
   );
-  return route === undefined ? { kind: 'refused' } : { kind: 'route', route };
+  const [route] = routes;
+  return route === undefined ? { kind: 'refused' } : { kind: 'route', route, routes };
 }

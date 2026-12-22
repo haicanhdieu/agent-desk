@@ -9,6 +9,7 @@ import {
   fillPathTemplate,
   grantSecretName,
   hashProxyKey,
+  isPlaceholder,
   newPlaceholder,
   newProxyKey,
   proxyKeyMatches,
@@ -120,6 +121,18 @@ describe('newPlaceholder', () => {
   });
 });
 
+describe('isPlaceholder', () => {
+  it('matches what newPlaceholder made and nothing looser', () => {
+    expect(isPlaceholder(newPlaceholder())).toBe(true);
+    expect(isPlaceholder(newPlaceholder('tok_'))).toBe(true);
+    expect(isPlaceholder(undefined)).toBe(false);
+    expect(isPlaceholder('')).toBe(false);
+    expect(isPlaceholder('ghp_real')).toBe(false);
+    expect(isPlaceholder('agentdesk-placeholder-')).toBe(false);
+    expect(isPlaceholder(`${newPlaceholder()}x`)).toBe(false);
+  });
+});
+
 describe('fillPathTemplate', () => {
   it('fills a named id and percent-encodes each segment', () => {
     expect(fillPathTemplate('/r/{repoPath}/x', { ...run, repoPath: 'a b/c' })).toBe('/r/a%20b/c/x');
@@ -139,6 +152,22 @@ describe('fillPathTemplate', () => {
     ['empty', ''],
   ])('refuses an id with %s', (_name, bad) => {
     expect(fillPathTemplate('/r/{repoPath}', { ...run, repoPath: bad })).toBeNull();
+  });
+
+  it('fills {repoPathEncoded} as one %2F-joined segment and keeps the rest of the path', () => {
+    expect(
+      fillPathTemplate('/api/v4/projects/{repoPathEncoded}/merge_requests', { ...run, repoPath: 'group/sub/proj' }),
+    ).toBe('/api/v4/projects/group%2Fsub%2Fproj/merge_requests');
+  });
+
+  it.each([
+    ['..', 'a/../b'],
+    ['percent-encoded slash', 'a%2fb'],
+    ['empty segment', 'a//b'],
+    ['host with scheme', 'https://evil.com/x'],
+    ['missing', null],
+  ])('refuses {repoPathEncoded} for an id with %s', (_name, bad) => {
+    expect(fillPathTemplate('/p/{repoPathEncoded}', { ...run, repoPath: bad })).toBeNull();
   });
 
   it('refuses a slash in a ticket reference so a path cannot widen', () => {

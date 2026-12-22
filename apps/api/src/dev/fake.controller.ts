@@ -111,6 +111,11 @@ export const DevCommentBody = z
 
 export const DevPostedQuery = z.object({ repoPath: RepoPath, ticketRef: TicketRef.optional() });
 
+export const DevPostedCommentsQuery = z.object({ repoPath: RepoPath, ticketRef: TicketRef });
+export const DevPushedQuery = z.object({ repoPath: RepoPath });
+
+const PostedCommentsPipe = new ZodPipe(DevPostedCommentsQuery);
+const PushedPipe = new ZodPipe(DevPushedQuery);
 const TicketPipe = new ZodPipe(DevTicketBody);
 const CommentPipe = new ZodPipe(DevCommentBody);
 const PostedPipe = new ZodPipe(DevPostedQuery);
@@ -236,6 +241,18 @@ export class FakeController {
     return (await this.controls.posted()).filter(
       (c) => c.repoPath === query.repoPath && (wanted === null || parseTicketNumber(c.ticketRef) === wanted),
     );
+  }
+
+  /** The branches a pod pushed to the fake SCM host for a repo, oldest first. */
+  @Get('pushed-branches')
+  pushedBranches(@Query(PushedPipe) query: z.output<typeof DevPushedQuery>): Promise<string[]> {
+    return this.controls.pushedBranches(query.repoPath);
+  }
+
+  /** The comments posted on one card (by the desk or a pod through the fake board host), oldest first. */
+  @Get('posted-comments')
+  postedComments(@Query(PostedCommentsPipe) query: z.output<typeof DevPostedCommentsQuery>): Promise<PostedComment[]> {
+    return this.controls.postedComments(query);
   }
 
   /** The connection's credential is rejected from now on: the next board or code call needs a reconnect. */

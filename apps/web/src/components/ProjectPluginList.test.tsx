@@ -140,3 +140,23 @@ describe('ProjectPluginList', () => {
     expect(screen.getByRole('region', { name: 'Connectors list' })).toBeInTheDocument();
   });
 });
+
+describe('ProjectPluginList, runs refused', () => {
+  it('BR-32: a connection whose id is in runsRefusedConnectionIds gets the marker, the others do not', () => {
+    setup({ runsRefusedConnectionIds: new Set([githubBoth.id]) });
+    expect(screen.getAllByText("Runs can't use this")).toHaveLength(1);
+    const [first, second] = screen.getAllByRole('listitem', { name: 'GitHub connection' });
+    expect(first).toBeDefined();
+    expect(second).toBeDefined();
+    // The list shows githubBoth before githubRepositoryOnly.
+    if (first && second) {
+      expect(within(first).getByText("Runs can't use this")).toBeInTheDocument();
+      expect(within(second).queryByText("Runs can't use this")).toBeNull();
+    }
+  });
+
+  it('BR-32: with no ids there is no marker', () => {
+    setup();
+    expect(screen.queryByText("Runs can't use this")).toBeNull();
+  });
+});

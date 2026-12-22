@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CoreV1Api } from '@kubernetes/client-node';
@@ -72,6 +72,19 @@ describe('broker grant store', () => {
     expect(await writer.list()).toHaveLength(1);
     const reader = new GrantReader(backend, { ttlMs: 0, clock: testClock() });
     expect((await reader.read(grantSecretName(ORG, 'run', RUN)))?.values['code:token']).toBe('v2');
+  });
+
+  it('readFresh sees a removed grant inside the TTL and refreshes the cache', async () => {
+    const backend = new MemoryGrantBackend();
+    const writer = new GrantWriter(backend);
+    await writer.write(grant());
+    const reader = new GrantReader(backend, { ttlMs: 10_000, clock: testClock() });
+    const name = grantSecretName(ORG, 'run', RUN);
+    expect(await reader.read(name)).not.toBeNull();
+    await writer.remove(ORG, 'run', RUN);
+    expect(await reader.read(name)).not.toBeNull();
+    expect(await reader.readFresh(name)).toBeNull();
+    expect(await reader.read(name)).toBeNull();
   });
 
   it('returns null after remove once the TTL has passed', async () => {
@@ -311,5 +324,199 @@ describe('kubernetes grant backend', () => {
       'agentdesk/org-id': ORG,
       'agentdesk/setup-test-id': TEST,
     });
+  });
+});
+
+describe('kubernetes grant backend errors', () => {
+  const NAME = grantSecretName(ORG, 'run', RUN);
+  function failing(err: unknown, over: Record<string, unknown> = {}) {
+    const boom = async () => {
+      throw err;
+    };
+    return new KubeGrantBackend(
+      {
+        createNamespacedSecret: boom,
+        replaceNamespacedSecret: boom,
+        readNamespacedSecret: boom,
+        deleteNamespacedSecret: boom,
+        listNamespacedSecret: boom,
+        ...over,
+      } as unknown as CoreV1Api,
+      'ns',
+    );
+  }
+
+  it('rethrows a create error that is not a conflict, whatever its shape', async () => {
+    await expect(failing(Object.assign(new Error('forbidden'), { code: 403 })).put(NAME, {}, {})).rejects.toThrow(
+      'forbidden',
+    );
+    await expect(failing('plain string').put(NAME, {}, {})).rejects.toBe('plain string');
+    await expect(failing(null).put(NAME, {}, {})).rejects.toBeNull();
+    await expect(failing(new Error('no status')).put(NAME, {}, {})).rejects.toThrow('no status');
+  });
+
+  it('treats a statusCode of 409 as a conflict and replaces', async () => {
+    let replaced = false;
+    const backend = failing(Object.assign(new Error('exists'), { statusCode: 409 }), {
+      replaceNamespacedSecret: async () => {
+        replaced = true;
+      },
+    });
+    await backend.put(NAME, { a: 'b' }, {});
+    expect(replaced).toBe(true);
+  });
+
+  it('answers null for a missing Secret by statusCode and rethrows other read errors', async () => {
+    expect(await failing(Object.assign(new Error('nf'), { statusCode: 404 })).get(NAME)).toBeNull();
+    await expect(failing(Object.assign(new Error('down'), { code: 500 })).get(NAME)).rejects.toThrow('down');
+  });
+
+  it('reads a Secret without data as an empty map', async () => {
+    const backend = failing(null, { readNamespacedSecret: async () => ({}) });
+    expect(await backend.get(NAME)).toEqual({});
+  });
+
+  it('rethrows a delete error that is not a 404', async () => {
+    await expect(failing(Object.assign(new Error('down'), { code: 500 })).delete(NAME)).rejects.toThrow('down');
+    await expect(failing(Object.assign(new Error('nf'), { code: 404 })).delete(NAME)).resolves.toBeUndefined();
+  });
+
+  it('passes the limit to the list call and skips an item without a name', async () => {
+    const seen: unknown[] = [];
+    const backend = failing(null, {
+      listNamespacedSecret: async (a: unknown) => {
+        seen.push(a);
+        return { items: [{ metadata: {} }, {}, { metadata: { name: 'x' } }] };
+      },
+    });
+    expect(await backend.list({ limit: 5 })).toEqual([{ name: 'x', labels: {} }]);
+    expect(seen[0]).toMatchObject({ limit: 5 });
+    await backend.list();
+    expect(seen[1]).not.toHaveProperty('limit');
+  });
+});
+
+describe('file grant backend errors', () => {
+  it('rejects a corrupt or malformed grant file without echoing its content', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'grants-'));
+    const backend = new FileGrantBackend(dir, 'ns');
+    const name = grantSecretName(ORG, 'run', RUN);
+    await writeFile(join(dir, `${name}.json`), '{"secret-value":');
+    await expect(backend.get(name)).rejects.toThrow(/^corrupt grant file$/);
+    await writeFile(join(dir, `${name}.json`), JSON.stringify({ labels: {}, data: {}, extra: 'secret-value' }));
+    await expect(backend.get(name)).rejects.toThrow(/^corrupt grant file$/);
+  });
+
+  it('rethrows a read error that is not a missing file', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'grants-'));
+    const name = grantSecretName(ORG, 'run', RUN);
+    await mkdir(join(dir, `${name}.json`));
+    await expect(new FileGrantBackend(dir, 'ns').get(name)).rejects.toThrow(/EISDIR/);
+  });
+
+  it('lists nothing when the directory does not exist and rethrows other list errors', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'grants-'));
+    expect(await new FileGrantBackend(join(dir, 'missing'), 'ns').list()).toEqual([]);
+    const file = join(dir, 'afile');
+    await writeFile(file, 'x');
+    await expect(new FileGrantBackend(file, 'ns').list()).rejects.toThrow(/ENOTDIR/);
+  });
+
+  it('lists only grant files, skipping dotfiles and other extensions', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'grants-'));
+    const backend = new FileGrantBackend(dir, 'ns');
+    const name = grantSecretName(ORG, 'run', RUN);
+    await backend.put(name, { a: 'b' }, { 'agentdesk/org-id': ORG });
+    await writeFile(join(dir, '.hidden.json'), '{}');
+    await writeFile(join(dir, 'notes.txt'), 'x');
+    expect(await backend.list()).toEqual([{ name, labels: { 'agentdesk/org-id': ORG } }]);
+  });
+
+  it('removes its temp file and rethrows when the final rename fails', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'grants-'));
+    const name = grantSecretName(ORG, 'run', RUN);
+    // A non-empty directory at the target makes rename fail.
+    await mkdir(join(dir, `${name}.json`));
+    await writeFile(join(dir, `${name}.json`, 'keep'), 'x');
+    await expect(new FileGrantBackend(dir, 'ns').put(name, { a: 'b' }, {})).rejects.toThrow();
+    expect((await readdir(dir)).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+});
+
+describe('createGrantBackend for a cluster', () => {
+  it('builds a kube backend from a kubeconfig file', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'kc-'));
+    const file = join(dir, 'config');
+    await writeFile(
+      file,
+      [
+        'apiVersion: v1',
+        'kind: Config',
+        'current-context: c',
+        'clusters: [{name: c, cluster: {server: "https://127.0.0.1:1"}}]',
+        'contexts: [{name: c, context: {cluster: c, user: u}}]',
+        'users: [{name: u, user: {token: t}}]',
+      ].join('\n'),
+    );
+    const b = createGrantBackend({
+      KUBE_MODE: 'kubeconfig',
+      KUBECONFIG: file,
+      FAKE_STATE_DIR: dir,
+      BROKER_NAMESPACE: 'broker-ns',
+    });
+    expect(b).toBeInstanceOf(KubeGrantBackend);
+    expect(b.namespace).toBe('broker-ns');
+  });
+
+  it('builds a kube backend from the default kubeconfig when none is named', () => {
+    const b = createGrantBackend({
+      KUBE_MODE: 'kubeconfig',
+      KUBECONFIG: undefined,
+      FAKE_STATE_DIR: '/nonexistent',
+      BROKER_NAMESPACE: 'broker-ns',
+    });
+    expect(b).toBeInstanceOf(KubeGrantBackend);
+  });
+
+  it('builds a kube backend in in-cluster mode', () => {
+    const prev = { h: process.env.KUBERNETES_SERVICE_HOST, p: process.env.KUBERNETES_SERVICE_PORT };
+    delete process.env.KUBERNETES_SERVICE_HOST;
+    delete process.env.KUBERNETES_SERVICE_PORT;
+    try {
+      const make = () =>
+        createGrantBackend({
+          KUBE_MODE: 'incluster',
+          KUBECONFIG: undefined,
+          FAKE_STATE_DIR: '/nonexistent',
+          BROKER_NAMESPACE: 'broker-ns',
+        });
+      expect(make()).toBeInstanceOf(KubeGrantBackend);
+    } finally {
+      if (prev.h !== undefined) process.env.KUBERNETES_SERVICE_HOST = prev.h;
+      if (prev.p !== undefined) process.env.KUBERNETES_SERVICE_PORT = prev.p;
+    }
+  });
+});
+
+describe('grant writer listing', () => {
+  it('skips an entry without an org label or without a run or setup-test id', async () => {
+    const backend = new MemoryGrantBackend();
+    await backend.put('a', {}, { 'agentdesk/run-id': RUN });
+    await backend.put('b', {}, { 'agentdesk/org-id': ORG });
+    await backend.put('c', {}, { 'agentdesk/org-id': ORG, 'agentdesk/setup-test-id': TEST });
+    expect(await new GrantWriter(backend).list()).toEqual([
+      { orgId: ORG, subject: 'setup-test', subjectId: TEST, name: 'c' },
+    ]);
+  });
+
+  it('readFresh bypasses a cached entry', async () => {
+    const backend = new MemoryGrantBackend();
+    await new GrantWriter(backend).write(grant());
+    const reader = new GrantReader(backend, { ttlMs: 60_000, clock: testClock() });
+    const name = grantSecretName(ORG, 'run', RUN);
+    await reader.read(name);
+    await backend.delete(name);
+    expect(await reader.read(name)).not.toBeNull();
+    expect(await reader.readFresh(name)).toBeNull();
   });
 });

@@ -276,9 +276,26 @@ describe('fake code part: change requests', () => {
     if (r.kind !== 'change_request') throw new Error('expected a change request');
     expect(await code.findChangeRequest(ctx, { repoPath: 'dev/demo', branch: r.sourceBranch })).toEqual({
       ref: `#${r.id}`,
-      url: r.url,
+      url: `https://localhost:3443/fake/dev/demo/pulls/${r.id}`,
     });
     expect(await code.findChangeRequest(ctx, { repoPath: 'dev/demo', branch: 'nope' })).toBeNull();
+  });
+
+  it('change request links are https on the fake hosts port, as a real code host returns', async () => {
+    const https = createCodePart(store, { now, publicOrigin: ORIGIN }, { hostsPort: 3555 });
+    const id = await store.addChangeRequest({
+      repoPath: 'dev/demo',
+      sourceBranch: 'e2e/b',
+      targetBranch: 'main',
+      title: 'T',
+      message: 'm',
+    });
+    const url = `https://localhost:3555/fake/dev/demo/pulls/${id}`;
+    expect(await https.findChangeRequest(ctx, { repoPath: 'dev/demo', branch: 'e2e/b' })).toEqual({
+      ref: `#${id}`,
+      url,
+    });
+    expect((await https.getChangeRequest(ctx, { repoPath: 'dev/demo', ref: `#${id}` })).url).toBe(url);
   });
 
   it('changeRequestStates returns stored PR states; unset, issues and unknown refs are unresolved', async () => {
@@ -406,5 +423,15 @@ describe('comment id shapes', () => {
     const [shape] = links;
     const match = shape?.kind === 'link' ? new RegExp(shape.pattern).exec(link) : null;
     expect(match?.[1]).toBe(parsed?.event.commentId);
+  });
+});
+
+describe('fake code part: a stored pull request link', () => {
+  it('getChangeRequest gives a stored PR an https link on the fake hosts port', async () => {
+    const https = createCodePart(store, { now, publicOrigin: ORIGIN }, { hostsPort: 3555 });
+    await store.addTicket({ repoPath: 'dev/demo', number: 5, kind: 'pr', title: 'P', labels: [] });
+    expect((await https.getChangeRequest(ctx, { repoPath: 'dev/demo', ref: '5' })).url).toBe(
+      'https://localhost:3555/fake/dev/demo/pulls/5',
+    );
   });
 });

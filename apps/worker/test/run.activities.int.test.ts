@@ -10,6 +10,8 @@ import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  BROKER_CA_KEY,
+  BROKER_PROXY_URL_KEY,
   FakeKubeGateway,
   FileSecretStore,
   MemorySecretStore,
@@ -20,6 +22,13 @@ import {
   copyRoleTemplates,
   createPluginHost,
   createProviderRegistry,
+  decodeGrantSecret,
+  BUILTIN_AGENT_PACKAGES,
+  GrantReader,
+  GrantWriter,
+  createAgentRegistry,
+  grantSecretName,
+  hashProxyKey,
   processTicketEvent,
   runPodConfigFrom,
   settleWaitingPendingTriggers,
@@ -61,7 +70,7 @@ import {
 import { makeProviderUserMapping, startPg, startPgAt, type TestPg } from '@agentdesk/db/testing';
 import type { FollowPodLogsResult, RunActivities, RunContext } from '../src/activities/run.activities';
 import { createRunActivities, type RunActivityDeps, type RunSignaller } from '../src/activities/run.activities.impl';
-import { PostedComments, runPluginHost } from './helpers/activity-deps';
+import { PostedComments, TEST_BROKER_NAMESPACE, memoryGrants, runPluginHost } from './helpers/activity-deps';
 import { noteRefreshedSecret } from '../src/activities/follow-core';
 import { appendRunEvent } from '../src/activities/run-events';
 import { setRunStatus } from '../src/activities/run-status.activity';
@@ -74,6 +83,7 @@ const SETUP_LIMITS = { setupTimeoutSeconds: 600 };
 const NO_SETUP_TEST_DELETES = {
   deletedSetupTestJobs: 0,
   deletedSetupTestSecrets: 0,
+  deletedGrants: 0,
   deletedVolumes: expect.any(Number) as number,
   expiredRuns: 0,
 };
@@ -5798,5 +5808,583 @@ describe('comment claims', () => {
     const env = await kube.podEnv(`run-${runId}`);
     await acts.deleteJob(ctx);
     expect(JSON.parse(env?.AGENTDESK_COMMENT_ID_SHAPES ?? 'null')).toEqual(SHAPES);
+  });
+});
+
+describe('credential broker grants', () => {
+  const TOKEN = 'ghs_brokerGrantToken0123456789AB';
+  const BOARD_KEY = 'board-key-abcdefghij0123';
+  const BOARD_TOKEN = 'board-token-abcdefghij0123';
+  let splitProject: string;
+  let codeConnection: string;
+  let boardConnection: string;
+  let grantDeps: ReturnType<typeof memoryGrants>;
+  let tokenOf: () => string;
+  let withAccess: boolean;
+  let nullAccess: boolean;
+  let legacyBoardEnv: Record<string, string>;
+
+  beforeAll(async () => {
+    await asOwner(async (c) => {
+      const proj = await c.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, board_path, code_connection_id, board_connection_id,
+           max_concurrent_runs, timeout_seconds)
+         values ($1, 'broker-split', '', '', null, null, 3, 900) returning id`,
+        [ORG],
+      );
+      splitProject = proj.rows[0]?.id ?? '';
+      const conn = async (externalId: string, caps: string) =>
+        (
+          await c.query<{ id: string }>(
+            `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+             values ($1, 'fake', $2, $3, 'dev', $4) returning id`,
+            [ORG, caps, externalId, splitProject],
+          )
+        ).rows[0]?.id ?? '';
+      codeConnection = await conn(`broker-code-${ORG}`, '{"code":true,"board":false}');
+      boardConnection = await conn(`broker-board-${ORG}`, '{"code":false,"board":true}');
+      await c.query(
+        `update projects set repo_path = 'dev/demo', board_path = 'board/demo', code_connection_id = $2,
+           board_connection_id = $3 where id = $1`,
+        [splitProject, codeConnection, boardConnection],
+      );
+    });
+  });
+
+  beforeEach(() => {
+    grantDeps = memoryGrants();
+    let n = 0;
+    tokenOf = () => TOKEN.replace('0123', String(++n).padStart(4, '0'));
+    withAccess = true;
+    nullAccess = false;
+    legacyBoardEnv = {};
+  });
+
+  const brokerConfig: () => Config = () => ({
+    ...config,
+    RUN_CREDENTIAL_BROKER: 'on',
+    BROKER_PROXY_URL: 'http://broker.test:3128',
+  });
+
+  const host = (): PluginHost =>
+    runPluginHost({
+      db,
+      secrets,
+      clock: { now: () => new Date() },
+      store,
+      mint: () => ({ token: tokenOf(), expiresAt: new Date(Date.now() + 3_600_000).toISOString() }),
+      boardPodEnv: () => legacyBoardEnv,
+      ...(withAccess
+        ? {
+            codePodAccess: ({ run, workspaceToken }) =>
+              nullAccess
+                ? null
+                : {
+                    credentials: [{ id: 'workspace', value: workspaceToken }],
+                    routes: [
+                      {
+                        credentialId: 'workspace',
+                        hosts: ['code.test'],
+                        methods: ['GET', 'POST'],
+                        paths: [`/api/${run.repoPath === null ? 'none' : '{repoPath}'}/**`],
+                        attach: { kind: 'header', name: 'authorization', prefix: 'Bearer' },
+                      },
+                    ],
+                    env: [{ name: 'GH_TOKEN', credentialId: 'workspace', placeholderPrefix: 'ghs_' }],
+                  },
+            boardPodAccess: () =>
+              nullAccess
+                ? null
+                : {
+                    credentials: [
+                      { id: 'key', value: BOARD_KEY },
+                      { id: 'token', value: BOARD_TOKEN },
+                    ],
+                    routes: [
+                      {
+                        credentialId: 'token',
+                        hosts: ['board.test'],
+                        methods: ['GET'],
+                        paths: ['/cards/{ticketRef}'],
+                        attach: { kind: 'query', name: 'token' },
+                      },
+                      {
+                        credentialId: 'key',
+                        hosts: ['board.test'],
+                        methods: ['GET'],
+                        paths: ['/cards/{ticketRef}'],
+                        attach: { kind: 'query', name: 'key' },
+                      },
+                    ],
+                    env: [{ name: 'BOARD_TOKEN', credentialId: 'token' }],
+                  },
+          }
+        : {}),
+    });
+
+  const acts = (over: Partial<RunActivityDeps> = {}) =>
+    createRunActivities(
+      deps({
+        host: host(),
+        config: brokerConfig(),
+        grants: grantDeps.grants,
+        grantReader: grantDeps.grantReader,
+        ...over,
+      }),
+    );
+
+  const seedBrokerRun = (side: 'board' | 'code', ticketRef: string): Promise<string> =>
+    asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into runs (org_id, project_id, agent_id, command, trigger_type, trigger_config, skill_name, ticket_ref,
+           ticket_kind, ticket_number, checkout_ref, args, status, trigger_source, ticket_side, ticket_url)
+         values ($1, $2, $3, 'fix', 'command', '{"command":"fix"}'::jsonb, 'fix', $4, $5, $6, 'main', 'x', 'starting',
+           'manual', $7, '${TICKET_URL}') returning id`,
+        [ORG, splitProject, AGENT, ticketRef, side === 'code' ? 'pr' : 'issue', side === 'code' ? 12 : null, side],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+
+  const grantOf = async (runId: string) => {
+    const data = await grantDeps.backend.get(grantSecretName(ORG, 'run', runId));
+    return data === null ? null : decodeGrantSecret(data);
+  };
+
+  it('writes the grant before the Job, in the broker namespace, with only the swapped values', async () => {
+    const runId = await seedBrokerRun('board', 'FB-1');
+    const ctx = await ctxFor(runId);
+    let atJob: unknown = null;
+    const kubeSeen = wrapKube({
+      ensureJob: async (j) => {
+        atJob = await grantOf(runId);
+        return kube.ensureJob(j);
+      },
+    });
+    const a = acts({ kube: kubeSeen });
+    await a.createRunSecretAndJob(ctx);
+    expect(grantDeps.backend.namespace).toBe(TEST_BROKER_NAMESPACE);
+    expect(atJob).not.toBeNull();
+    const grant = await grantOf(runId);
+    expect(grant).toMatchObject({ orgId: ORG, projectId: splitProject, subject: 'run', subjectId: runId });
+    expect(await grantDeps.backend.list()).toEqual([expect.objectContaining({ name: `org-${ORG}-grant-${runId}` })]);
+    expect(grant?.values).toEqual({
+      'code:workspace': expect.stringMatching(/^ghs_brokerGrantToken/),
+      'board:key': BOARD_KEY,
+      'board:token': BOARD_TOKEN,
+    });
+    expect(grant?.routes.map((r) => r.paths)).toContainEqual(['/api/dev/demo/**']);
+    expect(grant?.routes.map((r) => r.paths)).toContainEqual(['/cards/FB-1']);
+    expect(grant?.proxyKeySha256).toMatch(/^[0-9a-f]{64}$/);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('puts placeholders only in the run Secret and the pod env', async () => {
+    const runId = await seedBrokerRun('board', 'FB-2');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const grant = await grantOf(runId);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    const env = (await kube.podEnv(`run-${runId}`)) ?? {};
+    const real = [...Object.values(grant?.values ?? {}), BOARD_KEY, BOARD_TOKEN];
+    for (const v of real) {
+      expect(JSON.stringify(secret)).not.toContain(v);
+      expect(JSON.stringify(env)).not.toContain(v);
+    }
+    expect(secret['workspace-token']).toBe(grant?.placeholders['code:workspace']);
+    expect(secret['workspace-token']).toMatch(/^ghs_agentdesk-placeholder-/);
+    expect(env.GH_TOKEN).toBe(grant?.placeholders['code:workspace']);
+    expect(env.BOARD_TOKEN).toBe(grant?.placeholders['board:token']);
+    expect(env.AGENTDESK_CREDENTIAL_ENV?.split(',').sort()).toEqual(['BOARD_TOKEN', 'GH_TOKEN']);
+    const proxy = new URL(secret[BROKER_PROXY_URL_KEY] ?? '');
+    expect(decodeURIComponent(proxy.username)).toBe(`org-${ORG}-grant-${runId}`);
+    expect(hashProxyKey(decodeURIComponent(proxy.password))).toBe(grant?.proxyKeySha256);
+    expect(proxy.host).toBe('broker.test:3128');
+    expect(secret[BROKER_CA_KEY]).toBe(grant?.ca.certPem);
+    expect(secret[BROKER_CA_KEY]).not.toContain('PRIVATE KEY');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('an agent that declares podAccess keeps its credential in the grant: placeholder in the Secret and a secretKeyRef env (A3)', async () => {
+    const claude = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'claude');
+    if (!claude) throw new Error('claude agent package missing');
+    const agents = createAgentRegistry({
+      enabled: ['claude-agent'],
+      packages: [
+        {
+          manifest: claude.manifest,
+          create: (d) => ({
+            ...claude.create(d),
+            podAccess: ({ credential }) => ({
+              credentials: [{ id: 'agent', value: credential.value }],
+              routes: [
+                {
+                  credentialId: 'agent',
+                  hosts: ['llm.test'],
+                  methods: ['POST'],
+                  paths: ['/v1/**'],
+                  attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+                },
+              ],
+              env: [{ name: 'CLAUDE_CODE_OAUTH_TOKEN', credentialId: 'agent' }],
+            }),
+          }),
+        },
+      ],
+      log: { warn: () => undefined },
+    });
+    const runId = await seedBrokerRun('board', 'FB-A3');
+    const ctx = await ctxFor(runId);
+    let jobEnv: { name: string; value?: string; valueFrom?: unknown }[] = [];
+    const seen = wrapKube({
+      ensureJob: async (j) => {
+        jobEnv = j.spec?.template.spec?.containers[0]?.env ?? [];
+        return kube.ensureJob(j);
+      },
+    });
+    const a = acts({ agents, kube: seen });
+    await a.createRunSecretAndJob(ctx);
+    const grant = await grantOf(runId);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(grant?.values['agent:agent']).toBe(CRED);
+    expect(secret.CLAUDE_CODE_OAUTH_TOKEN).toBe(grant?.placeholders['agent:agent']);
+    expect(secret.CLAUDE_CODE_OAUTH_TOKEN).not.toBe(CRED);
+    expect(JSON.stringify(secret)).not.toContain(CRED);
+    const entry = jobEnv.find((e) => e.name === 'CLAUDE_CODE_OAUTH_TOKEN');
+    expect(entry?.value).toBeUndefined();
+    expect(entry?.valueFrom).toMatchObject({ secretKeyRef: { key: 'CLAUDE_CODE_OAUTH_TOKEN' } });
+    expect(JSON.stringify(jobEnv)).not.toContain(CRED);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a code-side ticket gets no board route', async () => {
+    const runId = await seedBrokerRun('code', '12');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const grant = await grantOf(runId);
+    expect(grant?.routes.every((r) => r.credentialKey.startsWith('code:'))).toBe(true);
+    expect(Object.keys(grant?.values ?? {})).toEqual(['code:workspace']);
+    expect((await kube.podEnv(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a code-side ticket gets no board variable from the legacy board env either (BR-28)', async () => {
+    legacyBoardEnv = { LEGACY_BOARD_KEY: 'legacy-board-secret-abcdefghij' };
+    const runId = await seedBrokerRun('code', '12');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    const env = (await kube.podEnv(`run-${runId}`)) ?? {};
+    expect(JSON.stringify(secret)).not.toContain('LEGACY_BOARD_KEY');
+    expect(JSON.stringify(secret)).not.toContain('legacy-board-secret');
+    expect(JSON.stringify(env)).not.toContain('LEGACY_BOARD_KEY');
+    expect(JSON.stringify(env)).not.toContain('legacy-board-secret');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a board card whose plugin declares no podAccess still gets the legacy board env', async () => {
+    withAccess = false;
+    legacyBoardEnv = { LEGACY_BOARD_KEY: 'legacy-board-secret-abcdefghij' };
+    const runId = await seedBrokerRun('board', 'FB-11');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    expect((await kube.podEnv(`run-${runId}`))?.LEGACY_BOARD_KEY).toBeDefined();
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a board plugin that declares podAccess but has none for this run gets no legacy board env (R1-2)', async () => {
+    nullAccess = true;
+    legacyBoardEnv = { LEGACY_BOARD_KEY: 'legacy-board-secret-abcdefghij' };
+    const runId = await seedBrokerRun('board', 'FB-12');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(JSON.stringify(secret)).not.toContain('legacy-board-secret');
+    expect(JSON.stringify(secret)).not.toContain('LEGACY_BOARD_KEY');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a code plugin that declares podAccess but has none for this run keeps the real token out of the pod (R1-2)', async () => {
+    nullAccess = true;
+    tokenOf = () => 'ghs_realNeverInThePod0123456789AB';
+    const runId = await seedBrokerRun('board', 'FB-13');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(JSON.stringify(secret)).not.toContain('realNeverInThePod');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a refused grant removal still deletes the Job, then fails (R1-4)', async () => {
+    const runId = await seedBrokerRun('board', 'FB-14');
+    const ctx = await ctxFor(runId);
+    await acts().createRunSecretAndJob(ctx);
+    const failing = Object.create(grantDeps.backend, {
+      delete: {
+        value: async () => {
+          throw new Error('grant removal refused');
+        },
+      },
+    }) as ConstructorParameters<typeof GrantWriter>[0];
+    const deleted: string[] = [];
+    const a = acts({
+      grants: new GrantWriter(failing),
+      kube: wrapKube({
+        deleteJob: async (n) => {
+          deleted.push(n);
+          return kube.deleteJob(n);
+        },
+      }),
+    });
+    await expect(a.deleteJob(ctx)).rejects.toThrow();
+    expect(deleted).toEqual([`run-${runId}`]);
+    await acts().deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a resume writes the grant again with a new proxy key and a new CA', async () => {
+    const runId = await seedBrokerRun('board', 'FB-3');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const first = await grantOf(runId);
+    const firstSecret = await kube.readSecret(`run-${runId}`);
+    await a.deleteJob(ctx);
+    await a.createRunSecretAndJob(ctx, { resume: true });
+    const second = await grantOf(runId);
+    const secondSecret = await kube.readSecret(`run-${runId}`);
+    expect(second?.proxyKeySha256).not.toBe(first?.proxyKeySha256);
+    expect(second?.ca.certPem).not.toBe(first?.ca.certPem);
+    expect(secondSecret?.[BROKER_PROXY_URL_KEY]).not.toBe(firstSecret?.[BROKER_PROXY_URL_KEY]);
+    expect(secondSecret?.[BROKER_CA_KEY]).toBe(second?.ca.certPem);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a retry after a failed start keeps one grant, matching the run Secret', async () => {
+    const runId = await seedBrokerRun('board', 'FB-4');
+    const ctx = await ctxFor(runId);
+    let fail = true;
+    const flaky = wrapKube({
+      ensureJob: async (j) => {
+        if (fail) {
+          fail = false;
+          throw new Error('apply failed');
+        }
+        return kube.ensureJob(j);
+      },
+    });
+    const a = acts({ kube: flaky });
+    await expect(a.createRunSecretAndJob(ctx)).rejects.toThrow();
+    expect(await grantOf(runId)).toBeNull();
+    await a.createRunSecretAndJob(ctx);
+    const mine = (await grantDeps.backend.list()).filter((g) => g.name.endsWith(runId));
+    expect(mine).toHaveLength(1);
+    const grant = await grantOf(runId);
+    expect((await kube.readSecret(`run-${runId}`))?.['workspace-token']).toBe(grant?.placeholders['code:workspace']);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a retry while the Job is still there leaves the grant, the Secret and the pod as they were', async () => {
+    const runId = await seedBrokerRun('board', 'FB-5');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const before = await grantOf(runId);
+    const secretBefore = await kube.readSecret(`run-${runId}`);
+    await a.createRunSecretAndJob(ctx);
+    expect(await grantOf(runId)).toEqual(before);
+    expect(await kube.readSecret(`run-${runId}`)).toEqual(secretBefore);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a retry after the grant was removed writes it again even when the reader has the old one cached (A2)', async () => {
+    const runId = await seedBrokerRun('board', 'FB-5C');
+    const ctx = await ctxFor(runId);
+    const caching = new GrantReader(grantDeps.backend, { ttlMs: 60_000, clock: { now: () => new Date() } });
+    const a = acts({ grantReader: caching });
+    await a.createRunSecretAndJob(ctx);
+    const name = grantSecretName(ORG, 'run', runId);
+    expect(await caching.read(name)).not.toBeNull();
+    await grantDeps.grants.remove(ORG, 'run', runId);
+    expect(await grantOf(runId)).toBeNull();
+    await a.createRunSecretAndJob(ctx);
+    const grant = await grantOf(runId);
+    expect(grant).not.toBeNull();
+    expect((await kube.readSecret(`run-${runId}`))?.['workspace-token']).toBe(grant?.placeholders['code:workspace']);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('removes the grant with the run Secret on deleteJob (finish, cancel, fail and park end there)', async () => {
+    const runId = await seedBrokerRun('board', 'FB-6');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    expect(await grantOf(runId)).not.toBeNull();
+    await a.deleteJob(ctx);
+    expect(await grantOf(runId)).toBeNull();
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('removes the grant on ensureJobGone, for a finished pod and for one still running', async () => {
+    for (const phase of ['Succeeded', 'Running'] as const) {
+      const runId = await seedBrokerRun('board', `FB-7${phase}`);
+      const ctx = await ctxFor(runId);
+      const a = acts();
+      await a.createRunSecretAndJob(ctx);
+      const pod = await kube.getRunPod(`run-${runId}`);
+      const shown = phase === 'Succeeded' ? { ...pod, phase, exitCode: 0 } : pod;
+      const a2 = acts({
+        kube: wrapKube({ getRunPod: async () => (shown ? { ...shown, name: `run-${runId}` } : null) } as never),
+      });
+      await a2.ensureJobGone(ctx);
+      expect(await grantOf(runId)).toBeNull();
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    }
+  });
+
+  it('refreshWorkspaceToken puts the new token in the grant and never in the run Secret', async () => {
+    const runId = await seedBrokerRun('board', 'FB-8');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const before = await grantOf(runId);
+    const secretBefore = await kube.readSecret(`run-${runId}`);
+    const plan = await a.refreshWorkspaceToken(ctx);
+    const after = await grantOf(runId);
+    expect(after?.values['code:workspace']).toMatch(/^ghs_brokerGrantToken/);
+    expect(after?.values['code:workspace']).not.toBe(before?.values['code:workspace']);
+    expect(after?.values['board:token']).toBe(BOARD_TOKEN);
+    expect(after?.placeholders).toEqual(before?.placeholders);
+    expect(after?.proxyKeySha256).toBe(before?.proxyKeySha256);
+    expect(await kube.readSecret(`run-${runId}`)).toEqual(secretBefore);
+    expect(JSON.stringify(await kube.readSecret(`run-${runId}`))).not.toContain(after?.values['code:workspace'] ?? '?');
+    expect(plan?.nextRefreshSeconds).toBeGreaterThan(0);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('refreshWorkspaceToken keeps the placeholder of a run fenced at start (R2-1)', async () => {
+    nullAccess = true;
+    const runId = await seedBrokerRun('board', 'FB-15');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const before = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(before['workspace-token']).toMatch(/agentdesk-placeholder-/);
+    await a.refreshWorkspaceToken(ctx);
+    expect(await kube.readSecret(`run-${runId}`)).toEqual(before);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('refreshWorkspaceToken still writes the token for a run started with the switch off (R2-1)', async () => {
+    const runId = await seedBrokerRun('board', 'FB-16');
+    const ctx = await ctxFor(runId);
+    const off = acts({ config: config, grants: undefined, grantReader: undefined });
+    await off.createRunSecretAndJob(ctx);
+    const started = (await kube.readSecret(`run-${runId}`))?.['workspace-token'];
+    expect(started).not.toMatch(/agentdesk-placeholder-/);
+    const a = acts();
+    await a.refreshWorkspaceToken(ctx);
+    const refreshed = (await kube.readSecret(`run-${runId}`))?.['workspace-token'];
+    expect(refreshed).toMatch(/^ghs_brokerGrantToken/);
+    expect(refreshed).not.toBe(started);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('ensureJobGone deletes a running Job even when the grant removal throws (R2-2)', async () => {
+    const runId = await seedBrokerRun('board', 'FB-17');
+    const ctx = await ctxFor(runId);
+    await acts().createRunSecretAndJob(ctx);
+    const failing = Object.create(grantDeps.backend, {
+      delete: {
+        value: async () => {
+          throw new Error('grant removal refused');
+        },
+      },
+    }) as ConstructorParameters<typeof GrantWriter>[0];
+    const deleted: string[] = [];
+    const a = acts({
+      grants: new GrantWriter(failing),
+      kube: wrapKube({
+        deleteJob: async (n) => {
+          deleted.push(n);
+          return kube.deleteJob(n);
+        },
+      }),
+    });
+    await expect(a.ensureJobGone(ctx)).rejects.toThrow();
+    expect(deleted).toEqual([`run-${runId}`]);
+    await acts().deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('redactionList still covers the real values, which now live in the grant', async () => {
+    const runId = await seedBrokerRun('board', 'FB-9');
+    const first = TOKEN.replace('0123', '0001');
+    await asOwner((c) =>
+      c.query('update runs set args = $2 where id = $1', [runId, `one ${first} two ${BOARD_KEY} three ${BOARD_TOKEN}`]),
+    );
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    expect((await grantOf(runId))?.values['code:workspace']).toBe(first);
+    const prompt = (await load(runId)).run?.finalPrompt ?? '';
+    expect(prompt).toContain('one ***');
+    for (const v of [first, BOARD_KEY, BOARD_TOKEN]) expect(prompt).not.toContain(v);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it("a provider without podAccess keeps today's path: no grant, the real token in the run Secret", async () => {
+    withAccess = false;
+    const runId = await seedBrokerRun('board', 'FB-10');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    expect(await grantOf(runId)).toBeNull();
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(secret['workspace-token']).toMatch(/^ghs_brokerGrantToken/);
+    expect(secret[BROKER_PROXY_URL_KEY]).toBeUndefined();
+    expect(secret[BROKER_CA_KEY]).toBeUndefined();
+    expect((await kube.podEnv(`run-${runId}`))?.HTTPS_PROXY).toBeUndefined();
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it("with the broker off, no grant is written and the run Secret and Job are today's", async () => {
+    const runId = await seedBrokerRun('board', 'FB-11');
+    const ctx = await ctxFor(runId);
+    const a = acts({ config });
+    await a.createRunSecretAndJob(ctx);
+    expect(await grantDeps.backend.list()).toEqual([]);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(secret['workspace-token']).toMatch(/^ghs_brokerGrantToken/);
+    expect(Object.keys(secret).sort()).toEqual(['CLAUDE_CODE_OAUTH_TOKEN', 'REPO_CLONE_URL', 'workspace-token']);
+    const env = (await kube.podEnv(`run-${runId}`)) ?? {};
+    expect(env.HTTPS_PROXY).toBeUndefined();
+    expect(env.AGENTDESK_CREDENTIAL_ENV).toBeUndefined();
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
   });
 });
