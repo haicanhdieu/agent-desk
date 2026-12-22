@@ -1192,11 +1192,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `CodePart.podAccess` (Task 74), `personCredential` (Task 25).
 - Produces: `code.podAccess` with routes for `github.com` smart HTTP (`/{repoPath}.git/info/refs`, `git-upload-pack`, `git-receive-pack`, Basic attach with the workspace token), `api.github.com` repo and pull-request routes on `{repoPath}` (header `authorization`, prefix `Bearer`), env `GH_TOKEN` and the token file placeholder; `podEnv` removed from the part; manifest `token` sets `personCredential: true`, `app` does not.
 
-- [ ] **Step 1:** Write failing cases: the declaration parses; routes only on the run's repo; no route for another repo; flags per method.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugins): GitHub podAccess`.
+- [x] **Step 1:** Write failing cases: the declaration parses; routes only on the run's repo; no route for another repo; flags per method.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugins): GitHub podAccess`.
 
 ---
 
