@@ -695,11 +695,13 @@ test.describe('BR-49: a new default takes the next run of a Project default spaw
       await expect(runnerFact(admin)).toHaveText(new RegExp(`^Large${RUNNER_SIZE}, setup v${v}`));
     } finally {
       await endRuns();
+      await ok(await owner.request.post(`/api/runners/${defaultId}/default`), 200, 'restore the default');
     }
   });
 
   test('TC-49.4: the earlier run still shows "Default, setup v<n>"', async () => {
     try {
+      await ok(await owner.request.post(`/api/runners/${defaultId}/default`), 200, 'make Default the default');
       const earlier = await startIdleRun('e2e-default');
       const earlierVersion = await scriptVersion(defaultId);
       await endRuns();
