@@ -235,3 +235,154 @@ describe('OrgGeneral in the shell', () => {
     expectShellOwnedPage("You don't have access", { pageHeader: false });
   });
 });
+
+describe('OrgGeneral Runner secrets', () => {
+  type Edit = Extract<NonNullable<OrgGeneralProps['runnerSecrets']>, { kind: 'edit' }>;
+  const edit = (over: Partial<Edit> = {}): OrgGeneralProps['runnerSecrets'] => ({
+    kind: 'edit',
+    policy: 'allowed',
+    saved: 'allowed',
+    saving: false,
+    onChange: vi.fn(),
+    onSave: vi.fn(),
+    ...over,
+  });
+  const section = () => screen.getByRole('region', { name: 'Runner secrets' });
+  const save = () => within(section()).getByRole('button', { name: /^Sav/ });
+
+  it('runner secrets: the owner sees the Exposed secrets fieldset with three cards', () => {
+    render(<OrgGeneral {...props({ runnerSecrets: edit() })} />);
+    const group = within(section()).getByRole('group', { name: 'Exposed secrets' });
+    const radios = within(group).getAllByRole('radio');
+    expect(radios).toHaveLength(3);
+    expect(within(group).getByRole('radio', { name: /Allowed/ })).toBeChecked();
+    expect(within(group).getByRole('radio', { name: /Owner only/ })).not.toBeChecked();
+    expect(within(group).getByRole('radio', { name: /Forbidden/ })).not.toBeChecked();
+  });
+
+  it('runner secrets: Save is disabled until the picked value differs from the saved one', () => {
+    const { rerender } = render(<OrgGeneral {...props({ runnerSecrets: edit() })} />);
+    expect(save()).toBeDisabled();
+    rerender(<OrgGeneral {...props({ runnerSecrets: edit({ policy: 'owner_only' }) })} />);
+    expect(save()).toBeEnabled();
+  });
+
+  it('runner secrets: picking a card calls onChange and Save calls onSave', async () => {
+    const onChange = vi.fn();
+    const onSave = vi.fn();
+    render(<OrgGeneral {...props({ runnerSecrets: edit({ policy: 'owner_only', onChange, onSave }) })} />);
+    await userEvent.click(within(section()).getByRole('radio', { name: /Forbidden/ }));
+    expect(onChange).toHaveBeenCalledWith('forbidden');
+    await userEvent.click(save());
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('runner secrets: Forbidden picked shows its help', () => {
+    const { rerender } = render(<OrgGeneral {...props({ runnerSecrets: edit() })} />);
+    const help = 'Runs on a runner that still has an exposed secret fail to start, naming the secret.';
+    expect(screen.queryByText(help)).toBeNull();
+    rerender(<OrgGeneral {...props({ runnerSecrets: edit({ policy: 'forbidden' }) })} />);
+    expect(screen.getByText(help)).toBeInTheDocument();
+    expect(within(section()).getByRole('group', { name: 'Exposed secrets' })).toHaveAccessibleDescription(help);
+  });
+
+  it('runner secrets: saving disables the cards and Save and shows Saving…', () => {
+    render(<OrgGeneral {...props({ runnerSecrets: edit({ policy: 'owner_only', saving: true }) })} />);
+    for (const radio of within(section()).getAllByRole('radio')) expect(radio).toBeDisabled();
+    const button = within(section()).getByRole('button', { name: 'Saving…' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('runner secrets: the saved toast is a status the owner can dismiss', async () => {
+    const onDismiss = vi.fn();
+    render(
+      <OrgGeneral
+        {...props({
+          runnerSecrets: edit(),
+          notice: { tone: 'ok', title: 'Exposed secrets setting saved', onDismiss },
+        })}
+      />,
+    );
+    expect(within(screen.getByRole('status')).getByText('Exposed secrets setting saved')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /dismiss|close/i }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('runner secrets: a save error shows a Banner with its title and request id', () => {
+    render(
+      <OrgGeneral
+        {...props({
+          runnerSecrets: edit({
+            policy: 'owner_only',
+            formError: { title: 'Could not save the setting', requestId: 'req_9' },
+          }),
+        })}
+      />,
+    );
+    const alert = within(section()).getByRole('alert');
+    expect(within(alert).getByText('Could not save the setting')).toBeInTheDocument();
+    expect(within(alert).getByText('Request ID: req_9')).toBeInTheDocument();
+  });
+
+  it('runner secrets: the field error from the problem pointer shows under the cards', () => {
+    render(
+      <OrgGeneral
+        {...props({
+          runnerSecrets: edit({ policy: 'owner_only', fieldError: 'Pick Allowed, Owner only or Forbidden.' }),
+        })}
+      />,
+    );
+    const error = within(section()).getByText('Pick Allowed, Owner only or Forbidden.');
+    expect(within(section()).getByRole('group', { name: 'Exposed secrets' })).toHaveAccessibleDescription(
+      'Pick Allowed, Owner only or Forbidden.',
+    );
+    expect(error).toBeInTheDocument();
+  });
+
+  it('runner secrets: read-only shows the value as text with the owner-only note and no controls', () => {
+    render(<OrgGeneral {...props({ runnerSecrets: { kind: 'read', policy: 'owner_only' } })} />);
+    const s = section();
+    expect(within(s).getByRole('heading', { level: 3, name: 'Exposed secrets' })).toBeInTheDocument();
+    expect(within(s).getByText('Owner only')).toBeInTheDocument();
+    expect(
+      within(s).getByText(
+        'Only organization owners can add one or switch a secret to Exposed. Existing ones keep working.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(s).getByText('Only an organization owner can change this.')).toBeInTheDocument();
+    expect(within(s).queryByRole('radio')).toBeNull();
+    expect(within(s).queryByRole('button')).toBeNull();
+  });
+
+  it('runner secrets: loading shows a busy Skeleton status and no controls', () => {
+    render(<OrgGeneral {...props({ runnerSecrets: { kind: 'loading' } })} />);
+    const s = section();
+    const status = within(s).getByRole('status');
+    expect(status).toHaveAttribute('aria-busy', 'true');
+    expect(within(status).getByText('Loading the runner secrets setting')).toBeInTheDocument();
+    expect(within(s).queryByRole('radio')).toBeNull();
+  });
+
+  it('runner secrets: a load error shows the message and Retry calls back', async () => {
+    const onRetry = vi.fn();
+    render(
+      <OrgGeneral
+        {...props({
+          runnerSecrets: { kind: 'error', message: "Couldn't load the setting.", requestId: 'req_5', onRetry },
+        })}
+      />,
+    );
+    const alert = within(section()).getByRole('alert');
+    expect(alert).toHaveTextContent("Couldn't load the setting.");
+    expect(alert).toHaveTextContent('Request ID: req_5');
+    await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('runner secrets: hidden when the reader holds no secret-policy:read', () => {
+    render(<OrgGeneral {...props()} />);
+    expect(screen.queryByRole('region', { name: 'Runner secrets' })).toBeNull();
+    expect(screen.queryByText('Exposed secrets')).toBeNull();
+  });
+});

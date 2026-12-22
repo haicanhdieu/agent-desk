@@ -1820,9 +1820,9 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: the promoted `DeskSetupEnvironment` (`exposedSecrets`, Forbidden banner) and `OrgGeneral` (`runnerSecrets`, `OrgGeneral.module.css`) with their stories (Task 1; not written again).
 - Produces: screen tests for the spec's states: `DeskSetupEnvironment`: the static err `Banner` "Exposed secrets are turned off for this organization" with its detail in the Secrets group, under the reworded paragraph and above the list, only when `policy = forbidden` and `exposedSecrets > 0`; no banner while the policy loads or has failed, the list still working; read-only; the tab intro line unchanged. `OrgGeneral` Runner secrets: editable (fieldset "Exposed secrets", three cards, Save disabled until the picked value differs from the saved one, cards disabled while saving), Forbidden picked shows its help, saving, saved toast, save error `Banner`, field error "Pick Allowed, Owner only or Forbidden." from the problem pointer, read-only (h3 "Exposed secrets", the value's title and description as text, "Only an organization owner can change this."), loading Skeleton, load error with Retry, hidden.
 
-- [ ] **Step 1:** Write the screen cases for each state.
-- [ ] **Step 2:** Run by name. Expected: PASS on the promoted screens; a failing case is a drawing bug: stop and report it; the screens are not this task's files.
-- [ ] **Step 3:** Commit `test(web): Environment tab banner and org Runner secrets screens`.
+- [x] **Step 1:** Write the screen cases for each state.
+- [x] **Step 2:** Run by name. Expected: PASS on the promoted screens; a failing case is a drawing bug: stop and report it; the screens are not this task's files.
+- [x] **Step 3:** Commit `test(web): Environment tab banner and org Runner secrets screens`.
 
 ---
 

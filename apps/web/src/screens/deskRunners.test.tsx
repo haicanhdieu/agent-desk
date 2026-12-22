@@ -23,6 +23,7 @@ import {
   type RunnerPaneTab,
   type RunnerPermissions,
 } from './DeskRunners';
+import { DeskSetupEnvironment, type DeskSetupEnvironmentProps } from './DeskSetupEnvironment';
 import { ProjectShellFrame } from './projectShellFrame';
 import { expectShellOwnedPage, headerActions } from '@/test/shellAssert';
 
@@ -540,6 +541,77 @@ describe('DeskRunners page', () => {
       await userEvent.click(screen.getByRole('tab', { name: 'Setup script' }));
       expect(screen.getByRole('textbox', { name: 'Setup script' })).toBeInTheDocument();
       expect(screen.getByText('Same for every runner')).toBeInTheDocument();
+    });
+  });
+
+  describe('Environment tab exposed-secrets banner', () => {
+    const BANNER = 'Exposed secrets are turned off for this organization';
+    const FORBIDDEN_POLICY = { policy: 'forbidden', canAddExposed: false } as const;
+    const secretRow = { name: 'API_KEY', mode: 'exposed', updatedAgo: '1 day ago' } as const;
+    const env = (
+      secretPolicy: DeskSetupEnvironmentProps['secrets']['secretPolicy'],
+      exposedSecrets?: number,
+      canWrite = true,
+    ) =>
+      render(
+        <DeskSetupEnvironment
+          variables={{ entries: [], total: 0, canWrite }}
+          secrets={{ entries: [secretRow], total: 1, canWrite, secretPolicy }}
+          exposedSecrets={exposedSecrets}
+        />,
+      );
+
+    it('env banner: Forbidden with exposed secrets shows the static error banner in the Secrets group, between the paragraph and the list', () => {
+      env(FORBIDDEN_POLICY, 2);
+      const group = screen.getByRole('region', { name: 'Secrets' });
+      const banner = within(group).getByText(BANNER).closest('div')!.parentElement!;
+      expect(banner).not.toHaveAttribute('role');
+      expect(within(group).getByText(/Runs on this runner fail to start/)).toBeInTheDocument();
+      const intro = within(group).getByText(/What setup scripts and the agent can read depends/);
+      const list = within(group).getByText('API_KEY');
+      expect(intro.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(banner.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('env banner: no banner when the policy is Forbidden but no secret is exposed', () => {
+      env(FORBIDDEN_POLICY, 0);
+      expect(screen.queryByText(BANNER)).toBeNull();
+    });
+
+    it('env banner: no banner under Allowed or Owner only, however many are exposed', () => {
+      const { unmount } = env({ policy: 'allowed', canAddExposed: true }, 3);
+      expect(screen.queryByText(BANNER)).toBeNull();
+      unmount();
+      env({ policy: 'owner_only', canAddExposed: false }, 3);
+      expect(screen.queryByText(BANNER)).toBeNull();
+    });
+
+    it('env banner: no banner while the policy loads, and the list still shows', () => {
+      env('loading', 2);
+      expect(screen.queryByText(BANNER)).toBeNull();
+      expect(screen.getByText('API_KEY')).toBeInTheDocument();
+    });
+
+    it('env banner: no banner when the policy read failed, and the list still shows', () => {
+      env('error', 2);
+      expect(screen.queryByText(BANNER)).toBeNull();
+      expect(screen.getByText('API_KEY')).toBeInTheDocument();
+    });
+
+    it('env banner: read-only shows the banner and the read-only line, without edit actions', () => {
+      env(FORBIDDEN_POLICY, 1, false);
+      expect(screen.getByText(BANNER)).toBeInTheDocument();
+      expect(screen.getByText('You can see these but not change them.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Add (secret|variable)/ })).toBeNull();
+    });
+
+    it('env banner: the tab intro line is unchanged', () => {
+      env(FORBIDDEN_POLICY, 1);
+      expect(
+        screen.getByText(
+          'Every run and setup test on this runner gets these as environment variables. Runs and tests that start after you save use the new values. A running run keeps its old ones: stop its session and resume it to pick up the change.',
+        ),
+      ).toBeInTheDocument();
     });
   });
 
