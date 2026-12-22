@@ -6301,10 +6301,13 @@ describe('credential broker grants', () => {
     const ctx = await ctxFor(runId);
     const off = acts({ config: config, grants: undefined, grantReader: undefined });
     await off.createRunSecretAndJob(ctx);
-    expect((await kube.readSecret(`run-${runId}`))?.['workspace-token']).not.toMatch(/agentdesk-placeholder-/);
+    const started = (await kube.readSecret(`run-${runId}`))?.['workspace-token'];
+    expect(started).not.toMatch(/agentdesk-placeholder-/);
     const a = acts();
     await a.refreshWorkspaceToken(ctx);
-    expect((await kube.readSecret(`run-${runId}`))?.['workspace-token']).toMatch(/^ghs_brokerGrantToken/);
+    const refreshed = (await kube.readSecret(`run-${runId}`))?.['workspace-token'];
+    expect(refreshed).toMatch(/^ghs_brokerGrantToken/);
+    expect(refreshed).not.toBe(started);
     await a.deleteJob(ctx);
     await a.deleteRunVolume(ctx);
   });
