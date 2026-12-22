@@ -2,9 +2,13 @@ import type { ConnectionHealth, ProviderDto } from '@agentdesk/contracts';
 import type { InstalledProvider, ProviderRegistry } from './registry';
 
 /** The API shape of an installed provider. Copies only the data fields, never the runtime or secret shapes. */
-export function toProviderDto(p: InstalledProvider, opts?: { publicOrigin?: string }): ProviderDto {
+export function toProviderDto(
+  p: InstalledProvider,
+  opts?: { publicOrigin?: string; refusesPersonTokens?: boolean },
+): ProviderDto {
   const m = p.manifest;
   const origin = originOf(opts?.publicOrigin);
+  const refuse = opts?.refusesPersonTokens === true;
   return {
     id: m.id,
     displayName: m.displayName,
@@ -12,18 +16,16 @@ export function toProviderDto(p: InstalledProvider, opts?: { publicOrigin?: stri
     changeRequestLabel: m.changeRequestLabel,
     capabilities: { ...p.capabilities },
     connect: m.connect.map((c) => {
-      // runsRefused: false is not implemented: replaced by Task 35.
+      const runsRefused = refuse && c.personCredential === true;
       if (c.kind === 'form') {
         const fields = c.fields.map((f) => ({ ...f }));
         // The allowed origin is the one the desk serves; the plugin only says how to describe it.
         return c.origin && origin !== null
-          ? { ...c, fields, runsRefused: false, origin: { ...c.origin, value: origin } }
-          : { ...c, fields, runsRefused: false };
+          ? { ...c, fields, runsRefused, origin: { ...c.origin, value: origin } }
+          : { ...c, fields, runsRefused };
       }
       // A redirect method carries the fields the person fills in before the redirect.
-      return c.setup
-        ? { ...c, runsRefused: false, setup: c.setup.map((f) => ({ ...f })) }
-        : { ...c, runsRefused: false };
+      return c.setup ? { ...c, runsRefused, setup: c.setup.map((f) => ({ ...f })) } : { ...c, runsRefused };
     }),
     intake: [...m.intake],
     webhookSetup: m.webhookSetup

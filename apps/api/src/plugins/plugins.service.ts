@@ -3,6 +3,7 @@ import { orgPluginSettings, platformPluginSettings, withOrg, type Db } from '@ag
 import type { AgentPluginDto, AvailablePluginsDto, OrgPluginSettingDto, PluginSettingDto } from '@agentdesk/contracts';
 import {
   effectiveAvailability,
+  refusesPersonTokens,
   toProviderDto,
   type AgentRegistry,
   type PluginAvailability,
@@ -51,7 +52,11 @@ export class PluginsService {
     @Inject(PROVIDER_REGISTRY) private readonly providers: ProviderRegistry,
     @Inject(AGENT_REGISTRY) private readonly agents: AgentRegistry,
     @Inject(PLUGIN_AVAILABILITY) private readonly availability: PluginAvailability,
-    @Inject(CONFIG) private readonly config: Pick<Config, 'PLUGINS_DEFAULT_ENABLED' | 'PUBLIC_ORIGIN'>,
+    @Inject(CONFIG)
+    private readonly config: Pick<
+      Config,
+      'PLUGINS_DEFAULT_ENABLED' | 'PUBLIC_ORIGIN' | 'NODE_ENV' | 'RUN_CREDENTIAL_BROKER' | 'RUN_ALLOW_PERSON_TOKENS'
+    >,
     @Inject(DB) private readonly db: Db,
   ) {}
 
@@ -200,7 +205,12 @@ export class PluginsService {
         },
       }))
       .filter((p) => p.capabilities.code || p.capabilities.board)
-      .map((p) => toProviderDto(p, { publicOrigin: this.config.PUBLIC_ORIGIN }))
+      .map((p) =>
+        toProviderDto(p, {
+          publicOrigin: this.config.PUBLIC_ORIGIN,
+          refusesPersonTokens: refusesPersonTokens(this.config),
+        }),
+      )
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
     const agents = this.agents
       .list()

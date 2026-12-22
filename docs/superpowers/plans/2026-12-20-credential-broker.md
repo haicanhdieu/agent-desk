@@ -1411,11 +1411,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `refusesPersonTokens` (Task 3), `personCredential` (Task 25).
 - Produces: `runsRefused = refusesPersonTokens(config) && method.personCredential === true` on every `ConnectMethodDto` (org and project available plugins, providers) and on `ConnectionDto.method` (replacing the Task 25 placeholders). Saving a person-token connection is not blocked.
 
-- [ ] **Step 1:** Write failing cases with production config injected: the fake SCM `token` method and a connection made with it carry `runsRefused: true`; with the opt-in and outside production `false`; other methods `false`; `expectContract` on each response; permissions unchanged (existing access cases by name).
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): runsRefused for person-credential methods`.
+- [x] **Step 1:** Write failing cases with production config injected: the fake SCM `token` method and a connection made with it carry `runsRefused: true`; with the opt-in and outside production `false`; other methods `false`; `expectContract` on each response; permissions unchanged (existing access cases by name).
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): runsRefused for person-credential methods`.
 
 ---
 
