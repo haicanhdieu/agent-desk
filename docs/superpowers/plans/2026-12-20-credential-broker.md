@@ -1905,9 +1905,9 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Covers, mock env: BR-17 TC-17.1 to TC-17.17; BR-18 TC-18.1 to TC-18.7.
 
-- [ ] **Step 1:** Write the cases tagged by TC; the missing-value cases assert "Enter a value." with the help "Enter the value again: it will go somewhere new." beside it.
-- [ ] **Step 2:** Run each by `-g`. Expected: PASS.
-- [ ] **Step 3:** Commit `test(web): secret edit and Forbidden mock e2e`.
+- [x] **Step 1:** Write the cases tagged by TC; the missing-value cases assert "Enter a value." with the help "Enter the value again: it will go somewhere new." beside it.
+- [x] **Step 2:** Run each by `-g`. Expected: PASS.
+- [x] **Step 3:** Commit `test(web): secret edit and Forbidden mock e2e`.
 
 ---
 
