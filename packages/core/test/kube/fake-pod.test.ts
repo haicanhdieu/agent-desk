@@ -185,6 +185,7 @@ describe('fake-pod.mjs', () => {
 
     interface SeenRequest {
       connect: string;
+      proxyAuth: string | undefined;
       method: string;
       url: string;
       headers: IncomingHttpHeaders;
@@ -201,6 +202,7 @@ describe('fake-pod.mjs', () => {
       writeFileSync(caPath, ca.certPem);
       const seen: SeenRequest[] = [];
       let connect = '';
+      let proxyAuth: string | undefined;
       const tls = createTlsServer({ key: leaf.keyPem, cert: leaf.certPem }, (socket) => {
         let raw = '';
         socket.on('data', (d) => {
@@ -215,7 +217,7 @@ describe('fake-pod.mjs', () => {
           const body = raw.slice(end + 4);
           if (body.length < Number(headers['content-length'] ?? 0)) return;
           const [method = '', url = ''] = first.split(' ');
-          seen.push({ connect, method, url, headers, body });
+          seen.push({ connect, proxyAuth, method, url, headers, body });
           const reply = `reply to ${url}`;
           socket.end(`HTTP/1.1 201 Created\r\nContent-Length: ${reply.length}\r\nConnection: close\r\n\r\n${reply}`);
         });
@@ -223,6 +225,7 @@ describe('fake-pod.mjs', () => {
       const proxy = createHttpServer();
       proxy.on('connect', (req, clientSocket) => {
         connect = req.url ?? '';
+        proxyAuth = req.headers['proxy-authorization'];
         clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         tls.emit('connection', clientSocket);
       });
@@ -251,6 +254,17 @@ describe('fake-pod.mjs', () => {
       expect(p.seen).toHaveLength(1);
       expect(p.seen[0]).toMatchObject({ connect: 'localhost:3443', method: 'POST', url: '/scm/push', body: 'hi' });
       expect(p.seen[0]?.headers['x-a']).toBe('b');
+    });
+
+    it('sends the proxy credentials from HTTPS_PROXY in the CONNECT as Basic Proxy-Authorization', async () => {
+      const p = await proxyDouble();
+      await boot({
+        HTTPS_PROXY: `http://grant%2Fname:k%3Ay%40z@127.0.0.1:${p.port}`,
+        BROKER_CA_PATH: p.caPath,
+        PROMPT: callsArg([{ name: 'card', method: 'GET', url: 'https://localhost:3443/board/card' }]),
+      });
+      await vi.waitFor(() => expect(brokerLines()).toHaveLength(1));
+      expect(p.seen[0]?.proxyAuth).toBe(`Basic ${Buffer.from('grant/name:k:y@z').toString('base64')}`);
     });
 
     it('goes through the proxy for localhost even when NO_PROXY holds localhost', async () => {

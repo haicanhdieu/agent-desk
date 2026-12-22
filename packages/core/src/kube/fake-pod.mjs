@@ -327,11 +327,19 @@ const callFieldOk = (v) => typeof v === 'string' && v !== '';
 const tunnelTo = (proxyUrl, target) =>
   new Promise((resolve, reject) => {
     const proxy = new URL(proxyUrl);
+    // Like a real client, send the credentials of the proxy URL (the grant name and the proxy key) as Basic proxy auth.
+    const proxyAuth =
+      proxy.username === '' && proxy.password === ''
+        ? {}
+        : {
+            'Proxy-Authorization': `Basic ${Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`).toString('base64')}`,
+          };
     const req = httpRequest({
       host: proxy.hostname.replace(/^\[|\]$/g, ''),
       port: proxy.port,
       method: 'CONNECT',
       path: `${target.hostname}:${target.port || '443'}`,
+      headers: proxyAuth,
     });
     req.on('connect', (res, socket) => {
       if (res.statusCode === 200) resolve(socket);
