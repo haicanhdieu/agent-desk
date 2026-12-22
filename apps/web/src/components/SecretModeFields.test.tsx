@@ -179,3 +179,20 @@ describe('SecretModeFields contract shape', () => {
     expect(secretChangeNeedsValue({ mode: 'gateway', gateway: gw }, { mode: 'exposed', gateway: null })).toBe(true);
   });
 });
+
+describe('SecretModeFields Gateway with Basic and Query errors', () => {
+  it('Gateway with Basic: typing a user name builds the Basic attach, and none is optional', async () => {
+    const user = userEvent.setup();
+    let last: SecretModeDraft | undefined;
+    render(<Harness initial={gatewayDraft({ attachKind: 'basic' })} onDraft={(d) => (last = d)} />);
+    expect(validateSecretMode(gatewayDraft({ attachKind: 'basic' }))).toBeNull();
+    expect(gatewayOf(gatewayDraft({ attachKind: 'basic' })).attach).toEqual({ kind: 'basic' });
+    await user.type(screen.getByLabelText('User name (optional)'), 'deploy');
+    expect(last && gatewayOf(last).attach).toEqual({ kind: 'basic', username: 'deploy' });
+  });
+
+  it('Gateway error for a Query with no parameter shows under Parameter name', () => {
+    render(<Harness initial={gatewayDraft({ attachKind: 'query' })} errors={{ param: 'Enter a parameter name.' }} />);
+    expect(screen.getByLabelText('Parameter name')).toHaveAccessibleDescription(/Enter a parameter name\./);
+  });
+});

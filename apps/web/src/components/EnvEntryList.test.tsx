@@ -626,3 +626,21 @@ describe('EnvEntryList secret modes on the contract types', () => {
     expect(screen.getAllByText('Turned off')).toHaveLength(1);
   });
 });
+
+describe('EnvEntryList focus rules', () => {
+  it('focuses Name when the Add form opens', async () => {
+    const { user } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    await user.click(btn('Add secret'));
+    expect(within(addGroup('Add secret')).getByLabelText('Name')).toHaveFocus();
+  });
+
+  it('focuses the first field when a secret Edit form opens', async () => {
+    const { user } = setup({
+      kind: 'secret',
+      entries: [{ name: 'NPM_TOKEN', mode: 'setup_only' }],
+      secretPolicy: allowed,
+    });
+    await user.click(btn('Edit NPM_TOKEN'));
+    expect(within(addGroup('Edit NPM_TOKEN')).getByLabelText('New value')).toHaveFocus();
+  });
+});
