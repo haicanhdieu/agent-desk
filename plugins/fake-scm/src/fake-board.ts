@@ -100,7 +100,7 @@ export const fakeBoardProvider: ProviderPackage = {
       connect: createBoardConnectPart(store, deps),
       webhook: createBoardWebhookPart(config.FAKE_WEBHOOK_SECRET, deps.now),
       webhookAdmin: createBoardWebhookAdmin(store),
-      board: createBoardPart(store),
+      board: createBoardPart(store, { hostsPort: config.FAKE_HOSTS_PORT }),
       directory: createDirectoryPart(store),
     };
   },
