@@ -5878,7 +5878,6 @@ describe('credential broker grants', () => {
       .createRunSecretAndJob(ctx)
       .catch((e: unknown) => e);
     expect(err).toMatchObject({ type: 'PodAccessInvalid', nonRetryable: true });
-    expect(JSON.stringify(await kube.readSecret(`run-${runId}`))).not.toContain(CRED);
     expect(await kube.readSecret(`run-${runId}`)).toBeNull();
     expect(await grantOf(runId)).toBeNull();
   });
