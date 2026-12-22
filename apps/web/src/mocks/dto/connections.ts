@@ -268,6 +268,15 @@ export const projectConnectionItems = {
     ],
     usedBy: { code: false, board: false },
   },
+  // A GitHub connection made with a personal access token (the refusing deployment marks it, see msw/connections.ts).
+  githubPersonalWorking: {
+    ...connectionShowcase.githubWorking,
+    id: projectItemId(12),
+    accountName: 'kim-hale',
+    method: { id: 'pat', label: 'Personal access token', runsRefused: false },
+    manageUrl: null,
+    usedBy: { code: false, board: false },
+  },
   gitlabNeedsReconnect: {
     id: projectItemId(11),
     provider: 'gitlab',

@@ -1445,11 +1445,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Component tests (spec "## Testing": `ConnectPane` / `ConnectionRow` tests land in step 2): `ConnectPane`: a refused method's card is disabled and the reason "Runs can't use this here: it stores a personal credential. Pick another way, or ask your operator to allow it." replaces its description; a refused method is never preselected and never opens on its fields, even when it is the only or the saved method; only method refused: the method step is shown, Continue disabled; reconnect with the saved method refused; reconnect when the saved method is the only one and is refused. `ConnectionRow`: `InlineStatus` tone `err` "Runs can't use this" in the status column with the tooltip (`title`) and sr text "Runs can't use it here: it holds a personal token. Reconnect it another way, or ask your operator to allow it."; the disabled-plugin status wins. `ProjectPluginList`: a connection whose id is in `runsRefusedConnectionIds` gets the marker, others do not.
 - Covers, mock env: BR-31 TC-31.1 to TC-31.6 (`connect-methods.spec.ts`); BR-32 TC-32.1 to TC-32.4 (`project-connections.spec.ts`).
 
-- [ ] **Step 1:** Write the component cases, failing route and map cases, then the mock e2e cases tagged by TC.
-- [ ] **Step 2:** Run by name / `-g`. Expected: the route, map and e2e cases FAIL; the component cases already pass on the promoted code.
-- [ ] **Step 3:** Implement the mapping, the fixtures and the MSW scenarios.
-- [ ] **Step 4:** Run by name / `-g`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): show person-token refusal on connect and connections`.
+- [x] **Step 1:** Write the component cases, failing route and map cases, then the mock e2e cases tagged by TC.
+- [x] **Step 2:** Run by name / `-g`. Expected: the route, map and e2e cases FAIL; the component cases already pass on the promoted code.
+- [x] **Step 3:** Implement the mapping, the fixtures and the MSW scenarios.
+- [x] **Step 4:** Run by name / `-g`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): show person-token refusal on connect and connections`.
 
 ---
 

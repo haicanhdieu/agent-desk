@@ -10,7 +10,13 @@ import { ids } from '@/mocks/dto/ids';
 import { agentPluginDtos } from '@/mocks/dto/plugins';
 import { providerFixtures, trelloManaged } from '@/mocks/dto/providers';
 import { routeHandler } from '@/mocks/msw/http';
-import { applyManagedWebhookScenario, type ManagedWebhookScenario } from '@/mocks/msw/connections';
+import {
+  applyManagedWebhookScenario,
+  applyRunsRefusalScenario,
+  runsRefusalProviders,
+  type ManagedWebhookScenario,
+  type RunsRefusalScenario,
+} from '@/mocks/msw/connections';
 import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
@@ -23,6 +29,18 @@ const PATH = `/o/acme/p/${P}/desk/connections`;
 const FORBIDDEN = { level: 1, name: "You don't have access" } as const;
 
 afterEach(() => vi.restoreAllMocks());
+
+/** The catalog the picker read answers with; a test of the refusing deployment swaps in methods runs can't use. */
+let catalog = [...providerFixtures, trelloManaged];
+let refusing = false;
+afterEach(() => {
+  catalog = [...providerFixtures, trelloManaged];
+  refusing = false;
+});
+const refusePersonalTokens = () => {
+  refusing = true;
+  catalog = runsRefusalProviders('refusing', catalog);
+};
 
 /** Paths the app requests while a test runs (API calls only). */
 let seen: string[] = [];
@@ -62,15 +80,21 @@ const seedAgents = (projectId: string = P) => {
 };
 
 /** Answers the project's picker read with these plugins on (what the platform and the organization allow). */
-const enabledConnectors = (providerIds: readonly string[], agentIds: readonly string[] = []) =>
+const enabledConnectors = (providerIds: readonly string[], agentIds: readonly string[] = []) => {
+  // Reconnect reads the installed providers (not the picker's list): the refusing deployment answers both.
+  if (refusing)
+    server.use(
+      routeHandler('providers.list', async () => HttpResponse.json(catalog.filter((p) => p.id !== trelloManaged.id))),
+    );
   server.use(
     routeHandler('projectPlugins.list', async () =>
       HttpResponse.json({
         agents: agentPluginDtos.filter((a) => agentIds.includes(a.id)),
-        connectors: [...providerFixtures, trelloManaged].filter((p) => providerIds.includes(p.id)),
+        connectors: catalog.filter((p) => providerIds.includes(p.id)),
       }),
     ),
   );
+};
 
 /** The acme seat as a role that reads connections but cannot create them (a fixture role, not a built-in one). */
 const asReader = () => {
@@ -371,6 +395,89 @@ describe('project Connections page: effective plugins', () => {
     expect(within(choices).getByRole('radio', { name: /Jira/ })).toBeInTheDocument();
     expect(within(choices).queryByRole('radio', { name: /GitLab/ })).toBeNull();
     expect(within(choices).queryByRole('radio', { name: /Trello/ })).toBeNull();
+  });
+});
+
+describe('project Connections page: methods runs refuse', () => {
+  it('BR-31: Add connection disables the personal access token method the plugin marks refused and picks the other', async () => {
+    refusePersonalTokens();
+    const { user } = await open('owner');
+    await heading();
+    const pane = await addPlugin(user, 'GitHub');
+    expect(within(pane).getByRole('radio', { name: /Personal access token/ })).toBeDisabled();
+    expect(within(pane).getByText(/Runs can't use this here: it stores a personal credential/)).toBeInTheDocument();
+    expect(within(pane).getByRole('radio', { name: /GitHub App/ })).toBeEnabled();
+  });
+
+  it('BR-31: the method is enabled when the plugin marks none refused', async () => {
+    const { user } = await open('owner');
+    await heading();
+    const pane = await addPlugin(user, 'GitHub');
+    expect(within(pane).getByRole('radio', { name: /Personal access token/ })).toBeEnabled();
+    expect(within(pane).queryByText(/Runs can't use this here/)).not.toBeInTheDocument();
+  });
+
+  const savedPersonalToken = (scenario: RunsRefusalScenario) => () => {
+    applyRunsRefusalScenario(scenario);
+    mockDb.state.connections.push(
+      {
+        ...connectionShowcase.githubWorking,
+        id: 'c0000000-0000-4000-8000-0000000000a1',
+        method: { id: 'pat', label: 'Personal access token', runsRefused: false },
+        orgId: ids.org.acme,
+        projectId: P,
+      },
+      {
+        ...connectionShowcase.jiraWorking,
+        id: 'c0000000-0000-4000-8000-0000000000a2',
+        orgId: ids.org.acme,
+        projectId: P,
+      },
+    );
+  };
+  const markedRows = async () => {
+    const rows = await screen.findAllByRole('listitem', { name: 'GitHub connection' });
+    return rows.filter((r) => within(r).queryByText("Runs can't use this") !== null);
+  };
+
+  it("BR-32: on a refusing deployment a saved personal token shows Runs can't use this; a Jira token does not", async () => {
+    await open('owner', PATH, savedPersonalToken('refusing'));
+    await heading();
+    expect(await markedRows()).toHaveLength(1);
+    const jiraRow = screen.getByRole('listitem', { name: 'Jira connection' });
+    expect(within(jiraRow).queryByText("Runs can't use this")).not.toBeInTheDocument();
+  });
+
+  it.each(['opt-in', 'non-production'] as const)(
+    'BR-32: with %s the same connection has no marker',
+    async (scenario) => {
+      await open('owner', PATH, savedPersonalToken(scenario));
+      await heading();
+      expect(await markedRows()).toHaveLength(0);
+    },
+  );
+
+  it('BR-31: Reconnect on a connection saved with a refused method opens on the method step with it disabled', async () => {
+    refusePersonalTokens();
+    const seed = () =>
+      mockDb.state.connections.push({
+        ...connectionShowcase.githubWorking,
+        id: 'c0000000-0000-4000-8000-0000000000a3',
+        health: 'needs_reconnect',
+        method: { id: 'pat', label: 'Personal access token', runsRefused: true },
+        accountName: 'refused-token-account',
+        orgId: ids.org.acme,
+        projectId: P,
+      });
+    const { user } = await open('owner', PATH, seed);
+    await heading();
+    const rows = await screen.findAllByRole('listitem', { name: 'GitHub connection' });
+    const row = rows.find((r) => r.textContent?.includes('refused-token-account'));
+    if (!row) throw new Error('no seeded row');
+    await user.click(within(row).getByRole('button', { name: 'Reconnect' }));
+    const dialog = await reconnectPane();
+    expect(within(dialog).getByRole('radio', { name: /Personal access token/ })).toBeDisabled();
+    expect(within(dialog).getByRole('radio', { name: /GitHub App/ })).toBeChecked();
   });
 });
 
