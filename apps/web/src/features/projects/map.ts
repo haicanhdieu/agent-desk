@@ -210,25 +210,42 @@ export function projectNoticesOf(
   return { needsReconnect, unavailable, missing };
 }
 
-/** The side menu's Board block: "{Provider} · {account} / {board}" with its health; none while the connection is missing. */
-export function boardLineOf(dto: ProjectSides, providers: readonly ProviderDto[]): RepoBlockProps['board'] {
+/**
+ * The board line of the side menu: `owner/name` with the owner named once (a path that holds its owner keeps it; a bare
+ * path takes the board account), and `sameRepository` when the board is the repository on the repository's connection.
+ * The name links (`url`) only when the board is the code host's own issues; none while the connection is missing.
+ */
+export function boardLineOf(
+  dto: ProjectSides & Partial<Pick<ProjectDto, 'codeConnectionId' | 'boardConnectionId'>>,
+  providers: readonly ProviderDto[],
+): RepoBlockProps['board'] {
   if (dto.boardProvider === null) return undefined;
+  const path = dto.boardPath ?? '';
+  const slash = path.indexOf('/');
+  const owner = slash > 0 ? path.slice(0, slash) : (dto.boardAccountName ?? undefined);
+  const same =
+    dto.codeConnectionId !== null &&
+    dto.codeConnectionId !== undefined &&
+    dto.codeConnectionId === dto.boardConnectionId &&
+    path !== '' &&
+    path === dto.repoPath;
   // Only a board that is the code host's own (same provider, same path) has a known page: its issues.
   const repoUrl =
     dto.boardProvider === dto.codeProvider && dto.boardPath === dto.repoPath ? repoUrlOf(dto.repoPath) : null;
   return {
     provider: providerDisplayName(dto.boardProvider, providers),
-    account: dto.boardAccountName ?? '—',
-    name: dto.boardPath ?? '',
+    ...(owner !== undefined && { owner }),
+    name: slash > 0 ? path.slice(slash + 1) : path,
     health: dto.boardHealth,
     ...(repoUrl !== null && { url: `${repoUrl}/issues` }),
+    ...(same && { sameRepository: true }),
   };
 }
 
 /** What the Repository block shows for a repository side that does not work; a working side keeps its trigger status. */
 export function repoSideStatus(health: ConnectionHealth, working: RepoBlockProps['status']): RepoBlockProps['status'] {
-  if (health === 'needs_reconnect') return { tone: 'warn', text: 'Needs reconnect' };
-  if (health === 'unavailable') return { tone: 'off', text: 'Unavailable' };
+  if (health === 'needs_reconnect') return { tone: 'warn', text: 'Needs reconnect', connection: true };
+  if (health === 'unavailable') return { tone: 'off', text: 'Unavailable', connection: true };
   return working;
 }
 

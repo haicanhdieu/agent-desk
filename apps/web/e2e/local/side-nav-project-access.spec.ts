@@ -36,10 +36,10 @@ test.describe.configure({ timeout: 300_000 });
 
 const FIRST = { timeout: 30_000 };
 // Connections is a project item since #461 (apps/web/src/features/chrome/nav.ts: rights.connections).
-const CONFIGURE = ['Spawners', 'Skills', 'Runners', 'Connections', 'Repository and board', 'Limits'];
-const ACCESS = ['Members', 'Audit log'];
+const CONFIGURE = ['Connections', 'Repository and board', 'Runners', 'Skills', 'Spawners', 'Limits'];
+const ADMINISTRATION = ['Members', 'Audit log'];
 /** A project admin has agent:read but no org-level project:delete, so the Danger zone group is absent for them. */
-const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS];
+const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ADMINISTRATION];
 const FULL = [...PROJECT_MENU, 'Delete project'];
 const RUNS_ONLY = ['All projects', 'Runs'];
 const RUN_ACTION = /^(Finish run|Finish|Stop session|Cancel run|Resume|Close session)$/;
@@ -129,7 +129,7 @@ const expandButton = (page: Page): Locator => page.getByRole('button', { name: '
 const collapseButton = (page: Page): Locator => page.getByRole('button', { name: 'Collapse menu' });
 const anyAction = (page: Page): Locator => page.getByRole('button', { name: RUN_ACTION });
 
-/** The link texts of a menu, without the "needs you" count of the Runs item. */
+/** The link texts of a menu, without the footer's repository and board links and the "needs you" count of the Runs item. */
 async function menuLabels(menu: Locator): Promise<string[]> {
   return (await menu.locator('a:not(section a)').allTextContents()).map((t) => t.replace(/\d+ needs you$/, '').trim());
 }
@@ -194,9 +194,8 @@ test.describe('BR-22: the project menu for owner, org admin and project admin', 
       else await expect(danger).toBeVisible();
       const text = await menu.innerText();
       const at = (needle: string): number => text.indexOf(needle);
-      // "Repository" is also in a Configure item (Repository and board): the block is the last one.
-      const order = ['Runs', 'Configure', 'Spawners', 'Access', 'Members'].map(at);
-      order.push(text.lastIndexOf('Repository'));
+      // Dependency order in Configure, then Administration; the repository block is checked by its region below.
+      const order = ['Runs', 'Configure', 'Connections', 'Spawners', 'Administration', 'Members'].map(at);
       expect(order.every((i) => i >= 0)).toBe(true);
       expect([...order].sort((x, y) => x - y)).toEqual(order);
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
@@ -215,7 +214,7 @@ test.describe('BR-23: the project menu for a member and a viewer', () => {
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
       await expect.poll(() => menuLabels(menu), FIRST).toEqual(RUNS_ONLY);
       await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
-      await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
+      await expect(menu.getByText('Administration', { exact: true })).toHaveCount(0);
     }
   });
 
@@ -231,13 +230,13 @@ test.describe('BR-23: the project menu for a member and a viewer', () => {
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
       await expect.poll(() => menuLabels(menu), FIRST).toEqual(RUNS_ONLY);
       await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
-      await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
+      await expect(menu.getByText('Administration', { exact: true })).toHaveCount(0);
     }
   });
 });
 
 test.describe('BR-24: rights do not carry across projects or orgs', () => {
-  test("TC-24.2: an admin of the org who is a member of org Y sees only Projects in Y's org menu and no Configure or Access in its project", async () => {
+  test("TC-24.2: an admin of the org who is a member of org Y sees only Projects in Y's org menu and no Configure or Administration in its project", async () => {
     const page = crossOrg.page;
     const y = second;
     if (!y) throw new Error('the second org is not built');
@@ -263,7 +262,7 @@ test.describe('BR-24: rights do not carry across projects or orgs', () => {
     await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible(FIRST);
     await expect.poll(() => menuLabels(menu), FIRST).toEqual(RUNS_ONLY);
     await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
-    await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
+    await expect(menu.getByText('Administration', { exact: true })).toHaveCount(0);
   });
 });
 

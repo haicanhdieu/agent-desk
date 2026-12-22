@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { INVOICER_API, ORG } from './mock';
 
-test('Spawners is the first Configure item of the Project menu and opens from it', async ({ page }) => {
+test('Spawners opens from the Project menu, after Runners and Skills in dependency order', async ({ page }) => {
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
   const menu = page.getByRole('navigation', { name: 'Project menu' });
   await menu.getByRole('link', { name: 'Spawners' }).click();
@@ -11,8 +11,13 @@ test('Spawners is the first Configure item of the Project menu and opens from it
 
   const items = menu.getByRole('link');
   const labels = (await items.allTextContents()).map((t) => t.replace(/\d+ needs you$/, '').trim());
-  expect(labels.indexOf('Spawners')).toBe(labels.indexOf('Runs') + 1);
-  expect(labels[labels.indexOf('Spawners') + 1]).toBe('Skills');
+  // Dependency order: Connections right after Runs; Spawners after Skills, which follows Runners.
+  expect(labels.indexOf('Connections')).toBe(labels.indexOf('Runs') + 1);
+  expect(labels.slice(labels.indexOf('Runners'), labels.indexOf('Runners') + 3)).toEqual([
+    'Runners',
+    'Skills',
+    'Spawners',
+  ]);
   await expect(menu.getByRole('link', { name: 'Spawners' })).toHaveAttribute('aria-current', 'page');
 });
 

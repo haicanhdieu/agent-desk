@@ -225,6 +225,25 @@
   background: var(--raised);
   color: var(--text);
 }
+.subnav a.danger,
+.subnav a.danger:hover {
+  color: var(--fail);
+}
+.subnav a.danger:hover,
+.subnav a.danger.on {
+  background: var(--danger-bg);
+}
+.marker {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+}
+.marker.warn {
+  color: var(--late);
+}
+.marker.err {
+  color: var(--fail);
+}
 .subnav .grpH {
   font-size: var(--fs-12);
   color: var(--faint);
@@ -317,6 +336,11 @@
 }
 .repoBlock {
   min-width: 0;
+  padding: 4px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-12_5);
 }
 .grpBody {
   padding: 4px 10px;
@@ -325,40 +349,86 @@
   gap: 6px;
   font-size: var(--fs-12_5);
 }
-
-.repoOrg {
-  display: block;
-  font-family: var(--sans);
-  font-size: var(--fs-12);
-  color: var(--faint);
+.repoSide {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
-.repoName {
+.repoRow {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.repoSideIcon {
+  flex: 0 0 auto;
+  display: inline-flex;
+}
+/* Owner and name on one line: the owner gives way first, so the part that differs stays readable. */
+.repoPath {
+  flex: 1;
+  min-width: 0;
+  display: flex;
   font-family: var(--mono);
   color: var(--text);
+  white-space: nowrap;
 }
-.nameLink {
+.repoOwner {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--faint);
+}
+.repoLeaf {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.repoSame {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+/* The name is the link to the provider: it keeps the one-line, truncating path layout and carries a small external icon. */
+.subnav a.repoLink {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  font-weight: 400;
   color: inherit;
-  text-decoration: none;
 }
-.nameLink:hover {
+.subnav a.repoLink:hover {
+  background: none;
   text-decoration: underline;
 }
-.nameIcon {
-  margin-left: 6px;
-  vertical-align: -1px;
+.repoExt {
+  flex: 0 0 auto;
+  display: inline-flex;
   color: var(--muted);
 }
-.repoLine {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
+.okDot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--ok);
 }
-.connected {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ok);
+.subnav a.repoProblem {
+  padding: 0;
+  font-weight: 400;
+}
+.subnav a.repoProblem:hover {
+  text-decoration: underline;
 }
 
 .menu {

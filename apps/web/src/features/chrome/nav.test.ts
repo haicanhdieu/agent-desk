@@ -192,11 +192,11 @@ describe('projectMenuModel', () => {
   const repo = { owner: 'acme', name: 'api', branch: 'main', repoUrl: 'https://example.test/acme/api' };
   const projectLinks = {
     Runs: `${paths(P1)}/runs`,
-    Spawners: `${paths(P1)}/desk/spawners`,
-    Skills: `${paths(P1)}/desk/skills`,
-    Runners: `${paths(P1)}/desk/runners`,
     Connections: `${paths(P1)}/desk/connections`,
     'Repository and board': `${paths(P1)}/desk/agent?tab=github`,
+    Runners: `${paths(P1)}/desk/runners`,
+    Skills: `${paths(P1)}/desk/skills`,
+    Spawners: `${paths(P1)}/desk/spawners`,
     Limits: `${paths(P1)}/desk/agent?tab=limits`,
     Members: `${paths(P1)}/desk/members`,
     'Audit log': `${paths(P1)}/desk/audit`,
@@ -215,19 +215,19 @@ describe('projectMenuModel', () => {
     expect(icons['Delete project']).toBe('warning');
   });
 
-  it('groups the project menu as Configure, Access and Danger zone', () => {
+  it('groups the project menu as Configure, Administration and Danger zone', () => {
     const m = menu(tenantAccessFixtures.owner, P1, { repo });
     expect(m.groups.map((g) => [g.heading, g.items?.map((i) => i.label)])).toEqual([
       [undefined, ['Runs']],
-      ['Configure', ['Spawners', 'Skills', 'Runners', 'Connections', 'Repository and board', 'Limits']],
-      ['Access', ['Members', 'Audit log']],
+      ['Configure', ['Connections', 'Repository and board', 'Runners', 'Skills', 'Spawners', 'Limits']],
+      ['Administration', ['Members', 'Audit log']],
       ['Danger zone', ['Delete project']],
     ]);
   });
 
   it('names the last group Danger zone and its item Delete project', () => {
     const m = menu(tenantAccessFixtures.owner, P1, { repo });
-    expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Access', 'Danger zone']);
+    expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Administration', 'Danger zone']);
     expect(m.groups.find((g) => g.heading === 'Danger zone')?.items?.map((i) => i.label)).toEqual(['Delete project']);
   });
 
@@ -235,33 +235,33 @@ describe('projectMenuModel', () => {
     const m = menu(tenantAccessFixtures[role], P1, { repo });
     expect(m.label).toBe('Project menu');
     expect(m.back).toEqual({ label: 'All projects', href: `/o/${SLUG}/projects` });
-    expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Access', 'Danger zone']);
+    expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Administration', 'Danger zone']);
     expect(labels(m.groups)).toEqual([
       'Runs',
-      'Spawners',
-      'Skills',
-      'Runners',
       'Connections',
       'Repository and board',
+      'Runners',
+      'Skills',
+      'Spawners',
       'Limits',
       'Members',
       'Audit log',
       'Delete project',
     ]);
     expect(linksOf(m)).toEqual(allLinks);
-    expect(m.footer).toEqual({ kind: 'repo', repo });
+    expect(m.footer).toEqual({ kind: 'repo', repo: { ...repo, connectionsHref: `${paths(P1)}/desk/connections` } });
   });
 
   it('gives a project admin the three Agent destinations but no Danger zone group', () => {
     const m = menu(tenantAccessFixtures.projectAdmin, P1, { repo });
-    expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Access']);
+    expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Administration']);
     expect(labels(m.groups)).toEqual([
       'Runs',
-      'Spawners',
-      'Skills',
-      'Runners',
       'Connections',
       'Repository and board',
+      'Runners',
+      'Skills',
+      'Spawners',
       'Limits',
       'Members',
       'Audit log',
@@ -307,8 +307,8 @@ describe('projectMenuModel', () => {
     ['setup:read', ['Runners'], 'Configure'],
     ['agent:read', ['Limits'], 'Configure'],
     ['connection:read', ['Connections'], 'Configure'],
-    ['assignment:read', ['Members'], 'Access'],
-    ['project-audit:read', ['Audit log'], 'Access'],
+    ['assignment:read', ['Members'], 'Administration'],
+    ['project-audit:read', ['Audit log'], 'Administration'],
   ] as const)('gives a P1 %s grant alone Runs plus %s, under the %s heading only', (permission, expected, heading) => {
     const m = menu(onP1(permission));
     expect(labels(m.groups)).toEqual(['Runs', ...expected]);
@@ -320,7 +320,7 @@ describe('projectMenuModel', () => {
 
   it('shows each heading only for its own group when grants span both', () => {
     const m = menu(onP1('assignment:read', 'project-audit:read', 'skill:read'));
-    expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Access']);
+    expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Administration']);
     expect(labels(m.groups)).toEqual(['Runs', 'Skills', 'Members', 'Audit log']);
   });
 
@@ -474,6 +474,75 @@ describe('projectMenuModel', () => {
 
   it('marks nothing as current without an item', () => {
     expect(itemsOf(menu(tenantAccessFixtures.owner)).some((i) => i.active)).toBe(false);
+  });
+
+  it('draws Delete project in the danger tone, and no other item', () => {
+    const m = menu(tenantAccessFixtures.owner, P1, { repo });
+    expect(
+      itemsOf(m)
+        .filter((i) => i.tone === 'danger')
+        .map((i) => i.label),
+    ).toEqual(['Delete project']);
+  });
+
+  describe('setup markers', () => {
+    const healthy = {
+      codeHealth: 'working',
+      boardHealth: 'working',
+      repoChosen: true,
+      boardChosen: true,
+    } as const;
+    const markersOf = (m: MenuModel) =>
+      Object.fromEntries(itemsOf(m).flatMap((i) => (i.marker === undefined ? [] : [[i.label, i.marker]])));
+    const owner = (setup: Record<string, unknown>) => menu(tenantAccessFixtures.owner, P1, { repo, setup });
+
+    it('marks nothing when every side works, is chosen and no runner warns', () => {
+      expect(markersOf(owner(healthy))).toEqual({});
+    });
+
+    it.each([
+      ['codeHealth', 'needs_reconnect', 'Needs reconnect', 'A connection needs reconnecting'],
+      ['boardHealth', 'needs_reconnect', 'Needs reconnect', 'A connection needs reconnecting'],
+      ['boardHealth', 'unavailable', 'Unavailable', 'A connection is unavailable'],
+    ] as const)('marks Connections when %s is %s', (side, health, text, label) => {
+      expect(markersOf(owner({ ...healthy, [side]: health }))).toEqual({
+        Connections: { tone: 'warn', text, label },
+      });
+    });
+
+    it.each([
+      [{ repoChosen: false }, 'Repository not chosen'],
+      [{ boardChosen: false }, 'Board not chosen'],
+      [{ repoChosen: false, boardChosen: false }, 'Repository and board not chosen'],
+    ])('marks Repository and board when %o', (missing, label) => {
+      expect(markersOf(owner({ ...healthy, ...missing }))).toEqual({
+        'Repository and board': { tone: 'warn', text: 'Not chosen', label },
+      });
+    });
+
+    it('marks Runners with the runner setup warning', () => {
+      const warning = 'The setup script of runner default has not passed a test yet';
+      expect(markersOf(owner({ ...healthy, runnerWarning: warning }))).toEqual({
+        Runners: { tone: 'warn', text: 'Check setup', label: warning },
+      });
+    });
+
+    it.each(['member', 'viewer'] as const)('gives a %s no marker and no Connections link in the footer', (role) => {
+      const broken = {
+        codeHealth: 'needs_reconnect',
+        boardHealth: 'unavailable',
+        repoChosen: false,
+        boardChosen: false,
+      };
+      const m = menu(tenantAccessFixtures[role], P1, { repo, setup: { ...broken, runnerWarning: 'warn' } });
+      expect(markersOf(m)).toEqual({});
+      expect(m.footer).toEqual({ kind: 'repo', repo });
+    });
+
+    it('gives a project admin a Connections link in the footer', () => {
+      const m = menu(tenantAccessFixtures.projectAdmin, P1, { repo });
+      expect(m.footer).toEqual({ kind: 'repo', repo: { ...repo, connectionsHref: `${paths(P1)}/desk/connections` } });
+    });
   });
 });
 

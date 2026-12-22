@@ -36,4 +36,22 @@ describe('useSetupWarning', () => {
     expect(result.current).toBeUndefined();
     expect(mockDb.requests('GET', `/api/projects/${projectId}/runners`)).toBe(before);
   });
+
+  it('cacheOnly requests nothing, and warns once another reader has loaded the list', async () => {
+    const runner = mockDb.state.runners[projectId]?.find((r) => r.isDefault);
+    if (runner) runner.setupState.lastTest = null;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: qc }, children);
+    const before = mockDb.requests('GET', `/api/projects/${projectId}/runners`);
+    const shell = renderHook(() => useSetupWarning(org, projectId, true, { cacheOnly: true }), { wrapper });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(shell.result.current).toBeUndefined();
+    expect(mockDb.requests('GET', `/api/projects/${projectId}/runners`)).toBe(before);
+    renderHook(() => useSetupWarning(org, projectId, true), { wrapper });
+    await waitFor(() =>
+      expect(shell.result.current?.title).toBe('The setup script of runner Default has not passed a test yet'),
+    );
+    expect(mockDb.requests('GET', `/api/projects/${projectId}/runners`)).toBe(before + 1);
+  });
 });
