@@ -138,15 +138,10 @@ export const ConfigSchema = z
      */
     RUN_POD_USER_NAMESPACE: blankDefault(bool.default(false)),
     /**
-     * The run pod's credential proxy (ADR 0107): `on` keeps an agent API key or token in its own container, so the
-     * agent and anything it runs never see it; `off` hands the credential to the agent as an env var (the old way).
-     */
-    RUN_CREDENTIAL_PROXY: blankDefault(z.enum(['on', 'off']).default('on')),
-    /**
      * The credential broker: `on` sends a run's outbound calls through the broker, which swaps placeholders for
-     * credentials, `off` keeps today's path. Defaults to `off` until the cutover.
+     * credentials, `off` is a development-only escape and is refused in production.
      */
-    RUN_CREDENTIAL_BROKER: blankDefault(z.enum(['on', 'off']).default('off')),
+    RUN_CREDENTIAL_BROKER: blankDefault(z.enum(['on', 'off']).default('on')),
     /** Where run pods reach the broker proxy and its health check (http, no credentials). Needed with the broker on. */
     BROKER_PROXY_URL: optional(httpUrlNoUserinfo),
     BROKER_HEALTH_URL: optional(httpUrlNoUserinfo),
@@ -381,11 +376,15 @@ export const ConfigSchema = z
 export type Config = z.infer<typeof ConfigSchema>;
 
 /**
- * Throws when the broker is on outside `KUBE_MODE=fake` and a key run pods and the broker need is unset. The production
- * refusal of `RUN_CREDENTIAL_BROKER=off` comes with the cutover.
+ * Throws when the broker is off in production (fail closed, like `RUN_NETWORK_POLICY=off`), and when it is on outside
+ * `KUBE_MODE=fake` with a key run pods and the broker need unset.
  */
 export function assertBrokerConfig(config: Config): void {
-  if (config.RUN_CREDENTIAL_BROKER !== 'on' || config.KUBE_MODE === 'fake') return;
+  if (config.RUN_CREDENTIAL_BROKER === 'off') {
+    if (config.NODE_ENV === 'production') throw new Error('RUN_CREDENTIAL_BROKER=off is not allowed in production');
+    return;
+  }
+  if (config.KUBE_MODE === 'fake') return;
   const missing = (['BROKER_PROXY_URL', 'BROKER_HEALTH_URL', 'BROKER_POD_SELECTOR'] as const).filter(
     (k) => config[k] === undefined,
   );

@@ -1388,10 +1388,10 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `credentialProxyContainer`, `CREDENTIAL_PROXY_*`, `CredentialProxyInput` and the `credentialProxy` input removed (one container per run pod); `AgentCredentialProxy` and `AgentRuntime.credentialProxy` removed from the SDK; `RUN_CREDENTIAL_PROXY` removed from config and `.env.example`; the fake pod's proxy placeholder logging removed. Cutover: `RUN_CREDENTIAL_BROKER` defaults to `on`, and `assertBrokerConfig` throws when `NODE_ENV=production` and the broker is off (fail closed, like `RUN_NETWORK_POLICY=off`). `FakeKubeGateway.ensureJob` counts every container's limits, native sidecars included, and init containers by the max rule.
 
-- [ ] **Step 1:** Write the failing admission-finding cases first (spec "Admission finding"): `job-spec.test.ts` "pod total limits equal the reservation" for `buildRunJob` fresh, resume and `buildSetupTestJob`; `fake-gateway-capacity.test.ts` "counts every container's limits, native sidecars included" and "counts init containers by the max rule". Run them on the current code: FAIL. Change the `config.test.ts` cases: the broker defaults to `on`; `off` refused in production and allowed in development.
-- [ ] **Step 2:** Remove the proxy container, types, config key, SDK type and the runner files; fix the fake gateway's counting; flip the `RUN_CREDENTIAL_BROKER` default and add the production refusal of `off`.
-- [ ] **Step 3:** Run the new cases and the existing job-spec, fake-gateway, fake-pod and config cases by name; `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 4:** Commit `fix(core): one container per run pod; limits equal the reservation`.
+- [x] **Step 1:** Write the failing admission-finding cases first (spec "Admission finding"): `job-spec.test.ts` "pod total limits equal the reservation" for `buildRunJob` fresh, resume and `buildSetupTestJob`; `fake-gateway-capacity.test.ts` "counts every container's limits, native sidecars included" and "counts init containers by the max rule". Run them on the current code: FAIL. Change the `config.test.ts` cases: the broker defaults to `on`; `off` refused in production and allowed in development.
+- [x] **Step 2:** Remove the proxy container, types, config key, SDK type and the runner files; fix the fake gateway's counting; flip the `RUN_CREDENTIAL_BROKER` default and add the production refusal of `off`.
+- [x] **Step 3:** Run the new cases and the existing job-spec, fake-gateway, fake-pod and config cases by name; `pnpm typecheck`. Expected: PASS.
+- [x] **Step 4:** Commit `fix(core): one container per run pod; limits equal the reservation`.
 
 ---
 

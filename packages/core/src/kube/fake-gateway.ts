@@ -169,6 +169,28 @@ function exitedPod(jobName: string, raw: string): RunPod {
  * `<dir>/<jobName>/`, so the whole run flow (logs, attach, kill-session, exit codes) works without a cluster.
  * Run Secrets are files under `<dir>/.secrets/` (mode 0600; local development only).
  */
+const limitsOf = (c: V1Container) => ({
+  cpuMillicores: cpuQuantityToMillicores(String(c.resources?.limits?.cpu ?? '0')),
+  memoryMiB: memoryQuantityToMiB(String(c.resources?.limits?.memory ?? '0')),
+});
+
+/**
+ * What the cluster admits a pod at: every container and native sidecar (an init container with restartPolicy Always)
+ * added up, but a plain init container only by the max rule (it runs alone, so it counts only if larger than the sum).
+ */
+function podTotalLimits(spec: V1Job): { cpuMillicores: number; memoryMiB: number } {
+  const pod = spec.spec?.template.spec;
+  const init = pod?.initContainers ?? [];
+  const running = [...(pod?.containers ?? []), ...init.filter((c) => c.restartPolicy === 'Always')].map(limitsOf);
+  const plain = init.filter((c) => c.restartPolicy !== 'Always').map(limitsOf);
+  const total = (pick: (l: ReturnType<typeof limitsOf>) => number) =>
+    Math.max(
+      running.reduce((n, l) => n + pick(l), 0),
+      ...plain.map(pick),
+    );
+  return { cpuMillicores: total((l) => l.cpuMillicores), memoryMiB: total((l) => l.memoryMiB) };
+}
+
 export class FakeKubeGateway implements KubeGateway {
   private readonly children = new Map<string, ChildProcess>();
   /** Connection ids `agentdesk-detach` ran for, in order (test observation). */
@@ -313,10 +335,7 @@ export class FakeKubeGateway implements KubeGateway {
       throw err;
     }
     const container = spec.spec?.template.spec?.containers[0];
-    const limits = {
-      cpuMillicores: cpuQuantityToMillicores(String(container?.resources?.limits?.cpu ?? '0')),
-      memoryMiB: memoryQuantityToMiB(String(container?.resources?.limits?.memory ?? '0')),
-    };
+    const limits = podTotalLimits(spec);
     if (this.opts.capacity) {
       const used = await this.usedLimits(name);
       if (
