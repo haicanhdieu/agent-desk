@@ -62,6 +62,24 @@ if [ -n "$cg_cpus" ]; then
 fi
 unset cg_dir cg_a cg_b cg_cpus cg_mib cg_heap cg_workers cg_uv
 
+# The credential broker's run CA (ADR 0107): the job mounts the CA certificate at $RUN_DIR/broker-ca.crt. When it is
+# there, the system roots plus that CA become one bundle ($RUN_DIR/ca-bundle.crt), and the tools that read their own CA
+# setting are pointed at it, so TLS through the broker verifies. Nothing changes without the file. The paths are fixed
+# (AGENTDESK_SYSTEM_CA_BUNDLE is a test seam); no value from outside is used. A bundle that cannot be built ends the pod.
+if [ -s "$RUN_DIR/broker-ca.crt" ]; then
+  ca_bundle="$RUN_DIR/ca-bundle.crt"
+  if ! { cat -- "${AGENTDESK_SYSTEM_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}" &&
+    printf '\n' && cat -- "$RUN_DIR/broker-ca.crt" && printf '\n'; } > "$ca_bundle.tmp" 2> /dev/null ||
+    ! mv -f -- "$ca_bundle.tmp" "$ca_bundle" 2> /dev/null; then
+    rm -f -- "$ca_bundle.tmp" 2> /dev/null || true
+    echo 'agentdesk: run CA bundle failed'
+    exit 81
+  fi
+  export SSL_CERT_FILE="$ca_bundle" GIT_SSL_CAINFO="$ca_bundle" CURL_CA_BUNDLE="$ca_bundle" \
+    NODE_EXTRA_CA_CERTS="$ca_bundle" REQUESTS_CA_BUNDLE="$ca_bundle"
+  unset ca_bundle
+fi
+
 # The agent kind is a folder name under $LIB_DIR/agents/ (one folder per plugin runner dir, laid out by the Dockerfile):
 # the allowlist is "has agents/<kind>/commands.sh". The value must look like a folder name and is never used as a path
 # otherwise.

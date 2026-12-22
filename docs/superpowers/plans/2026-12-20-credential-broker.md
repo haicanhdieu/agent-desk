@@ -1087,11 +1087,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `entrypoint.sh` builds `/run/agentdesk/ca-bundle.crt` (system bundle + `BROKER_CA_PATH`) when the CA file exists and exports `SSL_CERT_FILE`, `GIT_SSL_CAINFO`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` (fixed paths, no untrusted text). `smoke-broker.sh`: on a docker network, the built worker image as `broker` in fake mode with the file grant backend, a fake-host container (the worker image's node running the core upstream doubles) that writes its CA to the shared state dir (`${FAKE_STATE_DIR}/dev-hosts/ca.crt`), which the broker trusts by the same `upstreamCa` rule as local dev, the built runner image as the pod with `HTTPS_PROXY` and a grant written for it; checks `git clone`, `git push` and a `curl` swap through the broker; bounded `wait_for` loops like `smoke-app-images.sh`. CI `images` job runs it after the image builds.
 
-- [ ] **Step 1:** Write failing cases: `entrypoint.test.ts`: bundle built and the five variables exported with the CA mounted, nothing changed without it. `smoke-broker.test.ts`: the script's argument checks, network aliases, the shared state dir mounted into both the fake-host and broker containers, the broker started with `KUBE_MODE=fake`, bounded waits and that it never prints a value.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement the entrypoint change, the script and the CI step.
-- [ ] **Step 4:** Run by name. Expected: PASS. The CI step itself runs in CI on the PR.
-- [ ] **Step 5:** Commit `ci: credential broker smoke check; runner trusts the run CA`.
+- [x] **Step 1:** Write failing cases: `entrypoint.test.ts`: bundle built and the five variables exported with the CA mounted, nothing changed without it. `smoke-broker.test.ts`: the script's argument checks, network aliases, the shared state dir mounted into both the fake-host and broker containers, the broker started with `KUBE_MODE=fake`, bounded waits and that it never prints a value.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement the entrypoint change, the script and the CI step.
+- [x] **Step 4:** Run by name. Expected: PASS. The CI step itself runs in CI on the PR.
+- [x] **Step 5:** Commit `ci: credential broker smoke check; runner trusts the run CA`.
 
 ---
 
