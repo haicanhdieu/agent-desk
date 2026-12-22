@@ -6282,6 +6282,60 @@ describe('credential broker grants', () => {
     await a.deleteRunVolume(ctx);
   });
 
+  it('refreshWorkspaceToken keeps the placeholder of a run fenced at start (R2-1)', async () => {
+    nullAccess = true;
+    const runId = await seedBrokerRun('board', 'FB-15');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const before = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(before['workspace-token']).toMatch(/agentdesk-placeholder-/);
+    await a.refreshWorkspaceToken(ctx);
+    expect(await kube.readSecret(`run-${runId}`)).toEqual(before);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('refreshWorkspaceToken still writes the token for a run started with the switch off (R2-1)', async () => {
+    const runId = await seedBrokerRun('board', 'FB-16');
+    const ctx = await ctxFor(runId);
+    const off = acts({ config: config, grants: undefined, grantReader: undefined });
+    await off.createRunSecretAndJob(ctx);
+    expect((await kube.readSecret(`run-${runId}`))?.['workspace-token']).not.toMatch(/agentdesk-placeholder-/);
+    const a = acts();
+    await a.refreshWorkspaceToken(ctx);
+    expect((await kube.readSecret(`run-${runId}`))?.['workspace-token']).toMatch(/^ghs_brokerGrantToken/);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('ensureJobGone deletes a running Job even when the grant removal throws (R2-2)', async () => {
+    const runId = await seedBrokerRun('board', 'FB-17');
+    const ctx = await ctxFor(runId);
+    await acts().createRunSecretAndJob(ctx);
+    const failing = Object.create(grantDeps.backend, {
+      delete: {
+        value: async () => {
+          throw new Error('grant removal refused');
+        },
+      },
+    }) as ConstructorParameters<typeof GrantWriter>[0];
+    const deleted: string[] = [];
+    const a = acts({
+      grants: new GrantWriter(failing),
+      kube: wrapKube({
+        deleteJob: async (n) => {
+          deleted.push(n);
+          return kube.deleteJob(n);
+        },
+      }),
+    });
+    await expect(a.ensureJobGone(ctx)).rejects.toThrow();
+    expect(deleted).toEqual([`run-${runId}`]);
+    await acts().deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
   it('redactionList still covers the real values, which now live in the grant', async () => {
     const runId = await seedBrokerRun('board', 'FB-9');
     const first = TOKEN.replace('0123', '0001');

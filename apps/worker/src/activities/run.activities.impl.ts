@@ -23,6 +23,7 @@ import {
   compileGrant,
   grantSecretName,
   hashProxyKey,
+  isPlaceholder,
   newPlaceholder,
   newProxyKey,
   PodAccessInvalidError,
@@ -923,7 +924,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       // The token stays inside this activity (ruling R19); a failure message must not carry it either.
       const { token, expiresAt } = await codeHost.mintWorkspaceToken({ repoPath: d.repoPath });
       known = [token];
-      if ((await kube.readSecret(name)) === null) {
+      const current = await kube.readSecret(name);
+      if (current === null) {
         throw ApplicationFailure.nonRetryable('the run Secret is gone, so there is nothing to refresh');
       }
       const grant = deps.grantReader ? await deps.grantReader.read(runGrantName(ctx)) : null;
@@ -941,11 +943,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           if (Object.hasOwn(values, `code:${c.id}`)) values[`code:${c.id}`] = c.value;
         }
         await deps.grants.write({ ...grant, values });
-      } else if (
-        deps.config.RUN_CREDENTIAL_BROKER === 'on' &&
-        (await codeConnectionOf(ctx.orgId, d)).declaresCodePodAccess()
-      ) {
-        // The code plugin declares pod access but had none for this run: the pod holds a placeholder, never a token.
+      } else if (isPlaceholder(current[WORKSPACE_TOKEN_KEY])) {
+        // Fenced at start (the code plugin declares pod access but had none for this run): the pod holds a
+        // placeholder, never a token. A run started with the switch off holds a real token and falls through.
       } else {
         await kube.replaceSecretData(name, { [WORKSPACE_TOKEN_KEY]: token });
       }

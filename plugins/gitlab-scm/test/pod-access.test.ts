@@ -70,6 +70,12 @@ describe('gitlab podAccess (#602)', () => {
     expect(all).not.toContain('PUT');
   });
 
+  it('has no GraphQL route: glab mr create is refused with the broker on (known gap, ADR 0107)', async () => {
+    const a = await access();
+    const paths = (a?.routes ?? []).flatMap((r) => r.paths);
+    expect(paths.filter((p) => p.includes('graphql'))).toEqual([]);
+  });
+
   it('has no route for any other repo, host or credential, and none without a repo', async () => {
     const a = await access();
     for (const r of a?.routes ?? []) {

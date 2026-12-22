@@ -517,6 +517,17 @@ describe('createSetupTestJob credential broker', () => {
     await acts.finalizeSetupTest(ref);
   });
 
+  it('a provider that declares podAccess but answers null for this test never gets the real token (R2-2)', async () => {
+    podAccessOf = () => null;
+    const ref = await seedTest();
+    const acts = createSetupTestActivities(brokerDeps());
+    await acts.createSetupTestJob(ref);
+    const secret = (await kube.readSecret(setupTestJobName(ref.setupTestId))) ?? {};
+    expect(secret['workspace-token']).toMatch(/agentdesk-placeholder-/);
+    expect(JSON.stringify(secret)).not.toContain(CLONE_TOKEN);
+    await acts.finalizeSetupTest(ref);
+  });
+
   it('with the broker off there is no grant and the Job is the one it was', async () => {
     const ref = await seedTest();
     const acts = createSetupTestActivities(brokerDeps(false));
