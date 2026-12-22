@@ -50,15 +50,13 @@ describe('codex agent plugin', () => {
     expect(a.credentialEnv('auth_json')).toBeNull();
   });
 
-  it('proxies an API key through OPENAI_BASE_URL, and leaves a sign-in file to the CLI', () => {
+  it('podAccess is wired and the credential proxy is gone', () => {
     const a = codexAgent.create(recorder({ status: 200, json: {} }).deps);
-    expect(a.credentialProxy?.('api_key')).toEqual({
-      upstream: 'https://api.openai.com/v1',
-      auth: 'bearer',
-      placeholder: 'sk-agentdesk-credential-proxy',
-      baseUrlEnv: 'OPENAI_BASE_URL',
-    });
-    expect(a.credentialProxy?.('auth_json')).toBeNull();
+    expect(a.credentialProxy).toBeUndefined();
+    expect(
+      a.podAccess?.({ credential: { type: 'api_key', value: 'sk-proj-0123456789' }, baseUrl: null })?.routes[0]?.hosts,
+    ).toEqual(['api.openai.com']);
+    expect(a.podAccess?.({ credential: { type: 'auth_json', value: '{}' }, baseUrl: null })).toBeNull();
   });
 
   it('launchEnv is AGENT=codex plus AGENT_MODEL, and never an address variable', () => {

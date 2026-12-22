@@ -1286,11 +1286,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `runtime.podAccess` for the API key type (`authorization: Bearer` on the OpenAI API host or the custom base URL's host); null for `auth_json` until step 4; `credentialProxy` removed.
 
-- [ ] **Step 1:** Write failing cases as Task 29, for Codex.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugins): Codex agent podAccess`.
+- [x] **Step 1:** Write failing cases as Task 29, for Codex.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugins): Codex agent podAccess`.
 
 ---
 

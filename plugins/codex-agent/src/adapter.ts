@@ -1,21 +1,14 @@
 import type { AgentRuntime, PluginDeps } from '@agentdesk/plugin-sdk';
 import { BUILTIN_MODELS } from './manifest';
+import { codexPodAccess } from './pod-access';
 import { OPENAI_MODELS_URL, fetchBearerModelList, statusOf } from './models';
 
 export function createCodexRuntime(deps: PluginDeps): AgentRuntime {
   const runtime: AgentRuntime = {
     // auth_json is delivered as $CODEX_HOME/auth.json, not an env var.
     credentialEnv: (type) => (type === 'api_key' ? 'CODEX_API_KEY' : null),
-    // An API key goes through the pod's credential proxy (ADR 0107); a sign-in file is refreshed by the CLI, so it stays.
-    credentialProxy: (type) =>
-      type === 'api_key'
-        ? {
-            upstream: 'https://api.openai.com/v1',
-            auth: 'bearer',
-            placeholder: 'sk-agentdesk-credential-proxy',
-            baseUrlEnv: 'OPENAI_BASE_URL',
-          }
-        : null,
+    // An API key reaches the pod through the credential broker; a sign-in file has no pod access until a later step.
+    podAccess: ({ credential, baseUrl }) => codexPodAccess(credential, baseUrl),
     // Codex has no address field: the address is never read.
     launchEnv: ({ model, effort }) => [
       { name: 'AGENT', value: 'codex' },
