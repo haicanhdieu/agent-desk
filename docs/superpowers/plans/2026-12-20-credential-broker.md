@@ -1330,11 +1330,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `boardPodEnv` is no longer called for the pod; a part without `podAccess` gives null and no env; `podEnvSkipped(row): { pluginId: string } | null` for the worker's one warning per run. The step 1 case "a provider without podAccess keeps today's path" becomes "a provider without podAccess gets no pod access and still loads" (same file, never deleted).
 
-- [ ] **Step 1:** Flip the case and add: `podEnv` not called; the plugin still loads; other parts still work (BR-40 host half).
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement and remove the legacy branch.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): plugins without podAccess fail closed`.
+- [x] **Step 1:** Flip the case and add: `podEnv` not called; the plugin still loads; other parts still work (BR-40 host half).
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement and remove the legacy branch.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): plugins without podAccess fail closed`.
 
 ---
 
