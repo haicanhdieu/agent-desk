@@ -476,3 +476,153 @@ describe('EnvEntryList secret form without a secret policy', () => {
     expect(screen.queryByText('Turned off')).toBeNull();
   });
 });
+
+const allowed = { policy: 'allowed', canAddExposed: true } as const;
+const npmGateway = {
+  hosts: ['registry.npmjs.org', 'b.example.com', 'c.example.com'],
+  attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' },
+} as const;
+
+describe('EnvEntryList secret modes on the contract types', () => {
+  it('needs the value again for a new destination, with the contract message and help', async () => {
+    const { user, props } = setup({
+      kind: 'secret',
+      entries: [{ name: 'NPM_TOKEN', mode: 'setup_only' }],
+      secretPolicy: allowed,
+    });
+    await user.click(btn('Edit NPM_TOKEN'));
+    const form = addGroup('Edit NPM_TOKEN');
+    await user.click(within(form).getByRole('radio', { name: 'Exposed' }));
+    expect(within(form).getByText('Enter the value again: it will go somewhere new.')).toBeInTheDocument();
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await within(form).findByText('Enter a value.')).toBeInTheDocument();
+    expect(props.onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('does not need the value again when a Gateway narrows its hosts', async () => {
+    const { user, props } = setup({
+      kind: 'secret',
+      entries: [{ name: 'NPM_TOKEN', mode: 'gateway', gateway: npmGateway }],
+      secretPolicy: allowed,
+    });
+    await user.click(btn('Edit NPM_TOKEN'));
+    const form = addGroup('Edit NPM_TOKEN');
+    await user.click(within(form).getByRole('button', { name: 'Remove label c.example.com' }));
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(props.onUpdate).toHaveBeenCalledWith('NPM_TOKEN', '', {
+        mode: 'gateway',
+        gateway: {
+          hosts: ['registry.npmjs.org', 'b.example.com'],
+          attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' },
+        },
+      }),
+    );
+  });
+
+  it('sends a Query Gateway to the API with the contract name field', async () => {
+    const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    await user.click(btn('Add secret'));
+    const form = addGroup('Add secret');
+    await user.type(within(form).getByLabelText('Name'), 'TOKEN_X');
+    await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    await user.type(within(form).getByRole('textbox', { name: 'Hosts' }), 'api.example.com{Enter}');
+    await user.click(within(form).getByRole('radio', { name: 'Query' }));
+    await user.type(within(form).getByLabelText('Parameter name'), 'access_token');
+    await user.click(within(form).getByRole('button', { name: 'Add secret' }));
+    await waitFor(() =>
+      expect(props.onCreate).toHaveBeenCalledWith({
+        name: 'TOKEN_X',
+        value: 'long-enough-secret',
+        mode: 'gateway',
+        gateway: { hosts: ['api.example.com'], attach: { kind: 'query', name: 'access_token' } },
+      }),
+    );
+  });
+
+  it('shows the contract message when a Gateway has no host', async () => {
+    const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    await user.click(btn('Add secret'));
+    const form = addGroup('Add secret');
+    await user.type(within(form).getByLabelText('Name'), 'TOKEN_X');
+    await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    await user.click(within(form).getByRole('button', { name: 'Add secret' }));
+    expect(await within(form).findByText('Add at least one host.')).toBeInTheDocument();
+    expect(props.onCreate).not.toHaveBeenCalled();
+  });
+
+  it('keeps Exposed picked and enabled for a saved Exposed row while the policy loads, fails or is Owner only', async () => {
+    for (const secretPolicy of ['loading', 'error', { policy: 'owner_only', canAddExposed: false }] as const) {
+      const { user, unmount } = setup({
+        kind: 'secret',
+        entries: [{ name: 'DB_PASSWORD', mode: 'exposed' }],
+        secretPolicy,
+      });
+      await user.click(btn('Edit DB_PASSWORD'));
+      const exposed = within(addGroup('Edit DB_PASSWORD')).getByRole('radio', { name: 'Exposed' });
+      expect(exposed).toBeChecked();
+      expect(exposed).toBeEnabled();
+      unmount();
+    }
+  });
+
+  it('disables Exposed with no mode preselected for a saved Exposed row under Forbidden', async () => {
+    const { user } = setup({
+      kind: 'secret',
+      entries: [{ name: 'DB_PASSWORD', mode: 'exposed' }],
+      secretPolicy: { policy: 'forbidden', canAddExposed: false },
+    });
+    await user.click(btn('Edit DB_PASSWORD'));
+    const form = addGroup('Edit DB_PASSWORD');
+    const exposed = within(form).getByRole('radio', { name: 'Exposed' });
+    expect(exposed).toBeDisabled();
+    expect(exposed).not.toBeChecked();
+    expect(exposed).toHaveAccessibleDescription(/Exposed secrets are turned off for this organization\./);
+  });
+
+  it('disables Exposed with no reason when Allowed but canAddExposed is false', async () => {
+    const { user } = setup({
+      kind: 'secret',
+      entries: [],
+      secretPolicy: { policy: 'allowed', canAddExposed: false },
+    });
+    await user.click(btn('Add secret'));
+    const exposed = within(addGroup('Add secret')).getByRole('radio', { name: 'Exposed' });
+    expect(exposed).toBeDisabled();
+    expect(exposed).not.toHaveAccessibleDescription(/Only an organization owner/);
+  });
+
+  it('clears the value after a failed secret save', async () => {
+    const { user } = setup({
+      kind: 'secret',
+      entries: [{ name: 'NPM_TOKEN', mode: 'exposed' }],
+      secretPolicy: allowed,
+      onUpdate: vi.fn(() => Promise.resolve({ banner: { title: 'Nope' } })),
+    });
+    await user.click(btn('Edit NPM_TOKEN'));
+    const form = addGroup('Edit NPM_TOKEN');
+    await user.type(within(form).getByLabelText('New value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await within(form).findByText('Nope')).toBeInTheDocument();
+    expect(within(form).getByLabelText('New value')).toHaveValue('');
+  });
+
+  it('shows the mode label, the first host with +N and the full list, and Turned off under Forbidden', () => {
+    setup({
+      kind: 'secret',
+      secretPolicy: { policy: 'forbidden', canAddExposed: false },
+      entries: [
+        { name: 'NPM_TOKEN', mode: 'gateway', gateway: npmGateway },
+        { name: 'DB_PASSWORD', mode: 'exposed' },
+      ],
+    });
+    expect(screen.getByText('registry.npmjs.org +2').parentElement).toHaveAttribute(
+      'title',
+      'registry.npmjs.org, b.example.com, c.example.com',
+    );
+    expect(screen.getByText('Hosts: registry.npmjs.org, b.example.com, c.example.com')).toBeInTheDocument();
+    expect(screen.getAllByText('Turned off')).toHaveLength(1);
+  });
+});

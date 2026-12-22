@@ -135,7 +135,7 @@ export const envLongHostsRow: EnvEntryRow = {
   mode: 'gateway',
   gateway: {
     hosts: Array.from({ length: 10 }, (_, i) => `artifacts-${i + 1}.mirror.eu-central.harbor-labs.example.com`),
-    attach: { kind: 'query', param: 'access_token' },
+    attach: { kind: 'query', name: 'access_token' },
   },
 };
 

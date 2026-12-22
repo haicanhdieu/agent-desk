@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   CreateEnvSecretRequest,
   CreateEnvVarRequest,
+  NEW_DESTINATION_VALUE_HELP,
+  type ExposedSecretPolicy,
   UpdateEnvSecretRequest,
   UpdateEnvVarRequest,
 } from '@agentdesk/contracts';
@@ -34,7 +36,7 @@ export interface EnvEntryRow {
   gateway?: GatewaySpec | null;
 }
 
-export type ExposedSecretPolicy = 'allowed' | 'owner_only' | 'forbidden';
+export type { ExposedSecretPolicy };
 
 /** The project secret-policy read, for the caller: `loading` and `error` keep Exposed disabled. */
 export type SecretPolicyState = { policy: ExposedSecretPolicy; canAddExposed: boolean } | 'loading' | 'error';
@@ -83,7 +85,6 @@ export interface EnvEntryListProps {
 }
 
 const GONE = 'This entry no longer exists. Reload the list.';
-const NEW_DESTINATION = 'Enter the value again: it will go somewhere new.';
 const FORBIDDEN = 'Exposed secrets are turned off for this organization.';
 
 /** Whether the Exposed card is pickable, and the reason under it when not. */
@@ -213,7 +214,10 @@ function EntryForm({
     settingChanged &&
     setting !== undefined &&
     savedMode !== undefined &&
-    secretChangeNeedsValue({ mode: savedMode, gateway: saved?.gateway }, setting);
+    secretChangeNeedsValue(
+      { mode: savedMode, gateway: saved?.gateway ?? null },
+      { mode: setting.mode, gateway: setting.gateway ?? null },
+    );
   // Nothing to save yet: no new value and the setting is as saved.
   const blockedBlank = replace && value === '' && !settingChanged;
 
@@ -257,7 +261,7 @@ function EntryForm({
 
   const groupLabel = mode === 'add' ? c.add : `Edit ${entryName}`;
   const valueLabel = replace ? 'New value' : 'Value';
-  const valueHelp = needsValue ? NEW_DESTINATION : secret ? 'At least 6 characters.' : undefined;
+  const valueHelp = needsValue ? NEW_DESTINATION_VALUE_HELP : secret ? 'At least 6 characters.' : undefined;
   const valueField = (
     <Field label={valueLabel} help={valueHelp} error={errors.value}>
       {({ id, describedBy, invalid }) =>

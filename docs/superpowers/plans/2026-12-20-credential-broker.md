@@ -1798,11 +1798,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Produces: the drawing stand-ins replaced by the contracts: `SecretModeFields.tsx` re-exports `SecretMode`, `GatewaySpec` and `GatewayAttach` from `@agentdesk/contracts` under the same names, so `EnvEntryList`, `OrgGeneral`, `components/index.ts` and the stories keep their imports; field errors come from parsing the draft with `CreateEnvSecretRequest` / `UpdateEnvSecretRequest`, each issue path mapped to its field (the exact spec messages); `secretChangeNeedsValue` is the contracts function; `EnvEntryList`'s `ExposedSecretPolicy` is the contracts type. Where a drawn field differs from the contract (the Query attach's `param` against the contract's `name`), the contract wins in `GatewaySpec` and in the `mocks/setup.ts` fixtures, and the form's local draft and error keys keep their drawn names through `gatewayOf` / `draftOf`.
 - Component tests (spec "## Testing"): `SecretModeFields`: each mode, Exposed disabled with the Owner only reason read through `aria-describedby`, no mode, Gateway errors (no host, Query with no parameter), Gateway with Basic, a new secret's Gateway fields start on Header "Authorization" with prefix "Bearer", the six method checkboxes, gateway fields kept across mode switches, the chip remove name "Remove label <host>". `EnvEntryList`: every state in the spec's `EnvEntryList` list, including value required on a new-destination edit with "Enter a value." and the help beside it, Exposed kept picked and enabled for a saved Exposed row while the policy loads, has failed or is Owner only, Exposed disabled with no mode preselected under Forbidden, Exposed disabled with no reason when Allowed but `canAddExposed` is false, the value cleared after a failed save (variables keep theirs), "Turned off" marker, first host +N with the full list in `title` and sr text, focus rules.
 
-- [ ] **Step 1:** Write the component cases; the stand-in cases are the ones that fail (contract messages and paths, the contract `secretChangeNeedsValue` table on the form).
-- [ ] **Step 2:** Run by name. Expected: those FAIL.
-- [ ] **Step 3:** Replace the stand-ins.
-- [ ] **Step 4:** Run by name, the promoted stories' smoke cases for both components, and `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): secret mode fields on the contract types`.
+- [x] **Step 1:** Write the component cases; the stand-in cases are the ones that fail (contract messages and paths, the contract `secretChangeNeedsValue` table on the form).
+- [x] **Step 2:** Run by name. Expected: those FAIL.
+- [x] **Step 3:** Replace the stand-ins.
+- [x] **Step 4:** Run by name, the promoted stories' smoke cases for both components, and `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): secret mode fields on the contract types`.
 
 ---
 
