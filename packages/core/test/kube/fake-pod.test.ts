@@ -51,6 +51,8 @@ const POD_ENV = [
   'HTTPS_PROXY',
   'NO_PROXY',
   'BROKER_CA_PATH',
+  'AGENTDESK_CREDENTIAL_PROXY_PORT',
+  'AGENTDESK_AGENT_ENDPOINT',
 ];
 
 let dir: string;
