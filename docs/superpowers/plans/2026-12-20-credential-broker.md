@@ -840,11 +840,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `PodAccess`, `CodePart.podAccess`, `BoardPart.podAccess` (Task 74).
 - Produces: `FakeConfigSchema` gains `FAKE_HOSTS_PORT` (default `3443`). `FAKE_SCM_HOST_PATH_PREFIX = '/scm'` and `FAKE_BOARD_HOST_PATH_PREFIX = '/board'` exported from `pod-access.ts`. Fake SCM `code.podAccess` (routes on host `localhost:${FAKE_HOSTS_PORT}` under `/scm/` for repo info, push and change request on `{repoPath}` only, plus the code echo endpoint; header attach with the workspace token) and fake board `board.podAccess` (same host under `/board/`: card read, comments read and comment post on `{boardPath}`/`{ticketRef}` only, plus the board echo endpoint; query attach `key`/`token`); env names as today's fake variables. The paths are the ones the dev fake host handlers serve (Task 73).
 
-- [ ] **Step 1:** Write failing cases in `pod-access.test.ts`: both declarations parse with `PodAccessSchema`; the host is `localhost:<FAKE_HOSTS_PORT>` (default and a set port); paths only from the run's ids and only under `/scm/` or `/board/`; board routes absent without a board ticket.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugins): fake SCM and fake board podAccess`.
+- [x] **Step 1:** Write failing cases in `pod-access.test.ts`: both declarations parse with `PodAccessSchema`; the host is `localhost:<FAKE_HOSTS_PORT>` (default and a set port); paths only from the run's ids and only under `/scm/` or `/board/`; board routes absent without a board ticket.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugins): fake SCM and fake board podAccess`.
 
 ---
 
