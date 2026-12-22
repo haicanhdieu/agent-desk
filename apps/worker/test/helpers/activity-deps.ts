@@ -1,10 +1,14 @@
 import {
   FakePluginAvailability,
+  GrantReader,
+  GrantWriter,
+  MemoryGrantBackend,
   MemorySecretStore,
   createPluginHost,
   createProviderRegistry,
   parseConfig,
   stubProviderPackage,
+  type BoundConnection,
   type Clock,
   type KubeGateway,
   type PluginHost,
@@ -68,6 +72,10 @@ export function stubPluginHost(db: Db, clock: Clock): PluginHost {
   });
 }
 
+type PodAccess = NonNullable<Awaited<ReturnType<BoundConnection['codePodAccess']>>>;
+type CodePodAccessInput = Parameters<BoundConnection['codePodAccess']>[0];
+type PodAccessRun = CodePodAccessInput['run'];
+
 type Runtime = NonNullable<Parameters<typeof stubProviderPackage>[0]['runtime']>;
 
 /** A comment a run posted through the stub host. */
@@ -111,6 +119,19 @@ export interface RunHostOptions {
   boardPodEnv?: (connectionId: string) => Record<string, string>;
   /** Where a change request's head lives (default: the same repository); null: the stub has no such method. */
   changeRequestSource?: ((connectionId: string, repoPath: string, ref: string) => 'same_repo' | 'fork') | null;
+  /** What the code part lets a run pod reach (default: the part declares no podAccess). */
+  codePodAccess?: (i: { connectionId: string; run: PodAccessRun; workspaceToken: string }) => PodAccess | null;
+  /** What the board part lets a run pod reach (default: the part declares no podAccess). */
+  boardPodAccess?: (i: { connectionId: string; run: PodAccessRun }) => PodAccess | null;
+}
+
+/** The namespace the worker tests' grants live in (the broker-only namespace). */
+export const TEST_BROKER_NAMESPACE = 'agentdesk-broker';
+
+/** A grant backend with its writer and a reader that never caches, the way the worker's activities get them. */
+export function memoryGrants(clock: Clock = { now: () => new Date() }) {
+  const backend = new MemoryGrantBackend(TEST_BROKER_NAMESPACE);
+  return { backend, grants: new GrantWriter(backend), grantReader: new GrantReader(backend, { ttlMs: 0, clock }) };
 }
 
 /**
@@ -146,6 +167,12 @@ export function runPluginHost(o: RunHostOptions): PluginHost {
     get runnerTools() {
       return o.runnerTools?.() ?? [];
     },
+    ...(o.codePodAccess
+      ? {
+          podAccess: async (ctx: { connectionId: string }, i: { run: PodAccessRun; workspaceToken: string }) =>
+            o.codePodAccess?.({ connectionId: ctx.connectionId, ...i }) ?? null,
+        }
+      : {}),
     ...(o.changeRequestSource === null
       ? {}
       : {
@@ -155,6 +182,12 @@ export function runPluginHost(o: RunHostOptions): PluginHost {
   } as unknown as Runtime['code'];
   const board = {
     podEnv: (ctx: { connectionId: string }) => o.boardPodEnv?.(ctx.connectionId) ?? {},
+    ...(o.boardPodAccess
+      ? {
+          podAccess: async (ctx: { connectionId: string }, i: { run: PodAccessRun }) =>
+            o.boardPodAccess?.({ connectionId: ctx.connectionId, ...i }) ?? null,
+        }
+      : {}),
     comment: async (ctx: { connectionId: string }, i: { boardPath: string; ref: string; text: string }) => {
       o.onBoardComment?.({ connectionId: ctx.connectionId, boardPath: i.boardPath, ref: i.ref });
       return { commentId: await o.store.postBotComment(i.boardPath, i.ref, i.text) };
@@ -203,6 +236,7 @@ export function build(warnings?: string[], rec: Recorded = newRecorded(), db?: D
     host: stubPluginHost(pool, clock),
     availability: new FakePluginAvailability(),
     secrets: { get: async () => null, put: async () => undefined, delete: async () => undefined },
+    ...memoryGrants(clock),
     signaller: { signalRun: async () => undefined },
     clock,
     priceSources: { source: () => undefined },
