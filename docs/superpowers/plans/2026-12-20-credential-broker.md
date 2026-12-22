@@ -1263,11 +1263,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `runtime.podAccess` for the API key (`x-api-key`) and OAuth token (`authorization: Bearer`) types on the Anthropic API host or the custom base URL's host; env from `credentialEnv`; `credentialProxy` removed from the adapter.
 
-- [ ] **Step 1:** Write failing cases: per type, the slot and host; a custom base URL's host; no route for another host.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugins): Claude agent podAccess`.
+- [x] **Step 1:** Write failing cases: per type, the slot and host; a custom base URL's host; no route for another host.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugins): Claude agent podAccess`.
 
 ---
 
