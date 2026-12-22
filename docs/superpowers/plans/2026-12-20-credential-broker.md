@@ -1887,9 +1887,9 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Covers, mock env: BR-11 TC-11.1 to TC-11.5; BR-12 TC-12.1 to TC-12.16; BR-13 TC-13.1 to TC-13.4.
 
-- [ ] **Step 1:** Write the cases tagged by TC; each field error asserted on its field with the spec's exact wording ("Add at least one host.", "Use 10 hosts or fewer.", and the others in `schemas/env.ts`).
-- [ ] **Step 2:** Run each by `-g`. Expected: PASS.
-- [ ] **Step 3:** Commit `test(web): secret mode mock e2e`.
+- [x] **Step 1:** Write the cases tagged by TC; each field error asserted on its field with the spec's exact wording ("Add at least one host.", "Use 10 hosts or fewer.", and the others in `schemas/env.ts`).
+- [x] **Step 2:** Run each by `-g`. Expected: PASS.
+- [x] **Step 3:** Commit `test(web): secret mode mock e2e`.
 
 ---
 
