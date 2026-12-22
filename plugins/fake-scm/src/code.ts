@@ -41,6 +41,10 @@ function skillDescription(body: string): string {
 export function createCodePart(store: FakeStore, deps: CodeDeps, opts: { hostsPort?: number } = {}): CodePart {
   const conflict = (): PluginError => new PluginError('conflict');
 
+  /** An https link, as a real code host returns; the fake hosts serve https on the hosts port. */
+  const changeRequestUrl = (repoPath: string, id: string): string =>
+    `https://localhost:${opts.hostsPort ?? DEFAULT_FAKE_HOSTS_PORT}/fake/${repoPath}/pulls/${id}`;
+
   /** The skill in the first folder that has it. */
   async function find(t: RepoTarget, name: string) {
     for (const folder of skillFoldersOf(t)) {
@@ -263,7 +267,7 @@ export function createCodePart(store: FakeStore, deps: CodeDeps, opts: { hostsPo
       await store.assertActive(ctx.externalId);
       const cr = await store.findChangeRequest(repoPath, branch);
       if (!cr) return null;
-      return { ref: `#${cr.id}`, url: `${deps.publicOrigin}/fake/${repoPath}/pulls/${cr.id}` };
+      return { ref: `#${cr.id}`, url: changeRequestUrl(repoPath, cr.id) };
     },
 
     async getChangeRequest(ctx, { repoPath, ref }): Promise<Ticket> {
@@ -287,7 +291,7 @@ export function createCodePart(store: FakeStore, deps: CodeDeps, opts: { hostsPo
         ref: `#${cr.id}`,
         kind: 'pr',
         title: cr.title,
-        url: `${deps.publicOrigin}/fake/${repoPath}/pulls/${cr.id}`,
+        url: changeRequestUrl(repoPath, cr.id),
         labels: [],
         linkedRefs: [],
       };

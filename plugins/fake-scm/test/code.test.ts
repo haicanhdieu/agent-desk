@@ -281,6 +281,23 @@ describe('fake code part: change requests', () => {
     expect(await code.findChangeRequest(ctx, { repoPath: 'dev/demo', branch: 'nope' })).toBeNull();
   });
 
+  it('change request links are https on the fake hosts port, as a real code host returns', async () => {
+    const https = createCodePart(store, { now, publicOrigin: ORIGIN }, { hostsPort: 3555 });
+    const id = await store.addChangeRequest({
+      repoPath: 'dev/demo',
+      sourceBranch: 'e2e/b',
+      targetBranch: 'main',
+      title: 'T',
+      message: 'm',
+    });
+    const url = `https://localhost:3555/fake/dev/demo/pulls/${id}`;
+    expect(await https.findChangeRequest(ctx, { repoPath: 'dev/demo', branch: 'e2e/b' })).toEqual({
+      ref: `#${id}`,
+      url,
+    });
+    expect((await https.getChangeRequest(ctx, { repoPath: 'dev/demo', ref: `#${id}` })).url).toBe(url);
+  });
+
   it('changeRequestStates returns stored PR states; unset, issues and unknown refs are unresolved', async () => {
     const base = { repoPath: 'dev/demo', labels: [], title: 'T' };
     await store.addTicket({ ...base, number: 1, kind: 'pr', prState: 'merged' });
