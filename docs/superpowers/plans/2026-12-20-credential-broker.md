@@ -1510,9 +1510,9 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Covers, local env: BR-10 TC-10.1 to TC-10.3 (`resources-runner-size.spec.ts`), TC-10.4, TC-10.5 (`resources-admission.spec.ts`, TC-10.5 exclusive-platform like TC-19.4); BR-39 TC-39.1 (`resources-runner-size.spec.ts`), TC-39.2 (`setup-test-capacity.spec.ts`); BR-34 TC-34.1, TC-34.2 (`connections.spec.ts`, fake SCM "Pasted token").
 
-- [ ] **Step 1:** Delete the proxy spec (its cases are replaced by Task 23 and Task 56). Write the cases tagged by TC.
-- [ ] **Step 2:** Run each by `-g`. Expected: PASS (the N+1 case fails before Task 34's fake counting fix).
-- [ ] **Step 3:** Commit `test(web): capacity and personal-token local e2e`.
+- [x] **Step 1:** Delete the proxy spec (its cases are replaced by Task 23 and Task 56). Write the cases tagged by TC.
+- [x] **Step 2:** Run each by `-g`. Expected: PASS (the N+1 case fails before Task 34's fake counting fix).
+- [x] **Step 3:** Commit `test(web): capacity and personal-token local e2e`.
 
 ---
 

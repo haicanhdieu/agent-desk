@@ -21,6 +21,7 @@ import {
   asPlatformAdmin,
   createOrg,
   inviteAndSignIn,
+  lifecycleTexts,
   mappedAuthorOn,
   ok,
   platformAdminContext,
@@ -513,5 +514,69 @@ test.describe('BR-19: a waiting run names the full level only', () => {
     } finally {
       await memberCtx.close().catch(() => null);
     }
+  });
+});
+
+const PENDING_TIMEOUT = /pod pending for over 120/i;
+
+/** Watches a queued run for `ms`: it stays queued with `reason`, never fails, and its log never names the pod timeout. */
+async function watchWaiting(org: Org, runId: string, reason: WaitReason, ms: number): Promise<void> {
+  const from = Date.now();
+  while (Date.now() - from < ms) {
+    const run = await runOf(org.owner.page, runId);
+    expect(run.status, 'the waiting run never fails or ends').toBe('queued');
+    expect(run.waitReason).toBe(reason);
+    await org.owner.page.waitForTimeout(5_000);
+  }
+  expect((await lifecycleTexts(org.owner.page, runId)).join('\n')).not.toMatch(PENDING_TIMEOUT);
+}
+
+test.describe('BR-10: a run that does not fit the org or the platform waits and never fails', () => {
+  test.describe.configure({ mode: 'serial' });
+  let org: Org | undefined;
+  let filler: Org | undefined;
+  test.afterAll(async () => {
+    await teardown(org);
+    await teardown(filler);
+  });
+
+  test('TC-10.4: with the org full, a run waits with "Waiting for capacity" and does not fail', async ({ browser }) => {
+    org = await newOrg(browser, limitsOf(NONE, times(1)));
+    // No limits of its own: the project is bounded by the org maximum (BR-27), so the org is the full level.
+    const project = await newProject(org, UNIT);
+    await waitHeld(org, await startRun(org, project));
+    const waiting = await startRun(org, project);
+    await waitQueued(org, waiting, 'org_full');
+    await expect(await listRow(org, project, waiting)).toContainText('Waiting for capacity');
+    await watchWaiting(org, waiting, 'org_full', 15_000);
+  });
+
+  test("TC-10.5: with the platform full of another org's runs, a run waits past 120 s without failing and starts after one ends", async ({
+    browser,
+  }) => {
+    const free = await platformFree();
+    test.skip(free === null, 'needs a platform total');
+    expect(free?.cpuMillicores, 'the platform has cpu room').toBeGreaterThan(0);
+    expect(free?.memoryMiB, 'the platform has memory room').toBeGreaterThan(0);
+    const size = free ?? times(0);
+
+    // Org B fills what the platform has left with one held run.
+    filler = await newOrg(browser, limitsOf(NONE, size));
+    const bigProject = await newProject(filler, size, limitsOf(NONE, size));
+    const held = await startRun(filler, bigProject);
+    await waitHeld(filler, held);
+    await expect.poll(async () => (await platformFree())?.cpuMillicores, { timeout: 60_000 }).toBe(0);
+
+    const other = await newOrg(browser, AMPLE_LIMITS);
+    // Keep the new org in the teardown: the previous test's org is closed first.
+    await teardown(org);
+    org = other;
+    const project = await newProject(org, UNIT);
+    const runId = await startRun(org, project);
+    await waitQueued(org, runId, 'platform_full');
+    await watchWaiting(org, runId, 'platform_full', 125_000);
+
+    await release(filler, held);
+    await waitHeld(org, runId);
   });
 });
