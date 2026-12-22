@@ -52,7 +52,8 @@ function runMatches(q: string): SQL {
 
 /**
  * Refs of the tickets whose newest snapshot matches, and of the tickets linked to them by the newest link of each
- * PR or by the issue run that opened it (as `linkedTickets` shows them): a PR hit adds its issues and their other PRs, an issue hit adds its PRs.
+ * PR or by the issue run that opened it (as `linkedTickets` shows them): a PR hit adds its issues and their other
+ * PRs, an issue hit adds its PRs.
  *
  * Query plan (EXPLAIN ANALYZE, local Postgres, one project of 30,000 runs / 15,000 tickets, measured when this was
  * added): the CTEs run once per statement (the `in (...)` is an uncorrelated, hashed subquery), so the count and the

@@ -18,14 +18,18 @@ export interface NewestLink {
 /**
  * The change requests issue runs of the project opened, as `(pr_ref, issue_ref)` over the PRs that have runs. Matched
  * on the URL, not the ref: a ticket side may be another repository, where the same number is another change request.
- * The provider's closing links alone miss a PR that only mentions its issue (`Refs #n`).
+ * The results are bare refs, so two repositories of one project with the same `#n` still merge, as they do for the
+ * provider's links. The provider's closing links alone miss a PR that only mentions its issue (`Refs #n`).
+ * A filter narrows the join by ref (the `(project_id, ticket_ref)` index); without one it covers the whole project.
  */
-export const openedEdges = (projectId: string): SQL => sql`
+export const openedEdges = (projectId: string, filter: { prRefs?: SQL; issueRefs?: SQL } = {}): SQL => sql`
   select distinct pr.ticket_ref as pr_ref, issue.ticket_ref as issue_ref
   from runs issue
   join runs pr on pr.ticket_url = issue.change_request_url
   where issue.project_id = ${projectId} and issue.ticket_kind = 'issue'
-    and pr.project_id = ${projectId} and pr.ticket_kind = 'pr'`;
+    and pr.project_id = ${projectId} and pr.ticket_kind = 'pr'
+    ${filter.prRefs ? sql`and pr.ticket_ref = any(${filter.prRefs})` : sql``}
+    ${filter.issueRefs ? sql`and issue.ticket_ref = any(${filter.issueRefs})` : sql``}`;
 
 /** Refs in natural order, as the provider writes them: `#2` before `#10`, `FB-9` before `FB-10`. */
 export const compareRefs = (a: string, b: string): number => a.localeCompare(b, 'en', { numeric: true });
@@ -65,7 +69,7 @@ export async function newestLinks(
   if (pagePrRefs.length === 0 && pageIssueRefs.length === 0) return [];
   const prs = textArray(pagePrRefs);
   const result = await tx.execute(sql`
-    with opened as (${openedEdges(projectId)}),
+    with opened_page as (${openedEdges(projectId, { prRefs: prs })}),
     page_prs as (
       select distinct on (ticket_ref) ticket_ref, linked_issue_refs
       from runs
@@ -80,15 +84,16 @@ export async function newestLinks(
         union
         select unnest(${textArray(pageIssueRefs)}) as r
         union
-        select issue_ref as r from opened where pr_ref = any(${prs})
+        select issue_ref as r from opened_page
       ) u
     ),
+    opened_wanted as (${openedEdges(projectId, { issueRefs: sql`(select refs from wanted)::text[]` })}),
     candidates as (
       select distinct ticket_ref
       from runs
       where project_id = ${projectId} and ticket_kind = 'pr' and linked_issue_refs && (select refs from wanted)
       union
-      select pr_ref from opened where issue_ref = any((select refs from wanted)::text[])
+      select pr_ref from opened_wanted
     ),
     newest as (
       select distinct on (ticket_ref) ticket_ref, linked_issue_refs
@@ -97,11 +102,13 @@ export async function newestLinks(
         and ticket_ref in (select ticket_ref from candidates)
       order by ticket_ref, queued_at desc, id desc
     ),
+    opened_candidates as (
+      ${openedEdges(projectId, { prRefs: sql`array(select ticket_ref from candidates union select unnest(${prs}))` })}
+    ),
     edges as (
       select ticket_ref, unnest(linked_issue_refs) as issue_ref, false as opened from newest
       union all
-      select pr_ref, issue_ref, true from opened
-      where pr_ref in (select ticket_ref from candidates) or pr_ref = any(${prs})
+      select pr_ref, issue_ref, true from opened_candidates
     )
     select ticket_ref, array_agg(distinct issue_ref) as linked_issue_refs, bool_or(opened) as opened
     from edges
