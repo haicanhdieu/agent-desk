@@ -10,7 +10,7 @@ The activity fixtures are **hand-written** to each CLI's documented hook shapes,
 
 | Plugin   | Where the activity payloads live                                       | Pin (in `runner.json`) | Fixtures written for |
 | -------- | ---------------------------------------------------------------------- | ---------------------- | -------------------- |
-| Claude   | `plugins/claude-agent/runner/test/fixtures/activity-*.json`            | `2.1.355`              | `2.1.323`            |
+| Claude   | `plugins/claude-agent/runner/test/fixtures/activity-*.json`            | `2.1.323`              | `2.1.323`            |
 | Codex    | `recordedEvents` in `plugins/codex-agent/runner/test/activity.test.ts` | `0.179.0`              | `0.172.0`            |
 | OpenCode | `plugins/opencode-agent/runner/test/fixtures/activity-*.json`          | `2.6.6`                | `2.4.4`              |
 
