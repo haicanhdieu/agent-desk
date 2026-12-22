@@ -205,6 +205,8 @@ async function board(store: FakeStore, req: IncomingMessage, res: ServerResponse
   const key = url.searchParams.get('key');
   const token = url.searchParams.get('token');
   const given = [key, token].filter((v): v is string => v !== null);
+  // A dev double: it checks only that the value is not a placeholder (the mark), not that it is the real key. A real
+  // key is whatever the broker swapped in; a wrong real key is not told apart from a right one.
   const real = (v: string): boolean => v !== '' && !v.includes(PLACEHOLDER_MARK);
   if (given.length === 0 || !given.every(real)) throw new HttpAnswer(401);
   const rest = url.pathname.slice(BOARD_PREFIX.length).split('/').slice(1);
