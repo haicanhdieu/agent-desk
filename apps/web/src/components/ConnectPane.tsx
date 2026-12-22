@@ -470,7 +470,7 @@ function FieldLinks({
       {link?.kind === 'link' && <FieldAnchor lead={lead} label={link.label} href={link.href} />}
       {link?.kind === 'hint' && `${lead ? ' ' : ''}${link.text}`}
       {more?.map((l) => (
-        <FieldAnchor key={l.url} lead label={l.label} href={l.url} />
+        <FieldAnchor key={`${l.label} ${l.url}`} lead label={l.label} href={l.url} />
       ))}
     </>
   );

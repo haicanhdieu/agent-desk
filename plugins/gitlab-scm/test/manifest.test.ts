@@ -21,6 +21,9 @@ describe('GitLab connect guidance', () => {
       /Group access token: .*Owner role to create it.*Developer.*Premium or Ultimate/,
       /api and write_repository scopes/,
       /GitLab shows the token value only once/,
+      /The token must be active and not expired/,
+      /Copy the token immediately after creating it/,
+      /unavailable during a trial/,
     ]) {
       expect(f.help).toMatch(part);
     }
@@ -42,6 +45,8 @@ describe('GitLab connect guidance', () => {
     expect(f.help).toMatch(/api and write_repository/);
     expect(f.help).toMatch(/GitLab Self-Managed.*your own GitLab host.*not gitlab\.com/);
     expect(f.help).toMatch(/displays the token value only once/);
+    expect(f.help).toMatch(/not revoked, and not expired/);
+    expect(f.help).toMatch(/Copy the token immediately after generating it/);
     expect(f.link).toEqual({
       label: 'Create a personal access token',
       url: 'https://gitlab.com/-/user_settings/personal_access_tokens',

@@ -24,7 +24,7 @@ export const ConnectFieldDto = z.object({
       url: z.string().refine((u) => u.startsWith('https://'), { message: 'link url must use https' }),
     })
     .optional(),
-  /** More https links shown after `link`; no placeholders. */
+  /** More https links shown after `link`; a `{fieldKey}` placeholder is not resolved here. */
   moreLinks: z
     .array(
       z.object({

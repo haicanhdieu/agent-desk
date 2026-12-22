@@ -51,7 +51,11 @@ describe('GitHub connect guidance', () => {
 
   it('the personal access token help covers fine-grained permissions, classic scope and both links', () => {
     const f = tokenField();
-    expect(f.help).toMatch(/Contents: Read and write/);
+    expect(f.help).toMatch(
+      /Contents: Read and write; Issues: Read and write; Pull requests: Read and write; Metadata: Read/,
+    );
+    expect(f.help).toMatch(/Copy the token when GitHub displays it/);
+    expect(f.help).toMatch(/Keep it secret like a password/);
     expect(f.help).toMatch(/select the repo scope/);
     expect(f.help).toMatch(/use a GitHub App connection instead/);
     expect(f.help).toMatch(/cannot view the token value again/);

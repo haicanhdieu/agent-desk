@@ -22,7 +22,7 @@ export const ConnectFieldSchema = z
     help: z.string().min(1).optional(),
     /** A link to where the value is created; https only. The url may hold `{fieldKey}` of a text field. */
     link: z.object({ label: z.string().min(1), url: HttpsUrlSchema }).optional(),
-    /** More links to where the value is created or explained, shown after `link`; https only, no placeholders. */
+    /** More links to where the value is created or explained, shown after `link`; https only; a `{fieldKey}` placeholder is not resolved here. */
     moreLinks: z.array(z.object({ label: z.string().min(1), url: HttpsUrlSchema })).optional(),
     /** A regular expression source the value must match. */
     pattern: z.string().refine(isRegExpSource, 'not a valid regular expression').optional(),
