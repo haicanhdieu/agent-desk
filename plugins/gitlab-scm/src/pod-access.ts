@@ -29,7 +29,7 @@ export function gitlabPodAccess(run: PodAccessRun, workspaceToken: string, baseU
       {
         credentialId,
         hosts,
-        methods: ['GET', 'POST', 'PUT'],
+        methods: ['GET', 'POST'],
         paths: [`${project}/merge_requests`, `${project}/merge_requests/**`],
         attach: api,
       },

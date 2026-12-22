@@ -40,17 +40,29 @@ describe('github podAccess (#602)', () => {
     expect(methodsOf('/{repoPath}.git/git-receive-pack')).toEqual(['POST']);
   });
 
-  it('attaches a Bearer header on api.github.com routes under the run repo only', async () => {
+  it('attaches an authorization header (Bearer or token) on api.github.com routes under the run repo only', async () => {
     const a = await access();
     const api = (a?.routes ?? []).filter((r) => r.hosts.includes('api.github.com'));
     expect(api.length).toBeGreaterThan(0);
     for (const r of api) {
       expect(r.hosts).toEqual(['api.github.com']);
-      expect(r.attach).toEqual({ kind: 'header', name: 'authorization', prefix: 'Bearer ' });
+      expect(r.attach.kind === 'header' && r.attach.name).toBe('authorization');
+      expect(['Bearer ', 'token ']).toContain(r.attach.kind === 'header' ? r.attach.prefix : undefined);
       for (const p of r.paths) expect(p.startsWith('/repos/{repoPath}')).toBe(true);
     }
     const paths = api.flatMap((r) => r.paths);
     expect(paths).toEqual(expect.arrayContaining(['/repos/{repoPath}', '/repos/{repoPath}/pulls/**']));
+  });
+
+  it('accepts both gh schemes: every api route also exists with the "token " prefix', async () => {
+    const a = await access();
+    const api = (a?.routes ?? []).filter((r) => r.hosts.includes('api.github.com'));
+    const prefixOf = (r: (typeof api)[number]) => (r.attach.kind === 'header' ? r.attach.prefix : undefined);
+    const bearer = api.filter((r) => prefixOf(r) === 'Bearer ');
+    const token = api.filter((r) => prefixOf(r) === 'token ');
+    expect(token.length).toBe(bearer.length);
+    expect(token.map((r) => [r.methods, r.paths])).toEqual(bearer.map((r) => [r.methods, r.paths]));
+    expect(PodAccessSchema.safeParse(a).success).toBe(true);
   });
 
   it('has no issues route on the API host', async () => {

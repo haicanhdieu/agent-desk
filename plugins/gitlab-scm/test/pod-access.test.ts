@@ -59,6 +59,17 @@ describe('gitlab podAccess (#602)', () => {
     );
   });
 
+  it('refuses PUT on a merge request and on its /merge path: merge request routes allow GET and POST only (D13)', async () => {
+    const a = await access();
+    const mr = (a?.routes ?? []).filter((r) =>
+      r.paths.some((p) => p.startsWith('/api/v4/projects/{repoPathEncoded}/merge_requests')),
+    );
+    expect(mr.length).toBeGreaterThan(0);
+    for (const r of mr) expect([...r.methods].sort()).toEqual(['GET', 'POST']);
+    const all = (a?.routes ?? []).flatMap((r) => r.methods);
+    expect(all).not.toContain('PUT');
+  });
+
   it('has no route for any other repo, host or credential, and none without a repo', async () => {
     const a = await access();
     for (const r of a?.routes ?? []) {

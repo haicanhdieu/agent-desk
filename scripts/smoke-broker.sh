@@ -172,7 +172,7 @@ const githubGit = await startGitHttp(upstream, { password: real, repoPath: 'acme
 const githubApi = await startDouble(
   upstream,
   (_req, res, _body, rec) => {
-    if (rec.headers.authorization !== `Bearer ${real}`) return json(res, 401, { message: 'denied' });
+    if (![`Bearer ${real}`, `token ${real}`].includes(rec.headers.authorization)) return json(res, 401, { message: 'denied' });
     const path = rec.url.split('?')[0];
     if (rec.method === 'GET' && path === '/repos/acme/widgets') return json(res, 200, { full_name: 'acme/widgets' });
     if (rec.method === 'POST' && path === '/repos/acme/widgets/pulls') {
@@ -305,7 +305,7 @@ const access = {
       hosts: [echo.host],
       methods: ['GET'],
       paths: ['/'],
-      attach: { kind: 'header', name: 'Authorization', prefix: 'Bearer' },
+      attach: { kind: 'header', name: 'Authorization', prefix: 'Bearer ' },
     },
   ],
   env: [{ name: 'BROKER_SMOKE_TOKEN', credentialId: 'token' }],

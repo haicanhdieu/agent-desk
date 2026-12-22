@@ -12,7 +12,10 @@ export function githubPodAccess(run: PodAccessRun, workspaceToken: string): PodA
   if (run.repoPath === null) return null;
   const credentialId = 'workspace';
   const git = { kind: 'basic' as const, username: 'x-access-token' };
-  const api = { kind: 'header' as const, name: 'authorization', prefix: 'Bearer ' };
+  // gh and curl send "Bearer", older tools send "token": both schemes swap (a route whose prefix does not match the
+  // request changes nothing).
+  const apiBearer = { kind: 'header' as const, name: 'authorization', prefix: 'Bearer ' };
+  const apiToken = { kind: 'header' as const, name: 'authorization', prefix: 'token ' };
   const gitHosts = [GIT_HOST];
   const apiHosts = [API_HOST];
   return {
@@ -26,14 +29,16 @@ export function githubPodAccess(run: PodAccessRun, workspaceToken: string): PodA
         paths: ['/{repoPath}.git/git-upload-pack', '/{repoPath}.git/git-receive-pack'],
         attach: git,
       },
-      { credentialId, hosts: apiHosts, methods: ['GET'], paths: ['/repos/{repoPath}'], attach: api },
-      {
-        credentialId,
-        hosts: apiHosts,
-        methods: ['GET', 'POST', 'PATCH'],
-        paths: ['/repos/{repoPath}/pulls', '/repos/{repoPath}/pulls/**'],
-        attach: api,
-      },
+      ...[apiBearer, apiToken].flatMap((attach) => [
+        { credentialId, hosts: apiHosts, methods: ['GET' as const], paths: ['/repos/{repoPath}'], attach },
+        {
+          credentialId,
+          hosts: apiHosts,
+          methods: ['GET' as const, 'POST' as const, 'PATCH' as const],
+          paths: ['/repos/{repoPath}/pulls', '/repos/{repoPath}/pulls/**'],
+          attach,
+        },
+      ]),
     ],
     env: [{ name: 'GH_TOKEN', credentialId }],
   };

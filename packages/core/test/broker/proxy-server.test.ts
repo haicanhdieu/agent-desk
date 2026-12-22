@@ -408,6 +408,33 @@ describe('createBrokerProxy: request and response handling', () => {
     expect(api.requests[0]?.headers.authorization).toBe(`Bearer ${REAL}`);
   });
 
+  it('swaps a "token <placeholder>" header when a second route on the same slot declares the token prefix', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, {
+      routes: [
+        headerRoute(api.host),
+        headerRoute(api.host, { index: 1, attach: { kind: 'header', name: 'authorization', prefix: 'token ' } }),
+      ],
+    });
+    await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      method: 'GET',
+      path: '/v1/thing',
+      headers: { authorization: `token ${run.placeholder}` },
+    });
+    expect(api.requests[0]?.headers.authorization).toBe(`token ${REAL}`);
+    await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      method: 'GET',
+      path: '/v1/thing',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+    expect(api.requests[1]?.headers.authorization).toBe(`Bearer ${REAL}`);
+  });
+
   it('scrubs every form of the value in a streamed body, across chunk splits', async () => {
     const writer = await startChunkWriter(upstream);
     cleanups.push(() => writer.double.close());

@@ -147,3 +147,15 @@ describe('ci.yml images job', () => {
     );
   });
 });
+
+describe('scripts/smoke-broker.sh header prefixes', () => {
+  it('declares the step 1 echo route with the prefix "Bearer " (with the space) that the pod sends', () => {
+    expect(script).toContain("prefix: 'Bearer '");
+    expect(script).not.toMatch(/prefix: 'Bearer'/);
+  });
+
+  it('lets the GitHub API double accept both the Bearer and the token scheme', () => {
+    expect(script).toContain('`Bearer ${real}`');
+    expect(script).toContain('`token ${real}`');
+  });
+});
