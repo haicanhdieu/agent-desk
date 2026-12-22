@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const order: string[] = [];
 const pool = { cpuMillicores: 4000, memoryMiB: 8192 };
-const config = { TEMPORAL_ADDRESS: 'temporal:7233', TEMPORAL_NAMESPACE: 'default' };
+const config: Record<string, unknown> = { TEMPORAL_ADDRESS: 'temporal:7233', TEMPORAL_NAMESPACE: 'default' };
 
 const mocks = vi.hoisted(() => ({
   ensureResourceGate: vi.fn(),
@@ -60,6 +60,8 @@ vi.mock('../src/worker.module', () => ({
 
 afterEach(() => {
   vi.resetModules();
+  vi.restoreAllMocks();
+  for (const k of Object.keys(config)) if (k !== 'TEMPORAL_ADDRESS' && k !== 'TEMPORAL_NAMESPACE') delete config[k];
   order.length = 0;
 });
 
@@ -81,5 +83,36 @@ describe('worker boot', () => {
     expect(mocks.ensureResourceGate).toHaveBeenCalledTimes(1);
     expect(mocks.ensureResourceGate).toHaveBeenCalledWith(expect.objectContaining({ workflow: {} }), pool);
     expect(order).toEqual(['schedules', 'gate', 'worker']);
+  });
+
+  it('refuses to start when the broker is on without its URLs and selector', async () => {
+    Object.assign(config, { RUN_CREDENTIAL_BROKER: 'on', KUBE_MODE: 'incluster', RUN_NETWORK_POLICY: 'external' });
+    const fail = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+
+    await import('../src/main');
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
+
+    expect(fail).toHaveBeenCalledWith(
+      'worker: failed',
+      expect.stringContaining(
+        'RUN_CREDENTIAL_BROKER=on needs BROKER_PROXY_URL, BROKER_HEALTH_URL, BROKER_POD_SELECTOR',
+      ),
+    );
+    expect(mocks.workerCreate).not.toHaveBeenCalled();
+  });
+
+  it('names both network policies in the start log', async () => {
+    mocks.poolFromConfig.mockReturnValue(pool);
+    mocks.workerCreate.mockResolvedValue({ run: mocks.workerRun });
+    mocks.workerRun.mockResolvedValue(undefined);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    await import('../src/main');
+    await vi.waitFor(() => expect(mocks.workerRun).toHaveBeenCalled());
+
+    const line = log.mock.calls.map((c) => String(c[0])).find((l) => l.includes('network polic'));
+    expect(line).toContain('agentdesk-run-pods');
+    expect(line).toContain('agentdesk-broker');
   });
 });

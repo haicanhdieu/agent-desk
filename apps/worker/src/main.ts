@@ -8,7 +8,10 @@ import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import {
   TASK_QUEUE,
+  BROKER_NETWORK_POLICY_NAME,
+  RUN_NETWORK_POLICY_NAME,
   applyRunNetworkPolicy,
+  assertBrokerConfig,
   poolFromConfig,
   temporalConnectionOptions,
   systemClock,
@@ -43,9 +46,14 @@ async function main(): Promise<void> {
   const config = app.get<Config>(CONFIG);
   const db = app.get<Db>(DB);
 
+  // A broker that is on needs its URLs and pod selector: refuse to start rather than send runs to nowhere.
+  assertBrokerConfig(config);
+
   // Before anything can start a run: a run pod must never come up unfenced (ADR 0107). A failure stops the worker.
   const fence = await applyRunNetworkPolicy(config);
-  console.log(`worker: run network policy ${fence} (RUN_NETWORK_POLICY=${config.RUN_NETWORK_POLICY})`);
+  console.log(
+    `worker: run network policy ${fence} (RUN_NETWORK_POLICY=${config.RUN_NETWORK_POLICY}; policies ${RUN_NETWORK_POLICY_NAME}, ${BROKER_NETWORK_POLICY_NAME})`,
+  );
 
   // TLS, a client certificate and an API key as configured (ADR 0113); production refuses none of them by default.
   const temporal = temporalConnectionOptions(config);

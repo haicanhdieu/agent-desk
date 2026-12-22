@@ -794,11 +794,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `BROKER_POD_SELECTOR`, `BROKER_PROXY_PORT`, `BROKER_HEALTH_PORT`, `assertBrokerConfig` (Task 3).
 - Produces: `BROKER_NETWORK_POLICY_NAME = 'agentdesk-broker'`; `buildRunNetworkPolicy(o: { allowCidrs; broker?: { namespace: string; labels: Record<string, string>; proxyPort: number } })` adds one egress rule to the broker pods on the proxy port; `buildBrokerNetworkPolicy(o: { namespace: string; labels: Record<string, string>; runsNamespace: string; proxyPort: number; healthPort: number }): V1NetworkPolicy` (selects only the broker pods; types exactly `[Ingress]`; proxy port with exactly one `from` peer holding both `namespaceSelector` `kubernetes.io/metadata.name: <runsNamespace>` and `podSelector` `app.kubernetes.io/managed-by: agentdesk`; health port open); `ensureRunNetworkPolicy` takes the name from the policy's own metadata on replace; `applyRunNetworkPolicy` creates or replaces both under `managed` on a real cluster, neither under `external` or fake, and passes on an apply error. Worker `main.ts` calls `assertBrokerConfig` before start and its start log names both policies.
 
-- [ ] **Step 1:** Write failing cases in `network-policy.test.ts` (spec "Broker ingress NetworkPolicy"): the egress rule; the ingress policy's selector, types, one AND peer, open health port; both applied under `managed`, neither under `external` or fake; an apply error for either is thrown; replace uses the policy's own name. `main-boot.test.ts`: start refused by `assertBrokerConfig`; the start log names both policies.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): broker network policies`.
+- [x] **Step 1:** Write failing cases in `network-policy.test.ts` (spec "Broker ingress NetworkPolicy"): the egress rule; the ingress policy's selector, types, one AND peer, open health port; both applied under `managed`, neither under `external` or fake; an apply error for either is thrown; replace uses the policy's own name. `main-boot.test.ts`: start refused by `assertBrokerConfig`; the start log names both policies.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): broker network policies`.
 
 ---
 
