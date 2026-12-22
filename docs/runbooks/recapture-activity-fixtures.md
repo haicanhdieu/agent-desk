@@ -6,7 +6,7 @@ Replace the hand-written activity fixtures with payloads captured from a real ru
 
 ## Status today
 
-The activity fixtures are **hand-written** to each CLI's documented hook shapes, and scrubbed. They are not captured from a live run, and were written for the versions in the last column, older than the current pins; this is an open item. The mappers are tested against them, so a real payload that differs from the docs is not yet caught.
+The activity fixtures are **hand-written** to each CLI's documented hook shapes, and scrubbed. They are not captured from a live run, and were written for the versions in the last column, older than the current pins, except Claude (still on its pin); this is an open item. The mappers are tested against them, so a real payload that differs from the docs is not yet caught.
 
 | Plugin   | Where the activity payloads live                                       | Pin (in `runner.json`) | Fixtures written for |
 | -------- | ---------------------------------------------------------------------- | ---------------------- | -------------------- |
