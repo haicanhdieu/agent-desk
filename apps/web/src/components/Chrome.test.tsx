@@ -234,6 +234,40 @@ describe('SubNav', () => {
     expect(screen.getByText('Connected')).toBeInTheDocument();
     expect(screen.getByText('Repository')).toBeInTheDocument();
   });
+  it('draws a marker as one icon that describes the item to screen readers, with its text as the tooltip', () => {
+    render(
+      <SubNav
+        aria-label="Project menu"
+        groups={[
+          {
+            items: [
+              {
+                label: 'Connections',
+                href: '/c',
+                marker: { tone: 'warn', text: 'Needs reconnect', label: 'A connection needs reconnecting' },
+              },
+              { label: 'Skills', href: '/s' },
+            ],
+          },
+        ]}
+      />,
+    );
+    const link = screen.getByRole('link', { name: 'Connections' });
+    expect(link).toHaveAccessibleDescription('A connection needs reconnecting');
+    expect(link.querySelectorAll('svg')).toHaveLength(1);
+    expect(screen.getByTitle('Needs reconnect')).toBeInTheDocument();
+    expect(screen.queryByText('Needs reconnect')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Skills' }).querySelectorAll('svg')).toHaveLength(0);
+  });
+  it('gives a danger item the danger class', () => {
+    render(
+      <SubNav
+        aria-label="Project menu"
+        groups={[{ heading: 'Danger zone', items: [{ label: 'Delete project', href: '/d', tone: 'danger' }] }]}
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'Delete project' })).toHaveClass(/danger/);
+  });
 });
 
 describe('ProjectMenu', () => {

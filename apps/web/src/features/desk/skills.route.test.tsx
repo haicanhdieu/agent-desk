@@ -155,14 +155,14 @@ describe('desk skills route', () => {
     expect(within(menu).getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/o/alice/projects');
   });
 
-  it('lists Spawners first in the Configure group of the Project menu', async () => {
+  it('lists Runners, Skills, then Spawners in the Configure group of the Project menu', async () => {
     await renderRoute(`${base}/skills`);
     const menu = await screen.findByRole('navigation', { name: 'Project menu' });
     const labels = within(menu)
       .getAllByRole('link')
       .map((a) => a.textContent?.trim());
-    const rules = labels.indexOf('Spawners');
-    expect(labels.slice(rules, rules + 2)).toEqual(['Spawners', 'Skills']);
+    const runners = labels.indexOf('Runners');
+    expect(labels.slice(runners, runners + 3)).toEqual(['Runners', 'Skills', 'Spawners']);
   });
 
   it('?skill=code-review opens that skill', async () => {

@@ -1,5 +1,5 @@
-import { type Access } from '@agentdesk/contracts';
-import type { RepoBlockProps, SubNavGroup, SubNavItem } from '@/components';
+import { type Access, type ConnectionHealth } from '@agentdesk/contracts';
+import type { RepoBlockProps, SubNavGroup, SubNavItem, SubNavMarker } from '@/components';
 import { projectPaths, deskRightsOf } from '../desk/frame';
 import { ORG_SETTINGS_ORDER, orgSettingsTabs } from './appBar';
 import type { MenuItemKey } from './routeChrome';
@@ -67,6 +67,49 @@ export function orgMenu(i: {
   };
 }
 
+/** What the project still needs set up, from data the shell already reads; each problem marks the item that fixes it. */
+export interface ProjectSetupState {
+  codeHealth: ConnectionHealth;
+  boardHealth: ConnectionHealth;
+  repoChosen: boolean;
+  boardChosen: boolean;
+  /** A side whose connection was removed from the org: it has no health to report. */
+  codeConnectionMissing?: boolean;
+  boardConnectionMissing?: boolean;
+  /** The runner setup warning (`useSetupWarning`), when a runner in use warns. */
+  runnerWarning?: string;
+}
+
+function connectionsMarker(s: ProjectSetupState): SubNavMarker | undefined {
+  if (s.codeConnectionMissing === true || s.boardConnectionMissing === true) {
+    return { tone: 'warn', text: 'Removed', label: 'A connection was removed' };
+  }
+  const sides = [s.codeHealth, s.boardHealth];
+  if (sides.includes('needs_reconnect')) {
+    return { tone: 'warn', text: 'Needs reconnect', label: 'A connection needs reconnecting' };
+  }
+  if (sides.includes('unavailable')) return { tone: 'warn', text: 'Unavailable', label: 'A connection is unavailable' };
+  return undefined;
+}
+
+function repoBoardMarker(s: ProjectSetupState): SubNavMarker | undefined {
+  const missing =
+    !s.repoChosen && !s.boardChosen
+      ? 'Repository and board'
+      : !s.repoChosen
+        ? 'Repository'
+        : !s.boardChosen
+          ? 'Board'
+          : undefined;
+  return missing === undefined ? undefined : { tone: 'warn', text: 'Not chosen', label: `${missing} not chosen` };
+}
+
+function runnersMarker(s: ProjectSetupState): SubNavMarker | undefined {
+  return s.runnerWarning === undefined ? undefined : { tone: 'warn', text: 'Check setup', label: s.runnerWarning };
+}
+
+const withMarker = (marker: SubNavMarker | undefined): Partial<SubNavItem> => (marker === undefined ? {} : { marker });
+
 export function projectMenuModel(i: {
   slug: string;
   projectId: string;
@@ -74,6 +117,8 @@ export function projectMenuModel(i: {
   access?: Access;
   needsYou?: number;
   repo?: RepoBlockProps;
+  /** Markers only: never decides which items show. */
+  setup?: ProjectSetupState;
   item?: MenuItemKey;
   parent?: boolean;
 }): MenuModel {
@@ -93,32 +138,54 @@ export function projectMenuModel(i: {
     ...(i.item === 'runs' && i.parent && { active: 'parent' as const }),
   };
   const groups: SubNavGroup[] = loading ? [] : [{ items: [runs] }];
+  const rights = deskRightsOf(i.access, i.projectId);
   if (ready) {
-    const rights = deskRightsOf(i.access, i.projectId);
     const current: MenuItemKey | undefined = i.item;
+    const setup = i.setup;
+    // Dependency order: connect a plugin, choose the repository and board, then runners, skills and spawners.
     const configure = [
-      rights.rules && item('rules', current, 'Spawners', paths.rules, 'rule'),
-      rights.skills && item('skills', current, 'Skills', paths.skills, 'skill-file'),
-      rights.setup && item('setup', current, 'Runners', paths.setup, 'terminal'),
-      rights.connections && item('connections', current, 'Connections', paths.connections, 'key'),
+      rights.connections &&
+        item(
+          'connections',
+          current,
+          'Connections',
+          paths.connections,
+          'key',
+          withMarker(setup && connectionsMarker(setup)),
+        ),
       rights.agent &&
         rights.connections &&
-        item('agentGithub', current, 'Repository and board', `${paths.agent}?tab=github`, 'branch'),
+        item(
+          'agentGithub',
+          current,
+          'Repository and board',
+          `${paths.agent}?tab=github`,
+          'branch',
+          withMarker(setup && repoBoardMarker(setup)),
+        ),
+      rights.setup &&
+        item('setup', current, 'Runners', paths.setup, 'terminal', withMarker(setup && runnersMarker(setup))),
+      rights.skills && item('skills', current, 'Skills', paths.skills, 'skill-file'),
+      rights.rules && item('rules', current, 'Spawners', paths.rules, 'rule'),
       rights.agent && item('agentLimits', current, 'Limits', `${paths.agent}?tab=limits`, 'sliders'),
     ].filter((x): x is SubNavItem => x !== false);
-    const access = [
+    const administration = [
       rights.members && item('projectMembers', current, 'Members', paths.members, 'users'),
       rights.audit && item('projectAudit', current, 'Audit log', paths.audit, 'clock'),
     ].filter((x): x is SubNavItem => x !== false);
     if (configure.length > 0) groups.push({ heading: 'Configure', items: configure });
-    if (access.length > 0) groups.push({ heading: 'Access', items: access });
+    if (administration.length > 0) groups.push({ heading: 'Administration', items: administration });
     if (rights.agent && rights.danger) {
       groups.push({
         heading: 'Danger zone',
-        items: [item('agentDanger', current, 'Delete project', `${paths.agent}?tab=danger`, 'warning')],
+        items: [
+          item('agentDanger', current, 'Delete project', `${paths.agent}?tab=danger`, 'warning', { tone: 'danger' }),
+        ],
       });
     }
   }
+  // A side that is not working links to Connections only for those who may open it.
+  const connectionsHref = ready && rights.connections ? paths.connections : undefined;
   return {
     label: 'Project menu',
     state: menuState(i.state),
@@ -127,7 +194,10 @@ export function projectMenuModel(i: {
     ...(i.state !== 'orgListLoading' &&
       i.state !== 'orgListError' &&
       i.repo !== undefined && {
-        footer: { kind: 'repo' as const, repo: i.repo },
+        footer: {
+          kind: 'repo' as const,
+          repo: connectionsHref === undefined ? i.repo : { ...i.repo, connectionsHref },
+        },
       }),
   };
 }

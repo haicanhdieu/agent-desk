@@ -2,7 +2,7 @@ import type { ConnectionHealth } from '@agentdesk/contracts';
 import { AppLink } from '@/ds';
 import { RepoBlock, type RepoBlockProps } from '@/components/RepoBlock';
 import type { ProjectSwitchMenu } from '@/components/ProjectSwitch';
-import type { SubNavGroup, SubNavProps } from '@/components/SubNav';
+import type { SubNavGroup, SubNavItem, SubNavProps } from '@/components/SubNav';
 
 const base = '/o/harbor-labs';
 
@@ -164,34 +164,45 @@ export function withPlatformOrgMenuActive(props: SubNavProps, page: PlatformOrgM
 }
 
 /** The project page each menu item opens. */
-export type ProjectMenuPage = 'runs' | 'rules' | 'skills' | 'setup' | 'agents' | 'members' | 'audit';
+export type ProjectMenuPage =
+  'runs' | 'connections' | 'repoBoard' | 'setup' | 'skills' | 'rules' | 'limits' | 'members' | 'audit' | 'danger';
 
 const projectBase = `${base}/p/invoicer-api`;
 const projectItems = {
   runs: { label: 'Runs', href: `${projectBase}/runs`, icon: 'runs' as const, badge: 1 },
-  rules: { label: 'Spawners', href: `${projectBase}/spawners`, icon: 'rule' as const },
-  skills: { label: 'Skills', href: `${projectBase}/skills`, icon: 'skill-file' as const },
+  connections: { label: 'Connections', href: `${projectBase}/desk/connections`, icon: 'key' as const },
+  repoBoard: { label: 'Repository and board', href: `${projectBase}/desk/agent?tab=github`, icon: 'branch' as const },
   setup: { label: 'Runners', href: `${projectBase}/desk/runners`, icon: 'terminal' as const },
-  agents: { label: 'Agent & settings', href: `${projectBase}/desk`, icon: 'bot' as const },
-  members: { label: 'Members', href: `${projectBase}/members`, icon: 'users' as const },
-  audit: { label: 'Audit log', href: `${projectBase}/audit`, icon: 'clock' as const },
-};
+  skills: { label: 'Skills', href: `${projectBase}/desk/skills`, icon: 'skill-file' as const },
+  rules: { label: 'Spawners', href: `${projectBase}/desk/spawners`, icon: 'rule' as const },
+  limits: { label: 'Limits', href: `${projectBase}/desk/agent?tab=limits`, icon: 'sliders' as const },
+  members: { label: 'Members', href: `${projectBase}/desk/members`, icon: 'users' as const },
+  audit: { label: 'Audit log', href: `${projectBase}/desk/audit`, icon: 'clock' as const },
+  danger: {
+    label: 'Delete project',
+    href: `${projectBase}/desk/agent?tab=danger`,
+    icon: 'warning' as const,
+    tone: 'danger' as const,
+  },
+} satisfies Record<ProjectMenuPage, SubNavItem>;
 const allProjects = { label: 'All projects', href: `${base}/projects` };
 const repoUrl = 'https://github.com/harbor-labs/invoicer-api';
-const repo = (over: Partial<RepoBlockProps> = {}) => (
+/** The repository block; `links` off for a viewer without connection:read (a broken side is not a link). */
+const repo = (over: Partial<RepoBlockProps> = {}, links = true) => (
   <RepoBlock
     owner="harbor-labs"
     name="invoicer-api"
     branch="main"
     status={{ tone: 'ok', text: 'Connected' }}
     repoUrl={repoUrl}
+    {...(links && { connectionsHref: projectItems.connections.href })}
     {...over}
   />
 );
 /** The board side of the menu's repository block: Jira board ACME, in the given health. */
 const jiraBoard = (health: ConnectionHealth): NonNullable<RepoBlockProps['board']> => ({
   provider: 'Jira',
-  account: 'harbor-labs.atlassian.net',
+  owner: 'harbor-labs.atlassian.net',
   name: 'ACME',
   health,
 });
@@ -207,35 +218,58 @@ const projectMenu = (
   ...(state && { state }),
 });
 const runsOnly: SubNavGroup = { items: [projectItems.runs] };
-const fullGroups: SubNavGroup[] = [
+const i = projectItems;
+/** Dependency order: connect, choose the repository and board, then runners, skills, spawners and limits. */
+const CONFIGURE_ORDER = ['connections', 'repoBoard', 'setup', 'skills', 'rules', 'limits'] as const;
+const configure = (over: Partial<Record<ProjectMenuPage, Partial<SubNavItem>>> = {}): SubNavGroup => ({
+  heading: 'Configure',
+  items: CONFIGURE_ORDER.map((key) => ({ ...i[key], ...over[key] })),
+});
+const administration: SubNavGroup = { heading: 'Administration', items: [i.members, i.audit] };
+const dangerZone: SubNavGroup = { heading: 'Danger zone', items: [i.danger] };
+const fullGroups: SubNavGroup[] = [runsOnly, configure(), administration, dangerZone];
+/** Every setup marker at once: a connection to reconnect, no board chosen, a runner whose setup is untested. */
+const markedGroups: SubNavGroup[] = [
   runsOnly,
-  {
-    heading: 'Configure',
-    items: [projectItems.rules, projectItems.skills, projectItems.setup, projectItems.agents],
-  },
-  { heading: 'Access', items: [projectItems.members, projectItems.audit] },
+  configure({
+    connections: { marker: { tone: 'warn', text: 'Needs reconnect', label: 'A connection needs reconnecting' } },
+    repoBoard: { marker: { tone: 'warn', text: 'Not chosen', label: 'Board not chosen' } },
+    setup: {
+      marker: {
+        tone: 'warn',
+        text: 'Check setup',
+        label: 'The setup script of runner Default has not passed a test yet',
+      },
+    },
+  }),
+  administration,
+  dangerZone,
 ];
 
 /**
  * The "Project menu" model per viewer and state. `full` has every group; `member` has Runs and the repository block
- * only. `loading` keeps the back link and the repository block; `error` keeps Runs, then "Could not load the menu."
- * The repository block reads OK, a silent-webhook warning, a polling error, or has no branch line.
+ * only, with no Connections link. `markers` shows every setup marker. `loading` keeps the back link and the repository
+ * block; `error` keeps Runs, then "Could not load the menu." The repository block reads OK, a silent-webhook warning,
+ * a polling error, or has no branch.
  */
 export const projectMenuFixtures: Record<
   | 'full'
   | 'member'
+  | 'markers'
   | 'loading'
   | 'error'
   | 'repoWarning'
   | 'repoError'
   | 'repoNoBranch'
   | 'board'
+  | 'boardSameRepo'
   | 'boardReconnect'
   | 'boardUnavailable',
   SubNavProps
 > = {
   full: projectMenu(fullGroups),
-  member: projectMenu([runsOnly]),
+  member: projectMenu([runsOnly], repo({}, false)),
+  markers: projectMenu(markedGroups, repo({ board: jiraBoard('needs_reconnect') })),
   loading: projectMenu([], repo(), 'loading'),
   error: { ...projectMenu([runsOnly], repo(), 'error'), onRetry: () => undefined },
   repoWarning: projectMenu(fullGroups, repo({ status: { tone: 'warn', text: 'No webhooks for 2 days' } })),
@@ -245,6 +279,18 @@ export const projectMenuFixtures: Record<
   ),
   repoNoBranch: projectMenu(fullGroups, repo({ branch: null })),
   board: projectMenu(fullGroups, repo({ board: jiraBoard('working') })),
+  boardSameRepo: projectMenu(
+    fullGroups,
+    repo({
+      board: {
+        provider: 'GitHub',
+        owner: 'harbor-labs',
+        name: 'invoicer-api',
+        health: 'working',
+        sameRepository: true,
+      },
+    }),
+  ),
   boardReconnect: projectMenu(fullGroups, repo({ board: jiraBoard('needs_reconnect') })),
   boardUnavailable: projectMenu(fullGroups, repo({ board: jiraBoard('unavailable') })),
 };

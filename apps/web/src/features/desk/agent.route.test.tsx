@@ -361,7 +361,8 @@ describe('desk agent route', () => {
       body: { triggerMode: 'polling', pollIntervalSeconds: 1800 },
     });
     await waitFor(() => expect(mockDb.requests('GET', `${projectPath}/connection`)).toBeGreaterThan(connectionBefore));
-    expect(await screen.findByText('Polling every 30 min')).toBeInTheDocument();
+    // The side menu's green dot keeps the status text as its tooltip.
+    expect(await screen.findByTitle('Polling every 30 min')).toBeInTheDocument();
     expect(within(interval).getByRole('radio', { name: '30 min' })).toHaveAttribute('aria-checked', 'true');
   });
 
@@ -417,7 +418,8 @@ describe('desk agent route', () => {
     await user.click(within(interval).getByRole('radio', { name: '30 min' }));
 
     await waitFor(() => expect(projectRow()).toMatchObject({ triggerMode: 'polling', pollIntervalSeconds: 1800 }));
-    expect(await screen.findByText('Polling every 30 min')).toBeInTheDocument();
+    // The side menu's green dot keeps the status text as its tooltip.
+    expect(await screen.findByTitle('Polling every 30 min')).toBeInTheDocument();
     expect(call).toBe(2);
     expect(screen.queryByText('Internal server error')).toBeNull();
     expect(boardTrigger().getByRole('radio', { name: 'Polling' })).toHaveAttribute('aria-checked', 'true');

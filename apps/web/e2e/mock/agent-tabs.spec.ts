@@ -153,6 +153,11 @@ test.describe('BR-56: destination URLs and keyboard', () => {
     await menu.getByRole('link', { name: 'Connections', exact: true }).focus();
     await page.keyboard.press('Tab');
     await expect(menu.getByRole('link', { name: 'Repository and board', exact: true })).toBeFocused();
+    // Dependency order: Runners, Skills and Spawners come before Limits.
+    for (const name of ['Runners', 'Skills', 'Spawners']) {
+      await page.keyboard.press('Tab');
+      await expect(menu.getByRole('link', { name, exact: true })).toBeFocused();
+    }
     await page.keyboard.press('Tab');
     const limits = menu.getByRole('link', { name: 'Limits', exact: true });
     await expect(limits).toBeFocused();

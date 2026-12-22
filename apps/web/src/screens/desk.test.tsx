@@ -1256,7 +1256,7 @@ describe('DeskAgent and DeskRules in the shell', () => {
   const warned = { ...deskFrame, warning };
   const agentInShell = (props: Partial<React.ComponentProps<typeof DeskAgent>> = {}) =>
     render(
-      <ProjectShellFrame page="agents" fill>
+      <ProjectShellFrame page="connections" fill>
         <DeskAgent {...base} {...props} />
       </ProjectShellFrame>,
     );
