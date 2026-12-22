@@ -12,6 +12,9 @@ import {
   RUN_NETWORK_POLICY_NAME,
   applyRunNetworkPolicy,
   assertBrokerConfig,
+  createGrantBackend,
+  GrantReader,
+  GrantWriter,
   poolFromConfig,
   temporalConnectionOptions,
   systemClock,
@@ -64,6 +67,8 @@ async function main(): Promise<void> {
     await ensureSchedules(client);
     await ensureResourceGate(client, poolFromConfig(config));
     const ops = temporalOps(client);
+    // The grant store (Secrets the broker reads) exists only with the broker on; off builds no kube client.
+    const grantBackend = config.RUN_CREDENTIAL_BROKER === 'on' ? createGrantBackend(config) : undefined;
     const worker = await Worker.create({
       connection: nativeConnection,
       namespace: config.TEMPORAL_NAMESPACE,
@@ -86,6 +91,13 @@ async function main(): Promise<void> {
         priceSources: app.get<PriceSourceRegistry>(PRICE_SOURCES),
         clock: systemClock,
         config,
+        ...(grantBackend && {
+          grants: new GrantWriter(grantBackend),
+          grantReader: new GrantReader(grantBackend, {
+            ttlMs: config.BROKER_GRANT_CACHE_SECONDS * 1000,
+            clock: systemClock,
+          }),
+        }),
         // Activity-context logger (carries workflow/activity ids); messages never include error text.
         log: {
           warn: (msg, meta) => activityLog.warn(msg, meta),
