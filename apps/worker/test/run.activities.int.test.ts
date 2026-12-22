@@ -25,6 +25,7 @@ import {
   decodeGrantSecret,
   BUILTIN_AGENT_PACKAGES,
   GrantReader,
+  GrantWriter,
   createAgentRegistry,
   grantSecretName,
   hashProxyKey,
@@ -5820,6 +5821,7 @@ describe('credential broker grants', () => {
   let grantDeps: ReturnType<typeof memoryGrants>;
   let tokenOf: () => string;
   let withAccess: boolean;
+  let nullAccess: boolean;
   let legacyBoardEnv: Record<string, string>;
 
   beforeAll(async () => {
@@ -5854,6 +5856,7 @@ describe('credential broker grants', () => {
     let n = 0;
     tokenOf = () => TOKEN.replace('0123', String(++n).padStart(4, '0'));
     withAccess = true;
+    nullAccess = false;
     legacyBoardEnv = {};
   });
 
@@ -5873,42 +5876,48 @@ describe('credential broker grants', () => {
       boardPodEnv: () => legacyBoardEnv,
       ...(withAccess
         ? {
-            codePodAccess: ({ run, workspaceToken }) => ({
-              credentials: [{ id: 'workspace', value: workspaceToken }],
-              routes: [
-                {
-                  credentialId: 'workspace',
-                  hosts: ['code.test'],
-                  methods: ['GET', 'POST'],
-                  paths: [`/api/${run.repoPath === null ? 'none' : '{repoPath}'}/**`],
-                  attach: { kind: 'header', name: 'authorization', prefix: 'Bearer' },
-                },
-              ],
-              env: [{ name: 'GH_TOKEN', credentialId: 'workspace', placeholderPrefix: 'ghs_' }],
-            }),
-            boardPodAccess: () => ({
-              credentials: [
-                { id: 'key', value: BOARD_KEY },
-                { id: 'token', value: BOARD_TOKEN },
-              ],
-              routes: [
-                {
-                  credentialId: 'token',
-                  hosts: ['board.test'],
-                  methods: ['GET'],
-                  paths: ['/cards/{ticketRef}'],
-                  attach: { kind: 'query', name: 'token' },
-                },
-                {
-                  credentialId: 'key',
-                  hosts: ['board.test'],
-                  methods: ['GET'],
-                  paths: ['/cards/{ticketRef}'],
-                  attach: { kind: 'query', name: 'key' },
-                },
-              ],
-              env: [{ name: 'BOARD_TOKEN', credentialId: 'token' }],
-            }),
+            codePodAccess: ({ run, workspaceToken }) =>
+              nullAccess
+                ? null
+                : {
+                    credentials: [{ id: 'workspace', value: workspaceToken }],
+                    routes: [
+                      {
+                        credentialId: 'workspace',
+                        hosts: ['code.test'],
+                        methods: ['GET', 'POST'],
+                        paths: [`/api/${run.repoPath === null ? 'none' : '{repoPath}'}/**`],
+                        attach: { kind: 'header', name: 'authorization', prefix: 'Bearer' },
+                      },
+                    ],
+                    env: [{ name: 'GH_TOKEN', credentialId: 'workspace', placeholderPrefix: 'ghs_' }],
+                  },
+            boardPodAccess: () =>
+              nullAccess
+                ? null
+                : {
+                    credentials: [
+                      { id: 'key', value: BOARD_KEY },
+                      { id: 'token', value: BOARD_TOKEN },
+                    ],
+                    routes: [
+                      {
+                        credentialId: 'token',
+                        hosts: ['board.test'],
+                        methods: ['GET'],
+                        paths: ['/cards/{ticketRef}'],
+                        attach: { kind: 'query', name: 'token' },
+                      },
+                      {
+                        credentialId: 'key',
+                        hosts: ['board.test'],
+                        methods: ['GET'],
+                        paths: ['/cards/{ticketRef}'],
+                        attach: { kind: 'query', name: 'key' },
+                      },
+                    ],
+                    env: [{ name: 'BOARD_TOKEN', credentialId: 'token' }],
+                  },
           }
         : {}),
     });
@@ -6089,6 +6098,60 @@ describe('credential broker grants', () => {
     await a.createRunSecretAndJob(ctx);
     expect((await kube.podEnv(`run-${runId}`))?.LEGACY_BOARD_KEY).toBeDefined();
     await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a board plugin that declares podAccess but has none for this run gets no legacy board env (R1-2)', async () => {
+    nullAccess = true;
+    legacyBoardEnv = { LEGACY_BOARD_KEY: 'legacy-board-secret-abcdefghij' };
+    const runId = await seedBrokerRun('board', 'FB-12');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(JSON.stringify(secret)).not.toContain('legacy-board-secret');
+    expect(JSON.stringify(secret)).not.toContain('LEGACY_BOARD_KEY');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a code plugin that declares podAccess but has none for this run keeps the real token out of the pod (R1-2)', async () => {
+    nullAccess = true;
+    tokenOf = () => 'ghs_realNeverInThePod0123456789AB';
+    const runId = await seedBrokerRun('board', 'FB-13');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(JSON.stringify(secret)).not.toContain('realNeverInThePod');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a refused grant removal still deletes the Job, then fails (R1-4)', async () => {
+    const runId = await seedBrokerRun('board', 'FB-14');
+    const ctx = await ctxFor(runId);
+    await acts().createRunSecretAndJob(ctx);
+    const failing = Object.create(grantDeps.backend, {
+      delete: {
+        value: async () => {
+          throw new Error('grant removal refused');
+        },
+      },
+    }) as ConstructorParameters<typeof GrantWriter>[0];
+    const deleted: string[] = [];
+    const a = acts({
+      grants: new GrantWriter(failing),
+      kube: wrapKube({
+        deleteJob: async (n) => {
+          deleted.push(n);
+          return kube.deleteJob(n);
+        },
+      }),
+    });
+    await expect(a.deleteJob(ctx)).rejects.toThrow();
+    expect(deleted).toEqual([`run-${runId}`]);
+    await acts().deleteJob(ctx);
     await a.deleteRunVolume(ctx);
   });
 

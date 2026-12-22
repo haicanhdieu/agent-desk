@@ -639,15 +639,22 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       ? d.boardConnectionId
       : null;
 
-  /** What the board plugin lets the pod reach, or null: no card, no plugin access, or a board needing a reconnect. */
+  /**
+   * What the board plugin lets the pod reach (null: no card, no plugin access, or a board needing a reconnect), and
+   * whether the plugin declares pod access at all: a plugin that declares it never falls back to real credentials.
+   */
   const boardPodAccessOf = async (orgId: string, d: RunDetails) => {
+    const none = { access: null, declared: false };
     const connectionId = boardCardConnectionOf(d);
-    if (connectionId === null) return null;
+    if (connectionId === null) return none;
     try {
       const bound = await deps.host.load(orgId, connectionId);
-      return (await bound?.boardPodAccess({ run: podAccessRunOf(d) })) ?? null;
+      return {
+        access: (await bound?.boardPodAccess({ run: podAccessRunOf(d) })) ?? null,
+        declared: bound?.declaresBoardPodAccess() ?? false,
+      };
     } catch (err) {
-      if (err instanceof ProviderReauthRequiredError || err instanceof ConnectionUnavailableError) return null;
+      if (err instanceof ProviderReauthRequiredError || err instanceof ConnectionUnavailableError) return none;
       if (err instanceof PodAccessInvalidError) {
         throw ApplicationFailure.nonRetryable(
           'the board plugin gave a malformed pod access declaration',
@@ -934,6 +941,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           if (Object.hasOwn(values, `code:${c.id}`)) values[`code:${c.id}`] = c.value;
         }
         await deps.grants.write({ ...grant, values });
+      } else if (
+        deps.config.RUN_CREDENTIAL_BROKER === 'on' &&
+        (await codeConnectionOf(ctx.orgId, d)).declaresCodePodAccess()
+      ) {
+        // The code plugin declares pod access but had none for this run: the pod holds a placeholder, never a token.
       } else {
         await kube.replaceSecretData(name, { [WORKSPACE_TOKEN_KEY]: token });
       }
@@ -1103,26 +1115,26 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         throw ApplicationFailure.nonRetryable('the credential broker is on, but this worker has no grant store');
       }
       const run = podAccessRunOf(d);
-      const codeAccess = brokerOn
-        ? await (
-            await codeConnectionOf(ctx.orgId, d)
-          )
-            .codePodAccess({ run, workspaceToken: token })
-            .catch((err: unknown) => {
-              if (!(err instanceof PodAccessInvalidError)) throw err;
-              throw ApplicationFailure.nonRetryable(
-                'the code plugin gave a malformed pod access declaration',
-                'PodAccessInvalid',
-              );
-            })
+      const codeBound = brokerOn ? await codeConnectionOf(ctx.orgId, d) : null;
+      const codeAccess = codeBound
+        ? await codeBound.codePodAccess({ run, workspaceToken: token }).catch((err: unknown) => {
+            if (!(err instanceof PodAccessInvalidError)) throw err;
+            throw ApplicationFailure.nonRetryable(
+              'the code plugin gave a malformed pod access declaration',
+              'PodAccessInvalid',
+            );
+          })
         : null;
-      const boardAccess = brokerOn ? await boardPodAccessOf(ctx.orgId, d) : null;
+      const { access: boardAccess, declared: boardDeclared } = brokerOn
+        ? await boardPodAccessOf(ctx.orgId, d)
+        : { access: null, declared: false };
       const agentAccess =
         brokerOn && stored ? (adapter.podAccess?.({ credential: stored, baseUrl: d.baseUrl }) ?? null) : null;
       // With the broker on, a ticket that is not a board card gets no board access at all (BR-28): the legacy board
-      // env stays only for a board card whose plugin declares no pod access.
+      // env stays only for a board card whose plugin declares no pod access (a plugin that declares it but has none
+      // for this run gets nothing: the declaration decides, not the answer).
       const boardEnv =
-        boardAccess === null && !(brokerOn && boardCardConnectionOf(d) === null)
+        boardAccess === null && !boardDeclared && !(brokerOn && boardCardConnectionOf(d) === null)
           ? await boardPodEnvOf(ctx.orgId, d)
           : {};
       known = [...known, ...secretValues(boardEnv)];
@@ -1157,6 +1169,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         [WORKSPACE_TOKEN_KEY]: token,
         ...cred,
       };
+      // A code plugin that declares pod access but has none for this run (for example no repository path) never
+      // puts the real token in the pod: the token file holds a placeholder that matches nothing.
+      const codeFenced = codeBound !== null && codeAccess === null && codeBound.declaresCodePodAccess();
+      if (codeFenced) secretData[WORKSPACE_TOKEN_KEY] = newPlaceholder();
       // The credential broker (ADR 0107): the real values go into a grant the broker reads; the run Secret and the pod
       // hold placeholders, the broker's address (with this run's proxy key) and the run's CA certificate.
       let credentialEnvNames: string[] = [];
@@ -2121,10 +2137,14 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   async function deleteJob(ctx: RunContext): Promise<void> {
     const name = runJobName(ctx.runId);
     try {
-      // The grant goes first: the broker stops serving the run's credentials before its pod is gone.
-      await removeGrant(ctx);
-      await kube.deleteJob(name);
-      await kube.deleteSecret(name);
+      // The grant goes first: the broker stops serving the run's credentials before its pod is gone. A refused grant
+      // removal still deletes the Job (the pod must not run to its deadline), then the error is thrown.
+      try {
+        await removeGrant(ctx);
+      } finally {
+        await kube.deleteJob(name);
+        await kube.deleteSecret(name);
+      }
     } catch (err) {
       throw clusterError(err, 'delete run Job');
     }
@@ -2171,12 +2191,15 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   async function ensureJobGone(ctx: RunContext): Promise<void> {
     const name = runJobName(ctx.runId);
     try {
-      await removeGrant(ctx);
-      const pod = await kube.getRunPod(name);
-      // A finished Job stays (ttlSecondsAfterFinished) for debugging; one still running is deleted.
-      if (pod && pod.exitCode === null && pod.phase !== 'Succeeded' && pod.phase !== 'Failed')
-        await kube.deleteJob(name);
-      await kube.deleteSecret(name);
+      try {
+        await removeGrant(ctx);
+      } finally {
+        const pod = await kube.getRunPod(name);
+        // A finished Job stays (ttlSecondsAfterFinished) for debugging; one still running is deleted.
+        if (pod && pod.exitCode === null && pod.phase !== 'Succeeded' && pod.phase !== 'Failed')
+          await kube.deleteJob(name);
+        await kube.deleteSecret(name);
+      }
     } catch (err) {
       throw clusterError(err, 'clean up run Job');
     }

@@ -237,6 +237,20 @@ describe('plugin host bind', () => {
     expect(await none.boardPodAccess({ run: RUN })).toBeNull();
   });
 
+  it('declaresCodePodAccess and declaresBoardPodAccess report the capability, whatever the answer for a run', async () => {
+    const withBoth = setup({
+      board: { podAccess: async () => null } as unknown as ProviderRuntime['board'],
+      code: { podAccess: async () => null } as unknown as CodePart,
+    }).host;
+    const yes = await withBoth.bind(row());
+    expect([yes.declaresCodePodAccess(), yes.declaresBoardPodAccess()]).toEqual([true, true]);
+    const no = await setup({
+      board: { podEnv: () => ({}) } as unknown as ProviderRuntime['board'],
+      code: codePart({}),
+    }).host.bind(row());
+    expect([no.declaresCodePodAccess(), no.declaresBoardPodAccess()]).toEqual([false, false]);
+  });
+
   it('podAccess with an unknown attach kind throws PodAccessInvalidError without the value', async () => {
     const bad = {
       ...VALID_ACCESS,

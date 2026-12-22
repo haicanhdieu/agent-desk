@@ -65,6 +65,15 @@ describe('github podAccess (#602)', () => {
     expect(PodAccessSchema.safeParse(a).success).toBe(true);
   });
 
+  it('has no GraphQL route: gh pr create and gh pr edit are refused with the broker on (known gap, ADR 0107)', async () => {
+    const a = await access();
+    const api = (a?.routes ?? []).filter((r) => r.hosts.includes('api.github.com'));
+    expect(api.flatMap((r) => r.paths).filter((p) => p.includes('graphql'))).toEqual([]);
+    expect(
+      api.every((r) => !r.methods.includes('POST') || r.paths.every((p) => p.startsWith('/repos/{repoPath}/pulls'))),
+    ).toBe(true);
+  });
+
   it('has no issues route on the API host', async () => {
     const a = await access();
     const paths = (a?.routes ?? []).flatMap((r) => r.paths);

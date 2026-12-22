@@ -103,7 +103,7 @@ export function toConnectionDto(
   row: ConnectionRow,
   registry: ProviderRegistry,
   connectedBy: string | null,
-  refusesTokens = false,
+  refusesTokens: boolean,
 ): ConnectionDto {
   const provider = registry.get(row.provider);
   const status = row.status === 'suspended' || row.status === 'revoked' ? row.status : 'active';

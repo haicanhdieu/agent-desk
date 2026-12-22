@@ -76,6 +76,13 @@ export interface BoundConnection {
   codePodAccess(i: { run: PodAccessRun; workspaceToken: string }): Promise<PodAccess | null>;
   /** Like codePodAccess for the board part (no workspace token). */
   boardPodAccess(i: { run: PodAccessRun }): Promise<PodAccess | null>;
+  /**
+   * Whether the code plugin defines `podAccess` at all (a static capability, not the answer for one run). A part that
+   * declares it and answers null for a run gets no real credential in the pod (ADR 0107).
+   */
+  declaresCodePodAccess(): boolean;
+  /** Like declaresCodePodAccess for the board part. */
+  declaresBoardPodAccess(): boolean;
   /** Null when the plugin offers no user directory (or is not installed). */
   directory(): BoundDirectory | null;
   check(): Promise<'ok' | 'reauth' | 'unavailable'>;
@@ -270,6 +277,14 @@ export function createPluginHost(d: {
       async boardPodAccess(i) {
         const part = provider?.capabilities.board ? provider.runtime().board : undefined;
         return collectPodAccess(row, () => part?.podAccess?.(ctx, i));
+      },
+      declaresCodePodAccess() {
+        const part = provider?.capabilities.code ? provider.runtime().code : undefined;
+        return typeof part?.podAccess === 'function';
+      },
+      declaresBoardPodAccess() {
+        const part = provider?.capabilities.board ? provider.runtime().board : undefined;
+        return typeof part?.podAccess === 'function';
       },
       directory() {
         const part = provider?.capabilities.directory ? provider.runtime().directory : undefined;

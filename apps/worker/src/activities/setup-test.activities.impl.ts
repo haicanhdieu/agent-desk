@@ -223,6 +223,11 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
             'PodAccessInvalid',
           );
         });
+        if (access === null && connection.declaresCodePodAccess()) {
+          // The plugin declares pod access but has none for this test (no repository path): the pod never gets the
+          // real token, only a placeholder that matches nothing.
+          secretData[WORKSPACE_TOKEN_KEY] = newPlaceholder();
+        }
         if (access !== null) {
           const compiled = compileGrant({ parts: [{ partKey: 'code', access }], run });
           known = [...known, ...secretValues(compiled.values)];
