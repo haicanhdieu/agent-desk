@@ -97,7 +97,7 @@ export function newPlaceholder(prefix = ''): string {
 
 /** True for a value `newPlaceholder` made (with or without a prefix): a run Secret holding one never held a real token. */
 export function isPlaceholder(value: string | undefined): boolean {
-  return value !== undefined && value.includes('agentdesk-placeholder-');
+  return value !== undefined && /agentdesk-placeholder-[0-9a-f]{32}$/.test(value);
 }
 
 export function newProxyKey(): string {

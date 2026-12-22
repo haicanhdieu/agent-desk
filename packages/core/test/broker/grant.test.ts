@@ -9,6 +9,7 @@ import {
   fillPathTemplate,
   grantSecretName,
   hashProxyKey,
+  isPlaceholder,
   newPlaceholder,
   newProxyKey,
   proxyKeyMatches,
@@ -117,6 +118,18 @@ describe('newPlaceholder', () => {
     expect(newPlaceholder()).toMatch(/^agentdesk-placeholder-[0-9a-f]{32}$/);
     expect(newPlaceholder('tok_')).toMatch(/^tok_agentdesk-placeholder-[0-9a-f]{32}$/);
     expect(newPlaceholder()).not.toBe(newPlaceholder());
+  });
+});
+
+describe('isPlaceholder', () => {
+  it('matches what newPlaceholder made and nothing looser', () => {
+    expect(isPlaceholder(newPlaceholder())).toBe(true);
+    expect(isPlaceholder(newPlaceholder('tok_'))).toBe(true);
+    expect(isPlaceholder(undefined)).toBe(false);
+    expect(isPlaceholder('')).toBe(false);
+    expect(isPlaceholder('ghp_real')).toBe(false);
+    expect(isPlaceholder('agentdesk-placeholder-')).toBe(false);
+    expect(isPlaceholder(`${newPlaceholder()}x`)).toBe(false);
   });
 });
 
