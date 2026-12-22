@@ -24,6 +24,7 @@ import {
   type RunActivities,
   type RunContext,
 } from '../../src/activities/run.activities';
+import type { BrokerHealthActivities } from '../../src/activities/broker-health.activity';
 import type { SetRunStatusInput } from '../../src/activities/run-status.activity';
 import { requestProjectSlot, requestSlot } from '../../src/activities/slot.activity';
 
@@ -185,8 +186,12 @@ export async function untilSettledOrCancelled<T>(p: Promise<T>, onCancel: () => 
   }
 }
 
-export function activities(): RunActivities {
+export function activities(): RunActivities & BrokerHealthActivities {
   return {
+    // The broker is off in these runs: always healthy, like the real activity.
+    async checkBrokerHealth() {
+      return { healthy: true };
+    },
     async loadRun(_orgId, runId) {
       const s = script(runId);
       const first = count(s, 'loadRun') === 0;

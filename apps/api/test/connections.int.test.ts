@@ -25,6 +25,7 @@ import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installCallbackPath } from './helpers/fixtures';
+import { CONFIG, type Config } from '../src/config/config.module';
 
 // Project connections (ADR-0104, project level): list, connect, connection requests, credential, disconnect and the
 // install callback. A connection belongs to one project; a project admin manages its own, an org admin any.
@@ -1729,5 +1730,48 @@ describe('GitLab connections', () => {
     expect(await rowsOf(c.orgId)).toHaveLength(1);
     expect(secretCount()).toBe(names);
     expect((await connectGl(c.adminP1, c.p1, glToken(glProjectBot(4)))).statusCode).toBe(201);
+  });
+});
+
+describe('runsRefused on a saved connection', () => {
+  const methodOf = async (cookie: string, projectId: string, id: string) =>
+    (await listOf(cookie, projectId)).find((x) => x.id === id)?.method;
+
+  it('is true for a person-token connection in production with the broker on and no opt-in; saving it is not blocked', async () => {
+    const c = await buildCast('cn-refuse');
+    const config = t.app.get<Config>(CONFIG);
+    const before = { ...config };
+    Object.assign(config, { NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on', RUN_ALLOW_PERSON_TOKENS: false });
+    try {
+      const made = await api('POST', `${base(c.p1)}/connections`, c.owner, {
+        provider: 'fake',
+        method: 'token',
+        fields: { token: 'fake-secret-refuse1' },
+      });
+      expect(made.statusCode, made.body).toBe(201);
+      const dto = expectContract('projectConnections.connect', made) as ConnectionDto;
+      expect(dto.method).toMatchObject({ id: 'token', runsRefused: true });
+      expect(await methodOf(c.owner, c.p1, dto.id)).toMatchObject({ id: 'token', runsRefused: true });
+
+      Object.assign(config, { RUN_ALLOW_PERSON_TOKENS: true });
+      expect(await methodOf(c.owner, c.p1, dto.id)).toMatchObject({ id: 'token', runsRefused: false });
+      Object.assign(config, { RUN_ALLOW_PERSON_TOKENS: false, NODE_ENV: 'test' });
+      expect(await methodOf(c.owner, c.p1, dto.id)).toMatchObject({ id: 'token', runsRefused: false });
+    } finally {
+      Object.assign(config, before);
+    }
+  });
+
+  it('is false for a method that is not a person credential, even when person tokens are refused', async () => {
+    const c = await buildCast('cn-refuse-app');
+    const config = t.app.get<Config>(CONFIG);
+    const before = { ...config };
+    Object.assign(config, { NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on', RUN_ALLOW_PERSON_TOKENS: false });
+    try {
+      const id = connectionOf(await connectApp(c.owner, c.p1));
+      expect(await methodOf(c.owner, c.p1, id)).toMatchObject({ id: 'app', runsRefused: false });
+    } finally {
+      Object.assign(config, before);
+    }
   });
 });

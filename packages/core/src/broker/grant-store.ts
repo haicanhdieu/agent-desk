@@ -272,6 +272,15 @@ export class GrantReader {
     return load;
   }
 
+  /**
+   * Reads the backend now, ignoring any cached entry, and refreshes the cache with the answer. For a caller that
+   * decides on whether a grant exists (a removed grant must not look present for `ttlMs`).
+   */
+  async readFresh(name: string): Promise<Grant | null> {
+    this.cache.delete(name);
+    return this.load(name, this.o.clock.now().getTime());
+  }
+
   private async load(name: string, now: number): Promise<Grant | null> {
     const data = await this.backend.get(name);
     let grant: Grant | null = null;

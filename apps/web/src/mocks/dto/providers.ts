@@ -23,6 +23,7 @@ const github: ProviderDto = {
       label: 'GitHub App',
       description: 'This project uses its own GitHub App. You enter its App ID, slug and private key, then install it.',
       actsAsPerson: false,
+      runsRefused: false,
       setup: [
         {
           key: 'appId',
@@ -60,6 +61,7 @@ const github: ProviderDto = {
       description: 'Agent Desk acts as you. Comments and pull requests show your login.',
       fields: [{ key: 'token', label: 'Personal access token', type: 'secret' }],
       actsAsPerson: false,
+      runsRefused: false,
     },
   ],
   intake: ['webhook', 'polling'],
@@ -114,6 +116,7 @@ const gitlab: ProviderDto = {
         },
       ],
       actsAsPerson: false,
+      runsRefused: false,
     },
     {
       kind: 'form',
@@ -133,6 +136,7 @@ const gitlab: ProviderDto = {
         },
       ],
       actsAsPerson: false,
+      runsRefused: false,
     },
   ],
   intake: ['webhook', 'polling'],
@@ -207,6 +211,7 @@ const jira: ProviderDto = {
         },
       ],
       actsAsPerson: false,
+      runsRefused: false,
       messages: {
         refused: {
           title: 'Jira would not let this account in',
@@ -261,6 +266,7 @@ const trello: ProviderDto = {
         { key: 'token', label: 'Token', type: 'secret' },
       ],
       actsAsPerson: false,
+      runsRefused: false,
     },
   ],
   intake: ['webhook', 'polling'],
@@ -291,6 +297,7 @@ const fake: ProviderDto = {
       label: 'Use the fake provider',
       description: 'For local runs and tests. Nothing leaves this machine.',
       actsAsPerson: false,
+      runsRefused: false,
     },
   ],
   intake: ['webhook', 'polling'],
@@ -313,6 +320,7 @@ const fakeBoard: ProviderDto = {
       description: 'For local runs and tests. Any token works.',
       fields: [{ key: 'token', label: 'Token', type: 'secret' }],
       actsAsPerson: false,
+      runsRefused: false,
     },
   ],
   intake: ['polling'],
@@ -371,6 +379,7 @@ export const trelloManaged: ProviderDto = {
         },
       ],
       actsAsPerson: false,
+      runsRefused: false,
       origin: {
         label: 'Allowed origin',
         value: MOCK_PUBLIC_ORIGIN,
@@ -416,6 +425,7 @@ export const exampleBoard: ProviderDto = {
         { key: 'token', label: 'API token', type: 'secret', help: 'Create a token for that key.' },
       ],
       actsAsPerson: false,
+      runsRefused: false,
       origin: { label: 'Allowed origin', value: MOCK_PUBLIC_ORIGIN, help: 'Allow this origin at the provider.' },
       messages: { refused: { title: 'The provider refused the key or token', body: 'Check both values.' } },
     },
@@ -444,6 +454,7 @@ export const acmeBoard: ProviderDto = {
         { key: 'token', label: 'API token', type: 'secret' },
       ],
       actsAsPerson: false,
+      runsRefused: false,
     },
   ],
   intake: ['webhook', 'polling'],

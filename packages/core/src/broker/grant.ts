@@ -61,25 +61,27 @@ const BAD_ID = /(?:%2f|%2e|%5c)|[\\@\r\n\0]/i;
 const HOSTLIKE = /^(?:\/\/|[a-z][a-z0-9+.-]*:)/i;
 
 /** Fills one named id; null when it is missing or could widen or redirect the path. */
-function fillId(value: string | null, allowSlash: boolean): string | null {
+function fillId(value: string | null, allowSlash: boolean, joiner = '/'): string | null {
   if (value === null || value === '') return null;
   if (BAD_ID.test(value) || HOSTLIKE.test(value)) return null;
   if (!allowSlash && value.includes('/')) return null;
   const segments = value.split('/');
   if (segments.some((s) => s === '' || s === '.' || s === '..')) return null;
-  return segments.map((s) => encodeURIComponent(s)).join('/');
+  return segments.map((s) => encodeURIComponent(s)).join(joiner);
 }
 
 export function fillPathTemplate(template: string, run: PodAccessRun): string | null {
-  const ids: Record<string, { value: string | null; slash: boolean }> = {
+  const ids: Record<string, { value: string | null; slash: boolean; joiner?: string }> = {
     '{repoPath}': { value: run.repoPath, slash: true },
+    // One path segment: the project path with its slashes escaped, as GitLab's API reads it.
+    '{repoPathEncoded}': { value: run.repoPath, slash: true, joiner: '%2F' },
     '{ticketRef}': { value: run.ticketRef, slash: false },
     '{boardPath}': { value: run.boardPath, slash: true },
   };
   let failed = false;
   const filled = template.replace(/\{[^{}]*\}/g, (token) => {
     const id = ids[token];
-    const out = id === undefined ? null : fillId(id.value, id.slash);
+    const out = id === undefined ? null : fillId(id.value, id.slash, id.joiner);
     if (out === null) {
       failed = true;
       return '';
@@ -91,6 +93,11 @@ export function fillPathTemplate(template: string, run: PodAccessRun): string | 
 
 export function newPlaceholder(prefix = ''): string {
   return `${prefix}agentdesk-placeholder-${randomBytes(16).toString('hex')}`;
+}
+
+/** True for a value `newPlaceholder` made (with or without a prefix): a run Secret holding one never held a real token. */
+export function isPlaceholder(value: string | undefined): boolean {
+  return value !== undefined && /agentdesk-placeholder-[0-9a-f]{32}$/.test(value);
 }
 
 export function newProxyKey(): string {

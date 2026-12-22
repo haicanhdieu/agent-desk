@@ -30,7 +30,7 @@ import {
 } from '../dto/boards';
 import { connectionShowcase, projectConnectionItems } from '../dto/connections';
 import { ids } from '../dto/ids';
-import { managedProviderFixtures, providerFixtures } from '../dto/providers';
+import { managedProviderFixtures, providerFixtures, runsRefusedMethods } from '../dto/providers';
 import { mockDb, type ConnectionRow, type ProjectRow } from './db';
 import { Problem, invalid, jsonResponse, notFound, routeHandler } from './http';
 
@@ -347,10 +347,49 @@ mockDb.onReset(() => {
   trelloUninstalled = false;
 });
 
+/**
+ * What the deployment does with a method that stores a personal credential: `refusing` is production without the
+ * operator's opt-in (runs can't use GitHub's and GitLab's personal access token methods); `opt-in` is production with
+ * the opt-in, and `non-production` is dev mode: both accept every method.
+ */
+export type RunsRefusalScenario = 'refusing' | 'opt-in' | 'non-production';
+let runsRefusal: RunsRefusalScenario = 'non-production';
+mockDb.onReset(() => {
+  runsRefusal = 'non-production';
+});
+export function applyRunsRefusalScenario(name: RunsRefusalScenario): void {
+  runsRefusal = name;
+}
+
+const refusesPersonalToken = (provider: string, methodId: string | undefined): boolean =>
+  (provider === 'github' || provider === 'gitlab') && methodId !== undefined && runsRefusedMethods.includes(methodId);
+
+/** The providers as a deployment of this scenario serves them: only `refusing` marks the personal token methods. */
+export function runsRefusalProviders(name: RunsRefusalScenario, providers: ProviderDto[]): ProviderDto[] {
+  if (name !== 'refusing') return providers;
+  return providers.map((p) => ({
+    ...p,
+    connect: p.connect.map((m) => (refusesPersonalToken(p.id, m.id) ? { ...m, runsRefused: true } : m)),
+  }));
+}
+
+/** Connections as a deployment of this scenario serves them: only `refusing` marks a saved personal token. */
+export function runsRefusalConnections<T extends Pick<ConnectionRow, 'provider' | 'method'>>(
+  name: RunsRefusalScenario,
+  rows: T[],
+): T[] {
+  if (name !== 'refusing') return rows;
+  return rows.map((c) =>
+    c.method !== null && refusesPersonalToken(c.provider, c.method.id)
+      ? { ...c, method: { ...c.method, runsRefused: true } }
+      : c,
+  );
+}
+
 /** The providers installed on the mock deployment. */
 export const listProviders = (): ProviderDto[] => {
   const all = managedWebhookMock.enabled ? [...providerFixtures, ...managedProviderFixtures] : providerFixtures;
-  return trelloUninstalled ? all.filter((p) => p.id !== TRELLO) : all;
+  return runsRefusalProviders(runsRefusal, trelloUninstalled ? all.filter((p) => p.id !== TRELLO) : all);
 };
 
 const providerOf = (id: string): ProviderDto | undefined => listProviders().find((p) => p.id === id);
@@ -415,7 +454,7 @@ export function connectWithForm(
     accountName: accountOf(provider, body.fields, method.fields.find((f) => f.type === 'url')?.key),
     status: 'active',
     health: 'working',
-    method: { id: method.id, label: method.label },
+    method: { id: method.id, label: method.label, runsRefused: false },
     actingAs: body.fields['email']?.trim() || null,
     connectedBy: mockDb.currentUser()?.name ?? null,
     manageUrl: null,
@@ -591,12 +630,13 @@ export function projectConnectionOf(orgId: string, projectId: string, connection
 
 /** `GET /api/projects/:projectId/connections`: the project's connections, each with the sections it serves. */
 export function listProjectConnections(orgId: string, project: ProjectRow): ProjectConnectionItemDto[] {
-  return mockDb.state.connections
-    .filter((c) => c.orgId === orgId && (c.projectId === undefined || c.projectId === project.id))
-    .map((c) => ({
-      ...c,
-      usedBy: { code: project.codeConnectionId === c.id, board: project.boardConnectionId === c.id },
-    }));
+  const mine = mockDb.state.connections.filter(
+    (c) => c.orgId === orgId && (c.projectId === undefined || c.projectId === project.id),
+  );
+  return runsRefusalConnections(runsRefusal, mine).map((c) => ({
+    ...c,
+    usedBy: { code: project.codeConnectionId === c.id, board: project.boardConnectionId === c.id },
+  }));
 }
 
 /** `POST /api/projects/:projectId/connections`: a form connect of the project; the secret fields are dropped. */
@@ -667,7 +707,7 @@ export function startProjectConnection(
       accountName: `${provider.displayName} account`,
       status: 'active',
       health: 'working',
-      method: { id: method.id, label: method.label },
+      method: { id: method.id, label: method.label, runsRefused: false },
       actingAs: null,
       connectedBy: mockDb.currentUser()?.name ?? null,
       manageUrl: null,
@@ -897,7 +937,7 @@ const managedTrello = {
   id: 'c0000000-0000-4000-8000-000000000998',
   provider: 'trello-managed',
   accountName: 'Harbor Labs',
-  method: { id: 'api-key', label: 'API key, secret and token' },
+  method: { id: 'api-key', label: 'API key, secret and token', runsRefused: false },
   actingAs: null,
   webhook: { available: true, configured: false, configuredAt: null },
   displayValues: [],
@@ -911,7 +951,7 @@ const trelloNotUsed = {
   id: 'c0000000-0000-4000-8000-000000000999',
   provider: 'trello',
   accountName: 'Harbor Labs',
-  method: { id: 'api-key', label: 'API key and token' },
+  method: { id: 'api-key', label: 'API key and token', runsRefused: false },
   actingAs: null,
   displayValues: [],
   usedBy: { code: false, board: false },

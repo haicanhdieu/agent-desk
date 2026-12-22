@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { kindSearchSchema, readableKinds, resolveKinds, toggleKind } from './pluginRows';
+import { projectConnectionItems } from '@/mocks/dto/connections';
+import { providerFixtures } from '@/mocks/dto/providers';
+import {
+  kindSearchSchema,
+  readableKinds,
+  refusedMethodIds,
+  resolveKinds,
+  runsRefusedConnectionIds,
+  toggleKind,
+} from './pluginRows';
 
 describe('kindSearchSchema', () => {
   it('parses empty to no kinds', () => {
@@ -51,5 +60,50 @@ describe('toggleKind', () => {
   });
   it('ignores a kind the viewer cannot read', () => {
     expect(toggleKind(['repo'], 'agent', ['repo', 'board'])).toEqual(['repo']);
+  });
+});
+
+const fixture = (id: string) => {
+  const found = providerFixtures.find((p) => p.id === id);
+  if (!found) throw new Error(`no provider fixture ${id}`);
+  return found;
+};
+const github = fixture('github');
+const gitlab = fixture('gitlab');
+
+describe('refusedMethodIds', () => {
+  const refusing = (id: string) => ({
+    ...gitlab,
+    connect: gitlab.connect.map((m) => ({ ...m, runsRefused: m.id === id })),
+  });
+
+  it('BR-31: lists the methods the plugin marks refused, in its order', () => {
+    expect(refusedMethodIds(refusing('pat'))).toEqual(['pat']);
+    expect(refusedMethodIds({ ...github, connect: github.connect.map((m) => ({ ...m, runsRefused: true })) })).toEqual(
+      github.connect.map((m) => m.id),
+    );
+  });
+
+  it('BR-31: lists none when no method is refused, or there is no provider', () => {
+    expect(refusedMethodIds(gitlab)).toEqual([]);
+    expect(refusedMethodIds(null)).toEqual([]);
+    expect(refusedMethodIds(undefined)).toEqual([]);
+  });
+});
+
+describe('runsRefusedConnectionIds', () => {
+  const { gitlabPersonalWorking, gitlabBotWorking } = projectConnectionItems;
+  const refused = {
+    ...gitlabPersonalWorking,
+    method: { id: 'pat', label: 'Personal access token', runsRefused: true },
+  };
+
+  it('BR-32: collects the connections saved with a refused method', () => {
+    expect(runsRefusedConnectionIds([refused, gitlabBotWorking])).toEqual(new Set([refused.id]));
+  });
+
+  it('BR-32: a connection with no saved method, or a method runs accept, is not collected', () => {
+    expect(runsRefusedConnectionIds([{ ...refused, method: null }, gitlabPersonalWorking])).toEqual(new Set());
+    expect(runsRefusedConnectionIds([])).toEqual(new Set());
   });
 });

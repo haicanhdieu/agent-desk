@@ -56,6 +56,7 @@ export const githubManifest: ProviderManifest = {
       kind: 'form',
       fields: [{ key: 'token', label: 'Personal access token', type: 'secret' }],
       actsAsPerson: false,
+      personCredential: true,
     },
   ],
   intake: ['webhook', 'polling'],

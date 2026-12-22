@@ -8,7 +8,13 @@ import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import {
   TASK_QUEUE,
+  BROKER_NETWORK_POLICY_NAME,
+  RUN_NETWORK_POLICY_NAME,
   applyRunNetworkPolicy,
+  assertBrokerConfig,
+  createGrantBackend,
+  GrantReader,
+  GrantWriter,
   poolFromConfig,
   temporalConnectionOptions,
   systemClock,
@@ -43,9 +49,14 @@ async function main(): Promise<void> {
   const config = app.get<Config>(CONFIG);
   const db = app.get<Db>(DB);
 
+  // A broker that is on needs its URLs and pod selector: refuse to start rather than send runs to nowhere.
+  assertBrokerConfig(config);
+
   // Before anything can start a run: a run pod must never come up unfenced (ADR 0107). A failure stops the worker.
   const fence = await applyRunNetworkPolicy(config);
-  console.log(`worker: run network policy ${fence} (RUN_NETWORK_POLICY=${config.RUN_NETWORK_POLICY})`);
+  console.log(
+    `worker: run network policy ${fence} (RUN_NETWORK_POLICY=${config.RUN_NETWORK_POLICY}; policies ${RUN_NETWORK_POLICY_NAME}, ${BROKER_NETWORK_POLICY_NAME})`,
+  );
 
   // TLS, a client certificate and an API key as configured (ADR 0113); production refuses none of them by default.
   const temporal = temporalConnectionOptions(config);
@@ -56,6 +67,8 @@ async function main(): Promise<void> {
     await ensureSchedules(client);
     await ensureResourceGate(client, poolFromConfig(config));
     const ops = temporalOps(client);
+    // The grant store (Secrets the broker reads) exists only with the broker on; off builds no kube client.
+    const grantBackend = config.RUN_CREDENTIAL_BROKER === 'on' ? createGrantBackend(config) : undefined;
     const worker = await Worker.create({
       connection: nativeConnection,
       namespace: config.TEMPORAL_NAMESPACE,
@@ -78,6 +91,13 @@ async function main(): Promise<void> {
         priceSources: app.get<PriceSourceRegistry>(PRICE_SOURCES),
         clock: systemClock,
         config,
+        ...(grantBackend && {
+          grants: new GrantWriter(grantBackend),
+          grantReader: new GrantReader(grantBackend, {
+            ttlMs: config.BROKER_GRANT_CACHE_SECONDS * 1000,
+            clock: systemClock,
+          }),
+        }),
         // Activity-context logger (carries workflow/activity ids); messages never include error text.
         log: {
           warn: (msg, meta) => activityLog.warn(msg, meta),

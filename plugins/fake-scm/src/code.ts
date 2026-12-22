@@ -12,6 +12,7 @@ import {
 } from '@agentdesk/plugin-sdk';
 import { newComments, toEvents } from './board';
 import { linkedRefsOf } from './board';
+import { DEFAULT_FAKE_HOSTS_PORT, fakeCodePodAccess } from './pod-access';
 import { FAKE_REPOS, FakeStore, formatTicketRef, parseTicketNumber, sha1 } from './store';
 
 const TOKEN_TTL_MS = 60 * 60 * 1000;
@@ -37,8 +38,12 @@ function skillDescription(body: string): string {
     .replace(/^(["'])(.*)\1$/, '$2');
 }
 
-export function createCodePart(store: FakeStore, deps: CodeDeps): CodePart {
+export function createCodePart(store: FakeStore, deps: CodeDeps, opts: { hostsPort?: number } = {}): CodePart {
   const conflict = (): PluginError => new PluginError('conflict');
+
+  /** An https link, as a real code host returns; the fake hosts serve https on the hosts port. */
+  const changeRequestUrl = (repoPath: string, id: string): string =>
+    `https://localhost:${opts.hostsPort ?? DEFAULT_FAKE_HOSTS_PORT}/fake/${repoPath}/pulls/${id}`;
 
   /** The skill in the first folder that has it. */
   async function find(t: RepoTarget, name: string) {
@@ -118,6 +123,10 @@ export function createCodePart(store: FakeStore, deps: CodeDeps): CodePart {
       const refPath = ref.split('/').map(encodeURIComponent).join('/');
       if (refPath === '') return null;
       return `https://fake.invalid/${repoPath}/-/blob/${refPath}/`;
+    },
+
+    async podAccess(_ctx, { run, workspaceToken }) {
+      return fakeCodePodAccess({ run, workspaceToken, hostsPort: opts.hostsPort ?? DEFAULT_FAKE_HOSTS_PORT });
     },
 
     gitCredentialUsername: () => 'x-access-token',
@@ -258,7 +267,7 @@ export function createCodePart(store: FakeStore, deps: CodeDeps): CodePart {
       await store.assertActive(ctx.externalId);
       const cr = await store.findChangeRequest(repoPath, branch);
       if (!cr) return null;
-      return { ref: `#${cr.id}`, url: `${deps.publicOrigin}/fake/${repoPath}/pulls/${cr.id}` };
+      return { ref: `#${cr.id}`, url: changeRequestUrl(repoPath, cr.id) };
     },
 
     async getChangeRequest(ctx, { repoPath, ref }): Promise<Ticket> {
@@ -271,7 +280,7 @@ export function createCodePart(store: FakeStore, deps: CodeDeps): CodePart {
           ref: formatTicketRef(t),
           kind: 'pr',
           title: t.title,
-          url: `http://fake.invalid/${t.repoPath}/pull/${t.number}`,
+          url: changeRequestUrl(t.repoPath, String(t.number)),
           labels: t.labels,
           linkedRefs: await linkedRefsOf(store, t),
         };
@@ -282,7 +291,7 @@ export function createCodePart(store: FakeStore, deps: CodeDeps): CodePart {
         ref: `#${cr.id}`,
         kind: 'pr',
         title: cr.title,
-        url: `${deps.publicOrigin}/fake/${repoPath}/pulls/${cr.id}`,
+        url: changeRequestUrl(repoPath, cr.id),
         labels: [],
         linkedRefs: [],
       };

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GrantReader, GrantWriter } from '@agentdesk/core';
 
 const order: string[] = [];
 const pool = { cpuMillicores: 4000, memoryMiB: 8192 };
-const config = { TEMPORAL_ADDRESS: 'temporal:7233', TEMPORAL_NAMESPACE: 'default' };
+const config: Record<string, unknown> = { TEMPORAL_ADDRESS: 'temporal:7233', TEMPORAL_NAMESPACE: 'default' };
 
 const mocks = vi.hoisted(() => ({
   ensureResourceGate: vi.fn(),
@@ -12,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   poolFromConfig: vi.fn(),
   appClose: vi.fn(),
   clientCtor: vi.fn(),
+  createActivities: vi.fn((_deps: unknown) => ({})),
+  createGrantBackend: vi.fn((_c: unknown) => ({ tag: 'backend' })),
 }));
 
 vi.mock('../src/tracing', () => ({
@@ -40,8 +43,9 @@ vi.mock('@temporalio/worker', () => ({
 vi.mock('@agentdesk/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@agentdesk/core')>()),
   poolFromConfig: mocks.poolFromConfig,
+  createGrantBackend: mocks.createGrantBackend,
 }));
-vi.mock('../src/activities', () => ({ createActivities: vi.fn(() => ({})) }));
+vi.mock('../src/activities', () => ({ createActivities: mocks.createActivities }));
 vi.mock('../src/activities/poll-ops', () => ({ pollScheduleOps: vi.fn(() => ({})) }));
 vi.mock('../src/activities/temporal-ops', () => ({ temporalOps: vi.fn(() => ({})) }));
 vi.mock('../src/resource-gate-boot', () => ({ ensureResourceGate: mocks.ensureResourceGate }));
@@ -60,6 +64,8 @@ vi.mock('../src/worker.module', () => ({
 
 afterEach(() => {
   vi.resetModules();
+  vi.restoreAllMocks();
+  for (const k of Object.keys(config)) if (k !== 'TEMPORAL_ADDRESS' && k !== 'TEMPORAL_NAMESPACE') delete config[k];
   order.length = 0;
 });
 
@@ -81,5 +87,66 @@ describe('worker boot', () => {
     expect(mocks.ensureResourceGate).toHaveBeenCalledTimes(1);
     expect(mocks.ensureResourceGate).toHaveBeenCalledWith(expect.objectContaining({ workflow: {} }), pool);
     expect(order).toEqual(['schedules', 'gate', 'worker']);
+  });
+
+  it('refuses to start when the broker is on without its URLs and selector', async () => {
+    Object.assign(config, { RUN_CREDENTIAL_BROKER: 'on', KUBE_MODE: 'incluster', RUN_NETWORK_POLICY: 'external' });
+    const fail = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+
+    await import('../src/main');
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
+
+    expect(fail).toHaveBeenCalledWith(
+      'worker: failed',
+      expect.stringContaining(
+        'RUN_CREDENTIAL_BROKER=on needs BROKER_PROXY_URL, BROKER_HEALTH_URL, BROKER_POD_SELECTOR',
+      ),
+    );
+    expect(mocks.workerCreate).not.toHaveBeenCalled();
+  });
+
+  it('names both network policies in the start log', async () => {
+    mocks.poolFromConfig.mockReturnValue(pool);
+    mocks.workerCreate.mockResolvedValue({ run: mocks.workerRun });
+    mocks.workerRun.mockResolvedValue(undefined);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    await import('../src/main');
+    await vi.waitFor(() => expect(mocks.workerRun).toHaveBeenCalled());
+
+    const line = log.mock.calls.map((c) => String(c[0])).find((l) => l.includes('network polic'));
+    expect(line).toContain('agentdesk-run-pods');
+    expect(line).toContain('agentdesk-broker');
+  });
+
+  it('passes the grant writer and reader into the activities when the broker is on', async () => {
+    Object.assign(config, { RUN_CREDENTIAL_BROKER: 'on', KUBE_MODE: 'fake', BROKER_GRANT_CACHE_SECONDS: 7 });
+    mocks.poolFromConfig.mockReturnValue(pool);
+    mocks.workerCreate.mockResolvedValue({ run: mocks.workerRun });
+    mocks.workerRun.mockResolvedValue(undefined);
+
+    await import('../src/main');
+    await vi.waitFor(() => expect(mocks.workerRun).toHaveBeenCalled());
+
+    expect(mocks.createGrantBackend).toHaveBeenCalledWith(config);
+    const deps = mocks.createActivities.mock.calls[0]?.[0] as { grants?: unknown; grantReader?: unknown };
+    expect(deps.grants).toBeInstanceOf(GrantWriter);
+    expect(deps.grantReader).toBeInstanceOf(GrantReader);
+  });
+
+  it('builds no grant store when the broker is off', async () => {
+    Object.assign(config, { RUN_CREDENTIAL_BROKER: 'off', KUBE_MODE: 'fake' });
+    mocks.poolFromConfig.mockReturnValue(pool);
+    mocks.workerCreate.mockResolvedValue({ run: mocks.workerRun });
+    mocks.workerRun.mockResolvedValue(undefined);
+
+    await import('../src/main');
+    await vi.waitFor(() => expect(mocks.workerRun).toHaveBeenCalled());
+
+    expect(mocks.createGrantBackend).not.toHaveBeenCalled();
+    const deps = mocks.createActivities.mock.calls[0]?.[0] as { grants?: unknown; grantReader?: unknown };
+    expect(deps.grants).toBeUndefined();
+    expect(deps.grantReader).toBeUndefined();
   });
 });

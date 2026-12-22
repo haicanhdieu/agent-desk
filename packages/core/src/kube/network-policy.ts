@@ -5,6 +5,16 @@ import { kubeStatusOf } from './gateway';
 /** The one NetworkPolicy the worker keeps in RUNS_NAMESPACE (ADR 0107). */
 export const RUN_NETWORK_POLICY_NAME = 'agentdesk-run-pods';
 
+/** The policy that fences ingress to the credential broker pods (ADR 0107); it lives in the broker's namespace. */
+export const BROKER_NETWORK_POLICY_NAME = 'agentdesk-broker';
+
+/** Where the broker pods are and which port run pods reach them on. */
+export interface BrokerEgressTarget {
+  namespace: string;
+  labels: Record<string, string>;
+  proxyPort: number;
+}
+
 /** Run and setup-test pods both carry this label, and nothing else in RUNS_NAMESPACE does. */
 const SANDBOX_POD_LABELS = { 'app.kubernetes.io/managed-by': 'agentdesk' } as const;
 
@@ -46,7 +56,10 @@ export const RUN_EGRESS_BLOCKED_IPV6 = [
  * host, package and plugin registries) and the operator's extra CIDRs. Pods run untrusted code (the agent, repo
  * scripts, setup scripts), so nothing inside the cluster or the cloud account is reachable from them.
  */
-export function buildRunNetworkPolicy(o: { allowCidrs: readonly string[] }): V1NetworkPolicy {
+export function buildRunNetworkPolicy(o: {
+  allowCidrs: readonly string[];
+  broker?: BrokerEgressTarget;
+}): V1NetworkPolicy {
   return {
     apiVersion: 'networking.k8s.io/v1',
     kind: 'NetworkPolicy',
@@ -74,7 +87,55 @@ export function buildRunNetworkPolicy(o: { allowCidrs: readonly string[] }): V1N
             { ipBlock: { cidr: '::/0', except: [...RUN_EGRESS_BLOCKED_IPV6] } },
           ],
         },
+        // The broker is inside the cluster, so the public-internet rule above cannot reach it: one rule, proxy port only.
+        ...(o.broker
+          ? [
+              {
+                to: [
+                  {
+                    namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': o.broker.namespace } },
+                    podSelector: { matchLabels: { ...o.broker.labels } },
+                  },
+                ],
+                ports: [{ protocol: 'TCP', port: o.broker.proxyPort }],
+              },
+            ]
+          : []),
         ...(o.allowCidrs.length > 0 ? [{ to: o.allowCidrs.map((cidr) => ({ ipBlock: { cidr } })) }] : []),
+      ],
+    },
+  };
+}
+
+/**
+ * The broker pods' ingress policy: the proxy port only from sandbox pods in the runs namespace (one peer holding both
+ * selectors, so a pod must match both), the health port from anywhere.
+ */
+export function buildBrokerNetworkPolicy(o: {
+  namespace: string;
+  labels: Record<string, string>;
+  runsNamespace: string;
+  proxyPort: number;
+  healthPort: number;
+}): V1NetworkPolicy {
+  return {
+    apiVersion: 'networking.k8s.io/v1',
+    kind: 'NetworkPolicy',
+    metadata: { name: BROKER_NETWORK_POLICY_NAME, namespace: o.namespace, labels: { ...SANDBOX_POD_LABELS } },
+    spec: {
+      podSelector: { matchLabels: { ...o.labels } },
+      policyTypes: ['Ingress'],
+      ingress: [
+        {
+          _from: [
+            {
+              namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': o.runsNamespace } },
+              podSelector: { matchLabels: { ...SANDBOX_POD_LABELS } },
+            },
+          ],
+          ports: [{ protocol: 'TCP', port: o.proxyPort }],
+        },
+        { ports: [{ protocol: 'TCP', port: o.healthPort }] },
       ],
     },
   };
@@ -95,7 +156,11 @@ export async function ensureRunNetworkPolicy(
     await api.createNamespacedNetworkPolicy({ namespace, body: policy });
   } catch (err) {
     if (kubeStatusOf(err) !== 409) throw err;
-    await api.replaceNamespacedNetworkPolicy({ name: RUN_NETWORK_POLICY_NAME, namespace, body: policy });
+    await api.replaceNamespacedNetworkPolicy({
+      name: policy.metadata?.name ?? RUN_NETWORK_POLICY_NAME,
+      namespace,
+      body: policy,
+    });
   }
 }
 
@@ -105,12 +170,37 @@ export async function ensureRunNetworkPolicy(
  * Returns what it did, for the start-up log.
  */
 export async function applyRunNetworkPolicy(
-  cfg: Pick<Config, 'KUBE_MODE' | 'KUBECONFIG' | 'RUNS_NAMESPACE' | 'RUN_NETWORK_POLICY' | 'RUN_EGRESS_ALLOW_CIDRS'>,
+  cfg: Pick<
+    Config,
+    | 'KUBE_MODE'
+    | 'KUBECONFIG'
+    | 'RUNS_NAMESPACE'
+    | 'RUN_NETWORK_POLICY'
+    | 'RUN_EGRESS_ALLOW_CIDRS'
+    | 'RUN_CREDENTIAL_BROKER'
+    | 'BROKER_POD_SELECTOR'
+    | 'BROKER_PROXY_PORT'
+    | 'BROKER_HEALTH_PORT'
+  >,
   api?: NetworkPolicyApi,
 ): Promise<'applied' | 'skipped'> {
   if (cfg.KUBE_MODE === 'fake' || cfg.RUN_NETWORK_POLICY !== 'managed') return 'skipped';
-  const policy = buildRunNetworkPolicy({ allowCidrs: cfg.RUN_EGRESS_ALLOW_CIDRS });
-  await ensureRunNetworkPolicy(api ?? networkingApi(cfg.KUBE_MODE, cfg.KUBECONFIG), cfg.RUNS_NAMESPACE, policy);
+  const selector = cfg.RUN_CREDENTIAL_BROKER === 'on' ? cfg.BROKER_POD_SELECTOR : undefined;
+  const client = api ?? networkingApi(cfg.KUBE_MODE, cfg.KUBECONFIG);
+  const policy = buildRunNetworkPolicy({
+    allowCidrs: cfg.RUN_EGRESS_ALLOW_CIDRS,
+    broker: selector && { ...selector, proxyPort: cfg.BROKER_PROXY_PORT },
+  });
+  await ensureRunNetworkPolicy(client, cfg.RUNS_NAMESPACE, policy);
+  if (selector) {
+    const brokerPolicy = buildBrokerNetworkPolicy({
+      ...selector,
+      runsNamespace: cfg.RUNS_NAMESPACE,
+      proxyPort: cfg.BROKER_PROXY_PORT,
+      healthPort: cfg.BROKER_HEALTH_PORT,
+    });
+    await ensureRunNetworkPolicy(client, selector.namespace, brokerPolicy);
+  }
   return 'applied';
 }
 

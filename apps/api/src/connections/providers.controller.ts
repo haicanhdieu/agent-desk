@@ -1,6 +1,6 @@
 import { Controller, Get, Inject } from '@nestjs/common';
 import { routes, type ProviderDto } from '@agentdesk/contracts';
-import { toProviderDto, type PluginHost } from '@agentdesk/core';
+import { refusesPersonTokens, toProviderDto, type PluginHost } from '@agentdesk/core';
 import { routePath } from '../common/route-path';
 import { CONFIG, type Config } from '../config/config.module';
 import { PLUGIN_HOST } from '../providers/plugin-host.module';
@@ -17,7 +17,12 @@ export class ProvidersController {
   list(): ProviderDto[] {
     return this.host.registry
       .list()
-      .map((p) => toProviderDto(p, { publicOrigin: this.config.PUBLIC_ORIGIN }))
+      .map((p) =>
+        toProviderDto(p, {
+          publicOrigin: this.config.PUBLIC_ORIGIN,
+          refusesPersonTokens: refusesPersonTokens(this.config),
+        }),
+      )
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
   }
 }

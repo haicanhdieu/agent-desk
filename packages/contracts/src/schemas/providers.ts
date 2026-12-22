@@ -34,7 +34,13 @@ export const ConnectFieldDto = z.object({
 });
 export type ConnectFieldDto = z.infer<typeof ConnectFieldDto>;
 
-const methodBase = { id: z.string().min(1), label: z.string().min(1), description: z.string().min(1) };
+const methodBase = {
+  id: z.string().min(1),
+  label: z.string().min(1),
+  description: z.string().min(1),
+  /** Whether a run through a connection made this way is refused (the credential is a person's own). */
+  runsRefused: z.boolean(),
+};
 
 /** Mirrors the plugin SDK `ConnectMethod`: a redirect to the provider, or a form of fields the person fills in. */
 export const ConnectMethodDto = z.discriminatedUnion('kind', [

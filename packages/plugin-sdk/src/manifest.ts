@@ -37,7 +37,13 @@ export const ConnectFieldSchema = z
   });
 export type ConnectField = z.infer<typeof ConnectFieldSchema>;
 
-const methodBase = { id: z.string().min(1), label: z.string().min(1), description: z.string().min(1) };
+const methodBase = {
+  id: z.string().min(1),
+  label: z.string().min(1),
+  description: z.string().min(1),
+  /** The method connects a person's own credential (a personal token), not a bot or an App. */
+  personCredential: z.boolean().optional(),
+};
 
 export const ConnectMethodSchema = z.discriminatedUnion('kind', [
   z.object({

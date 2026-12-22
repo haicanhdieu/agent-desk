@@ -27,7 +27,7 @@ import {
   type SetupTestSecretRef,
   type V1Job,
 } from './gateway';
-import { cpuQuantityToMillicores, memoryQuantityToMiB } from './job-spec';
+import { BROKER_CA_KEY, cpuQuantityToMillicores, memoryQuantityToMiB } from './job-spec';
 
 const FAKE_POD = fileURLToPath(new URL('./fake-pod.mjs', import.meta.url));
 /**
@@ -346,6 +346,19 @@ export class FakeKubeGateway implements KubeGateway {
       if (ref?.name && ref.key) {
         const value = (await this.readSecret(ref.name))?.[ref.key];
         if (value !== undefined) env[e.name] = value;
+      }
+    }
+    // The cluster mounts the run CA from the Job's Secret volume; the fake pod has no mounts, so it gets the same
+    // bytes as a file in its Job dir and the path in BROKER_CA_PATH (what the fake pod's broker calls trust).
+    const caItem = spec.spec?.template.spec?.volumes?.find((v) =>
+      v.secret?.items?.some((i) => i.key === BROKER_CA_KEY),
+    )?.secret;
+    if (caItem?.secretName) {
+      const pem = (await this.readSecret(caItem.secretName))?.[BROKER_CA_KEY];
+      if (pem !== undefined) {
+        const caFile = join(dir, 'broker-ca.crt');
+        await writeFile(caFile, pem);
+        env.BROKER_CA_PATH = caFile;
       }
     }
     this.envs.set(name, env);

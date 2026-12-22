@@ -770,11 +770,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `BROKER_PROXY_URL_KEY = 'broker-proxy-url'`, `BROKER_CA_KEY = 'broker-ca'`, `BROKER_CA_PATH = '/run/agentdesk/broker-ca.crt'`; `RunJobInput.broker?: { placeholderEnv: { name: string; value: string }[] }` and the same on `SetupTestJobInput`. With `broker` set: `HTTPS_PROXY` and `https_proxy` from `secretKeyRef` `BROKER_PROXY_URL_KEY` (never literal), `NO_PROXY`/`no_proxy` `127.0.0.1,localhost,::1`, placeholders as literal env values, the run Secret key `broker-ca` mounted read-only at `BROKER_CA_PATH` (mode 0444). Without `broker` the spec is today's (the step 1 path for providers without `podAccess` and `RUN_CREDENTIAL_BROKER=off`).
 
-- [ ] **Step 1:** Write failing cases: with `broker`, both proxy variables are `secretKeyRef`s, no literal env value holds the proxy key, the CA volume and mount, placeholders literal; without it, the spec equals today's; a placeholder env name outside `POD_ENV_NAME` throws.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name and the existing job-spec cases by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): run pods reach the credential broker`.
+- [x] **Step 1:** Write failing cases: with `broker`, both proxy variables are `secretKeyRef`s, no literal env value holds the proxy key, the CA volume and mount, placeholders literal; without it, the spec equals today's; a placeholder env name outside `POD_ENV_NAME` throws.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name and the existing job-spec cases by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): run pods reach the credential broker`.
 
 ---
 
@@ -794,11 +794,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `BROKER_POD_SELECTOR`, `BROKER_PROXY_PORT`, `BROKER_HEALTH_PORT`, `assertBrokerConfig` (Task 3).
 - Produces: `BROKER_NETWORK_POLICY_NAME = 'agentdesk-broker'`; `buildRunNetworkPolicy(o: { allowCidrs; broker?: { namespace: string; labels: Record<string, string>; proxyPort: number } })` adds one egress rule to the broker pods on the proxy port; `buildBrokerNetworkPolicy(o: { namespace: string; labels: Record<string, string>; runsNamespace: string; proxyPort: number; healthPort: number }): V1NetworkPolicy` (selects only the broker pods; types exactly `[Ingress]`; proxy port with exactly one `from` peer holding both `namespaceSelector` `kubernetes.io/metadata.name: <runsNamespace>` and `podSelector` `app.kubernetes.io/managed-by: agentdesk`; health port open); `ensureRunNetworkPolicy` takes the name from the policy's own metadata on replace; `applyRunNetworkPolicy` creates or replaces both under `managed` on a real cluster, neither under `external` or fake, and passes on an apply error. Worker `main.ts` calls `assertBrokerConfig` before start and its start log names both policies.
 
-- [ ] **Step 1:** Write failing cases in `network-policy.test.ts` (spec "Broker ingress NetworkPolicy"): the egress rule; the ingress policy's selector, types, one AND peer, open health port; both applied under `managed`, neither under `external` or fake; an apply error for either is thrown; replace uses the policy's own name. `main-boot.test.ts`: start refused by `assertBrokerConfig`; the start log names both policies.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): broker network policies`.
+- [x] **Step 1:** Write failing cases in `network-policy.test.ts` (spec "Broker ingress NetworkPolicy"): the egress rule; the ingress policy's selector, types, one AND peer, open health port; both applied under `managed`, neither under `external` or fake; an apply error for either is thrown; replace uses the policy's own name. `main-boot.test.ts`: start refused by `assertBrokerConfig`; the start log names both policies.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): broker network policies`.
 
 ---
 
@@ -815,11 +815,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces in the fake pod: `--fake-broker-calls=<b64 JSON list of { name; method; url; headers?; body? }>` in the prompt (and a `broker-calls` file in the state dir for calls made later in the run) makes each request through `HTTPS_PROXY` always, even for `localhost`, which is in `NO_PROXY` (the one known difference from a real pod, spec "Dev fake hosts"), trusting `BROKER_CA_PATH`, and logs `agentdesk: broker-call <name> <status> <b64 body>`; for every env name listed in `AGENTDESK_CREDENTIAL_ENV` (comma list the worker sets) and every `E2E_` name it logs `agentdesk: env <NAME> <first 12 hex of sha256(value)>`, and for the workspace token file `agentdesk: file workspace-token <12 hex>`. Placeholders are logged as hashes like any value; no raw value except through `--fake-echo-env`.
 
-- [ ] **Step 1:** Write failing cases: a call through a loopback proxy double is made and logged; a call to `https://localhost:<port>/…` with `NO_PROXY` holding `localhost` still goes through the proxy double; a later call read from the state file; hash lines for listed credential names and the token file; an unlisted name gets no line; the prompt is never executed.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `test(core): fake pod broker calls and credential hash lines`.
+- [x] **Step 1:** Write failing cases: a call through a loopback proxy double is made and logged; a call to `https://localhost:<port>/…` with `NO_PROXY` holding `localhost` still goes through the proxy double; a later call read from the state file; hash lines for listed credential names and the token file; an unlisted name gets no line; the prompt is never executed.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `test(core): fake pod broker calls and credential hash lines`.
 
 ---
 
@@ -840,11 +840,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `PodAccess`, `CodePart.podAccess`, `BoardPart.podAccess` (Task 74).
 - Produces: `FakeConfigSchema` gains `FAKE_HOSTS_PORT` (default `3443`). `FAKE_SCM_HOST_PATH_PREFIX = '/scm'` and `FAKE_BOARD_HOST_PATH_PREFIX = '/board'` exported from `pod-access.ts`. Fake SCM `code.podAccess` (routes on host `localhost:${FAKE_HOSTS_PORT}` under `/scm/` for repo info, push and change request on `{repoPath}` only, plus the code echo endpoint; header attach with the workspace token) and fake board `board.podAccess` (same host under `/board/`: card read, comments read and comment post on `{boardPath}`/`{ticketRef}` only, plus the board echo endpoint; query attach `key`/`token`); env names as today's fake variables. The paths are the ones the dev fake host handlers serve (Task 73).
 
-- [ ] **Step 1:** Write failing cases in `pod-access.test.ts`: both declarations parse with `PodAccessSchema`; the host is `localhost:<FAKE_HOSTS_PORT>` (default and a set port); paths only from the run's ids and only under `/scm/` or `/board/`; board routes absent without a board ticket.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugins): fake SCM and fake board podAccess`.
+- [x] **Step 1:** Write failing cases in `pod-access.test.ts`: both declarations parse with `PodAccessSchema`; the host is `localhost:<FAKE_HOSTS_PORT>` (default and a set port); paths only from the run's ids and only under `/scm/` or `/board/`; board routes absent without a board ticket.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugins): fake SCM and fake board podAccess`.
 
 ---
 
@@ -867,11 +867,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Produces in `plugins/fake-scm/src/dev.ts` (plain functions over `FakeStore`, no Nest): `FAKE_GATEWAY_SECRET_VALUE = 'test-token-not-real-gateway'`; `fakeHostHandler(store: FakeStore): (req: IncomingMessage, res: ServerResponse) => void` for `localhost:${FAKE_HOSTS_PORT}`: under `/scm/` repo info and push recording, change request create and the code echo endpoint; under `/board/` card read, comments read, comment post and the board echo endpoint (echo endpoints answer with the credential they received); each handler answers 401 unless the real value (the store's workspace token, board key and token) is in its slot; `fakeGatewayHostHandler(): (req, res) => void` for `localhost:${FAKE_GATEWAY_HOST_PORT}`: 200 only when `Authorization` holds `FAKE_GATEWAY_SECRET_VALUE`, 401 otherwise; read-back helpers `pushedBranches(repo)` and `postedComments(card)` on the dev controls.
 - Produces in `apps/api/src/dev/fake-hosts.ts`: `startDevFakeHosts(o: { config: Pick<Config, 'NODE_ENV' | 'PROVIDER_PLUGINS' | 'FAKE_STATE_DIR' | 'FAKE_HOSTS_PORT' | 'FAKE_GATEWAY_HOST_PORT'>; store: FakeStore; clock: Clock; ports?: { hosts: number; gateway: number } }): Promise<{ ports: { hosts: number; gateway: number }; close(): Promise<void> } | null>`: null unless `devRoutesEnabled(config)`; before listen, makes a dev CA with `createRunCa` valid 30 days, written to `${FAKE_STATE_DIR}/dev-hosts/ca.crt` and `ca.key` (0600), reusing an existing one unless it is within a day of expiry; mints the `localhost` leaf in memory with `issueLeaf` (host name only, never a port) and re-mints it before it expires; two `node:https` listeners bound to `127.0.0.1` and `::1` only, each dropping a connection whose socket address fails `isLoopbackAddress`. `apps/api/src/main.ts` calls it after `createApp` and closes it on shutdown. `fake.controller.ts` gains only the read-back controls the e2e helpers use, behind the session like the other `/dev/fake` routes: pushed branches and posted comments (its existing controls unchanged). Nothing is added under `/dev` for the hosts themselves; the session guard is unchanged.
 
-- [ ] **Step 1:** Write failing cases in `dev-fake-hosts.test.ts` (plain unit test, file-based store in a temp dir, port 0, injected clock): each `/scm/` and `/board/` handler answers with the right credential and 401 otherwise; both echo endpoints echo; the Gateway host 200 with `FAKE_GATEWAY_SECRET_VALUE` and 401 otherwise; a connection from a non-loopback address (injected socket address) is dropped; not started in production or without a fake plugin; the CA file is written 0600, reused on a second start and replaced within a day of expiry; the leaf verifies against the CA and its SAN is `localhost` only; the leaf is re-minted before expiry. `dev-fake.int.test.ts`: the pushed-branches and posted-comments read-back controls answer behind the session.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement the handlers, the listeners, the start call and the read-back controls.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): dev fake hosts over HTTPS`.
+- [x] **Step 1:** Write failing cases in `dev-fake-hosts.test.ts` (plain unit test, file-based store in a temp dir, port 0, injected clock): each `/scm/` and `/board/` handler answers with the right credential and 401 otherwise; both echo endpoints echo; the Gateway host 200 with `FAKE_GATEWAY_SECRET_VALUE` and 401 otherwise; a connection from a non-loopback address (injected socket address) is dropped; not started in production or without a fake plugin; the CA file is written 0600, reused on a second start and replaced within a day of expiry; the leaf verifies against the CA and its SAN is `localhost` only; the leaf is re-minted before expiry. `dev-fake.int.test.ts`: the pushed-branches and posted-comments read-back controls answer behind the session.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement the handlers, the listeners, the start call and the read-back controls.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): dev fake hosts over HTTPS`.
 
 ---
 
@@ -889,11 +889,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces on `BoundConnection`: `codePodAccess(i: { run: PodAccessRun; workspaceToken: string }): Promise<PodAccess | null>` and `boardPodAccess(i: { run: PodAccessRun }): Promise<PodAccess | null>` (null when the part declares none; the result parsed with `PodAccessSchema`, a bad one throws `PodAccessInvalidError`); `PodAccessInvalidError` in `errors.ts`. Step 1 keeps `boardPodEnv` and today's path for a part without `podAccess`.
 
-- [ ] **Step 1:** Write failing cases in `host.test.ts`: a part declaring `podAccess` is collected and parsed; an unknown attach kind throws `PodAccessInvalidError`; a plugin error maps like other parts; "a provider without podAccess keeps today's path" (null, `boardPodEnv` still returned).
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): collect plugin podAccess`.
+- [x] **Step 1:** Write failing cases in `host.test.ts`: a part declaring `podAccess` is collected and parsed; an unknown attach kind throws `PodAccessInvalidError`; a plugin error maps like other parts; "a provider without podAccess keeps today's path" (null, `boardPodEnv` still returned).
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): collect plugin podAccess`.
 
 ---
 
@@ -915,11 +915,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `compileGrant`, `grantSecretName`, `newProxyKey`, `hashProxyKey` (Task 2), `createRunCa` (Task 6), `GrantWriter`, `GrantReader`, `MemoryGrantBackend`, `createGrantBackend` (Task 7), `RunJobInput.broker`, `BROKER_PROXY_URL_KEY`, `BROKER_CA_KEY` (Task 11), `codePodAccess`, `boardPodAccess` (Task 15), config keys (Task 3).
 - Produces: activity deps gain `grants: GrantWriter` and `grantReader: GrantReader` (`activity-deps.ts` with a `MemoryGrantBackend` in `BROKER_NAMESPACE`). `createRunSecretAndJob` (fresh start, resume, restart): mints the token, collects code, board (only when the ticket is a board card) and agent `podAccess`, compiles the grant from the stored `repoPath`, `ticketRef`, `boardPath`, makes a new proxy key and CA, writes the grant (create-or-replace, same name) before `ensureJob`, and puts only placeholders, the proxy URL with key and the CA cert in the run Secret; `AGENTDESK_CREDENTIAL_ENV` lists the placeholder names. A provider without `podAccess` keeps today's path (step 1). With `RUN_CREDENTIAL_BROKER=off`, every provider keeps today's path: no grant, no proxy key or CA, no `broker` input. `refreshWorkspaceToken` rewrites the grant's token (timing unchanged); `deleteJob` and `ensureJobGone` remove the grant with the run Secret; `redactionList` reads the real values from the grant.
 
-- [ ] **Step 1:** Write failing cases in `run.activities.int.test.ts` describe "credential broker grants": grant written before the Job with only swapped values, in `BROKER_NAMESPACE`, named `org-{orgId}-grant-{runId}`, no App private key or login secret; run Secret and pod env hold placeholders only; a code-side ticket gets no board route (BR-28 worker half); resume rewrites the grant with a new key and CA; idempotent retry keeps one grant; grant removed on finish, cancel, fail, park and `ensureJobGone` (BR-5 worker half); `redactionList` still covers real values; a provider without `podAccess` keeps today's path; with the broker off, no grant is written and the run Secret and Job are today's; the test-only plugin's routes compile into the grant and its env names hold placeholders. `token-refresh.test.ts`: the refreshed token lands in the grant, never in the run Secret.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name and the existing `run.activities.int.test.ts` start, resume and end cases by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): credential broker grants for runs`.
+- [x] **Step 1:** Write failing cases in `run.activities.int.test.ts` describe "credential broker grants": grant written before the Job with only swapped values, in `BROKER_NAMESPACE`, named `org-{orgId}-grant-{runId}`, no App private key or login secret; run Secret and pod env hold placeholders only; a code-side ticket gets no board route (BR-28 worker half); resume rewrites the grant with a new key and CA; idempotent retry keeps one grant; grant removed on finish, cancel, fail, park and `ensureJobGone` (BR-5 worker half); `redactionList` still covers real values; a provider without `podAccess` keeps today's path; with the broker off, no grant is written and the run Secret and Job are today's; the test-only plugin's routes compile into the grant and its env names hold placeholders. `token-refresh.test.ts`: the refreshed token lands in the grant, never in the run Secret.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name and the existing `run.activities.int.test.ts` start, resume and end cases by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): credential broker grants for runs`.
 
 ---
 
@@ -937,11 +937,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: the grant deps and helpers (Task 16).
 - Produces: the setup-test activity writes `org-{orgId}-grant-setup-{setupTestId}` (subject `setup-test`) before its Job, removes it at the end, and builds the Job with `broker` placeholders.
 
-- [ ] **Step 1:** Write failing cases: grant written and removed; setup-test Secret holds placeholders; a provider without `podAccess` keeps today's path; with the broker off, no grant and today's setup-test Job.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): credential broker grants for setup tests`.
+- [x] **Step 1:** Write failing cases: grant written and removed; setup-test Secret holds placeholders; a provider without `podAccess` keeps today's path; with the broker off, no grant and today's setup-test Job.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): credential broker grants for setup tests`.
 
 ---
 
@@ -959,11 +959,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `GrantWriter.list`, `GrantWriter.remove` (Task 7, wired by Task 16).
 - Produces: reconcile deletes every grant with no live run or setup test, like orphan run Secrets.
 
-- [ ] **Step 1:** Write failing cases: an orphan run grant and an orphan setup-test grant are removed; a live run's grant is kept; another org's live run is never touched by a wrong label match.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): reconcile removes orphan grants`.
+- [x] **Step 1:** Write failing cases: an orphan run grant and an orphan setup-test grant are removed; a live run's grant is kept; another org's live run is never touched by a wrong label match.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): reconcile removes orphan grants`.
 
 ---
 
@@ -987,11 +987,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `broker_unavailable` (Task 74), `BROKER_HEALTH_URL`, `RUN_CREDENTIAL_BROKER` (Task 3), the activity registration (Task 16).
 - Produces: `checkBrokerHealth(): Promise<{ healthy: boolean }>` (GET `BROKER_HEALTH_URL`, 2 s timeout, no retries inside; always healthy when the broker is off). In the run workflow (fresh start, resume, crash restart) and the setup-test workflow, before `requestSlot`: while unhealthy, status `queued` with wait reason `broker_unavailable` and a re-check on a 30 s timer, holding no lease; guarded by `patched('broker-health-wait')`. The gate workflow is not changed.
 
-- [ ] **Step 1:** Write failing cases: activity healthy, 500, timeout and broker off; workflow (time-skipping): unhealthy then healthy starts by itself and clears the reason (BR-8 workflow half); no slot requested while waiting; resume and setup test wait the same way; cancel while waiting; a broker outage mid-run changes no status (BR-9 workflow half); a replay of a history recorded before the patch takes the old path.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name and the existing `run.workflow.resource-gate.test.ts` and `setup-test.workflow.test.ts` cases by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): wait for the credential broker before a pod start`.
+- [x] **Step 1:** Write failing cases: activity healthy, 500, timeout and broker off; workflow (time-skipping): unhealthy then healthy starts by itself and clears the reason (BR-8 workflow half); no slot requested while waiting; resume and setup test wait the same way; cancel while waiting; a broker outage mid-run changes no status (BR-9 workflow half); a replay of a history recorded before the patch takes the old path.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name and the existing `run.workflow.resource-gate.test.ts` and `setup-test.workflow.test.ts` cases by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): wait for the credential broker before a pod start`.
 
 ---
 
@@ -1087,11 +1087,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `entrypoint.sh` builds `/run/agentdesk/ca-bundle.crt` (system bundle + `BROKER_CA_PATH`) when the CA file exists and exports `SSL_CERT_FILE`, `GIT_SSL_CAINFO`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` (fixed paths, no untrusted text). `smoke-broker.sh`: on a docker network, the built worker image as `broker` in fake mode with the file grant backend, a fake-host container (the worker image's node running the core upstream doubles) that writes its CA to the shared state dir (`${FAKE_STATE_DIR}/dev-hosts/ca.crt`), which the broker trusts by the same `upstreamCa` rule as local dev, the built runner image as the pod with `HTTPS_PROXY` and a grant written for it; checks `git clone`, `git push` and a `curl` swap through the broker; bounded `wait_for` loops like `smoke-app-images.sh`. CI `images` job runs it after the image builds.
 
-- [ ] **Step 1:** Write failing cases: `entrypoint.test.ts`: bundle built and the five variables exported with the CA mounted, nothing changed without it. `smoke-broker.test.ts`: the script's argument checks, network aliases, the shared state dir mounted into both the fake-host and broker containers, the broker started with `KUBE_MODE=fake`, bounded waits and that it never prints a value.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement the entrypoint change, the script and the CI step.
-- [ ] **Step 4:** Run by name. Expected: PASS. The CI step itself runs in CI on the PR.
-- [ ] **Step 5:** Commit `ci: credential broker smoke check; runner trusts the run CA`.
+- [x] **Step 1:** Write failing cases: `entrypoint.test.ts`: bundle built and the five variables exported with the CA mounted, nothing changed without it. `smoke-broker.test.ts`: the script's argument checks, network aliases, the shared state dir mounted into both the fake-host and broker containers, the broker started with `KUBE_MODE=fake`, bounded waits and that it never prints a value.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement the entrypoint change, the script and the CI step.
+- [x] **Step 4:** Run by name. Expected: PASS. The CI step itself runs in CI on the PR.
+- [x] **Step 5:** Commit `ci: credential broker smoke check; runner trusts the run CA`.
 
 ---
 
@@ -1112,10 +1112,10 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Produces in `helpers.ts`: `brokerCalls(runId)` (parsed `agentdesk: broker-call` lines), `envHash(runId, name)`, `echoEnv(runId, name)` (a value read through `--fake-echo-env`), `addBrokerCalls(runId, calls)` (writes the fake pod's `broker-calls` file), `fakePushedBranches(repo)`, `fakeCardComments(card)`, `fakeHostsUrl(path)` and `fakeGatewayHostUrl(path)` (from `FAKE_HOSTS_PORT` and `FAKE_GATEWAY_HOST_PORT`), `PLACEHOLDER_RE = /agentdesk-placeholder-[0-9a-f]{32}$/` and `FAKE_GATEWAY_SECRET_VALUE` (the same literal as `plugins/fake-scm/src/dev.ts`).
 - Covers, local env: BR-2 TC-2.1, TC-2.2; BR-3 TC-3.1, TC-3.2; BR-4 TC-4.1 to TC-4.4; BR-6 TC-6.1, TC-6.2; BR-7 TC-7.1, TC-7.2; BR-28 TC-28.1, TC-28.2 (in `run-credential-broker.spec.ts`); BR-8 TC-8.1 to TC-8.3 (in `run-credential-broker-outage.spec.ts`, its own phase on its own stack with the broker stopped, entry in `tests-and-e2e.md` §3a like `resources-over-allocated.spec.ts`).
 
-- [ ] **Step 1:** Write the specs, one `test` per TC above, tagged with its TC id; new handles per run; `expect.poll` on pod log lines. Every placeholder the cases read (TC-6.x, TC-7.x) is asserted to match `PLACEHOLDER_RE` after any prefix. TC-6.1 and TC-6.2 put the text holding the placeholder on the card or in the repository after the run starts, then make the post with `addBrokerCalls`.
-- [ ] **Step 2:** Add the phase entry to the runbook.
-- [ ] **Step 3:** Run each case by `-g` against the local stack (and the outage phase on its own stack). Expected: PASS. If the stack cannot start, say so and list the specs written but not run.
-- [ ] **Step 4:** Commit `test(web): credential broker local e2e`.
+- [x] **Step 1:** Write the specs, one `test` per TC above, tagged with its TC id; new handles per run; `expect.poll` on pod log lines. Every placeholder the cases read (TC-6.x, TC-7.x) is asserted to match `PLACEHOLDER_RE` after any prefix. TC-6.1 and TC-6.2 put the text holding the placeholder on the card or in the repository after the run starts, then make the post with `addBrokerCalls`.
+- [x] **Step 2:** Add the phase entry to the runbook.
+- [x] **Step 3:** Run each case by `-g` against the local stack (and the outage phase on its own stack). Expected: PASS. If the stack cannot start, say so and list the specs written but not run.
+- [x] **Step 4:** Commit `test(web): credential broker local e2e`.
 
 ---
 
@@ -1135,9 +1135,9 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Consumes: merged code of Task 2 to Task 22, Task 73 and Task 74.
 
-- [ ] **Step 1:** Rewrite in place, each claim checked against the branch and the `Last verified` line updated: ADR 0107 (credential proxy becomes the credential broker; grant copies in a broker-only namespace as a deliberate change from "references"; Secrets, Workspace token, Runner, Network with both broker fences, Redaction; still exposed); ADR 0109 (`broker_unavailable` wait); ADR 0113 (broker process from the worker image, RBAC for the worker SA on Secrets in `BROKER_NAMESPACE` and `networkpolicies` in the broker pods' namespace, the broker SA, config refusals, images-job smoke, local dev with the dev fake hosts and the fake-mode `upstreamCa`, `@peculiar/x509`, deploy order); `security.md` §1, §2, §4.
-- [ ] **Step 2:** Add the `credential-broker` sensitive group (globs `packages/core/src/broker/**`, `apps/worker/src/broker-main.ts`; 90 lines / 85 branches) to `coverage-thresholds.json` (raise only; the PR waits for a human).
-- [ ] **Step 3:** Commit `docs: credential broker in ADR 0107, 0109, 0113 and security.md`.
+- [x] **Step 1:** Rewrite in place, each claim checked against the branch and the `Last verified` line updated: ADR 0107 (credential proxy becomes the credential broker; grant copies in a broker-only namespace as a deliberate change from "references"; Secrets, Workspace token, Runner, Network with both broker fences, Redaction; still exposed); ADR 0109 (`broker_unavailable` wait); ADR 0113 (broker process from the worker image, RBAC for the worker SA on Secrets in `BROKER_NAMESPACE` and `networkpolicies` in the broker pods' namespace, the broker SA, config refusals, images-job smoke, local dev with the dev fake hosts and the fake-mode `upstreamCa`, `@peculiar/x509`, deploy order); `security.md` §1, §2, §4.
+- [x] **Step 2:** Add the `credential-broker` sensitive group (globs `packages/core/src/broker/**`, `apps/worker/src/broker-main.ts`; 90 lines / 85 branches) to `coverage-thresholds.json` (raise only; the PR waits for a human).
+- [x] **Step 3:** Commit `docs: credential broker in ADR 0107, 0109, 0113 and security.md`.
 
 ---
 
@@ -1166,11 +1166,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Produces: `ConnectMethodSchema` (both kinds) `personCredential?: boolean`; `podEnv` and `CodePart.mintWorkspaceToken` for pod use marked `@deprecated` (removed the release after; a plugin declaring only `podEnv` still loads). Contracts: `ConnectMethodDto` (both kinds) `runsRefused: boolean`; `ConnectionDto.method` `{ id; label; runsRefused: boolean } | null`. Fake SCM `token` ("Pasted token") sets `personCredential: true`.
 - Placeholders (compile only): `connections.service.ts` and `plugins.service.ts` set `runsRefused: false` ("not implemented: replaced by Task 35"); web fixtures carry `runsRefused: false` (the refusing scenario's fixtures are set by Task 37).
 
-- [ ] **Step 1:** Write failing cases: SDK schema accepts `personCredential`; a plugin with only `podEnv` passes manifest load; contracts parse `runsRefused` as boolean and reject a missing one; fake SCM manifest test asserts the flag on `token` only.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement with the placeholders.
-- [ ] **Step 4:** Run by name and `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(contracts): runsRefused and person-credential connect methods`.
+- [x] **Step 1:** Write failing cases: SDK schema accepts `personCredential`; a plugin with only `podEnv` passes manifest load; contracts parse `runsRefused` as boolean and reject a missing one; fake SCM manifest test asserts the flag on `token` only.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement with the placeholders.
+- [x] **Step 4:** Run by name and `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(contracts): runsRefused and person-credential connect methods`.
 
 ---
 
@@ -1192,11 +1192,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `CodePart.podAccess` (Task 74), `personCredential` (Task 25).
 - Produces: `code.podAccess` with routes for `github.com` smart HTTP (`/{repoPath}.git/info/refs`, `git-upload-pack`, `git-receive-pack`, Basic attach with the workspace token), `api.github.com` repo and pull-request routes on `{repoPath}` (header `authorization`, prefix `Bearer`), env `GH_TOKEN` and the token file placeholder; `podEnv` removed from the part; manifest `token` sets `personCredential: true`, `app` does not.
 
-- [ ] **Step 1:** Write failing cases: the declaration parses; routes only on the run's repo; no route for another repo; flags per method.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugins): GitHub podAccess`.
+- [x] **Step 1:** Write failing cases: the declaration parses; routes only on the run's repo; no route for another repo; flags per method.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugins): GitHub podAccess`.
 
 ---
 
@@ -1217,11 +1217,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `code.podAccess` for the connection's GitLab host: smart HTTP on `/{repoPath}.git/**` (Basic, user `oauth2`), API v4 project and merge-request routes on the encoded `{repoPath}` (header `private-token`), env `GITLAB_TOKEN` placeholder; manifest `pat` sets `personCredential: true`, `bot` does not.
 
-- [ ] **Step 1:** Write failing cases as Task 26, for GitLab.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugins): GitLab podAccess`.
+- [x] **Step 1:** Write failing cases as Task 26, for GitLab.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugins): GitLab podAccess`.
 
 ---
 
@@ -1240,11 +1240,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `board.podAccess` for `api.trello.com`: GET card `/1/cards/{ticketRef}` and its actions, POST comment on `{ticketRef}`, GET board on `{boardPath}`, query attach `key` and `token` (two credentials); env `TRELLO_API_KEY`, `TRELLO_TOKEN` placeholders; `podEnv` removed.
 
-- [ ] **Step 1:** Write failing cases: parses; only the run's card and board; methods as listed.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugins): Trello podAccess`.
+- [x] **Step 1:** Write failing cases: parses; only the run's card and board; methods as listed.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugins): Trello podAccess`.
 
 ---
 
@@ -1411,11 +1411,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `refusesPersonTokens` (Task 3), `personCredential` (Task 25).
 - Produces: `runsRefused = refusesPersonTokens(config) && method.personCredential === true` on every `ConnectMethodDto` (org and project available plugins, providers) and on `ConnectionDto.method` (replacing the Task 25 placeholders). Saving a person-token connection is not blocked.
 
-- [ ] **Step 1:** Write failing cases with production config injected: the fake SCM `token` method and a connection made with it carry `runsRefused: true`; with the opt-in and outside production `false`; other methods `false`; `expectContract` on each response; permissions unchanged (existing access cases by name).
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): runsRefused for person-credential methods`.
+- [x] **Step 1:** Write failing cases with production config injected: the fake SCM `token` method and a connection made with it carry `runsRefused: true`; with the opt-in and outside production `false`; other methods `false`; `expectContract` on each response; permissions unchanged (existing access cases by name).
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): runsRefused for person-credential methods`.
 
 ---
 
@@ -1445,11 +1445,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Component tests (spec "## Testing": `ConnectPane` / `ConnectionRow` tests land in step 2): `ConnectPane`: a refused method's card is disabled and the reason "Runs can't use this here: it stores a personal credential. Pick another way, or ask your operator to allow it." replaces its description; a refused method is never preselected and never opens on its fields, even when it is the only or the saved method; only method refused: the method step is shown, Continue disabled; reconnect with the saved method refused; reconnect when the saved method is the only one and is refused. `ConnectionRow`: `InlineStatus` tone `err` "Runs can't use this" in the status column with the tooltip (`title`) and sr text "Runs can't use it here: it holds a personal token. Reconnect it another way, or ask your operator to allow it."; the disabled-plugin status wins. `ProjectPluginList`: a connection whose id is in `runsRefusedConnectionIds` gets the marker, others do not.
 - Covers, mock env: BR-31 TC-31.1 to TC-31.6 (`connect-methods.spec.ts`); BR-32 TC-32.1 to TC-32.4 (`project-connections.spec.ts`).
 
-- [ ] **Step 1:** Write the component cases, failing route and map cases, then the mock e2e cases tagged by TC.
-- [ ] **Step 2:** Run by name / `-g`. Expected: the route, map and e2e cases FAIL; the component cases already pass on the promoted code.
-- [ ] **Step 3:** Implement the mapping, the fixtures and the MSW scenarios.
-- [ ] **Step 4:** Run by name / `-g`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): show person-token refusal on connect and connections`.
+- [x] **Step 1:** Write the component cases, failing route and map cases, then the mock e2e cases tagged by TC.
+- [x] **Step 2:** Run by name / `-g`. Expected: the route, map and e2e cases FAIL; the component cases already pass on the promoted code.
+- [x] **Step 3:** Implement the mapping, the fixtures and the MSW scenarios.
+- [x] **Step 4:** Run by name / `-g`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): show person-token refusal on connect and connections`.
 
 ---
 
@@ -1486,11 +1486,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: step 2 smoke: `git clone` + `git push` and `gh pr create` / `glab mr create` with grants compiled from the GitHub and GitLab plugins' `podAccess`; the runner image's `curl` reads a card from the Trello double on alias `api.trello.com` with a grant from the Trello plugin's `podAccess`; glab fetched by the GitLab plugin's pinned URL and sha256 from `runner-tools.ts`.
 
-- [ ] **Step 1:** Write failing script-test cases for the new stages and the pinned glab fetch (sha256 checked before use).
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS. The smoke itself runs in CI (human review on the PR).
-- [ ] **Step 5:** Commit `ci: broker smoke with gh, glab and Trello`.
+- [x] **Step 1:** Write failing script-test cases for the new stages and the pinned glab fetch (sha256 checked before use).
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS. The smoke itself runs in CI (human review on the PR).
+- [x] **Step 5:** Commit `ci: broker smoke with gh, glab and Trello`.
 
 ---
 

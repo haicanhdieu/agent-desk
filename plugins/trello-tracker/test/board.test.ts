@@ -256,12 +256,13 @@ describe('comment', () => {
 });
 
 describe('podEnv', () => {
-  it('hands the run pod the connection key and token under Trello variable names (#532)', () => {
+  it('stays for the broker-off path next to podAccess (deprecated, D13)', () => {
     const { part } = boardOf([]);
     expect(part.podEnv?.(ctx)).toEqual({ TRELLO_API_KEY: ctx.credential.apiKey, TRELLO_TOKEN: ctx.credential.token });
+    expect(part.podAccess).toBeTypeOf('function');
   });
 
-  it('hands over nothing when the credential is incomplete', () => {
+  it('is empty when the credential is incomplete', () => {
     const { part } = boardOf([]);
     expect(part.podEnv?.({ ...ctx, credential: { apiKey: 'k'.repeat(32) } })).toEqual({});
   });

@@ -95,3 +95,11 @@ function reasonError(e: PluginError, name: string): Error | null {
       return null;
   }
 }
+
+/** A plugin answered `podAccess` with something `PodAccessSchema` refuses. The message never holds a credential value. */
+export class PodAccessInvalidError extends Error {
+  constructor(message = 'the plugin gave a malformed podAccess declaration') {
+    super(message);
+    this.name = 'PodAccessInvalidError';
+  }
+}

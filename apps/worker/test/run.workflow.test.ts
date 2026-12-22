@@ -296,8 +296,8 @@ describe('RunWorkflow', () => {
   });
 
   it('a history near the limit ends the run as failed with a plain reason, and cleanup runs', async () => {
-    // 64: the startup history grew by the `reopen-keeps-result`, `ticket-reply` and then the `resource-gate` patch marker (62 was too low, 64 passes); the limit must stay just above it.
-    const s = newRun({ historyEventLimit: 64 });
+    // 72: the startup history grew by the `reopen-keeps-result`, `ticket-reply` and the `resource-gate` patch marker and then the `broker-health-wait` marker with its checkBrokerHealth activity (70 was too low, 72 passes); the limit must stay just above it.
+    const s = newRun({ historyEventLimit: 72 });
     const h = await start(s);
     await s.logsStarted.promise;
     await waitPhase(h, 'running');

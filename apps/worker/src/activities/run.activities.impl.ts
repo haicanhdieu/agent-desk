@@ -15,8 +15,18 @@ import {
   type ResourceVector,
 } from '@agentdesk/contracts';
 import {
+  BROKER_CA_KEY,
+  BROKER_PROXY_URL_KEY,
   BUILTIN_AGENT_PACKAGES,
   createAgentRegistry,
+  createRunCa,
+  compileGrant,
+  grantSecretName,
+  hashProxyKey,
+  isPlaceholder,
+  newPlaceholder,
+  newProxyKey,
+  PodAccessInvalidError,
   END_COMMAND,
   END_REASONS,
   ProjectEnvClashError,
@@ -57,6 +67,10 @@ import {
   ProviderReauthRequiredError,
   type AgentRegistry,
   type BoundCode,
+  type BoundConnection,
+  type Grant,
+  type GrantReader,
+  type GrantWriter,
   type PluginAvailability,
   type PluginHost,
   type ResumeNoteInput,
@@ -152,6 +166,8 @@ export type RunActivityConfig = Pick<
   | 'RUN_POD_RUNTIME_CLASS'
   | 'RUN_POD_USER_NAMESPACE'
   | 'RUN_CREDENTIAL_PROXY'
+  | 'RUN_CREDENTIAL_BROKER'
+  | 'BROKER_PROXY_URL'
   | 'RUN_VOLUME_STORAGE_CLASS'
   | 'RUN_KEPT_DONE_SESSIONS_PER_PROJECT'
   | 'RUN_IDLE_END_SECONDS'
@@ -194,6 +210,13 @@ export interface RunActivityDeps {
    * the held command waits for the sweep.
    */
   starter?: WorkflowStarter;
+  /**
+   * The credential broker's grant store (ADR 0107): where a run's real credentials live while the pod holds
+   * placeholders. Needed when `RUN_CREDENTIAL_BROKER` is on; a run with no grant behaves as before.
+   */
+  grants?: GrantWriter;
+  /** Reads grants back, for redaction and the token refresh. */
+  grantReader?: GrantReader;
 }
 
 /** The capability plugin id of an agent (`<id>-agent`), as the plugin SDK names it. */
@@ -592,11 +615,55 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     return { mapping: mapping === null ? null : { login: mapping.label, externalId: mapping.providerUserId }, user };
   };
 
-  const codeOf = async (orgId: string, d: RunDetails): Promise<BoundCode> => {
+  const codeConnectionOf = async (orgId: string, d: RunDetails): Promise<BoundConnection> => {
     if (d.codeConnectionId === null) throw ApplicationFailure.nonRetryable('no repository connected');
     const connection = await deps.host.load(orgId, d.codeConnectionId);
     if (!connection) throw ApplicationFailure.nonRetryable('the code connection of the project was not found');
-    return connection.code();
+    return connection;
+  };
+
+  const codeOf = async (orgId: string, d: RunDetails): Promise<BoundCode> => (await codeConnectionOf(orgId, d)).code();
+
+  /** The facts a plugin's route templates are filled from: the board's only for a ticket that is a board card. */
+  const podAccessRunOf = (d: RunDetails) => ({
+    repoPath: d.repoPath === '' ? null : d.repoPath,
+    ticketRef: d.ticketRef,
+    boardPath: d.ticketSide === 'board' && d.boardPath !== '' ? d.boardPath : null,
+  });
+
+  /** Whether the run's ticket is a card on a board connection of its own (a code-side ticket gets no board route). */
+  const boardCardConnectionOf = (d: RunDetails): string | null =>
+    d.ticketSide === 'board' &&
+    d.ticketRef !== null &&
+    d.boardConnectionId !== null &&
+    d.boardConnectionId !== d.codeConnectionId
+      ? d.boardConnectionId
+      : null;
+
+  /**
+   * What the board plugin lets the pod reach (null: no card, no plugin access, or a board needing a reconnect), and
+   * whether the plugin declares pod access at all: a plugin that declares it never falls back to real credentials.
+   */
+  const boardPodAccessOf = async (orgId: string, d: RunDetails) => {
+    const none = { access: null, declared: false };
+    const connectionId = boardCardConnectionOf(d);
+    if (connectionId === null) return none;
+    try {
+      const bound = await deps.host.load(orgId, connectionId);
+      return {
+        access: (await bound?.boardPodAccess({ run: podAccessRunOf(d) })) ?? null,
+        declared: bound?.declaresBoardPodAccess() ?? false,
+      };
+    } catch (err) {
+      if (err instanceof ProviderReauthRequiredError || err instanceof ConnectionUnavailableError) return none;
+      if (err instanceof PodAccessInvalidError) {
+        throw ApplicationFailure.nonRetryable(
+          'the board plugin gave a malformed pod access declaration',
+          'PodAccessInvalid',
+        );
+      }
+      throw err;
+    }
   };
 
   /**
@@ -682,6 +749,13 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     return cred ? [cred.value] : [];
   }
 
+  const runGrantName = (ctx: RunContext): string => grantSecretName(ctx.orgId, 'run', ctx.runId);
+
+  /** Removes the run's grant (a missing one is fine); the real credentials leave the broker with the run. */
+  async function removeGrant(ctx: RunContext): Promise<void> {
+    await deps.grants?.remove(ctx.orgId, 'run', ctx.runId);
+  }
+
   /**
    * Values to redact from run output. Fails closed: a missing Secret or credential means "no values", but any read
    * error propagates (retryable), so nothing is ever persisted redacted only by the generic patterns.
@@ -689,8 +763,13 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   async function redactionList(ctx: RunContext): Promise<string[]> {
     const runSecret = await kube.readSecret(runJobName(ctx.runId));
     // The credential version is a timestamp, not a secret: masking it would corrupt any output that prints it.
-    const masked = Object.fromEntries(Object.entries(runSecret ?? {}).filter(([k]) => k !== CREDENTIAL_VERSION_KEY));
-    return [...new Set([...secretValues(masked), ...(await credentialValues(ctx))])];
+    // The run CA's certificate is public and not a secret either.
+    const masked = Object.fromEntries(
+      Object.entries(runSecret ?? {}).filter(([k]) => k !== CREDENTIAL_VERSION_KEY && k !== BROKER_CA_KEY),
+    );
+    // The real values of a broker run live in its grant, not in the run Secret (which holds placeholders).
+    const grant = deps.grantReader ? await deps.grantReader.read(runGrantName(ctx)) : null;
+    return [...new Set([...secretValues(masked), ...secretValues(grant?.values), ...(await credentialValues(ctx))])];
   }
 
   // ---- loadRun
@@ -845,10 +924,31 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       // The token stays inside this activity (ruling R19); a failure message must not carry it either.
       const { token, expiresAt } = await codeHost.mintWorkspaceToken({ repoPath: d.repoPath });
       known = [token];
-      if ((await kube.readSecret(name)) === null) {
+      const current = await kube.readSecret(name);
+      if (current === null) {
         throw ApplicationFailure.nonRetryable('the run Secret is gone, so there is nothing to refresh');
       }
-      await kube.replaceSecretData(name, { [WORKSPACE_TOKEN_KEY]: token });
+      const grant = deps.grantReader ? await deps.grantReader.read(runGrantName(ctx)) : null;
+      if (grant !== null && deps.grants) {
+        // A broker run: the pod holds a placeholder for ever, so the new token goes into the grant only.
+        const access = await (
+          await codeConnectionOf(ctx.orgId, d)
+        ).codePodAccess({
+          run: podAccessRunOf(d),
+          workspaceToken: token,
+        });
+        if (access === null) throw ApplicationFailure.nonRetryable('the code plugin no longer declares pod access');
+        const values = { ...grant.values };
+        for (const c of access.credentials) {
+          if (Object.hasOwn(values, `code:${c.id}`)) values[`code:${c.id}`] = c.value;
+        }
+        await deps.grants.write({ ...grant, values });
+      } else if (isPlaceholder(current[WORKSPACE_TOKEN_KEY])) {
+        // Fenced at start (the code plugin declares pod access but had none for this run): the pod holds a
+        // placeholder, never a token. A run started with the switch off holds a real token and falls through.
+      } else {
+        await kube.replaceSecretData(name, { [WORKSPACE_TOKEN_KEY]: token });
+      }
       // The follower of this run's Job redacts the new token at once, not at its next Secret re-read.
       noteRefreshedSecret(name, token);
       return { nextRefreshSeconds: nextRefreshDelaySeconds(new Date(expiresAt), clock.now()) };
@@ -1009,12 +1109,41 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       });
       known = [...known, ...secretValues(projectEnv.secrets)];
       // The board's own credentials (ADR 0107): the agent reads the ticket and its comments itself, as they change.
-      const boardEnv = await boardPodEnvOf(ctx.orgId, d);
+      // With the credential broker the board plugin may declare pod access instead: then no board variable is a secret.
+      const brokerOn = deps.config.RUN_CREDENTIAL_BROKER === 'on';
+      if (brokerOn && (!deps.grants || !deps.grantReader)) {
+        throw ApplicationFailure.nonRetryable('the credential broker is on, but this worker has no grant store');
+      }
+      const run = podAccessRunOf(d);
+      const codeBound = brokerOn ? await codeConnectionOf(ctx.orgId, d) : null;
+      const codeAccess = codeBound
+        ? await codeBound.codePodAccess({ run, workspaceToken: token }).catch((err: unknown) => {
+            if (!(err instanceof PodAccessInvalidError)) throw err;
+            throw ApplicationFailure.nonRetryable(
+              'the code plugin gave a malformed pod access declaration',
+              'PodAccessInvalid',
+            );
+          })
+        : null;
+      const { access: boardAccess, declared: boardDeclared } = brokerOn
+        ? await boardPodAccessOf(ctx.orgId, d)
+        : { access: null, declared: false };
+      const agentAccess =
+        brokerOn && stored ? (adapter.podAccess?.({ credential: stored, baseUrl: d.baseUrl }) ?? null) : null;
+      // With the broker on, a ticket that is not a board card gets no board access at all (BR-28): the legacy board
+      // env stays only for a board card whose plugin declares no pod access (a plugin that declares it but has none
+      // for this run gets nothing: the declaration decides, not the answer).
+      const boardEnv =
+        boardAccess === null && !boardDeclared && !(brokerOn && boardCardConnectionOf(d) === null)
+          ? await boardPodEnvOf(ctx.orgId, d)
+          : {};
       known = [...known, ...secretValues(boardEnv)];
       // The agent credential stays in the proxy container (ADR 0107) when the agent kind proxies its type; a
       // credentials file the CLI refreshes itself stays with the agent.
       const proxySpec =
-        stored && deps.config.RUN_CREDENTIAL_PROXY === 'on' ? (adapter.credentialProxy?.(stored.type) ?? null) : null;
+        stored && deps.config.RUN_CREDENTIAL_PROXY === 'on' && agentAccess === null
+          ? (adapter.credentialProxy?.(stored.type) ?? null)
+          : null;
       const proxyKey = stored ? adapter.credentialEnv(stored.type) : null;
       const proxyUpstream = proxySpec ? (d.baseUrl ?? proxySpec.upstream) : null;
       const credentialProxy: CredentialProxyInput | undefined =
@@ -1040,6 +1169,77 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         [WORKSPACE_TOKEN_KEY]: token,
         ...cred,
       };
+      // A code plugin that declares pod access but has none for this run (for example no repository path) never
+      // puts the real token in the pod: the token file holds a placeholder that matches nothing.
+      const codeFenced = codeBound !== null && codeAccess === null && codeBound.declaresCodePodAccess();
+      if (codeFenced) secretData[WORKSPACE_TOKEN_KEY] = newPlaceholder();
+      // The credential broker (ADR 0107): the real values go into a grant the broker reads; the run Secret and the pod
+      // hold placeholders, the broker's address (with this run's proxy key) and the run's CA certificate.
+      let credentialEnvNames: string[] = [];
+      let broker: { placeholderEnv: { name: string; value: string }[] } | undefined;
+      let grant: Grant | undefined;
+      let brokerKeys: Record<string, string> = {};
+      let grantKept = false;
+      const parts = [
+        ...(codeAccess ? [{ partKey: 'code' as const, access: codeAccess }] : []),
+        ...(boardAccess ? [{ partKey: 'board' as const, access: boardAccess }] : []),
+        ...(agentAccess ? [{ partKey: 'agent' as const, access: agentAccess }] : []),
+      ];
+      if (brokerOn && parts.length > 0) {
+        const compiled = compileGrant({ parts, run });
+        known = [...known, ...secretValues(compiled.values)];
+        const proxyBase = deps.config.BROKER_PROXY_URL;
+        if (proxyBase === undefined) {
+          throw ApplicationFailure.nonRetryable('the credential broker is on, but BROKER_PROXY_URL is not set');
+        }
+        const grantName = runGrantName(ctx);
+        const proxyKey = newProxyKey();
+        const proxyUrl = new URL(proxyBase);
+        proxyUrl.username = grantName;
+        proxyUrl.password = proxyKey;
+        const ca = await createRunCa({
+          clock,
+          validForMs: ((opts.deadlineSeconds ?? ctx.timeoutSeconds) + 120) * 1000,
+        });
+        grant = {
+          version: 1,
+          orgId: ctx.orgId,
+          projectId: ctx.projectId,
+          subject: 'run',
+          subjectId: ctx.runId,
+          routes: compiled.routes,
+          values: compiled.values,
+          placeholders: compiled.placeholders,
+          proxyKeySha256: hashProxyKey(proxyKey),
+          ca,
+          createdAt: now(),
+        };
+        // The token file holds the code credential's placeholder, which git sends and the broker swaps. A code part
+        // with no route for this run keeps a placeholder that matches nothing.
+        const codeCredential = codeAccess?.env[0]?.credentialId ?? codeAccess?.credentials[0]?.id;
+        const tokenPlaceholder =
+          (codeCredential === undefined ? undefined : compiled.placeholders[`code:${codeCredential}`]) ??
+          newPlaceholder();
+        const agentEnvNames = new Set(agentAccess?.env.map((e) => e.name) ?? []);
+        const placeholderEnv: { name: string; value: string }[] = [];
+        const swapped: Record<string, string> = {};
+        for (const e of compiled.env) {
+          // The agent's variable is already a secretKeyRef env: only the Secret's value changes.
+          if (agentEnvNames.has(e.name) && Object.hasOwn(cred, e.name)) swapped[e.name] = e.value;
+          else placeholderEnv.push(e);
+        }
+        brokerKeys = {
+          ...(codeAccess ? { [WORKSPACE_TOKEN_KEY]: tokenPlaceholder } : {}),
+          ...swapped,
+          [BROKER_PROXY_URL_KEY]: proxyUrl.toString(),
+          [BROKER_CA_KEY]: ca.certPem,
+        };
+        Object.assign(secretData, brokerKeys);
+        broker = { placeholderEnv };
+        credentialEnvNames = compiled.env.map((e) => e.name);
+        // A retry while this run's Job is already there keeps the grant and the Secret its pod was started with.
+        grantKept = (await kube.getRunPod(name)) !== null && (await deps.grantReader?.readFresh(grantName)) !== null;
+      }
       // A board variable must not overwrite a platform key either (a project secret of the same name clashes below).
       for (const key of Object.keys(boardEnv)) {
         if (Object.hasOwn(secretData, key)) {
@@ -1056,7 +1256,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       }
       // The repo URL carries no credential. The token is its own key, mounted as a file so a refresh reaches the
       // running pod (ADR 0107); only the repo URL and the agent credential become env vars.
+      // Written before anything reads it back (the prompt redaction below) and before the Job exists.
+      if (grant && !grantKept) await deps.grants?.write(grant);
       await kube.ensureSecret(name, { ...projectEnv.secrets, ...secretData }, runLabels(ctx));
+      // A Secret left by a failed attempt holds that attempt's placeholders and proxy key: this grant's replace them.
+      if (grant && !grantKept) await kube.replaceSecretData(name, brokerKeys);
       // A Secret left by a failed attempt keeps its old keys (create is a no-op on 409): add only the project secret
       // keys it lacks, so every secretKeyRef of the Job below finds its key. An existing value is never overwritten (a
       // surviving pod holds it and the redaction list is built from the Secret); platform keys are not touched.
@@ -1101,6 +1305,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         maxTurns: d.maxTurns,
         // With the credential proxy the agent's API address is the proxy on the pod's loopback (ADR 0107).
         agentEnv: [
+          ...(credentialEnvNames.length > 0
+            ? [{ name: 'AGENTDESK_CREDENTIAL_ENV', value: credentialEnvNames.join(',') }]
+            : []),
           ...adapter.launchEnv({
             model: d.model,
             effort: d.effort,
@@ -1112,6 +1319,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
             : []),
         ],
         ...(credentialProxy ? { credentialProxy } : {}),
+        ...(broker ? { broker } : {}),
         deadlineSeconds: opts.deadlineSeconds ?? ctx.timeoutSeconds,
         resume,
         resumeNote: resume && opts.note ? resumeNoteText(opts.note, deps.config.RUN_POD_MEMORY_LIMIT) : undefined,
@@ -1147,6 +1355,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       } catch (err) {
         // Do not leave a Secret with a live token behind; the next attempt recreates it with a fresh token.
         await kube.deleteSecret(name).catch(() => undefined);
+        if (!grantKept) await removeGrant(ctx).catch(() => undefined);
         throw err;
       }
     } catch (err) {
@@ -1157,6 +1366,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       if (err instanceof ProjectEnvClashError) {
         // A name clash never clears by retrying. Only the variable name is in the message.
         await kube.deleteSecret(name).catch(() => undefined);
+        await removeGrant(ctx).catch(() => undefined);
         throw ApplicationFailure.nonRetryable(
           `project env variable ${err.envName} clashes with a platform variable or another entry; rename it`,
           'ProjectEnvClash',
@@ -1927,8 +2137,14 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   async function deleteJob(ctx: RunContext): Promise<void> {
     const name = runJobName(ctx.runId);
     try {
-      await kube.deleteJob(name);
-      await kube.deleteSecret(name);
+      // The grant goes first: the broker stops serving the run's credentials before its pod is gone. A refused grant
+      // removal still deletes the Job (the pod must not run to its deadline), then the error is thrown.
+      try {
+        await removeGrant(ctx);
+      } finally {
+        await kube.deleteJob(name);
+        await kube.deleteSecret(name);
+      }
     } catch (err) {
       throw clusterError(err, 'delete run Job');
     }
@@ -1975,11 +2191,15 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   async function ensureJobGone(ctx: RunContext): Promise<void> {
     const name = runJobName(ctx.runId);
     try {
-      const pod = await kube.getRunPod(name);
-      // A finished Job stays (ttlSecondsAfterFinished) for debugging; one still running is deleted.
-      if (pod && pod.exitCode === null && pod.phase !== 'Succeeded' && pod.phase !== 'Failed')
-        await kube.deleteJob(name);
-      await kube.deleteSecret(name);
+      try {
+        await removeGrant(ctx);
+      } finally {
+        const pod = await kube.getRunPod(name);
+        // A finished Job stays (ttlSecondsAfterFinished) for debugging; one still running is deleted.
+        if (pod && pod.exitCode === null && pod.phase !== 'Succeeded' && pod.phase !== 'Failed')
+          await kube.deleteJob(name);
+        await kube.deleteSecret(name);
+      }
     } catch (err) {
       throw clusterError(err, 'clean up run Job');
     }

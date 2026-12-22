@@ -135,6 +135,7 @@ describe('connect methods', () => {
           },
         ],
         actsAsPerson: false,
+        personCredential: true,
       },
     ]);
   });

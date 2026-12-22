@@ -1,3 +1,4 @@
+import type { ConnectionDto, ProviderDto } from '@agentdesk/contracts';
 import { z } from 'zod';
 import { PLUGIN_KINDS, type PluginKind } from '@/components/ProjectPluginList';
 
@@ -35,4 +36,16 @@ export function toggleKind(
   if (!on.includes(kind)) return readable.filter((k) => k === kind || on.includes(k));
   const next = on.filter((k) => k !== kind);
   return next.length > 0 ? next : on;
+}
+
+/** The ids of the provider's connect methods that runs can't use on this deployment (`ConnectMethodDto.runsRefused`). */
+export function refusedMethodIds(provider: ProviderDto | null | undefined): string[] {
+  return provider === null || provider === undefined
+    ? []
+    : provider.connect.filter((m) => m.runsRefused).map((m) => m.id);
+}
+
+/** The ids of the connections saved with a method runs can't use (`ConnectionDto.method.runsRefused`). */
+export function runsRefusedConnectionIds(connections: readonly Pick<ConnectionDto, 'id' | 'method'>[]): Set<string> {
+  return new Set(connections.filter((c) => c.method?.runsRefused === true).map((c) => c.id));
 }

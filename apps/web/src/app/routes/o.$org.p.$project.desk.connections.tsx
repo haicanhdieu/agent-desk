@@ -29,7 +29,9 @@ import { projectConnectionsQuery, providersQuery, useWebhookConfiguration } from
 import {
   kindSearchSchema,
   readableKinds,
+  refusedMethodIds,
   resolveKinds,
+  runsRefusedConnectionIds,
   toggleKind,
   type ProjectPluginKind,
 } from '@/features/connections/pluginRows';
@@ -482,6 +484,8 @@ function ConnectionsRoute() {
           onClose: close,
           ...(formError !== null && { error: formError.kind }),
           ...(initialMethod !== undefined && { initialMethod }),
+          // Methods that store a personal credential, on a deployment whose runs refuse them: disabled with the reason.
+          refusedMethods: refusedMethodIds(paneTarget.provider),
           // New credentials remove a managed webhook: say so while this connection has one (BR-36).
           ...(paneTarget.connection?.webhook.configured === true &&
             paneTarget.provider?.webhookSetup?.managed !== undefined && { webhookConfigured: true }),
@@ -536,6 +540,7 @@ function ConnectionsRoute() {
         agents={agentRows}
         providers={providers.data ?? []}
         connections={connections.data ?? []}
+        runsRefusedConnectionIds={runsRefusedConnectionIds(connections.data ?? [])}
         kinds={new Set(on)}
         onToggleKind={toggle}
         failed={listFailed}

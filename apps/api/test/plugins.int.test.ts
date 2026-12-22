@@ -3,7 +3,8 @@ import { Logger } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PluginHost } from '@agentdesk/core';
 import { FakeStore } from '@agentdesk/plugin-fake-scm/dev';
-import type { PluginsDto } from '@agentdesk/contracts';
+import type { AvailablePluginsDto, PluginsDto } from '@agentdesk/contracts';
+import { CONFIG, type Config } from '../src/config/config.module';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
@@ -14,6 +15,7 @@ const SETTINGS_PATH = '.claude/settings.json';
 const SECRET_TEXT = 'SECRET_REPO_TEXT_DO_NOT_LOG';
 
 let t: TestApp;
+let aliceOrgId: string;
 let alice: string;
 let bob: string;
 let connectionId: string;
@@ -51,6 +53,7 @@ beforeAll(async () => {
   spyReads(t.app.get<PluginHost>(PLUGIN_HOST));
   const aliceOrg = (await createOrg(t, 'Alice', 'alice')).id;
   const bobOrg = (await createOrg(t, 'Bob', 'bob')).id;
+  aliceOrgId = aliceOrg;
   alice = await inviteAndLogin(t, aliceOrg, 'alice', 'owner', { type: 'org' });
   bob = await inviteAndLogin(t, bobOrg, 'bob', 'owner', { type: 'org' });
   connectionId = await installFake(t, alice);
@@ -154,5 +157,42 @@ describe('plugins panel', () => {
     const anon = await plugins(projectId, '');
     expect(anon.statusCode).toBe(401);
     expect(anon.headers['content-type']).toContain('application/problem+json');
+  });
+});
+
+describe('runsRefused on the connectors a project can pick from', () => {
+  const available = () =>
+    t.app.inject({ method: 'GET', url: `/api/orgs/${aliceOrgId}/available-plugins`, headers: { cookie: alice } });
+
+  /** The fake connector's methods as the wizard list shows them, with the deployment settings given. */
+  async function refusedFlags(settings: Partial<Config>): Promise<Record<string, boolean>> {
+    const config = t.app.get<Config>(CONFIG);
+    const before = { ...config };
+    Object.assign(config, settings);
+    try {
+      const dto = expectContract('orgPlugins.available', await available()) as AvailablePluginsDto;
+      const fake = dto.connectors.find((c) => c.id === 'fake');
+      return Object.fromEntries((fake?.connect ?? []).map((m) => [m.id, m.runsRefused]));
+    } finally {
+      Object.assign(config, before);
+    }
+  }
+
+  it('flags the person-token method in production with the broker on and no opt-in, and no other method', async () => {
+    expect(
+      await refusedFlags({ NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on', RUN_ALLOW_PERSON_TOKENS: false }),
+    ).toEqual({ app: false, token: true });
+  });
+
+  it('flags nothing with the opt-in or outside production', async () => {
+    expect(
+      await refusedFlags({ NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on', RUN_ALLOW_PERSON_TOKENS: true }),
+    ).toEqual({ app: false, token: false });
+    expect(
+      await refusedFlags({ NODE_ENV: 'test', RUN_CREDENTIAL_BROKER: 'on', RUN_ALLOW_PERSON_TOKENS: false }),
+    ).toEqual({
+      app: false,
+      token: false,
+    });
   });
 });
