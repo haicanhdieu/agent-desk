@@ -937,11 +937,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: the grant deps and helpers (Task 16).
 - Produces: the setup-test activity writes `org-{orgId}-grant-setup-{setupTestId}` (subject `setup-test`) before its Job, removes it at the end, and builds the Job with `broker` placeholders.
 
-- [ ] **Step 1:** Write failing cases: grant written and removed; setup-test Secret holds placeholders; a provider without `podAccess` keeps today's path; with the broker off, no grant and today's setup-test Job.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): credential broker grants for setup tests`.
+- [x] **Step 1:** Write failing cases: grant written and removed; setup-test Secret holds placeholders; a provider without `podAccess` keeps today's path; with the broker off, no grant and today's setup-test Job.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): credential broker grants for setup tests`.
 
 ---
 

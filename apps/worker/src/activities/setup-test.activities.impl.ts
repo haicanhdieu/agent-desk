@@ -2,16 +2,28 @@ import { ApplicationFailure } from '@temporalio/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  BROKER_CA_KEY,
+  BROKER_PROXY_URL_KEY,
+  PodAccessInvalidError,
   ProjectEnvClashError,
   REPO_URL_KEY,
   SetupLogTracker,
   WORKSPACE_TOKEN_KEY,
   buildSetupTestJob,
+  compileGrant,
+  createRunCa,
+  grantSecretName,
+  hashProxyKey,
+  newPlaceholder,
+  newProxyKey,
   runPodConfigFrom,
   setupTestJobName,
   setupTestLabels,
   type Clock,
   type Config,
+  type Grant,
+  type GrantReader,
+  type GrantWriter,
   type KubeGateway,
   type PluginHost,
   type SecretStore,
@@ -31,6 +43,8 @@ export type SetupTestActivityConfig = Pick<
   | 'BOT_EMAIL'
   | 'RUN_PLUGIN_MARKETPLACES'
   | 'RUN_SETUP_TIMEOUT_SECONDS'
+  | 'RUN_CREDENTIAL_BROKER'
+  | 'BROKER_PROXY_URL'
   | 'RUN_RECONNECT_WINDOW_SECONDS'
   | 'RUN_POD_CPU_REQUEST'
   | 'RUN_POD_CPU_LIMIT'
@@ -63,6 +77,10 @@ export interface SetupTestActivityDeps {
   clock: Clock;
   config: SetupTestActivityConfig;
   timing?: SetupTestActivityTiming;
+  /** The credential broker's grant store (ADR 0107); needed when `RUN_CREDENTIAL_BROKER` is on. */
+  grants?: GrantWriter;
+  /** Reads grants back, for redaction. */
+  grantReader?: GrantReader;
 }
 
 const PENDING_LIMIT_MS = 2 * 60 * 1000;
@@ -107,6 +125,9 @@ export function secretsNamedBy(script: string, secrets: Record<string, string>):
   return Object.fromEntries(Object.entries(secrets).filter(([name]) => namedIn(script, name)));
 }
 
+/** A setup test's Job lives at most its setup timeout plus this (Pending, clone, plugins), as job-spec allows. */
+const BROKER_CA_MARGIN_SECONDS = 2000;
+
 const isLive = (status: string): boolean => status === 'queued' || status === 'running';
 
 export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTestActivities {
@@ -115,6 +136,11 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
   const pollMs = deps.timing?.pollMs ?? POLL_MS;
   const heartbeatMs = deps.timing?.heartbeatMs ?? HEARTBEAT_MS;
   const reconnectWindowMs = deps.timing?.reconnectWindowMs ?? deps.config.RUN_RECONNECT_WINDOW_SECONDS * 1000;
+
+  /** Removes the test's grant (a missing one is fine); the real token leaves the broker with the test. */
+  async function removeGrant(ref: SetupTestRef): Promise<void> {
+    await deps.grants?.remove(ref.orgId, 'setup-test', ref.setupTestId);
+  }
 
   // ---- createSetupTestJob
 
@@ -179,13 +205,79 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         [REPO_URL_KEY]: repoUrl,
         [WORKSPACE_TOKEN_KEY]: token,
       };
+      // The credential broker (ADR 0107): the token goes into a grant the broker reads; the Secret and the pod hold a
+      // placeholder, the broker's address (with this test's proxy key) and the test's CA certificate.
+      let broker: { placeholderEnv: { name: string; value: string }[] } | undefined;
+      let brokerKeys: Record<string, string> = {};
+      let grant: Grant | undefined;
+      let grantKept = false;
+      if (deps.config.RUN_CREDENTIAL_BROKER === 'on') {
+        if (!deps.grants || !deps.grantReader) {
+          throw ApplicationFailure.nonRetryable('the credential broker is on, but this worker has no grant store');
+        }
+        const run = { repoPath: row.repoPath === '' ? null : row.repoPath, ticketRef: null, boardPath: null };
+        const access = await connection.codePodAccess({ run, workspaceToken: token }).catch((err: unknown) => {
+          if (!(err instanceof PodAccessInvalidError)) throw err;
+          throw ApplicationFailure.nonRetryable(
+            'the code plugin gave a malformed pod access declaration',
+            'PodAccessInvalid',
+          );
+        });
+        if (access !== null) {
+          const compiled = compileGrant({ parts: [{ partKey: 'code', access }], run });
+          known = [...known, ...secretValues(compiled.values)];
+          const proxyBase = deps.config.BROKER_PROXY_URL;
+          if (proxyBase === undefined) {
+            throw ApplicationFailure.nonRetryable('the credential broker is on, but BROKER_PROXY_URL is not set');
+          }
+          const grantName = grantSecretName(ref.orgId, 'setup-test', ref.setupTestId);
+          const proxyKey = newProxyKey();
+          const proxyUrl = new URL(proxyBase);
+          proxyUrl.username = grantName;
+          proxyUrl.password = proxyKey;
+          const ca = await createRunCa({
+            clock,
+            validForMs: (deps.config.RUN_SETUP_TIMEOUT_SECONDS + BROKER_CA_MARGIN_SECONDS) * 1000,
+          });
+          grant = {
+            version: 1,
+            orgId: ref.orgId,
+            projectId: row.projectId,
+            subject: 'setup-test',
+            subjectId: ref.setupTestId,
+            routes: compiled.routes,
+            values: compiled.values,
+            placeholders: compiled.placeholders,
+            proxyKeySha256: hashProxyKey(proxyKey),
+            ca,
+            createdAt: clock.now().toISOString(),
+          };
+          const credential = access.env[0]?.credentialId ?? access.credentials[0]?.id;
+          // A code part with no route for this test keeps a placeholder that matches nothing.
+          const tokenPlaceholder =
+            (credential === undefined ? undefined : compiled.placeholders[`code:${credential}`]) ?? newPlaceholder();
+          brokerKeys = {
+            [WORKSPACE_TOKEN_KEY]: tokenPlaceholder,
+            [BROKER_PROXY_URL_KEY]: proxyUrl.toString(),
+            [BROKER_CA_KEY]: ca.certPem,
+          };
+          Object.assign(secretData, brokerKeys);
+          broker = { placeholderEnv: compiled.env };
+          // A retry while this test's Job is already there keeps the grant and the Secret its pod was started with.
+          grantKept = (await kube.getRunPod(name)) !== null && (await deps.grantReader.read(grantName)) !== null;
+        }
+      }
       // A project secret must not overwrite a platform key of the test Secret.
       for (const key of Object.keys(projectEnv.secrets)) {
         if (Object.hasOwn(secretData, key)) throw new ProjectEnvClashError(key);
       }
       // Repo URL and workspace token only (plus project env): a setup test never gets the agent credential. It is not
       // refreshed; the test lives well under the token's hour.
+      // Written before the Job exists.
+      if (grant && !grantKept) await deps.grants?.write(grant);
       await kube.ensureSecret(name, { ...projectEnv.secrets, ...secretData }, labels);
+      // A Secret left by a failed attempt holds that attempt's placeholders and proxy key: this grant's replace them.
+      if (grant && !grantKept) await kube.replaceSecretData(name, brokerKeys);
       // A Secret left by a failed attempt keeps its old keys (create is a no-op on 409): add only the project secret
       // keys it lacks, so every secretKeyRef of the Job below finds its key. An existing value is never overwritten (a
       // surviving pod holds it and the redaction list is built from the Secret); platform keys are not touched.
@@ -215,18 +307,21 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
             ? { cpuMillicores: row.reservedCpu, memoryMiB: row.reservedMemory }
             : (row.runnerSize ?? null),
         projectEnv: { plain: projectEnv.plain, secretNames: Object.keys(projectEnv.secrets) },
+        ...(broker ? { broker } : {}),
       });
       try {
         await kube.ensureJob(job);
       } catch (err) {
         // Do not leave a Secret with a live token behind; the next attempt recreates it with a fresh token.
         await kube.deleteSecret(name).catch(() => undefined);
+        if (grant && !grantKept) await removeGrant(ref).catch(() => undefined);
         throw err;
       }
     } catch (err) {
       if (err instanceof ProjectEnvClashError) {
         // A name clash never clears by retrying. Only the variable name is in the message.
         await kube.deleteSecret(name).catch(() => undefined);
+        await removeGrant(ref).catch(() => undefined);
         throw ApplicationFailure.nonRetryable(
           `project env variable ${err.envName} clashes with a platform variable or another entry; rename it`,
           'ProjectEnvClash',
@@ -254,7 +349,13 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
 
   /** Values to redact from output; fails closed like the run path (a read error propagates, retryable). */
   async function redactionList(ref: SetupTestRef): Promise<string[]> {
-    return secretValues(await kube.readSecret(setupTestJobName(ref.setupTestId)));
+    const secret = await kube.readSecret(setupTestJobName(ref.setupTestId));
+    // The CA certificate is public. The real token of a broker test lives in its grant, not in the Secret.
+    const masked = Object.fromEntries(Object.entries(secret ?? {}).filter(([k]) => k !== BROKER_CA_KEY));
+    const grant = deps.grantReader
+      ? await deps.grantReader.read(grantSecretName(ref.orgId, 'setup-test', ref.setupTestId))
+      : null;
+    return [...new Set([...secretValues(masked), ...secretValues(grant?.values)])];
   }
 
   async function currentResult(ref: SetupTestRef): Promise<{ status: string; ended: boolean } | null> {
@@ -439,6 +540,8 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
       }
     });
     const name = setupTestJobName(ref.setupTestId);
+    // The grant goes first: the broker stops serving the token before the pod is gone.
+    await removeGrant(ref);
     await kube.deleteJob(name);
     await kube.deleteSecret(name);
   }

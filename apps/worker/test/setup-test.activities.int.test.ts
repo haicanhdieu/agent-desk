@@ -6,13 +6,18 @@ import { eq } from 'drizzle-orm';
 import type { V1Job } from '@kubernetes/client-node';
 import { ApplicationFailure } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  BROKER_CA_KEY,
+  BROKER_PROXY_URL_KEY,
   FakeKubeGateway,
   MemorySecretStore,
   cpuQuantityToMillicores,
   createPluginHost,
   createProviderRegistry,
+  decodeGrantSecret,
+  grantSecretName,
+  hashProxyKey,
   memoryQuantityToMiB,
   parseConfig,
   projectEnvSecretName,
@@ -25,6 +30,7 @@ import {
 } from '@agentdesk/core';
 import { createDb, setupTestEvents, setupTests, withOrg, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
+import { memoryGrants } from './helpers/activity-deps';
 import { requestSetupTestSlot, SETUP_TEST_NOT_FOUND } from '../src/activities/setup-test-slot.activity';
 import type { GateSignaller } from '../src/activities/slot.activity';
 import { POD_PENDING_TIMEOUT } from '../src/activities/run.activities';
@@ -44,6 +50,9 @@ let kube: FakeKubeGateway;
 let config: Config;
 const secrets = new MemorySecretStore();
 
+/** What the stub code part declares for pod access (null: none). */
+let podAccessOf: ((i: { workspaceToken: string }) => unknown) | null = null;
+
 /** What the stub code connection was asked to mint for. */
 const mints: { connectionId: string; repoPath: string }[] = [];
 
@@ -60,6 +69,9 @@ function stubHost(): PluginHost {
     gitCredentialUsername: () => 'x-access-token',
     cliTokenEnvName: () => 'GH_TOKEN',
     cliName: () => 'gh',
+    ...(podAccessOf
+      ? { podAccess: async (_ctx: unknown, i: { workspaceToken: string }) => podAccessOf?.(i) ?? null }
+      : {}),
   } as unknown as Runtime['code'];
   return createPluginHost({
     db,
@@ -413,6 +425,136 @@ describe('createSetupTestJob', () => {
     }
     expect(await kube.readSecret(setupTestJobName(ref.setupTestId))).toBeNull();
     expect(await kube.getRunPod(setupTestJobName(ref.setupTestId))).toBeNull();
+  });
+});
+
+describe('createSetupTestJob credential broker', () => {
+  const TOKEN_ACCESS = (i: { workspaceToken: string }) => ({
+    credentials: [{ id: 'workspace', value: i.workspaceToken }],
+    routes: [
+      {
+        credentialId: 'workspace',
+        hosts: ['code.test'],
+        methods: ['GET'],
+        paths: ['/api/{repoPath}/**'],
+        attach: { kind: 'header', name: 'authorization', prefix: 'Bearer' },
+      },
+    ],
+    env: [{ name: 'GH_TOKEN', credentialId: 'workspace', placeholderPrefix: 'ghs_' }],
+  });
+  let g = memoryGrants();
+  const brokerDeps = (on = true) =>
+    deps({
+      config: on ? { ...config, RUN_CREDENTIAL_BROKER: 'on', BROKER_PROXY_URL: 'http://broker.test:3128' } : config,
+      grants: g.grants,
+      grantReader: g.grantReader,
+    });
+  const grantOf = async (id: string) => {
+    const data = await g.backend.get(grantSecretName(ORG, 'setup-test', id));
+    return data === null ? null : decodeGrantSecret(data);
+  };
+
+  beforeEach(() => {
+    g = memoryGrants();
+    podAccessOf = TOKEN_ACCESS;
+  });
+  afterEach(() => {
+    podAccessOf = null;
+  });
+
+  it('writes the setup-test grant before the Job and removes it at the end', async () => {
+    const ref = await seedTest();
+    let atJob: unknown = null;
+    const acts = createSetupTestActivities({
+      ...brokerDeps(),
+      kube: wrapKube({
+        ensureJob: async (j) => {
+          atJob = await grantOf(ref.setupTestId);
+          return kube.ensureJob(j);
+        },
+      }),
+    });
+    await acts.createSetupTestJob(ref);
+    expect(atJob).not.toBeNull();
+    const grant = await grantOf(ref.setupTestId);
+    expect(grant).toMatchObject({ orgId: ORG, projectId, subject: 'setup-test', subjectId: ref.setupTestId });
+    expect(grant?.values).toEqual({ 'code:workspace': CLONE_TOKEN });
+    expect(await g.backend.list()).toEqual([
+      expect.objectContaining({ name: `org-${ORG}-grant-setup-${ref.setupTestId}` }),
+    ]);
+    await acts.finalizeSetupTest(ref);
+    expect(await grantOf(ref.setupTestId)).toBeNull();
+    expect(await g.backend.list()).toEqual([]);
+  });
+
+  it('puts placeholders only in the setup-test Secret and the pod env', async () => {
+    const ref = await seedTest();
+    const acts = createSetupTestActivities(brokerDeps());
+    await acts.createSetupTestJob(ref);
+    const name = setupTestJobName(ref.setupTestId);
+    const grant = await grantOf(ref.setupTestId);
+    const secret = (await kube.readSecret(name)) ?? {};
+    const env = (await kube.podEnv(name)) ?? {};
+    expect(JSON.stringify(secret)).not.toContain(CLONE_TOKEN);
+    expect(JSON.stringify(env)).not.toContain(CLONE_TOKEN);
+    expect(secret['workspace-token']).toBe(grant?.placeholders['code:workspace']);
+    expect(env.GH_TOKEN).toBe(grant?.placeholders['code:workspace']);
+    const proxy = new URL(secret[BROKER_PROXY_URL_KEY] ?? '');
+    expect(decodeURIComponent(proxy.username)).toBe(`org-${ORG}-grant-setup-${ref.setupTestId}`);
+    expect(hashProxyKey(decodeURIComponent(proxy.password))).toBe(grant?.proxyKeySha256);
+    expect(secret[BROKER_CA_KEY]).toBe(grant?.ca.certPem);
+    expect(env).toHaveProperty('HTTPS_PROXY');
+    await acts.finalizeSetupTest(ref);
+  });
+
+  it('a provider without podAccess keeps the token path and writes no grant', async () => {
+    podAccessOf = null;
+    const ref = await seedTest();
+    const acts = createSetupTestActivities(brokerDeps());
+    await acts.createSetupTestJob(ref);
+    expect((await kube.readSecret(setupTestJobName(ref.setupTestId)))?.['workspace-token']).toBe(CLONE_TOKEN);
+    expect(await g.backend.list()).toEqual([]);
+    await acts.finalizeSetupTest(ref);
+  });
+
+  it('with the broker off there is no grant and the Job is the one it was', async () => {
+    const ref = await seedTest();
+    const acts = createSetupTestActivities(brokerDeps(false));
+    await acts.createSetupTestJob(ref);
+    const name = setupTestJobName(ref.setupTestId);
+    expect(await kube.readSecret(name)).toEqual({
+      REPO_CLONE_URL: 'https://fake.invalid/dev/demo.git',
+      'workspace-token': CLONE_TOKEN,
+    });
+    expect(await kube.podEnv(name)).not.toHaveProperty('HTTPS_PROXY');
+    expect(await g.backend.list()).toEqual([]);
+    await acts.finalizeSetupTest(ref);
+  });
+
+  it('a Job-create failure removes the grant too', async () => {
+    const ref = await seedTest();
+    const acts = createSetupTestActivities({
+      ...brokerDeps(),
+      kube: wrapKube({
+        ensureJob: async () => {
+          throw new Error('boom');
+        },
+      }),
+    });
+    await expect(acts.createSetupTestJob(ref)).rejects.toBeDefined();
+    expect(await g.backend.list()).toEqual([]);
+  });
+
+  it('a grant value printed by the script is redacted from the stored setup log', async () => {
+    const ref = await seedTest();
+    const d = brokerDeps();
+    await createSetupTestActivities(d).createSetupTestJob(ref);
+    const { gw } = scriptedKube([`setup| token ${CLONE_TOKEN}`, ...GOOD_LINES], 1);
+    await follow({ ...d, kube: gw }, ref).promise;
+    const { events } = await load(ref);
+    expect(JSON.stringify(events)).not.toContain(CLONE_TOKEN);
+    expect(JSON.stringify(events)).toContain('***');
+    await createSetupTestActivities(d).finalizeSetupTest(ref);
   });
 });
 
