@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { request as httpRequest, Server as HttpServer } from 'node:http';
 import { connect as netConnect, createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -28,7 +28,16 @@ import {
   type PemPair,
 } from '../../src/broker';
 import type { CoreV1Api, V1Pod, Watch } from '@kubernetes/client-node';
-import { PodAccessSchema, type PodAccess, type PodAccessRun } from '@agentdesk/plugin-sdk';
+import { githubProvider } from '@agentdesk/plugin-github-scm';
+import { gitlabProvider } from '@agentdesk/plugin-gitlab-scm';
+import {
+  PodAccessSchema,
+  type ConnectionContext,
+  type PodAccess,
+  type PodAccessRun,
+  type ProviderPackage,
+} from '@agentdesk/plugin-sdk';
+import { trelloProvider } from '@agentdesk/plugin-trello-tracker';
 import {
   ORG_A,
   ORG_B,
@@ -47,6 +56,7 @@ import {
   startChunkWriter,
   startDouble,
   startGitHttp,
+  startTrelloApi,
   startTokenEndpoint,
   type UpstreamCa,
   type UpstreamDouble,
@@ -849,11 +859,11 @@ function scmAndBoard(host: string, value: string): PodAccess {
 
 async function addCompiled(
   h: Harness,
-  o: { orgId: string; runId: string; access: PodAccess; facts: PodAccessRun },
+  o: { orgId: string; runId: string; access: PodAccess; facts: PodAccessRun; partKey?: 'code' | 'board' },
 ): Promise<Run> {
   const key = newProxyKey();
   const ca = await createRunCa({ clock, validForMs: 3_600_000 });
-  const compiled = compileGrant({ parts: [{ partKey: 'code', access: o.access }], run: o.facts });
+  const compiled = compileGrant({ parts: [{ partKey: o.partKey ?? 'code', access: o.access }], run: o.facts });
   const grant: Grant = {
     version: 1,
     orgId: o.orgId,
@@ -1366,6 +1376,198 @@ describe('createBrokerProxy: refusals and caches', () => {
     await fingerprint('c.test');
     expect(await fingerprint('b.test')).toBe(b1);
     expect(await fingerprint('a.test')).not.toBe(a1);
+  });
+});
+
+/** What a plugin declared, with each host moved to the port of a loopback double (the plugin's routes stay as they are). */
+function onPort(access: PodAccess, port: number): PodAccess {
+  return { ...access, routes: access.routes.map((r) => ({ ...r, hosts: r.hosts.map((h) => `${h}:${port}`) })) };
+}
+
+const PLUGIN_DEPS = {
+  config: {},
+  fetch: () => Promise.reject(new Error('no network in tests')),
+  now: () => new Date('2026-11-12T10:00:00Z'),
+  publicOrigin: 'https://desk.test',
+  log: { warn: () => undefined },
+};
+const PLUGIN_CTX: ConnectionContext = { connectionId: 'c1', externalId: '1', config: {}, credential: {} };
+
+async function codeAccess(provider: ProviderPackage, run: PodAccessRun): Promise<PodAccess> {
+  const access = await provider.create(PLUGIN_DEPS).code?.podAccess?.(PLUGIN_CTX, { run, workspaceToken: REAL });
+  if (!access) throw new Error('the plugin declared no pod access');
+  return PodAccessSchema.parse(access);
+}
+
+describe('createBrokerProxy: real git per provider (podAccess of the plugin)', () => {
+  const CASES = [
+    {
+      name: 'GitHub',
+      provider: githubProvider,
+      host: 'github.com',
+      repoPath: 'acme/widgets',
+      username: 'x-access-token',
+    },
+    { name: 'GitLab', provider: gitlabProvider, host: 'gitlab.com', repoPath: 'acme/tools/cli', username: 'oauth2' },
+  ];
+
+  it.each(CASES)('$name: clones and pushes the run repo with the real token only in the Basic slot', async (c) => {
+    const git = await startGitHttp(upstream, {
+      password: REAL,
+      username: c.username,
+      repoPath: c.repoPath,
+      hostname: c.host,
+    });
+    cleanups.push(() => git.close());
+    const facts: PodAccessRun = { repoPath: c.repoPath, ticketRef: null, boardPath: null };
+    const access = onPort(await codeAccess(c.provider, facts), git.port);
+    const h = await startProxy();
+    const run = await addCompiled(h, { orgId: ORG_A, runId: RUN_A, access, facts });
+    const ca = await caFile(run.ca, `ca-git-${c.host}.pem`);
+    const work = join(tmp, `work-${c.host}-${Date.now()}`);
+    const env = {
+      PATH: process.env.PATH ?? '',
+      HOME: tmp,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_TERMINAL_PROMPT: '0',
+      HTTPS_PROXY: `http://${run.name}:${run.key}@127.0.0.1:${h.port}`,
+    };
+    const git_ = (args: string[], cwd?: string): Promise<{ code: number; out: string }> =>
+      new Promise((resolve) => {
+        execFile(
+          'git',
+          [
+            '-c',
+            `http.sslCAInfo=${ca}`,
+            '-c',
+            'http.proxyAuthMethod=basic',
+            '-c',
+            'user.name=t',
+            '-c',
+            'user.email=t@e.test',
+            ...args,
+          ],
+          { env, ...(cwd ? { cwd } : {}) },
+          (err, stdout, stderr) => resolve({ code: err === null ? 0 : 1, out: `${stdout}\n${stderr}` }),
+        );
+      });
+    const base = `https://x:${run.placeholder}@${c.host}:${git.port}`;
+
+    const clone = await git_(['clone', `${base}/${c.repoPath}.git`, work]);
+    expect(clone.code).toBe(0);
+    await git_(['commit', '--allow-empty', '-m', 'second'], work);
+    const push = await git_(['push', 'origin', 'HEAD:refs/heads/feature'], work);
+    expect(push.code).toBe(0);
+    noValue(clone.out);
+    noValue(push.out);
+    expect(await readFile(join(work, '.git', 'config'), 'utf8')).not.toContain(REAL);
+
+    const want = `Basic ${Buffer.from(`${c.username}:${REAL}`).toString('base64')}`;
+    // git sends its first request without credentials and retries after the 401, so only the sent ones count.
+    const seen = git.requests.map((r) => r.headers.authorization).filter((v) => v !== undefined);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((a) => a === want)).toBe(true);
+    for (const r of git.requests) {
+      expect(r.url).not.toContain(REAL);
+      expect(r.body).not.toContain(REAL);
+    }
+
+    const before = git.requests.length;
+    const other = await git_(['clone', `${base}/acme/other.git`, join(tmp, `other-${c.host}-${Date.now()}`)]);
+    expect(other.code).toBe(1);
+    expect(other.out).toContain('403');
+    noValue(other.out);
+    expect(git.requests).toHaveLength(before);
+  });
+});
+
+describe('createBrokerProxy: real Trello read with curl (podAccess of the plugin)', () => {
+  const KEY = 'trellokey0123456789abcdef01234567';
+  const TOKEN = 'ATTAtrellotoken0123456789abcdef0123456789';
+  const BOARD = '5f1a2b3c4d5e6f7a8b9c0d1e';
+  const fixture = (name: string): Promise<string> =>
+    readFile(new URL(`../../../../plugins/trello-tracker/test/fixtures/${name}`, import.meta.url), 'utf8');
+
+  async function setup() {
+    const trello = await startTrelloApi(upstream, {
+      hostname: 'api.trello.com',
+      idShort: '12',
+      card: await fixture('card.json'),
+      actions: await fixture('board.actions.json'),
+    });
+    cleanups.push(() => trello.close());
+    const facts: PodAccessRun = { repoPath: null, ticketRef: '12', boardPath: BOARD };
+    const ctx: ConnectionContext = { ...PLUGIN_CTX, credential: { apiKey: KEY, token: TOKEN } };
+    const declared = await trelloProvider.create(PLUGIN_DEPS).board?.podAccess?.(ctx, { run: facts });
+    if (!declared) throw new Error('the plugin declared no pod access');
+    const h = await startProxy();
+    const run = await addCompiled(h, {
+      orgId: ORG_A,
+      runId: RUN_A,
+      access: onPort(PodAccessSchema.parse(declared), trello.port),
+      facts,
+      partKey: 'board',
+    });
+    const ca = await caFile(run.ca, 'ca-trello.pem');
+    const keyPh = run.grant.placeholders['board:key'] ?? '';
+    const tokenPh = run.grant.placeholders['board:token'] ?? '';
+    const read = async (path: string, method = 'GET'): Promise<{ status: string; body: string }> => {
+      const out = await curl([
+        '--proxy',
+        `http://${run.name}:${run.key}@127.0.0.1:${h.port}`,
+        '--cacert',
+        ca,
+        '-X',
+        method,
+        '-w',
+        '\n%{http_code}',
+        `https://api.trello.com:${trello.port}${path}${path.includes('?') ? '&' : '?'}key=${keyPh}&token=${tokenPh}`,
+      ]);
+      const at = out.stdout.lastIndexOf('\n');
+      return { status: out.stdout.slice(at + 1), body: out.stdout.slice(0, at) };
+    };
+    return { trello, read, keyPh, tokenPh };
+  }
+
+  it('gives the double the real key and token only in the key and token parameters', async () => {
+    const { trello, read, keyPh, tokenPh } = await setup();
+    const card = await read('/1/cards/12');
+    const actions = await read('/1/cards/12/actions');
+    expect([card.status, actions.status]).toEqual(['200', '200']);
+    expect(trello.requests).toHaveLength(2);
+    for (const r of trello.requests) {
+      const url = new URL(r.url, 'https://api.trello.com');
+      expect(url.searchParams.get('key')).toBe(KEY);
+      expect(url.searchParams.get('token')).toBe(TOKEN);
+      expect(url.pathname.includes(KEY) || url.pathname.includes(TOKEN)).toBe(false);
+      expect([...url.searchParams.keys()].sort()).toEqual(['key', 'token']);
+      expect(JSON.stringify(r.headers)).not.toContain(KEY);
+      expect(JSON.stringify(r.headers)).not.toContain(TOKEN);
+      expect(r.body).toBe('');
+    }
+    expect(keyPh).not.toBe(KEY);
+    expect(tokenPh).not.toBe(TOKEN);
+  });
+
+  it('prints the card and its comments and no real value', async () => {
+    const { read } = await setup();
+    const card = await read('/1/cards/12');
+    const actions = await read('/1/cards/12/actions');
+    expect(card.body).toContain('Fix login');
+    expect(actions.body).toContain('second comment');
+    for (const text of [card.body, actions.body]) {
+      expect(text).not.toContain(KEY);
+      expect(text).not.toContain(TOKEN);
+    }
+  });
+
+  it('answers 403 for another card, another board and a method the route does not list, and reaches no upstream', async () => {
+    const { trello, read } = await setup();
+    expect((await read('/1/cards/13')).status).toBe('403');
+    expect((await read('/1/boards/5f1a2b3c4d5e6f7a8b9c0000')).status).toBe('403');
+    expect((await read('/1/cards/12', 'DELETE')).status).toBe('403');
+    expect((await read('/1/cards/12', 'POST')).status).toBe('403');
+    expect(trello.requests).toHaveLength(0);
   });
 });
 
