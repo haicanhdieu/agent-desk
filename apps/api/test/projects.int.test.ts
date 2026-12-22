@@ -1084,8 +1084,8 @@ describe('projects', () => {
         for (const name of ['SECRET_ONE', 'SECRET_TWO']) {
           const r = await asOrg(
             orgId,
-            `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
-             values ($1, $2, $3, 'secret', null, 10, 'u') returning id`,
+            `insert into project_env_vars (org_id, project_id, name, kind, mode, value, size_bytes, updated_by)
+             values ($1, $2, $3, 'secret', 'exposed', null, 10, 'u') returning id`,
             [orgId, projectId, name],
           );
           const id = String(r.rows[0]?.id);

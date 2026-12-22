@@ -1675,11 +1675,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `secretChangeNeedsValue`, `GatewaySpec` (Task 42), `SecretPolicyService` (Task 44).
 - Produces: create and update store `mode` and `gateway` (replacing the Task 42 placeholder); a create with no mode is saved as Exposed, with the same policy checks as an Exposed create, until Task 53; 400 problem pointer `/value` with the field error "Enter a value." when `secretChangeNeedsValue` says so and no value is given (stored secret unchanged, no audit row); 409 pointer `/mode` when adding or switching to Exposed and the policy refuses (`forbidden`, or `owner_only` without org-level `secret-policy:update`); value-only replace of an Exposed secret needs no owner; mode and host changes audited as "updated a secret on runner <name>", never a value. `runs.int.test.ts`: the run read has no delivered-secrets field.
 
-- [ ] **Step 1:** Write failing cases (spec "API" testing list) on runner and project-alias routes: each mode created; a create with no mode saved as Exposed (and refused 409 `/mode` under Forbidden); gateway validation errors; Exposed → Gateway without value 400 `/value` with the secret unchanged and no audit row, with value 200; Exposed → Setup only and removing a host without value 200; Forbidden: owner 409 `/mode` on add and switch; Owner only: admin non-owner 409, owner 200, admin value replace 200; allowed, 403, 404 out of scope, cross-tenant, project scope; `runs.int.test.ts` contract case.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): runner secret modes with value and policy checks`.
+- [x] **Step 1:** Write failing cases (spec "API" testing list) on runner and project-alias routes: each mode created; a create with no mode saved as Exposed (and refused 409 `/mode` under Forbidden); gateway validation errors; Exposed → Gateway without value 400 `/value` with the secret unchanged and no audit row, with value 200; Exposed → Setup only and removing a host without value 200; Forbidden: owner 409 `/mode` on add and switch; Owner only: admin non-owner 409, owner 200, admin value replace 200; allowed, 403, 404 out of scope, cross-tenant, project scope; `runs.int.test.ts` contract case.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): runner secret modes with value and policy checks`.
 
 ---
 

@@ -216,7 +216,7 @@ export type CreateEnvSecretRequest = z.infer<typeof CreateEnvSecretRequest>;
 export const UpdateEnvVarRequest = z.object({ value: EnvVarValue });
 export type UpdateEnvVarRequest = z.infer<typeof UpdateEnvVarRequest>;
 export const UpdateEnvSecretRequest = z
-  .object({ value: EnvSecretValue, mode: SecretMode.optional(), gateway: GatewaySpec.optional() })
+  .object({ value: EnvSecretValue.optional(), mode: SecretMode.optional(), gateway: GatewaySpec.optional() })
   .superRefine((v, ctx) => {
     if (v.mode === undefined && v.gateway === undefined) return;
     gatewayMatchesMode(v, ctx);

@@ -22,6 +22,7 @@ import {
   type UpdateEnvSecretRequest,
   type UpdateEnvVarRequest,
 } from '@agentdesk/contracts';
+import { CurrentAccess, type RequestAuthz } from '../access/current-access';
 import { CurrentOrg, type OrgContext } from '../auth/org-context';
 import { routePath } from '../common/route-path';
 import { toIssues, UnprocessableProblemException, ZodPipe } from '../common/zod-validation';
@@ -105,20 +106,24 @@ export class ProjectEnvController {
   @Post(routePath(routes.projectEnv.createSecret))
   createSecret(
     @CurrentOrg() org: OrgContext,
+    @CurrentAccess() authz: RequestAuthz,
     @Param(ProjectParam) p: { projectId: string },
     @Body(CreateSecretBody) body: CreateEnvSecretRequest,
   ): Promise<EnvEntryDto> {
-    return this.onDefault(org, p.projectId, (runnerId) => this.service.createSecret(org, runnerId, org.userId, body));
+    return this.onDefault(org, p.projectId, (runnerId) =>
+      this.service.createSecret(org, authz.access, runnerId, org.userId, body),
+    );
   }
 
   @Put(routePath(routes.projectEnv.updateSecret))
   updateSecret(
     @CurrentOrg() org: OrgContext,
+    @CurrentAccess() authz: RequestAuthz,
     @Param(EntryParams) p: EntryParamsValue,
     @Body(UpdateSecretBody) body: UpdateEnvSecretRequest,
   ): Promise<EnvEntryDto> {
     return this.onDefault(org, p.projectId, (runnerId) =>
-      this.service.updateSecret(org, runnerId, org.userId, p.name, body),
+      this.service.updateSecret(org, authz.access, runnerId, org.userId, p.name, body),
     );
   }
 
@@ -164,19 +169,21 @@ export class ProjectEnvController {
   @Post(routePath(routes.runnerEnv.createSecret))
   runnerCreateSecret(
     @CurrentOrg() org: OrgContext,
+    @CurrentAccess() authz: RequestAuthz,
     @Param(RunnerParam) p: { runnerId: string },
     @Body(CreateSecretBody) body: CreateEnvSecretRequest,
   ): Promise<EnvEntryDto> {
-    return this.service.createSecret(org, p.runnerId, org.userId, body);
+    return this.service.createSecret(org, authz.access, p.runnerId, org.userId, body);
   }
 
   @Put(routePath(routes.runnerEnv.updateSecret))
   runnerUpdateSecret(
     @CurrentOrg() org: OrgContext,
+    @CurrentAccess() authz: RequestAuthz,
     @Param(RunnerEntryParams) p: RunnerEntryParamsValue,
     @Body(UpdateSecretBody) body: UpdateEnvSecretRequest,
   ): Promise<EnvEntryDto> {
-    return this.service.updateSecret(org, p.runnerId, org.userId, p.name, body);
+    return this.service.updateSecret(org, authz.access, p.runnerId, org.userId, p.name, body);
   }
 
   @Delete(routePath(routes.runnerEnv.removeSecret))
