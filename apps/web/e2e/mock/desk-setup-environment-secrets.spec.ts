@@ -42,6 +42,10 @@ async function openForm(page: Page) {
 async function fillAndSubmit(page: Page, name: string, value?: string) {
   await nameField(page).fill(name);
   if (value !== undefined) await valueField(page).fill(value);
+  // A secret needs a mode; Exposed is today's behaviour under the default Allowed policy.
+  await form(page)
+    .getByRole('radio', { name: /^Exposed/ })
+    .check();
   await submit(page).click();
 }
 

@@ -210,7 +210,7 @@ export class ProjectEnvService {
       await this.checkLimits(tx, runnerId, { addEntry: true, deltaBytes: sizeBytes });
       return runner;
     };
-    const mode = body.mode ?? 'exposed';
+    const { mode } = body;
     const first = await withOrg(this.db, org.orgId, check);
     if (mode === 'exposed') await this.assertExposedAllowed(org, access, first.projectId);
     const secretName = projectEnvSecretName(org.orgId, id);

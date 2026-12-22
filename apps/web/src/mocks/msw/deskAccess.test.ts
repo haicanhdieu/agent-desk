@@ -59,7 +59,11 @@ const envWrites = (): (() => Promise<unknown>)[] => [
   () => api.projectEnv.createVar({ params, body: { name: 'NEW_ONE', value: 'x' } }),
   () => api.projectEnv.updateVar({ params: { ...params, name: 'DB_HOST' }, body: { value: 'x' } }),
   () => api.projectEnv.removeVar({ params: { ...params, name: 'DB_HOST' } }),
-  () => api.projectEnv.createSecret({ params, body: { name: 'NEW_SECRET', value: 'test-token-not-real-1' } }),
+  () =>
+    api.projectEnv.createSecret({
+      params,
+      body: { name: 'NEW_SECRET', value: 'test-token-not-real-1', mode: 'exposed' },
+    }),
   () =>
     api.projectEnv.updateSecret({ params: { ...params, name: 'NPM_TOKEN' }, body: { value: 'test-token-not-real-2' } }),
   () => api.projectEnv.removeSecret({ params: { ...params, name: 'NPM_TOKEN' } }),

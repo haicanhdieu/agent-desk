@@ -305,8 +305,9 @@ describe('GatewaySpec', () => {
 
 describe('secret requests with a mode', () => {
   const gateway = { hosts: ['api.example.com'], attach: { kind: 'basic' } };
-  it('create without a mode still parses (until Task 53)', () => {
-    expect(ok(CreateEnvSecretRequest, { name: 'TOKEN', value: '123456' })).toBe(true);
+  it('create without a mode fails at /mode', () => {
+    expect(ok(CreateEnvSecretRequest, { name: 'TOKEN', value: '123456' })).toBe(false);
+    expect(firstIssue(CreateEnvSecretRequest, { name: 'TOKEN', value: '123456' })?.path).toEqual(['mode']);
   });
   it('create takes each mode, and gateway needs its spec', () => {
     expect(ok(CreateEnvSecretRequest, { name: 'T', value: '123456', mode: 'exposed' })).toBe(true);

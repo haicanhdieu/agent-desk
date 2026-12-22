@@ -131,6 +131,7 @@ function validate(
   mode: 'add' | 'edit',
   name: string,
   value: string,
+  setting?: SecretSetting,
 ): FieldErrors | null {
   const schema =
     mode === 'add'
@@ -140,7 +141,7 @@ function validate(
       : kind === 'secret'
         ? UpdateEnvSecretRequest
         : UpdateEnvVarRequest;
-  const result = schema.safeParse(mode === 'add' ? { name, value } : { value });
+  const result = schema.safeParse(mode === 'add' ? { name, value, ...setting } : { value });
   if (result.success) return null;
   const errors: FieldErrors = {};
   for (const issue of result.error.issues) {
@@ -198,16 +199,12 @@ function EntryForm({
   const focusInvalid = useRef(false);
   const secret = kind === 'secret';
   const replace = secret && mode === 'edit';
-  // Placeholder until Task 53: no secretPolicy means the runners and project-env routes do not pass modes yet,
-  // so the form is the one from before secret modes. Task 53 removes this branch.
-  const modes = secret && secretPolicy !== undefined;
   const setting: SecretSetting | undefined =
-    modes && draft.mode
+    secret && draft.mode
       ? { mode: draft.mode, ...(draft.mode === 'gateway' ? { gateway: gatewayOf(draft) } : {}) }
       : undefined;
   const settingChanged =
     replace &&
-    modes &&
     (setting?.mode !== savedMode ||
       (setting?.mode === 'gateway' && JSON.stringify(setting.gateway) !== JSON.stringify(saved?.gateway)));
   const needsValue =
@@ -241,8 +238,8 @@ function EntryForm({
     if (inflight.current || blockedBlank) return;
     const skipValue = replace && value === '' && !needsValue;
     const invalid = {
-      ...(skipValue ? null : validate(kind, mode, name, value)),
-      ...(modes ? validateSecretMode(draft) : null),
+      ...(skipValue ? null : validate(kind, mode, name, value, setting)),
+      ...(secret ? validateSecretMode(draft) : null),
       ...(needsValue && value === '' ? { value: 'Enter a value.' } : null),
     };
     setBanner(undefined);
@@ -354,7 +351,7 @@ function EntryForm({
           )}
           {valueField}
         </div>
-        {modes && (
+        {secret && (
           <SecretModeFields
             value={draft}
             onChange={setDraft}
@@ -583,9 +580,7 @@ export function EnvEntryList({
                           ••••••••
                         </span>
                         <span className="sr-only">Value hidden</span>
-                        {secretPolicy !== undefined && entry.mode && (
-                          <SecretModeLabel entry={entry} forbidden={isForbidden(secretPolicy)} />
-                        )}
+                        {entry.mode && <SecretModeLabel entry={entry} forbidden={isForbidden(secretPolicy)} />}
                         {entry.meta && <span className={styles.faint}>{entry.meta}</span>}
                       </span>
                     )}

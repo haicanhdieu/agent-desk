@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import type { EnvKind, PageQuery } from '@agentdesk/contracts';
 import { api } from '../api';
 
@@ -74,3 +74,13 @@ export const setupQueries = {
           : api.runnerSetupTests.latest({ params: { runnerId } }),
     }),
 };
+
+/** The project's secret-policy read (`ProjectSecretPolicyDto`: the org rule and whether the caller may add Exposed). */
+export const projectSecretPolicyQuery = (org: string, projectId: string) =>
+  queryOptions({
+    queryKey: ['org', org, 'project', projectId, 'secret-policy'] as const,
+    queryFn: () => api.projectSecretPolicy.get({ params: { projectId } }),
+  });
+
+export const useProjectSecretPolicy = (org: string, projectId: string) =>
+  useQuery(projectSecretPolicyQuery(org, projectId));

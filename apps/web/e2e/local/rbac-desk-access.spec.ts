@@ -179,7 +179,8 @@ function envCalls(
     { what: 'remove var', call: () => who.api.delete(`${base}/env-vars/${plain}`) },
     {
       what: 'create secret',
-      call: () => who.api.post(`${base}/env-secrets`, { data: { name: secret, value: 'e2e-secret-new' } }),
+      call: () =>
+        who.api.post(`${base}/env-secrets`, { data: { name: secret, value: 'e2e-secret-new', mode: 'exposed' } }),
     },
     {
       what: 'update secret',
@@ -210,7 +211,7 @@ test.describe('BR-2: project env routes for a member and a viewer', () => {
     });
     expect(v.status(), await v.text()).toBeLessThan(300);
     const s = await cast.o.api.post(`/api/projects/${cast.p1}/env-secrets`, {
-      data: { name: secret, value: 'e2e-secret-value' },
+      data: { name: secret, value: 'e2e-secret-value', mode: 'exposed' },
     });
     expect(s.status(), await s.text()).toBeLessThan(300);
   });

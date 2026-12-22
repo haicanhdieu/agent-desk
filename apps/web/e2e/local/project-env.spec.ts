@@ -45,7 +45,9 @@ async function listEnv(page: Page, projectId: string, kind: Kind): Promise<EnvEn
 }
 
 async function addEntry(page: Page, projectId: string, kind: Kind, name: string, value: string): Promise<void> {
-  await ok(await page.request.post(`/api/projects/${projectId}/${route(kind)}`, { data: { name, value } }), 201, name);
+  // A secret is saved with a mode: Exposed is what every secret was before secret modes.
+  const data = kind === 'secret' ? { name, value, mode: 'exposed' } : { name, value };
+  await ok(await page.request.post(`/api/projects/${projectId}/${route(kind)}`, { data }), 201, name);
 }
 
 /** Given: `count` entries E2E_FILL_01.. of 8192 characters each (31 of them are about 254 KiB with their names). */
@@ -71,6 +73,9 @@ async function addSecretInUi(page: Page, name: string, value: string): Promise<v
   await secrets(page).getByRole('button', { name: 'Add secret' }).click();
   await secretForm(page).getByRole('textbox', { name: 'Name' }).fill(name);
   await secretForm(page).getByLabel('Value', { exact: true }).fill(value);
+  await secretForm(page)
+    .getByRole('radio', { name: /^Exposed/ })
+    .check();
   await secretForm(page).getByRole('button', { name: 'Add secret' }).click();
 }
 
@@ -211,7 +216,9 @@ test.describe('BR-14: duplicate names', () => {
     expect(created.status(), await created.text()).toBe(201);
     const again = await page.request.post(`${base}/env-vars`, { data: { name, value: `second-${rand()}` } });
     expect(again.status(), await again.text()).toBe(409);
-    const asSecret = await page.request.post(`${base}/env-secrets`, { data: { name, value: `secret-${rand()}` } });
+    const asSecret = await page.request.post(`${base}/env-secrets`, {
+      data: { name, value: `secret-${rand()}`, mode: 'exposed' },
+    });
     expect(asSecret.status(), await asSecret.text()).toBe(409);
     const items = await listEnv(page, projectId, 'plain');
     expect(items.filter((e) => e.name === name).map((e) => e.value)).toEqual([first]);
@@ -263,9 +270,9 @@ test.describe('BR-17: no screen or response shows a secret value', () => {
     const reserved = `reserved-value-${rand()}`;
     const short = '12345';
     const sent = [
-      { data: { name, value: dup }, status: 409, value: dup },
-      { data: { name: 'PATH', value: reserved }, status: 400, value: reserved },
-      { data: { name: `E2E_OK_${rand()}`, value: short }, status: 400, value: short },
+      { data: { name, value: dup, mode: 'exposed' }, status: 409, value: dup },
+      { data: { name: 'PATH', value: reserved, mode: 'exposed' }, status: 400, value: reserved },
+      { data: { name: `E2E_OK_${rand()}`, value: short, mode: 'exposed' }, status: 400, value: short },
     ];
     for (const { data, status, value } of sent) {
       const res = await page.request.post(base, { data });

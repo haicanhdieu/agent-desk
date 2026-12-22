@@ -11,6 +11,7 @@ import type {
   ProjectMemberDto,
   ProjectConnectionDto,
   EnvEntryDto,
+  SecretPolicyDto,
   PluginsDto,
   PrState,
   ProjectDto,
@@ -228,6 +229,8 @@ export interface MockState {
   /** Saved setup script versions of the runners that are not their project's default, oldest first, by runner id. */
   runnerScripts: Record<string, SetupScriptDto[]>;
   runnerFaults: RunnerFaults;
+  /** The org's exposed-secrets rule by org id; an org without an entry is `allowed` with no audit fields. */
+  secretPolicies: Record<string, SecretPolicyDto>;
 }
 
 const SIZE_MAX = projectResourceFixtures.ready;
@@ -444,6 +447,7 @@ export function seedState(): MockState {
     runnerEnv: {},
     runnerScripts: {},
     runnerFaults: { copyFails: false, makeDefaultFails: false, updateFails: false },
+    secretPolicies: {},
   };
   seedRunners(state);
   // Every test and page load mutates its own copy, never the fixtures.

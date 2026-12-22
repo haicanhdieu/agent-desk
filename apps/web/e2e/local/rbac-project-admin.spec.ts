@@ -783,7 +783,8 @@ function envCalls(
     { what: 'remove var', call: () => who.api.delete(`${base}/env-vars/${plain}`) },
     {
       what: 'create secret',
-      call: () => who.api.post(`${base}/env-secrets`, { data: { name: secret, value: 'e2e-secret-new' } }),
+      call: () =>
+        who.api.post(`${base}/env-secrets`, { data: { name: secret, value: 'e2e-secret-new', mode: 'exposed' } }),
     },
     {
       what: 'update secret',

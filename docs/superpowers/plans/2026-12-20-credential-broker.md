@@ -1867,11 +1867,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Produces: env create and update send `mode` and `gateway` (only the picked mode's fields); with the picker live, `CreateEnvSecretRequest.mode` becomes required again and the API's no-mode-as-Exposed branch (Task 46) is removed: `env.test.ts` "create without mode fails" and the `project-env.int.test.ts` no-mode case flipped to a 400; `useProjectSecretPolicy(org, projectId)` with key `['org', org, 'project', project, 'secret-policy']`; `useOrgSecretPolicy(org)` and `useSaveOrgSecretPolicy(org)` in `features/orgs/secretPolicy.ts`, the PUT invalidating the `['org', org]`-prefixed secret-policy keys; the runners route (and the project-env alias routes) passes `secretPolicy` (`'loading'` while the read loads, `'error'` when it failed) and `exposedSecrets` from `RunnerDto.exposedSecrets`; the general route builds `runnerSecrets` per `secret-policy:read` / `secret-policy:update` (show/hide only; `saved` is the read value). The Task 75 placeholder branch is removed from `EnvEntryList.tsx` and `DeskSetupEnvironment.tsx` (with its cases in `EnvEntryList.test.tsx`), so the mode group and the reworded paragraph show from here on. DTO fixtures in `mocks/dto/setup.ts` and `mocks/dto/runners.ts` carry the drawn modes, gateways and `exposedSecrets` (every pre-upgrade secret `exposed`). MSW handlers replace the Task 42 501 placeholders: env with modes, runners with counts, org and project secret-policy reads and PUT, scenarios for 409 `/mode`, 400 `/value` and a failed project policy read.
 - Existing cases that add or edit a secret, or read the old secrets paragraph, now pick a mode (Exposed, today's behaviour, under the default Allowed policy) or read the new paragraph: `setup.route.test.tsx`, `runnerSetupScript.test.tsx`, the four mock e2e specs and the two local e2e specs listed above; nothing else in those cases changes.
 
-- [ ] **Step 1:** Write failing hook and route cases (request bodies, keys, invalidation, role-based visibility, `'loading'` and `'error'` passed through), and update the existing cases above.
-- [ ] **Step 2:** Run by name / `-g`. Expected: the new cases FAIL.
-- [ ] **Step 3:** Implement, and remove the Task 75 branch.
-- [ ] **Step 4:** Run by name / `-g`, `mocks/msw/contract.test.ts` by name, and the two local e2e cases against the stack (if the stack cannot start, say so and list them). Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): wire secret modes and the exposed-secrets policy`.
+- [x] **Step 1:** Write failing hook and route cases (request bodies, keys, invalidation, role-based visibility, `'loading'` and `'error'` passed through), and update the existing cases above.
+- [x] **Step 2:** Run by name / `-g`. Expected: the new cases FAIL.
+- [x] **Step 3:** Implement, and remove the Task 75 branch.
+- [x] **Step 4:** Run by name / `-g`, `mocks/msw/contract.test.ts` by name, and the two local e2e cases against the stack (if the stack cannot start, say so and list them). Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): wire secret modes and the exposed-secrets policy`.
 
 ---
 

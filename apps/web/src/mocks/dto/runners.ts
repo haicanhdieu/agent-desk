@@ -80,8 +80,8 @@ const runner = (over: Partial<RunnerDtoFixture> & Pick<RunnerDtoFixture, 'id' | 
   aboveMaximum: false,
   variables: 0,
   secrets: 0,
-  // Placeholder: set to the drawn values by plan Task 53.
-  exposedSecrets: 0,
+  // Every drawn secret is Exposed (saved before the upgrade) unless its runner says otherwise.
+  exposedSecrets: over.secrets ?? 0,
   setupState: { version: null, lastTest: null },
   usage: { rules: 0, blockingRuns: 0 },
   createdAt: '2026-11-01T09:00:00.000Z',
@@ -99,6 +99,8 @@ export const runnerFixtures: RunnerDtoFixture[] = [
     effectiveSize: size(2, 4),
     variables: 3,
     secrets: 2,
+    // NPM_TOKEN is a Gateway secret; SENTRY_DSN is Exposed.
+    exposedSecrets: 1,
     setupState: passed(5),
     // 4 spawners on Project default (r3 to r6) and r2, which names it.
     usage: { rules: 5, blockingRuns: 1 },
@@ -177,6 +179,7 @@ export const migratedRunnerFixtures: RunnerDtoFixture[] = [
     effectiveSize: invoicerProject.runnerSize,
     variables: invoicerEnv.filter((e) => e.kind === 'plain').length,
     secrets: invoicerEnv.filter((e) => e.kind === 'secret').length,
+    exposedSecrets: invoicerEnv.filter((e) => e.mode === 'exposed').length,
     setupState: { version: invoicerScript.version, lastTest: null },
     usage: { rules: ruleFixtures.length, blockingRuns: 0 },
   }),

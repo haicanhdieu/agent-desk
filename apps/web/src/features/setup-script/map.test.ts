@@ -722,6 +722,8 @@ describe('toEnvRows', () => {
     name: 'NAME',
     kind: 'plain',
     value: 'v',
+    mode: null,
+    gateway: null,
     updatedAt: '2026-11-12T11:59:40.000Z',
     updatedBy: 'kim-hale',
     ...over,
@@ -738,17 +740,33 @@ describe('toEnvRows', () => {
   });
 
   it('a secret row says when and by whom it was set, 2 days ago', () => {
-    const secret = entry({ name: 'NPM_TOKEN', kind: 'secret', value: null, updatedAt: '2026-11-10T11:00:00.000Z' });
-    expect(toEnvRows([secret], at)).toEqual([{ name: 'NPM_TOKEN', meta: 'Set 2 days ago by kim-hale' }]);
+    const secret = entry({
+      name: 'NPM_TOKEN',
+      kind: 'secret',
+      value: null,
+      mode: 'exposed',
+      updatedAt: '2026-11-10T11:00:00.000Z',
+    });
+    expect(toEnvRows([secret], at)).toEqual([
+      { name: 'NPM_TOKEN', meta: 'Set 2 days ago by kim-hale', mode: 'exposed' },
+    ]);
   });
 
   it('a secret set seconds ago reads "Set just now by ..."', () => {
-    const secret = entry({ kind: 'secret', value: null });
-    expect(toEnvRows([secret], at)).toEqual([{ name: 'NAME', meta: 'Set just now by kim-hale' }]);
+    const secret = entry({ kind: 'secret', value: null, mode: 'setup_only' });
+    expect(toEnvRows([secret], at)).toEqual([{ name: 'NAME', meta: 'Set just now by kim-hale', mode: 'setup_only' }]);
+  });
+
+  it('a Gateway secret row carries its mode and gateway', () => {
+    const gateway = { hosts: ['api.example.com'], attach: { kind: 'basic' as const } };
+    const secret = entry({ kind: 'secret', value: null, mode: 'gateway', gateway });
+    expect(toEnvRows([secret], at)).toEqual([
+      { name: 'NAME', meta: 'Set just now by kim-hale', mode: 'gateway', gateway },
+    ]);
   });
 
   it('a secret set minutes, hours, a day or long ago', () => {
-    const secret = (updatedAt: string) => entry({ kind: 'secret', value: null, updatedAt });
+    const secret = (updatedAt: string) => entry({ kind: 'secret', value: null, mode: 'exposed', updatedAt });
     const metas = toEnvRows(
       [
         secret('2026-11-12T11:45:00.000Z'),

@@ -8,10 +8,11 @@ const vars = [
   { name: 'DB_HOST', value: 'db.internal' },
   { name: 'EMPTY_ONE', value: '' },
 ];
+// Every secret the API sends has a mode; the ones saved before the upgrade are Exposed.
 const secrets = [
-  { name: 'NPM_TOKEN', meta: 'Set 2 days ago by kim-hale' },
-  { name: 'NUGET_KEY', meta: 'Set just now by kim-hale' },
-];
+  { name: 'NPM_TOKEN', meta: 'Set 2 days ago by kim-hale', mode: 'exposed' },
+  { name: 'NUGET_KEY', meta: 'Set just now by kim-hale', mode: 'exposed' },
+] as const;
 
 type Save = Promise<EnvSaveError | null>;
 const ok = (): Save => Promise.resolve(null);
@@ -435,45 +436,13 @@ describe('EnvEntryList failures and initial states', () => {
   });
 });
 
-describe('EnvEntryList secret form without a secret policy', () => {
-  it('shows no "How runs get it" group without secretPolicy, and shows it with one', async () => {
-    const { user, unmount } = setup({ kind: 'secret', entries: secrets });
+describe('EnvEntryList secret form before the policy read answers', () => {
+  it('shows the "How runs get it" group with Exposed disabled when no secretPolicy is passed', async () => {
+    const { user } = setup({ kind: 'secret', entries: secrets });
     await user.click(btn('Add secret'));
-    expect(screen.queryByText('How runs get it')).toBeNull();
-    unmount();
-    const second = setup({
-      kind: 'secret',
-      entries: secrets,
-      secretPolicy: { policy: 'allowed', canAddExposed: true },
-    });
-    await second.user.click(btn('Add secret'));
     expect(screen.getByText('How runs get it')).toBeInTheDocument();
-  });
-
-  it('submits name and value only, with no mode or gateway, without secretPolicy', async () => {
-    const { user, props } = setup({ kind: 'secret', entries: secrets });
-    await user.click(btn('Add secret'));
-    const form = addGroup('Add secret');
-    await user.type(within(form).getByLabelText('Name'), 'TOKEN_X');
-    await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
-    await user.click(within(form).getByRole('button', { name: 'Add secret' }));
-    await waitFor(() => expect(props.onCreate).toHaveBeenCalledWith({ name: 'TOKEN_X', value: 'long-enough-secret' }));
-  });
-
-  it('shows no mode label, host or Turned off marker on rows without secretPolicy', () => {
-    setup({
-      kind: 'secret',
-      entries: [
-        {
-          name: 'NPM_TOKEN',
-          mode: 'gateway',
-          gateway: { hosts: ['registry.npmjs.org'], attach: { kind: 'header', name: 'Authorization' } },
-        },
-      ],
-    });
-    expect(screen.queryByText('registry.npmjs.org')).toBeNull();
-    expect(screen.queryByText('Gateway')).toBeNull();
-    expect(screen.queryByText('Turned off')).toBeNull();
+    expect(screen.getByRole('radio', { name: /^Exposed/ })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /^Setup only/ })).toBeEnabled();
   });
 });
 

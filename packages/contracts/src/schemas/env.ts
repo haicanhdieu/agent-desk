@@ -196,7 +196,7 @@ export type EnvListQuery = z.infer<typeof EnvListQuery>;
 
 export const CreateEnvVarRequest = z.object({ name: EnvName, value: EnvVarValue });
 export type CreateEnvVarRequest = z.infer<typeof CreateEnvVarRequest>;
-/** `gateway` is required exactly when `mode` is gateway (a missing mode means exposed). */
+/** `gateway` is required exactly when `mode` is gateway (an update without a mode keeps the saved one, so it takes no gateway). */
 function gatewayMatchesMode(
   v: { mode?: SecretMode | undefined; gateway?: GatewaySpec | undefined },
   ctx: z.RefinementCtx,
@@ -210,7 +210,7 @@ function gatewayMatchesMode(
 }
 
 export const CreateEnvSecretRequest = z
-  .object({ name: EnvName, value: EnvSecretValue, mode: SecretMode.optional(), gateway: GatewaySpec.optional() })
+  .object({ name: EnvName, value: EnvSecretValue, mode: SecretMode, gateway: GatewaySpec.optional() })
   .superRefine(gatewayMatchesMode);
 export type CreateEnvSecretRequest = z.infer<typeof CreateEnvSecretRequest>;
 export const UpdateEnvVarRequest = z.object({ value: EnvVarValue });
