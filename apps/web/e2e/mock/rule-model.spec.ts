@@ -199,7 +199,7 @@ test.describe('BR-30 (changed by issue #294) a rule that names a model reads "wi
     await setAgentModels(page, { [INVOICER_API_AGENT]: { kind: 'fallback', reason: 'disabled' } });
     await createRule(page, 'haiku');
     const row = page.getByRole('button', { name: ROW });
-    await expect(row).toContainText('run code-build with Claude(haiku)');
+    await expect(row).toContainText('run skill code-build with Claude(haiku)');
   });
 
   test("TC-30.2 the rule form's sentence reads run skill code-build with agent Claude(haiku)", async ({ page }) => {
@@ -212,7 +212,7 @@ test.describe('BR-30 (changed by issue #294) a rule that names a model reads "wi
     // The form's sentence is a paragraph; the saved row's button repeats the words in a span, so scope to the paragraph.
     const sentence = page.locator('p').filter({ hasText: /^When \/code-docs is posted on an issue/ });
     await expect(sentence).toHaveText(
-      'When /code-docs is posted on an issue, run skill code-build with agent Claude(haiku).',
+      'When /code-docs is posted on an issue, run skill code-build with agent Claude(haiku) on the project default runner.',
     );
   });
 
@@ -222,7 +222,7 @@ test.describe('BR-30 (changed by issue #294) a rule that names a model reads "wi
     await setAgentModels(page, { [INVOICER_API_AGENT]: { kind: 'fallback', reason: 'disabled' } });
     await createRule(page, DEFAULT);
     const row = page.getByRole('button', { name: ROW });
-    await expect(row).toContainText('run code-build with Claude');
+    await expect(row).toContainText('run skill code-build with Claude');
     for (const name of BUILTIN) await expect(row).not.toContainText(name);
   });
 });

@@ -347,7 +347,7 @@ test.describe('BR-4: New spawner form order, header switch and summary', () => {
     await p.getByPlaceholder('Add label').press('Enter');
     await skillField(p).selectOption('update-wiki');
     await expect(sentence(p)).toHaveText(
-      'When /update-wiki is posted on an issue labelled docs, run skill update-wiki with the project default agent.',
+      'When /update-wiki is posted on an issue labelled docs, run skill update-wiki with the project default agent on the project default runner.',
     );
   });
 
@@ -380,7 +380,7 @@ test.describe('BR-5: the summary sentence follows the fields', () => {
     await p.getByPlaceholder('Add label').press('Enter');
     await skillField(p).selectOption('update-wiki');
     await expect(sentence(p)).toHaveText(
-      'When /update-wiki is posted on an issue labelled docs, run skill update-wiki with the project default agent.',
+      'When /update-wiki is posted on an issue labelled docs, run skill update-wiki with the project default agent on the project default runner.',
     );
   });
 
@@ -390,7 +390,7 @@ test.describe('BR-5: the summary sentence follows the fields', () => {
     await fillSchedule(p, { repeats: 'Weekly', day: 'Monday', time: '09:00' });
     await skillField(p).selectOption('update-wiki');
     await expect(sentence(p)).toHaveText(
-      'On Mondays at 09:00 Asia/Saigon, run skill update-wiki with the project default agent.',
+      'On Mondays at 09:00 Asia/Saigon, run skill update-wiki with the project default agent on the project default runner.',
     );
   });
 
