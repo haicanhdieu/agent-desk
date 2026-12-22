@@ -15,7 +15,7 @@ export const ConnectionDto = z.object({
   /** Whether the connection works, needs a person to reconnect it, or its provider is unavailable. */
   health: ConnectionHealth,
   /** How the connection was made (a connect method of its provider); null when not recorded. */
-  method: z.object({ id: z.string(), label: z.string() }).nullable(),
+  method: z.object({ id: z.string(), label: z.string(), runsRefused: z.boolean() }).nullable(),
   /** The account the connection acts as when it acts as a person; null when it does not or is not known. */
   actingAs: z.string().nullable(),
   /** Display name of the person who connected it; null when not known. */

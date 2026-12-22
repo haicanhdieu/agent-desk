@@ -99,6 +99,7 @@ export interface BoardPart {
    * underscores) built from the connection's credential, so the agent can read the ticket as it changes during the
    * run. The host puts the values in the run Secret only. Return only what the board's own API needs, never a login
    * or refresh secret; `{}` when the credential is incomplete. Omit it when the pod needs no board access.
+   * @deprecated Use `podAccess`: the pod gets placeholders and the broker holds the values. Removed the release after.
    */
   podEnv?(ctx: ConnectionContext): Record<string, string>;
   /**
@@ -148,6 +149,7 @@ export interface CodePart {
    * to the broker only, never to the pod. Omit it, or return null, when the pod needs no extra access.
    */
   podAccess?(ctx: ConnectionContext, i: { run: PodAccessRun; workspaceToken: string }): Promise<PodAccess | null>;
+  /** @deprecated For pod use: the broker attaches the workspace token itself (`podAccess`). Removed the release after. */
   mintWorkspaceToken(ctx: ConnectionContext, i: { repoPath: string }): Promise<{ token: string; expiresAt: string }>;
   repoUrl(ctx: ConnectionContext, i: { repoPath: string }): Promise<string>;
   fileUrlBase(ctx: ConnectionContext, i: { repoPath: string; ref: string }): Promise<string | null>;

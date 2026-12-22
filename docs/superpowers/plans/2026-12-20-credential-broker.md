@@ -1166,11 +1166,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Produces: `ConnectMethodSchema` (both kinds) `personCredential?: boolean`; `podEnv` and `CodePart.mintWorkspaceToken` for pod use marked `@deprecated` (removed the release after; a plugin declaring only `podEnv` still loads). Contracts: `ConnectMethodDto` (both kinds) `runsRefused: boolean`; `ConnectionDto.method` `{ id; label; runsRefused: boolean } | null`. Fake SCM `token` ("Pasted token") sets `personCredential: true`.
 - Placeholders (compile only): `connections.service.ts` and `plugins.service.ts` set `runsRefused: false` ("not implemented: replaced by Task 35"); web fixtures carry `runsRefused: false` (the refusing scenario's fixtures are set by Task 37).
 
-- [ ] **Step 1:** Write failing cases: SDK schema accepts `personCredential`; a plugin with only `podEnv` passes manifest load; contracts parse `runsRefused` as boolean and reject a missing one; fake SCM manifest test asserts the flag on `token` only.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement with the placeholders.
-- [ ] **Step 4:** Run by name and `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(contracts): runsRefused and person-credential connect methods`.
+- [x] **Step 1:** Write failing cases: SDK schema accepts `personCredential`; a plugin with only `podEnv` passes manifest load; contracts parse `runsRefused` as boolean and reject a missing one; fake SCM manifest test asserts the flag on `token` only.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement with the placeholders.
+- [x] **Step 4:** Run by name and `pnpm typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(contracts): runsRefused and person-credential connect methods`.
 
 ---
 

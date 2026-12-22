@@ -12,15 +12,18 @@ export function toProviderDto(p: InstalledProvider, opts?: { publicOrigin?: stri
     changeRequestLabel: m.changeRequestLabel,
     capabilities: { ...p.capabilities },
     connect: m.connect.map((c) => {
+      // runsRefused: false is not implemented: replaced by Task 35.
       if (c.kind === 'form') {
         const fields = c.fields.map((f) => ({ ...f }));
         // The allowed origin is the one the desk serves; the plugin only says how to describe it.
         return c.origin && origin !== null
-          ? { ...c, fields, origin: { ...c.origin, value: origin } }
-          : { ...c, fields };
+          ? { ...c, fields, runsRefused: false, origin: { ...c.origin, value: origin } }
+          : { ...c, fields, runsRefused: false };
       }
       // A redirect method carries the fields the person fills in before the redirect.
-      return c.setup ? { ...c, setup: c.setup.map((f) => ({ ...f })) } : { ...c };
+      return c.setup
+        ? { ...c, runsRefused: false, setup: c.setup.map((f) => ({ ...f })) }
+        : { ...c, runsRefused: false };
     }),
     intake: [...m.intake],
     webhookSetup: m.webhookSetup

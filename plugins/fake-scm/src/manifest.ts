@@ -25,6 +25,7 @@ export const fakeManifest: ProviderManifest = {
       kind: 'form',
       fields: [{ key: 'token', label: 'Token', type: 'secret' }],
       actsAsPerson: false,
+      personCredential: true,
     },
   ],
   intake: ['webhook', 'polling'],

@@ -103,6 +103,27 @@ describe('ProviderDto', () => {
   });
 });
 
+describe('ProviderDto connect runsRefused', () => {
+  const redirect = { id: 'app', kind: 'redirect', label: 'App', description: 'd', actsAsPerson: false };
+  const form = {
+    id: 'tok',
+    kind: 'form',
+    label: 'Token',
+    description: 'd',
+    actsAsPerson: false,
+    fields: [{ key: 't', label: 'T', type: 'secret' }],
+  };
+  const parse = (m: object) => ProviderDto.safeParse({ ...base, id: 'github', connect: [m] }).success;
+
+  it('requires runsRefused as a boolean on both method kinds', () => {
+    expect(parse({ ...redirect, runsRefused: true })).toBe(true);
+    expect(parse({ ...form, runsRefused: false })).toBe(true);
+    expect(parse(redirect)).toBe(false);
+    expect(parse(form)).toBe(false);
+    expect(parse({ ...form, runsRefused: 'no' })).toBe(false);
+  });
+});
+
 describe('ProviderDto webhook tip and docs link', () => {
   it('webhookTip non-empty when present, at most 200 chars, no markup', () => {
     const ok = (webhookTip: string | null) => ProviderDto.safeParse({ ...base, id: 'x1', webhookTip }).success;

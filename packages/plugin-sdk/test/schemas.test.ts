@@ -96,6 +96,15 @@ describe('ConnectMethodSchema setup fields', () => {
     actsAsPerson: false,
   };
 
+  it('both method kinds accept personCredential and keep it', () => {
+    const f = ConnectMethodSchema.safeParse({ ...form, personCredential: true });
+    const r = ConnectMethodSchema.safeParse({ ...redirect, personCredential: true });
+    expect(f.success && f.data.personCredential).toBe(true);
+    expect(r.success && r.data.personCredential).toBe(true);
+    const none = ConnectMethodSchema.safeParse(form);
+    expect(none.success && none.data.personCredential).toBeUndefined();
+  });
+
   it('a redirect method with setup fields parses', () => {
     const setup = [
       { key: 'appId', label: 'App ID', type: 'text', pattern: '^[0-9]+$', messages: { invalid: 'Digits only' } },
