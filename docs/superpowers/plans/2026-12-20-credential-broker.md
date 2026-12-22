@@ -1355,11 +1355,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `refusesPersonTokens` (Task 3), `personCredential` (Task 25), `podEnvSkipped` (Task 32).
 - Produces: `createRunSecretAndJob` and the setup-test activity put no `podEnv` output and no minted token in the run Secret or pod env; the agent's `podAccess` compiles into the grant and the pod gets only its placeholder; the `credentialProxy` input and `CREDENTIAL_PROXY_URL` base URL are no longer used; one structured warning per run naming the plugin id for a part without `podAccess`. Refusal (b) before any Secret, grant or Job, as non-retryable `ApplicationFailure` type `PersonCredentialRefused`, message "Runs can't use the <connection name> connection: it holds a personal token."; a connection with no recorded method is checked with `confirmMethod` against the plugin's non-person methods and refused with a reconnect message if none confirms. The same check on resume (attempt fails, run stays parked) and on setup tests.
 
-- [ ] **Step 1:** Flip the step 1 "keeps today's path" cases to fail closed (BR-40): a test plugin part with `podEnv` and no `podAccess` puts neither marker name nor value in the run Secret, `FakeKubeGateway.podEnv` or the setup-test Job; the minted token only in the grant (run start, resume, setup test). Add production-config cases: the fake SCM `token` connection refused naming the connection, no Job, no grant (BR-25 worker half); a connection with no recorded method refused with the reconnect message; `app` and `bot` methods pass (BR-35); with `RUN_ALLOW_PERSON_TOKENS` the run starts; `poll.int.test.ts`: the refused connection still polls and takes tickets (BR-34 production half).
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): pods get placeholders only; personal tokens refused in production`.
+- [x] **Step 1:** Flip the step 1 "keeps today's path" cases to fail closed (BR-40): a test plugin part with `podEnv` and no `podAccess` puts neither marker name nor value in the run Secret, `FakeKubeGateway.podEnv` or the setup-test Job; the minted token only in the grant (run start, resume, setup test). Add production-config cases: the fake SCM `token` connection refused naming the connection, no Job, no grant (BR-25 worker half); a connection with no recorded method refused with the reconnect message; `app` and `bot` methods pass (BR-35); with `RUN_ALLOW_PERSON_TOKENS` the run starts; `poll.int.test.ts`: the refused connection still polls and takes tickets (BR-34 production half).
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): pods get placeholders only; personal tokens refused in production`.
 
 ---
 
