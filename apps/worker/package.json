@@ -24,6 +24,7 @@
     "@agentdesk/contracts": "workspace:*",
     "@agentdesk/core": "workspace:*",
     "@agentdesk/db": "workspace:*",
+    "@kubernetes/client-node": "^2.0.2",
     "@nestjs/common": "^11.2.9",
     "@nestjs/core": "^11.2.9",
     "@opentelemetry/api": "^1.10.0",
@@ -46,7 +47,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@kubernetes/client-node": "^2.0.2",
     "@temporalio/testing": "1.25.0",
     "@testcontainers/postgresql": "^12.2.1",
     "@types/node": "^26.6.6",
