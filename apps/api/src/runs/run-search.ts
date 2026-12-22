@@ -1,5 +1,6 @@
 import { or, sql, type SQL } from 'drizzle-orm';
 import { runs } from '@agentdesk/db';
+import { openedEdges } from './linked-tickets';
 
 /**
  * Free-text search of the Run list (`q`): the run's own identifying fields plus its ticket and the tickets it is
@@ -51,7 +52,7 @@ function runMatches(q: string): SQL {
 
 /**
  * Refs of the tickets whose newest snapshot matches, and of the tickets linked to them by the newest link of each
- * PR (as `linkedTickets` shows them): a PR hit adds its issues and their other PRs, an issue hit adds its PRs.
+ * PR or by the issue run that opened it (as `linkedTickets` shows them): a PR hit adds its issues and their other PRs, an issue hit adds its PRs.
  *
  * Query plan (EXPLAIN ANALYZE, local Postgres, one project of 30,000 runs / 15,000 tickets, measured when this was
  * added): the CTEs run once per statement (the `in (...)` is an uncorrelated, hashed subquery), so the count and the
@@ -88,6 +89,8 @@ function matchingGroupRefs(projectId: string, q: string): SQL {
         order by ticket_ref, queued_at desc, id desc
       ) n
       cross join lateral unnest(n.linked_issue_refs) as l(issue_ref)
+      union
+      select pr_ref, issue_ref from (${openedEdges(projectId)}) o
     )
     select ticket_ref from hits
     union select issue_ref from edges where pr_ref in (select ticket_ref from hits)
