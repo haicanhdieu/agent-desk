@@ -11,7 +11,9 @@
 //   - for every env name starting `E2E_` log `agentdesk: env <NAME> <first 12 hex of sha256(value)>` (an empty value is
 //     allowed), right after the identity line, so a test sees which project env reached the pod without the value ever
 //     being logged; only when PROMPT contains `--fake-echo-env=<NAME>` is that variable's raw value also printed to the
-//     pane and the log stream (a test seam for a value that must reach the agent's shell). The pod never executes env
+//     pane and the log stream (a test seam for a value that must reach the agent's shell). A name listed in
+//     AGENTDESK_CREDENTIAL_ENV is echoed too, but only when its value is a broker placeholder
+//     (`[prefix]agentdesk-placeholder-<32 hex>`); a real value or any other non-E2E_ name is refused. The pod never executes env
 //     or prompt text;
 //   - credential hash lines: for every name in AGENTDESK_CREDENTIAL_ENV (comma list the worker sets) the same `env <NAME> <hash>`
 //     line, and `agentdesk: file workspace-token <12 hex>` for the file AGENTDESK_TOKEN_FILE names; never a value;
@@ -308,8 +310,14 @@ const logEnv = () => {
 // Logs the raw value now and returns its pane write; a fresh start runs that write only after the volume dir exists
 // (and its pane copy is reset), because pane() mirrors to the volume.
 const echoEnv = () => {
-  const m = /--fake-echo-env=(E2E_[A-Za-z0-9_]*)/.exec(prompt);
-  const value = m ? process.env[m[1]] : undefined;
+  const m = /--fake-echo-env=([A-Za-z0-9_]+)/.exec(prompt);
+  const name = m ? m[1] : '';
+  const listed = (process.env.AGENTDESK_CREDENTIAL_ENV ?? '').split(',').map((n) => n.trim());
+  // E2E_ names echo any value; a listed credential name echoes only a broker placeholder, never a real value.
+  const allowed =
+    name.startsWith('E2E_') ||
+    (listed.includes(name) && /^\S*agentdesk-placeholder-[0-9a-f]{32}$/.test(process.env[name] ?? ''));
+  const value = allowed ? process.env[name] : undefined;
   if (value === undefined) return () => {};
   log(value);
   return () => pane(`${value}\r\n`);

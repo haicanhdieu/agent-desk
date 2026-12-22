@@ -304,6 +304,46 @@ describe('fake-pod.mjs', () => {
       expect(read('log')).not.toContain('placeholder-gh');
     });
 
+    describe('--fake-echo-env for credential names', () => {
+      const PLACEHOLDER = `agentdesk-placeholder-${'0123456789abcdef'.repeat(2)}`;
+
+      it('echoes a listed credential name whose value is a placeholder', async () => {
+        await boot({ AGENTDESK_CREDENTIAL_ENV: 'GH_TOKEN', GH_TOKEN: PLACEHOLDER, PROMPT: '--fake-echo-env=GH_TOKEN' });
+        expect(read('log')).toContain(PLACEHOLDER);
+        expect(read('pane')).toContain(PLACEHOLDER);
+      });
+
+      it('echoes a listed credential name whose value is a prefix and a placeholder', async () => {
+        await boot({
+          AGENTDESK_CREDENTIAL_ENV: 'FAKE_BOARD_TOKEN',
+          FAKE_BOARD_TOKEN: `ghp_${PLACEHOLDER}`,
+          PROMPT: '--fake-echo-env=FAKE_BOARD_TOKEN',
+        });
+        expect(read('log')).toContain(`ghp_${PLACEHOLDER}`);
+      });
+
+      it('refuses a listed credential name whose value is not a placeholder', async () => {
+        await boot({
+          AGENTDESK_CREDENTIAL_ENV: 'GH_TOKEN',
+          GH_TOKEN: 'ghp_real-secret-value',
+          PROMPT: '--fake-echo-env=GH_TOKEN',
+        });
+        expect(read('log')).not.toContain('ghp_real-secret-value');
+        expect(read('pane')).not.toContain('ghp_real-secret-value');
+      });
+
+      it('refuses an unlisted name that is not E2E_, even with a placeholder value', async () => {
+        await boot({ UNLISTED_TOKEN: PLACEHOLDER, PROMPT: '--fake-echo-env=UNLISTED_TOKEN' });
+        expect(read('log')).not.toContain(PLACEHOLDER);
+        expect(read('pane')).not.toContain(PLACEHOLDER);
+      });
+
+      it('still echoes an E2E_ name with any value', async () => {
+        await boot({ AGENTDESK_CREDENTIAL_ENV: 'GH_TOKEN', E2E_B: 'plain-value', PROMPT: '--fake-echo-env=E2E_B' });
+        expect(read('log')).toContain('plain-value');
+      });
+    });
+
     it('logs the hash of the workspace token file, never its content', async () => {
       const tokenFile = join(dir, 'token');
       writeFileSync(tokenFile, 'ws-token-value');
