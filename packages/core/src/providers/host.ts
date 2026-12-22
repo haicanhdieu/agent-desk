@@ -363,7 +363,9 @@ export function createPluginHost(d: {
         provider.capabilities.code ? rt.code : undefined,
         provider.capabilities.board ? rt.board : undefined,
       ];
-      const skipped = parts.some((p) => p && typeof p.podEnv === 'function' && typeof p.podAccess !== 'function');
+      const skipped = parts.some(
+        (p) => p && 'podEnv' in p && typeof p.podEnv === 'function' && typeof p.podAccess !== 'function',
+      );
       return skipped ? { pluginId: provider.manifest.id } : null;
     },
     isManagedWebhook(providerId) {

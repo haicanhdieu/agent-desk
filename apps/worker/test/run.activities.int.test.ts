@@ -310,9 +310,9 @@ beforeAll(async () => {
     RUNNER_IMAGE: 'agentdesk/runner-claude:test',
     PROVIDER_PLUGINS: 'fake-code,fake-board',
     FAKE_STATE_DIR: join(dir, 'fake'),
-    // The tests below read the credential in the agent's env, the way a pod without the proxy gets it; the proxy has
-    // its own tests ("credential proxy").
-    RUN_CREDENTIAL_PROXY: 'off',
+    // The tests below read the credential in the agent's env, the way a pod without the broker gets it (the dev-only
+    // legacy path); the broker has its own tests ("credential broker grants").
+    RUN_CREDENTIAL_BROKER: 'off',
   });
   store = new PostedComments();
   const c = new pg.Client({ connectionString: pgx.ownerUrl });
@@ -939,7 +939,7 @@ describe('createRunSecretAndJob', () => {
     const jobs: V1Job[] = [];
     const acts = createRunActivities(
       deps({
-        config: { ...config, RUN_CREDENTIAL_PROXY: 'on' },
+        config,
         kube: wrapKube({
           ensureJob: async (j) => {
             jobs.push(j);

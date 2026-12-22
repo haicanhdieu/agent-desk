@@ -25,6 +25,7 @@ import {
   type RunVolumeRef,
   type SetupTestJobRef,
   type SetupTestSecretRef,
+  type V1Container,
   type V1Job,
 } from './gateway';
 import { BROKER_CA_KEY, cpuQuantityToMillicores, memoryQuantityToMiB } from './job-spec';

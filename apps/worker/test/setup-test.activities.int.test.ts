@@ -261,6 +261,8 @@ beforeAll(async () => {
     RUNNER_IMAGE: 'agentdesk/runner-claude:test',
     PROVIDER_PLUGINS: 'fake-code,fake-board',
     FAKE_STATE_DIR: join(dir, 'fake'),
+    // The cases below read the legacy dev path (no broker); "createSetupTestJob credential broker" turns it on.
+    RUN_CREDENTIAL_BROKER: 'off',
   });
   const c = new pg.Client({ connectionString: pgx.ownerUrl });
   await c.connect();
