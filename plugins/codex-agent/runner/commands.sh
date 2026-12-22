@@ -5,7 +5,8 @@
 # store is the file $CODEX_HOME/auth.json on the per-run volume (the keyring is not available in the pod). Status hooks are
 # managed hooks (/etc/codex/requirements.toml, see managed-config.toml), so no trust-bypass flag is used. The repo
 # directory is pre-trusted so the TUI does not stop at its trust prompt, which no hook reports (as an inline table: a quoted
-# key in a dotted -c path is not read, checked on 0.179.0). Codex has no API address
+# key in a dotted -c path is not read, checked on 0.179.0). $PWD sits in a TOML string unescaped, so the repo directory
+# (AGENTDESK_REPO_DIR, set by the operator) must not contain `"` or `\`. Codex has no API address
 # field: AGENT_ENDPOINT_URL stays empty and the launch line prints `endpoint default`.
 AGENT_START_CMD='exec codex --dangerously-bypass-approvals-and-sandbox -c "cli_auth_credentials_store=\"file\"" -c "projects={\"$PWD\"={trust_level=\"trusted\"}}" ${AGENT_MODEL:+"--model=$AGENT_MODEL"} ${AGENT_EFFORT:+-c "model_reasoning_effort=\"$AGENT_EFFORT\""} -- "$PROMPT"'
 # Spike (spike.json, resume): `codex resume --last` reopens the newest session saved on the run volume.
