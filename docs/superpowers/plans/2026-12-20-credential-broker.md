@@ -1628,11 +1628,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: contracts (Task 42), `orgSecretPolicies` (Task 43).
 - Produces: `SecretPolicyService` (exported from `OrgsModule`): `policyOf(org: OrgScope): Promise<ExposedSecretPolicy>` (no row = `allowed`), `get(org): Promise<SecretPolicyDto>`, `put(org, access, body): Promise<SecretPolicyDto>` (audit `org.updated`), `canAddExposed(org, access, projectId): Promise<boolean>` (policy `allowed`, or `owner_only` and org-level `secret-policy:update`; and project `secret:update`). Controllers for the three routes; the column `exposed_secrets` maps to `policy`.
 
-- [ ] **Step 1:** Write failing cases in `secret-policy.int.test.ts` with `expectContract`: org GET/PUT use `policy`; owner reads and writes, admin reads only, member 403, a custom role with `org:update` and no `secret-policy:read` 403 on GET, a custom role with only `secret-policy:read` reads and gets 403 on PUT; cross-tenant 404; audit row `org.updated`; project GET `{ policy, canAddExposed }` for owner, admin non-owner, project editor without org permission and viewer under each policy; admin on P1 gets 404 on P2. Remove the keys from `NOT_REGISTERED_YET`.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name and the `authz.int.test.ts` cases by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): exposed-secrets policy routes`.
+- [x] **Step 1:** Write failing cases in `secret-policy.int.test.ts` with `expectContract`: org GET/PUT use `policy`; owner reads and writes, admin reads only, member 403, a custom role with `org:update` and no `secret-policy:read` 403 on GET, a custom role with only `secret-policy:read` reads and gets 403 on PUT; cross-tenant 404; audit row `org.updated`; project GET `{ policy, canAddExposed }` for owner, admin non-owner, project editor without org permission and viewer under each policy; admin on P1 gets 404 on P2. Remove the keys from `NOT_REGISTERED_YET`.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name and the `authz.int.test.ts` cases by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): exposed-secrets policy routes`.
 
 ---
 

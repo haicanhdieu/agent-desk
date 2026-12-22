@@ -37,8 +37,7 @@ import { makeUsageEntry } from './helpers/usage';
  * Route keys whose controllers are added by later tasks of the RBAC plan. Each entry is asserted to be still
  * unregistered, so the task that adds the controller must delete its line here.
  */
-// Removed by plan Task 44, which adds the secret-policy controllers.
-const NOT_REGISTERED_YET: RouteKey[] = ['orgSecretPolicy.get', 'orgSecretPolicy.put', 'projectSecretPolicy.get'];
+const NOT_REGISTERED_YET: RouteKey[] = [];
 
 /** Served through a WebSocket gateway, not a Nest HTTP controller. */
 const TERMINAL_KEYS: RouteKey[] = ['runs.terminal', 'setupTests.terminal'];
