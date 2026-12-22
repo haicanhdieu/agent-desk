@@ -6279,6 +6279,18 @@ describe('credential broker grants', () => {
       await nothingCreated(runId);
     });
 
+    it('a recorded method id that the plugin no longer lists is treated as unknown and refused with a reconnect message', async () => {
+      await setMethod('renamed-pat');
+      const runId = await seedBrokerRun('board', 'FB-P8');
+      const err = (await acts({ host: withMethods(['pat']), config: production() })
+        .createRunSecretAndJob(await ctxFor(runId))
+        .catch((e: unknown) => e)) as ApplicationFailure;
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect(err.type).toBe('PersonCredentialRefused');
+      expect(err.message).toContain('reconnect');
+      await nothingCreated(runId);
+    });
+
     it('a connection with no recorded method that a non-person method confirms starts', async () => {
       await setMethod(null);
       const runId = await seedBrokerRun('board', 'FB-P7');

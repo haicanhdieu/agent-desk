@@ -475,8 +475,9 @@ export async function refusePersonCredential(
   const methods = connection.provider?.manifest.connect ?? [];
   if (!methods.some((m) => m.personCredential === true)) return;
   const recorded = connection.row.config.method;
-  if (typeof recorded === 'string' && recorded !== '') {
-    if (methods.find((m) => m.id === recorded)?.personCredential !== true) return;
+  const recordedMethod = typeof recorded === 'string' ? methods.find((m) => m.id === recorded) : undefined;
+  if (recordedMethod) {
+    if (recordedMethod.personCredential !== true) return;
     throw await personCredentialRefusal(d.db, connection, 'it holds a personal token.');
   }
   for (const m of methods) {
