@@ -109,7 +109,9 @@ trap 'rm -rf "$work"' EXIT
 # fetch <url> <sha256> <file>: download into the scratch dir and refuse anything that does not match the pin.
 fetch() {
   local url="$1" want="$2" out="$work/$3" got
-  curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$out" "$url"
+  # github.com skips the proxy: a run pod's credential broker allows only the run's own repository there and answers
+  # 403 to any other download. These downloads need no credential and are checked against the pin below.
+  curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --noproxy github.com -o "$out" "$url"
   got="$(sha256sum "$out" | cut -d' ' -f1)"
   if [ "$got" != "$want" ]; then
     echo "runner-setup: sha256 mismatch for $url (want $want, got $got); refusing to install" >&2
