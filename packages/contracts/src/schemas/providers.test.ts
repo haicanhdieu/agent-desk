@@ -20,7 +20,16 @@ describe('ProviderDto', () => {
       {
         ...base,
         id: 'github',
-        connect: [{ id: 'app', kind: 'redirect', label: 'GitHub App', description: 'd', actsAsPerson: true }],
+        connect: [
+          {
+            id: 'app',
+            kind: 'redirect',
+            label: 'GitHub App',
+            description: 'd',
+            actsAsPerson: true,
+            runsRefused: false,
+          },
+        ],
       },
       { ...base, id: 'gitlab', changeRequestLabel: 'merge request' },
       { ...base, id: 'fake', logo: { viewBox: '0 0 24 24', paths: ['M0 0h24v24H0z'] } },
@@ -35,6 +44,7 @@ describe('ProviderDto', () => {
             label: 'Token',
             description: 'd',
             actsAsPerson: false,
+            runsRefused: false,
             fields: [
               { key: 'url', label: 'URL', type: 'url', example: 'https://x.test' },
               { key: 't', label: 'T', type: 'secret' },
@@ -59,6 +69,7 @@ describe('ProviderDto', () => {
           label: 'App',
           description: 'd',
           actsAsPerson: false,
+          runsRefused: false,
           setup: [
             {
               key: 'appId',
@@ -93,6 +104,7 @@ describe('ProviderDto', () => {
           label: 'F',
           description: 'd',
           actsAsPerson: false,
+          runsRefused: false,
           fields: [{ key: 'k', label: 'K', type: 'number' }],
         },
       ],
@@ -175,6 +187,7 @@ describe('ProviderDto connect help and managed webhook', () => {
         label: 'Form',
         description: 'd',
         actsAsPerson: false,
+        runsRefused: false,
         fields: [{ key: 'apiKey', label: 'API key', type: 'text', ...field }],
         ...extra,
       },
