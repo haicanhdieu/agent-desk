@@ -70,6 +70,56 @@ describe('scripts/smoke-broker.sh containers', () => {
   });
 });
 
+describe('scripts/smoke-broker.sh step 2: gh, glab and a Trello read', () => {
+  it('compiles the grants from the GitHub, GitLab and Trello plugins podAccess, not from hand-written routes', () => {
+    expect(script).toContain('githubProvider');
+    expect(script).toContain('gitlabProvider');
+    expect(script).toContain('trelloProvider');
+    expect(script).toMatch(/podAccess\?\.\(/);
+    expect(script).toContain('glabRunnerTool');
+  });
+
+  it('serves the providers on their real names over HTTPS on port 443 and maps those names on the broker network', () => {
+    for (const host of ['github.com', 'api.github.com', 'gitlab.com', 'api.trello.com']) {
+      expect(script).toContain(host);
+      expect(script).toContain(`--add-host ${host}:127.0.0.1`);
+    }
+    expect(script).toContain("listen(443, '127.0.0.1'");
+  });
+
+  it('runs git push and gh against GitHub, git push and glab against GitLab, and curl against Trello in the pods', () => {
+    expect(script).toContain('smoke: github push ok');
+    expect(script).toContain('smoke: gh pr');
+    expect(script).toContain('smoke: gitlab push ok');
+    expect(script).toContain('smoke: glab mr');
+    expect(script).toContain('smoke: trello card');
+    expect(script).toMatch(/gh api [^\n]*pulls/);
+    expect(script).toMatch(/glab api [^\n]*merge_requests/);
+    expect(script).toMatch(/curl -fsS [^\n]*api\.trello\.com\/1\/cards\/12/);
+    expect(script).toContain('wait_log "$pod_github"');
+    expect(script).toContain('wait_log "$pod_gitlab"');
+  });
+
+  it('checks the pinned glab download against its sha256 before the pod installs it', () => {
+    expect(script).toContain('sha256sum -c');
+    expect(script).toContain('AGENTDESK_TOOLS_LOCAL_DIR=/tools');
+    expect(script).toContain('AGENTDESK_RUNNER_TOOLS');
+    const check = script.indexOf('sha256sum -c');
+    const firstPod = script.indexOf('docker run -d --name "$pod_gitlab"');
+    expect(check).toBeGreaterThan(script.indexOf('curl -fsSL'));
+    expect(check).toBeLessThan(firstPod);
+    expect(script).toMatch(/fail "[^"]*glab[^"]*"/);
+  });
+
+  it('keeps the real key and token out of every log, like the git value', () => {
+    expect(script).toMatch(/grep -qF -- "\$real_key"/);
+    expect(script).toMatch(/grep -qF -- "\$real_token"/);
+    expect(script).toMatch(/sed .*\$real_key/);
+    expect(script).toMatch(/sed .*\$real_token/);
+    expect(script).not.toMatch(/echo[^\n]*\$\{?real_(key|token)/);
+  });
+});
+
 describe('scripts/smoke-broker.sh waits and output', () => {
   it('bounds every wait', () => {
     expect(script).not.toMatch(/while true|while :|until /);

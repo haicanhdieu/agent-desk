@@ -1486,11 +1486,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: step 2 smoke: `git clone` + `git push` and `gh pr create` / `glab mr create` with grants compiled from the GitHub and GitLab plugins' `podAccess`; the runner image's `curl` reads a card from the Trello double on alias `api.trello.com` with a grant from the Trello plugin's `podAccess`; glab fetched by the GitLab plugin's pinned URL and sha256 from `runner-tools.ts`.
 
-- [ ] **Step 1:** Write failing script-test cases for the new stages and the pinned glab fetch (sha256 checked before use).
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS. The smoke itself runs in CI (human review on the PR).
-- [ ] **Step 5:** Commit `ci: broker smoke with gh, glab and Trello`.
+- [x] **Step 1:** Write failing script-test cases for the new stages and the pinned glab fetch (sha256 checked before use).
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS. The smoke itself runs in CI (human review on the PR).
+- [x] **Step 5:** Commit `ci: broker smoke with gh, glab and Trello`.
 
 ---
 
