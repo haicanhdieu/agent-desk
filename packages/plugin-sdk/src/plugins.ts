@@ -48,7 +48,7 @@ export interface ConnectPart {
   /**
    * Whether the connection's stored credential really is the connect method `methodId`. Used to repair a connection saved
    * before its method was recorded. The host calls it only for redirect-style methods, so a token or form method
-   * implementation is not reached through the API. MUST verify the credential, never trust the caller; false when it cannot be confirmed.
+   * implementation is not reached through the API. MUST verify the credential, never trust the caller; false when it cannot be confirmed. An outage throws `PluginError('unavailable')`, which is not a "no".
    */
   confirmMethod?(ctx: ConnectionContext, methodId: string): Promise<boolean>;
   refreshCredential?(ctx: ConnectionContext): Promise<{ credential: Credential; expiresAt: string | null }>;

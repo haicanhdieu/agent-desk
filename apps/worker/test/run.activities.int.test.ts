@@ -16,6 +16,7 @@ import {
   FileSecretStore,
   MemorySecretStore,
   ProviderReauthRequiredError,
+  ProviderUnavailableError,
   FakePluginAvailability,
   connectionSecretName,
   copyRoleTemplates,
@@ -5857,6 +5858,31 @@ describe('credential broker grants', () => {
     expect(await grantOf(runId)).toBeNull();
   });
 
+  it('an agent whose pod access names another variable than its credential env stops the start: the real value is never left in the Secret (R3-1)', async () => {
+    const agents = agentsWithAccess(({ credential }: { credential: { value: string } }) => ({
+      credentials: [{ id: 'agent', value: credential.value }],
+      routes: [
+        {
+          credentialId: 'agent',
+          hosts: ['llm.test'],
+          methods: ['POST'],
+          paths: ['/v1/**'],
+          attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+        },
+      ],
+      env: [{ name: 'OTHER_AGENT_VARIABLE', credentialId: 'agent' }],
+    }));
+    const runId = await seedBrokerRun('board', 'FB-R31');
+    const ctx = await ctxFor(runId);
+    const err = await acts({ agents })
+      .createRunSecretAndJob(ctx)
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ type: 'PodAccessInvalid', nonRetryable: true });
+    expect(JSON.stringify(await kube.readSecret(`run-${runId}`))).not.toContain(CRED);
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+    expect(await grantOf(runId)).toBeNull();
+  });
+
   it('a sign-in file (auth_json) still starts with the broker on: the file is in the Secret, the grant has no agent entry (R2-1)', async () => {
     const FILE = JSON.stringify({ tokens: { access_token: 'signin-access-token-0001' } });
     const agentId = await asOwner(async (c) => {
@@ -6380,7 +6406,7 @@ describe('credential broker grants', () => {
           return {
             ...bound,
             confirmMethod: async () => {
-              throw new Error('connection unavailable');
+              throw new ProviderUnavailableError({ rateLimited: false, upstreamStatus: 503 });
             },
           };
         },
@@ -6389,7 +6415,8 @@ describe('credential broker grants', () => {
       const err = (await acts({ host: down, config: production() })
         .createRunSecretAndJob(await ctxFor(runId))
         .catch((e: unknown) => e)) as Error & { nonRetryable?: boolean; type?: string };
-      expect(err).toBeInstanceOf(Error);
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect(err.message).toBe('create run Job: the provider is unavailable');
       expect(err.type).not.toBe('PersonCredentialRefused');
       expect(err.nonRetryable).not.toBe(true);
       await nothingCreated(runId);

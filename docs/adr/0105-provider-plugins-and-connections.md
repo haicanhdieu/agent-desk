@@ -1,7 +1,7 @@
 # 0105. Provider plugins and connections
 
 - Status: Accepted
-- Last verified: 2026-12-22 against 9e9f001b
+- Last verified: 2026-12-22 against dbe27969
 - Replaces: ADR-0005 (adapter seams), ADR-0039 (connections part), ADR-0045, ADR-0047 (connections side), ADR-0051, ADR-0052, ADR-0054 (credentials)
 
 ## Scope
@@ -34,7 +34,7 @@ How a plugin is built and named: provider (connector) plugins (GitHub, GitLab, J
 **Pod access**
 
 - A plugin says what a run pod may reach, and with which credential, through `podAccess`: the code part (routes of the run's repository and the workspace token), the board part (routes of the run's ticket) and the agent runtime (its own API, with the stored agent credential, [0111](0111-agents-models-prompts-usage.md)). The answer is plain data parsed with `PodAccessSchema`; its values go only to the credential broker and the pod gets placeholders ([0107](0107-run-sandbox-and-secrets.md)). A malformed answer fails the start (`PodAccessInvalid`). `packages/plugin-sdk/src/pod-access.ts`, `packages/plugin-sdk/src/plugins.ts`, `packages/plugin-sdk/src/agent.ts`, `packages/core/src/providers/host.ts`
-- A plugin fails closed: one with no `podAccess`, or with none for a run, gives the pod nothing. There is no fallback to its real credential, with one exception: a sign-in file (`auth_json`, a credentials file) is not a pod-access credential and stays in the pod ([0107](0107-run-sandbox-and-secrets.md)); an API key or OAuth token with no route stops the start. `apps/worker/src/activities/run.activities.impl.ts`
+- A plugin fails closed: one with no `podAccess`, or with none for a run, gives the pod nothing. There is no fallback to its real credential, with one exception: a sign-in file (`auth_json`, a credentials file) is not a pod-access credential and stays in the pod ([0107](0107-run-sandbox-and-secrets.md)); an API key or OAuth token with no route stops the start, and so does one whose pod access names another variable than the one that holds its credential (`PodAccessInvalid`). `apps/worker/src/activities/run.activities.impl.ts`
 - `podEnv` on the board part is deprecated, removed the release after: the host no longer calls it and `BoundConnection.boardPodEnv` is gone. A plugin that defines `podEnv` without `podAccess` still loads; the pod gets none of its variables and the worker logs one warning per run with the plugin id (`PluginHost.podEnvSkipped`). Trello declares `podAccess`; Jira declares neither and gives the pod no board credential. `packages/plugin-sdk/src/plugins.ts`, `packages/core/src/providers/host.ts`
 - A connect method with `personCredential: true` connects a person's own token, not a bot or an App. In production with the broker on and `RUN_ALLOW_PERSON_TOKENS` unset, a run or setup test on a connection that holds one is refused at the start (`PersonCredentialRefused`), and the connect forms mark the method as refused. `packages/plugin-sdk/src/manifest.ts`, `apps/worker/src/activities/run.activities.impl.ts`, `packages/core/src/config.ts`
 

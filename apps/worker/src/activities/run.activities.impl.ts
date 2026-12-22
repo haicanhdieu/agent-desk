@@ -1264,6 +1264,15 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           if (agentEnvNames.has(e.name) && Object.hasOwn(cred, e.name)) swapped[e.name] = e.value;
           else placeholderEnv.push(e);
         }
+        // Fail closed: an agent credential key still holding its real value (the plugin's pod access names another
+        // variable than the adapter's credentialEnv) would reach the pod as a secretKeyRef env (ADR 0105, 0107).
+        const agentEnvKey = stored ? adapter.credentialEnv(stored.type) : null;
+        if (agentEnvKey !== null && !Object.hasOwn(swapped, agentEnvKey)) {
+          throw ApplicationFailure.nonRetryable(
+            'the credential broker is on, but this agent declares its pod access under another variable than the one that holds its credential, so the real value would reach the pod',
+            'PodAccessInvalid',
+          );
+        }
         brokerKeys = {
           ...(codeAccess ? { [WORKSPACE_TOKEN_KEY]: tokenPlaceholder } : {}),
           ...swapped,
