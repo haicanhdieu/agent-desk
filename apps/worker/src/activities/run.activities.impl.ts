@@ -1193,10 +1193,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           );
         }
         // A key or token with no route would reach the pod as the real value: stop instead (ADR 0107). A sign-in file
-        // (auth_json) has no pod access yet and stays in the pod.
-        if (agentAccess === null && stored.type !== 'auth_json') {
+        // (no env variable: it goes into the pod as a file) has no pod access yet and stays in the pod.
+        if (agentAccess === null && adapter.credentialEnv(stored.type) !== null) {
           throw ApplicationFailure.nonRetryable(
-            'the credential broker is on, but this agent credential has no route through it (is the API address an http(s) URL?)',
+            'the credential broker is on, but this agent declares no pod access for this credential, so it has no route through the broker (one cause: the API address is not an http(s) URL)',
             'AgentPodAccessMissing',
           );
         }

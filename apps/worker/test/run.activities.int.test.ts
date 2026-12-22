@@ -5852,9 +5852,33 @@ describe('credential broker grants', () => {
     const ctx = await ctxFor(runId);
     const a = acts({ agents });
     const err = await a.createRunSecretAndJob(ctx).catch((e: unknown) => e);
-    expect(err).toMatchObject({ nonRetryable: true });
+    expect(err).toMatchObject({ type: 'AgentPodAccessMissing', nonRetryable: true });
     expect(await kube.readSecret(`run-${runId}`)).toBeNull();
     expect(await grantOf(runId)).toBeNull();
+  });
+
+  it('a sign-in file (auth_json) still starts with the broker on: the file is in the Secret, the grant has no agent entry (R2-1)', async () => {
+    const FILE = JSON.stringify({ tokens: { access_token: 'signin-access-token-0001' } });
+    const agentId = await asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into agents (org_id, project_id, name, provider, model, credential_type, credential_updated_at)
+         values ($1, $2, $3, 'codex', 'gpt-x', 'auth_json', now()) returning id`,
+        [ORG, splitProject, `signin-${Math.random()}`],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+    await secrets.put(`org-${ORG}-agent-${agentId}`, { type: 'auth_json', value: FILE });
+    const runId = await seedBrokerRun('board', 'FB-R21');
+    await asOwner((c) => c.query('update runs set agent_id = $2, model = $3 where id = $1', [runId, agentId, 'gpt-x']));
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const grant = await grantOf(runId);
+    expect((await kube.readSecret(`run-${runId}`))?.AGENT_CREDENTIAL_FILE).toBe(FILE);
+    expect(Object.keys(grant?.values ?? {}).some((k) => k.startsWith('agent:'))).toBe(false);
+    expect(grant?.routes.some((r) => r.credentialKey.startsWith('agent:'))).toBe(false);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
   });
 
   it('a code-side ticket gets no board route', async () => {
@@ -6325,6 +6349,49 @@ describe('credential broker grants', () => {
       expect(err).toBeInstanceOf(ApplicationFailure);
       expect(err.type).toBe('PersonCredentialRefused');
       expect(err.message).toContain('reconnect');
+      await nothingCreated(runId);
+    });
+
+    it('a long connection name is cut to 100 characters in the refusal message (R2-3)', async () => {
+      await asOwner((c) =>
+        c.query('update connections set account_name = $2 where id = $1', [codeConnection, 'N'.repeat(300)]),
+      );
+      try {
+        await setMethod('pat');
+        const runId = await seedBrokerRun('board', 'FB-R23');
+        const err = (await acts({ host: withMethods(), config: production() })
+          .createRunSecretAndJob(await ctxFor(runId))
+          .catch((e: unknown) => e)) as ApplicationFailure;
+        expect(err.type).toBe('PersonCredentialRefused');
+        expect(err.message).toBe(`Runs can't use the ${'N'.repeat(100)} connection: it holds a personal token.`);
+      } finally {
+        await asOwner((c) => c.query("update connections set account_name = 'dev' where id = $1", [codeConnection]));
+      }
+    });
+
+    it('an outage while confirming the method is a retryable failure and nothing is created (R2-2)', async () => {
+      await setMethod(null);
+      const base = withMethods();
+      const down: PluginHost = {
+        ...base,
+        load: async (orgId, connectionId) => {
+          const bound = await base.load(orgId, connectionId);
+          if (!bound) return bound;
+          return {
+            ...bound,
+            confirmMethod: async () => {
+              throw new Error('connection unavailable');
+            },
+          };
+        },
+      };
+      const runId = await seedBrokerRun('board', 'FB-R22');
+      const err = (await acts({ host: down, config: production() })
+        .createRunSecretAndJob(await ctxFor(runId))
+        .catch((e: unknown) => e)) as Error & { nonRetryable?: boolean; type?: string };
+      expect(err).toBeInstanceOf(Error);
+      expect(err.type).not.toBe('PersonCredentialRefused');
+      expect(err.nonRetryable).not.toBe(true);
       await nothingCreated(runId);
     });
 

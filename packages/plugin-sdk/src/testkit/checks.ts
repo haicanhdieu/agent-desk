@@ -108,7 +108,8 @@ function probes(rt: ProviderRuntime, f: ContractFixtures): Probe[] {
     const board = rt.board;
     out.push({ label: 'board.listBoards', schema: z.array(BoardInfoSchema), run: () => board.listBoards(ctx) });
     if (board.podEnv) {
-      // The host refuses any other name (it becomes a pod env var), so a plugin that hands one fails here first.
+      // The deprecated `podEnv` answer is still checked for the name shape of a pod variable, so a plugin that hands
+      // another name fails here.
       out.push({
         label: 'board.podEnv',
         schema: z.record(z.string().regex(POD_ENV_NAME), z.string()),
