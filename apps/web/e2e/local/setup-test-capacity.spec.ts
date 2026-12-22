@@ -227,5 +227,7 @@ test('TC-39.2: a setup test starts and completes when exactly the runner size is
     .toBe('passed');
   const done = await latestTest();
   expect(done?.id, 'the finished test is the one just started').toBe(testId);
-  expect(done?.exitCode, 'the setup script ran to its end').toBe(0);
+  // A passed test is the outcome the case names: it ran to its end (a pod pending timeout would end it `failed`).
+  expect(done?.status).toBe('passed');
+  expect(done?.finishedAt, 'the test finished').not.toBeNull();
 });

@@ -554,6 +554,10 @@ test.describe('BR-10: a run that does not fit the org or the platform waits and 
   test("TC-10.5: with the platform full of another org's runs, a run waits past 120 s without failing and starts after one ends", async ({
     browser,
   }) => {
+    // The previous test's org is closed first: closing it after the platform is full would free its run's room and
+    // let the new run start.
+    await teardown(org);
+    org = undefined;
     const free = await platformFree();
     test.skip(free === null, 'needs a platform total');
     expect(free?.cpuMillicores, 'the platform has cpu room').toBeGreaterThan(0);
@@ -567,10 +571,7 @@ test.describe('BR-10: a run that does not fit the org or the platform waits and 
     await waitHeld(filler, held);
     await expect.poll(async () => (await platformFree())?.cpuMillicores, { timeout: 60_000 }).toBe(0);
 
-    const other = await newOrg(browser, AMPLE_LIMITS);
-    // Keep the new org in the teardown: the previous test's org is closed first.
-    await teardown(org);
-    org = other;
+    org = await newOrg(browser, AMPLE_LIMITS);
     const project = await newProject(org, UNIT);
     const runId = await startRun(org, project);
     await waitQueued(org, runId, 'platform_full');
