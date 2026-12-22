@@ -112,7 +112,7 @@ The skill:
    So there are at most four fix passes. A question or concern from any agent goes to an Advisor agent; anything it can't settle stops at **Blocked**.
 
 3. Waits for CI and fixes failures (at most 6 tries, then one last try at higher effort). A red check counts as caused by the PR unless the log shows an infra error.
-4. Squash-merges into the target branch: with `--auto` if it has required status checks, otherwise after it has watched every check go green itself.
+4. Squash-merges into the target branch: with `--auto` if it has required status checks, otherwise after it has watched every check go green itself. The rebase in step 1 is the only routine sync: a green PR that is merely behind its target is merged as it is. It syncs again only on a conflict, or if GitHub refuses the merge as out of date.
 5. Moves the issue to **QA** (closing it if the merge did not) and comments.
 
 It stops at **Blocked** when it needs a human: the fifth review does not allow the merge, or a question the Advisor can't settle. PRs that change agent rules or CI (`AGENTS.md`, `.claude/`, `.agent/`, `.github/workflows/`) get reviewed and fixed, then wait at **In review** for a human to merge ([git-workflow.md §7](../conventions/git-workflow.md#7-rules-for-ai-agent-authored-changes) rule 7).
