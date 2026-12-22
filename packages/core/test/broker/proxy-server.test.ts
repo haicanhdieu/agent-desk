@@ -497,24 +497,139 @@ describe('createBrokerProxy: request and response handling', () => {
     expect(h.logs.some((l) => l.reason === 'upgrade')).toBe(true);
   });
 
-  it('answers 403 with fixed text for another path and another method, and reaches no upstream', async () => {
+  it('forwards an unmatched path with no credential', async () => {
     const api = await apiEcho();
     const h = await startProxy();
     const run = await addRun(h, { routes: [headerRoute(api.host)] });
-    const headers = { authorization: `Bearer ${run.placeholder}` };
-    const path = await viaProxy(h, run, { target: api.host, trust: run.ca.certPem, path: '/admin', headers });
-    const method = await viaProxy(h, run, {
+    const reply = await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      path: '/admin',
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+    expect(reply.status).toBe(200);
+    expect(api.requests).toHaveLength(1);
+    expect(api.requests[0]?.headers.authorization).toBeUndefined();
+    expect(JSON.stringify(api.requests[0])).not.toContain(run.placeholder);
+    noValue(JSON.stringify(api.requests[0]));
+  });
+
+  it('forwards an unmatched method with no credential', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const reply = await viaProxy(h, run, {
       target: api.host,
       trust: run.ca.certPem,
       method: 'DELETE',
       path: '/v1/things',
-      headers,
+      headers: { authorization: `Bearer ${run.placeholder}` },
     });
-    expect(path.status).toBe(403);
-    expect(method.status).toBe(403);
-    expect(path.body).toBe(method.body);
-    expect(path.body).not.toContain(run.placeholder);
+    expect(reply.status).toBe(200);
+    expect(api.requests[0]?.headers.authorization).toBeUndefined();
+    expect(h.logs.some((l) => l.unmatched === 'method' && l.reason === undefined)).toBe(true);
+  });
+
+  it('removes a placeholder from a Basic header and a query pair of an unmatched request and keeps the rest', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      path: `/other?key=${run.placeholder}&keep=1`,
+      headers: {
+        authorization: `Basic ${Buffer.from(`u:${run.placeholder}`).toString('base64')}`,
+        'x-own': 'mine',
+        'x-ph': run.placeholder,
+      },
+    });
+    const got = api.requests[0];
+    expect(got?.headers.authorization).toBeUndefined();
+    expect(got?.headers['x-ph']).toBeUndefined();
+    expect(got?.headers['x-own']).toBe('mine');
+    expect(got?.url).toBe('/other?keep=1');
+  });
+
+  it('forwards the pod own credential and a placeholder in the body of an unmatched request unchanged', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      method: 'POST',
+      path: '/other',
+      headers: { authorization: 'Bearer pod-own-token' },
+      body: `see ${run.placeholder}`,
+    });
+    expect(api.requests[0]?.headers.authorization).toBe('Bearer pod-own-token');
+    expect(api.requests[0]?.body).toBe(`see ${run.placeholder}`);
+  });
+
+  it('forwards a dot-segment or double-slash path as sent, without a credential', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const headers = { authorization: `Bearer ${run.placeholder}` };
+    for (const path of ['/other/%2e%2e/v1/a', '/other/../v1/a', '//v1/a']) {
+      const reply = await viaProxy(h, run, { target: api.host, trust: run.ca.certPem, path, headers });
+      expect(reply.status).toBe(200);
+    }
+    expect(api.requests.map((r) => r.url)).toEqual(['/other/%2e%2e/v1/a', '/other/../v1/a', '//v1/a']);
+    for (const r of api.requests) expect(r.headers.authorization).toBeUndefined();
+  });
+
+  it('still answers 502 for a blocked address and 400 for Upgrade on an unmatched request', async () => {
+    const api = await apiEcho();
+    const h = await startProxy({ resolve: () => Promise.resolve(['10.1.2.3']), allowCidrs: [] });
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const blocked = await viaProxy(h, run, { target: api.host, trust: run.ca.certPem, path: '/other' });
+    expect(blocked.status).toBe(502);
+    const h2 = await startProxy();
+    const run2 = await addRun(h2, { routes: [headerRoute(api.host)] });
+    const up = await viaProxy(h2, run2, {
+      target: api.host,
+      trust: run2.ca.certPem,
+      path: '/other',
+      headers: { connection: 'Upgrade', upgrade: 'websocket' },
+    });
+    expect(up.status).toBe(400);
     expect(api.requests).toHaveLength(0);
+  });
+
+  it('passes an unmatched response through without scrubbing and keeps its length and redirect', async () => {
+    const d = await startDouble(upstream, (_req, res) => {
+      res.statusCode = 302;
+      res.setHeader('location', 'https://elsewhere.example/x');
+      res.setHeader('content-encoding', 'x-custom');
+      res.end('abc');
+    });
+    cleanups.push(() => d.close());
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(d.host)] });
+    const reply = await viaProxy(h, run, { target: d.host, trust: run.ca.certPem, path: '/other' });
+    expect(reply.status).toBe(302);
+    expect(reply.headers.location).toBe('https://elsewhere.example/x');
+    expect(reply.headers['content-encoding']).toBe('x-custom');
+    expect(reply.headers['content-length']).toBe('3');
+    expect(reply.body).toBe('abc');
+  });
+
+  it('delivers a chunked DELETE body of an unmatched request complete', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const reply = await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      method: 'DELETE',
+      path: '/other',
+      headers: { 'transfer-encoding': 'chunked' },
+      body: 'payload-body',
+    });
+    expect(reply.status).toBe(200);
+    expect(api.requests[0]?.body).toBe('payload-body');
   });
 
   it('answers a token endpoint call with the credential scrubbed', async () => {
@@ -955,13 +1070,24 @@ describe('createBrokerProxy: two orgs', () => {
     expect((await tunnel(h, api.host, basic(a.name, a.key), POD_A)).status).toBe(407);
   });
 
-  it('answers 403 when run B asks for the repo or the card of run A, and the reverse', async () => {
+  it('sends no credential of either org when run B asks for the repo or the card of run A, and the reverse', async () => {
     const { api, h, a, b } = await twoOrgs();
-    expect((await ask(h, b, api, POD_B, '/repos/org-a/app/info')).status).toBe(403);
-    expect((await ask(h, b, api, POD_B, '/cards/A-1')).status).toBe(403);
-    expect((await ask(h, a, api, POD_A, '/repos/org-b/app/info')).status).toBe(403);
-    expect((await ask(h, a, api, POD_A, '/cards/B-1')).status).toBe(403);
-    expect(api.requests).toHaveLength(0);
+    const replies = [
+      await ask(h, b, api, POD_B, '/repos/org-a/app/info'),
+      await ask(h, b, api, POD_B, '/cards/A-1'),
+      await ask(h, a, api, POD_A, '/repos/org-b/app/info'),
+      await ask(h, a, api, POD_A, '/cards/B-1'),
+    ];
+    expect(replies.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+    expect(api.requests).toHaveLength(4);
+    for (const r of api.requests) {
+      const wire = JSON.stringify(r);
+      for (const secret of [REAL, OTHER_REAL, a.placeholder, b.placeholder]) {
+        expect(wire).not.toContain(secret);
+        expect(wire).not.toContain(encodeURIComponent(secret));
+      }
+      expect(r.headers.authorization).toBeUndefined();
+    }
   });
 
   it('swaps each org its own value on its own repo and card', async () => {
@@ -1045,21 +1171,28 @@ describe('createBrokerProxy: a plugin the broker has never seen', () => {
     expect(api.requests[0]?.url).toBe(`/query/T-9?key=${encodeURIComponent(REAL)}`);
   });
 
-  it('answers 403 for another path or method and reaches no upstream', async () => {
+  it('sends another path or method with no real value and no placeholder', async () => {
     const { api, run, go } = await setup();
-    expect((await go({ path: '/other', headers: { 'x-api-key': run.placeholder } })).status).toBe(403);
+    expect((await go({ path: '/other', headers: { 'x-api-key': run.placeholder } })).status).toBe(200);
     const basicAuth = `Basic ${Buffer.from(`svc:${run.placeholder}`).toString('base64')}`;
-    expect((await go({ method: 'POST', path: '/basic/a', headers: { authorization: basicAuth } })).status).toBe(403);
-    expect((await go({ path: '/query/T-8?key=' + run.placeholder })).status).toBe(403);
-    expect(api.requests).toHaveLength(0);
+    expect((await go({ method: 'POST', path: '/basic/a', headers: { authorization: basicAuth } })).status).toBe(200);
+    expect((await go({ path: '/query/T-8?key=' + run.placeholder })).status).toBe(200);
+    expect(api.requests).toHaveLength(3);
+    for (const r of api.requests) {
+      const wire = JSON.stringify(r);
+      expect(wire).not.toContain(REAL);
+      expect(wire).not.toContain(run.placeholder);
+    }
+    expect(api.requests[2]?.url).toBe('/query/T-8');
   });
 
-  it('refuses a path whose dot segments lead back into a route, and sends nothing upstream', async () => {
+  it('sends a path whose dot segments lead back into a route as sent, with no credential', async () => {
     const { api, run, go } = await setup();
     const headers = { 'x-api-key': run.placeholder };
-    expect((await go({ path: '/other/%2e%2e/hdr/a', headers })).status).toBe(403);
-    expect((await go({ path: '/other/../hdr/a', headers })).status).toBe(403);
-    expect(api.requests).toHaveLength(0);
+    expect((await go({ path: '/other/%2e%2e/hdr/a', headers })).status).toBe(200);
+    expect((await go({ path: '/other/../hdr/a', headers })).status).toBe(200);
+    expect(api.requests.map((r) => r.url)).toEqual(['/other/%2e%2e/hdr/a', '/other/../hdr/a']);
+    for (const r of api.requests) expect(r.headers['x-api-key']).toBeUndefined();
   });
 
   it('answers 502 and writes its log line when the request cannot be built', async () => {
@@ -1365,7 +1498,7 @@ describe('createBrokerProxy: refusals and caches', () => {
     expect(h.logs.at(-1)?.reason).toBe('blocked');
   });
 
-  it('logs a method refusal by the routes of the matched host, and an undeclared route as route', async () => {
+  it('logs an unmatched method and an unmatched path by the routes of the matched host', async () => {
     const api = await apiEcho();
     const h = await startProxy();
     const run = await addRun(h, {
@@ -1376,9 +1509,10 @@ describe('createBrokerProxy: refusals and caches', () => {
     });
     const headers = { authorization: `Bearer ${run.placeholder}` };
     await viaProxy(h, run, { target: api.host, trust: run.ca.certPem, method: 'DELETE', path: '/v1/x', headers });
-    expect(h.logs.at(-1)?.reason).toBe('method');
+    expect(h.logs.at(-1)?.unmatched).toBe('method');
     await viaProxy(h, run, { target: api.host, trust: run.ca.certPem, path: '/admin', headers });
-    expect(h.logs.at(-1)?.reason).toBe('path');
+    expect(h.logs.at(-1)).toMatchObject({ unmatched: 'path', status: 200 });
+    expect(h.logs.at(-1)?.reason).toBeUndefined();
   });
 
   it('keeps the newest leaf certificates and drops the oldest at the cap', async () => {
@@ -1502,9 +1636,14 @@ describe('createBrokerProxy: real git per provider (podAccess of the plugin)', (
     const before = git.requests.length;
     const other = await git_(['clone', `${base}/acme/other.git`, join(tmp, `other-${c.host}-${Date.now()}`)]);
     expect(other.code).toBe(1);
-    expect(other.out).toContain('403');
     noValue(other.out);
-    expect(git.requests).toHaveLength(before);
+    // The request for the other repository reaches the host, which answers it; it carries no credential.
+    const sent = git.requests.slice(before);
+    expect(sent.length).toBeGreaterThan(0);
+    for (const r of sent) {
+      expect(r.headers.authorization).toBeUndefined();
+      expect(JSON.stringify(r)).not.toContain(REAL);
+    }
   });
 });
 
@@ -1588,13 +1727,19 @@ describe('createBrokerProxy: real Trello read with curl (podAccess of the plugin
     }
   });
 
-  it('answers 403 for another card, another board and a method the route does not list, and reaches no upstream', async () => {
-    const { trello, read } = await setup();
-    expect((await read('/1/cards/13')).status).toBe('403');
-    expect((await read('/1/boards/5f1a2b3c4d5e6f7a8b9c0000')).status).toBe('403');
-    expect((await read('/1/cards/12', 'DELETE')).status).toBe('403');
-    expect((await read('/1/cards/12', 'POST')).status).toBe('403');
-    expect(trello.requests).toHaveLength(0);
+  it('sends another card, another board and a method the route does not list with no key, token or placeholder', async () => {
+    const { trello, read, keyPh, tokenPh } = await setup();
+    expect((await read('/1/cards/13')).status).toBe('404');
+    expect((await read('/1/boards/5f1a2b3c4d5e6f7a8b9c0000')).status).toBe('404');
+    // The double answers by path only, so a card it knows is 200 whatever the method.
+    expect((await read('/1/cards/12', 'DELETE')).status).toBe('200');
+    expect((await read('/1/cards/12', 'POST')).status).toBe('200');
+    expect(trello.requests.map((r) => r.method)).toEqual(['GET', 'GET', 'DELETE', 'POST']);
+    for (const r of trello.requests) {
+      const wire = JSON.stringify(r);
+      for (const secret of [KEY, TOKEN, keyPh, tokenPh]) expect(wire).not.toContain(secret);
+      expect(new URL(r.url, 'https://api.trello.com').search).toBe('');
+    }
   });
 });
 

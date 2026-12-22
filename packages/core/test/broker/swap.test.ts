@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { swapIntoSlot, type CompiledRoute } from '../../src/broker';
+import { dropPlaceholders } from '../../src/broker/swap';
 
 const PH = 'agentdesk-placeholder-aaaa';
 const VALUE = 'real-secret-value';
@@ -157,5 +158,24 @@ describe('swapIntoSlot query', () => {
     const u = url(`?token=${PH}`);
     swapIntoSlot(route, { headers: {}, url: u }, values, placeholders);
     expect(u.searchParams.get('token')).toBe(PH);
+  });
+});
+
+describe('dropPlaceholders', () => {
+  it('removes raw and Basic header holders and query pairs, and keeps every other byte', () => {
+    const basicValue = `Basic ${Buffer.from(`u:${PH}`).toString('base64')}`;
+    const out = dropPlaceholders(
+      {
+        headers: { authorization: basicValue, 'x-ph': `Bearer ${PH}`, 'x-own': 'mine', 'x-list': ['a', PH] },
+        path: `/a//b/../c?k=${PH}&keep=%2f1&enc=${encodeURIComponent(PH)}`,
+      },
+      [PH],
+    );
+    expect(out.headers).toEqual({ 'x-own': 'mine' });
+    expect(out.path).toBe('/a//b/../c?keep=%2f1');
+  });
+
+  it('drops the question mark when no pair is left', () => {
+    expect(dropPlaceholders({ headers: {}, path: `/x?k=${PH}` }, [PH]).path).toBe('/x');
   });
 });
