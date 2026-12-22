@@ -256,9 +256,14 @@ describe('comment', () => {
 });
 
 describe('podEnv', () => {
-  it('is gone: pod access comes from podAccess (#602)', () => {
+  it('stays for the broker-off path next to podAccess (deprecated, D13)', () => {
     const { part } = boardOf([]);
-    expect(part.podEnv).toBeUndefined();
+    expect(part.podEnv?.(ctx)).toEqual({ TRELLO_API_KEY: ctx.credential.apiKey, TRELLO_TOKEN: ctx.credential.token });
     expect(part.podAccess).toBeTypeOf('function');
+  });
+
+  it('is empty when the credential is incomplete', () => {
+    const { part } = boardOf([]);
+    expect(part.podEnv?.({ ...ctx, credential: { apiKey: 'k'.repeat(32) } })).toEqual({});
   });
 });

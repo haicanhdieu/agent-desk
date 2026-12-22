@@ -120,6 +120,15 @@ export function createBoardPart(client: TrelloClient): BoardPart {
       return { commentId: client.parse(CreatedComment, res.data).id };
     },
 
+    /**
+     * @deprecated The broker-off path only: with the broker on the pod gets `podAccess` placeholders and this is
+     * ignored. Trello's token has no refresh secret, so nothing else leaves the host.
+     */
+    podEnv(ctx): Record<string, string> {
+      const { apiKey, token } = ctx.credential;
+      return apiKey && token ? { TRELLO_API_KEY: apiKey, TRELLO_TOKEN: token } : {};
+    },
+
     async podAccess(ctx, { run }) {
       return trelloPodAccess(ctx, run);
     },

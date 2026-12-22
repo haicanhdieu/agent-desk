@@ -64,11 +64,11 @@ describe('checkBrokerHealth', () => {
     expect(asked).toBe(0);
   });
 
-  it('leaves a broker with no health URL to the start check that names the missing setting', async () => {
+  it('reports unhealthy (fails closed) when the broker is on and has no health URL', async () => {
     const result = await checkBrokerHealth({
       config: { RUN_CREDENTIAL_BROKER: 'on' },
-      fetch: async () => new Response('no', { status: 500 }),
+      fetch: async () => new Response('ok', { status: 200 }),
     });
-    expect(result).toEqual({ healthy: true });
+    expect(result).toEqual({ healthy: false });
   });
 });

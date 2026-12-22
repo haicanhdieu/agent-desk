@@ -19,12 +19,13 @@ export interface BrokerHealthDeps {
 
 /**
  * Healthy when the broker answers 200 on its health URL within the timeout. Any other answer, a refused connection
- * or a timeout is unhealthy. A broker that is off is always healthy; so is one with no health URL, which the start
- * of the run reports by name (`assertBrokerConfig` refuses that setup at boot).
+ * or a timeout is unhealthy. A broker that is off is always healthy; one that is on with no health URL fails closed
+ * (unhealthy), though `assertBrokerConfig` refuses that setup at boot.
  */
 export async function checkBrokerHealth(deps: BrokerHealthDeps): Promise<{ healthy: boolean }> {
   const url = deps.config.BROKER_HEALTH_URL;
-  if (deps.config.RUN_CREDENTIAL_BROKER !== 'on' || url === undefined) return { healthy: true };
+  if (deps.config.RUN_CREDENTIAL_BROKER !== 'on') return { healthy: true };
+  if (url === undefined) return { healthy: false };
   const doFetch = deps.fetch ?? fetch;
   try {
     const res = await doFetch(url, { signal: AbortSignal.timeout(deps.timeoutMs ?? BROKER_HEALTH_TIMEOUT_MS) });
