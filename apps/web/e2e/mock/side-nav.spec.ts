@@ -857,6 +857,11 @@ test.describe('BR-26: the repository block', () => {
     await expect(block(page).getByText('main', { exact: true })).toHaveCount(0);
     await expect(block(page).getByText('Connected')).toBeVisible();
     await expect(block(page).getByRole('link', { name: 'harbor-labs / invoicer-api' })).toBeVisible();
+    // The board name is a link to the code host's issues, opening in a new tab.
+    const boardLink = projectMenu(page).getByRole('region', { name: 'Board' }).getByRole('link');
+    await expect(boardLink).toHaveAttribute('href', /\/issues$/);
+    await expect(boardLink).toHaveAttribute('target', '_blank');
+    await expect(boardLink).toHaveAttribute('rel', /noopener/);
   });
 
   /** The computed colour of a design token, read through a probe element (the status line sets `color: var(--<token>)`). */

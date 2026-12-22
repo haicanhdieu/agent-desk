@@ -18,6 +18,13 @@ const jiraBoard = { provider: 'Jira', account: 'harbor-labs.atlassian.net', name
 
 /** The project's board under its repository, each side with its own health. */
 export const WithBoard: Story = { args: { status: { tone: 'ok', text: 'Connected' }, board: jiraBoard } };
+/** The board is the code host's own issues, so its name is a link that opens in a new tab. */
+export const BoardLinked: Story = {
+  args: {
+    status: { tone: 'ok', text: 'Connected' },
+    board: { ...jiraBoard, provider: 'GitHub', url: 'https://example.com/issues' },
+  },
+};
 export const BoardNeedsReconnect: Story = {
   args: { status: { tone: 'ok', text: 'Connected' }, board: { ...jiraBoard, health: 'needs_reconnect' } },
 };
