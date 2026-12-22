@@ -47,17 +47,32 @@ describe('matchRequest', () => {
     expect(matchRequest(grant, req('code.example.test:443', 'GET', '/repos/acme/web/info/refs'))).toEqual({
       kind: 'route',
       route: grant.routes[0],
+      routes: [grant.routes[0]],
     });
+  });
+
+  it('returns every route that covers the request, the first one as the route', () => {
+    const two = grantOf([
+      route({ index: 0, credentialKey: 'board:key', paths: ['/1/cards/12'], methods: ['GET'] }),
+      route({ index: 1, credentialKey: 'board:token', paths: ['/1/cards/12'], methods: ['GET'] }),
+      route({ index: 2, credentialKey: 'board:other', paths: ['/1/cards/99'] }),
+      route({ index: 3, credentialKey: 'board:post', paths: ['/1/cards/12'], methods: ['POST'] }),
+      route({ index: 4, credentialKey: 'board:host', hosts: ['else.example.test'], paths: ['/1/cards/12'] }),
+    ]);
+    const got = matchRequest(two, req('code.example.test', 'GET', '/1/cards/12?x=1'));
+    expect(got).toEqual({ kind: 'route', route: two.routes[0], routes: [two.routes[0], two.routes[1]] });
   });
 
   it('matches a query route and a basic route by exact path', () => {
     expect(matchRequest(grant, req('board.example.test', 'DELETE', '/boards/b1'))).toEqual({
       kind: 'route',
       route: grant.routes[1],
+      routes: [grant.routes[1]],
     });
     expect(matchRequest(grant, req('basic.example.test:443', 'PUT', '/x'))).toEqual({
       kind: 'route',
       route: grant.routes[2],
+      routes: [grant.routes[2]],
     });
   });
 
@@ -167,6 +182,7 @@ describe('matchRequest', () => {
     expect(matchRequest(g, req('code.example.test', 'GET', '/repos/acme/web/x'))).toEqual({
       kind: 'route',
       route: g.routes[1],
+      routes: [g.routes[1]],
     });
   });
 

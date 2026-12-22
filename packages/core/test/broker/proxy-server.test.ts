@@ -1368,3 +1368,66 @@ describe('createBrokerProxy: refusals and caches', () => {
     expect(await fingerprint('a.test')).not.toBe(a1);
   });
 });
+
+describe('createBrokerProxy: one request, several matching routes', () => {
+  const KEY_VALUE = 'real-key-0123456789';
+  const TOKEN_VALUE = 'real-token-0123456789';
+
+  async function twoCredentials(routes: (host: string) => CompiledRoute[]) {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const base = await addRun(h, { routes: routes(api.host) });
+    const keyPh = newPlaceholder();
+    const tokenPh = newPlaceholder();
+    const grant: Grant = {
+      ...base.grant,
+      values: { 'k:key': KEY_VALUE, 'k:token': TOKEN_VALUE },
+      placeholders: { 'k:key': keyPh, 'k:token': tokenPh },
+    };
+    await h.writer.write(grant);
+    return { api, h, run: { ...base, grant }, keyPh, tokenPh };
+  }
+
+  const queryRoute = (host: string, index: number, credentialKey: string, name: string): CompiledRoute =>
+    headerRoute(host, {
+      index,
+      credentialKey,
+      methods: ['GET'],
+      paths: ['/1/cards/12'],
+      attach: { kind: 'query', name },
+    });
+
+  it('swaps the credential of every matching route', async () => {
+    const { api, h, run, keyPh, tokenPh } = await twoCredentials((host) => [
+      queryRoute(host, 0, 'k:key', 'key'),
+      queryRoute(host, 1, 'k:token', 'token'),
+    ]);
+    const reply = await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      path: `/1/cards/12?key=${keyPh}&token=${tokenPh}`,
+    });
+    expect(reply.status).toBe(200);
+    const url = new URL(api.requests[0]?.url ?? '', 'https://x.test');
+    expect(url.searchParams.get('key')).toBe(KEY_VALUE);
+    expect(url.searchParams.get('token')).toBe(TOKEN_VALUE);
+    expect(reply.body).not.toContain(KEY_VALUE);
+    expect(reply.body).not.toContain(TOKEN_VALUE);
+  });
+
+  it('leaves a route untouched when its slot holds no placeholder', async () => {
+    const { api, h, run, keyPh } = await twoCredentials((host) => [
+      queryRoute(host, 0, 'k:key', 'key'),
+      queryRoute(host, 1, 'k:token', 'token'),
+    ]);
+    const reply = await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      path: `/1/cards/12?key=${keyPh}&token=plain`,
+    });
+    expect(reply.status).toBe(200);
+    const url = new URL(api.requests[0]?.url ?? '', 'https://x.test');
+    expect(url.searchParams.get('key')).toBe(KEY_VALUE);
+    expect(url.searchParams.get('token')).toBe('plain');
+  });
+});

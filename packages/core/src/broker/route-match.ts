@@ -1,6 +1,7 @@
 import type { CompiledRoute, Grant } from './grant';
 
-export type RouteMatch = { kind: 'route'; route: CompiledRoute } | { kind: 'refused' } | { kind: 'undeclared' };
+export type RouteMatch =
+  { kind: 'route'; route: CompiledRoute; routes: CompiledRoute[] } | { kind: 'refused' } | { kind: 'undeclared' };
 
 interface HostPort {
   host: string;
@@ -80,7 +81,8 @@ export function routesOnHost(grant: Grant, host: string): CompiledRoute[] {
 }
 
 /**
- * The first route of the grant that covers the request. A host no route declares is `undeclared`; a declared host
+ * The routes of the grant that cover the request: `route` is the first (the log index and refusal outcome) and
+ * `routes` lists every one, `routes[0]` being `route`. A host no route declares is `undeclared`; a declared host
  * whose routes do not cover the method or path is `refused`.
  */
 export function matchRequest(grant: Grant, req: { host: string; method: string; path: string }): RouteMatch {
@@ -88,8 +90,9 @@ export function matchRequest(grant: Grant, req: { host: string; method: string; 
   if (onHost.length === 0) return { kind: 'undeclared' };
   const segments = normalisedSegments(req.path);
   if (segments === null) return { kind: 'refused' };
-  const route = onHost.find(
+  const routes = onHost.filter(
     (r) => (r.methods.length === 0 || r.methods.includes(req.method)) && pathMatches(r.paths, segments),
   );
-  return route === undefined ? { kind: 'refused' } : { kind: 'route', route };
+  const [route] = routes;
+  return route === undefined ? { kind: 'refused' } : { kind: 'route', route, routes };
 }
