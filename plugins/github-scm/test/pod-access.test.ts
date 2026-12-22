@@ -53,6 +53,12 @@ describe('github podAccess (#602)', () => {
     expect(paths).toEqual(expect.arrayContaining(['/repos/{repoPath}', '/repos/{repoPath}/pulls/**']));
   });
 
+  it('has no issues route on the API host', async () => {
+    const a = await access();
+    const paths = (a?.routes ?? []).flatMap((r) => r.paths);
+    expect(paths.filter((p) => p.includes('/issues'))).toEqual([]);
+  });
+
   it('has no route for any other repo, host or credential', async () => {
     const a = await access();
     for (const r of a?.routes ?? []) {

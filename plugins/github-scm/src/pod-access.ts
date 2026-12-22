@@ -31,7 +31,7 @@ export function githubPodAccess(run: PodAccessRun, workspaceToken: string): PodA
         credentialId,
         hosts: apiHosts,
         methods: ['GET', 'POST', 'PATCH'],
-        paths: ['/repos/{repoPath}/pulls', '/repos/{repoPath}/pulls/**', '/repos/{repoPath}/issues/**'],
+        paths: ['/repos/{repoPath}/pulls', '/repos/{repoPath}/pulls/**'],
         attach: api,
       },
     ],
