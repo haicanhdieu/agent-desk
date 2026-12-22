@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PluginError, type BoardPart, type PollResult, type TicketEvent } from '@agentdesk/plugin-sdk';
+import { trelloPodAccess } from './pod-access';
 import { boardSegment, cardShortId, type TrelloClient } from './client';
 
 /** Actions read per poll: Trello's page size limit. Later ones are picked up as the cursor moves on. */
@@ -119,11 +120,8 @@ export function createBoardPart(client: TrelloClient): BoardPart {
       return { commentId: client.parse(CreatedComment, res.data).id };
     },
 
-    // The key and token the person configured on the connection: the pod reads the card (text, comments, changes made
-    // during the run) with them. Trello's token has no refresh secret, so nothing else leaves the host.
-    podEnv(ctx): Record<string, string> {
-      const { apiKey, token } = ctx.credential;
-      return apiKey && token ? { TRELLO_API_KEY: apiKey, TRELLO_TOKEN: token } : {};
+    async podAccess(ctx, { run }) {
+      return trelloPodAccess(ctx, run);
     },
   };
 }

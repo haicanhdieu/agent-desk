@@ -1240,11 +1240,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `board.podAccess` for `api.trello.com`: GET card `/1/cards/{ticketRef}` and its actions, POST comment on `{ticketRef}`, GET board on `{boardPath}`, query attach `key` and `token` (two credentials); env `TRELLO_API_KEY`, `TRELLO_TOKEN` placeholders; `podEnv` removed.
 
-- [ ] **Step 1:** Write failing cases: parses; only the run's card and board; methods as listed.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugins): Trello podAccess`.
+- [x] **Step 1:** Write failing cases: parses; only the run's card and board; methods as listed.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugins): Trello podAccess`.
 
 ---
 
