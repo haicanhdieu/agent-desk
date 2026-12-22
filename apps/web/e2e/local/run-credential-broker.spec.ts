@@ -279,7 +279,13 @@ test.describe('BR-2: clone, push and change request through the broker', () => {
     if (cr === null) throw new Error('the run has no change request');
     // The run's own change request: its ref in the "opened" line and its own link, not any text that says "opened".
     await expect(world.page.getByText('opened', { exact: false }).filter({ hasText: cr.ref }).first()).toBeVisible();
-    await expect(world.page.getByRole('link', { name: /^Open in / }).last()).toHaveAttribute('href', cr.url);
+    // The side panel also has an "Open in" link, for the trigger pull request, so pick the link by its target.
+    await expect(
+      world.page
+        .getByRole('link', { name: /^Open in / })
+        .and(world.page.locator(`a[href="${cr.url}"]`))
+        .first(),
+    ).toBeVisible();
     expect(cr.url).toMatch(/^https:\/\//);
     await expect(world.page.getByText('No change request yet')).toHaveCount(0);
   });
