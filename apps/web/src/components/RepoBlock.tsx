@@ -24,12 +24,18 @@ export function RepoBlock({ owner, name, branch, status, repoUrl, board }: RepoB
         </div>
         <div className={styles.grpBody}>
           <span className={styles.repoName}>
-            <a href={repoUrl} target="_blank" rel="noopener noreferrer" className={styles.nameLink}>
-              <span className={styles.repoOrg}>{owner} /</span> {name}
-              <span className={styles.nameIcon}>
-                <Icon name="external" size={12} />
-              </span>
-            </a>
+            {repoUrl === '' ? (
+              <>
+                <span className={styles.repoOrg}>{owner} /</span> {name}
+              </>
+            ) : (
+              <a href={repoUrl} target="_blank" rel="noopener noreferrer" className={styles.nameLink}>
+                <span className={styles.repoOrg}>{owner} /</span> {name}
+                <span className={styles.nameIcon}>
+                  <Icon name="external" size={12} />
+                </span>
+              </a>
+            )}
           </span>
           {branch && (
             <span className={styles.repoLine}>

@@ -27,6 +27,12 @@ describe('RepoBlock', () => {
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 
+  it('renders the name as plain text when there is no repository URL', () => {
+    const { container } = render(<RepoBlock {...base} repoUrl="" />);
+    expect(container.querySelector('a')).toBeNull();
+    expect(screen.getByText('invoicer-api')).toBeInTheDocument();
+  });
+
   it('has no separate Open repository link; the repository name is the link, in a new tab', () => {
     render(<RepoBlock {...base} />);
     expect(screen.queryByRole('link', { name: 'Open repository' })).toBeNull();
