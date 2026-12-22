@@ -8,19 +8,26 @@ import { API, cancelRun, commentOnNewTicket, endLiveRuns, projectFor, runOf, sig
 /*
  * Local end-to-end for the credential broker outage (ADR-0107, ADR-0109: BR-8, TC-8.1 to TC-8.3). A run that would
  * start while the broker is unhealthy stays queued with the wait reason `broker_unavailable`, and starts by itself once
- * the broker is back. The state needs two stacks like TC-25.4 of resources-over-allocated.spec.ts:
- *   phase 1 (TC-8.1), a stack whose broker is stopped (`process-compose process stop broker`, or run the stack without
- *     it): a run is started and left queued; a state file records it.
- *   phase 2 (TC-8.2), the same stack with the broker started again (`process-compose process start broker`): the run
- *     leaves queued by itself. Run it right after phase 1, to the end.
+ * the broker is back. TC-8.1 starts from "a project ready to run; the credential broker is stopped". A project's setup
+ * test cannot pass while the broker is down, so the project is prepared first, with the broker healthy. The phases run
+ * in this order on one stack, like TC-25.4 of resources-over-allocated.spec.ts:
+ *   prepare (`-g "TC-8\.1 prepare"`), the broker is healthy: a project is created and its setup finished (the shared
+ *     helper of every local spec); a prepared-project file records it. No setup is walked after this point.
+ *   stop the broker (`process-compose process stop broker`, or `kill` the pid in runner-stack's broker.pid).
+ *   phase 1 (`-g "TC-8\.1:"`), the broker is stopped: a run is started on the prepared project and left queued; a state
+ *     file records it.
+ *   start the broker again (`process-compose process start broker`).
+ *   phase 2 (TC-8.2), the broker is healthy again: the run leaves queued by itself. Run it right after phase 1.
  *   TC-8.3 runs on a stack with a healthy broker.
- * Each case skips on the other kind of stack. To prove TC-8.1 and TC-8.2, run phase 1 with `E2E_REQUIRE_BROKER_OUTAGE=1`
- * and phase 2 with `E2E_REQUIRE_BROKER_RESTORED=1`: then the case fails instead of skipping when the broker is on the
- * wrong side or phase 1 left no state (docs/runbooks/tests-and-e2e.md section 3a).
+ * Phase 1 and 2 skip on the other kind of stack. To prove TC-8.1 and TC-8.2, run phase 1 with
+ * `E2E_REQUIRE_BROKER_OUTAGE=1` and phase 2 with `E2E_REQUIRE_BROKER_RESTORED=1`: then the case fails instead of
+ * skipping when the broker is on the wrong side or an earlier phase left no state (docs/runbooks/tests-and-e2e.md
+ * section 3a).
  */
 test.describe.configure({ timeout: 300_000, mode: 'serial' });
 
 const STATE = join(tmpdir(), 'agentdesk-e2e-broker-outage.json');
+const PREPARED = join(tmpdir(), 'agentdesk-e2e-broker-outage-project.json');
 const HEALTH_URL = process.env['BROKER_HEALTH_URL'] ?? 'http://127.0.0.1:3129/healthz';
 const REQUIRE_OUTAGE = process.env['E2E_REQUIRE_BROKER_OUTAGE'] === '1';
 const REQUIRE_RESTORED = process.env['E2E_REQUIRE_BROKER_RESTORED'] === '1';
@@ -37,6 +44,20 @@ const SavedSchema = z.object({
   runNumber: z.number().int(),
 });
 type Saved = z.infer<typeof SavedSchema>;
+
+const PreparedSchema = z.object({ handle: z.string().min(1), projectId: z.uuid() });
+type Prepared = z.infer<typeof PreparedSchema>;
+
+async function readPrepared(): Promise<Prepared | null> {
+  const text = await readFile(PREPARED, 'utf8').catch(() => null);
+  if (text === null) return null;
+  try {
+    const parsed = PreparedSchema.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
 
 async function readState(): Promise<Saved | null> {
   const text = await readFile(STATE, 'utf8').catch(() => null);
@@ -64,15 +85,30 @@ test.beforeAll(async ({ request }) => {
   expect(ready?.ok(), `${API}/readyz is not ready: start the stack with \`pnpm dev\` at the repo root`).toBe(true);
 });
 
+test('TC-8.1 prepare: a project ready to run is saved while the broker is healthy', async ({ page }) => {
+  expect(await brokerHealthy(), 'prepare needs a stack whose broker is healthy: stop the broker after it').toBe(true);
+  await rm(PREPARED, { force: true });
+  const { handle, projectId } = await projectFor(page);
+  await writeFile(PREPARED, JSON.stringify({ handle, projectId } satisfies Prepared));
+});
+
 test('TC-8.1: with the broker stopped a new run is queued, the list row and the run detail say it waits for the credential broker', async ({
   page,
 }) => {
   const healthy = await brokerHealthy();
   if (REQUIRE_OUTAGE) expect(healthy, 'phase 1 needs a stack whose broker is stopped').toBe(false);
+  const prepared = await readPrepared();
+  if (REQUIRE_OUTAGE)
+    expect(prepared, 'phase 1 needs the project that "TC-8.1 prepare" saves: run it first').not.toBeNull();
   test.skip(healthy, 'needs a stack whose broker is stopped (phase 1 of the outage)');
+  test.skip(prepared === null, 'needs the project that "TC-8.1 prepare" saves');
+  if (prepared === null) return;
   await rm(STATE, { force: true });
 
-  const { handle, projectId } = await projectFor(page);
+  // The project was prepared with the broker up: only sign in, no setup is walked while the broker is down.
+  const { handle, projectId } = prepared;
+  await page.goto(`/auth/dev-login?handle=${handle}&redirect=/`);
+  await expect(page).toHaveURL(new RegExp(`/o/${handle}/projects$`));
   const runId = await commentOnNewTicket(page, handle, projectId, '/code-review');
   const run = await runOf(page, runId);
   // Saved before any assertion, so phase 2 and the clean-up find the run whatever fails below.
@@ -126,6 +162,7 @@ test('TC-8.2: after the broker is started again the queued run starts by itself 
     } finally {
       await endLiveRuns(page).catch(() => null);
       await rm(STATE, { force: true });
+      await rm(PREPARED, { force: true });
     }
   } finally {
     await ctx.close().catch(() => null);
