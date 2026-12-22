@@ -68,7 +68,9 @@ describe('fake podAccess (#602)', () => {
     for (const p of paths) expect(p.startsWith(`${FAKE_SCM_HOST_PATH_PREFIX}/`)).toBe(true);
     expect(paths).toContain('/scm/{repoPath}/**');
     expect(paths.join(' ')).not.toMatch(/\{(ticketRef|boardPath)\}/);
-    for (const r of a?.routes ?? []) expect(r.attach.kind).toBe('header');
+    for (const r of a?.routes ?? []) {
+      expect(r.attach).toEqual({ kind: 'header', name: 'Authorization', prefix: 'Bearer ' });
+    }
     expect(a?.env).toEqual([{ name: 'GH_TOKEN', credentialId: 'workspace', placeholderPrefix: expect.any(String) }]);
   });
 

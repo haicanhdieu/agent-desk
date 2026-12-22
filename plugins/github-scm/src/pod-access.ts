@@ -12,7 +12,7 @@ export function githubPodAccess(run: PodAccessRun, workspaceToken: string): PodA
   if (run.repoPath === null) return null;
   const credentialId = 'workspace';
   const git = { kind: 'basic' as const, username: 'x-access-token' };
-  const api = { kind: 'header' as const, name: 'authorization', prefix: 'Bearer' };
+  const api = { kind: 'header' as const, name: 'authorization', prefix: 'Bearer ' };
   const gitHosts = [GIT_HOST];
   const apiHosts = [API_HOST];
   return {

@@ -10,7 +10,7 @@ const hostOf = (port: number): string => `localhost:${port}`;
 /** The fake SCM: the run repo's info, push and change requests, plus the echo endpoint, with the workspace token. */
 export function fakeCodePodAccess(i: { run: PodAccessRun; workspaceToken: string; hostsPort: number }): PodAccess {
   const hosts = [hostOf(i.hostsPort)];
-  const attach = { kind: 'header', name: 'Authorization', prefix: 'Bearer' } as const;
+  const attach = { kind: 'header', name: 'Authorization', prefix: 'Bearer ' } as const;
   const routes: PodAccess['routes'] = [
     { credentialId: 'workspace', hosts, methods: ['GET'], paths: [`${FAKE_SCM_HOST_PATH_PREFIX}/echo`], attach },
   ];

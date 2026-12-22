@@ -46,7 +46,7 @@ describe('github podAccess (#602)', () => {
     expect(api.length).toBeGreaterThan(0);
     for (const r of api) {
       expect(r.hosts).toEqual(['api.github.com']);
-      expect(r.attach).toEqual({ kind: 'header', name: 'authorization', prefix: 'Bearer' });
+      expect(r.attach).toEqual({ kind: 'header', name: 'authorization', prefix: 'Bearer ' });
       for (const p of r.paths) expect(p.startsWith('/repos/{repoPath}')).toBe(true);
     }
     const paths = api.flatMap((r) => r.paths);
