@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ProviderDto } from '@agentdesk/contracts';
+import { githubProvider } from '@agentdesk/plugin-github-scm';
+import { gitlabProvider } from '@agentdesk/plugin-gitlab-scm';
+import type { ProviderPackage } from '@agentdesk/plugin-sdk';
 import { createProviderRegistry } from '../../src/providers/registry';
 import { stubProviderPackage } from '../../src/providers/testing';
 import { connectionHealth, toProviderDto } from '../../src/providers/to-dto';
@@ -197,5 +200,56 @@ describe('toProviderDto redirect method setup fields', () => {
       expect(m.setup).not.toBe(setup);
     }
     expect(ProviderDto.safeParse(dto).success).toBe(true);
+  });
+});
+
+describe('toProviderDto setup guidance', () => {
+  const dtoOf = (pkg: ProviderPackage, enabled: string[]) => {
+    const reg = createProviderRegistry({ enabled, packages: [pkg], deps, log: { warn: () => undefined } });
+    const p = reg.get(pkg.manifest.id);
+    if (!p) throw new Error('not installed');
+    return toProviderDto(p);
+  };
+
+  it('passes a field moreLinks and a method note through', () => {
+    const pkg = stubProviderPackage({ id: 'alpha' });
+    const [method] = pkg.manifest.connect;
+    if (!method || method.kind !== 'form') throw new Error('no stub form method');
+    const [field] = method.fields;
+    if (!field) throw new Error('no stub field');
+    const more = [{ label: 'More', url: 'https://docs.example.test/more' }];
+    const withGuidance = {
+      ...pkg,
+      manifest: {
+        ...pkg.manifest,
+        connect: [{ ...method, note: 'Grant these permissions.', fields: [{ ...field, moreLinks: more }] }],
+      },
+    };
+    const dto = dtoOf(withGuidance, ['alpha-code']);
+    const out = dto.connect[0];
+    if (!out || out.kind !== 'form') throw new Error('no form method in the dto');
+    expect(out.note).toBe('Grant these permissions.');
+    expect(out.fields[0]?.moreLinks).toEqual(more);
+    expect(ProviderDto.safeParse(dto).success).toBe(true);
+  });
+
+  it('the real GitHub and GitLab manifests keep their guidance through ProviderDto', () => {
+    for (const [pkg, enabled] of [
+      [githubProvider, ['github-code']],
+      [gitlabProvider, ['gitlab-code']],
+    ] as const) {
+      const dto = ProviderDto.parse(dtoOf(pkg, [...enabled]));
+      const fields = dto.connect.flatMap((c) => (c.kind === 'form' ? c.fields : (c.setup ?? [])));
+      expect(
+        fields.some((f) => f.help && f.link),
+        pkg.manifest.id,
+      ).toBe(true);
+      expect(
+        fields.some((f) => (f.moreLinks ?? []).length > 0),
+        pkg.manifest.id,
+      ).toBe(true);
+    }
+    const github = ProviderDto.parse(dtoOf(githubProvider, ['github-code']));
+    expect(github.connect.find((c) => c.id === 'app')?.note).toMatch(/Contents \(Read and write\)/);
   });
 });

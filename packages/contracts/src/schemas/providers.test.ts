@@ -200,6 +200,14 @@ describe('ProviderDto connect help and managed webhook', () => {
     expect(ok(formMethod({}, field))).toBe(true);
   });
 
+  it('parses more links and a method note, and refuses an http more link', () => {
+    expect(
+      ok(formMethod({ note: 'Install it first.' }, { moreLinks: [{ label: 'Docs', url: 'https://x.test/d' }] })),
+    ).toBe(true);
+    expect(ok(formMethod({}, { moreLinks: [{ label: 'Docs', url: 'http://x.test/d' }] }))).toBe(false);
+    expect(ok(formMethod({ note: '' }))).toBe(false);
+  });
+
   it('refuses an http link and an empty help', () => {
     expect(ok(formMethod({}, { link: { label: 'Open', url: 'http://x.test' } }))).toBe(false);
     expect(ok(formMethod({}, { help: '' }))).toBe(false);

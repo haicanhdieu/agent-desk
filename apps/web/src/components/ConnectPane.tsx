@@ -359,6 +359,7 @@ function ConnectPaneBody({
                 key={`${f.key}-${fileEpoch}`}
                 field={f}
                 file={files[f.key]}
+                link={fieldLink(f, fields, values)}
                 error={localErrors[f.key] ?? serverError(f)}
                 readOnly={saving}
                 onPick={(file) => void pickFile(f.key, file)}
@@ -376,6 +377,7 @@ function ConnectPaneBody({
             ),
           )
         )}
+        {step === 'fields' && method?.note !== undefined && <p className={styles.note}>{method.note}</p>}
       </form>
     </SidePane>
   );
@@ -420,7 +422,7 @@ export function ConnectField({
 }) {
   const secret = field.type === 'secret';
   const help = [field.help, secret ? SECRET_HELP : undefined].filter((t) => t !== undefined).join(' ');
-  const hasHelp = help !== '' || link !== undefined;
+  const hasHelp = help !== '' || link !== undefined || (field.moreLinks?.length ?? 0) > 0;
   return (
     <Field
       label={field.label}
@@ -428,15 +430,7 @@ export function ConnectField({
         help: (
           <>
             {help}
-            {link?.kind === 'link' && (
-              <>
-                {help !== '' && ' '}
-                <a className={styles.link} href={link.href} target="_blank" rel="noopener noreferrer">
-                  {link.label}
-                </a>
-              </>
-            )}
-            {link?.kind === 'hint' && `${help !== '' ? ' ' : ''}${link.text}`}
+            <FieldLinks lead={help !== ''} link={link} more={field.moreLinks} />
           </>
         ),
       })}
@@ -461,16 +455,50 @@ export function ConnectField({
   );
 }
 
+/** The links under a field's help: the primary one (or its hint), then the more links, each in a new tab. */
+function FieldLinks({
+  lead,
+  link,
+  more,
+}: {
+  lead: boolean;
+  link: FieldLink | undefined;
+  more: ConnectFieldDto['moreLinks'];
+}) {
+  return (
+    <>
+      {link?.kind === 'link' && <FieldAnchor lead={lead} label={link.label} href={link.href} />}
+      {link?.kind === 'hint' && `${lead ? ' ' : ''}${link.text}`}
+      {more?.map((l) => (
+        <FieldAnchor key={`${l.label} ${l.url}`} lead label={l.label} href={l.url} />
+      ))}
+    </>
+  );
+}
+
+function FieldAnchor({ lead, label, href }: { lead: boolean; label: string; href: string }) {
+  return (
+    <>
+      {lead && ' '}
+      <a className={styles.link} href={href} target="_blank" rel="noopener noreferrer">
+        {label}
+      </a>
+    </>
+  );
+}
+
 /** A `secret-file` field: one file pick, read in the browser; only the file name is ever shown. */
 function ConnectFileField({
   field,
   file,
+  link,
   error,
   readOnly,
   onPick,
 }: {
   field: ConnectFieldDto;
   file: PickedFile | undefined;
+  link: FieldLink | undefined;
   error: string | undefined;
   readOnly: boolean;
   onPick: (file: File | undefined) => void;
@@ -479,7 +507,12 @@ function ConnectFileField({
   return (
     <Field
       label={field.label}
-      help={field.help !== undefined ? `${field.help} ${SECRET_HELP}` : SECRET_HELP}
+      help={
+        <>
+          {field.help !== undefined ? `${field.help} ${SECRET_HELP}` : SECRET_HELP}
+          <FieldLinks lead link={link} more={field.moreLinks} />
+        </>
+      }
       {...(error !== undefined && { error })}
     >
       {({ id, describedBy, invalid }) => (
