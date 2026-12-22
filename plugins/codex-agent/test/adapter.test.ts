@@ -52,7 +52,7 @@ describe('codex agent plugin', () => {
 
   it('podAccess is wired and the credential proxy is gone', () => {
     const a = codexAgent.create(recorder({ status: 200, json: {} }).deps);
-    expect(a.credentialProxy).toBeUndefined();
+    expect('credentialProxy' in a).toBe(false);
     expect(
       a.podAccess?.({ credential: { type: 'api_key', value: 'sk-proj-0123456789' }, baseUrl: null })?.routes[0]?.hosts,
     ).toEqual(['api.openai.com']);

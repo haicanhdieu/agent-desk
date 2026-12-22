@@ -71,6 +71,7 @@ afterEach(() => {
 
 describe('worker boot', () => {
   it('starts the resource gate with the configured pool before the worker is created', async () => {
+    Object.assign(config, { RUN_CREDENTIAL_BROKER: 'off', KUBE_MODE: 'fake' });
     mocks.poolFromConfig.mockReturnValue(pool);
     mocks.ensureSchedules.mockImplementation(async () => void order.push('schedules'));
     mocks.ensureResourceGate.mockImplementation(async () => void order.push('gate'));
@@ -107,6 +108,7 @@ describe('worker boot', () => {
   });
 
   it('names both network policies in the start log', async () => {
+    Object.assign(config, { RUN_CREDENTIAL_BROKER: 'off', KUBE_MODE: 'fake' });
     mocks.poolFromConfig.mockReturnValue(pool);
     mocks.workerCreate.mockResolvedValue({ run: mocks.workerRun });
     mocks.workerRun.mockResolvedValue(undefined);

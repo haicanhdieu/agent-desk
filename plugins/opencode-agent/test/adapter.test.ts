@@ -78,7 +78,7 @@ describe('opencode agent plugin env', () => {
 
   it('podAccess is wired and the credential proxy is gone', () => {
     const { rt } = runtime();
-    expect(rt.credentialProxy).toBeUndefined();
+    expect('credentialProxy' in rt).toBe(false);
     expect(
       rt.podAccess?.({ credential: { type: 'api_key', value: 'sk-0123456789' }, baseUrl: EP })?.routes,
     ).toHaveLength(1);

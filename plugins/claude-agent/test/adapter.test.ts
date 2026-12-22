@@ -267,7 +267,7 @@ describe('claude agent credentialEnv and launchEnv', () => {
   });
 
   it('podAccess is wired and the credential proxy is gone', () => {
-    expect(rt.credentialProxy).toBeUndefined();
+    expect('credentialProxy' in rt).toBe(false);
     expect(rt.podAccess?.({ credential: KEY, baseUrl: null })?.routes[0]?.hosts).toEqual(['api.anthropic.com']);
     expect(rt.podAccess?.({ credential: { type: 'auth_json', value: '{}' }, baseUrl: null })).toBeNull();
   });

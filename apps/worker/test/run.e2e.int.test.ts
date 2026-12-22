@@ -109,6 +109,7 @@ describe('RunWorkflow end to end (KUBE_MODE=fake, fake provider)', () => {
       RUNNER_IMAGE: 'runner:test',
       PROVIDER_PLUGINS: 'fake-code,fake-board',
       FAKE_STATE_DIR: join(dir, 'fake'),
+      RUN_CREDENTIAL_BROKER: 'off',
     };
     ensurePool(rawConfig);
     const config = parseConfig(rawConfig);
