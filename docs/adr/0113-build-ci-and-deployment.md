@@ -1,7 +1,7 @@
 # 0113. Build, CI and deployment
 
 - Status: Accepted
-- Last verified: 2026-12-22 against 793d8d2b
+- Last verified: 2026-12-22 against ed7427dd
 - Replaces: ADR-0016, ADR-0017, ADR-0018 (old numbers, for search)
 
 ## Scope
@@ -23,7 +23,7 @@ Container images, the runtime contract, configuration, CI and the coverage gate,
 
 - Every image MUST run as uid 10001. `scripts/smoke-app-images.sh`
 - `api`, `worker`, `web` and `runner` MUST work with a read-only root file system and a writable `/tmp`; the smoke script runs all four that way. The `api` and `worker` smoke runs set `NODE_ENV=development`, since production refuses the fake kube mode. `scripts/smoke-app-images.sh`
-- The images job also runs `scripts/smoke-broker.sh` on the built images: the `worker` image as the broker (`KUBE_MODE=fake`, file grants), the runner image as the pod with its real entrypoint, and a container of upstream doubles over HTTPS. The pod trusts the run CA, clones and pushes through the broker with `HTTPS_PROXY`, and reads an echo host with a placeholder the broker swaps for a value that only files carry; the script prints no value and masks it in the container logs it shows on failure. `scripts/smoke-broker.sh`, `.github/workflows/ci.yml`
+- `scripts/smoke-broker.sh` smoke-tests the broker on built images; it is not yet wired into the images job (a pending follow-up to #602). It starts the `worker` image as the broker (`KUBE_MODE=fake`, file grants), the runner image as the pod with its real entrypoint, and a container of upstream doubles over HTTPS. The pod trusts the run CA, clones and pushes through the broker with `HTTPS_PROXY`, and reads an echo host with a placeholder the broker swaps for a value that only files carry; the script prints no value and masks it in the container logs it shows on failure. `scripts/smoke-broker.sh`
 - The API listens on 3000. `/healthz` MUST NOT need a database; `/readyz` checks Postgres and Temporal. `apps/api/src/health/health.controller.ts`
 - Database bootstrap and migration run from the `api` image with `node --import tsx src/migrate.ts`, given the admin URL and three role passwords. It is safe to repeat. `apps/api/src/migrate.ts`
 

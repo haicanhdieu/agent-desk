@@ -3,12 +3,11 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// Static checks of scripts/smoke-broker.sh, which the `images / build` CI job runs after the image builds (it needs
-// docker, so it cannot run here), plus its argument check, which runs before docker is touched.
-const root = resolve(__dirname, '..');
+// Static checks of scripts/smoke-broker.sh (it needs docker, so it cannot run here), plus its argument check, which
+// runs before docker is touched. Running it in the `images / build` CI job is a pending follow-up (#602), so no case
+// here covers the CI step yet.
 const scriptPath = resolve(__dirname, 'smoke-broker.sh');
 const script = readFileSync(scriptPath, 'utf8');
-const ci = readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8');
 
 describe('scripts/smoke-broker.sh arguments', () => {
   it('refuses an argument with a usage line before it touches docker', () => {
@@ -134,17 +133,6 @@ describe('scripts/smoke-broker.sh waits and output', () => {
     expect(script).toMatch(/sed .*\$real/);
     // The pod must not see the real value, and its log is checked for it.
     expect(script).toMatch(/grep -qF -- "\$real"/);
-  });
-});
-
-describe('ci.yml images job', () => {
-  it('runs the broker smoke check after the image builds and the other smoke steps', () => {
-    const images = ci.slice(ci.indexOf('\n  images:'), ci.indexOf('\n  gate:'));
-    expect(images).toContain('bash scripts/smoke-broker.sh');
-    expect(images.indexOf('bash scripts/smoke-broker.sh')).toBeGreaterThan(images.indexOf('Build runner'));
-    expect(images.indexOf('bash scripts/smoke-broker.sh')).toBeGreaterThan(
-      images.indexOf('bash scripts/smoke-app-images.sh runner'),
-    );
   });
 });
 
