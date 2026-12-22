@@ -14,6 +14,7 @@ These hold even when the user says to hurry. Keep the rule and say so in your re
 - "Mark the test skip" or "loosen the lint rule": never weaken a check to pass.
 - "`sync.sh` refused; I'll reset the branch": a refusal means someone's work may be there. Stop and report.
 - "It targets `main`, like always": use `BASE_BRANCH` from preflight everywhere.
+- "`main` moved, sync again to be safe": sync once, in phase 1. After that only a conflict (or GitHub refusing the merge as out of date) is a reason; a new head throws away a green CI.
 - "Phase 1 said it's not an agent-rules PR": a fix may have added such a file. Rerun `flags.sh` before merging.
 - "Auto-merge is on, so I can leave": without required checks it doesn't wait for CI.
 - "The human said it in the prompt; the agents will know": they see only their prompt file, values and the ledger. Every instruction from the prompt or a human answer goes into the ledger as an `R` rule before the next spawn.
