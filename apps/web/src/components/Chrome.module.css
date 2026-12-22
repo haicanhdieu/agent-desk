@@ -336,6 +336,18 @@
   font-family: var(--mono);
   color: var(--text);
 }
+.nameLink {
+  color: inherit;
+  text-decoration: none;
+}
+.nameLink:hover {
+  text-decoration: underline;
+}
+.nameIcon {
+  margin-left: 6px;
+  vertical-align: -1px;
+  color: var(--muted);
+}
 .repoLine {
   display: flex;
   align-items: center;

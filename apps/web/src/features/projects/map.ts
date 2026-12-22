@@ -15,6 +15,7 @@ import type { ConnectionStatus, PollInterval, Project, TriggerMode } from '@/moc
 import type { SidePickerProps } from '@/components/SidePicker';
 import type { ConnectionPanelProps, SectionView, SideTriggerView } from '@/screens/DeskAgentPanels';
 import { relativeTime, timeLeft } from '../relativeTime';
+import { repoUrlOf } from '../runs/map';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A webhook project that has heard nothing for this long is probably misconfigured. */
@@ -212,11 +213,15 @@ export function projectNoticesOf(
 /** The side menu's Board block: "{Provider} · {account} / {board}" with its health; none while the connection is missing. */
 export function boardLineOf(dto: ProjectSides, providers: readonly ProviderDto[]): RepoBlockProps['board'] {
   if (dto.boardProvider === null) return undefined;
+  // Only a board that is the code host's own (same provider, same path) has a known page: its issues.
+  const repoUrl =
+    dto.boardProvider === dto.codeProvider && dto.boardPath === dto.repoPath ? repoUrlOf(dto.repoPath) : null;
   return {
     provider: providerDisplayName(dto.boardProvider, providers),
     account: dto.boardAccountName ?? '—',
     name: dto.boardPath ?? '',
     health: dto.boardHealth,
+    ...(repoUrl !== null && { url: `${repoUrl}/issues` }),
   };
 }
 

@@ -21,8 +21,8 @@ const FIRST = { timeout: 30_000 };
 const CONFIGURE = ['Spawners', 'Skills', 'Runners', 'Connections', 'Repository and board', 'Limits'];
 const ACCESS = ['Members', 'Audit log'];
 /** A project admin has agent:read but no org-level project:delete, so the Danger zone group is absent for them. */
-const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Open repository'];
-const RUNS_ONLY = ['All projects', 'Runs', 'Open repository'];
+const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS];
+const RUNS_ONLY = ['All projects', 'Runs'];
 /** Each Agent destination now uses its own name as the h1. */
 const headingOf = (name: string): string => name;
 
@@ -88,7 +88,7 @@ const expandButton = (page: Page): Locator => page.getByRole('button', { name: '
 
 /** The link texts of a menu, without the "needs you" count of the Runs item. */
 async function menuLabels(menu: Locator): Promise<string[]> {
-  return (await menu.getByRole('link').allTextContents()).map((t) => t.replace(/\d+ needs you$/, '').trim());
+  return (await menu.locator('a:not(section a)').allTextContents()).map((t) => t.replace(/\d+ needs you$/, '').trim());
 }
 
 /** The address of a run page of the cast, read by its id. */

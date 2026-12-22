@@ -39,9 +39,9 @@ const FIRST = { timeout: 30_000 };
 const CONFIGURE = ['Spawners', 'Skills', 'Runners', 'Connections', 'Repository and board', 'Limits'];
 const ACCESS = ['Members', 'Audit log'];
 /** A project admin has agent:read but no org-level project:delete, so the Danger zone group is absent for them. */
-const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Open repository'];
-const FULL = [...PROJECT_MENU.slice(0, -1), 'Delete project', 'Open repository'];
-const RUNS_ONLY = ['All projects', 'Runs', 'Open repository'];
+const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS];
+const FULL = [...PROJECT_MENU, 'Delete project'];
+const RUNS_ONLY = ['All projects', 'Runs'];
 const RUN_ACTION = /^(Finish run|Finish|Stop session|Cancel run|Resume|Close session)$/;
 
 let cast: Cast;
@@ -131,7 +131,7 @@ const anyAction = (page: Page): Locator => page.getByRole('button', { name: RUN_
 
 /** The link texts of a menu, without the "needs you" count of the Runs item. */
 async function menuLabels(menu: Locator): Promise<string[]> {
-  return (await menu.getByRole('link').allTextContents()).map((t) => t.replace(/\d+ needs you$/, '').trim());
+  return (await menu.locator('a:not(section a)').allTextContents()).map((t) => t.replace(/\d+ needs you$/, '').trim());
 }
 
 /** Nothing of `texts` is on the page: not in the visible text (bar, menu, crumbs, content) and not in the title. */
