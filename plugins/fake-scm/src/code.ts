@@ -280,7 +280,7 @@ export function createCodePart(store: FakeStore, deps: CodeDeps, opts: { hostsPo
           ref: formatTicketRef(t),
           kind: 'pr',
           title: t.title,
-          url: `http://fake.invalid/${t.repoPath}/pull/${t.number}`,
+          url: changeRequestUrl(t.repoPath, String(t.number)),
           labels: t.labels,
           linkedRefs: await linkedRefsOf(store, t),
         };

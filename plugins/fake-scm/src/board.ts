@@ -114,7 +114,10 @@ export function createBoardPart(
         ref: formatTicketRef(t),
         kind: t.kind,
         title: t.title,
-        url: `http://fake.invalid/${t.repoPath}/${t.kind === 'pr' ? 'pull' : 'issues'}/${t.number}`,
+        url:
+          t.kind === 'pr'
+            ? `https://localhost:${opts.hostsPort ?? DEFAULT_FAKE_HOSTS_PORT}/fake/${t.repoPath}/pulls/${t.number}`
+            : `http://fake.invalid/${t.repoPath}/issues/${t.number}`,
         labels: t.labels,
         linkedRefs: linked,
       };

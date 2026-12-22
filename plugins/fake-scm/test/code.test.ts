@@ -425,3 +425,13 @@ describe('comment id shapes', () => {
     expect(match?.[1]).toBe(parsed?.event.commentId);
   });
 });
+
+describe('fake code part: a stored pull request link', () => {
+  it('getChangeRequest gives a stored PR an https link on the fake hosts port', async () => {
+    const https = createCodePart(store, { now, publicOrigin: ORIGIN }, { hostsPort: 3555 });
+    await store.addTicket({ repoPath: 'dev/demo', number: 5, kind: 'pr', title: 'P', labels: [] });
+    expect((await https.getChangeRequest(ctx, { repoPath: 'dev/demo', ref: '5' })).url).toBe(
+      'https://localhost:3555/fake/dev/demo/pulls/5',
+    );
+  });
+});
