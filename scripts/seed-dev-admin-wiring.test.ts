@@ -87,6 +87,8 @@ describe('runner-stack.sh up', () => {
     stub('setsid', 'exec "$@"');
     return {
       RUNNER_STACK_APPS: '0',
+      // As .env.example sets it; the temp root's .env is empty.
+      RUN_CREDENTIAL_BROKER: 'on',
       TEST_PG_BIN_DIR: pgbin,
       RUNNER_STACK_DIR: stack,
       // Keeps runner-env.sh from replacing the stubs with a real toolchain installed under the pod's $HOME.
@@ -161,6 +163,31 @@ describe('runner-stack.sh up', () => {
       expect(ready).toBeGreaterThanOrEqual(0);
       expect(start).toBeGreaterThan(ready);
       expect(seen.some((l, i) => i > start && l === 'curl http://127.0.0.1:3129/healthz')).toBe(true);
+    });
+
+    it('does not start or wait for the broker when RUN_CREDENTIAL_BROKER is off in the environment', () => {
+      brokerStubs();
+      const r = run('runner-stack.sh', ['up'], {
+        ...stackEnv(),
+        RUNNER_STACK_APPS: '1',
+        RUN_CREDENTIAL_BROKER: 'off',
+        BROKER_WAIT_SECONDS: '1',
+      });
+      expect(r.status).toBe(0);
+      expect(lines().some((l) => l.includes('worker broker'))).toBe(false);
+      expect(readFileSync(order(), 'utf8')).not.toContain('broker-start');
+    });
+
+    it('starts the broker when only .env says on, and not when .env says off', () => {
+      brokerStubs();
+      const { RUN_CREDENTIAL_BROKER: _on, ...env } = stackEnv();
+      writeFileSync(join(root, '.env'), 'RUN_CREDENTIAL_BROKER=on\n');
+      expect(run('runner-stack.sh', ['up'], { ...env, RUNNER_STACK_APPS: '1' }).status).toBe(0);
+      expect(readFileSync(order(), 'utf8')).toContain('broker-start');
+      rmSync(order());
+      writeFileSync(join(root, '.env'), 'RUN_CREDENTIAL_BROKER=off\n');
+      expect(run('runner-stack.sh', ['up'], { ...env, RUNNER_STACK_APPS: '1' }).status).toBe(0);
+      expect(readFileSync(order(), 'utf8')).not.toContain('broker-start');
     });
 
     it('does not start the broker for a services-only start', () => {

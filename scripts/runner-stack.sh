@@ -12,6 +12,7 @@
 # State, logs and PID files live in RUNNER_STACK_DIR (default .agentdesk/runner-stack, git-ignored).
 # RUNNER_STACK_APPS=0 starts only Postgres + Temporal (+ migrate).
 # The broker needs RUN_CREDENTIAL_BROKER=on in .env (as in .env.example); runs wait for it while it is not healthy.
+# `up` starts and waits for it only when the switch is on (environment or .env).
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,6 +29,15 @@ broker_health_url="http://127.0.0.1:3129/healthz"
 # Dev-only admin login from .env.example (DATABASE_ADMIN_URL); the stack listens on 127.0.0.1 only.
 pg_admin_password=postgres
 pg_bin="${TEST_PG_BIN_DIR:-}"
+
+# True when RUN_CREDENTIAL_BROKER=on: an exported variable wins over .env, as it does for the apps.
+broker_switch_on() {
+  local v="${RUN_CREDENTIAL_BROKER-}"
+  if [ -z "$v" ] && [ -f .env ]; then
+    v="$(sed -n 's/^RUN_CREDENTIAL_BROKER=//p' .env | tail -n 1 | tr -d "\"' \r")"
+  fi
+  [ "$v" = on ]
+}
 
 die() {
   echo "runner-stack: $*" >&2
@@ -141,10 +151,15 @@ up() {
   HOST=127.0.0.1 start_bg api env -u BOT_NAME pnpm --filter @agentdesk/api exec tsx --env-file-if-exists=../../.env src/main.ts
   start_bg worker env -u BOT_NAME pnpm --filter @agentdesk/worker exec tsx --env-file-if-exists=../../.env src/main.ts
   wait_for api 120 api_ready
-  # The broker reads the dev CA that the api writes, so it starts only once the api is ready.
-  echo "==> credential broker (:3129)"
-  start_bg broker env -u BOT_NAME pnpm --filter @agentdesk/worker broker
-  wait_for broker "${BROKER_WAIT_SECONDS:-60}" broker_ready
+  # The broker reads the dev CA that the api writes, so it starts only once the api is ready. With the switch off it
+  # would refuse to start (broker-main.ts), so it is not started and not waited for.
+  if broker_switch_on; then
+    echo "==> credential broker (:3129)"
+    start_bg broker env -u BOT_NAME pnpm --filter @agentdesk/worker broker
+    wait_for broker "${BROKER_WAIT_SECONDS:-60}" broker_ready
+  else
+    echo "==> credential broker skipped (RUN_CREDENTIAL_BROKER is not on)"
+  fi
   echo "==> up. Logs: $logs. Next: pnpm test:e2e:local"
 }
 
