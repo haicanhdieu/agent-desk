@@ -17,14 +17,29 @@ export const gitlabManifest: ProviderManifest = {
       id: 'bot',
       label: 'Bot account',
       description:
-        "Agent Desk acts as a bot. Comments and merge requests show the bot's name. Use a service account token, or a project or group access token.",
+        'Agent Desk acts as a bot instead of your personal GitLab account. Comments and merge requests are attributed to the bot identity. You can use a GitLab service account personal access token, a project access token, or a group access token. Choose the token type based on the repositories the bot needs to access.',
       kind: 'form',
       fields: [
         {
           key: 'token',
           label: 'Access token',
           type: 'secret',
-          help: 'Needs the api and write_repository scopes. Give a project or group token the Developer role.',
+          help: "Paste an active GitLab access token with both the api and write_repository scopes. Choose one of these token types: Service account personal access token: access is based on the service account's project and group memberships. Open the service account and create a personal access token for it. Project access token: access is limited to the project where it was created. You need the Maintainer or Owner role to create it. Set the token role to Developer and select the api and write_repository scopes. Group access token: access covers the group and its projects. You need the Owner role to create it. Set the token role to Developer and select the api and write_repository scopes. On GitLab.com, group access tokens require a Premium or Ultimate subscription and are unavailable during a trial. The api scope provides read/write API access. The write_repository scope provides Git-over-HTTPS read/write access. The token must be active and not expired. Copy the token immediately after creating it. GitLab shows the token value only once; you cannot view it again later.",
+          link: {
+            label: 'Create a project access token',
+            url: 'https://docs.gitlab.com/user/project/settings/project_access_tokens/',
+          },
+          moreLinks: [
+            {
+              label: 'Create a group access token',
+              url: 'https://docs.gitlab.com/user/group/settings/group_access_tokens/',
+            },
+            { label: 'Create a service account', url: 'https://docs.gitlab.com/user/profile/service_accounts/' },
+            {
+              label: 'Create a personal access token',
+              url: 'https://docs.gitlab.com/user/profile/personal_access_tokens/',
+            },
+          ],
           messages: {
             invalid:
               'Paste a service account, project or group access token with the api and write_repository scopes that has not expired.',
@@ -43,7 +58,17 @@ export const gitlabManifest: ProviderManifest = {
           key: 'token',
           label: 'Personal access token',
           type: 'secret',
-          help: 'Needs the api and write_repository scopes.',
+          help: 'Paste your own GitLab personal access token. Agent Desk will act as your GitLab user, so comments and merge requests will be attributed to you. To create one, open your avatar menu, select Edit profile, then go to Access > Personal access tokens. Select "Legacy token", enter a token name and expiration date, and select both api and write_repository scopes before generating the token. The api scope grants read/write access to the GitLab API. The write_repository scope grants read/write access to repositories over Git HTTPS. The token must be active, not revoked, and not expired. On GitLab Self-Managed, open the equivalent token settings page on your own GitLab host, not gitlab.com. Copy the token immediately after generating it. GitLab displays the token value only once, so you cannot retrieve it later.',
+          link: {
+            label: 'Create a personal access token',
+            url: 'https://gitlab.com/-/user_settings/personal_access_tokens',
+          },
+          moreLinks: [
+            {
+              label: 'Personal access token documentation',
+              url: 'https://docs.gitlab.com/user/profile/personal_access_tokens/',
+            },
+          ],
           messages: {
             invalid:
               'Paste your own personal access token with the api and write_repository scopes that has not expired.',
