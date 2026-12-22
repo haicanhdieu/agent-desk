@@ -121,6 +121,74 @@ describe('runner-stack.sh up', () => {
     expect(readFileSync(seen('worker'), 'utf8').trim()).toBe('unset');
   });
 
+  describe('the credential broker', () => {
+    const order = (): string => join(dir, 'order.log');
+    const brokerStubs = (): void => {
+      stub(
+        'pnpm',
+        [
+          `echo "$*" >> "${calls}"`,
+          'case "$*" in',
+          `*"@agentdesk/worker broker"*) echo "broker-start BOT_NAME=\${BOT_NAME-unset}" >> "${order()}";;`,
+          'esac',
+          'exit 0',
+        ].join('\n'),
+      );
+      // Logs each probe; the api is ready at once, the broker health check only once the broker process was launched.
+      stub(
+        'curl',
+        [
+          'for a in "$@"; do url="$a"; done',
+          'case "$url" in',
+          `*:3129/healthz) grep -q '^broker-start' "${order()}" && echo "curl $url" >> "${order()}";;`,
+          `*) echo "curl $url" >> "${order()}";;`,
+          'esac',
+        ].join('\n'),
+      );
+    };
+
+    it('starts the broker after the api is ready, without the pod BOT_NAME, and waits for its health check', () => {
+      brokerStubs();
+      const r = run('runner-stack.sh', ['up'], {
+        ...stackEnv(),
+        RUNNER_STACK_APPS: '1',
+        BOT_NAME: 'agent-desk-qa[bot]',
+      });
+      expect(r.status).toBe(0);
+      const seen = readFileSync(order(), 'utf8').trim().split('\n');
+      const ready = seen.findIndex((l) => l.endsWith('/readyz'));
+      const start = seen.indexOf('broker-start BOT_NAME=unset');
+      expect(ready).toBeGreaterThanOrEqual(0);
+      expect(start).toBeGreaterThan(ready);
+      expect(seen.some((l, i) => i > start && l === 'curl http://127.0.0.1:3129/healthz')).toBe(true);
+    });
+
+    it('does not start the broker for a services-only start', () => {
+      brokerStubs();
+      const r = run('runner-stack.sh', ['up'], stackEnv());
+      expect(r.status).toBe(0);
+      expect(lines().some((l) => l.includes('broker'))).toBe(false);
+    });
+
+    it('fails when the broker never becomes healthy', () => {
+      stub('pnpm', pnpmStub());
+      stub('curl', 'for a in "$@"; do url="$a"; done\ncase "$url" in *:3129/healthz) exit 22;; *) exit 0;; esac');
+      const r = run('runner-stack.sh', ['up'], { ...stackEnv(), RUNNER_STACK_APPS: '1', BROKER_WAIT_SECONDS: '1' });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain('broker not ready');
+    });
+
+    it('lists the broker in status and stops it on down', () => {
+      brokerStubs();
+      const env = { ...stackEnv(), RUNNER_STACK_APPS: '1' };
+      expect(run('runner-stack.sh', ['up'], env).status).toBe(0);
+      const st = run('runner-stack.sh', ['status'], env);
+      expect(st.stdout).toMatch(/^broker: (up|down)/m);
+      const down = run('runner-stack.sh', ['down'], env);
+      expect(down.stdout).toContain('broker: stopped');
+    });
+  });
+
   it('fails with a clear message when the seed fails', () => {
     stub('pnpm', pnpmStub('seed:dev-admin'));
     const r = run('runner-stack.sh', ['up'], stackEnv());
