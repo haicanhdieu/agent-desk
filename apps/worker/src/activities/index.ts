@@ -151,6 +151,7 @@ export function createActivities(deps: ActivityDeps): Activities {
           setupTimeoutSeconds: deps.config.RUN_SETUP_TIMEOUT_SECONDS,
         },
         clock: deps.clock,
+        ...(deps.grants ? { grants: deps.grants } : {}),
         ...(deps.log ? { log: deps.log } : {}),
       });
     },

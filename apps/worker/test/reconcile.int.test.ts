@@ -6,6 +6,9 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   FakeKubeGateway,
+  GrantWriter,
+  MemoryGrantBackend,
+  grantSecretName,
   buildRunJob,
   buildSetupTestJob,
   createProviderRegistry,
@@ -19,6 +22,7 @@ import {
   setupTestWorkflowId,
   stubProviderPackage,
   type Config,
+  type Grant,
 } from '@agentdesk/core';
 import { createDb, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
@@ -526,5 +530,70 @@ describe('reconcile: lost webhook checks', () => {
     const s = starter();
     expect(await startLostWebhookChecks({ db, starter: s, sources: dbWebhookCheckSources(registry()) })).toBe(0);
     expect(s.starts).toEqual([]);
+  });
+});
+
+describe('reconcile: broker grants', () => {
+  const grantFor = (orgId: string, subject: 'run' | 'setup-test', subjectId: string): Grant => ({
+    version: 1,
+    orgId,
+    projectId,
+    subject,
+    subjectId,
+    routes: [],
+    values: {},
+    placeholders: {},
+    proxyKeySha256: 'a'.repeat(64),
+    ca: { certPem: 'cert', keyPem: 'key' },
+    createdAt: new Date().toISOString(),
+  });
+  const names = async (grants: GrantWriter): Promise<string[]> => (await grants.list()).map((g) => g.name).sort();
+  const withGrants = (grants: GrantWriter, open: Set<string> = new Set()) =>
+    reconcile({ db, kube, temporal: noTemporal(open), setupTest: LIMITS, grants });
+
+  it('removes the grant of a run that does not exist and keeps a live run grant', async () => {
+    const grants = new GrantWriter(new MemoryGrantBackend());
+    const orphan = randomUUID();
+    const live = await seedRunWith({ status: 'running' });
+    await grants.write(grantFor(ORG, 'run', orphan));
+    await grants.write(grantFor(ORG, 'run', live));
+    const out = await withGrants(grants, openSet(live));
+    expect(await names(grants)).toEqual([grantSecretName(ORG, 'run', live)]);
+    expect(out.deletedGrants).toBe(1);
+  });
+
+  it('removes the grant of a finished run and of a run whose workflow is closed', async () => {
+    const grants = new GrantWriter(new MemoryGrantBackend());
+    const done = await seedRunWith({ status: 'failed' });
+    const closed = await seedRunWith({ status: 'running' });
+    await grants.write(grantFor(ORG, 'run', done));
+    await grants.write(grantFor(ORG, 'run', closed));
+    await withGrants(grants, new Set([`run-${done}`]));
+    expect(await names(grants)).toEqual([]);
+  });
+
+  it('removes the grant of a missing or ended setup test and keeps a live one', async () => {
+    const grants = new GrantWriter(new MemoryGrantBackend());
+    const missing = randomUUID();
+    const ended = await seedTest({ ended: true });
+    const live = await seedTest();
+    for (const id of [missing, ended, live]) await grants.write(grantFor(ORG, 'setup-test', id));
+    const out = await withGrants(grants);
+    expect(await names(grants)).toEqual([grantSecretName(ORG, 'setup-test', live)]);
+    expect(out.deletedGrants).toBe(2);
+  });
+
+  it('never matches a live run of another org: a grant labelled with the wrong org is removed, the right one kept', async () => {
+    const grants = new GrantWriter(new MemoryGrantBackend());
+    const live = await seedRunWith({ status: 'running' });
+    await grants.write(grantFor(OTHER_ORG, 'run', live));
+    await grants.write(grantFor(ORG, 'run', live));
+    await withGrants(grants, openSet(live));
+    expect(await names(grants)).toEqual([grantSecretName(ORG, 'run', live)]);
+  });
+
+  it('does nothing about grants when no grant store is wired', async () => {
+    const out = await run();
+    expect(out.deletedGrants).toBe(0);
   });
 });

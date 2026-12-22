@@ -959,11 +959,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `GrantWriter.list`, `GrantWriter.remove` (Task 7, wired by Task 16).
 - Produces: reconcile deletes every grant with no live run or setup test, like orphan run Secrets.
 
-- [ ] **Step 1:** Write failing cases: an orphan run grant and an orphan setup-test grant are removed; a live run's grant is kept; another org's live run is never touched by a wrong label match.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): reconcile removes orphan grants`.
+- [x] **Step 1:** Write failing cases: an orphan run grant and an orphan setup-test grant are removed; a live run's grant is kept; another org's live run is never touched by a wrong label match.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): reconcile removes orphan grants`.
 
 ---
 
