@@ -35,6 +35,10 @@ const cfg = {
   RUNS_NAMESPACE: 'agentdesk-runs',
   RUN_NETWORK_POLICY: 'managed' as const,
   RUN_EGRESS_ALLOW_CIDRS: [] as string[],
+  RUN_CREDENTIAL_BROKER: 'off' as const,
+  BROKER_POD_SELECTOR: undefined,
+  BROKER_PROXY_PORT: 3128,
+  BROKER_HEALTH_PORT: 3129,
 };
 
 describe('buildRunNetworkPolicy', () => {

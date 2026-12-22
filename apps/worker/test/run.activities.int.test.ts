@@ -79,6 +79,7 @@ const SETUP_LIMITS = { setupTimeoutSeconds: 600 };
 const NO_SETUP_TEST_DELETES = {
   deletedSetupTestJobs: 0,
   deletedSetupTestSecrets: 0,
+  deletedGrants: 0,
   deletedVolumes: expect.any(Number) as number,
   expiredRuns: 0,
 };

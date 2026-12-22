@@ -71,6 +71,7 @@ describe('reconcile with malformed labels', () => {
       releasedSlots: 0,
       deletedSetupTestJobs: 1,
       deletedSetupTestSecrets: 1,
+      deletedGrants: 0,
       deletedVolumes: 1,
       expiredRuns: 0,
     });
@@ -170,6 +171,7 @@ describe('reconcile failure handling', () => {
       releasedSlots: 0,
       deletedSetupTestJobs: 0,
       deletedSetupTestSecrets: 0,
+      deletedGrants: 0,
       deletedVolumes: 0,
       expiredRuns: 0,
     });
