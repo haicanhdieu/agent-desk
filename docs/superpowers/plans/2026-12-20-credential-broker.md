@@ -815,11 +815,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces in the fake pod: `--fake-broker-calls=<b64 JSON list of { name; method; url; headers?; body? }>` in the prompt (and a `broker-calls` file in the state dir for calls made later in the run) makes each request through `HTTPS_PROXY` always, even for `localhost`, which is in `NO_PROXY` (the one known difference from a real pod, spec "Dev fake hosts"), trusting `BROKER_CA_PATH`, and logs `agentdesk: broker-call <name> <status> <b64 body>`; for every env name listed in `AGENTDESK_CREDENTIAL_ENV` (comma list the worker sets) and every `E2E_` name it logs `agentdesk: env <NAME> <first 12 hex of sha256(value)>`, and for the workspace token file `agentdesk: file workspace-token <12 hex>`. Placeholders are logged as hashes like any value; no raw value except through `--fake-echo-env`.
 
-- [ ] **Step 1:** Write failing cases: a call through a loopback proxy double is made and logged; a call to `https://localhost:<port>/…` with `NO_PROXY` holding `localhost` still goes through the proxy double; a later call read from the state file; hash lines for listed credential names and the token file; an unlisted name gets no line; the prompt is never executed.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `test(core): fake pod broker calls and credential hash lines`.
+- [x] **Step 1:** Write failing cases: a call through a loopback proxy double is made and logged; a call to `https://localhost:<port>/…` with `NO_PROXY` holding `localhost` still goes through the proxy double; a later call read from the state file; hash lines for listed credential names and the token file; an unlisted name gets no line; the prompt is never executed.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `test(core): fake pod broker calls and credential hash lines`.
 
 ---
 

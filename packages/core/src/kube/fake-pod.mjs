@@ -13,6 +13,12 @@
 //     being logged; only when PROMPT contains `--fake-echo-env=<NAME>` is that variable's raw value also printed to the
 //     pane and the log stream (a test seam for a value that must reach the agent's shell). The pod never executes env
 //     or prompt text;
+//   - credential hash lines: for every name in AGENTDESK_CREDENTIAL_ENV (comma list the worker sets) the same `env <NAME> <hash>`
+//     line, and `agentdesk: file workspace-token <12 hex>` for the file AGENTDESK_TOKEN_FILE names; never a value;
+//   - broker calls (test seam): `--fake-broker-calls=<b64 JSON list of { name, method, url, headers?, body? }>` in PROMPT, and
+//     later lists (same encoding) in a `broker-calls` file in the state dir, each make an HTTPS request through HTTPS_PROXY
+//     (an HTTP CONNECT tunnel) always, even for a host in NO_PROXY (the one known difference from a real pod), trusting
+//     BROKER_CA_PATH, and log `agentdesk: broker-call <name> <status|error> <b64 body>`. The prompt is data, never executed;
 //   - a failed setup in a real run exits 78 before `session started`, like the runner;
 //   - RUN_MODE=setup_test: session started after the setup markers (pass or fail), the pane is a shell that echoes typed
 //     lines, and no turn markers are ever logged;
@@ -65,7 +71,19 @@
 // PROMPT is untrusted text: it is only written to files and searched with `includes`, never executed.
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { connect as tlsConnect } from 'node:tls';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { pathToFileURL } from 'node:url';
@@ -263,12 +281,22 @@ const logIdentity = () => {
 // A test seam for project env: the hash of each E2E_ variable and of FAKE_BOARD_TOKEN (never the value), and the raw value of one variable only
 // when the prompt names it. The value is data: hashed or printed, never executed.
 const logEnv = () => {
+  const hash12 = (v) => createHash('sha256').update(v).digest('hex').slice(0, 12);
+  const credentialNames = new Set(
+    (process.env.AGENTDESK_CREDENTIAL_ENV ?? '')
+      .split(',')
+      .map((n) => n.trim())
+      .filter((n) => n !== ''),
+  );
+  const tokenFile = process.env.AGENTDESK_TOKEN_FILE ?? '';
+  if (tokenFile !== '' && existsSync(tokenFile))
+    log(`agentdesk: file workspace-token ${hash12(readFileSync(tokenFile))}`);
   for (const [name, value] of Object.entries(process.env)) {
     // The credential proxy's placeholder in an env var (never a real credential): proof the agent container holds none.
     if ((value ?? '').endsWith('agentdesk-credential-proxy'))
       log(`agentdesk: credential ${name} is the proxy placeholder`);
     // FAKE_BOARD_TOKEN is what the fake board plugin hands the pod (ADR 0107): proof it arrived, never its value.
-    if (!name.startsWith('E2E_') && name !== 'FAKE_BOARD_TOKEN') continue;
+    if (!name.startsWith('E2E_') && name !== 'FAKE_BOARD_TOKEN' && !credentialNames.has(name)) continue;
     log(
       `agentdesk: env ${name} ${createHash('sha256')
         .update(value ?? '')
@@ -285,6 +313,92 @@ const echoEnv = () => {
   if (value === undefined) return () => {};
   log(value);
   return () => pane(`${value}\r\n`);
+};
+// Broker calls: each goes through HTTPS_PROXY with an HTTP CONNECT tunnel, even for a NO_PROXY host, trusting BROKER_CA_PATH.
+const callFieldOk = (v) => typeof v === 'string' && v !== '';
+const tunnelTo = (proxyUrl, target) =>
+  new Promise((resolve, reject) => {
+    const proxy = new URL(proxyUrl);
+    const req = httpRequest({
+      host: proxy.hostname.replace(/^\[|\]$/g, ''),
+      port: proxy.port,
+      method: 'CONNECT',
+      path: `${target.hostname}:${target.port || '443'}`,
+    });
+    req.on('connect', (res, socket) => {
+      if (res.statusCode === 200) resolve(socket);
+      else {
+        socket.destroy();
+        reject(new Error(`proxy ${res.statusCode}`));
+      }
+    });
+    req.on('error', reject);
+    req.setTimeout(5000, () => req.destroy(new Error('proxy timeout')));
+    req.end();
+  });
+const brokerCall = async (call) => {
+  const target = new URL(call.url);
+  if (target.protocol !== 'https:') throw new Error('https only');
+  const proxyUrl = process.env.HTTPS_PROXY ?? '';
+  if (proxyUrl === '') throw new Error('no HTTPS_PROXY');
+  const socket = await tunnelTo(proxyUrl, target);
+  const caPath = process.env.BROKER_CA_PATH ?? '';
+  return new Promise((resolve, reject) => {
+    const req = httpsRequest(
+      target,
+      {
+        method: call.method,
+        headers: call.headers ?? {},
+        createConnection: () =>
+          tlsConnect({ socket, servername: target.hostname, ...(caPath !== '' ? { ca: readFileSync(caPath) } : {}) }),
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks) }));
+        res.on('error', reject);
+      },
+    );
+    req.on('error', reject);
+    req.setTimeout(5000, () => req.destroy(new Error('call timeout')));
+    req.end(typeof call.body === 'string' ? call.body : undefined);
+  });
+};
+const runBrokerCalls = (encoded) => {
+  let calls;
+  try {
+    calls = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'));
+  } catch {
+    log('agentdesk: broker-calls invalid');
+    return;
+  }
+  if (!Array.isArray(calls)) {
+    log('agentdesk: broker-calls invalid');
+    return;
+  }
+  for (const call of calls) {
+    if (!call || !callFieldOk(call.name) || !callFieldOk(call.method) || !callFieldOk(call.url)) {
+      log('agentdesk: broker-calls invalid');
+      continue;
+    }
+    const name = call.name.replace(LAUNCH_SAFE, '?').replace(/\s/g, '?');
+    brokerCall(call).then(
+      (r) => log(`agentdesk: broker-call ${name} ${r.status} ${r.body.toString('base64')}`),
+      (err) => log(`agentdesk: broker-call ${name} error ${b64(String(err?.message ?? err))}`),
+    );
+  }
+};
+const startBrokerCalls = () => {
+  const m = /--fake-broker-calls=([A-Za-z0-9+/=]+)/.exec(prompt);
+  if (m) runBrokerCalls(m[1]);
+  // Calls a test queues later in the run: the file is read once, then removed.
+  setInterval(() => {
+    const f = file('broker-calls');
+    if (!existsSync(f)) return;
+    const encoded = readFileSync(f, 'utf8').trim();
+    unlinkSync(f);
+    runBrokerCalls(encoded);
+  }, TICK_MS);
 };
 const pane = (text) => {
   appendFileSync(file('pane'), text);
@@ -391,6 +505,7 @@ if (prompt.includes('--fake-pending')) {
   let settleSetup = () => {}; // logs the setup result (and ends a failed real run); held by `--fake-setup-hold`
   let startFresh = null; // the fresh start's tail, from the volume marker to the pane banner
   if (!setupTest) launchLine();
+  startBrokerCalls();
   if (resume) {
     if (volumeDir === '' || !existsSync(volumeFile('session-started'))) {
       log('agentdesk: resume failed (no saved session)');
