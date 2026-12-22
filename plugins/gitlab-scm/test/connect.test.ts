@@ -101,14 +101,29 @@ describe('connect methods', () => {
         id: 'bot',
         label: 'Bot account',
         description:
-          "Agent Desk acts as a bot. Comments and merge requests show the bot's name. Use a service account token, or a project or group access token.",
+          'Agent Desk acts as a bot instead of your personal GitLab account. Comments and merge requests are attributed to the bot identity. You can use a GitLab service account personal access token, a project access token, or a group access token. Choose the token type based on the repositories the bot needs to access.',
         kind: 'form',
         fields: [
           {
             key: 'token',
             label: 'Access token',
             type: 'secret',
-            help: 'Needs the api and write_repository scopes. Give a project or group token the Developer role.',
+            help: expect.stringContaining('both the api and write_repository scopes'),
+            link: {
+              label: 'Create a project access token',
+              url: 'https://docs.gitlab.com/user/project/settings/project_access_tokens/',
+            },
+            moreLinks: [
+              {
+                label: 'Create a group access token',
+                url: 'https://docs.gitlab.com/user/group/settings/group_access_tokens/',
+              },
+              { label: 'Create a service account', url: 'https://docs.gitlab.com/user/profile/service_accounts/' },
+              {
+                label: 'Create a personal access token',
+                url: 'https://docs.gitlab.com/user/profile/personal_access_tokens/',
+              },
+            ],
             messages: {
               invalid:
                 'Paste a service account, project or group access token with the api and write_repository scopes that has not expired.',
@@ -127,7 +142,17 @@ describe('connect methods', () => {
             key: 'token',
             label: 'Personal access token',
             type: 'secret',
-            help: 'Needs the api and write_repository scopes.',
+            help: expect.stringContaining('both api and write_repository scopes'),
+            link: {
+              label: 'Create a personal access token',
+              url: 'https://gitlab.com/-/user_settings/personal_access_tokens',
+            },
+            moreLinks: [
+              {
+                label: 'Personal access token documentation',
+                url: 'https://docs.gitlab.com/user/profile/personal_access_tokens/',
+              },
+            ],
             messages: {
               invalid:
                 'Paste your own personal access token with the api and write_repository scopes that has not expired.',
