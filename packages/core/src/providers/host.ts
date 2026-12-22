@@ -18,7 +18,6 @@ import { connectSetupSecretName, connectionSecretName, connectionWebhookSecretNa
 import {
   ConnectionUnavailableError,
   PodAccessInvalidError,
-  PodEnvInvalidError,
   ProviderReauthRequiredError,
   translatePluginError,
 } from './errors';
@@ -63,26 +62,12 @@ export interface BoundConnection {
   code(): BoundCode;
   board(): BoundBoard;
   /**
-   * The environment variables the board plugin hands a run pod so the agent reads the board itself, built from this
-   * connection's credential. `{}` when the connection has no board or the plugin hands over nothing. Values are
-   * secrets: callers put them in the run Secret only. Throws PodEnvInvalidError for a malformed name, and
-   * ProviderReauthRequiredError when the plugin reports the credential needs reauth.
-   */
-  boardPodEnv(): Promise<Record<string, string>>;
-  /**
    * What the code plugin lets a run pod reach, parsed with PodAccessSchema; null when the part declares none. Values are
    * secrets: callers hand them to the credential broker only. Throws PodAccessInvalidError for a malformed answer.
    */
   codePodAccess(i: { run: PodAccessRun; workspaceToken: string }): Promise<PodAccess | null>;
   /** Like codePodAccess for the board part (no workspace token). */
   boardPodAccess(i: { run: PodAccessRun }): Promise<PodAccess | null>;
-  /**
-   * Whether the code plugin defines `podAccess` at all (a static capability, not the answer for one run). A part that
-   * declares it and answers null for a run gets no real credential in the pod (ADR 0107).
-   */
-  declaresCodePodAccess(): boolean;
-  /** Like declaresCodePodAccess for the board part. */
-  declaresBoardPodAccess(): boolean;
   /** Null when the plugin offers no user directory (or is not installed). */
   directory(): BoundDirectory | null;
   check(): Promise<'ok' | 'reauth' | 'unavailable'>;
@@ -119,13 +104,23 @@ export interface PluginHost {
   webhookAdmin(providerId: string): ProviderRuntime['webhookAdmin'] | undefined;
   /** True when the plugin's manifest declares `webhookSetup.managed`: the desk creates and removes the webhook itself. */
   isManagedWebhook(providerId: string): boolean;
+  /**
+   * Set when an installed plugin part still defines `podEnv` but no `podAccess`: the pod gets nothing from it (ADR 0107)
+   * and the plugin still loads. The worker logs one warning per run. Null otherwise.
+   */
+  podEnvSkipped(row: HostConnectionRow): { pluginId: string } | null;
 }
-
-/** A pod variable name a board plugin may ask for: upper-case letters, digits and underscores, starting with a letter. */
-const POD_ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
 
 /** Methods of the code and board parts that take no connection context first: bound as they are. */
 const NO_CONTEXT = new Set(['gitCredentialUsername', 'cliTokenEnvName', 'cliName', 'checkoutRef', 'commitIdentity']);
+
+/** Parses a plugin's `podAccess` answer with PodAccessSchema; null for none. Throws PodAccessInvalidError when malformed. */
+export function parsePodAccess(raw: unknown): PodAccess | null {
+  if (raw === null || raw === undefined) return null;
+  const parsed = PodAccessSchema.safeParse(raw);
+  if (!parsed.success) throw new PodAccessInvalidError();
+  return parsed.data;
+}
 
 export function createPluginHost(d: {
   db: Db;
@@ -213,10 +208,7 @@ export function createPluginHost(d: {
     } catch (e) {
       return fail(row, e, []);
     }
-    if (raw === null || raw === undefined) return null;
-    const parsed = PodAccessSchema.safeParse(raw);
-    if (!parsed.success) throw new PodAccessInvalidError();
-    return parsed.data;
+    return parsePodAccess(raw);
   }
 
   function bindPart<T extends object>(row: HostConnectionRow, part: T, ctx: ConnectionContext): Bound<T> {
@@ -257,19 +249,6 @@ export function createPluginHost(d: {
         if (!part) throw new ConnectionUnavailableError('no installed plugin serves the board for this connection');
         return bindPart(row, part, ctx);
       },
-      async boardPodEnv() {
-        const part = provider?.capabilities.board ? provider.runtime().board : undefined;
-        let env: Record<string, string>;
-        try {
-          env = part?.podEnv?.(ctx) ?? {};
-        } catch (e) {
-          return fail(row, e, []);
-        }
-        for (const name of Object.keys(env)) {
-          if (!POD_ENV_NAME.test(name)) throw new PodEnvInvalidError();
-        }
-        return env;
-      },
       async codePodAccess(i) {
         const part = provider?.capabilities.code ? provider.runtime().code : undefined;
         return collectPodAccess(row, () => part?.podAccess?.(ctx, i));
@@ -277,14 +256,6 @@ export function createPluginHost(d: {
       async boardPodAccess(i) {
         const part = provider?.capabilities.board ? provider.runtime().board : undefined;
         return collectPodAccess(row, () => part?.podAccess?.(ctx, i));
-      },
-      declaresCodePodAccess() {
-        const part = provider?.capabilities.code ? provider.runtime().code : undefined;
-        return typeof part?.podAccess === 'function';
-      },
-      declaresBoardPodAccess() {
-        const part = provider?.capabilities.board ? provider.runtime().board : undefined;
-        return typeof part?.podAccess === 'function';
       },
       directory() {
         const part = provider?.capabilities.directory ? provider.runtime().directory : undefined;
@@ -305,7 +276,8 @@ export function createPluginHost(d: {
         try {
           return await confirm(ctx, methodId);
         } catch (e) {
-          if (isPluginError(e)) return false;
+          // An outage is not an answer: it propagates (retryable) instead of reading as "not confirmed".
+          if (isPluginError(e) && e.code !== 'unavailable') return false;
           throw e;
         }
       },
@@ -373,6 +345,19 @@ export function createPluginHost(d: {
     },
     webhookAdmin(providerId) {
       return d.registry.get(providerId)?.runtime().webhookAdmin;
+    },
+    podEnvSkipped(row) {
+      const provider = d.registry.get(row.provider);
+      if (!provider) return null;
+      const rt = provider.runtime();
+      const parts = [
+        provider.capabilities.code ? rt.code : undefined,
+        provider.capabilities.board ? rt.board : undefined,
+      ];
+      const skipped = parts.some(
+        (p) => p && 'podEnv' in p && typeof p.podEnv === 'function' && typeof p.podAccess !== 'function',
+      );
+      return skipped ? { pluginId: provider.manifest.id } : null;
     },
     isManagedWebhook(providerId) {
       return d.registry.get(providerId)?.manifest.webhookSetup?.managed !== undefined;

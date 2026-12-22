@@ -1,18 +1,11 @@
 import type { AgentRuntime, PluginDeps } from '@agentdesk/plugin-sdk';
+import { claudePodAccess } from './pod-access';
 import { AgentModelsError, listClaudeModels } from './models';
-
-const ANTHROPIC_API = 'https://api.anthropic.com';
 
 export function createClaudeRuntime(deps: PluginDeps): AgentRuntime {
   const runtime: AgentRuntime = {
     credentialEnv: (type) => (type === 'oauth_token' ? 'CLAUDE_CODE_OAUTH_TOKEN' : 'ANTHROPIC_API_KEY'),
-    // Both env types go through the pod's credential proxy (ADR 0107): the CLI calls ANTHROPIC_BASE_URL with a placeholder.
-    credentialProxy: (type) =>
-      type === 'oauth_token'
-        ? { upstream: ANTHROPIC_API, auth: 'bearer', placeholder: 'sk-ant-oat01-agentdesk-credential-proxy' }
-        : type === 'api_key'
-          ? { upstream: ANTHROPIC_API, auth: 'x-api-key', placeholder: 'sk-ant-api03-agentdesk-credential-proxy' }
-          : null,
+    podAccess: ({ credential, baseUrl }) => claudePodAccess(credential, baseUrl),
     launchEnv: ({ model, baseUrl, effort }) => [
       { name: 'AGENT', value: 'claude' },
       ...(model !== ''

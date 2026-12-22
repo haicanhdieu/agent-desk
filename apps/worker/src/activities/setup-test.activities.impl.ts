@@ -30,6 +30,7 @@ import {
   MIN_SECRET_LENGTH,
 } from '@agentdesk/core';
 import { projects, runners, setupTestEvents, setupTests, withOrg, type Db } from '@agentdesk/db';
+import { refusePersonCredential } from './run.activities.impl';
 import { guarded, safeError, secretValues, sleep } from './activity-utils';
 import { loadProjectEnv } from './project-env';
 import { followPodLog, outputBudget } from './follow-core';
@@ -44,6 +45,8 @@ export type SetupTestActivityConfig = Pick<
   | 'RUN_PLUGIN_MARKETPLACES'
   | 'RUN_SETUP_TIMEOUT_SECONDS'
   | 'RUN_CREDENTIAL_BROKER'
+  | 'NODE_ENV'
+  | 'RUN_ALLOW_PERSON_TOKENS'
   | 'BROKER_PROXY_URL'
   | 'RUN_RECONNECT_WINDOW_SECONDS'
   | 'RUN_POD_CPU_REQUEST'
@@ -182,6 +185,8 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
       const connection = await deps.host.load(ref.orgId, row.codeConnectionId);
       if (!connection) throw ApplicationFailure.nonRetryable('the code connection of the project was not found');
       const code = connection.code();
+      // A connection that holds a personal token is refused before anything is minted or created (BR-25).
+      await refusePersonCredential(deps, connection);
       // The token stays inside this activity: it goes into the test Secret and nowhere else (ruling R19).
       const { token } = await code.mintWorkspaceToken({ repoPath: row.repoPath });
       const repoUrl = await code.repoUrl({ repoPath: row.repoPath });
@@ -223,11 +228,9 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
             'PodAccessInvalid',
           );
         });
-        if (access === null && connection.declaresCodePodAccess()) {
-          // The plugin declares pod access but has none for this test (no repository path): the pod never gets the
-          // real token, only a placeholder that matches nothing.
-          secretData[WORKSPACE_TOKEN_KEY] = newPlaceholder();
-        }
+        // With the broker on the real token never reaches the pod: a plugin with no pod access for this test (none
+        // declared, or no repository path) leaves only a placeholder that matches nothing (BR-40).
+        secretData[WORKSPACE_TOKEN_KEY] = newPlaceholder();
         if (access !== null) {
           const compiled = compileGrant({ parts: [{ partKey: 'code', access }], run });
           known = [...known, ...secretValues(compiled.values)];

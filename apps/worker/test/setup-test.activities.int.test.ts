@@ -55,9 +55,12 @@ let podAccessOf: ((i: { workspaceToken: string }) => unknown) | null = null;
 
 /** What the stub code connection was asked to mint for. */
 const mints: { connectionId: string; repoPath: string }[] = [];
+/** What a board part that defines only `podEnv` (no `podAccess`) answers; null: the stub has no board part. */
+let podEnvMarkers: Record<string, string> | null = null;
 
 /** A real plugin host over a stub `fake` provider whose code connection mints `CLONE_TOKEN`. */
 function stubHost(): PluginHost {
+  const markerEnv = podEnvMarkers;
   const log = { warn: () => undefined };
   type Runtime = NonNullable<Parameters<typeof stubProviderPackage>[0]['runtime']>;
   const code = {
@@ -78,7 +81,15 @@ function stubHost(): PluginHost {
     secrets,
     registry: createProviderRegistry({
       enabled: ['fake-code', 'fake-board'],
-      packages: [stubProviderPackage({ id: 'fake', runtime: { code } })],
+      packages: [
+        stubProviderPackage({
+          id: 'fake',
+          runtime: {
+            code,
+            ...(markerEnv ? { board: { podEnv: async () => markerEnv } as unknown as Runtime['board'] } : {}),
+          },
+        }),
+      ],
       deps: () => ({
         config: {},
         fetch: globalThis.fetch,
@@ -250,6 +261,8 @@ beforeAll(async () => {
     RUNNER_IMAGE: 'agentdesk/runner-claude:test',
     PROVIDER_PLUGINS: 'fake-code,fake-board',
     FAKE_STATE_DIR: join(dir, 'fake'),
+    // The cases below read the legacy dev path (no broker); "createSetupTestJob credential broker" turns it on.
+    RUN_CREDENTIAL_BROKER: 'off',
   });
   const c = new pg.Client({ connectionString: pgx.ownerUrl });
   await c.connect();
@@ -507,14 +520,34 @@ describe('createSetupTestJob credential broker', () => {
     await acts.finalizeSetupTest(ref);
   });
 
-  it('a provider without podAccess keeps the token path and writes no grant', async () => {
+  it('a provider without podAccess fails closed: a placeholder, no grant, no real token (BR-40)', async () => {
     podAccessOf = null;
     const ref = await seedTest();
     const acts = createSetupTestActivities(brokerDeps());
     await acts.createSetupTestJob(ref);
-    expect((await kube.readSecret(setupTestJobName(ref.setupTestId)))?.['workspace-token']).toBe(CLONE_TOKEN);
+    const name = setupTestJobName(ref.setupTestId);
+    const secret = (await kube.readSecret(name)) ?? {};
+    expect(secret['workspace-token']).toMatch(/agentdesk-placeholder-/);
+    expect(JSON.stringify({ secret, env: await kube.podEnv(name) })).not.toContain(CLONE_TOKEN);
     expect(await g.backend.list()).toEqual([]);
     await acts.finalizeSetupTest(ref);
+  });
+
+  it('a plugin part that defines only podEnv puts neither marker name nor value in the setup-test Secret or pod (BR-40)', async () => {
+    podAccessOf = null;
+    podEnvMarkers = { MARKER_VARIABLE: 'marker-value-abcdefghij' };
+    try {
+      const ref = await seedTest();
+      const acts = createSetupTestActivities(brokerDeps());
+      await acts.createSetupTestJob(ref);
+      const name = setupTestJobName(ref.setupTestId);
+      const seenBy = JSON.stringify({ secret: await kube.readSecret(name), env: await kube.podEnv(name) });
+      expect(seenBy).not.toContain('MARKER_VARIABLE');
+      expect(seenBy).not.toContain('marker-value');
+      await acts.finalizeSetupTest(ref);
+    } finally {
+      podEnvMarkers = null;
+    }
   });
 
   it('a provider that declares podAccess but answers null for this test never gets the real token (R2-2)', async () => {
@@ -1408,6 +1441,111 @@ describe('requestSetupTestSlot', () => {
       await acts.finalizeSetupTest(ref);
     } finally {
       await asOwner((c) => c.query('delete from runners where id = $1', [runner]));
+    }
+  });
+});
+
+describe('createSetupTestJob personal tokens (BR-25)', () => {
+  const production = (over: Partial<Config> = {}): Config => ({
+    ...config,
+    NODE_ENV: 'production',
+    RUN_CREDENTIAL_BROKER: 'on',
+    BROKER_PROXY_URL: 'http://broker.test:3128',
+    ...over,
+  });
+  const METHODS = [
+    { id: 'pat', personCredential: true },
+    { id: 'app', personCredential: false },
+  ];
+  const withMethods = (confirms: string[] = []): PluginHost => {
+    const base = stubHost();
+    return {
+      ...base,
+      load: async (orgId, connectionId) => {
+        const bound = await base.load(orgId, connectionId);
+        if (!bound?.provider) return bound;
+        const manifest = {
+          ...bound.provider.manifest,
+          connect: METHODS.map((m) => ({ ...bound.provider?.manifest.connect[0], ...m, kind: 'form', fields: [] })),
+        } as unknown as NonNullable<typeof bound.provider>['manifest'];
+        return {
+          ...bound,
+          provider: { ...bound.provider, manifest },
+          confirmMethod: async (id: string) => confirms.includes(id),
+        };
+      },
+    };
+  };
+  const setMethod = (method: string | null) =>
+    asOwner((c) =>
+      c.query('update connections set config = $2::jsonb where id = $1', [
+        codeConnectionId,
+        JSON.stringify(method === null ? {} : { method }),
+      ]),
+    );
+  let g = memoryGrants();
+  const prodDeps = (host: PluginHost, over: Partial<Config> = {}) =>
+    deps({ host, config: production(over), grants: g.grants, grantReader: g.grantReader });
+  beforeEach(() => {
+    g = memoryGrants();
+    podAccessOf = (i) => ({
+      credentials: [{ id: 'workspace', value: i.workspaceToken }],
+      routes: [
+        {
+          credentialId: 'workspace',
+          hosts: ['code.test'],
+          methods: ['GET'],
+          paths: ['/api/{repoPath}/**'],
+          attach: { kind: 'header', name: 'authorization', prefix: 'Bearer' },
+        },
+      ],
+      env: [{ name: 'GH_TOKEN', credentialId: 'workspace', placeholderPrefix: 'ghs_' }],
+    });
+  });
+  afterEach(async () => {
+    podAccessOf = null;
+    await setMethod(null);
+  });
+
+  it('refuses a connection made with a person-credential method before any Secret, grant or Job', async () => {
+    await setMethod('pat');
+    const ref = await seedTest();
+    const err = (await createSetupTestActivities(prodDeps(withMethods()))
+      .createSetupTestJob(ref)
+      .catch((e: unknown) => e)) as ApplicationFailure;
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect(err.nonRetryable).toBe(true);
+    expect(err.type).toBe('PersonCredentialRefused');
+    expect(err.message).toBe("Runs can't use the dev connection: it holds a personal token.");
+    const name = setupTestJobName(ref.setupTestId);
+    expect(await kube.readSecret(name)).toBeNull();
+    expect(await kube.getRunPod(name)).toBeNull();
+    expect(await g.backend.list()).toEqual([]);
+  });
+
+  it('a connection with no recorded method that nothing confirms is refused with a reconnect message', async () => {
+    await setMethod(null);
+    const ref = await seedTest();
+    const err = (await createSetupTestActivities(prodDeps(withMethods()))
+      .createSetupTestJob(ref)
+      .catch((e: unknown) => e)) as ApplicationFailure;
+    expect(err.type).toBe('PersonCredentialRefused');
+    expect(err.message).toContain('reconnect');
+    expect(await kube.readSecret(setupTestJobName(ref.setupTestId))).toBeNull();
+  });
+
+  it('an app connection, an opt-in and a non-production deployment all start', async () => {
+    for (const [method, over] of [
+      ['app', {}],
+      ['pat', { RUN_ALLOW_PERSON_TOKENS: true }],
+      ['pat', { NODE_ENV: 'development' }],
+    ] as const) {
+      await setMethod(method);
+      const ref = await seedTest();
+      const acts = createSetupTestActivities(prodDeps(withMethods(), over));
+      await acts.createSetupTestJob(ref);
+      expect(await kube.readSecret(setupTestJobName(ref.setupTestId))).not.toBeNull();
+      await acts.finalizeSetupTest(ref);
     }
   });
 });

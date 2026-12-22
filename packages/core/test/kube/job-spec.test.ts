@@ -16,6 +16,7 @@ import {
   type RunJobInput,
   type SetupTestJobInput,
 } from '../../src/kube/job-spec';
+import { cpuQuantityToMillicores, memoryQuantityToMiB } from '../../src/kube/job-spec';
 
 const RUN = '11111111-1111-4111-8111-111111111111';
 const ORG = '22222222-2222-4222-8222-222222222222';
@@ -57,70 +58,60 @@ const input = (over: Partial<RunJobInput> = {}): RunJobInput => ({
   ...over,
 });
 
-describe('buildRunJob: credential proxy (ADR 0107)', () => {
-  const proxy = {
-    key: 'CLAUDE_CODE_OAUTH_TOKEN',
-    placeholder: 'sk-ant-oat01-agentdesk-credential-proxy',
-    upstream: 'https://gw.example.com/anthropic',
-    auth: 'bearer' as const,
-    customEndpoint: 'https://gw.example.com/anthropic',
+describe('pod total limits (admission)', () => {
+  // What the cluster admits: the larger of (containers + native sidecars) and the biggest plain init container.
+  const totalLimits = (job: V1Job) => {
+    const pod = job.spec?.template.spec;
+    const sum = { cpuMillicores: 0, memoryMiB: 0 };
+    let initMax = { cpuMillicores: 0, memoryMiB: 0 };
+    const of = (c: { resources?: { limits?: Record<string, string> } }) => ({
+      cpuMillicores: cpuQuantityToMillicores(String(c.resources?.limits?.cpu ?? '0')),
+      memoryMiB: memoryQuantityToMiB(String(c.resources?.limits?.memory ?? '0')),
+    });
+    for (const c of [
+      ...(pod?.containers ?? []),
+      ...(pod?.initContainers ?? []).filter((i) => i.restartPolicy === 'Always'),
+    ]) {
+      sum.cpuMillicores += of(c).cpuMillicores;
+      sum.memoryMiB += of(c).memoryMiB;
+    }
+    for (const c of (pod?.initContainers ?? []).filter((i) => i.restartPolicy !== 'Always')) {
+      const l = of(c);
+      initMax = {
+        cpuMillicores: Math.max(initMax.cpuMillicores, l.cpuMillicores),
+        memoryMiB: Math.max(initMax.memoryMiB, l.memoryMiB),
+      };
+    }
+    return {
+      cpuMillicores: Math.max(sum.cpuMillicores, initMax.cpuMillicores),
+      memoryMiB: Math.max(sum.memoryMiB, initMax.memoryMiB),
+    };
   };
-  const job = buildRunJob(input({ credentialProxy: proxy }));
-  const pod = job.spec?.template.spec;
-  const agent = pod?.containers[0];
-  const sidecar = pod?.initContainers?.[0];
+  const size = { cpuMillicores: 1500, memoryMiB: 3000 };
 
-  it('gives the agent container a placeholder, never a reference to the credential', () => {
-    expect(agent?.env).toContainEqual({ name: 'CLAUDE_CODE_OAUTH_TOKEN', value: proxy.placeholder });
-    expect(JSON.stringify(agent)).not.toContain('"key":"CLAUDE_CODE_OAUTH_TOKEN"');
-    expect(agent?.env).toContainEqual({ name: 'AGENTDESK_CREDENTIAL_PROXY_PORT', value: '8787' });
-    expect(agent?.env).toContainEqual({ name: 'AGENTDESK_AGENT_ENDPOINT', value: 'https://gw.example.com/anthropic' });
+  it('pod total limits equal the reservation for a fresh run', () => {
+    expect(totalLimits(buildRunJob(input({ runnerSize: size })))).toEqual(
+      runPodReservation(input({ runnerSize: size })),
+    );
   });
 
-  it('runs the proxy as a native sidecar, as its own user, with the one credential reference', () => {
-    expect(sidecar?.name).toBe('credential-proxy');
-    expect(sidecar?.restartPolicy).toBe('Always');
-    expect(sidecar?.securityContext).toMatchObject({
-      runAsUser: 10002,
-      runAsNonRoot: true,
-      readOnlyRootFilesystem: true,
-      allowPrivilegeEscalation: false,
-      capabilities: { drop: ['ALL'] },
-    });
-    expect(sidecar?.volumeMounts).toBeUndefined();
-    const refs = (sidecar?.env ?? []).filter((e) => e.valueFrom !== undefined);
-    expect(refs).toEqual([
-      {
-        name: 'AGENTDESK_PROXY_CREDENTIAL',
-        valueFrom: { secretKeyRef: { name: `run-${RUN}`, key: 'CLAUDE_CODE_OAUTH_TOKEN' } },
-      },
-    ]);
-    expect(sidecar?.env).toContainEqual({ name: 'AGENTDESK_PROXY_UPSTREAM', value: proxy.upstream });
-    expect(sidecar?.env).toContainEqual({ name: 'AGENTDESK_PROXY_AUTH', value: 'bearer' });
+  it('pod total limits equal the reservation for a resumed run', () => {
+    expect(totalLimits(buildRunJob(input({ resume: true, runnerSize: size })))).toEqual(
+      runPodReservation(input({ runnerSize: size })),
+    );
   });
 
-  it('a project env var cannot take the placeholder name', () => {
-    expect(() =>
-      buildRunJob(
-        input({ credentialProxy: proxy, projectEnv: { plain: [], secretNames: ['AGENTDESK_CREDENTIAL_PROXY_PORT'] } }),
-      ),
-    ).toThrow(ProjectEnvClashError);
+  it('pod total limits equal the reservation for a setup test', () => {
+    const job = buildSetupTestJob({ ...setupInput(), runnerSize: size });
+    expect(totalLimits(job)).toEqual(setupTestReservation(input().pod, size));
+    expect(totalLimits(buildSetupTestJob(setupInput()))).toEqual(setupTestReservation(input().pod));
   });
 
-  it('without a proxy the pod has no sidecar and the agent reads the credential itself', () => {
-    const plain = buildRunJob(input()).spec?.template.spec;
-    expect(plain?.initContainers).toBeUndefined();
-    expect(plain?.containers[0]?.env).toContainEqual({
-      name: 'CLAUDE_CODE_OAUTH_TOKEN',
-      valueFrom: { secretKeyRef: { name: `run-${RUN}`, key: 'CLAUDE_CODE_OAUTH_TOKEN' } },
-    });
-  });
-
-  it('leaves no custom address for the default API', () => {
-    const env =
-      buildRunJob(input({ credentialProxy: { ...proxy, customEndpoint: null } })).spec?.template.spec?.containers[0]
-        ?.env ?? [];
-    expect(env.some((e) => e.name === 'AGENTDESK_AGENT_ENDPOINT')).toBe(false);
+  it('a run pod has one container and no init container', () => {
+    const pod = buildRunJob(input()).spec?.template.spec;
+    expect(pod?.containers).toHaveLength(1);
+    expect(pod?.initContainers).toBeUndefined();
+    expect(JSON.stringify(pod)).not.toContain('credential-proxy');
   });
 });
 

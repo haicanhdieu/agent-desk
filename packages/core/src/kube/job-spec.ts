@@ -1,4 +1,4 @@
-import type { V1Container, V1EnvVar, V1Job, V1Toleration } from '@kubernetes/client-node';
+import type { V1EnvVar, V1Job, V1Toleration } from '@kubernetes/client-node';
 import { CommentIdShapes, type CommentIdShape, type RunnerTool } from '@agentdesk/plugin-sdk';
 import { z } from 'zod';
 import type { Config } from '../config';
@@ -181,35 +181,9 @@ export interface RunJobInput {
   runnerTools?: readonly RunnerTool[];
   /** How the code plugin spells a posted comment's id; the runner reports ids by these shapes. Default none. */
   commentIdShapes?: readonly CommentIdShape[];
-  /** The pod's credential proxy for the agent credential (ADR 0107); absent: the agent holds the credential itself. */
-  credentialProxy?: CredentialProxyInput;
   /** Route the pod through the credential broker; absent is the spec without it. */
   broker?: BrokerInput;
 }
-
-/**
- * The run pod's credential proxy: the agent credential `key` of the run Secret reaches only the proxy's own container;
- * the agent container gets `placeholder` under the same name and calls the proxy on the pod's loopback.
- */
-export interface CredentialProxyInput {
-  /** The credential's key in the run Secret, which is also the env var name the agent reads. */
-  key: string;
-  placeholder: string;
-  /** Where the proxy sends requests: the agent's custom address, else the agent's default (https). */
-  upstream: string;
-  auth: 'x-api-key' | 'bearer';
-  /** The agent's custom address, for the runner's launch line and its pod-start check; null for the default. */
-  customEndpoint: string | null;
-}
-
-/** The loopback port the credential proxy listens on, and the address the agent is given instead of its API's. */
-export const CREDENTIAL_PROXY_PORT = 8787;
-export const CREDENTIAL_PROXY_URL = `http://127.0.0.1:${CREDENTIAL_PROXY_PORT}`;
-/** The proxy container: a native sidecar (an init container that keeps running), so the Job still ends with the agent. */
-export const CREDENTIAL_PROXY_CONTAINER = 'credential-proxy';
-/** The proxy runs as its own user: nothing in the agent container (uid 10001) can read its environment. */
-const CREDENTIAL_PROXY_UID = 10002;
-const CREDENTIAL_PROXY_SCRIPT = '/usr/local/lib/agentdesk/agents/credential-proxy.mjs';
 
 // Re-validated here, not trusted from the plugin: a name or version reaches the pod as a path component and a
 // tokenEnv as an env var name (ADR 0107). Only https downloads with a pinned sha256.
@@ -374,26 +348,17 @@ function podJob(o: {
   pod: RunPodConfig;
   runnerSize?: ResourceVector | null;
   projectEnv?: ProjectEnvInput;
-  credentialProxy?: CredentialProxyInput;
   broker?: BrokerInput;
 }): V1Job {
-  const { name, labels, pod: p, credentialProxy: proxy } = o;
+  const { name, labels, pod: p } = o;
   const sized = podCpuMemory(o);
-  // With a proxy the credential key is never a secretKeyRef of the agent container: only the placeholder is.
-  const secretEnv: V1EnvVar[] = [REPO_URL_KEY, ...o.secretEnvKeys]
-    .filter((key) => key !== proxy?.key)
-    .map((key) => ({ name: key, valueFrom: { secretKeyRef: { name, key } } }));
-  const proxyEnv: V1EnvVar[] = proxy
-    ? [
-        { name: proxy.key, value: proxy.placeholder },
-        { name: 'AGENTDESK_CREDENTIAL_PROXY_PORT', value: String(CREDENTIAL_PROXY_PORT) },
-        ...(proxy.customEndpoint !== null ? [{ name: 'AGENTDESK_AGENT_ENDPOINT', value: proxy.customEndpoint }] : []),
-      ]
-    : [];
+  const secretEnv: V1EnvVar[] = [REPO_URL_KEY, ...o.secretEnvKeys].map((key) => ({
+    name: key,
+    valueFrom: { secretKeyRef: { name, key } },
+  }));
   const brokerEnv: V1EnvVar[] = o.broker ? brokerEnvVars(name, o.broker) : [];
   const platformEnv: V1EnvVar[] = [
     ...secretEnv,
-    ...proxyEnv,
     ...brokerEnv,
     { name: 'AGENTDESK_TOKEN_FILE', value: `${TOKEN_DIR}/${TOKEN_FILE}` },
     { name: 'AGENTDESK_GIT_USERNAME', value: o.gitUsername },
@@ -431,7 +396,6 @@ function podJob(o: {
           ...(p.tolerations ? { tolerations: p.tolerations } : {}),
           ...(p.runtimeClassName ? { runtimeClassName: p.runtimeClassName } : {}),
           ...(p.userNamespace ? { hostUsers: false } : {}),
-          ...(proxy ? { initContainers: [credentialProxyContainer(name, o.image, proxy)] } : {}),
           containers: [
             {
               name: RUN_CONTAINER,
@@ -494,39 +458,6 @@ function podJob(o: {
 }
 
 /**
- * The credential proxy container (ADR 0107): the same image, its own user, no volumes, a read-only root, and the one
- * secretKeyRef for the credential. `restartPolicy: Always` makes it a native sidecar (Kubernetes 1.29+): it starts
- * before the agent and stops when the agent's container ends, so the Job still completes.
- */
-function credentialProxyContainer(secretName: string, image: string, proxy: CredentialProxyInput): V1Container {
-  return {
-    name: CREDENTIAL_PROXY_CONTAINER,
-    image,
-    restartPolicy: 'Always',
-    command: ['node', CREDENTIAL_PROXY_SCRIPT],
-    env: [
-      { name: 'AGENTDESK_PROXY_PORT', value: String(CREDENTIAL_PROXY_PORT) },
-      { name: 'AGENTDESK_PROXY_UPSTREAM', value: proxy.upstream },
-      { name: 'AGENTDESK_PROXY_AUTH', value: proxy.auth },
-      { name: 'AGENTDESK_PROXY_CREDENTIAL', valueFrom: { secretKeyRef: { name: secretName, key: proxy.key } } },
-    ].map(literalEnv),
-    resources: {
-      requests: { cpu: '50m', memory: '64Mi' },
-      limits: { cpu: '500m', memory: '128Mi', 'ephemeral-storage': '64Mi' },
-    },
-    securityContext: {
-      allowPrivilegeEscalation: false,
-      readOnlyRootFilesystem: true,
-      runAsNonRoot: true,
-      runAsUser: CREDENTIAL_PROXY_UID,
-      runAsGroup: CREDENTIAL_PROXY_UID,
-      capabilities: { drop: ['ALL'] },
-      seccompProfile: { type: 'RuntimeDefault' },
-    },
-  };
-}
-
-/**
  * The run Job. The image's entrypoint runs the agent; nothing here builds a command line,
  * so untrusted values (the prompt, refs) are only ever env values. The repo URL and the agent credential come from
  * Secret `run-{runId}` through `secretKeyRef`s; the workspace token is a mounted file (see `podJob`).
@@ -582,7 +513,6 @@ export function buildRunJob(input: RunJobInput): V1Job {
     pod: input.pod,
     runnerSize: input.runnerSize ?? null,
     projectEnv: input.projectEnv,
-    ...(input.credentialProxy ? { credentialProxy: input.credentialProxy } : {}),
     ...(input.broker ? { broker: input.broker } : {}),
   });
 }

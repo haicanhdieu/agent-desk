@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { V1Container, V1Job } from '@kubernetes/client-node';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FakeKubeGateway } from '../../src/kube/fake-gateway';
 import { buildRunJob } from '../../src/kube/job-spec';
@@ -75,5 +76,54 @@ describe('FakeKubeGateway capacity', () => {
     const open = new FakeKubeGateway(join(dir, 'open'), { turnMs: 50 });
     for (const n of [1, 2, 3]) await open.ensureJob(jobFor(n, SIZE));
     await open.killAll();
+  });
+});
+
+describe('FakeKubeGateway capacity counts every container', () => {
+  let dir: string;
+  let gw: FakeKubeGateway;
+  const MAIN = { cpuMillicores: 1000, memoryMiB: 1024 };
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'fake-kube-cap-all-'));
+    gw = new FakeKubeGateway(dir, { turnMs: 50, capacity: { cpuMillicores: 2000, memoryMiB: 2048 } });
+  });
+
+  afterEach(async () => {
+    await gw.killAll();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const withInit = (n: number, init: V1Container[]): V1Job => {
+    const job = jobFor(n, MAIN);
+    const pod = job.spec?.template.spec;
+    if (pod) pod.initContainers = init;
+    return job;
+  };
+  const container = (name: string, cpu: string, memory: string, restartPolicy?: 'Always'): V1Container => ({
+    name,
+    image: 'fake',
+    ...(restartPolicy ? { restartPolicy } : {}),
+    resources: { limits: { cpu, memory } },
+  });
+
+  it("counts every container's limits, native sidecars included", async () => {
+    // 1 cpu + 1Gi main plus a 500m + 512Mi sidecar: 1500m and 1536Mi each, so a second one does not fit in 2000m.
+    await gw.ensureJob(withInit(1, [container('side', '500m', '512Mi', 'Always')]));
+    await expect(gw.ensureJob(withInit(2, [container('side', '500m', '512Mi', 'Always')]))).rejects.toThrow(
+      /exceeds the cluster capacity: needs 1500m cpu and 1536Mi memory/,
+    );
+  });
+
+  it('counts init containers by the max rule', async () => {
+    // A plain init container larger than the main container sets the pod's size: 1500m and 1536Mi.
+    await expect(gw.ensureJob(withInit(1, [container('setup', '1500m', '1536Mi')]))).resolves.toBeUndefined();
+    await expect(gw.ensureJob(withInit(2, [container('setup', '1500m', '1536Mi')]))).rejects.toThrow(
+      /needs 1500m cpu and 1536Mi memory/,
+    );
+    // A small one does not add to the main container's limits.
+    await gw.deleteJob(`run-${idOf(1)}`);
+    await gw.ensureJob(withInit(3, [container('small', '250m', '256Mi')]));
+    await expect(gw.ensureJob(withInit(4, [container('small', '250m', '256Mi')]))).resolves.toBeUndefined();
   });
 });

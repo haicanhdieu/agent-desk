@@ -1,7 +1,7 @@
 # 0105. Provider plugins and connections
 
 - Status: Accepted
-- Last verified: 2026-12-21 against b6cf29b2
+- Last verified: 2026-12-22 against dbe27969
 - Replaces: ADR-0005 (adapter seams), ADR-0039 (connections part), ADR-0045, ADR-0047 (connections side), ADR-0051, ADR-0052, ADR-0054 (credentials)
 
 ## Scope
@@ -27,9 +27,16 @@ How a plugin is built and named: provider (connector) plugins (GitHub, GitLab, J
 **Registry and versioning**
 
 - `PROVIDER_PLUGINS` lists the installed plugin ids in one namespace: connector capabilities (`<provider>-code`, `<provider>-board`) and agents (`claude-agent`, `codex-agent`, `opencode-agent`). The default is `github-code,github-board,claude-agent,codex-agent,opencode-agent`. An unknown id, or an id offered by more than one package, stops boot. A provider whose capabilities are all unlisted is left out, and so is an agent not listed. `packages/core/src/config.ts`, `packages/core/src/providers/registry.ts`, `packages/core/src/agents/registry.ts`, `packages/core/src/plugins/ids.ts`
-- `CONTRACT_VERSION` is semver, currently 2.7.0 (2.5.0 added the login plugin contract, 2.6.0 the agent plugin contract, 2.7.0 the optional `podEnv` on the board part: the variables a run pod needs to read its board, whose names the host checks for shape and the worker for clashes before writing them into the run Secret, [0107](0107-run-sandbox-and-secrets.md)). The registries leave out, with a warning log, a connector or agent plugin whose manifest major differs. Within a major, changes MUST be additive only (new optional methods or fields). Removing, renaming or making something required is a major bump. Each manifest declares the `contractVersion` it was built for. `packages/plugin-sdk/src/version.ts`
+- `CONTRACT_VERSION` is semver, currently 2.8.0 (2.5.0 added the login plugin contract, 2.6.0 the agent plugin contract, 2.7.0 the optional `podEnv` on the board part, 2.8.0 the optional `podAccess` on the code and board parts and on the agent runtime, and the `personCredential` flag on a connect method; see Pod access). The registries leave out, with a warning log, a connector or agent plugin whose manifest major differs. Within a major, changes MUST be additive only (new optional methods or fields); the one exception is the pre-1.0 removal of the optional `AgentRuntime.credentialProxy` in 2.8.0, which no published plugin used. Removing, renaming or making something required is a major bump. Each manifest declares the `contractVersion` it was built for. `packages/plugin-sdk/src/version.ts`
 - Deprecated `registerWebhook` and `registerWebhookTarget` stay in the type so older plugins still load. The host never calls them. `packages/plugin-sdk/src/plugins.ts`
 - Each plugin MUST run the SDK test kit against recorded fixtures (the fake runs it against its own local store). An SDK change MUST update the test kit and the fake plugin. `packages/plugin-sdk/src/testkit`, `plugins/fake-scm/test/contract.test.ts`
+
+**Pod access**
+
+- A plugin says what a run pod may reach, and with which credential, through `podAccess`: the code part (routes of the run's repository and the workspace token), the board part (routes of the run's ticket) and the agent runtime (its own API, with the stored agent credential, [0111](0111-agents-models-prompts-usage.md)). The answer is plain data parsed with `PodAccessSchema`; its values go only to the credential broker and the pod gets placeholders ([0107](0107-run-sandbox-and-secrets.md)). A malformed answer fails the start (`PodAccessInvalid`). `packages/plugin-sdk/src/pod-access.ts`, `packages/plugin-sdk/src/plugins.ts`, `packages/plugin-sdk/src/agent.ts`, `packages/core/src/providers/host.ts`
+- A plugin fails closed: one with no `podAccess`, or with none for a run, gives the pod nothing. There is no fallback to its real credential, with one exception: a sign-in file (`auth_json`, a credentials file) is not a pod-access credential and stays in the pod ([0107](0107-run-sandbox-and-secrets.md)); an API key or OAuth token with no route stops the start, and so does one whose pod access names another variable than the one that holds its credential (`PodAccessInvalid`). `apps/worker/src/activities/run.activities.impl.ts`
+- `podEnv` on the board part is deprecated, removed the release after: the host no longer calls it and `BoundConnection.boardPodEnv` is gone. A plugin that defines `podEnv` without `podAccess` still loads; the pod gets none of its variables and the worker logs one warning per run with the plugin id (`PluginHost.podEnvSkipped`). Trello declares `podAccess`; Jira declares neither and gives the pod no board credential. `packages/plugin-sdk/src/plugins.ts`, `packages/core/src/providers/host.ts`
+- A connect method with `personCredential: true` connects a person's own token, not a bot or an App. In production with the broker on and `RUN_ALLOW_PERSON_TOKENS` unset, a run or setup test on a connection that holds one is refused at the start (`PersonCredentialRefused`), and the connect forms mark the method as refused. `packages/plugin-sdk/src/manifest.ts`, `apps/worker/src/activities/run.activities.impl.ts`, `packages/core/src/config.ts`
 
 **Connections and ownership**
 

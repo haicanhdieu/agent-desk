@@ -576,11 +576,11 @@ describe('confirmMethod', () => {
     await expect(confirm(t, token, 'token')).resolves.toBe(false);
   });
 
-  it('refuses an unknown method and a network failure', async () => {
+  it('refuses an unknown method, and a network failure is unavailable, not a refusal', async () => {
     await expect(confirm(spied([]), token, 'oauth')).resolves.toBe(false);
-    await expect(connectOf(() => Promise.reject(new TypeError('down'))).confirmMethod?.(token, 'token')).resolves.toBe(
-      false,
-    );
+    await expect(
+      connectOf(() => Promise.reject(new TypeError('down'))).confirmMethod?.(token, 'token'),
+    ).rejects.toMatchObject({ code: 'unavailable' });
   });
 });
 

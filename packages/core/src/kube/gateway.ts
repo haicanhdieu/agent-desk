@@ -1,6 +1,6 @@
-import type { V1Job } from '@kubernetes/client-node';
+import type { V1Container, V1Job } from '@kubernetes/client-node';
 
-export type { V1Job };
+export type { V1Container, V1Job };
 
 /** Labels every run Job, its pod and its Secret carry. */
 export const RUN_LABELS = {
