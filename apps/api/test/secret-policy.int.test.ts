@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ProjectSecretPolicyDto, SecretPolicyDto } from '@agentdesk/contracts';
 import { auditLog, orgSecretPolicies, withOrg } from '@agentdesk/db';
 import { createTestApp, type TestApp } from './helpers/app';
-import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
+import { acceptInvite, asPlatformAdmin, createOrg, inviteAndLogin, loginAs, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 import { customRole, loginWithRole } from './helpers/project-env';
@@ -54,6 +54,25 @@ async function buildCast(slug: string): Promise<Cast> {
     p1,
     p2,
   };
+}
+
+/** Invites `handle` with the custom role granted on the given projects only (no org-level grant). */
+async function loginWithRoleOnProjects(
+  orgId: string,
+  handle: string,
+  roleId: string,
+  projectIds: string[],
+): Promise<string> {
+  const res = await t.app.inject({
+    method: 'POST',
+    url: `/api/platform/orgs/${orgId}/invitations`,
+    headers: { cookie: await asPlatformAdmin(t) },
+    payload: { email: `${handle}@dev.local`, roleId, scope: { type: 'project', projectIds } },
+  });
+  if (res.statusCode !== 201) throw new Error(`invite ${handle} answered ${res.statusCode}: ${res.body}`);
+  const accepted = await acceptInvite(t, await loginAs(t, handle), res.json<{ id: string }>().id);
+  if (accepted.statusCode !== 200) throw new Error(`accept ${handle} answered ${accepted.statusCode}`);
+  return loginAs(t, handle);
 }
 
 const orgUrl = (orgId: string) => `/api/orgs/${orgId}/secret-policy`;
@@ -164,6 +183,31 @@ describe('project secret policy route', () => {
     expect((await get(projectUrl(c.p1), c.p1admin)).statusCode).toBe(200);
     expect((await get(projectUrl(c.p2), c.p1admin)).statusCode).toBe(404);
     expect((await get(projectUrl('00000000-0000-4000-8000-000000000000'), c.owner)).statusCode).toBe(404);
+  });
+
+  it('a project editor without any org permission gets canAddExposed under each policy', async () => {
+    const c = await buildCast('sp-pedit');
+    const role = await customRole(t, c.orgId, ['setup:read', 'secret:update']);
+    const projectEditor = await loginWithRoleOnProjects(c.orgId, `sp-pedit-pe-${Date.now()}`, role, [c.p1]);
+    const url = projectUrl(c.p1);
+    expect(await canAdd(url, projectEditor)).toEqual({ policy: 'allowed', canAddExposed: true });
+    await put(c.orgId, c.owner, { policy: 'owner_only' });
+    expect(await canAdd(url, projectEditor)).toEqual({ policy: 'owner_only', canAddExposed: false });
+    await put(c.orgId, c.owner, { policy: 'forbidden' });
+    expect(await canAdd(url, projectEditor)).toEqual({ policy: 'forbidden', canAddExposed: false });
+    expect((await get(orgUrl(c.orgId), projectEditor)).statusCode).toBe(403);
+    expect((await get(projectUrl(c.p2), projectEditor)).statusCode).toBe(404);
+  });
+
+  it('a member with no grant on the project gets 404', async () => {
+    const c = await buildCast('sp-nogrant');
+    const member = await inviteAndLogin(t, c.orgId, 'sp-nogrant-m', 'member', { type: 'project', projectIds: [c.p1] });
+    // The member role has no setup:read, so the permission check (403) comes before project scope (404).
+    expect((await get(projectUrl(c.p2), member)).statusCode).toBe(403);
+    const role = await customRole(t, c.orgId, ['setup:read']);
+    const reader = await loginWithRoleOnProjects(c.orgId, `sp-nogrant-rd-${Date.now()}`, role, [c.p1]);
+    expect((await get(projectUrl(c.p2), reader)).statusCode).toBe(404);
+    expect((await get(projectUrl(c.p1), reader)).statusCode).toBe(200);
   });
 
   it('a project of another org is 404', async () => {
