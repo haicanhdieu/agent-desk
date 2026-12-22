@@ -27,6 +27,7 @@ import {
   newPlaceholder,
   newProxyKey,
   PodAccessInvalidError,
+  parsePodAccess,
   refusesPersonTokens,
   END_COMMAND,
   END_REASONS,
@@ -226,6 +227,8 @@ const agentPluginIdOf = (agentId: string): string => `${agentId}-agent`;
 export type RunActivityImpls = Omit<RunActivities, 'requestSlot' | 'setRunStatus'>;
 
 const PENDING_LIMIT_MS = 2 * 60 * 1000;
+/** The longest account name a refusal message quotes (the message is posted to the ticket). */
+const ACCOUNT_NAME_MAX = 100;
 const POLL_MS = 1000;
 const HEARTBEAT_MS = 10_000;
 /** How long to wait for the container's exit code after its log stream ended. */
@@ -500,7 +503,7 @@ async function personCredentialRefusal(
   );
   const name = named?.name ?? connection.provider?.manifest.displayName ?? connection.row.provider;
   return ApplicationFailure.nonRetryable(
-    `Runs can't use the ${oneLine(name)} connection: ${reason}`,
+    `Runs can't use the ${oneLine(name).slice(0, ACCOUNT_NAME_MAX)} connection: ${reason}`,
     'PersonCredentialRefused',
   );
 }
@@ -735,8 +738,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       try {
         const board = await deps.host.load(orgId, boardId);
         if (board) rows.push(board.row);
-      } catch (err) {
-        if (!(err instanceof ProviderReauthRequiredError || err instanceof ConnectionUnavailableError)) throw err;
+      } catch {
+        // Only a log line depends on this load: any failure of it must not abort the run start.
       }
     }
     const ids = new Set(rows.flatMap((row) => deps.host.podEnvSkipped(row)?.pluginId ?? []));
@@ -1178,8 +1181,26 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           })
         : null;
       const boardAccess = brokerOn ? await boardPodAccessOf(ctx.orgId, d) : null;
-      const agentAccess =
-        brokerOn && stored ? (adapter.podAccess?.({ credential: stored, baseUrl: d.baseUrl }) ?? null) : null;
+      let agentAccess: ReturnType<typeof parsePodAccess> = null;
+      if (brokerOn && stored) {
+        try {
+          agentAccess = parsePodAccess(adapter.podAccess?.({ credential: stored, baseUrl: d.baseUrl }));
+        } catch (err) {
+          if (!(err instanceof PodAccessInvalidError)) throw err;
+          throw ApplicationFailure.nonRetryable(
+            'the agent plugin gave a malformed pod access declaration',
+            'PodAccessInvalid',
+          );
+        }
+        // A key or token with no route would reach the pod as the real value: stop instead (ADR 0107). A sign-in file
+        // (auth_json) has no pod access yet and stays in the pod.
+        if (agentAccess === null && stored.type !== 'auth_json') {
+          throw ApplicationFailure.nonRetryable(
+            'the credential broker is on, but this agent credential has no route through it (is the API address an http(s) URL?)',
+            'AgentPodAccessMissing',
+          );
+        }
+      }
       const secretData: Record<string, string> = {
         [REPO_URL_KEY]: repoUrl,
         [WORKSPACE_TOKEN_KEY]: token,

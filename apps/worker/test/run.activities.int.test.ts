@@ -5820,6 +5820,43 @@ describe('credential broker grants', () => {
     await a.deleteRunVolume(ctx);
   });
 
+  const agentsWithAccess = (podAccess: unknown) => {
+    const claude = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'claude');
+    if (!claude) throw new Error('claude agent package missing');
+    return createAgentRegistry({
+      enabled: ['claude-agent'],
+      packages: [
+        {
+          manifest: claude.manifest,
+          create: (d) => ({ ...claude.create(d), podAccess: podAccess as never }),
+        },
+      ],
+      log: { warn: () => undefined },
+    });
+  };
+
+  it('a malformed agent podAccess answer fails the start for good, before any Secret or grant exists (R1-3)', async () => {
+    const agents = agentsWithAccess(() => ({ credentials: 'nope' }));
+    const runId = await seedBrokerRun('board', 'FB-R13');
+    const ctx = await ctxFor(runId);
+    const a = acts({ agents });
+    const err = await a.createRunSecretAndJob(ctx).catch((e: unknown) => e);
+    expect(err).toMatchObject({ type: 'PodAccessInvalid', nonRetryable: true });
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+    expect(await grantOf(runId)).toBeNull();
+  });
+
+  it('an oauth token or key whose agent answers no pod access stops the run: the real value never reaches the pod (R1-1)', async () => {
+    const agents = agentsWithAccess(() => null);
+    const runId = await seedBrokerRun('board', 'FB-R11');
+    const ctx = await ctxFor(runId);
+    const a = acts({ agents });
+    const err = await a.createRunSecretAndJob(ctx).catch((e: unknown) => e);
+    expect(err).toMatchObject({ nonRetryable: true });
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+    expect(await grantOf(runId)).toBeNull();
+  });
+
   it('a code-side ticket gets no board route', async () => {
     const runId = await seedBrokerRun('code', '12');
     const ctx = await ctxFor(runId);

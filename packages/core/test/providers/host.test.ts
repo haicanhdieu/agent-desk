@@ -209,20 +209,6 @@ describe('plugin host bind', () => {
     expect(legacy.podEnvSkipped(row({ provider: 'gone' }))).toBeNull();
   });
 
-  it('declaresCodePodAccess and declaresBoardPodAccess report the capability, whatever the answer for a run', async () => {
-    const withBoth = setup({
-      board: { podAccess: async () => null } as unknown as ProviderRuntime['board'],
-      code: { podAccess: async () => null } as unknown as CodePart,
-    }).host;
-    const yes = await withBoth.bind(row());
-    expect([yes.declaresCodePodAccess(), yes.declaresBoardPodAccess()]).toEqual([true, true]);
-    const no = await setup({
-      board: { podEnv: () => ({}) } as unknown as ProviderRuntime['board'],
-      code: codePart({}),
-    }).host.bind(row());
-    expect([no.declaresCodePodAccess(), no.declaresBoardPodAccess()]).toEqual([false, false]);
-  });
-
   it('podAccess with an unknown attach kind throws PodAccessInvalidError without the value', async () => {
     const bad = {
       ...VALID_ACCESS,
@@ -305,6 +291,17 @@ describe('plugin host bind', () => {
       }),
     }).host;
     expect(await (await failing.bind(row())).confirmMethod('app')).toBe(false);
+  });
+
+  it('confirmMethod propagates an unavailable plugin: an outage is not "not confirmed" (R1-7)', async () => {
+    const down = setup({
+      connect: connectWith({
+        confirmMethod: async () => {
+          throw new PluginError('unavailable');
+        },
+      }),
+    }).host;
+    await expect((await down.bind(row())).confirmMethod('app')).rejects.toBeInstanceOf(PluginError);
   });
 });
 

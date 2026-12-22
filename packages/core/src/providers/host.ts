@@ -68,13 +68,6 @@ export interface BoundConnection {
   codePodAccess(i: { run: PodAccessRun; workspaceToken: string }): Promise<PodAccess | null>;
   /** Like codePodAccess for the board part (no workspace token). */
   boardPodAccess(i: { run: PodAccessRun }): Promise<PodAccess | null>;
-  /**
-   * Whether the code plugin defines `podAccess` at all (a static capability, not the answer for one run). A part that
-   * declares it and answers null for a run gets no real credential in the pod (ADR 0107).
-   */
-  declaresCodePodAccess(): boolean;
-  /** Like declaresCodePodAccess for the board part. */
-  declaresBoardPodAccess(): boolean;
   /** Null when the plugin offers no user directory (or is not installed). */
   directory(): BoundDirectory | null;
   check(): Promise<'ok' | 'reauth' | 'unavailable'>;
@@ -120,6 +113,14 @@ export interface PluginHost {
 
 /** Methods of the code and board parts that take no connection context first: bound as they are. */
 const NO_CONTEXT = new Set(['gitCredentialUsername', 'cliTokenEnvName', 'cliName', 'checkoutRef', 'commitIdentity']);
+
+/** Parses a plugin's `podAccess` answer with PodAccessSchema; null for none. Throws PodAccessInvalidError when malformed. */
+export function parsePodAccess(raw: unknown): PodAccess | null {
+  if (raw === null || raw === undefined) return null;
+  const parsed = PodAccessSchema.safeParse(raw);
+  if (!parsed.success) throw new PodAccessInvalidError();
+  return parsed.data;
+}
 
 export function createPluginHost(d: {
   db: Db;
@@ -207,10 +208,7 @@ export function createPluginHost(d: {
     } catch (e) {
       return fail(row, e, []);
     }
-    if (raw === null || raw === undefined) return null;
-    const parsed = PodAccessSchema.safeParse(raw);
-    if (!parsed.success) throw new PodAccessInvalidError();
-    return parsed.data;
+    return parsePodAccess(raw);
   }
 
   function bindPart<T extends object>(row: HostConnectionRow, part: T, ctx: ConnectionContext): Bound<T> {
@@ -259,14 +257,6 @@ export function createPluginHost(d: {
         const part = provider?.capabilities.board ? provider.runtime().board : undefined;
         return collectPodAccess(row, () => part?.podAccess?.(ctx, i));
       },
-      declaresCodePodAccess() {
-        const part = provider?.capabilities.code ? provider.runtime().code : undefined;
-        return typeof part?.podAccess === 'function';
-      },
-      declaresBoardPodAccess() {
-        const part = provider?.capabilities.board ? provider.runtime().board : undefined;
-        return typeof part?.podAccess === 'function';
-      },
       directory() {
         const part = provider?.capabilities.directory ? provider.runtime().directory : undefined;
         return part ? bindPart(row, part, ctx) : null;
@@ -286,7 +276,8 @@ export function createPluginHost(d: {
         try {
           return await confirm(ctx, methodId);
         } catch (e) {
-          if (isPluginError(e)) return false;
+          // An outage is not an answer: it propagates (retryable) instead of reading as "not confirmed".
+          if (isPluginError(e) && e.code !== 'unavailable') return false;
           throw e;
         }
       },
