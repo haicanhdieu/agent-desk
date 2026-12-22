@@ -520,11 +520,31 @@ describe('projectMenuModel', () => {
       });
     });
 
+    it.each([
+      [{ codeConnectionMissing: true }],
+      [{ boardConnectionMissing: true }],
+      [{ codeConnectionMissing: true, boardConnectionMissing: true, codeHealth: 'needs_reconnect' }],
+    ])('marks Connections as removed when %o', (missing) => {
+      expect(markersOf(owner({ ...healthy, ...missing }))).toEqual({
+        Connections: { tone: 'warn', text: 'Removed', label: 'A connection was removed' },
+      });
+    });
+
     it('marks Runners with the runner setup warning', () => {
       const warning = 'The setup script of runner default has not passed a test yet';
       expect(markersOf(owner({ ...healthy, runnerWarning: warning }))).toEqual({
         Runners: { tone: 'warn', text: 'Check setup', label: warning },
       });
+    });
+
+    it('shows a marker only on an item the person may open', () => {
+      // Runners and its marker share the setup right: a role without it has neither.
+      const all = { ...healthy, codeHealth: 'needs_reconnect', repoChosen: false, runnerWarning: 'warn' };
+      for (const role of Object.keys(tenantAccessFixtures) as (keyof typeof tenantAccessFixtures)[]) {
+        const m = menu(tenantAccessFixtures[role], P1, { repo, setup: all });
+        const shown = itemsOf(m).map((i) => i.label);
+        for (const label of Object.keys(markersOf(m))) expect(shown).toContain(label);
+      }
     });
 
     it.each(['member', 'viewer'] as const)('gives a %s no marker and no Connections link in the footer', (role) => {

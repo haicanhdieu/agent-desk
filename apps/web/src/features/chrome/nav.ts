@@ -73,11 +73,17 @@ export interface ProjectSetupState {
   boardHealth: ConnectionHealth;
   repoChosen: boolean;
   boardChosen: boolean;
+  /** A side whose connection was removed from the org: it has no health to report. */
+  codeConnectionMissing?: boolean;
+  boardConnectionMissing?: boolean;
   /** The runner setup warning (`useSetupWarning`), when a runner in use warns. */
   runnerWarning?: string;
 }
 
 function connectionsMarker(s: ProjectSetupState): SubNavMarker | undefined {
+  if (s.codeConnectionMissing === true || s.boardConnectionMissing === true) {
+    return { tone: 'warn', text: 'Removed', label: 'A connection was removed' };
+  }
   const sides = [s.codeHealth, s.boardHealth];
   if (sides.includes('needs_reconnect')) {
     return { tone: 'warn', text: 'Needs reconnect', label: 'A connection needs reconnecting' };

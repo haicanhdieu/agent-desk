@@ -509,6 +509,16 @@ test.describe('BR-55: the project menu entries follow the role', () => {
   }
 });
 
+test.describe('BR-55: a marker on the menu item that fixes a setup problem', () => {
+  test('TC-55.4: a project with no board marks Repository and board, and only that item', async ({ page }) => {
+    await openWith(page, 'orgAdmin', 'repository-only', RUNS);
+    const configure = projectNav(page).getByRole('list', { name: 'Configure' });
+    await expect(configure.getByRole('link', { name: /^Repository and board/ })).toContainText('Board not chosen');
+    await expect(configure.getByRole('link', { name: /^Connections/ })).not.toContainText('not chosen');
+    await expect(configure.getByRole('link', { name: /^Runners/ })).not.toContainText('Check setup');
+  });
+});
+
 const GIT_ACCESS = 'Git access needs reconnecting';
 const ASK_ADMIN = 'Ask an admin of this project to fix it.';
 const RECONNECT = 'GitHub no longer accepts this connection. Reconnect it to keep runs starting.';

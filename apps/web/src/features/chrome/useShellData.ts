@@ -352,7 +352,10 @@ export function useShellData(input: ShellInput): ShellData {
             codeHealth: detail.codeHealth,
             boardHealth: detail.boardHealth,
             repoChosen: detail.repoPath !== null && detail.repoPath !== undefined,
-            boardChosen: detail.boardProvider !== null,
+            // A removed board connection leaves no provider, but the board was chosen: Connections says what is wrong.
+            boardChosen: detail.boardProvider !== null || detail.boardConnectionMissing,
+            codeConnectionMissing: detail.codeConnectionMissing,
+            boardConnectionMissing: detail.boardConnectionMissing,
             ...(runnerWarning !== undefined && { runnerWarning: runnerWarning.title }),
           },
         }),
