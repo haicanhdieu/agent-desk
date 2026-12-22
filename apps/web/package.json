@@ -11,7 +11,7 @@
     "test": "vitest run",
     "test:e2e:mock": "vite build --mode mock && E2E_TARGET=mock playwright test e2e/mock",
     "test:e2e:local": "E2E_TARGET=local playwright test e2e/local",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript7/bin/tsc --checkers 1 --noEmit",
     "lint": "eslint .",
     "parity": "node scripts/parity.mjs",
     "test:unit": "vitest run",
