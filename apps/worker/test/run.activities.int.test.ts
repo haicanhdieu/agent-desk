@@ -15,8 +15,8 @@ import {
   FakeKubeGateway,
   FileSecretStore,
   MemorySecretStore,
-  ConnectionUnavailableError,
   ProviderReauthRequiredError,
+  ProviderUnavailableError,
   FakePluginAvailability,
   connectionSecretName,
   copyRoleTemplates,
@@ -311,9 +311,9 @@ beforeAll(async () => {
     RUNNER_IMAGE: 'agentdesk/runner-claude:test',
     PROVIDER_PLUGINS: 'fake-code,fake-board',
     FAKE_STATE_DIR: join(dir, 'fake'),
-    // The tests below read the credential in the agent's env, the way a pod without the proxy gets it; the proxy has
-    // its own tests ("credential proxy").
-    RUN_CREDENTIAL_PROXY: 'off',
+    // The tests below read the credential in the agent's env, the way a pod without the broker gets it (the dev-only
+    // legacy path); the broker has its own tests ("credential broker grants").
+    RUN_CREDENTIAL_BROKER: 'off',
   });
   store = new PostedComments();
   const c = new pg.Client({ connectionString: pgx.ownerUrl });
@@ -934,13 +934,13 @@ describe('createRunSecretAndJob', () => {
     expect(authorKeys(await envOf(followUp, true))).toEqual(expected);
   });
 
-  it('credential proxy: the agent container gets a placeholder and the proxy address; only the sidecar reads the credential (ADR 0107)', async () => {
-    const runId = await seedRun('proxied');
+  it('the per-pod credential proxy is gone: one container, the agent credential stays in its env without the broker (ADR 0107)', async () => {
+    const runId = await seedRun('no sidecar');
     const ctx = await ctxFor(runId);
     const jobs: V1Job[] = [];
     const acts = createRunActivities(
       deps({
-        config: { ...config, RUN_CREDENTIAL_PROXY: 'on' },
+        config,
         kube: wrapKube({
           ensureJob: async (j) => {
             jobs.push(j);
@@ -950,23 +950,12 @@ describe('createRunSecretAndJob', () => {
       }),
     );
     await acts.createRunSecretAndJob(ctx);
-    const name = `run-${runId}`;
-    expect(await kube.readSecret(name)).toMatchObject({ CLAUDE_CODE_OAUTH_TOKEN: CRED });
-    const env = await kube.podEnv(name);
-    expect(env?.CLAUDE_CODE_OAUTH_TOKEN).toBe('sk-ant-oat01-agentdesk-credential-proxy');
-    expect(env?.ANTHROPIC_BASE_URL).toBe('http://127.0.0.1:8787');
-    expect(env?.AGENTDESK_CREDENTIAL_PROXY_PORT).toBe('8787');
-    expect(JSON.stringify(env)).not.toContain(CRED);
+    const env = await kube.podEnv(`run-${runId}`);
+    expect(env?.ANTHROPIC_BASE_URL).toBeUndefined();
+    expect(env).not.toHaveProperty('AGENTDESK_CREDENTIAL_PROXY_PORT');
     const pod = jobs[0]?.spec?.template.spec;
-    expect(JSON.stringify(pod?.containers)).not.toContain('"key":"CLAUDE_CODE_OAUTH_TOKEN"');
-    const sidecar = pod?.initContainers?.[0];
-    expect(sidecar?.restartPolicy).toBe('Always');
-    expect(sidecar?.env).toContainEqual({
-      name: 'AGENTDESK_PROXY_CREDENTIAL',
-      valueFrom: { secretKeyRef: { name, key: 'CLAUDE_CODE_OAUTH_TOKEN' } },
-    });
-    expect(sidecar?.env).toContainEqual({ name: 'AGENTDESK_PROXY_UPSTREAM', value: 'https://api.anthropic.com' });
-    expect(sidecar?.env).toContainEqual({ name: 'AGENTDESK_PROXY_AUTH', value: 'bearer' });
+    expect(pod?.initContainers ?? []).toEqual([]);
+    expect(pod?.containers).toHaveLength(1);
     await acts.deleteJob(ctx);
     await acts.deleteRunVolume(ctx);
   });
@@ -3321,85 +3310,74 @@ describe('run activities on the plugin host', () => {
     await acts.deleteRunVolume(ctx);
   });
 
-  describe('the board connection credentials reach the run pod (#532)', () => {
+  describe('a board plugin that only defines podEnv gives the pod nothing (BR-40)', () => {
     const KEY = 'board-api-key-1234567';
     const TOKEN = 'board-token-abcdefghij';
-    const jobs: unknown[] = [];
-    const capturing = () =>
-      wrapKube({
-        ensureJob: async (j) => {
-          jobs.push(j);
-          return kube.ensureJob(j);
-        },
-      });
-    const grant = () => {
-      pluginBoardEnv = { [boardConnection]: { BOARD_API_KEY: KEY, BOARD_TOKEN: TOKEN } };
-    };
+    const warnings: { message: string; meta?: Record<string, unknown> }[] = [];
+    const log = { warn: (message: string, meta?: Record<string, unknown>) => void warnings.push({ message, meta }) };
     afterEach(() => {
-      jobs.length = 0;
+      warnings.length = 0;
     });
 
-    it('are keys of the run Secret read through secretKeyRef, never envFrom or a literal value', async () => {
-      grant();
-      const runId = await seedSplitRun('board', 'FB-40');
+    it.each([
+      ['board', 'FB-40'],
+      ['code', '12'],
+    ] as const)('a %s-side run: no marker name or value in the run Secret or the pod env', async (side, ref) => {
+      pluginBoardEnv = { [boardConnection]: { BOARD_API_KEY: KEY, BOARD_TOKEN: TOKEN } };
+      const runId = await seedSplitRun(side, ref);
       const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps({ kube: capturing() }));
+      const jobs: unknown[] = [];
+      const acts = createRunActivities(
+        deps({
+          log,
+          kube: wrapKube({
+            ensureJob: async (j) => {
+              jobs.push(j);
+              return kube.ensureJob(j);
+            },
+          }),
+        }),
+      );
       await acts.createRunSecretAndJob(ctx);
-      expect(await kube.readSecret(`run-${runId}`)).toMatchObject({ BOARD_API_KEY: KEY, BOARD_TOKEN: TOKEN });
-      expect(await kube.podEnv(`run-${runId}`)).toMatchObject({ BOARD_API_KEY: KEY, BOARD_TOKEN: TOKEN });
-      const json = JSON.stringify(jobs);
-      expect(json).toContain('"secretKeyRef"');
-      expect(json).not.toContain('envFrom');
-      expect(json).not.toContain(KEY);
-      expect(json).not.toContain(TOKEN);
+      const seenBy = JSON.stringify({
+        secret: await kube.readSecret(`run-${runId}`),
+        env: await kube.podEnv(`run-${runId}`),
+        jobs,
+      });
+      for (const needle of [KEY, TOKEN, 'BOARD_API_KEY', 'BOARD_TOKEN']) expect(seenBy).not.toContain(needle);
       await acts.deleteJob(ctx);
       await acts.deleteRunVolume(ctx);
     });
 
-    it('reach a code-side run of the same project too', async () => {
-      grant();
-      const runId = await seedSplitRun('code', '12');
-      const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps());
-      await acts.createRunSecretAndJob(ctx);
-      expect(await kube.podEnv(`run-${runId}`)).toMatchObject({ BOARD_TOKEN: TOKEN });
-      await acts.deleteJob(ctx);
-      await acts.deleteRunVolume(ctx);
-    });
-
-    it('a plugin that hands the pod nothing adds no key to the run Secret', async () => {
+    it('a resume gives the pod nothing either', async () => {
+      pluginBoardEnv = { [boardConnection]: { BOARD_TOKEN: TOKEN } };
       const runId = await seedSplitRun('board', 'FB-41');
       const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps());
+      const acts = createRunActivities(deps({ log }));
       await acts.createRunSecretAndJob(ctx);
-      expect(Object.keys((await kube.readSecret(`run-${runId}`)) ?? {}).sort()).toEqual([
-        'CLAUDE_CODE_OAUTH_TOKEN',
-        'REPO_CLONE_URL',
-        'workspace-token',
-      ]);
+      await acts.deleteJob(ctx);
+      await acts.createRunSecretAndJob(ctx, { resume: true });
+      expect(JSON.stringify(await kube.readSecret(`run-${runId}`))).not.toContain(TOKEN);
+      expect(JSON.stringify(await kube.podEnv(`run-${runId}`))).not.toContain(TOKEN);
       await acts.deleteJob(ctx);
       await acts.deleteRunVolume(ctx);
     });
 
-    it('a Job-create failure leaks neither value, and leaves no Secret', async () => {
-      grant();
+    it('logs one warning per run naming the plugin id and no value', async () => {
+      pluginBoardEnv = { [boardConnection]: { BOARD_TOKEN: TOKEN } };
       const runId = await seedSplitRun('board', 'FB-42');
-      const failing = wrapKube({
-        ensureJob: async () => {
-          throw new Error(`apply failed ${KEY} ${TOKEN}`);
-        },
-      });
-      const err = await createRunActivities(deps({ kube: failing }))
-        .createRunSecretAndJob(await ctxFor(runId))
-        .catch((e: unknown) => e);
-      expect(err).toBeInstanceOf(ApplicationFailure);
-      expect((err as Error).message).not.toContain(KEY);
-      expect((err as Error).message).not.toContain(TOKEN);
-      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps({ log }));
+      await acts.createRunSecretAndJob(ctx);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]?.meta).toMatchObject({ pluginId: 'fake', runId });
+      expect(JSON.stringify(warnings)).not.toContain(TOKEN);
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
     });
 
-    it('a project secret named like a board variable fails non-retryably, naming the variable only', async () => {
-      grant();
+    it('a project secret named like a marker variable no longer clashes', async () => {
+      pluginBoardEnv = { [boardConnection]: { BOARD_TOKEN: TOKEN } };
       const id = await asOwner(async (c) => {
         const r = await c.query<{ id: string }>(
           `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
@@ -3411,224 +3389,16 @@ describe('run activities on the plugin host', () => {
       await secrets.put(projectEnvSecretName(ORG, id), { value: 'project-secret-value-1' });
       try {
         const runId = await seedSplitRun('board', 'FB-43');
-        const err = await createRunActivities(deps())
-          .createRunSecretAndJob(await ctxFor(runId))
-          .catch((e: unknown) => e);
-        expect(err).toBeInstanceOf(ApplicationFailure);
-        expect((err as ApplicationFailure).nonRetryable).toBe(true);
-        expect((err as Error).message).toContain('BOARD_TOKEN');
-        expect((err as Error).message).not.toContain(TOKEN);
-        expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+        const ctx = await ctxFor(runId);
+        const acts = createRunActivities(deps({ log }));
+        await acts.createRunSecretAndJob(ctx);
+        expect((await kube.readSecret(`run-${runId}`))?.BOARD_TOKEN).toBe('project-secret-value-1');
+        await acts.deleteJob(ctx);
+        await acts.deleteRunVolume(ctx);
       } finally {
         await asOwner((c) => c.query('delete from project_env_vars where id = $1', [id]));
         await secrets.delete(projectEnvSecretName(ORG, id));
       }
-    });
-
-    it('a board connection the run cannot load or bind starts the run without board variables', async () => {
-      grant();
-      const runId = await seedSplitRun('board', 'FB-44');
-      const ctx = await ctxFor(runId);
-      const base = pluginHost();
-      const host: PluginHost = {
-        ...base,
-        load: async (orgId, connectionId) => (connectionId === boardConnection ? null : base.load(orgId, connectionId)),
-      };
-      const acts = createRunActivities(deps({ host }));
-      await acts.createRunSecretAndJob(ctx);
-      expect((await kube.readSecret(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
-      await acts.deleteJob(ctx);
-      await acts.deleteRunVolume(ctx);
-    });
-
-    describe('a board connection that needs a reconnect or has no plugin', () => {
-      const failures: [string, () => Error][] = [
-        ['a reconnect (load)', () => new ProviderReauthRequiredError()],
-        ['no plugin (load)', () => new ConnectionUnavailableError()],
-      ];
-      it.each(failures)('%s starts the run without board variables', async (_name, make) => {
-        grant();
-        const runId = await seedSplitRun('board', 'FB-47');
-        const ctx = await ctxFor(runId);
-        const base = pluginHost();
-        const host: PluginHost = {
-          ...base,
-          load: async (orgId, connectionId) => {
-            if (connectionId === boardConnection) throw make();
-            return base.load(orgId, connectionId);
-          },
-        };
-        const acts = createRunActivities(deps({ host }));
-        await acts.createRunSecretAndJob(ctx);
-        expect((await kube.readSecret(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
-        await acts.deleteJob(ctx);
-        await acts.deleteRunVolume(ctx);
-      });
-
-      it.each(failures)(
-        '%s while asking the plugin for its variables starts the run without them',
-        async (_n, make) => {
-          grant();
-          const runId = await seedSplitRun('board', 'FB-48');
-          const ctx = await ctxFor(runId);
-          const base = pluginHost();
-          const host: PluginHost = {
-            ...base,
-            load: async (orgId, connectionId) => {
-              const bound = await base.load(orgId, connectionId);
-              if (!bound || connectionId !== boardConnection) return bound;
-              return {
-                ...bound,
-                boardPodEnv: async () => {
-                  throw make();
-                },
-              };
-            },
-          };
-          const acts = createRunActivities(deps({ host }));
-          await acts.createRunSecretAndJob(ctx);
-          expect((await kube.readSecret(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
-          await acts.deleteJob(ctx);
-          await acts.deleteRunVolume(ctx);
-        },
-      );
-    });
-
-    describe('a project whose board is not a connection of its own', () => {
-      const setBoard = (connectionId: string | null) =>
-        asOwner((c) =>
-          c.query('update projects set board_connection_id = $2, board_path = $3 where id = $1', [
-            splitProject,
-            connectionId,
-            connectionId === null ? '' : 'board/demo',
-          ]),
-        );
-      afterEach(async () => {
-        await setBoard(boardConnection);
-      });
-
-      it('gets nothing when the board is the code connection', async () => {
-        pluginBoardEnv = { [codeConnection]: { BOARD_TOKEN: TOKEN } };
-        await setBoard(codeConnection);
-        const runId = await seedSplitRun('board', 'FB-49');
-        const ctx = await ctxFor(runId);
-        const acts = createRunActivities(deps());
-        await acts.createRunSecretAndJob(ctx);
-        expect((await kube.readSecret(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
-        expect((await kube.podEnv(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
-        await acts.deleteJob(ctx);
-        await acts.deleteRunVolume(ctx);
-      });
-
-      it('gets nothing when the project has no board connection', async () => {
-        grant();
-        await setBoard(null);
-        const runId = await seedSplitRun('code', '13');
-        const ctx = await ctxFor(runId);
-        const acts = createRunActivities(deps());
-        await acts.createRunSecretAndJob(ctx);
-        expect((await kube.readSecret(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
-        await acts.deleteJob(ctx);
-        await acts.deleteRunVolume(ctx);
-      });
-    });
-
-    it('a board value is *** in the stored prompt, scrollback, finish comment, events and transcript', async () => {
-      grant();
-      const runId = await seedSplitRun('board', 'FB-50');
-      await asOwner((c) => c.query('update runs set args = $2 where id = $1', [runId, `use ${TOKEN} now`]));
-      const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps());
-      await acts.createRunSecretAndJob(ctx);
-      const printing = wrapKube({
-        async *streamLogs(n, s) {
-          yield `printed: ${TOKEN}`;
-          yield* kube.streamLogs(n, s);
-        },
-      });
-      const f = follow(ctx, deps({ kube: printing }));
-      await until(async () => (await load(runId)).run?.status === 'idle');
-      await acts.endSession(ctx);
-      const result = await f.promise;
-      expect(result.scrollbackTail).toContain('***');
-      expect(result.scrollbackTail).not.toContain(TOKEN);
-      const posted = (await store.listPosted()).length;
-      await acts.postComment(ctx, 'finish', {
-        status: 'failed',
-        failureReason: 'exit 3',
-        scrollbackTail: result.scrollbackTail,
-      });
-      const comment = JSON.stringify((await store.listPosted()).slice(posted));
-      expect(comment).toContain('***');
-      expect(comment).not.toContain(TOKEN);
-      const { run, events } = await load(runId);
-      expect(run?.finalPrompt).toContain('use *** now');
-      expect(JSON.stringify(run?.finalPrompt)).not.toContain(TOKEN);
-      expect(JSON.stringify(events)).not.toContain(TOKEN);
-      const transcript = await withOrg(db, ORG, (tx) =>
-        tx.select().from(runTranscriptEntries).where(eq(runTranscriptEntries.runId, runId)),
-      );
-      expect(transcript.length).toBeGreaterThan(0);
-      expect(JSON.stringify(transcript)).not.toContain(TOKEN);
-      await acts.deleteJob(ctx);
-      await acts.deleteRunVolume(ctx);
-    });
-
-    it('a surviving Secret that lacks the board keys gets them added, and keeps its other values', async () => {
-      const runId = await seedSplitRun('board', 'FB-51');
-      const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps());
-      await acts.createRunSecretAndJob(ctx);
-      const before = (await kube.readSecret(`run-${runId}`)) ?? {};
-      expect(before.BOARD_TOKEN).toBeUndefined();
-      grant();
-      await acts.createRunSecretAndJob(ctx);
-      const after = (await kube.readSecret(`run-${runId}`)) ?? {};
-      expect(after).toMatchObject({ ...before, BOARD_API_KEY: KEY, BOARD_TOKEN: TOKEN });
-      await acts.deleteJob(ctx);
-      await acts.deleteRunVolume(ctx);
-    });
-
-    it('a surviving Secret keeps a board value it already holds', async () => {
-      grant();
-      const runId = await seedSplitRun('board', 'FB-52');
-      const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps());
-      await acts.createRunSecretAndJob(ctx);
-      pluginBoardEnv = { [boardConnection]: { BOARD_API_KEY: KEY, BOARD_TOKEN: 'board-token-rotated-9999' } };
-      await acts.createRunSecretAndJob(ctx);
-      expect((await kube.readSecret(`run-${runId}`))?.BOARD_TOKEN).toBe(TOKEN);
-      await acts.deleteJob(ctx);
-      await acts.deleteRunVolume(ctx);
-    });
-
-    it('a board variable with a malformed name fails the start non-retryably, naming no value, and creates no Secret', async () => {
-      pluginBoardEnv = { [boardConnection]: { 'bad name': TOKEN } };
-      const runId = await seedSplitRun('board', 'FB-45');
-      const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps({ kube: capturing() }));
-      const err = await acts.createRunSecretAndJob(ctx).catch((e: unknown) => e);
-      expect(err).toBeInstanceOf(ApplicationFailure);
-      expect((err as ApplicationFailure).nonRetryable).toBe(true);
-      expect((err as ApplicationFailure).type).toBe('BoardEnvInvalid');
-      expect((err as ApplicationFailure).message).not.toContain(TOKEN);
-      expect(jobs).toEqual([]);
-      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
-    });
-
-    it('a board variable named like a platform key fails non-retryably with a message that blames the board plugin', async () => {
-      pluginBoardEnv = { [boardConnection]: { REPO_CLONE_URL: TOKEN } };
-      const runId = await seedSplitRun('board', 'FB-46');
-      const ctx = await ctxFor(runId);
-      const acts = createRunActivities(deps({ kube: capturing() }));
-      const err = await acts.createRunSecretAndJob(ctx).catch((e: unknown) => e);
-      expect(err).toBeInstanceOf(ApplicationFailure);
-      expect((err as ApplicationFailure).nonRetryable).toBe(true);
-      expect((err as ApplicationFailure).message).toContain('REPO_CLONE_URL');
-      expect((err as ApplicationFailure).message).toContain('board');
-      expect((err as ApplicationFailure).message).not.toContain('project env');
-      expect((err as ApplicationFailure).message).not.toContain(TOKEN);
-      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
     });
   });
 
@@ -3816,7 +3586,7 @@ describe('run activities on the plugin host', () => {
       }
     });
 
-    it("#532: a run gets the board credentials of its own project only, never another project's", async () => {
+    it("#532: no run gets any project's board variables, its own or another's (BR-40)", async () => {
       const other = await secondProject('second-board-env');
       pluginBoardEnv = {
         [boardConnection]: { BOARD_TOKEN: 'first-board-token-1111' },
@@ -3827,8 +3597,14 @@ describe('run activities on the plugin host', () => {
       const second = await ctxFor(await runIn(other.id, 'board', 'FB-37'));
       await acts.createRunSecretAndJob(first);
       await acts.createRunSecretAndJob(second);
-      expect((await kube.readSecret(`run-${first.runId}`))?.BOARD_TOKEN).toBe('first-board-token-1111');
-      expect((await kube.readSecret(`run-${second.runId}`))?.BOARD_TOKEN).toBe('second-board-token-2222');
+      for (const ctx of [first, second]) {
+        const seenBy = JSON.stringify({
+          secret: await kube.readSecret(`run-${ctx.runId}`),
+          env: await kube.podEnv(`run-${ctx.runId}`),
+        });
+        expect(seenBy).not.toContain('board-token-');
+        expect(seenBy).not.toContain('BOARD_TOKEN');
+      }
       for (const ctx of [first, second]) {
         await acts.deleteJob(ctx);
         await acts.deleteRunVolume(ctx);
@@ -5110,27 +4886,7 @@ describe('per-kind credentials and the run own agent', () => {
       expect(o.env).toMatchObject({ AGENT_MODEL: 'agentdesk/my-model' });
     });
 
-    it('credential proxy on: a key the proxy cannot carry (no address) fails the run before any Secret exists', async () => {
-      const KEY = 'sk-no-address-KEY-4242';
-      const id = await seedAgent({
-        provider: 'opencode',
-        model: 'm',
-        credType: 'api_key',
-        secret: { type: 'api_key', value: KEY },
-      });
-      const runId = await seedRunFor(id, 'm');
-      const err = (await createRunActivities(deps({ config: { ...config, RUN_CREDENTIAL_PROXY: 'on' } }))
-        .createRunSecretAndJob(await ctxFor(runId))
-        .catch((e: unknown) => e)) as ApplicationFailure;
-      expect(err).toBeInstanceOf(ApplicationFailure);
-      expect(err.nonRetryable).toBe(true);
-      expect(err.type).toBe('CredentialProxyUnavailable');
-      expect(err.message).not.toContain(KEY);
-      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
-      expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
-    });
-
-    it('credential proxy off: the same key reaches the agent env, as before', async () => {
+    it('without the broker a key with no API address reaches the agent env, as before', async () => {
       const KEY = 'sk-no-address-KEY-4343';
       const id = await seedAgent({
         provider: 'opencode',
@@ -5968,6 +5724,7 @@ describe('credential broker grants', () => {
     expect(grant).toMatchObject({ orgId: ORG, projectId: splitProject, subject: 'run', subjectId: runId });
     expect(await grantDeps.backend.list()).toEqual([expect.objectContaining({ name: `org-${ORG}-grant-${runId}` })]);
     expect(grant?.values).toEqual({
+      'agent:agent': CRED,
       'code:workspace': expect.stringMatching(/^ghs_brokerGrantToken/),
       'board:key': BOARD_KEY,
       'board:token': BOARD_TOKEN,
@@ -5996,7 +5753,11 @@ describe('credential broker grants', () => {
     expect(secret['workspace-token']).toMatch(/^ghs_agentdesk-placeholder-/);
     expect(env.GH_TOKEN).toBe(grant?.placeholders['code:workspace']);
     expect(env.BOARD_TOKEN).toBe(grant?.placeholders['board:token']);
-    expect(env.AGENTDESK_CREDENTIAL_ENV?.split(',').sort()).toEqual(['BOARD_TOKEN', 'GH_TOKEN']);
+    expect(env.AGENTDESK_CREDENTIAL_ENV?.split(',').sort()).toEqual([
+      'BOARD_TOKEN',
+      'CLAUDE_CODE_OAUTH_TOKEN',
+      'GH_TOKEN',
+    ]);
     const proxy = new URL(secret[BROKER_PROXY_URL_KEY] ?? '');
     expect(decodeURIComponent(proxy.username)).toBe(`org-${ORG}-grant-${runId}`);
     expect(hashProxyKey(decodeURIComponent(proxy.password))).toBe(grant?.proxyKeySha256);
@@ -6060,14 +5821,101 @@ describe('credential broker grants', () => {
     await a.deleteRunVolume(ctx);
   });
 
+  const agentsWithAccess = (podAccess: unknown) => {
+    const claude = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'claude');
+    if (!claude) throw new Error('claude agent package missing');
+    return createAgentRegistry({
+      enabled: ['claude-agent'],
+      packages: [
+        {
+          manifest: claude.manifest,
+          create: (d) => ({ ...claude.create(d), podAccess: podAccess as never }),
+        },
+      ],
+      log: { warn: () => undefined },
+    });
+  };
+
+  it('a malformed agent podAccess answer fails the start for good, before any Secret or grant exists (R1-3)', async () => {
+    const agents = agentsWithAccess(() => ({ credentials: 'nope' }));
+    const runId = await seedBrokerRun('board', 'FB-R13');
+    const ctx = await ctxFor(runId);
+    const a = acts({ agents });
+    const err = await a.createRunSecretAndJob(ctx).catch((e: unknown) => e);
+    expect(err).toMatchObject({ type: 'PodAccessInvalid', nonRetryable: true });
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+    expect(await grantOf(runId)).toBeNull();
+  });
+
+  it('an oauth token or key whose agent answers no pod access stops the run: the real value never reaches the pod (R1-1)', async () => {
+    const agents = agentsWithAccess(() => null);
+    const runId = await seedBrokerRun('board', 'FB-R11');
+    const ctx = await ctxFor(runId);
+    const a = acts({ agents });
+    const err = await a.createRunSecretAndJob(ctx).catch((e: unknown) => e);
+    expect(err).toMatchObject({ type: 'AgentPodAccessMissing', nonRetryable: true });
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+    expect(await grantOf(runId)).toBeNull();
+  });
+
+  it('an agent whose pod access names another variable than its credential env stops the start: the real value is never left in the Secret (R3-1)', async () => {
+    const agents = agentsWithAccess(({ credential }: { credential: { value: string } }) => ({
+      credentials: [{ id: 'agent', value: credential.value }],
+      routes: [
+        {
+          credentialId: 'agent',
+          hosts: ['llm.test'],
+          methods: ['POST'],
+          paths: ['/v1/**'],
+          attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+        },
+      ],
+      env: [{ name: 'OTHER_AGENT_VARIABLE', credentialId: 'agent' }],
+    }));
+    const runId = await seedBrokerRun('board', 'FB-R31');
+    const ctx = await ctxFor(runId);
+    const err = await acts({ agents })
+      .createRunSecretAndJob(ctx)
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ type: 'PodAccessInvalid', nonRetryable: true });
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+    expect(await grantOf(runId)).toBeNull();
+  });
+
+  it('a sign-in file (auth_json) still starts with the broker on: the file is in the Secret, the grant has no agent entry (R2-1)', async () => {
+    const FILE = JSON.stringify({ tokens: { access_token: 'signin-access-token-0001' } });
+    const agentId = await asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into agents (org_id, project_id, name, provider, model, credential_type, credential_updated_at)
+         values ($1, $2, $3, 'codex', 'gpt-x', 'auth_json', now()) returning id`,
+        [ORG, splitProject, `signin-${Math.random()}`],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+    await secrets.put(`org-${ORG}-agent-${agentId}`, { type: 'auth_json', value: FILE });
+    const runId = await seedBrokerRun('board', 'FB-R21');
+    await asOwner((c) => c.query('update runs set agent_id = $2, model = $3 where id = $1', [runId, agentId, 'gpt-x']));
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const grant = await grantOf(runId);
+    expect((await kube.readSecret(`run-${runId}`))?.AGENT_CREDENTIAL_FILE).toBe(FILE);
+    expect(Object.keys(grant?.values ?? {}).some((k) => k.startsWith('agent:'))).toBe(false);
+    expect(grant?.routes.some((r) => r.credentialKey.startsWith('agent:'))).toBe(false);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
   it('a code-side ticket gets no board route', async () => {
     const runId = await seedBrokerRun('code', '12');
     const ctx = await ctxFor(runId);
     const a = acts();
     await a.createRunSecretAndJob(ctx);
     const grant = await grantOf(runId);
-    expect(grant?.routes.every((r) => r.credentialKey.startsWith('code:'))).toBe(true);
-    expect(Object.keys(grant?.values ?? {})).toEqual(['code:workspace']);
+    expect(
+      grant?.routes.every((r) => r.credentialKey.startsWith('code:') || r.credentialKey.startsWith('agent:')),
+    ).toBe(true);
+    expect(Object.keys(grant?.values ?? {}).sort()).toEqual(['agent:agent', 'code:workspace']);
     expect((await kube.podEnv(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
     await a.deleteJob(ctx);
     await a.deleteRunVolume(ctx);
@@ -6089,14 +5937,19 @@ describe('credential broker grants', () => {
     await a.deleteRunVolume(ctx);
   });
 
-  it('a board card whose plugin declares no podAccess still gets the legacy board env', async () => {
+  it('a board card whose plugin declares no podAccess gets neither marker name nor value (BR-40)', async () => {
     withAccess = false;
     legacyBoardEnv = { LEGACY_BOARD_KEY: 'legacy-board-secret-abcdefghij' };
     const runId = await seedBrokerRun('board', 'FB-11');
     const ctx = await ctxFor(runId);
     const a = acts();
     await a.createRunSecretAndJob(ctx);
-    expect((await kube.podEnv(`run-${runId}`))?.LEGACY_BOARD_KEY).toBeDefined();
+    const seenBy = JSON.stringify({
+      secret: await kube.readSecret(`run-${runId}`),
+      env: await kube.podEnv(`run-${runId}`),
+    });
+    expect(seenBy).not.toContain('LEGACY_BOARD_KEY');
+    expect(seenBy).not.toContain('legacy-board-secret');
     await a.deleteJob(ctx);
     await a.deleteRunVolume(ctx);
   });
@@ -6356,18 +6209,32 @@ describe('credential broker grants', () => {
     await a.deleteRunVolume(ctx);
   });
 
-  it("a provider without podAccess keeps today's path: no grant, the real token in the run Secret", async () => {
+  it('a provider without podAccess fails closed: its token is in no grant, only a placeholder in the run Secret and the pod (BR-40)', async () => {
     withAccess = false;
     const runId = await seedBrokerRun('board', 'FB-10');
     const ctx = await ctxFor(runId);
     const a = acts();
     await a.createRunSecretAndJob(ctx);
-    expect(await grantOf(runId)).toBeNull();
+    // The agent's own key is still in the grant; the plugin's token is in none.
+    expect(Object.keys((await grantOf(runId))?.values ?? {}).filter((k) => /^(code|board):/.test(k))).toEqual([]);
     const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
-    expect(secret['workspace-token']).toMatch(/^ghs_brokerGrantToken/);
-    expect(secret[BROKER_PROXY_URL_KEY]).toBeUndefined();
-    expect(secret[BROKER_CA_KEY]).toBeUndefined();
-    expect((await kube.podEnv(`run-${runId}`))?.HTTPS_PROXY).toBeUndefined();
+    expect(secret['workspace-token']).toMatch(/agentdesk-placeholder-/);
+    expect(JSON.stringify(secret)).not.toContain('ghs_brokerGrantToken');
+    expect(JSON.stringify(await kube.podEnv(`run-${runId}`))).not.toContain('ghs_brokerGrantToken');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a resume of a provider without podAccess keeps the real token out of the Secret and the pod (BR-40)', async () => {
+    withAccess = false;
+    const runId = await seedBrokerRun('board', 'FB-10R');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    await a.deleteJob(ctx);
+    await a.createRunSecretAndJob(ctx, { resume: true });
+    expect(JSON.stringify(await kube.readSecret(`run-${runId}`))).not.toContain('ghs_brokerGrantToken');
+    expect(JSON.stringify(await kube.podEnv(`run-${runId}`))).not.toContain('ghs_brokerGrantToken');
     await a.deleteJob(ctx);
     await a.deleteRunVolume(ctx);
   });
@@ -6386,5 +6253,182 @@ describe('credential broker grants', () => {
     expect(env.AGENTDESK_CREDENTIAL_ENV).toBeUndefined();
     await a.deleteJob(ctx);
     await a.deleteRunVolume(ctx);
+  });
+  describe('a personal token connection is refused in production (BR-25, BR-27, BR-35)', () => {
+    const production = (over: Partial<Config> = {}): Config => ({ ...brokerConfig(), NODE_ENV: 'production', ...over });
+    const METHODS = [
+      { id: 'pat', personCredential: true },
+      { id: 'bot', personCredential: false },
+      { id: 'app', personCredential: false },
+    ];
+    const withMethods = (confirms: string[] = []): PluginHost => {
+      const base = host();
+      return {
+        ...base,
+        load: async (orgId, connectionId) => {
+          const bound = await base.load(orgId, connectionId);
+          if (!bound?.provider) return bound;
+          const manifest = {
+            ...bound.provider.manifest,
+            connect: METHODS.map((m) => ({ ...bound.provider?.manifest.connect[0], ...m, kind: 'form', fields: [] })),
+          } as unknown as NonNullable<typeof bound.provider>['manifest'];
+          return {
+            ...bound,
+            provider: { ...bound.provider, manifest },
+            confirmMethod: async (id: string) => confirms.includes(id),
+          };
+        },
+      };
+    };
+    const setMethod = (method: string | null) =>
+      asOwner((c) =>
+        c.query('update connections set config = $2::jsonb where id = $1', [
+          codeConnection,
+          JSON.stringify(method === null ? {} : { method }),
+        ]),
+      );
+    afterEach(async () => {
+      await setMethod(null);
+    });
+
+    const nothingCreated = async (runId: string) => {
+      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+      expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
+      expect(await grantDeps.backend.list()).toEqual([]);
+    };
+
+    it('refuses a run on a connection made with a person-credential method, naming the connection, before anything exists', async () => {
+      await setMethod('pat');
+      const runId = await seedBrokerRun('board', 'FB-P1');
+      const err = (await acts({ host: withMethods(), config: production() })
+        .createRunSecretAndJob(await ctxFor(runId))
+        .catch((e: unknown) => e)) as ApplicationFailure;
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect(err.nonRetryable).toBe(true);
+      expect(err.type).toBe('PersonCredentialRefused');
+      expect(err.message).toBe("Runs can't use the dev connection: it holds a personal token.");
+      await nothingCreated(runId);
+    });
+
+    it('refuses a resume the same way, so the parked run stays parked', async () => {
+      await setMethod('pat');
+      const runId = await seedBrokerRun('board', 'FB-P2');
+      const err = (await acts({ host: withMethods(), config: production() })
+        .createRunSecretAndJob(await ctxFor(runId), { resume: true })
+        .catch((e: unknown) => e)) as ApplicationFailure;
+      expect(err.type).toBe('PersonCredentialRefused');
+      await nothingCreated(runId);
+    });
+
+    it.each(['bot', 'app'])('a connection made with the %s method starts', async (method) => {
+      await setMethod(method);
+      const runId = await seedBrokerRun('board', `FB-P3${method}`);
+      const ctx = await ctxFor(runId);
+      const a = acts({ host: withMethods(), config: production() });
+      await a.createRunSecretAndJob(ctx);
+      expect(await grantOf(runId)).not.toBeNull();
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
+
+    it('RUN_ALLOW_PERSON_TOKENS lets the run start', async () => {
+      await setMethod('pat');
+      const runId = await seedBrokerRun('board', 'FB-P4');
+      const ctx = await ctxFor(runId);
+      const a = acts({ host: withMethods(), config: production({ RUN_ALLOW_PERSON_TOKENS: true }) });
+      await a.createRunSecretAndJob(ctx);
+      expect(await grantOf(runId)).not.toBeNull();
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
+
+    it('outside production the run starts', async () => {
+      await setMethod('pat');
+      const runId = await seedBrokerRun('board', 'FB-P5');
+      const ctx = await ctxFor(runId);
+      const a = acts({ host: withMethods(), config: production({ NODE_ENV: 'development' }) });
+      await a.createRunSecretAndJob(ctx);
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
+
+    it('a connection with no recorded method that no non-person method confirms is refused with a reconnect message', async () => {
+      await setMethod(null);
+      const runId = await seedBrokerRun('board', 'FB-P6');
+      const err = (await acts({ host: withMethods(['pat']), config: production() })
+        .createRunSecretAndJob(await ctxFor(runId))
+        .catch((e: unknown) => e)) as ApplicationFailure;
+      expect(err.nonRetryable).toBe(true);
+      expect(err.type).toBe('PersonCredentialRefused');
+      expect(err.message).toContain('dev');
+      expect(err.message).toContain('reconnect');
+      await nothingCreated(runId);
+    });
+
+    it('a recorded method id that the plugin no longer lists is treated as unknown and refused with a reconnect message', async () => {
+      await setMethod('renamed-pat');
+      const runId = await seedBrokerRun('board', 'FB-P8');
+      const err = (await acts({ host: withMethods(['pat']), config: production() })
+        .createRunSecretAndJob(await ctxFor(runId))
+        .catch((e: unknown) => e)) as ApplicationFailure;
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect(err.type).toBe('PersonCredentialRefused');
+      expect(err.message).toContain('reconnect');
+      await nothingCreated(runId);
+    });
+
+    it('a long connection name is cut to 100 characters in the refusal message (R2-3)', async () => {
+      await asOwner((c) =>
+        c.query('update connections set account_name = $2 where id = $1', [codeConnection, 'N'.repeat(300)]),
+      );
+      try {
+        await setMethod('pat');
+        const runId = await seedBrokerRun('board', 'FB-R23');
+        const err = (await acts({ host: withMethods(), config: production() })
+          .createRunSecretAndJob(await ctxFor(runId))
+          .catch((e: unknown) => e)) as ApplicationFailure;
+        expect(err.type).toBe('PersonCredentialRefused');
+        expect(err.message).toBe(`Runs can't use the ${'N'.repeat(100)} connection: it holds a personal token.`);
+      } finally {
+        await asOwner((c) => c.query("update connections set account_name = 'dev' where id = $1", [codeConnection]));
+      }
+    });
+
+    it('an outage while confirming the method is a retryable failure and nothing is created (R2-2)', async () => {
+      await setMethod(null);
+      const base = withMethods();
+      const down: PluginHost = {
+        ...base,
+        load: async (orgId, connectionId) => {
+          const bound = await base.load(orgId, connectionId);
+          if (!bound) return bound;
+          return {
+            ...bound,
+            confirmMethod: async () => {
+              throw new ProviderUnavailableError({ rateLimited: false, upstreamStatus: 503 });
+            },
+          };
+        },
+      };
+      const runId = await seedBrokerRun('board', 'FB-R22');
+      const err = (await acts({ host: down, config: production() })
+        .createRunSecretAndJob(await ctxFor(runId))
+        .catch((e: unknown) => e)) as Error & { nonRetryable?: boolean; type?: string };
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect(err.message).toBe('create run Job: the provider is unavailable');
+      expect(err.type).not.toBe('PersonCredentialRefused');
+      expect(err.nonRetryable).not.toBe(true);
+      await nothingCreated(runId);
+    });
+
+    it('a connection with no recorded method that a non-person method confirms starts', async () => {
+      await setMethod(null);
+      const runId = await seedBrokerRun('board', 'FB-P7');
+      const ctx = await ctxFor(runId);
+      const a = acts({ host: withMethods(['app']), config: production() });
+      await a.createRunSecretAndJob(ctx);
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
   });
 });

@@ -6,9 +6,10 @@ export {
   pricingProviders,
 } from './builtin';
 export { connectionSecretName, connectionWebhookSecretName } from './credential';
-export { ConnectionUnavailableError, PodAccessInvalidError, PodEnvInvalidError, translatePluginError } from './errors';
+export { ConnectionUnavailableError, PodAccessInvalidError, translatePluginError } from './errors';
 export {
   createPluginHost,
+  parsePodAccess,
   type BoundBoard,
   type BoundCode,
   type BoundConnection,

@@ -109,9 +109,6 @@ if [ "${RUN_MODE:-}" != setup_test ]; then
   # A kind's commands.sh may define agent_endpoint (prints the address); otherwise AGENT_ENDPOINT_URL names it.
   endpoint_url="${AGENT_ENDPOINT_URL:-}"
   if declare -F agent_endpoint > /dev/null; then endpoint_url="$(agent_endpoint)"; fi
-  # With the credential proxy (ADR 0107) the agent's own address is the proxy on the pod's loopback: the address the
-  # proxy forwards to (AGENTDESK_AGENT_ENDPOINT, set only for a custom one) is what the line shows and the guard checks.
-  if [ -n "${AGENTDESK_CREDENTIAL_PROXY_PORT:-}" ]; then endpoint_url="${AGENTDESK_AGENT_ENDPOINT:-}"; fi
   if [ -n "$endpoint_url" ] && [[ "$endpoint_url" == *://* ]]; then
     endpoint_scheme="${endpoint_url%%://*}"
     endpoint_rest="${endpoint_url#*://}"
@@ -316,15 +313,6 @@ if [ "$setup_failed" = 1 ] && [ "${RUN_MODE:-}" != setup_test ]; then
   exit 78
 fi
 
-fi
-
-# The credential proxy is a sidecar that starts before this container, but node may still be binding its port: wait
-# for it (at most 30 s) so the agent's first API call does not fail. A proxy that never comes up shows as API errors.
-if [ "${RUN_MODE:-}" != setup_test ] && [[ "${AGENTDESK_CREDENTIAL_PROXY_PORT:-}" =~ ^[0-9]{1,5}$ ]]; then
-  for _ in $(seq 1 60); do
-    if (exec 3<>"/dev/tcp/127.0.0.1/$AGENTDESK_CREDENTIAL_PROXY_PORT") 2> /dev/null; then break; fi
-    sleep 0.5
-  done
 fi
 
 if [ "${RUN_MODE:-}" = setup_test ]; then

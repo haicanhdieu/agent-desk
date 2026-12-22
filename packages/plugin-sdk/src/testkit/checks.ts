@@ -47,7 +47,7 @@ export interface ContractReport {
 
 const TRANSPORT_MARKER = 'transport-text-must-not-leak';
 const HEX64 = /^[0-9a-f]{64}$/;
-/** The shape of a pod variable name the host accepts from `podEnv` (`POD_ENV_NAME` in `packages/core/src/providers/host.ts`). */
+/** The shape of a pod variable name: upper-case letters, digits and underscores, starting with a letter. */
 const POD_ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
 /** Fixed fake inputs the `podAccess` probe calls a part with. */
 const POD_ACCESS_RUN: PodAccessRun = { repoPath: 'org/repo', ticketRef: '1', boardPath: 'board' };
@@ -108,7 +108,8 @@ function probes(rt: ProviderRuntime, f: ContractFixtures): Probe[] {
     const board = rt.board;
     out.push({ label: 'board.listBoards', schema: z.array(BoardInfoSchema), run: () => board.listBoards(ctx) });
     if (board.podEnv) {
-      // The host refuses any other name (it becomes a pod env var), so a plugin that hands one fails here first.
+      // The deprecated `podEnv` answer is still checked for the name shape of a pod variable, so a plugin that hands
+      // another name fails here.
       out.push({
         label: 'board.podEnv',
         schema: z.record(z.string().regex(POD_ENV_NAME), z.string()),

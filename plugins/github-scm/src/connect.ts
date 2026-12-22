@@ -235,7 +235,10 @@ export function createConnectPart(client: GithubClient): ConnectPart {
     async confirmMethod(ctx, methodId) {
       if (methodId !== 'app' && methodId !== 'token') return false;
       if (Boolean(ctx.credential.token) !== (methodId === 'token')) return false;
-      return (await checkConnection(ctx)) === 'ok';
+      const state = await checkConnection(ctx);
+      // An outage is not an answer: the host passes it on as retryable instead of reading it as "not confirmed".
+      if (state === 'unavailable') throw new PluginError('unavailable');
+      return state === 'ok';
     },
 
     /**

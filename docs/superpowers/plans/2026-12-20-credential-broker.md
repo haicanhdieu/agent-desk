@@ -1263,11 +1263,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `runtime.podAccess` for the API key (`x-api-key`) and OAuth token (`authorization: Bearer`) types on the Anthropic API host or the custom base URL's host; env from `credentialEnv`; `credentialProxy` removed from the adapter.
 
-- [ ] **Step 1:** Write failing cases: per type, the slot and host; a custom base URL's host; no route for another host.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugins): Claude agent podAccess`.
+- [x] **Step 1:** Write failing cases: per type, the slot and host; a custom base URL's host; no route for another host.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugins): Claude agent podAccess`.
 
 ---
 
@@ -1286,11 +1286,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `runtime.podAccess` for the API key type (`authorization: Bearer` on the OpenAI API host or the custom base URL's host); null for `auth_json` until step 4; `credentialProxy` removed.
 
-- [ ] **Step 1:** Write failing cases as Task 29, for Codex.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugins): Codex agent podAccess`.
+- [x] **Step 1:** Write failing cases as Task 29, for Codex.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugins): Codex agent podAccess`.
 
 ---
 
@@ -1309,11 +1309,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `runtime.podAccess` for the API key type on its provider host or the custom address's host; null for `auth_json` until step 4; `credentialProxy` removed.
 
-- [ ] **Step 1:** Write failing cases as Task 29, for OpenCode.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugins): OpenCode agent podAccess`.
+- [x] **Step 1:** Write failing cases as Task 29, for OpenCode.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugins): OpenCode agent podAccess`.
 
 ---
 
@@ -1330,11 +1330,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `boardPodEnv` is no longer called for the pod; a part without `podAccess` gives null and no env; `podEnvSkipped(row): { pluginId: string } | null` for the worker's one warning per run. The step 1 case "a provider without podAccess keeps today's path" becomes "a provider without podAccess gets no pod access and still loads" (same file, never deleted).
 
-- [ ] **Step 1:** Flip the case and add: `podEnv` not called; the plugin still loads; other parts still work (BR-40 host half).
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement and remove the legacy branch.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): plugins without podAccess fail closed`.
+- [x] **Step 1:** Flip the case and add: `podEnv` not called; the plugin still loads; other parts still work (BR-40 host half).
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement and remove the legacy branch.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): plugins without podAccess fail closed`.
 
 ---
 
@@ -1355,11 +1355,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `refusesPersonTokens` (Task 3), `personCredential` (Task 25), `podEnvSkipped` (Task 32).
 - Produces: `createRunSecretAndJob` and the setup-test activity put no `podEnv` output and no minted token in the run Secret or pod env; the agent's `podAccess` compiles into the grant and the pod gets only its placeholder; the `credentialProxy` input and `CREDENTIAL_PROXY_URL` base URL are no longer used; one structured warning per run naming the plugin id for a part without `podAccess`. Refusal (b) before any Secret, grant or Job, as non-retryable `ApplicationFailure` type `PersonCredentialRefused`, message "Runs can't use the <connection name> connection: it holds a personal token."; a connection with no recorded method is checked with `confirmMethod` against the plugin's non-person methods and refused with a reconnect message if none confirms. The same check on resume (attempt fails, run stays parked) and on setup tests.
 
-- [ ] **Step 1:** Flip the step 1 "keeps today's path" cases to fail closed (BR-40): a test plugin part with `podEnv` and no `podAccess` puts neither marker name nor value in the run Secret, `FakeKubeGateway.podEnv` or the setup-test Job; the minted token only in the grant (run start, resume, setup test). Add production-config cases: the fake SCM `token` connection refused naming the connection, no Job, no grant (BR-25 worker half); a connection with no recorded method refused with the reconnect message; `app` and `bot` methods pass (BR-35); with `RUN_ALLOW_PERSON_TOKENS` the run starts; `poll.int.test.ts`: the refused connection still polls and takes tickets (BR-34 production half).
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): pods get placeholders only; personal tokens refused in production`.
+- [x] **Step 1:** Flip the step 1 "keeps today's path" cases to fail closed (BR-40): a test plugin part with `podEnv` and no `podAccess` puts neither marker name nor value in the run Secret, `FakeKubeGateway.podEnv` or the setup-test Job; the minted token only in the grant (run start, resume, setup test). Add production-config cases: the fake SCM `token` connection refused naming the connection, no Job, no grant (BR-25 worker half); a connection with no recorded method refused with the reconnect message; `app` and `bot` methods pass (BR-35); with `RUN_ALLOW_PERSON_TOKENS` the run starts; `poll.int.test.ts`: the refused connection still polls and takes tickets (BR-34 production half).
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): pods get placeholders only; personal tokens refused in production`.
 
 ---
 
@@ -1388,10 +1388,10 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `credentialProxyContainer`, `CREDENTIAL_PROXY_*`, `CredentialProxyInput` and the `credentialProxy` input removed (one container per run pod); `AgentCredentialProxy` and `AgentRuntime.credentialProxy` removed from the SDK; `RUN_CREDENTIAL_PROXY` removed from config and `.env.example`; the fake pod's proxy placeholder logging removed. Cutover: `RUN_CREDENTIAL_BROKER` defaults to `on`, and `assertBrokerConfig` throws when `NODE_ENV=production` and the broker is off (fail closed, like `RUN_NETWORK_POLICY=off`). `FakeKubeGateway.ensureJob` counts every container's limits, native sidecars included, and init containers by the max rule.
 
-- [ ] **Step 1:** Write the failing admission-finding cases first (spec "Admission finding"): `job-spec.test.ts` "pod total limits equal the reservation" for `buildRunJob` fresh, resume and `buildSetupTestJob`; `fake-gateway-capacity.test.ts` "counts every container's limits, native sidecars included" and "counts init containers by the max rule". Run them on the current code: FAIL. Change the `config.test.ts` cases: the broker defaults to `on`; `off` refused in production and allowed in development.
-- [ ] **Step 2:** Remove the proxy container, types, config key, SDK type and the runner files; fix the fake gateway's counting; flip the `RUN_CREDENTIAL_BROKER` default and add the production refusal of `off`.
-- [ ] **Step 3:** Run the new cases and the existing job-spec, fake-gateway, fake-pod and config cases by name; `pnpm typecheck`. Expected: PASS.
-- [ ] **Step 4:** Commit `fix(core): one container per run pod; limits equal the reservation`.
+- [x] **Step 1:** Write the failing admission-finding cases first (spec "Admission finding"): `job-spec.test.ts` "pod total limits equal the reservation" for `buildRunJob` fresh, resume and `buildSetupTestJob`; `fake-gateway-capacity.test.ts` "counts every container's limits, native sidecars included" and "counts init containers by the max rule". Run them on the current code: FAIL. Change the `config.test.ts` cases: the broker defaults to `on`; `off` refused in production and allowed in development.
+- [x] **Step 2:** Remove the proxy container, types, config key, SDK type and the runner files; fix the fake gateway's counting; flip the `RUN_CREDENTIAL_BROKER` default and add the production refusal of `off`.
+- [x] **Step 3:** Run the new cases and the existing job-spec, fake-gateway, fake-pod and config cases by name; `pnpm typecheck`. Expected: PASS.
+- [x] **Step 4:** Commit `fix(core): one container per run pod; limits equal the reservation`.
 
 ---
 
@@ -1510,9 +1510,9 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Covers, local env: BR-10 TC-10.1 to TC-10.3 (`resources-runner-size.spec.ts`), TC-10.4, TC-10.5 (`resources-admission.spec.ts`, TC-10.5 exclusive-platform like TC-19.4); BR-39 TC-39.1 (`resources-runner-size.spec.ts`), TC-39.2 (`setup-test-capacity.spec.ts`); BR-34 TC-34.1, TC-34.2 (`connections.spec.ts`, fake SCM "Pasted token").
 
-- [ ] **Step 1:** Delete the proxy spec (its cases are replaced by Task 23 and Task 56). Write the cases tagged by TC.
-- [ ] **Step 2:** Run each by `-g`. Expected: PASS (the N+1 case fails before Task 34's fake counting fix).
-- [ ] **Step 3:** Commit `test(web): capacity and personal-token local e2e`.
+- [x] **Step 1:** Delete the proxy spec (its cases are replaced by Task 23 and Task 56). Write the cases tagged by TC.
+- [x] **Step 2:** Run each by `-g`. Expected: PASS (the N+1 case fails before Task 34's fake counting fix).
+- [x] **Step 3:** Commit `test(web): capacity and personal-token local e2e`.
 
 ---
 
@@ -1526,8 +1526,8 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Modify: `docs/adr/0105-provider-plugins-and-connections.md`
 - Modify: `docs/adr/0111-agents-models-prompts-usage.md`
 
-- [ ] **Step 1:** Rewrite in place against the merged code: ADR 0107 (one-container pod, model key via the broker, board variables only as placeholders and only for board tickets), ADR 0105 (`podAccess`, `personCredential`, `podEnv` deprecation for one release, person tokens refused in production, fail closed), ADR 0111 (agent credential through the broker); update `Last verified`.
-- [ ] **Step 2:** Commit `docs: broker podAccess in ADR 0107, 0105, 0111`.
+- [x] **Step 1:** Rewrite in place against the merged code: ADR 0107 (one-container pod, model key via the broker, board variables only as placeholders and only for board tickets), ADR 0105 (`podAccess`, `personCredential`, `podEnv` deprecation for one release, person tokens refused in production, fail closed), ADR 0111 (agent credential through the broker); update `Last verified`.
+- [x] **Step 2:** Commit `docs: broker podAccess in ADR 0107, 0105, 0111`.
 
 ---
 

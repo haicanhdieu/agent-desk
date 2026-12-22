@@ -166,7 +166,7 @@ describe('mem-guard.sh wait-headroom', () => {
     const started = Date.now();
     const r = sync(['wait-headroom', '500', '--timeout', '1']);
     expect(r.status).toBe(75);
-    expect(r.stderr).toContain('mem-guard: no 500 MiB free after 1s');
+    expect(r.stderr).toMatch(/mem-guard: no 500 MiB free after \d+s/);
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 

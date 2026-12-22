@@ -570,6 +570,23 @@ describe('pollOnce', () => {
     expect(inbound.map((e) => [e.channel, e.deliveryId])).toEqual([['poll', `poll-${c.id}`]]);
   });
 
+  it('BR-34: a personal-token connection in production still polls and takes tickets; only its runs are refused', async () => {
+    reset();
+    const s = await seed();
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(connections)
+        .set({ config: { method: 'pat' } })
+        .where(eq(connections.ownerProjectId, s.projectId)),
+    );
+    const production: Config = { ...config, NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on' };
+    const c = await comment(s);
+    expect(await pollOnce(deps({ config: production }), s)).toBe('ok');
+    expect(await runsOf(s)).toHaveLength(1);
+    expect(started).toHaveLength(1);
+    expect((await cursorOf(s)).since?.toISOString()).toBe(c.createdAt);
+  });
+
   it('polling a fake-board project hands FB refs to intake', async () => {
     reset();
     const s = await seed();
