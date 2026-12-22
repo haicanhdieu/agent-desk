@@ -43,7 +43,7 @@ async function forEachLimited<T>(items: readonly T[], limit: number, fn: (item: 
 }
 
 /**
- * Copies a runner (BR-13): its size, its variables, its secrets and its latest script. Secret values move from Secret
+ * Copies a runner (BR-13): its size, its variables, its secrets (each keeps its mode and gateway; the org's exposed-secrets policy never refuses a copy) and its latest script. Secret values move from Secret
  * to Secret inside the API and are never returned or logged. The Secrets are written before the rows are, so a failure
  * at any point deletes the copies and creates nothing.
  */
@@ -63,6 +63,8 @@ export async function duplicateRunner(
         name: projectEnvVars.name,
         kind: projectEnvVars.kind,
         value: projectEnvVars.value,
+        mode: projectEnvVars.mode,
+        gateway: projectEnvVars.gateway,
         sizeBytes: projectEnvVars.sizeBytes,
       })
       .from(projectEnvVars)
@@ -168,6 +170,8 @@ export async function duplicateRunner(
             name: entry.name,
             kind: entry.kind,
             value: entry.value,
+            mode: entry.mode,
+            gateway: entry.gateway,
             sizeBytes: entry.sizeBytes,
             updatedBy: input.createdBy,
           })),

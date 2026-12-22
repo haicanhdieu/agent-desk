@@ -1651,11 +1651,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `exposedSecrets` counted server-side beside `variables` and `secrets` (replacing the Task 42 placeholder); duplicate copies each secret's `mode` and `gateway` with its value; never refused by the policy (a non-owner under `owner_only`, anyone under `forbidden`).
 
-- [ ] **Step 1:** Write failing cases: list and detail count only Exposed secrets; duplicate keeps modes and gateway; under Forbidden the duplicate of a runner with an Exposed secret is 201, keeps the entries and value, `exposedSecrets` > 0 (BR-41 API half); under Owner only an admin non-owner duplicates.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): runner duplicate keeps secret modes`.
+- [x] **Step 1:** Write failing cases: list and detail count only Exposed secrets; duplicate keeps modes and gateway; under Forbidden the duplicate of a runner with an Exposed secret is 201, keeps the entries and value, `exposedSecrets` > 0 (BR-41 API half); under Owner only an admin non-owner duplicates.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): runner duplicate keeps secret modes`.
 
 ---
 
