@@ -111,6 +111,36 @@ describe('matchRequest', () => {
     expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme/w%65b/x')).kind).toBe('route');
   });
 
+  describe('an encoded project segment', () => {
+    const encoded = grantOf([
+      route({ index: 0, paths: ['/api/v4/projects/group%2Fproj', '/api/v4/projects/group%2Fproj/merge_requests/**'] }),
+    ]);
+    const m = (path: string) => matchRequest(encoded, req('code.example.test', 'GET', path)).kind;
+
+    it('matches the run project as one %2F segment, in either case of the escape', () => {
+      expect(m('/api/v4/projects/group%2Fproj')).toBe('route');
+      expect(m('/api/v4/projects/group%2fproj/merge_requests/3/notes')).toBe('route');
+    });
+
+    it('refuses another project, a longer or shorter project path and a split project path', () => {
+      expect(m('/api/v4/projects/group%2Fother/merge_requests')).toBe('refused');
+      expect(m('/api/v4/projects/group%2Fproj%2Fother/merge_requests')).toBe('refused');
+      expect(m('/api/v4/projects/group/merge_requests')).toBe('refused');
+      expect(m('/api/v4/projects/group/proj/merge_requests')).toBe('refused');
+    });
+
+    it('refuses dot segments, empty parts and a doubly encoded slash inside the project segment', () => {
+      expect(m('/api/v4/projects/group%2F..%2Fother/merge_requests')).toBe('refused');
+      expect(m('/api/v4/projects/group%2F%2Fproj/merge_requests')).toBe('refused');
+      expect(m('/api/v4/projects/group%252Fproj/merge_requests')).toBe('refused');
+      expect(m('/api/v4/projects/group%2Fproj%5Cx/merge_requests')).toBe('refused');
+    });
+
+    it('still refuses an encoded slash where the template has none', () => {
+      expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme%2Fweb/x')).kind).toBe('refused');
+    });
+  });
+
   it('compares hosts lowercased', () => {
     expect(matchRequest(grant, req('Code.Example.TEST:443', 'GET', '/repos/acme/web/x')).kind).toBe('route');
   });

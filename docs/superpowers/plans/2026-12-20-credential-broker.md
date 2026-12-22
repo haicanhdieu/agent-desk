@@ -1217,11 +1217,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `code.podAccess` for the connection's GitLab host: smart HTTP on `/{repoPath}.git/**` (Basic, user `oauth2`), API v4 project and merge-request routes on the encoded `{repoPath}` (header `private-token`), env `GITLAB_TOKEN` placeholder; manifest `pat` sets `personCredential: true`, `bot` does not.
 
-- [ ] **Step 1:** Write failing cases as Task 26, for GitLab.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugins): GitLab podAccess`.
+- [x] **Step 1:** Write failing cases as Task 26, for GitLab.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugins): GitLab podAccess`.
 
 ---
 

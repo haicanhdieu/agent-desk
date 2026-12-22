@@ -51,6 +51,7 @@ export const gitlabManifest: ProviderManifest = {
         },
       ],
       actsAsPerson: false,
+      personCredential: true,
     },
   ],
   intake: ['webhook', 'polling'],

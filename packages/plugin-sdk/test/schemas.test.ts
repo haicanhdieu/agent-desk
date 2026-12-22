@@ -390,6 +390,9 @@ describe('PodAccessSchema', () => {
 
   it('parses templates with each placeholder and a trailing /**', () => {
     expect(PodAccessPathTemplateSchema.safeParse('/a/{repoPath}/{ticketRef}/{boardPath}').success).toBe(true);
+    expect(PodAccessPathTemplateSchema.safeParse('/api/v4/projects/{repoPathEncoded}/merge_requests/**').success).toBe(
+      true,
+    );
     expect(PodAccessPathTemplateSchema.safeParse('/api/**').success).toBe(true);
   });
 

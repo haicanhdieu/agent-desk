@@ -141,6 +141,22 @@ describe('fillPathTemplate', () => {
     expect(fillPathTemplate('/r/{repoPath}', { ...run, repoPath: bad })).toBeNull();
   });
 
+  it('fills {repoPathEncoded} as one %2F-joined segment and keeps the rest of the path', () => {
+    expect(
+      fillPathTemplate('/api/v4/projects/{repoPathEncoded}/merge_requests', { ...run, repoPath: 'group/sub/proj' }),
+    ).toBe('/api/v4/projects/group%2Fsub%2Fproj/merge_requests');
+  });
+
+  it.each([
+    ['..', 'a/../b'],
+    ['percent-encoded slash', 'a%2fb'],
+    ['empty segment', 'a//b'],
+    ['host with scheme', 'https://evil.com/x'],
+    ['missing', null],
+  ])('refuses {repoPathEncoded} for an id with %s', (_name, bad) => {
+    expect(fillPathTemplate('/p/{repoPathEncoded}', { ...run, repoPath: bad })).toBeNull();
+  });
+
   it('refuses a slash in a ticket reference so a path cannot widen', () => {
     expect(fillPathTemplate('/issues/{ticketRef}', { ...run, ticketRef: 'evil.com/x' })).toBeNull();
   });
