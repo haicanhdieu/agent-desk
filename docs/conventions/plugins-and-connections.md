@@ -25,7 +25,7 @@ The product concept behind plugins, enablement and connections, so nav, settings
 - **MUST NOT** add a standalone page or nav item for one plugin kind (no "Agents", "Repos" or "Boards" menu). Why: every kind is enabled on Plugins and connected on Connections; a per-kind page splits one flow in two. A new kind joins the same two places.
 - **MUST** keep enablement (Plugins, platform and org) and credentials (Connections, project) on separate pages. Why: different people own them, with different permissions (ADR-0104).
 - **MUST** use the words in §2 in UI copy, code names and docs. Why: "connector", "agent" and "plugin" used loosely is how earlier designs went wrong.
-- **SHOULD** tell a project admin when a plugin they need is not enabled for the org, instead of hiding it with no reason. Why: ADR-0114 lists this as a known gap.
+- **SHOULD** tell a project admin when a plugin they need is not enabled for the org, instead of hiding it with no reason. Why: a plugin that is missing with no explanation leaves the admin guessing. ADR-0114 lists the org-admin side as a known gap: the org plugin list leaves out a platform-disabled plugin, so an org admin cannot see why it is missing.
 
 ## Related
 
