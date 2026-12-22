@@ -58,7 +58,7 @@ test.describe('BR-12: error pages keep the shell', () => {
     const menu = projectMenu(page);
     await expect(menu.getByRole('link', { name: 'Runs' })).toBeVisible();
     // The repository block: the repo's link and its owner and name.
-    await expect(menu.getByRole('link', { name: 'Open repository' })).toBeVisible();
+    await expect(menu.getByRole('link', { name: 'harbor-labs / invoicer-api' })).toBeVisible();
     await expect(menu.getByText('invoicer-api').first()).toBeVisible();
     await expect(current(menu)).toHaveCount(0);
   });
@@ -433,7 +433,7 @@ test.describe('BR-15: the data that decides the menu fails to load', () => {
     await expect(menuError(menu)).toBeVisible({ timeout: RETRIED });
     await expect(menu.getByRole('button', { name: 'Retry' })).toBeVisible();
     await expect(menu).not.toContainText('invoicer-api');
-    await expect(menu.getByRole('link', { name: 'Open repository' })).toHaveCount(0);
+    await expect(menu.getByRole('link', { name: 'harbor-labs / invoicer-api' })).toHaveCount(0);
     await expect(menu.getByText(/^(Configure|Access)$/)).toHaveCount(0);
     await expect(menu.getByRole('link', { name: GATED })).toHaveCount(0);
   });

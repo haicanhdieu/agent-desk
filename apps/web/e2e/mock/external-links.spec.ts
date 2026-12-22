@@ -4,12 +4,14 @@ import { INVOICER_API, ORG } from './mock';
 /** Run 65 is a succeeded run on issue 153 (src/mocks/dto/runs.ts). */
 const ISSUE_RUN = 65;
 
-test('TC-27.1: Open repository in the menu opens the repository in a new tab and leaves the Run List open', async ({
+test('TC-27.1: the repository name link in the menu opens the repository in a new tab and leaves the Run List open', async ({
   page,
 }) => {
   const runsUrl = `/o/${ORG}/p/${INVOICER_API}/runs`;
   await page.goto(runsUrl);
-  const link = page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: 'Open repository' });
+  const link = page
+    .getByRole('navigation', { name: 'Project menu' })
+    .getByRole('link', { name: 'harbor-labs / invoicer-api' });
   await expect(link).toHaveAttribute('target', '_blank');
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
 

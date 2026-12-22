@@ -601,7 +601,7 @@ describe('Runs in the shell', () => {
     expect(within(bar).queryByRole('link', { name: /repository/i })).toBeNull();
     expect(within(screen.getByRole('main')).queryByRole('link', { name: /repository/i })).toBeNull();
     const nav = screen.getByRole('navigation', { name: menu });
-    expect(within(nav).getByRole('link', { name: 'Open repository' })).toHaveAttribute('target', '_blank');
+    expect(within(nav).getByRole('link', { name: 'harbor-labs / invoicer-api' })).toHaveAttribute('target', '_blank');
   });
 
   it('draws no bar, menu or navigation of its own', () => {

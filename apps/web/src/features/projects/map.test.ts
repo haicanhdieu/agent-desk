@@ -299,6 +299,12 @@ describe('project health from its two connections', () => {
     expect(boardLineOf(sides({ boardHealth: 'needs_reconnect' }), providerFixtures)?.health).toBe('needs_reconnect');
   });
 
+  it('links the board when it is the code host own issues, and only then', () => {
+    const own = sides({ boardProvider: 'github', boardPath: 'harbor-labs/invoicer-api' });
+    expect(boardLineOf(own, providerFixtures)?.url).toBe('https://github.com/harbor-labs/invoicer-api/issues');
+    expect(boardLineOf(sides(), providerFixtures)?.url).toBeUndefined();
+  });
+
   it('has no board line when the board connection is missing', () => {
     expect(boardLineOf(sides({ boardProvider: null }), providerFixtures)).toBeUndefined();
   });

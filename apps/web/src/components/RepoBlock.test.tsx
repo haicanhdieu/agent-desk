@@ -27,12 +27,20 @@ describe('RepoBlock', () => {
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 
-  it('links to the repository in a new tab', () => {
+  it('renders the name as plain text when there is no repository URL', () => {
+    const { container } = render(<RepoBlock {...base} repoUrl="" />);
+    expect(container.querySelector('a')).toBeNull();
+    expect(screen.getByText('invoicer-api')).toBeInTheDocument();
+  });
+
+  it('has no separate Open repository link; the repository name is the link, in a new tab', () => {
     render(<RepoBlock {...base} />);
-    const link = screen.getByRole('link', { name: 'Open repository' });
+    expect(screen.queryByRole('link', { name: 'Open repository' })).toBeNull();
+    const link = screen.getByRole('link', { name: 'harbor-labs / invoicer-api' });
     expect(link).toHaveAttribute('href', 'https://example.com/r');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link.getAttribute('rel')).toContain('noreferrer');
+    expect(link.querySelector('svg')).not.toBeNull();
   });
 });
 
@@ -44,6 +52,21 @@ describe('RepoBlock board line', () => {
     expect(screen.getByText('Board')).toBeInTheDocument();
     expect(screen.getByText('Jira · harbor-labs.atlassian.net /')).toBeInTheDocument();
     expect(screen.getByText('ACME')).toBeInTheDocument();
+  });
+
+  it('links the board name to its url in a new tab with the external icon', () => {
+    render(<RepoBlock {...base} board={{ ...board, url: 'https://example.com/b' }} />);
+    const link = within(screen.getByRole('region', { name: 'Board' })).getByRole('link');
+    expect(link).toHaveAttribute('href', 'https://example.com/b');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link.getAttribute('rel')).toContain('noreferrer');
+    expect(link).toHaveTextContent('ACME');
+    expect(link.querySelector('svg')).not.toBeNull();
+  });
+
+  it('leaves the board name plain text when it has no url', () => {
+    render(<RepoBlock {...base} board={board} />);
+    expect(within(screen.getByRole('region', { name: 'Board' })).queryByRole('link')).toBeNull();
   });
 
   it('has no Board heading when the project has no board line', () => {
