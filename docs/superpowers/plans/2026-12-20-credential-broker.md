@@ -987,11 +987,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `broker_unavailable` (Task 74), `BROKER_HEALTH_URL`, `RUN_CREDENTIAL_BROKER` (Task 3), the activity registration (Task 16).
 - Produces: `checkBrokerHealth(): Promise<{ healthy: boolean }>` (GET `BROKER_HEALTH_URL`, 2 s timeout, no retries inside; always healthy when the broker is off). In the run workflow (fresh start, resume, crash restart) and the setup-test workflow, before `requestSlot`: while unhealthy, status `queued` with wait reason `broker_unavailable` and a re-check on a 30 s timer, holding no lease; guarded by `patched('broker-health-wait')`. The gate workflow is not changed.
 
-- [ ] **Step 1:** Write failing cases: activity healthy, 500, timeout and broker off; workflow (time-skipping): unhealthy then healthy starts by itself and clears the reason (BR-8 workflow half); no slot requested while waiting; resume and setup test wait the same way; cancel while waiting; a broker outage mid-run changes no status (BR-9 workflow half); a replay of a history recorded before the patch takes the old path.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name and the existing `run.workflow.resource-gate.test.ts` and `setup-test.workflow.test.ts` cases by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): wait for the credential broker before a pod start`.
+- [x] **Step 1:** Write failing cases: activity healthy, 500, timeout and broker off; workflow (time-skipping): unhealthy then healthy starts by itself and clears the reason (BR-8 workflow half); no slot requested while waiting; resume and setup test wait the same way; cancel while waiting; a broker outage mid-run changes no status (BR-9 workflow half); a replay of a history recorded before the patch takes the old path.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name and the existing `run.workflow.resource-gate.test.ts` and `setup-test.workflow.test.ts` cases by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): wait for the credential broker before a pod start`.
 
 ---
 

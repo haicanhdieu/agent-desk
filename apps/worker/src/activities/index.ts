@@ -11,6 +11,7 @@ import {
   type WorkflowStarter,
 } from '@agentdesk/core';
 import type { Db } from '@agentdesk/db';
+import { checkBrokerHealth } from './broker-health.activity';
 import { restoreGate } from './gate-restore.activity';
 import { pausePollSchedule, pollOnce, resumePollSchedule, type PollDeps, type PollScheduleOps } from './poll.activity';
 import { fireSpawner } from './spawner.activity';
@@ -87,6 +88,7 @@ export function createActivities(deps: ActivityDeps): Activities {
         { db: deps.db, gate: deps.gate, config: deps.config, ...(deps.log ? { log: deps.log } : {}) },
         ref,
       ),
+    checkBrokerHealth: () => checkBrokerHealth({ config: deps.config }),
     setRunStatus: (input: SetRunStatusInput) => setRunStatus(deps.db, input),
     // One activity name for both gates: a run whose history started before the resource gate recorded `requestSlot`
     // with a `limit` (and no `vector`), and replays and later calls must keep that type. It asks its own project gate.

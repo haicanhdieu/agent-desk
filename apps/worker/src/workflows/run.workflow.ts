@@ -15,6 +15,7 @@ import {
 } from '@temporalio/workflow';
 import type { ResourceVector, RunStatus, SessionClosedHow, WaitReason } from '@agentdesk/contracts';
 import type { RunKind } from '@agentdesk/core';
+import type { BrokerHealthActivities } from '../activities/broker-health.activity';
 import type {
   FinishDetails,
   FollowPodLogsResult,
@@ -142,6 +143,13 @@ const QUEUED_COMMENT_PATCH = 'queued-comment';
 const RESOURCE_GATE_PATCH = 'resource-gate';
 /** Gates rewriting a queued run's wait reason when the gate signals a change; a run recorded before it keeps the first one. */
 const WAIT_REASON_FOLLOWS_GATE_PATCH = 'wait-reason-follows-gate';
+/**
+ * Marks runs that wait while the credential broker is unhealthy, before they ask for a slot (ADR 0107). A run recorded
+ * before it asks the gate at once, as it did.
+ */
+const BROKER_HEALTH_WAIT_PATCH = 'broker-health-wait';
+/** A run waiting for the broker looks again this often. */
+const BROKER_RECHECK_SECONDS = 30;
 /** Workflow id of the platform resource gate (workflow code cannot import `resourceGateWorkflowId` from core). */
 const RESOURCE_GATE_ID = 'resource-gate';
 /** The error type of a run that can never fit its allocation; `failureCode` is derived from it. */
@@ -198,6 +206,11 @@ interface Outcome extends RunOutcome {
 }
 
 const act = proxyActivities<RunActivities>({ startToCloseTimeout: '2 minutes', retry: RETRY });
+/** One look at the broker: a single attempt, because the wait loop is the retry. */
+const brokerAct = proxyActivities<BrokerHealthActivities>({
+  startToCloseTimeout: '10 seconds',
+  retry: { maximumAttempts: 1 },
+});
 /** The cluster calls that must outlast an API outage: retried without a cap, except for a permanent cluster error. */
 const clusterAct = proxyActivities<Pick<RunActivities, 'deleteJob' | 'endSession' | 'ensureJobGone'>>({
   startToCloseTimeout: '2 minutes',
@@ -689,6 +702,33 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     }
   }
 
+  /** Whether the broker answers. A check that fails counts as unhealthy (fail closed): the run keeps waiting and looks again. A cancel ends the wait. */
+  async function brokerHealthy(): Promise<boolean> {
+    try {
+      return (await brokerAct.checkBrokerHealth()).healthy;
+    } catch (err) {
+      if (isCancellation(err)) throw err;
+      return false;
+    }
+  }
+
+  /**
+   * Before a slot is asked for: while the broker is unhealthy the run is `queued` with the reason `broker_unavailable`
+   * and looks again every 30 s. It holds no lease meanwhile. The reason is cleared once the broker answers.
+   */
+  async function waitForBroker(extra: { keepAgentNote?: boolean } = {}): Promise<void> {
+    if (!patched(BROKER_HEALTH_WAIT_PATCH)) return;
+    let shown = false;
+    while (!(await brokerHealthy())) {
+      if (!shown) {
+        await status('queued', { ...extra, waitReason: 'broker_unavailable' });
+        shown = true;
+      }
+      await sleep(BROKER_RECHECK_SECONDS * 1000);
+    }
+    if (shown) await status('queued', { ...extra, waitReason: null });
+  }
+
   /** Lets go of the run's slot (the gate drops a run it does not hold, so repeating is harmless). */
   const releaseGate = (c: RunContext) =>
     getExternalWorkflowHandle(resourceGate ? RESOURCE_GATE_ID : `gate-${c.projectId}`).signal(releaseSlot, runId);
@@ -713,6 +753,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
 
     // 1. Acquire a slot.
     phase = 'waiting_slot';
+    await waitForBroker();
     slotRequested = true;
     // Race note: a cancel here waits for the request to land (WAIT_CANCELLATION_COMPLETED), so finalize's releaseSlot
     // is always signalled after requestSlot and the gate drops the run. A `granted` the gate sent before it saw the
@@ -1244,6 +1285,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         // A reopened succeeded run keeps its result: the flag is set with the reopen and cleared when it is saved again.
         if (reopenKeeps && kind === 'done') reopened = true;
         await status('queued', { reopen: true, keepAgentNote: true, ...(reopened ? { reopened: true } : {}) });
+        await waitForBroker({ keepAgentNote: true });
         slotRequested = true;
         isGranted = false;
         shownWaitReason = undefined;
