@@ -103,7 +103,7 @@ describe('manifest', () => {
     expect(token).toMatchObject({ fields: [{ key: 'token', type: 'secret' }] });
     expect(githubManifest.connect.find((m) => m.id === 'app')?.label).toBe('GitHub App');
     expect(githubManifest.connect.find((m) => m.id === 'app')?.description).toBe(
-      'This project uses its own GitHub App. You enter its App ID, slug and private key, then install it.',
+      'Create a GitHub App for this project, then enter its App ID, URL slug, and downloaded private key. Agent Desk uses the App installation to access only repositories where you install the App. After you continue, GitHub will open the installation page. Select the account and repositories the App should access, then authorize the installation.',
     );
     expect(githubManifest.connect.find((m) => m.id === 'token')?.label).toBe('Personal access token');
   });
