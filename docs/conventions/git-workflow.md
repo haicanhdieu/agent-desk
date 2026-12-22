@@ -84,7 +84,7 @@ Link the doc from the PR. Reviewers block a PR whose behavior isn't described in
 - **Squash-merge** feature PRs into `main`. The squash message is the PR title in Conventional Commits form, plus a body listing anything notable.
 - **Merge commit** only for long-lived integration branches whose individual commits must stay on `main` (for example a `spec/*` branch of several docs or a stacked series reviewed commit by commit).
 - **Rebase, don't merge `main` into your branch.** Use `git rebase origin/main`, then `git push --force-with-lease`. Never force-push `main` or someone else's branch.
-- Merge only when: CI is green, the review has no open blocker or should-fix findings (for `dev-review`: its last review says ready to merge, with no open Critical or Important issue), and the branch is up to date with `main`. The review may be by a human or by the `dev-review` agent skill ([dev-workflow.md](../runbooks/dev-workflow.md)).
+- Merge only when: CI is green, the review has no open blocker or should-fix findings (for `dev-review`: its last review says ready to merge, with no open Critical or Important issue), and the branch has no conflict with `main` (it need not be up to date). The review may be by a human or by the `dev-review` agent skill ([dev-workflow.md](../runbooks/dev-workflow.md)).
 - The author or `dev-review` merges. Delete the branch after merge.
 - To roll back, `git revert` the squash commit in a new PR (`revert: ...`). Don't rewrite `main` history.
 

@@ -2,7 +2,7 @@
 
 Ends with every check green on the current head, confirmed by your own `gh pr checks`; then [phase 4](4-merge.md).
 
-1. If the target branch moved, spawn the **Branch syncer** again and check it as in [phase 1](1-prepare.md#2-check-the-replies).
+1. `gh pr view <pr> --json mergeable --jq .mergeable` (`UNKNOWN`: GitHub is still working it out, ask again shortly). Only on `CONFLICTING`, spawn the **Branch syncer** again and check it as in [phase 1](1-prepare.md#2-check-the-replies). A target branch that only moved ahead needs no sync: keep the head and its CI result.
 2. `gh pr ready <pr>` if it is a draft.
 3. Spawn the **CI watcher** with the expected head (`git -C <worktree> rev-parse HEAD`). It waits for every check and returns each result and, per failure, the run id, the failed-log tail, and how the same job did on the latest run of the target branch. It changes nothing.
 
