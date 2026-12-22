@@ -455,7 +455,6 @@ export function ConnectField({
   );
 }
 
-/** A `secret-file` field: one file pick, read in the browser; only the file name is ever shown. */
 /** The links under a field's help: the primary one (or its hint), then the more links, each in a new tab. */
 function FieldLinks({
   lead,
@@ -488,6 +487,7 @@ function FieldAnchor({ lead, label, href }: { lead: boolean; label: string; href
   );
 }
 
+/** A `secret-file` field: one file pick, read in the browser; only the file name is ever shown. */
 function ConnectFileField({
   field,
   file,

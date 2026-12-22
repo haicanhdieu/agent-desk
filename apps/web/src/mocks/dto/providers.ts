@@ -65,7 +65,16 @@ const github: ProviderDto = {
       id: 'pat',
       label: 'Personal access token',
       description: 'Agent Desk acts as you. Comments and pull requests show your login.',
-      fields: [{ key: 'token', label: 'Personal access token', type: 'secret' }],
+      fields: [
+        {
+          key: 'token',
+          label: 'Personal access token',
+          type: 'secret',
+          help: 'Paste a GitHub personal access token.',
+          link: { label: 'Create a fine-grained token', url: 'https://github.com/settings/personal-access-tokens/new' },
+          moreLinks: [{ label: 'Classic token settings', url: 'https://github.com/settings/tokens' }],
+        },
+      ],
       actsAsPerson: false,
       runsRefused: false,
     },
@@ -497,3 +506,48 @@ export const providersByType = {
   boardOnly: jira,
   unavailable: null,
 } as const;
+
+/** GitLab whose token fields carry the manifest's links (#625); the shared `gitlab` fixture keeps its plain help. */
+export const gitlabWithLinks: ProviderDto = {
+  ...gitlab,
+  connect: gitlab.connect.map((m) => {
+    if (m.kind !== 'form') return m;
+    return {
+      ...m,
+      fields: m.fields.map((f) =>
+        m.id === 'bot'
+          ? {
+              ...f,
+              link: {
+                label: 'Create a project access token',
+                url: 'https://docs.gitlab.com/user/project/settings/project_access_tokens/',
+              },
+              moreLinks: [
+                {
+                  label: 'Create a group access token',
+                  url: 'https://docs.gitlab.com/user/group/settings/group_access_tokens/',
+                },
+                { label: 'Create a service account', url: 'https://docs.gitlab.com/user/profile/service_accounts/' },
+                {
+                  label: 'Create a personal access token',
+                  url: 'https://docs.gitlab.com/user/profile/personal_access_tokens/',
+                },
+              ],
+            }
+          : {
+              ...f,
+              link: {
+                label: 'Create a personal access token',
+                url: 'https://gitlab.com/-/user_settings/personal_access_tokens',
+              },
+              moreLinks: [
+                {
+                  label: 'Personal access token documentation',
+                  url: 'https://docs.gitlab.com/user/profile/personal_access_tokens/',
+                },
+              ],
+            },
+      ),
+    };
+  }),
+};

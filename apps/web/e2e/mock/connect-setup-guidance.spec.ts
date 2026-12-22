@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { providerFixtures } from '../../src/mocks/dto/providers';
+import { gitlabWithLinks, providerFixtures } from '../../src/mocks/dto/providers';
 import { INVOICER_API, ORG, answerJson } from './mock';
 
 /*
@@ -58,5 +58,76 @@ test.describe('GitHub App setup guidance (#625)', () => {
   test('the method note shows under the fields', async ({ page }) => {
     const pane = await openGithubApp(page);
     await expect(pane.getByText('The App must be installed on the account that owns the repositories.')).toBeVisible();
+  });
+});
+
+async function openForm(page: Page, provider: string, method: RegExp): Promise<Locator> {
+  const connectors = [...providerFixtures.filter((p) => p.id !== 'gitlab'), gitlabWithLinks];
+  await answerJson(page, [
+    { path: PLUGINS_PATH, body: { agents: [], connectors } },
+    { path: '^/api/providers$', body: connectors },
+  ]);
+  await page.goto(CONNECTIONS);
+  await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Add connector' }).first().click();
+  const pane = page.getByRole('complementary');
+  await pane.getByRole('radio', { name: provider, exact: true }).click();
+  await pane.getByRole('radio', { name: method }).check();
+  await pane.getByRole('button', { name: 'Continue' }).click();
+  return pane;
+}
+
+test.describe('GitHub and GitLab token form guidance (#625)', () => {
+  test('the GitHub personal access token shows its help and its two links, each in a new tab', async ({ page }) => {
+    const pane = await openForm(page, 'GitHub', /personal access token/i);
+    await expect(pane.getByLabel('Personal access token')).toHaveAccessibleDescription(
+      /Paste a GitHub personal access token\./,
+    );
+    await expectNewTab(
+      pane.getByRole('link', { name: 'Create a fine-grained token' }),
+      'https://github.com/settings/personal-access-tokens/new',
+    );
+    await expectNewTab(
+      pane.getByRole('link', { name: 'Classic token settings' }),
+      'https://github.com/settings/tokens',
+    );
+  });
+
+  test('the GitLab bot account shows its help and its four links, each in a new tab', async ({ page }) => {
+    const pane = await openForm(page, 'GitLab', /Bot account/);
+    await expect(pane.getByLabel('Access token')).toHaveAccessibleDescription(
+      /Needs the api and write_repository scopes\./,
+    );
+    await expectNewTab(
+      pane.getByRole('link', { name: 'Create a project access token' }),
+      'https://docs.gitlab.com/user/project/settings/project_access_tokens/',
+    );
+    await expectNewTab(
+      pane.getByRole('link', { name: 'Create a group access token' }),
+      'https://docs.gitlab.com/user/group/settings/group_access_tokens/',
+    );
+    await expectNewTab(
+      pane.getByRole('link', { name: 'Create a service account' }),
+      'https://docs.gitlab.com/user/profile/service_accounts/',
+    );
+    await expectNewTab(
+      pane.getByRole('link', { name: 'Create a personal access token' }),
+      'https://docs.gitlab.com/user/profile/personal_access_tokens/',
+    );
+  });
+
+  test('the GitLab personal access token shows its help and its two links, each in a new tab', async ({ page }) => {
+    const pane = await openForm(page, 'GitLab', /Personal access token/);
+    await expect(pane.getByLabel('Personal access token', { exact: true })).toHaveAccessibleDescription(
+      /Needs the api and write_repository scopes\./,
+    );
+    await expectNewTab(
+      pane.getByRole('link', { name: 'Create a personal access token' }),
+      'https://gitlab.com/-/user_settings/personal_access_tokens',
+    );
+    await expectNewTab(
+      pane.getByRole('link', { name: 'Personal access token documentation' }),
+      'https://docs.gitlab.com/user/profile/personal_access_tokens/',
+    );
   });
 });
