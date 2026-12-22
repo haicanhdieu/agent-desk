@@ -1112,10 +1112,10 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Produces in `helpers.ts`: `brokerCalls(runId)` (parsed `agentdesk: broker-call` lines), `envHash(runId, name)`, `echoEnv(runId, name)` (a value read through `--fake-echo-env`), `addBrokerCalls(runId, calls)` (writes the fake pod's `broker-calls` file), `fakePushedBranches(repo)`, `fakeCardComments(card)`, `fakeHostsUrl(path)` and `fakeGatewayHostUrl(path)` (from `FAKE_HOSTS_PORT` and `FAKE_GATEWAY_HOST_PORT`), `PLACEHOLDER_RE = /agentdesk-placeholder-[0-9a-f]{32}$/` and `FAKE_GATEWAY_SECRET_VALUE` (the same literal as `plugins/fake-scm/src/dev.ts`).
 - Covers, local env: BR-2 TC-2.1, TC-2.2; BR-3 TC-3.1, TC-3.2; BR-4 TC-4.1 to TC-4.4; BR-6 TC-6.1, TC-6.2; BR-7 TC-7.1, TC-7.2; BR-28 TC-28.1, TC-28.2 (in `run-credential-broker.spec.ts`); BR-8 TC-8.1 to TC-8.3 (in `run-credential-broker-outage.spec.ts`, its own phase on its own stack with the broker stopped, entry in `tests-and-e2e.md` §3a like `resources-over-allocated.spec.ts`).
 
-- [ ] **Step 1:** Write the specs, one `test` per TC above, tagged with its TC id; new handles per run; `expect.poll` on pod log lines. Every placeholder the cases read (TC-6.x, TC-7.x) is asserted to match `PLACEHOLDER_RE` after any prefix. TC-6.1 and TC-6.2 put the text holding the placeholder on the card or in the repository after the run starts, then make the post with `addBrokerCalls`.
-- [ ] **Step 2:** Add the phase entry to the runbook.
-- [ ] **Step 3:** Run each case by `-g` against the local stack (and the outage phase on its own stack). Expected: PASS. If the stack cannot start, say so and list the specs written but not run.
-- [ ] **Step 4:** Commit `test(web): credential broker local e2e`.
+- [x] **Step 1:** Write the specs, one `test` per TC above, tagged with its TC id; new handles per run; `expect.poll` on pod log lines. Every placeholder the cases read (TC-6.x, TC-7.x) is asserted to match `PLACEHOLDER_RE` after any prefix. TC-6.1 and TC-6.2 put the text holding the placeholder on the card or in the repository after the run starts, then make the post with `addBrokerCalls`.
+- [x] **Step 2:** Add the phase entry to the runbook.
+- [x] **Step 3:** Run each case by `-g` against the local stack (and the outage phase on its own stack). Expected: PASS. If the stack cannot start, say so and list the specs written but not run.
+- [x] **Step 4:** Commit `test(web): credential broker local e2e`.
 
 ---
 
