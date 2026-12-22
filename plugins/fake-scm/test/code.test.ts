@@ -276,7 +276,7 @@ describe('fake code part: change requests', () => {
     if (r.kind !== 'change_request') throw new Error('expected a change request');
     expect(await code.findChangeRequest(ctx, { repoPath: 'dev/demo', branch: r.sourceBranch })).toEqual({
       ref: `#${r.id}`,
-      url: r.url,
+      url: `https://localhost:3443/fake/dev/demo/pulls/${r.id}`,
     });
     expect(await code.findChangeRequest(ctx, { repoPath: 'dev/demo', branch: 'nope' })).toBeNull();
   });
