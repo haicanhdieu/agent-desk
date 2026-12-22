@@ -1526,8 +1526,8 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Modify: `docs/adr/0105-provider-plugins-and-connections.md`
 - Modify: `docs/adr/0111-agents-models-prompts-usage.md`
 
-- [ ] **Step 1:** Rewrite in place against the merged code: ADR 0107 (one-container pod, model key via the broker, board variables only as placeholders and only for board tickets), ADR 0105 (`podAccess`, `personCredential`, `podEnv` deprecation for one release, person tokens refused in production, fail closed), ADR 0111 (agent credential through the broker); update `Last verified`.
-- [ ] **Step 2:** Commit `docs: broker podAccess in ADR 0107, 0105, 0111`.
+- [x] **Step 1:** Rewrite in place against the merged code: ADR 0107 (one-container pod, model key via the broker, board variables only as placeholders and only for board tickets), ADR 0105 (`podAccess`, `personCredential`, `podEnv` deprecation for one release, person tokens refused in production, fail closed), ADR 0111 (agent credential through the broker); update `Last verified`.
+- [x] **Step 2:** Commit `docs: broker podAccess in ADR 0107, 0105, 0111`.
 
 ---
 
