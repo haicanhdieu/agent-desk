@@ -252,10 +252,10 @@ test.describe('BR-12: a command comment on a board of another provider starts a 
   });
 });
 
-test.describe('BR-12 (#532): the run pod reads the board with the board connection credential', () => {
-  test('a run started from the board has the board connection key in its pod, and the key is never logged', async () => {
+test.describe('BR-12 (#532), BR-1: the run pod reads the board with a placeholder, never the board connection key', () => {
+  test('a run started from the board has a placeholder for the board key in its pod, and the key is never logged', async () => {
     const { run } = await startBoardRun();
-    const expected = createHash('sha256').update(boardKey()).digest('hex').slice(0, 12);
+    const real = createHash('sha256').update(boardKey()).digest('hex').slice(0, 12);
     const seen: { lines: string[] } = { lines: [] };
     await expect
       .poll(
@@ -266,7 +266,9 @@ test.describe('BR-12 (#532): the run pod reads the board with the board connecti
         { timeout: 60_000 },
       )
       .toBe(true);
-    expect(seen.lines).toContain(`agentdesk: env FAKE_BOARD_TOKEN ${expected}`);
+    const line = seen.lines.find((l) => l.startsWith('agentdesk: env FAKE_BOARD_TOKEN ')) ?? '';
+    expect(line, 'a hash line of 12 hex digits').toMatch(/^agentdesk: env FAKE_BOARD_TOKEN [0-9a-f]{12}$/);
+    expect(line, 'the hash is not that of the real board key').not.toBe(`agentdesk: env FAKE_BOARD_TOKEN ${real}`);
     expect(seen.lines.join('\n')).not.toContain(boardKey());
   });
 });

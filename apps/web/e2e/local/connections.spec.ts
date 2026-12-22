@@ -530,9 +530,10 @@ test.describe('BR-34: a personal-token connection keeps taking tickets', () => {
     const row = rows(page, 'Fake').filter({ hasText: 'Pasted token' });
     await expect(row).toBeVisible();
     await expect(row).toContainText('Working');
-    // The ticket reaches intake through the connection: a webhook comment on it is accepted and handled, not refused.
+    // The ticket reaches intake through the connection: the webhook comment is accepted and routed (it holds no command,
+    // so the intake records exactly that), neither refused for the connection nor dropped before routing.
     const result = await commentOn(page, projectId, number, 'hello from the pasted-token connection');
-    expect(result.outcome).not.toMatch(/^ignored_(unauthorized|connection)/);
+    expect(result.outcome, 'the intake accepted the ticket and found no command in it').toBe('ignored_no_command');
   });
 
   test('TC-34.2: a run on that ticket starts', async () => {
