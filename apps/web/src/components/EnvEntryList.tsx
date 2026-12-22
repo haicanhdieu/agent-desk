@@ -195,6 +195,7 @@ function EntryForm({
   const [pending, setPending] = useState(initialSaving ?? false);
   const inflight = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
+  const focusInvalid = useRef(false);
   const secret = kind === 'secret';
   const replace = secret && mode === 'edit';
   // Placeholder until Task 53: no secretPolicy means the runners and project-env routes do not pass modes yet,
@@ -225,6 +226,16 @@ function EntryForm({
     formRef.current?.querySelector('input')?.focus();
   }, []);
 
+  // After a failed submit (not a server error), focus the first invalid field in form order.
+  useEffect(() => {
+    if (!focusInvalid.current) return;
+    focusInvalid.current = false;
+    const selector = errors.mode
+      ? 'input[aria-invalid="true"], input[type="radio"]:not(:disabled)'
+      : 'input[aria-invalid="true"]';
+    formRef.current?.querySelector<HTMLElement>(selector)?.focus();
+  }, [errors]);
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (inflight.current || blockedBlank) return;
@@ -237,6 +248,7 @@ function EntryForm({
     setBanner(undefined);
     setGone(false);
     if (Object.keys(invalid).length > 0) {
+      focusInvalid.current = true;
       setErrors(invalid);
       return;
     }

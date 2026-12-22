@@ -643,4 +643,26 @@ describe('EnvEntryList focus rules', () => {
     await user.click(btn('Edit NPM_TOKEN'));
     expect(within(addGroup('Edit NPM_TOKEN')).getByLabelText('New value')).toHaveFocus();
   });
+
+  it('moves focus to the first invalid field on a failed submit', async () => {
+    const { user } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    await user.click(btn('Add secret'));
+    const form = addGroup('Add secret');
+    const submit = () => user.click(within(form).getByRole('button', { name: 'Add secret' }));
+
+    await submit();
+    expect(within(form).getByLabelText('Name')).toHaveFocus();
+
+    await user.type(within(form).getByLabelText('Name'), 'NPM_TOKEN');
+    await submit();
+    expect(within(form).getByLabelText('Value')).toHaveFocus();
+
+    await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
+    await submit();
+    expect(within(form).getAllByRole('radio')[0]).toHaveFocus();
+
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    await submit();
+    expect(within(form).getByLabelText('Hosts')).toHaveFocus();
+  });
 });
