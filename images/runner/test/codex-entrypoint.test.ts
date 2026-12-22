@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -110,7 +111,8 @@ describe('codex entrypoint', () => {
     expect(argv).toContain('--dangerously-bypass-approvals-and-sandbox');
     expect(argv).not.toContain('--dangerously-bypass-hook-trust');
     expect(argv).toContain('cli_auth_credentials_store="file"');
-    expect(argv.some((a) => a.startsWith('projects."') && a.endsWith('.trust_level="trusted"'))).toBe(true);
+    // An inline table: the pinned CLI no longer reads a quoted key in a dotted -c path, and would stop at its trust prompt.
+    expect(argv).toContain(`projects={"${realpathSync(work)}"={trust_level="trusted"}}`);
   });
 
   it('starts with no --model when the run has none', async () => {
@@ -180,6 +182,7 @@ describe('codex entrypoint', () => {
     const log = join(work, 'stub.log');
     writeFileSync(log, '');
     spawnSync('bash', ['-c', cmd], {
+      cwd: work,
       encoding: 'utf8',
       env: {
         PATH: `${stubs}:${process.env.PATH}`,
@@ -191,6 +194,7 @@ describe('codex entrypoint', () => {
     });
     const argv = (JSON.parse(readFileSync(log, 'utf8').trim()) as { argv: string[] }).argv;
     expect(argv.slice(0, 2)).toEqual(['resume', '--last']);
+    expect(argv).toContain(`projects={"${realpathSync(work)}"={trust_level="trusted"}}`);
     expect(argv).toContain('--model=gpt-6-sol');
     expect(argv.at(-2)).toBe('--');
     expect(argv.at(-1)).toContain('/vol/resume-note.txt');
