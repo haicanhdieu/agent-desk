@@ -33,17 +33,17 @@ test.describe('BR-1: Members and Audit log in the side menu', () => {
     ['TC-1.2', 'admin'],
     ['TC-1.3', 'projectAdmin'],
   ] as const) {
-    test(`${tc}: the ${role} sees Members and Audit log under Access in the Project menu`, async ({ page }) => {
+    test(`${tc}: the ${role} sees Members and Audit log under Administration in the Project menu`, async ({ page }) => {
       await seedProjectSpace(page, { role });
       await page.goto(`/o/${ORG}/p/${P}/runs`);
       const menu = sideMenu(page);
-      for (const name of ['Spawners', 'Skills', 'Runners', 'Connections', 'Repository and board', 'Limits']) {
+      for (const name of ['Connections', 'Repository and board', 'Runners', 'Skills', 'Spawners', 'Limits']) {
         await expect(menu.getByRole('link', { name })).toBeVisible();
       }
       const danger = menu.getByRole('link', { name: 'Delete project', exact: true });
       if (role === 'projectAdmin') await expect(danger).toHaveCount(0);
       else await expect(danger).toBeVisible();
-      await expect(menu.getByText('Access', { exact: true })).toBeVisible();
+      await expect(menu.getByText('Administration', { exact: true })).toBeVisible();
       await expect(menu.getByRole('link', { name: 'Members' })).toBeVisible();
       await expect(menu.getByRole('link', { name: 'Audit log' })).toBeVisible();
     });

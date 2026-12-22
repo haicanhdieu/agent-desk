@@ -166,7 +166,8 @@ async function saveScriptVersion(page: Page): Promise<void> {
 }
 
 /** What the setup warning banner says, and its "Open runner" link. */
-const warningTitle = (page: Page, title: string): Locator => page.getByText(title, { exact: true });
+/** The banner's title in the page body: the side menu's Runners marker repeats the same words for screen readers. */
+const warningTitle = (page: Page, title: string): Locator => page.getByRole('main').getByText(title, { exact: true });
 
 /**
  * Answers the runners list with `patch` merged into the runner called `name`, for this test (the service worker answers
@@ -1434,6 +1435,18 @@ test.describe('BR-48: setup warning for runners in use', () => {
     await toSkills(page);
     await expect(warningTitle(page, UNTESTED_GPU)).toBeVisible();
     await expect(warningTitle(page, FAILED_NIGHTLY)).toHaveCount(0);
+  });
+
+  test('BR-48: TC-48.8: the project menu marks Runners with the warning, once the runner list is loaded', async ({
+    page,
+  }) => {
+    await open(page);
+    const runners = page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: /^Runners/ });
+    await expect(runners).not.toContainText(CHANGED_LARGE);
+    await pick(page, 'Large build');
+    await saveScriptVersion(page);
+    await toSkills(page);
+    await expect(runners).toContainText(CHANGED_LARGE);
   });
 
   test('BR-48: TC-48.7: with Default and Large build both changed, the banner names Default', async ({ page }) => {

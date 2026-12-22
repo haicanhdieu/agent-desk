@@ -116,7 +116,7 @@ const RulesShell = ({ children }: { children: ReactNode }) => (
 
 /** The project shell around an Agent & settings board. */
 const AgentShell = ({ children, crumb = 'Agents' }: { children: ReactNode; crumb?: string }) => (
-  <ProjectShellFrame page="agents" fill crumbs={[{ label: crumb }]}>
+  <ProjectShellFrame page="connections" fill crumbs={[{ label: crumb }]}>
     {children}
   </ProjectShellFrame>
 );
@@ -2350,7 +2350,7 @@ export const DeskRulesSideMenuSetupWarning: Story = deskShellStory({
 export const DeskAgentSideMenu: Story = deskShellStory({
   name: 'Agent & settings, side menu',
   render: () => (
-    <ProjectShellFrame page="agents" fill crumbs={[{ label: 'Repository and board' }]}>
+    <ProjectShellFrame page="repoBoard" fill crumbs={[{ label: 'Repository and board' }]}>
       <DeskAgentScreen frame={deskFrame} tab="github" limits={agentLimits} github={agentGithub} />
     </ProjectShellFrame>
   ),
@@ -2360,7 +2360,7 @@ export const DeskAgentSideMenu: Story = deskShellStory({
 // the rule's text; an open rule pane takes the place of the list under the page header; the skills list sits above the
 // editor with its own scroll. The real shell frame draws the bar and the menu, not the board's own copy.
 const deskPhoneArtboard = (
-  page: 'rules' | 'skills' | 'agents' | 'setup' | 'members' | 'audit',
+  page: 'rules' | 'skills' | 'connections' | 'repoBoard' | 'limits' | 'danger' | 'setup' | 'members' | 'audit',
   crumb: string,
 ): NonNullable<Story['decorators']> => [
   (S) => (
@@ -2467,7 +2467,10 @@ export const DeskSkillsPhone: Story = {
 // Save limits pinned. The real shell frame draws the bar and the menu.
 const agentPhone = (name: string, props: Partial<DeskAgentProps>, play?: Story['play']): Story => ({
   name,
-  decorators: deskPhoneArtboard('agents', agentDestinationTitle(props.tab)),
+  decorators: deskPhoneArtboard(
+    props.tab === 'github' ? 'repoBoard' : (props.tab ?? 'connections'),
+    agentDestinationTitle(props.tab),
+  ),
   globals: viewport(390, 844),
   render: () => <DeskAgentScreen frame={deskFrame} limits={agentLimits} github={agentGithub} {...props} />,
   play,

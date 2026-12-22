@@ -500,12 +500,23 @@ test.describe('BR-55: the project menu entries follow the role', () => {
       const configure = menu.getByRole('list', { name: 'Configure' });
       await expect(configure.getByRole('link', { name: 'Connections', exact: true })).toBeVisible();
       await expect(configure.getByRole('link', { name: 'Repository and board', exact: true })).toBeVisible();
-      const names = (await configure.getByRole('link').allInnerTexts()).map((n) => n.trim());
+      // The first line is the item's name; a problem marker adds its description (screen readers only) below it.
+      const names = (await configure.getByRole('link').allInnerTexts()).map((n) => (n.split('\n')[0] ?? '').trim());
       const at = names.indexOf('Connections');
       expect(at).toBeGreaterThanOrEqual(0);
       expect(names[at + 1]).toBe('Repository and board');
     });
   }
+});
+
+test.describe('BR-55: a marker on the menu item that fixes a setup problem', () => {
+  test('TC-55.4: a project with no board marks Repository and board, and only that item', async ({ page }) => {
+    await openWith(page, 'orgAdmin', 'repository-only', RUNS);
+    const configure = projectNav(page).getByRole('list', { name: 'Configure' });
+    await expect(configure.getByRole('link', { name: /^Repository and board/ })).toContainText('Board not chosen');
+    await expect(configure.getByRole('link', { name: /^Connections/ })).not.toContainText('not chosen');
+    await expect(configure.getByRole('link', { name: /^Runners/ })).not.toContainText('Check setup');
+  });
 });
 
 const GIT_ACCESS = 'Git access needs reconnecting';
@@ -656,5 +667,49 @@ test.describe('BR-58: the project list and the shell show status, links only for
     await expect(switcher).toContainText('invoicer-api');
     await expect(switcher).toContainText('needs you');
     await expect(page.locator('a[href*="/desk/connections"], a[href*="tab=github"]')).toHaveCount(0);
+  });
+});
+
+test.describe('Setup markers in the project menu', () => {
+  test('a member sees the repository needs reconnecting as plain text, with no marker and no Connections link', async ({
+    page,
+  }) => {
+    await openWith(page, 'member', 'repository-needs-reconnect', RUNS);
+    const menu = projectNav(page);
+    await expect(menu.getByRole('region', { name: 'Repository' })).toContainText('Needs reconnect');
+    await expect(menu.getByRole('link', { name: 'Needs reconnect' })).toHaveCount(0);
+    await expect(menu.locator('a[aria-describedby]')).toHaveCount(0);
+    await expect(page.locator('a[href*="/desk/connections"]')).toHaveCount(0);
+  });
+
+  test('an org admin gets the Connections marker and a footer link to Connections', async ({ page }) => {
+    await openWith(page, 'orgAdmin', 'repository-needs-reconnect', RUNS);
+    const menu = projectNav(page);
+    const connections = menu.getByRole('link', { name: 'Connections', exact: true });
+    await expect(connections).toHaveAccessibleDescription('A connection needs reconnecting');
+    await expect(connections.getByTitle('Needs reconnect')).toBeVisible();
+    const fix = menu.getByRole('region', { name: 'Repository' }).getByRole('link', { name: 'Needs reconnect' });
+    await expect(fix).toHaveAttribute('href', CONNECTIONS);
+    await fix.click();
+    await expect(connectionsHeading(page)).toBeVisible();
+  });
+
+  test('Delete project is the last group, in the danger colour, and opens the Danger zone', async ({ page }) => {
+    await openWith(page, 'owner', 'repository-only', RUNS);
+    const menu = projectNav(page);
+    const del = menu.getByRole('list', { name: 'Danger zone' }).getByRole('link', { name: 'Delete project' });
+    await expect(del).toBeVisible();
+    const fail = await page.evaluate(() => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--fail)';
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+    expect(await del.evaluate((el) => getComputedStyle(el).color)).toBe(fail);
+    await del.click();
+    await expect(page).toHaveURL(/tab=danger/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Danger zone' })).toBeVisible();
   });
 });

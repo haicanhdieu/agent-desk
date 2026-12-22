@@ -17,6 +17,7 @@ import { createTestRootRoute } from '@/test/renderRoute';
 import { accessKeys } from '../access/keys';
 import { orgsQuery, sessionQuery, type Session } from '../auth/session';
 import { projectsQueries } from '../projects/queries';
+import { runnerQueries } from '../runners/queries';
 import type { RouteChrome } from './routeChrome';
 import { useShellData, type ShellData, type ShellInput } from './useShellData';
 
@@ -382,6 +383,62 @@ describe('useShellData: project pages', () => {
     await ready(m);
     await waitFor(() => expect(m.result.current.titleScope).toBe('invoicer-api'));
     expect(m.result.current.menu?.footer).toBeUndefined();
+  });
+
+  const markersOf = (d: ShellData) =>
+    Object.fromEntries(
+      d.menu?.groups.flatMap((g) => (g.items ?? []).flatMap((i) => (i.marker ? [[i.label, i.marker.text]] : []))) ?? [],
+    );
+  const breakBoard = () => {
+    const row = mockDb.state.projects.find((p) => p.id === P1);
+    if (row === undefined) throw new Error('project fixture missing');
+    Object.assign(row, { boardHealth: 'needs_reconnect' });
+  };
+
+  it('marks Connections when the board needs reconnecting and links the footer to Connections', async () => {
+    const m = await mount(projectInput(), {
+      scenario: () => {
+        scenarios.onboarding('twoOrgs');
+        breakBoard();
+      },
+    });
+    await ready(m);
+    await waitFor(() => expect(markersOf(m.result.current)).toEqual({ Connections: 'Needs reconnect' }));
+    expect(m.result.current.menu?.footer).toMatchObject({
+      kind: 'repo',
+      repo: { connectionsHref: `/o/alice/p/${P1}/desk/connections` },
+    });
+  });
+
+  it('a member gets no marker and no Connections link in the footer', async () => {
+    const m = await mount(projectInput(), {
+      scenario: () => {
+        applyProjectSpace(mockDb, { role: 'member' });
+        breakBoard();
+      },
+    });
+    await ready(m);
+    await waitFor(() => expect(m.result.current.menu?.footer).toMatchObject({ kind: 'repo' }));
+    expect(markersOf(m.result.current)).toEqual({});
+    const footer = m.result.current.menu?.footer;
+    if (footer?.kind !== 'repo') throw new Error('no repo footer');
+    expect(footer.repo.connectionsHref).toBeUndefined();
+  });
+
+  it('marks Runners from the cached runner list only, never asking for it', async () => {
+    const m = await mount(projectInput());
+    await ready(m);
+    expect(markersOf(m.result.current)).toEqual({});
+    expect(m.requests(`/api/projects/${P1}/runners`)).toEqual([]);
+    const list = runnerQueries.list('alice', P1);
+    const data = await m.client.fetchQuery(list);
+    act(() => {
+      m.client.setQueryData(list.queryKey, {
+        ...data,
+        items: data.items.map((r) => (r.isDefault ? { ...r, setupState: { version: 1, lastTest: null } } : r)),
+      });
+    });
+    await waitFor(() => expect(markersOf(m.result.current)).toEqual({ Runners: 'Check setup' }));
   });
 
   it('the run page adds a Runs link before Run {n}; item runs is the parent', async () => {

@@ -183,6 +183,16 @@ Every route and data-backed component **MUST** handle all four states; the mappi
 - **SHOULD NOT** memoise by default; add `useMemo`/`memo` when a profile or a long list (runs table) shows a cost.
 - **MUST** keep `select` mappers pure and cheap; they run on every cache update.
 
+## 13. Side menu
+
+The side menu (`features/chrome/nav.ts`) follows the plugin model in [plugins-and-connections.md](plugins-and-connections.md).
+
+- **MUST** show one operate-mode menu in every case; no separate setup layout. Why: people learn one menu, and setup is a state of an item, not a mode.
+- **MUST** show what still needs setup as a marker on the item it belongs to (an item that is not set up, a connection that needs reconnecting): one icon with a tooltip and a screen-reader description, shown only when there is a problem and only on items the person may open. Why: the fix sits where the person already looks.
+- **MUST** put a dangerous destination (Delete project) in its own final group, Danger zone, drawn in the danger tone (`--fail`), and show it only to people who hold the permission (`project:delete`, org level). The item opens the Danger zone page; the action itself waits for a confirm dialog (Cancel or Delete project). Why: last, set apart and coloured, it is hard to hit by mistake, and the dialog stops a stray click.
+- **MUST** show status compactly: one line per item, truncated with the full text in a tooltip, the owner or account named once. Why: the menu is narrow, and a repeated owner pushes out the part that differs.
+- **SHOULD** order items by dependency and use: daily work first, then setup in the order it must be done (connect before choosing a repo or board, before spawners), then administration, then the danger zone. Why: the order itself teaches the setup path.
+
 ## Checklist
 
 - [ ] No router/Query/Form/contracts import in `ds/`, `components/`, `screens/`; route component is the only container.

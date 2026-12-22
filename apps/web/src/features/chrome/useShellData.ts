@@ -25,6 +25,7 @@ import { boardLineOf, repoSideStatus, toProjectMenuItems, worseSideStatus, type 
 import { projectsQueries } from '../projects/queries';
 import { switchTargetHref } from '../projects/switchTarget';
 import { repoUrlOf } from '../runs/map';
+import { useSetupWarning } from '../setup-script/useSetupWarning';
 import {
   errorMenuScope,
   goToProjectsHref,
@@ -224,6 +225,14 @@ export function useShellData(input: ShellInput): ShellData {
   const sessionPending = sessionQ.data === undefined && !sessionQ.isError;
   const projectCanLoad = listState !== 'ready' || tenantOk || sessionPending;
 
+  // The Runners marker: the Desk pages' runner list when it is already cached; the menu sends no request for it.
+  const runnerWarning = useSetupWarning(
+    tenantSlug ?? '',
+    projectId ?? '',
+    projectOn && access !== undefined && deskRightsOf(access, projectId ?? '').setup,
+    { cacheOnly: true },
+  );
+
   const platformOrgId = target.scope === 'platformOrg' ? target.orgId : undefined;
   const platformOrgQ = useQuery({
     ...platformOrgQuery(platformOrgId ?? ''),
@@ -338,6 +347,18 @@ export function useShellData(input: ShellInput): ShellData {
         ...(access !== undefined && { access }),
         ...(detail !== undefined && { needsYou: detail.counts.needsYou }),
         ...(repo !== undefined && { repo }),
+        ...(detail !== undefined && {
+          setup: {
+            codeHealth: detail.codeHealth,
+            boardHealth: detail.boardHealth,
+            repoChosen: detail.repoPath !== null && detail.repoPath !== undefined,
+            // A removed board connection leaves no provider, but the board was chosen: Connections says what is wrong.
+            boardChosen: detail.boardProvider !== null || detail.boardConnectionMissing,
+            codeConnectionMissing: detail.codeConnectionMissing,
+            boardConnectionMissing: detail.boardConnectionMissing,
+            ...(runnerWarning !== undefined && { runnerWarning: runnerWarning.title }),
+          },
+        }),
         ...(markedItem !== undefined && { item: markedItem }),
         ...(parent && { parent: true }),
       });

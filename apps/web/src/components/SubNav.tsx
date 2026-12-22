@@ -2,12 +2,23 @@ import { useId, type ReactNode } from 'react';
 import { AppLink, CountBadge, Icon, Skeleton, type IconName } from '@/ds';
 import styles from './Chrome.module.css';
 
+/** A setup problem on an item: one icon, with `text` as its tooltip and `label` read by screen readers. */
+export interface SubNavMarker {
+  tone: 'warn' | 'err';
+  text: string;
+  label: string;
+}
+
 export interface SubNavItem {
   label: string;
   href: string;
   icon?: IconName;
   active?: boolean | 'parent';
   badge?: number;
+  /** Shown only when something needs fixing; absent otherwise. */
+  marker?: SubNavMarker;
+  /** `danger`: a destructive destination (Delete project). */
+  tone?: 'danger';
 }
 
 export interface SubNavGroup {
@@ -31,9 +42,39 @@ export interface SubNavProps {
   onClose?(): void;
 }
 
+function classOf(it: SubNavItem): string | undefined {
+  const names = [it.active ? styles.on : undefined, it.tone === 'danger' ? styles.danger : undefined].filter(Boolean);
+  return names.length > 0 ? names.join(' ') : undefined;
+}
+
 function currentOf(active: SubNavItem['active']) {
   if (active === 'parent') return 'true' as const;
   return active ? ('page' as const) : undefined;
+}
+
+function Item({ it }: { it: SubNavItem }) {
+  const markerId = useId();
+  return (
+    <AppLink
+      href={it.href}
+      className={classOf(it)}
+      aria-current={currentOf(it.active)}
+      aria-describedby={it.marker ? markerId : undefined}
+    >
+      {it.icon && <Icon name={it.icon} size={15} />}
+      <span className={styles.subnavLabel}>{it.label}</span>
+      <CountBadge count={it.badge} label="needs you" />
+      {it.marker && (
+        // Hidden from the link's name; the link reads it as its description.
+        <span className={`${styles.marker} ${styles[it.marker.tone]}`} title={it.marker.text} aria-hidden="true">
+          <Icon name="warning" size={13} />
+          <span id={markerId} className={styles.srOnly}>
+            {it.marker.label}
+          </span>
+        </span>
+      )}
+    </AppLink>
+  );
 }
 
 function Group({ group }: { group: SubNavGroup }) {
@@ -49,11 +90,7 @@ function Group({ group }: { group: SubNavGroup }) {
         <ul className={styles.subnavList} aria-labelledby={group.heading ? headingId : undefined}>
           {group.items.map((it) => (
             <li key={it.href}>
-              <AppLink href={it.href} className={it.active ? styles.on : undefined} aria-current={currentOf(it.active)}>
-                {it.icon && <Icon name={it.icon} size={15} />}
-                <span className={styles.subnavLabel}>{it.label}</span>
-                <CountBadge count={it.badge} label="needs you" />
-              </AppLink>
+              <Item it={it} />
             </li>
           ))}
         </ul>
