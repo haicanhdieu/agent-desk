@@ -275,8 +275,12 @@ test.describe('BR-2: clone, push and change request through the broker', () => {
       .not.toBeNull();
     const run = await runOf(world.page, runId);
     await world.page.goto(`/o/${world.handle}/p/${world.projectId}/runs/${run.number}`);
-    await expect(world.page.getByText('opened', { exact: false }).first()).toBeVisible();
-    await expect(world.page.getByRole('link', { name: /^Open in / }).last()).toHaveAttribute('href', /^https:\/\//);
+    const cr = run.changeRequest;
+    if (cr === null) throw new Error('the run has no change request');
+    // The run's own change request: its ref in the "opened" line and its own link, not any text that says "opened".
+    await expect(world.page.getByText('opened', { exact: false }).filter({ hasText: cr.ref }).first()).toBeVisible();
+    await expect(world.page.getByRole('link', { name: /^Open in / }).last()).toHaveAttribute('href', cr.url);
+    expect(cr.url).toMatch(/^https:\/\//);
     await expect(world.page.getByText('No change request yet')).toHaveCount(0);
   });
 
