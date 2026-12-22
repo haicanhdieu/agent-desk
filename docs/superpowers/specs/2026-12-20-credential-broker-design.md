@@ -1,7 +1,7 @@
 <!-- dev-plan: kind=spec id=credential-broker rev=9 hash=5c9f8469fbb0 source=issue#595 -->
 # Credential broker design
 
-Status: draft. Sensitive paths: run Job/runner (one-container run pod, `HTTPS_PROXY` with the proxy key, run CA mount, `setup` init container in step 3, sidecar removed, NetworkPolicy egress rule to the broker, `agentdesk-broker` ingress NetworkPolicy applied by the worker, run-start refusals), secrets/tokens (grant Secrets with credential copies in a broker-only namespace, workspace token and sign-in refresh into the grant, swap and scrub, secret modes, redaction list read from the grant, sign-in file templates in the run Secret by `secretKeyRef` and sign-in refresh answers served by the broker in step 4), auth/access control (new permissions `secret-policy:read` and `secret-policy:update`, three new routes with `routeAccess` entries, owner-only Exposed rule, connection-level `not_run_pod` guard, proxy key and source-pod check on the broker), RLS/`withOrg` (new org-scope table `org_secret_policies` under `orgPolicy()`, `runs.delivered_secrets` written under `withOrg`), migrations (`0085_secret_modes.sql` with backfill, `0086_org_secret_policies.sql` with role-template seed, `0087_runs_delivered_secrets.sql`). Webhooks and the terminal are not touched.
+Status: draft. Sensitive paths: run Job/runner (one-container run pod, `HTTPS_PROXY` with the proxy key, run CA mount, `setup` init container in step 3, sidecar removed, NetworkPolicy egress rule to the broker, `agentdesk-broker` ingress NetworkPolicy applied by the worker, run-start refusals), secrets/tokens (grant Secrets with credential copies in a broker-only namespace, workspace token and sign-in refresh into the grant, swap and scrub, secret modes, redaction list read from the grant, sign-in file templates in the run Secret by `secretKeyRef` and sign-in refresh answers served by the broker in step 4), auth/access control (new permissions `secret-policy:read` and `secret-policy:update`, three new routes with `routeAccess` entries, owner-only Exposed rule, connection-level `not_run_pod` guard, proxy key and source-pod check on the broker), RLS/`withOrg` (new org-scope table `org_secret_policies` under `orgPolicy()`, `runs.delivered_secrets` written under `withOrg`), migrations (`0086_secret_modes.sql` with backfill, `0087_org_secret_policies.sql` with role-template seed, `0088_runs_delivered_secrets.sql`). Webhooks and the terminal are not touched.
 Source: issue #595
 
 ## Summary
@@ -157,7 +157,7 @@ BR-30 was dropped (the per-run record of secret names and modes is shown nowhere
 
 - Each grant covers one run (or setup test) of one org and project; broker requests are checked only against that run's grant.
 - Secret mode and gateway details: read with `setup:read`, write with `secret:update`, project level (ADR-0107 Access). Exposed under Owner only: adding one or switching one to Exposed needs org-level `secret-policy:update` (owner); value replacement needs only `secret:update`.
-- Org setting: read with `secret-policy:read` (org level; seeded to owner and admin), not with `org:update`; write with `secret-policy:update` (org level; owner only). Project editors see the applicable policy through the project secret-policy read (`setup:read`). Members and viewers hold neither and never see it. Granted only in `packages/contracts/src/access.ts` plus migration `0086` (role templates), with ADR-0104 updated.
+- Org setting: read with `secret-policy:read` (org level; seeded to owner and admin), not with `org:update`; write with `secret-policy:update` (org level; owner only). Project editors see the applicable policy through the project secret-policy read (`setup:read`). Members and viewers hold neither and never see it. Granted only in `packages/contracts/src/access.ts` plus migration `0087` (role templates), with ADR-0104 updated.
 - Project policy read (`GET /api/projects/:projectId/secret-policy`): `setup:read`, project level; answers for the caller.
 - Recorded secret names and modes per run: stored on the run row only; returned by no API and shown on no screen, so nobody sees them.
 - Refusal markers on connection and agent rows and forms: seen by whoever can see those rows today; they carry no provider names and are read from manifest and capability data.
@@ -242,7 +242,7 @@ flowchart LR
 - `packages/contracts`: `SecretMode`, `GatewaySpec`, `secretChangeNeedsValue`, secret-policy schemas, `RunnerDto.exposedSecrets`, `runsRefused` flags, wait reason `broker_unavailable`, new permissions and `routeAccess` entries.
 - `packages/plugin-sdk`: `podAccess` as plain-data Zod schemas (`pod-access.ts`), `personCredential` on connect methods, `signInFile` and `brokerVerified` on agent credential types; providers implement it in `plugins/<provider>/src/pod-access.ts`.
 - `packages/core/src/broker/`: framework-free broker domain code (grant schema, route match, swap, scrub, CA, grant store, pod directory, proxy server); coverage-gated. `providers/host.ts` validates and collects `podAccess`. `kube/job-spec.ts` builds the one-container pod; `kube/network-policy.ts` adds the broker egress rule and the broker ingress policy (`buildBrokerNetworkPolicy`).
-- `packages/db`: migrations `0085` to `0087`.
+- `packages/db`: migrations `0086` to `0088`.
 - `apps/worker`: the broker process is a second entrypoint of the worker app and image (`src/broker-main.ts`, script `broker`), deployed as its own Deployment with its own service account; it imports only `core` and `contracts`. Grant creation, rotation and removal are worker activities. No new app, workspace package or image.
 - `apps/api`: secret modes, org policy, project policy read, refused-credential flags, after `contracts`.
 - `apps/web`: screens and components in `## UI and Storybook`.
@@ -330,7 +330,7 @@ Dev fake hosts (step 1; local dev and local e2e only):
 
 ### Data model
 
-Migration: `0085_secret_modes.sql`, `0086_org_secret_policies.sql`, `0087_runs_delivered_secrets.sql` (new migrations; applied migrations untouched). Grants are not in Postgres: they hold the run CA private key and credential values (rule 5).
+Migration: `0086_secret_modes.sql`, `0087_org_secret_policies.sql`, `0088_runs_delivered_secrets.sql` (new migrations; applied migrations untouched). Grants are not in Postgres: they hold the run CA private key and credential values (rule 5).
 
 ```mermaid
 erDiagram
@@ -473,11 +473,11 @@ packages/core/
 ```text
 packages/db/
 ├── migrations/
-│   ├── 0085_secret_modes.sql            # A  mode, gateway on project_env_vars; backfill exposed [3]
-│   ├── 0086_org_secret_policies.sql     # A  table, RLS, role-template seed [3]
-│   ├── 0087_runs_delivered_secrets.sql  # A  runs.delivered_secrets [3]
+│   ├── 0086_secret_modes.sql            # A  mode, gateway on project_env_vars; backfill exposed [3]
+│   ├── 0087_org_secret_policies.sql     # A  table, RLS, role-template seed [3]
+│   ├── 0088_runs_delivered_secrets.sql  # A  runs.delivered_secrets [3]
 │   └── meta/
-│       ├── 0085..0087_snapshot.json     # A  [3]
+│       ├── 0086..0088_snapshot.json     # A  [3]
 │       └── _journal.json                # M  [3]
 ├── src/schema/
 │   └── app.ts                           # M  new columns and table [3]
@@ -888,7 +888,7 @@ Layers in more detail:
 - Job spec: one container, limits = runner size, no credential `secretKeyRef` but the proxy URL, placeholders, CA file mount, setup init container with setup-only secrets only there: `packages/core/test/kube/job-spec.test.ts`.
 - Fail closed without `podAccess`, from the step 2 PR, in `apps/worker/test/run.activities.int.test.ts` (run start, resume) and `apps/worker/test/setup-test.activities.int.test.ts`: a test plugin part with `podEnv` returning a marker variable and no `podAccess`; assert the run Secret, the Job's pod env (`FakeKubeGateway.podEnv`) and the setup-test Job hold neither the marker name nor value, and the minted workspace token appears only in the grant Secret, never in the run Secret or a pod volume. Host collection unit in `packages/core/test/providers/host.test.ts` (`podEnv` not called / output dropped when `podAccess` is absent; the plugin still loads). Plugin SDK: a plugin declaring only `podEnv` still passes manifest load. The step 1 PR instead pins today's path for a provider without `podAccess` (same files); the step 2 PR flips that test to the fail-closed one.
 - API: secret modes on runner and project-alias routes, duplicate, org secret-policy GET/PUT, Owner-only/Forbidden refusals in `apps/api/test/project-env.int.test.ts` / runner env tests and new `apps/api/test/secret-policy.int.test.ts`, with `expectContract`. PUT env-secret at the API: Exposed → Gateway without value 400 pointer `/value`, with value 200; Exposed → Setup only without value 200; remove a host without value 200. Org GET/PUT body and response use `policy`. Org GET needs `secret-policy:read`, PUT `secret-policy:update`: owner reads and writes, admin reads only, member 403, a custom role with `org:update` but no `secret-policy:read` gets 403 on GET, a custom role with only `secret-policy:read` reads but gets 403 on PUT. Duplicate under Forbidden (`apps/api/test/runners.int.test.ts`): duplicate of a runner with an Exposed secret → 201, the copy keeps the Exposed entries and value, its `exposedSecrets` > 0. Project `GET secret-policy` → `{ policy, canAddExposed }` for owner / admin non-owner / project editor without org permission / viewer, under each policy. Runner list and detail return `exposedSecrets` counting only Exposed secrets.
-- DB: migrations 0085-0087, RLS on `org_secret_policies`, role-template seeds (`secret-policy:read` for owner and admin, `secret-policy:update` for owner only) in `packages/db/test/**`.
+- DB: migrations 0086-0088, RLS on `org_secret_policies`, role-template seeds (`secret-policy:read` for owner and admin, `secret-policy:update` for owner only) in `packages/db/test/**`.
 - Web: component tests next to each changed component (`EnvEntryList`, `SecretModeFields`, `OrgGeneral` section, `RunDetail` blocked reason, `ConnectPane`/`ConnectionRow`/`AgentPane` states), stories per `## UI and Storybook`. The existing `EnvEntryList` unit tests that click "Replace <name>" change to "Edit <name>" with the row button. `ConnectPane` / `ConnectionRow` tests land in step 2, `AgentPane` / `SecretField` / `AgentRow` tests in step 4, each with the contract field and the refusal that drive it.
 
 ### Not provable by e2e
@@ -959,7 +959,7 @@ Admission finding (a bug; failing tests first, landing in the step 2 PR with the
 
 Workers and time: time-skipping tests cover grant written before the Job, rotated at 75% life into the grant Secret, removed on finish, cancel at each stage, fail, park, refusal, rewritten on resume with a new key/CA; idempotent on retry (same grant name, create-or-replace); `broker_unavailable` wait with the 30 s timer then start; the same gate for resume and setup tests; sign-in refresh with `replaceIfVersion` (two runs, one agent: one rotation, loser re-reads); replay test for the `patched()` change.
 
-Migrations: 0085 inserts secret rows before and asserts `exposed` after, plain variables stay null, the check constraint rejects bad combinations; 0086 as above (column keeps its name; API field `policy`, mapping tested in api int); 0087 applies on existing runs (null) and is written under `withOrg`. Applied migrations untouched (`applied-migrations.sha256`).
+Migrations: 0086 inserts secret rows before and asserts `exposed` after, plain variables stay null, the check constraint rejects bad combinations; 0087 as above (column keeps its name; API field `policy`, mapping tested in api int); 0088 applies on existing runs (null) and is written under `withOrg`. Applied migrations untouched (`applied-migrations.sha256`).
 
 Determinism: chunk splits written explicitly by loopback upstreams; await `finish`/`close`, no sleeps; certificate validity from an injected `Clock`; grant cache TTL and pod-directory expiry with `vi.useFakeTimers()`; watch events in a fixed order; ports listen on 0; workflows in the time-skipping env only; e2e `expect.poll` on pod log lines, new handles per run, broker-outage phase on its own stack; a closed connection is asserted by awaiting the client socket's `end`/`close` and the zero byte count, never a timeout, and the upstream double counts connections; the real-curl Trello case uses `--max-time` only as a guard, awaits the child's exit code, and its double listens on 0; smoke check waits on health endpoints with a bounded loop (as `smoke-app-images.sh` `wait_for`) and fixed network aliases.
 

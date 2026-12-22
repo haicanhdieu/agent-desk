@@ -467,6 +467,8 @@ export const runs = pgTable(
     runnerId: uuid('runner_id').references(() => runners.id, { onDelete: 'set null' }),
     /** The runner's name when the run was queued; shown once the runner is deleted. Null on older runs. */
     runnerName: text('runner_name'),
+    /** The secrets delivered to the pod, `{ name, mode }` only, never values; the union across resumes. Null on older runs. */
+    deliveredSecrets: jsonb('delivered_secrets').$type<{ name: string; mode: string }[]>(),
     /**
      * The size the run was given. Intake writes it when the run is queued (the runner's size, or the RUN_POD_* limits when
      * the runner has none; null with no runner); the worker overwrites it with the size it reserves when the run starts.
@@ -1039,6 +1041,10 @@ export const projectEnvVars = pgTable(
     kind: text('kind').notNull(),
     /** Plain values only. A secret row keeps null: its value lives in a per-entry Kubernetes Secret. */
     value: text('value'),
+    /** How a secret reaches the run: `gateway`, `setup_only` or `exposed`. Null for a plain variable. */
+    mode: text('mode').$type<'gateway' | 'setup_only' | 'exposed'>(),
+    /** The gateway spec (hosts and injection); non-null only for `mode = 'gateway'`. Validated by Zod at the API edge. */
+    gateway: jsonb('gateway').$type<unknown>(),
     sizeBytes: integer('size_bytes').notNull(),
     updatedBy: text('updated_by').notNull(),
     createdAt: ts('created_at').notNull().defaultNow(),
@@ -1056,6 +1062,11 @@ export const projectEnvVars = pgTable(
       sql`(${t.kind} = 'plain' and ${t.value} is not null and octet_length(${t.value}) <= 8192 and ${t.value} !~ '[\\r\\n]') or (${t.kind} = 'secret' and ${t.value} is null)`,
     ),
     check('project_env_vars_size_check', sql`${t.sizeBytes} between 1 and 8320`),
+    check(
+      'project_env_vars_mode_check',
+      sql`(${t.kind} = 'plain' and ${t.mode} is null) or (${t.kind} = 'secret' and coalesce(${t.mode} in ('gateway','setup_only','exposed'), false))`,
+    ),
+    check('project_env_vars_gateway_check', sql`(${t.gateway} is not null) = coalesce(${t.mode} = 'gateway', false)`),
     orgPolicy(),
   ],
 );
@@ -1101,6 +1112,27 @@ export const terminalLeases = pgTable(
     expiresAt: ts('expires_at').notNull(),
   },
   (t) => [index('terminal_leases_org_target_idx').on(t.orgId, t.targetKey), orgPolicy()],
+);
+
+/**
+ * One org's rule for Exposed runner secrets: `allowed`, `owner_only` or `forbidden`. No row means `allowed`.
+ * Its own table: better-auth owns `organization`. Forced RLS by org (no foreign key: `organization.id` is text).
+ */
+export const orgSecretPolicies = pgTable(
+  'org_secret_policies',
+  {
+    orgId: uuid('org_id').primaryKey(),
+    exposedSecrets: text('exposed_secrets').$type<'allowed' | 'owner_only' | 'forbidden'>().notNull(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+    updatedBy: text('updated_by'),
+  },
+  (t) => [
+    check(
+      'org_secret_policies_exposed_secrets_check',
+      sql`${t.exposedSecrets} in ('allowed','owner_only','forbidden')`,
+    ),
+    orgPolicy(),
+  ],
 );
 
 /** One org's on/off switch for a plugin (a missing row means enabled). Forced RLS by org. */

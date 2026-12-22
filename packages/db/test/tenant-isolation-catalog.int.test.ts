@@ -94,6 +94,20 @@ describe('tenant isolation catalog', () => {
     ]);
   });
 
+  it('org_secret_policies is a tenant table with forced RLS, an org_isolation policy and app grants', async () => {
+    const r = await owner.query<{ relname: string; force: boolean; policy: string | null; grants: string }>(
+      `select c.relname, c.relforcerowsecurity as force,
+              (select p.polname from pg_policy p where p.polrelid = c.oid and p.polname = 'org_isolation') as policy,
+              (select string_agg(g.privilege_type, ',' order by g.privilege_type) from information_schema.role_table_grants g
+                where g.table_name = c.relname and g.grantee = 'agentdesk_app') as grants
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relname = 'org_secret_policies'`,
+    );
+    expect(r.rows).toEqual([
+      { relname: 'org_secret_policies', force: true, policy: 'org_isolation', grants: 'DELETE,INSERT,SELECT,UPDATE' },
+    ]);
+  });
+
   it('runners is a tenant table with forced RLS, an org_isolation policy and app grants', async () => {
     const r = await owner.query<{ relname: string; force: boolean; policy: string | null; grants: string }>(
       `select c.relname, c.relforcerowsecurity as force,
