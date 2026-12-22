@@ -1,7 +1,7 @@
 # 0106. Ticket intake and triggers
 
 - Status: Accepted
-- Last verified: 2026-12-21 against 0b30c438
+- Last verified: 2026-12-22 against 19866f70
 - Replaces: ADR-0013, ADR-0033, ADR-0034, ADR-0039, ADR-0042, ADR-0050, ADR-0053, ADR-0054 (webhook side)
 
 ## Scope
@@ -96,7 +96,7 @@ How a ticket or change-request comment becomes a run, or an answer to a waiting 
 
 - `GET /api/projects/:projectId/tickets/pr-states` (`run:read`) reads states live through the project's **code** plugin's `changeRequestStates`. It is never stored. `apps/api/src/tickets/tickets.service.ts`
 - Only refs this project knows from runs or ignored events are looked up. The cache is per project and ref, keeps entries 60 s, holds at most 10,000 entries, and has a 5 s timeout. A failure leaves refs out and is not cached. `apps/api/src/tickets/pr-state-cache.ts`
-- The run list groups PRs under a lead issue, which is the first issue (natural order) with runs among a PR's newest links. `apps/api/src/runs/linked-tickets.ts`
+- The run list groups PRs under a lead issue, which is the first issue (natural order) with runs among a PR's links. A PR's links are the provider's links of its newest run that has any, plus every issue of the project whose run opened it (the run's `change_request_url` equals the PR ticket's URL), so a PR that only mentions its issue (`Refs #n`) still groups. A provider link applies only to PR runs that froze a link; an opened link applies to every run of the PR. Run search (`q`) follows the same links. `apps/api/src/runs/linked-tickets.ts`, `apps/api/src/runs/run-search.ts`
 
 ## Why
 

@@ -1769,6 +1769,62 @@ describe('runs list search (q)', () => {
     expect(idsOf(await search(pid, String(ticketless.number)))).toEqual(want(ticketless));
   });
 
+  it('a hit on an issue or a PR finds the other through the change request the issue run opened', async () => {
+    const pid = await newProject();
+    const i = await row(pid, {
+      ticketRef: '#602',
+      ticketKind: 'issue',
+      ticketTitle: 'Broker sub-issue',
+      changeRequestUrl: 'https://example.test/pull/616',
+      changeRequestRef: '#616',
+    });
+    const p = await row(pid, {
+      ticketRef: '#616',
+      ticketKind: 'pr',
+      ticketTitle: 'Route pods',
+      ticketUrl: 'https://example.test/pull/616',
+    });
+    expect(idsOf(await search(pid, 'broker sub'))).toEqual(want(i, p));
+    expect(idsOf(await search(pid, 'route pods'))).toEqual(want(i, p));
+  });
+
+  it('a change request of another repository does not link a PR with the same number', async () => {
+    const pid = await newProject();
+    await row(pid, {
+      ticketRef: '#602',
+      ticketKind: 'issue',
+      ticketTitle: 'Broker sub-issue',
+      changeRequestUrl: 'https://example.test/other/pull/5',
+      changeRequestRef: '#5',
+    });
+    const p = await row(pid, {
+      ticketRef: '#5',
+      ticketKind: 'pr',
+      ticketTitle: 'Unrelated',
+      ticketUrl: 'https://example.test/pull/5',
+    });
+    expect(idsOf(await search(pid, 'broker sub'))).not.toContain(p.id);
+  });
+
+  it('an opened link in another project does not widen the search', async () => {
+    const p1 = await newProject();
+    const p2 = projectB;
+    await row(p1, {
+      ticketRef: '#602',
+      ticketKind: 'issue',
+      ticketTitle: 'Broker sub-issue',
+      changeRequestUrl: 'https://example.test/pull/616',
+      changeRequestRef: '#616',
+    });
+    const other = await row(p2, {
+      ticketRef: '#616',
+      ticketKind: 'pr',
+      ticketTitle: 'Route pods',
+      ticketUrl: 'https://example.test/pull/616',
+    });
+    expect(idsOf(await search(p2, 'route pods'))).toEqual(want(other));
+  });
+
   it('matches who triggered the run', async () => {
     const pid = await newProject();
     const hit = await row(pid, { ticketRef: 'u1', triggeredBy: 'Octo-Login' });
@@ -2125,6 +2181,61 @@ describe('runs list linkedTickets', () => {
     await pr(pid, 10, ['1']);
     await pr(pid, 2, ['1']);
     expect(refs(await linkedOf(pid, i.id))).toEqual(['#2', '#10']);
+  });
+
+  /** An issue run that opened PR `n`: the run row holds the change request's URL, as the follower stores it. */
+  const opener = (pid: string, issueNumber: number, n: number) =>
+    issue(pid, issueNumber, { changeRequestUrl: `https://example.test/pull/${n}`, changeRequestRef: `#${n}` });
+
+  it('a PR opened by an issue run groups under that issue though the PR names no closing issue', async () => {
+    const pid = await newProject();
+    const i = await opener(pid, 602, 616);
+    const a = await pr(pid, 616, []);
+    const b = await pr(pid, 616, []);
+    expect(refs(await linkedOf(pid, a.id))).toEqual(['#602']);
+    expect(refs(await linkedOf(pid, b.id))).toEqual(['#602']);
+    expect(refs(await linkedOf(pid, i.id))).toEqual(['#616']);
+  });
+
+  it('a page holding only the PR run or only the opening run still lists the other', async () => {
+    const pid = await newProject();
+    const i = await opener(pid, 602, 616);
+    const p = await pr(pid, 616, []);
+    const first = await items(pid, '?pageSize=1&page=1');
+    expect(first.map((x) => x.id)).toEqual([p.id]);
+    expect(refs(first[0]?.linkedTickets)).toEqual(['#602']);
+    const second = await items(pid, '?pageSize=1&page=2');
+    expect(second.map((x) => x.id)).toEqual([i.id]);
+    expect(refs(second[0]?.linkedTickets)).toEqual(['#616']);
+  });
+
+  it('a change request opened in one project links nothing in another', async () => {
+    const p1 = await newProject();
+    const p2 = await newProject();
+    await opener(p1, 602, 616);
+    const other = await pr(p2, 616, []);
+    expect(await linkedOf(p2, other.id)).toEqual([]);
+  });
+
+  it("an issue run's change request in another repository does not group a PR with the same number", async () => {
+    const pid = await newProject();
+    const i = await issue(pid, 602, {
+      changeRequestUrl: 'https://example.test/other/pull/5',
+      changeRequestRef: '#5',
+    });
+    const p = await pr(pid, 5, []);
+    expect(await linkedOf(pid, p.id)).toEqual([]);
+    expect(await linkedOf(pid, i.id)).toEqual([]);
+  });
+
+  it('a PR opened by several issue runs joins the first issue in natural order', async () => {
+    const pid = await newProject();
+    const i10 = await opener(pid, 10, 616);
+    const i2 = await opener(pid, 2, 616);
+    const p = await pr(pid, 616, []);
+    expect(refs(await linkedOf(pid, p.id))).toEqual(['#2']);
+    expect(refs(await linkedOf(pid, i2.id))).toEqual(['#616']);
+    expect(await linkedOf(pid, i10.id)).toEqual([]);
   });
 
   it('the lead issue of a PR is the first in natural order: #2 before #10', async () => {
