@@ -1119,7 +1119,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       const boardAccess = brokerOn ? await boardPodAccessOf(ctx.orgId, d) : null;
       const agentAccess =
         brokerOn && stored ? (adapter.podAccess?.({ credential: stored, baseUrl: d.baseUrl }) ?? null) : null;
-      const boardEnv = boardAccess === null ? await boardPodEnvOf(ctx.orgId, d) : {};
+      // With the broker on, a ticket that is not a board card gets no board access at all (BR-28): the legacy board
+      // env stays only for a board card whose plugin declares no pod access.
+      const boardEnv =
+        boardAccess === null && !(brokerOn && boardCardConnectionOf(d) === null)
+          ? await boardPodEnvOf(ctx.orgId, d)
+          : {};
       known = [...known, ...secretValues(boardEnv)];
       // The agent credential stays in the proxy container (ADR 0107) when the agent kind proxies its type; a
       // credentials file the CLI refreshes itself stays with the agent.

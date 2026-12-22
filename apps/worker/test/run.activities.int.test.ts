@@ -5817,6 +5817,7 @@ describe('credential broker grants', () => {
   let grantDeps: ReturnType<typeof memoryGrants>;
   let tokenOf: () => string;
   let withAccess: boolean;
+  let legacyBoardEnv: Record<string, string>;
 
   beforeAll(async () => {
     await asOwner(async (c) => {
@@ -5850,6 +5851,7 @@ describe('credential broker grants', () => {
     let n = 0;
     tokenOf = () => TOKEN.replace('0123', String(++n).padStart(4, '0'));
     withAccess = true;
+    legacyBoardEnv = {};
   });
 
   const brokerConfig: () => Config = () => ({
@@ -5865,6 +5867,7 @@ describe('credential broker grants', () => {
       clock: { now: () => new Date() },
       store,
       mint: () => ({ token: tokenOf(), expiresAt: new Date(Date.now() + 3_600_000).toISOString() }),
+      boardPodEnv: () => legacyBoardEnv,
       ...(withAccess
         ? {
             codePodAccess: ({ run, workspaceToken }) => ({
@@ -6001,6 +6004,34 @@ describe('credential broker grants', () => {
     expect(grant?.routes.every((r) => r.credentialKey.startsWith('code:'))).toBe(true);
     expect(Object.keys(grant?.values ?? {})).toEqual(['code:workspace']);
     expect((await kube.podEnv(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a code-side ticket gets no board variable from the legacy board env either (BR-28)', async () => {
+    legacyBoardEnv = { LEGACY_BOARD_KEY: 'legacy-board-secret-abcdefghij' };
+    const runId = await seedBrokerRun('code', '12');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    const env = (await kube.podEnv(`run-${runId}`)) ?? {};
+    expect(JSON.stringify(secret)).not.toContain('LEGACY_BOARD_KEY');
+    expect(JSON.stringify(secret)).not.toContain('legacy-board-secret');
+    expect(JSON.stringify(env)).not.toContain('LEGACY_BOARD_KEY');
+    expect(JSON.stringify(env)).not.toContain('legacy-board-secret');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a board card whose plugin declares no podAccess still gets the legacy board env', async () => {
+    withAccess = false;
+    legacyBoardEnv = { LEGACY_BOARD_KEY: 'legacy-board-secret-abcdefghij' };
+    const runId = await seedBrokerRun('board', 'FB-11');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    expect((await kube.podEnv(`run-${runId}`))?.LEGACY_BOARD_KEY).toBeDefined();
     await a.deleteJob(ctx);
     await a.deleteRunVolume(ctx);
   });
