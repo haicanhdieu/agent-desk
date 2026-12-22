@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import pg from 'pg';
+import { z } from 'zod';
 import {
   API,
   addFakeTicket,
@@ -330,6 +332,50 @@ test.describe('BR-14: the link on the issue side (its linked PRs)', () => {
     const pr = await addFakeTicket(page, 'pr');
     await addFakeTicket(page, 'issue', { number: issue, linked: [pr] });
     await reviewOn(page, projectId, pr);
+
+    const groups = await openRuns(page, handle, projectId, 2);
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.lead).toBe(`Issue #${issue}`);
+    expect(groups[0]?.runs).toEqual([`#${issue}`, `PR #${pr}`]);
+    expect(groups[0]?.chain).toContain(`PR #${pr} (1 of 10 runs)`);
+  });
+});
+
+// ---- A PR the issue's run opened groups under that issue ----
+
+const DATABASE_URL =
+  process.env['AGENTDESK_E2E_DATABASE_URL'] ?? 'postgres://postgres:postgres@localhost:54329/agentdesk';
+
+/**
+ * The local fake pod opens no change request, so the Given is set through the stack's Postgres: the PR run's ticket URL
+ * and the issue run's change request URL become the same https URL (a change request URL must be https).
+ */
+async function setOpenedPr(issueRunId: string, prRunId: string, prNumber: number): Promise<void> {
+  const url = `https://fake.invalid/e2e/opened/pull/${prNumber}`;
+  const client = new pg.Client({ connectionString: DATABASE_URL });
+  await client.connect();
+  try {
+    const pr = await client.query('UPDATE runs SET ticket_url = $2 WHERE id = $1', [z.uuid().parse(prRunId), url]);
+    const issue = await client.query('UPDATE runs SET change_request_url = $2 WHERE id = $1', [
+      z.uuid().parse(issueRunId),
+      url,
+    ]);
+    expect([pr.rowCount, issue.rowCount], 'both run rows were updated').toEqual([1, 1]);
+  } finally {
+    await client.end();
+  }
+}
+
+test.describe('a PR opened by an issue run', () => {
+  test('a PR that names no issue lands under the issue whose run opened it', async ({ page }) => {
+    const { handle, projectId } = await signInAndCreateProject(page);
+    await setRunLimit(page, projectId, 10);
+    const issue = await addFakeTicket(page, 'issue');
+    const issueRun = await buildOn(page, projectId, issue);
+    const pr = await addFakeTicket(page, 'pr');
+    const prRun = await reviewOn(page, projectId, pr);
+    await setOpenedPr(issueRun, prRun, pr);
 
     const groups = await openRuns(page, handle, projectId, 2);
 
