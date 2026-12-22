@@ -334,7 +334,7 @@ Migration: `0086_secret_modes.sql`, `0087_org_secret_policies.sql`, `0088_runs_d
 
 ```mermaid
 erDiagram
-    organization ||--o| org_secret_policies : "has at most one (new)"
+    organization ||--o| org_secret_policies : "has at most one by org_id, no foreign key (new)"
     organization ||--o{ project_env_vars : "owns"
     runners ||--o{ project_env_vars : "holds entries (mode, gateway added)"
     organization ||--o{ runs : "owns"
@@ -354,10 +354,10 @@ RLS: unchanged (the table already has `org_id` and `orgPolicy()`). No index need
 
 | Field | Type | Null | Default | Key / index | Change | Notes |
 | ----- | ---- | ---- | ------- | ----------- | ------ | ----- |
-| org_id | uuid | no | none | primary key; references `organization` | added | One row per org. |
+| org_id | uuid | no | none | primary key; no foreign key (organization.id is text; same as org_plugin_settings) | added | One row per org. |
 | exposed_secrets | text | no | none | none | added | Check in (`allowed`, `owner_only`, `forbidden`). Mapped to the API field `policy` in the service; the column keeps this name. |
 | updated_at | timestamptz | no | none | none | added | |
-| updated_by | uuid | yes | none | none | added | |
+| updated_by | text | yes | none | none | added | |
 
 RLS: enable + force + `orgPolicy()`. No row means `allowed`. Its own table, not a column on better-auth's `organization` (the auth schema is better-auth's; `org_plugin_settings` is the existing pattern). The same migration seeds `secret-policy:read` and `secret-policy:update` into role templates (owner both, admin read), as `0026_seed_role_templates.sql` does. Two-org leak test.
 
