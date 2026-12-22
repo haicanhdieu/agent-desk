@@ -74,6 +74,19 @@ describe('broker grant store', () => {
     expect((await reader.read(grantSecretName(ORG, 'run', RUN)))?.values['code:token']).toBe('v2');
   });
 
+  it('readFresh sees a removed grant inside the TTL and refreshes the cache', async () => {
+    const backend = new MemoryGrantBackend();
+    const writer = new GrantWriter(backend);
+    await writer.write(grant());
+    const reader = new GrantReader(backend, { ttlMs: 10_000, clock: testClock() });
+    const name = grantSecretName(ORG, 'run', RUN);
+    expect(await reader.read(name)).not.toBeNull();
+    await writer.remove(ORG, 'run', RUN);
+    expect(await reader.read(name)).not.toBeNull();
+    expect(await reader.readFresh(name)).toBeNull();
+    expect(await reader.read(name)).toBeNull();
+  });
+
   it('returns null after remove once the TTL has passed', async () => {
     const backend = new MemoryGrantBackend();
     const clock = testClock();

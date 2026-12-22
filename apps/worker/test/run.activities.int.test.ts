@@ -23,6 +23,9 @@ import {
   createPluginHost,
   createProviderRegistry,
   decodeGrantSecret,
+  BUILTIN_AGENT_PACKAGES,
+  GrantReader,
+  createAgentRegistry,
   grantSecretName,
   hashProxyKey,
   processTicketEvent,
@@ -5995,6 +5998,59 @@ describe('credential broker grants', () => {
     await a.deleteRunVolume(ctx);
   });
 
+  it('an agent that declares podAccess keeps its credential in the grant: placeholder in the Secret and a secretKeyRef env (A3)', async () => {
+    const claude = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'claude');
+    if (!claude) throw new Error('claude agent package missing');
+    const agents = createAgentRegistry({
+      enabled: ['claude-agent'],
+      packages: [
+        {
+          manifest: claude.manifest,
+          create: (d) => ({
+            ...claude.create(d),
+            podAccess: ({ credential }) => ({
+              credentials: [{ id: 'agent', value: credential.value }],
+              routes: [
+                {
+                  credentialId: 'agent',
+                  hosts: ['llm.test'],
+                  methods: ['POST'],
+                  paths: ['/v1/**'],
+                  attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+                },
+              ],
+              env: [{ name: 'CLAUDE_CODE_OAUTH_TOKEN', credentialId: 'agent' }],
+            }),
+          }),
+        },
+      ],
+      log: { warn: () => undefined },
+    });
+    const runId = await seedBrokerRun('board', 'FB-A3');
+    const ctx = await ctxFor(runId);
+    let jobEnv: { name: string; value?: string; valueFrom?: unknown }[] = [];
+    const seen = wrapKube({
+      ensureJob: async (j) => {
+        jobEnv = j.spec?.template.spec?.containers[0]?.env ?? [];
+        return kube.ensureJob(j);
+      },
+    });
+    const a = acts({ agents, kube: seen });
+    await a.createRunSecretAndJob(ctx);
+    const grant = await grantOf(runId);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(grant?.values['agent:agent']).toBe(CRED);
+    expect(secret.CLAUDE_CODE_OAUTH_TOKEN).toBe(grant?.placeholders['agent:agent']);
+    expect(secret.CLAUDE_CODE_OAUTH_TOKEN).not.toBe(CRED);
+    expect(JSON.stringify(secret)).not.toContain(CRED);
+    const entry = jobEnv.find((e) => e.name === 'CLAUDE_CODE_OAUTH_TOKEN');
+    expect(entry?.value).toBeUndefined();
+    expect(entry?.valueFrom).toMatchObject({ secretKeyRef: { key: 'CLAUDE_CODE_OAUTH_TOKEN' } });
+    expect(JSON.stringify(jobEnv)).not.toContain(CRED);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
   it('a code-side ticket gets no board route', async () => {
     const runId = await seedBrokerRun('code', '12');
     const ctx = await ctxFor(runId);
@@ -6090,6 +6146,24 @@ describe('credential broker grants', () => {
     await a.createRunSecretAndJob(ctx);
     expect(await grantOf(runId)).toEqual(before);
     expect(await kube.readSecret(`run-${runId}`)).toEqual(secretBefore);
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('a retry after the grant was removed writes it again even when the reader has the old one cached (A2)', async () => {
+    const runId = await seedBrokerRun('board', 'FB-5C');
+    const ctx = await ctxFor(runId);
+    const caching = new GrantReader(grantDeps.backend, { ttlMs: 60_000, clock: { now: () => new Date() } });
+    const a = acts({ grantReader: caching });
+    await a.createRunSecretAndJob(ctx);
+    const name = grantSecretName(ORG, 'run', runId);
+    expect(await caching.read(name)).not.toBeNull();
+    await grantDeps.grants.remove(ORG, 'run', runId);
+    expect(await grantOf(runId)).toBeNull();
+    await a.createRunSecretAndJob(ctx);
+    const grant = await grantOf(runId);
+    expect(grant).not.toBeNull();
+    expect((await kube.readSecret(`run-${runId}`))?.['workspace-token']).toBe(grant?.placeholders['code:workspace']);
     await a.deleteJob(ctx);
     await a.deleteRunVolume(ctx);
   });

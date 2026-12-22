@@ -1222,7 +1222,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         broker = { placeholderEnv };
         credentialEnvNames = compiled.env.map((e) => e.name);
         // A retry while this run's Job is already there keeps the grant and the Secret its pod was started with.
-        grantKept = (await kube.getRunPod(name)) !== null && (await deps.grantReader?.read(grantName)) !== null;
+        grantKept = (await kube.getRunPod(name)) !== null && (await deps.grantReader?.readFresh(grantName)) !== null;
       }
       // A board variable must not overwrite a platform key either (a project secret of the same name clashes below).
       for (const key of Object.keys(boardEnv)) {

@@ -264,7 +264,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
           Object.assign(secretData, brokerKeys);
           broker = { placeholderEnv: compiled.env };
           // A retry while this test's Job is already there keeps the grant and the Secret its pod was started with.
-          grantKept = (await kube.getRunPod(name)) !== null && (await deps.grantReader.read(grantName)) !== null;
+          grantKept = (await kube.getRunPod(name)) !== null && (await deps.grantReader.readFresh(grantName)) !== null;
         }
       }
       // A project secret must not overwrite a platform key of the test Secret.
