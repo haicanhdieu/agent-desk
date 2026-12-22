@@ -11,7 +11,7 @@ const hook = join(import.meta.dirname, '..', 'hook.mjs');
 type Payload = Record<string, unknown>;
 type Op = Record<string, unknown>;
 
-// Hook inputs shaped for Codex 0.172.0 (the pin in runner.json). Hand-built from the documented hook input, not
+// Hook inputs shaped for Codex 0.172.0 (the pin when written; runner.json has the current one). Hand-built from the documented hook input, not
 // recorded from a live CLI; scrubbed placeholder ids. Re-capture by hand with an installed CLI when the pin changes.
 const base = {
   session_id: '00000000-0000-7000-8000-000000000008',

@@ -30,6 +30,6 @@ describe('codex runner pin', () => {
     };
     expect(spec.install.package).toBe(spike.pin.package);
     expect(spec.install.version).toBe(spike.pin.version);
-    expect(spec.install.version).toBe('0.172.0');
+    expect(spec.install.version).toBe('0.179.0');
   });
 });

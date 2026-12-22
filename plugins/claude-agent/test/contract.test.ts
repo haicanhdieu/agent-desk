@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runAgentContractSuite, runAgentRunnerContractSuite } from '@agentdesk/plugin-sdk/testkit';
+import { AgentRunnerSpec } from '@agentdesk/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 import { claudeAgent } from '../src';
 
@@ -27,5 +29,13 @@ describe('claude manifest host fields', () => {
         defaultStores: ['claude-plugins-official', 'anthropic-plugin-directory'],
       },
     });
+  });
+});
+
+describe('claude runner pin', () => {
+  it('runner.json installs the pinned release', () => {
+    const file = join(import.meta.dirname, '..', 'runner', 'runner.json');
+    const spec = AgentRunnerSpec.parse(JSON.parse(readFileSync(file, 'utf8')));
+    expect(spec.install.version).toBe('2.1.323');
   });
 });
