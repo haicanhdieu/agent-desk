@@ -632,6 +632,73 @@ describe('createBrokerProxy: request and response handling', () => {
     expect(api.requests[0]?.body).toBe('payload-body');
   });
 
+  it('treats an unmatched request on a setup-test grant like one on a run grant', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const testId = '7a1c2d3e-0000-4000-8000-00000000a001';
+    await h.writer.write({ ...run.grant, subject: 'setup-test', subjectId: testId });
+    const reply = await viaProxy(
+      h,
+      { name: grantSecretName(ORG_A, 'setup-test', testId), key: run.key },
+      {
+        target: api.host,
+        trust: run.ca.certPem,
+        path: '/other',
+        headers: { authorization: `Bearer ${run.placeholder}` },
+      },
+    );
+    expect(reply.status).toBe(200);
+    expect(api.requests[0]?.headers.authorization).toBeUndefined();
+    expect(JSON.stringify(api.requests[0])).not.toContain(run.placeholder);
+    noValue(JSON.stringify(api.requests[0]));
+  });
+
+  it('forwards an absolute-form request path as sent, without a credential', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    const path = `https://${api.host}/v1/things`;
+    const reply = await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      path,
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+    expect(reply.status).toBe(200);
+    expect(api.requests[0]?.url).toBe(path);
+    expect(api.requests[0]?.headers.authorization).toBeUndefined();
+  });
+
+  it('answers 502 when the upstream certificate of an unmatched request is not signed by a trusted root', async () => {
+    const stranger = await createUpstreamCa();
+    const d = await startDouble(upstream, (_req, res) => res.end('x'), { leafFrom: stranger.ca });
+    cleanups.push(() => d.close());
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(d.host)] });
+    const reply = await viaProxy(h, run, { target: d.host, trust: run.ca.certPem, path: '/other' });
+    expect(reply.status).toBe(502);
+    expect(d.requests).toHaveLength(0);
+    expect(h.logs.at(-1)).toMatchObject({ unmatched: 'path', reason: 'upstream' });
+  });
+
+  it('logs an unmatched request as unmatched with no path, query, placeholder or value', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const run = await addRun(h, { routes: [headerRoute(api.host)] });
+    await viaProxy(h, run, {
+      target: api.host,
+      trust: run.ca.certPem,
+      path: `/secret-path?secret-query=${run.placeholder}`,
+      headers: { authorization: `Bearer ${run.placeholder}` },
+    });
+    expect(h.logs.at(-1)).toMatchObject({ unmatched: 'path', status: 200 });
+    const text = JSON.stringify(h.logs);
+    for (const secret of [REAL, run.key, run.placeholder, 'secret-path', 'secret-query']) {
+      expect(text).not.toContain(secret);
+    }
+  });
+
   it('answers a token endpoint call with the credential scrubbed', async () => {
     const d = await startTokenEndpoint(upstream);
     cleanups.push(() => d.close());

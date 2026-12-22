@@ -354,6 +354,17 @@ test.describe('BR-4: another repository, board or card is sent without the crede
     expect(await fakePushedBranches(world.page, REPO_R2)).not.toContain(branch);
   });
 
+  test('BR-4: a read of a public path of the code host that no route declares goes out without the credential and gets 200', async () => {
+    const { runId } = await startCodeRun('--fake-echo-env=GH_TOKEN');
+    const placeholder = await placeholderOf(runId, 'GH_TOKEN');
+    const done = await callThroughBroker(runId, [
+      scmCall('own', 'GET', REPO, placeholder),
+      scmCall('public', 'GET', 'public/file', placeholder),
+    ]);
+    expect(done['own']?.status, 'the run repository is reachable (the setup works)').toBe(200);
+    expect(done['public']?.status).toBe(200);
+  });
+
   test('TC-4.2: a read of another card C2 on the same board goes out without the credential and gets a 401 from the host', async () => {
     const { runId, card } = await startBoardRun('--fake-echo-env=FAKE_BOARD_TOKEN');
     const other = await addFakeBoardTicket(world.page, BOARD_B);

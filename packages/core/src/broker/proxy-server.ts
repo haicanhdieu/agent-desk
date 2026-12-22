@@ -378,7 +378,7 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     // Only a swapped response is scrubbed, and the scrubber reads plain bytes.
     if (matched !== null) headers['accept-encoding'] = 'identity';
     // The framing header is hop-by-hop and dropped above; Node would send a body of unknown length unframed.
-    if (req.headers['transfer-encoding'] !== undefined) headers['transfer-encoding'] = 'chunked';
+    if (matched === null && req.headers['transfer-encoding'] !== undefined) headers['transfer-encoding'] = 'chunked';
 
     let address: string | null;
     try {
