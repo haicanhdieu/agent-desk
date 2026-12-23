@@ -30,7 +30,7 @@ describe('opencode runner pin', () => {
     };
     expect(spec.install.package).toBe(spike.pin.package);
     expect(spec.install.version).toBe(spike.pin.version);
-    expect(spec.install.version).toBe('2.6.6');
+    expect(spec.install.version).toBe('2.6.7');
   });
 });
 
