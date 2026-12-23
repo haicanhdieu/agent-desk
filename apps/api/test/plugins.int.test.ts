@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { PluginHost } from '@agentdesk/core';
+import type { AgentRegistry, PluginHost } from '@agentdesk/core';
 import { FakeStore } from '@agentdesk/plugin-fake-scm/dev';
 import type { AvailablePluginsDto, PluginsDto } from '@agentdesk/contracts';
 import { CONFIG, type Config } from '../src/config/config.module';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
+import { AGENT_REGISTRY } from '../src/plugins/plugins.service';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
@@ -194,5 +195,72 @@ describe('runsRefused on the connectors a project can pick from', () => {
       app: false,
       token: false,
     });
+  });
+});
+
+describe('runsRefused on agent sign-in types', () => {
+  const available = () =>
+    t.app.inject({ method: 'GET', url: `/api/orgs/${aliceOrgId}/available-plugins`, headers: { cookie: alice } });
+  const PRODUCTION = {
+    NODE_ENV: 'production',
+    RUN_CREDENTIAL_BROKER: 'on',
+    RUN_ALLOW_UNVERIFIED_SIGNIN: false,
+  } as const;
+
+  /** Each agent's sign-in types as the wizard lists them, with the deployment settings given. */
+  async function refused(settings: Partial<Config>): Promise<Record<string, boolean>> {
+    const config = t.app.get<Config>(CONFIG);
+    const before = { ...config };
+    Object.assign(config, settings);
+    try {
+      const dto = expectContract('orgPlugins.available', await available()) as AvailablePluginsDto;
+      return Object.fromEntries(
+        dto.agents.flatMap((a) => a.capabilities.credentialTypes.map((c) => [`${a.id}.${c.type}`, c.runsRefused])),
+      );
+    } finally {
+      Object.assign(config, before);
+    }
+  }
+
+  /** Stands for an agent plugin whose sign-in file the broker is not yet verified to serve. */
+  async function withUnverifiedCodex<T>(work: () => Promise<T>): Promise<T> {
+    const registry = t.app.get<AgentRegistry>(AGENT_REGISTRY);
+    const packages = registry.list().map((p) =>
+      p.manifest.id !== 'codex'
+        ? p
+        : {
+            ...p,
+            manifest: {
+              ...p.manifest,
+              capabilities: {
+                ...p.manifest.capabilities,
+                credentialTypes: p.manifest.capabilities.credentialTypes.map((c) =>
+                  c.signInFile === true ? { ...c, brokerVerified: false } : c,
+                ),
+              },
+            },
+          },
+    );
+    const spy = vi.spyOn(registry, 'list').mockReturnValue(packages);
+    try {
+      return await work();
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it('refuses an unverified sign-in file in production, and no other type', async () => {
+    const flags = await withUnverifiedCodex(() => refused(PRODUCTION));
+    expect(flags['codex.auth_json']).toBe(true);
+    expect(Object.entries(flags).filter(([, v]) => v)).toEqual([['codex.auth_json', true]]);
+  });
+
+  it('refuses nothing with the opt-in, outside production or for the verified builtin types', async () => {
+    const optIn = await withUnverifiedCodex(() => refused({ ...PRODUCTION, RUN_ALLOW_UNVERIFIED_SIGNIN: true }));
+    const dev = await withUnverifiedCodex(() => refused({ ...PRODUCTION, NODE_ENV: 'test' }));
+    for (const flags of [optIn, dev, await refused(PRODUCTION)]) {
+      expect(flags['codex.auth_json']).toBe(false);
+      expect(flags['opencode.auth_json']).toBe(false);
+    }
   });
 });
