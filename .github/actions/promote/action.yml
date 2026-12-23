@@ -1,0 +1,76 @@
+name: promote
+description: Cherry-pick main commits onto a branch from stable and open a PR into stable (docs/runbooks/releases.md).
+inputs:
+  choice:
+    description: The scripts/promote.mjs option that picks the commits, --commit or --prs
+    required: true
+  value:
+    description: Its value (a commit sha, or PR numbers separated by commas, or all)
+    required: true
+  app-id:
+    description: The release App's id
+    required: true
+  private-key:
+    description: The release App's private key
+    required: true
+  github-token:
+    description: The workflow's own token, used only to read check results
+    required: true
+runs:
+  using: composite
+  steps:
+    # The App token pushes the branch and opens the PR, so ci.yml runs on it (a PR opened with GITHUB_TOKEN does not).
+    - name: Get a token for the release App
+      id: app
+      uses: actions/create-github-app-token@v2
+      with:
+        app-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        token: ${{ steps.app.outputs.token }}
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .nvmrc
+    - name: Cherry-pick the chosen main commits onto a branch from stable
+      id: pick
+      shell: bash
+      env:
+        CHOICE: ${{ inputs.choice }}
+        VALUE: ${{ inputs.value }}
+      run: |
+        git config user.name 'agent-desk-release[bot]'
+        git config user.email 'agent-desk-release[bot]@users.noreply.github.com'
+        branch="promote/${GITHUB_RUN_ID}"
+        node scripts/promote.mjs "$CHOICE" "$VALUE" --main origin/main --stable origin/stable \
+          --branch "$branch" --report "$RUNNER_TEMP/promote.md" --picks "$RUNNER_TEMP/picks.txt"
+        echo "branch=$branch" >> "$GITHUB_OUTPUT"
+    # Only commits that passed CI on main go to stable.
+    - name: Check that every picked commit passed gate / ci-passed on main
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        failed=0
+        while read -r sha; do
+          [ -n "$sha" ] || continue
+          result="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}/check-runs?check_name=gate%20%2F%20ci-passed" \
+            --jq '[.check_runs[].conclusion] | if index("success") then "success" else (first // "missing") end')"
+          if [ "$result" != success ]; then
+            echo "::error::${sha} has gate / ci-passed ${result} on main"
+            failed=1
+          fi
+        done < "$RUNNER_TEMP/picks.txt"
+        exit "$failed"
+    - name: Push the branch and open the PR into stable
+      shell: bash
+      env:
+        GH_TOKEN: ${{ steps.app.outputs.token }}
+        BRANCH: ${{ steps.pick.outputs.branch }}
+        VALUE: ${{ inputs.value }}
+      run: |
+        git push origin "HEAD:refs/heads/${BRANCH}"
+        url="$(gh pr create --base stable --head "$BRANCH" --title "chore: promote ${VALUE} to stable" \
+          --body-file "$RUNNER_TEMP/promote.md")"
+        { echo "### Promotion PR"; echo; echo "$url"; echo; cat "$RUNNER_TEMP/promote.md"; } >> "$GITHUB_STEP_SUMMARY"

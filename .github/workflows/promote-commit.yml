@@ -1,0 +1,37 @@
+name: promote up to a commit
+
+# Promotes every main commit up to and including the chosen one that is not on stable yet, then opens a PR into
+# stable. Use it when everything on main up to that point is ready (docs/runbooks/releases.md).
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The main commit to promote up to (its sha)
+        required: true
+        type: string
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  checks: read
+
+jobs:
+  promote:
+    name: promote / up to a commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # The composite action lives in the repo, so check out the workflow's own copy first.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/actions
+      - uses: ./.github/actions/promote
+        with:
+          choice: --commit
+          value: ${{ inputs.commit }}
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}

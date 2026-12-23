@@ -1,12 +1,14 @@
 name: release
 
 # Versioned releases (docs/runbooks/releases.md, ADR 0113).
-# release-please keeps a release PR open on main (and on each release/X.Y branch) with the next version, worked out
-# from the Conventional Commit titles merged since the last release, and the CHANGELOG. Merging that PR tags the
-# commit vX.Y.Z and creates the GitHub Release; the jobs below then build, smoke and push the images for that tag.
+# Releases come from `stable`, never from `main`: main is the development branch, and the promote workflows copy
+# chosen main commits onto stable. release-please keeps a release PR open on stable (and on each release/X.Y branch)
+# with the next version, worked out from the Conventional Commit titles that arrived since the last release, and the
+# CHANGELOG. Merging that PR tags the commit vX.Y.Z and creates the GitHub Release; the jobs below then build, smoke
+# and push the images for that tag.
 on:
   push:
-    branches: [main, 'release/**']
+    branches: [stable, 'release/**']
 
 # One release run per branch at a time, and never cancel one halfway through a push to the registry.
 concurrency:
@@ -20,7 +22,7 @@ jobs:
   release-please:
     name: release / version
     # The release PR must be opened by a GitHub App: a PR opened with GITHUB_TOKEN does not start ci.yml, so it
-    # could never pass `gate / ci-passed`. Until the App is configured this job is skipped and main stays green.
+    # could never pass `gate / ci-passed`. Until the App is configured this job is skipped.
     if: vars.RELEASE_APP_ID != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10

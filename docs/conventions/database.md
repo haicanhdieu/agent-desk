@@ -101,6 +101,7 @@ Workflow: edit `packages/db/src/schema/*.ts` → `drizzle-kit generate` → revi
 
 - **MUST** be forward-only. No down migrations; fix forward with a new migration. _Why: down scripts are untested and lose data._
 - **MUST NOT** edit, rename, reorder or delete a migration once merged to `main`. _Why: environments that applied it diverge silently from the journal._
+- **MUST** reach `stable` in main's order: a promotion that brings a migration brings every earlier migration not on `stable` yet ([releases.md](../runbooks/releases.md)). _Why: drizzle applies only migrations newer than the last one applied, so an older one promoted later is skipped for good._
 - **MUST** read the generated SQL before committing. drizzle-kit may emit a drop + add for a rename; rewrite as `ALTER … RENAME`.
 - **MUST** keep each migration safe to run while the previous app version is live (expand → migrate → contract):
 
