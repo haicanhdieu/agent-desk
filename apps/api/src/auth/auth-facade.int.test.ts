@@ -182,6 +182,8 @@ describe('AuthFacade', () => {
         get: (name) => (failing ? Promise.reject(new Error('store down')) : t.secrets.get(name)),
         put: (name, value) => t.secrets.put(name, value),
         delete: (name) => t.secrets.delete(name),
+        getVersioned: (name) => t.secrets.getVersioned(name),
+        replaceIfVersion: (name, value, version) => t.secrets.replaceIfVersion(name, value, version),
       },
       registry: new LoginRegistry(BUILTIN_LOGIN_PACKAGES),
       fetch: (input, init) => globalThis.fetch(input, init),
