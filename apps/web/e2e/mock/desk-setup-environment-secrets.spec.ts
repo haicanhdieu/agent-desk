@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ids } from '../../src/mocks/dto/ids';
-import { seedOnboarding } from './mock';
+import { seedLists, seedOnboarding } from './mock';
 
 /*
  * Workspace setup, Environment tab (issue 176), mock side: the secrets flow (add, replace, remove), the name and value
@@ -416,18 +416,29 @@ test.describe('Secret modes BR-11: the mode is required', () => {
     await expect(item(page, 'DB_PASS').getByText('Exposed', { exact: true })).toBeVisible();
   });
 
-  test('Secret modes BR-11: TC-11.5: NPM_TOKEN-like secret with Gateway, a host and a header is added and its row shows "Gateway" and the host', async ({
+  test('Secret modes BR-11: TC-11.5: NPM_TOKEN with Gateway, a host and a header is added and its row shows "Gateway" and the host', async ({
     page,
   }) => {
-    await startForm(page, 'REGISTRY_TOKEN');
+    // Given: the fixture already holds NPM_TOKEN (a Gateway secret), so remove it first to add it as the case says.
+    await open(page);
+    await secrets(page).getByRole('button', { name: 'Remove NPM_TOKEN' }).click();
+    await page
+      .getByRole('dialog', { name: 'Remove NPM_TOKEN?' })
+      .getByRole('button', { name: 'Remove secret' })
+      .click();
+    await expect(row(page, 'NPM_TOKEN')).toHaveCount(0);
+    await secrets(page).getByRole('button', { name: 'Add secret' }).click();
+    await expect(form(page)).toBeVisible();
+    await nameField(page).fill('NPM_TOKEN');
+    await valueField(page).fill(VALUE);
     await modeCard(page, 'Gateway').check();
     await addHost(page, 'registry.npmjs.org');
     await form(page).getByRole('radio', { name: 'Header' }).check();
     await form(page).getByLabel('Header name').fill('Authorization');
     await submit(page).click();
-    await expectSaved(page, 'REGISTRY_TOKEN');
-    await expect(item(page, 'REGISTRY_TOKEN').getByText('Gateway', { exact: true })).toBeVisible();
-    await expect(item(page, 'REGISTRY_TOKEN').getByText('registry.npmjs.org', { exact: true })).toBeVisible();
+    await expectSaved(page, 'NPM_TOKEN');
+    await expect(item(page, 'NPM_TOKEN').getByText('Gateway', { exact: true })).toBeVisible();
+    await expect(item(page, 'NPM_TOKEN').getByText('registry.npmjs.org', { exact: true })).toBeVisible();
   });
 });
 
@@ -617,8 +628,10 @@ test.describe('Secret modes BR-13: rows show the mode and the Gateway hosts', ()
     page,
   }) => {
     await seedOnboarding(page, 'setupReader');
+    await seedLists(page, { setupOnly: ['E2E_SETUP_KEY'] });
     await page.goto(ENV);
     await expect(row(page, 'NPM_TOKEN')).toBeVisible();
+    await expect(item(page, 'E2E_SETUP_KEY').getByText('Setup only', { exact: true })).toBeVisible();
     await expect(item(page, 'NPM_TOKEN').getByText('Gateway', { exact: true })).toBeVisible();
     await expect(item(page, 'NPM_TOKEN').getByText('registry.npmjs.org', { exact: true })).toBeVisible();
     await expect(item(page, 'SENTRY_DSN').getByText('Exposed', { exact: true })).toBeVisible();

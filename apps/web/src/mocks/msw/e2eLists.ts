@@ -62,6 +62,8 @@ export const MockLists = z.object({
   versions: count.optional(),
   /** Replaces invoicer-api's environment entries with generated ones: VAR_001.. variables and SEC_001.. secrets. */
   env: z.object({ variables: count, secrets: count }).optional(),
+  /** Names of Setup only secrets added to invoicer-api's environment entries (after `env`, or the fixtures when it is unset). */
+  setupOnly: z.array(z.string().min(1)).optional(),
   /** Holds the answer of a route back for `ms` (then the route answers as usual). `page`/`pageSize` narrow it. */
   hold: z
     .array(
@@ -374,6 +376,19 @@ export function applyMockLists(lists: MockLists): void {
   if (lists.spawners !== undefined) state.rules = [...state.rules, ...generateSpawners(lists.spawners)];
   if (lists.skills !== undefined) state.skills[projectId] = generateSkills(lists.skills);
   if (lists.env !== undefined) state.environment[projectId] = generateEnv(lists.env);
+  if (lists.setupOnly !== undefined) {
+    const at = '2026-11-13T10:00:00.000Z';
+    const added = lists.setupOnly.map((name): EnvEntryDto => ({
+      name,
+      kind: 'secret',
+      value: null,
+      mode: 'setup_only',
+      gateway: null,
+      updatedAt: at,
+      updatedBy: 'kim-hale',
+    }));
+    state.environment[projectId] = [...(state.environment[projectId] ?? []), ...added];
+  }
   if (lists.versions !== undefined) {
     const total = lists.versions;
     state.setupScripts[projectId] = Array.from({ length: total }, (_, i) => ({

@@ -618,6 +618,10 @@ test.describe('Gateway and Setup only secrets', () => {
         type: 'project',
         projectIds: [world.projectId],
       });
+      // Step 1: open the run detail.
+      const detail = await runOf(world.page, runId);
+      await other.goto(`/o/${world.handle}/p/${world.projectId}/runs/${detail.number}`);
+      await expect(other).toHaveURL(new RegExp(`/runs/${detail.number}$`));
       let seen = '';
       await expect
         .poll(
@@ -637,15 +641,25 @@ test.describe('Gateway and Setup only secrets', () => {
       const lines = seen.split(/\r?\n/u);
       const theirs = hashesOf(lines);
       const real = realHashes();
+      expect([...theirs.env.keys()].sort(), 'the same variables as the owner sees').toEqual([...own.env.keys()].sort());
       for (const [name, h] of theirs.env) {
         expect(h, `${name} hash seen by the other person`).toBe(own.env.get(name));
         expect(real).not.toContain(h);
       }
+      expect(theirs.file, 'the workspace token file has a hash line').not.toBeNull();
       expect(theirs.file).toBe(own.file);
-      expect(
-        lines.find((l) => l.endsWith(placeholder)),
-        'the echoed value is the placeholder',
-      ).toMatch(PLACEHOLDER_RE);
+      expect(real).not.toContain(theirs.file);
+      // Each echoed value (the first plain line after the variable's hash line) is a placeholder.
+      let echoed = 0;
+      for (const name of theirs.env.keys()) {
+        const at = lines.findIndex((l) => l.startsWith(`agentdesk: env ${name} `));
+        const value = lines.slice(at + 1).find((l) => l !== '' && !l.startsWith('agentdesk: '));
+        if (value === undefined) continue;
+        echoed += 1;
+        expect(value, `${name} echoed to the other person`).toMatch(PLACEHOLDER_RE);
+      }
+      expect(echoed, 'the echoed value is in the log').toBeGreaterThan(0);
+      expect(lines.some((l) => l.endsWith(placeholder))).toBe(true);
     } finally {
       await ctx.close().catch(() => null);
       await pa.dispose();
