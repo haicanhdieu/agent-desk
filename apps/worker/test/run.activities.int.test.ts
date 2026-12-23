@@ -5625,9 +5625,9 @@ describe('credential broker grants', () => {
     BROKER_PROXY_URL: 'http://broker.test:3128',
   });
 
-  const host = (): PluginHost =>
+  const host = (d: typeof db = db): PluginHost =>
     runPluginHost({
-      db,
+      db: d,
       secrets,
       clock: { now: () => new Date() },
       store,
@@ -6427,7 +6427,7 @@ describe('credential broker grants', () => {
     try {
       const runId = await seedBrokerRun('board', 'FB-POOL1');
       const ctx = await ctxFor(runId);
-      const a = acts({ db: one });
+      const a = acts({ db: one, host: host(one) });
       await a.createRunSecretAndJob(ctx);
       const plan = await a.refreshWorkspaceToken(ctx);
       expect(plan?.nextRefreshSeconds).toBeGreaterThan(0);
