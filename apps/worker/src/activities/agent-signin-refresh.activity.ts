@@ -93,7 +93,7 @@ export async function freshSignIn(
     } catch (err) {
       if (translatePluginError(err) instanceof ProviderReauthRequiredError) {
         d.warn("an agent's sign-in needs to be set again", { agentPlugin });
-        throw ApplicationFailure.nonRetryable('the agent sign-in needs to be set again', 'AgentSignInReauth');
+        throw ApplicationFailure.nonRetryable(`the ${agentPlugin} sign-in needs to be set again`, 'AgentSignInReauth');
       }
       // A plugin's message may quote what it sent: only the kind of failure goes on.
       throw ApplicationFailure.retryable('the agent sign-in refresh failed', 'AgentSignInRefresh');

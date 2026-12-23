@@ -815,9 +815,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
 
   /** Removes the run's grant (a missing one is fine); the real credentials leave the broker with the run. */
   async function removeGrant(ctx: RunContext): Promise<void> {
+    // With the broker off there is no grant store: no lock, no database transaction.
+    if (!deps.grants) return;
+    const grants = deps.grants;
     // Under the lock a refresh writes the grant with: one that read the grant before this cannot write it back after.
     await lock(`grant:${ctx.runId}`, async () => {
-      await deps.grants?.remove(ctx.orgId, 'run', ctx.runId);
+      await grants.remove(ctx.orgId, 'run', ctx.runId);
     });
   }
 

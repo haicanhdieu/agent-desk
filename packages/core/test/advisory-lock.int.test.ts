@@ -23,7 +23,7 @@ describe('withAdvisoryLock', () => {
     const hold = (key: string, name: string) =>
       withAdvisoryLock(db, key, async () => {
         events.push(`${name} in`);
-        await tick(80);
+        await tick(250);
         events.push(`${name} out`);
       });
     await Promise.all([hold('k1', 'a'), hold('k1', 'b')]);

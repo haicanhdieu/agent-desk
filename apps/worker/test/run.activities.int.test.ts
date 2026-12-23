@@ -5723,13 +5723,16 @@ describe('credential broker grants', () => {
       const codex = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'codex');
       if (!codex) throw new Error('codex agent package missing');
       const vendor = JSON.stringify({ tokens: { access_token: 'x', refresh_token: REFRESH } });
-      return codex.create({
+      const plugin = codex.create({
         config: {},
         fetch: () => Promise.resolve(new Response('{}', { status: 401 })),
         now: () => new Date(),
         publicOrigin: 'https://desk.example.com',
         log: { warn: () => undefined },
-      }).refreshSignIn!({ type: 'auth_json', value: vendor }).then((r) => ({
+      });
+      const refresh = plugin.refreshSignIn;
+      if (!refresh) throw new Error('codex agent has no refreshSignIn');
+      return refresh({ type: 'auth_json', value: vendor }).then((r) => ({
         value: r.value,
         expiresAt: r.expiresAt ?? '',
       }));
@@ -5858,8 +5861,12 @@ describe('credential broker grants', () => {
       const s = await start('FB-S8', { agents: agent.registry }, later(-60));
       await expect(s.a.createRunSecretAndJob(s.ctx)).rejects.toMatchObject({
         type: 'AgentSignInReauth',
+        message: 'the claude-agent sign-in needs to be set again',
         nonRetryable: true,
       });
+      expect(await kube.readSecret(`run-${s.runId}`)).toBeNull();
+      expect(await grantOf(s.runId)).toBeNull();
+      expect(await kube.getRunPod(`run-${s.runId}`)).toBeNull();
     });
 
     it('starts with the stored access token when the sign-in must be set again but has not expired yet', async () => {
@@ -6413,6 +6420,24 @@ describe('credential broker grants', () => {
     await a.deleteJob(ctx);
     await a.deleteRunVolume(ctx);
   });
+
+  // The advisory lock holds the pool's only connection: a second database call inside it would wait for ever.
+  it('refreshWorkspaceToken and deleteJob finish on a broker run when the pool has one connection', async () => {
+    const one = createDb(pgx.appUrl, { max: 1 });
+    try {
+      const runId = await seedBrokerRun('board', 'FB-POOL1');
+      const ctx = await ctxFor(runId);
+      const a = acts({ db: one });
+      await a.createRunSecretAndJob(ctx);
+      const plan = await a.refreshWorkspaceToken(ctx);
+      expect(plan?.nextRefreshSeconds).toBeGreaterThan(0);
+      await a.deleteJob(ctx);
+      expect(await grantOf(runId)).toBeNull();
+      await a.deleteRunVolume(ctx);
+    } finally {
+      await one.close();
+    }
+  }, 20_000);
 
   it('refreshWorkspaceToken keeps the placeholder of a run fenced at start (R2-1)', async () => {
     nullAccess = true;
