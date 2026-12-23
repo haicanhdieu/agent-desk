@@ -1,7 +1,17 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
-import { EnvEntryDto, PlatformOrgDto, pageOf } from '@agentdesk/contracts';
-import { API, asPlatformAdmin, inviteAndSignIn, ok, signInAndStartProject } from './helpers';
+import { EnvEntryDto, PlatformOrgDto, RunnerDto, pageOf } from '@agentdesk/contracts';
+import {
+  API,
+  asPlatformAdmin,
+  commentOnNewTicket,
+  createRunner,
+  inviteAndSignIn,
+  ok,
+  podLogLines,
+  signInAndStartProject,
+  waitForStatus,
+} from './helpers';
 
 /*
  * Local end-to-end for the project environment (ADR-0107:
@@ -381,14 +391,19 @@ async function orgIdOfSlug(pa: APIRequestContext, slug: string): Promise<string>
 
 test.describe('BR-28: edit of an entry removed meanwhile', () => {
   /** Runs `body` with a second admin D of the owner's org, signed in in its own context. */
-  async function withAdminD(browser: Browser, handle: string, body: (d: Page) => Promise<void>): Promise<void> {
+  async function withAdminD(
+    browser: Browser,
+    handle: string,
+    body: (d: Page, info: { orgId: string; handle: string }) => Promise<void>,
+  ): Promise<void> {
     const pa = await asPlatformAdmin();
     const ctx = await browser.newContext();
     try {
       const orgId = await orgIdOfSlug(pa, handle);
       const dPage = await ctx.newPage();
-      await inviteAndSignIn(dPage, pa, orgId, `e2e-d-${rand()}`, 'admin', { type: 'org' });
-      await body(dPage);
+      const dHandle = `e2e-d-${rand()}`;
+      await inviteAndSignIn(dPage, pa, orgId, dHandle, 'admin', { type: 'org' });
+      await body(dPage, { orgId, handle: dHandle });
     } finally {
       await ctx.close().catch(() => null);
       await pa.dispose();
@@ -452,5 +467,242 @@ test.describe('BR-28: edit of an entry removed meanwhile', () => {
     await page.reload();
     await expect(secrets(page).getByRole('button', { name: 'Add secret' })).toBeVisible();
     await expect(secrets(page).getByText(name, { exact: true })).toHaveCount(0);
+  });
+});
+
+/*
+ * Credential broker (secret modes), local side: BR-14 TC-14.1 and TC-14.2 (an upgraded secret is Exposed and keeps
+ * working), BR-23 TC-23.1 and TC-23.2 (a mode or host change is audited), BR-24 TC-24.1 to TC-24.4 (Duplicate keeps each
+ * secret's mode and gateway settings). Titles start with "Secret modes" so `-g "Secret modes"` picks these only (the BR
+ * numbers above belong to the Environment tab spec). The Givens go over the API as the owner; the steps of BR-23 and BR-24
+ * are done by a second org admin D (who holds `setup:update` and `secret:update`, and is not an owner), in the UI.
+ */
+const hash12 = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 12);
+const DB = 'E2E_DB_PASS';
+const DB_VALUE = 'test-dbpass-not-real-1';
+const GW_HOSTS = ['a.example.com', 'b.example.com'];
+const GW_SPEC = { hosts: GW_HOSTS, attach: { kind: 'header', name: 'Authorization' }, methods: ['GET'] };
+type SecretMode = 'exposed' | 'gateway' | 'setup_only';
+
+const runnerEnvUrl = (handle: string, projectId: string, runnerId: string) =>
+  `/o/${handle}/p/${projectId}/desk/runners?runner=${runnerId}&tab=environment`;
+const auditUrl = (handle: string, projectId: string) => `/o/${handle}/p/${projectId}/desk/audit`;
+
+/** A runner `build` of the project (the project default stays as it is). */
+const makeBuild = (page: Page, projectId: string): Promise<RunnerDto> =>
+  createRunner(page.request, projectId, { name: 'build' });
+
+async function addRunnerSecret(
+  page: Page,
+  runnerId: string,
+  name: string,
+  value: string,
+  mode: SecretMode,
+): Promise<void> {
+  const data = mode === 'gateway' ? { name, value, mode, gateway: GW_SPEC } : { name, value, mode };
+  await ok(await page.request.post(`/api/runners/${runnerId}/env-secrets`, { data }), 201, name);
+}
+
+async function openRunnerEnv(page: Page, handle: string, projectId: string, runnerId: string): Promise<void> {
+  await page.goto(runnerEnvUrl(handle, projectId, runnerId));
+  await expect(secrets(page).getByRole('button', { name: 'Add secret' })).toBeVisible();
+}
+
+async function saveEdit(page: Page): Promise<void> {
+  await secrets(page).getByRole('button', { name: 'Save' }).click();
+  await expect(secrets(page).getByRole('button', { name: 'Save' })).toHaveCount(0);
+}
+
+/** The audit page row of `who` that reads "<who> updated a secret on runner <runner>". */
+async function expectSecretUpdateEntry(page: Page, handle: string, projectId: string, who: string, runner: string) {
+  await page.goto(auditUrl(handle, projectId));
+  await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();
+  const row = page.locator('tbody tr').filter({ hasText: `${who} updated a secret on runner ${runner}` });
+  await expect(row.first()).toBeVisible({ timeout: 30_000 });
+}
+
+/** A prompt spawner on runner `runnerId` answering `/<command>`. */
+async function addSpawner(page: Page, projectId: string, command: string, runnerId: string): Promise<void> {
+  await ok(
+    await page.request.post(`/api/projects/${projectId}/rules`, {
+      data: {
+        trigger: { type: 'command', command, labelFilter: [], target: 'any' },
+        enabled: true,
+        kind: 'prompt',
+        prompt: 'Reply with one short sentence.',
+        runnerId,
+      },
+    }),
+    201,
+    `spawner ${command}`,
+  );
+}
+
+async function expectPodLine(runId: string, line: string): Promise<void> {
+  await expect.poll(async () => (await podLogLines(runId)).includes(line), { timeout: 60_000 }).toBe(true);
+}
+
+test.describe('Secret modes BR-14: an upgraded secret is Exposed and keeps working', () => {
+  const LEGACY = 'E2E_LEGACY_TOKEN';
+
+  test('Secret modes BR-14: TC-14.1: the E2E_LEGACY_TOKEN row shows "Exposed"', async ({ page }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    await addEntry(page, projectId, 'secret', LEGACY, `legacy-${rand()}`);
+    await openEnv(page, handle, projectId);
+    await expect(secretItem(page, LEGACY)).toContainText('Exposed');
+  });
+
+  test('Secret modes BR-14: TC-14.2: a run starts and the E2E_LEGACY_TOKEN hash line is the hash of its real value', async ({
+    page,
+  }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const value = `legacy-${rand()}`;
+    await addEntry(page, projectId, 'secret', LEGACY, value);
+    const runId = await commentOnNewTicket(page, handle, projectId, '/code-review');
+    try {
+      await waitForStatus(page, runId, 'idle');
+      await expectPodLine(runId, `agentdesk: env ${LEGACY} ${hash12(value)}`);
+    } finally {
+      await page.request.post(`/api/runs/${runId}/cancel`).catch(() => null);
+    }
+  });
+});
+
+test.describe('Secret modes BR-23: a mode or host change is audited', () => {
+  test('Secret modes BR-23: TC-23.1: switching E2E_DB_PASS to Setup only adds "updated a secret on runner build" and no value shows', async ({
+    page,
+    browser,
+  }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const build = await makeBuild(page, projectId);
+    await addRunnerSecret(page, build.id, DB, DB_VALUE, 'exposed');
+    await withAdminD(browser, handle, async (d, { handle: dHandle }) => {
+      await openRunnerEnv(d, handle, projectId, build.id);
+      await secrets(d)
+        .getByRole('button', { name: `Edit ${DB}` })
+        .click();
+      await secrets(d)
+        .getByRole('radio', { name: /^Setup only/ })
+        .check();
+      await saveEdit(d);
+      await expect(secretItem(d, DB)).toContainText('Setup only');
+      await expectSecretUpdateEntry(page, handle, projectId, dHandle, 'build');
+      await expect(page.locator('body')).not.toContainText(DB_VALUE);
+    });
+  });
+
+  test('Secret modes BR-23: TC-23.2: removing a host of GW adds "updated a secret on runner build" and no value shows', async ({
+    page,
+    browser,
+  }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const build = await makeBuild(page, projectId);
+    const value = `test-gw-not-real-${rand()}`;
+    await addRunnerSecret(page, build.id, 'GW', value, 'gateway');
+    await withAdminD(browser, handle, async (d, { handle: dHandle }) => {
+      await openRunnerEnv(d, handle, projectId, build.id);
+      await secrets(d).getByRole('button', { name: 'Edit GW' }).click();
+      await secrets(d).getByRole('button', { name: 'Remove label b.example.com' }).click();
+      await saveEdit(d);
+      await expect(secretItem(d, 'GW')).not.toContainText('+1');
+      await expectSecretUpdateEntry(page, handle, projectId, dHandle, 'build');
+      await expect(page.locator('body')).not.toContainText(value);
+    });
+  });
+});
+
+test.describe('Secret modes BR-24: Duplicate keeps each secret mode and its gateway settings', () => {
+  /** D duplicates `build` in the UI; returns the copy's runner id. */
+  async function duplicateBuild(d: Page, handle: string, projectId: string, buildId: string): Promise<string> {
+    await d.goto(runnerEnvUrl(handle, projectId, buildId).replace('tab=environment', 'tab=general'));
+    await d.getByRole('button', { name: 'Duplicate', exact: true }).click();
+    const dialog = d.getByRole('dialog', { name: 'Duplicate build' });
+    await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('build copy');
+    await dialog.getByRole('button', { name: 'Duplicate runner' }).click();
+    await expect(d.locator('h2[tabindex="-1"]')).toHaveText('build copy');
+    const listed = pageOf(RunnerDto).parse(
+      await ok(await d.request.get(`/api/projects/${projectId}/runners?pageSize=100`), 200, 'list runners'),
+    );
+    const copy = listed.items.find((r) => r.name === 'build copy');
+    if (!copy) throw new Error('the copy "build copy" is not listed');
+    return copy.id;
+  }
+
+  test('Secret modes BR-24: TC-24.1: the copy shows GW as Gateway on a.example.com +1 and its edit form keeps both hosts, Header Authorization and GET', async ({
+    page,
+    browser,
+  }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const build = await makeBuild(page, projectId);
+    await addRunnerSecret(page, build.id, 'GW', `test-gw-not-real-${rand()}`, 'gateway');
+    await withAdminD(browser, handle, async (d) => {
+      const copyId = await duplicateBuild(d, handle, projectId, build.id);
+      await openRunnerEnv(d, handle, projectId, copyId);
+      await expect(secretItem(d, 'GW')).toContainText('Gateway');
+      await expect(secretItem(d, 'GW')).toContainText('a.example.com +1');
+      await secrets(d).getByRole('button', { name: 'Edit GW' }).click();
+      for (const host of GW_HOSTS) {
+        await expect(secrets(d).getByRole('button', { name: `Remove label ${host}` })).toBeVisible();
+      }
+      await expect(secrets(d).getByRole('radio', { name: 'Header', exact: true })).toBeChecked();
+      await expect(secrets(d).getByLabel('Header name')).toHaveValue('Authorization');
+      await expect(secrets(d).getByRole('checkbox', { name: 'GET' })).toBeChecked();
+    });
+  });
+
+  test('Secret modes BR-24: TC-24.2: the copy shows SETUP_KEY as Setup only and E2E_DB_PASS as Exposed', async ({
+    page,
+    browser,
+  }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const build = await makeBuild(page, projectId);
+    await addRunnerSecret(page, build.id, 'SETUP_KEY', `test-setup-not-real-${rand()}`, 'setup_only');
+    await addRunnerSecret(page, build.id, DB, DB_VALUE, 'exposed');
+    await withAdminD(browser, handle, async (d) => {
+      const copyId = await duplicateBuild(d, handle, projectId, build.id);
+      await openRunnerEnv(d, handle, projectId, copyId);
+      await expect(secretItem(d, 'SETUP_KEY')).toContainText('Setup only');
+      await expect(secretItem(d, DB)).toContainText('Exposed');
+    });
+  });
+
+  test('Secret modes BR-24: TC-24.3: a run on the copy has the E2E_DB_PASS hash line of its real value', async ({
+    page,
+    browser,
+  }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const build = await makeBuild(page, projectId);
+    await addRunnerSecret(page, build.id, 'SETUP_KEY', `test-setup-not-real-${rand()}`, 'setup_only');
+    await addRunnerSecret(page, build.id, DB, DB_VALUE, 'exposed');
+    await withAdminD(browser, handle, async (d) => {
+      const copyId = await duplicateBuild(d, handle, projectId, build.id);
+      await addSpawner(page, projectId, 'e2e-copy', copyId);
+    });
+    const runId = await commentOnNewTicket(page, handle, projectId, '/e2e-copy');
+    try {
+      await waitForStatus(page, runId, 'idle', 120_000);
+      await expectPodLine(runId, `agentdesk: env ${DB} ${hash12(DB_VALUE)}`);
+    } finally {
+      await page.request.post(`/api/runs/${runId}/cancel`).catch(() => null);
+    }
+  });
+
+  test('Secret modes BR-24: TC-24.4: under Owner only the admin duplicates build and the copy keeps E2E_DB_PASS as Exposed', async ({
+    page,
+    browser,
+  }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const build = await makeBuild(page, projectId);
+    await addRunnerSecret(page, build.id, DB, DB_VALUE, 'exposed');
+    await withAdminD(browser, handle, async (d, { orgId }) => {
+      await ok(
+        await page.request.put(`/api/orgs/${orgId}/secret-policy`, { data: { policy: 'owner_only' } }),
+        200,
+        'policy owner_only',
+      );
+      const copyId = await duplicateBuild(d, handle, projectId, build.id);
+      await openRunnerEnv(d, handle, projectId, copyId);
+      await expect(secretItem(d, DB)).toContainText('Exposed');
+    });
   });
 });

@@ -1979,9 +1979,9 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Covers, local env: BR-14 TC-14.1, TC-14.2; BR-23 TC-23.1, TC-23.2; BR-24 TC-24.1 to TC-24.4.
 
-- [ ] **Step 1:** Write the cases tagged by TC.
-- [ ] **Step 2:** Run each by `-g`. Expected: PASS.
-- [ ] **Step 3:** Commit `test(web): secret modes on the Environment tab local e2e`.
+- [x] **Step 1:** Write the cases tagged by TC.
+- [x] **Step 2:** Run each by `-g`. Expected: PASS.
+- [x] **Step 3:** Commit `test(web): secret modes on the Environment tab local e2e`.
 
 ---
 
