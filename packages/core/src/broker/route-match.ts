@@ -48,6 +48,7 @@ function normalisedSegments(path: string): string[] | null {
   const cut = path.search(/[?#]/);
   const bare = cut === -1 ? path : path.slice(0, cut);
   if (!bare.startsWith('/')) return null;
+  if (bare === '/') return [];
   const out: string[] = [];
   for (const raw of bare.slice(1).split('/')) {
     const parts: string[] = [];

@@ -118,6 +118,8 @@ export interface Script {
   firstCreateFailure?: { message: string; type: string };
   /** When set, a resumed pod's createRunSecretAndJob throws a non-retryable failure of this type. */
   resumeCreateFailure?: string;
+  /** The message of that failure (default: the missing-credential text). */
+  resumeCreateMessage?: string;
   /** The first N followPodLogs attempts throw a retryable cluster error (`fetch failed`). */
   followFailFirst?: number;
   /** Every followPodLogs attempt throws a non-retryable ClusterPermanentError. */
@@ -254,7 +256,10 @@ export function activities(): RunActivities & BrokerHealthActivities {
         if (resumed <= s.resumeCreateFailFirst) throw ApplicationFailure.nonRetryable('quota exceeded', 'StartFailed');
       }
       if (opts?.resume && s.resumeCreateFailure !== undefined) {
-        throw ApplicationFailure.nonRetryable('the agent or its credential is missing', s.resumeCreateFailure);
+        throw ApplicationFailure.nonRetryable(
+          s.resumeCreateMessage ?? 'the agent or its credential is missing',
+          s.resumeCreateFailure,
+        );
       }
       // Stands in for the real mint: the token is used here (written to the run Secret) and never returned.
       s.secretData = { REPO_CLONE_URL: `https://x-access-token:${TOKEN}@example.test/repo.git` };

@@ -214,6 +214,19 @@ describe('RunWorkflow', () => {
       await h.result();
     });
 
+    it('a resume refused for Exposed secrets turned off puts the run back naming the variable', async () => {
+      const { s, h } = await parked('needs_input');
+      s.resumeCreateFailure = 'ExposedSecretsForbidden';
+      s.resumeCreateMessage = 'Exposed secrets are turned off for this organization: E2E_DB_PASS';
+      expect(await h.executeUpdate(signals.resumeRun)).toEqual({ accepted: true });
+      await waitFor(() => count(s, 'restoreParked') === 1, 'restoreParked');
+      expect(s.restores[0]?.reason).toBe('Exposed secrets are turned off for this organization: E2E_DB_PASS');
+      await waitPhase(h, 'parked');
+      await gateForgot(s);
+      await h.signal(signals.cancel);
+      await h.result();
+    });
+
     it('a pod that exits before the session started puts the run back with a plain reason', async () => {
       const { s, h } = await parked('done');
       s.resumeResult = { exitCode: 1 };
