@@ -406,7 +406,9 @@ test.describe('BR-52: the launch line never shows a credential', () => {
     const { handle, projectId } = await signInAndCreateProject(page);
     const oc = await createAgent(page.request, handle, projectId, { provider: 'opencode', name: `OpenCode-${rand()}` });
     const marker = `e2e-file-${randomBytes(8).toString('hex')}`;
-    const file = JSON.stringify({ tokens: { access_token: marker } });
+    const file = JSON.stringify([
+      { id: 'e2e-login', integrationID: 'openai', active: true, value: { type: 'key', key: marker } },
+    ]);
     await ok(
       await page.request.put(`/api/agents/${oc.id}/credential`, { data: { type: 'auth_json', value: file } }),
       200,
