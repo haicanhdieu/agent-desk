@@ -467,7 +467,14 @@ export function RunDetail({
         ) : (
           <span className="muted">No change request yet</span>
         ))}
-      <span className="num muted">{ended ? (run.duration ?? data.elapsed) : data.elapsed}</span>
+      <span className="num muted" title="Last run: how long the latest runner pod was up">
+        {ended ? (run.duration ?? data.elapsed) : data.elapsed}
+      </span>
+      {run.totalDuration !== undefined && (
+        <span className="num muted" title="Run: every runner pod added up">
+          {run.totalDuration} total
+        </span>
+      )}
       {busy && (
         <span className="muted" role="status">
           {pendingNote}

@@ -2,6 +2,7 @@ import type { LinkedTicketDto, PauseReason, RunDto, RunEventDto, RunStatus } fro
 import { describe, expect, it } from 'vitest';
 import type { RunDetailKey } from '@/mocks/types';
 import { projectFixtures } from '@/mocks/dto/projects';
+import { withPodTime } from '@/mocks/dto/podTime';
 import { queuedRunFixtures, runFixtures } from '@/mocks/dto/runs';
 import {
   pauseReasonText,
@@ -32,7 +33,8 @@ const links = {
   connections: '/o/alice/p/p1/desk/connections',
 };
 
-const run = (over: Partial<RunDto>): RunDto => ({ ...base, ...over });
+// A one-pod run: its pod time follows its start, pause and finish times (the way a worker records it).
+const run = (over: Partial<RunDto>): RunDto => withPodTime({ ...base, ...over });
 let seq = 0;
 const ev = (ts: string, type: RunEventDto['type'], payload: Record<string, unknown>): RunEventDto => ({
   seq: ++seq,
@@ -645,6 +647,21 @@ describe('toRunDetail', () => {
 
   it('time: elapsed against timeoutSeconds, with the percent used', () => {
     expect(detail(running).time).toEqual({ elapsed: '7:40', limit: '30 min', percent: 26 });
+  });
+
+  it('time: a resumed run measures the limit against the new pod only, not the pods before it or the pause (#641)', () => {
+    // First pod up for 25 of 30 minutes, paused for hours, the second pod up since 14:05 (7:50 ago).
+    const resumed: RunDto = {
+      ...run({ status: 'running', timeoutSeconds: 1800, startedAt: local(9, 0, 0), finishedAt: null }),
+      podStartedAt: local(14, 5, 0),
+      podSeconds: 1500,
+      lastPodSeconds: 1500,
+    };
+    const d = toRunDetail(resumed, [], project, [resumed], now, links);
+    expect(d.elapsed).toBe('7:50');
+    expect(d.time).toEqual({ elapsed: '7:50', limit: '30 min', percent: 26 });
+    expect(d.run.duration).toBe('7m 50s');
+    expect(d.run.totalDuration).toBe('32m 50s');
   });
 
   it('time: a 24 h limit shows as "24 h" and a long elapsed time as h:mm:ss', () => {

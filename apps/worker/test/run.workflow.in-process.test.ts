@@ -810,22 +810,22 @@ describe('resume', () => {
     expect(h.calls.filter((c) => c.startsWith('parkRun'))).toHaveLength(1);
   });
 
-  it('the resumed pod gets the rest of the time limit, and a fresh hard timer for exactly that', async () => {
+  it('the resumed pod gets the whole time limit again (the limit counts per pod), and a fresh hard timer for exactly that', async () => {
     const h = start({ timeoutSeconds: 7200 });
     await toParked(h, 'needs_input', 900);
     vi.setSystemTime(new Date(T0.getTime() + 900 * 1000));
     await resumeToSessionUp(h);
 
-    expect(h.createOpts[1]).toEqual({ resume: true, deadlineSeconds: 6300 });
-    expect(pendingTimers()).toContain(6300 * 1000);
+    expect(h.createOpts[1]).toEqual({ resume: true, deadlineSeconds: 7200 });
+    expect(pendingTimers()).toContain(7200 * 1000);
   });
 
-  it('a short remainder is raised to the resume floor', async () => {
-    const h = start({ timeoutSeconds: 1000, resumeMinSeconds: 3600 });
+  it('a pod that used almost all of the limit does not shorten the next pod', async () => {
+    const h = start({ timeoutSeconds: 1000 });
     await toParked(h, 'needs_input', 900);
     await resumeToSessionUp(h);
 
-    expect(h.createOpts[1]).toEqual({ resume: true, deadlineSeconds: 3600 });
+    expect(h.createOpts[1]).toEqual({ resume: true, deadlineSeconds: 1000 });
   });
 
   it('a second resume is refused while one is under way, and one on a running run is refused', async () => {

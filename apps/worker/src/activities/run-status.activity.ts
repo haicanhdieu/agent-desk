@@ -127,6 +127,8 @@ export async function setRunStatusTx(
       startedAt: runs.startedAt,
       agentNote: runs.agentNote,
       pausedAt: runs.pausedAt,
+      podStartedAt: runs.podStartedAt,
+      podSeconds: runs.podSeconds,
       sessionExpiresAt: runs.sessionExpiresAt,
       reopenedAt: runs.reopenedAt,
     })
@@ -168,6 +170,17 @@ export async function setRunStatusTx(
   const pausedAt = input.session ? at : input.session === null && !isFinal(status) ? null : run.pausedAt;
 
   const holding = HOLDING_STATUSES.includes(status);
+  // Pod time (#641): a pod is up in a holding status. It starts when the run enters one and stops when it leaves, so the
+  // time between pods (paused, queued for a resume) is in no counter.
+  const podStopped = !holding && run.podStartedAt !== null;
+  const podSecondsOfLast = podStopped
+    ? Math.max(0, Math.floor((at.getTime() - (run.podStartedAt?.getTime() ?? at.getTime())) / 1000))
+    : 0;
+  const podTime = podStopped
+    ? { podStartedAt: null, podSeconds: run.podSeconds + podSecondsOfLast, lastPodSeconds: podSecondsOfLast }
+    : holding && run.podStartedAt === null
+      ? { podStartedAt: at }
+      : {};
   const reservation =
     status === 'paused' || isFinal(status)
       ? { reservedCpuMillicores: null, reservedMemoryMib: null }
@@ -192,6 +205,7 @@ export async function setRunStatusTx(
       ...(setReopened ? { reopenedAt: at } : {}),
       ...(clearReopened ? { reopenedAt: null } : {}),
       pausedAt,
+      ...podTime,
       ...(endsSession || sessionExpiresAt !== undefined ? { sessionExpiresAt: newExpiry } : {}),
       // The session end is over once the run is parked or final; `endSession` sets it again for the next one.
       ...(status === 'paused' || isFinal(status) ? { sessionEndingAt: null } : {}),

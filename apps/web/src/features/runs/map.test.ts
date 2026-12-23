@@ -99,6 +99,8 @@ describe('toRunSummary, paused and expired', () => {
         startedAt: local(13, 2),
         finishedAt: null,
         pausedAt: local(13, 14, 4),
+        podSeconds: 724,
+        lastPodSeconds: 724,
         sessionExpiresAt: new Date(now.getTime() + 3 * 24 * 3_600_000).toISOString(),
       }),
       now,
@@ -109,7 +111,14 @@ describe('toRunSummary, paused and expired', () => {
 
   it('expired: its note says the saved session was deleted', () => {
     const s = toRunSummary(
-      run({ status: 'expired', startedAt: local(13, 2), finishedAt: local(13, 14, 4), sessionExpiresAt: null }),
+      run({
+        status: 'expired',
+        startedAt: local(13, 2),
+        finishedAt: local(13, 14, 4),
+        sessionExpiresAt: null,
+        podSeconds: 724,
+        lastPodSeconds: 724,
+      }),
       now,
     );
     expect(s.statusNote).toBe('The saved session was deleted');
@@ -143,6 +152,8 @@ describe('toRunSummary', () => {
         status: 'succeeded',
         startedAt: local(13, 2),
         finishedAt: local(13, 14, 4),
+        podSeconds: 724,
+        lastPodSeconds: 724,
       }),
       now,
     );
@@ -173,7 +184,13 @@ describe('toRunSummary', () => {
 
   it('idle: elapsed duration and the wait note; failed: the failure reason', () => {
     const idle = toRunSummary(
-      run({ status: 'idle', startedAt: local(14, 9), finishedAt: null, idleSince: local(14, 17) }),
+      run({
+        status: 'idle',
+        startedAt: local(14, 9),
+        finishedAt: null,
+        podStartedAt: local(14, 9),
+        idleSince: local(14, 17),
+      }),
       now,
     );
     expect(idle.duration).toBe('11m');
@@ -750,15 +767,48 @@ describe('formatDuration', () => {
 });
 
 describe('toRunSummary durations', () => {
+  const pods = (over: Partial<RunDto>): RunDto =>
+    run({ startedAt: local(9, 0, 0), finishedAt: null, podStartedAt: null, podSeconds: 0, lastPodSeconds: 0, ...over });
+
   it('a final run of 3h 57m reads in hours and minutes', () => {
-    const s = toRunSummary(run({ status: 'succeeded', startedAt: local(9, 0, 0), finishedAt: local(12, 57, 48) }), now);
+    const s = toRunSummary(
+      pods({ status: 'succeeded', finishedAt: local(12, 57, 48), podSeconds: 14268, lastPodSeconds: 14268 }),
+      now,
+    );
     expect(s.duration).toBe('3h 57m');
+    expect(s.totalDuration).toBeUndefined();
   });
 
-  it('a running run counts up to now in the same compact format', () => {
-    const started = run({ status: 'running', startedAt: local(10, 20, 0), finishedAt: null });
+  it('a running run counts its live pod up to now in the same compact format', () => {
+    const started = pods({ status: 'running', podStartedAt: local(10, 20, 0) });
     expect(toRunSummary(started, now).duration).toBe('4h');
     expect(toRunSummary(started, new Date(now.getTime() + 61_000)).duration).toBe('4h 1m');
+  });
+
+  it('a stopped run keeps its last pod time and does not grow while no pod is up (#641)', () => {
+    const paused = pods({ status: 'paused', pausedAt: local(9, 12, 4), podSeconds: 724, lastPodSeconds: 724 });
+    expect(toRunSummary(paused, now).duration).toBe('12m 4s');
+    expect(toRunSummary(paused, new Date(now.getTime() + 3 * 3_600_000)).duration).toBe('12m 4s');
+    expect(toRunSummary(paused, now).totalDuration).toBeUndefined();
+  });
+
+  it('a resumed run shows the new pod as the last run and every pod together as the total, minus the pause (#641)', () => {
+    const resumed = pods({
+      status: 'running',
+      podStartedAt: local(14, 10, 0),
+      podSeconds: 600,
+      lastPodSeconds: 600,
+    });
+    const s = toRunSummary(resumed, now);
+    expect(s.duration).toBe('10m');
+    expect(s.totalDuration).toBe('20m');
+  });
+
+  it('a queued resume has no live pod: the last pod time stays and the total is the stopped pods', () => {
+    const queued = pods({ status: 'queued', podSeconds: 900, lastPodSeconds: 300 });
+    const s = toRunSummary(queued, now);
+    expect(s.duration).toBe('5m');
+    expect(s.totalDuration).toBe('15m');
   });
 });
 

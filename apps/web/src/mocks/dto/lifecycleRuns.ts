@@ -1,3 +1,4 @@
+import { withPodTime } from './podTime';
 import type { RunDto, RunEventDto } from '@agentdesk/contracts';
 import { ids } from './ids';
 import { runFixtures } from './runs';
@@ -41,7 +42,7 @@ const live = (number: number, title: string, over: Partial<RunDto>): RunDto => (
   ...over,
 });
 
-export const lifecycleRunFixtures: RunDto[] = [
+const lifecycleRunFixturesRaw: RunDto[] = [
   live(ENDING_RUN, 'Sort the export by date', {
     status: 'idle',
     idleSince: plus(1000),
@@ -74,6 +75,7 @@ export const lifecycleRunFixtures: RunDto[] = [
     agentNote: null,
   }),
 ];
+export const lifecycleRunFixtures: RunDto[] = lifecycleRunFixturesRaw.map(withPodTime);
 
 /** Events as the worker writes them for each case; a run's seq starts at 1. */
 function eventsOf(run: RunDto): RunEventDto[] {

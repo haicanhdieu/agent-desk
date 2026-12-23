@@ -345,11 +345,10 @@ describe('RunWorkflow', () => {
     });
 
     it('the hard timer fires in a resumed pod: timed_out, volume deleted (a reopened done run is parked as succeeded instead)', async () => {
-      // `resumeMinSeconds` is the test seam for the one-hour floor, so the allowance (limit 5 s, ~1 s used) is real seconds.
-      const over = { timeoutSeconds: 5, resumeMinSeconds: 1 };
+      // A resumed pod gets the whole limit (5 s) again, whatever the first pod used.
+      const over = { timeoutSeconds: 5 };
       const a = await live('needs_input', over);
-      expect(a.s.createOpts[1]?.deadlineSeconds).toBeGreaterThanOrEqual(3);
-      expect(a.s.createOpts[1]?.deadlineSeconds).toBeLessThanOrEqual(4);
+      expect(a.s.createOpts[1]?.deadlineSeconds).toBe(5);
       expect((await a.h.result()).status).toBe('timed_out');
       expect(count(a.s, 'deleteRunVolume')).toBe(1);
       expect(a.s.statuses.at(-1)).toMatchObject({ status: 'timed_out', session: null });

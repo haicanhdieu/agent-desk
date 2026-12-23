@@ -311,3 +311,14 @@ a.fchip:hover {
     flex-wrap: wrap;
   }
 }
+
+/* The duration cell: the last run on the first line, the whole run (every pod added up) under it. */
+.durations {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.durationTotal {
+  color: var(--muted);
+  font-size: var(--fs-11_5);
+}
