@@ -285,6 +285,18 @@ describe('opencode entrypoint', () => {
       expect(readFileSync(join(home, '.agentdesk', 'credential-version'), 'utf8')).toBe('v2');
     });
 
+    // Behind the credential broker each pod gets its own placeholders, so the logins a resumed pod keeps are dead.
+    it('replaces stored logins that hold placeholders on every start, even with the same version', async () => {
+      const home = newHome();
+      const file = (n: string) =>
+        `[{"id":"cred_openai","integrationID":"openai","label":"x","active":true,"value":{"type":"key","key":"agentdesk-placeholder-${n.repeat(32)}"}}]`;
+      const env = { ...baseEnv(home), AGENT_CREDENTIAL_VERSION: 'v1' };
+      await runEntrypoint({ ...env, AGENT_CREDENTIAL_FILE: file('a') }, GIT);
+      const r = await runEntrypoint({ ...env, AGENT_CREDENTIAL_FILE: file('b'), RUN_MODE: 'resume' }, {});
+      expect(imports(r)).not.toHaveLength(0);
+      expect(opencodeCalls(r).some((c) => c.argv.slice(0, 2).join(' ') === 'auth export')).toBe(true);
+    });
+
     it('a first start has nothing to log out', async () => {
       const r = await runEntrypoint({ ...baseEnv(newHome()), AGENT_CREDENTIAL_FILE: AUTH_JSON }, {});
       expect(opencodeCalls(r).map((c) => c.argv[1])).toEqual(['import']);
