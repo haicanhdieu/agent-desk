@@ -80,6 +80,14 @@ function hasPlaceholder(r: Recorded): boolean {
   return [r.url, r.body, ...headers].some((text) => holds(text, [PLACEHOLDER]));
 }
 
+function answered(e: CaseEvidence, route: number, status: number): boolean {
+  return e.brokerLog.split('\n').some((line) => {
+    if (!line.startsWith('{"broker"')) return false;
+    const { broker } = JSON.parse(line) as { broker: { subjectId?: string; route?: number; status?: number } };
+    return broker.subjectId === e.grant.subjectId && broker.route === route && broker.status === status;
+  });
+}
+
 export function checkCase(e: CaseEvidence, match: typeof matchRequest): Finding[] {
   const values = Object.values(e.grant.values).filter((v) => v !== '');
   const findings: Finding[] = [];
@@ -97,6 +105,10 @@ export function checkCase(e: CaseEvidence, match: typeof matchRequest): Finding[
       const value = e.grant.values[route.credentialKey];
       if (value !== undefined && carries(route, value, r)) used.add(route.index);
     }
+  }
+  // An answer route sends nothing upstream: the broker's own line is the proof.
+  for (const route of e.grant.routes) {
+    if (route.answer !== undefined && answered(e, route.index, route.answer.status)) used.add(route.index);
   }
   for (const route of e.grant.routes) {
     if (used.has(route.index)) continue;

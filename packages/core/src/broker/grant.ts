@@ -3,6 +3,7 @@ import {
   PodAccessAttachSchema,
   isAnswerRoute,
   isTemplateEnv,
+  podAccessTemplateIds,
   type PodAccess,
   type PodAccessAttach,
   type PodAccessRun,
@@ -14,23 +15,46 @@ export type GrantSubject = 'run' | 'setup-test';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const Uuid = z.string().regex(UUID);
 
-export interface CompiledRoute {
+interface CompiledRouteBase {
   index: number;
-  credentialKey: string;
   hosts: string[];
   methods: string[];
   paths: string[];
-  attach: PodAccessAttach;
 }
 
-const CompiledRouteSchema = z.strictObject({
+/** A request sent on with the real value swapped into its slot. */
+export interface CompiledSwapRoute extends CompiledRouteBase {
+  credentialKey: string;
+  attach: PodAccessAttach;
+  answer?: undefined;
+}
+
+/** A request the broker answers itself. The body holds placeholders only. */
+export interface CompiledAnswerRoute extends CompiledRouteBase {
+  answer: { status: number; contentType: 'application/json'; body: string };
+  credentialKey?: undefined;
+  attach?: undefined;
+}
+
+export type CompiledRoute = CompiledSwapRoute | CompiledAnswerRoute;
+
+const routeShape = {
   index: z.number().int().nonnegative(),
-  credentialKey: z.string().min(1),
   hosts: z.array(z.string()),
   methods: z.array(z.string()),
   paths: z.array(z.string()),
-  attach: PodAccessAttachSchema,
-});
+};
+const CompiledRouteSchema = z.union([
+  z.strictObject({ ...routeShape, credentialKey: z.string().min(1), attach: PodAccessAttachSchema }),
+  z.strictObject({
+    ...routeShape,
+    answer: z.strictObject({
+      status: z.number().int().min(200).max(299),
+      contentType: z.literal('application/json'),
+      body: z.string(),
+    }),
+  }),
+]);
 
 /**
  * What the broker needs for one run or setup test: the compiled routes, the real values the routes swap in, the
@@ -49,7 +73,8 @@ export const GrantSchema = z.strictObject({
   ca: z.strictObject({ certPem: z.string(), keyPem: z.string() }),
   createdAt: z.iso.datetime(),
 });
-export type Grant = z.infer<typeof GrantSchema>;
+/** The schema's type, with the routes as the union code narrows on: an answer route has no key and no slot. */
+export type Grant = Omit<z.infer<typeof GrantSchema>, 'routes'> & { routes: CompiledRoute[] };
 
 export class GrantCompileError extends Error {
   constructor(message: string) {
@@ -128,6 +153,8 @@ export interface CompiledGrant {
   values: Record<string, string>;
   placeholders: Record<string, string>;
   env: { name: string; value: string }[];
+  /** Filled templates: the worker puts them in the run Secret, never in the pod spec. */
+  secretEnv: { name: string; value: string }[];
   /** Plain variables for the pod. Kept apart from `env`: they are not credential variables. */
   vars: { name: string; value: string }[];
 }
@@ -143,6 +170,7 @@ export function compileGrant(input: {
   const values: Record<string, string> = {};
   const placeholders: Record<string, string> = {};
   const env: { name: string; value: string }[] = [];
+  const secretEnv: { name: string; value: string }[] = [];
   const vars: { name: string; value: string }[] = [];
   const help: string[] = [];
   const envNames = new Set<string>([HELP_ENV]);
@@ -175,14 +203,21 @@ export function compileGrant(input: {
       return have.placeholder;
     };
 
-    const swapEnv = access.env.map((e) => {
-      if (isTemplateEnv(e)) throw new GrantCompileError('not implemented: template env entry');
-      return e;
-    });
+    const swapEnv = access.env.flatMap((e) => (isTemplateEnv(e) ? [] : [e]));
     const prefixes = new Map(swapEnv.map((e) => [e.credentialId, e.placeholderPrefix ?? '']));
+    /** Each exact token becomes that credential's placeholder; all other text stays. */
+    const fill = (name: string, template: string): string => {
+      const ids = podAccessTemplateIds(template);
+      const unknown = ids.find((id) => !secrets.has(id));
+      if (unknown !== undefined) throw new GrantCompileError(`${name} names undeclared credential ${key(unknown)}`);
+      const filled = ids.reduce(
+        (text, id) => text.replaceAll(`{{placeholder:${id}}}`, placeholderFor(id, prefixes.get(id) ?? '')),
+        template,
+      );
+      return plain(name, filled).value;
+    };
 
     for (const r of access.routes) {
-      if (isAnswerRoute(r)) throw new GrantCompileError('not implemented: answer route');
       const paths: string[] = [];
       for (const template of r.paths) {
         const wild = template.endsWith('/**');
@@ -190,19 +225,18 @@ export function compileGrant(input: {
         if (filled !== null) paths.push(wild ? `${filled}/**` : filled);
       }
       if (paths.length === 0) continue;
+      const base = { index: routes.length, hosts: r.hosts, methods: r.methods, paths };
+      if (isAnswerRoute(r)) {
+        const body = fill(`the answer for ${r.hosts.join(',')}`, r.answer.body);
+        routes.push({ ...base, answer: { ...r.answer, body } });
+        continue;
+      }
       const credentialKey = key(r.credentialId);
       const value = secrets.get(r.credentialId);
       if (value === undefined) throw new GrantCompileError(`route names undeclared credential ${credentialKey}`);
       placeholders[credentialKey] ??= placeholderFor(r.credentialId, prefixes.get(r.credentialId) ?? '');
       values[credentialKey] = value;
-      routes.push({
-        index: routes.length,
-        credentialKey,
-        hosts: r.hosts,
-        methods: r.methods,
-        paths,
-        attach: r.attach,
-      });
+      routes.push({ ...base, credentialKey, attach: r.attach });
     }
 
     for (const v of access.vars ?? []) {
@@ -211,8 +245,12 @@ export function compileGrant(input: {
     }
     if (access.help !== undefined) help.push(access.help);
 
-    for (const e of swapEnv) {
+    for (const e of access.env) {
       claim(e.name);
+      if (isTemplateEnv(e)) {
+        secretEnv.push({ name: e.name, value: fill(e.name, e.template) });
+        continue;
+      }
       const prefix = e.placeholderPrefix ?? '';
       env.push({ name: e.name, value: placeholderFor(e.credentialId, prefix) });
     }
@@ -221,7 +259,7 @@ export function compileGrant(input: {
     }
   }
   if (help.length > 0) vars.push(plain(HELP_ENV, help.join('\n')));
-  return { routes, values, placeholders, env, vars };
+  return { routes, values, placeholders, env, secretEnv, vars };
 }
 
 const DIGEST = 'digest';

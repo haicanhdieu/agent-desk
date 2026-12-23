@@ -10,7 +10,7 @@ import { trace } from '@opentelemetry/api';
 import { isBlockedIp } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
 import { issueLeaf } from './ca';
-import { grantSecretName, proxyKeyMatches, type CompiledRoute, type Grant, type GrantSubject } from './grant';
+import { grantSecretName, proxyKeyMatches, type CompiledSwapRoute, type Grant, type GrantSubject } from './grant';
 import type { GrantReader } from './grant-store';
 import { checkSourcePod, podGrantName, type PodDirectory } from './pod-directory';
 import { matchRequest, routesOnHost } from './route-match';
@@ -79,9 +79,12 @@ const TEXT = {
   upstream: 'the broker could not reach the upstream host',
   upgrade: 'upgrade is not allowed on this host',
   badRequest: 'the broker only proxies HTTPS: use CONNECT',
+  tooLarge: 'the request body is too large',
 } as const;
 
 const LEAF_TTL_MS = 3_600_000;
+/** The most of a request body the broker reads before it answers the request itself. */
+const ANSWER_BODY_MAX = 64 * 1024;
 const HOP_BY_HOP = new Set([
   'connection',
   'keep-alive',
@@ -105,6 +108,20 @@ interface Context {
 }
 
 const noop = (): void => undefined;
+
+/** Reads and drops the body; false as soon as it is over `max` bytes. */
+function discardBody(req: IncomingMessage, max: number): Promise<boolean> {
+  if (Number(req.headers['content-length'] ?? 0) > max) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let bytes = 0;
+    req.on('data', (c: Buffer) => {
+      bytes += c.length;
+      if (bytes > max) resolve(false);
+    });
+    req.on('end', () => resolve(true));
+    req.on('error', () => resolve(false));
+  });
+}
 
 function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex');
@@ -342,6 +359,20 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       done({ ...mark, status: 400, reason: 'upgrade' });
       return;
     }
+    if (match.kind === 'answer') {
+      // The body is read so the client can finish writing, and dropped: nothing of it is logged or sent on.
+      const dropped = await discardBody(req, ANSWER_BODY_MAX);
+      if (!dropped) {
+        refuse(res, 413, TEXT.tooLarge);
+        done({ ...who, route: match.route.index, status: 413, reason: 'limit' });
+        return;
+      }
+      const { status, contentType, body } = match.route.answer;
+      res.writeHead(status, { 'content-type': contentType, 'content-length': Buffer.byteLength(body) });
+      res.end(body);
+      done({ ...who, route: match.route.index, status });
+      return;
+    }
 
     let source: Record<string, string | string[]>;
     let outPath = path;
@@ -351,7 +382,7 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       // Every route that covers the request swaps its own slot, each on what the one before returned.
       let current = { headers: cleanHeaders(req.headers), url: new URL(path, `https://${ctx.target}`) };
       const swappedKeys: string[] = [];
-      const swappedRoutes: CompiledRoute[] = [];
+      const swappedRoutes: CompiledSwapRoute[] = [];
       for (const r of matched.routes) {
         if (swappedKeys.includes(r.credentialKey)) continue;
         const step = swapIntoSlot(r, current, grant.values, grant.placeholders);
@@ -659,7 +690,7 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
 /** The (value, placeholder) pairs the response of a swapped request is scrubbed for. */
 function scrubPairs(
   grant: Grant,
-  route: CompiledRoute,
+  route: CompiledSwapRoute,
   authorization: string | undefined,
 ): { value: string; placeholder: string }[] {
   const value = grant.values[route.credentialKey];

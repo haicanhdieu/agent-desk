@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { matchRequest, type CompiledRoute, type Grant } from '../../src/broker';
+import { matchRequest, type CompiledRoute, type CompiledSwapRoute, type Grant } from '../../src/broker';
 
-function route(over: Partial<CompiledRoute> & Pick<CompiledRoute, 'index'>): CompiledRoute {
+function route(over: Partial<CompiledSwapRoute> & Pick<CompiledSwapRoute, 'index'>): CompiledRoute {
   return {
     credentialKey: 'code:token',
     hosts: ['code.example.test'],
@@ -200,5 +200,23 @@ describe('a bare /** route', () => {
   });
   it.each(['/', '/v1/', '/v1//x', '/v1/../x', '/v1/%zz'])('does not match %s', (path) => {
     expect(matchRequest(all, req('code.example.test', 'POST', path)).kind).toBe('refused');
+  });
+});
+
+describe('an answer route', () => {
+  const answering = grantOf([
+    {
+      index: 0,
+      hosts: ['auth.example.test'],
+      methods: ['POST'],
+      paths: ['/oauth/token'],
+      answer: { status: 200, contentType: 'application/json', body: '{}' },
+    },
+  ]);
+
+  it('matches its method and exact path only', () => {
+    expect(matchRequest(answering, req('auth.example.test', 'POST', '/oauth/token?x=1')).kind).toBe('answer');
+    expect(matchRequest(answering, req('auth.example.test', 'GET', '/oauth/token')).kind).toBe('refused');
+    expect(matchRequest(answering, req('auth.example.test', 'POST', '/oauth/token/more')).kind).toBe('refused');
   });
 });

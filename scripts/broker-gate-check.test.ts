@@ -68,6 +68,23 @@ describe('checkCase', () => {
     ]);
   });
 
+  it('counts an answer route as used only when the broker logged that it answered it', () => {
+    const answer = {
+      index: 1,
+      hosts: ['auth.example.test'],
+      methods: ['POST'],
+      paths: ['/oauth/token'],
+      answer: { status: 200, contentType: 'application/json' as const, body: '{}' },
+    };
+    const withAnswer = { ...grant, routes: [...grant.routes, answer] };
+    const line = (route: number, subjectId: string) => JSON.stringify({ broker: { subjectId, route, status: 200 } });
+    const unused = checkCase(evidence({ grant: withAnswer }), matchRequest);
+    expect(unused.map((f) => [f.rule, f.detail])).toEqual([['route_unused', 'POST auth.example.test /oauth/token']]);
+    const other = evidence({ grant: withAnswer, brokerLog: line(1, 'another-run') });
+    expect(rules(other)).toEqual(['route_unused']);
+    expect(rules(evidence({ grant: withAnswer, brokerLog: `noise\n${line(1, ID)}` }))).toEqual([]);
+  });
+
   it('reports a route no request used with its real value', () => {
     const second = {
       ...grant.routes[0]!,

@@ -5975,7 +5975,7 @@ describe('credential broker grants', () => {
     const grant = await grantOf(runId);
     expect((await kube.readSecret(`run-${runId}`))?.AGENT_CREDENTIAL_FILE).toBe(FILE);
     expect(Object.keys(grant?.values ?? {}).some((k) => k.startsWith('agent:'))).toBe(false);
-    expect(grant?.routes.some((r) => r.credentialKey.startsWith('agent:'))).toBe(false);
+    expect(grant?.routes.some((r) => r.credentialKey?.startsWith('agent:'))).toBe(false);
     await a.deleteJob(ctx);
     await a.deleteRunVolume(ctx);
   });
@@ -5986,9 +5986,7 @@ describe('credential broker grants', () => {
     const a = acts();
     await a.createRunSecretAndJob(ctx);
     const grant = await grantOf(runId);
-    expect(
-      grant?.routes.every((r) => r.credentialKey.startsWith('code:') || r.credentialKey.startsWith('agent:')),
-    ).toBe(true);
+    expect(grant?.routes.every((r) => /^(code|agent):/.test(r.credentialKey ?? ''))).toBe(true);
     expect(Object.keys(grant?.values ?? {}).sort()).toEqual(['agent:agent', 'code:workspace']);
     expect((await kube.podEnv(`run-${runId}`))?.BOARD_TOKEN).toBeUndefined();
     await a.deleteJob(ctx);

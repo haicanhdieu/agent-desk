@@ -1,7 +1,10 @@
-import type { CompiledRoute, Grant } from './grant';
+import type { CompiledAnswerRoute, CompiledRoute, CompiledSwapRoute, Grant } from './grant';
 
 export type RouteMatch =
-  { kind: 'route'; route: CompiledRoute; routes: CompiledRoute[] } | { kind: 'refused' } | { kind: 'undeclared' };
+  | { kind: 'route'; route: CompiledSwapRoute; routes: CompiledSwapRoute[] }
+  | { kind: 'answer'; route: CompiledAnswerRoute }
+  | { kind: 'refused' }
+  | { kind: 'undeclared' };
 
 interface HostPort {
   host: string;
@@ -94,6 +97,10 @@ export function matchRequest(grant: Grant, req: { host: string; method: string; 
   const routes = onHost.filter(
     (r) => (r.methods.length === 0 || r.methods.includes(req.method)) && pathMatches(r.paths, segments),
   );
-  const [route] = routes;
-  return route === undefined ? { kind: 'refused' } : { kind: 'route', route, routes };
+  // An answer wins: the request never leaves, so no other route's value goes with it.
+  const answer = routes.find((r) => r.answer !== undefined);
+  if (answer !== undefined) return { kind: 'answer', route: answer };
+  const swaps = routes.filter((r) => r.answer === undefined);
+  const [route] = swaps;
+  return route === undefined ? { kind: 'refused' } : { kind: 'route', route, routes: swaps };
 }
