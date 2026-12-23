@@ -73,6 +73,7 @@ import type { FollowPodLogsResult, RunActivities, RunContext } from '../src/acti
 import { createRunActivities, type RunActivityDeps, type RunSignaller } from '../src/activities/run.activities.impl';
 import { PostedComments, TEST_BROKER_NAMESPACE, memoryGrants, runPluginHost } from './helpers/activity-deps';
 import { noteRefreshedSecret } from '../src/activities/follow-core';
+import { setupOnlyKey } from '../src/activities/project-env';
 import { appendRunEvent } from '../src/activities/run-events';
 import { setRunStatus } from '../src/activities/run-status.activity';
 import { reconcile, type ReconcileTemporal } from '../src/activities/reconcile.activity';
@@ -1617,6 +1618,11 @@ describe('createRunSecretAndJob setup script', () => {
   });
 });
 
+const GATEWAY_SPEC = {
+  hosts: ['api.example.com'],
+  attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' },
+};
+
 describe('createRunSecretAndJob project env', () => {
   const PLAIN = 'plain-value-123';
   const SECRET_A = 'project-secret-aaaa-1111';
@@ -1631,14 +1637,29 @@ describe('createRunSecretAndJob project env', () => {
     });
   const rowIds = new Map<string, string>();
 
-  async function setEntry(name: string, kind: 'plain' | 'secret', value: string): Promise<void> {
+  async function setEntry(
+    name: string,
+    kind: 'plain' | 'secret',
+    value: string,
+    mode: 'gateway' | 'setup_only' | 'exposed' = 'exposed',
+    runnerId: string | null = null,
+  ): Promise<void> {
     let id = rowIds.get(name);
     if (id === undefined) {
       id = await asOwner(async (c) => {
         const r = await c.query<{ id: string }>(
-          `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
-           values ($1, $2, $3, $4, $5, 10, 'tester') returning id`,
-          [ORG, projectId, name, kind, kind === 'plain' ? value : null],
+          `insert into project_env_vars (org_id, project_id, runner_id, name, kind, value, size_bytes, updated_by, mode, gateway)
+           values ($1, $2, $6, $3, $4, $5, 10, 'tester', $7, $8) returning id`,
+          [
+            ORG,
+            projectId,
+            name,
+            kind,
+            kind === 'plain' ? value : null,
+            runnerId,
+            kind === 'secret' ? mode : null,
+            mode === 'gateway' ? JSON.stringify(GATEWAY_SPEC) : null,
+          ],
         );
         return r.rows[0]?.id ?? '';
       });
@@ -1923,6 +1944,224 @@ describe('createRunSecretAndJob project env', () => {
     expect(err).toBeInstanceOf(ApplicationFailure);
     expect((err as ApplicationFailure).nonRetryable).toBe(true);
     expect((err as Error).message).toContain('E2E_SECRET');
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+  });
+});
+
+describe('createRunSecretAndJob secret modes', () => {
+  const EXPOSED = 'exposed-secret-value-1111';
+  const SETUP = 'setup-only-secret-value-2222';
+  const jobs: V1Job[] = [];
+  const capturing = () =>
+    wrapKube({
+      ensureJob: async (j) => {
+        jobs.push(j);
+        return kube.ensureJob(j);
+      },
+    });
+  const rowIds: string[] = [];
+  const runnerIds: string[] = [];
+
+  async function addSecret(
+    name: string,
+    value: string,
+    mode: 'gateway' | 'setup_only' | 'exposed',
+    runnerId: string | null = null,
+  ): Promise<void> {
+    const id = await asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into project_env_vars (org_id, project_id, runner_id, name, kind, size_bytes, updated_by, mode, gateway)
+         values ($1, $2, $3, $4, 'secret', 10, 'tester', $5, $6) returning id`,
+        [ORG, projectId, runnerId, name, mode, mode === 'gateway' ? JSON.stringify(GATEWAY_SPEC) : null],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+    rowIds.push(id);
+    await secrets.put(projectEnvSecretName(ORG, id), { value });
+  }
+  const setPolicy = (policy: 'allowed' | 'owner_only' | 'forbidden') =>
+    asOwner((c) =>
+      c.query(
+        `insert into org_secret_policies (org_id, exposed_secrets) values ($1, $2)
+         on conflict (org_id) do update set exposed_secrets = excluded.exposed_secrets`,
+        [ORG, policy],
+      ),
+    );
+  const saveScript = (body: string) =>
+    asOwner((c) =>
+      c.query(
+        `insert into setup_script_versions (org_id, project_id, version, body, created_by)
+         values ($1, $2, 1, $3, 'tester')`,
+        [ORG, projectId, body],
+      ),
+    );
+  async function seedRunner(name: string): Promise<string> {
+    const id = await asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into runners (org_id, project_id, name, is_default) values ($1, $2, $3, false) returning id`,
+        [ORG, projectId, name],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+    runnerIds.push(id);
+    return id;
+  }
+  const putRunOn = (runId: string, runnerId: string, name: string) =>
+    asOwner((c) => c.query('update runs set runner_id = $2, runner_name = $3 where id = $1', [runId, runnerId, name]));
+  const delivered = async (runId: string) =>
+    (await asOwner((c) => c.query<{ d: unknown }>('select delivered_secrets as d from runs where id = $1', [runId])))
+      .rows[0]?.d;
+  const sorted = (d: unknown) =>
+    [...(d as { name: string; mode: string }[])].sort((a, b) => a.name.localeCompare(b.name));
+  const envNames = (c: { env?: { name: string }[] } | undefined) => (c?.env ?? []).map((e) => e.name);
+
+  afterEach(async () => {
+    await asOwner(async (c) => {
+      await c.query('delete from project_env_vars where project_id = $1', [projectId]);
+      await c.query('delete from setup_script_versions where project_id = $1', [projectId]);
+      await c.query('delete from org_secret_policies where org_id = $1', [ORG]);
+      await c.query('update runs set runner_id = null where project_id = $1', [projectId]);
+      await c.query('delete from runners where project_id = $1', [projectId]);
+    });
+    for (const id of rowIds) await secrets.delete(projectEnvSecretName(ORG, id));
+    rowIds.length = 0;
+    runnerIds.length = 0;
+    jobs.length = 0;
+  });
+
+  it('an Exposed secret is agent env; a Setup only secret is a Secret key read by the setup container only', async () => {
+    await saveScript('echo "$E2E_SETUP"');
+    await addSecret('E2E_EXPOSED', EXPOSED, 'exposed');
+    await addSecret('E2E_SETUP', SETUP, 'setup_only');
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps({ kube: capturing() }));
+    await acts.createRunSecretAndJob(ctx);
+    expect(await kube.readSecret(`run-${runId}`)).toMatchObject({
+      E2E_EXPOSED: EXPOSED,
+      [setupOnlyKey('E2E_SETUP')]: SETUP,
+    });
+    const pod = jobs[0]?.spec?.template.spec;
+    expect(envNames(pod?.containers[0])).toContain('E2E_EXPOSED');
+    expect(envNames(pod?.containers[0])).not.toContain('E2E_SETUP');
+    expect(envNames(pod?.initContainers?.[0])).toContain('E2E_SETUP');
+    expect(await kube.podEnv(`run-${runId}`)).not.toHaveProperty('E2E_SETUP');
+    expect(JSON.stringify(jobs)).not.toContain(SETUP);
+    await acts.deleteJob(ctx);
+  });
+
+  it('a Setup only secret goes nowhere when the runner has no setup script', async () => {
+    await addSecret('E2E_SETUP', SETUP, 'setup_only');
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps({ kube: capturing() }));
+    await acts.createRunSecretAndJob(ctx);
+    expect(JSON.stringify(await kube.readSecret(`run-${runId}`))).not.toContain(SETUP);
+    expect(JSON.stringify(jobs)).not.toContain('E2E_SETUP');
+    expect(await delivered(runId)).toEqual([]);
+    await acts.deleteJob(ctx);
+  });
+
+  it('records the delivered names and modes, never values, and unions them across a resume', async () => {
+    await saveScript('echo hi');
+    await addSecret('E2E_EXPOSED', EXPOSED, 'exposed');
+    await addSecret('E2E_SETUP', SETUP, 'setup_only');
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps());
+    await acts.createRunSecretAndJob(ctx);
+    expect(sorted(await delivered(runId))).toEqual([
+      { name: 'E2E_EXPOSED', mode: 'exposed' },
+      { name: 'E2E_SETUP', mode: 'setup_only' },
+    ]);
+    // A resume has no setup container: the Setup only secret is not delivered again, and the record keeps it.
+    await addSecret('E2E_LATE', 'late-secret-value-3333', 'exposed');
+    await acts.deleteJob(ctx);
+    await acts.createRunSecretAndJob(ctx, { resume: true });
+    expect(sorted(await delivered(runId))).toEqual([
+      { name: 'E2E_EXPOSED', mode: 'exposed' },
+      { name: 'E2E_LATE', mode: 'exposed' },
+      { name: 'E2E_SETUP', mode: 'setup_only' },
+    ]);
+    expect(JSON.stringify(await delivered(runId))).not.toMatch(/secret-value/);
+    await acts.deleteJob(ctx);
+  });
+
+  it('Forbidden with an Exposed secret fails before any Secret, grant or Job, naming the variable only', async () => {
+    await addSecret('E2E_EXPOSED', EXPOSED, 'exposed');
+    await setPolicy('forbidden');
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const err = await createRunActivities(deps({ kube: capturing() }))
+      .createRunSecretAndJob(ctx)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect((err as Error).message).toBe('Exposed secrets are turned off for this organization: E2E_EXPOSED');
+    expect(jobs).toHaveLength(0);
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+    expect(await delivered(runId)).toBeNull();
+  });
+
+  it('Forbidden refuses a run on a duplicated runner that kept its Exposed secret (BR-41)', async () => {
+    const runnerId = await seedRunner('Copy of Large');
+    await addSecret('E2E_COPY', EXPOSED, 'exposed', runnerId);
+    await setPolicy('forbidden');
+    const runId = await seedRun('x');
+    await putRunOn(runId, runnerId, 'Copy of Large');
+    const err = await createRunActivities(deps({ kube: capturing() }))
+      .createRunSecretAndJob(await ctxFor(runId))
+      .catch((e: unknown) => e);
+    expect((err as Error).message).toBe('Exposed secrets are turned off for this organization: E2E_COPY');
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect(jobs).toHaveLength(0);
+  });
+
+  it('Forbidden also refuses a resume: the attempt fails and no Job is made', async () => {
+    await addSecret('E2E_EXPOSED', EXPOSED, 'exposed');
+    const runId = await seedRun('x', 'paused');
+    const ctx = await ctxFor(runId);
+    await setPolicy('forbidden');
+    const err = await createRunActivities(deps({ kube: capturing() }))
+      .createRunSecretAndJob(ctx, { resume: true })
+      .catch((e: unknown) => e);
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect((err as Error).message).toContain('E2E_EXPOSED');
+    expect(jobs).toHaveLength(0);
+  });
+
+  it('Forbidden does not refuse a runner whose secrets are all Setup only', async () => {
+    await addSecret('E2E_SETUP', SETUP, 'setup_only');
+    await setPolicy('forbidden');
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps());
+    await acts.createRunSecretAndJob(ctx);
+    expect(await kube.readSecret(`run-${runId}`)).not.toBeNull();
+    await acts.deleteJob(ctx);
+  });
+
+  it('Owner only with an Exposed secret still starts the run (BR-37)', async () => {
+    await addSecret('E2E_EXPOSED', EXPOSED, 'exposed');
+    await setPolicy('owner_only');
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps());
+    await acts.createRunSecretAndJob(ctx);
+    expect(await kube.podEnv(`run-${runId}`)).toMatchObject({ E2E_EXPOSED: EXPOSED });
+    await acts.deleteJob(ctx);
+  });
+
+  it('a Gateway secret with the broker off fails closed naming the variable, with no Secret or Job', async () => {
+    await addSecret('E2E_GW', 'gateway-secret-value-4444', 'gateway');
+    const runId = await seedRun('x');
+    const err = await createRunActivities(deps({ kube: capturing() }))
+      .createRunSecretAndJob(await ctxFor(runId))
+      .catch((e: unknown) => e);
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect((err as Error).message).toContain('E2E_GW');
+    expect((err as Error).message).not.toContain('gateway-secret-value-4444');
+    expect(jobs).toHaveLength(0);
     expect(await kube.readSecret(`run-${runId}`)).toBeNull();
   });
 });
@@ -3381,8 +3620,8 @@ describe('run activities on the plugin host', () => {
       pluginBoardEnv = { [boardConnection]: { BOARD_TOKEN: TOKEN } };
       const id = await asOwner(async (c) => {
         const r = await c.query<{ id: string }>(
-          `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
-           values ($1, $2, 'BOARD_TOKEN', 'secret', null, 10, 'tester') returning id`,
+          `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by, mode)
+           values ($1, $2, 'BOARD_TOKEN', 'secret', null, 10, 'tester', 'exposed') returning id`,
           [ORG, splitProject],
         );
         return r.rows[0]?.id ?? '';
@@ -4763,8 +5002,8 @@ describe('per-kind credentials and the run own agent', () => {
     });
     const rowId = await asOwner(async (c) => {
       const r = await c.query<{ id: string }>(
-        `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
-         values ($1, $2, 'AGENT_CREDENTIAL_VERSION', 'secret', null, 10, 'tester') returning id`,
+        `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by, mode)
+         values ($1, $2, 'AGENT_CREDENTIAL_VERSION', 'secret', null, 10, 'tester', 'exposed') returning id`,
         [ORG, projectId],
       );
       return r.rows[0]?.id ?? '';
@@ -5059,8 +5298,8 @@ describe('a run reads its runner (#550)', () => {
   async function setSecretVar(runnerId: string, name: string, value: string): Promise<void> {
     const id = await asOwner(async (c) => {
       const r = await c.query<{ id: string }>(
-        `insert into project_env_vars (org_id, project_id, runner_id, name, kind, size_bytes, updated_by)
-         values ($1, $2, $3, $4, 'secret', 10, 'tester') returning id`,
+        `insert into project_env_vars (org_id, project_id, runner_id, name, kind, size_bytes, updated_by, mode)
+         values ($1, $2, $3, $4, 'secret', 10, 'tester', 'exposed') returning id`,
         [ORG, projectId, runnerId, name],
       );
       return r.rows[0]?.id ?? '';
@@ -6776,6 +7015,75 @@ describe('credential broker grants', () => {
       const ctx = await ctxFor(runId);
       const a = acts({ host: withMethods(['app']), config: production() });
       await a.createRunSecretAndJob(ctx);
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
+  });
+
+  describe('Gateway secrets (BR-15)', () => {
+    const GW_VALUE = 'gateway-secret-value-5555';
+    let gwId = '';
+    beforeEach(async () => {
+      gwId = await asOwner(async (c) => {
+        const r = await c.query<{ id: string }>(
+          `insert into project_env_vars (org_id, project_id, name, kind, size_bytes, updated_by, mode, gateway)
+           values ($1, $2, 'E2E_GW_TOKEN', 'secret', 10, 'tester', 'gateway', $3) returning id`,
+          [ORG, splitProject, JSON.stringify({ ...GATEWAY_SPEC, methods: ['GET'] })],
+        );
+        return r.rows[0]?.id ?? '';
+      });
+      await secrets.put(projectEnvSecretName(ORG, gwId), { value: GW_VALUE });
+    });
+    afterEach(async () => {
+      await asOwner((c) => c.query('delete from project_env_vars where project_id = $1', [splitProject]));
+      await secrets.delete(projectEnvSecretName(ORG, gwId));
+    });
+
+    it('compiles into the grant as secret.<id> with its hosts, slot and methods; the real value is in the grant only', async () => {
+      const runId = await seedBrokerRun('board', 'FB-31');
+      const ctx = await ctxFor(runId);
+      const a = acts();
+      await a.createRunSecretAndJob(ctx);
+      const grant = await grantOf(runId);
+      expect(grant?.values[`secret.${gwId}:value`]).toBe(GW_VALUE);
+      expect(grant?.routes).toContainEqual(
+        expect.objectContaining({
+          credentialKey: `secret.${gwId}:value`,
+          hosts: ['api.example.com'],
+          methods: ['GET'],
+          paths: ['/**'],
+          attach: { kind: 'header', name: 'Authorization', prefix: 'Bearer ' },
+        }),
+      );
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
+
+    it('gives the pod a placeholder under the variable name and the real value to nothing in the pod', async () => {
+      const runId = await seedBrokerRun('board', 'FB-32');
+      const ctx = await ctxFor(runId);
+      const a = acts();
+      await a.createRunSecretAndJob(ctx);
+      const grant = await grantOf(runId);
+      const env = (await kube.podEnv(`run-${runId}`)) ?? {};
+      expect(env.E2E_GW_TOKEN).toBe(grant?.placeholders[`secret.${gwId}:value`]);
+      expect(env.E2E_GW_TOKEN).toMatch(/^agentdesk-placeholder-/);
+      expect(env.AGENTDESK_CREDENTIAL_ENV?.split(',')).toContain('E2E_GW_TOKEN');
+      expect(JSON.stringify(env)).not.toContain(GW_VALUE);
+      expect(JSON.stringify(await kube.readSecret(`run-${runId}`))).not.toContain(GW_VALUE);
+      await a.deleteJob(ctx);
+      await a.deleteRunVolume(ctx);
+    });
+
+    it('is recorded as delivered with mode gateway', async () => {
+      const runId = await seedBrokerRun('board', 'FB-33');
+      const ctx = await ctxFor(runId);
+      const a = acts();
+      await a.createRunSecretAndJob(ctx);
+      const row = (
+        await asOwner((c) => c.query<{ d: unknown }>('select delivered_secrets as d from runs where id = $1', [runId]))
+      ).rows[0];
+      expect(row?.d).toEqual([{ name: 'E2E_GW_TOKEN', mode: 'gateway' }]);
       await a.deleteJob(ctx);
       await a.deleteRunVolume(ctx);
     });

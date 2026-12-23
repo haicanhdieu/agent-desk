@@ -32,7 +32,7 @@ import {
 import { projects, runners, setupTestEvents, setupTests, withOrg, type Db } from '@agentdesk/db';
 import { refusePersonCredential } from './run.activities.impl';
 import { guarded, safeError, secretValues, sleep } from './activity-utils';
-import { loadProjectEnv } from './project-env';
+import { loadProjectEnv, refuseForbiddenExposed, setupOnlyKey } from './project-env';
 import { followPodLog, outputBudget } from './follow-core';
 import { appendSetupTestEvent, storeSetupLineEvent } from './setup-test-events';
 import type { SetupTestActivities, SetupTestRef, SetupTestResult } from './setup-test.activities';
@@ -185,6 +185,10 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
       const connection = await deps.host.load(ref.orgId, row.codeConnectionId);
       if (!connection) throw ApplicationFailure.nonRetryable('the code connection of the project was not found');
       const code = connection.code();
+      // A test only receives the secrets its script names, so only a named Exposed secret is refused (BR-19).
+      await refuseForbiddenExposed(db, { orgId: ref.orgId, projectId: row.projectId, runnerId: row.runnerId }, (n) =>
+        namedIn(script, n),
+      );
       // A connection that holds a personal token is refused before anything is minted or created (BR-25).
       await refusePersonCredential(deps, connection);
       // The token stays inside this activity: it goes into the test Secret and nowhere else (ruling R19).
@@ -203,9 +207,12 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         projectId: row.projectId,
         runnerId: row.runnerId,
       });
-      known = [...known, ...secretValues(loadedEnv.secrets)];
-      // Only the project secrets the script names reach the pod; the rest stay in the store.
+      known = [...known, ...secretValues(loadedEnv.secrets), ...secretValues(loadedEnv.setupOnly)];
+      // Only the project secrets the script names reach the pod; the rest stay in the store. Gateway secrets never do.
       const projectEnv = { ...loadedEnv, secrets: secretsNamedBy(script, loadedEnv.secrets) };
+      const setupOnly = secretsNamedBy(script, loadedEnv.setupOnly);
+      const setupOnlySecrets = Object.keys(setupOnly).map((n) => ({ name: n, key: setupOnlyKey(n) }));
+      const setupOnlyData = Object.fromEntries(setupOnlySecrets.map((e) => [e.key, setupOnly[e.name] ?? '']));
       const secretData: Record<string, string> = {
         [REPO_URL_KEY]: repoUrl,
         [WORKSPACE_TOKEN_KEY]: token,
@@ -285,7 +292,8 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
       // refreshed; the test lives well under the token's hour.
       // Written before the Job exists.
       if (grant && !grantKept) await deps.grants?.write(grant);
-      await kube.ensureSecret(name, { ...projectEnv.secrets, ...secretData }, labels);
+      const projectSecretData = { ...projectEnv.secrets, ...setupOnlyData };
+      await kube.ensureSecret(name, { ...projectSecretData, ...secretData }, labels);
       // A Secret left by a failed attempt holds that attempt's placeholders and proxy key: this grant's replace them.
       if (grant && !grantKept) await kube.replaceSecretData(name, brokerKeys);
       // A Secret left by a failed attempt keeps its old keys (create is a no-op on 409): add only the project secret
@@ -293,7 +301,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
       // surviving pod holds it and the redaction list is built from the Secret); platform keys are not touched.
       const existing = (await kube.readSecret(name)) ?? {};
       const missing = Object.fromEntries(
-        Object.entries(projectEnv.secrets).filter(([key]) => !Object.hasOwn(existing, key)),
+        Object.entries(projectSecretData).filter(([key]) => !Object.hasOwn(existing, key)),
       );
       if (Object.keys(missing).length > 0) await kube.replaceSecretData(name, missing);
       const job = buildSetupTestJob({
@@ -317,6 +325,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
             ? { cpuMillicores: row.reservedCpu, memoryMiB: row.reservedMemory }
             : (row.runnerSize ?? null),
         projectEnv: { plain: projectEnv.plain, secretNames: Object.keys(projectEnv.secrets) },
+        ...(setupOnlySecrets.length > 0 ? { setupOnlySecrets } : {}),
         ...(broker ? { broker } : {}),
       });
       try {

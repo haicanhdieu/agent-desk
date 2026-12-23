@@ -1772,11 +1772,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Consumes: `GatewaySpec`, `ExposedSecretPolicy` (Task 42), columns (Task 43), `setupOnlySecrets` (Task 47).
 - Produces: the run Secret holds only Exposed values (agent env) and Setup only values (referenced only by `setup`); Gateway secrets compile into the grant as `secret.<entryId>` routes with a placeholder env value; `runs.delivered_secrets` written under `withOrg` at each pod start as the union of `{ name, mode }` (never values; setup tests none). Refusal (a) before any Secret, grant or Job: org policy `forbidden` and the runner has an Exposed secret, non-retryable, message "Exposed secrets are turned off for this organization: <NAMES>"; on resume the attempt fails and the run stays parked; a setup test is refused only when its script names an Exposed secret.
 
-- [ ] **Step 1:** Write failing cases: run Secret per mode; Gateway secret in the grant only; Setup only not in agent env; `delivered_secrets` names and modes only and unioned across a resume; Forbidden + Exposed refused naming the variable with no Job and no grant, also on a duplicated runner (BR-41 worker half) and on resume; Owner only with an Exposed secret starts (BR-37); setup test refused only when its script names the secret.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(worker): runner secret modes through the broker`.
+- [x] **Step 1:** Write failing cases: run Secret per mode; Gateway secret in the grant only; Setup only not in agent env; `delivered_secrets` names and modes only and unioned across a resume; Forbidden + Exposed refused naming the variable with no Job and no grant, also on a duplicated runner (BR-41 worker half) and on resume; Owner only with an Exposed secret starts (BR-37); setup test refused only when its script names the secret.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(worker): runner secret modes through the broker`.
 
 ---
 

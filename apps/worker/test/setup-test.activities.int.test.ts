@@ -36,6 +36,7 @@ import type { GateSignaller } from '../src/activities/slot.activity';
 import { POD_PENDING_TIMEOUT } from '../src/activities/run.activities';
 import type { SetupTestRef } from '../src/activities/setup-test.activities';
 import { createSetupTestActivities, type SetupTestActivityDeps } from '../src/activities/setup-test.activities.impl';
+import { setupOnlyKey } from '../src/activities/project-env';
 
 const ORG = '44444444-4444-4444-8444-444444444444';
 const SCRIPT = 'echo "super-secret-script-body"\nmake setup';
@@ -620,12 +621,24 @@ describe('createSetupTestJob project env', () => {
     kind: 'plain' | 'secret',
     value: string,
     runnerId: string = defaultRunnerId,
+    mode: 'gateway' | 'setup_only' | 'exposed' = 'exposed',
   ): Promise<void> {
     const id = await asOwner(async (c) => {
       const r = await c.query<{ id: string }>(
-        `insert into project_env_vars (org_id, project_id, runner_id, name, kind, value, size_bytes, updated_by)
-         values ($1, $2, $6, $3, $4, $5, 10, 'tester') returning id`,
-        [ORG, projectId, name, kind, kind === 'plain' ? value : null, runnerId],
+        `insert into project_env_vars (org_id, project_id, runner_id, name, kind, value, size_bytes, updated_by, mode, gateway)
+         values ($1, $2, $6, $3, $4, $5, 10, 'tester', $7, $8) returning id`,
+        [
+          ORG,
+          projectId,
+          name,
+          kind,
+          kind === 'plain' ? value : null,
+          runnerId,
+          kind === 'secret' ? mode : null,
+          mode === 'gateway'
+            ? JSON.stringify({ hosts: ['api.example.com'], attach: { kind: 'header', name: 'Authorization' } })
+            : null,
+        ],
       );
       return r.rows[0]?.id ?? '';
     });
@@ -689,6 +702,79 @@ describe('createSetupTestJob project env', () => {
     expect(Object.keys((await kube.podEnv(name)) ?? {})).not.toContain('E2E_OTHER');
     expect(JSON.stringify(jobs)).not.toContain('E2E_OTHER');
     await acts.finalizeSetupTest(ref);
+  });
+
+  const setPolicy = (policy: 'allowed' | 'owner_only' | 'forbidden') =>
+    asOwner((c) =>
+      c.query(
+        `insert into org_secret_policies (org_id, exposed_secrets) values ($1, $2)
+         on conflict (org_id) do update set exposed_secrets = excluded.exposed_secrets`,
+        [ORG, policy],
+      ),
+    );
+
+  describe('secret modes', () => {
+    afterEach(async () => {
+      await asOwner((c) => c.query('delete from org_secret_policies where org_id = $1', [ORG]));
+    });
+
+    it('Forbidden refuses a test whose script names an Exposed secret, before any Secret or Job', async () => {
+      await setEntry('E2E_SECRET', 'secret', SECRET_A);
+      await setPolicy('forbidden');
+      const ref = await seedTest('echo "$E2E_SECRET"');
+      const err = await createSetupTestActivities(deps({ kube: capturing() }))
+        .createSetupTestJob(ref)
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect((err as ApplicationFailure).nonRetryable).toBe(true);
+      expect((err as Error).message).toBe('Exposed secrets are turned off for this organization: E2E_SECRET');
+      expect(jobs).toHaveLength(0);
+      expect(await kube.readSecret(setupTestJobName(ref.setupTestId))).toBeNull();
+    });
+
+    it('Forbidden does not refuse a test whose script does not name the Exposed secret', async () => {
+      await setEntry('E2E_SECRET', 'secret', SECRET_A);
+      await setPolicy('forbidden');
+      const ref = await seedTest('make setup');
+      const acts = createSetupTestActivities(deps({ kube: capturing() }));
+      await acts.createSetupTestJob(ref);
+      expect(jobs).toHaveLength(1);
+      expect(JSON.stringify(await kube.readSecret(setupTestJobName(ref.setupTestId)))).not.toContain(SECRET_A);
+      await acts.finalizeSetupTest(ref);
+    });
+
+    it('a Setup only secret the script names reaches the setup container only', async () => {
+      await setEntry('E2E_SETUP', 'secret', 'setup-only-value-1', defaultRunnerId, 'setup_only');
+      await setEntry('E2E_UNNAMED', 'secret', 'unnamed-value-2', defaultRunnerId, 'setup_only');
+      await setPolicy('forbidden');
+      const ref = await seedTest('echo "$E2E_SETUP"');
+      const acts = createSetupTestActivities(deps({ kube: capturing() }));
+      await acts.createSetupTestJob(ref);
+      const pod = (jobs[0] as V1Job).spec?.template.spec;
+      const names = (c: { env?: { name: string }[] } | undefined) => (c?.env ?? []).map((e) => e.name);
+      expect(names(pod?.initContainers?.[0])).toContain('E2E_SETUP');
+      expect(names(pod?.initContainers?.[0])).not.toContain('E2E_UNNAMED');
+      expect(names(pod?.containers[0])).not.toContain('E2E_SETUP');
+      const secret = (await kube.readSecret(setupTestJobName(ref.setupTestId))) ?? {};
+      expect(secret[setupOnlyKey('E2E_SETUP')]).toBe('setup-only-value-1');
+      expect(JSON.stringify(secret)).not.toContain('unnamed-value-2');
+      expect(JSON.stringify(jobs)).not.toContain('setup-only-value-1');
+      await acts.finalizeSetupTest(ref);
+    });
+
+    it('a Gateway secret is not given to a setup test', async () => {
+      await setEntry('E2E_GW', 'secret', 'gateway-value-3', defaultRunnerId, 'gateway');
+      const ref = await seedTest('echo "$E2E_GW"');
+      const acts = createSetupTestActivities(deps({ kube: capturing() }));
+      await acts.createSetupTestJob(ref);
+      expect(JSON.stringify(await kube.readSecret(setupTestJobName(ref.setupTestId)))).not.toContain('gateway-value-3');
+      const pod = (jobs[0] as V1Job).spec?.template.spec;
+      const refs = [...(pod?.initContainers ?? []), ...(pod?.containers ?? [])]
+        .flatMap((c) => c.env ?? [])
+        .map((e) => e.name);
+      expect(refs).not.toContain('E2E_GW');
+      await acts.finalizeSetupTest(ref);
+    });
   });
 
   it('an empty project gives the same Secret and no extra env as before', async () => {

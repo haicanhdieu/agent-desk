@@ -4,7 +4,12 @@ import { ApplicationFailure } from '@temporalio/common';
 import { MemorySecretStore, projectEnvSecretName, type SecretStore } from '@agentdesk/core';
 import { createDb, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
-import { PROJECT_ENV_READ_CONCURRENCY, loadProjectEnv } from '../src/activities/project-env';
+import {
+  PROJECT_ENV_READ_CONCURRENCY,
+  loadProjectEnv,
+  refuseForbiddenExposed,
+  setupOnlyKey,
+} from '../src/activities/project-env';
 
 const ORG_A = '77777777-7777-4777-8777-777777777771';
 const ORG_B = '77777777-7777-4777-8777-777777777772';
@@ -76,12 +81,23 @@ async function addEntry(
   kind: 'plain' | 'secret',
   value: string | null,
   runnerId: string | null = null,
+  mode: 'gateway' | 'setup_only' | 'exposed' = 'exposed',
+  gateway: unknown = null,
 ): Promise<string> {
   return owner(orgId, async (c) => {
     const r = await c.query<{ id: string }>(
-      `insert into project_env_vars (org_id, project_id, runner_id, name, kind, value, size_bytes, updated_by)
-       values ($1, $2, $6, $3, $4, $5, 1, 'u') returning id`,
-      [orgId, projectId, name, kind, value, runnerId],
+      `insert into project_env_vars (org_id, project_id, runner_id, name, kind, value, size_bytes, updated_by, mode, gateway)
+       values ($1, $2, $6, $3, $4, $5, 1, 'u', $7, $8) returning id`,
+      [
+        orgId,
+        projectId,
+        name,
+        kind,
+        value,
+        runnerId,
+        kind === 'secret' ? mode : null,
+        gateway === null ? null : JSON.stringify(gateway),
+      ],
     );
     return r.rows[0]?.id ?? '';
   });
@@ -143,6 +159,8 @@ describe('loadProjectEnv', () => {
     expect(await loadProjectEnv(db, new SpyStore(), { orgId: ORG_A, projectId: p, runnerId: null })).toEqual({
       plain: [],
       secrets: {},
+      setupOnly: {},
+      gateway: [],
     });
   });
 
@@ -208,7 +226,7 @@ describe('loadProjectEnv', () => {
     const otherOrg = await seedProject(ORG_B);
     await addEntry(ORG_B, otherOrg, 'B_PLAIN', 'plain', 'b');
     const out = await loadProjectEnv(db, new SpyStore(), { orgId: ORG_A, projectId: otherOrg, runnerId: null });
-    expect(out).toEqual({ plain: [], secrets: {} });
+    expect(out).toEqual({ plain: [], secrets: {}, setupOnly: {}, gateway: [] });
   });
 
   it('fails non-retryably naming only the variable when the Secret is missing', async () => {
@@ -247,5 +265,108 @@ describe('loadProjectEnv', () => {
     expect(err).toBeInstanceOf(Error);
     expect((err as { nonRetryable?: boolean }).nonRetryable).not.toBe(true);
     expect((err as Error).message).not.toContain('topsecret');
+  });
+});
+
+const GW = { hosts: ['api.example.com'], attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' } };
+
+async function setPolicy(orgId: string, policy: 'allowed' | 'owner_only' | 'forbidden'): Promise<void> {
+  await owner(orgId, (c) =>
+    c.query(
+      `insert into org_secret_policies (org_id, exposed_secrets) values ($1, $2)
+       on conflict (org_id) do update set exposed_secrets = excluded.exposed_secrets`,
+      [orgId, policy],
+    ),
+  );
+}
+
+describe('loadProjectEnv by mode', () => {
+  it('sorts the secrets by mode: Exposed in secrets, Setup only apart, Gateway with its spec and id', async () => {
+    const p = await seedProject(ORG_A);
+    const store = new SpyStore();
+    const exposed = await addEntry(ORG_A, p, 'E_EXPOSED', 'secret', null, null, 'exposed');
+    const setup = await addEntry(ORG_A, p, 'E_SETUP', 'secret', null, null, 'setup_only');
+    const gw = await addEntry(ORG_A, p, 'E_GW', 'secret', null, null, 'gateway', GW);
+    for (const [id, v] of [
+      [exposed, 'ev'],
+      [setup, 'sv'],
+      [gw, 'gv'],
+    ] as const) {
+      await store.put(projectEnvSecretName(ORG_A, id), { value: v });
+    }
+    const out = await loadProjectEnv(db, store, { orgId: ORG_A, projectId: p, runnerId: null });
+    expect(out.secrets).toEqual({ E_EXPOSED: 'ev' });
+    expect(out.setupOnly).toEqual({ E_SETUP: 'sv' });
+    expect(out.gateway).toEqual([{ id: gw, name: 'E_GW', value: 'gv', spec: GW }]);
+  });
+
+  it('names the Setup only key apart from the variable name', () => {
+    expect(setupOnlyKey('E_SETUP')).not.toBe('E_SETUP');
+    expect(setupOnlyKey('E_SETUP')).toMatch(/^[-._a-zA-Z0-9]+$/);
+  });
+});
+
+describe('refuseForbiddenExposed', () => {
+  const ref = (p: string, runnerId: string | null = null) => ({ orgId: ORG_A, projectId: p, runnerId });
+
+  it('refuses under Forbidden, naming the Exposed variables and never a value', async () => {
+    const p = await seedProject(ORG_A);
+    await addEntry(ORG_A, p, 'E_ONE', 'secret', null, null, 'exposed');
+    await addEntry(ORG_A, p, 'E_TWO', 'secret', null, null, 'exposed');
+    await addEntry(ORG_A, p, 'E_SETUP', 'secret', null, null, 'setup_only');
+    await setPolicy(ORG_A, 'forbidden');
+    const err = await refuseForbiddenExposed(db, ref(p)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect((err as ApplicationFailure).message).toBe(
+      'Exposed secrets are turned off for this organization: E_ONE, E_TWO',
+    );
+    await setPolicy(ORG_A, 'allowed');
+  });
+
+  it('passes under Forbidden when the runner has no Exposed secret', async () => {
+    const p = await seedProject(ORG_A);
+    await addEntry(ORG_A, p, 'E_SETUP', 'secret', null, null, 'setup_only');
+    await addEntry(ORG_A, p, 'E_GW', 'secret', null, null, 'gateway', GW);
+    await setPolicy(ORG_A, 'forbidden');
+    await expect(refuseForbiddenExposed(db, ref(p))).resolves.toBeUndefined();
+    await setPolicy(ORG_A, 'allowed');
+  });
+
+  it('passes under Allowed and Owner only with an Exposed secret (BR-37)', async () => {
+    const p = await seedProject(ORG_A);
+    await addEntry(ORG_A, p, 'E_ONE', 'secret', null, null, 'exposed');
+    await setPolicy(ORG_A, 'owner_only');
+    await expect(refuseForbiddenExposed(db, ref(p))).resolves.toBeUndefined();
+    await setPolicy(ORG_A, 'allowed');
+    await expect(refuseForbiddenExposed(db, ref(p))).resolves.toBeUndefined();
+  });
+
+  it('checks only the given runner, and only the names the filter picks', async () => {
+    const p = await seedProject(ORG_A);
+    const a = await addRunner(ORG_A, p, 'A', true);
+    const b = await addRunner(ORG_A, p, 'B');
+    await addEntry(ORG_A, p, 'E_ONE', 'secret', null, a, 'exposed');
+    await addEntry(ORG_A, p, 'E_TWO', 'secret', null, b, 'exposed');
+    await setPolicy(ORG_A, 'forbidden');
+    await expect(refuseForbiddenExposed(db, ref(p, a), (n) => n === 'E_TWO')).resolves.toBeUndefined();
+    const err = await refuseForbiddenExposed(db, ref(p, b)).catch((e: unknown) => e);
+    expect((err as Error).message).toContain('E_TWO');
+    expect((err as Error).message).not.toContain('E_ONE');
+    await setPolicy(ORG_A, 'allowed');
+  });
+
+  it('reads only its own org policy (org A forbidden does not refuse org B)', async () => {
+    const pb = await seedProject(ORG_B);
+    await owner(ORG_B, async (c) => {
+      await c.query(
+        `insert into project_env_vars (org_id, project_id, name, kind, size_bytes, updated_by, mode)
+         values ($1, $2, 'B_EXPOSED', 'secret', 1, 'u', 'exposed')`,
+        [ORG_B, pb],
+      );
+    });
+    await setPolicy(ORG_A, 'forbidden');
+    await expect(refuseForbiddenExposed(db, { orgId: ORG_B, projectId: pb, runnerId: null })).resolves.toBeUndefined();
+    await setPolicy(ORG_A, 'allowed');
   });
 });
