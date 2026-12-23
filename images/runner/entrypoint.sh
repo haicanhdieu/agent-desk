@@ -206,6 +206,44 @@ if [ "${RUN_MODE:-}" = resume ]; then
   echo 'agentdesk: session resumed'
 else
 # Fresh start (not reindented to keep the diff small): clone, checkout, plugins, setup.
+# The rule that lets this pod reach the credential broker can be applied a moment after the pod starts, and the first
+# connection is refused until then. With a broker proxy set, wait until its port accepts a connection (about 30 s,
+# AGENTDESK_BROKER_WAIT_SECONDS and AGENTDESK_BROKER_WAIT_MAX_SECONDS, which only lowers the 300 s cap, are test seams)
+# before the clone, the first network step. Only host and port are used and printed, never the proxy's credentials. A proxy value that is not http(s)://[user:pass@]host[:port] is not waited for.
+broker_proxy="${HTTPS_PROXY:-${https_proxy:-}}"
+if [ -n "$broker_proxy" ]; then
+  broker_rest="${broker_proxy#*://}"
+  broker_rest="${broker_rest%%[/?#]*}"
+  broker_rest="${broker_rest##*@}"
+  broker_host="${broker_rest%%:*}"
+  broker_port=80
+  if [[ "$broker_proxy" == https://* ]]; then broker_port=443; fi
+  if [[ "$broker_rest" == *:* ]]; then broker_port="${broker_rest##*:}"; fi
+  if [[ "$broker_host" =~ ^[A-Za-z0-9._-]+$ && "$broker_port" =~ ^[0-9]{1,5}$ ]]; then
+    case "${AGENTDESK_BROKER_WAIT_SECONDS:-}" in
+      '' | *[!0-9]* | 0*) broker_wait=30 ;;
+      *) broker_wait="$AGENTDESK_BROKER_WAIT_SECONDS" ;;
+    esac
+    # Upper bound: 300 s. AGENTDESK_BROKER_WAIT_MAX_SECONDS (a test seam) can only lower it: it is used only when it is
+    # 1 to 3 digits and at most 300. A longer number string is clamped before any arithmetic can overflow.
+    broker_max=300
+    case "${AGENTDESK_BROKER_WAIT_MAX_SECONDS:-}" in
+      '' | *[!0-9]* | ????*) ;;
+      *) if [ "$AGENTDESK_BROKER_WAIT_MAX_SECONDS" -ge 1 ] && [ "$AGENTDESK_BROKER_WAIT_MAX_SECONDS" -le 300 ]; then broker_max=$((10#$AGENTDESK_BROKER_WAIT_MAX_SECONDS)); fi ;;
+    esac
+    if [ "${#broker_wait}" -gt 3 ] || [ "$broker_wait" -gt "$broker_max" ]; then broker_wait=$broker_max; fi
+    broker_began=$SECONDS
+    until timeout 2 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$broker_host" "$broker_port" 2> /dev/null; do
+      if [ $((SECONDS - broker_began)) -ge "$broker_wait" ]; then
+        echo "agentdesk: broker unreachable at $broker_host:$broker_port after ${broker_wait}s"
+        exit 82
+      fi
+      sleep 0.25
+    done
+  fi
+  unset broker_rest broker_host broker_port broker_wait broker_max broker_began
+fi
+unset broker_proxy
 git clone --quiet -- "$REPO_CLONE_URL" "$REPO_DIR" 2>&1 | sed 's#://[^@/]*@#://***@#g' >&2
 cd "$REPO_DIR"
 apply_git_identity
