@@ -133,6 +133,36 @@ describe('entrypoint broker wait', () => {
     expect(out).not.toContain('grant');
   }, 15_000);
 
+  it('probes port 443 for an https proxy URL without a port', async () => {
+    const r = await runEntrypoint(
+      { HTTPS_PROXY: 'https://127.0.0.1', AGENTDESK_BROKER_WAIT_SECONDS: '2', AGENT: 'claude' },
+      {},
+    );
+    expect(r.exitCode).toBe(82);
+    expect(cloneCalls(r)).toHaveLength(0);
+    expect(r.stdout.join('\n')).toContain('agentdesk: broker unreachable at 127.0.0.1:443 after 2s');
+  }, 15_000);
+
+  // AGENTDESK_BROKER_WAIT_MAX_SECONDS only lowers the 300 s cap, so a test can see the clamp without waiting 300 s.
+  it.each(['99999999999999999999', '500'])(
+    'caps a wait of %s seconds at the maximum',
+    async (wait) => {
+      const port = await freePort();
+      const r = await runEntrypoint(
+        {
+          HTTPS_PROXY: `http://127.0.0.1:${port}`,
+          AGENTDESK_BROKER_WAIT_SECONDS: wait,
+          AGENTDESK_BROKER_WAIT_MAX_SECONDS: '2',
+          AGENT: 'claude',
+        },
+        {},
+      );
+      expect(r.exitCode).toBe(82);
+      expect(r.stdout.join('\n')).toContain(`agentdesk: broker unreachable at 127.0.0.1:${port} after 2s`);
+    },
+    15_000,
+  );
+
   it('changes nothing when no proxy is set', async () => {
     const r = await runEntrypoint({ AGENT: 'claude' }, {}, { signalAfterLine: 'agentdesk: session started' });
     expect(cloneCalls(r)).toHaveLength(1);
