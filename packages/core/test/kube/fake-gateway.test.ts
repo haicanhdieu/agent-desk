@@ -752,6 +752,42 @@ describe('FakeKubeGateway', () => {
     await gw.deleteJob(name);
   });
 
+  it('a Setup only E2E_ env var on the setup init container logs a setup-env hash line to the setup log, not the agent log', async () => {
+    const id = runId();
+    const name = `run-${id}`;
+    const secretName = `org-${ORG}-env-setup-only`;
+    await gw.ensureSecret(secretName, { value: 'setup-secret-v' }, {});
+    const j = job(id, 'do it');
+    const pod = j.spec?.template.spec;
+    if (!pod) throw new Error('no pod spec');
+    pod.initContainers = [
+      {
+        name: 'setup',
+        image: 'fake',
+        env: [
+          { name: 'E2E_SETUP_L', value: 'setup-plain-v' },
+          { name: 'E2E_SETUP_S', valueFrom: { secretKeyRef: { name: secretName, key: 'value' } } },
+          { name: 'NOT_E2E', value: 'ignored-v' },
+        ],
+      },
+    ];
+    await gw.ensureJob(j);
+    const hash = (v: string): string => createHash('sha256').update(v).digest('hex').slice(0, 12);
+    const agent = collect(name);
+    await until(async () => agent.lines.some((l) => l.startsWith('agentdesk: session started')));
+    const setup: string[] = [];
+    for await (const l of gw.streamLogs(name, new AbortController().signal, 'setup')) setup.push(l);
+    expect(setup).toContain(`agentdesk: setup-env E2E_SETUP_L ${hash('setup-plain-v')}`);
+    expect(setup).toContain(`agentdesk: setup-env E2E_SETUP_S ${hash('setup-secret-v')}`);
+    expect(setup.join('\n')).not.toContain('setup-secret-v');
+    expect(setup.join('\n')).not.toContain('NOT_E2E');
+    expect(agent.lines.join('\n')).not.toContain('E2E_SETUP');
+    agent.ac.abort();
+    await agent.done;
+    await gw.deleteJob(name);
+    await gw.deleteSecret(secretName);
+  });
+
   it('a pod without a setup container reports no setup', async () => {
     const name = `run-${runId()}`;
     const d = join(dir, name);
