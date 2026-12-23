@@ -92,6 +92,22 @@ describe('gitlab podAccess (#602)', () => {
     expect(PodAccessSchema.safeParse(a).success).toBe(true);
   });
 
+  it('keeps glab from calling home, and names a self-hosted instance for it', async () => {
+    const quiet = [
+      { name: 'GLAB_CHECK_UPDATE', value: 'false' },
+      { name: 'GLAB_SEND_TELEMETRY', value: 'false' },
+    ];
+    expect((await access())?.vars).toEqual(quiet);
+    const own = await access(run, { GITLAB_BASE_URL: 'https://git.example.com:8443/gl' });
+    expect(own?.vars).toEqual([
+      ...quiet,
+      { name: 'GITLAB_HOST', value: 'https://git.example.com:8443' },
+      { name: 'GITLAB_SUBFOLDER', value: 'gl' },
+    ]);
+    const root = await access(run, { GITLAB_BASE_URL: 'https://git.example.com' });
+    expect(root?.vars).toEqual([...quiet, { name: 'GITLAB_HOST', value: 'https://git.example.com' }]);
+  });
+
   it('maps GITLAB_TOKEN to the workspace credential', async () => {
     const a = await access();
     expect(a?.env).toEqual([{ name: 'GITLAB_TOKEN', credentialId: 'workspace' }]);

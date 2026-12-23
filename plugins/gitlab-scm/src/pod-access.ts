@@ -61,5 +61,14 @@ export function gitlabPodAccess(run: PodAccessRun, workspaceToken: string, baseU
       { credentialId, hosts, methods: ['POST'], paths: [`${prefix}/api/graphql`], attach: api },
     ],
     env: [{ name: 'GITLAB_TOKEN', credentialId }],
+    // `glab` otherwise reports usage and looks for updates on gitlab.com, and asks gitlab.com about a self-hosted
+    // project unless it is told the host.
+    vars: [
+      { name: 'GLAB_CHECK_UPDATE', value: 'false' },
+      { name: 'GLAB_SEND_TELEMETRY', value: 'false' },
+      ...(url.host === 'gitlab.com' && prefix === '' ? [] : [{ name: 'GITLAB_HOST', value: url.origin }]),
+      // The path prefix is named apart: `glab` matches the git remote against the host alone.
+      ...(prefix === '' ? [] : [{ name: 'GITLAB_SUBFOLDER', value: prefix.slice(1) }]),
+    ],
   };
 }
