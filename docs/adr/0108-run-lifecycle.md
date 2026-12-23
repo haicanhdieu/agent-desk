@@ -1,7 +1,7 @@
 # 0108. Run lifecycle
 
 - Status: Accepted
-- Last verified: 2026-12-23 against c33ecdd4
+- Last verified: 2026-12-23 against 4a2a1286 plus the #646 change
 - Replaces: ADR-0009, ADR-0020, ADR-0021 (time limit part), ADR-0022, ADR-0023, ADR-0024, ADR-0025, ADR-0029, ADR-0030, ADR-0032 (old numbers, for search)
 
 ## Scope
@@ -38,7 +38,7 @@ Project level, `run:update` and `run:cancel` are `own`-able (the run owner); `pa
 - Activity line: `agentdesk: activity <base64 JSON>`, JSON `{ v: 1, caps?, ops[] }` (at most 20 ops, 8,000 base64 characters per line). An op is `{ kind, id, text?, status, source?, seq, startedAt?, endedAt? }`; kinds `task`, `subagent`, `background`, `focus`, `action`; statuses `running`, `completed`, `failed`, `cancelled`. `caps` says per kind (`tasks`, `subagents`, `background`) whether the agent `reported` it or it is `unsupported`. Anything after the `activity ` prefix that fails the schema is counted and dropped, never shown as text. A plugin's `activity.mjs` maps hook input to ops; the neutral `images/runner/agents/activity-line.mjs` assigns `seq`, keeps it on the run volume across a resume, cuts text to 200 characters and splits lines. `packages/contracts/src/schemas/activity.ts`, `packages/core/src/kube/log-parser.ts`, `images/runner/agents/activity-line.mjs`
 - The worker stores each activity line in one `withOrg` transaction: text is redacted, stripped of control characters and cut to 200 characters; text the runner cut (it ends in `…`) also loses a trailing fragment that could start a secret; an op whose `seq` is not newer than the stored `src_seq` changes nothing, and a closed item is never reopened, except `focus` and `action`, which are one row per run with the id `current` (any other id is dropped) and which a later non-final op reopens after a pause; at most 100 items per kind, after which `capReached` is set. The command a tool ran is never sent. `apps/worker/src/activities/activity-store.ts`
 - Closing rule: a status write to `paused` or to any final status cancels the run's items still `running`, in the same transaction, and bumps the activity `rev`. `apps/worker/src/activities/run-status.activity.ts`
-- Posted line: `agentdesk: posted <base64 JSON array of comment ids>` (at most 20 ids), ids only. The worker stores each id as a claim of the followed run: org, project and run come from that run's row, never from the line. A bad line stores nothing. It then settles the held bot commands naming those comments; a failure there is logged and the sweep settles them later. `packages/core/src/kube/log-parser.ts`, `apps/worker/src/activities/run.activities.impl.ts`
+- Posted line: `agentdesk: posted <base64 JSON>`: an array of comment ids (at most 20), or `{ ids, commands }` (2 to 20 ids, 1 to 16 command digests of 64 lower-case hex characters, nothing else); ids and digests only. The worker stores each id as a claim of the followed run, with the digests in `run_comment_claims.command_digests` (null for the array form): org, project and run come from that run's row, never from the line. A bad line stores nothing. It then settles the held bot commands naming those comments; a failure there is logged and the sweep settles them later. `packages/core/src/kube/log-parser.ts`, `apps/worker/src/activities/run.activities.impl.ts`
 - If no hook has fired 300 s after start, the entrypoint prints `state needs_input startup -` once. `images/runner/entrypoint.sh`
 
 ### Running, idle end and park

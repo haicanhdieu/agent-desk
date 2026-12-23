@@ -1,4 +1,4 @@
-import { randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import pg from 'pg';
 import { z } from 'zod';
@@ -588,6 +588,50 @@ test.describe('BR-53: a bot-written trigger inherits the owner of the run that c
     await expect.poll(async () => (await refused()).length, { timeout: 60_000, intervals: [500, 1000] }).toBe(1);
     expect((await refused())[0]?.author, 'the ignored entry names the bot').toBe(BOT);
     expect(idsOf(await runsOnTicket(o, p1, ticket)), 'no run was added on the ticket').toEqual(idsOf(before));
+  });
+});
+
+test.describe('#646: a bot command claimed by a call that posted several comments', () => {
+  /** The pod's claim for a call with a command word in its input: ids stored with the digest of the command word. */
+  async function claimMulti(runId: string, commentId: string, word: string): Promise<void> {
+    const digest = createHash('sha256').update(word, 'utf8').digest('hex');
+    const claimed = await psql(
+      `INSERT INTO run_comment_claims (org_id, project_id, run_id, comment_id, command_digests)
+       SELECT org_id, project_id, id, $2, ARRAY[$3]::text[] FROM runs WHERE id = $1`,
+      [z.uuid().parse(runId), commentId, digest],
+    );
+    expect(claimed, 'the multi-post claim row was stored').toBe(1);
+  }
+
+  test('TC-646.1: a held bot command with a multi-post claim from the member B run starts a follow-up run owned by B', async () => {
+    const { o, b, p1, rb, rc } = cast;
+    await addFollowUpRule(cast);
+    const ticket = Number.parseInt(((await runOf(o.page, rb)).ticket?.ref ?? '').replace(/^#/, ''), 10);
+    const comment = await commentAs(o, BOT_COMMENTER, p1, REPO_P1, ticket, 'webhook', FOLLOW_UP);
+    expect(comment.outcome, 'the bot command is held until a run claims the comment').toBe(HELD);
+    await claimMulti(rb, comment.commentId, FOLLOW_UP.slice(1));
+    const followUp = await awaitNewRunOn(o, p1, ticket, [rb, rc]);
+    started.push(followUp.id);
+    expect((await runOf(b.page, followUp.id)).ownerUserId, 'the follow-up shows B as its owner').toBe(b.userId);
+  });
+
+  test('TC-646.2: a multi-post claim from a run owned by the viewer V is refused as not permitted and starts no run', async () => {
+    const { o, v, p1, rb, rc } = cast;
+    await addFollowUpRule(cast);
+    const ticket = await newTicket(o, REPO_P1);
+    const before = await runsOnTicket(o, p1, ticket);
+    const comment = await commentAs(o, BOT_COMMENTER, p1, REPO_P1, ticket, 'webhook', FOLLOW_UP);
+    expect(comment.outcome, 'the bot command is held until a run claims the comment').toBe(HELD);
+    const was = await psql('UPDATE runs SET owner_user_id = $1 WHERE id = $2', [v.userId, z.uuid().parse(rc)]);
+    expect(was, 'the run is now owned by the viewer').toBe(1);
+    try {
+      await claimMulti(rc, comment.commentId, FOLLOW_UP.slice(1));
+      await expectIgnored(o, p1, ticket, BOT, NOT_PERMITTED);
+      expect(idsOf(await runsOnTicket(o, p1, ticket)), 'no run was added on the ticket').toEqual(idsOf(before));
+    } finally {
+      await psql('UPDATE runs SET owner_user_id = $1 WHERE id = $2', [cast.b.userId, z.uuid().parse(rc)]);
+    }
+    expect(idsOf(await runsOf(o, p1)).includes(rb)).toBe(true);
   });
 });
 

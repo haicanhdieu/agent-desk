@@ -35,7 +35,16 @@ export function botTriggerEvent(
 /** A run says it posted the comment: one `run_comment_claims` row, through `withOrg`. */
 export async function seedClaim(
   db: Db,
-  i: { orgId: string; projectId: string; runId: string; commentId: string },
+  i: {
+    orgId: string;
+    projectId: string;
+    runId: string;
+    commentId: string;
+    /** SHA-256 hex digests of the command words of a multi-post claim; omitted for a single-post claim. */
+    commandDigests?: string[];
+    /** Claim time in ISO form; the database default (now) when omitted. */
+    createdAt?: string;
+  },
 ): Promise<void> {
   await withOrg(db, i.orgId, (tx) =>
     tx.insert(runCommentClaims).values({
@@ -43,6 +52,8 @@ export async function seedClaim(
       projectId: i.projectId,
       runId: i.runId,
       commentId: i.commentId,
+      ...(i.commandDigests ? { commandDigests: i.commandDigests } : {}),
+      ...(i.createdAt ? { createdAt: new Date(i.createdAt) } : {}),
     }),
   );
 }

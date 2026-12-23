@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,6 +10,8 @@ const hook = join(import.meta.dirname, '..', 'hook.mjs');
 const fixtureDir = join(import.meta.dirname, 'fixtures', 'claude-hooks');
 const BLOCK_REASON =
   'Before ending your turn, run `agentdesk-status done "<summary>"` if the task is complete, or `agentdesk-status needs_input "<the question>"` if you need an answer from the human. Then end your turn.';
+
+const DEV_REVIEW_DIGEST = createHash('sha256').update('dev-review', 'utf8').digest('hex');
 
 const runnerAgents = join(import.meta.dirname, '..', '..', '..', '..', 'images', 'runner', 'agents');
 const commentClaims = join(runnerAgents, 'comment-claims.mjs');
@@ -344,6 +347,17 @@ describe('claude hook posted comment claims', () => {
       expect((await lines()).filter((l) => l.startsWith('agentdesk: posted'))).toEqual([]);
     },
   );
+
+  it('a two-comment call with a command word prints one posted object line', async () => {
+    const r = await send('post-tool-bash-gh-comment', {
+      tool_input: { command: 'gh issue comment 641 -F n.md && gh pr comment 644 --body "/dev-review"' },
+      tool_response: { stdout: 'x#issuecomment-501\ny#issuecomment-502' },
+    });
+    expect(r.status).toBe(0);
+    expect(await lines()).toEqual([
+      `agentdesk: posted ${b64(JSON.stringify({ ids: ['501', '502'], commands: [DEV_REVIEW_DIGEST] }))}`,
+    ]);
+  });
 
   it('stdout never holds tool output', async () => {
     const r = await send('post-tool-bash-gh-comment', {

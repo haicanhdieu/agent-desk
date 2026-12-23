@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -309,29 +309,78 @@ describe('resolveRunOwner: bot-written trigger', () => {
     expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toEqual({ kind: 'unclaimed', claims: 0 });
   });
 
-  it('BR-6: two runs that claimed the comment are unlinked, even when both have one owner', async () => {
+  // Human decision on #646: when several runs claim a comment, the latest claim wins (this replaces the old
+  // "several claims are unlinked" rule, so the two former BR-6 cases are rewritten, not weakened).
+  it('when two runs claim the same comment the latest claim wins', async () => {
     const w = await makeWorld();
     const first = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
-    const second = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#2', ownerUserId: w.b, startedAt: T0 });
-    await claim(w, first, 'c1');
-    await claim(w, second, 'c1');
-    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toEqual({
+    const second = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#2', ownerUserId: w.v, startedAt: T0 });
+    await seedClaim(db, { orgId: w.orgId, projectId: w.p1, runId: first, commentId: 'c1', createdAt: T0 });
+    await seedClaim(db, { orgId: w.orgId, projectId: w.p1, runId: second, commentId: 'c1', createdAt: T1 });
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toMatchObject({
       kind: 'ignored',
-      outcome: 'ignored_owner_unlinked',
-      detail: 'comment claimed by more than one run',
+      outcome: 'ignored_owner_not_permitted',
+      claims: 2,
+    });
+    const third = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#3', ownerUserId: w.b, startedAt: T0 });
+    await seedClaim(db, {
+      orgId: w.orgId,
+      projectId: w.p1,
+      runId: third,
+      commentId: 'c1',
+      createdAt: '2026-01-01T12:00:00.000Z',
+    });
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toEqual({
+      kind: 'owner',
+      userId: w.b,
+      originRunId: third,
+      claims: 3,
+    });
+  });
+
+  it('an older claim does not override a newer one', async () => {
+    const w = await makeWorld();
+    const older = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.v, startedAt: T0 });
+    const newer = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#2', ownerUserId: w.b, startedAt: T0 });
+    // Inserted newest first: the order of insertion does not decide, the claim time does.
+    await seedClaim(db, { orgId: w.orgId, projectId: w.p1, runId: newer, commentId: 'c1', createdAt: T1 });
+    await seedClaim(db, { orgId: w.orgId, projectId: w.p1, runId: older, commentId: 'c1', createdAt: T0 });
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toMatchObject({
+      kind: 'owner',
+      userId: w.b,
+      originRunId: newer,
       claims: 2,
     });
   });
 
-  it('BR-6: a forged second claim by another person is unlinked', async () => {
+  it('the winning claimer without an owner is unlinked', async () => {
     const w = await makeWorld();
-    const mine = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
-    const forger = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#2', ownerUserId: w.v, startedAt: T0 });
-    await claim(w, mine, 'c1');
-    await claim(w, forger, 'c1');
-    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toMatchObject({
+    const older = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
+    const newer = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#2', ownerUserId: null, startedAt: T0 });
+    await seedClaim(db, { orgId: w.orgId, projectId: w.p1, runId: older, commentId: 'c1', createdAt: T0 });
+    await seedClaim(db, { orgId: w.orgId, projectId: w.p1, runId: newer, commentId: 'c1', createdAt: T1 });
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toEqual({
       kind: 'ignored',
       outcome: 'ignored_owner_unlinked',
+      detail: 'claiming run has no owner',
+      claims: 2,
+    });
+  });
+
+  it('a claim by a run of another project or org never wins over a claim in this project', async () => {
+    const w = await makeWorld();
+    const x = await makeWorld();
+    const mine = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
+    const elsewhere = await addRun(w, { projectId: w.p2, ticketRef: 'acme/app#1', ownerUserId: w.v, startedAt: T0 });
+    const theirs = await addRun(x, { projectId: x.p1, ticketRef: 'acme/app#1', ownerUserId: x.v, startedAt: T0 });
+    await seedClaim(db, { orgId: w.orgId, projectId: w.p1, runId: mine, commentId: 'c1', createdAt: T0 });
+    await seedClaim(db, { orgId: w.orgId, projectId: w.p2, runId: elsewhere, commentId: 'c1', createdAt: T1 });
+    await seedClaim(db, { orgId: x.orgId, projectId: x.p1, runId: theirs, commentId: 'c1', createdAt: T1 });
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toEqual({
+      kind: 'owner',
+      userId: w.b,
+      originRunId: mine,
+      claims: 1,
     });
   });
 
@@ -344,6 +393,97 @@ describe('resolveRunOwner: bot-written trigger', () => {
       outcome: 'ignored_owner_unlinked',
       detail: 'claiming run has no owner',
       claims: 1,
+    });
+  });
+
+  describe('a multi-post claim carries the digests of the command words in its call', () => {
+    const digest = (word: string) => createHash('sha256').update(word, 'utf8').digest('hex');
+    const botCmd = (projectId: string, commentId: string, body: string): Input => ({
+      projectId,
+      botLogin: BOT,
+      event: { author: BOT, authorId: 'bot-1', ticketRef: 'acme/app#1', commentId, body },
+    });
+    const multiClaim = (w: World, runId: string, commentId: string, words: string[], projectId: string = w.p1) =>
+      seedClaim(db, { orgId: w.orgId, projectId, runId, commentId, commandDigests: words.map(digest) });
+
+    it('a multi-post claim counts for the command whose word was in the call', async () => {
+      const w = await makeWorld();
+      const origin = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
+      await multiClaim(w, origin, 'c1', ['dev-review']);
+      expect(await resolve(w, botCmd(w.p1, 'c1', '/dev-review please look'))).toEqual({
+        kind: 'owner',
+        userId: w.b,
+        originRunId: origin,
+        claims: 1,
+      });
+    });
+
+    it('a multi-post claim does not count for another command', async () => {
+      const w = await makeWorld();
+      const origin = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
+      await multiClaim(w, origin, 'c1', ['dev-review']);
+      expect(await resolve(w, botCmd(w.p1, 'c1', '/dev-build'))).toEqual({ kind: 'unclaimed', claims: 0 });
+      expect(await resolve(w, botCmd(w.p1, 'c1', 'no command here'))).toEqual({ kind: 'unclaimed', claims: 0 });
+    });
+
+    it('a claim for another command does not make the comment ambiguous or win by being newer', async () => {
+      const w = await makeWorld();
+      const poster = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
+      const reader = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#2', ownerUserId: w.v, startedAt: T0 });
+      await seedClaim(db, {
+        orgId: w.orgId,
+        projectId: w.p1,
+        runId: poster,
+        commentId: 'c1',
+        createdAt: T0,
+        commandDigests: [digest('dev-review')],
+      });
+      await seedClaim(db, {
+        orgId: w.orgId,
+        projectId: w.p1,
+        runId: reader,
+        commentId: 'c1',
+        createdAt: T1,
+        commandDigests: [digest('other')],
+      });
+      expect(await resolve(w, botCmd(w.p1, 'c1', '/dev-review'))).toEqual({
+        kind: 'owner',
+        userId: w.b,
+        originRunId: poster,
+        claims: 1,
+      });
+    });
+
+    it('a claim without digests still counts for any command', async () => {
+      const w = await makeWorld();
+      const origin = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
+      await seedClaim(db, { orgId: w.orgId, projectId: w.p1, runId: origin, commentId: 'c1' });
+      expect(await resolve(w, botCmd(w.p1, 'c1', '/dev-review'))).toMatchObject({ kind: 'owner', originRunId: origin });
+    });
+
+    it('a multi-post claim in another org never counts', async () => {
+      const w = await makeWorld();
+      const x = await makeWorld();
+      const theirs = await addRun(x, { projectId: x.p1, ticketRef: 'acme/app#1', ownerUserId: x.b, startedAt: T0 });
+      await multiClaim(x, theirs, 'c1', ['dev-review']);
+      expect(await resolve(w, botCmd(w.p1, 'c1', '/dev-review'))).toEqual({ kind: 'unclaimed', claims: 0 });
+    });
+
+    it('a multi-post claim by a run of another project never counts', async () => {
+      const w = await makeWorld();
+      const elsewhere = await addRun(w, { projectId: w.p2, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
+      await multiClaim(w, elsewhere, 'c1', ['dev-review'], w.p2);
+      expect(await resolve(w, botCmd(w.p1, 'c1', '/dev-review'))).toEqual({ kind: 'unclaimed', claims: 0 });
+    });
+
+    it('a multi-post claimer whose owner lost run:create is not permitted', async () => {
+      const w = await makeWorld();
+      const origin = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.v, startedAt: T0 });
+      await multiClaim(w, origin, 'c1', ['dev-review']);
+      expect(await resolve(w, botCmd(w.p1, 'c1', '/dev-review'))).toMatchObject({
+        kind: 'ignored',
+        outcome: 'ignored_owner_not_permitted',
+      });
     });
   });
 

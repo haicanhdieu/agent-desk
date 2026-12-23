@@ -1574,10 +1574,10 @@ describe('processTicketEvent: run owner', () => {
   });
 
   describe('the notice for a bot trigger whose owner cannot be detected', () => {
-    /** Two runs claim the comment: it cannot be tied to one run, so it is refused at once (no hold). */
+    /** Two runs claim the comment and the latest claimer has no owner, so it is refused at once (no hold). */
     const ambiguous = async (s: Seed, e: { commentId: string }) => {
       await claim(s, await originRun(s), e);
-      await claim(s, await originRun(s), e);
+      await claim(s, await originRun(s, { ownerUserId: null }), e);
     };
     it('is posted once on the ticket and starts no run besides the claiming runs', async () => {
       const s = await seed();
@@ -3015,12 +3015,12 @@ describe('pending trigger', () => {
     expect((await rowOf(s, t.id))?.status).toBe('waiting');
   });
 
-  it('N13 (i): two claiming runs refuse a waiting trigger as unlinked at once, with one notice', async () => {
+  it('N13 (i): two claiming runs, the latest without an owner, refuse a waiting trigger as unlinked at once, with one notice', async () => {
     const s = await seed();
     const h = harness();
     const t = await held(s, { status: 'waiting' });
     await claim(s, await claimerRun(s), t.e.commentId);
-    await claim(s, await claimerRun(s), t.e.commentId);
+    await claim(s, await claimerRun(s, null), t.e.commentId);
     expect((await resolvePendingTrigger(h.deps, t.ref)).outcome).toBe('refused_unlinked');
     expect(await rowOf(s, t.id)).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked' });
     expect(notices(h, s)).toBe(1);
@@ -3335,17 +3335,18 @@ describe('pending trigger', () => {
       expect(await runsOf(s)).toHaveLength(0);
     });
 
-    it('BR-6: two claiming runs refuse a bot command at once, with no hold and one notice', async () => {
+    // Human decision on #646: with several claims the latest wins (this replaces the old refusal for two claimers).
+    it('BR-6: two claiming runs start a bot command as the latest claimer, with no hold and no notice', async () => {
       const s = await seed();
       const h = harness();
       const e = botTriggerEvent(eventFor(s), BOT_AT);
       await claim(s, await claimerRun(s), e.commentId);
-      await claim(s, await claimerRun(s), e.commentId);
-      expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
-      const [row] = await triggersFor(s, e.commentId);
-      expect(row).toMatchObject({ status: 'refused', reason: 'ignored_owner_unlinked', holdUntil: null });
-      expect(notices(h, s)).toBe(1);
-      expect(await runsOf(s)).toHaveLength(2);
+      const latest = await claimerRun(s);
+      await claim(s, latest, e.commentId);
+      expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('run_created');
+      const started = (await runsOf(s)).filter((x) => x.triggerCommentId === e.commentId);
+      expect(started).toMatchObject([{ originRunId: latest, ownerUserId: s.ownerId }]);
+      expect(notices(h, s)).toBe(0);
     });
 
     it('BR-6: a claiming run without an owner refuses a bot command at once with one notice', async () => {
@@ -3425,7 +3426,7 @@ describe('pending trigger', () => {
       const h = harness();
       const e = botTriggerEvent(eventFor(s), BOT_AT);
       await claim(s, await claimerRun(s), e.commentId);
-      await claim(s, await claimerRun(s), e.commentId);
+      await claim(s, await claimerRun(s, null), e.commentId);
       await processTicketEvent(h.deps, e, 'webhook');
       expect((await processTicketEvent(h.deps, redeliver(e), 'poll')).outcome).toBe('duplicate_comment');
       expect(await eventsFor(s, e.commentId)).toEqual(['duplicate_comment', 'ignored_owner_unlinked']);

@@ -1,0 +1,3 @@
+ALTER TABLE "run_comment_claims" ADD COLUMN "command_digests" text[];--> statement-breakpoint
+ALTER TABLE "run_comment_claims" ADD CONSTRAINT "run_comment_claims_command_digests_size_check" CHECK ("run_comment_claims"."command_digests" is null or cardinality("run_comment_claims"."command_digests") between 1 and 16);--> statement-breakpoint
+ALTER TABLE "run_comment_claims" ADD CONSTRAINT "run_comment_claims_command_digests_value_check" CHECK ("run_comment_claims"."command_digests" is null or array_to_string("run_comment_claims"."command_digests", ',', '*') ~ '^[0-9a-f]{64}(,[0-9a-f]{64})*$');

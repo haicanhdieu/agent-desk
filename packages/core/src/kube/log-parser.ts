@@ -56,6 +56,8 @@ export interface ParsedLogLine {
   pushedBranches?: string[];
   /** Only for kind `posted_comments`; `text` is then empty. Ids of comments the run posted; empty when the line is bad. */
   postedCommentIds?: string[];
+  /** Only for kind `posted_comments`: SHA-256 hex digests of the command words of a call that posted several comments; absent for the plain id array. */
+  postedCommandDigests?: string[];
   /** Only for kind `activity`; `text` is then empty. A bad, oversized or schema-invalid line is `activity-dropped`. */
   line?: ActivityWireLine;
   agent?: { state: AgentState; source?: AgentStateSource; waitingOn?: 'background'; note?: string };
@@ -106,6 +108,8 @@ const BRANCH_NAME = /^[A-Za-z0-9._/-]{1,200}$/;
 const POSTED = /^agentdesk: posted (.*)$/;
 const POSTED_MAX_LINE = 4096;
 const POSTED_MAX_IDS = 20;
+const POSTED_MAX_COMMANDS = 16;
+const COMMAND_DIGEST = /^[0-9a-f]{64}$/;
 const POSTED_BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 /** A printable id with no whitespace; ids are only ever compared and stored, never interpolated. */
 const COMMENT_ID = /^[\x21-\x7e]{1,64}$/;
@@ -126,7 +130,15 @@ export function parseLogLine(line: string): ParsedLogLine {
   if (usage) return { kind: 'usage', text: '', usage };
   const pushedBranches = parsePushed(trimmed);
   if (pushedBranches) return { kind: 'pushed_branches', text: '', pushedBranches };
-  if (POSTED.test(trimmed)) return { kind: 'posted_comments', text: '', postedCommentIds: parsePosted(trimmed) };
+  if (POSTED.test(trimmed)) {
+    const posted = parsePosted(trimmed);
+    return {
+      kind: 'posted_comments',
+      text: '',
+      postedCommentIds: posted.ids,
+      ...(posted.commands ? { postedCommandDigests: posted.commands } : {}),
+    };
+  }
   const activityBody = ACTIVITY.exec(trimmed)?.[1];
   if (activityBody !== undefined) {
     const activity = parseActivity(activityBody);
@@ -191,24 +203,47 @@ function parsePushed(trimmed: string): string[] | undefined {
   }
 }
 
-/** The runner's claim of posted comment ids. A prefix match is claimed: a bad line yields no ids, never plain text. */
-function parsePosted(trimmed: string): string[] {
+/**
+ * The runner's claim of posted comment ids: the plain array (one id) or `{ ids, commands }` (2 to 20 ids and 1 to 16
+ * command digests). A prefix match is claimed: a bad line yields no ids, never plain text.
+ */
+function parsePosted(trimmed: string): { ids: string[]; commands?: string[] } {
+  const none = { ids: [] };
   const body = POSTED.exec(trimmed)?.[1];
   if (body === undefined || trimmed.length > POSTED_MAX_LINE || body.length % 4 !== 0 || !POSTED_BASE64.test(body)) {
-    return [];
+    return none;
   }
   try {
     const parsed: unknown = JSON.parse(Buffer.from(body, 'base64').toString('utf8'));
-    if (!Array.isArray(parsed) || parsed.length > POSTED_MAX_IDS) return [];
-    const ids: string[] = [];
-    for (const item of parsed) {
-      if (typeof item !== 'string' || !COMMENT_ID.test(item)) return [];
-      ids.push(item);
+    if (Array.isArray(parsed)) {
+      const ids = commentIds(parsed, 1);
+      return ids ? { ids } : none;
     }
-    return ids;
+    if (typeof parsed !== 'object' || parsed === null) return none;
+    const keys = Object.keys(parsed);
+    if (keys.length !== 2 || !keys.includes('ids') || !keys.includes('commands')) return none;
+    const ids = commentIds(Reflect.get(parsed, 'ids'), 2);
+    const commands: unknown = Reflect.get(parsed, 'commands');
+    if (!ids || !Array.isArray(commands) || commands.length < 1 || commands.length > POSTED_MAX_COMMANDS) return none;
+    const digests: string[] = [];
+    for (const c of commands) {
+      if (typeof c !== 'string' || !COMMAND_DIGEST.test(c)) return none;
+      digests.push(c);
+    }
+    return { ids, commands: digests };
   } catch {
-    return [];
+    return none;
   }
+}
+
+function commentIds(value: unknown, min: number): string[] | undefined {
+  if (!Array.isArray(value) || value.length < min || value.length > POSTED_MAX_IDS) return undefined;
+  const ids: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || !COMMENT_ID.test(item)) return undefined;
+    ids.push(item);
+  }
+  return ids;
 }
 
 /** Same length and decode rules as `parseTranscript`; anything else is plain text. */

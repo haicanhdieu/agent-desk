@@ -762,6 +762,8 @@ export const runCommentClaims = pgTable(
       .notNull()
       .references(() => runs.id, { onDelete: 'cascade' }),
     commentId: text('comment_id').notNull(),
+    /** SHA-256 hex digests of the command words of the call that posted the comment; null for a single-post claim. */
+    commandDigests: text('command_digests').array(),
     createdAt: ts('created_at').notNull().defaultNow(),
   },
   (t) => [
@@ -769,6 +771,14 @@ export const runCommentClaims = pgTable(
     index('run_comment_claims_project_comment_idx').on(t.projectId, t.commentId),
     index('run_comment_claims_org_idx').on(t.orgId),
     check('run_comment_claims_comment_id_check', sql`char_length(${t.commentId}) between 1 and 64`),
+    check(
+      'run_comment_claims_command_digests_size_check',
+      sql`${t.commandDigests} is null or cardinality(${t.commandDigests}) between 1 and 16`,
+    ),
+    check(
+      'run_comment_claims_command_digests_value_check',
+      sql`${t.commandDigests} is null or array_to_string(${t.commandDigests}, ',', '*') ~ '^[0-9a-f]{64}(,[0-9a-f]{64})*$'`,
+    ),
     orgPolicy(),
   ],
 );
