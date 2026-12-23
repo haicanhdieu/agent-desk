@@ -30,7 +30,13 @@ import {
   type V1Container,
   type V1Job,
 } from './gateway';
-import { BROKER_CA_KEY, SETUP_CONTAINER, cpuQuantityToMillicores, memoryQuantityToMiB } from './job-spec';
+import {
+  BROKER_CA_KEY,
+  SETUP_CONTAINER,
+  WORKSPACE_TOKEN_KEY,
+  cpuQuantityToMillicores,
+  memoryQuantityToMiB,
+} from './job-spec';
 
 const FAKE_POD = fileURLToPath(new URL('./fake-pod.mjs', import.meta.url));
 /**
@@ -407,6 +413,21 @@ export class FakeKubeGateway implements KubeGateway {
         await writeFile(caFile, pem);
         env.BROKER_CA_PATH = caFile;
       }
+    }
+    // The cluster mounts the workspace token from the Job's Secret volume at an absolute path the fake pod does not
+    // have: give it the Secret's token as a file in its Job dir, or drop the variable so it never reads a host path.
+    const tokenSecret = spec.spec?.template.spec?.volumes?.find((v) =>
+      v.secret?.items?.some((i) => i.key === WORKSPACE_TOKEN_KEY),
+    )?.secret;
+    const token = tokenSecret?.secretName
+      ? (await this.readSecret(tokenSecret.secretName))?.[WORKSPACE_TOKEN_KEY]
+      : undefined;
+    if (token !== undefined) {
+      const tokenFile = join(dir, 'workspace-token');
+      await writeFile(tokenFile, token, { mode: 0o600 });
+      env.AGENTDESK_TOKEN_FILE = tokenFile;
+    } else {
+      delete env.AGENTDESK_TOKEN_FILE;
     }
     this.envs.set(name, env);
 

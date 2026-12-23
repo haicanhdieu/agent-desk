@@ -623,6 +623,27 @@ describe('FakeKubeGateway', () => {
     expect(await readFile(env?.BROKER_CA_PATH ?? '', 'utf8')).toBe(pem);
   });
 
+  it('the pod gets AGENTDESK_TOKEN_FILE inside its Job dir holding the Secret token, never the host path', async () => {
+    const id = runId();
+    const name = `run-${id}`;
+    await gw.ensureSecret(name, { 'workspace-token': 'tok-secret' }, {});
+    await gw.ensureJob(job(id, 'p'));
+    const env = (gw as unknown as { envs: Map<string, Record<string, string>> }).envs.get(name);
+    expect(env?.AGENTDESK_TOKEN_FILE?.startsWith(join(dir, name))).toBe(true);
+    expect(await readFile(env?.AGENTDESK_TOKEN_FILE ?? '', 'utf8')).toBe('tok-secret');
+    await gw.deleteJob(name);
+  });
+
+  it('a pod whose Secret has no workspace token gets no AGENTDESK_TOKEN_FILE', async () => {
+    const id = runId();
+    const name = `run-${id}`;
+    await gw.ensureSecret(name, { REPO_CLONE_URL: 'https://x.invalid/r.git' }, {});
+    await gw.ensureJob(job(id, 'p'));
+    const env = (gw as unknown as { envs: Map<string, Record<string, string>> }).envs.get(name);
+    expect(env?.AGENTDESK_TOKEN_FILE).toBeUndefined();
+    await gw.deleteJob(name);
+  });
+
   it('a run pod without the broker gets no BROKER_CA_PATH', async () => {
     const id = runId();
     const name = `run-${id}`;
