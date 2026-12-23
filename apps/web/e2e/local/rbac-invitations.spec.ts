@@ -88,7 +88,7 @@ const extraProjects: { owner: Actor; id: string }[] = [];
 
 test.beforeAll(async ({ browser }) => {
   built = undefined;
-  built = await buildCast(browser);
+  built = await buildCast(browser, { pages: false });
   cast = built;
   const list = pageOf(ProjectDto).parse(
     await ok(await cast.o.api.get('/api/projects?pageSize=100'), 200, 'O lists projects'),
@@ -447,7 +447,7 @@ test.describe('BR-55: an invited person signs in with the invited scope', () => 
 
 /** A second org Y (an owner, a project PY and a run), kept for disposal after the case. */
 async function makeSecondOrg(browser: Browser): Promise<Awaited<ReturnType<typeof secondOrg>>> {
-  const y = await secondOrg(browser, cast.pa);
+  const y = await secondOrg(browser, cast.pa, { pages: false });
   seconds.push(y);
   return y;
 }

@@ -86,6 +86,7 @@ async function signIn(
   handle: string,
   roleKey: RoleKey,
   scope: InviteScope,
+  parkPage = true,
 ): Promise<Actor> {
   const ctx = await browser.newContext();
   try {
@@ -102,6 +103,18 @@ async function signIn(
     await devLogin();
     const access = AccessDto.parse(await ok(await ctx.request.get('/api/me/access'), 200, `access of ${handle}`));
     const userId = access.userId;
+    if (!parkPage) {
+      // A spec that never reads `.page` skips the browser page: each parked page is memory the pod may not have.
+      return {
+        handle,
+        userId,
+        ctx,
+        get page(): Page {
+          throw new Error('this cast was built without pages');
+        },
+        api: ctx.request,
+      };
+    }
     const page = await ctx.newPage();
     // Park the page on a light same-origin JSON document: terminal and stream helpers run `fetch` and `WebSocket` from it.
     await page.goto('/api/me/access');
@@ -271,7 +284,7 @@ async function startRun(
   expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
   const runId = comment.runId ?? '';
   onStarted(runId);
-  await waitForStatus(who.page, runId, 'idle', 90_000);
+  await waitForStatus({ request: who.api }, runId, 'idle', 90_000);
   return runId;
 }
 
@@ -281,7 +294,8 @@ async function startRun(
  * V viewer org, D admin org, all invited and signed in; RB, RC (P1) and RP2 (P2) started by B's, C's and O's trigger
  * comments and awaited active with waitForStatus.
  */
-export async function buildCast(browser: Browser): Promise<Cast> {
+export async function buildCast(browser: Browser, options: { pages?: boolean } = {}): Promise<Cast> {
+  const parkPage = options.pages ?? true;
   const pa = await asPlatformAdmin();
   // What is built so far: a failure part-way disposes it (the original error is rethrown, cleanup errors are swallowed).
   const actors: Actor[] = [];
@@ -294,7 +308,7 @@ export async function buildCast(browser: Browser): Promise<Cast> {
     const roleIds = await roleIdsOf(pa, org.id);
     const handle = (who: string): string => `rbac-${who}-${tag}`;
     const join = async (who: string, roleKey: RoleKey, scope: InviteScope): Promise<Actor> => {
-      const actor = await signIn(browser, pa, org.id, handle(who), roleKey, scope);
+      const actor = await signIn(browser, pa, org.id, handle(who), roleKey, scope, parkPage);
       actors.push(actor);
       return actor;
     };
@@ -349,11 +363,12 @@ export async function disposeCast(cast: Cast): Promise<void> {
 export async function secondOrg(
   browser: Browser,
   pa: APIRequestContext,
+  options: { pages?: boolean } = {},
 ): Promise<{ orgId: string; slug: string; owner: Actor; project: string; run: string }> {
   const tag = uniq();
   const org = await createOrg(pa, `RBAC Y ${tag}`, `rbac-y-${tag}`);
   await seedOrgLimits(pa, org.id, AMPLE_LIMITS);
-  const owner = await signIn(browser, pa, org.id, `rbac-y-${tag}`, 'owner', { type: 'org' });
+  const owner = await signIn(browser, pa, org.id, `rbac-y-${tag}`, 'owner', { type: 'org' }, options.pages ?? true);
   const { projectId: project, connectionId } = await setUpProject(owner, org.id, REPO_NEW);
   await mapActor(owner, project, connectionId, owner);
   const run = await startRun(owner, project, REPO_NEW);

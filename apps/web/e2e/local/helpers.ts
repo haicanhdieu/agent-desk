@@ -1137,12 +1137,12 @@ export async function projectFor(page: Page): Promise<{ handle: string; projectI
   return shared;
 }
 
-export async function runOf(page: Page, runId: string): Promise<RunDto> {
+export async function runOf(page: Pick<Page, 'request'>, runId: string): Promise<RunDto> {
   return RunDto.parse(await ok(await page.request.get(`/api/runs/${runId}`), 200, 'run'));
 }
 
 export async function waitForStatus(
-  page: Page,
+  page: Pick<Page, 'request'>,
   runId: string,
   status: RunDto['status'],
   timeout = 60_000,
