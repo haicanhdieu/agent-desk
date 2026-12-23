@@ -44,4 +44,13 @@ describe('claudePodAccess', () => {
   it('gives nothing for a credentials file', () => {
     expect(claudePodAccess({ type: 'auth_json', value: '{}' }, null)).toBeNull();
   });
+
+  // The CLI otherwise sends its side traffic to api.anthropic.com, which a custom address's run has no route for.
+  it('turns the side traffic off for a custom address only', () => {
+    const credential = { type: 'api_key' as const, value: 'sk-ant-api03-invented0000000000' };
+    expect(claudePodAccess(credential, 'https://llm.example.com/v1')?.vars).toEqual([
+      { name: 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', value: '1' },
+    ]);
+    expect(claudePodAccess(credential, null)?.vars).toBeUndefined();
+  });
 });

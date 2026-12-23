@@ -12,11 +12,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { matchRequest } from '../../packages/core/src/broker/route-match';
 import type { Grant } from '../../packages/core/src/broker/grant';
+import type { AgentPackage } from '../../packages/plugin-sdk/src/agent';
 import type { ProviderPackage } from '../../packages/plugin-sdk/src/plugins';
 import type { BrokerGateSpec } from '../../packages/plugin-sdk/src/testkit/broker-gate';
 import { checkCase, mask, type Recorded } from './check';
 import { createGateCa, startHosts } from './hosts';
-import { GATE_REPO, buildCase, type CaseMeta } from './pod';
+import { GATE_REPO, buildAgentCase, buildCase, type BuiltCase, type CaseMeta } from './pod';
 
 const PLUGINS = fileURLToPath(new URL('../../plugins', import.meta.url));
 
@@ -39,22 +40,28 @@ async function loadSpecs(only: string): Promise<Plugin[]> {
   );
 }
 
-async function loadProvider(plugin: string): Promise<ProviderPackage> {
+/** The plugin's one package: a provider or an agent. */
+async function loadPackage(plugin: string): Promise<ProviderPackage | AgentPackage> {
   const module: Record<string, unknown> = await import(join(PLUGINS, plugin, 'src', 'index.ts'));
   const found = Object.values(module).find(
-    (v): v is ProviderPackage => typeof v === 'object' && v !== null && 'manifest' in v && 'create' in v,
+    (v): v is ProviderPackage | AgentPackage => typeof v === 'object' && v !== null && 'manifest' in v && 'create' in v,
   );
   if (found === undefined) throw new Error(`${plugin} exports no plugin package`);
   return found;
 }
 
-/** The spec the fake hosts serve for one plugin: its own, plus the repository a board case clones. */
+/** The spec the fake hosts serve for one plugin: its own, plus the repository a board or agent pod clones. */
 function served(spec: BrokerGateSpec): BrokerGateSpec {
-  return spec.kind === 'board' ? { ...spec, repos: [...spec.repos, GATE_REPO] } : spec;
+  if (spec.kind !== 'board' && spec.kind !== 'agent') return spec;
+  // A spec that lists that repository itself gives it files; its version is the one served.
+  const own = spec.repos.some((r) => r.host === GATE_REPO.host && r.path === GATE_REPO.path);
+  return own ? spec : { ...spec, repos: [...spec.repos, GATE_REPO] };
 }
 
 const caseSecrets = (spec: BrokerGateSpec): Record<string, string>[] =>
-  'cases' in spec ? spec.cases.flatMap((c) => ('credential' in c ? [c.credential] : [])) : [];
+  'cases' in spec
+    ? spec.cases.flatMap((c: object) => ('credential' in c ? [c.credential as Record<string, string>] : []))
+    : [];
 
 function read(path: string): string {
   return existsSync(path) ? readFileSync(path, 'utf8') : '';
@@ -72,13 +79,25 @@ async function serve(state: string, plugins: Plugin[]): Promise<void> {
   const rows: string[] = [];
   const byCase = new Map<string, { spec: BrokerGateSpec; secrets: Record<string, string> }>();
   for (const { plugin, spec } of plugins) {
-    if (spec.kind !== 'code' && spec.kind !== 'board') continue;
-    const provider = await loadProvider(plugin);
+    if (spec.kind === 'login' || spec.kind === 'dev') continue;
+    const pkg = await loadPackage(plugin);
     const hosts = served(spec);
+    const add = (secrets: Record<string, string>, built: BuiltCase[]): void => {
+      for (const b of built) {
+        byCase.set(b.id, { spec: hosts, secrets });
+        rows.push(`${b.id}\t${b.phase}\t${b.dir}`);
+      }
+    };
+    if (spec.kind === 'agent') {
+      for (const gateCase of spec.cases) {
+        if (!('credential' in gateCase)) continue;
+        add(gateCase.credential, await buildAgentCase({ plugin, gateCase, pkg: pkg as AgentPackage, stateDir: state }));
+      }
+      continue;
+    }
     for (const gateCase of spec.cases) {
-      const built = await buildCase({ plugin, kind: spec.kind, gateCase, provider, stateDir: state });
-      byCase.set(built.id, { spec: hosts, secrets: gateCase.credential });
-      rows.push(`${built.id}\t${built.phase}\t${built.dir}`);
+      const provider = pkg as ProviderPackage;
+      add(gateCase.credential, [await buildCase({ plugin, kind: spec.kind, gateCase, provider, stateDir: state })]);
     }
   }
   if (rows.length === 0) throw new Error('no gate case to run');
@@ -107,26 +126,42 @@ function check(state: string): number {
     .filter((r) => r !== '');
   const brokerLog = read(join(state, 'broker.log'));
   let failed = rows.length === 0 ? 1 : 0;
+  const cases = new Map<string, { phase: string; dir: string }[]>();
   for (const row of rows) {
-    const dir = join(state, row.split('\t')[2] ?? '');
+    const [id = '', phase = '', dir = ''] = row.split('\t');
+    cases.set(id, [...(cases.get(id) ?? []), { phase, dir: join(state, dir) }]);
+  }
+  for (const [id, pods] of cases) {
+    const dir = join(state, 'cases', id);
     const meta = JSON.parse(read(join(dir, 'case.json'))) as CaseMeta;
     const grant = JSON.parse(read(join(dir, 'grant.json'))) as Grant;
-    const podLog = read(join(dir, 'pod.log'));
+    const podLogs = pods.map((p) => read(join(p.dir, 'pod.log')));
+    const podLog = podLogs.join('\n');
+    const requests = read(join(dir, 'requests.jsonl'))
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => JSON.parse(line) as Recorded);
+    /** Whether an agent case's command left its proof. */
+    const proven = ([, e]: [string, NonNullable<CaseMeta['evidence']>[string]]): boolean =>
+      e.where === 'requests'
+        ? requests.some((r) => r.body.includes(e.text))
+        : (podLogs[pods.findIndex((p) => p.phase === e.where)] ?? '').includes(e.text);
     const findings = checkCase(
       {
         plugin: meta.plugin,
         caseName: meta.caseName,
         grant,
-        requests: read(join(dir, 'requests.jsonl'))
-          .split('\n')
-          .filter((line) => line !== '')
-          .map((line) => JSON.parse(line) as Recorded),
+        requests,
         expectedRefusals: meta.expectedRefusals,
         commands: meta.commands,
-        passedCommands: [...podLog.matchAll(/^setup\| gate: (\S+) ok$/gm)].map((m) => m[1] ?? ''),
-        podLogs: [podLog],
+        passedCommands: meta.evidence
+          ? Object.entries(meta.evidence)
+              .filter(proven)
+              .map(([name]) => name)
+          : [...podLog.matchAll(/^setup\| gate: (\S+) ok$/gm)].map((m) => m[1] ?? ''),
+        podLogs,
         brokerLog,
-        podArgs: read(join(dir, 'args')).split('\0'),
+        podArgs: pods.flatMap((p) => read(join(p.dir, 'args')).split('\0')),
       },
       matchRequest,
     );

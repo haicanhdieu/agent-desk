@@ -62,6 +62,15 @@ describe('scripts/smoke-broker.sh containers', () => {
   });
 
   // A host no route declares is tunnelled, so the pod meets the fake host's own certificate, as it would a public one.
+  // An agent is proven twice: a pod that starts a session, then one that resumes it from the same volume.
+  it('runs an agent start and resume on one workspace volume, and stops each once its turn ends', () => {
+    expect(script).toContain('volume="agentdesk-smoke-broker-ws-$suffix-$id"');
+    expect(script).toContain('-v "$volume:/workspace"');
+    expect(script).toContain('^agentdesk: state done declared');
+    expect(script).toMatch(/docker stop -t \d+ "\$pod"/);
+    expect(script).toContain('docker volume rm');
+  });
+
   it('makes the pod trust the fake hosts for tunnelled connections, beside the run CA', () => {
     expect(script).toContain('$state/dev-hosts/ca.crt:/gate/upstream-ca.crt:ro');
     expect(script).toContain('-e AGENTDESK_SYSTEM_CA_BUNDLE=/gate/upstream-ca.crt');

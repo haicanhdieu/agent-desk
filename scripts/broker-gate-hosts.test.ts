@@ -14,6 +14,13 @@ const spec: BrokerGateSpec = {
       host: 'api.example.test',
       handle: (req, secrets) => {
         if (req.path === '/ok') return { status: 200, body: `yes ${req.query.page ?? ''}` };
+        if (req.path === '/stream') {
+          return {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+            chunks: ['data: 1\n\n', 'data: 2\n\n'],
+          };
+        }
         if (req.path !== '/private') return null;
         return req.headers.authorization === `Bearer ${secrets.token}`
           ? { status: 200, body: 'private' }
@@ -92,6 +99,23 @@ describe('broker gate fake hosts', () => {
     expect(await get('api.example.test', '/ok?page=2')).toEqual({ status: 200, body: 'yes 2' });
     expect(records.at(-1)?.[0]).toBe('board--key');
     expect(last()).toMatchObject({ method: 'GET', host: 'api.example.test', url: '/ok?page=2', verdict: 'ok' });
+  });
+
+  // A model API streams its answer: the front must not turn chunks into one body of a set length.
+  it('sends chunks as a stream of events', async () => {
+    const res = await new Promise<{ headers: Record<string, unknown>; body: string }>((resolve, reject) => {
+      const o = { host: '127.0.0.1', port: hosts.port, servername: 'api.example.test', path: '/stream' };
+      request({ ...o, headers: { host: 'api.example.test' }, ca: upstream.ca.certPem }, (r) => {
+        let body = '';
+        r.on('data', (c: Buffer) => (body += c.toString('utf8')));
+        r.on('end', () => resolve({ headers: r.headers, body }));
+      })
+        .on('error', reject)
+        .end();
+    });
+    expect(res.headers).toMatchObject({ 'content-type': 'text/event-stream', 'transfer-encoding': 'chunked' });
+    expect(res.headers).not.toHaveProperty('content-length');
+    expect(res.body).toBe('data: 1\n\ndata: 2\n\n');
   });
 
   it('answers 501 to a request no handler knows and records it as unknown', async () => {

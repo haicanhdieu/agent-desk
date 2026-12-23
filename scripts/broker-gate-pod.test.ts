@@ -2,12 +2,13 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { claudeAgent } from '../plugins/claude-agent/src/index';
 import github from '../plugins/github-scm/gate/spec';
 import { githubProvider } from '../plugins/github-scm/src/index';
 import { gitlabProvider } from '../plugins/gitlab-scm/src/index';
 import spec from '../plugins/trello-tracker/gate/spec';
 import { trelloProvider } from '../plugins/trello-tracker/src/index';
-import { buildCase, type BuiltCase } from './broker-gate/pod';
+import { buildAgentCase, buildCase, type BuiltCase } from './broker-gate/pod';
 
 let state: string;
 let built: BuiltCase;
@@ -98,6 +99,37 @@ describe('broker gate pod', () => {
     expect(args).toContain('REPO_CLONE_URL=https://git.example.test/gl/acme/tools.git');
     expect(args).toContain('AGENTDESK_TOOLS_LOCAL_DIR=/tools');
     expect(args.find((a) => a.startsWith('AGENTDESK_RUNNER_TOOLS='))).toContain('"name":"glab"');
+  });
+
+  it('builds an agent case as a run Job that starts and one that resumes, each with its own placeholders', async () => {
+    const value = 'sk-ant-api03-invented0gate000000000000000';
+    const command = { run: 'do it', expect: 'agentdesk: state done declared' };
+    const [start, resume] = await buildAgentCase({
+      plugin: 'claude-agent',
+      gateCase: {
+        name: 'api_key',
+        method: 'api_key',
+        credential: { value },
+        config: {},
+        run: { repoPath: null, ticketRef: null, boardPath: null },
+        commands: { sign_in_and_turn: command, tool_call: command, resume_turn: command },
+      },
+      pkg: claudeAgent,
+      stateDir: state,
+    });
+    expect([start?.phase, resume?.phase]).toEqual(['start', 'resume']);
+    const env = async (dir: string) => (await readFile(join(state, dir, 'args'), 'utf8')).split('\0');
+    const first = await env(start?.dir ?? '');
+    const second = await env(resume?.dir ?? '');
+    expect(first).toContain('PROMPT=do it');
+    expect(second).toContain('RUN_MODE=resume');
+    expect(second.some((a) => a.startsWith('PROMPT='))).toBe(false);
+    const key = (args: string[]) => args.find((a) => a.startsWith('ANTHROPIC_API_KEY=')) ?? '';
+    expect(key(first)).toMatch(/^ANTHROPIC_API_KEY=sk-ant-api03-agentdesk-placeholder-/);
+    expect(key(second)).not.toBe(key(first));
+    expect([...first, ...second].join(' ')).not.toContain(value);
+    expect(first).toContain('AGENTDESK_CREDENTIAL_ENV=ANTHROPIC_API_KEY');
+    expect(first).toContain('AGENTDESK_GUARD_RESOLVE={"*":["93.184.216.34"]}');
   });
 
   it('writes the token file, the run CA and the grant for the checker', async () => {

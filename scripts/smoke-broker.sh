@@ -30,6 +30,8 @@ fakehost="smoke-broker-hosts-$suffix"
 pod="smoke-broker-pod-$suffix"
 copier="smoke-broker-copy-$suffix"
 containers=("$pod" "$broker" "$fakehost" "$copier" "$holder")
+# The workspace volumes of the agent cases, made below.
+volumes=()
 uid="$(id -u):$(id -g)"
 work="$(mktemp -d)"
 state="$work/state"
@@ -42,6 +44,7 @@ passed=0
 cleanup() {
   local rc=$? c
   for c in "${containers[@]}"; do docker rm -f "$c" > /dev/null 2>&1 || true; done
+  for v in ${volumes[@]+"${volumes[@]}"}; do docker volume rm -f "$v" > /dev/null 2>&1 || true; done
   docker network rm "$net" > /dev/null 2>&1 || true
   rm -rf "$work"
   [ "$passed" = 1 ] || exit "$((rc == 0 ? 1 : rc))"
@@ -98,6 +101,18 @@ wait_setup() {
   local _
   for _ in $(seq 1 "$1"); do
     if docker logs "$pod" 2>&1 | grep -qE '^agentdesk: setup (passed|failed|timed out)'; then return 0; fi
+    if [ "$(docker inspect "$pod" --format '{{.State.Running}}')" != true ]; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+# wait_turn SECONDS: the agent has declared its turn done, or cannot any more. A turn that never ends is left to the
+# gate's rules, which name the plugin, case and command.
+wait_turn() {
+  local _
+  for _ in $(seq 1 "$1"); do
+    if docker logs "$pod" 2>&1 | grep -qE '^agentdesk: state done declared|^agentdesk: state needs_input'; then return 0; fi
     if [ "$(docker inspect "$pod" --format '{{.State.Running}}')" != true ]; then return 0; fi
     sleep 1
   done
@@ -167,18 +182,33 @@ docker run -d --name "$broker" --network "container:$holder" --user "$uid" --rea
   -e RUNNER_IMAGE=smoke-runner "$worker" node --import tsx src/broker-main.ts > /dev/null
 wait_health 60 || fail "the broker's /healthz did not answer 200 within 60s"
 
-# 3. One pod per case: the real entrypoint, with the env, token file and run CA a Job would give it.
+# 3. One pod per case phase: the real entrypoint, with the env, token file and run CA a Job would give it.
 while IFS=$'\t' read -r id phase dir <&3; do
   printf '%s' "$id" > "$state/current-case"
   args=()
   while IFS= read -r -d '' arg; do args+=("$arg"); done < "$state/$dir/args"
+  # A setup case has a throwaway workspace; an agent's start and resume share a volume, as a run's pods share a claim.
+  workspace=(--tmpfs '/workspace:rw,mode=1777,size=1g')
+  if [ "$phase" != setup ]; then
+    volume="agentdesk-smoke-broker-ws-$suffix-$id"
+    if [ "$phase" = start ]; then
+      docker volume create "$volume" > /dev/null
+      volumes+=("$volume")
+    fi
+    workspace=(-v "$volume:/workspace")
+  fi
   docker run -d --name "$pod" --network "container:$holder" --user 10001:10001 --cap-drop ALL \
-    --security-opt no-new-privileges --tmpfs /tmp:rw,mode=1777,size=512m --tmpfs /workspace:rw,mode=1777,size=1g \
+    --security-opt no-new-privileges --tmpfs /tmp:rw,mode=1777,size=512m "${workspace[@]}" \
     --tmpfs /run/agentdesk:rw,mode=1777,size=8m -v "$state/$dir/ca.crt:/run/agentdesk/broker-ca.crt:ro" \
     -v "$state/$dir/token:/var/run/agentdesk/workspace-token/token:ro" -v "$state/tools:/tools:ro" \
     -v "$state/dev-hosts/ca.crt:/gate/upstream-ca.crt:ro" -e AGENTDESK_SYSTEM_CA_BUNDLE=/gate/upstream-ca.crt \
     "${args[@]}" "$runner" > /dev/null
-  wait_setup 660 || fail "$id ($phase): the setup did not end in time, at command: $(docker logs "$pod" 2>&1 | sed -n 's/^setup| gate: start //p' | tail -n 1)"
+  if [ "$phase" = setup ]; then
+    wait_setup 660 || fail "$id ($phase): the setup did not end in time, at command: $(docker logs "$pod" 2>&1 | sed -n 's/^setup| gate: start //p' | tail -n 1)"
+  else
+    wait_turn 180 || echo "smoke(broker): $id ($phase): the agent did not end its turn within 180s" >&2
+    docker stop -t 20 "$pod" > /dev/null
+  fi
   docker logs "$pod" > "$state/$dir/pod.log" 2>&1
   docker rm -f "$pod" > /dev/null
 done 3< "$state/cases.tsv"

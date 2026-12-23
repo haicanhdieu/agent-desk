@@ -5,6 +5,8 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { AgentPackage } from '../../packages/plugin-sdk/src/agent';
+import type { AgentCredentialType } from '../../packages/plugin-sdk/src/agent';
 import type { ProviderPackage, PluginDeps } from '../../packages/plugin-sdk/src/plugins';
 import { parsePodAccess } from '../../packages/core/src/providers/host';
 import { createRunCa } from '../../packages/core/src/broker/ca';
@@ -14,8 +16,10 @@ import {
   hashProxyKey,
   newPlaceholder,
   newProxyKey,
+  type CompiledGrant,
   type Grant,
   type GrantPartKey,
+  type GrantSubject,
 } from '../../packages/core/src/broker/grant';
 import { FileGrantBackend, GrantWriter } from '../../packages/core/src/broker/grant-store';
 import {
@@ -23,9 +27,16 @@ import {
   BROKER_PROXY_URL_KEY,
   REPO_URL_KEY,
   WORKSPACE_TOKEN_KEY,
+  buildRunJob,
   buildSetupTestJob,
+  type RunJobInput,
 } from '../../packages/core/src/kube/job-spec';
-import type { GateCase, GateCommand, GateGitRepo } from '../../packages/plugin-sdk/src/testkit/broker-gate';
+import type {
+  AgentGateCase,
+  GateCase,
+  GateCommand,
+  GateGitRepo,
+} from '../../packages/plugin-sdk/src/testkit/broker-gate';
 
 /** The repository the gate adds for a board case's pod to clone: public, on no plugin's host. */
 export const GATE_REPO: GateGitRepo = {
@@ -43,7 +54,8 @@ const SETUP_SECONDS = 600;
 
 export interface BuiltCase {
   id: string;
-  phase: 'setup';
+  /** `setup` runs a setup-test Job; an agent case is a run Job that starts, then one that resumes. */
+  phase: 'setup' | 'start' | 'resume';
   /** Relative to the state dir. */
   dir: string;
 }
@@ -54,6 +66,8 @@ export interface CaseMeta {
   caseName: string;
   commands: string[];
   expectedRefusals: { method: string; path: string }[];
+  /** An agent case: where each command's proof shows. A setup case prints its own verdicts instead. */
+  evidence?: Record<string, { where: 'start' | 'resume' | 'requests'; text: string }>;
 }
 
 export interface BuildCaseInput {
@@ -89,6 +103,70 @@ const deps = (config: Record<string, unknown>): PluginDeps => ({
   log: { warn: () => undefined },
 });
 
+const POD = {
+  cpuRequest: '1',
+  cpuLimit: '2',
+  memoryRequest: '1Gi',
+  memoryLimit: '4Gi',
+  ephemeralStorageLimit: '4Gi',
+  workspaceSizeLimit: '1Gi',
+};
+
+/** Compiled access as the worker stores it for one pod: a grant the broker reads, and the pod's proxy and CA. */
+async function writeGrant(o: { compiled: CompiledGrant; subject: GrantSubject; stateDir: string }) {
+  const orgId = randomUUID();
+  const projectId = randomUUID();
+  const subjectId = randomUUID();
+  const proxyKey = newProxyKey();
+  const ca = await createRunCa({ clock: { now: () => new Date() }, validForMs: 3_600_000 });
+  const grant: Grant = {
+    version: 1,
+    orgId,
+    projectId,
+    subject: o.subject,
+    subjectId,
+    routes: o.compiled.routes,
+    values: o.compiled.values,
+    placeholders: o.compiled.placeholders,
+    proxyKeySha256: hashProxyKey(proxyKey),
+    ca,
+    createdAt: new Date().toISOString(),
+  };
+  await new GrantWriter(new FileGrantBackend(join(o.stateDir, 'grants'), 'agentdesk-broker')).write(grant);
+  const secret: Record<string, string> = {
+    [BROKER_PROXY_URL_KEY]: `http://${grantSecretName(orgId, o.subject, subjectId)}:${proxyKey}@127.0.0.1:3128`,
+    [BROKER_CA_KEY]: ca.certPem,
+  };
+  return { grant, secret, orgId, projectId, subjectId };
+}
+
+/** The `-e` pairs of a Job's env, as the kubelet would give them to the container. */
+function dockerEnv(job: ReturnType<typeof buildRunJob>, secret: Record<string, string>, id: string): string[] {
+  const args: string[] = [];
+  for (const e of job.spec?.template.spec?.containers[0]?.env ?? []) {
+    const key = e.valueFrom?.secretKeyRef?.key;
+    // `$$` is the Job's escape for a literal `$`; the kubelet undoes it, so the gate does too.
+    const value = key === undefined ? e.value?.replaceAll('$$', () => '$') : secret[key];
+    if (value === undefined) throw new Error(`${id}: the Job reads ${e.name}, which the gate has no value for`);
+    args.push('-e', `${e.name}=${value}`);
+  }
+  return args;
+}
+
+/** What the smoke script gives one pod: its env, its workspace token file and its run CA. */
+async function writePod(dir: string, args: string[], secret: Record<string, string>): Promise<void> {
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'args'), args.map((a) => `${a}\0`).join(''));
+  await writeFile(join(dir, 'token'), secret[WORKSPACE_TOKEN_KEY] ?? '');
+  await writeFile(join(dir, 'ca.crt'), secret[BROKER_CA_KEY] ?? '');
+}
+
+async function writeCase(dir: string, meta: CaseMeta, grant: Grant): Promise<void> {
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'case.json'), JSON.stringify(meta));
+  await writeFile(join(dir, 'grant.json'), JSON.stringify(grant), { mode: 0o600 });
+}
+
 export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
   const { gateCase } = o;
   const id = `${o.plugin}--${gateCase.name}`;
@@ -115,25 +193,7 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
   const partKey: GrantPartKey = o.kind;
   const compiled = compileGrant({ parts: [{ partKey, access }], run });
 
-  const orgId = randomUUID();
-  const projectId = randomUUID();
-  const setupTestId = randomUUID();
-  const proxyKey = newProxyKey();
-  const ca = await createRunCa({ clock: { now: () => new Date() }, validForMs: 3_600_000 });
-  const grant: Grant = {
-    version: 1,
-    orgId,
-    projectId,
-    subject: 'setup-test',
-    subjectId: setupTestId,
-    routes: compiled.routes,
-    values: compiled.values,
-    placeholders: compiled.placeholders,
-    proxyKeySha256: hashProxyKey(proxyKey),
-    ca,
-    createdAt: new Date().toISOString(),
-  };
-  await new GrantWriter(new FileGrantBackend(join(o.stateDir, 'grants'), 'agentdesk-broker')).write(grant);
+  const stored = await writeGrant({ compiled, subject: 'setup-test', stateDir: o.stateDir });
 
   const code = o.kind === 'code' ? parts.code : undefined;
   if (o.kind === 'code' && repoPath === null) throw new Error(`${id}: a code case needs a repository`);
@@ -148,17 +208,16 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
   const secret: Record<string, string> = {
     [REPO_URL_KEY]: repoUrl,
     [WORKSPACE_TOKEN_KEY]: tokenPlaceholder,
-    [BROKER_PROXY_URL_KEY]: `http://${grantSecretName(orgId, 'setup-test', setupTestId)}:${proxyKey}@127.0.0.1:3128`,
-    [BROKER_CA_KEY]: ca.certPem,
+    ...stored.secret,
   };
   const commands: [string, GateCommand][] = [
     ...Object.entries(gateCase.commands),
     ...(gateCase.extra ?? []).map((c, i): [string, GateCommand] => [`extra-${i + 1}`, c]),
   ];
   const job = buildSetupTestJob({
-    setupTestId,
-    orgId,
-    projectId,
+    setupTestId: stored.subjectId,
+    orgId: stored.orgId,
+    projectId: stored.projectId,
     image: 'runner',
     checkoutRef: 'main',
     script: setupScript(commands),
@@ -169,25 +228,11 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
     gitUsername: code?.gitCredentialUsername() ?? GATE_REPO.username,
     gitHost: new URL(repoUrl).host,
     cliTokenEnvName: code?.cliTokenEnvName() ?? 'GATE_TOKEN',
-    pod: {
-      cpuRequest: '1',
-      cpuLimit: '2',
-      memoryRequest: '1Gi',
-      memoryLimit: '4Gi',
-      ephemeralStorageLimit: '4Gi',
-      workspaceSizeLimit: '1Gi',
-    },
+    pod: POD,
     broker: { placeholderEnv: [...compiled.env, ...compiled.vars] },
   });
 
-  const args: string[] = [];
-  for (const e of job.spec?.template.spec?.containers[0]?.env ?? []) {
-    const key = e.valueFrom?.secretKeyRef?.key;
-    // `$$` is the Job's escape for a literal `$`; the kubelet undoes it, so the gate does too.
-    const value = key === undefined ? e.value?.replaceAll('$$', () => '$') : secret[key];
-    if (value === undefined) throw new Error(`${id}: the Job reads ${e.name}, which the gate has no value for`);
-    args.push('-e', `${e.name}=${value}`);
-  }
+  const args = dockerEnv(job, secret, id);
 
   const meta: CaseMeta = {
     id,
@@ -207,10 +252,102 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
       'AGENTDESK_TOOLS_LOCAL_DIR=/tools',
     );
   }
-  await writeFile(join(out, 'args'), args.map((a) => `${a}\0`).join(''));
-  await writeFile(join(out, 'token'), tokenPlaceholder);
-  await writeFile(join(out, 'ca.crt'), ca.certPem);
-  await writeFile(join(out, 'case.json'), JSON.stringify(meta));
-  await writeFile(join(out, 'grant.json'), JSON.stringify(grant), { mode: 0o600 });
+  await writePod(out, args, secret);
+  await writeCase(out, meta, stored.grant);
   return { id, phase: 'setup', dir };
+}
+
+export interface BuildAgentCaseInput {
+  plugin: string;
+  gateCase: AgentGateCase;
+  pkg: AgentPackage;
+  stateDir: string;
+}
+
+const PHASES = ['start', 'resume'] as const;
+
+/** An agent case: the run Job that starts a session and the one that resumes it, each as the worker would build it. */
+export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[]> {
+  const { gateCase } = o;
+  const id = `${o.plugin}--${gateCase.name}`;
+  const runtime = o.pkg.create(deps(gateCase.config));
+  const type = gateCase.method as AgentCredentialType;
+  const baseUrl = gateCase.run.baseUrl ?? null;
+  const credential = { type, value: gateCase.credential.value ?? '' };
+  const access = parsePodAccess(runtime.podAccess?.({ credential, baseUrl }) ?? null);
+  if (access === null) throw new Error(`${id}: the agent declared no pod access`);
+  const envKey = runtime.credentialEnv(type);
+  if (envKey === null) throw new Error(`${id}: the agent names no credential variable`);
+  const noRepo = { repoPath: null, ticketRef: null, boardPath: null };
+  const { sign_in_and_turn: signIn, tool_call: toolCall, resume_turn: resumeTurn, plugin_install } = gateCase.commands;
+  const marketplaces = (gateCase.config.pluginMarketplaces ?? {}) as Record<string, string>;
+
+  const built: BuiltCase[] = [];
+  let first: Grant | undefined;
+  for (const phase of PHASES) {
+    // A resumed pod gets a new grant: new placeholders, proxy key and CA, on the same volume.
+    const compiled = compileGrant({ parts: [{ partKey: 'agent', access }], run: noRepo });
+    const stored = await writeGrant({ compiled, subject: 'run', stateDir: o.stateDir });
+    first ??= stored.grant;
+    const placeholder = compiled.env.find((e) => e.name === envKey)?.value;
+    if (placeholder === undefined) throw new Error(`${id}: the pod access names another variable than ${envKey}`);
+    const secret: Record<string, string> = {
+      [REPO_URL_KEY]: `https://${GATE_REPO.host}/${GATE_REPO.path}.git`,
+      [WORKSPACE_TOKEN_KEY]: newPlaceholder(),
+      [envKey]: placeholder,
+      ...stored.secret,
+    };
+    const input: RunJobInput = {
+      runId: stored.subjectId,
+      orgId: stored.orgId,
+      projectId: stored.projectId,
+      image: 'runner',
+      prompt: signIn.run,
+      checkoutRef: 'main',
+      credentialEnvKeys: [envKey],
+      gitUsername: GATE_REPO.username,
+      gitHost: GATE_REPO.host,
+      cliTokenEnvName: 'GATE_TOKEN',
+      maxTurns: null,
+      agentEnv: [
+        { name: 'AGENTDESK_CREDENTIAL_ENV', value: compiled.env.map((e) => e.name).join(',') },
+        ...runtime.launchEnv({ model: gateCase.run.model ?? '', baseUrl, effort: null, credentialType: type }),
+      ],
+      deadlineSeconds: SETUP_SECONDS,
+      resume: phase === 'resume',
+      ...(phase === 'resume' ? { resumeNote: resumeTurn.run } : {}),
+      botName: 'agentdesk',
+      botEmail: 'agentdesk@example.test',
+      author: { name: AUTHORIZED_BY, email: `${AUTHORIZED_BY}@example.test`, authorizedBy: AUTHORIZED_BY },
+      pluginMarketplaces: marketplaces,
+      setupTimeoutSeconds: SETUP_SECONDS,
+      setupScript: null,
+      pod: POD,
+      broker: { placeholderEnv: [...compiled.env.filter((e) => e.name !== envKey), ...compiled.vars] },
+    };
+    const args = dockerEnv(buildRunJob(input), secret, id);
+    // The endpoint guard's own test seam: fake custom hosts resolve to loopback, which it rightly refuses.
+    args.push('-e', `AGENTDESK_GUARD_RESOLVE=${JSON.stringify({ '*': ['93.184.216.34'] })}`);
+    const dir = join('cases', id, phase);
+    await writePod(join(o.stateDir, dir), args, secret);
+    built.push({ id, phase, dir });
+  }
+
+  const evidence: NonNullable<CaseMeta['evidence']> = {
+    sign_in_and_turn: { where: 'start', text: signIn.expect },
+    tool_call: { where: 'requests', text: toolCall.expect },
+    resume_turn: { where: 'resume', text: resumeTurn.expect },
+    ...(plugin_install ? { plugin_install: { where: 'start' as const, text: plugin_install.expect } } : {}),
+  };
+  if (first === undefined) throw new Error(`${id}: no phase was built`);
+  const meta: CaseMeta = {
+    id,
+    plugin: o.plugin,
+    caseName: gateCase.name,
+    commands: Object.keys(evidence),
+    expectedRefusals: gateCase.expectedRefusals ?? [],
+    evidence,
+  };
+  await writeCase(join(o.stateDir, 'cases', id), meta, first);
+  return built;
 }
