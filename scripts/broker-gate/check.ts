@@ -2,7 +2,7 @@
  * The broker gate's rules over one case's evidence (ADR 0107). Pure: the route matcher is passed in, so this file
  * imports only types and runs the same in the worker image and in tests.
  */
-import type { CompiledRoute, Grant } from '../../packages/core/src/broker/grant';
+import type { CompiledSwapRoute, Grant } from '../../packages/core/src/broker/grant';
 import type { matchRequest } from '../../packages/core/src/broker/route-match';
 
 export interface Recorded {
@@ -92,7 +92,7 @@ const header = (r: Recorded, name: string): string => {
 };
 
 /** True when the request holds the real value in the one slot the route puts it in. */
-function carries(route: CompiledRoute, value: string, r: Recorded): boolean {
+function carries(route: CompiledSwapRoute, value: string, r: Recorded): boolean {
   const { attach } = route;
   if (attach.kind === 'header') return header(r, attach.name) === `${attach.prefix ?? ''}${value}`;
   if (attach.kind === 'basic') {

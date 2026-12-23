@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Grant } from '../packages/core/src/broker/grant';
+import type { CompiledSwapRoute, Grant } from '../packages/core/src/broker/grant';
 import { matchRequest } from '../packages/core/src/broker/route-match';
 import { checkCase, mask, secretsOf, type CaseEvidence, type Recorded } from './broker-gate/check';
 
@@ -105,7 +105,7 @@ describe('checkCase', () => {
     ['basic', { kind: 'basic', username: 'u' }, { headers: { authorization: basic('u', REAL) } }],
     ['query', { kind: 'query', name: 'key' }, { headers: {}, url: `/repos/acme/web?key=${REAL}` }],
   ] as const)('reads the %s slot', (_name, attach, over) => {
-    const g: Grant = { ...grant, routes: [{ ...grant.routes[0]!, attach }] };
+    const g: Grant = { ...grant, routes: [{ ...(grant.routes[0] as CompiledSwapRoute), attach }] };
     expect(rules(evidence({ grant: g, requests: [request(over)] }))).toEqual([]);
   });
 

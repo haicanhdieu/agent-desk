@@ -203,7 +203,9 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
     code && repoPath !== null
       ? await code.repoUrl(ctx, { repoPath })
       : `https://${GATE_REPO.host}/${GATE_REPO.path}.git`;
-  const credential = o.kind === 'code' ? (access.env[0]?.credentialId ?? access.credentials[0]?.id) : undefined;
+  const first = access.env[0];
+  const named = first !== undefined && 'credentialId' in first ? first.credentialId : access.credentials[0]?.id;
+  const credential = o.kind === 'code' ? named : undefined;
   const tokenPlaceholder =
     (credential === undefined ? undefined : compiled.placeholders[`${partKey}:${credential}`]) ?? newPlaceholder();
   const secret: Record<string, string> = {
