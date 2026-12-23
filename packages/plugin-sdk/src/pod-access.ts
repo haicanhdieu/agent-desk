@@ -140,6 +140,10 @@ export const PodAccessSchema = z
   })
   .superRefine((a, ctx) => {
     const ids = new Set(a.credentials.map((c) => c.id));
+    // The broker keys values by id: a second entry with the same id would silently replace the first.
+    if (ids.size !== a.credentials.length) {
+      ctx.addIssue({ code: 'custom', path: ['credentials'], message: 'duplicate credential id' });
+    }
     const undeclared = (path: (string | number)[], named: string[]): void => {
       if (named.some((id) => !ids.has(id))) ctx.addIssue({ code: 'custom', path, message: 'undeclared credential' });
     };

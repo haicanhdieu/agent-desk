@@ -106,6 +106,11 @@ describe('opencodePodAccess with a credentials file', () => {
     expect(file()).toBeNull();
     expect(opencodePodAccess({ type: 'auth_json', value: 'not json' }, null)).toBeNull();
   });
+
+  // Two active entries of one provider would share one credential id, and the broker would keep only the last.
+  it('declares nothing for two active entries of one provider', () => {
+    expect(file(SIGN_IN, { ...SIGN_IN, id: 'cred_other' })).toBeNull();
+  });
 });
 
 describe('opencode sign-in refresh deadline', () => {
@@ -128,5 +133,29 @@ describe('opencode sign-in refresh deadline', () => {
       },
     }).catch(() => undefined);
     expect(signal).toBeInstanceOf(AbortSignal);
+  });
+});
+
+describe('opencode sign-in refresh with several sign-ins', () => {
+  const signIn = (id: string, refresh: string) =>
+    entry(id, { type: 'oauth', methodID: 'chatgpt-browser', refresh, access: 'a', expires: 0 });
+
+  it('stores the sign-ins it refreshed when a later one fails, and keeps the failed one as it was', async () => {
+    const value = JSON.stringify([signIn('openai', 'refresh-one'), signIn('openai', 'refresh-two')]);
+    let calls = 0;
+    const out = await refreshSignIn(value, {
+      now: () => new Date(0),
+      fetch: () => {
+        calls += 1;
+        return Promise.resolve(
+          calls === 1
+            ? Response.json({ access_token: 'new-access', refresh_token: 'rotated-one', expires_in: 3600 })
+            : new Response('', { status: 503 }),
+        );
+      },
+    });
+    expect(out.value).toContain('rotated-one');
+    expect(out.value).toContain('refresh-two');
+    expect(calls).toBe(2);
   });
 });

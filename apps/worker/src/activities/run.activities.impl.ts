@@ -815,7 +815,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
 
   /** Removes the run's grant (a missing one is fine); the real credentials leave the broker with the run. */
   async function removeGrant(ctx: RunContext): Promise<void> {
-    await deps.grants?.remove(ctx.orgId, 'run', ctx.runId);
+    // Under the lock a refresh writes the grant with: one that read the grant before this cannot write it back after.
+    await lock(`grant:${ctx.runId}`, async () => {
+      await deps.grants?.remove(ctx.orgId, 'run', ctx.runId);
+    });
   }
 
   /**
@@ -990,17 +993,21 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       if (current === null) {
         throw ApplicationFailure.nonRetryable('the run Secret is gone, so there is nothing to refresh');
       }
+      // Built before the lock: it needs a database connection of its own, and the lock holds one for its whole callback.
+      const access =
+        deps.grantReader && deps.grants
+          ? await (
+              await codeConnectionOf(ctx.orgId, d)
+            ).codePodAccess({
+              run: podAccessRunOf(d),
+              workspaceToken: token,
+            })
+          : null;
       // The sign-in refresh writes the same grant: read and write it under one lock, so neither undoes the other.
       await lock(`grant:${ctx.runId}`, async () => {
         const grant = deps.grantReader ? await deps.grantReader.readFresh(runGrantName(ctx)) : null;
         if (grant !== null && deps.grants) {
           // A broker run: the pod holds a placeholder for ever, so the new token goes into the grant only.
-          const access = await (
-            await codeConnectionOf(ctx.orgId, d)
-          ).codePodAccess({
-            run: podAccessRunOf(d),
-            workspaceToken: token,
-          });
           // A plugin with no pod access for this run put nothing of its own in the grant: there is nothing to swap.
           if (access !== null) {
             const values = { ...grant.values };
@@ -1210,6 +1217,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         } catch (err) {
           // The stored token is used as it is; the run's refresh tries again, soon since it is near expiry.
           if (!(err instanceof ApplicationFailure)) throw err;
+          // A sign-in that must be set again and whose access token is expired (or has no known expiry) cannot run
+          // an agent: fail the start with a reason the person sees, rather than a pod that fails on a CLI auth error.
+          if (err.type === 'AgentSignInReauth') {
+            const storedExpiry = adapter.signInExpiresAt({ type: stored.type, value: stored.value });
+            if (storedExpiry === null || new Date(storedExpiry).getTime() <= clock.now().getTime()) throw err;
+          }
           agentSignIn = { nextRefreshSeconds: TOKEN_REFRESH_RETRY_SECONDS };
         }
       }

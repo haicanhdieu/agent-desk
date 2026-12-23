@@ -5718,6 +5718,20 @@ describe('credential broker grants', () => {
     const file = (access: string, expiresAt: string) => JSON.stringify({ access, refresh: REFRESH, expiresAt });
     const read = (value: string) => JSON.parse(value) as { access: string; expiresAt: string };
 
+    /** A real plugin whose token endpoint refuses the refresh token: the only error that means "sign in again". */
+    const reauthRefusal = () => {
+      const codex = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'codex');
+      if (!codex) throw new Error('codex agent package missing');
+      const vendor = JSON.stringify({ tokens: { access_token: 'x', refresh_token: REFRESH } });
+      return codex.create({
+        config: {},
+        fetch: () => Promise.resolve(new Response('{}', { status: 401 })),
+        now: () => new Date(),
+        publicOrigin: 'https://desk.example.com',
+        log: { warn: () => undefined },
+      }).refreshSignIn!({ type: 'auth_json', value: vendor });
+    };
+
     /** Claude's package as an agent with a sign-in file: the manifest says what the test asks. */
     const signInAgent = (o: { verified?: boolean; refreshes?: boolean; access?: boolean } = {}) => {
       const claude = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'claude');
@@ -5833,6 +5847,26 @@ describe('credential broker grants', () => {
       const s = await start('FB-S7', { agents: agent.registry }, later(60));
       const plan = await s.a.createRunSecretAndJob(s.ctx);
       expect(plan?.agentSignIn).toEqual({ nextRefreshSeconds: 60 });
+    });
+
+    it('fails the start for good when the sign-in must be set again and its access token has expired', async () => {
+      const agent = signInAgent();
+      agent.refreshed.mockImplementationOnce(reauthRefusal);
+      const s = await start('FB-S8', { agents: agent.registry }, later(-60));
+      await expect(s.a.createRunSecretAndJob(s.ctx)).rejects.toMatchObject({
+        type: 'AgentSignInReauth',
+        nonRetryable: true,
+      });
+    });
+
+    it('starts with the stored access token when the sign-in must be set again but has not expired yet', async () => {
+      const agent = signInAgent();
+      agent.refreshed.mockImplementationOnce(reauthRefusal);
+      const s = await start('FB-S9', { agents: agent.registry }, later(60));
+      const plan = await s.a.createRunSecretAndJob(s.ctx);
+      expect(plan?.agentSignIn).toEqual({ nextRefreshSeconds: 60 });
+      await s.a.deleteJob(s.ctx);
+      await s.a.deleteRunVolume(s.ctx);
     });
 
     it('arms no refresh for an agent that cannot refresh', async () => {

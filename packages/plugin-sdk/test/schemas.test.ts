@@ -364,6 +364,14 @@ describe('PodAccessSchema', () => {
     expect(ok(access({ help: 'h'.repeat(801) }))).toBe(false);
   });
 
+  it('rejects two credentials with the same id', () => {
+    const two = [
+      { id: 'tok', value: 'one-value' },
+      { id: 'tok', value: 'two-value' },
+    ];
+    expect(ok(access({ credentials: two }))).toBe(false);
+  });
+
   it('parses each attach kind', () => {
     expect(ok(access())).toBe(true);
     expect(ok(access({ routes: [route({ attach: { kind: 'basic', username: 'x-access-token' } })] }))).toBe(true);

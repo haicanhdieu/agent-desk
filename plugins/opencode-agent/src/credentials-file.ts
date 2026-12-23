@@ -133,6 +133,8 @@ export function credentialsFilePodAccess(value: string): PodAccess | null {
   // Only active logins are used by a run.
   const entries = (readFile(value) ?? []).filter((e) => e.active);
   if (entries.length === 0) return null;
+  // The broker keys a credential by this id: two entries of one provider cannot both be kept.
+  if (new Set(entries.map((e) => e.integrationID)).size !== entries.length) return null;
   const routes: Route[] = [];
   for (const entry of entries) {
     const own = routesFor(entry);
@@ -184,12 +186,24 @@ export async function refreshSignIn(
   const entries = readFile(value);
   if (entries === null) throw new PluginError('reauth');
   const next: Entry[] = [];
+  let refreshedAny = false;
+  let failure: unknown = null;
   for (const entry of entries) {
     if (!entry.active || entry.value.type !== 'oauth' || !isSignIn(entry)) {
       next.push(entry);
       continue;
     }
-    const answer = await refreshed(entry.value.refresh, o);
+    let answer: Awaited<ReturnType<typeof refreshed>>;
+    try {
+      answer = await refreshed(entry.value.refresh, o);
+    } catch (err) {
+      // A refresh token already rotated is spent: keep going and store what was refreshed. The entry that failed keeps
+      // its old value and is tried again at the next refresh.
+      failure ??= err;
+      next.push(entry);
+      continue;
+    }
+    refreshedAny = true;
     next.push({
       ...entry,
       value: {
@@ -200,6 +214,7 @@ export async function refreshSignIn(
       },
     });
   }
+  if (failure !== null && !refreshedAny) throw failure;
   const file = JSON.stringify(next);
   return { value: file, expiresAt: signInExpiresAt(file) };
 }
