@@ -4859,7 +4859,10 @@ describe('per-kind credentials and the run own agent', () => {
       });
       expect(JSON.stringify(jobs)).not.toContain('canary-');
       expect(o.env).toMatchObject({ AGENT_MODEL: 'anthropic/claude-sonnet-4-5' });
-      expect(o.env).not.toHaveProperty('OPENCODE_CONFIG_CONTENT');
+      // A sign-in always carries the http transport config (the broker refuses a WebSocket), never an endpoint provider.
+      expect(JSON.parse(o.env?.OPENCODE_CONFIG_CONTENT ?? '{}')).toEqual({
+        provider: { openai: { options: { transport: 'http' } } },
+      });
     });
 
     it('own endpoint: the key is only in the Secret, the plain Job env holds only the non-secret config', async () => {
