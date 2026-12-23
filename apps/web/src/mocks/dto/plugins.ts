@@ -91,7 +91,7 @@ const opencode = AgentPluginDto.parse({
         type: 'auth_json',
         label: 'Credentials file',
         valueLabel: 'Credentials file',
-        help: 'Paste the file from `opencode auth export <provider>`, for example `opencode auth export anthropic`. It contains secrets: it is stored write-only and never shown again.',
+        help: 'Paste the file from `opencode auth export <provider>`, for example `opencode auth export anthropic`. Runs take a ChatGPT sign-in (openai) and API keys for OpenAI, Anthropic and OpenRouter. It contains secrets: it is stored write-only and never shown again.',
         runsRefused: false,
       },
       { type: 'api_key', label: 'API endpoint and key', valueLabel: 'API key', help: API_KEY_HELP, runsRefused: false },

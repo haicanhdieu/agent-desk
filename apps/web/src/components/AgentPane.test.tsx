@@ -4,6 +4,7 @@ import axe from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
 import { agentPluginDtos } from '@/mocks/dto/plugins';
 import { agentKindViews, agentPaneAgents, providerPickerOptions } from '@/mocks';
+import { agentKindViewsOnlySignInRefused, agentKindViewsSignInRefused } from '@/mocks/agent';
 import type { AgentKindView, AgentPaneAgent } from '@/mocks/types';
 import { AgentPane, type AgentPaneProps } from './AgentPane';
 import type { ModelList } from './ModelPicker';
@@ -537,5 +538,20 @@ describe('AgentPane view', () => {
     expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
     expect(screen.getAllByRole('button', { name: 'Close' }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('AgentPane add with a sign-in type runs cannot use', () => {
+  const only = agentKindViewsOnlySignInRefused;
+
+  it('starts on the first allowed type and keeps the refused one disabled', () => {
+    setup({ kinds: agentKindViewsSignInRefused, preselectedProvider: 'codex' });
+    expect(screen.getByRole('radio', { name: 'API key' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Sign-in file (auth.json)' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('cannot save when the only type is refused', () => {
+    setup({ kinds: only, preselectedProvider: 'codex' });
+    expect(screen.getByRole('button', { name: 'Save agent' })).toBeDisabled();
   });
 });

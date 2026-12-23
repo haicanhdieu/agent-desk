@@ -206,3 +206,26 @@ describe('SecretField', () => {
     });
   });
 });
+
+describe('SecretField with a type runs cannot use', () => {
+  it('keeps the type in view, disabled and described by its reason, and marks the saved credential', () => {
+    const types = [
+      { type: 'auth_json' as const, label: 'Credentials file', disabled: true, reason: 'Not here yet.' },
+      { type: 'api_key' as const, label: 'API key' },
+    ];
+    render(
+      <SecretField
+        state="replacing"
+        credentialType="api_key"
+        credentialTypes={types}
+        typeLabel="Authentication"
+        valueLabel="API key"
+        savedInfo={{ setBy: 'kim-hale', setAt: '2026-11-01T10:00:00.000Z' }}
+        savedRunsRefused
+      />,
+    );
+    const refused = screen.getByRole('radio', { name: 'Credentials file' });
+    expect(refused).toHaveAttribute('aria-disabled', 'true');
+    expect(refused).toHaveAccessibleDescription('Not here yet.');
+  });
+});

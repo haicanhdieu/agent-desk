@@ -138,3 +138,24 @@ describe('agent plugin helpers (the pickers read the effective plugins)', () => 
     expect(agentCapabilitiesFor('some-new-agent', []).label).toBe('some-new-agent');
   });
 });
+
+describe('toAgentRowView on a deployment that refuses a sign-in type', () => {
+  const plugins = agentPluginDtos.map((p) => ({
+    ...p,
+    capabilities: {
+      ...p.capabilities,
+      credentialTypes: p.capabilities.credentialTypes.map((t) => ({ ...t, runsRefused: t.type === 'auth_json' })),
+    },
+  }));
+  const saved = (type: 'auth_json' | 'api_key'): AgentDto => ({
+    ...claude,
+    provider: 'codex',
+    credential: { set: true, type, updatedAt: '2026-11-01T10:00:00.000Z', setBy: 'kim-hale' },
+  });
+
+  it('marks an agent saved with a refused type, and no other', () => {
+    expect(toAgentRowView(saved('auth_json'), plugins).runsRefused).toBe(true);
+    expect(toAgentRowView(saved('api_key'), plugins)).not.toHaveProperty('runsRefused');
+    expect(toAgentRowView(saved('auth_json'), agentPluginDtos)).not.toHaveProperty('runsRefused');
+  });
+});

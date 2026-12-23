@@ -118,6 +118,7 @@ export function agentRowView(a: AgentDto, plugins?: readonly AgentPluginDto[]): 
     model: a.model,
     isDefault: a.isDefault,
     status: agentStatusView(a, plugins),
+    ...(cap.credentialTypes.some((c) => c.type === a.credential.type && c.runsRefused) ? { runsRefused: true } : {}),
   };
 }
 
