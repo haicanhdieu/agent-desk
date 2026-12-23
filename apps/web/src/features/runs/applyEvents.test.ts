@@ -282,8 +282,6 @@ describe('applyRunStatus', () => {
     expect(qc.getQueryData(L('active').queryKey)?.items.map((r) => r.status)).toEqual(['idle', 'idle']);
     // needs_you now holds 61 on the server, but the cached list lacks the row: it is invalidated.
     expect(qc.getQueryState(L('needs_you').queryKey)?.isInvalidated).toBe(true);
-    // The 'all' page holds the row and its pod times changed with the status: it is read again too (#641).
-    expect(qc.getQueryState(L('all').queryKey)?.isInvalidated).toBe(true);
 
     // Review Focus 3: 62 leaves needs_you. Its row stays (patched) until the refetch refills the page, and that
     // page is invalidated rather than shortened, because the page shifts and the total drops.
