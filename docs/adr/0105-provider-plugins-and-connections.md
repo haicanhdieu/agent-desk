@@ -1,7 +1,7 @@
 # 0105. Provider plugins and connections
 
 - Status: Accepted
-- Last verified: 2026-12-23 against ce61fa83
+- Last verified: 2026-12-23 against da95844c
 - Replaces: ADR-0005 (adapter seams), ADR-0039 (connections part), ADR-0045, ADR-0047 (connections side), ADR-0051, ADR-0052, ADR-0054 (credentials)
 
 ## Scope
@@ -104,7 +104,7 @@ Separate packages with a plain-data SDK keep core, db, contracts and the apps fr
 - Migration `0067_connection_owner_not_null.sql` is not yet in the drizzle journal, so `owner_project_id` is still nullable. A BEFORE INSERT trigger blocks new rows without an owner. Webhooks for a connection with no owner are ignored. Because Postgres treats NULLs as distinct, the unique key does not dedupe rows with a null owner.
 - The manifest field `returnsInFragment` and the web page `/provider-return/:kind/:provider` still exist. The API routes they post to (`POST /api/connections/:provider/callback`, `/api/me/linked-accounts/...`) do not, and no built-in plugin sets the field. The landing flow is dead code. `apps/web/src/app/routes/provider-return.$kind.$provider.tsx`
 - The owner's Agent Desk email appears in commits when the owner has no mapping on the code connection.
-- Built-in connector manifests declare different minor versions (GitHub 2.1.0, Trello 2.3.0, Jira, GitLab and the fake 2.4.0); agent and login manifests use the current `CONTRACT_VERSION`. All are major 2, so all load.
+- Built-in connector manifests declare different minor versions (GitHub 2.1.0, Trello 2.3.0, GitLab and the fake 2.4.0, Jira 2.9.0); agent and login manifests use the current `CONTRACT_VERSION`. All are major 2, so all load.
 - Plugins still run inside the api and worker processes; running them out of process is not built. Only `fetch` is guarded; a plugin can still use Node built-ins directly.
 - The guard blocks a self-hosted GitLab on a private or loopback address; there is no allow-list. `packages/core/src/providers/registry.ts`
 - A GitLab group access token (bot username `group_<id>_bot`) is refused for run pods, because it reaches every repo in the group. A personal or project token still reaches everything its user or project can see; a per-run, repo-scoped GitLab token is not built. `plugins/gitlab-scm/src/code.ts`
