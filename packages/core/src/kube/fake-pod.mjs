@@ -299,6 +299,8 @@ const logSetupEnv = () => {
     );
   }
 };
+// The env and file hash lines of logEnv, kept so the final scrollback shows them too (the only log a person reads).
+const seamLines = [];
 const logEnv = () => {
   const hash12 = (v) => createHash('sha256').update(v).digest('hex').slice(0, 12);
   const credentialNames = new Set(
@@ -308,17 +310,20 @@ const logEnv = () => {
       .filter((n) => n !== ''),
   );
   const tokenFile = process.env.AGENTDESK_TOKEN_FILE ?? '';
-  if (tokenFile !== '' && existsSync(tokenFile))
-    log(`agentdesk: file workspace-token ${hash12(readFileSync(tokenFile))}`);
+  if (tokenFile !== '' && existsSync(tokenFile)) {
+    const fileLine = `agentdesk: file workspace-token ${hash12(readFileSync(tokenFile))}`;
+    log(fileLine);
+    seamLines.push(fileLine);
+  }
   for (const [name, value] of Object.entries(process.env)) {
     // FAKE_BOARD_TOKEN is what the fake board plugin hands the pod (ADR 0107): proof it arrived, never its value.
     if (!name.startsWith('E2E_') && name !== 'FAKE_BOARD_TOKEN' && !credentialNames.has(name)) continue;
-    log(
-      `agentdesk: env ${name} ${createHash('sha256')
-        .update(value ?? '')
-        .digest('hex')
-        .slice(0, 12)}`,
-    );
+    const envLine = `agentdesk: env ${name} ${createHash('sha256')
+      .update(value ?? '')
+      .digest('hex')
+      .slice(0, 12)}`;
+    log(envLine);
+    seamLines.push(envLine);
   }
 };
 // Logs the raw value now and returns its pane write; a fresh start runs that write only after the volume dir exists
@@ -510,6 +515,7 @@ function finish(code, endReason) {
   log('agentdesk: final scrollback begin');
   const screen = existsSync(file('pane')) ? readFileSync(file('pane'), 'utf8') : '';
   for (const line of screen.split(/\r?\n/)) if (line.length > 0) log(line);
+  for (const line of seamLines) log(line);
   log('agentdesk: final scrollback end');
   if (endReason) log(`agentdesk: session ended reason=${endReason} code=${code}`);
   writeFileSync(file('exit'), String(code));

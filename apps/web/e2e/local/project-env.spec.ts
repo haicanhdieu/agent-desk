@@ -671,7 +671,8 @@ test.describe('Secret modes BR-24: Duplicate keeps each secret mode and its gate
     page,
     browser,
   }) => {
-    const { handle, projectId } = await signInAndStartProject(page);
+    // A run needs the agent's credential, which the full wizard sets.
+    const { handle, projectId } = await signInAndCreateProject(page);
     const build = await makeBuild(page, projectId);
     await addRunnerSecret(page, build.id, 'E2E_SETUP_KEY', `test-setup-not-real-${rand()}`, 'setup_only');
     await addRunnerSecret(page, build.id, DB, DB_VALUE, 'exposed');
