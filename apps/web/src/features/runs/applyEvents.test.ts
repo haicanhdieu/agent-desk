@@ -358,6 +358,21 @@ describe('applyRunStatus', () => {
     expect(qc.getQueryData(stats)).toEqual(statsData);
   });
 
+  it("a status change refetches the run detail: the pod times are the server's (#641)", () => {
+    const qc = seeded();
+    const detail = runsQueries.detail(org, projectId, 61).queryKey;
+    expect(qc.getQueryState(detail)?.isInvalidated).toBe(false);
+    applyRunStatus(qc, org, projectId, status(61, 'idle'));
+    expect(qc.getQueryState(detail)?.isInvalidated).toBe(true);
+  });
+
+  it('a change that keeps the status does not refetch the run detail (#641)', () => {
+    const qc = seeded();
+    const detail = runsQueries.detail(org, projectId, 61).queryKey;
+    applyRunStatus(qc, org, projectId, status(61, run(61).status));
+    expect(qc.getQueryState(detail)?.isInvalidated).toBe(false);
+  });
+
   it('moves the project counts once, however many streams deliver the change', () => {
     const qc = seeded();
     applyRunStatus(qc, org, projectId, status(61, 'idle'));

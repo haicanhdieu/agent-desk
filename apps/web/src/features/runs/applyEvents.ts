@@ -222,7 +222,11 @@ export function applyRunStatus(qc: QueryClient, org: string, projectId: string, 
   // The other stream may have applied this change already: patching again is harmless, moving counts is not.
   const changed = before?.status !== e.status;
 
-  qc.setQueryData(runsQueries.detail(org, projectId, e.number).queryKey, (r) => r && patched(r, e));
+  const detailKey = runsQueries.detail(org, projectId, e.number).queryKey;
+  qc.setQueryData(detailKey, (r) => r && patched(r, e));
+  // The pod times (podStartedAt, podSeconds, lastPodSeconds) are the server's and no event carries them: a status
+  // change starts or stops a pod, so the run is read again (the patch above shows the status meanwhile).
+  if (changed) void qc.invalidateQueries({ queryKey: detailKey, exact: true });
   for (const [key, list] of qc.getQueriesData<RunList>({
     queryKey: listsKey(org, projectId),
   })) {
