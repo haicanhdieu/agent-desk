@@ -24,6 +24,7 @@ import {
   type BrokerLogLine,
   type PodDirectory,
   type CompiledRoute,
+  type CompiledSwapRoute,
   type Grant,
   type PemPair,
 } from '../../src/broker';
@@ -137,7 +138,7 @@ interface Run {
   grant: Grant;
 }
 
-function headerRoute(host: string, extra: Partial<CompiledRoute> = {}): CompiledRoute {
+function headerRoute(host: string, extra: Partial<CompiledSwapRoute> = {}): CompiledSwapRoute {
   return {
     index: 0,
     credentialKey: 'secret.API',
@@ -1870,5 +1871,59 @@ describe('createBrokerProxy: one request, several matching routes', () => {
     const url = new URL(api.requests[0]?.url ?? '', 'https://x.test');
     expect(url.searchParams.get('key')).toBe(KEY_VALUE);
     expect(url.searchParams.get('token')).toBe('plain');
+  });
+});
+
+describe('createBrokerProxy: answer routes', () => {
+  const BODY = '{"access_token":"holder"}';
+  const route = (target: string): CompiledRoute => ({
+    index: 0,
+    hosts: [target],
+    methods: ['POST'],
+    paths: ['/oauth/token'],
+    answer: { status: 201, contentType: 'application/json', body: BODY },
+  });
+
+  it('answers itself, opens no upstream connection and logs no body', async () => {
+    const api = await apiEcho();
+    const h = await startProxy();
+    const target = `api.example.test:${api.port}`;
+    const run = await addRun(h, { routes: [route(target)] });
+    const out = await curl([
+      '--cacert',
+      await caFile(run.ca, 'answer.pem'),
+      '--proxy',
+      `http://127.0.0.1:${h.port}`,
+      '--proxy-user',
+      `${run.name}:${run.key}`,
+      '-w',
+      '|%{http_code}|%{content_type}',
+      '--data',
+      'grant_type=refresh_token&refresh_token=typed-by-the-pod',
+      `https://${target}/oauth/token`,
+    ]);
+    expect(out.stdout).toBe(`${BODY}|201|application/json`);
+    expect(api.connections).toBe(0);
+    await vi.waitFor(() => expect(h.logs.some((l) => l.route === 0 && l.status === 201)).toBe(true));
+    const logs = JSON.stringify(h.logs);
+    expect(logs).not.toContain('typed-by-the-pod');
+    expect(logs).not.toContain('holder');
+    noValue(logs);
+  });
+
+  it('refuses a body over 64 KiB', async () => {
+    const h = await startProxy();
+    const target = 'auth.example.test:443';
+    const run = await addRun(h, { routes: [route(target)] });
+    const reply = await viaProxy(h, run, {
+      target,
+      trust: run.ca.certPem,
+      method: 'POST',
+      path: '/oauth/token',
+      headers: { 'content-length': String(64 * 1024 + 1) },
+      body: 'x'.repeat(64 * 1024 + 1),
+    });
+    expect(reply.status).toBe(413);
+    expect(reply.body).not.toContain('holder');
   });
 });

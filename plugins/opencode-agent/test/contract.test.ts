@@ -42,3 +42,11 @@ describe('managed-config.todo', () => {
     expect(config.experimental?.todo).toBe(true);
   });
 });
+
+describe('opencode credentials file', () => {
+  // The gate runs a file naming two providers through the broker (gate/spec.ts, case auth_json).
+  it('is a sign-in file the broker is verified to serve', () => {
+    const authJson = opencodeAgent.manifest.capabilities.credentialTypes.find((c) => c.type === 'auth_json');
+    expect(authJson).toMatchObject({ signInFile: true, brokerVerified: true });
+  });
+});

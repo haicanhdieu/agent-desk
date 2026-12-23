@@ -40,16 +40,23 @@ opencode_logout_stored() {
   ' "$1")" || return 1
   while IFS=$'\t' read -r integration id; do
     [ -n "$integration" ] || continue
-    opencode auth logout --standalone "$integration" "$id" || return 1
+    # The CLI reads its standard input, which here is the rest of the list.
+    opencode auth logout --standalone "$integration" "$id" < /dev/null || return 1
   done <<< "$pairs"
 }
 
-if [ -n "${AGENT_CREDENTIAL_FILE-}" ] && credential_version_changed; then
+# A file behind the credential broker holds placeholders of this pod's own, so it replaces the stored logins on every
+# start; any other file only when its version changed, so a token the CLI refreshed on the volume is kept.
+placeholders=0
+[[ "${AGENT_CREDENTIAL_FILE-}" == *agentdesk-placeholder-* ]] && placeholders=1
+if [ -n "${AGENT_CREDENTIAL_FILE-}" ] && { [ "$placeholders" = 1 ] || credential_version_changed; }; then
   auth_file="$RUN_DIR/opencode-auth.$$.json"
   write_credential_file "$auth_file"
   import_rc=0
-  # A first start has an empty store; a resume with a new version rotates.
-  if [ -f "$HOME/.agentdesk/credential-version" ]; then opencode_logout_stored "$auth_file" || import_rc=$?; fi
+  # A first start has an empty store; a resume rotates.
+  if [ "$placeholders" = 1 ] || [ -f "$HOME/.agentdesk/credential-version" ]; then
+    opencode_logout_stored "$auth_file" || import_rc=$?
+  fi
   if [ "$import_rc" = 0 ]; then opencode auth import --standalone "$auth_file" || import_rc=$?; fi
   # The file never outlives the import, also a failed one.
   rm -f -- "$auth_file"

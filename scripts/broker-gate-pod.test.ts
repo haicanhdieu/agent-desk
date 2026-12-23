@@ -1,0 +1,197 @@
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { claudeAgent } from '../plugins/claude-agent/src/index';
+import { codexAgent } from '../plugins/codex-agent/src/index';
+import { opencodeAgent } from '../plugins/opencode-agent/src/index';
+import github from '../plugins/github-scm/gate/spec';
+import { githubProvider } from '../plugins/github-scm/src/index';
+import { gitlabProvider } from '../plugins/gitlab-scm/src/index';
+import spec from '../plugins/trello-tracker/gate/spec';
+import { trelloProvider } from '../plugins/trello-tracker/src/index';
+import { buildAgentCase, buildCase, buildEmptyAgentCase, type BuiltCase, type CaseMeta } from './broker-gate/pod';
+
+let state: string;
+let built: BuiltCase;
+
+beforeAll(async () => {
+  state = await mkdtemp(join(tmpdir(), 'gate-pod-'));
+  const gateCase = spec.cases[0];
+  if (gateCase === undefined) throw new Error('the Trello spec has no case');
+  built = await buildCase({
+    plugin: 'trello-tracker',
+    kind: 'board',
+    gateCase,
+    provider: trelloProvider,
+    stateDir: state,
+  });
+});
+
+const file = (name: string) => readFile(join(state, built.dir, name), 'utf8');
+/** The pod's env, from the NUL-separated `docker run` arguments. */
+async function podEnv(): Promise<Record<string, string>> {
+  const args = (await file('args')).split('\0').filter((a) => a !== '');
+  return Object.fromEntries(
+    args.flatMap((a, i) => {
+      if (args[i - 1] !== '-e') return [];
+      const at = a.indexOf('=');
+      return [[a.slice(0, at), a.slice(at + 1)]];
+    }),
+  );
+}
+
+describe('broker gate pod', () => {
+  it('names the case and its phase', () => {
+    expect(built).toEqual({ id: 'trello-tracker--key', phase: 'setup', dir: 'cases/trello-tracker--key' });
+  });
+
+  it('gives the pod the setup-test Job env with placeholders and no real value', async () => {
+    const env = await podEnv();
+    expect(env.RUN_MODE).toBe('setup_test');
+    expect(env.HTTPS_PROXY).toMatch(/^http:\/\/org-[0-9a-f-]+-grant-setup-[0-9a-f-]+:[^@]+@127\.0\.0\.1:3128$/);
+    expect(env.TRELLO_API_KEY).toMatch(/agentdesk-placeholder-[0-9a-f]{32}$/);
+    expect(env.REPO_CLONE_URL).toBe('https://code.gate.test/gate/board.git');
+    const everything = await file('args');
+    for (const value of Object.values(spec.cases[0]?.credential ?? {})) expect(everything).not.toContain(value);
+  });
+
+  it('runs every command of the case in the setup script, unchanged by the Job escaping', async () => {
+    const script = (await podEnv()).SETUP_SCRIPT ?? '';
+    // `$$` is the Job's escape for `$`: the pod must see the script as written.
+    expect(script).not.toContain('$$(');
+    for (const name of Object.keys(spec.cases[0]?.commands ?? {})) expect(script).toContain(`gate_run ${name} `);
+    expect(script).toContain('gate_run extra-1 ');
+  });
+
+  // The `gh` wrapper adds the "Authorized by" line only when the pod names who authorized the run, as a run pod does.
+  it('names who authorized the run in a code case', async () => {
+    const gateCase = github.cases[0];
+    if (gateCase === undefined) throw new Error('the GitHub spec has no case');
+    const code = await buildCase({
+      plugin: 'github-scm',
+      kind: 'code',
+      gateCase,
+      provider: githubProvider,
+      stateDir: state,
+    });
+    const args = await readFile(join(state, code.dir, 'args'), 'utf8');
+    expect(args.split('\0')).toContain('RUN_AUTHORIZED_BY=gate-user');
+  });
+
+  // A self-hosted instance under a path prefix, with a tool the plugin installs at pod start.
+  it('clones the address the plugin gives and installs the tools it declares', async () => {
+    const commands = github.cases[0]?.commands;
+    if (commands === undefined) throw new Error('the GitHub spec has no case');
+    const code = await buildCase({
+      plugin: 'gitlab-scm',
+      kind: 'code',
+      gateCase: {
+        name: 'prefixed',
+        method: 'pat',
+        credential: { token: 'glpat-invented0gate000000' },
+        config: { GITLAB_BASE_URL: 'https://git.example.test/gl' },
+        run: { repoPath: 'acme/tools', ticketRef: '1', boardPath: null },
+        commands,
+      },
+      provider: gitlabProvider,
+      stateDir: state,
+    });
+    const args = (await readFile(join(state, code.dir, 'args'), 'utf8')).split('\0');
+    expect(args).toContain('REPO_CLONE_URL=https://git.example.test/gl/acme/tools.git');
+    expect(args).toContain('AGENTDESK_TOOLS_LOCAL_DIR=/tools');
+    expect(args.find((a) => a.startsWith('AGENTDESK_RUNNER_TOOLS='))).toContain('"name":"glab"');
+  });
+
+  it('builds an agent case as a run Job that starts and one that resumes, each with its own placeholders', async () => {
+    const value = 'sk-ant-api03-invented0gate000000000000000';
+    const command = { run: 'do it', expect: 'agentdesk: state done declared' };
+    const [start, resume] = await buildAgentCase({
+      plugin: 'claude-agent',
+      gateCase: {
+        name: 'api_key',
+        method: 'api_key',
+        credential: { value },
+        config: {},
+        run: { repoPath: null, ticketRef: null, boardPath: null },
+        commands: { sign_in_and_turn: command, tool_call: command, resume_turn: command },
+      },
+      pkg: claudeAgent,
+      stateDir: state,
+    });
+    expect([start?.phase, resume?.phase]).toEqual(['start', 'resume']);
+    const env = async (dir: string) => (await readFile(join(state, dir, 'args'), 'utf8')).split('\0');
+    const first = await env(start?.dir ?? '');
+    const second = await env(resume?.dir ?? '');
+    expect(first).toContain('PROMPT=do it');
+    expect(second).toContain('RUN_MODE=resume');
+    expect(second.some((a) => a.startsWith('PROMPT='))).toBe(false);
+    const key = (args: string[]) => args.find((a) => a.startsWith('ANTHROPIC_API_KEY=')) ?? '';
+    expect(key(first)).toMatch(/^ANTHROPIC_API_KEY=sk-ant-api03-agentdesk-placeholder-/);
+    expect(key(second)).not.toBe(key(first));
+    expect([...first, ...second].join(' ')).not.toContain(value);
+    expect(first).toContain('AGENTDESK_CREDENTIAL_ENV=ANTHROPIC_API_KEY');
+    expect(first).toContain('AGENTDESK_GUARD_RESOLVE={"*":["93.184.216.34"]}');
+  });
+
+  const none = {
+    name: 'none',
+    method: 'none' as const,
+    config: {},
+    run: { repoPath: null, ticketRef: null, boardPath: null },
+  };
+
+  it('gives a sign-in file case the filled file in the run Secret, and proves its refresh by the answer route', async () => {
+    const value = JSON.stringify({ tokens: { access_token: 'stored-access', refresh_token: 'stored-refresh' } });
+    const step = { run: 'x', expect: 'y' };
+    const gateCase = {
+      name: 'auth_json',
+      method: 'auth_json',
+      credential: { value },
+      config: {},
+      run: { repoPath: null, ticketRef: null, boardPath: null },
+      commands: { sign_in_and_turn: step, tool_call: step, resume_turn: step, refresh_answered: step },
+    };
+    const built = await buildAgentCase({ plugin: 'codex-agent', gateCase, pkg: codexAgent, stateDir: state });
+    const read = (name: string) => readFile(join(state, built[0]!.dir, name), 'utf8');
+    const args = (await read('args')).split('\0');
+    const file = args.find((a) => a.startsWith('AGENT_CREDENTIAL_FILE='))!;
+    expect(file).toContain('agentdesk-placeholder-');
+    expect(args.join()).not.toMatch(/stored-access|stored-refresh/);
+    expect(args.some((a) => a.startsWith('AGENT_CREDENTIAL_VERSION='))).toBe(true);
+    const meta = JSON.parse(await readFile(join(state, 'cases', built[0]!.id, 'case.json'), 'utf8')) as CaseMeta;
+    expect(meta.evidence?.refresh_answered).toEqual({ where: 'answered', text: '' });
+  });
+
+  it('gives an agent with no credential an empty grant and a pod with no key', async () => {
+    const built = await buildEmptyAgentCase({
+      plugin: 'opencode-agent',
+      gateCase: none,
+      pkg: opencodeAgent,
+      stateDir: state,
+    });
+    expect(built.phase).toBe('none');
+    const read = (name: string) => readFile(join(state, built.dir, name), 'utf8');
+    expect(await read('args')).not.toMatch(/AGENTDESK_LLM_API_KEY|AGENTDESK_CREDENTIAL_ENV|OPENCODE_CONFIG_CONTENT/);
+    expect(JSON.parse(await read('grant.json'))).toMatchObject({ routes: [], values: {}, placeholders: {} });
+  });
+
+  it('refuses an agent that names a key variable in a pod that has no credential', async () => {
+    const leaky: typeof opencodeAgent = {
+      ...opencodeAgent,
+      create: (d) => ({
+        ...opencodeAgent.create(d),
+        launchEnv: () => [{ name: 'AGENTDESK_LLM_API_KEY', value: 'x' }],
+      }),
+    };
+    const input = { plugin: 'leaky', gateCase: none, pkg: leaky, stateDir: state };
+    await expect(buildEmptyAgentCase(input)).rejects.toThrow('AGENTDESK_LLM_API_KEY');
+  });
+
+  it('writes the token file, the run CA and the grant for the checker', async () => {
+    expect(await file('token')).toContain('agentdesk-placeholder-');
+    expect(await file('ca.crt')).toContain('BEGIN CERTIFICATE');
+    const meta: unknown = JSON.parse(await file('case.json'));
+    expect(meta).toMatchObject({ plugin: 'trello-tracker', caseName: 'key' });
+  });
+});

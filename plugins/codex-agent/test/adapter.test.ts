@@ -57,6 +57,10 @@ describe('codex agent plugin', () => {
       a.podAccess?.({ credential: { type: 'api_key', value: 'sk-proj-0123456789' }, baseUrl: null })?.routes[0]?.hosts,
     ).toEqual(['api.openai.com']);
     expect(a.podAccess?.({ credential: { type: 'auth_json', value: '{}' }, baseUrl: null })).toBeNull();
+    const signIn = JSON.stringify({ tokens: { access_token: 'a', refresh_token: 'r' } });
+    expect(
+      a.podAccess?.({ credential: { type: 'auth_json', value: signIn }, baseUrl: null })?.routes[0]?.hosts,
+    ).toEqual(['chatgpt.com']);
   });
 
   it('launchEnv is AGENT=codex plus AGENT_MODEL, and never an address variable', () => {
@@ -65,7 +69,13 @@ describe('codex agent plugin', () => {
       a.launchEnv({ model: 'gpt-6-sol', baseUrl: 'https://gw.example.com/v1', credentialType: 'api_key' }),
     ).toEqual([
       { name: 'AGENT', value: 'codex' },
+      { name: 'AGENTDESK_CODEX_BASE_URL', value: 'https://api.openai.com/v1' },
       { name: 'AGENT_MODEL', value: 'gpt-6-sol' },
+    ]);
+    // A sign-in file talks to the ChatGPT backend.
+    expect(a.launchEnv({ model: '', baseUrl: null, credentialType: 'auth_json' })).toEqual([
+      { name: 'AGENT', value: 'codex' },
+      { name: 'AGENTDESK_CODEX_BASE_URL', value: 'https://chatgpt.com/backend-api/codex' },
     ]);
     expect(a.launchEnv({ model: '', baseUrl: null, credentialType: null })).toEqual([
       { name: 'AGENT', value: 'codex' },
@@ -155,5 +165,53 @@ describe('codex agent plugin', () => {
     expect(await a.checkConnection({ credential: AUTH, baseUrl: null })).toBe('unsupported');
     expect(await a.checkConnection({ credential: null, baseUrl: null })).toBe('unsupported');
     expect(r.calls).toHaveLength(0);
+  });
+});
+
+describe('codex sign-in file expiry and refresh', () => {
+  const part = (claims: unknown) => Buffer.from(JSON.stringify(claims)).toString('base64url');
+  const jwt = (exp: number) => `${part({ alg: 'none' })}.${part({ exp })}.sig`;
+  const stored = JSON.stringify({
+    auth_mode: 'chatgpt',
+    tokens: { id_token: 'i1', access_token: jwt(1_800_000_000), refresh_token: 'rt-invented', account_id: 'acct-1' },
+    last_refresh: '2026-01-01T00:00:00Z',
+  });
+  const credential = { type: 'auth_json' as const, value: stored };
+
+  it('reads the expiry from the access token, or says it does not know', () => {
+    const a = codexAgent.create(recorder({ status: 200, json: {} }).deps);
+    expect(a.signInExpiresAt?.(credential)).toBe('2027-01-15T08:00:00.000Z');
+    expect(a.signInExpiresAt?.({ type: 'auth_json', value: '{"tokens":{"access_token":"opaque"}}' })).toBeNull();
+    expect(a.signInExpiresAt?.({ type: 'api_key', value: 'sk-proj-x' })).toBeNull();
+  });
+
+  it('posts the refresh token to the token endpoint and returns the whole new file', async () => {
+    const r = recorder({ status: 200, json: { access_token: jwt(1_800_003_600), refresh_token: 'rt-next' } });
+    const out = await codexAgent.create(r.deps).refreshSignIn!(credential);
+    expect(r.calls).toHaveLength(1);
+    expect(r.calls[0]).toBe('https://auth.openai.com/oauth/token');
+    expect(out.expiresAt).toBe('2027-01-15T09:00:00.000Z');
+    const file = JSON.parse(out.value) as { tokens: Record<string, string>; last_refresh: string };
+    expect(file.tokens).toEqual({
+      id_token: 'i1',
+      access_token: jwt(1_800_003_600),
+      refresh_token: 'rt-next',
+      account_id: 'acct-1',
+    });
+    expect(file.last_refresh).not.toBe('2026-01-01T00:00:00Z');
+  });
+
+  it('throws reauth when the vendor refuses the token, with no value in the error', async () => {
+    for (const status of [400, 401]) {
+      const a = codexAgent.create(recorder({ status, json: { error: 'invalid_grant' } }).deps);
+      const error = await a.refreshSignIn!(credential).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(error).toMatchObject({ code: 'reauth' });
+      expect(String(error)).not.toContain('rt-invented');
+    }
+    const down = codexAgent.create(recorder({ status: 503, json: {} }).deps);
+    await expect(down.refreshSignIn!(credential)).rejects.toMatchObject({ code: 'unavailable' });
   });
 });

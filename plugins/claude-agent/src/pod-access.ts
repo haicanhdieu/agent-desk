@@ -45,5 +45,8 @@ export function claudePodAccess(
         placeholderPrefix: oauth ? 'sk-ant-oat01-' : 'sk-ant-api03-',
       },
     ],
+    // With a custom address the CLI would still send its side traffic (settings, usage reports) to api.anthropic.com,
+    // with a credential that host does not know.
+    ...(baseUrl === null ? {} : { vars: [{ name: 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', value: '1' }] }),
   };
 }

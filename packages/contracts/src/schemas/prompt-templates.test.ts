@@ -83,6 +83,7 @@ describe('DEFAULT_TICKET_PROMPT_TEMPLATE (BR-13)', () => {
     expect(t).toContain(
       "for a ticket on a board use the board's own API with the credentials your environment gives you",
     );
+    expect(t).toContain('(the environment variable AGENTDESK_ACCESS_HELP, when set, says how)');
     expect(t).toContain('Never start a comment with a slash');
   });
 

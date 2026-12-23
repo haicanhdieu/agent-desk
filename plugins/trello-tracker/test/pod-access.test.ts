@@ -1,3 +1,4 @@
+import { swapOnly } from '@agentdesk/plugin-sdk/testkit';
 import { PodAccessSchema, type ConnectionContext, type PodAccessRun } from '@agentdesk/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 import { createBoardPart } from '../src/board';
@@ -19,7 +20,7 @@ function part() {
   );
   return createBoardPart(client);
 }
-const access = (c: ConnectionContext = ctx, r: PodAccessRun = run) => part().podAccess?.(c, { run: r });
+const access = (c: ConnectionContext = ctx, r: PodAccessRun = run) => part().podAccess?.(c, { run: r }).then(swapOnly);
 
 describe('trello podAccess (#602)', () => {
   it('parses with PodAccessSchema', async () => {
@@ -61,6 +62,15 @@ describe('trello podAccess (#602)', () => {
     expect(byMethod('POST')).toEqual(['/1/cards/{ticketRef}/actions/comments']);
     for (const m of ['PUT', 'PATCH', 'DELETE', 'HEAD']) expect(byMethod(m)).toEqual([]);
     for (const p of key.flatMap((r) => r.paths)) expect(p).toMatch(/\{ticketRef\}|\{boardPath\}/);
+  });
+
+  it("reads below the run's own card, and writes nothing there", async () => {
+    const a = await access();
+    const below = (a?.routes ?? []).filter((r) => r.paths.includes('/1/cards/{ticketRef}/**'));
+    expect(below.map((r) => [r.credentialId, r.methods])).toEqual([
+      ['key', ['GET']],
+      ['token', ['GET']],
+    ]);
   });
 
   it('maps TRELLO_API_KEY and TRELLO_TOKEN to placeholders', async () => {

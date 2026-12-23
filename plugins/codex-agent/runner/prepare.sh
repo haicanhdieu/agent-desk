@@ -3,8 +3,9 @@
 codex_home="${CODEX_HOME:-$HOME/.codex}"
 if [ -n "${AGENT_CREDENTIAL_FILE-}" ]; then
   # A pasted ChatGPT-subscription auth.json is a seed: written on first start, and on a resume only when the credential
-  # version changed, so a token the CLI refreshed on the volume is not overwritten by a stale seed.
-  if credential_version_changed; then
+  # version changed, so a token the CLI refreshed on the volume is not overwritten by a stale seed. A file behind the
+  # credential broker holds a placeholder of this pod's own and no refresh token, so it is written on every start.
+  if [[ "$AGENT_CREDENTIAL_FILE" == *agentdesk-placeholder-* ]] || credential_version_changed; then
     mkdir -p "$codex_home"
     chmod 0700 "$codex_home"
     write_credential_file "$codex_home/auth.json"

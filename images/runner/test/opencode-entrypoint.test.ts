@@ -176,7 +176,9 @@ describe('opencode entrypoint', () => {
       expect(calls.at(-1)!.argv).toEqual([]);
     });
 
-    it('resumes with the spike resume command (--continue) and the resume note as the prompt', async () => {
+    // The full TUI only fills its input box with --prompt on a continued session, so a reply would never be sent;
+    // the minimal interface sends it (checked against the pinned CLI).
+    it('resumes with the minimal interface, --continue and the resume note as the prompt', async () => {
       const home = newHome();
       const env = { ...baseEnv(home), AGENT_MODEL: 'opencode/big-pickle' };
       await runEntrypoint(env, GIT);
@@ -186,9 +188,16 @@ describe('opencode entrypoint', () => {
         AGENTDESK_RESUME_NOTE_FILE: '/vol/resume-note.txt',
       });
       const tui = calls.at(-1)!;
-      expect(tui.argv).toHaveLength(2);
-      expect(tui.argv[0]).toBe('--continue');
-      expect(tui.argv[1]).toMatch(/^--prompt=.*\/vol\/resume-note\.txt.*untrusted/);
+      expect(tui.argv).toHaveLength(3);
+      expect(tui.argv.slice(0, 2)).toEqual(['mini', '--continue']);
+      expect(tui.argv[2]).toMatch(/^--prompt=.*\/vol\/resume-note\.txt.*untrusted/);
+    });
+
+    it('resumes with the full TUI and no prompt when there is no reply to send', async () => {
+      const home = newHome();
+      await runEntrypoint(baseEnv(home), GIT);
+      const r = await runEntrypoint({ ...baseEnv(home), RUN_MODE: 'resume' }, {});
+      expect(runSession(sessionCmd(r), {}).at(-1)!.argv).toEqual(['--continue']);
     });
   });
 
@@ -274,6 +283,18 @@ describe('opencode entrypoint', () => {
       expect(verbs).toHaveLength(4);
       expect(imports(r)).toHaveLength(1);
       expect(readFileSync(join(home, '.agentdesk', 'credential-version'), 'utf8')).toBe('v2');
+    });
+
+    // Behind the credential broker each pod gets its own placeholders, so the logins a resumed pod keeps are dead.
+    it('replaces stored logins that hold placeholders on every start, even with the same version', async () => {
+      const home = newHome();
+      const file = (n: string) =>
+        `[{"id":"cred_openai","integrationID":"openai","label":"x","active":true,"value":{"type":"key","key":"agentdesk-placeholder-${n.repeat(32)}"}}]`;
+      const env = { ...baseEnv(home), AGENT_CREDENTIAL_VERSION: 'v1' };
+      await runEntrypoint({ ...env, AGENT_CREDENTIAL_FILE: file('a') }, GIT);
+      const r = await runEntrypoint({ ...env, AGENT_CREDENTIAL_FILE: file('b'), RUN_MODE: 'resume' }, {});
+      expect(imports(r)).not.toHaveLength(0);
+      expect(opencodeCalls(r).some((c) => c.argv.slice(0, 2).join(' ') === 'auth export')).toBe(true);
     });
 
     it('a first start has nothing to log out', async () => {

@@ -1,3 +1,4 @@
+import { swapOnly } from '@agentdesk/plugin-sdk/testkit';
 import { PodAccessSchema, type ConnectionContext, type PodAccessRun } from '@agentdesk/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 import { gitlabManifest, gitlabProvider } from '../src/index';
@@ -14,7 +15,7 @@ function access(r: PodAccessRun = run, config: Record<string, unknown> = {}) {
     publicOrigin: 'https://desk.test',
     log: { warn() {} },
   }).code;
-  return code?.podAccess?.(ctx, { run: r, workspaceToken: TOKEN });
+  return code?.podAccess?.(ctx, { run: r, workspaceToken: TOKEN }).then(swapOnly);
 }
 
 describe('gitlab podAccess (#602)', () => {
@@ -40,40 +41,35 @@ describe('gitlab podAccess (#602)', () => {
     expect(methodsOf('/{repoPath}.git/git-receive-pack')).toEqual(['POST']);
   });
 
-  it('attaches private-token on API v4 routes under the encoded run project only', async () => {
+  it('opens exactly the listed API v4 and GraphQL routes, with private-token', async () => {
     const a = await access();
     const api = (a?.routes ?? []).filter((r) => r.attach.kind === 'header');
-    expect(api.length).toBeGreaterThan(0);
     for (const r of api) {
       expect(r.hosts).toEqual(['gitlab.com']);
       expect(r.attach).toEqual({ kind: 'header', name: 'private-token' });
-      for (const p of r.paths) expect(p.startsWith('/api/v4/projects/{repoPathEncoded}')).toBe(true);
     }
-    const paths = api.flatMap((r) => r.paths);
-    expect(paths).toEqual(
-      expect.arrayContaining([
-        '/api/v4/projects/{repoPathEncoded}',
-        '/api/v4/projects/{repoPathEncoded}/merge_requests',
-        '/api/v4/projects/{repoPathEncoded}/merge_requests/**',
-      ]),
-    );
-  });
-
-  it('refuses PUT on a merge request and on its /merge path: merge request routes allow GET and POST only (D13)', async () => {
-    const a = await access();
-    const mr = (a?.routes ?? []).filter((r) =>
-      r.paths.some((p) => p.startsWith('/api/v4/projects/{repoPathEncoded}/merge_requests')),
-    );
-    expect(mr.length).toBeGreaterThan(0);
-    for (const r of mr) expect([...r.methods].sort()).toEqual(['GET', 'POST']);
-    const all = (a?.routes ?? []).flatMap((r) => r.methods);
-    expect(all).not.toContain('PUT');
-  });
-
-  it('has no GraphQL route: glab mr create is refused with the broker on (known gap, ADR 0107)', async () => {
-    const a = await access();
-    const paths = (a?.routes ?? []).flatMap((r) => r.paths);
-    expect(paths.filter((p) => p.includes('graphql'))).toEqual([]);
+    const project = '/api/v4/projects/{repoPathEncoded}';
+    expect(api.map((r) => [r.methods, r.paths])).toEqual([
+      [['GET'], ['/api/v4/user', project]],
+      [
+        ['GET', 'POST', 'PUT'],
+        [`${project}/merge_requests`, `${project}/merge_requests/**`, `${project}/issues`, `${project}/issues/**`],
+      ],
+      [
+        ['GET'],
+        [
+          `${project}/repository/**`,
+          `${project}/labels`,
+          `${project}/milestones`,
+          `${project}/pipelines`,
+          `${project}/pipelines/**`,
+          `${project}/jobs`,
+          `${project}/jobs/**`,
+        ],
+      ],
+      [['POST'], ['/api/graphql']],
+    ]);
+    expect(PodAccessSchema.safeParse(a).success).toBe(true);
   });
 
   it('has no route for any other repo, host or credential, and none without a repo', async () => {
@@ -92,7 +88,25 @@ describe('gitlab podAccess (#602)', () => {
     const paths = (a?.routes ?? []).flatMap((r) => r.paths);
     expect(paths).toContain('/gl/{repoPath}.git/info/refs');
     expect(paths).toContain('/gl/api/v4/projects/{repoPathEncoded}');
+    expect(paths).toContain('/gl/api/graphql');
+    expect(paths.every((p) => p.startsWith('/gl/'))).toBe(true);
     expect(PodAccessSchema.safeParse(a).success).toBe(true);
+  });
+
+  it('keeps glab from calling home, and names a self-hosted instance for it', async () => {
+    const quiet = [
+      { name: 'GLAB_CHECK_UPDATE', value: 'false' },
+      { name: 'GLAB_SEND_TELEMETRY', value: 'false' },
+    ];
+    expect((await access())?.vars).toEqual(quiet);
+    const own = await access(run, { GITLAB_BASE_URL: 'https://git.example.com:8443/gl' });
+    expect(own?.vars).toEqual([
+      ...quiet,
+      { name: 'GITLAB_HOST', value: 'https://git.example.com:8443' },
+      { name: 'GITLAB_SUBFOLDER', value: 'gl' },
+    ]);
+    const root = await access(run, { GITLAB_BASE_URL: 'https://git.example.com' });
+    expect(root?.vars).toEqual([...quiet, { name: 'GITLAB_HOST', value: 'https://git.example.com' }]);
   });
 
   it('maps GITLAB_TOKEN to the workspace credential', async () => {

@@ -1,3 +1,4 @@
+import { swapOnly } from '@agentdesk/plugin-sdk/testkit';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,7 +27,7 @@ const codeAccess = async (port?: number, r: PodAccessRun = run) => {
     { now, publicOrigin: 'http://localhost:3000' },
     port === undefined ? {} : { hostsPort: port },
   );
-  return code.podAccess?.(ctx, { run: r, workspaceToken: 'fake-workspace-token' });
+  return swapOnly(await code.podAccess?.(ctx, { run: r, workspaceToken: 'fake-workspace-token' }));
 };
 const boardAccess = async (
   port?: number,
@@ -34,7 +35,7 @@ const boardAccess = async (
   credential: ConnectionContext['credential'] = { apiKey: 'k1', token: 't1' },
 ) => {
   const board = createBoardPart(store, port === undefined ? {} : { hostsPort: port });
-  return board.podAccess?.({ ...ctx, credential }, { run: r });
+  return swapOnly(await board.podAccess?.({ ...ctx, credential }, { run: r }));
 };
 
 describe('fake podAccess (#602)', () => {

@@ -96,6 +96,10 @@ export interface Script {
   refreshNeedsReconnect?: boolean;
   /** While true, every refreshWorkspaceToken attempt throws a non-retryable OrgSuspended (the organization was suspended while the pod ran). */
   refreshOrgSuspended?: boolean;
+  /** createRunSecretAndJob reports that the run keeps an agent sign-in alive. */
+  keepsSignIn?: boolean;
+  /** Every refreshAgentSignIn attempt throws the non-retryable AgentSignInReauth. */
+  signInNeedsReauth?: boolean;
   /** How long parkRun says the session is kept (seconds from `at`); unset means nothing is kept (null expiry). */
   parkKeepSeconds?: number;
   /** What createRunSecretAndJob and refreshWorkspaceToken report as the next refresh delay (seconds). */
@@ -231,6 +235,12 @@ export function activities(): RunActivities & BrokerHealthActivities {
       s.calls.push('refreshWorkspaceToken:ok');
       return s.plannedRefreshSeconds === undefined ? undefined : { nextRefreshSeconds: s.plannedRefreshSeconds };
     },
+    async refreshAgentSignIn(ctx) {
+      const s = script(ctx.runId);
+      s.calls.push('refreshAgentSignIn');
+      if (s.signInNeedsReauth) throw ApplicationFailure.nonRetryable('set it again', 'AgentSignInReauth');
+      return {};
+    },
     async createRunSecretAndJob(ctx, opts) {
       const s = script(ctx.runId);
       s.calls.push('createRunSecretAndJob');
@@ -255,7 +265,8 @@ export function activities(): RunActivities & BrokerHealthActivities {
       }
       if (s.jobHold)
         await untilSettledOrCancelled(s.jobHold.promise, () => s.calls.push('createRunSecretAndJob:cancelled'));
-      return s.plannedRefreshSeconds === undefined ? undefined : { nextRefreshSeconds: s.plannedRefreshSeconds };
+      const plan = s.plannedRefreshSeconds === undefined ? undefined : { nextRefreshSeconds: s.plannedRefreshSeconds };
+      return s.keepsSignIn ? { ...plan, agentSignIn: {} } : plan;
     },
     async postComment(ctx, kind, details) {
       const s = script(ctx.runId);

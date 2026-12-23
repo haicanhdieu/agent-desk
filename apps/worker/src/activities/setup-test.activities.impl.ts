@@ -260,7 +260,9 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
             ca,
             createdAt: clock.now().toISOString(),
           };
-          const credential = access.env[0]?.credentialId ?? access.credentials[0]?.id;
+          const [first] = access.env;
+          const credential =
+            (first && !('template' in first) ? first.credentialId : undefined) ?? access.credentials[0]?.id;
           // A code part with no route for this test keeps a placeholder that matches nothing.
           const tokenPlaceholder =
             (credential === undefined ? undefined : compiled.placeholders[`code:${credential}`]) ?? newPlaceholder();
@@ -270,7 +272,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
             [BROKER_CA_KEY]: ca.certPem,
           };
           Object.assign(secretData, brokerKeys);
-          broker = { placeholderEnv: compiled.env };
+          broker = { placeholderEnv: [...compiled.env, ...compiled.vars] };
           // A retry while this test's Job is already there keeps the grant and the Secret its pod was started with.
           grantKept = (await kube.getRunPod(name)) !== null && (await deps.grantReader.readFresh(grantName)) !== null;
         }

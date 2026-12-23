@@ -1,4 +1,4 @@
-import type { CompiledRoute } from './grant';
+import type { CompiledSwapRoute } from './grant';
 
 type Headers = Record<string, string | string[]>;
 
@@ -9,7 +9,7 @@ const LINE_BREAK = /[\r\n\0]/;
  * placeholder (with the route's prefix for a header). Everything else is returned as sent. The input is not changed.
  */
 export function swapIntoSlot(
-  route: CompiledRoute,
+  route: CompiledSwapRoute,
   req: { headers: Headers; url: URL },
   values: Record<string, string>,
   placeholders: Record<string, string>,

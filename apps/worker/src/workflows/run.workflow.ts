@@ -74,7 +74,7 @@ import {
   type AutoResumeDecision,
 } from './park';
 import { ACTIVITY_RETRY as RETRY, CLUSTER_RETRY } from './retry';
-import { historyTooLong, refreshWaitSeconds, type TokenRefreshPlan } from './token-refresh';
+import { historyTooLong, refreshWaitSeconds, type RunStartPlan, type TokenRefreshPlan } from './token-refresh';
 
 export { TOKEN_REFRESH_INTERVAL_SECONDS_DEFAULT } from './token-refresh';
 import {
@@ -110,6 +110,8 @@ const NO_AGENT_CREDENTIAL = 'NoAgentCredential';
 const HARD_TIMER_REASON = 'the pod could not start';
 /** followPodLogs may run for the whole run; it gets this much beyond the hard timer before Temporal gives up. */
 const LOGS_TIMEOUT_MARGIN_SECONDS = 300;
+/** Marks runs that keep their agent's sign-in alive, so a run started before this existed replays unchanged. */
+const SIGNIN_REFRESH_PATCH = 'agent-signin-refresh';
 /** Marks runs that refresh their token, so a run started before this existed replays unchanged. */
 const TOKEN_REFRESH_PATCH = 'token-refresh';
 /** A refresh that needs a reconnect keeps the loop on its slow schedule; a history without the marker still ends it there. */
@@ -1084,12 +1086,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   }
 
   /** Starts `followPodLogs` (and the token refresh loop) for a pod; the result lands in the returned object. */
-  function followPod(
-    c: RunContext,
-    allowanceSeconds: number,
-    created: TokenRefreshPlan | undefined,
-    resume: boolean,
-  ): Pod {
+  function followPod(c: RunContext, allowanceSeconds: number, created: RunStartPlan | undefined, resume: boolean): Pod {
     const logsActs = proxyActivities<Pick<RunActivities, 'followPodLogs'>>({
       startToCloseTimeout: (allowanceSeconds + LOGS_TIMEOUT_MARGIN_SECONDS) * 1000,
       heartbeatTimeout: '60s',
@@ -1128,6 +1125,10 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           stop('cancelled');
         },
       );
+    }
+    // 4c. Keep the agent's sign-in alive (ADR 0107): only a run whose start said it has one.
+    if (created?.agentSignIn && patched(SIGNIN_REFRESH_PATCH)) {
+      void refreshSignInWhileRunning(c, created.agentSignIn.nextRefreshSeconds, () => pod.done);
     }
     return pod;
   }
@@ -1509,6 +1510,36 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       ...(o.exitCode !== undefined ? { exitCode: o.exitCode } : {}),
       ...(o.failureReason !== undefined ? { failureReason: o.failureReason } : {}),
     };
+  }
+}
+
+/**
+ * Keeps the agent's sign-in alive until the pod is done, on the same schedule as the token. A sign-in that must be set
+ * again, or any other failure that can never succeed, ends the loop; the run goes on until the access token expires.
+ */
+async function refreshSignInWhileRunning(
+  c: RunContext,
+  firstPlannedSeconds: number | undefined,
+  isDone: () => boolean,
+): Promise<void> {
+  let failures = 0;
+  let plannedSeconds = firstPlannedSeconds;
+  try {
+    for (;;) {
+      const waitSeconds = refreshWaitSeconds({ failures, overrideSeconds: c.tokenRefreshSeconds, plannedSeconds });
+      if (await condition(isDone, waitSeconds * 1000)) return;
+      try {
+        plannedSeconds = (await act.refreshAgentSignIn(c)).nextRefreshSeconds;
+        failures = 0;
+      } catch (err) {
+        if (isCancellation(err)) return;
+        failures += 1;
+        log.warn('agent sign-in refresh failed', { error: errorKind(err), failures });
+        if (err instanceof ActivityFailure && err.cause instanceof ApplicationFailure && err.cause.nonRetryable) return;
+      }
+    }
+  } catch (err) {
+    if (!isCancellation(err)) log.warn('agent sign-in refresh loop stopped', { error: errorKind(err) });
   }
 }
 

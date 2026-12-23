@@ -1,3 +1,4 @@
+import { signInFileProblems } from '../src/testkit/agent';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
@@ -499,8 +500,8 @@ describe('webhookSetup', () => {
     expect(failed(report)).toContain('manifest parses');
   });
 
-  it('the SDK contract version is 2.8.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.8.0');
+  it('the SDK contract version is 2.10.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.10.0');
   });
 
   it('issuedSecret with usesSecret is recorded', async () => {
@@ -583,5 +584,19 @@ describe('webhookSetup', () => {
       const report = await runContractChecks({ pkg: stubPackage(), deps, fixtures });
       expect(report.checks.map((c) => c.name)).not.toContain('managed webhook has webhookAdmin');
     });
+  });
+});
+
+describe('sign-in file methods', () => {
+  const type = (signInFile: boolean) => [{ type: 'auth_json' as const, signInFile }];
+  const signInExpiresAt = () => null;
+  const refreshSignIn = () => Promise.resolve({ value: 'v', expiresAt: null });
+
+  it('fails a sign-in file type with either method missing and passes with both', () => {
+    expect(signInFileProblems(type(true), {})).toEqual(['signInExpiresAt', 'refreshSignIn']);
+    expect(signInFileProblems(type(true), { signInExpiresAt })).toEqual(['refreshSignIn']);
+    expect(signInFileProblems(type(true), { refreshSignIn })).toEqual(['signInExpiresAt']);
+    expect(signInFileProblems(type(true), { signInExpiresAt, refreshSignIn })).toEqual([]);
+    expect(signInFileProblems(type(false), {})).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { matchRequest, type CompiledRoute, type Grant } from '../../src/broker';
+import { matchRequest, type CompiledRoute, type CompiledSwapRoute, type Grant } from '../../src/broker';
 
-function route(over: Partial<CompiledRoute> & Pick<CompiledRoute, 'index'>): CompiledRoute {
+function route(over: Partial<CompiledSwapRoute> & Pick<CompiledSwapRoute, 'index'>): CompiledRoute {
   return {
     credentialKey: 'code:token',
     hosts: ['code.example.test'],
@@ -76,8 +76,8 @@ describe('matchRequest', () => {
     });
   });
 
-  it('matches the prefix itself and anything below it', () => {
-    expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme/web')).kind).toBe('route');
+  it('matches anything below the prefix, not the prefix itself', () => {
+    expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme/web')).kind).toBe('refused');
     expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme/web/a/b/c')).kind).toBe('route');
   });
 
@@ -190,5 +190,42 @@ describe('matchRequest', () => {
     expect(matchRequest(grant, req('code.example.test:abc', 'GET', '/repos/acme/web/x'))).toEqual({
       kind: 'undeclared',
     });
+  });
+});
+
+describe('a bare /** route', () => {
+  const all = grantOf([route({ index: 0, paths: ['/**'] })]);
+  it.each(['/v1/messages', '/v1/messages?beta=true', '/a'])('matches %s', (path) => {
+    expect(matchRequest(all, req('code.example.test', 'POST', path)).kind).toBe('route');
+  });
+  it.each(['/', '/v1/', '/v1//x', '/v1/../x', '/v1/%zz'])('does not match %s', (path) => {
+    expect(matchRequest(all, req('code.example.test', 'POST', path)).kind).toBe('refused');
+  });
+});
+
+describe('an answer route', () => {
+  const answering = grantOf([
+    {
+      index: 0,
+      hosts: ['auth.example.test'],
+      methods: ['POST'],
+      paths: ['/oauth/token'],
+      answer: { status: 200, contentType: 'application/json', body: '{}' },
+    },
+  ]);
+
+  it('matches its method and exact path only', () => {
+    expect(matchRequest(answering, req('auth.example.test', 'POST', '/oauth/token?x=1')).kind).toBe('answer');
+    expect(matchRequest(answering, req('auth.example.test', 'GET', '/oauth/token')).kind).toBe('refused');
+    expect(matchRequest(answering, req('auth.example.test', 'POST', '/oauth/token/more')).kind).toBe('refused');
+  });
+});
+
+describe('a /** route under a path', () => {
+  const sub = grantOf([route({ index: 0, methods: [], paths: ['/repos/acme/web/**'] })]);
+  it('covers deeper paths and not the path itself', () => {
+    const kind = (path: string) => matchRequest(sub, { host: 'code.example.test', method: 'DELETE', path }).kind;
+    expect(kind('/repos/acme/web/issues')).toBe('route');
+    expect(kind('/repos/acme/web')).toBe('refused');
   });
 });

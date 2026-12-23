@@ -41,6 +41,10 @@ export const AgentCapabilitiesSchema = z.object({
         label: z.string().min(1),
         valueLabel: z.string().min(1),
         help: z.string().min(1),
+        /** The value is a whole sign-in file that expires: the plugin reads its expiry and refreshes it. */
+        signInFile: z.boolean().optional(),
+        /** The broker smoke check passes for this type; runs refuse a sign-in file without it. */
+        brokerVerified: z.boolean().optional(),
       }),
     )
     .min(1),
@@ -85,6 +89,13 @@ export interface AgentRuntime {
   credentialEnv(type: AgentCredentialType): string | null;
   /** What the credential broker may send on for the agent's own API; null when the agent needs none. */
   podAccess?(i: { credential: { type: AgentCredentialType; value: string }; baseUrl: string | null }): PodAccess | null;
+  /** When the stored sign-in file stops working, or null when it does not say. No network call. */
+  signInExpiresAt?(i: { type: AgentCredentialType; value: string }): string | null;
+  /**
+   * The whole new stored file, from the vendor's token endpoint through `deps.fetch`. Throws the plugin error `reauth`
+   * when the vendor refuses the refresh token. No value is put in an error or a log line.
+   */
+  refreshSignIn?(i: { type: AgentCredentialType; value: string }): Promise<{ value: string; expiresAt: string | null }>;
   launchEnv(input: {
     model: string;
     baseUrl: string | null;
