@@ -172,8 +172,12 @@ const githubGit = await startGitHttp(upstream, { password: real, repoPath: 'acme
 const githubApi = await startDouble(
   upstream,
   (_req, res, _body, rec) => {
-    if (![`Bearer ${real}`, `token ${real}`].includes(rec.headers.authorization)) return json(res, 401, { message: 'denied' });
     const path = rec.url.split('?')[0];
+    // A public path of another repository, declared by no route: only a request sent without a credential gets 200.
+    if (rec.method === 'GET' && path === '/repos/other/public/releases/latest') {
+      return rec.headers.authorization === undefined ? json(res, 200, { tag_name: 'v1' }) : json(res, 401, { message: 'denied' });
+    }
+    if (![`Bearer ${real}`, `token ${real}`].includes(rec.headers.authorization)) return json(res, 401, { message: 'denied' });
     if (rec.method === 'GET' && path === '/repos/acme/widgets') return json(res, 200, { full_name: 'acme/widgets' });
     if (rec.method === 'POST' && path === '/repos/acme/widgets/pulls') {
       return json(res, 201, { number: 1, html_url: 'https://github.com/acme/widgets/pull/1' });
@@ -364,6 +368,7 @@ pod_setup='git commit -q --allow-empty -m smoke && git push -q origin HEAD:refs/
 body="$(curl -fsS -H "Authorization: Bearer $BROKER_SMOKE_TOKEN" "$SMOKE_ECHO_URL")" && echo "smoke: curl $body"'
 pod_setup_github='git commit -q --allow-empty -m smoke && git push -q origin HEAD:refs/heads/smoke-push && echo "smoke: github push ok"
 pr="$(gh api -X POST repos/acme/widgets/pulls -f title=smoke -f head=smoke-push -f base=main --jq .html_url)" && echo "smoke: gh pr $pr"
+pub="$(gh api repos/other/public/releases/latest --jq .tag_name)" && echo "smoke: gh public $pub"
 card="$(curl -fsS "https://api.trello.com/1/cards/12?key=$TRELLO_API_KEY&token=$TRELLO_TOKEN")" && case "$card" in *"Fix login"*) echo "smoke: trello card ok" ;; esac'
 pod_setup_gitlab='git commit -q --allow-empty -m smoke && git push -q origin HEAD:refs/heads/smoke-push && echo "smoke: gitlab push ok"
 mr="$(glab api projects/acme%2Ftools%2Fcli/merge_requests -X POST -f source_branch=smoke-push -f target_branch=main -f title=smoke)" && case "$mr" in *"\"iid\":1"*) echo "smoke: glab mr ok" ;; esac'
@@ -422,6 +427,7 @@ docker run -d --name "$pod_github" --network "container:$holder" --read-only --t
 
 wait_log "$pod_github" 'smoke: github push ok' 90 || fail "git clone and push to GitHub through the broker did not succeed within 90s"
 wait_log "$pod_github" 'smoke: gh pr https://github.com/acme/widgets/pull/1' 60 || fail "gh api (pull request) through the broker did not succeed within 60s"
+wait_log "$pod_github" 'smoke: gh public v1' 60 || fail "gh api (a public path of another repository, sent without a credential) through the broker did not succeed within 60s"
 wait_log "$pod_github" 'smoke: trello card ok' 60 || fail "the Trello card read through the broker did not succeed within 60s"
 
 # Step 2, GitLab: git and the pinned glab with the plugin's grant (glab comes from the checked download).

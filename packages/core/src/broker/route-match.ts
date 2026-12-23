@@ -81,9 +81,9 @@ export function routesOnHost(grant: Grant, host: string): CompiledRoute[] {
 }
 
 /**
- * The routes of the grant that cover the request: `route` is the first (the log index and refusal outcome) and
- * `routes` lists every one, `routes[0]` being `route`. A host no route declares is `undeclared`; a declared host
- * whose routes do not cover the method or path is `refused`.
+ * The routes of the grant that cover the request: `route` is the first (the log index) and `routes` lists every
+ * one, `routes[0]` being `route`. A host no route declares is `undeclared`; a declared host whose routes do not
+ * cover the method or path is `refused`, which means no credential is added to the request.
  */
 export function matchRequest(grant: Grant, req: { host: string; method: string; path: string }): RouteMatch {
   const onHost = routesOnHost(grant, req.host);

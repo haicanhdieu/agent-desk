@@ -179,6 +179,11 @@ async function readPushed(store: FakeStore, repoPath: string): Promise<string[]>
 
 async function scm(store: FakeStore, req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   const rest = url.pathname.slice(SCM_PREFIX.length).split('/').slice(1);
+  // A public path no plugin declares: any credential on it is refused, so only a request sent without one gets 200.
+  if (rest.length === 2 && rest[0] === 'public' && rest[1] === 'file' && req.method === 'GET') {
+    if (req.headers.authorization !== undefined) throw new HttpAnswer(401);
+    return send(res, 200, { public: true });
+  }
   const credential = bearerOf(req.headers.authorization);
   if (credential !== FAKE_WORKSPACE_TOKEN) throw new HttpAnswer(401);
   if (rest.length === 1 && rest[0] === 'echo' && req.method === 'GET') return send(res, 200, { credential });

@@ -52,3 +52,49 @@ export function swapIntoSlot(
   headers[key] = `Basic ${Buffer.from(`${user}:${value}`, 'utf8').toString('base64')}`;
   return done;
 }
+
+function holds(text: string, placeholders: readonly string[]): boolean {
+  return placeholders.some((p) => p !== '' && text.includes(p));
+}
+
+function headerHolds(value: string, placeholders: readonly string[]): boolean {
+  if (holds(value, placeholders)) return true;
+  if (!/^basic /i.test(value)) return false;
+  return holds(Buffer.from(value.slice(6).trim(), 'base64').toString('utf8'), placeholders);
+}
+
+function pairHolds(pair: string, placeholders: readonly string[]): boolean {
+  if (holds(pair, placeholders)) return true;
+  const plus = pair.replace(/\+/g, ' ');
+  try {
+    return holds(decodeURIComponent(plus), placeholders);
+  } catch {
+    // A malformed escape must not hide a placeholder: decode each valid escape on its own.
+    return holds(
+      plus.replace(/%([0-9a-fA-F]{2})/g, (_m, hex: string) => String.fromCharCode(Number.parseInt(hex, 16))),
+      placeholders,
+    );
+  }
+}
+
+/**
+ * For a request that matches no route: removes every header that holds one of the grant's placeholders (raw, or inside
+ * a Basic value) and every raw query pair that holds one. Nothing is added and every other byte stays as sent; the path
+ * is never parsed or resolved. The input is not changed.
+ */
+export function dropPlaceholders(
+  req: { headers: Headers; path: string },
+  placeholders: readonly string[],
+): { headers: Headers; path: string } {
+  const headers: Headers = {};
+  for (const [k, v] of Object.entries(req.headers)) {
+    const values = Array.isArray(v) ? v : [v];
+    if (!values.some((x) => headerHolds(x, placeholders))) headers[k] = v;
+  }
+  const cut = req.path.indexOf('?');
+  if (cut === -1) return { headers, path: req.path };
+  const query = req.path.slice(cut + 1);
+  const kept = query.split('&').filter((pair) => !pairHolds(pair, placeholders));
+  const path = kept.length === 0 ? req.path.slice(0, cut) : `${req.path.slice(0, cut)}?${kept.join('&')}`;
+  return { headers, path };
+}
