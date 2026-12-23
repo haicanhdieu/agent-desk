@@ -985,7 +985,8 @@ describe('createRunSecretAndJob', () => {
     expect(JSON.stringify(env)).not.toContain('fake-workspace-token');
     expect(env).toMatchObject({
       REPO_CLONE_URL: 'https://fake.invalid/dev/demo.git',
-      AGENTDESK_TOKEN_FILE: '/var/run/agentdesk/workspace-token/token',
+      // The fake gateway owns the fake pod's token file (a path in its own dir, ending in `workspace-token`).
+      AGENTDESK_TOKEN_FILE: expect.stringMatching(/\/workspace-token$/),
       AGENTDESK_GIT_USERNAME: 'x-access-token',
       AGENTDESK_GIT_HOST: 'fake.invalid',
       AGENTDESK_CLI_TOKEN_ENV: 'GH_TOKEN',
