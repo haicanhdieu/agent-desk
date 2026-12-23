@@ -5729,7 +5729,10 @@ describe('credential broker grants', () => {
         now: () => new Date(),
         publicOrigin: 'https://desk.example.com',
         log: { warn: () => undefined },
-      }).refreshSignIn!({ type: 'auth_json', value: vendor });
+      }).refreshSignIn!({ type: 'auth_json', value: vendor }).then((r) => ({
+        value: r.value,
+        expiresAt: r.expiresAt ?? '',
+      }));
     };
 
     /** Claude's package as an agent with a sign-in file: the manifest says what the test asks. */
