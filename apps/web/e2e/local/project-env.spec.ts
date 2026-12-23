@@ -389,27 +389,27 @@ async function orgIdOfSlug(pa: APIRequestContext, slug: string): Promise<string>
   throw new Error(`no org with slug ${slug}`);
 }
 
-test.describe('BR-28: edit of an entry removed meanwhile', () => {
-  /** Runs `body` with a second admin D of the owner's org, signed in in its own context. */
-  async function withAdminD(
-    browser: Browser,
-    handle: string,
-    body: (d: Page, info: { orgId: string; handle: string }) => Promise<void>,
-  ): Promise<void> {
-    const pa = await asPlatformAdmin();
-    const ctx = await browser.newContext();
-    try {
-      const orgId = await orgIdOfSlug(pa, handle);
-      const dPage = await ctx.newPage();
-      const dHandle = `e2e-d-${rand()}`;
-      await inviteAndSignIn(dPage, pa, orgId, dHandle, 'admin', { type: 'org' });
-      await body(dPage, { orgId, handle: dHandle });
-    } finally {
-      await ctx.close().catch(() => null);
-      await pa.dispose();
-    }
+/** Runs `body` with a second admin D of the owner's org, signed in in its own context. */
+async function withAdminD(
+  browser: Browser,
+  handle: string,
+  body: (d: Page, info: { orgId: string; handle: string }) => Promise<void>,
+): Promise<void> {
+  const pa = await asPlatformAdmin();
+  const ctx = await browser.newContext();
+  try {
+    const orgId = await orgIdOfSlug(pa, handle);
+    const dPage = await ctx.newPage();
+    const dHandle = `e2e-d-${rand()}`;
+    await inviteAndSignIn(dPage, pa, orgId, dHandle, 'admin', { type: 'org' });
+    await body(dPage, { orgId, handle: dHandle });
+  } finally {
+    await ctx.close().catch(() => null);
+    await pa.dispose();
   }
+}
 
+test.describe('BR-28: edit of an entry removed meanwhile', () => {
   test('BR-28: TC-28.1: saving an edit of a variable another admin removed shows the gone banner and creates nothing', async ({
     page,
     browser,

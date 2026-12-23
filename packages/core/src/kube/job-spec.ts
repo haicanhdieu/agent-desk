@@ -397,8 +397,8 @@ function podJob(o: {
     runAsNonRoot: true,
     runAsUser: RUNNER_UID,
     capabilities: { drop: ['ALL'] },
-    seccompProfile: { type: 'RuntimeDefault' },
-  } as const;
+    seccompProfile: { type: 'RuntimeDefault' as const },
+  };
   const volumeMounts = [
     { name: 'workspace', mountPath: '/workspace' },
     { name: TOKEN_VOLUME, mountPath: TOKEN_DIR, readOnly: true },

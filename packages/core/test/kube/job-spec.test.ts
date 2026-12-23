@@ -658,6 +658,7 @@ describe('buildSetupTestJob', () => {
       AGENTDESK_GIT_USERNAME: 'x-access-token',
       AGENTDESK_GIT_HOST: 'fake.invalid',
       AGENTDESK_CLI_TOKEN_ENV: 'GH_TOKEN',
+      RUN_PHASE: 'agent',
     });
     expect(env).not.toHaveProperty('PROMPT');
     expect(env).not.toHaveProperty('MAX_TURNS');
@@ -684,7 +685,11 @@ describe('buildSetupTestJob', () => {
         ...job.spec,
         template: {
           ...job.spec?.template,
-          spec: { ...job.spec?.template.spec, containers: [{ ...c, env: undefined }] },
+          spec: {
+            ...job.spec?.template.spec,
+            initContainers: (job.spec?.template.spec?.initContainers ?? []).map((i) => ({ ...i, env: undefined })),
+            containers: [{ ...c, env: undefined }],
+          },
         },
       },
     });

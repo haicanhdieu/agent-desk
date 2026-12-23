@@ -183,8 +183,9 @@ describe('request bodies', () => {
     expect(ok(CreateEnvVarRequest, { name: 'DB_HOST', value: '' })).toBe(true);
     expect(ok(CreateEnvVarRequest, { name: 'PATH', value: 'x' })).toBe(false);
     expect(ok(CreateEnvVarRequest, { name: 'DB_HOST' })).toBe(false);
-    expect(ok(CreateEnvSecretRequest, { name: 'DB_PASS', value: '123456' })).toBe(true);
-    expect(ok(CreateEnvSecretRequest, { name: 'DB_PASS', value: '12345' })).toBe(false);
+    expect(ok(CreateEnvSecretRequest, { name: 'DB_PASS', value: '123456', mode: 'exposed' })).toBe(true);
+    expect(ok(CreateEnvSecretRequest, { name: 'DB_PASS', value: '12345', mode: 'exposed' })).toBe(false);
+    expect(ok(CreateEnvSecretRequest, { name: 'DB_PASS', value: '123456' })).toBe(false);
   });
 
   it('update takes only value', () => {

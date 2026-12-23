@@ -1,7 +1,8 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { EnvEntryList, type EnvEntryListProps, type EnvSaveError } from './EnvEntryList';
+import type { GatewaySpec } from '@agentdesk/contracts';
+import { EnvEntryList, type EnvEntryListProps, type EnvEntryRow, type EnvSaveError } from './EnvEntryList';
 
 const vars = [
   { name: 'ASPNETCORE_ENVIRONMENT', value: 'Development' },
@@ -9,10 +10,10 @@ const vars = [
   { name: 'EMPTY_ONE', value: '' },
 ];
 // Every secret the API sends has a mode; the ones saved before the upgrade are Exposed.
-const secrets = [
+const secrets: EnvEntryRow[] = [
   { name: 'NPM_TOKEN', meta: 'Set 2 days ago by kim-hale', mode: 'exposed' },
   { name: 'NUGET_KEY', meta: 'Set just now by kim-hale', mode: 'exposed' },
-] as const;
+];
 
 type Save = Promise<EnvSaveError | null>;
 const ok = (): Save => Promise.resolve(null);
@@ -447,10 +448,10 @@ describe('EnvEntryList secret form before the policy read answers', () => {
 });
 
 const allowed = { policy: 'allowed', canAddExposed: true } as const;
-const npmGateway = {
+const npmGateway: GatewaySpec = {
   hosts: ['registry.npmjs.org', 'b.example.com', 'c.example.com'],
   attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' },
-} as const;
+};
 
 describe('EnvEntryList secret modes on the contract types', () => {
   it('needs the value again for a new destination, with the contract message and help', async () => {

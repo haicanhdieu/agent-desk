@@ -539,6 +539,7 @@ describe('runnerSetupWarningOf', () => {
     aboveMaximum: false,
     variables: 0,
     secrets: 0,
+    exposedSecrets: 0,
     setupState: { version: 1, lastTest: null },
     usage: { rules: 1, blockingRuns: 0 },
     createdAt: local(9, 0),

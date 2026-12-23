@@ -618,7 +618,7 @@ export async function followPodLog<R>(env: FollowEnv, hooks: FollowHooks<R>): Pr
  * The lines of a pod's log as one stream: a pod with a `setup` container is read `setup` to its end, then `agent`
  * once that container has started; any other pod (a resume pod) only `agent`.
  */
-async function* podLines(env: FollowEnv, jobName: string, pod: RunPod, signal: AbortSignal): AsyncGenerator<string> {
+async function* podLines(env: FollowEnv, jobName: string, pod: RunPod, signal: AbortSignal): AsyncIterable<string> {
   let agentPod = pod;
   if (pod.setup !== undefined) {
     yield* env.kube.streamLogs(pod.name, signal, SETUP_CONTAINER);

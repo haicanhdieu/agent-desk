@@ -253,7 +253,7 @@ function wrapKube(over: Partial<KubeGateway>): KubeGateway {
     deleteSecret: (n) => kube.deleteSecret(n),
     ensureJob: (j) => kube.ensureJob(j),
     getRunPod: (n) => kube.getRunPod(n),
-    streamLogs: (n, s) => kube.streamLogs(n, s),
+    streamLogs: (n, s, c) => kube.streamLogs(n, s, c),
     exec: (n, c, o) => kube.exec(n, c, o),
     deleteJob: (n) => kube.deleteJob(n),
     listRunJobs: () => kube.listRunJobs(),
@@ -2649,8 +2649,8 @@ describe('followPodLogs', () => {
       await acts.createRunSecretAndJob(ctx);
       await asOwner((c) => c.query('delete from setup_script_versions where project_id = $1', [projectId]));
       const injected = wrapKube({
-        async *streamLogs(n, s) {
-          for await (const line of kube.streamLogs(n, s)) {
+        async *streamLogs(n, s, c) {
+          for await (const line of kube.streamLogs(n, s, c)) {
             if (line === 'agentdesk: setup failed exit=1') {
               yield `setup| npm ERR! token ${CRED} rejected`;
               yield 'setup| second line';

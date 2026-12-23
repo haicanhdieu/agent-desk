@@ -668,11 +668,11 @@ const BANNER_BODY =
   'Runs on this runner fail to start until you switch its exposed secrets to Gateway or Setup only, or remove them.';
 
 test.describe('Secret modes BR-18: Forbidden turns Exposed off for everyone', () => {
-  for (const [tc, scenario] of [
-    ['TC-18.1', 'owner'],
-    ['TC-18.2', 'admin'],
+  for (const [tc, who, scenario] of [
+    ['TC-18.1', 'owner', 'owner'],
+    ['TC-18.2', 'admin', 'orgAdmin'],
   ] as const) {
-    test(`Secret modes BR-18: ${tc}: under Forbidden the ${scenario} sees the Exposed card disabled with its reason, Gateway and Setup only enabled`, async ({
+    test(`Secret modes BR-18: ${tc}: under Forbidden the ${who} sees the Exposed card disabled with its reason, Gateway and Setup only enabled`, async ({
       page,
     }) => {
       await openUnder(page, scenario, 'forbidden');
@@ -707,7 +707,7 @@ test.describe('Secret modes BR-18: Forbidden turns Exposed off for everyone', ()
   });
 
   test('Secret modes BR-18: TC-18.5: under Allowed the Exposed card is enabled', async ({ page }) => {
-    await openUnder(page, 'admin', 'allowed');
+    await openUnder(page, 'orgAdmin', 'allowed');
     await secrets(page).getByRole('button', { name: 'Add secret' }).click();
     await expect(mode(addForm(page), 'Exposed')).toBeEnabled();
   });
