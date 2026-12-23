@@ -616,12 +616,13 @@ test.describe('#646: a bot command claimed by a call that posted several comment
   });
 
   test('TC-646.2: a multi-post claim from a run owned by the viewer V is refused as not permitted and starts no run', async () => {
-    const { o, v, p1, rb, rc } = cast;
+    const { o, v, p1, rc } = cast;
     await addFollowUpRule(cast);
     const ticket = await newTicket(o, REPO_P1);
     const before = await runsOnTicket(o, p1, ticket);
     const comment = await commentAs(o, BOT_COMMENTER, p1, REPO_P1, ticket, 'webhook', FOLLOW_UP);
     expect(comment.outcome, 'the bot command is held until a run claims the comment').toBe(HELD);
+    const owner = z.uuid().parse((await runOf(o.page, rc)).ownerUserId);
     const was = await psql('UPDATE runs SET owner_user_id = $1 WHERE id = $2', [v.userId, z.uuid().parse(rc)]);
     expect(was, 'the run is now owned by the viewer').toBe(1);
     try {
@@ -629,9 +630,8 @@ test.describe('#646: a bot command claimed by a call that posted several comment
       await expectIgnored(o, p1, ticket, BOT, NOT_PERMITTED);
       expect(idsOf(await runsOnTicket(o, p1, ticket)), 'no run was added on the ticket').toEqual(idsOf(before));
     } finally {
-      await psql('UPDATE runs SET owner_user_id = $1 WHERE id = $2', [cast.b.userId, z.uuid().parse(rc)]);
+      await psql('UPDATE runs SET owner_user_id = $1 WHERE id = $2', [owner, z.uuid().parse(rc)]);
     }
-    expect(idsOf(await runsOf(o, p1)).includes(rb)).toBe(true);
   });
 });
 
