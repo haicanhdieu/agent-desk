@@ -1,13 +1,13 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { expect, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { AgentDto, ConnectStartResponse, PlatformRoleDto, ProjectDto, RuleDto } from '@agentdesk/contracts';
+import { AccessDto, AgentDto, ConnectStartResponse, PlatformRoleDto, ProjectDto, RuleDto } from '@agentdesk/contracts';
 import { z } from 'zod';
 import {
   AMPLE_LIMITS,
   asPlatformAdmin,
   configureFakeWebhook,
   createOrg,
-  inviteAndSignIn,
+  inviteViaApi,
   mapProviderUser,
   newProviderUser,
   ok,
@@ -89,8 +89,20 @@ async function signIn(
 ): Promise<Actor> {
   const ctx = await browser.newContext();
   try {
+    // Sign in over the context's API client (same cookie jar as its pages): no browser page renders the web app, which
+    // keeps the six-actor cast within the pod's memory.
+    const invitation = await inviteViaApi(pa, orgId, `${handle.toLowerCase()}@dev.local`, roleKey, scope);
+    const devLogin = async (): Promise<void> => {
+      const login = await ctx.request.get(`/auth/dev-login?handle=${handle}&redirect=/`, { maxRedirects: 0 });
+      expect(login.status(), `dev-login ${handle}: ${await login.text()}`).toBe(302);
+    };
+    await devLogin();
+    await ok(await ctx.request.post(`/api/me/invitations/${invitation.id}/accept`), 200, 'accept invitation');
+    // A new session starts in the oldest membership, so sign in again after accepting.
+    await devLogin();
+    const access = AccessDto.parse(await ok(await ctx.request.get('/api/me/access'), 200, `access of ${handle}`));
+    const userId = access.userId;
     const page = await ctx.newPage();
-    const { userId } = await inviteAndSignIn(page, pa, orgId, handle, roleKey, scope);
     // Park the page on a light same-origin JSON document: terminal and stream helpers run `fetch` and `WebSocket` from it.
     await page.goto('/api/me/access');
     return { handle, userId, ctx, page, api: ctx.request };
