@@ -281,6 +281,12 @@ const EndMarkerPayload = z.object({ reason: z.enum(END_REASONS), code: z.number(
 /** The `finish` outbox marker; `status` is absent on markers written before it was recorded. */
 const FinishMarker = z.object({ status: z.string().optional() });
 
+/**
+ * The pod's own proof lines for what it holds: a variable name or the workspace token file with the first 12 hex of the
+ * value's hash, never the value. They are stored in the run log's scrollback so a person who reads it sees what the owner saw.
+ */
+const POD_HASH_LINE = /^agentdesk: (?:env [A-Za-z_][A-Za-z0-9_]{0,127}|file workspace-token) [0-9a-f]{12}$/;
+
 const isFinal = (s: RunStatus): boolean =>
   s === 'succeeded' || s === 'failed' || s === 'cancelled' || s === 'timed_out';
 
@@ -2010,9 +2016,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     // A scrollback block is only durable once stored as one row, so `durable` never moves past an unfinished block and
     // a new pass re-reads it from its begin line. The block is per pass.
     let block: ScrollbackBlock | null = null;
+    // The pod's hash lines (never a value), kept across passes: the stored run log shows them above the scrollback.
+    const podHashLines = new Set<string>();
     const flushBlock = async (pass: FollowPass, lastIndex: number): Promise<void> => {
       if (!block) return;
-      const text = redact(block.text(), secrets);
+      const text = [...podHashLines, redact(block.text(), secrets)].join('\n');
       const begin = block.begin;
       const truncated = block.truncated || !block.closed;
       const floor = await floorOf();
@@ -2187,6 +2195,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           } else if (parsed.kind === 'activity-dropped') {
             await activitySink.dropped(activityCtx);
           } else if (parsed.kind === 'text') {
+            if (POD_HASH_LINE.test(line.trim())) podHashLines.add(redact(line.trim(), secrets));
             textTail.push(redact(line, secrets));
             if (textTail.length > TEXT_TAIL_LINES) textTail.shift();
           }

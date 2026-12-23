@@ -2801,6 +2801,27 @@ describe('followPodLogs', () => {
         expect(String(scrollback[0]?.payload.text)).toBe(`pane one\n${fake}`);
       });
 
+      it('the pod env and workspace-token hash lines are kept in the stored run log scrollback, in the order they were printed', async () => {
+        const runId = await seedRun('x');
+        const ctx = await ctxFor(runId);
+        const lines = [
+          'agentdesk: file workspace-token 0123456789ab',
+          'agentdesk: env E2E_A fedcba987654',
+          'agentdesk: env E2E_B ' + 'x'.repeat(3), // not a hash: ordinary text
+          'agentdesk: session started',
+          'agentdesk: final scrollback begin',
+          'pane one',
+          'agentdesk: final scrollback end',
+          'agentdesk: session ended reason=agent_exit code=0',
+        ];
+        await follow(ctx, deps({ kube: exited(lines, 0) })).promise;
+        const { events } = await load(runId);
+        const kept = events.filter((e) => e.type === 'scrollback').map((e) => String(e.payload.text));
+        expect(kept).toEqual([
+          'agentdesk: file workspace-token 0123456789ab\nagentdesk: env E2E_A fedcba987654\npane one',
+        ]);
+      });
+
       it('podLost: the pod ended with no exit code (phase Unknown) after session started', async () => {
         const runId = await seedRun('x');
         const ctx = await ctxFor(runId);
