@@ -723,7 +723,7 @@ describe('resume', () => {
     await toParked(h, 'done', 900);
     vi.setSystemTime(new Date(T0.getTime() + 900 * 1000));
     await resumeToSessionUp(h);
-    fireTimer(6300 * 1000);
+    fireTimer(7200 * 1000);
     await waitFor('re-parked', () => h.parks.length === 2);
 
     expect(h.parks[1]).toMatchObject({ kind: 'done', closed: 'time_limit' });
@@ -883,7 +883,8 @@ describe('resume', () => {
     expect(h.parks.at(-1)?.closed).toBeUndefined();
   });
 
-  it('a resumed run can park again from the new pod, counting the time of both pods', async () => {
+  it('a run parked before per-pod-limit existed gives a resumed pod the rest of the limit, never less than an hour', async () => {
+    runtime.unpatched.add('per-pod-limit');
     const h = start({ timeoutSeconds: 7200 });
     await toParked(h, 'needs_input', 900);
     vi.setSystemTime(new Date(T0.getTime() + 1000 * 1000));
@@ -894,9 +895,25 @@ describe('resume', () => {
     fireTimer(600_000);
     await waitFor('parked again', () => phase() === 'parked' && h.parks.length === 2);
 
-    // Pod one used 900 s, pod two 300 s: a third pod would get 7200 - 1200.
+    // Pod one used 900 s, pod two 300 s: a third pod gets 7200 - 1200.
     await resumeToSessionUp3(h);
     expect(h.createOpts[2]).toEqual({ resume: true, deadlineSeconds: 6000 });
+  });
+
+  it('a resumed run can park again from the new pod, and every pod gets the whole time limit', async () => {
+    const h = start({ timeoutSeconds: 7200 });
+    await toParked(h, 'needs_input', 900);
+    vi.setSystemTime(new Date(T0.getTime() + 1000 * 1000));
+    await resumeToSessionUp(h);
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle timer', () => pendingTimers().includes(600_000));
+    vi.setSystemTime(new Date(T0.getTime() + 1300 * 1000));
+    fireTimer(600_000);
+    await waitFor('parked again', () => phase() === 'parked' && h.parks.length === 2);
+
+    // The limit counts per pod: a third pod gets the whole limit, whatever pods one and two used.
+    await resumeToSessionUp3(h);
+    expect(h.createOpts[2]).toEqual({ resume: true, deadlineSeconds: 7200 });
   });
 
   it('cancel after the resumed session is up ends the run, not just the resume', async () => {
@@ -977,7 +994,7 @@ describe('a resume that fails goes back to the parked state', () => {
     await toParked(h, 'needs_input');
     await sendUpdate(resumeRun);
     await waitFor('resumed pod', () => h.pods.length === 2);
-    fireTimer(6300 * 1000);
+    fireTimer(7200 * 1000);
 
     await failsWith(h, 'the pod could not start', 'needs_input');
   });

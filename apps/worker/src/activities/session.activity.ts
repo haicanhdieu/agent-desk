@@ -247,6 +247,7 @@ export function createSessionActivities(deps: SessionActivityDeps): SessionActiv
         runId: ctx.runId,
         status: input.kind === 'needs_input' ? 'paused' : 'succeeded',
         keepAgentNote: true,
+        restored: true,
         // A failed reopen leaves the run as it was: succeeded, not reopened.
         reopened: false,
         ...(keptAsIs ? {} : { session: { expiresAt: input.sessionExpiresAt } }),

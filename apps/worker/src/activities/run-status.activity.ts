@@ -47,6 +47,8 @@ export interface SetRunStatusInput {
    * `false`: clears it (the run was saved again). Absent leaves it alone.
    */
   reopened?: boolean;
+  /** The status puts a parked run back after a resume or reopen failed: a pod still `starting` never ran and is not counted. */
+  restored?: boolean;
   /** ISO timestamp of the transition. */
   at: string;
 }
@@ -173,9 +175,10 @@ export async function setRunStatusTx(
   // Pod time (#641): a pod is up in a holding status. It starts when the run enters one and stops when it leaves, so the
   // time between pods (paused, queued for a resume) is in no counter.
   const podStopped = !holding && run.podStartedAt !== null;
-  // A resume that fails while its pod is still `starting` restores the parked run as paused: that pod never ran, so
+  // A resume or reopen that fails while its pod is still `starting` restores the parked run (paused, or succeeded with
+  // `restored`): that pod never ran, so
   // it is in neither counter and the last run stays the pod before it.
-  const neverRan = podStopped && status === 'paused' && previous === 'starting';
+  const neverRan = podStopped && previous === 'starting' && (status === 'paused' || input.restored === true);
   const podSecondsOfLast = podStopped
     ? Math.max(0, Math.floor((at.getTime() - (run.podStartedAt?.getTime() ?? at.getTime())) / 1000))
     : 0;

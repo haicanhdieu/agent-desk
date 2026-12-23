@@ -124,7 +124,7 @@ const ENDING_DEADLINE_PATCH = 'ending-deadline';
 const POD_LIMIT_PATCH = 'per-pod-limit';
 /** How long an abandoned pod's log follower may keep reading after the Job delete, to catch the SIGTERM scrollback. */
 const ABANDON_GRACE_MS = 5_000;
-/** Marks runs that park a pod that was lost or whose agent crashed, and queue a resume sent while `ending`; read once, right after `pauseResume`. */
+/** Marks runs that park a pod that was lost or whose agent crashed, and queue a resume sent while `ending`; read once, right after `per-pod-limit`. */
 const POD_LOST_PATCH = 'pod-lost-parks';
 /** Marks runs whose terminal attach state is a set of expiring leases, not a counter; read once, right after `podLostParks`. */
 const ATTACH_LEASES_PATCH = 'attach-leases';
@@ -385,7 +385,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   let endingDeadline = false;
   /** `patched('per-pod-limit')`: a resumed pod gets the whole limit instead of what earlier pods left. */
   let perPodLimit = false;
-  /** `patched('pod-lost-parks')`, read once right after `endingDeadline`. */
+  /** `patched('pod-lost-parks')`, read once right after `perPodLimit`. */
   let podLostParks = false;
   /** When the session end began (workflow time); the deadline counts from it. */
   let endingStartedMs = 0;
