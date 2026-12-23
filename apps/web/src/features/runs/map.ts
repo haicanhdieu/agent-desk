@@ -119,13 +119,29 @@ function statusNote(dto: RunCore, now: Date): string | undefined {
   }
 }
 
-/** Final runs: start to finish. Paused runs: start to the pause. Runs still going: start to now. Queued runs: none. */
+/** Seconds the run's live pod has been up at `now`; 0 while no pod is up. */
+const liveSeconds = (dto: RunCore, now: Date): number =>
+  dto.podStartedAt === null ? 0 : Math.max(0, Math.floor((now.getTime() - Date.parse(dto.podStartedAt)) / 1000));
+
+/**
+ * Last run: how long the latest runner pod was up (still counting while it is). It stops when the pod stops or is
+ * dismissed and starts again from zero with the next pod; time with no pod is never in it. None before the first pod.
+ */
 export function duration(dto: RunCore, now: Date): string | undefined {
   if (!dto.startedAt) return undefined;
-  const start = Date.parse(dto.startedAt);
-  if (isFinal(dto.status)) return dto.finishedAt ? formatDuration(Date.parse(dto.finishedAt) - start) : undefined;
-  if (dto.status === 'paused' && dto.pausedAt) return formatDuration(Date.parse(dto.pausedAt) - start);
-  return formatDuration(now.getTime() - start);
+  return formatDuration((dto.podStartedAt === null ? dto.lastPodSeconds : liveSeconds(dto, now)) * 1000);
+}
+
+/**
+ * Run: the time every runner pod of the run was up, added up. Only when it differs from the last run (a second pod
+ * exists), so a one-pod run shows one number.
+ */
+export function totalDuration(dto: RunCore, now: Date): string | undefined {
+  if (!dto.startedAt) return undefined;
+  const live = dto.podStartedAt === null ? 0 : liveSeconds(dto, now);
+  const total = dto.podSeconds + live;
+  const last = dto.podStartedAt === null ? dto.lastPodSeconds : live;
+  return total === last ? undefined : formatDuration(total * 1000);
 }
 
 /** The longest task or question the run list draws; the worker already redacted and cut the text. */
@@ -155,6 +171,7 @@ export function toRunSummary(dto: RunCore & { statusNote?: string }, now: Date):
   const note = dto.statusNote ?? statusNote(dto, now);
   const task = taskNote(dto);
   const time = duration(dto, now);
+  const total = totalDuration(dto, now);
   const ticket = dto.ticket;
   return {
     id: dto.number,
@@ -184,6 +201,7 @@ export function toRunSummary(dto: RunCore & { statusNote?: string }, now: Date):
     triggeredBy: { login, bot: login.endsWith('[bot]') },
     startedAt: clockOrDateTime(dto.startedAt ?? dto.queuedAt, now),
     ...(time !== undefined && { duration: time }),
+    ...(total !== undefined && { totalDuration: total }),
     usage: toUsageCell(dto.usage),
   };
 }

@@ -142,6 +142,12 @@ export const RunDto = z.object({
   activity: RunActivitySummary.nullable(),
   /** When the idle timer last stopped the pod; null otherwise. */
   pausedAt: Timestamp.nullable(),
+  /** When the run's live pod started; null while no pod is up. The live "Last run" time counts from here. */
+  podStartedAt: Timestamp.nullable(),
+  /** Seconds the run's stopped pods were up, summed; the live pod is not in it, nor is any time between pods. */
+  podSeconds: z.number().int().min(0),
+  /** Seconds the most recent stopped pod was up. */
+  lastPodSeconds: z.number().int().min(0),
   /** While a session is kept (paused or succeeded), when it is deleted; null otherwise. */
   sessionExpiresAt: Timestamp.nullable(),
   /** When the live session is scheduled to end; null when none is. */

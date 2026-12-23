@@ -88,6 +88,15 @@ export function setRunStatus(run: RunDto, status: RunStatus): void {
   if (status !== 'queued') run.startedAt ??= at;
   run.idleSince = status === 'idle' || status === 'done' ? at : null;
   if (isFinal(status)) run.finishedAt ??= at;
+  // Pod time as the worker records it (#641): a pod is up from the first holding status to the next status without one.
+  const podUp = status === 'starting' || status === 'running' || status === 'idle' || status === 'done';
+  if (podUp && run.podStartedAt === null) run.podStartedAt = at;
+  if (!podUp && run.podStartedAt !== null) {
+    const seconds = Math.max(0, Math.floor((Date.parse(at) - Date.parse(run.podStartedAt)) / 1000));
+    run.podSeconds += seconds;
+    run.lastPodSeconds = seconds;
+    run.podStartedAt = null;
+  }
   // The worker's `status` run event payload.
   const payload = { status, exitCode: run.exitCode, failureReason: run.failureReason };
   const { seq } = appendRunEvent(run, 'status', payload);

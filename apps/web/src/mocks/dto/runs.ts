@@ -1,3 +1,4 @@
+import { withPodTime } from './podTime';
 import type { RunDto, TicketDto, WaitReason } from '@agentdesk/contracts';
 import { TRIAGE_PROMPT, promptSystemLines } from '../rules';
 import { runsById } from '../runs';
@@ -101,6 +102,9 @@ function fromSummary(r: RunSummary): MockRun {
     idleEndSeconds: 1800,
     activity: null,
     pausedKeepSeconds: 604800,
+    podStartedAt: null,
+    podSeconds: 0,
+    lastPodSeconds: 0,
     idleSince: r.status === 'idle' ? at('14:11') : null,
     waitingOn: null,
     agentNote: null,
@@ -164,6 +168,9 @@ const ended = (
   idleEndSeconds: 1800,
   activity: null,
   pausedKeepSeconds: 604800,
+  podStartedAt: null,
+  podSeconds: 0,
+  lastPodSeconds: 0,
   idleSince: null,
   waitingOn: null,
   agentNote: null,
@@ -233,7 +240,7 @@ export const queuedRunFixtures: Record<WaitReason, RunDto> = {
 };
 
 /** Run 64 of invoicer-api failed at admission: its runner size is larger than the project maximum (BR-17). */
-export const tooBigRunFixture: RunDto = {
+export const tooBigRunFixture: RunDto = withPodTime({
   ...ended(
     1,
     ids.project.invoicerApi,
@@ -248,7 +255,7 @@ export const tooBigRunFixture: RunDto = {
   costUsd: null,
   failureReason: "Run size is larger than this project's maximum",
   failureCode: 'run_exceeds_allocation',
-};
+});
 
 /**
  * Runs of invoicer-api that show their runner in the three shapes (BR-50): from before the upgrade (null), on a runner
@@ -275,7 +282,7 @@ const runnerRun = (number: number, runner: RunDto['runner'], setupFailed: boolea
     costUsd: null,
   }),
 });
-export const runnerRunFixtures: RunDto[] = [
+const runnerRunFixturesRaw: RunDto[] = [
   runnerRun(190, null, false, 1),
   runnerRun(
     191,
@@ -295,6 +302,7 @@ export const runnerRunFixtures: RunDto[] = [
   // Run from before the size was recorded: null shows no size.
   runnerRun(195, { id: null, name: 'Old build box', size: null }, true, 1),
 ];
+export const runnerRunFixtures: RunDto[] = runnerRunFixturesRaw.map(withPodTime);
 
 /**
  * A finished run of the Monday report spawner on invoicer-api, with no ticket. `ruleName` is what the spawner was
@@ -315,7 +323,7 @@ export const spawnerRun = (
   ownerUserId: ids.user.alice,
 });
 
-export const runFixtures: MockRun[] = [
+const runFixturesRaw: MockRun[] = [
   ...Object.values(runsById).map((r) => (r.id === 52 ? asPromptRun(fromSummary(r)) : fromSummary(r))),
   // Run 64 paused by the idle timer, run 65 succeeded with its session kept, run 66 never resumed.
   parked(64, issue(150, 'Add an audit trail to the CSV export'), {
@@ -373,6 +381,7 @@ export const runFixtures: MockRun[] = [
     issue(64, 'Nightly payout report'),
   ),
 ];
+export const runFixtures: MockRun[] = runFixturesRaw.map(withPodTime);
 
 /** The provider names a ref is drawn with (the provider's own words, never a hardcoded "PR"). */
 export const refProviders = {

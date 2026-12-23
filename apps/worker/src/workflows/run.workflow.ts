@@ -120,9 +120,11 @@ const TOKEN_REFRESH_REAUTH_PATCH = 'token-refresh-reauth';
 const RUN_VOLUME_PATCH = 'run-volume';
 /** Marks runs whose `ending` has a deadline (then the Job is deleted), so a run already `ending` at deploy time replays unchanged. */
 const ENDING_DEADLINE_PATCH = 'ending-deadline';
+/** Marks runs whose time limit counts per pod (a resumed pod gets the whole limit), so a run parked at deploy time replays unchanged. */
+const POD_LIMIT_PATCH = 'per-pod-limit';
 /** How long an abandoned pod's log follower may keep reading after the Job delete, to catch the SIGTERM scrollback. */
 const ABANDON_GRACE_MS = 5_000;
-/** Marks runs that park a pod that was lost or whose agent crashed, and queue a resume sent while `ending`; read once, right after `pauseResume`. */
+/** Marks runs that park a pod that was lost or whose agent crashed, and queue a resume sent while `ending`; read once, right after `per-pod-limit`. */
 const POD_LOST_PATCH = 'pod-lost-parks';
 /** Marks runs whose terminal attach state is a set of expiring leases, not a counter; read once, right after `podLostParks`. */
 const ATTACH_LEASES_PATCH = 'attach-leases';
@@ -381,7 +383,9 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   let pauseResume = false;
   /** `patched('ending-deadline')`, read once right after `pauseResume`. */
   let endingDeadline = false;
-  /** `patched('pod-lost-parks')`, read once right after `endingDeadline`. */
+  /** `patched('per-pod-limit')`: a resumed pod gets the whole limit instead of what earlier pods left. */
+  let perPodLimit = false;
+  /** `patched('pod-lost-parks')`, read once right after `perPodLimit`. */
   let podLostParks = false;
   /** When the session end began (workflow time); the deadline counts from it. */
   let endingStartedMs = 0;
@@ -389,7 +393,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   let parkKind: ParkKind | undefined;
   /** `dropSession` arrived for a run that is (or is about to be) parked as done. */
   let dropRequested = false;
-  /** Seconds the run's pods have used so far; the next pod's allowance is the rest of the limit. */
+  /** Seconds the run's pods have used so far; only a run without the per-pod limit patch spends it from the next pod's allowance. */
   let usedSeconds = 0;
   let podStartedMs = 0;
 
@@ -742,6 +746,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     if (isFinal(c.status)) return ALREADY_FINAL;
     pauseResume = patched(PAUSE_RESUME_PATCH);
     endingDeadline = patched(ENDING_DEADLINE_PATCH);
+    perPodLimit = patched(POD_LIMIT_PATCH);
     podLostParks = patched(POD_LOST_PATCH);
     attachLeases = patched(ATTACH_LEASES_PATCH);
     followerReconnect = patched(FOLLOWER_RECONNECT_PATCH);
@@ -1296,7 +1301,9 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         await waitForGrant(slot, { keepAgentNote: true });
         // A resume keeps the agent's last note until the agent says something new (#322).
         await status('starting', { keepAgentNote: true, ...reservation(c) });
-        const allowance = sessionAllowanceSeconds(c.timeoutSeconds, usedSeconds, true, c.resumeMinSeconds);
+        const allowance = perPodLimit
+          ? c.timeoutSeconds
+          : sessionAllowanceSeconds(c.timeoutSeconds, usedSeconds, true, c.resumeMinSeconds);
         podStartedMs = Date.now();
         jobMayExist = true;
         const created = await settled.createRunSecretAndJob(c, {

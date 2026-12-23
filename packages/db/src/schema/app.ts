@@ -543,6 +543,12 @@ export const runs = pgTable(
     agentNote: text('agent_note'),
     /** When the run was paused (its pod stopped, files and conversation kept). Null otherwise. */
     pausedAt: ts('paused_at'),
+    /** When the run's live pod started; null while no pod is up (queued, paused, final). */
+    podStartedAt: ts('pod_started_at'),
+    /** Seconds the run's earlier pods were up, summed; excludes the live pod and all time between pods. */
+    podSeconds: integer('pod_seconds').notNull().default(0),
+    /** Seconds the most recent stopped pod was up. */
+    lastPodSeconds: integer('last_pod_seconds').notNull().default(0),
     /** When the kept session (paused, or succeeded and kept) is discarded. Null when nothing is kept. */
     sessionExpiresAt: ts('session_expires_at'),
     /** When the live session is scheduled to end. Null when none is. */

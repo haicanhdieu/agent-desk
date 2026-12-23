@@ -700,6 +700,14 @@ describe('run detail route, pausing, pause reasons and resumed runs', () => {
     dbRun(IDLE).sessionEndingAt = iso(-5_000);
     await renderRoute(`${base}/runs/${IDLE}`);
     await screen.findByText('Session ending…');
+    // The server has the run paused by the time it streams it (the status change refetches the run).
+    Object.assign(dbRun(IDLE), {
+      status: 'paused',
+      pausedAt: iso(),
+      sessionExpiresAt: iso(6 * 24 * 3_600_000 + 3_600_000),
+      sessionEndingAt: null,
+      pauseReason: 'pod_lost',
+    });
     act(() =>
       runStream(IDLE).emit(
         'status',
@@ -931,7 +939,14 @@ describe('run detail route, stop session and the saved Transcript', () => {
     const { user } = await open(STOP_RUNNING_RUN);
     await user.click(await screen.findByRole('button', { name: 'Stop session' }));
     expect(screen.getByRole('dialog', { name: 'Stop the session?' })).toBeInTheDocument();
-    const emit = (status: string, seq: number) =>
+    const emit = (status: 'paused' | 'running', seq: number) => {
+      // The server has the run in this status by the time it streams it (the status change refetches the run).
+      Object.assign(dbRun(STOP_RUNNING_RUN), {
+        status,
+        pausedAt: status === 'paused' ? new Date().toISOString() : null,
+        sessionExpiresAt: status === 'paused' ? new Date(Date.now() + 6 * 24 * 3_600_000).toISOString() : null,
+        pauseReason: status === 'paused' ? 'pod_lost' : null,
+      });
       act(() =>
         FakeEventSource.matching(`/api/runs/${runId(STOP_RUNNING_RUN)}/events`)
           .at(-1)
@@ -955,6 +970,7 @@ describe('run detail route, stop session and the saved Transcript', () => {
             seq,
           ),
       );
+    };
     emit('paused', 900);
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Stop the session?' })).not.toBeInTheDocument());
     emit('running', 901);
@@ -987,6 +1003,14 @@ describe('run detail route, stop session and the saved Transcript', () => {
     await waitFor(() => expect(transcriptCalls(STOP_IDLE_RUN)).toBe(1));
     const source = FakeEventSource.matching(`/api/runs/${runId(STOP_IDLE_RUN)}/events`).at(-1);
     if (!source) throw new Error('no stream');
+    // The server has the run paused by the time it streams it (the status change refetches the run).
+    Object.assign(dbRun(STOP_IDLE_RUN), {
+      status: 'paused',
+      pausedAt: new Date().toISOString(),
+      sessionExpiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+      sessionEndingAt: null,
+      pauseReason: 'stopped',
+    });
     act(() =>
       source.emit(
         'status',

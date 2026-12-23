@@ -1,3 +1,4 @@
+import { withPodTime } from './podTime';
 import type { RunDto, RunEventDto, RunTranscriptEntryDto } from '@agentdesk/contracts';
 import { TRANSCRIPT_LIMIT_NOTICE } from '@agentdesk/contracts';
 import { ids } from './ids';
@@ -100,6 +101,9 @@ const session = (number: number, ticket: Ticket, over: Partial<RunDto>): RunDto 
     sessionEndingAt: null,
     pauseReason: null,
     pausedKeepSeconds: 604800,
+    podStartedAt: null,
+    podSeconds: 0,
+    lastPodSeconds: 0,
     ...over,
   };
 };
@@ -124,7 +128,7 @@ const stopped = (number: number, ticket: Ticket, agoMs: number, over: Partial<Ru
 const ENDING_AT = ago(10_000);
 const RESUME_REQUESTED = ago(5 * MIN_MS);
 
-export const sessionRunFixtures: RunDto[] = [
+const sessionRunFixturesRaw: RunDto[] = [
   session(STOP_RUNNING_RUN, issue('Stop a running session'), {}),
   session(STOP_IDLE_RUN, issue('Stop an idle session'), {
     status: 'idle',
@@ -220,6 +224,7 @@ export const sessionRunFixtures: RunDto[] = [
     failureCode: 'no_credential',
   }),
 ];
+export const sessionRunFixtures: RunDto[] = sessionRunFixturesRaw.map(withPodTime);
 
 const SCROLLBACK_LINES = 412;
 const scrollback = Array.from(
