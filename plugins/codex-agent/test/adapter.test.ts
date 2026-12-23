@@ -65,7 +65,12 @@ describe('codex agent plugin', () => {
       a.launchEnv({ model: 'gpt-6-sol', baseUrl: 'https://gw.example.com/v1', credentialType: 'api_key' }),
     ).toEqual([
       { name: 'AGENT', value: 'codex' },
+      { name: 'AGENTDESK_CODEX_HTTP', value: '1' },
       { name: 'AGENT_MODEL', value: 'gpt-6-sol' },
+    ]);
+    // A sign-in file talks to another host, over the CLI's own provider.
+    expect(a.launchEnv({ model: '', baseUrl: null, credentialType: 'auth_json' })).toEqual([
+      { name: 'AGENT', value: 'codex' },
     ]);
     expect(a.launchEnv({ model: '', baseUrl: null, credentialType: null })).toEqual([
       { name: 'AGENT', value: 'codex' },

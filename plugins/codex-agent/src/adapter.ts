@@ -10,8 +10,10 @@ export function createCodexRuntime(deps: PluginDeps): AgentRuntime {
     // An API key reaches the pod through the credential broker; a sign-in file has no pod access until a later step.
     podAccess: ({ credential, baseUrl }) => codexPodAccess(credential, baseUrl),
     // Codex has no address field: the address is never read.
-    launchEnv: ({ model, effort }) => [
+    launchEnv: ({ model, effort, credentialType }) => [
       { name: 'AGENT', value: 'codex' },
+      // With a key the CLI would open a WebSocket, which the credential broker refuses (commands.sh).
+      ...(credentialType === 'api_key' ? [{ name: 'AGENTDESK_CODEX_HTTP', value: '1' }] : []),
       ...(model !== '' ? [{ name: 'AGENT_MODEL', value: model }] : []),
       ...(effort ? [{ name: 'AGENT_EFFORT', value: effort }] : []),
     ],

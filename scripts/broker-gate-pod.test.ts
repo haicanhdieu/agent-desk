@@ -3,12 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { claudeAgent } from '../plugins/claude-agent/src/index';
+import { opencodeAgent } from '../plugins/opencode-agent/src/index';
 import github from '../plugins/github-scm/gate/spec';
 import { githubProvider } from '../plugins/github-scm/src/index';
 import { gitlabProvider } from '../plugins/gitlab-scm/src/index';
 import spec from '../plugins/trello-tracker/gate/spec';
 import { trelloProvider } from '../plugins/trello-tracker/src/index';
-import { buildAgentCase, buildCase, type BuiltCase } from './broker-gate/pod';
+import { buildAgentCase, buildCase, buildEmptyAgentCase, type BuiltCase } from './broker-gate/pod';
 
 let state: string;
 let built: BuiltCase;
@@ -130,6 +131,38 @@ describe('broker gate pod', () => {
     expect([...first, ...second].join(' ')).not.toContain(value);
     expect(first).toContain('AGENTDESK_CREDENTIAL_ENV=ANTHROPIC_API_KEY');
     expect(first).toContain('AGENTDESK_GUARD_RESOLVE={"*":["93.184.216.34"]}');
+  });
+
+  const none = {
+    name: 'none',
+    method: 'none' as const,
+    config: {},
+    run: { repoPath: null, ticketRef: null, boardPath: null },
+  };
+
+  it('gives an agent with no credential an empty grant and a pod with no key', async () => {
+    const built = await buildEmptyAgentCase({
+      plugin: 'opencode-agent',
+      gateCase: none,
+      pkg: opencodeAgent,
+      stateDir: state,
+    });
+    expect(built.phase).toBe('none');
+    const read = (name: string) => readFile(join(state, built.dir, name), 'utf8');
+    expect(await read('args')).not.toMatch(/AGENTDESK_LLM_API_KEY|AGENTDESK_CREDENTIAL_ENV|OPENCODE_CONFIG_CONTENT/);
+    expect(JSON.parse(await read('grant.json'))).toMatchObject({ routes: [], values: {}, placeholders: {} });
+  });
+
+  it('refuses an agent that names a key variable in a pod that has no credential', async () => {
+    const leaky: typeof opencodeAgent = {
+      ...opencodeAgent,
+      create: (d) => ({
+        ...opencodeAgent.create(d),
+        launchEnv: () => [{ name: 'AGENTDESK_LLM_API_KEY', value: 'x' }],
+      }),
+    };
+    const input = { plugin: 'leaky', gateCase: none, pkg: leaky, stateDir: state };
+    await expect(buildEmptyAgentCase(input)).rejects.toThrow('AGENTDESK_LLM_API_KEY');
   });
 
   it('writes the token file, the run CA and the grant for the checker', async () => {

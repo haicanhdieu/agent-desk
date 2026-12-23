@@ -33,6 +33,7 @@ import {
 } from '../../packages/core/src/kube/job-spec';
 import type {
   AgentGateCase,
+  EmptyGateCase,
   GateCase,
   GateCommand,
   GateGitRepo,
@@ -54,8 +55,8 @@ const SETUP_SECONDS = 600;
 
 export interface BuiltCase {
   id: string;
-  /** `setup` runs a setup-test Job; an agent case is a run Job that starts, then one that resumes. */
-  phase: 'setup' | 'start' | 'resume';
+  /** `setup` runs a setup-test Job; an agent case is a run Job that starts, then one that resumes; `none` runs no pod. */
+  phase: 'setup' | 'start' | 'resume' | 'none';
   /** Relative to the state dir. */
   dir: string;
 }
@@ -350,4 +351,45 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
   };
   await writeCase(join(o.stateDir, 'cases', id), meta, first);
   return built;
+}
+
+export interface BuildEmptyAgentCaseInput {
+  plugin: string;
+  gateCase: EmptyGateCase;
+  pkg: AgentPackage;
+  stateDir: string;
+}
+
+const CREDENTIAL_TYPES: AgentCredentialType[] = ['api_key', 'oauth_token', 'auth_json'];
+
+/**
+ * An agent with no credential: the worker compiles no agent part, so there is no pod to run. What can go wrong is the
+ * agent's own launch env naming a credential variable, or the config that reads one.
+ */
+export async function buildEmptyAgentCase(o: BuildEmptyAgentCaseInput): Promise<BuiltCase> {
+  const { gateCase } = o;
+  const id = `${o.plugin}--${gateCase.name}`;
+  const runtime = o.pkg.create(deps(gateCase.config));
+  const env = runtime.launchEnv({
+    model: gateCase.run.model ?? '',
+    baseUrl: gateCase.run.baseUrl ?? null,
+    effort: null,
+    credentialType: null,
+  });
+  const keys = CREDENTIAL_TYPES.map((type) => runtime.credentialEnv(type)).filter((k) => k !== null);
+  const named = env.find((e) => keys.some((k) => e.name === k || e.value.includes(k)));
+  if (named) throw new Error(`${id}: with no credential the pod env names one in ${named.name}`);
+
+  const compiled = compileGrant({ parts: [], run: { repoPath: null, ticketRef: null, boardPath: null } });
+  const stored = await writeGrant({ compiled, subject: 'run', stateDir: o.stateDir });
+  const dir = join('cases', id);
+  const out = join(o.stateDir, dir);
+  const args = env.flatMap((e) => ['-e', `${e.name}=${e.value}`]);
+  await writePod(out, args, stored.secret);
+  await writeCase(
+    out,
+    { id, plugin: o.plugin, caseName: gateCase.name, commands: [], expectedRefusals: [], evidence: {} },
+    stored.grant,
+  );
+  return { id, phase: 'none', dir };
 }

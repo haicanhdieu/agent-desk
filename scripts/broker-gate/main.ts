@@ -17,7 +17,7 @@ import type { ProviderPackage } from '../../packages/plugin-sdk/src/plugins';
 import type { BrokerGateSpec } from '../../packages/plugin-sdk/src/testkit/broker-gate';
 import { checkCase, mask, type Recorded } from './check';
 import { createGateCa, startHosts } from './hosts';
-import { GATE_REPO, buildAgentCase, buildCase, type BuiltCase, type CaseMeta } from './pod';
+import { GATE_REPO, buildAgentCase, buildCase, buildEmptyAgentCase, type BuiltCase, type CaseMeta } from './pod';
 
 const PLUGINS = fileURLToPath(new URL('../../plugins', import.meta.url));
 
@@ -90,7 +90,10 @@ async function serve(state: string, plugins: Plugin[]): Promise<void> {
     };
     if (spec.kind === 'agent') {
       for (const gateCase of spec.cases) {
-        if (!('credential' in gateCase)) continue;
+        if (!('credential' in gateCase)) {
+          add({}, [await buildEmptyAgentCase({ plugin, gateCase, pkg: pkg as AgentPackage, stateDir: state })]);
+          continue;
+        }
         add(gateCase.credential, await buildAgentCase({ plugin, gateCase, pkg: pkg as AgentPackage, stateDir: state }));
       }
       continue;

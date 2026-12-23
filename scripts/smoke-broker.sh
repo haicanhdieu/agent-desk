@@ -184,6 +184,8 @@ wait_health 60 || fail "the broker's /healthz did not answer 200 within 60s"
 
 # 3. One pod per case phase: the real entrypoint, with the env, token file and run CA a Job would give it.
 while IFS=$'\t' read -r id phase dir <&3; do
+  # An agent with no credential has nothing to run: its case was checked when it was built.
+  if [ "$phase" = none ]; then continue; fi
   printf '%s' "$id" > "$state/current-case"
   args=()
   while IFS= read -r -d '' arg; do args+=("$arg"); done < "$state/$dir/args"
