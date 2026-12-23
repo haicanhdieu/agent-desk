@@ -1943,9 +1943,9 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Covers, local env: BR-21 TC-21.1 to TC-21.5; BR-22 TC-22.1; BR-38 TC-38.1, TC-38.2 (`org-settings.spec.ts`); BR-20 TC-20.1 to TC-20.7; BR-37 TC-37.1 to TC-37.3 (`rbac-secret-policy.spec.ts`, role-based, owner and admin users per `rbac-cast.ts`).
 
-- [ ] **Step 1:** Write the cases tagged by TC.
-- [ ] **Step 2:** Run each by `-g`. Expected: PASS.
-- [ ] **Step 3:** Commit `test(web): exposed-secrets policy local e2e`.
+- [x] **Step 1:** Write the cases tagged by TC.
+- [x] **Step 2:** Run each by `-g`. Expected: PASS.
+- [x] **Step 3:** Commit `test(web): exposed-secrets policy local e2e`.
 
 ---
 
