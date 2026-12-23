@@ -192,3 +192,13 @@ describe('matchRequest', () => {
     });
   });
 });
+
+describe('a bare /** route', () => {
+  const all = grantOf([route({ index: 0, paths: ['/**'] })]);
+  it.each(['/v1/messages', '/v1/messages?beta=true', '/a'])('matches %s', (path) => {
+    expect(matchRequest(all, req('code.example.test', 'POST', path)).kind).toBe('route');
+  });
+  it.each(['/', '/v1/', '/v1//x', '/v1/../x', '/v1/%zz'])('does not match %s', (path) => {
+    expect(matchRequest(all, req('code.example.test', 'POST', path)).kind).toBe('refused');
+  });
+});

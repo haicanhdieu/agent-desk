@@ -61,7 +61,8 @@ function normalisedSegments(path: string): string[] | null {
 function pathMatches(templates: string[], segments: string[]): boolean {
   return templates.some((template) => {
     const wild = template.endsWith('/**');
-    const want = normalisedSegments(wild ? template.slice(0, -3) : template);
+    // A bare `/**` has no prefix to normalise: it wants no segments, so any path that normalises matches.
+    const want = template === '/**' ? [] : normalisedSegments(wild ? template.slice(0, -3) : template);
     if (want === null) return false;
     if (wild ? segments.length < want.length : segments.length !== want.length) return false;
     return want.every((s, i) => s === segments[i]);
