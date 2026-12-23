@@ -55,6 +55,34 @@ describe('built-in GitHub routes', () => {
   });
 });
 
+describe('built-in GitLab routes', () => {
+  it("never reaches the run project's settings, secrets or members", async () => {
+    const run = { repoPath: 'acme/tools', ticketRef: '12', boardPath: null };
+    const code = BUILTIN_PROVIDER_PACKAGES.find((p) => p.manifest.id === 'gitlab')?.create(deps).code;
+    const ctx = { connectionId: 'c1', externalId: '1', config: {}, credential: {} };
+    const access = await code?.podAccess?.(ctx, { run, workspaceToken: 'invented-value-0123456789' });
+    if (!access) throw new Error('expected pod access');
+    const grant = grantOf(compileGrant({ parts: [{ partKey: 'code', access }], run }));
+    const kind = (method: string, path: string) => matchRequest(grant, { host: 'gitlab.com', method, path }).kind;
+    const project = '/api/v4/projects/acme%2Ftools';
+    expect(kind('PUT', `${project}/merge_requests/1`)).toBe('route');
+    expect(kind('PUT', project)).toBe('refused');
+    for (const area of [
+      'variables',
+      'hooks',
+      'access_tokens',
+      'deploy_keys',
+      'deploy_tokens',
+      'members',
+      'protected_branches',
+      'runners',
+      'triggers',
+    ]) {
+      for (const method of ['GET', 'POST', 'PUT']) expect(kind(method, `${project}/${area}`)).toBe('refused');
+    }
+  });
+});
+
 describe('built-in agent routes', () => {
   it.each(CASES)('%s %s reaches its model API', (kind, type, baseUrl) => {
     const access = agentPackage(kind)

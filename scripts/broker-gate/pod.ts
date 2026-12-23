@@ -62,8 +62,6 @@ export interface BuildCaseInput {
   gateCase: GateCase<string>;
   provider: ProviderPackage;
   stateDir: string;
-  /** The code cases' repository; a board case clones `GATE_REPO`. */
-  repo?: GateGitRepo;
 }
 
 const base64 = (text: string): string => Buffer.from(text).toString('base64');
@@ -137,13 +135,18 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
   };
   await new GrantWriter(new FileGrantBackend(join(o.stateDir, 'grants'), 'agentdesk-broker')).write(grant);
 
-  const repo = o.repo ?? GATE_REPO;
   const code = o.kind === 'code' ? parts.code : undefined;
+  if (o.kind === 'code' && repoPath === null) throw new Error(`${id}: a code case needs a repository`);
+  // A code case clones the address the plugin gives a run; a board case clones the gate's own public repository.
+  const repoUrl =
+    code && repoPath !== null
+      ? await code.repoUrl(ctx, { repoPath })
+      : `https://${GATE_REPO.host}/${GATE_REPO.path}.git`;
   const credential = o.kind === 'code' ? (access.env[0]?.credentialId ?? access.credentials[0]?.id) : undefined;
   const tokenPlaceholder =
     (credential === undefined ? undefined : compiled.placeholders[`${partKey}:${credential}`]) ?? newPlaceholder();
   const secret: Record<string, string> = {
-    [REPO_URL_KEY]: `https://${repo.host}/${repo.path}.git`,
+    [REPO_URL_KEY]: repoUrl,
     [WORKSPACE_TOKEN_KEY]: tokenPlaceholder,
     [BROKER_PROXY_URL_KEY]: `http://${grantSecretName(orgId, 'setup-test', setupTestId)}:${proxyKey}@127.0.0.1:3128`,
     [BROKER_CA_KEY]: ca.certPem,
@@ -163,8 +166,8 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
     setupTimeoutSeconds: SETUP_SECONDS,
     botName: 'agentdesk',
     botEmail: 'agentdesk@example.test',
-    gitUsername: code?.gitCredentialUsername() ?? repo.username,
-    gitHost: repo.host,
+    gitUsername: code?.gitCredentialUsername() ?? GATE_REPO.username,
+    gitHost: new URL(repoUrl).host,
     cliTokenEnvName: code?.cliTokenEnvName() ?? 'GATE_TOKEN',
     pod: {
       cpuRequest: '1',
@@ -195,6 +198,15 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
   };
   // A run pod names who authorized it; a setup test does not, and the `gh` wrapper needs it for its "Authorized by" line.
   if (o.kind === 'code') args.push('-e', `RUN_AUTHORIZED_BY=${AUTHORIZED_BY}`);
+  // Only a run Job installs the plugin's tools; the gate fetched and checked them before the pod, which has no route out.
+  if (code && code.runnerTools.length > 0) {
+    args.push(
+      '-e',
+      `AGENTDESK_RUNNER_TOOLS=${JSON.stringify(code.runnerTools)}`,
+      '-e',
+      'AGENTDESK_TOOLS_LOCAL_DIR=/tools',
+    );
+  }
   await writeFile(join(out, 'args'), args.map((a) => `${a}\0`).join(''));
   await writeFile(join(out, 'token'), tokenPlaceholder);
   await writeFile(join(out, 'ca.crt'), ca.certPem);

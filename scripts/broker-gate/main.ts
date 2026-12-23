@@ -76,15 +76,7 @@ async function serve(state: string, plugins: Plugin[]): Promise<void> {
     const provider = await loadProvider(plugin);
     const hosts = served(spec);
     for (const gateCase of spec.cases) {
-      const repo = spec.kind === 'code' ? spec.repos.find((r) => r.path === gateCase.run.repoPath) : undefined;
-      const built = await buildCase({
-        plugin,
-        kind: spec.kind,
-        gateCase,
-        provider,
-        stateDir: state,
-        ...(repo ? { repo } : {}),
-      });
+      const built = await buildCase({ plugin, kind: spec.kind, gateCase, provider, stateDir: state });
       byCase.set(built.id, { spec: hosts, secrets: gateCase.credential });
       rows.push(`${built.id}\t${built.phase}\t${built.dir}`);
     }

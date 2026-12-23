@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import github from '../plugins/github-scm/gate/spec';
 import { githubProvider } from '../plugins/github-scm/src/index';
+import { gitlabProvider } from '../plugins/gitlab-scm/src/index';
 import spec from '../plugins/trello-tracker/gate/spec';
 import { trelloProvider } from '../plugins/trello-tracker/src/index';
 import { buildCase, type BuiltCase } from './broker-gate/pod';
@@ -73,6 +74,30 @@ describe('broker gate pod', () => {
     });
     const args = await readFile(join(state, code.dir, 'args'), 'utf8');
     expect(args.split('\0')).toContain('RUN_AUTHORIZED_BY=gate-user');
+  });
+
+  // A self-hosted instance under a path prefix, with a tool the plugin installs at pod start.
+  it('clones the address the plugin gives and installs the tools it declares', async () => {
+    const commands = github.cases[0]?.commands;
+    if (commands === undefined) throw new Error('the GitHub spec has no case');
+    const code = await buildCase({
+      plugin: 'gitlab-scm',
+      kind: 'code',
+      gateCase: {
+        name: 'prefixed',
+        method: 'pat',
+        credential: { token: 'glpat-invented0gate000000' },
+        config: { GITLAB_BASE_URL: 'https://git.example.test/gl' },
+        run: { repoPath: 'acme/tools', ticketRef: '1', boardPath: null },
+        commands,
+      },
+      provider: gitlabProvider,
+      stateDir: state,
+    });
+    const args = (await readFile(join(state, code.dir, 'args'), 'utf8')).split('\0');
+    expect(args).toContain('REPO_CLONE_URL=https://git.example.test/gl/acme/tools.git');
+    expect(args).toContain('AGENTDESK_TOOLS_LOCAL_DIR=/tools');
+    expect(args.find((a) => a.startsWith('AGENTDESK_RUNNER_TOOLS='))).toContain('"name":"glab"');
   });
 
   it('writes the token file, the run CA and the grant for the checker', async () => {
