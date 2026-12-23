@@ -468,6 +468,7 @@ export function RunDetail({
           <span className="muted">No change request yet</span>
         ))}
       <span className="num muted" title="Last run: how long the latest runner pod was up">
+        <span className="sr-only">Last run </span>
         {ended ? (run.duration ?? data.elapsed) : data.elapsed}
       </span>
       {run.totalDuration !== undefined && (

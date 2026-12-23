@@ -226,7 +226,10 @@ export function RunRow({ run, tree, href, actions, ticketRef, ticketProvider, ch
           <span className={styles.faint}>—</span>
         ) : (
           <span className={styles.durations}>
-            <span title="Last run: how long the latest runner pod was up">{run.duration}</span>
+            <span title="Last run: how long the latest runner pod was up">
+              <span className="sr-only">Last run </span>
+              {run.duration}
+            </span>
             {run.totalDuration !== undefined && (
               <span className={styles.durationTotal} title="Run: every runner pod added up">
                 {run.totalDuration} total

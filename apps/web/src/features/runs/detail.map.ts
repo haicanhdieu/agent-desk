@@ -28,6 +28,7 @@ import {
   numberOfRef,
   safeHref,
   toRunSummary,
+  totalDuration,
   withPrState,
 } from './map';
 import type { CachedRunDetail, RunCore } from './queries';
@@ -378,7 +379,8 @@ function endNote(
   const took =
     (failedInSetup(run) && run.finishedAt
       ? formatDuration(Date.parse(run.finishedAt) - Date.parse(workStart(run, events)))
-      : duration(run, now)) ?? formatDuration(0);
+      : // The whole run: every pod added up (the last pod alone when there was one).
+        (totalDuration(run, now) ?? duration(run, now))) ?? formatDuration(0);
   const endedAt = run.finishedAt ? clockSeconds(run.finishedAt) : undefined;
   if (failedInSetup(run)) return setupEndNote(run, took, links);
   switch (run.status) {

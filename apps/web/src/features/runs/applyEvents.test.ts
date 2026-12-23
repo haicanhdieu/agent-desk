@@ -282,7 +282,8 @@ describe('applyRunStatus', () => {
     expect(qc.getQueryData(L('active').queryKey)?.items.map((r) => r.status)).toEqual(['idle', 'idle']);
     // needs_you now holds 61 on the server, but the cached list lacks the row: it is invalidated.
     expect(qc.getQueryState(L('needs_you').queryKey)?.isInvalidated).toBe(true);
-    expect(qc.getQueryState(L('all').queryKey)?.isInvalidated).toBe(false);
+    // The 'all' page holds the row and its pod times changed with the status: it is read again too (#641).
+    expect(qc.getQueryState(L('all').queryKey)?.isInvalidated).toBe(true);
 
     // Review Focus 3: 62 leaves needs_you. Its row stays (patched) until the refetch refills the page, and that
     // page is invalidated rather than shortened, because the page shifts and the total drops.
@@ -364,6 +365,21 @@ describe('applyRunStatus', () => {
     expect(qc.getQueryState(detail)?.isInvalidated).toBe(false);
     applyRunStatus(qc, org, projectId, status(61, 'idle'));
     expect(qc.getQueryState(detail)?.isInvalidated).toBe(true);
+  });
+
+  it("a status change refetches the list pages that hold the row: the pod times are the server's (#641)", () => {
+    const qc = seeded();
+    const all = L('all').queryKey;
+    expect(qc.getQueryState(all)?.isInvalidated).toBe(false);
+    applyRunStatus(qc, org, projectId, status(61, 'paused'));
+    expect(qc.getQueryState(all)?.isInvalidated).toBe(true);
+  });
+
+  it('a change that keeps the status does not refetch the list pages (#641)', () => {
+    const qc = seeded();
+    const all = L('all').queryKey;
+    applyRunStatus(qc, org, projectId, status(61, run(61).status));
+    expect(qc.getQueryState(all)?.isInvalidated).toBe(false);
   });
 
   it('a change that keeps the status does not refetch the run detail (#641)', () => {
