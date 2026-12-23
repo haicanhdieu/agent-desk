@@ -25,7 +25,8 @@ describe('Icon', () => {
   it('draws the issue glyph as a ticket, not a circle with a centre dot', () => {
     const { container } = render(<Icon name="issue" />);
     expect(container.querySelector('svg circle')).toBeNull();
-    expect(container.querySelector('svg path')).not.toBeNull();
+    expect(container.querySelectorAll('svg path')).toHaveLength(2);
+    expect(container.querySelector('svg path')?.getAttribute('d') ?? '').toContain('a1.5 1.5');
   });
 
   it.each(['grid', 'sliders', 'menu'] as const)('renders paths for the %s glyph', (name) => {
