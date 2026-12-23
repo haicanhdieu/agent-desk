@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { mapUsage, sendNew, transcriptStep, usageLine } from '../transcript.mjs';
 
 // Fixtures: plugins/claude-agent/runner/test/fixtures/claude-usage/README.md says which rows are real (scrubbed, Claude Code
-// 2.1.323) and which are derived by editing a real row.
+// 2.1.357) and which are derived by editing a real row.
 const fixtures = join(import.meta.dirname, 'fixtures', 'claude-usage');
 const PREFIX = 'agentdesk: usage ';
 
@@ -169,8 +169,8 @@ describe('sendNew usage lines', () => {
     sendNew({ paths: [path], stateDir, out });
     const sent = await usageSent();
     expect(sent.map((s) => [s.id, s.outputTokens])).toEqual([
-      ['msg_01:req_02', 364],
-      ['msg_03:req_04', 90],
+      ['msg_01:req_02', 334],
+      ['msg_03:req_04', 188],
     ]);
   });
 
@@ -195,7 +195,7 @@ describe('sendNew usage lines', () => {
     sendNew({ paths: [path], stateDir, out });
     const sent = await usageSent();
     expect(sent.map((s) => s.id)).toEqual(['msg_first:req_first', 'msg_retry:req_retry', 'msg_other:req_other']);
-    expect(new Set(sent.map((s) => s.model))).toEqual(new Set(['claude-sonnet-5-5', 'claude-haiku-4-5']));
+    expect(new Set(sent.map((s) => s.model))).toEqual(new Set(['claude-sonnet-5-5', 'claude-haiku-5-5']));
   });
 
   it('handles sidechain rows, synthetic rows, rows without usage or request id, and a missing split', async () => {
@@ -208,7 +208,7 @@ describe('sendNew usage lines', () => {
       'msg_norequest',
       'msg_nosplit:req_nosplit',
     ]);
-    expect(sent[3]).toMatchObject({ cacheWriteTokens: 1311, cacheWriteLongTokens: 0 });
+    expect(sent[3]).toMatchObject({ cacheWriteTokens: 495, cacheWriteLongTokens: 0 });
   });
 
   it('prints no transcript text in a usage line', async () => {
@@ -247,7 +247,7 @@ describe('sendNew usage lines', () => {
     expect(await usageSent()).toHaveLength(2);
   });
 
-  it('also reads the session subagent files (Claude Code 2.1.323 writes sidechain calls there)', async () => {
+  it('also reads the session subagent files (Claude Code 2.1.357 writes sidechain calls there)', async () => {
     const path = join(home, 'sess.jsonl');
     await writeFile(path, jsonl(row({ id: 'msg_main' })));
     const sub = join(home, 'sess', 'subagents');

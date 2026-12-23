@@ -1,8 +1,8 @@
 {
   "install": {
     "package": "@anthropic-ai/claude-code",
-    "version": "2.1.323",
-    "sha256": "819a894d734d8788b5f9b26fab780e3ce68667630b9bedf48204304ee611261c",
+    "version": "2.1.357",
+    "sha256": "b41e16ceaeacf3b13334d950be532c8da37cb927f481004c0cf0105d2ac045c9",
     "bin": "claude"
   },
   "managedConfigs": [{ "file": "managed-settings.json", "target": "/etc/claude-code/managed-settings.json" }],
