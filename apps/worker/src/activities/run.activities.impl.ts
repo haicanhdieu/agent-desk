@@ -1257,7 +1257,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           (codeCredential === undefined ? undefined : compiled.placeholders[`code:${codeCredential}`]) ??
           newPlaceholder();
         const agentEnvNames = new Set(agentAccess?.env.map((e) => e.name) ?? []);
-        const placeholderEnv: { name: string; value: string }[] = [];
+        const placeholderEnv: { name: string; value: string }[] = [...compiled.vars];
         const swapped: Record<string, string> = {};
         for (const e of compiled.env) {
           // The agent's variable is already a secretKeyRef env: only the Secret's value changes.

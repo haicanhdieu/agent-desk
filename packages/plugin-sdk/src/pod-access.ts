@@ -79,6 +79,13 @@ export const PodAccessSchema = z
         }),
       )
       .max(16),
+    /** Plain variables a run needs beside its credentials, such as an API address. Never a secret. */
+    vars: z
+      .array(z.strictObject({ name: z.string().regex(POD_ENV_NAME), value: z.string().max(512).regex(PRINTABLE) }))
+      .max(8)
+      .optional(),
+    /** Tells the agent how to reach the provider with what the pod holds. Plain text, never a secret. */
+    help: z.string().min(1).max(800).optional(),
   })
   .superRefine((a, ctx) => {
     const ids = new Set(a.credentials.map((c) => c.id));

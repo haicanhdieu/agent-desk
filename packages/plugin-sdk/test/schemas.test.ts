@@ -245,8 +245,8 @@ describe('ProviderManifestSchema tips', () => {
 });
 
 describe('CONTRACT_VERSION', () => {
-  it('CONTRACT_VERSION is 2.8.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.8.0');
+  it('CONTRACT_VERSION is 2.9.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.9.0');
   });
 });
 
@@ -348,6 +348,17 @@ describe('PodAccessSchema', () => {
     ...over,
   });
   const ok = (v: unknown) => PodAccessSchema.safeParse(v).success;
+
+  it('takes plain variables and help text within their limits, and none of them is required', () => {
+    const vars = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `TOOL_VAR_${i}`, value: 'x' }));
+    expect(ok(access())).toBe(true);
+    expect(ok(access({ vars: vars(8), help: 'h'.repeat(800) }))).toBe(true);
+    expect(ok(access({ vars: vars(9) }))).toBe(false);
+    expect(ok(access({ vars: [{ name: 'lower', value: 'x' }] }))).toBe(false);
+    expect(ok(access({ vars: [{ name: 'TOOL', value: 'v'.repeat(513) }] }))).toBe(false);
+    expect(ok(access({ vars: [{ name: 'TOOL', value: 'two\nlines' }] }))).toBe(false);
+    expect(ok(access({ help: 'h'.repeat(801) }))).toBe(false);
+  });
 
   it('parses each attach kind', () => {
     expect(ok(access())).toBe(true);

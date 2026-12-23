@@ -270,7 +270,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
             [BROKER_CA_KEY]: ca.certPem,
           };
           Object.assign(secretData, brokerKeys);
-          broker = { placeholderEnv: compiled.env };
+          broker = { placeholderEnv: [...compiled.env, ...compiled.vars] };
           // A retry while this test's Job is already there keeps the grant and the Secret its pod was started with.
           grantKept = (await kube.getRunPod(name)) !== null && (await deps.grantReader.readFresh(grantName)) !== null;
         }

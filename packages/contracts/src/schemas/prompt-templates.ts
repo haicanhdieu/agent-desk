@@ -37,7 +37,7 @@ export const PROMPT_PREVIEW_VALUES = {
 } as const;
 
 export const DEFAULT_TICKET_PROMPT_TEMPLATE = [
-  "Ticket: {{ticket_url}} in {{repository}}. Read it and all its comments before you start, and read it again as you work, because it can change. For a ticket on the code host use its command-line client (for example gh); for a ticket on a board use the board's own API with the credentials your environment gives you; if your environment gives none for that board, say so in your report and do not guess.",
+  "Ticket: {{ticket_url}} in {{repository}}. Read it and all its comments before you start, and read it again as you work, because it can change. For a ticket on the code host use its command-line client (for example gh); for a ticket on a board use the board's own API with the credentials your environment gives you (the environment variable AGENTDESK_ACCESS_HELP, when set, says how); if your environment gives none for that board, say so in your report and do not guess.",
   'Arguments from the user: {{user_args}}',
   'When done, report back on the ticket. Never start a comment with a slash: a comment that starts with / is a command to Agent Desk.',
   'RULE: RAM is capped (/sys/fs/cgroup/memory.max); exceeding it kills the pod. You MUST check memory before heavy tasks and order parallel work to fit, and MUST kill unused processes and shells and delete temp files.',

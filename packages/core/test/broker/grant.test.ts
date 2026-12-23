@@ -100,6 +100,49 @@ describe('compileGrant', () => {
     expect(out.routes[0]?.hosts).toEqual(['code.example.test']);
   });
 
+  const plain = (over: Record<string, unknown>) =>
+    PodAccessSchema.parse({ credentials: [{ id: 't', value: 'another-real-value' }], routes: [], env: [], ...over });
+
+  it("returns every part's variables and one help text, apart from the credential env", () => {
+    const out = compileGrant({
+      parts: [
+        { partKey: 'code', access: plain({ vars: [{ name: 'TOOL_HOST', value: 'a.example.test' }], help: 'first' }) },
+        { partKey: 'board', access: plain({ vars: [{ name: 'BOARD_API', value: 'https://b' }], help: 'second' }) },
+      ],
+      run,
+    });
+    expect(out.vars).toEqual([
+      { name: 'TOOL_HOST', value: 'a.example.test' },
+      { name: 'BOARD_API', value: 'https://b' },
+      { name: 'AGENTDESK_ACCESS_HELP', value: 'first\nsecond' },
+    ]);
+    expect(out.env).toEqual([]);
+    expect(compileGrant({ parts: [{ partKey: 'code', access: testAccess }], run }).vars).toEqual([]);
+  });
+
+  it('throws when a variable takes a name already taken', () => {
+    const compile =
+      (...parts: Record<string, unknown>[]) =>
+      () =>
+        compileGrant({
+          parts: parts.map((p, i) => ({ partKey: i === 0 ? ('code' as const) : ('board' as const), access: plain(p) })),
+          run,
+        });
+    const entry = { name: 'TOOL', value: 'x' };
+    const env = { env: [{ name: 'TOOL', credentialId: 't' }] };
+    expect(compile({ vars: [entry] }, env)).toThrow('duplicate env name TOOL');
+    expect(compile(env, { vars: [entry] })).toThrow('duplicate env name TOOL');
+    expect(compile({ vars: [entry] }, { vars: [entry] })).toThrow('duplicate env name TOOL');
+    expect(compile({ vars: [{ name: 'AGENTDESK_ACCESS_HELP', value: 'x' }] })).toThrow(GrantCompileError);
+  });
+
+  it('throws when a variable or the help text holds a credential value', () => {
+    const compile = (over: Record<string, unknown>) => () =>
+      compileGrant({ parts: [{ partKey: 'code', access: plain(over) }], run });
+    expect(compile({ vars: [{ name: 'TOOL', value: 'x=another-real-value' }] })).toThrow(GrantCompileError);
+    expect(compile({ help: 'use another-real-value' })).toThrow(GrantCompileError);
+  });
+
   it('throws on a duplicate env name', () => {
     expect(() =>
       compileGrant({

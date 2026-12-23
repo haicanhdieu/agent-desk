@@ -177,7 +177,7 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
       ephemeralStorageLimit: '4Gi',
       workspaceSizeLimit: '1Gi',
     },
-    broker: { placeholderEnv: compiled.env },
+    broker: { placeholderEnv: [...compiled.env, ...compiled.vars] },
   });
 
   const args: string[] = [];

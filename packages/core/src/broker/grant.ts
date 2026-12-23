@@ -121,7 +121,12 @@ export interface CompiledGrant {
   values: Record<string, string>;
   placeholders: Record<string, string>;
   env: { name: string; value: string }[];
+  /** Plain variables for the pod. Kept apart from `env`: they are not credential variables. */
+  vars: { name: string; value: string }[];
 }
+
+/** The variable that carries the plugins' help text to the agent. No plugin may declare it itself. */
+const HELP_ENV = 'AGENTDESK_ACCESS_HELP';
 
 export function compileGrant(input: {
   parts: { partKey: GrantPartKey; access: PodAccess }[];
@@ -131,7 +136,20 @@ export function compileGrant(input: {
   const values: Record<string, string> = {};
   const placeholders: Record<string, string> = {};
   const env: { name: string; value: string }[] = [];
-  const envNames = new Set<string>();
+  const vars: { name: string; value: string }[] = [];
+  const help: string[] = [];
+  const envNames = new Set<string>([HELP_ENV]);
+  const claim = (name: string): void => {
+    if (envNames.has(name)) throw new GrantCompileError(`duplicate env name ${name}`);
+    envNames.add(name);
+  };
+  const credentials = input.parts.flatMap((p) => p.access.credentials.map((c) => c.value)).filter((v) => v !== '');
+  const plain = (name: string, value: string): { name: string; value: string } => {
+    if (credentials.some((c) => value.includes(c))) {
+      throw new GrantCompileError(`${name} holds a credential value`);
+    }
+    return { name, value };
+  };
 
   for (const { partKey, access } of input.parts) {
     const key = (id: string): string => `${partKey}:${id}`;
@@ -175,9 +193,14 @@ export function compileGrant(input: {
       });
     }
 
+    for (const v of access.vars ?? []) {
+      claim(v.name);
+      vars.push(plain(v.name, v.value));
+    }
+    if (access.help !== undefined) help.push(access.help);
+
     for (const e of access.env) {
-      if (envNames.has(e.name)) throw new GrantCompileError(`duplicate env name ${e.name}`);
-      envNames.add(e.name);
+      claim(e.name);
       const prefix = e.placeholderPrefix ?? '';
       env.push({ name: e.name, value: placeholderFor(e.credentialId, prefix) });
     }
@@ -185,7 +208,8 @@ export function compileGrant(input: {
       if (key(id) in values) placeholders[key(id)] = p.placeholder;
     }
   }
-  return { routes, values, placeholders, env };
+  if (help.length > 0) vars.push(plain(HELP_ENV, help.join('\n')));
+  return { routes, values, placeholders, env, vars };
 }
 
 const DIGEST = 'digest';

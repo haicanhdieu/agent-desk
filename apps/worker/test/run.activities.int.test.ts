@@ -5579,6 +5579,7 @@ describe('credential broker grants', () => {
   let withAccess: boolean;
   let nullAccess: boolean;
   let legacyBoardEnv: Record<string, string>;
+  let boardPlain: Record<string, unknown>;
 
   beforeAll(async () => {
     await asOwner(async (c) => {
@@ -5614,6 +5615,7 @@ describe('credential broker grants', () => {
     withAccess = true;
     nullAccess = false;
     legacyBoardEnv = {};
+    boardPlain = {};
   });
 
   const brokerConfig: () => Config = () => ({
@@ -5673,6 +5675,7 @@ describe('credential broker grants', () => {
                       },
                     ],
                     env: [{ name: 'BOARD_TOKEN', credentialId: 'token' }],
+                    ...boardPlain,
                   },
           }
         : {}),
@@ -5766,6 +5769,41 @@ describe('credential broker grants', () => {
     expect(secret[BROKER_CA_KEY]).not.toContain('PRIVATE KEY');
     await a.deleteJob(ctx);
     await a.deleteRunVolume(ctx);
+  });
+
+  it('gives the pod the plain variables and help text a plugin declares, outside the credential env', async () => {
+    boardPlain = { vars: [{ name: 'BOARD_API', value: 'https://board.test/$$x' }], help: 'call $BOARD_API' };
+    const runId = await seedBrokerRun('board', 'FB-9');
+    const ctx = await ctxFor(runId);
+    const a = acts();
+    await a.createRunSecretAndJob(ctx);
+    const env = (await kube.podEnv(`run-${runId}`)) ?? {};
+    expect(env.BOARD_API).toBe('https://board.test/$$x');
+    expect(env.AGENTDESK_ACCESS_HELP).toBe('call $BOARD_API');
+    expect(env.AGENTDESK_CREDENTIAL_ENV?.split(',')).not.toContain('BOARD_API');
+    expect(env.AGENTDESK_CREDENTIAL_ENV?.split(',')).not.toContain('AGENTDESK_ACCESS_HELP');
+    await a.deleteJob(ctx);
+    await a.deleteRunVolume(ctx);
+  });
+
+  it('fails the run when a project variable takes the name of a plugin variable', async () => {
+    boardPlain = { vars: [{ name: 'BOARD_API', value: 'https://board.test' }] };
+    await asOwner((c) =>
+      c.query(
+        `insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
+         values ($1, $2, 'BOARD_API', 'plain', 'https://elsewhere.test', 10, 'tester')`,
+        [ORG, splitProject],
+      ),
+    );
+    try {
+      const runId = await seedBrokerRun('board', 'FB-10');
+      await expect(acts().createRunSecretAndJob(await ctxFor(runId))).rejects.toMatchObject({
+        type: 'ProjectEnvClash',
+      });
+      expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
+    } finally {
+      await asOwner((c) => c.query('delete from project_env_vars where project_id = $1', [splitProject]));
+    }
   });
 
   it('an agent that declares podAccess keeps its credential in the grant: placeholder in the Secret and a secretKeyRef env (A3)', async () => {
