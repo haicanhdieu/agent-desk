@@ -6,11 +6,11 @@ Replace the hand-written activity fixtures with payloads captured from a real ru
 
 ## Status today
 
-The activity fixtures are **hand-written** to each CLI's documented hook shapes, and scrubbed. They are not captured from a live run, and were written for the versions in the last column, older than the current pins (Claude 2.1.355, Codex 0.179.0, OpenCode 2.6.7); this is an open item. The mappers are tested against them, so a real payload that differs from the docs is not yet caught.
+The activity fixtures are **hand-written** to each CLI's documented hook shapes, and scrubbed. They are not captured from a live run, and were written for the versions in the last column, older than the current pins (Codex 0.179.0, OpenCode 2.6.7), except Claude (still on its pin 2.1.323); this is an open item. The mappers are tested against them, so a real payload that differs from the docs is not yet caught.
 
 | Plugin   | Where the activity payloads live                                       | Pin (in `runner.json`) | Fixtures written for |
 | -------- | ---------------------------------------------------------------------- | ---------------------- | -------------------- |
-| Claude   | `plugins/claude-agent/runner/test/fixtures/activity-*.json`            | `2.1.355`              | `2.1.323`            |
+| Claude   | `plugins/claude-agent/runner/test/fixtures/activity-*.json`            | `2.1.323`              | `2.1.323`            |
 | Codex    | `recordedEvents` in `plugins/codex-agent/runner/test/activity.test.ts` | `0.179.0`              | `0.172.0`            |
 | OpenCode | `plugins/opencode-agent/runner/test/fixtures/activity-*.json`          | `2.6.7`                | `2.4.4`              |
 
