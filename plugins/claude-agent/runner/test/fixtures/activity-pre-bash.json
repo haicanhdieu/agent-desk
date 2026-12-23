@@ -2,7 +2,22 @@
   "session_id": "s1",
   "transcript_path": "/workspace/repo/.claude/t.jsonl",
   "cwd": "/workspace/repo",
+  "prompt_id": "p1",
+  "permission_mode": "default",
+  "agent_id": "scrubbed",
+  "agent_type": "scrubbed",
+  "effort": {
+    "level": "high"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
   "hook_event_name": "PreToolUse",
   "tool_name": "Bash",
-  "tool_input": { "command": "pnpm install --frozen-lockfile\nrm -rf /", "description": "Install dependencies" }
+  "tool_input": {
+    "command": "pnpm install --frozen-lockfile\nrm -rf /",
+    "description": "Install dependencies"
+  },
+  "tool_use_id": "toolu_1"
 }

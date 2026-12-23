@@ -2,12 +2,33 @@
   "session_id": "s1",
   "transcript_path": "/workspace/repo/.claude/t.jsonl",
   "cwd": "/workspace/repo",
+  "prompt_id": "p1",
+  "permission_mode": "default",
+  "effort": {
+    "level": "high"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
   "hook_event_name": "Stop",
   "stop_hook_active": false,
   "last_assistant_message": "Started a build.",
   "background_tasks": [
-    { "type": "shell", "id": "bash-1", "status": "running", "command": "sleep 600 && curl -H token=SECRET x" },
-    { "type": "subagent", "id": "agent-a1", "status": "running" }
+    {
+      "id": "bash-1",
+      "type": "shell",
+      "status": "running",
+      "description": "Start a long build",
+      "command": "sleep 600 && curl -H token=SECRET x"
+    },
+    {
+      "id": "agent-a1",
+      "type": "subagent",
+      "status": "running",
+      "description": "scrubbed",
+      "agent_type": "general-purpose"
+    }
   ],
   "session_crons": []
 }
