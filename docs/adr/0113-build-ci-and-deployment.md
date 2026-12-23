@@ -1,7 +1,7 @@
 # 0113. Build, CI and deployment
 
 - Status: Accepted
-- Last verified: 2026-12-23 against 6d3ae06a
+- Last verified: 2026-12-23 against 21b8688c
 - Replaces: ADR-0016, ADR-0017, ADR-0018 (old numbers, for search)
 
 ## Scope
@@ -90,7 +90,7 @@ CI proves each image builds and starts the way it is meant to run. Env-only wiri
 - No amd64 images exist: the worker image copies the arm64 `@swc/core` addon and the opencode runner manifest verifies the arm64 binary.
 - Deployment, routing and host setup are provided by the platform, not by this repo.
 - `web` and the API must be put on one origin by something outside this repo.
-- The broker's Deployment (two or more replicas across zones, with a disruption budget), its service account, `BROKER_NAMESPACE` and the RBAC above are provided by the platform; this repo holds no manifest for them. They MUST exist before a worker that turns the broker on is deployed: without them every run and setup test waits with `broker_unavailable`, and a worker whose policy apply fails does not start. A broker deployed alone has no effect until a worker writes grants.
+- The broker's Deployment (two or more replicas across zones, with a disruption budget), its service account, `BROKER_NAMESPACE` and the RBAC above are provided by the platform; this repo holds no manifest for them. They MUST exist before a worker that turns the broker on is deployed: without them every run and setup test waits with `broker_unavailable`, and a worker whose policy apply fails does not start. A broker deployed alone has no effect until a worker writes grants. Deploy the broker with or before the worker: an older broker rejects a grant that holds an answer route, so every request of that run gets a 407.
 - The worker's RBAC for `networkpolicies`, Temporal's TLS and authorizer, and the CNI that enforces NetworkPolicy are provided by the platform; `scripts/e2e-local.ts` still connects to the local Temporal in clear.
 - `TRUSTED_PROXY_CIDRS` is set by the platform to its ingress; without it every request through the ingress shares the ingress's rate-limit bucket. The limits are kept in memory per replica, so N replicas allow N times the limit.
 - `docker-compose.yml` is for local development only (default passwords, an unauthenticated Temporal); it publishes its ports on `127.0.0.1`.
