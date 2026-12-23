@@ -176,8 +176,7 @@ export async function setRunStatusTx(
   // time between pods (paused, queued for a resume) is in no counter.
   const podStopped = !holding && run.podStartedAt !== null;
   // A resume or reopen that fails while its pod is still `starting` restores the parked run (paused, or succeeded with
-  // `restored`): that pod never ran, so
-  // it is in neither counter and the last run stays the pod before it.
+  // `restored`): that pod never ran, so it is in neither counter and the last run stays the pod before it.
   const neverRan = podStopped && previous === 'starting' && (status === 'paused' || input.restored === true);
   const podSecondsOfLast = podStopped
     ? Math.max(0, Math.floor((at.getTime() - (run.podStartedAt?.getTime() ?? at.getTime())) / 1000))

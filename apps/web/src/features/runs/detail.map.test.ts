@@ -842,6 +842,15 @@ describe('toRunDetail', () => {
       expect(d.endedAt).toBe('11:30:17, exit 1');
     });
 
+    it('a resumed run: the note carries the total of every pod, not the last pod (#641)', () => {
+      // Last pod 1m 10s (start to finish); the pod before it ran 20 minutes: the total is 21m 10s.
+      const podTimes = { podSeconds: 1270, lastPodSeconds: 70 };
+      const ok = detail({ ...ended({ status: 'succeeded', exitCode: 0 }), ...podTimes });
+      expect(ok.endNote?.title).toBe('Succeeded in 21m 10s.');
+      const bad = detail({ ...ended({ status: 'failed', exitCode: 1, failureReason: null }), ...podTimes });
+      expect(bad.endNote?.title).toBe('Failed after 21m 10s');
+    });
+
     it('failed without a reason or exit code', () => {
       const d = detail(ended({ status: 'failed', exitCode: null, failureReason: null }));
       expect(d.endNote?.title).toBe('Failed after 1m 10s');

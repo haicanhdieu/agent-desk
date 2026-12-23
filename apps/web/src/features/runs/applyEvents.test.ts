@@ -363,7 +363,7 @@ describe('applyRunStatus', () => {
     const qc = seeded();
     const detail = runsQueries.detail(org, projectId, 61).queryKey;
     expect(qc.getQueryState(detail)?.isInvalidated).toBe(false);
-    applyRunStatus(qc, org, projectId, status(61, 'idle'));
+    applyRunStatus(qc, org, projectId, status(61, 'paused'));
     expect(qc.getQueryState(detail)?.isInvalidated).toBe(true);
   });
 
@@ -373,6 +373,19 @@ describe('applyRunStatus', () => {
     expect(qc.getQueryState(all)?.isInvalidated).toBe(false);
     applyRunStatus(qc, org, projectId, status(61, 'paused'));
     expect(qc.getQueryState(all)?.isInvalidated).toBe(true);
+  });
+
+  it('running to idle moves no pod time: neither the run detail nor its list page is refetched (#641)', () => {
+    const qc = seeded();
+    const detail = runsQueries.detail(org, projectId, 61).queryKey;
+    const all = L('all').queryKey;
+    // Put run 61 in `running` first, then clear the invalidation that change caused.
+    applyRunStatus(qc, org, projectId, status(61, 'running', 20));
+    qc.getQueryCache().find({ queryKey: detail, exact: true })?.setState({ isInvalidated: false });
+    qc.getQueryCache().find({ queryKey: all, exact: true })?.setState({ isInvalidated: false });
+    applyRunStatus(qc, org, projectId, status(61, 'idle', 21));
+    expect(qc.getQueryState(detail)?.isInvalidated).toBe(false);
+    expect(qc.getQueryState(all)?.isInvalidated).toBe(false);
   });
 
   it('a change that keeps the status does not refetch the list pages (#641)', () => {

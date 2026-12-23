@@ -205,6 +205,9 @@ export function applyActivityEvent(qc: QueryClient, org: string, runId: string, 
   });
 }
 
+/** The statuses a run's pod is up in (the worker's holding statuses). */
+const POD_UP: ReadonlySet<string> = new Set(['starting', 'running', 'idle', 'done']);
+
 export function applyRunStatus(qc: QueryClient, org: string, projectId: string, e: StatusChange): void {
   const before = cachedRun(qc, org, projectId, e);
   // The two streams deliver the same changes at different times: a change at or before one already applied (a
@@ -221,12 +224,15 @@ export function applyRunStatus(qc: QueryClient, org: string, projectId: string, 
   applied.set(e.runId, e.seq);
   // The other stream may have applied this change already: patching again is harmless, moving counts is not.
   const changed = before?.status !== e.status;
+  // A pod starts or stops only when the status enters or leaves a pod-up one: running to idle on each turn moves no
+  // pod time.
+  const podTimeMoves = changed && (before === undefined || POD_UP.has(before.status) !== POD_UP.has(e.status));
 
   const detailKey = runsQueries.detail(org, projectId, e.number).queryKey;
   qc.setQueryData(detailKey, (r) => r && patched(r, e));
   // The pod times (podStartedAt, podSeconds, lastPodSeconds) are the server's and no event carries them: a status
   // change starts or stops a pod, so the run is read again (the patch above shows the status meanwhile).
-  if (changed) void qc.invalidateQueries({ queryKey: detailKey, exact: true });
+  if (podTimeMoves) void qc.invalidateQueries({ queryKey: detailKey, exact: true });
   for (const [key, list] of qc.getQueriesData<RunList>({
     queryKey: listsKey(org, projectId),
   })) {
@@ -242,7 +248,7 @@ export function applyRunStatus(qc: QueryClient, org: string, projectId: string, 
         items: list.items.map((r) => (r.id === e.runId ? patched(r, e) : r)),
       });
       // A status change starts or stops a pod, and no event carries the pod times, so the page is read again.
-      if (changed) refetch();
+      if (podTimeMoves) refetch();
     } else if (!changed) {
       continue;
     } else if (scope === undefined || mayChangeMembership(scope, before, e.status)) {
