@@ -116,6 +116,7 @@ docker run -d --name "$holder" --network "$net" --network-alias broker --user "$
   --sysctl net.ipv4.ip_unprivileged_port_start=0 \
   --add-host github.com:127.0.0.1 --add-host api.github.com:127.0.0.1 \
   --add-host gitlab.com:127.0.0.1 --add-host api.trello.com:127.0.0.1 \
+  --add-host git.smoke.test:127.0.0.1 --add-host echo.smoke.test:127.0.0.1 \
   --entrypoint sleep "$worker" 3600 > /dev/null
 
 # The worker's tree, copied out so the runner image's node (which has git) can run the upstream doubles from it.
@@ -153,13 +154,15 @@ const upstream = await createUpstreamCa();
 await mkdir(join(dir, 'dev-hosts'), { recursive: true });
 await writeFile(join(dir, 'dev-hosts', 'ca.crt'), upstream.ca.certPem);
 
-// Step 1: a git host and an echo host on a loopback port.
-const git = await startGitHttp(upstream, { password: real });
+// Step 1: a git host and an echo host on a loopback port, under names that resolve to 127.0.0.1 only.
+const git = await startGitHttp(upstream, { password: real, hostname: 'git.smoke.test' });
+const gitHost = `git.smoke.test:${git.port}`;
 const echo = await startDouble(upstream, (_req, res, _body, rec) => {
   const ok = rec.headers.authorization === `Bearer ${real}`;
   res.statusCode = ok ? 200 : 401;
   res.end(ok ? 'swapped' : 'denied');
-});
+}, { hostname: 'echo.smoke.test' });
+const echoHost = `echo.smoke.test:${echo.port}`;
 
 // Step 2: the providers under their real names. Each double answers only with the real value in the slot the provider
 // uses; a placeholder (or nothing) gets 401, which fails the pod's step.
@@ -299,24 +302,24 @@ const access = {
   routes: [
     {
       credentialId: 'token',
-      hosts: [git.host],
+      hosts: [gitHost],
       methods: ['GET', 'POST'],
       paths: ['/repo.git', '/repo.git/**'],
       attach: { kind: 'basic', username: 'x-access-token' },
     },
     {
       credentialId: 'token',
-      hosts: [echo.host],
+      hosts: [echoHost],
       methods: ['GET'],
-      paths: ['/'],
+      paths: ['/echo'],
       attach: { kind: 'header', name: 'Authorization', prefix: 'Bearer ' },
     },
   ],
   env: [{ name: 'BROKER_SMOKE_TOKEN', credentialId: 'token' }],
 };
 await podGrant('', [{ partKey: 'code', access }], { repoPath: null, ticketRef: null, boardPath: null }, (env) => ({
-  REPO_CLONE_URL: `https://x-access-token:${env.BROKER_SMOKE_TOKEN}@${git.host}/repo.git`,
-  SMOKE_ECHO_URL: `https://${echo.host}/`,
+  REPO_CLONE_URL: `https://x-access-token:${env.BROKER_SMOKE_TOKEN}@${gitHost}/repo.git`,
+  SMOKE_ECHO_URL: `https://${echoHost}/echo`,
 }));
 
 // Step 2: what each plugin's podAccess declares for a run. GitHub (code) and Trello (board) in one pod, GitLab in another.

@@ -4,8 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 // Static checks of scripts/smoke-broker.sh (it needs docker, so it cannot run here), plus its argument check, which
-// runs before docker is touched. Running it in the `images / build` CI job is a pending follow-up (#602), so no case
-// here covers the CI step yet.
+// runs before docker is touched. The workflows that run it are read as text too.
 const scriptPath = resolve(__dirname, 'smoke-broker.sh');
 const script = readFileSync(scriptPath, 'utf8');
 
@@ -58,6 +57,21 @@ describe('scripts/smoke-broker.sh containers', () => {
     expect(script).toMatch(/:\/run\/agentdesk\/broker-ca\.crt:ro/);
     expect(script).toContain('HTTPS_PROXY');
     expect(script).toMatch(/--read-only/);
+  });
+
+  // `localhost` answers ::1 first inside a container, and the doubles listen on 127.0.0.1 only.
+  it('names the step 1 doubles with hosts mapped to 127.0.0.1, never localhost', () => {
+    for (const host of ['git.smoke.test', 'echo.smoke.test']) {
+      expect(script).toContain(`--add-host ${host}:127.0.0.1`);
+      expect(script).toContain(`hostname: '${host}'`);
+    }
+    expect(script).not.toMatch(/\$\{(git|echo)\.host\}|hosts: \[(git|echo)\.host\]/);
+  });
+
+  // A route path of `/` matches no request, so the echo read would leave without its credential.
+  it('declares the step 1 echo route on a path a request can match', () => {
+    expect(script).toContain("paths: ['/echo']");
+    expect(script).toContain('`https://${echoHost}/echo`');
   });
 
   it('checks git clone, git push and a curl swap through the broker', () => {
@@ -147,5 +161,32 @@ describe('scripts/smoke-broker.sh header prefixes', () => {
   it('lets the GitHub API double accept both the Bearer and the token scheme', () => {
     expect(script).toContain('`Bearer ${real}`');
     expect(script).toContain('`token ${real}`');
+  });
+});
+
+describe('the broker check in CI and release', () => {
+  const workflow = (name: string) => readFileSync(resolve(__dirname, '..', '.github', 'workflows', name), 'utf8');
+  /** One job's block: from its two-space key to the next one. */
+  const job = (text: string, name: string) => new RegExp(`^  ${name}:\n(?:(?: {4}.*)?\n)*`, 'm').exec(text)?.[0] ?? '';
+
+  it('runs in the images job after the runner smoke', () => {
+    const images = job(workflow('ci.yml'), 'images');
+    const runner = images.indexOf('name: Smoke runner');
+    expect(runner).toBeGreaterThan(-1);
+    expect(images.indexOf('bash scripts/smoke-broker.sh')).toBeGreaterThan(runner);
+  });
+
+  it('runs on the release tag in a gate job that the image push needs', () => {
+    const release = workflow('release.yml');
+    const gate = job(release, 'gate');
+    expect(gate).toContain('name: release / broker gate');
+    expect(gate).toContain('needs: release-please');
+    expect(gate).toContain("if: needs.release-please.outputs.release_created == 'true'");
+    expect(gate).toContain('runs-on: ubuntu-24.04-arm');
+    expect(gate).toContain('ref: ${{ needs.release-please.outputs.tag_name }}');
+    expect(gate).toContain('-t agentdesk-worker:ci');
+    expect(gate).toContain('-t agentdesk-runner:ci');
+    expect(gate).toContain('bash scripts/smoke-broker.sh');
+    expect(job(release, 'images')).toContain('needs: [release-please, gate]');
   });
 });
