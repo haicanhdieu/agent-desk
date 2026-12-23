@@ -1,10 +1,13 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { z } from 'zod';
-import { AccessDto, AgentDto, RuleDto } from '@agentdesk/contracts';
+import { AccessDto, AgentDto, RuleDto, RunLogResponse, SetupScriptDto } from '@agentdesk/contracts';
 import {
   AMPLE_LIMITS,
   API,
+  FAKE_GATEWAY_SECRET_VALUE,
+  FAKE_STATE_DIR,
   PLACEHOLDER_RE,
   REPO,
   addBrokerCalls,
@@ -17,7 +20,9 @@ import {
   echoEnv,
   fakeCardComments,
   fakeChangeRequests,
+  fakeGatewayHostUrl,
   fakeHostsUrl,
+  inviteAndSignIn,
   fakePushedBranches,
   mapProviderUser,
   newProviderUser,
@@ -66,6 +71,8 @@ interface World {
   boardAuthor: { providerUserId: string; providerLogin: string };
   /** The board connection's real key: it must never reach the pod or a comment. */
   boardKey: string;
+  /** The agent credential's real value: it must never reach the pod. */
+  agentKey: string;
 }
 
 let world: World;
@@ -95,9 +102,10 @@ test.beforeAll(async ({ browser, request }) => {
   }
   await setRunnerSize(api, projectId, RUNNER);
   const agent = AgentDto.parse(await ok(await api.get(`/api/projects/${projectId}/agent`), 200, 'agent'));
+  const agentKey = `sk-ant-e2e-${randomBytes(8).toString('hex')}`;
   await ok(
     await api.put(`/api/agents/${agent.id}/credential`, {
-      data: { type: 'api_key', value: `sk-ant-e2e-${randomBytes(8).toString('hex')}` },
+      data: { type: 'api_key', value: agentKey },
     }),
     200,
     'set credential',
@@ -133,7 +141,7 @@ test.beforeAll(async ({ browser, request }) => {
     login: boardAuthor.providerLogin,
     userId,
   });
-  world = { page, handle, projectId, codeAuthor, boardAuthor, boardKey };
+  world = { page, handle, projectId, codeAuthor, boardAuthor, boardKey, agentKey };
 });
 
 test.afterAll(async () => {
@@ -486,5 +494,196 @@ test.describe('BR-28: a run on a code-side ticket gets no board access', () => {
     ).toBe(true);
     expect(lines.filter((l) => l.startsWith('agentdesk: env ') && /BOARD/.test(l))).toEqual([]);
     expect(lines.join('\n')).not.toContain(world.boardKey);
+  });
+});
+
+/*
+ * BR-1, BR-15, BR-16: the runner holds a Gateway secret `E2E_GW_TOKEN` (host H, the dev Gateway host, value
+ * FAKE_GATEWAY_SECRET_VALUE, sent as header Authorization) and a Setup only secret `E2E_SETUP_TOKEN` named in the
+ * setup script. The fake pod logs `agentdesk: env <NAME> <12 hex of sha256(value)>` for each agent variable and, in its
+ * setup phase, `agentdesk: setup-env <NAME> <12 hex>` into the run's setup log.
+ */
+const hash12 = (value: string): string => createHash('sha256').update(value).digest('hex').slice(0, 12);
+const GW_NAME = 'E2E_GW_TOKEN';
+const SETUP_NAME = 'E2E_SETUP_TOKEN';
+const GW_HOST = `localhost:${process.env['FAKE_GATEWAY_HOST_PORT'] ?? '3444'}`;
+const setupValue = `setup-real-${randomBytes(6).toString('hex')}`;
+
+/** The `agentdesk: env <NAME> <hash>` lines (name to hash) and the workspace token file's hash in `lines`. */
+function hashesOf(lines: string[]): { env: Map<string, string>; file: string | null } {
+  const env = new Map<string, string>();
+  let file: string | null = null;
+  for (const l of lines) {
+    const e = /^agentdesk: env (\S+) (\S*)$/.exec(l);
+    if (e) env.set(e[1] ?? '', e[2] ?? '');
+    const f = /^agentdesk: file workspace-token (\S+)$/.exec(l);
+    if (f) file = f[1] ?? null;
+  }
+  return { env, file };
+}
+
+/** The hashes of every real value this world holds: none may show in the pod. */
+const realHashes = (): string[] =>
+  [
+    FAKE_GATEWAY_SECRET_VALUE,
+    setupValue,
+    'fake-workspace-token',
+    'fake-workspace-token\n',
+    world.boardKey,
+    world.agentKey,
+  ].map(hash12);
+
+test.describe('Gateway and Setup only secrets', () => {
+  test.beforeAll(async () => {
+    const { page, projectId } = world;
+    await ok(
+      await page.request.post(`/api/projects/${projectId}/env-secrets`, {
+        data: {
+          name: GW_NAME,
+          value: FAKE_GATEWAY_SECRET_VALUE,
+          mode: 'gateway',
+          gateway: { hosts: [GW_HOST], attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' } },
+        },
+      }),
+      201,
+      'add gateway secret',
+    );
+    await ok(
+      await page.request.post(`/api/projects/${projectId}/env-secrets`, {
+        data: { name: SETUP_NAME, value: setupValue, mode: 'setup_only' },
+      }),
+      201,
+      'add setup only secret',
+    );
+    const before = SetupScriptDto.nullable().parse(
+      await ok(await page.request.get(`/api/projects/${projectId}/setup-script`), 200, 'setup script'),
+    );
+    await ok(
+      await page.request.put(`/api/projects/${projectId}/setup-script`, {
+        data: { body: `echo "using $${SETUP_NAME}" > /dev/null\n`, baseVersion: before?.version ?? null },
+      }),
+      200,
+      'save setup script',
+    );
+  });
+
+  test('TC-1.1: every credential variable and the workspace token file show a placeholder, never a real value', async () => {
+    const { runId } = await startBoardRun(`--fake-echo-env=${GW_NAME}`);
+    await placeholderOf(runId, GW_NAME);
+    const { env, file } = hashesOf(await podLogLines(runId));
+    const real = realHashes();
+    expect(file, 'the workspace token file has a hash line').not.toBeNull();
+    expect(real, 'the file hash is not a real value hash').not.toContain(file);
+    const names = [...env.keys()].filter((n) => n !== SETUP_NAME);
+    expect(names, 'the gateway secret and the board token have hash lines').toEqual(
+      expect.arrayContaining([GW_NAME, 'FAKE_BOARD_TOKEN']),
+    );
+    for (const name of names) expect(real, `${name} holds no real value`).not.toContain(env.get(name));
+    // Each value, read through --fake-echo-env (one run per variable), is a placeholder.
+    for (const name of names.filter((n) => n !== GW_NAME)) {
+      const other = await startBoardRun(`--fake-echo-env=${name}`);
+      expect(await placeholderOf(other.runId, name), `${name} read through --fake-echo-env`).toMatch(PLACEHOLDER_RE);
+    }
+    const code = await startCodeRun('--fake-echo-env=GH_TOKEN');
+    expect(await placeholderOf(code.runId, 'GH_TOKEN')).toMatch(PLACEHOLDER_RE);
+    expect(real).not.toContain(hashesOf(await podLogLines(code.runId)).env.get('GH_TOKEN'));
+  });
+
+  test('TC-1.2: the Setup only secret has no agent env line, or only a placeholder, and no line holds a real hash', async () => {
+    const { runId } = await startBoardRun(`--fake-echo-env=${GW_NAME}`);
+    await placeholderOf(runId, GW_NAME);
+    const { env, file } = hashesOf(await podLogLines(runId));
+    const real = realHashes();
+    const setupHash = env.get(SETUP_NAME);
+    if (setupHash !== undefined) expect(setupHash).not.toBe(hash12(setupValue));
+    expect(real).not.toContain(file);
+    for (const [name, h] of env) expect(real, `${name}'s hash`).not.toContain(h);
+  });
+
+  test('TC-1.3: a person with terminal:attach on the project sees the same placeholder hashes', async ({ browser }) => {
+    const { runId } = await startBoardRun(`--fake-echo-env=${GW_NAME}`);
+    const placeholder = await placeholderOf(runId, GW_NAME);
+    const own = hashesOf(await podLogLines(runId));
+    const pa = await asPlatformAdmin();
+    const ctx = await browser.newContext();
+    try {
+      const other = await ctx.newPage();
+      const orgId = await platformOrgIdBySlug(pa, world.handle);
+      await inviteAndSignIn(other, pa, orgId, `bk-att-${randomBytes(4).toString('hex')}`, 'admin', {
+        type: 'project',
+        projectIds: [world.projectId],
+      });
+      let seen = '';
+      await expect
+        .poll(
+          async () => {
+            const res = RunLogResponse.parse(
+              await ok(await other.request.get(`/api/runs/${runId}/log`), 200, 'run log as the other person'),
+            );
+            seen = res.items
+              .filter((e) => e.type === 'scrollback')
+              .map((e) => (typeof e.payload.text === 'string' ? e.payload.text : ''))
+              .join('\n');
+            return seen.includes(`agentdesk: env ${GW_NAME} `);
+          },
+          { timeout: 90_000, intervals: [500, 1000] },
+        )
+        .toBe(true);
+      const lines = seen.split(/\r?\n/u);
+      const theirs = hashesOf(lines);
+      const real = realHashes();
+      for (const [name, h] of theirs.env) {
+        expect(h, `${name} hash seen by the other person`).toBe(own.env.get(name));
+        expect(real).not.toContain(h);
+      }
+      expect(theirs.file).toBe(own.file);
+      expect(
+        lines.find((l) => l.endsWith(placeholder)),
+        'the echoed value is the placeholder',
+      ).toMatch(PLACEHOLDER_RE);
+    } finally {
+      await ctx.close().catch(() => null);
+      await pa.dispose();
+    }
+  });
+
+  test('TC-15.1: a call to the Gateway host with the placeholder in Authorization gets the host 200, not 401', async () => {
+    const { runId } = await startBoardRun(`--fake-echo-env=${GW_NAME}`);
+    const placeholder = await placeholderOf(runId, GW_NAME);
+    const done = await callThroughBroker(runId, [
+      { name: 'gw', method: 'GET', url: fakeGatewayHostUrl('/'), headers: bearer(placeholder) },
+    ]);
+    expect(done['gw']?.status).toBe(200);
+  });
+
+  test('TC-15.2: the same placeholder sent to another host reaches it unchanged', async () => {
+    const { runId } = await startBoardRun(`--fake-echo-env=${GW_NAME}`);
+    const placeholder = await placeholderOf(runId, GW_NAME);
+    const done = await callThroughBroker(runId, [
+      { name: 'other', method: 'GET', url: fakeHostsUrl('/scm/echo'), headers: bearer(placeholder) },
+    ]);
+    expect(done['other']?.status).toBe(200);
+    const echoed = parsed(z.object({ credential: z.string() }).passthrough(), done['other']);
+    expect(echoed.credential).toMatch(PLACEHOLDER_RE);
+    expect(echoed.credential).toBe(placeholder);
+    expect(done['other']?.body, 'the real value is not echoed').not.toContain(FAKE_GATEWAY_SECRET_VALUE);
+  });
+
+  test('TC-16.1: the setup phase of a run holds the Setup only secret (its hash line shows, never the value)', async () => {
+    const { runId } = await startBoardRun(`--fake-echo-env=${GW_NAME}`);
+    await placeholderOf(runId, GW_NAME);
+    const setupLog = await readFile(`${FAKE_STATE_DIR}/kube/run-${runId}/setup-log`, 'utf8');
+    expect(setupLog).toContain(`agentdesk: setup-env ${SETUP_NAME} ${hash12(setupValue)}`);
+    expect(setupLog).not.toContain(setupValue);
+  });
+
+  test('TC-16.2: the agent env has no line for the Setup only secret', async () => {
+    const { runId } = await startBoardRun(`--fake-echo-env=${GW_NAME}`);
+    await placeholderOf(runId, GW_NAME);
+    const lines = await podLogLines(runId);
+    // The gateway secret's line proves the agent env lines were already written when the log is read.
+    expect(lines.some((l) => l.startsWith(`agentdesk: env ${GW_NAME} `))).toBe(true);
+    expect(lines.filter((l) => l.startsWith(`agentdesk: env ${SETUP_NAME} `))).toEqual([]);
+    expect(lines.join('\n')).not.toContain(setupValue);
   });
 });

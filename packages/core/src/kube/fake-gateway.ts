@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, open, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -362,6 +363,24 @@ export class FakeKubeGateway implements KubeGateway {
         ...(spec.spec?.template.spec?.initContainers?.some((c) => c.name === SETUP_CONTAINER) ? { setup: true } : {}),
       }),
     );
+
+    // The setup init container's own env (its Setup only secretKeyRefs, such as E2E_ names) is not the agent's env: the
+    // fake pod gets one process env, which must stay the agent's. The fake records what the setup phase saw as the
+    // pod's prepare lines would (a hash, never the value), ahead of the pod's own setup-log lines.
+    const setupContainer = spec.spec?.template.spec?.initContainers?.find((c) => c.name === SETUP_CONTAINER);
+    for (const e of setupContainer?.env ?? []) {
+      if (!e.name.startsWith('E2E_')) continue;
+      const ref = e.valueFrom?.secretKeyRef;
+      const value =
+        e.value !== undefined
+          ? e.value
+          : ref?.name && ref.key
+            ? (await this.readSecret(ref.name))?.[ref.key]
+            : undefined;
+      if (value === undefined) continue;
+      const hash = createHash('sha256').update(value).digest('hex').slice(0, 12);
+      await appendFile(join(dir, 'setup-log'), `agentdesk: setup-env ${e.name} ${hash}\n`);
+    }
 
     const env: Record<string, string> = {};
     // Like the cluster: env comes from literal values and explicit secretKeyRefs only, so the workspace token key (a

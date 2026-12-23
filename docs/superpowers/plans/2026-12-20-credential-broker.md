@@ -1924,9 +1924,9 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Covers, local env: BR-1 TC-1.1 to TC-1.3; BR-15 TC-15.1, TC-15.2 (H is the dev Gateway host `localhost:${FAKE_GATEWAY_HOST_PORT}`, which answers 200 only for `FAKE_GATEWAY_SECRET_VALUE`, used as `E2E_GW_TOKEN`'s value; H2 is the fake code host's echo endpoint on `localhost:${FAKE_HOSTS_PORT}`; Task 73); BR-16 TC-16.1, TC-16.2 (in `run-credential-broker.spec.ts`); BR-39 TC-39.3 (`setup-test-capacity.spec.ts`). Secrets made through the API with `E2E_` names.
 
-- [ ] **Step 1:** Write the cases tagged by TC; every value read through `--fake-echo-env` (TC-1.x, TC-15.x) matches `PLACEHOLDER_RE` after any prefix, and no hash line equals a real value's hash.
-- [ ] **Step 2:** Run each by `-g`. Expected: PASS.
-- [ ] **Step 3:** Commit `test(web): Gateway and Setup only local e2e`.
+- [x] **Step 1:** Write the cases tagged by TC; every value read through `--fake-echo-env` (TC-1.x, TC-15.x) matches `PLACEHOLDER_RE` after any prefix, and no hash line equals a real value's hash.
+- [x] **Step 2:** Run each by `-g`. Expected: PASS.
+- [x] **Step 3:** Commit `test(web): Gateway and Setup only local e2e`.
 
 ---
 

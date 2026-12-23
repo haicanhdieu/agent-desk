@@ -44,6 +44,17 @@ describe('the fake scm host', () => {
     expect((await fetch(`${base}/scm/echo`, { headers: { authorization: 'Bearer other' } })).status).toBe(401);
   });
 
+  it('echoes a placeholder credential with 200 and still refuses every other value', async () => {
+    const placeholder = `agentdesk-placeholder-${'a'.repeat(32)}`;
+    const res = await fetch(`${base}/scm/echo`, { headers: { authorization: `Bearer ${placeholder}` } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ credential: placeholder });
+    expect((await fetch(`${base}/scm/echo`, { headers: { authorization: 'Bearer other' } })).status).toBe(401);
+    expect((await fetch(`${base}/scm/dev/demo`, { headers: { authorization: `Bearer ${placeholder}` } })).status).toBe(
+      401,
+    );
+  });
+
   it('echoes the credential, reads repo info and records pushed branches and change requests', async () => {
     expect(await (await fetch(`${base}/scm/echo`, { headers: auth })).json()).toEqual({
       credential: FAKE_WORKSPACE_TOKEN,
