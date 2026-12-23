@@ -1,5 +1,6 @@
 import { X509Certificate } from 'node:crypto';
 import { request } from 'node:https';
+import { zstdCompressSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRunCa } from '../packages/core/src/broker/ca';
 import type { BrokerGateSpec } from '../packages/plugin-sdk/src/testkit/broker-gate';
@@ -21,6 +22,7 @@ const spec: BrokerGateSpec = {
             chunks: ['data: 1\n\n', 'data: 2\n\n'],
           };
         }
+        if (req.path === '/echo') return { status: 200, body: req.body };
         if (req.path !== '/private') return null;
         return req.headers.authorization === `Bearer ${secrets.token}`
           ? { status: 200, body: 'private' }
@@ -116,6 +118,23 @@ describe('broker gate fake hosts', () => {
     expect(res.headers).toMatchObject({ 'content-type': 'text/event-stream', 'transfer-encoding': 'chunked' });
     expect(res.headers).not.toHaveProperty('content-length');
     expect(res.body).toBe('data: 1\n\ndata: 2\n\n');
+  });
+
+  // Codex with a sign-in file compresses what it sends the model.
+  it('unpacks a zstd request body for the handler and the record', async () => {
+    const res = await new Promise<string>((resolve, reject) => {
+      const o = { host: '127.0.0.1', port: hosts.port, servername: 'api.example.test', path: '/echo', method: 'POST' };
+      const headers = { host: 'api.example.test', 'content-encoding': 'zstd' };
+      request({ ...o, headers, ca: upstream.ca.certPem }, (r) => {
+        let body = '';
+        r.on('data', (c: Buffer) => (body += c.toString('utf8')));
+        r.on('end', () => resolve(body));
+      })
+        .on('error', reject)
+        .end(zstdCompressSync(Buffer.from('{"input":"plain"}')));
+    });
+    expect(res).toBe('{"input":"plain"}');
+    expect(last()?.body).toBe('{"input":"plain"}');
   });
 
   it('answers 501 to a request no handler knows and records it as unknown', async () => {

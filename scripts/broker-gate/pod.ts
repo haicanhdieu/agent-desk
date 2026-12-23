@@ -68,7 +68,7 @@ export interface CaseMeta {
   commands: string[];
   expectedRefusals: { method: string; path: string }[];
   /** An agent case: where each command's proof shows. A setup case prints its own verdicts instead. */
-  evidence?: Record<string, { where: 'start' | 'resume' | 'requests'; text: string }>;
+  evidence?: Record<string, { where: 'start' | 'resume' | 'requests' | 'answered'; text: string }>;
 }
 
 export interface BuildCaseInput {
@@ -278,9 +278,9 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
   const access = parsePodAccess(runtime.podAccess?.({ credential, baseUrl }) ?? null);
   if (access === null) throw new Error(`${id}: the agent declared no pod access`);
   const envKey = runtime.credentialEnv(type);
-  if (envKey === null) throw new Error(`${id}: the agent names no credential variable`);
   const noRepo = { repoPath: null, ticketRef: null, boardPath: null };
-  const { sign_in_and_turn: signIn, tool_call: toolCall, resume_turn: resumeTurn, plugin_install } = gateCase.commands;
+  const { commands } = gateCase;
+  const { sign_in_and_turn: signIn, tool_call: toolCall, resume_turn: resumeTurn, plugin_install } = commands;
   const marketplaces = (gateCase.config.pluginMarketplaces ?? {}) as Record<string, string>;
 
   const built: BuiltCase[] = [];
@@ -290,12 +290,18 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
     const compiled = compileGrant({ parts: [{ partKey: 'agent', access }], run: noRepo });
     const stored = await writeGrant({ compiled, subject: 'run', stateDir: o.stateDir });
     first ??= stored.grant;
-    const placeholder = compiled.env.find((e) => e.name === envKey)?.value;
-    if (placeholder === undefined) throw new Error(`${id}: the pod access names another variable than ${envKey}`);
+    // A credential reaches the pod as the agent's variable holding a placeholder, or as a filled template (a sign-in
+    // file). Both go in the run Secret.
+    const keyed = envKey === null ? undefined : compiled.env.find((e) => e.name === envKey);
+    if (envKey !== null && keyed === undefined) {
+      throw new Error(`${id}: the pod access names another variable than ${envKey}`);
+    }
+    const credentialEnv = [...(keyed ? [keyed] : []), ...compiled.secretEnv];
+    if (credentialEnv.length === 0) throw new Error(`${id}: nothing carries the credential into the pod`);
     const secret: Record<string, string> = {
       [REPO_URL_KEY]: `https://${GATE_REPO.host}/${GATE_REPO.path}.git`,
       [WORKSPACE_TOKEN_KEY]: newPlaceholder(),
-      [envKey]: placeholder,
+      ...Object.fromEntries(credentialEnv.map((e) => [e.name, e.value])),
       ...stored.secret,
     };
     const input: RunJobInput = {
@@ -305,13 +311,17 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
       image: 'runner',
       prompt: signIn.run,
       checkoutRef: 'main',
-      credentialEnvKeys: [envKey],
+      credentialEnvKeys: credentialEnv.map((e) => e.name),
       gitUsername: GATE_REPO.username,
       gitHost: GATE_REPO.host,
       cliTokenEnvName: 'GATE_TOKEN',
       maxTurns: null,
       agentEnv: [
-        { name: 'AGENTDESK_CREDENTIAL_ENV', value: compiled.env.map((e) => e.name).join(',') },
+        ...(compiled.env.length > 0
+          ? [{ name: 'AGENTDESK_CREDENTIAL_ENV', value: compiled.env.map((e) => e.name).join(',') }]
+          : []),
+        // A sign-in file is written again only when its version changes.
+        ...(compiled.secretEnv.length > 0 ? [{ name: 'AGENT_CREDENTIAL_VERSION', value: 'gate-1' }] : []),
         ...runtime.launchEnv({ model: gateCase.run.model ?? '', baseUrl, effort: null, credentialType: type }),
       ],
       deadlineSeconds: SETUP_SECONDS,
@@ -339,6 +349,8 @@ export async function buildAgentCase(o: BuildAgentCaseInput): Promise<BuiltCase[
     tool_call: { where: 'requests', text: toolCall.expect },
     resume_turn: { where: 'resume', text: resumeTurn.expect },
     ...(plugin_install ? { plugin_install: { where: 'start' as const, text: plugin_install.expect } } : {}),
+    // The broker answers a refresh itself, so its own log is the proof.
+    ...(commands.refresh_answered ? { refresh_answered: { where: 'answered' as const, text: '' } } : {}),
   };
   if (first === undefined) throw new Error(`${id}: no phase was built`);
   const meta: CaseMeta = {

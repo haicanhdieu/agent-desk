@@ -10,7 +10,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createSecureContext, type SecureContext } from 'node:tls';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, zstdDecompressSync } from 'node:zlib';
 import { createRunCa, issueLeaf } from '../../packages/core/src/broker/ca';
 import type { PemPair } from '../../packages/core/src/broker/ca';
 import type { BrokerGateSpec, GateGitRepo, GateHost } from '../../packages/plugin-sdk/src/testkit/broker-gate';
@@ -45,6 +45,7 @@ async function readBody(req: IncomingMessage): Promise<Buffer> {
 }
 
 function text(body: Buffer, encoding: string | undefined): string {
+  if (encoding === 'zstd') return zstdDecompressSync(body).toString('utf8');
   return (encoding === 'gzip' ? gunzipSync(body) : body).toString('utf8');
 }
 

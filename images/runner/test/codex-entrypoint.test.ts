@@ -203,7 +203,7 @@ describe('codex entrypoint', () => {
 
   // The credential broker refuses WebSocket upgrades, so a key run must use the HTTP stream. A ChatGPT sign-in file
   // talks to another host and keeps the CLI's own provider.
-  it('turns WebSockets off for an API key run, on start and resume, and not for a sign-in file', async () => {
+  it('turns WebSockets off at the address the adapter names, on start and resume, and only then', async () => {
     const http =
       'model_providers.agentdesk={name="OpenAI",base_url="https://api.openai.com/v1",wire_api="responses",requires_openai_auth=true,supports_websockets=false}';
     for (const mode of [{}, { RUN_MODE: 'resume' }] as Record<string, string>[]) {
@@ -212,7 +212,7 @@ describe('codex entrypoint', () => {
       const argv = await codexArgv(
         { ...baseEnv(home), CODEX_API_KEY: API_KEY, ...mode },
         {
-          AGENTDESK_CODEX_HTTP: '1',
+          AGENTDESK_CODEX_BASE_URL: 'https://api.openai.com/v1',
         },
       );
       expect(argv).toContain(http);
@@ -256,6 +256,16 @@ describe('codex entrypoint', () => {
       expect(existsSync(join(home, '.codex', 'auth.json'))).toBe(false);
       expect(r.calls.some((c) => c.cmd === 'codex')).toBe(false);
     });
+  });
+
+  // Behind the credential broker each pod gets its own placeholder, so the file a resumed pod keeps is dead.
+  it('writes a sign-in file that holds a placeholder again on every pod, even with the same version', async () => {
+    const home = newHome();
+    const file = (n: string) => `{"tokens":{"access_token":"agentdesk-placeholder-${n.repeat(32)}"}}`;
+    const env = { ...baseEnv(home), AGENT_CREDENTIAL_VERSION: 'v1' };
+    await runEntrypoint({ ...env, AGENT_CREDENTIAL_FILE: file('a') }, GIT);
+    await runEntrypoint({ ...env, AGENT_CREDENTIAL_FILE: file('b'), RUN_MODE: 'resume' }, {});
+    expect(readFileSync(join(home, '.codex', 'auth.json'), 'utf8')).toBe(file('b'));
   });
 
   describe('API key', () => {

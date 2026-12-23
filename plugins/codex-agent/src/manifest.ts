@@ -22,6 +22,8 @@ export const manifest: AgentManifest = {
         label: 'Sign-in file (auth.json)',
         valueLabel: 'auth.json contents',
         help: 'Paste the contents of the auth.json file Codex CLI writes when you sign in. It is saved write-only and never shown again.',
+        signInFile: true,
+        brokerVerified: true,
       },
       {
         type: 'api_key',

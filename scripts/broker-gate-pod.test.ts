@@ -3,13 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { claudeAgent } from '../plugins/claude-agent/src/index';
+import { codexAgent } from '../plugins/codex-agent/src/index';
 import { opencodeAgent } from '../plugins/opencode-agent/src/index';
 import github from '../plugins/github-scm/gate/spec';
 import { githubProvider } from '../plugins/github-scm/src/index';
 import { gitlabProvider } from '../plugins/gitlab-scm/src/index';
 import spec from '../plugins/trello-tracker/gate/spec';
 import { trelloProvider } from '../plugins/trello-tracker/src/index';
-import { buildAgentCase, buildCase, buildEmptyAgentCase, type BuiltCase } from './broker-gate/pod';
+import { buildAgentCase, buildCase, buildEmptyAgentCase, type BuiltCase, type CaseMeta } from './broker-gate/pod';
 
 let state: string;
 let built: BuiltCase;
@@ -139,6 +140,28 @@ describe('broker gate pod', () => {
     config: {},
     run: { repoPath: null, ticketRef: null, boardPath: null },
   };
+
+  it('gives a sign-in file case the filled file in the run Secret, and proves its refresh by the answer route', async () => {
+    const value = JSON.stringify({ tokens: { access_token: 'stored-access', refresh_token: 'stored-refresh' } });
+    const step = { run: 'x', expect: 'y' };
+    const gateCase = {
+      name: 'auth_json',
+      method: 'auth_json',
+      credential: { value },
+      config: {},
+      run: { repoPath: null, ticketRef: null, boardPath: null },
+      commands: { sign_in_and_turn: step, tool_call: step, resume_turn: step, refresh_answered: step },
+    };
+    const built = await buildAgentCase({ plugin: 'codex-agent', gateCase, pkg: codexAgent, stateDir: state });
+    const read = (name: string) => readFile(join(state, built[0]!.dir, name), 'utf8');
+    const args = (await read('args')).split('\0');
+    const file = args.find((a) => a.startsWith('AGENT_CREDENTIAL_FILE='))!;
+    expect(file).toContain('agentdesk-placeholder-');
+    expect(args.join()).not.toMatch(/stored-access|stored-refresh/);
+    expect(args.some((a) => a.startsWith('AGENT_CREDENTIAL_VERSION='))).toBe(true);
+    const meta = JSON.parse(await readFile(join(state, 'cases', built[0]!.id, 'case.json'), 'utf8')) as CaseMeta;
+    expect(meta.evidence?.refresh_answered).toEqual({ where: 'answered', text: '' });
+  });
 
   it('gives an agent with no credential an empty grant and a pod with no key', async () => {
     const built = await buildEmptyAgentCase({

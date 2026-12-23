@@ -80,7 +80,7 @@ function hasPlaceholder(r: Recorded): boolean {
   return [r.url, r.body, ...headers].some((text) => holds(text, [PLACEHOLDER]));
 }
 
-function answered(e: CaseEvidence, route: number, status: number): boolean {
+export function answered(e: Pick<CaseEvidence, 'brokerLog' | 'grant'>, route: number, status: number): boolean {
   return e.brokerLog.split('\n').some((line) => {
     if (!line.startsWith('{"broker"')) return false;
     const { broker } = JSON.parse(line) as { broker: { subjectId?: string; route?: number; status?: number } };

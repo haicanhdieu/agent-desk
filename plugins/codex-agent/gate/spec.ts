@@ -20,7 +20,9 @@ function answer(turn: Turn): Record<string, unknown> {
   const spoke = items.map((i) => (i.type.endsWith('_call') || i.role === 'assistant' ? 'model' : 'other'));
   const afterTool = items.slice(spoke.lastIndexOf('model') + 1).some((i) => i.type.endsWith('_call_output'));
   const offered = items.some((i) => i.tools?.some((space) => space.tools?.some((t) => t.name === 'exec')));
-  if (afterTool || !offered) {
+  // Codex also asks for a thread title on the side; that thread cannot run the shell.
+  const forTitle = items.some((i) => JSON.stringify(i).includes('single-line task title'));
+  if (afterTool || !offered || forTitle) {
     const content = [{ type: 'output_text', text: 'ok' }];
     return { type: 'message', id: 'msg_gate', role: 'assistant', content };
   }
@@ -33,9 +35,36 @@ function answer(turn: Turn): Record<string, unknown> {
   };
 }
 
-function responses(req: GateRequest, secrets: Record<string, string>): GateResponse | null {
-  if (req.method !== 'POST' || req.path !== '/v1/responses') return null;
-  if (req.headers.authorization !== `Bearer ${secrets.value}`) {
+const WORKSPACES = JSON.stringify({
+  accounts: [
+    {
+      id: 'acct-gate',
+      name: 'Gate',
+      plan_type: 'plus',
+      structure: 'personal',
+      workspace_backend_origin: 'https://chatgpt.com',
+      account_routing_override: 'us',
+    },
+  ],
+  default_account_id: 'acct-gate',
+  account_ordering: ['acct-gate'],
+});
+
+/** The real value a request on this host must carry: the key, or the sign-in file's access token. */
+function expected(host: 'api' | 'chatgpt', value: string): string {
+  return host === 'api' ? value : (JSON.parse(value) as { tokens: { access_token: string } }).tokens.access_token;
+}
+
+function responses(host: 'api' | 'chatgpt', req: GateRequest, secrets: Record<string, string>): GateResponse | null {
+  const path = host === 'api' ? '/v1/responses' : '/backend-api/codex/responses';
+  // With a sign-in file the CLI first asks which workspaces the account has, and where each one's backend is.
+  if (req.path === '/backend-api/wham/accounts/check') {
+    return { status: 200, headers: { 'content-type': 'application/json' }, body: WORKSPACES };
+  }
+  // What else it asks of the ChatGPT backend (plugins, models, usage): "not found" is a fine answer.
+  if (req.path.startsWith('/backend-api/') && req.path !== path) return { status: 404, body: '{}' };
+  if (req.method !== 'POST' || req.path !== path) return null;
+  if (req.headers.authorization !== `Bearer ${expected(host, secrets.value ?? '')}`) {
     return { status: 401, body: 'unauthorized', verdict: 'missing' };
   }
   const usage = { input_tokens: 1, output_tokens: 1, total_tokens: 2 };
@@ -52,10 +81,34 @@ function responses(req: GateRequest, secrets: Record<string, string>): GateRespo
 }
 
 const done = 'agentdesk: state done declared';
+const commands = {
+  sign_in_and_turn: { run: 'Report that the gate ran.', expect: done },
+  tool_call: { run: 'exec', expect: 'status recorded: done' },
+  resume_turn: { run: 'Carry on.', expect: done },
+};
+
+const part = (claims: unknown): string => Buffer.from(JSON.stringify(claims)).toString('base64url');
+const jwt = (claims: unknown): string => `${part({ alg: 'RS256' })}.${part(claims)}.invented-signature`;
+const account = { chatgpt_plan_type: 'plus', chatgpt_account_id: 'acct-gate', chatgpt_user_id: 'user-gate' };
+/** An invented sign-in file, last refreshed long ago so the CLI refreshes as it starts. */
+const AUTH_JSON = JSON.stringify({
+  auth_mode: 'chatgpt',
+  OPENAI_API_KEY: null,
+  tokens: {
+    id_token: jwt({ email: 'gate@example.test', exp: 4_000_000_000, 'https://api.openai.com/auth': account }),
+    access_token: jwt({ exp: 4_000_000_000, 'https://api.openai.com/auth': account }),
+    refresh_token: 'rt_invented0gate0refresh',
+    account_id: 'acct-gate',
+  },
+  last_refresh: '2020-01-01T00:00:00Z',
+});
 
 export default defineBrokerGate({
   kind: 'agent',
-  hosts: [{ host: 'api.openai.com', handle: responses }],
+  hosts: [
+    { host: 'api.openai.com', handle: (req, secrets) => responses('api', req, secrets) },
+    { host: 'chatgpt.com', handle: (req, secrets) => responses('chatgpt', req, secrets) },
+  ],
   repos: [],
   cases: [
     {
@@ -64,11 +117,15 @@ export default defineBrokerGate({
       credential: { value: 'sk-proj-invented0gate0key0000000000000000' },
       config: {},
       run: { repoPath: null, ticketRef: null, boardPath: null },
-      commands: {
-        sign_in_and_turn: { run: 'Report that the gate ran.', expect: done },
-        tool_call: { run: 'exec', expect: 'status recorded: done' },
-        resume_turn: { run: 'Carry on.', expect: done },
-      },
+      commands,
+    },
+    {
+      name: 'auth_json',
+      method: 'auth_json',
+      credential: { value: AUTH_JSON },
+      config: {},
+      run: { repoPath: null, ticketRef: null, boardPath: null },
+      commands: { ...commands, refresh_answered: { run: 'refresh', expect: '' } },
     },
   ],
 });

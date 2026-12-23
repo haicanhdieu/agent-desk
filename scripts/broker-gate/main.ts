@@ -15,7 +15,7 @@ import type { Grant } from '../../packages/core/src/broker/grant';
 import type { AgentPackage } from '../../packages/plugin-sdk/src/agent';
 import type { ProviderPackage } from '../../packages/plugin-sdk/src/plugins';
 import type { BrokerGateSpec } from '../../packages/plugin-sdk/src/testkit/broker-gate';
-import { checkCase, mask, type Recorded } from './check';
+import { answered, checkCase, mask, type Recorded } from './check';
 import { createGateCa, startHosts } from './hosts';
 import { GATE_REPO, buildAgentCase, buildCase, buildEmptyAgentCase, type BuiltCase, type CaseMeta } from './pod';
 
@@ -146,9 +146,11 @@ function check(state: string): number {
       .map((line) => JSON.parse(line) as Recorded);
     /** Whether an agent case's command left its proof. */
     const proven = ([, e]: [string, NonNullable<CaseMeta['evidence']>[string]]): boolean =>
-      e.where === 'requests'
-        ? requests.some((r) => r.body.includes(e.text))
-        : (podLogs[pods.findIndex((p) => p.phase === e.where)] ?? '').includes(e.text);
+      e.where === 'answered'
+        ? grant.routes.some((r) => r.answer !== undefined && answered({ grant, brokerLog }, r.index, r.answer.status))
+        : e.where === 'requests'
+          ? requests.some((r) => r.body.includes(e.text))
+          : (podLogs[pods.findIndex((p) => p.phase === e.where)] ?? '').includes(e.text);
     const findings = checkCase(
       {
         plugin: meta.plugin,
