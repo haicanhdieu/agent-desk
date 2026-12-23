@@ -63,6 +63,15 @@ describe('trello podAccess (#602)', () => {
     for (const p of key.flatMap((r) => r.paths)) expect(p).toMatch(/\{ticketRef\}|\{boardPath\}/);
   });
 
+  it("reads below the run's own card, and writes nothing there", async () => {
+    const a = await access();
+    const below = (a?.routes ?? []).filter((r) => r.paths.includes('/1/cards/{ticketRef}/**'));
+    expect(below.map((r) => [r.credentialId, r.methods])).toEqual([
+      ['key', ['GET']],
+      ['token', ['GET']],
+    ]);
+  });
+
   it('maps TRELLO_API_KEY and TRELLO_TOKEN to placeholders', async () => {
     const a = await access();
     expect(a?.env).toEqual([

@@ -1,0 +1,67 @@
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { beforeAll, describe, expect, it } from 'vitest';
+import spec from '../plugins/trello-tracker/gate/spec';
+import { trelloProvider } from '../plugins/trello-tracker/src/index';
+import { buildCase, type BuiltCase } from './broker-gate/pod';
+
+let state: string;
+let built: BuiltCase;
+
+beforeAll(async () => {
+  state = await mkdtemp(join(tmpdir(), 'gate-pod-'));
+  const gateCase = spec.cases[0];
+  if (gateCase === undefined) throw new Error('the Trello spec has no case');
+  built = await buildCase({
+    plugin: 'trello-tracker',
+    kind: 'board',
+    gateCase,
+    provider: trelloProvider,
+    stateDir: state,
+  });
+});
+
+const file = (name: string) => readFile(join(state, built.dir, name), 'utf8');
+/** The pod's env, from the NUL-separated `docker run` arguments. */
+async function podEnv(): Promise<Record<string, string>> {
+  const args = (await file('args')).split('\0').filter((a) => a !== '');
+  return Object.fromEntries(
+    args.flatMap((a, i) => {
+      if (args[i - 1] !== '-e') return [];
+      const at = a.indexOf('=');
+      return [[a.slice(0, at), a.slice(at + 1)]];
+    }),
+  );
+}
+
+describe('broker gate pod', () => {
+  it('names the case and its phase', () => {
+    expect(built).toEqual({ id: 'trello-tracker--key', phase: 'setup', dir: 'cases/trello-tracker--key' });
+  });
+
+  it('gives the pod the setup-test Job env with placeholders and no real value', async () => {
+    const env = await podEnv();
+    expect(env.RUN_MODE).toBe('setup_test');
+    expect(env.HTTPS_PROXY).toMatch(/^http:\/\/org-[0-9a-f-]+-grant-setup-[0-9a-f-]+:[^@]+@127\.0\.0\.1:3128$/);
+    expect(env.TRELLO_API_KEY).toMatch(/agentdesk-placeholder-[0-9a-f]{32}$/);
+    expect(env.REPO_CLONE_URL).toBe('https://code.gate.test/gate/board.git');
+    const everything = await file('args');
+    for (const value of Object.values(spec.cases[0]?.credential ?? {})) expect(everything).not.toContain(value);
+  });
+
+  it('runs every command of the case in the setup script, unchanged by the Job escaping', async () => {
+    const script = (await podEnv()).SETUP_SCRIPT ?? '';
+    // `$$` is the Job's escape for `$`: the pod must see the script as written.
+    expect(script).not.toContain('$$(');
+    for (const name of Object.keys(spec.cases[0]?.commands ?? {})) expect(script).toContain(`gate_run ${name} `);
+    expect(script).toContain('gate_run extra-1 ');
+  });
+
+  it('writes the token file, the run CA and the grant for the checker', async () => {
+    expect(await file('token')).toContain('agentdesk-placeholder-');
+    expect(await file('ca.crt')).toContain('BEGIN CERTIFICATE');
+    const meta: unknown = JSON.parse(await file('case.json'));
+    expect(meta).toMatchObject({ plugin: 'trello-tracker', caseName: 'key' });
+  });
+});
