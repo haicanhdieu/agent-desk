@@ -92,6 +92,16 @@ describe('checkCase', () => {
     expect(rules(evidence({ grant: g, requests: [request(over)] }))).toEqual([]);
   });
 
+  // The body is what tells a plugin author which GraphQL operation the fake lacks.
+  it('names the method, address and body of an unknown request', () => {
+    const requests = [
+      request(),
+      request({ method: 'POST', url: '/graphql', body: '{"query":"q"}', verdict: 'unknown' }),
+    ];
+    const found = checkCase(evidence({ requests }), matchRequest).filter((f) => f.rule === 'unknown_request');
+    expect(found[0]?.detail).toBe('POST api.example.test/graphql body={"query":"q"}');
+  });
+
   it('reports a request the fake host did not know', () => {
     const requests = [request(), request({ url: '/surprise', headers: {}, verdict: 'unknown' })];
     expect(rules(evidence({ requests }))).toEqual(['unknown_request']);

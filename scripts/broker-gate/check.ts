@@ -38,6 +38,7 @@ export interface Finding {
 }
 
 const PLACEHOLDER = 'agentdesk-placeholder-';
+const BODY_SHOWN = 4000;
 const BASE64_RUN = /[A-Za-z0-9+/]{8,}={0,2}/g;
 
 const decoded = (run: string): string => Buffer.from(run, 'base64').toString('utf8');
@@ -104,7 +105,9 @@ export function checkCase(e: CaseEvidence, match: typeof matchRequest): Finding[
 
   for (const r of e.requests) {
     const line = `${r.method} ${r.host}${r.url}`;
-    if (r.verdict === 'unknown') add('unknown_request', line);
+    if (r.verdict === 'unknown') {
+      add('unknown_request', r.body === '' ? line : `${line} body=${r.body.slice(0, BODY_SHOWN)}`);
+    }
     const path = r.url.split('?')[0];
     const expected = e.expectedRefusals.some((x) => x.method === r.method && x.path === path);
     if (r.verdict === 'missing' && !expected) add('missing_credential', line);

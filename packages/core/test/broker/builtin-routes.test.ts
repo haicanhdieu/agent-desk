@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentCredentialType, AgentPackage, PluginDeps } from '@agentdesk/plugin-sdk';
 import { compileGrant, matchRequest, type Grant } from '../../src/broker';
-import { BUILTIN_AGENT_PACKAGES } from '../../src/providers/builtin';
+import { BUILTIN_AGENT_PACKAGES, BUILTIN_PROVIDER_PACKAGES } from '../../src/providers/builtin';
 
 const deps: PluginDeps = {
   config: {},
@@ -24,6 +24,37 @@ function agentPackage(kind: string): AgentPackage {
   return found;
 }
 
+function grantOf(compiled: ReturnType<typeof compileGrant>): Grant {
+  const id = '11111111-1111-4111-8111-111111111111';
+  return {
+    version: 1,
+    orgId: id,
+    projectId: id,
+    subject: 'run',
+    subjectId: id,
+    routes: compiled.routes,
+    values: compiled.values,
+    placeholders: compiled.placeholders,
+    proxyKeySha256: 'a'.repeat(64),
+    ca: { certPem: '', keyPem: '' },
+    createdAt: new Date(0).toISOString(),
+  };
+}
+
+describe('built-in GitHub routes', () => {
+  it("reaches the run repository's issue comments and no other repository", async () => {
+    const run = { repoPath: 'acme/widgets', ticketRef: '12', boardPath: null };
+    const code = BUILTIN_PROVIDER_PACKAGES.find((p) => p.manifest.id === 'github')?.create(deps).code;
+    const ctx = { connectionId: 'c1', externalId: '1', config: {}, credential: {} };
+    const access = await code?.podAccess?.(ctx, { run, workspaceToken: 'invented-value-0123456789' });
+    if (!access) throw new Error('expected pod access');
+    const grant = grantOf(compileGrant({ parts: [{ partKey: 'code', access }], run }));
+    const get = (path: string) => matchRequest(grant, { host: 'api.github.com', method: 'GET', path }).kind;
+    expect(get('/repos/acme/widgets/issues/12/comments')).toBe('route');
+    expect(get('/repos/acme/other')).toBe('refused');
+  });
+});
+
 describe('built-in agent routes', () => {
   it.each(CASES)('%s %s reaches its model API', (kind, type, baseUrl) => {
     const access = agentPackage(kind)
@@ -34,20 +65,7 @@ describe('built-in agent routes', () => {
       parts: [{ partKey: 'agent', access }],
       run: { repoPath: null, ticketRef: null, boardPath: null },
     });
-    const id = '11111111-1111-4111-8111-111111111111';
-    const grant: Grant = {
-      version: 1,
-      orgId: id,
-      projectId: id,
-      subject: 'run',
-      subjectId: id,
-      routes: compiled.routes,
-      values: compiled.values,
-      placeholders: compiled.placeholders,
-      proxyKeySha256: 'a'.repeat(64),
-      ca: { certPem: '', keyPem: '' },
-      createdAt: new Date(0).toISOString(),
-    };
+    const grant = grantOf(compiled);
     const host = compiled.routes[0]?.hosts[0] ?? '';
     expect(matchRequest(grant, { host, method: 'POST', path: '/v1/messages' }).kind).toBe('route');
   });

@@ -2,6 +2,8 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import github from '../plugins/github-scm/gate/spec';
+import { githubProvider } from '../plugins/github-scm/src/index';
 import spec from '../plugins/trello-tracker/gate/spec';
 import { trelloProvider } from '../plugins/trello-tracker/src/index';
 import { buildCase, type BuiltCase } from './broker-gate/pod';
@@ -56,6 +58,21 @@ describe('broker gate pod', () => {
     expect(script).not.toContain('$$(');
     for (const name of Object.keys(spec.cases[0]?.commands ?? {})) expect(script).toContain(`gate_run ${name} `);
     expect(script).toContain('gate_run extra-1 ');
+  });
+
+  // The `gh` wrapper adds the "Authorized by" line only when the pod names who authorized the run, as a run pod does.
+  it('names who authorized the run in a code case', async () => {
+    const gateCase = github.cases[0];
+    if (gateCase === undefined) throw new Error('the GitHub spec has no case');
+    const code = await buildCase({
+      plugin: 'github-scm',
+      kind: 'code',
+      gateCase,
+      provider: githubProvider,
+      stateDir: state,
+    });
+    const args = await readFile(join(state, code.dir, 'args'), 'utf8');
+    expect(args.split('\0')).toContain('RUN_AUTHORIZED_BY=gate-user');
   });
 
   it('writes the token file, the run CA and the grant for the checker', async () => {

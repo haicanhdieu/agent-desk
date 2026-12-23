@@ -35,6 +35,8 @@ export const GATE_REPO: GateGitRepo = {
   username: 'gate',
 };
 
+const AUTHORIZED_BY = 'gate-user';
+
 /** Longest one command may run, and the whole setup script. */
 const COMMAND_SECONDS = 60;
 const SETUP_SECONDS = 600;
@@ -191,6 +193,8 @@ export async function buildCase(o: BuildCaseInput): Promise<BuiltCase> {
     commands: commands.map(([name]) => name),
     expectedRefusals: gateCase.expectedRefusals ?? [],
   };
+  // A run pod names who authorized it; a setup test does not, and the `gh` wrapper needs it for its "Authorized by" line.
+  if (o.kind === 'code') args.push('-e', `RUN_AUTHORIZED_BY=${AUTHORIZED_BY}`);
   await writeFile(join(out, 'args'), args.map((a) => `${a}\0`).join(''));
   await writeFile(join(out, 'token'), tokenPlaceholder);
   await writeFile(join(out, 'ca.crt'), ca.certPem);
