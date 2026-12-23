@@ -317,6 +317,21 @@ describe('fake-pod.mjs', () => {
       expect(read('log')).not.toContain('placeholder-gh');
     });
 
+    it('the final scrollback block carries the env hash lines, so it shows', async () => {
+      await boot({
+        AGENTDESK_CREDENTIAL_ENV: 'GH_TOKEN',
+        GH_TOKEN: 'placeholder-gh',
+        E2E_A: 'hello',
+        PROMPT: 'hi',
+      });
+      writeFileSync(join(dir, 'kill'), '');
+      expect(exitCodeOf(() => advance(TICK_MS))).toBe(0);
+      const lines = logLines();
+      const block = lines.slice(lines.indexOf('agentdesk: final scrollback begin'), -1);
+      expect(block).toContain(`agentdesk: env GH_TOKEN ${hash('placeholder-gh')}`);
+      expect(block).toContain(`agentdesk: env E2E_A ${hash('hello')}`);
+    });
+
     describe('--fake-echo-env for credential names', () => {
       const PLACEHOLDER = `agentdesk-placeholder-${'0123456789abcdef'.repeat(2)}`;
 
