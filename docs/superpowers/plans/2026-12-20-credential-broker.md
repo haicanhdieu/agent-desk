@@ -1723,11 +1723,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `KubeGateway.streamLogs(podName: string, signal: AbortSignal, container?: string): AsyncIterable<string>` (default `RUN_CONTAINER`); the follower reads `setup` to its end, then `agent`, when the pod has a `setup` container.
 
-- [ ] **Step 1:** Write failing cases: the real gateway passes the container; the fake gateway serves each container's log; the follower reads both in order and only `agent` on a resume pod.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): follow setup then agent logs`.
+- [x] **Step 1:** Write failing cases: the real gateway passes the container; the fake gateway serves each container's log; the follower reads both in order and only `agent` on a resume pod.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): follow setup then agent logs`.
 
 ---
 

@@ -320,6 +320,49 @@ describe('RealKubeGateway', () => {
     expect(abort).toHaveBeenCalled();
   });
 
+  it('streamLogs reads the container it is given, the agent container by default', async () => {
+    const m = mocks();
+    m.log.log.mockImplementation(async (_ns: string, _pod: string, _c: string, w: Writable) => {
+      w.end('one\n');
+      return { abort: vi.fn() } as unknown as AbortController;
+    });
+    const lines: string[] = [];
+    for await (const l of m.gw.streamLogs('run-x-abc', new AbortController().signal, 'setup')) lines.push(l);
+    expect(lines).toEqual(['one']);
+    expect(m.log.log).toHaveBeenCalledWith(NS, 'run-x-abc', 'setup', expect.anything(), { follow: true });
+    for await (const l of m.gw.streamLogs('run-x-abc', new AbortController().signal)) void l;
+    expect(m.log.log).toHaveBeenLastCalledWith(NS, 'run-x-abc', 'agent', expect.anything(), { follow: true });
+  });
+
+  it('getRunPod reports the setup container: pending, started, or none', async () => {
+    const m = mocks();
+    const cs = (state: Record<string, unknown>) => ({
+      name: 'setup',
+      image: 'i',
+      imageID: '',
+      ready: false,
+      restartCount: 0,
+      state,
+    });
+    const pod = (initStatuses: ReturnType<typeof cs>[] | undefined, withSpec: boolean): V1Pod => ({
+      metadata: { name: 'run-x-abc' },
+      spec: withSpec ? { containers: [{ name: 'agent' }], initContainers: [{ name: 'setup' }] } : { containers: [] },
+      status: { phase: 'Pending', ...(initStatuses ? { initContainerStatuses: initStatuses } : {}) },
+    });
+    m.core.listNamespacedPod.mockResolvedValueOnce({ items: [pod(undefined, true)] });
+    expect((await m.gw.getRunPod('run-x'))?.setup).toBe('pending');
+    m.core.listNamespacedPod.mockResolvedValueOnce({ items: [pod([cs({ waiting: {} })], true)] });
+    expect((await m.gw.getRunPod('run-x'))?.setup).toBe('pending');
+    m.core.listNamespacedPod.mockResolvedValueOnce({
+      items: [pod([cs({ running: { startedAt: new Date() } })], true)],
+    });
+    expect((await m.gw.getRunPod('run-x'))?.setup).toBe('started');
+    m.core.listNamespacedPod.mockResolvedValueOnce({ items: [pod([cs({ terminated: { exitCode: 0 } })], true)] });
+    expect((await m.gw.getRunPod('run-x'))?.setup).toBe('started');
+    m.core.listNamespacedPod.mockResolvedValueOnce({ items: [pod(undefined, false)] });
+    expect((await m.gw.getRunPod('run-x'))?.setup).toBeUndefined();
+  });
+
   it('exec uses the exec endpoint, stdin on channel 0, resize on channel 4 and status on channel 3', async () => {
     const m = mocks();
     const s = await m.gw.exec('run-x-abc', ['tmux', 'attach', '-t', 'agent'], { tty: true });

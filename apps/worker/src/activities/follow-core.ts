@@ -3,6 +3,8 @@ import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { z } from 'zod';
 import {
   CLUSTER_PERMANENT_ERROR,
+  RUN_CONTAINER,
+  SETUP_CONTAINER,
   SetupLogTracker,
   classifyKubeError,
   parseLogLine,
@@ -285,7 +287,9 @@ export async function waitForPod(
   opts: { cluster?: Reconnector; seenStarted?: boolean; holdOutage?: () => boolean } = {},
 ): Promise<RunPod> {
   const { cluster, seenStarted, holdOutage } = opts;
-  const started = (p: RunPod | null): boolean => p !== null && p.phase !== 'Pending' && p.phase !== 'Unknown';
+  // A pending pod whose setup container runs is followable: its log is the setup output.
+  const started = (p: RunPod | null): boolean =>
+    p !== null && ((p.phase !== 'Pending' && p.phase !== 'Unknown') || p.setup === 'started');
   let firstSeen: Date | null = null;
   for (;;) {
     if (signal.aborted) throw new CancelledFailure('cancelled');
@@ -537,7 +541,7 @@ export async function followPodLog<R>(env: FollowEnv, hooks: FollowHooks<R>): Pr
       };
 
       const skip = durable;
-      const lines = env.kube.streamLogs(pod.name, ac.signal)[Symbol.asyncIterator]();
+      const lines = podLines(env, hooks.jobName, pod, ac.signal)[Symbol.asyncIterator]();
       let gotLine = false;
       try {
         for (;;) {
@@ -608,4 +612,18 @@ export async function followPodLog<R>(env: FollowEnv, hooks: FollowHooks<R>): Pr
     actx.cancellationSignal.removeEventListener('abort', onCancel);
     ac.abort();
   }
+}
+
+/**
+ * The lines of a pod's log as one stream: a pod with a `setup` container is read `setup` to its end, then `agent`
+ * once that container has started; any other pod (a resume pod) only `agent`.
+ */
+async function* podLines(env: FollowEnv, jobName: string, pod: RunPod, signal: AbortSignal): AsyncGenerator<string> {
+  let agentPod = pod;
+  if (pod.setup !== undefined) {
+    yield* env.kube.streamLogs(pod.name, signal, SETUP_CONTAINER);
+    // While the init container ran the pod was Pending; the agent log can only be read once the pod moved on.
+    agentPod = await waitForPod(env, jobName, signal);
+  }
+  yield* env.kube.streamLogs(agentPod.name, signal, RUN_CONTAINER);
 }

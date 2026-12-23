@@ -26,6 +26,7 @@ import {
   type V1Job,
 } from './gateway';
 import { FollowLog } from './follow-log';
+import { SETUP_CONTAINER } from './job-spec';
 
 /** Slices of the generated clients this gateway uses (object-parameter style of @kubernetes/client-node v2). */
 export type KubeBatchApi = Pick<BatchV1Api, 'createNamespacedJob' | 'deleteNamespacedJob' | 'listNamespacedJob'>;
@@ -86,6 +87,13 @@ const ignore =
 
 function toPhase(p: string | undefined): RunPodPhase {
   return p === 'Pending' || p === 'Running' || p === 'Succeeded' || p === 'Failed' ? p : 'Unknown';
+}
+
+/** The `setup` init container of a pod: absent when it has none; `started` once it runs or ended (its log is readable). */
+function setupStatus(pod: V1Pod): RunPod['setup'] {
+  const status = pod.status?.initContainerStatuses?.find((c) => c.name === SETUP_CONTAINER);
+  if (status) return status.state?.running || status.state?.terminated ? 'started' : 'pending';
+  return pod.spec?.initContainers?.some((c) => c.name === SETUP_CONTAINER) ? 'pending' : undefined;
 }
 
 function waitingReason(pod: V1Pod, cs: V1ContainerStatus | undefined): string | null {
@@ -206,18 +214,20 @@ export class RealKubeGateway implements KubeGateway {
     const phase = toPhase(pod.status?.phase);
     const cs = pod.status?.containerStatuses?.find((c) => c.name === RUN_CONTAINER);
     const terminated = cs?.state?.terminated;
+    const setup = setupStatus(pod);
     return {
       name: pod.metadata.name,
       phase,
       pendingSince: phase === 'Pending' ? (pod.metadata.creationTimestamp ?? null) : null,
       reason: phase === 'Pending' ? waitingReason(pod, cs) : (terminated?.reason ?? pod.status?.reason ?? null),
       exitCode: terminated ? terminated.exitCode : null,
+      ...(setup ? { setup } : {}),
     };
   }
 
-  async *streamLogs(podName: string, signal: AbortSignal): AsyncIterable<string> {
+  async *streamLogs(podName: string, signal: AbortSignal, container: string = RUN_CONTAINER): AsyncIterable<string> {
     const sink = new PassThrough();
-    const controller = await this.deps.log.log(this.ns, podName, RUN_CONTAINER, sink as Writable, { follow: true });
+    const controller = await this.deps.log.log(this.ns, podName, container, sink as Writable, { follow: true });
     const stop = (): void => {
       controller.abort();
       sink.end();

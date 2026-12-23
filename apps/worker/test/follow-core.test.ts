@@ -206,6 +206,85 @@ describe('followPodLog bookkeeping (chunk keys and durable line)', () => {
   });
 });
 
+describe('followPodLog containers (setup then agent)', () => {
+  const follow = async (
+    first: RunPod,
+    logs: Record<string, string[]>,
+    pods: RunPod[] = [],
+  ): Promise<{ stored: string[]; asked: (string | undefined)[]; lastLine: number }> => {
+    const stored: string[] = [];
+    const asked: (string | undefined)[] = [];
+    let lastLine = 0;
+    const queue = [...pods];
+    const kube = kubeWith({
+      getRunPod: async () => (queue.length > 1 ? (queue.shift() ?? first) : (queue[0] ?? first)),
+      async *streamLogs(_name: string, _signal: AbortSignal, container?: string) {
+        asked.push(container);
+        for (const l of logs[container ?? 'agent'] ?? []) yield l;
+      },
+    });
+    const hooks: FollowHooks<string> = {
+      what: 'test follow',
+      jobName: 'job',
+      secrets: async () => [],
+      storedBudget: async () => ({ chars: 0, truncated: false }),
+      storeLifecycle: async (_line, payload) => void stored.push(String(payload.text)),
+      onContactLost: async () => ({ done: 'parked' }),
+      afterStream: async (pass) => {
+        await pass.flushPending();
+        lastLine = pass.index;
+        return { done: 'finished' };
+      },
+    };
+    const timing = {
+      kube,
+      clock: { now: () => new Date() },
+      pollMs: 5,
+      heartbeatMs: 1000,
+      pendingLimitMs: 1000,
+      reconnectWindowMs: 1000,
+    };
+    await new MockActivityEnvironment().run(() => followPodLog(timing, hooks));
+    return { stored, asked, lastLine };
+  };
+
+  it('a pod with a setup container is read setup to its end, then agent, as one numbered stream', async () => {
+    const r = await follow(
+      { ...pod('Pending'), setup: 'started' },
+      { setup: ['setup| a', 'setup| b'], agent: ['setup| c'] },
+      [
+        { ...pod('Pending'), setup: 'started' },
+        { ...pod('Running'), setup: 'started' },
+      ],
+    );
+    expect(r.asked).toEqual(['setup', 'agent']);
+    expect(r.stored).toEqual(['a\nb\nc']);
+    expect(r.lastLine).toBe(3);
+  });
+
+  it('a resume pod without a setup container reads only agent', async () => {
+    const r = await follow(pod('Running'), { setup: ['setup| no'], agent: ['setup| yes'] });
+    expect(r.asked).toEqual(['agent']);
+    expect(r.stored).toEqual(['yes']);
+  });
+
+  it('waitForPod treats a pending pod whose setup container started as started', async () => {
+    const got = await waitForPod(
+      {
+        kube: kubeWith({ getRunPod: async () => ({ ...pod('Pending', new Date()), setup: 'started' }) }),
+        clock: { now: () => new Date() },
+        pendingLimitMs: 40,
+        pollMs: 5,
+        heartbeatMs: 1000,
+        reconnectWindowMs: 1000,
+      },
+      'job',
+      new AbortController().signal,
+    );
+    expect(got.setup).toBe('started');
+  });
+});
+
 describe('followPodLog redaction refresh (rotated workspace token)', () => {
   const OLD = 'initial-tok-ABC987';
   const NEW = 'rotated-tok-XYZ123';

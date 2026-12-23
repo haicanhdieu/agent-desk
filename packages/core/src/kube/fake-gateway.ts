@@ -13,6 +13,7 @@ import {
   CONNECTION_ID_RE,
   TMUX_ATTACH,
   END_COMMAND,
+  RUN_CONTAINER,
   TMUX_KILL,
   runRefFromLabels,
   sameCommand,
@@ -28,7 +29,7 @@ import {
   type V1Container,
   type V1Job,
 } from './gateway';
-import { BROKER_CA_KEY, cpuQuantityToMillicores, memoryQuantityToMiB } from './job-spec';
+import { BROKER_CA_KEY, SETUP_CONTAINER, cpuQuantityToMillicores, memoryQuantityToMiB } from './job-spec';
 
 const FAKE_POD = fileURLToPath(new URL('./fake-pod.mjs', import.meta.url));
 /**
@@ -55,6 +56,8 @@ const JobFile = z.object({
   createdAt: z.string(),
   /** The Job's cpu and memory limits, kept for the capacity check. */
   limits: z.object({ cpuMillicores: z.number(), memoryMiB: z.number() }).optional(),
+  /** The Job has a `setup` init container (its log is `setup-log`, ended once the pod has `started` or `exit`). */
+  setup: z.boolean().optional(),
 });
 const SecretFile = z.object({ labels: z.record(z.string(), z.string()), data: z.record(z.string(), z.string()) });
 const VolumeFile = z.object({ labels: z.record(z.string(), z.string()), size: z.string() });
@@ -352,7 +355,12 @@ export class FakeKubeGateway implements KubeGateway {
     }
     await writeFile(
       join(dir, 'job.json'),
-      JSON.stringify({ labels: spec.metadata?.labels ?? {}, createdAt: new Date().toISOString(), limits }),
+      JSON.stringify({
+        labels: spec.metadata?.labels ?? {},
+        createdAt: new Date().toISOString(),
+        limits,
+        ...(spec.spec?.template.spec?.initContainers?.some((c) => c.name === SETUP_CONTAINER) ? { setup: true } : {}),
+      }),
     );
 
     const env: Record<string, string> = {};
@@ -418,6 +426,15 @@ export class FakeKubeGateway implements KubeGateway {
   }
 
   async getRunPod(jobName: string): Promise<RunPod | null> {
+    const pod = await this.readRunPod(jobName);
+    if (pod === null) return null;
+    // The fake has no init phase of its own: a setup container counts as started as soon as the Job exists.
+    const raw = await readOrNull(join(this.jobDir(jobName), 'job.json'));
+    const hasSetup = raw !== null && JobFile.safeParse(JSON.parse(raw)).data?.setup === true;
+    return hasSetup ? { ...pod, setup: 'started' } : pod;
+  }
+
+  private async readRunPod(jobName: string): Promise<RunPod | null> {
     this.assertReachable();
     const dir = this.jobDir(jobName);
     const jobRaw = await readOrNull(join(dir, 'job.json'));
@@ -444,16 +461,18 @@ export class FakeKubeGateway implements KubeGateway {
     };
   }
 
-  async *streamLogs(podName: string, signal: AbortSignal): AsyncIterable<string> {
+  async *streamLogs(podName: string, signal: AbortSignal, container: string = RUN_CONTAINER): AsyncIterable<string> {
     const dir = this.jobDir(podName);
+    const isSetup = container === SETUP_CONTAINER;
+    const logFile = join(dir, isSetup ? 'setup-log' : 'log');
     let offset = 0;
     let partial = '';
     const decoder = new StringDecoder('utf8'); // a multi-byte character may straddle two reads
     while (!signal.aborted) {
       this.assertReachable();
       // Check for the exit marker before reading: everything logged before it is then read in this pass.
-      const exited = existsSync(join(dir, 'exit')) || !existsSync(dir);
-      const buf = await readFrom(join(dir, 'log'), offset);
+      const exited = existsSync(join(dir, 'exit')) || !existsSync(dir) || (isSetup && existsSync(join(dir, 'started')));
+      const buf = await readFrom(logFile, offset);
       offset += buf.length;
       partial += decoder.write(buf);
       const lines = partial.split('\n');

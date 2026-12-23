@@ -727,6 +727,52 @@ describe('FakeKubeGateway', () => {
     }
   });
 
+  it('streamLogs serves each container of a pod with a setup container: setup until the agent starts, then agent', async () => {
+    const name = `run-${runId()}`;
+    const d = join(dir, name);
+    await mkdir(d);
+    await writeFile(
+      join(d, 'job.json'),
+      JSON.stringify({ labels: {}, createdAt: new Date().toISOString(), setup: true }),
+    );
+    await writeFile(join(d, 'setup-log'), 'setup one\nsetup two\n');
+    await writeFile(join(d, 'log'), 'agent one\n');
+    expect(await gw.getRunPod(name)).toMatchObject({ phase: 'Pending', setup: 'started' });
+    await writeFile(join(d, 'started'), '');
+    expect(await gw.getRunPod(name)).toMatchObject({ phase: 'Running', setup: 'started' });
+    await writeFile(join(d, 'exit'), '0');
+    const read = async (container?: string): Promise<string[]> => {
+      const out: string[] = [];
+      for await (const l of gw.streamLogs(name, new AbortController().signal, container)) out.push(l);
+      return out;
+    };
+    expect(await read('setup')).toEqual(['setup one', 'setup two']);
+    expect(await read('agent')).toEqual(['agent one']);
+    expect(await read()).toEqual(['agent one']);
+    await gw.deleteJob(name);
+  });
+
+  it('a pod without a setup container reports no setup', async () => {
+    const name = `run-${runId()}`;
+    const d = join(dir, name);
+    await mkdir(d);
+    await writeFile(join(d, 'job.json'), JSON.stringify({ labels: {}, createdAt: new Date().toISOString() }));
+    expect((await gw.getRunPod(name))?.setup).toBeUndefined();
+    await gw.deleteJob(name);
+  });
+
+  it('ensureJob records a setup init container so the pod reports setup', async () => {
+    const id = runId();
+    const name = `run-${id}`;
+    const j = job(id, 'do it');
+    const pod = j.spec?.template.spec;
+    if (!pod) throw new Error('no pod spec');
+    pod.initContainers = [{ name: 'setup', image: 'fake' }];
+    await gw.ensureJob(j);
+    expect((await gw.getRunPod(name))?.setup).toBe('started');
+    await gw.deleteJob(name);
+  });
+
   it('streams a multi-byte character split across reads intact', async () => {
     const name = `run-${runId()}`;
     const d = join(dir, name);
