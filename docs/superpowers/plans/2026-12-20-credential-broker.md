@@ -1994,8 +1994,8 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 - Modify: `docs/adr/0107-run-sandbox-and-secrets.md`
 - Modify: `docs/adr/0104-access-control-rbac.md`
 
-- [ ] **Step 1:** Rewrite in place against the merged code: ADR 0107 (secret modes, setup init container, org policy, still exposed: Exposed secrets), ADR 0104 (`secret-policy:read`, `secret-policy:update`, role templates); update `Last verified`.
-- [ ] **Step 2:** Commit `docs: secret modes and policy in ADR 0107 and 0104`.
+- [x] **Step 1:** Rewrite in place against the merged code: ADR 0107 (secret modes, setup init container, org policy, still exposed: Exposed secrets), ADR 0104 (`secret-policy:read`, `secret-policy:update`, role templates); update `Last verified`.
+- [x] **Step 2:** Commit `docs: secret modes and policy in ADR 0107 and 0104`.
 
 ---
 

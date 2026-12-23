@@ -1,7 +1,7 @@
 # 0104. Access control (RBAC)
 
 - Status: Accepted
-- Last verified: 2026-12-19 against 35f8ddbe
+- Last verified: 2026-12-23 against 0306cf06
 - Replaces: ADR-0036, ADR-0031 (roles and assignments), ADR-0037 (platform permissions)
 
 ## Scope
@@ -17,8 +17,9 @@ The permission model and how every route, stream and terminal is checked against
 
 ### Permission levels
 
-- Each permission has a level (`PERMISSION_LEVEL`). **Org level**, counted only from an org-scope grant: `project:create`, `project:delete`, `member:read|create|update|delete`, `org:update`, `org:delete`, `audit:read`, `resource-allocation:read|update`, `plugin-setting:read|update`. `packages/contracts/src/access.ts`
+- Each permission has a level (`PERMISSION_LEVEL`). **Org level**, counted only from an org-scope grant: `project:create`, `project:delete`, `member:read|create|update|delete`, `org:update`, `org:delete`, `audit:read`, `resource-allocation:read|update`, `plugin-setting:read|update`, `secret-policy:read|update`. `packages/contracts/src/access.ts`
 - `plugin-setting:read` and `plugin-setting:update` let an org switch plugins on or off for itself (`/api/orgs/:orgId/plugins`); `owner` and `admin` hold them. The platform switch uses `platform-setting:*` on platform routes ([0114](0114-plugin-availability.md)). `packages/contracts/src/route-access.ts`
+- `secret-policy:read` and `secret-policy:update` read and set the org's rule for Exposed runner secrets (`allowed`, `owner_only`, `forbidden`; `/api/orgs/:orgId/secret-policy`); `owner` holds both, `admin` only the read. `owner_only` is decided with org-level `secret-policy:update`, so a project grant never lets someone add an Exposed secret under it. The project route that tells a caller what the rule means for them (`/api/projects/:projectId/secret-policy`) needs project-level `setup:read`. How the rule is applied is in [0107](0107-run-sandbox-and-secrets.md). `packages/contracts/src/route-access.ts`, `apps/api/src/orgs/secret-policy.service.ts`
 - **Project level**, counted from an org-scope grant (every project) or a project grant (that project): every other tenant permission, including `connection:create|read`, `connection-user-mapping:read|create|delete`, `secret:update`, `assignment:*` and `project-audit:read`. So `admin` on P1 manages P1's connections but cannot delete P1, create projects or manage org members. `packages/contracts/src/access.ts`
 - **Platform level** (`platform-*`) is never in a tenant role: `can` and `holdsAnywhere` always answer false for it, and `loadAccess` drops such a line with a warning. Platform routes check the platform-admin table instead ([0103](0103-identity-sign-in-and-orgs.md)). `packages/contracts/src/access.ts`, `packages/core/src/access/load-access.ts`
 - `own` applies to `run:update`, `run:cancel` and `terminal:attach` (`OWNABLE_PERMISSIONS`). It matches when the target's owner is the caller: the run's owner, or the setup test's starter. An ownerless run matches only `any`. `packages/contracts/src/access.ts`, `apps/api/src/access/target-resolver.ts`
@@ -26,12 +27,12 @@ The permission model and how every route, stream and terminal is checked against
 ### Roles
 
 - Roles are per-org rows copied from global templates (`role_templates`, `role_template_permissions`) when an org is created. The app may only SELECT and INSERT roles; no API edits a role. `packages/core/src/access/copy-role-templates.ts`, `packages/db/migrations/0025_rbac_rls_functions.sql`
-- The built-in roles, as seeded by migrations 0026, 0032, 0035, 0036, 0053, 0062 and 0075:
+- The built-in roles, as seeded by migrations 0026, 0032, 0035, 0036, 0053, 0062, 0075 and 0087:
 
 | Role     | Assignable at | Holds                                                                                            |
 | -------- | ------------- | ------------------------------------------------------------------------------------------------ |
 | `owner`  | org only      | every tenant permission, `any`                                                                   |
-| `admin`  | org, project  | every tenant permission except `org:delete`, `any`                                               |
+| `admin`  | org, project  | every tenant permission except `org:delete` and `secret-policy:update`, `any`                    |
 | `member` | org, project  | `project:read`, `run:read`, `run:create`; `run:update`, `run:cancel`, `terminal:attach` as `own` |
 | `viewer` | org, project  | `project:read`, `run:read`                                                                       |
 
