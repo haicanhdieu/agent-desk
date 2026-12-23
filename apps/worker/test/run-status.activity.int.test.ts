@@ -699,4 +699,19 @@ describe('setRunStatus pod time (#641)', () => {
     expect(run?.lastPodSeconds).toBe(300);
     expect(run?.podSeconds).toBe(900);
   });
+
+  it('a resume that fails before its pod is up leaves both counters as they were', async () => {
+    const runId = await seedRun();
+    await setRunStatus(db, { orgId: ORG, runId, status: 'starting', at: at(0) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'running', at: at(1) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'paused', session: { expiresAt: EXP }, at: at(10) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'queued', keepAgentNote: true, at: at(70) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'starting', keepAgentNote: true, at: at(71) });
+    // The pod stays Pending until the limit and the parked run is restored.
+    await setRunStatus(db, { orgId: ORG, runId, status: 'paused', keepAgentNote: true, at: at(73) });
+    const { run } = await load(runId);
+    expect(run?.podStartedAt).toBeNull();
+    expect(run?.lastPodSeconds).toBe(600);
+    expect(run?.podSeconds).toBe(600);
+  });
 });

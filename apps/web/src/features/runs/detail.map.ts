@@ -659,7 +659,7 @@ export function toRunDetail(
       ? endMs - Date.parse(startIso)
       : run.podStartedAt === null
         ? run.lastPodSeconds * 1000
-        : now.getTime() - Date.parse(run.podStartedAt);
+        : Math.max(0, now.getTime() - Date.parse(run.podStartedAt));
   const lines = final || run.status === 'paused' ? scrollbackLines(events) : undefined;
   const lifecycle = events.flatMap((e) => {
     const text = e.type === 'lifecycle' ? textOf(e) : undefined;

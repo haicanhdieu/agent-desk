@@ -173,14 +173,19 @@ export async function setRunStatusTx(
   // Pod time (#641): a pod is up in a holding status. It starts when the run enters one and stops when it leaves, so the
   // time between pods (paused, queued for a resume) is in no counter.
   const podStopped = !holding && run.podStartedAt !== null;
+  // A resume that fails while its pod is still `starting` restores the parked run as paused: that pod never ran, so
+  // it is in neither counter and the last run stays the pod before it.
+  const neverRan = podStopped && status === 'paused' && previous === 'starting';
   const podSecondsOfLast = podStopped
     ? Math.max(0, Math.floor((at.getTime() - (run.podStartedAt?.getTime() ?? at.getTime())) / 1000))
     : 0;
-  const podTime = podStopped
-    ? { podStartedAt: null, podSeconds: run.podSeconds + podSecondsOfLast, lastPodSeconds: podSecondsOfLast }
-    : holding && run.podStartedAt === null
-      ? { podStartedAt: at }
-      : {};
+  const podTime = neverRan
+    ? { podStartedAt: null }
+    : podStopped
+      ? { podStartedAt: null, podSeconds: run.podSeconds + podSecondsOfLast, lastPodSeconds: podSecondsOfLast }
+      : holding && run.podStartedAt === null
+        ? { podStartedAt: at }
+        : {};
   const reservation =
     status === 'paused' || isFinal(status)
       ? { reservedCpuMillicores: null, reservedMemoryMib: null }

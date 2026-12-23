@@ -664,6 +664,16 @@ describe('toRunDetail', () => {
     expect(d.run.totalDuration).toBe('32m 50s');
   });
 
+  it('time: a browser clock behind the pod start never shows a negative clock or percent', () => {
+    const ahead: RunDto = {
+      ...run({ status: 'running', timeoutSeconds: 1800, startedAt: local(9, 0, 0), finishedAt: null }),
+      podStartedAt: local(14, 20, 0),
+    };
+    const d = toRunDetail(ahead, [], project, [ahead], now, links);
+    expect(d.elapsed).toBe('0:00');
+    expect(d.time).toEqual({ elapsed: '0:00', limit: '30 min', percent: 0 });
+  });
+
   it('time: a 24 h limit shows as "24 h" and a long elapsed time as h:mm:ss', () => {
     const long = run({ status: 'running', timeoutSeconds: 86400, startedAt: local(10, 0, 0) });
     const at = new Date(2026, 10, 12, 11, 5, 3);
