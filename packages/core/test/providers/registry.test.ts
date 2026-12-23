@@ -203,14 +203,14 @@ describe('provider registry', () => {
     expect(pricingProviders()).toEqual(['anthropic']);
   });
 
-  it('the jira manifest is accepted at 2.4.0', () => {
+  it('the jira manifest is accepted at 2.9.0', () => {
     const registry = createConfiguredProviderRegistry(
       { PROVIDER_PLUGINS: ['jira-board'], PUBLIC_ORIGIN: 'http://localhost:5173' },
       {},
       { now: () => new Date() },
       log(),
     );
-    expect(registry.get('jira')?.manifest.contractVersion).toBe('2.4.0');
+    expect(registry.get('jira')?.manifest.contractVersion).toBe('2.9.0');
   });
 });
 

@@ -200,7 +200,7 @@ while IFS=$'\t' read -r id phase dir <&3; do
     workspace=(-v "$volume:/workspace")
   fi
   docker run -d --name "$pod" --network "container:$holder" --user 10001:10001 --cap-drop ALL \
-    --security-opt no-new-privileges --tmpfs /tmp:rw,mode=1777,size=512m "${workspace[@]}" \
+    --security-opt no-new-privileges --tmpfs /tmp:rw,exec,mode=1777,size=512m "${workspace[@]}" \
     --tmpfs /run/agentdesk:rw,mode=1777,size=8m -v "$state/$dir/ca.crt:/run/agentdesk/broker-ca.crt:ro" \
     -v "$state/$dir/token:/var/run/agentdesk/workspace-token/token:ro" -v "$state/tools:/tools:ro" \
     -v "$state/dev-hosts/ca.crt:/gate/upstream-ca.crt:ro" -e AGENTDESK_SYSTEM_CA_BUNDLE=/gate/upstream-ca.crt \
