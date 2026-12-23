@@ -40,9 +40,10 @@ describe('promote plan', () => {
     expect(picks.map((c: Commit) => c.pr)).toEqual([2]);
   });
 
-  it('accepts a short sha for the commit', () => {
-    const { picks } = plan(main, new Set(), { commit: sha(2).slice(0, 39) });
-    expect(picks.map((c: Commit) => c.pr)).toEqual([1, 2]);
+  it('accepts a short sha for the commit, and refuses one that matches more than one', () => {
+    const distinct = [commit(1, { sha: `a1${sha(1).slice(2)}` }), commit(2, { sha: `b2${sha(2).slice(2)}` })];
+    expect(plan(distinct, new Set(), { commit: 'b2' }).picks.map((c: Commit) => c.pr)).toEqual([1, 2]);
+    expect(() => plan(main, new Set(), { commit: '0000000' })).toThrow(/more than one commit/);
   });
 
   it('never picks a release-please release commit', () => {

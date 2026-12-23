@@ -33,6 +33,10 @@ function git(cwd, args, opts = {}) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts }).trim();
 }
 
+function nonEmpty(text) {
+  return text.split('\n').filter(Boolean);
+}
+
 function tryGit(cwd, args) {
   try {
     git(cwd, args);
@@ -45,14 +49,10 @@ function tryGit(cwd, args) {
 /** Main commits after the point where stable and main last shared history, oldest first, with what they touch. */
 export function mainCommits(cwd, mainRef, stableRef) {
   const base = git(cwd, ['merge-base', mainRef, stableRef]);
-  const shas = git(cwd, ['rev-list', '--reverse', '--first-parent', `${base}..${mainRef}`])
-    .split('\n')
-    .filter(Boolean);
+  const shas = nonEmpty(git(cwd, ['rev-list', '--reverse', '--first-parent', `${base}..${mainRef}`]));
   return shas.map((sha) => {
     const subject = git(cwd, ['log', '-1', '--format=%s', sha]);
-    const files = git(cwd, ['diff-tree', '--no-commit-id', '--name-only', '-r', '-m', '--first-parent', sha])
-      .split('\n')
-      .filter(Boolean);
+    const files = nonEmpty(git(cwd, ['diff-tree', '--no-commit-id', '--name-only', '-r', '-m', '--first-parent', sha]));
     const pr = PR_SUFFIX.exec(subject);
     return {
       sha,
@@ -80,8 +80,12 @@ export function plan(commits, promoted, choice) {
   const open = commits.filter((c) => !promoted.has(c.sha) && !c.release);
   let picks;
   if (choice.commit) {
-    const at = commits.findIndex((c) => c.sha === choice.commit || c.sha.startsWith(choice.commit));
-    if (at < 0) throw new PromoteError(`${choice.commit} is not a commit of main since stable's base`);
+    const matches = commits.filter((c) => c.sha.startsWith(choice.commit));
+    if (matches.length > 1) {
+      throw new PromoteError(`${choice.commit} matches more than one commit: give more of the sha`);
+    }
+    if (!matches.length) throw new PromoteError(`${choice.commit} is not a commit of main since stable's base`);
+    const at = commits.indexOf(matches[0]);
     const upTo = new Set(commits.slice(0, at + 1).map((c) => c.sha));
     picks = open.filter((c) => upTo.has(c.sha));
   } else if (choice.prs === 'all') {
@@ -91,7 +95,8 @@ export function plan(commits, promoted, choice) {
     const already = commits.filter((c) => c.pr !== null && wanted.has(c.pr) && promoted.has(c.sha));
     const missing = [...wanted].filter((n) => !commits.some((c) => c.pr === n));
     if (missing.length) {
-      throw new PromoteError(`no commit on main since stable's base for PR ${missing.map((n) => `#${n}`).join(', ')}`);
+      const names = missing.map((n) => `#${n}`).join(', ');
+      throw new PromoteError(`no commit on main since stable's base for PR ${names}`);
     }
     picks = open.filter((c) => c.pr !== null && wanted.has(c.pr));
     if (!picks.length && already.length) throw new PromoteError('every chosen PR is already on stable');
@@ -99,15 +104,13 @@ export function plan(commits, promoted, choice) {
   if (!picks.length) throw new PromoteError('nothing to promote: everything chosen is already on stable');
 
   const pickSet = new Set(picks.map((c) => c.sha));
-  const lastMigration = Math.max(...picks.filter((c) => c.migration).map((c) => commits.indexOf(c)), -1);
+  const migrationAt = picks.filter((c) => c.migration).map((c) => commits.indexOf(c));
+  const lastMigration = Math.max(...migrationAt, -1);
   if (lastMigration >= 0) {
     const needed = open.filter((c) => c.migration && !pickSet.has(c.sha) && commits.indexOf(c) < lastMigration);
     if (needed.length) {
-      throw new PromoteError(
-        `a chosen commit adds a database migration, so these earlier commits with migrations must come too: ${needed
-          .map(label)
-          .join('; ')}`,
-      );
+      const list = needed.map(label).join('; ');
+      throw new PromoteError(`a chosen migration needs these earlier commits with migrations too: ${list}`);
     }
   }
   const leftOut = open.filter((c) => !pickSet.has(c.sha));
@@ -131,7 +134,7 @@ export function apply(cwd, stableRef, branch, picks, open) {
       applied.push(c);
       continue;
     }
-    const conflicted = git(cwd, ['diff', '--name-only', '--diff-filter=U']).split('\n').filter(Boolean);
+    const conflicted = nonEmpty(git(cwd, ['diff', '--name-only', '--diff-filter=U']));
     if (!conflicted.length) {
       // Nothing to commit: the change is already on stable (for example a fix promoted on its own earlier).
       git(cwd, ['cherry-pick', '--skip']);
@@ -175,7 +178,8 @@ export function parseArgs(argv) {
     if (text === 'all') {
       out.prs = 'all';
     } else {
-      const nums = text.split(/[\s,]+/).filter(Boolean).map((s) => s.replace(/^#/, ''));
+      const parts = text.split(/[\s,]+/).filter(Boolean);
+      const nums = parts.map((s) => s.replace(/^#/, ''));
       if (!nums.length || nums.some((s) => !/^\d+$/.test(s))) {
         throw new PromoteError('--prs must be PR numbers separated by commas, or "all"');
       }
@@ -197,7 +201,10 @@ export function run(cwd, argv) {
   if (!applied.length) throw new PromoteError('every chosen change is already on stable');
   const result = { picks, leftOut, applied, empty };
   if (args.report) writeFileSync(args.report, report(result));
-  if (args.picks) writeFileSync(args.picks, applied.map((c) => c.sha).join('\n') + '\n');
+  if (args.picks) {
+    const shas = applied.map((c) => c.sha);
+    writeFileSync(args.picks, `${shas.join('\n')}\n`);
+  }
   return result;
 }
 
