@@ -644,6 +644,22 @@ describe('run reads', () => {
     });
   });
 
+  it('a run DTO carries the pod time: when the live pod started, all pods added up, and the last pod (#641)', async () => {
+    const startedAt = new Date('2026-11-12T10:00:00.000Z');
+    const live = await insertRun({ podStartedAt: startedAt, podSeconds: 900, lastPodSeconds: 600 });
+    expect(expectContract('runs.get', await get(`/api/runs/${live.id}`))).toMatchObject({
+      podStartedAt: startedAt.toISOString(),
+      podSeconds: 900,
+      lastPodSeconds: 600,
+    });
+    const none = await insertRun();
+    expect(expectContract('runs.get', await get(`/api/runs/${none.id}`))).toMatchObject({
+      podStartedAt: null,
+      podSeconds: 0,
+      lastPodSeconds: 0,
+    });
+  });
+
   it('a run DTO carries the effort frozen on the run, null when none', async () => {
     const e = await insertRun({ effort: 'high' });
     expect(expectContract('runs.get', await get(`/api/runs/${e.id}`))).toMatchObject({ effort: 'high' });

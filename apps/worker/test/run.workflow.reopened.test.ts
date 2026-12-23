@@ -147,7 +147,7 @@ describe('RunWorkflow reopened session', () => {
   });
 
   it('the time limit in a reopened session re-parks as succeeded, never timed_out', async () => {
-    const { s, h } = await live({ timeoutSeconds: 5, resumeMinSeconds: 1 });
+    const { s, h } = await live({ timeoutSeconds: 5 });
     await reparked(s, h, 'time_limit');
     await h.signal(signals.dropSession);
     expect((await h.result()).status).toBe('succeeded');

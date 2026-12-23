@@ -1,3 +1,4 @@
+import { withPodTime } from './podTime';
 import type { RunDto, RunEventDto } from '@agentdesk/contracts';
 import { ids } from './ids';
 import { runFixtures } from './runs';
@@ -53,7 +54,7 @@ const pausedLost = (): Partial<RunDto> => ({
   sessionExpiresAt: new Date(Date.now() + 6 * 24 * HOUR_MS).toISOString(),
 });
 
-export const autoResumeRunFixtures: RunDto[] = [
+const autoResumeRunFixturesRaw: RunDto[] = [
   make(GAVE_UP_RUN, 'Reconcile payments after a pod loss', pausedLost()),
   make(GAVE_UP_ONCE_RUN, 'Reconcile refunds after a pod loss', pausedLost()),
   make(CRASHED_GAVE_UP_RUN, 'Export totals after a crash', {
@@ -66,6 +67,7 @@ export const autoResumeRunFixtures: RunDto[] = [
   make(AUTO_FAILED_GAVE_UP_RUN, 'Reconcile credits, last try failed', pausedLost()),
   make(AUTO_RESUMED_RUNNING_RUN, 'Reconcile payouts, resumed by itself', { status: 'running' }),
 ];
+export const autoResumeRunFixtures: RunDto[] = autoResumeRunFixturesRaw.map(withPodTime);
 
 /** Events as the worker writes them for each case; a run's seq starts at 1. */
 function eventsOf(run: RunDto): RunEventDto[] {

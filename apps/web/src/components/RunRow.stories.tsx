@@ -501,3 +501,12 @@ export const GroupHeaderSpawner: Story = {
     </>
   ),
 };
+
+/** A resumed run: the latest pod's time on the first line, every pod added up under it. */
+export const ResumedTwoLineDuration: Story = {
+  args: {
+    run: { ...base, id: 63, status: 'running', duration: '7m 50s', totalDuration: '32m 50s' },
+    tree: 'last',
+    href: '#',
+  },
+};

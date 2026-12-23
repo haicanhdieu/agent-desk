@@ -669,3 +669,118 @@ describe('setRunStatus kept sessions', () => {
     });
   });
 });
+
+describe('setRunStatus pod time (#641)', () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 10, 12, 10, minute)).toISOString();
+  const EXP = '2026-11-19T10:10:00.000Z';
+
+  it('counts only the time a pod is up: a pause between two pods is left out of both counters', async () => {
+    const runId = await seedRun();
+    await setRunStatus(db, { orgId: ORG, runId, status: 'starting', at: at(0) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'running', at: at(1) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'idle', at: at(5) });
+    // The idle timer stops the pod at minute 10.
+    await setRunStatus(db, { orgId: ORG, runId, status: 'paused', session: { expiresAt: EXP }, at: at(10) });
+    let { run } = await load(runId);
+    expect(run?.podStartedAt).toBeNull();
+    expect(run?.lastPodSeconds).toBe(600);
+    expect(run?.podSeconds).toBe(600);
+
+    // Paused for an hour, then resumed: the hour is in neither counter.
+    await setRunStatus(db, { orgId: ORG, runId, status: 'queued', keepAgentNote: true, at: at(70) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'starting', keepAgentNote: true, at: at(71) });
+    ({ run } = await load(runId));
+    expect(run?.podStartedAt?.toISOString()).toBe(at(71));
+    expect(run?.podSeconds).toBe(600);
+
+    await setRunStatus(db, { orgId: ORG, runId, status: 'succeeded', exitCode: 0, at: at(76) });
+    ({ run } = await load(runId));
+    expect(run?.podStartedAt).toBeNull();
+    expect(run?.lastPodSeconds).toBe(300);
+    expect(run?.podSeconds).toBe(900);
+  });
+
+  it('a resume that fails before its pod is up leaves both counters as they were', async () => {
+    const runId = await seedRun();
+    await setRunStatus(db, { orgId: ORG, runId, status: 'starting', at: at(0) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'running', at: at(1) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'paused', session: { expiresAt: EXP }, at: at(10) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'queued', keepAgentNote: true, at: at(70) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'starting', keepAgentNote: true, at: at(71) });
+    // The pod stays Pending until the limit and the parked run is restored.
+    await setRunStatus(db, { orgId: ORG, runId, status: 'paused', keepAgentNote: true, at: at(73) });
+    const { run } = await load(runId);
+    expect(run?.podStartedAt).toBeNull();
+    expect(run?.lastPodSeconds).toBe(600);
+    expect(run?.podSeconds).toBe(600);
+  });
+});
+
+describe('setRunStatus pod time: more stops (#641)', () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 10, 12, 10, minute)).toISOString();
+
+  it('a reopen that fails before its pod is up leaves a succeeded run with the counters it had', async () => {
+    const runId = await seedRun();
+    await setRunStatus(db, { orgId: ORG, runId, status: 'starting', at: at(0) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'running', at: at(1) });
+    await setRunStatus(db, {
+      orgId: ORG,
+      runId,
+      status: 'succeeded',
+      exitCode: 0,
+      session: { expiresAt: '2026-11-19T10:10:00.000Z' },
+      at: at(10),
+    });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'queued', reopen: true, keepAgentNote: true, at: at(70) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'starting', keepAgentNote: true, at: at(71) });
+    // The reopen fails while its pod is still `starting`: the finished run is restored.
+    await setRunStatus(db, { orgId: ORG, runId, status: 'succeeded', keepAgentNote: true, restored: true, at: at(73) });
+    const { run } = await load(runId);
+    expect(run?.podStartedAt).toBeNull();
+    expect(run?.lastPodSeconds).toBe(600);
+    expect(run?.podSeconds).toBe(600);
+  });
+
+  it('a reopened run that ends counts its new pod as the last one', async () => {
+    const runId = await seedRun();
+    await setRunStatus(db, { orgId: ORG, runId, status: 'starting', at: at(0) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'running', at: at(1) });
+    await setRunStatus(db, {
+      orgId: ORG,
+      runId,
+      status: 'succeeded',
+      exitCode: 0,
+      session: { expiresAt: '2026-11-19T10:10:00.000Z' },
+      at: at(10),
+    });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'queued', reopen: true, keepAgentNote: true, at: at(70) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'starting', keepAgentNote: true, at: at(71) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'running', at: at(72) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'succeeded', exitCode: 0, at: at(76) });
+    const { run } = await load(runId);
+    expect(run?.lastPodSeconds).toBe(300);
+    expect(run?.podSeconds).toBe(900);
+  });
+
+  it.each(['failed', 'cancelled'] as const)('a pod stopped by %s counts its time', async (status) => {
+    const runId = await seedRun();
+    await setRunStatus(db, { orgId: ORG, runId, status: 'starting', at: at(0) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'running', at: at(1) });
+    await setRunStatus(db, { orgId: ORG, runId, status, at: at(6) });
+    const { run } = await load(runId);
+    expect(run?.podStartedAt).toBeNull();
+    expect(run?.lastPodSeconds).toBe(360);
+    expect(run?.podSeconds).toBe(360);
+  });
+
+  it('a retried stop does not count the pod twice', async () => {
+    const runId = await seedRun();
+    await setRunStatus(db, { orgId: ORG, runId, status: 'starting', at: at(0) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'running', at: at(1) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'failed', at: at(6) });
+    await setRunStatus(db, { orgId: ORG, runId, status: 'failed', at: at(9) });
+    const { run } = await load(runId);
+    expect(run?.lastPodSeconds).toBe(360);
+    expect(run?.podSeconds).toBe(360);
+  });
+});

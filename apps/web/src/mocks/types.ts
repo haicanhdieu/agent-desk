@@ -62,7 +62,10 @@ export type RunSummary = {
   triggerSource?: 'schedule';
   triggeredBy: Actor;
   startedAt: string;
+  /** Last run: the latest runner pod's live time. */
   duration?: string;
+  /** Run: every runner pod's live time added up; absent when it equals `duration` (one pod). */
+  totalDuration?: string;
   /** Absent renders as no usage data. */
   usage?: UsageCellView;
 };

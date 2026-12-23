@@ -214,3 +214,17 @@ describe('TicketGroupRow with a provider ref', () => {
     expect(open).toHaveAttribute('rel', 'noopener noreferrer');
   });
 });
+
+describe('RunRow duration cell', () => {
+  it('shows the last run on one line and the whole run under it when the run had more than one pod', () => {
+    inTable(<RunRow run={{ ...run, duration: '7m 50s', totalDuration: '32m 50s' }} tree="none" href="/runs/70" />);
+    const cell = screen.getByText('7m 50s').closest('td');
+    expect(cell).toHaveTextContent('7m 50s32m 50s total');
+    expect(screen.getByText('32m 50s total')).toBeInTheDocument();
+  });
+
+  it('shows one line for a run with a single pod', () => {
+    inTable(<RunRow run={{ ...run, duration: '4m 51s' }} tree="none" href="/runs/70" />);
+    expect(screen.queryByText(/total$/)).not.toBeInTheDocument();
+  });
+});

@@ -221,8 +221,16 @@ export function applyRunStatus(qc: QueryClient, org: string, projectId: string, 
   applied.set(e.runId, e.seq);
   // The other stream may have applied this change already: patching again is harmless, moving counts is not.
   const changed = before?.status !== e.status;
+  // A pod starts or stops only when the status enters or leaves an active one (the statuses a pod is up in): running
+  // to idle on each turn moves no pod time.
+  const podTimeMoves =
+    changed && (before === undefined || matches('active', before.status) !== matches('active', e.status));
 
-  qc.setQueryData(runsQueries.detail(org, projectId, e.number).queryKey, (r) => r && patched(r, e));
+  const detailKey = runsQueries.detail(org, projectId, e.number).queryKey;
+  qc.setQueryData(detailKey, (r) => r && patched(r, e));
+  // The pod times (podStartedAt, podSeconds, lastPodSeconds) are the server's and no event carries them: a status
+  // change starts or stops a pod, so the run is read again (the patch above shows the status meanwhile).
+  if (podTimeMoves) void qc.invalidateQueries({ queryKey: detailKey, exact: true });
   for (const [key, list] of qc.getQueriesData<RunList>({
     queryKey: listsKey(org, projectId),
   })) {
@@ -237,7 +245,9 @@ export function applyRunStatus(qc: QueryClient, org: string, projectId: string, 
         ...list,
         items: list.items.map((r) => (r.id === e.runId ? patched(r, e) : r)),
       });
-      if (changed && scope !== undefined && !matches(scope.filter, e.status)) refetch();
+      // A status change that starts or stops a pod moves the pod times (no event carries them); one that moves the
+      // row in or out of this filter shifts the page.
+      if (podTimeMoves || (changed && (scope === undefined || mayChangeMembership(scope, before, e.status)))) refetch();
     } else if (!changed) {
       continue;
     } else if (scope === undefined || mayChangeMembership(scope, before, e.status)) {
