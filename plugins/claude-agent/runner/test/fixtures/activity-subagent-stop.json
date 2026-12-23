@@ -2,10 +2,29 @@
   "session_id": "s1",
   "transcript_path": "/workspace/repo/.claude/t.jsonl",
   "cwd": "/workspace/repo",
-  "hook_event_name": "SubagentStop",
-  "stop_hook_active": false,
+  "prompt_id": "p1",
+  "permission_mode": "default",
   "agent_id": "agent-a1",
   "agent_type": "general-purpose",
+  "effort": {
+    "level": "high"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "SubagentStop",
+  "stop_hook_active": false,
   "agent_transcript_path": "/workspace/repo/.claude/agent-a1.jsonl",
-  "last_assistant_message": "Found two gaps."
+  "last_assistant_message": "Found two gaps.",
+  "background_tasks": [
+    {
+      "id": "scrubbed",
+      "type": "subagent",
+      "status": "running",
+      "description": "scrubbed",
+      "agent_type": "scrubbed"
+    }
+  ],
+  "session_crons": []
 }

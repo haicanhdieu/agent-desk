@@ -2,8 +2,30 @@
   "session_id": "s1",
   "transcript_path": "/workspace/repo/.claude/t.jsonl",
   "cwd": "/workspace/repo",
+  "prompt_id": "p1",
+  "permission_mode": "default",
+  "effort": {
+    "level": "high"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
   "hook_event_name": "PostToolUse",
   "tool_name": "TaskUpdate",
-  "tool_input": { "taskId": "1", "status": "in_progress" },
-  "tool_response": { "success": true, "taskId": "1" }
+  "tool_input": {
+    "taskId": "1",
+    "status": "in_progress"
+  },
+  "tool_response": {
+    "success": true,
+    "taskId": "1",
+    "updatedFields": ["scrubbed"],
+    "statusChange": {
+      "from": "pending",
+      "to": "in_progress"
+    }
+  },
+  "tool_use_id": "toolu_1",
+  "duration_ms": 2
 }

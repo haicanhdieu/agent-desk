@@ -113,9 +113,17 @@ describe('claude activity mapper', () => {
   it('Stop maps shell background entries only, with no command and no close op', () => {
     const ops = map('activity-stop-shell');
     expect(ops).toHaveLength(1);
-    expect(ops[0]).toMatchObject({ kind: 'background', id: 'bash-1', status: 'running', text: 'Background shell' });
+    expect(ops[0]).toMatchObject({ kind: 'background', id: 'bash-1', status: 'running', text: 'Start a long build' });
     expect(JSON.stringify(ops)).not.toContain('SECRET');
     expect(JSON.stringify(ops)).not.toContain('command');
+  });
+
+  it('names a shell job with no description Background shell', () => {
+    const bare = {
+      ...fixture('activity-stop-shell'),
+      background_tasks: [{ type: 'shell', id: 'b', status: 'running' }],
+    };
+    expect((mapClaudeHook(bare, {}, T0) as Op[])[0]?.text).toBe('Background shell');
   });
 
   it('closes a shell job that is gone from a later Stop, once', () => {
@@ -124,7 +132,7 @@ describe('claude activity mapper', () => {
     const later = { ...fixture('activity-stop-shell'), background_tasks: [] };
     const ops = mapClaudeHook(later, state, T0 + 5000) as Op[];
     expect(ops).toHaveLength(1);
-    expect(ops[0]).toMatchObject({ kind: 'background', id: 'bash-1', status: 'completed', text: 'Background shell' });
+    expect(ops[0]).toMatchObject({ kind: 'background', id: 'bash-1', status: 'completed', text: 'Start a long build' });
     expect(mapClaudeHook(later, state, T0 + 9000)).toEqual([]);
   });
 
