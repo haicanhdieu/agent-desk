@@ -694,7 +694,30 @@ test.describe('paused runs (short-idle stack, E2E_IDLE_END_SECONDS)', () => {
         .poll(() => existsSync(podSecret), { timeout: 30_000, message: 'the resumed pod has a Secret' })
         .toBe(true);
       const data = secretPod.parse(JSON.parse(await readFile(podSecret, 'utf8'))).data;
-      expect(Object.values(data), "the resumed pod's Secret holds the new token").toContain(token);
+      // The credential broker (#639): the pod holds placeholders for ever, the new token goes into the run's grant.
+      expect(
+        Object.values(data).filter((v) => v.includes(token)),
+        "the resumed pod's Secret holds no real token",
+      ).toEqual([]);
+      expect(
+        Object.values(data).some((v) => v.includes('agentdesk-placeholder-')),
+        "the resumed pod's Secret holds placeholders",
+      ).toBe(true);
+      const grantEntries = async (): Promise<string[]> => {
+        const names = await readdir(`${FAKE_STATE_DIR}/grants`).catch(() => [] as string[]);
+        const file = names.find((n) => n.endsWith(`-grant-${runId}.json`));
+        if (file === undefined) return [];
+        const grant = z
+          .object({ data: z.record(z.string(), z.string()) })
+          .parse(JSON.parse(await readFile(`${FAKE_STATE_DIR}/grants/${file}`, 'utf8')));
+        return Object.values(grant.data);
+      };
+      await expect
+        .poll(async () => (await grantEntries()).some((v) => v.includes(token)), {
+          timeout: 30_000,
+          message: "the resumed run's grant holds the new token",
+        })
+        .toBe(true);
     } finally {
       await cancelRun(page, runId).catch(() => undefined);
     }
