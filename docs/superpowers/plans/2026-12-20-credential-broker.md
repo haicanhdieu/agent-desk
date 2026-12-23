@@ -1697,11 +1697,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `SETUP_CONTAINER = 'setup'`; `RunJobInput.setupOnlySecrets?: { name: string; key: string }[]` and `SetupTestJobInput` the same: on a fresh start with a setup script, a `setup` init container (same image, `RUN_PHASE=prepare`, same resources) before the `agent` container (`RUN_PHASE=agent`); Setup only secrets as `secretKeyRef` only in `setup`; resume pods have no `setup` container.
 
-- [ ] **Step 1:** Write failing cases: init container present on fresh start, absent on resume; Setup only refs only in `setup`; "init container's limits do not exceed the main container's, so the total stays the reservation"; the three limits checks again with the init container (job-spec and fake-gateway capacity).
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): setup init container for Setup only secrets`.
+- [x] **Step 1:** Write failing cases: init container present on fresh start, absent on resume; Setup only refs only in `setup`; "init container's limits do not exceed the main container's, so the total stays the reservation"; the three limits checks again with the init container (job-spec and fake-gateway capacity).
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): setup init container for Setup only secrets`.
 
 ---
 
