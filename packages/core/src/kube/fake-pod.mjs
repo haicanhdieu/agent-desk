@@ -70,6 +70,12 @@
 // ANTHROPIC_BASE_URL or default>`, built by the same rules as the runner's. The fake pod prints it first (before the
 // resume-failed exit 79 and the setup-failed exit 78, where the real runner prints none) so the e2e can read the first
 // log line; the real runner prints it just before the tmux session starts. setup_test prints none, like the runner.
+//   - RUN_PHASE (a fresh start of a Job with a `setup` init container; the gateway passes the agent container's env, so
+//     `agent`): the prepare lines (git identity, `setup-env <NAME> <12 hex>` for each E2E_ name, checkout, plugins and the
+//     setup markers) go to `setup-log` (the init container's log), the `started` marker is created only after the setup result
+//     (a failed setup exits 78 with no `started`), and `log` holds the agent's lines (launch line, env hashes, session
+//     started, turns). `prepare` alone writes only the prepare lines, no launch line, and exits 0 (no `started`). Unset keeps one
+//     log and `started` at once. A resume ignores it.
 // PROMPT is untrusted text: it is only written to files and searched with `includes`, never executed.
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -109,6 +115,8 @@ const prompt = process.env.PROMPT ?? '';
 const setupScript = process.env.SETUP_SCRIPT ?? '';
 const setupTest = process.env.RUN_MODE === 'setup_test';
 const resume = process.env.RUN_MODE === 'resume';
+const phase = resume ? '' : (process.env.RUN_PHASE ?? '');
+const twoPhase = phase === 'prepare' || phase === 'agent';
 const authorName = process.env.RUN_AUTHOR_NAME ?? '';
 const authorEmail = process.env.RUN_AUTHOR_EMAIL ?? '';
 const volumeDir = process.env.FAKE_VOLUME_DIR ?? '';
@@ -146,6 +154,8 @@ const transcriptOn =
 
 const b64 = (t) => Buffer.from(t, 'utf8').toString('base64');
 const log = (line) => appendFileSync(file('log'), `${line}\n`);
+// The prepare phase's lines: the setup init container's log when the Job has one, else the one log.
+const prepLog = (line) => appendFileSync(file(twoPhase ? 'setup-log' : 'log'), `${line}\n`);
 
 // Run activity (a fresh pod only; a resumed pod reports none of its own). The prompt flag picks the scenario, written as
 // `agentdesk: activity <base64 JSON>` lines (wire shape: contracts ActivityWireLine) with one seq counter:
@@ -274,10 +284,21 @@ const launchLine = () => {
   );
 };
 const logIdentity = () => {
-  if (authorName !== '' && authorEmail !== '') log(`agentdesk: git identity ${authorName} ${authorEmail}`);
+  if (authorName !== '' && authorEmail !== '') prepLog(`agentdesk: git identity ${authorName} ${authorEmail}`);
 };
 // A test seam for project env: the hash of each E2E_ variable and of FAKE_BOARD_TOKEN (never the value), and the raw value of one variable only
 // when the prompt names it. The value is data: hashed or printed, never executed.
+const logSetupEnv = () => {
+  for (const [name, value] of Object.entries(process.env)) {
+    if (!name.startsWith('E2E_')) continue;
+    prepLog(
+      `agentdesk: setup-env ${name} ${createHash('sha256')
+        .update(value ?? '')
+        .digest('hex')
+        .slice(0, 12)}`,
+    );
+  }
+};
 const logEnv = () => {
   const hash12 = (v) => createHash('sha256').update(v).digest('hex').slice(0, 12);
   const credentialNames = new Set(
@@ -510,10 +531,10 @@ if (prompt.includes('--fake-pending')) {
     if (existsSync(file('kill')) || expired()) process.exit(0);
   }, TICK_MS);
 } else {
-  writeFileSync(file('started'), new Date().toISOString());
+  if (!twoPhase) writeFileSync(file('started'), new Date().toISOString());
   let settleSetup = () => {}; // logs the setup result (and ends a failed real run); held by `--fake-setup-hold`
   let startFresh = null; // the fresh start's tail, from the volume marker to the pane banner
-  if (!setupTest) launchLine();
+  if (!setupTest && phase !== 'prepare') launchLine();
   startBrokerCalls();
   if (resume) {
     if (volumeDir === '' || !existsSync(volumeFile('session-started'))) {
@@ -535,18 +556,19 @@ if (prompt.includes('--fake-pending')) {
     echoEnv()();
   } else {
     logIdentity();
-    logEnv();
+    if (twoPhase) logSetupEnv();
+    if (phase !== 'prepare') logEnv();
     const echoToPane = echoEnv();
-    log(`agentdesk: checkout ${'0'.repeat(40)}`);
-    log('agentdesk: plugins begin');
-    log('agentdesk: plugins end');
+    prepLog(`agentdesk: checkout ${'0'.repeat(40)}`);
+    prepLog('agentdesk: plugins begin');
+    prepLog('agentdesk: plugins end');
     if (setupScript === '') {
-      log('agentdesk: setup skipped (no script)');
+      prepLog('agentdesk: setup skipped (no script)');
     } else {
-      log('agentdesk: setup begin');
+      prepLog('agentdesk: setup begin');
       settleSetup = () => {
         const setupFailed = setupScript.includes('--fake-setup-fail');
-        log(setupFailed ? 'agentdesk: setup failed exit=1' : 'agentdesk: setup passed');
+        prepLog(setupFailed ? 'agentdesk: setup failed exit=1' : 'agentdesk: setup passed');
         if (setupFailed && !setupTest) {
           writeFileSync(file('exit'), '78');
           process.exit(78);
@@ -702,6 +724,11 @@ if (prompt.includes('--fake-pending')) {
 
   const proceed = () => {
     settleSetup();
+    if (phase === 'prepare') {
+      writeFileSync(file('exit'), '0');
+      process.exit(0);
+    }
+    if (twoPhase) writeFileSync(file('started'), new Date().toISOString());
     if (!resume && prompt.includes('--fake-hold-start')) {
       // Held after the setup markers until the test releases it (a pod that is Running but has not started the agent).
       const hold = setInterval(() => {

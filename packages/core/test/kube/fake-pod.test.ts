@@ -85,6 +85,7 @@ async function boot(env: Record<string, string> = {}, stateDir: string | null = 
     PROMPT: '',
     SETUP_SCRIPT: '',
     RUN_MODE: '',
+    RUN_PHASE: '',
     // The launch line reads these; a shell that sets them must not leak in.
     AGENT_MODEL: '',
     AGENT_EFFORT: '',
@@ -1330,6 +1331,79 @@ describe('fake-pod.mjs', () => {
       expect(read('log')).not.toContain('final scrollback');
       expect(read('log')).not.toContain('session ended');
       expect(read('log')).not.toContain('agentdesk: transcript');
+    });
+  });
+
+  describe('prepare and agent phases', () => {
+    const hash12 = (v: string) => createHash('sha256').update(v).digest('hex').slice(0, 12);
+    const setupLogLines = (): string[] =>
+      read('setup-log')
+        .split('\n')
+        .filter((l) => l.length > 0);
+
+    it('RUN_PHASE=agent writes the prepare lines to setup-log, then creates started and logs the agent lines', async () => {
+      await boot({
+        RUN_PHASE: 'agent',
+        SETUP_SCRIPT: 'npm ci',
+        RUN_AUTHOR_NAME: 'Ada',
+        RUN_AUTHOR_EMAIL: 'ada@example.test',
+        E2E_TOKEN: 'secret-value',
+      });
+      expect(setupLogLines()).toEqual([
+        'agentdesk: git identity Ada ada@example.test',
+        `agentdesk: setup-env E2E_TOKEN ${hash12('secret-value')}`,
+        `agentdesk: checkout ${'0'.repeat(40)}`,
+        'agentdesk: plugins begin',
+        'agentdesk: plugins end',
+        'agentdesk: setup begin',
+        'agentdesk: setup passed',
+      ]);
+      expect(logLines()).toEqual([
+        'agentdesk: agent claude model default effort default endpoint default',
+        `agentdesk: env E2E_TOKEN ${hash12('secret-value')}`,
+        'agentdesk: session started',
+        'agentdesk: state working',
+      ]);
+      expect(read('started')).not.toBe('');
+    });
+
+    it('RUN_PHASE=agent creates started only after the setup result (a held setup leaves the pod not started)', async () => {
+      await boot({ RUN_PHASE: 'agent', SETUP_SCRIPT: 'x --fake-setup-hold' });
+      advance(TICK_MS * 4);
+      expect(setupLogLines()).toContain('agentdesk: setup begin');
+      expect(existsSync(join(dir, 'started'))).toBe(false);
+      writeFileSync(join(dir, 'release-setup'), '');
+      advance(TICK_MS * 2);
+      expect(setupLogLines()).toContain('agentdesk: setup passed');
+      expect(existsSync(join(dir, 'started'))).toBe(true);
+      expect(logLines()).toContain('agentdesk: session started');
+    });
+
+    it('RUN_PHASE=agent exits 78 on a failed setup, with the failure in setup-log and no started file', async () => {
+      await expect(boot({ RUN_PHASE: 'agent', SETUP_SCRIPT: 'x --fake-setup-fail' })).rejects.toMatchObject({
+        code: 78,
+      });
+      expect(setupLogLines()).toContain('agentdesk: setup failed exit=1');
+      expect(read('exit')).toBe('78');
+      expect(existsSync(join(dir, 'started'))).toBe(false);
+      expect(logLines()).not.toContain('agentdesk: session started');
+    });
+
+    it('RUN_PHASE=prepare logs only the setup lines (hashes for E2E_ names), no launch line, and exits 0', async () => {
+      await expect(boot({ RUN_PHASE: 'prepare', SETUP_SCRIPT: 'npm ci', E2E_KEY: 'v' })).rejects.toMatchObject({
+        code: 0,
+      });
+      expect(setupLogLines()).toContain(`agentdesk: setup-env E2E_KEY ${hash12('v')}`);
+      expect(setupLogLines()).toContain('agentdesk: setup passed');
+      expect(read('log')).toBe('');
+      expect(read('exit')).toBe('0');
+    });
+
+    it('an unset RUN_PHASE keeps every line in log and writes no setup-log', async () => {
+      await boot({ SETUP_SCRIPT: 'npm ci', E2E_KEY: 'v' });
+      expect(logLines()).toContain('agentdesk: setup passed');
+      expect(logLines().some((l) => l.startsWith('agentdesk: setup-env'))).toBe(false);
+      expect(existsSync(join(dir, 'setup-log'))).toBe(false);
     });
   });
 });

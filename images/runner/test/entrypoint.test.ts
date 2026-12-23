@@ -1518,3 +1518,58 @@ describe('entrypoint run CA trust', () => {
     expect(existsSync(bundle)).toBe(false);
   });
 });
+
+describe('entrypoint prepare and agent phases', () => {
+  // One run dir shared by both phases: HOME and the repo dir are the volume the init container and the agent share.
+  const shared = () => {
+    const d = realpathSync(mkdtempSync(join(tmpdir(), 'phases-')));
+    return { HOME: d, AGENTDESK_REPO_DIR: join(d, 'repo') };
+  };
+  const cloneCalls = (r: Result) => r.calls.filter((c) => c.cmd === 'git' && c.argv[0] === 'clone');
+  const tmuxCalls = (r: Result) => r.calls.filter((c) => c.cmd === 'tmux');
+
+  it('RUN_PHASE=prepare clones, runs the setup script and exits 0 without a session or a launch line', async () => {
+    const r = await runEntrypoint({ ...shared(), RUN_PHASE: 'prepare', SETUP_SCRIPT: 'echo prepared-ok' }, {});
+    expect(r.exitCode).toBe(0);
+    expect(cloneCalls(r)).toHaveLength(1);
+    expect(r.stdout).toContain('setup| prepared-ok');
+    expect(r.stdout).toContain('agentdesk: setup passed');
+    expect(r.stdout.some((l) => l.startsWith('agentdesk: agent '))).toBe(false);
+    expect(r.stdout).not.toContain('agentdesk: session started');
+    expect(tmuxCalls(r)).toEqual([]);
+  });
+
+  it('RUN_PHASE=prepare exits 78 when the setup script fails', async () => {
+    const r = await runEntrypoint({ ...shared(), RUN_PHASE: 'prepare', SETUP_SCRIPT: 'exit 3' }, {});
+    expect(r.exitCode).toBe(78);
+    expect(r.stdout).toContain('agentdesk: setup failed exit=3');
+    expect(tmuxCalls(r)).toEqual([]);
+  });
+
+  it('RUN_PHASE=agent after a prepared workspace skips clone, plugins and setup and starts the agent', async () => {
+    const vol = shared();
+    const prep = await runEntrypoint({ ...vol, RUN_PHASE: 'prepare', SETUP_SCRIPT: 'echo once' }, {});
+    expect(prep.exitCode).toBe(0);
+    const r = await runEntrypoint({ ...vol, RUN_PHASE: 'agent', SETUP_SCRIPT: 'echo twice' }, {});
+    expect(r.exitCode).toBe(0);
+    expect(cloneCalls(r)).toEqual([]);
+    expect(r.stdout.join('\n')).not.toContain('setup|');
+    expect(r.stdout).not.toContain('agentdesk: plugins begin');
+    expect(r.stdout[0]).toMatch(/^agentdesk: agent /);
+    expect(started(r)).toBe(true);
+  });
+
+  it('RUN_PHASE=agent without a prepared workspace does the whole fresh start itself', async () => {
+    const r = await runEntrypoint({ ...shared(), RUN_PHASE: 'agent', SETUP_SCRIPT: 'echo alone' }, {});
+    expect(cloneCalls(r)).toHaveLength(1);
+    expect(r.stdout).toContain('setup| alone');
+    expect(started(r)).toBe(true);
+  });
+
+  it('an unset RUN_PHASE keeps the single-container flow', async () => {
+    const r = await runEntrypoint({ ...shared(), SETUP_SCRIPT: 'echo single' }, {});
+    expect(cloneCalls(r)).toHaveLength(1);
+    expect(r.stdout).toContain('setup| single');
+    expect(started(r)).toBe(true);
+  });
+});

@@ -1746,11 +1746,11 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Produces: `entrypoint.sh` with `RUN_PHASE=prepare` clones, installs plugins and tools, runs the setup script and exits; with `RUN_PHASE=agent` skips those steps when the workspace is prepared; unset keeps today's single-container flow (resume). The fake pod logs a setup-phase hash line `agentdesk: setup-env <NAME> <12 hex>` for `E2E_` names in prepare and the usual lines in agent.
 
-- [ ] **Step 1:** Write failing cases for both phases in each test file.
-- [ ] **Step 2:** Run by name. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run by name. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(runner): prepare and agent phases`.
+- [x] **Step 1:** Write failing cases for both phases in each test file.
+- [x] **Step 2:** Run by name. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run by name. Expected: PASS.
+- [x] **Step 5:** Commit `feat(runner): prepare and agent phases`.
 
 ---
 

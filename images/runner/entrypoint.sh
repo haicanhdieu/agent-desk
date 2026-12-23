@@ -8,7 +8,9 @@
 # AGENT_CREDENTIAL_VERSION (optional, non-secret), AGENT_MODEL (optional, passed to the agent as --model), ANTHROPIC_BASE_URL (optional custom API
 # address, only its origin is printed; resolved again at pod start and refused when non-public, exit 80), and CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. AGENTDESK_REPO_DIR, AGENTDESK_LIB_DIR,
 # AGENTDESK_HOME_SKEL and AGENTDESK_RUN_DIR (default /run/agentdesk, the in-memory volume that holds the `stop` and
-# `agent-exit` files) are test seams. Untrusted values are only ever expanded as quoted values, never evaluated.
+# `agent-exit` files) are test seams. RUN_PHASE (optional; fresh start only): `prepare` clones, runs plugins, tools and the
+# setup script, marks the workspace prepared and exits (the job's setup init container); `agent` skips those steps when the
+# workspace is prepared and starts the agent; unset is the single-container flow (and resume). Untrusted values are only ever expanded as quoted values, never evaluated.
 # No `set -x`: the clone URL is a secret.
 set -euo pipefail
 
@@ -16,6 +18,11 @@ REPO_DIR="${AGENTDESK_REPO_DIR:-/workspace/repo}"
 LIB_DIR="${AGENTDESK_LIB_DIR:-/usr/local/lib/agentdesk}"
 HOME_SKEL="${AGENTDESK_HOME_SKEL:-/usr/local/share/agentdesk/home-skel}"
 RUN_DIR="${AGENTDESK_RUN_DIR:-/run/agentdesk}"
+
+# The phase only means something on a fresh start; any other value is the single-container flow.
+run_phase="${RUN_PHASE:-}"
+case "$run_phase" in prepare | agent) ;; *) run_phase='' ;; esac
+if [ "${RUN_MODE:-}" = resume ]; then run_phase=''; fi
 
 # HOME may be on the per-run volume (empty on the first start): create it and fill in the baked files without
 # overwriting anything already there (a resumed run keeps its own settings and conversation).
@@ -97,7 +104,7 @@ fi
 # address (letters, digits and . _ : / @ [ ] + -) are kept; anything else (control characters, C1 bytes, spaces) becomes
 # ?, so a value cannot forge a marker line. The origin is scheme://host[:port] only: a value that does not have that
 # exact shape (userinfo, odd scheme, empty host) prints as default, so no credential reaches the log.
-if [ "${RUN_MODE:-}" != setup_test ]; then
+if [ "${RUN_MODE:-}" != setup_test ] && [ "$run_phase" != prepare ]; then
   launch_model="${AGENT_MODEL:-default}"
   # A kind's commands.sh may define agent_launch_model (prints the model as the person chose it, without a prefix the
   # runner adds for its own use).
@@ -204,7 +211,12 @@ if [ "${RUN_MODE:-}" = resume ]; then
   cd "$REPO_DIR"
   apply_git_identity
   echo 'agentdesk: session resumed'
+elif [ "$run_phase" = agent ] && [ -f "$AGENTDESK_STATE_DIR/prepared" ] && [ -d "$REPO_DIR/.git" ]; then
+  # The init container already cloned, installed and ran the setup script on this volume.
+  cd "$REPO_DIR"
+  unset SETUP_SCRIPT
 else
+  rm -f -- "$AGENTDESK_STATE_DIR/prepared"
 # Fresh start (not reindented to keep the diff small): clone, checkout, plugins, setup.
 # The rule that lets this pod reach the credential broker can be applied a moment after the pod starts, and the first
 # connection is refused until then. With a broker proxy set, wait until its port accepts a connection (about 30 s,
@@ -351,6 +363,13 @@ if [ "$setup_failed" = 1 ] && [ "${RUN_MODE:-}" != setup_test ]; then
   exit 78
 fi
 
+fi
+
+# Prepare phase ends here: the workspace is marked prepared (on the volume the agent container shares) and the pod moves on.
+if [ "$run_phase" = prepare ]; then
+  mkdir -p "$AGENTDESK_STATE_DIR"
+  : > "$AGENTDESK_STATE_DIR/prepared"
+  exit 0
 fi
 
 if [ "${RUN_MODE:-}" = setup_test ]; then
