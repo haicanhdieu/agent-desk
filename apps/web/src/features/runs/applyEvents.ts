@@ -247,8 +247,8 @@ export function applyRunStatus(qc: QueryClient, org: string, projectId: string, 
         ...list,
         items: list.items.map((r) => (r.id === e.runId ? patched(r, e) : r)),
       });
-      // A status change starts or stops a pod, and no event carries the pod times, so the page is read again.
-      if (podTimeMoves) refetch();
+      // A status change that starts or stops a pod moves the pod times (no event carries them); one that moves the row in or out of this filter shifts the page.
+      if (podTimeMoves || (changed && (scope === undefined || mayChangeMembership(scope, before, e.status)))) refetch();
     } else if (!changed) {
       continue;
     } else if (scope === undefined || mayChangeMembership(scope, before, e.status)) {
