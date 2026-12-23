@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { agentPluginId, defineAgentPackage, type AgentManifest, type AgentPackage } from './agent';
+import {
+  AgentCapabilitiesSchema,
+  agentPluginId,
+  defineAgentPackage,
+  type AgentManifest,
+  type AgentPackage,
+} from './agent';
 import { CONTRACT_VERSION } from './version';
 import { recordedTransport, runAgentContractSuite } from './testkit';
 
@@ -68,6 +74,14 @@ describe('defineAgentPackage', () => {
 
   it('rejects a contract version with another major', () => {
     expect(() => defineAgentPackage(pkg({ ...manifest, contractVersion: '1.0.0' }))).toThrow();
+  });
+});
+
+describe('sign-in file flags', () => {
+  it('a credential type may say it is a sign-in file the broker was verified with', () => {
+    const type = { type: 'auth_json', label: 'f', valueLabel: 'f', help: 'h', signInFile: true, brokerVerified: false };
+    const capabilities = { ...manifest.capabilities, credentialTypes: [type] };
+    expect(AgentCapabilitiesSchema.parse(capabilities).credentialTypes[0]).toEqual(type);
   });
 });
 

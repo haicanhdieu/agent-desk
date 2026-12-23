@@ -1,3 +1,4 @@
+import { swapOnly } from '@agentdesk/plugin-sdk/testkit';
 import { PodAccessSchema, type ConnectionContext, type PodAccessRun } from '@agentdesk/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 import { githubManifest, githubProvider } from '../src/index';
@@ -14,7 +15,7 @@ function access(r: PodAccessRun = run, workspaceToken = WS) {
     publicOrigin: 'https://desk.test',
     log: { warn() {} },
   }).code;
-  return code?.podAccess?.(ctx, { run: r, workspaceToken });
+  return code?.podAccess?.(ctx, { run: r, workspaceToken }).then(swapOnly);
 }
 
 describe('github podAccess (#602)', () => {

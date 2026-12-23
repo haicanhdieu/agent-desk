@@ -1,3 +1,4 @@
+import { swapOnly } from '@agentdesk/plugin-sdk/testkit';
 import { PodAccessSchema, type ConnectionContext, type PodAccessRun } from '@agentdesk/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 import { jiraPodAccess } from '../src/pod-access';
@@ -20,7 +21,7 @@ function ctx(apiBase: string = SITE, credential: Record<string, string> = { emai
 
 describe('jira podAccess', () => {
   it('reads the issue and reads and posts its comments, for API v2 and v3', () => {
-    const a = jiraPodAccess(ctx(), run);
+    const a = swapOnly(jiraPodAccess(ctx(), run));
     expect(PodAccessSchema.safeParse(a).success).toBe(true);
     expect(a?.credentials).toEqual([{ id: 'token', value: TOKEN }]);
     for (const r of a?.routes ?? []) {
@@ -37,7 +38,7 @@ describe('jira podAccess', () => {
   });
 
   it('keeps the gateway path of a scoped token as the prefix', () => {
-    const a = jiraPodAccess(ctx(GATEWAY), run);
+    const a = swapOnly(jiraPodAccess(ctx(GATEWAY), run));
     expect(a?.routes.every((r) => r.hosts[0] === 'api.atlassian.com')).toBe(true);
     const prefix = new URL(GATEWAY).pathname;
     expect(a?.routes[0]?.paths[0]).toBe(`${prefix}/rest/api/2/issue/{ticketRef}`);
@@ -45,14 +46,14 @@ describe('jira podAccess', () => {
 
   it('never doubles the slash after a stored address that ends in one', () => {
     for (const base of [`${SITE}/`, `${GATEWAY}//`]) {
-      const a = jiraPodAccess(ctx(base), run);
+      const a = swapOnly(jiraPodAccess(ctx(base), run));
       expect(a?.routes.flatMap((r) => r.paths).some((p) => p.includes('//'))).toBe(false);
       expect(a?.vars?.[0]?.value.endsWith('/')).toBe(false);
     }
   });
 
   it('gives the pod the token placeholder, the address and the help text, and never the email', () => {
-    const a = jiraPodAccess(ctx(), run);
+    const a = swapOnly(jiraPodAccess(ctx(), run));
     expect(a?.env).toEqual([{ name: 'JIRA_API_TOKEN', credentialId: 'token' }]);
     expect(a?.vars).toEqual([{ name: 'JIRA_API_BASE', value: SITE }]);
     expect(a?.help).toContain('$JIRA_API_BASE/rest/api/2/issue/<issue key>/comment');

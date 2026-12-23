@@ -1,5 +1,12 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { PodAccessAttachSchema, type PodAccess, type PodAccessAttach, type PodAccessRun } from '@agentdesk/plugin-sdk';
+import {
+  PodAccessAttachSchema,
+  isAnswerRoute,
+  isTemplateEnv,
+  type PodAccess,
+  type PodAccessAttach,
+  type PodAccessRun,
+} from '@agentdesk/plugin-sdk';
 import { z } from 'zod';
 
 export type GrantSubject = 'run' | 'setup-test';
@@ -168,9 +175,14 @@ export function compileGrant(input: {
       return have.placeholder;
     };
 
-    const prefixes = new Map(access.env.map((e) => [e.credentialId, e.placeholderPrefix ?? '']));
+    const swapEnv = access.env.map((e) => {
+      if (isTemplateEnv(e)) throw new GrantCompileError('not implemented: template env entry');
+      return e;
+    });
+    const prefixes = new Map(swapEnv.map((e) => [e.credentialId, e.placeholderPrefix ?? '']));
 
     for (const r of access.routes) {
+      if (isAnswerRoute(r)) throw new GrantCompileError('not implemented: answer route');
       const paths: string[] = [];
       for (const template of r.paths) {
         const wild = template.endsWith('/**');
@@ -199,7 +211,7 @@ export function compileGrant(input: {
     }
     if (access.help !== undefined) help.push(access.help);
 
-    for (const e of access.env) {
+    for (const e of swapEnv) {
       claim(e.name);
       const prefix = e.placeholderPrefix ?? '';
       env.push({ name: e.name, value: placeholderFor(e.credentialId, prefix) });

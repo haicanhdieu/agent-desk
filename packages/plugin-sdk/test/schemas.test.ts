@@ -8,6 +8,10 @@ import {
   PodAccessAttachSchema,
   PodAccessPathTemplateSchema,
   PodAccessSchema,
+  POD_ACCESS_TEMPLATE_MAX,
+  isAnswerRoute,
+  isTemplateEnv,
+  podAccessTemplateIds,
   ConnectMethodSchema,
   ProviderIdSchema,
   ProviderManifestSchema,
@@ -245,8 +249,8 @@ describe('ProviderManifestSchema tips', () => {
 });
 
 describe('CONTRACT_VERSION', () => {
-  it('CONTRACT_VERSION is 2.9.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.9.0');
+  it('CONTRACT_VERSION is 2.10.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.10.0');
   });
 });
 
@@ -443,5 +447,64 @@ describe('CommentIdShapes', () => {
     expect(CommentIdShapes.safeParse(Array.from({ length: 9 }, () => ({ kind: 'link', pattern: '(a)' }))).success).toBe(
       false,
     );
+  });
+});
+
+describe('PodAccessSchema templates and answer routes', () => {
+  const credentials = [{ id: 'tok', value: 'secret-value' }];
+  const swap = {
+    credentialId: 'tok',
+    hosts: ['api.example.com'],
+    methods: ['POST'],
+    paths: ['/v1/**'],
+    attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+  };
+  const answer = (over: Record<string, unknown> = {}) => ({
+    hosts: ['auth.example.com'],
+    methods: ['POST'],
+    paths: ['/oauth/token'],
+    answer: { status: 200, contentType: 'application/json', body: '{"access_token":"{{placeholder:tok}}"}' },
+    ...over,
+  });
+  const file = { name: 'SIGN_IN', template: '{"key":"{{placeholder:tok}}","x":"{{ placeholder:no }}"}' };
+  const access = (over: Record<string, unknown> = {}) => ({ credentials, routes: [swap], env: [file], ...over });
+  const ok = (v: unknown) => PodAccessSchema.safeParse(v).success;
+
+  it('parses a template env entry and an answer route', () => {
+    expect(ok(access({ routes: [swap, answer()] }))).toBe(true);
+  });
+
+  it('refuses a template over 16 KiB and a token naming an undeclared credential', () => {
+    expect(ok(access({ env: [{ name: 'A', template: 'x'.repeat(POD_ACCESS_TEMPLATE_MAX + 1) }] }))).toBe(false);
+    expect(ok(access({ env: [{ name: 'A', template: '{{placeholder:other}}' }] }))).toBe(false);
+    const body = { status: 200, contentType: 'application/json', body: '{{placeholder:other}}' };
+    expect(ok(access({ routes: [answer({ answer: body })] }))).toBe(false);
+  });
+
+  it('keeps text that is not an exact token, and names only the exact ones', () => {
+    expect(podAccessTemplateIds(file.template)).toEqual(['tok']);
+    expect(PodAccessSchema.parse(access()).env[0]).toEqual(file);
+  });
+
+  it('refuses an answer route with a bad status, content type, method list or wildcard path', () => {
+    const base = answer().answer;
+    expect(ok(access({ routes: [answer({ answer: { ...base, status: 302 } })] }))).toBe(false);
+    expect(ok(access({ routes: [answer({ answer: { ...base, contentType: 'text/html' } })] }))).toBe(false);
+    expect(ok(access({ routes: [answer({ methods: [] })] }))).toBe(false);
+    expect(ok(access({ routes: [answer({ paths: ['/oauth/**'] })] }))).toBe(false);
+  });
+
+  it('refuses an answer route that overlaps a swap route', () => {
+    const inside = answer({ hosts: ['api.example.com'], paths: ['/v1/token'] });
+    expect(ok(access({ routes: [swap, inside] }))).toBe(false);
+    expect(ok(access({ routes: [swap, { ...inside, methods: ['GET'] }] }))).toBe(true);
+    expect(ok(access({ routes: [{ ...swap, methods: [] }, inside] }))).toBe(false);
+    expect(ok(access({ routes: [swap, { ...inside, paths: ['/v2/token'] }] }))).toBe(true);
+  });
+
+  it('tells the two forms apart', () => {
+    const a = PodAccessSchema.parse(access({ routes: [swap, answer()] }));
+    expect(a.routes.map(isAnswerRoute)).toEqual([false, true]);
+    expect(a.env.map(isTemplateEnv)).toEqual([true]);
   });
 });

@@ -219,7 +219,10 @@ export class PluginsService {
         id: manifest.id,
         displayName: manifest.displayName,
         logo: manifest.logo,
-        capabilities: manifest.capabilities,
+        capabilities: {
+          ...manifest.capabilities,
+          credentialTypes: manifest.capabilities.credentialTypes.map((t) => ({ ...t, runsRefused: false })),
+        },
         skillFolder: manifest.skillFolder,
         reservedEnvPrefixes: manifest.reservedEnvPrefixes,
         ...(manifest.terminal ? { terminal: manifest.terminal } : {}),

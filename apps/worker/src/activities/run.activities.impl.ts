@@ -1252,7 +1252,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         };
         // The token file holds the code credential's placeholder, which git sends and the broker swaps. A code part
         // with no route for this run keeps a placeholder that matches nothing.
-        const codeCredential = codeAccess?.env[0]?.credentialId ?? codeAccess?.credentials[0]?.id;
+        const codeEnv = codeAccess?.env[0];
+        const codeCredential =
+          (codeEnv && !('template' in codeEnv) ? codeEnv.credentialId : undefined) ?? codeAccess?.credentials[0]?.id;
         const tokenPlaceholder =
           (codeCredential === undefined ? undefined : compiled.placeholders[`code:${codeCredential}`]) ??
           newPlaceholder();

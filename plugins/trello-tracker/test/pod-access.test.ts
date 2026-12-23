@@ -1,3 +1,4 @@
+import { swapOnly } from '@agentdesk/plugin-sdk/testkit';
 import { PodAccessSchema, type ConnectionContext, type PodAccessRun } from '@agentdesk/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 import { createBoardPart } from '../src/board';
@@ -19,7 +20,7 @@ function part() {
   );
   return createBoardPart(client);
 }
-const access = (c: ConnectionContext = ctx, r: PodAccessRun = run) => part().podAccess?.(c, { run: r });
+const access = (c: ConnectionContext = ctx, r: PodAccessRun = run) => part().podAccess?.(c, { run: r }).then(swapOnly);
 
 describe('trello podAccess (#602)', () => {
   it('parses with PodAccessSchema', async () => {
