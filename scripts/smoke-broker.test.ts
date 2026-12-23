@@ -92,6 +92,8 @@ describe('scripts/smoke-broker.sh step 2: gh, glab and a Trello read', () => {
     expect(script).toContain('smoke: gitlab push ok');
     expect(script).toContain('smoke: glab mr');
     expect(script).toContain('smoke: trello card');
+    expect(script).toContain('smoke: gh public v1');
+    expect(script).toMatch(/gh api repos\/other\/public\/releases\/latest/);
     expect(script).toMatch(/gh api [^\n]*pulls/);
     expect(script).toMatch(/glab api [^\n]*merge_requests/);
     expect(script).toMatch(/curl -fsS [^\n]*api\.trello\.com\/1\/cards\/12/);

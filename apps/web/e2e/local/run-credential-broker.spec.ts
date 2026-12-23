@@ -340,8 +340,8 @@ test.describe('BR-3: read the own board card and its comments', () => {
   });
 });
 
-test.describe('BR-4: another repository, board or card is refused', () => {
-  test('TC-4.1: a push to another repository R2 gets 403 and R2 shows no new branch', async () => {
+test.describe('BR-4: another repository, board or card is sent without the credential', () => {
+  test('TC-4.1: a push to another repository R2 goes out without the credential, gets a 401 from the host and R2 shows no new branch', async () => {
     const { runId } = await startCodeRun('--fake-echo-env=GH_TOKEN');
     const placeholder = await placeholderOf(runId, 'GH_TOKEN');
     const branch = `e2e/other-${randomBytes(4).toString('hex')}`;
@@ -350,11 +350,22 @@ test.describe('BR-4: another repository, board or card is refused', () => {
       scmCall('other', 'POST', `${REPO_R2}/push`, placeholder, { branch }),
     ]);
     expect(done['own']?.status, 'the run repository is reachable (the setup works)').toBe(200);
-    expect(done['other']?.status).toBe(403);
+    expect(done['other']?.status).toBe(401);
     expect(await fakePushedBranches(world.page, REPO_R2)).not.toContain(branch);
   });
 
-  test('TC-4.2: a read of another card C2 on the same board gets 403', async () => {
+  test('TC-4.5: a read of a public path of the code host that no route declares goes out without the credential and gets 200', async () => {
+    const { runId } = await startCodeRun('--fake-echo-env=GH_TOKEN');
+    const placeholder = await placeholderOf(runId, 'GH_TOKEN');
+    const done = await callThroughBroker(runId, [
+      scmCall('own', 'GET', REPO, placeholder),
+      scmCall('public', 'GET', 'public/file', placeholder),
+    ]);
+    expect(done['own']?.status, 'the run repository is reachable (the setup works)').toBe(200);
+    expect(done['public']?.status).toBe(200);
+  });
+
+  test('TC-4.2: a read of another card C2 on the same board goes out without the credential and gets a 401 from the host', async () => {
     const { runId, card } = await startBoardRun('--fake-echo-env=FAKE_BOARD_TOKEN');
     const other = await addFakeBoardTicket(world.page, BOARD_B);
     const placeholder = await placeholderOf(runId, 'FAKE_BOARD_TOKEN');
@@ -363,18 +374,18 @@ test.describe('BR-4: another repository, board or card is refused', () => {
       boardCall('other', 'GET', `${BOARD_B}/${other}`, placeholder),
     ]);
     expect(done['own']?.status, 'the run card is reachable (the setup works)').toBe(200);
-    expect(done['other']?.status).toBe(403);
+    expect(done['other']?.status).toBe(401);
   });
 
-  test('TC-4.3: a read of another board B2 gets 403', async () => {
+  test('TC-4.3: a read of another board B2 goes out without the credential and gets a 401 from the host', async () => {
     const { runId } = await startBoardRun('--fake-echo-env=FAKE_BOARD_TOKEN');
     const elsewhere = await addFakeBoardTicket(world.page, BOARD_B2);
     const placeholder = await placeholderOf(runId, 'FAKE_BOARD_TOKEN');
     const done = await callThroughBroker(runId, [boardCall('other', 'GET', `${BOARD_B2}/${elsewhere}`, placeholder)]);
-    expect(done['other']?.status).toBe(403);
+    expect(done['other']?.status).toBe(401);
   });
 
-  test('TC-4.4: a comment on another card C2 gets 403 and C2 shows no new comment', async () => {
+  test('TC-4.4: a comment on another card C2 goes out without the credential, gets a 401 from the host and C2 shows no new comment', async () => {
     const { runId } = await startBoardRun('--fake-echo-env=FAKE_BOARD_TOKEN');
     const other = await addFakeBoardTicket(world.page, BOARD_B);
     const placeholder = await placeholderOf(runId, 'FAKE_BOARD_TOKEN');
@@ -382,7 +393,7 @@ test.describe('BR-4: another repository, board or card is refused', () => {
     const done = await callThroughBroker(runId, [
       boardCall('other', 'POST', `${BOARD_B}/${other}/comments`, placeholder, { text }),
     ]);
-    expect(done['other']?.status).toBe(403);
+    expect(done['other']?.status).toBe(401);
     const posted = await fakeCardComments(world.page, { repoPath: BOARD_B, ticketRef: other });
     expect(posted.map((c) => c.body)).not.toContain(text);
   });
@@ -451,7 +462,7 @@ test.describe('BR-7: an echoed value comes back as the placeholder', () => {
 });
 
 test.describe('BR-28: a run on a code-side ticket gets no board access', () => {
-  test('TC-28.1: a board read from a run on a code-side issue is refused with 403', async () => {
+  test('TC-28.1: a board read from a run on a code-side issue goes out without a credential and gets a 401 from the host', async () => {
     const { runId } = await startCodeRun('--fake-echo-env=GH_TOKEN');
     const placeholder = await placeholderOf(runId, 'GH_TOKEN');
     const someCard = await addFakeBoardTicket(world.page, BOARD_B);
@@ -462,7 +473,7 @@ test.describe('BR-28: a run on a code-side ticket gets no board access', () => {
       boardCall('board', 'GET', `${BOARD_B}/${someCard}`, guess),
     ]);
     expect(done['own']?.status, 'the code side is reachable (the setup works)').toBe(200);
-    expect(done['board']?.status).toBe(403);
+    expect(done['board']?.status).toBe(401);
   });
 
   test('TC-28.2: the pod has no board key or token variable, not even a placeholder', async () => {

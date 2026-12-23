@@ -15,7 +15,7 @@ import type { GrantReader } from './grant-store';
 import { checkSourcePod, podGrantName, type PodDirectory } from './pod-directory';
 import { matchRequest, routesOnHost } from './route-match';
 import { createScrubber } from './scrub';
-import { swapIntoSlot } from './swap';
+import { dropPlaceholders, swapIntoSlot } from './swap';
 
 export type BrokerLogLine = {
   orgId?: string;
@@ -24,18 +24,9 @@ export type BrokerLogLine = {
   host?: string;
   method?: string;
   route?: number;
-  reason?:
-    | 'not_run_pod'
-    | 'bad_key'
-    | 'no_grant'
-    | 'wrong_pod'
-    | 'route'
-    | 'method'
-    | 'path'
-    | 'blocked'
-    | 'upstream'
-    | 'upgrade'
-    | 'limit';
+  reason?: 'not_run_pod' | 'bad_key' | 'no_grant' | 'wrong_pod' | 'blocked' | 'upstream' | 'upgrade' | 'limit';
+  /** Set when a declared host's request matched no route and went out without a credential. */
+  unmatched?: 'path' | 'method' | 'route';
   status?: number;
   bytes?: number;
 };
@@ -85,7 +76,6 @@ export interface BrokerProxyOptions {
 
 const TEXT = {
   auth: 'proxy authentication required',
-  route: 'this request is not allowed by the run grant',
   upstream: 'the broker could not reach the upstream host',
   upgrade: 'upgrade is not allowed on this host',
   badRequest: 'the broker only proxies HTTPS: use CONNECT',
@@ -123,7 +113,6 @@ function sha256(text: string): string {
 function plain(status: number, text: string, extra: Record<string, string> = {}): string {
   const reasons: Record<number, string> = {
     400: 'Bad Request',
-    403: 'Forbidden',
     407: 'Proxy Authentication Required',
     502: 'Bad Gateway',
   };
@@ -218,6 +207,7 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
       if (line.status !== undefined) span.setAttribute('http.response.status_code', line.status);
       if (line.route !== undefined) span.setAttribute('broker.route', line.route);
       if (line.reason !== undefined) span.setAttribute('broker.reason', line.reason);
+      if (line.unmatched !== undefined) span.setAttribute('broker.unmatched', line.unmatched);
       span.end();
     };
   };
@@ -331,55 +321,76 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     const who = identity(grant);
     const path = req.url ?? '';
     const match = matchRequest(grant, { host: ctx.target, method, path });
-    if (match.kind !== 'route') {
-      const methodOk = routesOnHost(grant, ctx.target).some(
-        (r) => r.methods.length === 0 || r.methods.includes(method),
-      );
-      refuse(res, 403, TEXT.route);
-      done({ ...who, status: 403, reason: match.kind === 'undeclared' ? 'route' : methodOk ? 'path' : 'method' });
-      return;
-    }
-    const route = match.route;
+    // A request no route covers goes out with no credential: the route match decides whether one is added, not whether
+    // the request may leave.
+    const matched = match.kind === 'route' ? match : null;
+    const unmatched: BrokerLogLine['unmatched'] | undefined =
+      matched !== null
+        ? undefined
+        : match.kind === 'undeclared'
+          ? 'route'
+          : routesOnHost(grant, ctx.target).some((r) => r.methods.length === 0 || r.methods.includes(method))
+            ? 'path'
+            : 'method';
+    const mark: BrokerLogLine = {
+      ...who,
+      ...(matched !== null ? { route: matched.route.index } : {}),
+      ...(unmatched !== undefined ? { unmatched } : {}),
+    };
     if (req.headers.upgrade !== undefined) {
       refuse(res, 400, TEXT.upgrade);
-      done({ ...who, route: route.index, status: 400, reason: 'upgrade' });
+      done({ ...mark, status: 400, reason: 'upgrade' });
       return;
     }
 
-    // Every route that covers the request swaps its own slot, each on what the one before returned.
-    let current = { headers: cleanHeaders(req.headers), url: new URL(path, `https://${ctx.target}`) };
-    const swappedKeys: string[] = [];
-    const swappedRoutes: CompiledRoute[] = [];
-    for (const r of match.routes) {
-      if (swappedKeys.includes(r.credentialKey)) continue;
-      const step = swapIntoSlot(r, current, grant.values, grant.placeholders);
-      current = { headers: step.headers, url: step.url };
-      if (step.swapped.length === 0) continue;
-      swappedKeys.push(r.credentialKey);
-      swappedRoutes.push(r);
+    let source: Record<string, string | string[]>;
+    let outPath = path;
+    let swapped = false;
+    let pairs: { value: string; placeholder: string }[] = [];
+    if (matched !== null) {
+      // Every route that covers the request swaps its own slot, each on what the one before returned.
+      let current = { headers: cleanHeaders(req.headers), url: new URL(path, `https://${ctx.target}`) };
+      const swappedKeys: string[] = [];
+      const swappedRoutes: CompiledRoute[] = [];
+      for (const r of matched.routes) {
+        if (swappedKeys.includes(r.credentialKey)) continue;
+        const step = swapIntoSlot(r, current, grant.values, grant.placeholders);
+        current = { headers: step.headers, url: step.url };
+        if (step.swapped.length === 0) continue;
+        swappedKeys.push(r.credentialKey);
+        swappedRoutes.push(r);
+      }
+      source = current.headers;
+      swapped = swappedRoutes.length > 0;
+      if (swappedRoutes.some((r) => r.attach.kind === 'query')) {
+        outPath = `${path.split(/[?#]/, 1)[0] ?? ''}${current.url.search}`;
+      }
+      pairs = swappedRoutes.flatMap((r) => scrubPairs(grant, r, req.headers.authorization));
+    } else {
+      // The path is forwarded raw, never parsed: it may be one `new URL` would throw on or resolve.
+      const dropped = dropPlaceholders({ headers: cleanHeaders(req.headers), path }, Object.values(grant.placeholders));
+      source = dropped.headers;
+      outPath = dropped.path;
     }
-    const swap = current;
-    const swapped = swappedRoutes.length > 0;
     const headers: Record<string, string | string[]> = {};
-    for (const [k, v] of Object.entries(swap.headers)) if (!HOP_BY_HOP.has(k.toLowerCase())) headers[k] = v;
+    for (const [k, v] of Object.entries(source)) if (!HOP_BY_HOP.has(k.toLowerCase())) headers[k] = v;
     headers.host = ctx.port === 443 ? ctx.hostname : ctx.target;
-    headers['accept-encoding'] = 'identity';
-    const outPath = swappedRoutes.some((r) => r.attach.kind === 'query')
-      ? `${path.split(/[?#]/, 1)[0] ?? ''}${swap.url.search}`
-      : path;
-    const pairs = swappedRoutes.flatMap((r) => scrubPairs(grant, r, req.headers.authorization));
+    // Only a swapped response is scrubbed, and the scrubber reads plain bytes.
+    if (matched !== null) headers['accept-encoding'] = 'identity';
+    // The framing header is hop-by-hop and dropped above; Node would send a body of unknown length unframed.
+    if (matched === null && req.headers['transfer-encoding'] !== undefined) headers['transfer-encoding'] = 'chunked';
 
     let address: string | null;
     try {
       address = await pin(ctx.hostname);
     } catch {
       refuse(res, 502, TEXT.upstream);
-      done({ ...who, route: route.index, status: 502, reason: 'upstream' });
+      done({ ...mark, status: 502, reason: 'upstream' });
       return;
     }
     if (address === null) {
       refuse(res, 502, TEXT.upstream);
-      done({ ...who, route: route.index, status: 502, reason: 'blocked' });
+      done({ ...mark, status: 502, reason: 'blocked' });
       return;
     }
 
@@ -405,12 +416,12 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
     up.on('error', () => {
       if (answered) {
         res.destroy();
-        done({ ...who, route: route.index, status: res.statusCode, reason: 'upstream' });
+        done({ ...mark, status: res.statusCode, reason: 'upstream' });
         return;
       }
       answered = true;
       refuse(res, 502, TEXT.upstream);
-      done({ ...who, route: route.index, status: 502, reason: 'upstream' });
+      done({ ...mark, status: 502, reason: 'upstream' });
     });
     up.on('response', (upRes) => {
       void (async () => {
@@ -427,7 +438,7 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
             // An encoding the broker cannot decode cannot be scrubbed: fail closed.
             upRes.destroy();
             res.destroy();
-            done({ ...who, route: route.index, status: 502, reason: 'upstream' });
+            done({ ...mark, status: 502, reason: 'upstream' });
             return;
           }
           delete out['content-length'];
@@ -449,7 +460,7 @@ export function createBrokerProxy(o: BrokerProxyOptions): { server: Server; clos
         res.writeHead(upRes.statusCode ?? 502, out);
         pipeline([upRes, ...stages, counter, res], (err) => {
           if (err) res.destroy();
-          done({ ...who, route: route.index, status: upRes.statusCode, bytes, ...(err ? { reason: 'upstream' } : {}) });
+          done({ ...mark, status: upRes.statusCode, bytes, ...(err ? { reason: 'upstream' } : {}) });
         });
       })();
     });
