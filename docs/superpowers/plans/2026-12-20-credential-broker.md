@@ -1961,9 +1961,9 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 - Covers, local env: BR-19 TC-19.1 to TC-19.3; BR-27 TC-27.1, TC-27.2.
 
-- [ ] **Step 1:** Write the cases tagged by TC; the failure line names `E2E_DB_PASS` and its value appears nowhere on the page.
-- [ ] **Step 2:** Run each by `-g`. Expected: PASS.
-- [ ] **Step 3:** Commit `test(web): Forbidden run refusal local e2e`.
+- [x] **Step 1:** Write the cases tagged by TC; the failure line names `E2E_DB_PASS` and its value appears nowhere on the page.
+- [x] **Step 2:** Run each by `-g`. Expected: PASS.
+- [x] **Step 3:** Commit `test(web): Forbidden run refusal local e2e`.
 
 ---
 
