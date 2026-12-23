@@ -80,6 +80,15 @@ function responses(host: 'api' | 'chatgpt', req: GateRequest, secrets: Record<st
   };
 }
 
+/**
+ * On its own the CLI looks for a newer release and syncs its plugin list from public GitHub, without any credential.
+ * "Not found" is a fine answer to exactly those.
+ */
+const background =
+  (paths: string[]) =>
+  (req: GateRequest): GateResponse | null =>
+    paths.includes(req.path) ? { status: 404, body: '{}' } : null;
+
 const done = 'agentdesk: state done declared';
 const commands = {
   sign_in_and_turn: { run: 'Report that the gate ran.', expect: done },
@@ -106,8 +115,16 @@ const AUTH_JSON = JSON.stringify({
 export default defineBrokerGate({
   kind: 'agent',
   hosts: [
-    { host: 'api.openai.com', handle: (req, secrets) => responses('api', req, secrets) },
-    { host: 'chatgpt.com', handle: (req, secrets) => responses('chatgpt', req, secrets) },
+    {
+      host: 'api.openai.com',
+      handle: (req: GateRequest, secrets: Record<string, string>) => responses('api', req, secrets),
+    },
+    {
+      host: 'chatgpt.com',
+      handle: (req: GateRequest, secrets: Record<string, string>) => responses('chatgpt', req, secrets),
+    },
+    { host: 'api.github.com', handle: background(['/repos/openai/codex/releases/latest', '/repos/openai/plugins']) },
+    { host: 'github.com', handle: background(['/openai/plugins.git/info/refs']) },
   ],
   repos: [],
   cases: [

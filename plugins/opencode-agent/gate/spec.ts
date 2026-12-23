@@ -54,7 +54,10 @@ function completions(req: GateRequest, secrets: Record<string, string>): GateRes
 
 /** The ChatGPT backend the CLI calls with a sign-in: the responses API, streamed. */
 function codexResponses(req: GateRequest, secrets: Record<string, string>): GateResponse | null {
-  if (req.path !== '/backend-api/codex/responses') return { status: 404, body: '{}' };
+  // Besides the model the CLI asks the backend for its subscription's models; "not found" is a fine answer.
+  if (req.path !== '/backend-api/codex/responses') {
+    return req.path.startsWith('/backend-api/') ? { status: 404, body: '{}' } : null;
+  }
   const access = (JSON.parse(secrets.value ?? '[]') as { value: { access?: string } }[])[0]?.value.access;
   if (req.headers.authorization !== `Bearer ${access}`)
     return { status: 401, body: 'unauthorized', verdict: 'missing' };
@@ -88,6 +91,7 @@ function codexResponses(req: GateRequest, secrets: Record<string, string>): Gate
 }
 
 function otherModels(req: GateRequest, secrets: Record<string, string>): GateResponse | null {
+  if (req.path !== '/v1/models') return null;
   const key = (JSON.parse(secrets.value ?? '[]') as { value: { key?: string } }[])[1]?.value.key;
   if (req.headers['x-api-key'] !== key) return { status: 401, body: 'unauthorized', verdict: 'missing' };
   return { status: 200, headers: { 'content-type': 'application/json' }, body: '{"data":[]}' };

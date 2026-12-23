@@ -1,7 +1,18 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { AgentCredentialType, AgentPackage, PluginDeps } from '@agentdesk/plugin-sdk';
+import {
+  PodAccessSchema,
+  type AgentCredentialType,
+  type AgentPackage,
+  type PluginDeps,
+  type PodAccess,
+  type PodAccessRun,
+  type ProviderPackage,
+} from '@agentdesk/plugin-sdk';
+import type { BrokerGateSpec } from '@agentdesk/plugin-sdk/testkit/broker-gate';
 import { compileGrant, matchRequest, type Grant } from '../../src/broker';
-import { BUILTIN_AGENT_PACKAGES, BUILTIN_PROVIDER_PACKAGES } from '../../src/providers/builtin';
+import { BUILTIN_PROVIDER_PACKAGES } from '../../src/providers/builtin';
 
 const deps: PluginDeps = {
   config: {},
@@ -10,19 +21,6 @@ const deps: PluginDeps = {
   publicOrigin: 'https://app.example.test',
   log: { warn: () => undefined },
 };
-
-const CASES: [string, AgentCredentialType, string | null][] = [
-  ['claude', 'api_key', null],
-  ['claude', 'oauth_token', null],
-  ['codex', 'api_key', null],
-  ['opencode', 'api_key', 'https://llm.example.test/v1'],
-];
-
-function agentPackage(kind: string): AgentPackage {
-  const found = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === kind);
-  if (found === undefined) throw new Error(`no built-in agent ${kind}`);
-  return found;
-}
 
 function grantOf(compiled: ReturnType<typeof compileGrant>): Grant {
   const id = '11111111-1111-4111-8111-111111111111';
@@ -83,18 +81,65 @@ describe('built-in GitLab routes', () => {
   });
 });
 
-describe('built-in agent routes', () => {
-  it.each(CASES)('%s %s reaches its model API', (kind, type, baseUrl) => {
-    const access = agentPackage(kind)
-      .create(deps)
-      .podAccess?.({ credential: { type, value: 'invented-value-0123456789' }, baseUrl });
-    if (!access) throw new Error('expected pod access');
-    const compiled = compileGrant({
-      parts: [{ partKey: 'agent', access }],
-      run: { repoPath: null, ticketRef: null, boardPath: null },
-    });
-    const grant = grantOf(compiled);
-    const host = compiled.routes[0]?.hosts[0] ?? '';
-    expect(matchRequest(grant, { host, method: 'POST', path: '/v1/messages' }).kind).toBe('route');
+/** Every case of every plugin's gate spec, with the pod access its real plugin declares for it. */
+async function declaredAccess(): Promise<
+  { name: string; partKey: 'code' | 'board' | 'agent'; access: PodAccess; run: PodAccessRun }[]
+> {
+  const plugins = join(import.meta.dirname, '../../../../plugins');
+  const out: { name: string; partKey: 'code' | 'board' | 'agent'; access: PodAccess; run: PodAccessRun }[] = [];
+  for (const folder of readdirSync(plugins)) {
+    const file = join(plugins, folder, 'gate', 'spec.ts');
+    if (!existsSync(file)) continue;
+    const { default: spec } = (await import(file)) as { default: BrokerGateSpec };
+    if (spec.kind === 'login' || spec.kind === 'dev') continue;
+    const index: Record<string, unknown> = await import(join(plugins, folder, 'src', 'index.ts'));
+    const pkg = Object.values(index).find(
+      (v): v is ProviderPackage | AgentPackage => typeof v === 'object' && v !== null && 'manifest' in v,
+    );
+    if (!pkg) throw new Error(`${folder} exports no plugin package`);
+    for (const c of spec.cases) {
+      if (!('credential' in c)) continue;
+      const name = `${folder}/${c.name}`;
+      const withConfig = { ...deps, config: c.config };
+      const run = { repoPath: c.run.repoPath, ticketRef: c.run.ticketRef, boardPath: c.run.boardPath };
+      let declared: unknown;
+      if (spec.kind === 'agent') {
+        const credential = { type: c.method as AgentCredentialType, value: c.credential.value ?? '' };
+        declared = (pkg as AgentPackage).create(withConfig).podAccess?.({ credential, baseUrl: c.run.baseUrl ?? null });
+      } else {
+        const parts = (pkg as ProviderPackage).create(withConfig);
+        const ctx = { connectionId: 'c1', externalId: '1', config: c.config, credential: c.credential };
+        const workspaceToken = c.credential.workspaceToken ?? c.credential.token ?? '';
+        declared =
+          spec.kind === 'code'
+            ? await parts.code?.podAccess?.(ctx, { run, workspaceToken })
+            : await parts.board?.podAccess?.(ctx, { run });
+      }
+      if (!declared) throw new Error(`${name}: no pod access`);
+      out.push({ name, partKey: spec.kind, access: PodAccessSchema.parse(declared), run });
+    }
+  }
+  return out;
+}
+
+describe('every declared route', () => {
+  it('matches a request built from each of its own hosts and paths', async () => {
+    const all = await declaredAccess();
+    expect(all.length).toBeGreaterThan(8);
+    for (const { name, partKey, access, run } of all) {
+      const compiled = compileGrant({ parts: [{ partKey, access }], run });
+      const grant = grantOf(compiled);
+      for (const route of compiled.routes) {
+        for (const host of route.hosts) {
+          for (const template of route.paths) {
+            const path = template.replaceAll('**', 'x/y').replaceAll('*', 'x');
+            const method = route.methods[0] ?? 'GET';
+            expect(matchRequest(grant, { host, method, path }).kind, `${name} ${method} ${host}${template}`).not.toBe(
+              'refused',
+            );
+          }
+        }
+      }
+    }
   });
 });

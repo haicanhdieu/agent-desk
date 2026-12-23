@@ -50,6 +50,18 @@ async function loadPackage(plugin: string): Promise<ProviderPackage | AgentPacka
   return found;
 }
 
+/** A login plugin puts no variable, route or file in a pod: it has no runner folder and declares no pod access. */
+async function assertStaysOutOfPods(plugin: string): Promise<void> {
+  const module: Record<string, unknown> = await import(join(PLUGINS, plugin, 'src', 'index.ts'));
+  const reaches = Object.values(module).some((v) => {
+    if (typeof v !== 'object' || v === null || !('manifest' in v)) return false;
+    return ['code', 'board', 'podAccess', 'launchEnv'].some((key) => key in v);
+  });
+  if (reaches || existsSync(join(PLUGINS, plugin, 'runner'))) {
+    throw new Error(`${plugin}: a login plugin must put nothing in a pod`);
+  }
+}
+
 /** The spec the fake hosts serve for one plugin: its own, plus the repository a board or agent pod clones. */
 function served(spec: BrokerGateSpec): BrokerGateSpec {
   if (spec.kind !== 'board' && spec.kind !== 'agent') return spec;
@@ -79,7 +91,11 @@ async function serve(state: string, plugins: Plugin[]): Promise<void> {
   const rows: string[] = [];
   const byCase = new Map<string, { spec: BrokerGateSpec; secrets: Record<string, string> }>();
   for (const { plugin, spec } of plugins) {
-    if (spec.kind === 'login' || spec.kind === 'dev') continue;
+    if (spec.kind === 'dev') continue;
+    if (spec.kind === 'login') {
+      await assertStaysOutOfPods(plugin);
+      continue;
+    }
     const pkg = await loadPackage(plugin);
     const hosts = served(spec);
     const add = (secrets: Record<string, string>, built: BuiltCase[]): void => {
