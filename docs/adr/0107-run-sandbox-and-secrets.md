@@ -1,7 +1,7 @@
 # 0107. Run sandbox and secrets
 
 - Status: Accepted
-- Last verified: 2026-12-23 against 79933c60
+- Last verified: 2026-12-23 against dd527536
 - Replaces: ADR-0010, ADR-0011, ADR-0012, ADR-0019, ADR-0021 (token part), ADR-0022 (volume part), ADR-0038 (project env vars and secrets), ADR-0046 (old numbers, for search)
 
 ## Scope
@@ -101,7 +101,7 @@ The runner routes name a `:runnerId`; the project routes for env, setup script a
 - Runner tools come only from the code connection's plugin, re-validated in `buildRunJob` (name, version, https URL, sha256, `tokenEnv`) and passed as `AGENTDESK_RUNNER_TOOLS`. Any install failure prints `agentdesk: tool <name> failed` and exits 86. Setup tests get no tools. `packages/core/src/kube/job-spec.ts`, `images/runner/install-tools.mjs`
 - A resume reply from a ticket reaches the agent as a file, not as prompt text: the entrypoint writes `RESUME_NOTE` to `$HOME/.agentdesk/resume-note.txt` (mode 0600, on the run volume), unsets the variable, and the agent's first resume prompt is a fixed frame that names the file and marks its content as untrusted ticket text. `RESUME_NOTE` itself is still an env value in the pod spec. `images/runner/entrypoint.sh`, `images/runner/agents/claude/commands.sh`, `packages/core/src/kube/job-spec.ts`
 - When the run CA certificate is mounted (the broker is on), the entrypoint joins the system roots and that certificate into one bundle in `$RUN_DIR` and exports it to the tools that read their own CA setting before anything runs; a bundle it cannot build ends the pod with exit 81 (`agentdesk: run CA bundle failed`). Without the file nothing changes. `images/runner/entrypoint.sh`
-- On a fresh start with a broker proxy set (`HTTPS_PROXY`), the entrypoint waits up to 30 s for the broker's port to accept a connection before the clone, because the network rule that lets the pod reach the broker can land a moment after the pod starts; if it never answers the pod exits 82 (`agentdesk: broker unreachable at <host>:<port>`), printing no proxy credentials. `images/runner/entrypoint.sh`, `images/runner/test/broker-wait.test.ts`
+- On a fresh start with a broker proxy set (`HTTPS_PROXY`), the entrypoint waits up to 30 s for the broker's port (https default 443) to accept a connection before the clone (the wait is capped at 300 s), because the network rule that lets the pod reach the broker can land a moment after the pod starts; if it never answers the pod exits 82 (`agentdesk: broker unreachable at <host>:<port>`), printing no proxy credentials. `images/runner/entrypoint.sh`, `images/runner/test/broker-wait.test.ts`
 - Before the agent starts (fresh or resume), the runner resolves the agent's custom API address again and exits 80 (`agentdesk: agent address refused`) when any answer is private, loopback, link-local or otherwise non-public; a name that does not resolve is allowed with a warning. The worker has no special handling of exit 80: it is a pod that ended before the agent started. `images/runner/agents/endpoint-guard.mjs`, `images/runner/entrypoint.sh`
 - The setup script is written to a file and run as `bash <file>` under the operator setting `RUN_SETUP_TIMEOUT_SECONDS` (max 3300, default 600; passed to the pod as `SETUP_TIMEOUT_SECONDS`), with its process group killed afterwards; output is prefixed `setup| `. A failure exits 78 in a run. `images/runner/entrypoint.sh`, `packages/core/src/config.ts`
 
