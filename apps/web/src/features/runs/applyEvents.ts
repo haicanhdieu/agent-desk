@@ -205,9 +205,6 @@ export function applyActivityEvent(qc: QueryClient, org: string, runId: string, 
   });
 }
 
-/** The statuses a run's pod is up in (the worker's holding statuses). */
-const POD_UP: ReadonlySet<string> = new Set(['starting', 'running', 'idle', 'done']);
-
 export function applyRunStatus(qc: QueryClient, org: string, projectId: string, e: StatusChange): void {
   const before = cachedRun(qc, org, projectId, e);
   // The two streams deliver the same changes at different times: a change at or before one already applied (a
@@ -224,9 +221,10 @@ export function applyRunStatus(qc: QueryClient, org: string, projectId: string, 
   applied.set(e.runId, e.seq);
   // The other stream may have applied this change already: patching again is harmless, moving counts is not.
   const changed = before?.status !== e.status;
-  // A pod starts or stops only when the status enters or leaves a pod-up one: running to idle on each turn moves no
-  // pod time.
-  const podTimeMoves = changed && (before === undefined || POD_UP.has(before.status) !== POD_UP.has(e.status));
+  // A pod starts or stops only when the status enters or leaves an active one (the statuses a pod is up in): running
+  // to idle on each turn moves no pod time.
+  const podTimeMoves =
+    changed && (before === undefined || matches('active', before.status) !== matches('active', e.status));
 
   const detailKey = runsQueries.detail(org, projectId, e.number).queryKey;
   qc.setQueryData(detailKey, (r) => r && patched(r, e));
@@ -247,7 +245,8 @@ export function applyRunStatus(qc: QueryClient, org: string, projectId: string, 
         ...list,
         items: list.items.map((r) => (r.id === e.runId ? patched(r, e) : r)),
       });
-      // A status change that starts or stops a pod moves the pod times (no event carries them); one that moves the row in or out of this filter shifts the page.
+      // A status change that starts or stops a pod moves the pod times (no event carries them); one that moves the
+      // row in or out of this filter shifts the page.
       if (podTimeMoves || (changed && (scope === undefined || mayChangeMembership(scope, before, e.status)))) refetch();
     } else if (!changed) {
       continue;
