@@ -2,10 +2,10 @@
   "version": "2.4.4",
   "pin": {
     "package": "@opencode/cli",
-    "version": "2.6.6",
-    "npmIntegrity": "sha512-G+Wo5gYbI4NDi8pYgwHONLvk9mAjy15QH4rOjP55wNcjMEJrOx+oqC6hJN5Zvui9ZVZ9tVxE3QqIa9/4SQ3AtQ==",
-    "npmShasum": "10f2a83d20aa1ebdfee763a0041607af21b7cdea",
-    "note": "Pin moved to 2.6.6 on 2026-12-22 (#614); the findings in this file were recorded on 2.4.4. npm dist-tags latest on 2026-12-04 (skill-folder check, #391). The package is a thin launcher: platform binaries come as optional deps (@opencode/cli-linux-arm64, -musl variants). Install is 510 MB on linux-arm64; the runner image should npm ci from a lockfile."
+    "version": "2.6.7",
+    "npmIntegrity": "sha512-T+EDqxKaa84+A3nfkIGPg6V6GTpHe8lCbeSGCMDELCbX3D9B+IzOW4+i9diM8sOx45HVUWwgrtdYBTQQz3cTkA==",
+    "npmShasum": "2c8219580674f792e33ac36e77e136f9862518a1",
+    "note": "Pin moved to 2.6.7 on 2026-12-23 (#632), from 2.6.6 on 2026-12-22 (#614); the findings in this file were recorded on 2.4.4. npm dist-tags latest on 2026-12-04 (skill-folder check, #391). The package is a thin launcher: platform binaries come as optional deps (@opencode/cli-linux-arm64, -musl variants). Install is 510 MB on linux-arm64; the runner image should npm ci from a lockfile."
   },
   "install": {
     "package": "@opencode/cli",
