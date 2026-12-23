@@ -30,6 +30,8 @@ if (argv[0] === 'auth' && argv[1] === 'import') {
   process.exit(0);
 }
 log();
+// As the real CLI: `auth logout` reads its standard input to the end.
+if (argv[0] === 'auth' && argv[1] === 'logout') readFileSync(0);
 if (argv[0] === 'auth' && argv[1] === 'export') {
   process.stdout.write(process.env.STUB_OPENCODE_EXPORT ?? '[]');
 } else if (argv[0] === 'session' && argv[1] === 'list') {

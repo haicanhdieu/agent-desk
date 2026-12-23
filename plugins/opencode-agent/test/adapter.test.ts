@@ -83,6 +83,12 @@ describe('opencode agent plugin env', () => {
       rt.podAccess?.({ credential: { type: 'api_key', value: 'sk-0123456789' }, baseUrl: EP })?.routes,
     ).toHaveLength(1);
     expect(rt.podAccess?.({ credential: { type: 'auth_json', value: '{}' }, baseUrl: EP })).toBeNull();
+    const file = JSON.stringify([
+      { id: 'c', integrationID: 'anthropic', label: 'a', active: true, value: { type: 'key', key: 'k' } },
+    ]);
+    expect(rt.podAccess?.({ credential: { type: 'auth_json', value: file }, baseUrl: null })?.routes[0]?.hosts).toEqual(
+      ['api.anthropic.com'],
+    );
   });
 
   it('own endpoint: AGENT, autoupdate off, prefixed model, and exactly the inline config', () => {
@@ -127,7 +133,13 @@ describe('opencode agent plugin env', () => {
     expect(env).toEqual(NATIVE);
   });
 
-  it.each([['auth_json' as const], [null]])('credential %s: native model as typed and no config', (credentialType) => {
+  // The CLI's own choice for a ChatGPT sign-in is a WebSocket, which the credential broker refuses.
+  it('turns the OpenAI WebSocket off for a credentials file', () => {
+    const env = runtime().rt.launchEnv({ model: '', baseUrl: null, credentialType: 'auth_json', effort: null });
+    expect(configOf(env)).toEqual({ provider: { openai: { options: { transport: 'http' } } } });
+  });
+
+  it.each([[null]])('credential %s: native model as typed and no config', (credentialType) => {
     const env = runtime().rt.launchEnv({
       model: 'anthropic/claude-sonnet-4-5',
       baseUrl: null,
@@ -227,5 +239,59 @@ describe('opencode agent plugin models and connection', () => {
     const { rt, calls } = runtime({ status: 200, json: { data: [] } });
     expect(await rt.checkConnection({ credential: KEY, baseUrl: null })).toBe('unreachable');
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('opencode credentials file expiry and refresh', () => {
+  const stored = JSON.stringify([
+    {
+      id: 'c1',
+      integrationID: 'openai',
+      label: 'ChatGPT',
+      active: true,
+      value: {
+        type: 'oauth',
+        methodID: 'chatgpt-headless',
+        refresh: 'rt-invented',
+        access: 'a1',
+        expires: 1_800_000_000_000,
+      },
+    },
+    { id: 'c2', integrationID: 'anthropic', label: 'Key', active: true, value: { type: 'key', key: 'k' } },
+  ]);
+  const credential = { type: 'auth_json' as const, value: stored };
+
+  it('reads the expiry of the sign-in in the file, or says it does not know', () => {
+    const { rt } = runtime();
+    expect(rt.signInExpiresAt?.(credential)).toBe('2027-01-15T08:00:00.000Z');
+    expect(rt.signInExpiresAt?.({ type: 'auth_json', value: '[]' })).toBeNull();
+    expect(rt.signInExpiresAt?.({ type: 'api_key', value: 'sk-x' })).toBeNull();
+  });
+
+  it('posts the refresh token to the token endpoint and returns the whole new file', async () => {
+    const { rt, calls } = runtime({
+      status: 200,
+      json: { access_token: 'a2', refresh_token: 'rt-next', expires_in: 3600 },
+    });
+    const out = await rt.refreshSignIn!(credential);
+    expect(calls).toEqual(['https://auth.openai.com/oauth/token']);
+    expect(out.expiresAt).toBe('1970-01-01T01:00:00.000Z');
+    const file = JSON.parse(out.value) as { value: Record<string, unknown> }[];
+    expect(file[0]?.value).toMatchObject({ access: 'a2', refresh: 'rt-next', expires: 3_600_000 });
+    expect(file[1]).toMatchObject({ integrationID: 'anthropic', value: { key: 'k' } });
+  });
+
+  it('throws reauth when the vendor refuses the token, with no value in the error', async () => {
+    for (const status of [400, 401]) {
+      const error = await runtime({ status, json: { error: 'invalid_grant' } }).rt.refreshSignIn!(credential).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(error).toMatchObject({ code: 'reauth' });
+      expect(String(error)).not.toContain('rt-invented');
+    }
+    await expect(runtime({ status: 503, json: {} }).rt.refreshSignIn!(credential)).rejects.toMatchObject({
+      code: 'unavailable',
+    });
   });
 });

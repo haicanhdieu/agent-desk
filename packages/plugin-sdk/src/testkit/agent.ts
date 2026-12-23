@@ -23,6 +23,15 @@ export interface AgentContractFakes {
   baseUrl: string | null;
 }
 
+/** The methods a sign-in file type needs and the runtime lacks. */
+export function signInFileProblems(
+  credentialTypes: { signInFile?: boolean }[],
+  runtime: Partial<Pick<AgentRuntime, 'signInExpiresAt' | 'refreshSignIn'>>,
+): string[] {
+  if (!credentialTypes.some((t) => t.signInFile === true)) return [];
+  return (['signInExpiresAt', 'refreshSignIn'] as const).filter((m) => runtime[m] === undefined);
+}
+
 /** Registers the vitest cases every agent plugin must pass. Call it at the top level of a test file. */
 export function runAgentContractSuite(pkg: AgentPackage, fakes: AgentContractFakes): void {
   const transport = Array.isArray(fakes.transport) ? recordedTransport(fakes.transport) : fakes.transport;
@@ -48,6 +57,10 @@ export function runAgentContractSuite(pkg: AgentPackage, fakes: AgentContractFak
 
     it('the fake credential has a declared type', () => {
       expect(declared).toContain(credential.type);
+    });
+
+    it('a sign-in file type comes with the methods that read and refresh it', () => {
+      expect(signInFileProblems(pkg.manifest.capabilities.credentialTypes, runtime())).toEqual([]);
     });
 
     it('credentialEnv returns an env name or null for each declared type', () => {

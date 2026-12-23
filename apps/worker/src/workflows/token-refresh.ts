@@ -20,6 +20,11 @@ export interface TokenRefreshPlan {
   nextRefreshSeconds?: number;
 }
 
+/** What a run start reports: the workspace token's next refresh, and the agent sign-in's when the run keeps one. */
+export interface RunStartPlan extends TokenRefreshPlan {
+  agentSignIn?: TokenRefreshPlan;
+}
+
 /** About 75% of the time left until `expiresAt`, whole seconds, at least 60. */
 export function nextRefreshDelaySeconds(expiresAt: Date, now: Date): number {
   const leftSeconds = (expiresAt.getTime() - now.getTime()) / 1000;

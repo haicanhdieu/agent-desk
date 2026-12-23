@@ -21,6 +21,14 @@ describe('broker per-run CA', () => {
     expect(new X509Certificate(leaf.certPem).verify(new X509Certificate(b.certPem).publicKey)).toBe(false);
   });
 
+  // Two authorities of one name in one trust bundle confuse some TLS libraries; the broker gate names its own.
+  it('takes another name, which its leaves carry as issuer', async () => {
+    const ca = await createRunCa({ clock, validForMs: HOUR, name: 'CN=Another authority' });
+    const leaf = await issueLeaf(ca, 'api.example.com', { clock });
+    expect(new X509Certificate(ca.certPem).subject).toBe('CN=Another authority');
+    expect(new X509Certificate(leaf.certPem).issuer).toBe('CN=Another authority');
+  });
+
   it('uses P-256 keys and a CA basic constraint', async () => {
     const ca = await createRunCa({ clock, validForMs: HOUR });
     const leaf = await issueLeaf(ca, 'api.example.com', { clock });

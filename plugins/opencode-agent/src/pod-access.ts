@@ -1,4 +1,5 @@
 import type { AgentCredentialType, PodAccess } from '@agentdesk/plugin-sdk';
+import { credentialsFilePodAccess } from './credentials-file';
 
 const CREDENTIAL_ID = 'agent';
 
@@ -13,14 +14,15 @@ function hostOf(baseUrl: string): string | null {
 }
 
 /**
- * What a run pod may reach with the OpenCode API key: the custom address's host, and no other (the key always comes
- * with its own endpoint). The broker attaches the key; the CLI holds a placeholder in its env var.
- * Null for a credentials file (a later step), and for a missing or invalid address.
+ * What a run pod may reach with an OpenCode credential. An API key: the custom address's host, and no other (the key
+ * always comes with its own endpoint); the broker attaches it and the CLI holds a placeholder in its env var. A
+ * credentials file: see credentials-file.ts. Null for a missing or invalid address.
  */
 export function opencodePodAccess(
   credential: { type: AgentCredentialType; value: string },
   baseUrl: string | null,
 ): PodAccess | null {
+  if (credential.type === 'auth_json') return credentialsFilePodAccess(credential.value);
   if (credential.type !== 'api_key' || baseUrl === null) return null;
   const host = hostOf(baseUrl);
   if (host === null) return null;

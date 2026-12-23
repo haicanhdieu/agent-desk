@@ -27,7 +27,9 @@ const agentPlugin = {
   logo: 'claude',
   capabilities: {
     label: 'Claude Code',
-    credentialTypes: [{ type: 'api_key', label: 'API key', valueLabel: 'API key', help: 'Billed per token.' }],
+    credentialTypes: [
+      { type: 'api_key', label: 'API key', valueLabel: 'API key', help: 'Billed per token.', runsRefused: false },
+    ],
     baseUrl: { help: 'Optional.', requiredFor: [] },
     modelHelp: 'Sent as typed.',
     supportsMaxTurns: true,
@@ -71,6 +73,18 @@ describe('plugin management schemas', () => {
     expect(AgentPluginDto.safeParse(agentPlugin).success).toBe(true);
     expect(AgentPluginDto.safeParse({ ...agentPlugin, id: 'future-agent' }).success).toBe(true);
     expect(AgentPluginDto.safeParse({ ...agentPlugin, capabilities: { label: 'x' } }).success).toBe(false);
+  });
+
+  it('AgentPluginDto says of each credential type whether runs refuse it', () => {
+    const [type] = agentPlugin.capabilities.credentialTypes;
+    const withType = (t: unknown) => ({
+      ...agentPlugin,
+      capabilities: { ...agentPlugin.capabilities, credentialTypes: [t] },
+    });
+    const { runsRefused: _refused, ...without } = type!;
+    expect(AgentPluginDto.safeParse(withType(without)).success).toBe(false);
+    expect(AgentPluginDto.safeParse(withType({ ...type, runsRefused: 'no' })).success).toBe(false);
+    expect(AgentPluginDto.safeParse(withType({ ...type, runsRefused: true })).success).toBe(true);
   });
 
   it('AgentPluginDto requires the skill folder and the reserved env prefixes', () => {

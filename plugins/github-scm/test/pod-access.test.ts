@@ -1,3 +1,4 @@
+import { swapOnly } from '@agentdesk/plugin-sdk/testkit';
 import { PodAccessSchema, type ConnectionContext, type PodAccessRun } from '@agentdesk/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 import { githubManifest, githubProvider } from '../src/index';
@@ -14,7 +15,7 @@ function access(r: PodAccessRun = run, workspaceToken = WS) {
     publicOrigin: 'https://desk.test',
     log: { warn() {} },
   }).code;
-  return code?.podAccess?.(ctx, { run: r, workspaceToken });
+  return code?.podAccess?.(ctx, { run: r, workspaceToken }).then(swapOnly);
 }
 
 describe('github podAccess (#602)', () => {
@@ -48,36 +49,31 @@ describe('github podAccess (#602)', () => {
       expect(r.hosts).toEqual(['api.github.com']);
       expect(r.attach.kind === 'header' && r.attach.name).toBe('authorization');
       expect(['Bearer ', 'token ']).toContain(r.attach.kind === 'header' ? r.attach.prefix : undefined);
-      for (const p of r.paths) expect(p.startsWith('/repos/{repoPath}')).toBe(true);
+      for (const p of r.paths) expect(p === '/graphql' || p.startsWith('/repos/{repoPath}')).toBe(true);
     }
     const paths = api.flatMap((r) => r.paths);
-    expect(paths).toEqual(expect.arrayContaining(['/repos/{repoPath}', '/repos/{repoPath}/pulls/**']));
+    expect(paths).toEqual(expect.arrayContaining(['/repos/{repoPath}', '/repos/{repoPath}/**']));
   });
 
-  it('accepts both gh schemes: every api route also exists with the "token " prefix', async () => {
+  it('opens exactly the run repository subtree and GraphQL, for both schemes gh uses', async () => {
     const a = await access();
     const api = (a?.routes ?? []).filter((r) => r.hosts.includes('api.github.com'));
-    const prefixOf = (r: (typeof api)[number]) => (r.attach.kind === 'header' ? r.attach.prefix : undefined);
-    const bearer = api.filter((r) => prefixOf(r) === 'Bearer ');
-    const token = api.filter((r) => prefixOf(r) === 'token ');
-    expect(token.length).toBe(bearer.length);
-    expect(token.map((r) => [r.methods, r.paths])).toEqual(bearer.map((r) => [r.methods, r.paths]));
+    for (const prefix of ['Bearer ', 'token ']) {
+      const own = api.filter((r) => r.attach.kind === 'header' && r.attach.prefix === prefix);
+      expect(own.map((r) => [r.methods, r.paths])).toEqual([
+        [['GET'], ['/repos/{repoPath}']],
+        [['GET', 'POST', 'PATCH', 'PUT', 'DELETE'], ['/repos/{repoPath}/**']],
+        [['POST'], ['/graphql']],
+      ]);
+    }
+    expect(api).toHaveLength(6);
     expect(PodAccessSchema.safeParse(a).success).toBe(true);
   });
 
-  it('has no GraphQL route: gh pr create and gh pr edit are refused with the broker on (known gap, ADR 0107)', async () => {
-    const a = await access();
-    const api = (a?.routes ?? []).filter((r) => r.hosts.includes('api.github.com'));
-    expect(api.flatMap((r) => r.paths).filter((p) => p.includes('graphql'))).toEqual([]);
-    expect(
-      api.every((r) => !r.methods.includes('POST') || r.paths.every((p) => p.startsWith('/repos/{repoPath}/pulls'))),
-    ).toBe(true);
-  });
-
-  it('has no issues route on the API host', async () => {
+  it('opens nothing about the user, search or organisations', async () => {
     const a = await access();
     const paths = (a?.routes ?? []).flatMap((r) => r.paths);
-    expect(paths.filter((p) => p.includes('/issues'))).toEqual([]);
+    expect(paths.filter((p) => /^\/(user|search|orgs)\b/.test(p))).toEqual([]);
   });
 
   it('has no route for any other repo, host or credential', async () => {

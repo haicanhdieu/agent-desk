@@ -4,8 +4,8 @@ const GIT_HOST = 'github.com';
 const API_HOST = 'api.github.com';
 
 /**
- * What a run pod may reach on GitHub with the workspace token: git smart HTTP and the repository and pull request
- * API of its own repository. The broker attaches the token; the pod only holds a placeholder in `GH_TOKEN`. No
+ * What a run pod may reach on GitHub with the workspace token: git smart HTTP and the REST API of its own
+ * repository, and GraphQL. The broker attaches the token; the pod only holds a placeholder in `GH_TOKEN`. No
  * repository in the run means no access.
  */
 export function githubPodAccess(run: PodAccessRun, workspaceToken: string): PodAccess | null {
@@ -31,13 +31,18 @@ export function githubPodAccess(run: PodAccessRun, workspaceToken: string): PodA
       },
       ...[apiBearer, apiToken].flatMap((attach) => [
         { credentialId, hosts: apiHosts, methods: ['GET' as const], paths: ['/repos/{repoPath}'], attach },
+        // The whole subtree of the run's own repository: the minted token is already limited to it, and a list of
+        // sub-paths breaks silently when `gh` uses a new one.
         {
           credentialId,
           hosts: apiHosts,
-          methods: ['GET' as const, 'POST' as const, 'PATCH' as const],
-          paths: ['/repos/{repoPath}/pulls', '/repos/{repoPath}/pulls/**'],
+          methods: ['GET' as const, 'POST' as const, 'PATCH' as const, 'PUT' as const, 'DELETE' as const],
+          paths: ['/repos/{repoPath}/**'],
           attach,
         },
+        // The repository is named in the body, which the broker does not read: GraphQL reaches whatever the token
+        // does (owner's choice, 2026-12-23; #638).
+        { credentialId, hosts: apiHosts, methods: ['POST' as const], paths: ['/graphql'], attach },
       ]),
     ],
     env: [{ name: 'GH_TOKEN', credentialId }],

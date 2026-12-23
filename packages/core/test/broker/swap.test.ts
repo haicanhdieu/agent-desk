@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { swapIntoSlot, type CompiledRoute } from '../../src/broker';
+import { swapIntoSlot, type CompiledSwapRoute } from '../../src/broker';
 import { dropPlaceholders } from '../../src/broker/swap';
 
 const PH = 'agentdesk-placeholder-aaaa';
@@ -7,7 +7,7 @@ const VALUE = 'real-secret-value';
 const values = { 'code:token': VALUE };
 const placeholders = { 'code:token': PH };
 
-function routeOf(attach: CompiledRoute['attach']): CompiledRoute {
+function routeOf(attach: CompiledSwapRoute['attach']): CompiledSwapRoute {
   return { index: 0, credentialKey: 'code:token', hosts: ['h.example.test'], methods: [], paths: ['/'], attach };
 }
 const url = (q = '') => new URL(`https://h.example.test/p${q}`);

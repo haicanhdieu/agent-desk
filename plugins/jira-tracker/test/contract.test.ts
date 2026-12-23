@@ -87,8 +87,8 @@ describe('Jira manifest guidance', () => {
     return f;
   };
 
-  it('manifest is 2.4.0', () => {
-    expect(manifest.contractVersion).toBe('2.4.0');
+  it('manifest is 2.9.0', () => {
+    expect(manifest.contractVersion).toBe('2.9.0');
   });
 
   it('each field has help and the API token link', () => {

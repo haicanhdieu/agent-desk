@@ -13,6 +13,8 @@ export function trelloPodAccess(ctx: ConnectionContext, run: PodAccessRun): PodA
   const reads = [
     '/1/cards/{ticketRef}',
     '/1/cards/{ticketRef}/actions',
+    // Checklists and the attachment list of the run's own card.
+    '/1/cards/{ticketRef}/**',
     '/1/boards/{boardPath}',
     '/1/boards/{boardPath}/cards/{ticketRef}',
   ];

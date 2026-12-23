@@ -100,6 +100,49 @@ describe('compileGrant', () => {
     expect(out.routes[0]?.hosts).toEqual(['code.example.test']);
   });
 
+  const plain = (over: Record<string, unknown>) =>
+    PodAccessSchema.parse({ credentials: [{ id: 't', value: 'another-real-value' }], routes: [], env: [], ...over });
+
+  it("returns every part's variables and one help text, apart from the credential env", () => {
+    const out = compileGrant({
+      parts: [
+        { partKey: 'code', access: plain({ vars: [{ name: 'TOOL_HOST', value: 'a.example.test' }], help: 'first' }) },
+        { partKey: 'board', access: plain({ vars: [{ name: 'BOARD_API', value: 'https://b' }], help: 'second' }) },
+      ],
+      run,
+    });
+    expect(out.vars).toEqual([
+      { name: 'TOOL_HOST', value: 'a.example.test' },
+      { name: 'BOARD_API', value: 'https://b' },
+      { name: 'AGENTDESK_ACCESS_HELP', value: 'first\nsecond' },
+    ]);
+    expect(out.env).toEqual([]);
+    expect(compileGrant({ parts: [{ partKey: 'code', access: testAccess }], run }).vars).toEqual([]);
+  });
+
+  it('throws when a variable takes a name already taken', () => {
+    const compile =
+      (...parts: Record<string, unknown>[]) =>
+      () =>
+        compileGrant({
+          parts: parts.map((p, i) => ({ partKey: i === 0 ? ('code' as const) : ('board' as const), access: plain(p) })),
+          run,
+        });
+    const entry = { name: 'TOOL', value: 'x' };
+    const env = { env: [{ name: 'TOOL', credentialId: 't' }] };
+    expect(compile({ vars: [entry] }, env)).toThrow('duplicate env name TOOL');
+    expect(compile(env, { vars: [entry] })).toThrow('duplicate env name TOOL');
+    expect(compile({ vars: [entry] }, { vars: [entry] })).toThrow('duplicate env name TOOL');
+    expect(compile({ vars: [{ name: 'AGENTDESK_ACCESS_HELP', value: 'x' }] })).toThrow(GrantCompileError);
+  });
+
+  it('throws when a variable or the help text holds a credential value', () => {
+    const compile = (over: Record<string, unknown>) => () =>
+      compileGrant({ parts: [{ partKey: 'code', access: plain(over) }], run });
+    expect(compile({ vars: [{ name: 'TOOL', value: 'x=another-real-value' }] })).toThrow(GrantCompileError);
+    expect(compile({ help: 'use another-real-value' })).toThrow(GrantCompileError);
+  });
+
   it('throws on a duplicate env name', () => {
     expect(() =>
       compileGrant({
@@ -244,5 +287,82 @@ describe('proxy key', () => {
     expect(proxyKeyMatches(key, hashProxyKey(key))).toBe(true);
     expect(proxyKeyMatches(newProxyKey(), hashProxyKey(key))).toBe(false);
     expect(proxyKeyMatches(key, 'short')).toBe(false);
+  });
+});
+
+describe('compileGrant templates and answer routes', () => {
+  const access = PodAccessSchema.parse({
+    credentials: [
+      { id: 'access', value: 'real-access-value' },
+      { id: 'refresh', value: 'real-refresh-value' },
+    ],
+    routes: [
+      {
+        credentialId: 'access',
+        hosts: ['api.example.test'],
+        paths: ['/v1/**'],
+        attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+      },
+      {
+        hosts: ['auth.example.test'],
+        methods: ['POST'],
+        paths: ['/oauth/token'],
+        answer: {
+          status: 200,
+          contentType: 'application/json',
+          body: '{"a":"{{placeholder:access}}","r":"{{placeholder:refresh}}","k":"{{ placeholder:access }}"}',
+        },
+      },
+    ],
+    env: [{ name: 'SIGN_IN', template: '{"a":"{{placeholder:access}}","r":"{{placeholder:refresh}}"}' }],
+  });
+  const compile = (parts = [{ partKey: 'agent' as const, access }]) => compileGrant({ parts, run });
+
+  it('expands each token to that credential\u2019s placeholder and copies everything else', () => {
+    const out = compile();
+    const holder = out.placeholders['agent:access']!;
+    const file = JSON.parse(out.secretEnv.find((e) => e.name === 'SIGN_IN')!.value) as { a: string; r: string };
+    expect(file.a).toBe(holder);
+    expect(isPlaceholder(file.r)).toBe(true);
+    expect(file.r).not.toBe(file.a);
+    const answer = out.routes.find((r) => r.answer !== undefined)!;
+    expect(JSON.parse(answer.answer!.body)).toEqual({ a: file.a, r: file.r, k: '{{ placeholder:access }}' });
+    expect(answer.credentialKey).toBeUndefined();
+    expect(answer.attach).toBeUndefined();
+    expect(answer.index).toBe(1);
+  });
+
+  it('puts a template entry in secretEnv, not env, and no value in anything compiled', () => {
+    const out = compile();
+    expect(out.env).toEqual([]);
+    const compiled = JSON.stringify([out.routes, out.secretEnv]);
+    expect(compiled).not.toContain('real-access-value');
+    expect(compiled).not.toContain('real-refresh-value');
+  });
+
+  it('refuses a template that holds a value, or names a credential the part does not declare', () => {
+    const leaky = { ...access, env: [{ name: 'SIGN_IN', template: 'x real-refresh-value' }] };
+    expect(() => compile([{ partKey: 'agent', access: leaky }])).toThrow(GrantCompileError);
+    const unknown = { ...access, env: [{ name: 'SIGN_IN', template: '{{placeholder:nope}}' }] };
+    expect(() => compile([{ partKey: 'agent', access: unknown }])).toThrow(GrantCompileError);
+  });
+
+  it('keeps an answer route through the grant secret', () => {
+    const out = compile();
+    const id = randomUUID();
+    const grant: Grant = {
+      version: 1,
+      orgId: id,
+      projectId: id,
+      subject: 'run',
+      subjectId: id,
+      routes: out.routes,
+      values: out.values,
+      placeholders: out.placeholders,
+      proxyKeySha256: hashProxyKey('k'),
+      ca: { certPem: 'c', keyPem: 'k' },
+      createdAt: new Date(0).toISOString(),
+    };
+    expect(decodeGrantSecret(encodeGrantSecret(grant))).toEqual(grant);
   });
 });
