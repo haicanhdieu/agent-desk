@@ -354,7 +354,7 @@ test.describe('BR-4: another repository, board or card is sent without the crede
     expect(await fakePushedBranches(world.page, REPO_R2)).not.toContain(branch);
   });
 
-  test('BR-4: a read of a public path of the code host that no route declares goes out without the credential and gets 200', async () => {
+  test('TC-4.5: a read of a public path of the code host that no route declares goes out without the credential and gets 200', async () => {
     const { runId } = await startCodeRun('--fake-echo-env=GH_TOKEN');
     const placeholder = await placeholderOf(runId, 'GH_TOKEN');
     const done = await callThroughBroker(runId, [

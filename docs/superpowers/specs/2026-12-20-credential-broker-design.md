@@ -809,7 +809,7 @@ Confirmed by the human at planning time.
 | BR-1 | Terminal env and files hold placeholders only; token file holds the placeholder | e2e | `apps/web/e2e/local/run-credential-broker.spec.ts` (replaces `run-credential-proxy.spec.ts`): fake pod logs a hash line per credential env and file; no real value hash | local |
 | BR-2 | Clone, push, change request through the broker | e2e | `run-credential-broker.spec.ts` via fake-pod seam `--fake-broker-calls` to the dev fake SCM; GitHub and GitLab with real git, gh and glab: the GitHub and GitLab clone, push and PR/MR creation row below | local |
 | BR-3 | Read own card and comments | e2e | `run-credential-broker.spec.ts`, dev fake board | local |
-| BR-4 | Other repo, board or card → sent without a credential (host's 401) | e2e | `run-credential-broker.spec.ts` | local |
+| BR-4 | Other repo, board or card → sent without a credential (host's 401); a public path no route declares → sent without a credential (200) | e2e | `run-credential-broker.spec.ts` | local |
 | BR-5 | Old proxy key after run end → 407 | integration | worker int (grant removal on every end path); broker integration (removed grant → 407) | — |
 | BR-6 | Placeholder in a body arrives unchanged | e2e | `run-credential-broker.spec.ts` | local |
 | BR-7 | Echoed value reaches the pod as the placeholder | e2e | `run-credential-broker.spec.ts` | local |
@@ -1117,6 +1117,7 @@ Local cases observe the pod through the fake pod's seams named in the spec's ## 
 | TC-4.2 | negative | local | A project with a fake board connection on board B and card C as the ticket; another board B2 and another card C2 on B exist; a run on C is running | 1. Let the fake pod make a `--fake-broker-calls` request that reads card C2. 2. Read the run's log | The request goes out without the credential and gets the host's 401 |
 | TC-4.3 | negative | local | Same as TC-4.2 | 1. Let the fake pod make a `--fake-broker-calls` request that reads board B2. 2. Read the run's log | The request goes out without the credential and gets the host's 401 |
 | TC-4.4 | negative | local | Same as TC-4.2 | 1. Let the fake pod make a `--fake-broker-calls` request that posts a comment on card C2. 2. Read the run's log | The request goes out without the credential and gets the host's 401; card C2 shows no new comment |
+| TC-4.5 | positive | local | A project with a fake code connection on repository R; the dev fake code host serves a public file that no broker route declares; a run on a ticket of R is running | 1. Let the fake pod make a `--fake-broker-calls` request that reads that public path of the code host. 2. Read the run's log | The request goes out without the credential and gets 200; no placeholder reaches the host |
 
 #### BR-5: Old proxy address refused after run end
 

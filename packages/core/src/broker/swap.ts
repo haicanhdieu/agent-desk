@@ -65,10 +65,15 @@ function headerHolds(value: string, placeholders: readonly string[]): boolean {
 
 function pairHolds(pair: string, placeholders: readonly string[]): boolean {
   if (holds(pair, placeholders)) return true;
+  const plus = pair.replace(/\+/g, ' ');
   try {
-    return holds(decodeURIComponent(pair.replace(/\+/g, ' ')), placeholders);
+    return holds(decodeURIComponent(plus), placeholders);
   } catch {
-    return false;
+    // A malformed escape must not hide a placeholder: decode each valid escape on its own.
+    return holds(
+      plus.replace(/%([0-9a-fA-F]{2})/g, (_m, hex: string) => String.fromCharCode(Number.parseInt(hex, 16))),
+      placeholders,
+    );
   }
 }
 

@@ -178,4 +178,9 @@ describe('dropPlaceholders', () => {
   it('drops the question mark when no pair is left', () => {
     expect(dropPlaceholders({ headers: {}, path: `/x?k=${PH}` }, [PH]).path).toBe('/x');
   });
+
+  it('drops a pair that holds an encoded placeholder even when another escape in it is malformed', () => {
+    const enc = encodeURIComponent(PH).replace('-', '%2D');
+    expect(dropPlaceholders({ headers: {}, path: `/x?bad=%zz${enc}&keep=1` }, [PH]).path).toBe('/x?keep=1');
+  });
 });
