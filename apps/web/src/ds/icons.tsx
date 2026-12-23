@@ -156,8 +156,8 @@ export const iconPaths: Record<IconName, ReactNode> = {
   ),
   issue: (
     <>
-      <circle cx="12" cy="12" r="8" />
-      <circle cx="12" cy="12" r="1.6" fill="currentColor" />
+      <path d="M3 7h18v3.5a1.5 1.5 0 0 0 0 3V17H3v-3.5a1.5 1.5 0 0 0 0-3z" />
+      <path d="M14 7v2M14 11v2M14 15v2" />
     </>
   ),
   'pull-request': (
