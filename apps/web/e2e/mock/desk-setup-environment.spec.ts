@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ids } from '../../src/mocks/dto/ids';
 import type { OnboardingScenario } from '../../src/mocks/msw/onboardingScenarios';
-import { seedOnboarding } from './mock';
+import { answerJson, seedOnboarding } from './mock';
 
 /*
  * Workspace setup, Environment tab (issue 176), mock side: who can open it, the empty states, the copy that tells
@@ -501,7 +501,7 @@ test.describe('Secret modes BR-17: the value is needed again when it would go so
   };
 
   const needsValueCases: [string, string, string, SecretSeed, (f: Locator) => Promise<void>][] = [
-    ['TC-17.4', 'Setup only to Gateway', 'SETUP_KEY', { mode: 'Setup only' }, toGateway],
+    ['TC-17.4', 'Setup only to Gateway', 'E2E_SETUP_KEY', { mode: 'Setup only' }, toGateway],
     [
       'TC-17.5',
       'Gateway to Setup only',
@@ -523,7 +523,7 @@ test.describe('Secret modes BR-17: the value is needed again when it would go so
     [
       'TC-17.7',
       'Setup only to Exposed',
-      'SETUP_KEY',
+      'E2E_SETUP_KEY',
       { mode: 'Setup only' },
       async (f) => {
         await mode(f, 'Exposed').check();
@@ -652,12 +652,24 @@ async function setOrgPolicy(page: Page, policy: 'allowed' | 'forbidden') {
   expect(status).toBe(200);
 }
 
-/** Opens the Environment tab as `scenario`, sets the org rule, then leaves the tab and returns so it reads the rule. */
+/**
+ * Opens the Environment tab with the org's Exposed secrets rule already set, as the case's Given says. The rule is
+ * Owner-only to change (ADR-0104), so the owner sets it through the mock API on the Setup script tab, where the policy
+ * read does not run yet, then opens the tab. An org admin cannot change it: the project policy read answers what the
+ * owner's rule gives that caller (`canAddExposed` follows the rule, an admin can add Exposed only under Allowed).
+ */
 async function openUnder(page: Page, scenario: OnboardingScenario, policy: 'allowed' | 'forbidden') {
-  await open(page, scenario, ENV);
-  await expect(secrets(page).getByText('NPM_TOKEN', { exact: true })).toBeVisible();
-  await setOrgPolicy(page, policy);
-  await page.getByRole('tab', { name: 'Setup script' }).click();
+  if (scenario !== 'owner') {
+    await answerJson(page, [
+      {
+        path: `/api/projects/${P1}/secret-policy$`,
+        body: { policy, canAddExposed: policy === 'allowed' },
+      },
+    ]);
+  }
+  await open(page, scenario, `/o/acme/p/${P1}/desk/runners?tab=script`);
+  await expect(page.getByRole('tab', { name: 'Environment' })).toBeVisible();
+  if (scenario === 'owner') await setOrgPolicy(page, policy);
   await page.getByRole('tab', { name: 'Environment' }).click();
   await expect(secrets(page).getByText('NPM_TOKEN', { exact: true })).toBeVisible();
 }

@@ -36,6 +36,7 @@ import {
   seedProjectLimits,
   setRunnerSize,
   waitForSideRegistration,
+  waitForStatus,
   type BrokerCallResult,
   type BrokerCallSpec,
 } from './helpers';
@@ -604,6 +605,10 @@ test.describe('Gateway and Setup only secrets', () => {
     const { runId } = await startBoardRun(`--fake-echo-env=${GW_NAME}`);
     const placeholder = await placeholderOf(runId, GW_NAME);
     const own = hashesOf(await podLogLines(runId));
+    // The pod's raw output reaches the stored run log as scrollback when the session ends: end this one first.
+    await waitForStatus(world.page, runId, 'idle');
+    expect((await world.page.request.post(`/api/runs/${runId}/finish`)).ok(), 'finish the run').toBe(true);
+    await waitForStatus(world.page, runId, 'succeeded');
     const pa = await asPlatformAdmin();
     const ctx = await browser.newContext();
     try {

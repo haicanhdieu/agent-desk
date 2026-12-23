@@ -398,14 +398,14 @@ test.describe('Secret modes BR-11: the mode is required', () => {
     }
   });
 
-  test('Secret modes BR-11: TC-11.3: SETUP_KEY with Setup only is added and its row shows "Setup only"', async ({
+  test('Secret modes BR-11: TC-11.3: E2E_SETUP_KEY with Setup only is added and its row shows "Setup only"', async ({
     page,
   }) => {
-    await startForm(page, 'SETUP_KEY');
+    await startForm(page, 'E2E_SETUP_KEY');
     await modeCard(page, 'Setup only').check();
     await submit(page).click();
-    await expectSaved(page, 'SETUP_KEY');
-    await expect(item(page, 'SETUP_KEY').getByText('Setup only', { exact: true })).toBeVisible();
+    await expectSaved(page, 'E2E_SETUP_KEY');
+    await expect(item(page, 'E2E_SETUP_KEY').getByText('Setup only', { exact: true })).toBeVisible();
   });
 
   test('Secret modes BR-11: TC-11.4: DB_PASS with Exposed is added and its row shows "Exposed"', async ({ page }) => {
@@ -576,11 +576,11 @@ test.describe('Secret modes BR-13: rows show the mode and the Gateway hosts', ()
   /** The runner of TC-13.1: a Gateway secret on registry.npmjs.org (NPM_TOKEN), an Exposed one (SENTRY_DSN), plus a Setup only one added here. */
   async function addSetupOnly(page: Page) {
     await openForm(page);
-    await nameField(page).fill('SETUP_KEY');
+    await nameField(page).fill('E2E_SETUP_KEY');
     await valueField(page).fill(VALUE);
     await modeCard(page, 'Setup only').check();
     await submit(page).click();
-    await expectSaved(page, 'SETUP_KEY');
+    await expectSaved(page, 'E2E_SETUP_KEY');
   }
 
   test('Secret modes BR-13: TC-13.1: the rows show "Gateway" with registry.npmjs.org, "Setup only" and "Exposed"', async ({
@@ -590,7 +590,7 @@ test.describe('Secret modes BR-13: rows show the mode and the Gateway hosts', ()
     await leaveAndReturn(page);
     await expect(item(page, 'NPM_TOKEN').getByText('Gateway', { exact: true })).toBeVisible();
     await expect(item(page, 'NPM_TOKEN').getByText('registry.npmjs.org', { exact: true })).toBeVisible();
-    await expect(item(page, 'SETUP_KEY').getByText('Setup only', { exact: true })).toBeVisible();
+    await expect(item(page, 'E2E_SETUP_KEY').getByText('Setup only', { exact: true })).toBeVisible();
     await expect(item(page, 'SENTRY_DSN').getByText('Exposed', { exact: true })).toBeVisible();
   });
 
@@ -607,8 +607,8 @@ test.describe('Secret modes BR-13: rows show the mode and the Gateway hosts', ()
 
   test('Secret modes BR-13: TC-13.3: the Setup only and Exposed rows show no host', async ({ page }) => {
     await addSetupOnly(page);
-    await expect(item(page, 'SETUP_KEY').locator('[title*="."]')).toHaveCount(0);
-    await expect(item(page, 'SETUP_KEY')).not.toContainText('Hosts:');
+    await expect(item(page, 'E2E_SETUP_KEY').locator('[title*="."]')).toHaveCount(0);
+    await expect(item(page, 'E2E_SETUP_KEY')).not.toContainText('Hosts:');
     await expect(item(page, 'SENTRY_DSN')).not.toContainText('Hosts:');
     await expect(item(page, 'SENTRY_DSN').locator('[title*=","], [title*="example"]')).toHaveCount(0);
   });

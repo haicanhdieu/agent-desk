@@ -9,6 +9,7 @@ import {
   inviteAndSignIn,
   ok,
   podLogLines,
+  signInAndCreateProject,
   signInAndStartProject,
   waitForStatus,
 } from './helpers';
@@ -555,7 +556,7 @@ test.describe('Secret modes BR-14: an upgraded secret is Exposed and keeps worki
   test('Secret modes BR-14: TC-14.2: a run starts and the E2E_LEGACY_TOKEN hash line is the hash of its real value', async ({
     page,
   }) => {
-    const { handle, projectId } = await signInAndStartProject(page);
+    const { handle, projectId } = await signInAndCreateProject(page);
     const value = `legacy-${rand()}`;
     await addEntry(page, projectId, 'secret', LEGACY, value);
     const runId = await commentOnNewTicket(page, handle, projectId, '/code-review');
@@ -650,18 +651,18 @@ test.describe('Secret modes BR-24: Duplicate keeps each secret mode and its gate
     });
   });
 
-  test('Secret modes BR-24: TC-24.2: the copy shows SETUP_KEY as Setup only and E2E_DB_PASS as Exposed', async ({
+  test('Secret modes BR-24: TC-24.2: the copy shows E2E_SETUP_KEY as Setup only and E2E_DB_PASS as Exposed', async ({
     page,
     browser,
   }) => {
     const { handle, projectId } = await signInAndStartProject(page);
     const build = await makeBuild(page, projectId);
-    await addRunnerSecret(page, build.id, 'SETUP_KEY', `test-setup-not-real-${rand()}`, 'setup_only');
+    await addRunnerSecret(page, build.id, 'E2E_SETUP_KEY', `test-setup-not-real-${rand()}`, 'setup_only');
     await addRunnerSecret(page, build.id, DB, DB_VALUE, 'exposed');
     await withAdminD(browser, handle, async (d) => {
       const copyId = await duplicateBuild(d, handle, projectId, build.id);
       await openRunnerEnv(d, handle, projectId, copyId);
-      await expect(secretItem(d, 'SETUP_KEY')).toContainText('Setup only');
+      await expect(secretItem(d, 'E2E_SETUP_KEY')).toContainText('Setup only');
       await expect(secretItem(d, DB)).toContainText('Exposed');
     });
   });
@@ -672,7 +673,7 @@ test.describe('Secret modes BR-24: Duplicate keeps each secret mode and its gate
   }) => {
     const { handle, projectId } = await signInAndStartProject(page);
     const build = await makeBuild(page, projectId);
-    await addRunnerSecret(page, build.id, 'SETUP_KEY', `test-setup-not-real-${rand()}`, 'setup_only');
+    await addRunnerSecret(page, build.id, 'E2E_SETUP_KEY', `test-setup-not-real-${rand()}`, 'setup_only');
     await addRunnerSecret(page, build.id, DB, DB_VALUE, 'exposed');
     await withAdminD(browser, handle, async (d) => {
       const copyId = await duplicateBuild(d, handle, projectId, build.id);

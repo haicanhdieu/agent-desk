@@ -1165,7 +1165,7 @@ Not e2e: a mid-run outage only changes tool errors; proved by broker integration
 | ---- | ---- | --- | ----- | ----- | -------- |
 | TC-11.1 | negative | mock | A project editor with `secret:update`; policy Allowed; runner Environment tab open | 1. Press Add secret. 2. Enter Name `API_KEY` and a 12-character value. 3. Pick no mode under "How runs get it". 4. Press Save | The form stays open with the field error "Pick how runs get this secret." on the mode group; Name kept |
 | TC-11.2 | positive | mock | Same | 1. Press Add secret. 2. Look at "How runs get it" | The cards Gateway, Setup only and Exposed show; none is picked |
-| TC-11.3 | positive | mock | Same | 1. Add `SETUP_KEY` with a 12-character value. 2. Pick Setup only. 3. Press Save | The secret is added; its row shows "Setup only" |
+| TC-11.3 | positive | mock | Same | 1. Add `E2E_SETUP_KEY` with a 12-character value. 2. Pick Setup only. 3. Press Save | The secret is added; its row shows "Setup only" |
 | TC-11.4 | positive | mock | Same | 1. Add `DB_PASS` with a 12-character value. 2. Pick Exposed. 3. Press Save | The secret is added; its row shows "Exposed" |
 | TC-11.5 | positive | mock | Same | 1. Add `NPM_TOKEN` with a 12-character value. 2. Pick Gateway, Hosts `registry.npmjs.org`, Send it as Header with Header name `Authorization`. 3. Press Save | The secret is added; its row shows "Gateway" and `registry.npmjs.org` |
 
@@ -1229,10 +1229,10 @@ All cases: mock; an editor with `secret:update`, policy Allowed; the Edit form o
 | TC-17.1 | negative | mock | Exposed secret `DB_PASS` | 1. Pick Gateway, host `api.example.com`, Header `Authorization`. 2. Press Save with no value | Field error "Enter a value." on the value, with the help "Enter the value again: it will go somewhere new." beside it; not saved |
 | TC-17.2 | positive | mock | Same as TC-17.1 | 1. Pick Gateway, host `api.example.com`, Header `Authorization`. 2. Enter a 12-character value. 3. Press Save | Saved; the row shows "Gateway" and `api.example.com` |
 | TC-17.3 | positive | mock | Exposed secret `DB_PASS` | 1. Pick Setup only. 2. Press Save with no value | Saved; the row shows "Setup only" |
-| TC-17.4 | negative | mock | Setup only secret `SETUP_KEY` | 1. Pick Gateway, host `api.example.com`, Header `Authorization`. 2. Press Save with no value | Field error "Enter a value." on the value, with the help "Enter the value again: it will go somewhere new." beside it; not saved |
+| TC-17.4 | negative | mock | Setup only secret `E2E_SETUP_KEY` | 1. Pick Gateway, host `api.example.com`, Header `Authorization`. 2. Press Save with no value | Field error "Enter a value." on the value, with the help "Enter the value again: it will go somewhere new." beside it; not saved |
 | TC-17.5 | negative | mock | Gateway secret `GW` on `a.example.com` | 1. Pick Setup only. 2. Press Save with no value | Field error "Enter a value." on the value, with the help "Enter the value again: it will go somewhere new." beside it; not saved |
 | TC-17.6 | negative | mock | Gateway secret `GW` | 1. Pick Exposed. 2. Press Save with no value | Field error "Enter a value." on the value, with the help "Enter the value again: it will go somewhere new." beside it; not saved |
-| TC-17.7 | negative | mock | Setup only secret `SETUP_KEY` | 1. Pick Exposed. 2. Press Save with no value | Field error "Enter a value." on the value, with the help "Enter the value again: it will go somewhere new." beside it; not saved |
+| TC-17.7 | negative | mock | Setup only secret `E2E_SETUP_KEY` | 1. Pick Exposed. 2. Press Save with no value | Field error "Enter a value." on the value, with the help "Enter the value again: it will go somewhere new." beside it; not saved |
 | TC-17.8 | negative | mock | Gateway secret `GW` on `a.example.com` | 1. Add host `b.example.com`. 2. Press Save with no value | Field error "Enter a value." on the value, with the help "Enter the value again: it will go somewhere new." beside it; not saved |
 | TC-17.9 | positive | mock | Gateway secret `GW` on `a.example.com` and `b.example.com` | 1. Remove host `b.example.com`. 2. Press Save with no value | Saved; the row shows only `a.example.com` |
 | TC-17.10 | negative | mock | Gateway secret `GW` with method GET only | 1. Also tick POST. 2. Press Save with no value | Field error "Enter a value." on the value, with the help "Enter the value again: it will go somewhere new." beside it; not saved |
@@ -1304,7 +1304,7 @@ All cases: mock; an editor with `secret:update`, policy Allowed; the Edit form o
 | Case | Type | Env | Given | Steps | Expected |
 | ---- | ---- | --- | ----- | ----- | -------- |
 | TC-24.1 | positive | local | Editor with `setup:update` and `secret:update`; runner `build` with Gateway secret `GW` on `a.example.com` and `b.example.com`, Send it as Header `Authorization`, method GET | 1. Desk > Runners > Duplicate `build`. 2. Open the copy's Environment tab. 3. Edit `GW` | The `GW` row shows "Gateway", `a.example.com` and +1; the Edit form shows both hosts, Header `Authorization` and GET ticked |
-| TC-24.2 | positive | local | Same editor; runner `build` with Setup only secret `SETUP_KEY` and Exposed secret `E2E_DB_PASS` | 1. Duplicate `build`. 2. Open the copy's Environment tab | `SETUP_KEY` shows "Setup only"; `E2E_DB_PASS` shows "Exposed" |
+| TC-24.2 | positive | local | Same editor; runner `build` with Setup only secret `E2E_SETUP_KEY` and Exposed secret `E2E_DB_PASS` | 1. Duplicate `build`. 2. Open the copy's Environment tab | `E2E_SETUP_KEY` shows "Setup only"; `E2E_DB_PASS` shows "Exposed" |
 | TC-24.3 | positive | local | Same as TC-24.2 | 1. Duplicate `build`. 2. Start a run on the copy. 3. Read the run's log: the fake pod's hash line for `E2E_DB_PASS` | In the copy's run, the `E2E_DB_PASS` hash line shows the hash of its real value |
 | TC-24.4 | permission | local | Org policy Owner only; an org admin who is not owner, with `setup:update` and `secret:update`; runner `build` with Exposed secret `E2E_DB_PASS` | 1. Duplicate `build`. 2. Open the copy's Environment tab | The copy is created; `E2E_DB_PASS` shows "Exposed" |
 

@@ -211,11 +211,9 @@ test.describe('BR-37: Owner only: the admin keeps Exposed secrets working', () =
       .click();
     await expect(exposedCard(cast.d.page)).toBeChecked();
     await expect(exposedCard(cast.d.page)).toBeEnabled();
-    await replaceInUi(cast.d, DB, 'test-dbpass-12', false).catch(async () => {
-      // The edit form is already open: only type the value and save.
-      await secrets(cast.d.page).getByLabel('New value', { exact: true }).fill('test-dbpass-12');
-      await secrets(cast.d.page).getByRole('button', { name: 'Save' }).click();
-    });
+    // The edit form is open (step 1): enter the new value and press Save.
+    await secrets(cast.d.page).getByLabel('New value', { exact: true }).fill('test-dbpass-12');
+    await secrets(cast.d.page).getByRole('button', { name: 'Save' }).click();
     await expect(secrets(cast.d.page).getByLabel('New value', { exact: true })).toHaveCount(0);
     await expect(secretItem(cast.d.page, DB)).toContainText('Exposed');
   });

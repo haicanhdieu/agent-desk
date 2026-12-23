@@ -537,7 +537,7 @@ test('TC-22.1: after the owner sets Exposed secrets to Owner only, the org audit
     await page.goto(`/o/${w.org.slug}/settings/audit`);
     await expect(h1(page, 'Audit log')).toBeVisible();
     await expect(entry).toHaveCount(before + 1);
-    await expect(entry.first()).toContainText('You');
+    await expect(entry.first()).toContainText(w.o.handle);
   });
 });
 
