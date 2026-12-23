@@ -34,6 +34,8 @@ export interface AgentSignInRefreshDeps {
   warn: (message: string, meta: Record<string, unknown>) => void;
 }
 
+type CredentialType = NonNullable<ReturnType<typeof parseCredentialSecret>>['type'];
+
 export interface AgentSignIn {
   orgId: string;
   agentId: string;
@@ -42,6 +44,7 @@ export interface AgentSignIn {
 }
 
 interface Stored {
+  type: CredentialType;
   value: string;
   expiresAt: string | null;
 }
@@ -72,8 +75,8 @@ export async function freshSignIn(
   const near =
     expiresAt !== null &&
     new Date(expiresAt).getTime() - d.clock.now().getTime() < SIGN_IN_REFRESH_WINDOW_SECONDS * 1000;
-  if (!near) return { value, expiresAt };
-  let next: Stored;
+  if (!near) return { type, value, expiresAt };
+  let next: { value: string; expiresAt: string | null };
   try {
     next = await runtime.refreshSignIn({ type, value });
   } catch (err) {
@@ -85,12 +88,12 @@ export async function freshSignIn(
     throw ApplicationFailure.retryable('the agent sign-in refresh failed', 'AgentSignInRefresh');
   }
   const data = credentialSecretData(type, next.value, baseUrl);
-  if ((await d.secrets.replaceIfVersion(name, data, current.version)) === 'replaced') return next;
+  if ((await d.secrets.replaceIfVersion(name, data, current.version)) === 'replaced') return { type, ...next };
   // Another run refreshed first, or the person set a new file: theirs is the one to use.
   const winner = await read();
   if (!winner) return null;
   const { secret } = winner;
-  return { value: secret.value, expiresAt: runtime.signInExpiresAt(secret) };
+  return { type: secret.type, value: secret.value, expiresAt: runtime.signInExpiresAt(secret) };
 }
 
 /** Refreshes the sign-in when it is near expiry and puts the stored access token into the run's grant. */
@@ -101,10 +104,11 @@ export async function refreshAgentSignInFile(
   agentPlugin: string,
 ): Promise<TokenRefreshPlan> {
   const signIn = await freshSignIn(d, run, runtime, agentPlugin);
-  if (!signIn) return {};
+  // An agent switched to another kind of credential meanwhile has nothing for this run's sign-in.
+  if (signIn?.type !== 'auth_json') return {};
   const grant = await d.grantReader.readFresh(grantSecretName(run.orgId, 'run', run.runId));
   if (grant) {
-    const credential = { type: 'auth_json' as const, value: signIn.value };
+    const credential = { type: signIn.type, value: signIn.value };
     const access = parsePodAccess(runtime.podAccess?.({ credential, baseUrl: run.baseUrl }));
     const values = { ...grant.values };
     for (const c of access?.credentials ?? []) {

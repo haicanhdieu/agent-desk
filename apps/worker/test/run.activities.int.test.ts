@@ -5710,6 +5710,165 @@ describe('credential broker grants', () => {
     return data === null ? null : decodeGrantSecret(data);
   };
 
+  describe('an agent sign-in file (ADR 0107)', () => {
+    const ACCESS = 'invented-signin-access-0123456789';
+    const REFRESH = 'invented-signin-refresh-0123456789';
+    const SECRET = `org-${ORG}-agent-${AGENT}`;
+    const later = (seconds: number): string => new Date(Date.now() + seconds * 1000).toISOString();
+    const file = (access: string, expiresAt: string) => JSON.stringify({ access, refresh: REFRESH, expiresAt });
+    const read = (value: string) => JSON.parse(value) as { access: string; expiresAt: string };
+
+    /** Claude's package as an agent with a sign-in file: the manifest says what the test asks. */
+    const signInAgent = (o: { verified?: boolean; refreshes?: boolean; access?: boolean } = {}) => {
+      const claude = BUILTIN_AGENT_PACKAGES.find((p) => p.manifest.id === 'claude');
+      if (!claude) throw new Error('claude agent package missing');
+      const refreshed = vi.fn(() =>
+        Promise.resolve({ value: file('invented-next-access', later(36_000)), expiresAt: later(36_000) }),
+      );
+      const manifest = {
+        ...claude.manifest,
+        capabilities: {
+          ...claude.manifest.capabilities,
+          credentialTypes: [
+            {
+              type: 'auth_json' as const,
+              label: 'Credentials file',
+              valueLabel: 'File',
+              help: 'A file.',
+              signInFile: true,
+              brokerVerified: o.verified ?? true,
+            },
+          ],
+        },
+      };
+      const registry = createAgentRegistry({
+        enabled: ['claude-agent'],
+        packages: [
+          {
+            manifest,
+            create: (d) => ({
+              ...claude.create(d),
+              credentialEnv: () => null,
+              ...(o.refreshes === false
+                ? {}
+                : { signInExpiresAt: ({ value }) => read(value).expiresAt, refreshSignIn: refreshed }),
+              podAccess: ({ credential }) =>
+                o.access === false
+                  ? null
+                  : {
+                      credentials: [{ id: 'access', value: read(credential.value).access }],
+                      routes: [
+                        {
+                          credentialId: 'access',
+                          hosts: ['llm.test'],
+                          methods: [],
+                          paths: ['/**'],
+                          attach: { kind: 'header', name: 'authorization', prefix: 'Bearer ' },
+                        },
+                      ],
+                      env: [{ name: 'AGENT_CREDENTIAL_FILE', template: '{"access":"{{placeholder:access}}"}' }],
+                    },
+            }),
+          },
+        ],
+        log: { warn: () => undefined },
+      });
+      return { registry, refreshed };
+    };
+
+    const start = async (ticket: string, over: Partial<RunActivityDeps>, expiresAt = later(36_000)) => {
+      await secrets.put(SECRET, { type: 'auth_json', value: file(ACCESS, expiresAt) });
+      const runId = await seedBrokerRun('board', ticket);
+      const ctx = await ctxFor(runId);
+      let env: { name: string; value?: string; valueFrom?: unknown }[] = [];
+      const seen = wrapKube({
+        ensureJob: async (j) => {
+          env = j.spec?.template.spec?.containers[0]?.env ?? [];
+          return kube.ensureJob(j);
+        },
+      });
+      const a = acts({ kube: seen, ...over });
+      return { a, ctx, runId, env: () => env };
+    };
+    const production = (more: Partial<Config> = {}): Config => ({ ...brokerConfig(), NODE_ENV: 'production', ...more });
+
+    afterEach(async () => {
+      await secrets.put(SECRET, { type: 'oauth_token', value: CRED });
+    });
+
+    it('gives the pod the filled template by secretKeyRef, and the grant the access token', async () => {
+      const s = await start('FB-S1', { agents: signInAgent().registry });
+      const plan = await s.a.createRunSecretAndJob(s.ctx);
+      const grant = await grantOf(s.runId);
+      const secret = (await kube.readSecret(`run-${s.runId}`)) ?? {};
+      expect(secret.AGENT_CREDENTIAL_FILE).toBe(`{"access":"${grant?.placeholders['agent:access']}"}`);
+      expect(secret.AGENT_CREDENTIAL_VERSION).toBeDefined();
+      expect(grant?.values['agent:access']).toBe(ACCESS);
+      expect(JSON.stringify([secret, s.env()])).not.toMatch(/invented-signin-(access|refresh)/);
+      const entry = s.env().find((e) => e.name === 'AGENT_CREDENTIAL_FILE');
+      expect(entry?.value).toBeUndefined();
+      expect(entry?.valueFrom).toMatchObject({ secretKeyRef: { key: 'AGENT_CREDENTIAL_FILE' } });
+      expect(plan?.agentSignIn?.nextRefreshSeconds).toBeGreaterThan(60);
+      await s.a.deleteJob(s.ctx);
+      await s.a.deleteRunVolume(s.ctx);
+    });
+
+    it('refreshes a sign-in near expiry before the pod starts, and again when asked', async () => {
+      const agent = signInAgent();
+      const s = await start('FB-S2', { agents: agent.registry }, later(60));
+      await s.a.createRunSecretAndJob(s.ctx);
+      expect(agent.refreshed).toHaveBeenCalledTimes(1);
+      expect((await grantOf(s.runId))?.values['agent:access']).toBe('invented-next-access');
+      await secrets.put(SECRET, { type: 'auth_json', value: file('invented-third-access', later(36_000)) });
+      const plan = await s.a.refreshAgentSignIn(s.ctx);
+      expect(plan.nextRefreshSeconds).toBeGreaterThan(60);
+      expect((await grantOf(s.runId))?.values['agent:access']).toBe('invented-third-access');
+      await s.a.deleteJob(s.ctx);
+      await s.a.deleteRunVolume(s.ctx);
+    });
+
+    it('arms no refresh for an agent that cannot refresh', async () => {
+      const s = await start('FB-S3', { agents: signInAgent({ refreshes: false }).registry });
+      const plan = await s.a.createRunSecretAndJob(s.ctx);
+      expect(plan?.agentSignIn).toBeUndefined();
+      await s.a.deleteJob(s.ctx);
+      await s.a.deleteRunVolume(s.ctx);
+    });
+
+    it('refuses an unverified sign-in in production, at the start and on resume, leaving nothing', async () => {
+      const agents = signInAgent({ verified: false }).registry;
+      const s = await start('FB-S4', { agents, config: production() });
+      for (const resume of [false, true]) {
+        await expect(s.a.createRunSecretAndJob(s.ctx, { resume })).rejects.toMatchObject({
+          message: "Runs can't use the claude agent's Credentials file sign-in here yet.",
+          nonRetryable: true,
+        });
+      }
+      expect(await kube.readSecret(`run-${s.runId}`)).toBeNull();
+      expect(await grantOf(s.runId)).toBeNull();
+      expect(await kube.getRunPod(`run-${s.runId}`)).toBeNull();
+    });
+
+    it.each([
+      ['the opt-in', false, { RUN_ALLOW_UNVERIFIED_SIGNIN: true }],
+      ['a verified type', true, {}],
+    ])('starts in production with %s', async (_, verified, more) => {
+      const agents = signInAgent({ verified }).registry;
+      const s = await start(`FB-S5-${String(verified)}`, { agents, config: production(more) });
+      await s.a.createRunSecretAndJob(s.ctx);
+      expect(await kube.getRunPod(`run-${s.runId}`)).not.toBeNull();
+      await s.a.deleteJob(s.ctx);
+      await s.a.deleteRunVolume(s.ctx);
+    });
+
+    // Without pod access the stored file, refresh token included, would be written into the pod.
+    it('refuses a sign-in file the agent declares no pod access for', async () => {
+      const s = await start('FB-S6', { agents: signInAgent({ access: false }).registry });
+      await expect(s.a.createRunSecretAndJob(s.ctx)).rejects.toMatchObject({ type: 'AgentPodAccessMissing' });
+      expect(await kube.readSecret(`run-${s.runId}`)).toBeNull();
+    });
+  });
+
   it('writes the grant before the Job, in the broker namespace, with only the swapped values', async () => {
     const runId = await seedBrokerRun('board', 'FB-1');
     const ctx = await ctxFor(runId);
@@ -5956,8 +6115,10 @@ describe('credential broker grants', () => {
     expect(await grantOf(runId)).toBeNull();
   });
 
-  it('a sign-in file (auth_json) still starts with the broker on: the file is in the Secret, the grant has no agent entry (R2-1)', async () => {
-    const FILE = JSON.stringify({ tokens: { access_token: 'signin-access-token-0001' } });
+  it('a Codex sign-in file starts with the broker on: a placeholder file in the Secret, the token in the grant (R2-1)', async () => {
+    const FILE = JSON.stringify({
+      tokens: { access_token: 'signin-access-token-0001', refresh_token: 'signin-refresh-0001' },
+    });
     const agentId = await asOwner(async (c) => {
       const r = await c.query<{ id: string }>(
         `insert into agents (org_id, project_id, name, provider, model, credential_type, credential_updated_at)
@@ -5973,9 +6134,10 @@ describe('credential broker grants', () => {
     const a = acts();
     await a.createRunSecretAndJob(ctx);
     const grant = await grantOf(runId);
-    expect((await kube.readSecret(`run-${runId}`))?.AGENT_CREDENTIAL_FILE).toBe(FILE);
-    expect(Object.keys(grant?.values ?? {}).some((k) => k.startsWith('agent:'))).toBe(false);
-    expect(grant?.routes.some((r) => r.credentialKey?.startsWith('agent:'))).toBe(false);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    expect(secret.AGENT_CREDENTIAL_FILE).toContain(grant?.placeholders['agent:access']);
+    expect(JSON.stringify(secret)).not.toMatch(/signin-(access|refresh)/);
+    expect(grant?.values['agent:access']).toBe('signin-access-token-0001');
     await a.deleteJob(ctx);
     await a.deleteRunVolume(ctx);
   });
