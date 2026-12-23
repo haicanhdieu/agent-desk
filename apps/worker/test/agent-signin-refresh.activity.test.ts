@@ -98,10 +98,20 @@ async function setup(expiresAt: string | null, runIds = [RUN_1]) {
       createdAt: NOW.toISOString(),
     });
   }
-  const deps: AgentSignInRefreshDeps = { secrets, grants, grantReader, clock: { now: () => NOW }, warn };
+  // One holder per key, as the database's advisory lock gives.
+  const queues = new Map<string, Promise<unknown>>();
+  const lock = <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+    const next = (queues.get(key) ?? Promise.resolve()).then(fn);
+    queues.set(
+      key,
+      next.catch(() => undefined),
+    );
+    return next;
+  };
+  const deps: AgentSignInRefreshDeps = { secrets, grants, grantReader, clock: { now: () => NOW }, warn, lock };
   const grant = (runId: string) => grantReader.readFresh(grantSecretName(ORG, 'run', runId));
   const stored = async () => read((await secrets.get(SECRET))!.value!);
-  return { deps, secrets, warn, grant, stored };
+  return { deps, secrets, warn, grant, stored, grants };
 }
 
 describe('refreshAgentSignInFile', () => {
@@ -190,5 +200,45 @@ describe('refreshAgentSignInFile', () => {
     expect(error).toMatchObject({ nonRetryable: false });
     expect(String(error)).not.toContain(REFRESH);
     expect(s.warn).not.toHaveBeenCalled();
+  });
+});
+
+const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
+
+describe('two writers at once', () => {
+  it('spends a single-use refresh token once when two runs refresh together', async () => {
+    const s = await setup(at(60), [RUN_1, RUN_2]);
+    let spent = 0;
+    const r = stubRuntime({
+      refresh: async () => {
+        spent += 1;
+        if (spent > 1) throw new Error('the vendor refuses a token used twice');
+        await pause();
+        return { value: file('access-once', at(3600)), expiresAt: at(3600) };
+      },
+    });
+    await Promise.all(
+      [RUN_1, RUN_2].map((runId) => refreshAgentSignInFile(s.deps, run(runId), r.runtime, 'codex-agent')),
+    );
+    expect(spent).toBe(1);
+    expect((await s.grant(RUN_2))?.values['agent:access']).toBe('access-once');
+  });
+
+  it('does not undo what another refresh wrote to the grant meanwhile', async () => {
+    const s = await setup(at(60));
+    let read_: () => void = () => undefined;
+    const hasRead = new Promise<void>((resolve) => (read_ = resolve));
+    const other = s.deps.lock(`grant:${RUN_1}`, async () => {
+      const grant = (await s.grant(RUN_1))!;
+      read_();
+      await pause();
+      await s.grants.write({ ...grant, values: { ...grant.values, 'code:token': 'invented-newer-code-token' } });
+    });
+    await hasRead;
+    await Promise.all([other, refreshAgentSignInFile(s.deps, run(RUN_1), stubRuntime().runtime, 'codex-agent')]);
+    expect((await s.grant(RUN_1))?.values).toMatchObject({
+      'agent:access': 'access-1',
+      'code:token': 'invented-newer-code-token',
+    });
   });
 });

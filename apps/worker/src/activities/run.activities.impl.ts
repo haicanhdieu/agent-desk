@@ -30,6 +30,7 @@ import {
   PodAccessInvalidError,
   parsePodAccess,
   refusesUnverifiedSignIn,
+  withAdvisoryLock,
   refusesPersonTokens,
   END_COMMAND,
   END_REASONS,
@@ -113,7 +114,12 @@ import {
   type FollowPass,
   type LineEventTable,
 } from './follow-core';
-import { nextRefreshDelaySeconds, type RunStartPlan, type TokenRefreshPlan } from '../workflows/token-refresh';
+import {
+  TOKEN_REFRESH_RETRY_SECONDS,
+  nextRefreshDelaySeconds,
+  type RunStartPlan,
+  type TokenRefreshPlan,
+} from '../workflows/token-refresh';
 import { appendRunEvent, currentSeq } from './run-events';
 import { setRunStatusTx } from './run-status.activity';
 import { createSessionActivities } from './session.activity';
@@ -984,29 +990,32 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       if (current === null) {
         throw ApplicationFailure.nonRetryable('the run Secret is gone, so there is nothing to refresh');
       }
-      const grant = deps.grantReader ? await deps.grantReader.read(runGrantName(ctx)) : null;
-      if (grant !== null && deps.grants) {
-        // A broker run: the pod holds a placeholder for ever, so the new token goes into the grant only.
-        const access = await (
-          await codeConnectionOf(ctx.orgId, d)
-        ).codePodAccess({
-          run: podAccessRunOf(d),
-          workspaceToken: token,
-        });
-        // A plugin with no pod access for this run put nothing of its own in the grant: there is nothing to swap.
-        if (access !== null) {
-          const values = { ...grant.values };
-          for (const c of access.credentials) {
-            if (Object.hasOwn(values, `code:${c.id}`)) values[`code:${c.id}`] = c.value;
+      // The sign-in refresh writes the same grant: read and write it under one lock, so neither undoes the other.
+      await lock(`grant:${ctx.runId}`, async () => {
+        const grant = deps.grantReader ? await deps.grantReader.readFresh(runGrantName(ctx)) : null;
+        if (grant !== null && deps.grants) {
+          // A broker run: the pod holds a placeholder for ever, so the new token goes into the grant only.
+          const access = await (
+            await codeConnectionOf(ctx.orgId, d)
+          ).codePodAccess({
+            run: podAccessRunOf(d),
+            workspaceToken: token,
+          });
+          // A plugin with no pod access for this run put nothing of its own in the grant: there is nothing to swap.
+          if (access !== null) {
+            const values = { ...grant.values };
+            for (const c of access.credentials) {
+              if (Object.hasOwn(values, `code:${c.id}`)) values[`code:${c.id}`] = c.value;
+            }
+            await deps.grants.write({ ...grant, values });
           }
-          await deps.grants.write({ ...grant, values });
+        } else if (isPlaceholder(current[WORKSPACE_TOKEN_KEY])) {
+          // Fenced at start (the code plugin declares pod access but had none for this run): the pod holds a
+          // placeholder, never a token. A run started with the switch off holds a real token and falls through.
+        } else {
+          await kube.replaceSecretData(name, { [WORKSPACE_TOKEN_KEY]: token });
         }
-      } else if (isPlaceholder(current[WORKSPACE_TOKEN_KEY])) {
-        // Fenced at start (the code plugin declares pod access but had none for this run): the pod holds a
-        // placeholder, never a token. A run started with the switch off holds a real token and falls through.
-      } else {
-        await kube.replaceSecretData(name, { [WORKSPACE_TOKEN_KEY]: token });
-      }
+      });
       // The follower of this run's Job redacts the new token at once, not at its next Secret re-read.
       noteRefreshedSecret(name, token);
       return { nextRefreshSeconds: nextRefreshDelaySeconds(new Date(expiresAt), clock.now()) };
@@ -1014,6 +1023,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       throw pluginFailure(err, known, 'refresh workspace token');
     }
   }
+
+  const lock = <T>(key: string, fn: () => Promise<T>): Promise<T> => withAdvisoryLock(deps.db, key, fn);
 
   /** The agent's runtime, as the run start and the sign-in refresh use it. */
   const agentRuntimeOf = (agentPackage: NonNullable<ReturnType<typeof agentRegistry.get>>) =>
@@ -1036,7 +1047,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const { grants, grantReader } = deps;
     if (!agentPackage || d.agentKind === null || !d.agentId || !grants || !grantReader) return {};
     return refreshAgentSignInFile(
-      { secrets: deps.secrets, grants, grantReader, clock, warn },
+      { secrets: deps.secrets, grants, grantReader, clock, warn, lock },
       { orgId: ctx.orgId, runId: ctx.runId, agentId: d.agentId, baseUrl: d.baseUrl },
       agentRuntimeOf(agentPackage),
       agentPluginIdOf(d.agentKind),
@@ -1186,7 +1197,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         agentSignIn = {};
         try {
           const fresh = await freshSignIn(
-            { secrets: deps.secrets, clock, warn },
+            { secrets: deps.secrets, clock, warn, lock },
             { orgId: ctx.orgId, agentId: d.agentId, baseUrl: d.baseUrl },
             adapter,
             agentPluginIdOf(d.agentKind),
@@ -1197,8 +1208,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
             agentSignIn = signInPlan(fresh.expiresAt, clock);
           }
         } catch (err) {
-          // The stored token is used as it is; the run's refresh tries again.
+          // The stored token is used as it is; the run's refresh tries again, soon since it is near expiry.
           if (!(err instanceof ApplicationFailure)) throw err;
+          agentSignIn = { nextRefreshSeconds: TOKEN_REFRESH_RETRY_SECONDS };
         }
       }
       // A fork's head is code from outside the repository: it never runs in a pod that holds the project's credentials

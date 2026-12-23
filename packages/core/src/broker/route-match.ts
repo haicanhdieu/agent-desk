@@ -67,7 +67,9 @@ function pathMatches(templates: string[], segments: string[]): boolean {
     // A bare `/**` has no prefix to normalise: it wants no segments, so any path that normalises matches.
     const want = template === '/**' ? [] : normalisedSegments(wild ? template.slice(0, -3) : template);
     if (want === null) return false;
-    if (wild ? segments.length < want.length : segments.length !== want.length) return false;
+    // `x/**` is what lies under `x`, never `x` itself: a repository's own address holds its delete and settings calls.
+    const short = template === '/**' ? false : segments.length <= want.length;
+    if (wild ? short : segments.length !== want.length) return false;
     return want.every((s, i) => s === segments[i]);
   });
 }

@@ -25,6 +25,8 @@ export interface CaseEvidence {
   podLogs: string[];
   brokerLog: string;
   podArgs: string[];
+  /** Real values the grant does not hold, such as a refresh token: they must show up nowhere either. */
+  secrets?: string[];
 }
 
 export type FindingRule =
@@ -60,6 +62,30 @@ export function mask(text: string, secrets: string[]): string {
   return out.replace(BASE64_RUN, (run) => (holds(decoded(run), values) ? '***' : run));
 }
 
+/** The fields of a sign-in file that hold something that signs in. */
+const SECRET_FIELDS = new Set(['access_token', 'refresh_token', 'id_token', 'access', 'refresh', 'key']);
+
+/** A case's credential values, and each secret inside one that is a sign-in file: a file's token can travel alone. */
+export function secretsOf(credential: Record<string, string>): string[] {
+  const out: string[] = [];
+  const walk = (node: unknown, field: string): void => {
+    if (typeof node === 'string') {
+      if (SECRET_FIELDS.has(field) && node.length >= 8) out.push(node);
+    } else if (typeof node === 'object' && node !== null) {
+      for (const [key, child] of Object.entries(node)) walk(child, key);
+    }
+  };
+  for (const value of Object.values(credential)) {
+    out.push(value);
+    try {
+      walk(JSON.parse(value), '');
+    } catch {
+      // Not a file.
+    }
+  }
+  return out;
+}
+
 const header = (r: Recorded, name: string): string => {
   const value = r.headers[name.toLowerCase()];
   return Array.isArray(value) ? value.join(', ') : (value ?? '');
@@ -89,7 +115,7 @@ export function answered(e: Pick<CaseEvidence, 'brokerLog' | 'grant'>, route: nu
 }
 
 export function checkCase(e: CaseEvidence, match: typeof matchRequest): Finding[] {
-  const values = Object.values(e.grant.values).filter((v) => v !== '');
+  const values = [...Object.values(e.grant.values), ...(e.secrets ?? [])].filter((v) => v !== '');
   const findings: Finding[] = [];
   const add = (rule: FindingRule, detail: string): void => {
     findings.push({ plugin: e.plugin, caseName: e.caseName, rule, detail: mask(detail, values) });

@@ -10,6 +10,7 @@ const AUTH_HOST = 'auth.openai.com';
 const TOKEN_PATH = '/oauth/token';
 const CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann';
 const ACCESS = '{{placeholder:access}}';
+const REFRESH_TIMEOUT_MS = 20_000;
 /** The pod's file needs the field; the broker answers the refresh, so what is sent there opens nothing. */
 const NO_REFRESH = 'agentdesk-no-refresh-token';
 /** The claims the CLI reads from the id token: who is signed in and on which plan. None of them signs anything in. */
@@ -131,6 +132,8 @@ export async function refreshSignIn(
   try {
     res = await o.fetch(`https://${AUTH_HOST}${TOKEN_PATH}`, {
       method: 'POST',
+      // A token endpoint that stalls must not hold a run start: the stored token may still work.
+      signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         client_id: CLIENT_ID,

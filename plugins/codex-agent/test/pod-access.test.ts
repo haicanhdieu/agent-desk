@@ -1,3 +1,4 @@
+import { refreshSignIn } from '../src/sign-in';
 import { describe, expect, it } from 'vitest';
 import { PodAccessSchema, isAnswerRoute, isTemplateEnv, podAccessTemplateIds } from '@agentdesk/plugin-sdk';
 import { codexPodAccess } from '../src/pod-access';
@@ -95,5 +96,20 @@ describe('codexPodAccess with a sign-in file', () => {
     expect(signIn('{}')).toBeNull();
     expect(signIn(file({ access_token: '' }))).toBeNull();
     expect(signIn(file({ refresh_token: undefined }))).toBeNull();
+  });
+});
+
+describe('codex sign-in refresh deadline', () => {
+  it('gives the token endpoint a deadline', async () => {
+    let signal: AbortSignal | null | undefined;
+    const value = JSON.stringify({ tokens: { access_token: 'invented-access', refresh_token: 'invented-refresh' } });
+    await refreshSignIn(value, {
+      now: () => new Date(0),
+      fetch: (_url, init) => {
+        signal = init?.signal;
+        return Promise.resolve(new Response('', { status: 503 }));
+      },
+    }).catch(() => undefined);
+    expect(signal).toBeInstanceOf(AbortSignal);
   });
 });

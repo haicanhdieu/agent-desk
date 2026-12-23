@@ -15,7 +15,7 @@ import type { Grant } from '../../packages/core/src/broker/grant';
 import type { AgentPackage } from '../../packages/plugin-sdk/src/agent';
 import type { ProviderPackage } from '../../packages/plugin-sdk/src/plugins';
 import type { BrokerGateSpec } from '../../packages/plugin-sdk/src/testkit/broker-gate';
-import { answered, checkCase, mask, type Recorded } from './check';
+import { answered, checkCase, mask, secretsOf, type Recorded } from './check';
 import { createGateCa, startHosts } from './hosts';
 import { GATE_REPO, buildAgentCase, buildCase, buildEmptyAgentCase, type BuiltCase, type CaseMeta } from './pod';
 
@@ -139,7 +139,7 @@ async function serve(state: string, plugins: Plugin[]): Promise<void> {
   await writeFile(join(state, 'ready'), 'ok');
 }
 
-function check(state: string): number {
+function check(state: string, specSecrets: Map<string, string[]>): number {
   const rows = read(join(state, 'cases.tsv'))
     .split('\n')
     .filter((r) => r !== '');
@@ -154,6 +154,7 @@ function check(state: string): number {
     const dir = join(state, 'cases', id);
     const meta = JSON.parse(read(join(dir, 'case.json'))) as CaseMeta;
     const grant = JSON.parse(read(join(dir, 'grant.json'))) as Grant;
+    const secrets = specSecrets.get(`${meta.plugin}/${meta.caseName}`) ?? [];
     const podLogs = pods.map((p) => read(join(p.dir, 'pod.log')));
     const podLog = podLogs.join('\n');
     const requests = read(join(dir, 'requests.jsonl'))
@@ -183,6 +184,7 @@ function check(state: string): number {
         podLogs,
         brokerLog,
         podArgs: pods.flatMap((p) => read(join(p.dir, 'args')).split('\0')),
+        secrets,
       },
       matchRequest,
     );
@@ -192,7 +194,12 @@ function check(state: string): number {
     }
     failed = 1;
     for (const f of findings) console.log(`gate: FAIL ${f.plugin}/${f.caseName} ${f.rule}: ${f.detail}`);
-    console.log(mask(podLog, Object.values(grant.values)).split('\n').slice(-60).join('\n'));
+    console.log(
+      mask(podLog, [...Object.values(grant.values), ...secrets])
+        .split('\n')
+        .slice(-60)
+        .join('\n'),
+    );
   }
   return failed;
 }
@@ -200,15 +207,22 @@ function check(state: string): number {
 async function main(): Promise<void> {
   const mode = process.argv[2];
   const state = process.env.GATE_STATE_DIR ?? '/state';
+  const plugins = await loadSpecs(process.env.GATE_ONLY ?? '');
   if (mode === 'check') {
-    process.exitCode = check(state);
+    const byCase = plugins.flatMap(({ plugin, spec }) =>
+      'cases' in spec
+        ? spec.cases.flatMap((c) =>
+            'credential' in c ? [[`${plugin}/${c.name}`, secretsOf(c.credential)] as const] : [],
+          )
+        : [],
+    );
+    process.exitCode = check(state, new Map(byCase));
     return;
   }
-  const plugins = await loadSpecs(process.env.GATE_ONLY ?? '');
   if (mode === 'plan') console.log(hostNames(plugins).join('\n'));
   else if (mode === 'serve') await serve(state, plugins);
   else if (mode === 'mask') {
-    const secrets = plugins.flatMap((p) => caseSecrets(p.spec)).flatMap((c) => Object.values(c));
+    const secrets = plugins.flatMap((p) => caseSecrets(p.spec)).flatMap(secretsOf);
     process.stdout.write(mask(readFileSync(0, 'utf8'), secrets));
   } else throw new Error('usage: main.ts plan|serve|check|mask');
 }

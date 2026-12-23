@@ -26,6 +26,7 @@ const Entry = z.looseObject({
 type Entry = z.infer<typeof Entry>;
 
 type Route = PodAccess['routes'][number];
+const REFRESH_TIMEOUT_MS = 20_000;
 
 /** The one sign-in the pinned CLI has that the plugin serves: ChatGPT, by browser or by device code. */
 const SIGN_IN = {
@@ -161,6 +162,8 @@ async function refreshed(token: string, o: { fetch: typeof fetch }): Promise<z.i
   try {
     res = await o.fetch(`https://${SIGN_IN.authHost}${SIGN_IN.tokenPath}`, {
       method: 'POST',
+      // A token endpoint that stalls must not hold a run start: the stored token may still work.
+      signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: token, client_id: SIGN_IN.clientId }),
     });

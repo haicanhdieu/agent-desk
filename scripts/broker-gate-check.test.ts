@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Grant } from '../packages/core/src/broker/grant';
 import { matchRequest } from '../packages/core/src/broker/route-match';
-import { checkCase, mask, type CaseEvidence, type Recorded } from './broker-gate/check';
+import { checkCase, mask, secretsOf, type CaseEvidence, type Recorded } from './broker-gate/check';
 
 const REAL = 'invented-real-token-0123456789';
 const PLACEHOLDER = `agentdesk-placeholder-${'a'.repeat(32)}`;
@@ -162,5 +162,28 @@ describe('mask', () => {
   it('hides the raw form and a base64 run that holds a value', () => {
     const out = mask(`a ${REAL} b ${basic('oauth2', REAL)} c aGVsbG8gd29ybGQgaGVsbG8=`, [REAL, '']);
     expect(out).toBe('a *** b Basic *** c aGVsbG8gd29ybGQgaGVsbG8=');
+  });
+});
+
+describe('the secrets inside a sign-in file', () => {
+  const file = JSON.stringify({
+    auth_mode: 'chatgpt',
+    tokens: { access_token: 'invented-access-1234', refresh_token: 'invented-refresh-1234' },
+  });
+  const list = JSON.stringify([
+    { value: { type: 'oauth', access: 'invented-acc-5678', refresh: 'invented-ref-5678' } },
+  ]);
+
+  it('are each known on their own, for masking and for the leak check', () => {
+    expect(secretsOf({ value: file })).toEqual(
+      expect.arrayContaining([file, 'invented-access-1234', 'invented-refresh-1234']),
+    );
+    expect(secretsOf({ value: list })).toEqual(expect.arrayContaining(['invented-acc-5678', 'invented-ref-5678']));
+    expect(secretsOf({ value: file })).not.toContain('chatgpt');
+  });
+
+  it('are a leak when a pod log holds one the grant does not', () => {
+    const e = evidence({ secrets: secretsOf({ value: file }), podLogs: ['gate: clone ok invented-refresh-1234'] });
+    expect(rules(e)).toContain('real_value_leaked');
   });
 });

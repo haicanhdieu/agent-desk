@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PodAccessSchema, isAnswerRoute, isTemplateEnv, podAccessTemplateIds } from '@agentdesk/plugin-sdk';
+import { refreshSignIn } from '../src/credentials-file';
 import { opencodePodAccess } from '../src/pod-access';
 
 const KEY = { type: 'api_key', value: 'sk-0123456789abcdef' } as const;
@@ -104,5 +105,28 @@ describe('opencodePodAccess with a credentials file', () => {
     expect(file({ ...ANTHROPIC, active: false })).toBeNull();
     expect(file()).toBeNull();
     expect(opencodePodAccess({ type: 'auth_json', value: 'not json' }, null)).toBeNull();
+  });
+});
+
+describe('opencode sign-in refresh deadline', () => {
+  it('gives the token endpoint a deadline', async () => {
+    let signal: AbortSignal | null | undefined;
+    const value = JSON.stringify([
+      entry('openai', {
+        type: 'oauth',
+        methodID: 'chatgpt-browser',
+        refresh: 'invented-refresh',
+        access: 'a',
+        expires: 0,
+      }),
+    ]);
+    await refreshSignIn(value, {
+      now: () => new Date(0),
+      fetch: (_url, init) => {
+        signal = init?.signal;
+        return Promise.resolve(new Response('', { status: 503 }));
+      },
+    }).catch(() => undefined);
+    expect(signal).toBeInstanceOf(AbortSignal);
   });
 });

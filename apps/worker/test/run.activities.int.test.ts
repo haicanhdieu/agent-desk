@@ -5827,6 +5827,14 @@ describe('credential broker grants', () => {
       await s.a.deleteRunVolume(s.ctx);
     });
 
+    it('tries a refresh that failed at the start again within a minute', async () => {
+      const agent = signInAgent();
+      agent.refreshed.mockRejectedValueOnce(new Error('network'));
+      const s = await start('FB-S7', { agents: agent.registry }, later(60));
+      const plan = await s.a.createRunSecretAndJob(s.ctx);
+      expect(plan?.agentSignIn).toEqual({ nextRefreshSeconds: 60 });
+    });
+
     it('arms no refresh for an agent that cannot refresh', async () => {
       const s = await start('FB-S3', { agents: signInAgent({ refreshes: false }).registry });
       const plan = await s.a.createRunSecretAndJob(s.ctx);

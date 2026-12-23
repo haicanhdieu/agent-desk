@@ -117,7 +117,7 @@ function overlaps(swap: z.infer<typeof SwapRoute>, answer: z.infer<typeof Answer
   const host = swap.hosts.some((h) => answer.hosts.includes(h));
   const method = swap.methods.length === 0 || swap.methods.some((m) => answer.methods.includes(m));
   const covers = (path: string, exact: string): boolean =>
-    path.endsWith('/**') ? exact === path.slice(0, -3) || exact.startsWith(path.slice(0, -2)) : exact === path;
+    path.endsWith('/**') ? exact.startsWith(path.slice(0, -2)) : exact === path;
   return host && method && answer.paths.some((a) => swap.paths.some((p) => covers(p, a)));
 }
 

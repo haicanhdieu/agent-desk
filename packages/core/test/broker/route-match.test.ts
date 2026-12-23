@@ -76,8 +76,8 @@ describe('matchRequest', () => {
     });
   });
 
-  it('matches the prefix itself and anything below it', () => {
-    expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme/web')).kind).toBe('route');
+  it('matches anything below the prefix, not the prefix itself', () => {
+    expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme/web')).kind).toBe('refused');
     expect(matchRequest(grant, req('code.example.test', 'GET', '/repos/acme/web/a/b/c')).kind).toBe('route');
   });
 
@@ -218,5 +218,14 @@ describe('an answer route', () => {
     expect(matchRequest(answering, req('auth.example.test', 'POST', '/oauth/token?x=1')).kind).toBe('answer');
     expect(matchRequest(answering, req('auth.example.test', 'GET', '/oauth/token')).kind).toBe('refused');
     expect(matchRequest(answering, req('auth.example.test', 'POST', '/oauth/token/more')).kind).toBe('refused');
+  });
+});
+
+describe('a /** route under a path', () => {
+  const sub = grantOf([route({ index: 0, methods: [], paths: ['/repos/acme/web/**'] })]);
+  it('covers deeper paths and not the path itself', () => {
+    const kind = (path: string) => matchRequest(sub, { host: 'code.example.test', method: 'DELETE', path }).kind;
+    expect(kind('/repos/acme/web/issues')).toBe('route');
+    expect(kind('/repos/acme/web')).toBe('refused');
   });
 });
