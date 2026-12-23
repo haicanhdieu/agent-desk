@@ -36,6 +36,6 @@ describe('claude runner pin', () => {
   it('runner.json installs the pinned release', () => {
     const file = join(import.meta.dirname, '..', 'runner', 'runner.json');
     const spec = AgentRunnerSpec.parse(JSON.parse(readFileSync(file, 'utf8')));
-    expect(spec.install.version).toBe('2.1.323');
+    expect(spec.install.version).toBe('2.1.355');
   });
 });
