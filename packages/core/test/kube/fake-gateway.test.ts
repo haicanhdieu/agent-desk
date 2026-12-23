@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { findWorkspaceRoot } from '../../src/config';
 import { FakeKubeGateway, commandLine } from '../../src/kube/fake-gateway';
-import { buildRunJob, buildSetupTestJob, type ProjectEnvInput } from '../../src/kube/job-spec';
+import { SETUP_CONTAINER, buildRunJob, buildSetupTestJob, type ProjectEnvInput } from '../../src/kube/job-spec';
 import type { ExecSession } from '../../src/kube/gateway';
 
 const ORG = '22222222-2222-4222-8222-222222222222';
@@ -876,9 +876,11 @@ describe('FakeKubeGateway', () => {
     await until(async () => (await gw.getRunPod(name))?.phase === 'Running');
     const c = collect(name);
     await until(async () => c.lines.includes('agentdesk: session started'));
-    expect(c.lines).toContain('agentdesk: setup begin');
     c.ac.abort();
     await c.done;
+    const setupLines: string[] = [];
+    for await (const l of gw.streamLogs(name, new AbortController().signal, SETUP_CONTAINER)) setupLines.push(l);
+    expect(setupLines).toContain('agentdesk: setup begin');
     expect(await gw.listSetupTestJobs()).toContainEqual({
       jobName: name,
       setupTestId: id,
