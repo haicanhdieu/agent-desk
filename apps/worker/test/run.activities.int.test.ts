@@ -24,6 +24,7 @@ import {
   createProviderRegistry,
   decodeGrantSecret,
   BUILTIN_AGENT_PACKAGES,
+  BUILTIN_PROVIDER_PACKAGES,
   GrantReader,
   GrantWriter,
   createAgentRegistry,
@@ -5784,6 +5785,41 @@ describe('credential broker grants', () => {
     expect(env.AGENTDESK_CREDENTIAL_ENV?.split(',')).not.toContain('AGENTDESK_ACCESS_HELP');
     await a.deleteJob(ctx);
     await a.deleteRunVolume(ctx);
+  });
+
+  it('gives a Jira run the token placeholder and the address, never the email or the token', async () => {
+    const jira = BUILTIN_PROVIDER_PACKAGES.find((p) => p.manifest.id === 'jira')?.create({
+      config: {},
+      fetch: () => Promise.reject(new Error('no network')),
+      now: () => new Date(),
+      publicOrigin: 'https://desk.test',
+      log: { warn: () => undefined },
+    });
+    const email = 'agent@example.test';
+    const apiToken = 'ATATT3invented0jira0token000000000000';
+    const declared = await jira?.board?.podAccess?.(
+      {
+        connectionId: boardConnection,
+        externalId: 'x',
+        config: { apiBase: 'https://acme.atlassian.net' },
+        credential: { email, apiToken },
+      },
+      { run: { repoPath: null, ticketRef: 'WID-7', boardPath: 'WID' } },
+    );
+    expect(declared).toBeTruthy();
+    boardPlain = { ...declared };
+    const runId = await seedBrokerRun('board', 'WID-7');
+    const a = acts();
+    await a.createRunSecretAndJob(await ctxFor(runId));
+    const grant = await grantOf(runId);
+    const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+    const env = (await kube.podEnv(`run-${runId}`)) ?? {};
+    expect(env.JIRA_API_TOKEN).toBe(grant?.placeholders['board:token']);
+    expect(env.JIRA_API_BASE).toBe('https://acme.atlassian.net');
+    expect(env.AGENTDESK_ACCESS_HELP).toContain('JIRA_API_BASE');
+    for (const v of [email, apiToken]) expect(JSON.stringify([secret, env])).not.toContain(v);
+    await a.deleteJob(await ctxFor(runId));
+    await a.deleteRunVolume(await ctxFor(runId));
   });
 
   it('fails the run when a project variable takes the name of a plugin variable', async () => {
