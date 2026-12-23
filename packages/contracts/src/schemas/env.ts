@@ -218,6 +218,10 @@ export type UpdateEnvVarRequest = z.infer<typeof UpdateEnvVarRequest>;
 export const UpdateEnvSecretRequest = z
   .object({ value: EnvSecretValue.optional(), mode: SecretMode.optional(), gateway: GatewaySpec.optional() })
   .superRefine((v, ctx) => {
+    if (v.value === undefined && v.mode === undefined && v.gateway === undefined) {
+      ctx.addIssue({ code: 'custom', message: 'Send a value, a mode or a gateway to change.' });
+      return;
+    }
     if (v.mode === undefined && v.gateway === undefined) return;
     gatewayMatchesMode(v, ctx);
   });

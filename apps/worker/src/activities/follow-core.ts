@@ -284,12 +284,13 @@ export async function waitForPod(
   env: FollowEnv,
   jobName: string,
   signal: AbortSignal,
-  opts: { cluster?: Reconnector; seenStarted?: boolean; holdOutage?: () => boolean } = {},
+  opts: { cluster?: Reconnector; seenStarted?: boolean; holdOutage?: () => boolean; agentStarted?: boolean } = {},
 ): Promise<RunPod> {
-  const { cluster, seenStarted, holdOutage } = opts;
-  // A pending pod whose setup container runs is followable: its log is the setup output.
+  const { cluster, seenStarted, holdOutage, agentStarted } = opts;
+  // A pending pod whose setup container runs is followable: its log is the setup output. Once the setup log is
+  // read (`agentStarted`), only a pod past Pending has an agent container to read.
   const started = (p: RunPod | null): boolean =>
-    p !== null && ((p.phase !== 'Pending' && p.phase !== 'Unknown') || p.setup === 'started');
+    p !== null && ((p.phase !== 'Pending' && p.phase !== 'Unknown') || (!agentStarted && p.setup === 'started'));
   let firstSeen: Date | null = null;
   for (;;) {
     if (signal.aborted) throw new CancelledFailure('cancelled');
@@ -623,7 +624,9 @@ async function* podLines(env: FollowEnv, jobName: string, pod: RunPod, signal: A
   if (pod.setup !== undefined) {
     yield* env.kube.streamLogs(pod.name, signal, SETUP_CONTAINER);
     // While the init container ran the pod was Pending; the agent log can only be read once the pod moved on.
-    agentPod = await waitForPod(env, jobName, signal);
+    agentPod = await waitForPod(env, jobName, signal, { agentStarted: true });
+    // A pod that failed in setup never ran the agent container: it has no log to ask for (k8s answers 400).
+    if (agentPod.phase === 'Failed' && agentPod.exitCode === null) return;
   }
   yield* env.kube.streamLogs(agentPod.name, signal, RUN_CONTAINER);
 }

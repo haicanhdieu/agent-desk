@@ -77,6 +77,16 @@ const ENTRY_COLUMNS = {
 const entrySize = (name: string, value: string): number =>
   Buffer.byteLength(name, 'utf8') + Buffer.byteLength(value, 'utf8');
 
+/** 409 at `/mode` when the org policy or the caller's permissions refuse adding an Exposed secret. */
+function exposedNotAllowed(): ConflictProblemException {
+  return new ConflictProblemException('Exposed secrets are not allowed', [
+    {
+      pointer: '/mode',
+      detail: 'Your organization does not allow adding an Exposed secret. Pick Gateway or Setup only.',
+    },
+  ]);
+}
+
 @Injectable()
 export class ProjectEnvService {
   private readonly logger = new Logger(ProjectEnvService.name);
@@ -265,6 +275,12 @@ export class ProjectEnvService {
       gateway: GatewaySpec | null;
       sizeBytes: number;
     }
+    // The org policy is read on its own connection, so it is read before any transaction holds the runner lock.
+    let exposedAllowed = false;
+    if (body.mode === 'exposed') {
+      const { projectId } = await withOrg(this.db, org.orgId, (tx) => lockRunner(tx, runnerId, false));
+      exposedAllowed = await this.policy.canAddExposed(org, access, projectId);
+    }
     /** Reads the entry, decides the new mode and gateway, and refuses what needs a value or the owner (no write yet). */
     const plan = async (tx: Tx): Promise<Plan> => {
       const runner = await lockRunner(tx, runnerId);
@@ -284,7 +300,7 @@ export class ProjectEnvService {
         throw new ValidationProblemException([{ pointer: '/value', detail: 'Enter a value.' }]);
       }
       if (after.mode === 'exposed' && before.mode !== 'exposed') {
-        await this.assertExposedAllowed(org, access, runner.projectId);
+        if (!exposedAllowed) throw exposedNotAllowed();
       }
       const sizeBytes = body.value === undefined ? current.sizeBytes : entrySize(name, body.value);
       await this.checkLimits(tx, runnerId, { addEntry: false, deltaBytes: sizeBytes - current.sizeBytes });
@@ -365,12 +381,7 @@ export class ProjectEnvService {
   /** 409 at `/mode` when the org policy or the caller's permissions refuse adding an Exposed secret. */
   private async assertExposedAllowed(org: OrgContext, access: Access, projectId: string): Promise<void> {
     if (await this.policy.canAddExposed(org, access, projectId)) return;
-    throw new ConflictProblemException('Exposed secrets are not allowed', [
-      {
-        pointer: '/mode',
-        detail: 'Your organization does not allow adding an Exposed secret. Pick Gateway or Setup only.',
-      },
-    ]);
+    throw exposedNotAllowed();
   }
 
   private async assertNameFree(tx: Tx, runnerId: string, name: string): Promise<void> {

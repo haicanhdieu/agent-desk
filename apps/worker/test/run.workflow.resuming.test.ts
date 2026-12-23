@@ -227,6 +227,20 @@ describe('RunWorkflow', () => {
       await h.result();
     });
 
+    it('a resume refusal for Exposed secrets keeps the reason within the failure reason limit', async () => {
+      const { s, h } = await parked('needs_input');
+      s.resumeCreateFailure = 'ExposedSecretsForbidden';
+      s.resumeCreateMessage = `Exposed secrets are turned off for this organization: ${'E2E_LONG_NAME,'.repeat(200)}`;
+      expect(await h.executeUpdate(signals.resumeRun)).toEqual({ accepted: true });
+      await waitFor(() => count(s, 'restoreParked') === 1, 'restoreParked');
+      expect(s.restores[0]?.reason).toHaveLength(1000);
+      expect(s.restores[0]?.reason).toBe(s.resumeCreateMessage.slice(0, 1000));
+      await waitPhase(h, 'parked');
+      await gateForgot(s);
+      await h.signal(signals.cancel);
+      await h.result();
+    });
+
     it('a pod that exits before the session started puts the run back with a plain reason', async () => {
       const { s, h } = await parked('done');
       s.resumeResult = { exitCode: 1 };

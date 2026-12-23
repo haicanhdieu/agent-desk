@@ -1351,7 +1351,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         err.cause.type === EXPOSED_SECRETS_FORBIDDEN
       ) {
         failure = 'forbidden';
-        reason = err.cause.message;
+        reason = err.cause.message.slice(0, FAILURE_REASON_MAX);
       } else {
         // A person's cancel aborts with its own reason; the hard timer before the session says the pod could not start.
         failure =

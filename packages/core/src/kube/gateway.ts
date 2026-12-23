@@ -46,9 +46,6 @@ export interface RunPod {
   setup?: 'pending' | 'started';
 }
 
-/** A pods/exec| null;
-}
-
 /** A pods/exec session (tty). Bytes in both directions are opaque. */
 export interface ExecSession {
   write(data: Uint8Array): void;

@@ -321,11 +321,14 @@ describe('secret requests with a mode', () => {
     expect(ok(CreateEnvSecretRequest, { name: 'T', value: '123456', mode: 'nope' })).toBe(false);
   });
   it('update takes no value, to change only the mode or the hosts', () => {
-    expect(ok(UpdateEnvSecretRequest, {})).toBe(true);
     expect(ok(UpdateEnvSecretRequest, { mode: 'setup_only' })).toBe(true);
     expect(ok(UpdateEnvSecretRequest, { mode: 'gateway', gateway })).toBe(true);
     expect(ok(UpdateEnvSecretRequest, { mode: 'gateway' })).toBe(false);
     expect(ok(UpdateEnvSecretRequest, { value: '1' })).toBe(false);
+  });
+  it('update refuses a body that changes nothing', () => {
+    expect(ok(UpdateEnvSecretRequest, {})).toBe(false);
+    expect(ok(UpdateEnvSecretRequest, { value: '123456' })).toBe(true);
   });
   it('update takes mode and gateway the same way', () => {
     expect(ok(UpdateEnvSecretRequest, { value: '123456', mode: 'gateway', gateway })).toBe(true);

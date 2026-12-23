@@ -211,15 +211,17 @@ describe('followPodLog containers (setup then agent)', () => {
     first: RunPod,
     logs: Record<string, string[]>,
     pods: RunPod[] = [],
-  ): Promise<{ stored: string[]; asked: (string | undefined)[]; lastLine: number }> => {
+  ): Promise<{ stored: string[]; asked: (string | undefined)[]; lastLine: number; podsLeftWhenAgentAsked: number }> => {
     const stored: string[] = [];
     const asked: (string | undefined)[] = [];
     let lastLine = 0;
+    let podsLeftWhenAgentAsked = -1;
     const queue = [...pods];
     const kube = kubeWith({
       getRunPod: async () => (queue.length > 1 ? (queue.shift() ?? first) : (queue[0] ?? first)),
       async *streamLogs(_name: string, _signal: AbortSignal, container?: string) {
         asked.push(container);
+        if (container === 'agent') podsLeftWhenAgentAsked = queue.length;
         for (const l of logs[container ?? 'agent'] ?? []) yield l;
       },
     });
@@ -245,7 +247,7 @@ describe('followPodLog containers (setup then agent)', () => {
       reconnectWindowMs: 1000,
     };
     await new MockActivityEnvironment().run(() => followPodLog(timing, hooks));
-    return { stored, asked, lastLine };
+    return { stored, asked, lastLine, podsLeftWhenAgentAsked };
   };
 
   it('a pod with a setup container is read setup to its end, then agent, as one numbered stream', async () => {
@@ -260,6 +262,31 @@ describe('followPodLog containers (setup then agent)', () => {
     expect(r.asked).toEqual(['setup', 'agent']);
     expect(r.stored).toEqual(['a\nb\nc']);
     expect(r.lastLine).toBe(3);
+  });
+
+  it('the agent log is asked for only once the pod left Pending, not while setup still reads as started', async () => {
+    const r = await follow({ ...pod('Pending'), setup: 'started' }, { setup: ['setup| a'], agent: ['setup| b'] }, [
+      { ...pod('Pending'), setup: 'started' },
+      { ...pod('Pending'), setup: 'started' },
+      { ...pod('Pending'), setup: 'started' },
+      { ...pod('Running'), setup: 'started' },
+    ]);
+    expect(r.asked).toEqual(['setup', 'agent']);
+    expect(r.podsLeftWhenAgentAsked).toBe(1);
+    expect(r.stored).toEqual(['a\nb']);
+  });
+
+  it('a pod whose setup failed (Failed, agent never ran) has no agent log to read', async () => {
+    const r = await follow(
+      { ...pod('Pending'), setup: 'started' },
+      { setup: ['setup| boom'], agent: ['setup| never'] },
+      [
+        { ...pod('Pending'), setup: 'started' },
+        { ...pod('Failed'), setup: 'started', exitCode: null },
+      ],
+    );
+    expect(r.asked).toEqual(['setup']);
+    expect(r.stored).toEqual(['boom']);
   });
 
   it('a resume pod without a setup container reads only agent', async () => {

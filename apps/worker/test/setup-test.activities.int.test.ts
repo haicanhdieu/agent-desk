@@ -173,7 +173,7 @@ function wrapKube(over: Partial<KubeGateway>): KubeGateway {
     deleteSecret: (n) => kube.deleteSecret(n),
     ensureJob: (j) => kube.ensureJob(j),
     getRunPod: (n) => kube.getRunPod(n),
-    streamLogs: (n, s) => kube.streamLogs(n, s),
+    streamLogs: (n, s, c) => kube.streamLogs(n, s, c),
     exec: (n, c, o) => kube.exec(n, c, o),
     deleteJob: (n) => kube.deleteJob(n),
     listRunJobs: () => kube.listRunJobs(),

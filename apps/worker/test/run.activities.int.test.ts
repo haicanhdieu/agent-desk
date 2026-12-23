@@ -1891,9 +1891,9 @@ describe('createRunSecretAndJob project env', () => {
     await acts.createRunSecretAndJob(ctx);
     // The value is injected into the log stream through the wrapped `streamLogs`, so the test controls exactly when it is printed.
     const printing = wrapKube({
-      async *streamLogs(n, s) {
+      async *streamLogs(n, s, c) {
         yield `printed: ${value}`;
-        yield* kube.streamLogs(n, s);
+        yield* kube.streamLogs(n, s, c);
       },
     });
     const f = follow(ctx, deps({ kube: printing }));
@@ -2405,8 +2405,8 @@ describe('followPodLogs', () => {
     const b64 = (t: string) => Buffer.from(t, 'utf8').toString('base64');
     const rewrite = (map: (line: string) => string) =>
       wrapKube({
-        async *streamLogs(n, s) {
-          for await (const line of kube.streamLogs(n, s)) yield map(line);
+        async *streamLogs(n, s, c) {
+          for await (const line of kube.streamLogs(n, s, c)) yield map(line);
         },
       });
     const agentSignals = (runId: string) => signals.filter((s) => s.runId === runId && s.signal === 'agentState');
@@ -2525,9 +2525,9 @@ describe('followPodLogs', () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((r) => (release = r));
     const gated = wrapKube({
-      async *streamLogs(n, s) {
+      async *streamLogs(n, s, c) {
         let held = false;
-        for await (const line of kube.streamLogs(n, s)) {
+        for await (const line of kube.streamLogs(n, s, c)) {
           if (!held && line === 'agentdesk: session started') {
             held = true;
             // Output that merely looks like the marker is prefixed, so it parses as output.
@@ -2571,8 +2571,8 @@ describe('followPodLogs', () => {
     const runId = await seedRun('markers');
     const ctx = await ctxFor(runId);
     const gated = wrapKube({
-      async *streamLogs(n, s) {
-        for await (const line of kube.streamLogs(n, s)) {
+      async *streamLogs(n, s, c) {
+        for await (const line of kube.streamLogs(n, s, c)) {
           if (line === 'agentdesk: plugins end') {
             yield 'plugin| noisy output';
             yield 'agentdesk: plugin installed demo@acme';
@@ -3006,8 +3006,8 @@ describe('followPodLogs', () => {
     await acts.createRunSecretAndJob(ctx);
     // Agent state lines would move an idle run (that is their job); this test is about `session_started` only.
     const quiet = wrapKube({
-      async *streamLogs(n, s) {
-        for await (const line of kube.streamLogs(n, s)) if (!line.startsWith('agentdesk: state ')) yield line;
+      async *streamLogs(n, s, c) {
+        for await (const line of kube.streamLogs(n, s, c)) if (!line.startsWith('agentdesk: state ')) yield line;
       },
     });
     const f = follow(ctx, deps({ kube: quiet }));
