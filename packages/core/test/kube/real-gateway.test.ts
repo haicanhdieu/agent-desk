@@ -209,6 +209,39 @@ describe('RealKubeGateway', () => {
     expect(await m.gw.getRunPod('run-x')).toBeNull();
   });
 
+  it('getRunPod reports a failed setup container: its exit code, and that the agent never ran', async () => {
+    const m = mocks();
+    const container = (name: string, state: object) => ({
+      name,
+      image: 'i',
+      imageID: '',
+      ready: false,
+      restartCount: 0,
+      state,
+    });
+    m.core.listNamespacedPod.mockResolvedValueOnce({
+      items: [
+        {
+          metadata: { name: 'run-x-abc' },
+          status: {
+            phase: 'Failed',
+            initContainerStatuses: [container('setup', { terminated: { exitCode: 78, reason: 'Error' } })],
+            containerStatuses: [container('agent', { waiting: { reason: 'PodInitializing' } })],
+          },
+        },
+      ],
+    });
+    expect(await m.gw.getRunPod('run-x')).toEqual({
+      name: 'run-x-abc',
+      phase: 'Failed',
+      pendingSince: null,
+      reason: 'Error',
+      exitCode: 78,
+      setup: 'started',
+      agentNeverRan: true,
+    });
+  });
+
   it('listRunJobs reads the agentdesk labels and skips Jobs without them', async () => {
     const m = mocks();
     m.batch.listNamespacedJob.mockResolvedValueOnce({

@@ -86,6 +86,36 @@ describe('waitForPod (shared by runs and setup tests)', () => {
     }
   });
 
+  describe('waiting for the agent after the setup log (the pod may be much older than the limit)', () => {
+    const afterSetup = (): RunPod => ({ ...pod('Pending', new Date(Date.now() - 600_000)), setup: 'started' });
+
+    it('does not time out on the age of a pod whose setup ran long', async () => {
+      const pods: RunPod[] = [afterSetup(), afterSetup(), { ...pod('Running'), setup: 'started' }];
+      const kube = kubeWith({ getRunPod: async () => pods.shift() ?? null });
+      const got = await waitForPod({ kube, clock, ...timing }, 'job', new AbortController().signal, {
+        agentStarted: true,
+      });
+      expect(got.phase).toBe('Running');
+    });
+
+    it('times out once the limit has passed since the watcher first saw the pod', async () => {
+      let reads = 0;
+      const kube = kubeWith({
+        getRunPod: async () => {
+          reads += 1;
+          return afterSetup();
+        },
+      });
+      let t = Date.now();
+      const stepping = { now: () => new Date((t += 30)) };
+      const err = await waitForPod({ kube, clock: stepping, ...timing }, 'job', new AbortController().signal, {
+        agentStarted: true,
+      }).catch((e: unknown) => e);
+      expect((err as ApplicationFailure).type).toBe(POD_PENDING_TIMEOUT);
+      expect(reads).toBe(3);
+    });
+  });
+
   it('is cancellable', async () => {
     const kube = kubeWith({ getRunPod: async () => pod('Pending', new Date()) });
     const ac = new AbortController();
@@ -283,6 +313,19 @@ describe('followPodLog containers (setup then agent)', () => {
       [
         { ...pod('Pending'), setup: 'started' },
         { ...pod('Failed'), setup: 'started', exitCode: null },
+      ],
+    );
+    expect(r.asked).toEqual(['setup']);
+    expect(r.stored).toEqual(['boom']);
+  });
+
+  it('a pod that reports the agent never ran has no agent log to read, whatever its exit code', async () => {
+    const r = await follow(
+      { ...pod('Pending'), setup: 'started' },
+      { setup: ['setup| boom'], agent: ['setup| never'] },
+      [
+        { ...pod('Pending'), setup: 'started' },
+        { ...pod('Failed'), setup: 'started', exitCode: 78, agentNeverRan: true },
       ],
     );
     expect(r.asked).toEqual(['setup']);

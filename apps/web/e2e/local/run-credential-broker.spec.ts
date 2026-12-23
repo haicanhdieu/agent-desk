@@ -619,9 +619,12 @@ test.describe('Gateway and Setup only secrets', () => {
         projectIds: [world.projectId],
       });
       // Step 1: open the run detail.
-      const detail = await runOf(world.page, runId);
-      await other.goto(`/o/${world.handle}/p/${world.projectId}/runs/${detail.number}`);
-      await expect(other).toHaveURL(new RegExp(`/runs/${detail.number}$`));
+      const openAsOther = async (id: string): Promise<void> => {
+        const { number } = await runOf(world.page, id);
+        await other.goto(`/o/${world.handle}/p/${world.projectId}/runs/${number}`);
+        await expect(other.getByRole('heading', { level: 1, name: `Run ${number}` })).toBeVisible();
+      };
+      await openAsOther(runId);
       let seen = '';
       await expect
         .poll(
@@ -654,7 +657,23 @@ test.describe('Gateway and Setup only secrets', () => {
       expect(placeholder, `${GW_NAME} read through --fake-echo-env`).toMatch(PLACEHOLDER_RE);
       const echoed = lines.filter((l) => l.trimEnd().endsWith(placeholder));
       expect(echoed.length, 'the echoed value is in the log').toBeGreaterThan(0);
-      expect(lines.some((l) => l.endsWith(placeholder))).toBe(true);
+
+      // Step 3 for the other credential variables (one run per variable): the value read through --fake-echo-env is a
+      // placeholder and is what this person sees on that run's live terminal. The stored log masks the ones the run
+      // Secret holds, so the terminal is where this person reads them.
+      const readAsOther = async (id: string, name: string): Promise<void> => {
+        const value = await placeholderOf(id, name);
+        await openAsOther(id);
+        await expect(
+          other.getByRole('group', { name: 'Claude Code terminal' }),
+          `${name} on the other person's terminal`,
+        ).toContainText(value, { timeout: 60_000 });
+        await cancelRun(world.page, id);
+      };
+      const names = [...own.env.keys()].filter((n) => n !== SETUP_NAME && n !== GW_NAME);
+      expect(names, 'the board token has a hash line').toContain('FAKE_BOARD_TOKEN');
+      for (const name of names) await readAsOther((await startBoardRun(`--fake-echo-env=${name}`)).runId, name);
+      await readAsOther((await startCodeRun('--fake-echo-env=GH_TOKEN')).runId, 'GH_TOKEN');
     } finally {
       await ctx.close().catch(() => null);
       await pa.dispose();

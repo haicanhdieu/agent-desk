@@ -2703,6 +2703,32 @@ describe('followPodLogs', () => {
       expect(lifecycle[3]?.payload.text).toBe('tail');
     });
 
+    it('a failed setup init container (agent never started) is a setup failure; the agent log is not asked for', async () => {
+      const runId = await seedRun('x');
+      const ctx = await ctxFor(runId);
+      const asked: (string | undefined)[] = [];
+      const initFailed = wrapKube({
+        readSecret: async () => null,
+        getRunPod: async (name) => ({
+          name,
+          phase: 'Failed',
+          pendingSince: null,
+          reason: 'Error',
+          exitCode: 78,
+          setup: 'started',
+          agentNeverRan: true,
+        }),
+        streamLogs: async function* (_name, _signal, container) {
+          asked.push(container);
+          if (container !== 'setup') throw new Error('the agent container never started');
+          yield* ['agentdesk: setup begin', 'setup| boom', 'agentdesk: setup failed exit=2'];
+        },
+      });
+      const r = await follow(ctx, deps({ kube: initFailed })).promise;
+      expect(r).toMatchObject({ exitCode: 78, failureStage: 'setup', setupExitCode: 2, agentStarted: false });
+      expect(asked).toEqual(['setup']);
+    });
+
     it('setup timed out then exit is a setup failure without an exit code', async () => {
       const runId = await seedRun('x');
       const ctx = await ctxFor(runId);

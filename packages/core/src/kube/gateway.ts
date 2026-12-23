@@ -37,8 +37,10 @@ export interface RunPod {
   pendingSince: Date | null;
   /** Why it is Pending (pod event / waiting reason), or why it failed; null when unknown. */
   reason: string | null;
-  /** Container exit code once it terminated. */
+  /** Exit code of the agent container once it terminated, or of a failed `setup` container (`agentNeverRan`). */
   exitCode: number | null;
+  /** The `setup` init container failed, so the agent container never ran and has no log. */
+  agentNeverRan?: true;
   /**
    * The `setup` init container, when the pod has one: `started` once it runs or has ended (its log can be read),
    * `pending` before that. Absent for a pod without one (a resume pod).

@@ -279,7 +279,10 @@ export function createReconnector(o: {
 
 // ---- Pending wait
 
-/** The pod once it has left Pending; throws a non-retryable `POD_PENDING_TIMEOUT` after `pendingLimitMs`. */
+/**
+ * The pod once it has left Pending; throws a non-retryable `POD_PENDING_TIMEOUT` after `pendingLimitMs`. With
+ * `agentStarted` the limit counts from the first look here, not from the pod's creation: setup may have run longer.
+ */
 export async function waitForPod(
   env: FollowEnv,
   jobName: string,
@@ -307,7 +310,7 @@ export async function waitForPod(
     }
     const at = env.clock.now();
     firstSeen ??= at;
-    const since = pod?.pendingSince ?? firstSeen;
+    const since = (agentStarted ? null : pod?.pendingSince) ?? firstSeen;
     if (at.getTime() - since.getTime() > env.pendingLimitMs) {
       const reason = pod?.reason ? oneLine(pod.reason).slice(0, ERROR_MESSAGE_MAX) : 'no pod was created';
       throw ApplicationFailure.create({
@@ -626,7 +629,7 @@ async function* podLines(env: FollowEnv, jobName: string, pod: RunPod, signal: A
     // While the init container ran the pod was Pending; the agent log can only be read once the pod moved on.
     agentPod = await waitForPod(env, jobName, signal, { agentStarted: true });
     // A pod that failed in setup never ran the agent container: it has no log to ask for (k8s answers 400).
-    if (agentPod.phase === 'Failed' && agentPod.exitCode === null) return;
+    if (agentPod.agentNeverRan || (agentPod.phase === 'Failed' && agentPod.exitCode === null)) return;
   }
   yield* env.kube.streamLogs(agentPod.name, signal, RUN_CONTAINER);
 }

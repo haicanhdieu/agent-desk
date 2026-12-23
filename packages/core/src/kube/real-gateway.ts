@@ -213,8 +213,12 @@ export class RealKubeGateway implements KubeGateway {
     if (!pod?.metadata?.name) return null;
     const phase = toPhase(pod.status?.phase);
     const cs = pod.status?.containerStatuses?.find((c) => c.name === RUN_CONTAINER);
-    const terminated = cs?.state?.terminated;
     const setup = setupStatus(pod);
+    // A failed init container ends the pod with the agent container still waiting: the setup's exit is the pod's.
+    const setupEnd = pod.status?.initContainerStatuses?.find((c) => c.name === SETUP_CONTAINER)?.state?.terminated;
+    const setupFailed =
+      phase === 'Failed' && !cs?.state?.terminated && setupEnd && setupEnd.exitCode !== 0 ? setupEnd : undefined;
+    const terminated = cs?.state?.terminated ?? setupFailed;
     return {
       name: pod.metadata.name,
       phase,
@@ -222,6 +226,7 @@ export class RealKubeGateway implements KubeGateway {
       reason: phase === 'Pending' ? waitingReason(pod, cs) : (terminated?.reason ?? pod.status?.reason ?? null),
       exitCode: terminated ? terminated.exitCode : null,
       ...(setup ? { setup } : {}),
+      ...(setupFailed ? { agentNeverRan: true as const } : {}),
     };
   }
 
