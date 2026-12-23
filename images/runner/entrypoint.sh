@@ -217,12 +217,15 @@ if [ -n "$broker_proxy" ]; then
   broker_rest="${broker_rest##*@}"
   broker_host="${broker_rest%%:*}"
   broker_port=80
+  if [[ "$broker_proxy" == https://* ]]; then broker_port=443; fi
   if [[ "$broker_rest" == *:* ]]; then broker_port="${broker_rest##*:}"; fi
   if [[ "$broker_host" =~ ^[A-Za-z0-9._-]+$ && "$broker_port" =~ ^[0-9]{1,5}$ ]]; then
     case "${AGENTDESK_BROKER_WAIT_SECONDS:-}" in
       '' | *[!0-9]* | 0*) broker_wait=30 ;;
       *) broker_wait="$AGENTDESK_BROKER_WAIT_SECONDS" ;;
     esac
+    # Upper bound (300 s); a longer number string is clamped before any arithmetic can overflow.
+    if [ "${#broker_wait}" -gt 3 ] || [ "$broker_wait" -gt 300 ]; then broker_wait=300; fi
     broker_began=$SECONDS
     until timeout 2 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$broker_host" "$broker_port" 2> /dev/null; do
       if [ $((SECONDS - broker_began)) -ge "$broker_wait" ]; then
