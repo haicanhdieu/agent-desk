@@ -6,8 +6,8 @@ import { INVOICER_API, ORG } from './mock';
 
 const SKILLS = `/o/${ORG}/p/${INVOICER_API}/desk/skills`;
 
-// Short enough that every column overflows, tall enough for the shell's bar and page header (with the setup warning).
-const HEIGHT = 560;
+// Short enough that every column overflows (the Project menu got shorter when its footer was compacted), tall enough for the shell's bar and page header.
+const HEIGHT = 440;
 
 const pageScroll = (page: Page) =>
   page.evaluate(() => ({ scroll: document.documentElement.scrollHeight, inner: window.innerHeight }));

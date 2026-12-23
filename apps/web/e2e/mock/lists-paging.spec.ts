@@ -455,7 +455,7 @@ test.describe('Setup history', () => {
   test('TC-31.3: while the history response is held back it shows "Loading versions" with a busy mark and no control', async ({
     page,
   }) => {
-    await seedLists(page, { versions: 23, hold: [{ route: 'setupScript.versions', ms: 4000 }] });
+    await seedLists(page, { versions: 23, hold: [{ route: 'runnerSetupScript.versions', ms: 4000 }] });
     await page.goto(SETUP);
     const loading = page.getByRole('status').filter({ hasText: 'Loading versions' });
     await expect(loading).toBeVisible();
@@ -464,7 +464,7 @@ test.describe('Setup history', () => {
   });
 
   test('TC-31.4: a failing history request shows the reload message and no control', async ({ page }) => {
-    await seedLists(page, { versions: 23, fail: [{ route: 'setupScript.versions' }] });
+    await seedLists(page, { versions: 23, fail: [{ route: 'runnerSetupScript.versions' }] });
     await page.goto(SETUP);
     await expect(page.getByText('Could not load the version history. Reload to try again.')).toBeVisible({
       timeout: 15_000,

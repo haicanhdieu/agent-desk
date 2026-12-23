@@ -806,8 +806,17 @@ export async function devIssuer(request: APIRequestContext): Promise<string> {
   return String(issuer);
 }
 
-/** A fake sign-in file for Codex: a JSON object, so the credential route accepts it. */
-export const fakeAuthJson = () => JSON.stringify({ tokens: { access_token: `e2e-${randomBytes(8).toString('hex')}` } });
+/**
+ * A fake sign-in file for Codex. It has the fields a run needs (an access and a refresh token), so a run behind the
+ * credential broker finds a route for it instead of failing at start.
+ */
+export const fakeAuthJson = () =>
+  JSON.stringify({
+    tokens: {
+      access_token: `e2e-${randomBytes(8).toString('hex')}`,
+      refresh_token: `e2e-${randomBytes(8).toString('hex')}`,
+    },
+  });
 
 /** Given: a credential of the kind's first type for the agent, through the credential route (an OpenCode agent needs none). */
 export async function saveCredential(request: APIRequestContext, agentId: string, provider: ProviderId): Promise<void> {
