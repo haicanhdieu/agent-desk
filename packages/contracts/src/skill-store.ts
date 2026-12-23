@@ -27,7 +27,7 @@ export function skillFolders(
   // provider folder. The provider folders stay after it so skills that predate the shared store keep working.
   const folders = [SKILL_STORE_FOLDER, skillLinkFolder(kind, folderByKind)];
   if (kind !== 'claude') folders.push(SKILL_FOLDER_GENERIC);
-  // OpenCode (2.6.6, checked against the CLI) also loads `.claude/skills`, after `.opencode` and `.agents`.
+  // OpenCode (2.6.7, checked against the CLI) also loads `.claude/skills`, after `.opencode` and `.agents`.
   if (kind === 'opencode') folders.push(skillLinkFolder('claude', folderByKind));
   return [...new Set(folders)];
 }
