@@ -1,12 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { PluginsDto } from '@agentdesk/contracts';
-import { agentPluginStores, selectPlugins, usableMarketplaces, type AgentRegistry } from '@agentdesk/core';
+import { agentPluginStores, selectPlugins, type AgentRegistry } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
-import { CONFIG, type Config } from '../config/config.module';
 import { AGENT_REGISTRY } from '../plugins/plugins.module';
 import { SkillsService } from '../skills/skills.service';
-
-const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const errorName = (err: unknown): string => (err instanceof Error ? err.name : 'unknown');
 
@@ -16,7 +13,6 @@ export class PluginsService {
 
   constructor(
     @Inject(SkillsService) private readonly skills: SkillsService,
-    @Inject(CONFIG) private readonly config: Config,
     @Inject(AGENT_REGISTRY) private readonly registry: AgentRegistry,
   ) {}
 
@@ -31,8 +27,8 @@ export class PluginsService {
    */
   async get(org: OrgContext, projectId: string): Promise<PluginsDto> {
     const { host, project, defaultProvider } = await this.skills.codeHostFor(org, projectId);
-    const marketplaces = usableMarketplaces(this.config.RUN_PLUGIN_MARKETPLACES);
-    const approvedStores = Object.keys(marketplaces).sort();
+    // No store is approved or blocked any more: the runner tries every plugin the repo enables.
+    const approvedStores: string[] = [];
     // The settings file is the one the default agent's manifest names (else the first installed agent that has one).
     const stores = agentPluginStores(this.registry.list().map((p) => p.manifest));
     const store = stores.find((s) => s.agentId === defaultProvider) ?? stores[0];
@@ -44,22 +40,12 @@ export class PluginsService {
       this.log.warn(`could not read plugin settings: ${errorName(err)}`);
       return { approvedStores, plugins: [], settingsError: 'unreadable' };
     }
-    const { install, skipped } = selectPlugins(text, marketplaces);
-    const toDto = (plugin: string, store: string, state: 'will_install' | 'blocked') => ({
+    const plugins = selectPlugins(text).install.map(({ plugin, store }) => ({
       id: `${plugin}@${store}`,
       name: plugin,
       store,
-      state,
-    });
-    const plugins = [
-      ...install.map((i) => toDto(i.plugin, i.store, 'will_install')),
-      ...skipped.map((id) => {
-        const [plugin = '', store = ''] = id.split('@');
-        return toDto(plugin, store, 'blocked');
-      }),
-    ];
-    // One list in the same order selectPlugins uses: by store, then plugin.
-    plugins.sort((a, b) => compare(a.store, b.store) || compare(a.name, b.name));
+      state: 'will_install' as const,
+    }));
     return { approvedStores, plugins, settingsError: null };
   }
 }

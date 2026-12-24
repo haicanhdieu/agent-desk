@@ -157,7 +157,6 @@ export type RunActivityConfig = Pick<
   | 'RUNNER_IMAGE'
   | 'BOT_NAME'
   | 'BOT_EMAIL'
-  | 'RUN_PLUGIN_MARKETPLACES'
   | 'RUN_SETUP_TIMEOUT_SECONDS'
   | 'PUBLIC_ORIGIN'
   | 'RUN_RECONNECT_WINDOW_SECONDS'
@@ -1471,7 +1470,6 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           { name: deps.config.BOT_NAME, email: deps.config.BOT_EMAIL },
           codeHost,
         ),
-        pluginMarketplaces: deps.config.RUN_PLUGIN_MARKETPLACES,
         setupTimeoutSeconds: deps.config.RUN_SETUP_TIMEOUT_SECONDS,
         setupScript,
         runnerTools: codeHost.runnerTools,

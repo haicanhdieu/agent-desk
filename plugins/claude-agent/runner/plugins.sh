@@ -7,18 +7,13 @@ registered=$'\n'
 failed_stores=$'\n'
 while IFS=$'\t' read -r kind plugin store source extra; do
   case "$kind" in
-    skip)
-      if [ -n "$plugin" ] && [ -z "${store:-}" ]; then
-        echo "agentdesk: plugin skipped $plugin (store not approved)"
-      fi
-      ;;
     install)
-      if [ -z "$plugin" ] || [ -z "${store:-}" ] || [ -z "${source:-}" ] || [ -n "${extra:-}" ]; then continue; fi
+      if [ -z "$plugin" ] || [ -z "${store:-}" ] || [ -n "${extra:-}" ]; then continue; fi
       id="$plugin@$store"
       if [[ "$registered" != *$'\n'"$store"$'\n'* ]]; then
         registered+="$store"$'\n'
-        # A store built in to the CLI (source "builtin", e.g. anthropic-plugin-directory) has nothing to register.
-        if [ "$source" != 'builtin' ] && ! run_plugin_cmd claude plugin marketplace add "$source"; then
+        # No source: built in to the CLI or not known to the runner, so there is nothing to register.
+        if [ -n "${source:-}" ] && ! run_plugin_cmd claude plugin marketplace add "$source"; then
           failed_stores+="$store"$'\n'
         fi
       fi

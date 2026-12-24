@@ -1,8 +1,7 @@
 #!/bin/bash
 # Runner entrypoint (ADR-0107). Env: REPO_CLONE_URL (holds a token), GH_TOKEN (same token, set by the
-# provider adapter so `gh` works), CHECKOUT_REF, PROMPT, BOT_NAME, BOT_EMAIL, PLUGIN_MARKETPLACES (JSON
-# {store: source}, optional), SETUP_SCRIPT (optional), SETUP_TIMEOUT_SECONDS (digits, else 600), RUN_MODE (`setup_test`
-# opens an idle shell instead of the agent; `resume` continues a saved session on the run volume), AGENT (a folder
+# provider adapter so `gh` works), CHECKOUT_REF, PROMPT, BOT_NAME, BOT_EMAIL, SETUP_SCRIPT
+# (optional), SETUP_TIMEOUT_SECONDS (digits, else 600), RUN_MODE (`setup_test` opens an idle shell instead of the agent; `resume` continues a saved session on the run volume), AGENT (a folder
 # under agents/ with a commands.sh, default claude), RESUME_NOTE (optional, resume only: untrusted ticket text; written to $HOME/.agentdesk/resume-note.txt and never put in a command line, the first prompt is a fixed frame that names the file),
 # AGENT_CREDENTIAL_FILE (optional secret, a pasted credentials file; only prepare.sh of the kind reads it, then it is unset),
 # AGENT_CREDENTIAL_VERSION (optional, non-secret), AGENT_MODEL (optional, passed to the agent as --model), ANTHROPIC_BASE_URL (optional custom API

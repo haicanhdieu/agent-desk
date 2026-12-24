@@ -204,16 +204,6 @@ export const ConfigSchema = z
         )
         .pipe(z.array(z.string().regex(CIDR, 'each entry must be an IPv4 or IPv6 CIDR such as 10.1.2.0/24'))),
     ),
-    /**
-     * Approved plugin stores: store name -> marketplace source, or `builtin` for a store built in to the Claude Code
-     * CLI (nothing to register). Platform config only, never repo text.
-     */
-    RUN_PLUGIN_MARKETPLACES: blankDefault(
-      jsonValue(z.record(z.string(), z.string())).default({
-        'claude-plugins-official': 'anthropics/claude-plugins-official',
-        'anthropic-plugin-directory': 'builtin',
-      }),
-    ),
     /** Storage class of per-run volumes; unset uses the cluster default (dev only: required in production, see below). */
     RUN_VOLUME_STORAGE_CLASS: optional(z.string()),
     /** Finished runs per project whose kept session (volume) survives; older ones are cleaned up. */

@@ -978,7 +978,6 @@ describe('createRunSecretAndJob', () => {
     expect(env?.PROMPT).toContain('Arguments from the user: please fix');
     expect(env?.PROMPT).toContain('Use the skill "fix" on issue 7 in dev/demo.');
     expect(env).toMatchObject({ CHECKOUT_REF: 'main', MAX_TURNS: '25', CLAUDE_CODE_OAUTH_TOKEN: CRED });
-    expect(env?.PLUGIN_MARKETPLACES).toBe(JSON.stringify(config.RUN_PLUGIN_MARKETPLACES));
     expect(env?.SETUP_TIMEOUT_SECONDS).toBe(String(config.RUN_SETUP_TIMEOUT_SECONDS));
     // The workspace token is a mounted file, never an env var, and the repo URL carries no credential.
     expect(JSON.stringify(env)).not.toContain('fake-workspace-token');

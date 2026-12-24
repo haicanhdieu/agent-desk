@@ -142,7 +142,7 @@ describe('AgentManifest runner fields', () => {
     const full = {
       ...base,
       terminal: { themeRemap: 'dark' },
-      agentPlugins: { settingsPath: '.vendor/settings.json', defaultStores: ['https://example.com/store'] },
+      agentPlugins: { settingsPath: '.vendor/settings.json' },
     };
     expect(AgentManifestSchema.safeParse(full).success).toBe(true);
   });

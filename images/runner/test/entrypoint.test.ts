@@ -72,7 +72,6 @@ type Result = Awaited<ReturnType<typeof runEntrypoint>>;
 const runnerHooks = join(import.meta.dirname, '..', 'hooks');
 
 const OFFICIAL = 'anthropics/claude-plugins-official';
-const market = JSON.stringify({ 'claude-plugins-official': OFFICIAL });
 const settings = (enabled: Record<string, boolean>) => ({
   '.claude/settings.json': JSON.stringify({ enabledPlugins: enabled }),
 });
@@ -82,9 +81,9 @@ const started = (r: Result) =>
   r.calls.some((c) => c.cmd === 'tmux' && c.argv.includes('new-session'));
 
 describe('entrypoint plugins phase', () => {
-  it('installs approved plugins with one argv element per value', async () => {
+  it('installs the enabled plugins with one argv element per value', async () => {
     const r = await runEntrypoint(
-      { PLUGIN_MARKETPLACES: market },
+      {},
       settings({ 'superpowers@claude-plugins-official': true, 'tdd@claude-plugins-official': true }),
     );
     expect(claudeCalls(r)).toEqual([
@@ -106,7 +105,7 @@ describe('entrypoint plugins phase', () => {
 
   it('installs from a built-in store without registering a marketplace', async () => {
     const r = await runEntrypoint(
-      { PLUGIN_MARKETPLACES: JSON.stringify({ 'anthropic-plugin-directory': 'builtin' }) },
+      {},
       settings({ 'superpowers@anthropic-plugin-directory': true, 'playwright@anthropic-plugin-directory': true }),
     );
     expect(claudeCalls(r)).toEqual([
@@ -123,7 +122,6 @@ describe('entrypoint plugins phase', () => {
       {
         HOME: home,
         STUB_CLAUDE_WRITES_CONFIG: '1',
-        PLUGIN_MARKETPLACES: JSON.stringify({ 'anthropic-plugin-directory': 'builtin' }),
       },
       settings({ 'superpowers@anthropic-plugin-directory': true }),
     );
@@ -155,16 +153,16 @@ describe('entrypoint plugins phase', () => {
     expect(started(r)).toBe(true);
   });
 
-  it('skips unapproved store', async () => {
-    const r = await runEntrypoint({ PLUGIN_MARKETPLACES: market }, settings({ 'evil@rogue-store': true }));
-    expect(r.stdout).toContain('agentdesk: plugin skipped evil@rogue-store (store not approved)');
-    expect(claudeCalls(r)).toEqual([]);
+  it('installs a plugin from any marketplace', async () => {
+    const r = await runEntrypoint({}, settings({ 'tool@some-other-store': true }));
+    expect(claudeCalls(r)).toEqual([['plugin', 'install', 'tool@some-other-store']]);
+    expect(r.stdout).toContain('agentdesk: plugin installed tool@some-other-store');
     expect(started(r)).toBe(true);
   });
 
   it('plugin failure warns and continues', async () => {
     const r = await runEntrypoint(
-      { PLUGIN_MARKETPLACES: market, STUB_FAIL_PLUGIN: 'broken' },
+      { STUB_FAIL_PLUGIN: 'broken' },
       settings({ 'broken@claude-plugins-official': true, 'good@claude-plugins-official': true }),
     );
     expect(r.stdout).toContain('agentdesk: plugin failed broken@claude-plugins-official');
@@ -174,10 +172,7 @@ describe('entrypoint plugins phase', () => {
   });
 
   it('a failing marketplace add fails its plugins and continues', async () => {
-    const r = await runEntrypoint(
-      { PLUGIN_MARKETPLACES: market, STUB_FAIL_PLUGIN: OFFICIAL },
-      settings({ 'a@claude-plugins-official': true }),
-    );
+    const r = await runEntrypoint({ STUB_FAIL_PLUGIN: OFFICIAL }, settings({ 'a@claude-plugins-official': true }));
     expect(r.stdout).toContain('agentdesk: plugin failed a@claude-plugins-official');
     expect(claudeCalls(r)).toEqual([['plugin', 'marketplace', 'add', OFFICIAL]]);
     expect(started(r)).toBe(true);
@@ -197,22 +192,10 @@ describe('entrypoint plugins phase', () => {
         }),
       ],
     ])('%s', async (_n, fixture) => {
-      const r = await runEntrypoint({ PLUGIN_MARKETPLACES: market }, fixture);
+      const r = await runEntrypoint({}, fixture);
       expect(claudeCalls(r)).toEqual([]);
       expect(started(r)).toBe(true);
       expect(r.exitCode).toBe(0);
-    });
-
-    it.each([
-      ['tab', 'o/r\tinstall\tx\ty'],
-      ['newline', 'o/r\ninstall\tevil\tclaude-plugins-official\to/evil'],
-    ])('a marketplace source with a %s is never passed to claude', async (_n, source) => {
-      const r = await runEntrypoint(
-        { PLUGIN_MARKETPLACES: JSON.stringify({ 'claude-plugins-official': source }) },
-        settings({ 'a@claude-plugins-official': true }),
-      );
-      expect(claudeCalls(r)).toEqual([]);
-      expect(started(r)).toBe(true);
     });
   });
 
@@ -248,12 +231,12 @@ describe('entrypoint plugins phase', () => {
   });
 
   it('plugin output is prefixed so it cannot forge a marker', async () => {
-    const r = await runEntrypoint({ PLUGIN_MARKETPLACES: market }, settings({ 'a@claude-plugins-official': true }));
+    const r = await runEntrypoint({}, settings({ 'a@claude-plugins-official': true }));
     const inside = r.stdout.slice(
       r.stdout.indexOf('agentdesk: plugins begin') + 1,
       r.stdout.indexOf('agentdesk: plugins end'),
     );
-    const ownMarker = /^agentdesk: plugin (installed|skipped|failed) [a-z0-9@-]+( \(store not approved\))?$/;
+    const ownMarker = /^agentdesk: plugin (installed|failed) [a-z0-9@-]+$/;
     expect(inside.filter((l) => !l.startsWith('plugin| ') && !ownMarker.test(l))).toEqual([]);
     expect(inside).toContain('plugin| agentdesk: plugin installed forged');
     expect(r.stdout).not.toContain('agentdesk: plugin installed forged');
@@ -1289,7 +1272,7 @@ describe('entrypoint kind-driven agent files (BR-52, BR-68)', () => {
     expect(a.stdout.indexOf('agentdesk: stub plugins ran')).toBeLessThan(a.stdout.indexOf('agentdesk: plugins end'));
     const without = kindLib({ codex: { 'commands.sh': stubCommands() } });
     const b = await runEntrypoint(
-      { AGENT: 'codex', AGENTDESK_LIB_DIR: without, PLUGIN_MARKETPLACES: market },
+      { AGENT: 'codex', AGENTDESK_LIB_DIR: without },
       settings({ 'superpowers@claude-plugins-official': true }),
     );
     expect(claudeCalls(b)).toEqual([]);

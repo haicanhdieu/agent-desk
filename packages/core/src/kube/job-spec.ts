@@ -175,8 +175,6 @@ export interface RunJobInput {
    * person can be credited. Plain env values only (the login is untrusted text).
    */
   author: { name: string; email: string; authorizedBy: string };
-  /** Approved plugin stores (store -> source) from platform config; reaches the pod as one JSON env value. */
-  pluginMarketplaces: Record<string, string>;
   /** Setup only secrets: `secretKeyRef`s in the `setup` init container only (a fresh start with a setup script). */
   setupOnlySecrets?: SetupOnlySecret[];
   /** Cap on the repo setup script, from platform config. */
@@ -533,7 +531,6 @@ export function buildRunJob(input: RunJobInput): V1Job {
     : [
         { name: 'CHECKOUT_REF', value: input.checkoutRef },
         { name: 'PROMPT', value: input.prompt },
-        { name: 'PLUGIN_MARKETPLACES', value: JSON.stringify(input.pluginMarketplaces) },
         { name: 'AGENTDESK_RUNNER_TOOLS', value: JSON.stringify(runnerTools) },
         ...(input.setupScript ? [{ name: 'SETUP_SCRIPT', value: input.setupScript }] : []),
         ...common,
@@ -565,7 +562,6 @@ export interface SetupTestJobInput {
   checkoutRef: string;
   /** The script under test (untrusted text): an env value only. Empty means none. */
   script: string;
-  pluginMarketplaces: Record<string, string>;
   setupTimeoutSeconds: number;
   botName: string;
   botEmail: string;
@@ -610,7 +606,6 @@ export function buildSetupTestJob(input: SetupTestJobInput): V1Job {
     { name: 'CHECKOUT_REF', value: input.checkoutRef },
     { name: 'BOT_NAME', value: input.botName },
     { name: 'BOT_EMAIL', value: input.botEmail },
-    { name: 'PLUGIN_MARKETPLACES', value: JSON.stringify(input.pluginMarketplaces) },
     { name: 'SETUP_TIMEOUT_SECONDS', value: String(input.setupTimeoutSeconds) },
     // With a script the pod has two containers: what `setup` leaves in HOME (tools, plugins, the prepared marker) must
     // be on the volume the `agent` container shares.

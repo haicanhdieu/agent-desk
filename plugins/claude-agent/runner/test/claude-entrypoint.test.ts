@@ -279,14 +279,14 @@ REPO_DIR="${repo}"
   });
 
   it('installs from a built-in store without registering a marketplace', () => {
-    const r = install(line('install', 'superpowers', 'anthropic-plugin-directory', 'builtin'));
+    const r = install(line('install', 'superpowers', 'anthropic-plugin-directory'));
     expect(r.claude).toEqual([['plugin', 'install', 'superpowers@anthropic-plugin-directory']]);
   });
 
-  it('skips a plugin whose store is not approved and runs nothing', () => {
-    const r = install(line('skip', 'evil@rogue-store'));
-    expect(r.stdout).toContain('agentdesk: plugin skipped evil@rogue-store (store not approved)');
-    expect(r.claude).toEqual([]);
+  it('installs a plugin with no known marketplace source without registering one', () => {
+    const r = install(line('install', 'x', 'acme'));
+    expect(r.claude).toEqual([['plugin', 'install', 'x@acme']]);
+    expect(r.stdout).toContain('agentdesk: plugin installed x@acme');
   });
 
   it('a failing plugin warns and the next one still installs', () => {

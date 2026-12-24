@@ -24,11 +24,8 @@ describe('claude manifest host fields', () => {
     expect(claudeAgent.manifest).toMatchObject({
       skillFolder: '.claude/skills',
       reservedEnvPrefixes: ['ANTHROPIC_', 'CLAUDE_'],
-      agentPlugins: {
-        settingsPath: '.claude/settings.json',
-        defaultStores: ['claude-plugins-official', 'anthropic-plugin-directory'],
-      },
     });
+    expect(claudeAgent.manifest.agentPlugins).toStrictEqual({ settingsPath: '.claude/settings.json' });
   });
 });
 

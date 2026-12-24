@@ -74,7 +74,7 @@ async function projectWith(settings: string | null): Promise<{ projectId: string
 }
 
 describe('plugins panel', () => {
-  it('lists will_install and blocked plugins from the repo settings, sorted by store then plugin', async () => {
+  it('lists every enabled plugin of the repo settings as will_install, sorted by store then plugin', async () => {
     const { projectId } = await projectWith(
       JSON.stringify({
         enabledPlugins: {
@@ -88,7 +88,7 @@ describe('plugins panel', () => {
     const res = await plugins(projectId);
     expect(res.statusCode).toBe(200);
     expect(expectContract('setup.plugins', res) as PluginsDto).toEqual({
-      approvedStores: ['anthropic-plugin-directory', 'claude-plugins-official'],
+      approvedStores: [],
       plugins: [
         {
           id: 'superpowers@claude-plugins-official',
@@ -96,7 +96,7 @@ describe('plugins panel', () => {
           store: 'claude-plugins-official',
           state: 'will_install',
         },
-        { id: 'foo@evil-store', name: 'foo', store: 'evil-store', state: 'blocked' },
+        { id: 'foo@evil-store', name: 'foo', store: 'evil-store', state: 'will_install' },
       ],
       settingsError: null,
     });
@@ -112,7 +112,7 @@ describe('plugins panel', () => {
   it('a repo without a settings file is an empty list, not an error', async () => {
     const { projectId } = await projectWith(null);
     expect(expectContract('setup.plugins', await plugins(projectId))).toEqual({
-      approvedStores: ['anthropic-plugin-directory', 'claude-plugins-official'],
+      approvedStores: [],
       plugins: [],
       settingsError: null,
     });
@@ -139,7 +139,7 @@ describe('plugins panel', () => {
       const res = await plugins(projectId);
       expect(res.statusCode).toBe(200);
       expect(expectContract('setup.plugins', res)).toEqual({
-        approvedStores: ['anthropic-plugin-directory', 'claude-plugins-official'],
+        approvedStores: [],
         plugins: [],
         settingsError: 'unreadable',
       });

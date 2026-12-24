@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Db } from '@agentdesk/db';
-import { BUILTIN_AGENT_PACKAGES, createAgentRegistry, type Config, type PluginHost } from '@agentdesk/core';
+import { BUILTIN_AGENT_PACKAGES, createAgentRegistry, type PluginHost } from '@agentdesk/core';
 import { PluginsService } from '../src/setup/plugins.service';
 import { SkillsService } from '../src/skills/skills.service';
 
@@ -17,7 +17,7 @@ function foreignAgent(): (typeof BUILTIN_AGENT_PACKAGES)[number] {
       ...CODEX.manifest,
       id: 'foreign',
       skillFolder: '.foreign/skills',
-      agentPlugins: { settingsPath: '.foreign/settings.json', defaultStores: [] },
+      agentPlugins: { settingsPath: '.foreign/settings.json' },
     },
   };
 }
@@ -73,9 +73,7 @@ describe('plugins service: the settings file comes from the agent manifest', () 
       stubHost(read),
       registry(),
     );
-    // Only the marketplace map of the config is read.
-    const config = { RUN_PLUGIN_MARKETPLACES: {} } as unknown as Config;
-    const result = await new PluginsService(skills, config, registry()).get(ORG, PROJECT_ID);
+    const result = await new PluginsService(skills, registry()).get(ORG, PROJECT_ID);
     expect(read).toHaveBeenCalledWith('.foreign/settings.json');
     expect(result).toEqual({ approvedStores: [], plugins: [], settingsError: null });
   });

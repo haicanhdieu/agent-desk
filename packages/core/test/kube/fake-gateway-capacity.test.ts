@@ -29,7 +29,6 @@ const jobFor = (n: number, size: { cpuMillicores: number; memoryMiB: number }, s
     botName: 'bot',
     botEmail: 'bot@x.invalid',
     author: { name: 'bot', email: 'bot@x.invalid', authorizedBy: 'bot' },
-    pluginMarketplaces: {},
     setupTimeoutSeconds: 600,
     setupScript,
     runnerSize: size,

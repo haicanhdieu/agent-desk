@@ -171,7 +171,6 @@ async function makeRun(status: string, pod = true, projectId = aliceProject): Pr
         botName: 'bot',
         botEmail: 'bot@x.invalid',
         author: { name: 'bot', email: 'bot@x.invalid', authorizedBy: 'bot' },
-        pluginMarketplaces: {},
         setupTimeoutSeconds: 600,
         setupScript: null,
         pod: {
@@ -936,7 +935,6 @@ async function makeSetupTest(
         image: 'fake',
         checkoutRef: 'main',
         script: 'echo hi',
-        pluginMarketplaces: {},
         setupTimeoutSeconds: 600,
         botName: 'bot',
         botEmail: 'bot@x.invalid',
