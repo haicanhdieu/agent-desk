@@ -54,6 +54,7 @@ test('sign in with GitHub, set up a project in five steps and land on its runs',
   // Step 3: prepare the workspace (optional). The starter script is saved as version 1.
   await expect(page.getByRole('heading', { name: 'Prepare the workspace', level: 1 })).toBeVisible();
   await expect(page.getByText('Step 3 of 5, optional')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Setup script' })).toHaveValue(/scripts\/runner-setup\.sh/);
   await page.getByRole('button', { name: 'Save and continue' }).click();
 
   // Step 4: skill templates (both picked by default). The project has no repository yet, so committing them is refused.

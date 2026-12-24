@@ -134,6 +134,7 @@ test('a runner with no saved script starts from the project-independent starter 
     page.getByText('No setup script: runs on this runner start the agent right after cloning.'),
   ).toBeVisible();
   await expect(editorOf(page)).toHaveValue(STARTER_SCRIPT);
+  await expect(page.getByText(/A setup test gets only the secrets this script names/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Save version 1' }).click();
   await expect(rowOf(page, /^Triage/)).toContainText('setup v1');
