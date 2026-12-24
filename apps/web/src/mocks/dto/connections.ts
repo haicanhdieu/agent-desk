@@ -268,15 +268,6 @@ export const projectConnectionItems = {
     ],
     usedBy: { code: false, board: false },
   },
-  // A GitHub connection made with a personal access token.
-  githubPersonalWorking: {
-    ...connectionShowcase.githubWorking,
-    id: projectItemId(12),
-    accountName: 'kim-hale',
-    method: { id: 'pat', label: 'Personal access token' },
-    manageUrl: null,
-    usedBy: { code: false, board: false },
-  },
   gitlabNeedsReconnect: {
     id: projectItemId(11),
     provider: 'gitlab',

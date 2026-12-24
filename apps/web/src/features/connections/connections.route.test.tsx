@@ -401,6 +401,7 @@ describe('project Connections page: personal access tokens', () => {
     await user.click(within(row).getByRole('button', { name: 'Reconnect' }));
     const dialog = await reconnectPane();
     expect(within(dialog).queryByRole('radiogroup')).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Personal access token')).toBeInTheDocument();
   });
 });
 

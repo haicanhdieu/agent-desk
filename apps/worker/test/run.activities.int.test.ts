@@ -6920,10 +6920,20 @@ describe('credential broker grants', () => {
       const runId = await seedBrokerRun('board', key);
       const ctx = await ctxFor(runId);
       const a = acts({ host: withPersonMethod(), config: production() });
+      // The broker keeps the minted token in the grant; the pod's Secret holds the placeholder.
+      const expectPlaceholderOnly = async () => {
+        const grant = await grantOf(runId);
+        const secret = (await kube.readSecret(`run-${runId}`)) ?? {};
+        // `tokenOf` answers a new token on every call, so the minted one is read from the grant.
+        expect(grant?.values['code:workspace']).toMatch(/^ghs_brokerGrantToken/);
+        expect(secret['workspace-token']).not.toBe(grant?.values['code:workspace']);
+        expect(secret['workspace-token']).toBe(grant?.placeholders['code:workspace']);
+      };
       await a.createRunSecretAndJob(ctx);
-      expect(await grantOf(runId)).not.toBeNull();
+      await expectPlaceholderOnly();
       await a.deleteJob(ctx);
       await a.createRunSecretAndJob(ctx, { resume: true });
+      await expectPlaceholderOnly();
       await a.deleteJob(ctx);
       await a.deleteRunVolume(ctx);
     });

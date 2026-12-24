@@ -1631,7 +1631,13 @@ describe('createSetupTestJob personal tokens', () => {
     const ref = await seedTest();
     const acts = createSetupTestActivities(prodDeps(withPersonMethod()));
     await acts.createSetupTestJob(ref);
-    expect(await kube.readSecret(setupTestJobName(ref.setupTestId))).not.toBeNull();
+    // The broker keeps the minted token in the grant; the pod's Secret holds the placeholder.
+    const data = await g.backend.get(grantSecretName(ORG, 'setup-test', ref.setupTestId));
+    const grant = data === null ? null : decodeGrantSecret(data);
+    const secret = (await kube.readSecret(setupTestJobName(ref.setupTestId))) ?? {};
+    expect(grant?.values['code:workspace']).toBe(CLONE_TOKEN);
+    expect(secret['workspace-token']).not.toBe(CLONE_TOKEN);
+    expect(secret['workspace-token']).toBe(grant?.placeholders['code:workspace']);
     await acts.finalizeSetupTest(ref);
   });
 });
