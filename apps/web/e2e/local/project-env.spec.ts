@@ -612,6 +612,36 @@ test.describe('Secret modes BR-23: a mode or host change is audited', () => {
   });
 });
 
+test.describe('Secret modes: the Gateway form saves against the API', () => {
+  test('Secret modes AC4, AC7: a pasted URL and the default Bearer token are saved as the host and the Authorization Bearer header', async ({
+    page,
+  }) => {
+    const { handle, projectId } = await signInAndStartProject(page);
+    const build = await makeBuild(page, projectId);
+    const value = `test-gw-not-real-${rand()}`;
+    await openRunnerEnv(page, handle, projectId, build.id);
+    await secrets(page).getByRole('button', { name: 'Add secret' }).click();
+    const form = secretForm(page);
+    await form.getByRole('textbox', { name: 'Name' }).fill('GW');
+    await form.getByLabel('Value', { exact: true }).fill(value);
+    await form.getByRole('radio', { name: /^Gateway/ }).check();
+    const sites = form.getByLabel('Sites that need it', { exact: true });
+    await sites.fill('https://a.example.com/v1/items?x=1');
+    await sites.press('Enter');
+    await form.getByRole('button', { name: 'Add secret' }).click();
+    await expect(form).toHaveCount(0);
+    await expect(secretItem(page, 'GW')).toContainText('a.example.com');
+    const listed = pageOf(EnvEntryDto).parse(
+      await ok(await page.request.get(`/api/runners/${build.id}/env?kind=secret&pageSize=100`), 200, 'list secrets'),
+    );
+    expect(listed.items.find((e) => e.name === 'GW')?.gateway).toEqual({
+      hosts: ['a.example.com'],
+      attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' },
+    });
+    await expect(page.locator('body')).not.toContainText(value);
+  });
+});
+
 test.describe('Secret modes BR-24: Duplicate keeps each secret mode and its gateway settings', () => {
   /** D duplicates `build` in the UI; returns the copy's runner id. */
   async function duplicateBuild(d: Page, handle: string, projectId: string, buildId: string): Promise<string> {
@@ -645,8 +675,10 @@ test.describe('Secret modes BR-24: Duplicate keeps each secret mode and its gate
       for (const host of GW_HOSTS) {
         await expect(secrets(d).getByRole('button', { name: `Remove label ${host}` })).toBeVisible();
       }
-      await expect(secrets(d).getByRole('radio', { name: 'Header', exact: true })).toBeChecked();
+      // Authorization without a prefix is none of the ready-made choices, so it opens as Custom.
+      await expect(secrets(d).getByLabel('How the site takes it')).toHaveValue('custom');
       await expect(secrets(d).getByLabel('Header name')).toHaveValue('Authorization');
+      await expect(secrets(d).getByLabel('Prefix (optional)')).toHaveValue('');
       await expect(secrets(d).getByRole('checkbox', { name: 'GET' })).toBeChecked();
     });
   });
