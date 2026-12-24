@@ -89,6 +89,7 @@ export function selectPlugins(settingsText) {
   try {
     settings = JSON.parse(settingsText);
   } catch {
+    result.failed.push('invalid-config');
     return result;
   }
   if (!isRecord(settings) || !isRecord(settings.enabledPlugins)) return result;
@@ -117,8 +118,11 @@ function main() {
   let text;
   try {
     text = readFileSync(file, 'utf8');
-  } catch {
-    return;
+  } catch (error) {
+    // No settings file is not a failure; one that cannot be read is, and plugins.sh warns about it.
+    const code = isRecord(error) ? error.code : undefined;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return;
+    throw error;
   }
   const { install, failed } = selectPlugins(text);
   const lines = [

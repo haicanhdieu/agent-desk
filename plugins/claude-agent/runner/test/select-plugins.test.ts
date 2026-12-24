@@ -163,11 +163,13 @@ describe('select-plugins CLI', () => {
     );
   });
 
-  it.each([
-    ['missing file', null],
-    ['invalid json', 'nope'],
-  ])('prints nothing for %s', async (_n, settings) => {
-    const { stdout } = await runCli(settings);
+  it('prints nothing for a missing file', async () => {
+    const { stdout } = await runCli(null);
     expect(stdout).toBe('');
+  });
+
+  it('warns about a settings file it cannot parse, so its plugins are not dropped silently', async () => {
+    const { stdout } = await runCli('nope');
+    expect(stdout).toBe('failed\tinvalid-config\n');
   });
 });

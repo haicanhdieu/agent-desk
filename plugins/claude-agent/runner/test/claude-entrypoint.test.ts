@@ -236,18 +236,26 @@ describe('claude managed settings', () => {
 
 describe('claude plugins.sh (Claude Code plugin install)', () => {
   // entrypoint.sh owns run_plugin_cmd and prefix_lines (they are agent-neutral); the wrapper defines the same pair.
-  const install = (selection: string, env: Record<string, string> = {}, settings?: unknown) => {
+  const install = (
+    selection: string,
+    env: Record<string, string> = {},
+    settings?: unknown,
+    arrange?: (repo: string) => void,
+  ) => {
     const { dir, log } = scratch();
     const repo = join(dir, 'repo');
     // With repo settings, the real select-plugins.mjs reads them (laid out as in the image) instead of the stub.
     let lib = stubs;
-    if (settings !== undefined) {
+    if (settings !== undefined || arrange) {
+      arrange?.(repo);
       lib = join(dir, 'lib');
       mkdirSync(join(lib, 'agents'), { recursive: true });
       mkdirSync(join(lib, 'agents', 'claude'));
       copyFileSync(join(runnerDir, 'select-plugins.mjs'), join(lib, 'agents', 'claude', 'select-plugins.mjs'));
-      mkdirSync(join(repo, '.claude'), { recursive: true });
-      writeFileSync(join(repo, '.claude', 'settings.json'), JSON.stringify(settings));
+      if (settings !== undefined) {
+        mkdirSync(join(repo, '.claude'), { recursive: true });
+        writeFileSync(join(repo, '.claude', 'settings.json'), JSON.stringify(settings));
+      }
     }
     const script = `set -euo pipefail
 prefix_lines() { local line; while IFS= read -r line || [ -n "$line" ]; do printf '%s%s\\n' "$1" "\${line//$'\\r'/}"; done; }
@@ -370,6 +378,26 @@ REPO_DIR="${repo}"
     const r = install(line('install', 'a', 'claude-plugins-official', OFFICIAL), { STUB_FAIL_PLUGIN: OFFICIAL });
     expect(r.stdout).toContain('agentdesk: plugin failed a@claude-plugins-official');
     expect(r.claude).toEqual([['plugin', 'marketplace', 'add', OFFICIAL]]);
+  });
+
+  it('warns and goes on when the settings cannot be read', () => {
+    // A directory where the file should be: the selector cannot read it.
+    const r = install('', {}, undefined, (repo) =>
+      mkdirSync(join(repo, '.claude', 'settings.json'), { recursive: true }),
+    );
+    expect(r.res.status).toBe(0);
+    expect(r.stdout).toEqual(['agentdesk: plugin failed invalid-config']);
+  });
+
+  it('a marketplace that cannot be added does not stop the plugins of the others', () => {
+    const r = install(line('install', 'a', 'bad', 'bad/store') + line('install', 'b', 'good', 'good/store'), {
+      STUB_FAIL_PLUGIN: 'bad/store',
+    });
+    expect(r.res.status).toBe(0);
+    expect(r.stdout.filter((l) => l.startsWith('agentdesk: plugin '))).toEqual([
+      'agentdesk: plugin failed a@bad',
+      'agentdesk: plugin installed b@good',
+    ]);
   });
 
   it('never passes a line with an extra column to claude', () => {

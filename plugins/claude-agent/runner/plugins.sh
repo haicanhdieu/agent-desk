@@ -2,7 +2,10 @@
 # (runs a command with a time limit and prefixes its output with "plugin| " so it cannot forge a marker line).
 # select-plugins.mjs sits next to this file (agents/claude/ in the image). The repo's enabledPlugins is untrusted: it validates it and prints strict tab-separated lines. Values
 # reach the claude CLI only as separate argv elements, and a failure only warns.
-selection="$(node "$LIB_DIR/agents/claude/select-plugins.mjs" "$REPO_DIR/.claude/settings.json" 2>/dev/null || true)"
+if ! selection="$(node "$LIB_DIR/agents/claude/select-plugins.mjs" "$REPO_DIR/.claude/settings.json" 2>/dev/null)"; then
+  echo 'agentdesk: plugin failed invalid-config'
+  selection=''
+fi
 registered=$'\n'
 failed_stores=$'\n'
 while IFS=$'\t' read -r kind plugin store source extra; do

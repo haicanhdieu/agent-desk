@@ -358,6 +358,27 @@ describe('codex entrypoint', () => {
       expect(r.stdout).toContain('agentdesk: session started');
     });
 
+    it('a marketplace that cannot be added does not stop the other marketplaces and plugins', async () => {
+      const r = await run(
+        {
+          marketplaces: {
+            bad: { source_type: 'git', source: 'bad/store' },
+            good: { source_type: 'git', source: 'good/store' },
+          },
+          plugins: { 'b@good': {} },
+        },
+        { STUB_FAIL_PLUGIN: 'bad/store' },
+      );
+      expect(r.exitCode).toBe(0);
+      expect(r.plugin.map((c) => c.argv.slice(2))).toEqual([
+        ['plugin', 'marketplace', 'add', 'bad/store'],
+        ['plugin', 'marketplace', 'add', 'good/store'],
+        ['plugin', 'add', 'b@good'],
+      ]);
+      expect(r.markers).toEqual(['agentdesk: plugin installed b@good']);
+      expect(r.stdout).toContain('agentdesk: session started');
+    });
+
     const PLUGIN = { plugins: { 'gate-plugin@acme': { enabled: true } } };
     const hook = (source: string, key: string) => ({ source, key, currentHash: `sha256:${key}` });
 
