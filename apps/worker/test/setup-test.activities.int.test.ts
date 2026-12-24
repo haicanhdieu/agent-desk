@@ -783,7 +783,9 @@ describe('createSetupTestJob project env', () => {
 
     it('a Gateway secret is not given to a setup test', async () => {
       await setEntry('E2E_GW', 'secret', 'gateway-value-3', defaultRunnerId, 'gateway');
-      const ref = await seedTest('echo "$E2E_GW"');
+      await setEntry('E2E_API_GW', 'secret', 'gateway-value-4', defaultRunnerId, 'gateway');
+      await setEntry('E2E_UNNAMED_GW', 'secret', 'gateway-value-5', defaultRunnerId, 'gateway');
+      const ref = await seedTest('echo "$E2E_GW $E2E_API_GW"');
       const acts = createSetupTestActivities(deps({ kube: capturing() }));
       await acts.createSetupTestJob(ref);
       expect(JSON.stringify(await kube.readSecret(setupTestJobName(ref.setupTestId)))).not.toContain('gateway-value-3');
@@ -792,6 +794,23 @@ describe('createSetupTestJob project env', () => {
         .flatMap((c) => c.env ?? [])
         .map((e) => e.name);
       expect(refs).not.toContain('E2E_GW');
+      // The log names the excluded secrets the script uses, once, even when the activity runs again.
+      await acts.createSetupTestJob(ref);
+      const notes = await asOwner(async (c) => {
+        const r = await c.query<{ payload: unknown }>(
+          `select payload from setup_test_events where setup_test_id = $1 and type = 'lifecycle'`,
+          [ref.setupTestId],
+        );
+        return r.rows.map((row) => row.payload);
+      });
+      expect(notes).toEqual([
+        {
+          kind: 'setup_output',
+          line: 0,
+          text: 'Setup tests do not get Gateway secrets, so these are not set here: E2E_API_GW, E2E_GW. A run sets a placeholder for each.',
+          truncated: false,
+        },
+      ]);
       await acts.finalizeSetupTest(ref);
     });
   });

@@ -181,6 +181,8 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
     const name = setupTestJobName(ref.setupTestId);
     // Redaction list for any error below: the script is untrusted text and must not leak through one either.
     let known = script.length >= MIN_SECRET_LENGTH ? [script] : [];
+    // Gateway secrets the script names: a test never gets them, so its log says which (names only).
+    let excludedGateway: string[] = [];
     try {
       const connection = await deps.host.load(ref.orgId, row.codeConnectionId);
       if (!connection) throw ApplicationFailure.nonRetryable('the code connection of the project was not found');
@@ -211,6 +213,10 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
       // Only the project secrets the script names reach the pod; the rest stay in the store. Gateway secrets never do.
       const projectEnv = { ...loadedEnv, secrets: secretsNamedBy(script, loadedEnv.secrets) };
       const setupOnly = secretsNamedBy(script, loadedEnv.setupOnly);
+      excludedGateway = loadedEnv.gateway
+        .map((g) => g.name)
+        .filter((n) => namedIn(script, n))
+        .sort();
       const setupOnlySecrets = Object.keys(setupOnly).map((n) => ({ name: n, key: setupOnlyKey(n) }));
       const setupOnlyData = Object.fromEntries(setupOnlySecrets.map((e) => [e.key, setupOnly[e.name] ?? '']));
       const secretData: Record<string, string> = {
@@ -364,6 +370,14 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
           type: 'status',
           payload: { status: 'running' },
         });
+        if (excludedGateway.length > 0) {
+          // Written before the log is followed; pod log lines are numbered from 1, so key 0 is free.
+          await storeSetupLineEvent(tx, ref.orgId, ref.setupTestId, 0, {
+            kind: 'setup_output',
+            text: `Setup tests do not get Gateway secrets, so these are not set here: ${excludedGateway.join(', ')}. A run sets a placeholder for each.`,
+            truncated: false,
+          });
+        }
       }
     });
   }

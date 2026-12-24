@@ -141,6 +141,7 @@ BR-30 was dropped (the per-run record of secret names and modes is shown nowhere
 - Duplicate runner: copies each secret's mode, hosts, attach and methods with the value, server-side as today. A non-owner duplicating an Exposed secret under Owner only is allowed (it is not a new Exposed decision).
 - Duplicate runner with an Exposed secret while the org setting is Forbidden: copied as-is (every mode, Exposed included, with its value); the API does not refuse it (201); the copy shows the Forbidden banner and row markers like the original, and its runs fail at start naming the variable. A duplicate is not a new Exposed decision; the run-start refusal is the guard, and no value reaches any pod.
 - Setup test under Forbidden: refused when its script names an Exposed secret (a setup test only receives the secrets its script names, ADR-0107).
+- Setup test with a Gateway secret: the test does not get it; when its script names one, the setup-test log lists the names (never values) that are not set there, since a run would set a placeholder.
 - Setting changed to Forbidden while runs are live: only pods created after the change are affected (ADR-0107: a save reaches only pods created after it).
 - Two runs on the same repo at once: separate grants, keys and CAs; neither can use the other's.
 - Org suspended: runs cancel (ADR-0103); grants are removed with them.

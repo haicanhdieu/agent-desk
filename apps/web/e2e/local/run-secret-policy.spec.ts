@@ -189,3 +189,26 @@ test.describe('BR-19: Forbidden + Exposed secret: a setup test is refused with i
     await expectNoValueOnPage(page, DB_VALUE);
   });
 });
+
+test.describe('Gateway secrets: a setup test says in its log which ones it does not set', () => {
+  test('a setup test whose script names Gateway GW passes and its log names the variable and not its value', async () => {
+    const value = 'test-gw-not-real-2';
+    await addSecret(GW, value, 'gateway');
+    const script = `/api/runners/${runnerId}/setup-script`;
+    const saved = (await ok(await cast.o.api.get(script), 200, 'setup script')) as { version: number } | null;
+    await ok(
+      await cast.o.api.put(script, { data: { body: `echo "gw=$${GW}"`, baseVersion: saved?.version ?? null } }),
+      200,
+      'save setup script',
+    );
+    const page = cast.o.page;
+    await page.goto(`/o/${cast.slug}/p/${cast.p1}/desk/runners?runner=${runnerId}&tab=script`);
+    await page.getByRole('button', { name: 'Test setup' }).click();
+    await expect(page.getByText(/^Last test passed/)).toBeVisible({ timeout: 90_000 });
+    await page.getByRole('button', { name: 'View log' }).click();
+    await expect(
+      page.getByText('Setup tests do not get Gateway secrets, so these are not set here: GW.').first(),
+    ).toBeVisible();
+    await expectNoValueOnPage(page, value);
+  });
+});
