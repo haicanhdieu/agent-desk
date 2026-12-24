@@ -5,7 +5,7 @@
 
 **Goal:** Take every long-lived credential out of the run pod. A central, stateless credential broker (a second entrypoint of the worker image) adds the real code host, board, model and Gateway-mode runner credentials to each allowed HTTPS request, so the pod holds only placeholders, a per-run proxy key and its own run CA. The #593 sidecar goes away (pod limits equal the runner size again), runner secrets get a mode (Gateway, Setup only, Exposed), the org owner sets an exposed-secrets policy, and production refuses personal-token connections and unverified sign-in files unless the operator opts in.
 
-**Architecture:** Four steps, each its own PR (spec "Rules"): step 1 builds the broker domain in `packages/core/src/broker/` (grant, route match, swap, scrub, CA, grant store, pod directory, proxy server), the broker entrypoint `apps/worker/src/broker-main.ts`, grant write, rotate and remove in the worker activities, the broker health wait, both NetworkPolicies and the fake SCM path end to end. Step 2 gives GitHub, GitLab, Trello and the three agents `podAccess`, flips plugins without `podAccess` to fail closed, removes the per-pod proxy container (pod limits = reservation), and refuses person-credential connections in production. Step 3 adds secret modes, the org policy (migrations 0086 to 0088, three new routes, two new permissions), the `setup` init container and the UI. Step 4 adds Codex and OpenCode sign-in files through the broker with a compare-and-swap refresh. Contracts first in every step; each step starts with its foundation task. Delivery is five sub-issues of #595, each kept shippable to main by the `RUN_CREDENTIAL_BROKER` switch (off until the cutover); see Global Constraints.
+**Architecture:** Four steps, each its own PR (spec "Rules"): step 1 builds the broker domain in `packages/core/src/broker/` (grant, route match, swap, scrub, CA, grant store, pod directory, proxy server), the broker entrypoint `apps/worker/src/broker-main.ts`, grant write, rotate and remove in the worker activities, the broker health wait, both NetworkPolicies and the fake SCM path end to end. Step 2 gives GitHub, GitLab, Trello and the three agents `podAccess`, flips plugins without `podAccess` to fail closed, removes the per-pod proxy container (pod limits = reservation), and refuses person-credential connections in production. Step 3 adds secret modes, the org policy (migrations 0087 to 0089, three new routes, two new permissions), the `setup` init container and the UI. Step 4 adds Codex and OpenCode sign-in files through the broker with a compare-and-swap refresh. Contracts first in every step; each step starts with its foundation task. Delivery is five sub-issues of #595, each kept shippable to main by the `RUN_CREDENTIAL_BROKER` switch (off until the cutover); see Global Constraints.
 
 **Tech Stack:** TypeScript, Zod, Node `net`/`http`/`tls`/`crypto`/`zlib`, `@peculiar/x509` (approved, `packages/core` only), `@kubernetes/client-node`, Drizzle/Postgres (RLS), NestJS/Fastify, Temporal, Vite/TanStack Router/Query, Storybook, MSW, Playwright, bash (CI smoke).
 
@@ -26,7 +26,7 @@
 - Provider-agnostic (rule 3): hosts, paths (`/{repoPath}.git/git-receive-pack`), Trello `key`/`token` slots and every other provider fact live in `plugins/<provider>/src/pod-access.ts`; core, tables, routes and web never name a provider.
 - Secrets (rule 5): a real value never reaches Postgres, a log line, a span, a metric, an error message, a problem body, an audit row or a commit. Grant values live only in the grant Secret `org-{orgId}-grant-{runId}` (setup test: `org-{orgId}-grant-setup-{setupTestId}`) in `BROKER_NAMESPACE`; the run Secret holds placeholders, the proxy URL with key, the CA cert, the repo URL and only Exposed (and Setup only, `setup` container only) runner secrets. Test values are obvious fakes (`test-token-not-real-…`). Every broker integration case asserts with a log capture that no value appears in a log line.
 - Untrusted text (rule 6): route paths are filled only from the run's stored `repoPath`, `ticketRef`, `boardPath`; ticket, comment and repo text never reach a route, a shell, a k8s field or SQL.
-- Access (ADR-0104): new permissions `secret-policy:read` (org; owner, admin) and `secret-policy:update` (org; owner) only in `packages/contracts/src/access.ts` plus migration `0087`. Routes and their checks:
+- Access (ADR-0104): new permissions `secret-policy:read` (org; owner, admin) and `secret-policy:update` (org; owner) only in `packages/contracts/src/access.ts` plus migration `0088`. Routes and their checks:
   - `GET /api/orgs/:orgId/secret-policy`: `secret-policy:read`, org level; reads `org_secret_policies` (no row = `allowed`). `org:update` alone gives no read.
   - `PUT /api/orgs/:orgId/secret-policy`: `secret-policy:update`, org level; writes the org's row; audit `org.updated`.
   - `GET /api/projects/:projectId/secret-policy`: `setup:read`, project level; reads the org's row and answers `{ policy, canAddExposed }` for the caller.
@@ -98,7 +98,7 @@ Tasks in the same wave touch no common file and can be built in parallel; a task
 | 1 | Task 3: Step 1 core: broker configuration and operator opt-ins | none |
 | 1 | Task 11: Step 1 core: run Job spec with the broker proxy, placeholders and the run CA mount | none |
 | 1 | Task 13: Step 1 core: fake pod --fake-broker-calls seam and credential hash lines | none |
-| 1 | Task 43: Step 3 DB: migrations 0086, 0087 and 0088 | none |
+| 1 | Task 43: Step 3 DB: migrations 0087, 0088 and 0089 | none |
 | 1 | Task 62: Step 4 core: SecretStore.replaceIfVersion | none |
 | 1 | Task 74: Step 1 foundation: podAccess plugin contract, testkit probe and the broker_unavailable wait reason | none |
 | 2 | Task 2: Step 1 core: broker foundation: grant schema and compile, module skeletons and the import boundary | Task 74 |
@@ -214,7 +214,7 @@ graph LR
   T40["40: Step 2 local e2e: capacity waits, resume and setup test at capacity, personal-token connection"]
   T41["41: Step 2 docs: ADR 0107, 0105, 0111"]
   T42["42: Step 3 foundation: secret modes, gateway spec, secret-policy contracts and routes, with placeholders"]
-  T43["43: Step 3 DB: migrations 0086, 0087 and 0088"]
+  T43["43: Step 3 DB: migrations 0087, 0088 and 0089"]
   T44["44: Step 3 API: org and project secret-policy routes"]
   T45["45: Step 3 API: runner duplicate keeps modes; RunnerDto.exposedSecrets"]
   T46["46: Step 3 API: secret modes on the env routes with the value and policy checks"]
@@ -1577,7 +1577,7 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 ---
 
-### Task 43: Step 3 DB: migrations 0086, 0087 and 0088
+### Task 43: Step 3 DB: migrations 0087, 0088 and 0089
 
 **Depends on:** none
 
@@ -1599,9 +1599,9 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 **Interfaces:**
 
 - Produces (Drizzle, exported from `@agentdesk/db`): `projectEnvVars.mode` (text, null), `projectEnvVars.gateway` (jsonb, null); table `orgSecretPolicies` (`orgId` pk, `exposedSecrets` text, `updatedAt`, `updatedBy`); `runs.deliveredSecrets` (jsonb typed `{ name: string; mode: string }[] | null` locally).
-- Produces (SQL, spec "### Data model"): 0086 adds both columns, backfills every `kind='secret'` row to `exposed`, check constraints (null mode for plain; one of the three for secrets; `gateway` non-null iff `mode='gateway'`); 0087 creates `org_secret_policies` (check in `allowed`, `owner_only`, `forbidden`; `org_id` uuid primary key with no foreign key since organization.id is text, as org_plugin_settings; `updated_by` text), ENABLE + FORCE RLS with `orgPolicy()`, grants to `agentdesk_app`, and seeds `secret-policy:read` (owner, admin) and `secret-policy:update` (owner) into the role templates like `0026_seed_role_templates.sql`; 0088 adds `runs.delivered_secrets`.
+- Produces (SQL, spec "### Data model"): 0087 adds both columns, backfills every `kind='secret'` row to `exposed`, check constraints (null mode for plain; one of the three for secrets; `gateway` non-null iff `mode='gateway'`); 0088 creates `org_secret_policies` (check in `allowed`, `owner_only`, `forbidden`; `org_id` uuid primary key with no foreign key since organization.id is text, as org_plugin_settings; `updated_by` text), ENABLE + FORCE RLS with `orgPolicy()`, grants to `agentdesk_app`, and seeds `secret-policy:read` (owner, admin) and `secret-policy:update` (owner) into the role templates like `0026_seed_role_templates.sql`; 0089 adds `runs.delivered_secrets`.
 
-- [x] **Step 1:** Write failing cases in `migrate.int.test.ts`: 0086 inserts secret and plain rows before and asserts `exposed` / null after, and the check rejects bad combinations; 0087 role-template seeds per role; 0088 applies on existing runs (null). `rls.int.test.ts`: `org_secret_policies` two-org leak test. `tenant-isolation-catalog.int.test.ts`: the table covered.
+- [x] **Step 1:** Write failing cases in `migrate.int.test.ts`: 0087 inserts secret and plain rows before and asserts `exposed` / null after, and the check rejects bad combinations; 0088 role-template seeds per role; 0089 applies on existing runs (null). `rls.int.test.ts`: `org_secret_policies` two-org leak test. `tenant-isolation-catalog.int.test.ts`: the table covered.
 - [x] **Step 2:** Run by name. Expected: FAIL.
 - [x] **Step 3:** Write the migrations, the schema, snapshots and journal; add the three new lines to `applied-migrations.sha256` (new lines only).
 - [x] **Step 4:** Run by name. Expected: PASS.
