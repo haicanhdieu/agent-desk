@@ -656,6 +656,63 @@ test.describe('Secret modes: the Gateway form of issue 666', () => {
     await expect(choiceSelect(form(page))).toHaveValue('bearer');
   });
 
+  test('Secret modes AC3, AC12, AC16: the Gateway fields work by keyboard and are kept across a mode switch', async ({
+    page,
+  }) => {
+    const nameHelp = 'Capital letters, digits and _ for Gateway.';
+    await startForm(page, 'GW');
+    await expect(nameField(page)).toHaveAccessibleDescription('');
+
+    // Value, then its Show value button, then the mode cards.
+    await valueField(page).focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(modeCard(page, 'Gateway')).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(modeCard(page, 'Gateway')).toBeChecked();
+    await expect(nameField(page)).toHaveAccessibleDescription(nameHelp);
+
+    await page.keyboard.press('Tab');
+    await expect(sitesField(page)).toBeFocused();
+    await page.keyboard.type('api.example.com');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(choiceSelect(form(page))).toBeFocused();
+    // Type-ahead picks an option of a closed select on every platform; the arrow keys open the list on some.
+    await page.keyboard.press('b');
+    await expect(choiceSelect(form(page))).toHaveValue('basic');
+
+    await page.keyboard.press('Tab');
+    const userName = form(page).getByLabel('User name (optional)');
+    await expect(userName).toBeFocused();
+    await page.keyboard.type('deploy-bot');
+    await page.keyboard.press('Tab');
+    await expect(form(page).locator('summary')).toBeFocused();
+    const get = form(page).getByRole('checkbox', { name: 'GET', exact: true });
+    await expect(get).toBeHidden();
+    await page.keyboard.press('Enter');
+    await expect(get).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(get).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(get).toBeChecked();
+
+    await modeCard(page, 'Setup only').check();
+    await expect(sitesField(page)).toHaveCount(0);
+    await expect(choiceSelect(form(page))).toHaveCount(0);
+    await expect(userName).toHaveCount(0);
+    await expect(form(page).locator('summary')).toHaveCount(0);
+    await expect(nameField(page)).toHaveAccessibleDescription('');
+
+    await modeCard(page, 'Gateway').check();
+    await expect(form(page).getByRole('button', { name: 'Remove label api.example.com' })).toBeVisible();
+    await expect(choiceSelect(form(page))).toHaveValue('basic');
+    await expect(userName).toHaveValue('deploy-bot');
+    await openMethods(page);
+    await expect(get).toBeChecked();
+    await expect(nameField(page)).toHaveAccessibleDescription(nameHelp);
+  });
+
   test('Secret modes AC8: each choice shows only its own boxes, api_key is pre-filled and a bad Header name is refused there', async ({
     page,
   }) => {

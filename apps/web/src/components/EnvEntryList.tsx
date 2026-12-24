@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   CreateEnvSecretRequest,
   CreateEnvVarRequest,
+  GATEWAY_ENV_NAME,
+  GATEWAY_ENV_NAME_MESSAGE,
   NEW_DESTINATION_VALUE_HELP,
   type ExposedSecretPolicy,
   UpdateEnvSecretRequest,
@@ -197,6 +199,7 @@ function EntryForm({
   const inflight = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const focusInvalid = useRef(false);
+  const fixedNameId = useId();
   const secret = kind === 'secret';
   const replace = secret && mode === 'edit';
   const setting: SecretSetting | undefined =
@@ -230,9 +233,9 @@ function EntryForm({
   useEffect(() => {
     if (!focusInvalid.current) return;
     focusInvalid.current = false;
-    const selector = errors.mode
-      ? 'input[aria-invalid="true"], input[type="radio"]:not(:disabled)'
-      : 'input[aria-invalid="true"]';
+    // `data-invalid` marks the fixed Name of an edit, which has no input.
+    const invalid = '[data-invalid="true"], input[aria-invalid="true"]';
+    const selector = errors.mode ? `${invalid}, input[type="radio"]:not(:disabled)` : invalid;
     formRef.current?.querySelector<HTMLElement>(selector)?.focus();
   }, [errors]);
 
@@ -243,6 +246,10 @@ function EntryForm({
     const invalid = {
       ...(skipValue ? null : validate(kind, mode, name, value, setting)),
       ...(secret ? validateSecretMode(draft) : null),
+      // A saved name is in the URL, not the request body, so the request schema cannot check it.
+      ...(replace && draft.mode === 'gateway' && !GATEWAY_ENV_NAME.test(entryName ?? '')
+        ? { name: GATEWAY_ENV_NAME_MESSAGE }
+        : null),
       ...(needsValue && value === '' ? { value: 'Enter a value.' } : null),
     };
     setBanner(undefined);
@@ -349,11 +356,27 @@ function EntryForm({
               )}
             </Field>
           ) : (
-            <div className={styles.fixedName}>
-              <span className={styles.fixedLabel}>Name</span>
+            <div
+              className={styles.fixedName}
+              {...(errors.name && {
+                role: 'group',
+                tabIndex: -1,
+                'data-invalid': true,
+                'aria-labelledby': `${fixedNameId}-label`,
+                'aria-describedby': `${fixedNameId}-error`,
+              })}
+            >
+              <span id={`${fixedNameId}-label`} className={styles.fixedLabel}>
+                Name
+              </span>
               <span className={`${styles.name} mono`} title={entryName}>
                 {entryName}
               </span>
+              {errors.name && (
+                <span id={`${fixedNameId}-error`} className={styles.error}>
+                  {errors.name}
+                </span>
+              )}
             </div>
           )}
           {valueField}

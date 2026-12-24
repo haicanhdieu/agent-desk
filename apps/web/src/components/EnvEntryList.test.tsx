@@ -787,6 +787,25 @@ describe('EnvEntryList secret modes on the contract types', () => {
     expect(props.onCreate).not.toHaveBeenCalled();
   });
 
+  it('refuses Gateway for a saved name that breaks the rule, under the fixed Name, before sending', async () => {
+    const { user, props } = setup({
+      kind: 'secret',
+      entries: [{ name: 'npm_token', mode: 'setup_only' }],
+      secretPolicy: allowed,
+    });
+    await user.click(btn('Edit npm_token'));
+    const form = addGroup('Edit npm_token');
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    await user.type(within(form).getByRole('textbox', { name: 'Sites that need it' }), 'api.example.com{Enter}');
+    await user.type(within(form).getByLabelText('New value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+
+    expect(props.onUpdate).not.toHaveBeenCalled();
+    const name = within(form).getByRole('group', { name: 'Name' });
+    expect(name).toHaveAccessibleDescription('For Gateway, use capital letters, digits and _, starting with a letter.');
+    expect(name).toHaveFocus();
+  });
+
   it('shows the contract message when a Gateway has no host', async () => {
     const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
     await user.click(btn('Add secret'));
