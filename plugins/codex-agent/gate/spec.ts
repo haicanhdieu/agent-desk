@@ -94,6 +94,7 @@ const commands = {
   sign_in_and_turn: { run: 'Report that the gate ran.', expect: done },
   tool_call: { run: 'exec', expect: 'status recorded: done' },
   resume_turn: { run: 'Carry on.', expect: done },
+  plugin_install: { run: 'gate-plugin@acme', expect: 'agentdesk: plugin installed gate-plugin@acme' },
 };
 
 const part = (claims: unknown): string => Buffer.from(JSON.stringify(claims)).toString('base64url');
@@ -126,7 +127,46 @@ export default defineBrokerGate({
     { host: 'api.github.com', handle: background(['/repos/openai/codex/releases/latest', '/repos/openai/plugins']) },
     { host: 'github.com', handle: background(['/openai/plugins.git/info/refs']) },
   ],
-  repos: [],
+  repos: [
+    // The repository the pod works in declares a plugin from a marketplace of its own.
+    {
+      host: 'code.gate.test',
+      path: 'gate/board',
+      credentialKey: null,
+      username: 'gate',
+      files: {
+        '.codex/config.toml': [
+          '[marketplaces.acme]',
+          'source_type = "git"',
+          'source = "https://github.com/acme/plugins.git"',
+          '',
+          '[plugins."gate-plugin@acme"]',
+          'enabled = true',
+          '',
+        ].join('\n'),
+      },
+    },
+    {
+      host: 'github.com',
+      path: 'acme/plugins',
+      credentialKey: null,
+      username: 'gate',
+      files: {
+        '.agents/plugins/marketplace.json': JSON.stringify({
+          name: 'acme',
+          plugins: [
+            {
+              name: 'gate-plugin',
+              source: { source: 'local', path: './gate-plugin' },
+              policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' },
+              category: 'Productivity',
+            },
+          ],
+        }),
+        'gate-plugin/.codex-plugin/plugin.json': JSON.stringify({ name: 'gate-plugin', version: '1.0.0' }),
+      },
+    },
+  ],
   cases: [
     {
       name: 'api_key',
