@@ -82,8 +82,9 @@ const usableFile = (key: string) =>
   JSON.stringify([{ id: 'c1', integrationID: 'openai', active: true, value: { type: 'key', key } }]);
 
 const REFUSED =
-  'A run cannot use this file. It must be a list of logins within the size limits, with at least one active login, ' +
-  'and each active login must be of a supported provider and kind, one per provider';
+  'A run cannot use this file. Paste a list of logins from `opencode auth export <provider>` with at least one active ' +
+  'login, at most one active per provider. Each active login must be a ChatGPT sign-in (openai) or an API key for ' +
+  'OpenAI, Anthropic or OpenRouter, and together they must be at most 16 KiB.';
 
 let seq = 0;
 const newOpencode = (over: object = {}) =>

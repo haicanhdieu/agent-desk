@@ -59,6 +59,7 @@ describe('opencode credentials file shapes', () => {
   });
   it('declares that a file no run can use is refused on save', () => {
     const authJson = opencodeAgent.manifest.capabilities.credentialTypes.find((c) => c.type === 'auth_json');
-    expect(authJson?.checkedOnSave).toBe(true);
+    // The API cannot name providers or limits itself: the plugin's sentence does.
+    expect(authJson?.checkedOnSave).toMatch(/OpenAI, Anthropic or OpenRouter.*16 KiB/);
   });
 });

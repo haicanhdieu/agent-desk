@@ -239,18 +239,15 @@ function checkAuthJson(acceptsList: boolean, value: string): void {
  * Behind the credential broker a run reaches its API only through the plugin's pod access: a file it gives none for
  * would be saved and then fail every run at start. Never echoes any part of the text.
  */
-function checkUsableByRun(runtime: ReturnType<AgentPackage['create']>, value: string): void {
+function checkUsableByRun(runtime: ReturnType<AgentPackage['create']>, value: string, refusal: string): void {
   try {
     // Parsed as run start parses it, so its size limits refuse the file here too.
     if (parsePodAccess(runtime.podAccess?.({ credential: { type: 'auth_json', value }, baseUrl: null }))) return;
   } catch (err) {
     if (!(err instanceof PodAccessInvalidError)) throw err;
   }
-  // Says what is needed itself: the replace panels do not show the type's help.
-  throw valueRefused(
-    'A run cannot use this file. It must be a list of logins within the size limits, with at least one active login, ' +
-      'and each active login must be of a supported provider and kind, one per provider',
-  );
+  // The plugin's sentence says what is needed: the replace panels do not show the type's help.
+  throw valueRefused(refusal);
 }
 
 function isJsonObject(value: unknown): boolean {
@@ -646,8 +643,8 @@ export class AgentsService {
     }
     if (body.type === 'auth_json') {
       checkAuthJson(type.acceptsList === true, body.value);
-      if (type.checkedOnSave === true && this.config.RUN_CREDENTIAL_BROKER === 'on') {
-        checkUsableByRun(this.runtimeOf(pkg), body.value);
+      if (type.checkedOnSave !== undefined && this.config.RUN_CREDENTIAL_BROKER === 'on') {
+        checkUsableByRun(this.runtimeOf(pkg), body.value, type.checkedOnSave);
       }
     }
     // undefined keeps the saved address; a type that takes none stores null.

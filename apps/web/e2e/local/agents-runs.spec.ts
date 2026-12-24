@@ -417,8 +417,9 @@ test.describe('BR-52: the launch line never shows a credential', () => {
     expect(emptyList).toMatchObject({ errors: [{ pointer: '/value', detail: 'The list is empty' }] });
     // A file no run can use is refused here, not at run start.
     const refusal =
-      'A run cannot use this file. It must be a list of logins within the size limits, with at least one active login, ' +
-      'and each active login must be of a supported provider and kind, one per provider';
+      'A run cannot use this file. Paste a list of logins from `opencode auth export <provider>` with at least one active ' +
+      'login, at most one active per provider. Each active login must be a ChatGPT sign-in (openai) or an API key for ' +
+      'OpenAI, Anthropic or OpenRouter, and together they must be at most 16 KiB.';
     const unusable = await ok(
       await page.request.put(`/api/agents/${oc.id}/credential`, {
         data: { type: 'auth_json', value: JSON.stringify({ tokens: { access_token: marker } }) },
