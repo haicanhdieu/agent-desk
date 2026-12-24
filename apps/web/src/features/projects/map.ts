@@ -218,6 +218,7 @@ export function projectNoticesOf(
 export function boardLineOf(
   dto: ProjectSides & Partial<Pick<ProjectDto, 'codeConnectionId' | 'boardConnectionId'>>,
   providers: readonly ProviderDto[],
+  boardName?: string,
 ): RepoBlockProps['board'] {
   if (dto.boardProvider === null) return undefined;
   const path = dto.boardPath ?? '';
@@ -235,7 +236,7 @@ export function boardLineOf(
   return {
     provider: providerDisplayName(dto.boardProvider, providers),
     ...(owner !== undefined && { owner }),
-    name: slash > 0 ? path.slice(slash + 1) : path,
+    name: boardName || (slash > 0 ? path.slice(slash + 1) : path),
     health: dto.boardHealth,
     ...(repoUrl !== null && { url: `${repoUrl}/issues` }),
     ...(same && { sameRepository: true }),

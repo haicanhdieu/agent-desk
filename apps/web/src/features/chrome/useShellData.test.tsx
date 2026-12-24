@@ -410,6 +410,34 @@ describe('useShellData: project pages', () => {
     });
   });
 
+  const BOARD_ID = '5f1a2b3c4d5e6f7a8b9c0d1e';
+  const boardById = (answer: () => Response) => () => {
+    scenarios.onboarding('twoOrgs');
+    const row = mockDb.state.projects.find((p) => p.id === P1);
+    if (row === undefined) throw new Error('project fixture missing');
+    Object.assign(row, { boardProvider: 'trello', boardPath: BOARD_ID });
+    server.use(http.get('*/api/projects/:projectId/connections/:connectionId/boards', answer));
+  };
+  const boardNameOf = (d: ShellData) => (d.menu?.footer?.kind === 'repo' ? d.menu.footer.repo.board?.name : undefined);
+
+  it('names a board whose path is an id by its name from the connection', async () => {
+    const m = await mount(projectInput(), {
+      scenario: boardById(() =>
+        HttpResponse.json([
+          { path: BOARD_ID, name: 'Delivery board', openTickets: 3, triggerModes: ['polling'], webhookReason: null },
+        ]),
+      ),
+    });
+    await waitFor(() => expect(boardNameOf(m.result.current)).toBe('Delivery board'));
+  });
+
+  it('keeps the board path when the board list cannot be read', async () => {
+    const m = await mount(projectInput(), {
+      scenario: boardById(() => HttpResponse.json({ title: 'boom' }, { status: 503 })),
+    });
+    await waitFor(() => expect(boardNameOf(m.result.current)).toBe(BOARD_ID));
+  });
+
   it('a member gets no marker and no Connections link in the footer', async () => {
     const m = await mount(projectInput(), {
       scenario: () => {
