@@ -1333,13 +1333,7 @@ describe('DeskRules More menu while the page settles', () => {
   it('keeps the open menu and its Delete item when the rows re-render with late data', async () => {
     const onDelete = vi.fn();
     const { rerender } = render(
-      <DeskRules
-        frame={deskFrame}
-        rules={scheduledRules}
-        skills={skillNames}
-        maxRunsPerTicket={10}
-        onDelete={onDelete}
-      />,
+      <DeskRules frame={deskFrame} rules={scheduledRules} skills={skillNames} onDelete={onDelete} />,
     );
     await userEvent.click(screen.getByRole('button', { name: 'More actions for Weekly wiki update' }));
     const del = within(screen.getByRole('dialog', { name: 'Actions for Weekly wiki update' })).getByRole('button', {
@@ -1351,7 +1345,6 @@ describe('DeskRules More menu while the page settles', () => {
         frame={deskFrame}
         rules={later}
         skills={skillNames}
-        maxRunsPerTicket={10}
         onDelete={onDelete}
         onRunNow={vi.fn()}
         runNowPendingId="s9"
