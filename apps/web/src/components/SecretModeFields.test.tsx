@@ -1,6 +1,6 @@
 import { composeStories } from '@storybook/react-vite';
 import { useState } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import {
@@ -276,8 +276,44 @@ describe('SecretModeFields sites', () => {
     await user.type(sites(), 'api.abc.com{Enter}api.abc.com{Enter}b.abc.com{Enter}');
     expect(screen.getAllByRole('button', { name: 'Remove label api.abc.com' })).toHaveLength(2);
     await user.click(screen.getAllByRole('button', { name: 'Remove label api.abc.com' })[0]);
-    expect(last?.hosts).toEqual(['b.abc.com']);
-    expect(screen.queryByRole('button', { name: 'Remove label api.abc.com' })).toBeNull();
+    // Only one copy goes, and no stale chip stays behind.
+    expect(last?.hosts).toEqual(['api.abc.com', 'b.abc.com']);
+    expect(screen.getAllByRole('button', { name: 'Remove label api.abc.com' })).toHaveLength(1);
+  });
+
+  it('adds a typed site when the box loses focus without Enter', async () => {
+    const user = userEvent.setup();
+    let last: SecretModeDraft | undefined;
+    render(<Harness initial={gatewayDraft({ hosts: ['api.abc.com'] })} onDraft={(d) => (last = d)} />);
+    await user.type(sites(), 'https://b.abc.com/v1');
+    await user.tab();
+    expect(last?.hosts).toEqual(['api.abc.com', 'b.abc.com']);
+    expect(sites()).toHaveValue('');
+  });
+
+  it('keeps a half-typed site in the box when only the window loses focus', async () => {
+    const user = userEvent.setup();
+    let last: SecretModeDraft | undefined;
+    render(<Harness initial={gatewayDraft({ hosts: [] })} onDraft={(d) => (last = d)} />);
+    await user.type(sites(), 'api.ab');
+    // Switching browser tabs blurs the input but leaves it the active element.
+    fireEvent.blur(sites());
+    expect(last?.hosts ?? []).toEqual([]);
+    expect(sites()).toHaveValue('api.ab');
+  });
+
+  it('names the ticked methods in the closed section title', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={gatewayDraft()} />);
+    const title = () => methodsSection()?.querySelector('summary');
+    expect(title()).toHaveTextContent(/^Limit to some methods$/);
+    await user.click(screen.getByText('Limit to some methods'));
+    await user.click(screen.getByRole('checkbox', { name: 'POST' }));
+    await user.click(screen.getByRole('checkbox', { name: 'GET' }));
+    await user.click(screen.getByRole('radio', { name: 'Setup only' }));
+    await user.click(screen.getByRole('radio', { name: 'Gateway' }));
+    expect(methodsSection()?.open).toBe(false);
+    expect(title()).toHaveTextContent('Limit to some methods (GET, POST)');
   });
 
   it('says a URL can be pasted', () => {

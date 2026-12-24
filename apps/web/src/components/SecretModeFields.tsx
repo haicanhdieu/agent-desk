@@ -248,8 +248,12 @@ export function SecretModeFields({
                 aria-describedby={describedBy}
                 aria-invalid={invalid}
                 labels={value.hosts}
+                addOnBlur
                 onAdd={(entry) => set({ hosts: [...value.hosts, siteOf(entry)] })}
-                onRemove={(host) => set({ hosts: value.hosts.filter((h) => h !== host) })}
+                onRemove={(host) => {
+                  const last = value.hosts.lastIndexOf(host);
+                  set({ hosts: value.hosts.filter((_, i) => i !== last) });
+                }}
               />
             )}
           </Field>
@@ -342,7 +346,11 @@ export function SecretModeFields({
             <code className="mono">{scriptSends(value, name)}</code>
           </p>
           <details open={methodsOpen}>
-            <summary className={styles.summary}>Limit to some methods</summary>
+            <summary className={styles.summary}>
+              Limit to some methods
+              {/* A closed section must still say that the secret is limited. */}
+              {value.methods.length > 0 && <span> ({gatewayOf(value).methods?.join(', ')})</span>}
+            </summary>
             <fieldset className={styles.group}>
               <legend className="sr-only">Methods</legend>
               <p className={styles.help}>Leave all unticked to add the value for every method.</p>

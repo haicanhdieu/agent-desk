@@ -8,6 +8,8 @@ export interface LabelInputProps {
   onRemove(l: string): void;
   id?: string;
   placeholder?: string;
+  /** Also add the typed text when focus leaves the box. */
+  addOnBlur?: boolean;
   'aria-describedby'?: string;
   'aria-invalid'?: boolean;
 }
@@ -18,19 +20,24 @@ export function LabelInput({
   onRemove,
   id,
   placeholder,
+  addOnBlur,
   'aria-describedby': describedBy,
   'aria-invalid': invalid,
 }: LabelInputProps) {
   const [text, setText] = useState('');
 
+  const add = () => {
+    const v = text.trim();
+    if (!v) return;
+    onAdd(v);
+    setText('');
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing) return;
     if (e.key === 'Enter') {
       e.preventDefault();
-      const v = text.trim();
-      if (!v) return;
-      onAdd(v);
-      setText('');
+      add();
     } else if (e.key === 'Backspace' && text === '' && labels.length > 0) {
       onRemove(labels[labels.length - 1]);
     }
@@ -54,6 +61,10 @@ export function LabelInput({
         placeholder={placeholder}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKeyDown}
+        onBlur={(e) => {
+          // Leaving the window or tab keeps the box as the active element: the person is still typing.
+          if (addOnBlur && document.activeElement !== e.currentTarget) add();
+        }}
       />
     </div>
   );

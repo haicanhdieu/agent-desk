@@ -644,6 +644,34 @@ test.describe('Secret modes: the Gateway form of issue 666', () => {
     await expect(sitesField(page)).toHaveValue('');
   });
 
+  test('Secret modes AC4: a site typed without Enter is added when the box loses focus and is saved', async ({
+    page,
+  }) => {
+    await startGateway(page, ['api.example.com']);
+    await sitesField(page).fill('b.example.com');
+    await form(page).getByRole('button', { name: 'Add secret' }).click();
+    await expectSaved(page, 'GW');
+    await expect(item(page, 'GW')).toContainText('api.example.com +1');
+  });
+
+  test('Secret modes AC5: removing one of two repeated sites keeps the other', async ({ page }) => {
+    await startGateway(page, ['api.example.com', 'https://api.example.com/v1']);
+    const chips = form(page).getByRole('button', { name: 'Remove label api.example.com' });
+    await expect(chips).toHaveCount(2);
+    await chips.first().click();
+    await expect(chips).toHaveCount(1);
+  });
+
+  test('Secret modes AC11: ticked methods show in the closed section title after a mode switch', async ({ page }) => {
+    await startGateway(page);
+    await openMethods(page);
+    await form(page).getByRole('checkbox', { name: 'GET', exact: true }).check();
+    await modeCard(page, 'Setup only').check();
+    await modeCard(page, 'Gateway').check();
+    await expect(form(page).getByRole('checkbox', { name: 'GET', exact: true })).toBeHidden();
+    await expect(form(page).locator('summary')).toHaveText('Limit to some methods (GET)');
+  });
+
   test('Secret modes AC6: the list has the five choices in order and Bearer token is picked', async ({ page }) => {
     await startGateway(page);
     await expect(choiceSelect(form(page)).locator('option')).toHaveText([
