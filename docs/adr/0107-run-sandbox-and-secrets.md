@@ -1,7 +1,7 @@
 # 0107. Run sandbox and secrets
 
 - Status: Accepted
-- Last verified: 2026-12-24 against aa9e3e51 plus the #646 change
+- Last verified: 2026-12-24 against 608efc81 plus the #646 change
 - Replaces: ADR-0010, ADR-0011, ADR-0012, ADR-0019, ADR-0021 (token part), ADR-0022 (volume part), ADR-0038 (project env vars and secrets), ADR-0046 (old numbers, for search)
 
 ## Scope

@@ -1,7 +1,7 @@
 # 0111. Agents, models, prompts and usage
 
 - Status: Accepted
-- Last verified: 2026-12-24 against aa9e3e51 plus the #646 change
+- Last verified: 2026-12-24 against 608efc81 plus the #646 change
 - Replaces: ADR-0026, ADR-0040, ADR-0041, ADR-0048 (old numbers, for search)
 
 ## Scope

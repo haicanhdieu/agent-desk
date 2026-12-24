@@ -1,7 +1,7 @@
 # 0105. Provider plugins and connections
 
 - Status: Accepted
-- Last verified: 2026-12-24 against aa9e3e51 plus the #646 change
+- Last verified: 2026-12-24 against 608efc81 plus the #646 change
 - Replaces: ADR-0005 (adapter seams), ADR-0039 (connections part), ADR-0045, ADR-0047 (connections side), ADR-0051, ADR-0052, ADR-0054 (credentials)
 
 ## Scope
