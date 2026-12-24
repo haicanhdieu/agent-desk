@@ -31,6 +31,10 @@ function Harness({
   );
 }
 
+const list = () => screen.getByRole('combobox', { name: 'How the site takes it' });
+const scriptLine = () => screen.getByText('Your script sends').closest('p');
+const methodsSection = () => screen.getByText('Limit to some methods').closest('details');
+
 const gatewayDraft = (over: Partial<SecretModeDraft> = {}): SecretModeDraft => ({
   ...emptySecretModeDraft,
   mode: 'gateway',
@@ -63,15 +67,36 @@ describe('SecretModeFields modes', () => {
   it('has no mode picked and no Gateway fields for a fresh draft', () => {
     render(<Harness />);
     for (const r of screen.getAllByRole('radio')) expect(r).not.toBeChecked();
-    expect(screen.queryByText('Hosts')).toBeNull();
+    expect(screen.queryByText('Sites that need it')).toBeNull();
   });
 
-  it('starts a new secret Gateway on Header Authorization with the Bearer prefix and six methods', async () => {
+  it('shows the sites, the choice, the script line and a closed Methods section, in that order', async () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.click(screen.getByRole('radio', { name: 'Gateway' }));
-    expect(screen.getByLabelText('Header name')).toHaveValue('Authorization');
-    expect(screen.getByLabelText('Prefix (optional)')).toHaveValue('Bearer');
+    const parts = [
+      screen.getByRole('textbox', { name: 'Sites that need it' }),
+      list(),
+      screen.getByText('Your script sends'),
+      screen.getByText('Limit to some methods'),
+    ];
+    for (const [i, part] of parts.slice(1).entries()) {
+      expect(parts[i].compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(methodsSection()).not.toHaveAttribute('open');
+    expect(screen.queryByLabelText('Header name')).toBeNull();
+    expect(screen.queryByLabelText('Prefix (optional)')).toBeNull();
+    expect(screen.getAllByRole('textbox')).toEqual([parts[0]]);
+  });
+
+  it('offers five choices with Bearer token picked for a new secret, and six methods', () => {
+    render(<Harness initial={gatewayDraft()} />);
+    expect(
+      within(list())
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Bearer token', 'API key header', 'Basic auth', 'URL parameter', 'Custom']);
+    expect(list()).toHaveDisplayValue('Bearer token');
     const methods = within(screen.getByRole('group', { name: 'Methods' })).getAllByRole('checkbox');
     expect(methods.map((m) => m.getAttribute('aria-label') ?? m.closest('label')?.textContent)).toEqual([
       'GET',
@@ -85,21 +110,48 @@ describe('SecretModeFields modes', () => {
 
   it('keeps the Gateway fields when the person switches mode and back', async () => {
     const user = userEvent.setup();
-    render(<Harness initial={gatewayDraft({ header: 'X-Api-Key' })} />);
+    render(<Harness initial={gatewayDraft({ choice: 'custom', header: 'X-Abc-Auth' })} />);
     await user.click(screen.getByRole('radio', { name: 'Setup only' }));
     expect(screen.queryByLabelText('Header name')).toBeNull();
     await user.click(screen.getByRole('radio', { name: 'Gateway' }));
-    expect(screen.getByLabelText('Header name')).toHaveValue('X-Api-Key');
+    expect(screen.getByLabelText('Header name')).toHaveValue('X-Abc-Auth');
     expect(screen.getByRole('button', { name: 'Remove label registry.npmjs.org' })).toBeInTheDocument();
   });
 
-  it('shows the Basic and Query fields for their attach shape', async () => {
+  it('shows the extra boxes of each choice', async () => {
     const user = userEvent.setup();
     render(<Harness initial={gatewayDraft()} />);
-    await user.click(screen.getByRole('radio', { name: 'Basic' }));
-    expect(screen.getByLabelText('User name (optional)')).toBeInTheDocument();
-    await user.click(screen.getByRole('radio', { name: 'Query' }));
-    expect(screen.getByLabelText('Parameter name')).toBeInTheDocument();
+    const boxes = () =>
+      screen
+        .getAllByRole('textbox')
+        .slice(1)
+        .map((box) => (box as HTMLInputElement).labels?.[0]?.textContent);
+    for (const [choice, labels] of [
+      ['API key header', []],
+      ['Basic auth', ['User name (optional)']],
+      ['URL parameter', ['Parameter name']],
+      ['Custom', ['Header name', 'Prefix (optional)']],
+      ['Bearer token', []],
+    ] as const) {
+      await user.selectOptions(list(), choice);
+      expect(boxes()).toEqual(labels);
+    }
+    await user.selectOptions(list(), 'URL parameter');
+    expect(screen.getByLabelText('Parameter name')).toHaveValue('api_key');
+  });
+
+  it.each([
+    [{}, 'Authorization: Bearer $NAME'],
+    [{ choice: 'apikey' }, 'X-API-Key: $NAME'],
+    [{ choice: 'basic' }, 'password $NAME'],
+    [{ choice: 'basic', username: 'deploy-bot' }, 'user deploy-bot, password $NAME'],
+    [{ choice: 'query' }, 'https://registry.npmjs.org/…?api_key=$NAME'],
+    [{ choice: 'query', hosts: [], param: '' }, 'https://<first site>/…?<parameter>=$NAME'],
+    [{ choice: 'custom', header: 'X-Abc-Auth', scheme: 'Token' }, 'X-Abc-Auth: Token $NAME'],
+    [{ choice: 'custom' }, '<header name>: $NAME'],
+  ] satisfies [Partial<SecretModeDraft>, string][])('says what the script sends for %o', (over, line) => {
+    render(<Harness initial={gatewayDraft(over)} />);
+    expect(scriptLine()?.textContent).toBe(`Your script sends ${line}`);
   });
 });
 
@@ -113,13 +165,13 @@ describe('SecretModeFields validation', () => {
   });
 
   it('reports a Query Gateway with no parameter', () => {
-    expect(validateSecretMode(gatewayDraft({ attachKind: 'query', param: ' ' }))).toEqual({
+    expect(validateSecretMode(gatewayDraft({ choice: 'query', param: ' ' }))).toEqual({
       param: 'Enter a parameter name.',
     });
   });
 
-  it('reports a Header Gateway with no header name', () => {
-    expect(validateSecretMode(gatewayDraft({ header: '' }))).toEqual({ header: 'Enter a header name.' });
+  it('reports a Custom Gateway with no header name', () => {
+    expect(validateSecretMode(gatewayDraft({ choice: 'custom' }))).toEqual({ header: 'Enter a header name.' });
   });
 
   it('reports a host with a port out of range with the contract host message', () => {
@@ -129,23 +181,25 @@ describe('SecretModeFields validation', () => {
   });
 
   it('accepts a Gateway with Basic and no user name', () => {
-    expect(validateSecretMode(gatewayDraft({ attachKind: 'basic' }))).toBeNull();
+    expect(validateSecretMode(gatewayDraft({ choice: 'basic' }))).toBeNull();
   });
 
   it('reports a prefix and a Basic user name a run could not use', () => {
-    expect(validateSecretMode(gatewayDraft({ scheme: 'x'.repeat(32) }))).toEqual({
+    expect(validateSecretMode(gatewayDraft({ choice: 'custom', header: 'X-Key', scheme: 'x'.repeat(32) }))).toEqual({
       scheme: 'Use 31 plain characters or fewer.',
     });
-    expect(validateSecretMode(gatewayDraft({ attachKind: 'basic', username: 'a:b' }))).toEqual({
+    expect(validateSecretMode(gatewayDraft({ choice: 'basic', username: 'a:b' }))).toEqual({
       username: 'Use 256 characters or fewer, without a colon.',
     });
   });
 
   it('shows the prefix and user name errors under their fields', () => {
-    const { unmount } = render(<Harness initial={gatewayDraft()} errors={{ scheme: 'Bad prefix.' }} />);
+    const { unmount } = render(
+      <Harness initial={gatewayDraft({ choice: 'custom' })} errors={{ scheme: 'Bad prefix.' }} />,
+    );
     expect(screen.getByLabelText('Prefix (optional)')).toHaveAccessibleDescription(/Bad prefix\./);
     unmount();
-    render(<Harness initial={gatewayDraft({ attachKind: 'basic' })} errors={{ username: 'Bad user.' }} />);
+    render(<Harness initial={gatewayDraft({ choice: 'basic' })} errors={{ username: 'Bad user.' }} />);
     expect(screen.getByLabelText('User name (optional)')).toHaveAccessibleDescription(/Bad user\./);
   });
 
@@ -162,7 +216,7 @@ describe('SecretModeFields validation', () => {
   it('shows the Gateway errors under their fields', () => {
     render(
       <Harness
-        initial={gatewayDraft({ hosts: [], attachKind: 'query' })}
+        initial={gatewayDraft({ hosts: [], choice: 'query' })}
         errors={{ hosts: 'Add at least one host.', param: 'Enter a parameter name.' }}
       />,
     );
@@ -173,7 +227,7 @@ describe('SecretModeFields validation', () => {
 
 describe('SecretModeFields contract shape', () => {
   it('builds the Query attach with the contract name, not param', () => {
-    expect(gatewayOf(gatewayDraft({ attachKind: 'query', param: 'access_token' })).attach).toEqual({
+    expect(gatewayOf(gatewayDraft({ choice: 'query', param: 'access_token' })).attach).toEqual({
       kind: 'query',
       name: 'access_token',
     });
@@ -181,8 +235,25 @@ describe('SecretModeFields contract shape', () => {
 
   it('reads the contract Query name back into the drawn param field', () => {
     const d = draftOf('gateway', { hosts: ['a.example.com'], attach: { kind: 'query', name: 'access_token' } });
-    expect(d.attachKind).toBe('query');
+    expect(d.choice).toBe('query');
     expect(d.param).toBe('access_token');
+  });
+
+  it.each([
+    ['bearer', { kind: 'header', name: 'Authorization', scheme: 'Bearer' }],
+    ['apikey', { kind: 'header', name: 'X-API-Key' }],
+    ['basic', { kind: 'basic' }],
+    ['basic', { kind: 'basic', username: 'ci-bot' }],
+    ['query', { kind: 'query', name: 'token' }],
+    ['custom', { kind: 'header', name: 'authorization', scheme: 'Bearer' }],
+    ['custom', { kind: 'header', name: 'Authorization', scheme: 'bearer' }],
+    ['custom', { kind: 'header', name: 'Authorization' }],
+    ['custom', { kind: 'header', name: 'X-Api-Key' }],
+    ['custom', { kind: 'header', name: 'X-API-Key', scheme: 'Token' }],
+  ] as const)('opens a saved attach on %s and saves it unchanged: %o', (choice, attach) => {
+    const d = draftOf('gateway', { hosts: ['a.example.com'], attach });
+    expect(d.choice).toBe(choice);
+    expect(gatewayOf(d).attach).toEqual(attach);
   });
 
   it('uses the contract table for needing the value again', () => {
@@ -206,15 +277,15 @@ describe('SecretModeFields Gateway with Basic and Query errors', () => {
   it('Gateway with Basic: typing a user name builds the Basic attach, and none is optional', async () => {
     const user = userEvent.setup();
     let last: SecretModeDraft | undefined;
-    render(<Harness initial={gatewayDraft({ attachKind: 'basic' })} onDraft={(d) => (last = d)} />);
-    expect(validateSecretMode(gatewayDraft({ attachKind: 'basic' }))).toBeNull();
-    expect(gatewayOf(gatewayDraft({ attachKind: 'basic' })).attach).toEqual({ kind: 'basic' });
+    render(<Harness initial={gatewayDraft({ choice: 'basic' })} onDraft={(d) => (last = d)} />);
+    expect(validateSecretMode(gatewayDraft({ choice: 'basic' }))).toBeNull();
+    expect(gatewayOf(gatewayDraft({ choice: 'basic' })).attach).toEqual({ kind: 'basic' });
     await user.type(screen.getByLabelText('User name (optional)'), 'deploy');
     expect(last && gatewayOf(last).attach).toEqual({ kind: 'basic', username: 'deploy' });
   });
 
   it('Gateway error for a Query with no parameter shows under Parameter name', () => {
-    render(<Harness initial={gatewayDraft({ attachKind: 'query' })} errors={{ param: 'Enter a parameter name.' }} />);
+    render(<Harness initial={gatewayDraft({ choice: 'query' })} errors={{ param: 'Enter a parameter name.' }} />);
     expect(screen.getByLabelText('Parameter name')).toHaveAccessibleDescription(/Enter a parameter name\./);
   });
 });

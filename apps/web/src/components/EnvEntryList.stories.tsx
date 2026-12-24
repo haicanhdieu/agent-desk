@@ -139,7 +139,7 @@ export const AddingSecretGateway: Story = {
 
 /** Gateway with no host and the query shape without its parameter name: field errors on submit, input kept. */
 export const AddingSecretGatewayErrors: Story = {
-  args: secrets({ initial: { adding: true, draft: { mode: 'gateway', attachKind: 'query' } } }),
+  args: secrets({ initial: { adding: true, draft: { mode: 'gateway', choice: 'query', param: '' } } }),
   play: async ({ canvasElement }) => {
     const form = formOf(canvasElement, 'Add secret');
     await userEvent.type(form.getByLabelText('Name'), 'MIRROR_TOKEN');

@@ -36,7 +36,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Gateway picked: hosts, "Send it as" Header with its name and prefix, two methods ticked. */
+/** Gateway picked: a saved site on Bearer token, two methods ticked. */
 export const Gateway: Story = { args: { value: draftOf('gateway', envGatewayNpm) } };
 export const SetupOnly: Story = { args: { value: draftOf('setup_only') } };
 export const Exposed: Story = { args: { value: draftOf('exposed') } };
@@ -46,13 +46,13 @@ export const ExposedDisabled: Story = {
 };
 /** Nothing picked yet on submit. */
 export const Errors: Story = { args: { errors: { mode: 'Pick how runs get this secret.' } } };
-/** Gateway with no host and the query shape without its parameter name. */
+/** Gateway with no site and the URL parameter choice without its parameter name. */
 export const GatewayErrors: Story = {
   args: {
-    value: { ...draftOf('gateway'), attachKind: 'query' },
+    value: { ...draftOf('gateway'), choice: 'query', param: '' },
     errors: { hosts: 'Add at least one host.', param: 'Enter a parameter name.' },
   },
 };
 export const GatewayBasic: Story = {
-  args: { value: { ...draftOf('gateway', envGatewayNpm), attachKind: 'basic', username: 'ci-bot' } },
+  args: { value: { ...draftOf('gateway', envGatewayNpm), choice: 'basic', username: 'ci-bot' } },
 };

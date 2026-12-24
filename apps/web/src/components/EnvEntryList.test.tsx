@@ -497,8 +497,9 @@ describe('EnvEntryList secret modes on the contract types', () => {
     await user.type(within(form).getByLabelText('Name'), 'TOKEN_X');
     await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
     await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
-    await user.type(within(form).getByRole('textbox', { name: 'Hosts' }), 'api.example.com{Enter}');
-    await user.click(within(form).getByRole('radio', { name: 'Query' }));
+    await user.type(within(form).getByRole('textbox', { name: 'Sites that need it' }), 'api.example.com{Enter}');
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'How the site takes it' }), 'URL parameter');
+    await user.clear(within(form).getByLabelText('Parameter name'));
     await user.type(within(form).getByLabelText('Parameter name'), 'access_token');
     await user.click(within(form).getByRole('button', { name: 'Add secret' }));
     await waitFor(() =>
@@ -633,6 +634,6 @@ describe('EnvEntryList focus rules', () => {
 
     await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
     await submit();
-    expect(within(form).getByLabelText('Hosts')).toHaveFocus();
+    expect(within(form).getByLabelText('Sites that need it')).toHaveFocus();
   });
 });
