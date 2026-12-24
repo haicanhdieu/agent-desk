@@ -268,7 +268,7 @@ export const projectConnectionItems = {
     ],
     usedBy: { code: false, board: false },
   },
-  // A GitHub connection made with a personal access token (the refusing deployment marks it, see msw/connections.ts).
+  // A GitHub connection made with a personal access token.
   githubPersonalWorking: {
     ...connectionShowcase.githubWorking,
     id: projectItemId(12),

@@ -6897,7 +6897,7 @@ describe('credential broker grants', () => {
             ...bound.provider.manifest,
             connect: [{ ...bound.provider.manifest.connect[0], id: 'pat', personCredential: true }],
           } as unknown as NonNullable<typeof bound.provider>['manifest'];
-          return { ...bound, provider: { ...bound.provider, manifest }, confirmMethod: async () => false };
+          return { ...bound, provider: { ...bound.provider, manifest } };
         },
       };
     };
