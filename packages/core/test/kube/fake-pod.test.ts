@@ -594,6 +594,20 @@ describe('fake-pod.mjs', () => {
       expect(logLines()).toEqual(expect.arrayContaining(['agentdesk: setup begin', 'agentdesk: setup passed']));
     });
 
+    it('logs the plugins the script asks for between plugins begin and end', async () => {
+      await boot({
+        RUN_MODE: 'setup_test',
+        SETUP_SCRIPT:
+          '# --fake-plugin-installed=superpowers@claude-plugins-official\n# --fake-plugin-failed=acme-lint@acme-tools',
+      });
+      const lines = logLines();
+      expect(lines.slice(lines.indexOf('agentdesk: plugins begin'), lines.indexOf('agentdesk: plugins end'))).toEqual([
+        'agentdesk: plugins begin',
+        'agentdesk: plugin installed superpowers@claude-plugins-official',
+        'agentdesk: plugin failed acme-lint@acme-tools',
+      ]);
+    });
+
     it('exits 78 before the session when the setup script fails in a real run', async () => {
       await expect(boot({ SETUP_SCRIPT: 'x --fake-setup-fail' })).rejects.toMatchObject({ code: 78 });
       expect(read('exit')).toBe('78');

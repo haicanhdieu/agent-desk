@@ -251,16 +251,20 @@ export function playSetupTest(testId: string): void {
     notifySetupTest(t);
   });
   step(400, () => marker('plugins_begin', 'agentdesk: plugins begin'));
+  // `--fake-plugin-failed=<id>` in the script makes that plugin fail, as in the fake pod.
+  const script = testScripts.get(testId) ?? '';
+  const refused = new Set([...script.matchAll(/--fake-plugin-failed=([A-Za-z0-9._@-]+)/g)].map((m) => m[1]));
   for (const p of plugins) {
     step(300, (t) => {
-      t.plugins.installed.push(p.id);
-      marker('plugin_installed', `agentdesk: plugin installed ${p.id}`, { pluginId: p.id });
+      const state = refused.has(p.id) ? 'failed' : 'installed';
+      t.plugins[state].push(p.id);
+      marker(`plugin_${state}`, `agentdesk: plugin ${state} ${p.id}`, { pluginId: p.id });
       notifySetupTest(t);
     });
   }
   step(300, () => marker('plugins_end', 'agentdesk: plugins end'));
   step(300, () => marker('setup_begin', 'agentdesk: setup begin'));
-  const fails = failsInMock(testScripts.get(testId) ?? '');
+  const fails = failsInMock(script);
   step(500, () =>
     appendSetupTestEvent(testId, { kind: 'setup_output', text: '+ set -euo pipefail\n', truncated: false }),
   );

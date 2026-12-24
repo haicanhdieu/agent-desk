@@ -6,7 +6,8 @@
 //     logs the identity it gives git, on a resume too; the fake pod runs no git, so this line is how a test sees the
 //     trigger person reach the pod), then `agentdesk: checkout <sha>`, `plugins begin`, `plugins end`, the setup markers (`setup skipped (no script)`, or
 //     `setup begin` + `setup passed` | `setup failed exit=1` when SETUP_SCRIPT contains `--fake-setup-fail`; the script is
-//     never executed; with `--fake-setup-hold` in the script the result line waits for a `release-setup` file in the
+//     never executed; each `--fake-plugin-installed=<id>` or `--fake-plugin-failed=<id>` in the script logs
+//     `agentdesk: plugin installed|failed <id>` between `plugins begin` and `plugins end`; with `--fake-setup-hold` in the script the result line waits for a `release-setup` file in the
 //     state dir, so a test can inspect the live setup-test pod before it ends), then `agentdesk: session started`, write a banner and PROMPT to `pane`;
 //   - for every env name starting `E2E_` log `agentdesk: env <NAME> <first 12 hex of sha256(value)>` (an empty value is
 //     allowed), right after the identity line, so a test sees which project env reached the pod without the value ever
@@ -569,6 +570,10 @@ if (prompt.includes('--fake-pending')) {
     const echoToPane = echoEnv();
     prepLog(`agentdesk: checkout ${'0'.repeat(40)}`);
     prepLog('agentdesk: plugins begin');
+    // The fake installs nothing: the script names the results a test wants to see.
+    for (const [, state, id] of setupScript.matchAll(/--fake-plugin-(installed|failed)=([A-Za-z0-9._@-]+)/g)) {
+      prepLog(`agentdesk: plugin ${state} ${id}`);
+    }
     prepLog('agentdesk: plugins end');
     if (setupScript === '') {
       prepLog('agentdesk: setup skipped (no script)');

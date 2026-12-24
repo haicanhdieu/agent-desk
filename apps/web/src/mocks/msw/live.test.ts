@@ -120,6 +120,20 @@ describe('scripted setup tests', () => {
     expect(messages.at(-1)).toMatchObject({ event: 'status', data: { status: 'passed' } });
   });
 
+  it('a plugin the script names with `--fake-plugin-failed` fails and the others install', async () => {
+    const test = await create('# --fake-plugin-failed=acme-lint@acme-tools');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    playSetupTest(test.id);
+    vi.advanceTimersByTime(60_000);
+    expect(row(test.id).plugins).toEqual({
+      installed: ['superpowers@claude-plugins-official', 'context7@claude-plugins-official'],
+      skipped: [],
+      failed: ['acme-lint@acme-tools'],
+    });
+    const texts = (mockDb.state.setupTestEvents[test.id] ?? []).map((e) => e.payload['text']);
+    expect(texts).toContain('agentdesk: plugin failed acme-lint@acme-tools');
+  });
+
   it('a script with `exit 1` fails; an ended test stops playing; a reset drops it', async () => {
     const failing = await create('echo hi\nexit 1\n');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

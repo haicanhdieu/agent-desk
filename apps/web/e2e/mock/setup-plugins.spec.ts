@@ -1,0 +1,61 @@
+import { expect, test, type Page } from '@playwright/test';
+import { INVOICER_API, ORG, seedAgents } from './mock';
+
+// The Plugins panel of a runner's Setup script tab against the mock server (#677). The panel follows the project's
+// default agent: a preview of what the repo enables for Claude Code, the last test's results for an agent whose config
+// Agent Desk does not preview. `--fake-plugin-failed=<id>` in the script makes the mocked setup test fail that plugin.
+
+const SUPERPOWERS = 'superpowers@claude-plugins-official';
+const CONTEXT7 = 'context7@claude-plugins-official';
+const ACME = 'acme-lint@acme-tools';
+const FAILED = 'Install failed, the run continued without it';
+
+const openScriptTab = async (page: Page): Promise<void> => {
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/runners?tab=script`);
+  await expect(page.getByRole('textbox', { name: 'Setup script' })).toBeVisible();
+};
+
+const panelOf = (page: Page) => page.getByRole('complementary', { name: 'Plugins and history' });
+
+const rowOf = (page: Page, id: string) => page.getByRole('listitem').filter({ has: page.getByTitle(id) });
+
+/** Runs a setup test whose script makes the third-party plugin fail, and waits for its result. */
+async function testWithFailingPlugin(page: Page): Promise<void> {
+  const editor = page.getByRole('textbox', { name: 'Setup script' });
+  await editor.press('Control+End');
+  await editor.pressSequentially(`\n# --fake-plugin-failed=${ACME}`);
+  await page.getByRole('button', { name: 'Test setup' }).click();
+  await expect(page.getByText(/^Last test passed/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/2 plugins installed, 1 failed/)).toBeVisible();
+}
+
+test('the panel previews every plugin the repo enables, from any marketplace, and the test shows what failed', async ({
+  page,
+}) => {
+  await openScriptTab(page);
+  const panel = panelOf(page);
+  await expect(panel.getByText('Same for every runner')).toBeVisible();
+  for (const id of [SUPERPOWERS, CONTEXT7, ACME]) await expect(rowOf(page, id)).toContainText('Will install');
+  await expect(panel.getByText(/approved/i)).toHaveCount(0);
+
+  await testWithFailingPlugin(page);
+  await page.getByRole('button', { name: 'View log' }).click();
+  await expect(rowOf(page, SUPERPOWERS)).toContainText('Installed');
+  await expect(rowOf(page, CONTEXT7)).toContainText('Installed');
+  await expect(rowOf(page, ACME)).toContainText(FAILED);
+  await expect(page.getByRole('list', { name: 'Setup phases' })).toContainText('2 installed, 1 failed');
+});
+
+test('with Codex as the default agent the panel shows the last test instead of a preview', async ({ page }) => {
+  // The scenario's default agent is Codex.
+  await seedAgents(page, 'swapDeleteFails');
+  await openScriptTab(page);
+  const panel = panelOf(page);
+  await expect(panel.getByText("Agent Desk cannot preview this agent's plugins.")).toBeVisible();
+  await expect(panel.getByText('.claude/settings.json')).toHaveCount(0);
+
+  await testWithFailingPlugin(page);
+  await expect(panel.getByText('From the last test')).toBeVisible();
+  await expect(rowOf(page, SUPERPOWERS)).toContainText('Installed');
+  await expect(rowOf(page, ACME)).toContainText(FAILED);
+});
