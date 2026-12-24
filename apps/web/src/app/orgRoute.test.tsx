@@ -40,7 +40,9 @@ describe('org layout route after a slug change (BR-16)', () => {
     await user.click(url);
     (url as HTMLInputElement).select();
     await user.paste('acme-new');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const form = url.closest('form');
+    if (form === null) throw new Error('the URL field is not in a form');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
     await user.click(await screen.findByRole('button', { name: 'Change URL' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/o/acme-new/settings/general'));
 

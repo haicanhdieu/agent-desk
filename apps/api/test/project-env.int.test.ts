@@ -201,6 +201,8 @@ describe('variables', () => {
       name: 'FOO',
       kind: 'plain',
       value: 'first',
+      mode: null,
+      gateway: null,
       updatedAt: expect.any(String),
       updatedBy: 'pe-a-owner',
     });
