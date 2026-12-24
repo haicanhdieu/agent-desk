@@ -631,6 +631,43 @@ describe('EnvEntryList secret modes on the contract types', () => {
     }
   });
 
+  // The API accepts shapes the form would write differently; none of them is a change the person made.
+  it.each<[string, Partial<GatewaySpec>]>([
+    ['Bearer token', { attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' } }],
+    ['API key header', { attach: { kind: 'header', name: 'X-API-Key' } }],
+    ['API key header with an empty prefix', { attach: { kind: 'header', name: 'X-API-Key', scheme: '' } }],
+    ['Basic auth', { attach: { kind: 'basic' } }],
+    ['Basic auth with a user', { attach: { kind: 'basic', username: 'ci-bot' } }],
+    ['Basic auth with an empty user', { attach: { kind: 'basic', username: '' } }],
+    ['Basic auth with a padded user', { attach: { kind: 'basic', username: ' ci-bot ' } }],
+    ['URL parameter', { attach: { kind: 'query', name: 'access_token' } }],
+    ['Custom', { attach: { kind: 'header', name: 'X-Abc-Auth', scheme: 'Token' } }],
+    ['Custom without a prefix', { attach: { kind: 'header', name: 'X-Abc-Auth' } }],
+    ['Custom with an empty prefix', { attach: { kind: 'header', name: 'X-Abc-Auth', scheme: '' } }],
+    ['Custom with a padded prefix', { attach: { kind: 'header', name: 'X-Abc-Auth', scheme: 'Token ' } }],
+    ['methods out of list order', { methods: ['POST', 'GET'] }],
+    ['an empty method list', { methods: [] }],
+  ])('sends no gateway change and asks for no value when a saved %s is left as is', async (_, saved) => {
+    const gateway: GatewaySpec = {
+      hosts: ['registry.npmjs.org'],
+      attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' },
+      ...saved,
+    };
+    const { user, props } = setup({
+      kind: 'secret',
+      entries: [{ name: 'NPM_TOKEN', mode: 'gateway', gateway }],
+      secretPolicy: allowed,
+    });
+    await user.click(btn('Edit NPM_TOKEN'));
+    const form = addGroup('Edit NPM_TOKEN');
+    expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(within(form).queryByText('Enter the value again: it will go somewhere new.')).toBeNull();
+
+    await user.type(within(form).getByLabelText('New value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(props.onUpdate).toHaveBeenCalledWith('NPM_TOKEN', 'long-enough-secret'));
+  });
+
   it('states the Gateway name rule under Name only while Gateway is picked', async () => {
     const { user } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
     await user.click(btn('Add secret'));

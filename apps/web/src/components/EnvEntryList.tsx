@@ -203,10 +203,13 @@ function EntryForm({
     secret && draft.mode
       ? { mode: draft.mode, ...(draft.mode === 'gateway' ? { gateway: gatewayOf(draft) } : {}) }
       : undefined;
+  // Compared with what the untouched form would send, not the saved JSON: the API accepts shapes the form writes
+  // differently (method order, an empty prefix, padded text), and those are not a change the person made.
+  const untouched = saved?.gateway ? gatewayOf(draftOf(savedMode, saved.gateway)) : undefined;
   const settingChanged =
     replace &&
     (setting?.mode !== savedMode ||
-      (setting?.mode === 'gateway' && JSON.stringify(setting.gateway) !== JSON.stringify(saved?.gateway)));
+      (setting?.mode === 'gateway' && JSON.stringify(setting.gateway) !== JSON.stringify(untouched)));
   const needsValue =
     replace &&
     settingChanged &&
