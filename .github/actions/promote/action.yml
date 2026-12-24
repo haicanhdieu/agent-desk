@@ -74,3 +74,9 @@ runs:
         url="$(gh pr create --base stable --head "$BRANCH" --title "chore: promote ${VALUE} to stable" \
           --body-file "$RUNNER_TEMP/promote.md")"
         { echo "### Promotion PR"; echo; echo "$url"; echo; cat "$RUNNER_TEMP/promote.md"; } >> "$GITHUB_STEP_SUMMARY"
+    # The picks leave the workspace on a branch from stable, which has no copy of this action. Go back to the
+    # workflow's own commit so the runner can find action.yml for the post steps (the App token's revoke).
+    - name: Return to the workflow's commit
+      if: always()
+      shell: bash
+      run: git checkout --force --detach "$GITHUB_SHA"
