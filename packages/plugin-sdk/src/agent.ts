@@ -86,7 +86,7 @@ export const AgentManifestSchema = z.object({
   reservedEnvPrefixes: z.array(z.string().min(1)),
   /** Hints for the run page terminal. */
   terminal: z.object({ themeRemap: z.string().min(1).optional() }).optional(),
-  /** Where the agent keeps its CLI plugins: the settings file and the plugin stores it starts with. */
+  /** Where the agent keeps its CLI plugins: the settings file. */
   agentPlugins: z.object({ settingsPath: z.string().min(1) }).optional(),
 });
 export type AgentManifest = z.infer<typeof AgentManifestSchema>;

@@ -43,6 +43,31 @@ describe('opencode planPlugins', () => {
     expect(ids).toEqual(['@s/n@?1', 'x', 'git-tool', 'git-scp', 'git-short', 'git-bare', 'invalid-id']);
   });
 
+  it('gives every selected plugin its own id, so one result cannot hide another', () => {
+    const { install, failed } = plan([
+      'git+https://u:tok@host.example/team-a/plugin.git',
+      'git+https://u:tok@host.example/team-b/plugin.git',
+      'github:team-c/plugin',
+      'org/plugin-2',
+      'https://host.example',
+      7,
+    ]);
+    expect(install.map((p) => p.id)).toEqual([
+      'git-plugin',
+      'git-plugin-2',
+      'git-plugin-3',
+      'git-plugin-2-2',
+      'invalid-id-2',
+    ]);
+    expect(failed).toEqual(['invalid-id']);
+  });
+
+  it('keeps a repeated id inside the length the log parser accepts', () => {
+    const long = 'n'.repeat(140);
+    const ids = plan([`org-a/${long}`, `org-b/${long}`]).install.map((p) => p.id);
+    expect(ids).toEqual([`git-${long}`.slice(0, 129), `${`git-${long}`.slice(0, 127)}-2`]);
+  });
+
   it('refuses options, control characters and values that are not text, and skips disable entries', () => {
     expect(plan(['-opencode.x', '--global', 'a\nagentdesk: plugin installed b', 7, { options: {} }, ''])).toEqual({
       install: [],

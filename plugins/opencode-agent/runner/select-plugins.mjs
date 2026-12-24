@@ -51,6 +51,18 @@ function packageId(spec) {
   return (version === '' || /[:/]/.test(version) ? name : `${name}@${sanitise(version)}`).slice(0, ID_MAX);
 }
 
+/**
+ * The log and the plugins panel keep one result per id, so a repeated one gets `-2`, `-3`, and so on.
+ * @param {string} id
+ * @param {Set<string>} taken
+ */
+function uniqueId(id, taken) {
+  let unique = id;
+  for (let n = 2; taken.has(unique); n += 1) unique = `${id.slice(0, ID_MAX - `-${n}`.length)}-${n}`;
+  taken.add(unique);
+  return unique;
+}
+
 /** @param {string} spec @param {string} configDir */
 function localPath(spec, configDir) {
   try {
@@ -102,6 +114,8 @@ export function planPlugins(layers, repoDir, exists) {
   if (CONFIG_FILES.map((file) => join(repoDir, file)).some((path) => exists(path) && !loaded.has(path))) {
     plan.failed.push('invalid-config');
   }
+  const taken = new Set(plan.failed);
+  for (const plugin of plan.install) plugin.id = uniqueId(plugin.id, taken);
   return plan;
 }
 
