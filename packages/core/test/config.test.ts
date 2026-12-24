@@ -6,7 +6,6 @@ import { agentPluginId } from '@agentdesk/plugin-sdk';
 import {
   assertBrokerConfig,
   findWorkspaceRoot,
-  refusesPersonTokens,
   refusesUnverifiedSignIn,
   parseConfig,
   parsePluginConfig,
@@ -586,7 +585,6 @@ describe('credential broker config', () => {
     expect(c.BROKER_PROXY_PORT).toBe(3128);
     expect(c.BROKER_HEALTH_PORT).toBe(3129);
     expect(c.BROKER_GRANT_CACHE_SECONDS).toBe(10);
-    expect(c.RUN_ALLOW_PERSON_TOKENS).toBe(false);
     expect(c.RUN_ALLOW_UNVERIFIED_SIGNIN).toBe(false);
     expect(c.FAKE_HOSTS_PORT).toBe(3443);
     expect(c.FAKE_GATEWAY_HOST_PORT).toBe(3444);
@@ -633,24 +631,20 @@ describe('credential broker config', () => {
     expect(() => parseConfig({ ...base, BROKER_PROXY_URL: 'ftp://broker:3128' })).toThrow('BROKER_PROXY_URL');
   });
 
-  it('refuses person tokens and unverified sign-in only in production with the broker on and no opt-in', () => {
+  it('refuses unverified sign-in only in production with the broker on and no opt-in', () => {
     const on = parseConfig({ ...prod, ...wired });
-    expect(refusesPersonTokens(on)).toBe(true);
     expect(refusesUnverifiedSignIn(on)).toBe(true);
-    const opted = parseConfig({
-      ...prod,
-      ...wired,
-      RUN_ALLOW_PERSON_TOKENS: 'true',
-      RUN_ALLOW_UNVERIFIED_SIGNIN: 'true',
-    });
-    expect(refusesPersonTokens(opted)).toBe(false);
+    const opted = parseConfig({ ...prod, ...wired, RUN_ALLOW_UNVERIFIED_SIGNIN: 'true' });
     expect(refusesUnverifiedSignIn(opted)).toBe(false);
     const off = parseConfig({ ...prod, RUN_CREDENTIAL_BROKER: 'off' });
-    expect(refusesPersonTokens(off)).toBe(false);
     expect(refusesUnverifiedSignIn(off)).toBe(false);
     const dev = parseConfig({ ...base, RUN_CREDENTIAL_BROKER: 'on' });
-    expect(refusesPersonTokens(dev)).toBe(false);
     expect(refusesUnverifiedSignIn(dev)).toBe(false);
+  });
+
+  it('still starts when a deployment sets a RUN_ALLOW_ key that was removed, and drops it', () => {
+    const c = parseConfig({ ...prod, ...wired, RUN_ALLOW_REMOVED_SETTING: 'true' });
+    expect(c).not.toHaveProperty('RUN_ALLOW_REMOVED_SETTING');
   });
 
   it('.env.example runs local dev through the broker', () => {

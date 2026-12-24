@@ -1,10 +1,8 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { refusedMethodIds } from '@/features/connections/pluginRows';
 import { managedProviderFixtures, MOCK_PUBLIC_ORIGIN, providerFixtures } from '@/mocks/dto/providers';
-import { runsRefusalProviders } from '@/mocks/msw/connections';
-import { ConnectPane, RUNS_REFUSED_METHOD, type ConnectPaneProps } from './ConnectPane';
+import { ConnectPane, type ConnectPaneProps } from './ConnectPane';
 
 const provider = (id: string) => {
   const found = providerFixtures.find((p) => p.id === id);
@@ -532,90 +530,5 @@ describe('GitLab methods', () => {
     render(<ConnectPane {...props({ provider: gitlab, initialMethod })} />);
     expect(screen.queryByRole('radiogroup')).toBeNull();
     expect(field(label)).toHaveAttribute('type', 'password');
-  });
-});
-
-describe('ConnectPane, methods runs refuse', () => {
-  const gitlab = provider('gitlab');
-  const REASON = RUNS_REFUSED_METHOD;
-
-  it('BR-31: a refused method is disabled with the reason in place of its description; the other is selectable', () => {
-    render(<ConnectPane {...props({ provider: github, refusedMethods: ['pat'] })} />);
-    const refused = screen.getByRole('radio', { name: /Personal access token/ });
-    expect(refused).toBeDisabled();
-    expect(refused).toHaveAccessibleDescription(REASON);
-    expect(screen.getByText(REASON)).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /GitHub App/ })).toBeEnabled();
-  });
-
-  it('BR-31: a refused method is never preselected', () => {
-    render(<ConnectPane {...props({ provider: gitlab, refusedMethods: ['bot'] })} />);
-    expect(screen.getByRole('radio', { name: /Bot account/ })).not.toBeChecked();
-    expect(screen.getByRole('radio', { name: /Personal access token/ })).toBeChecked();
-  });
-
-  it('BR-31: the only method refused: the method step shows with the reason and Continue is disabled', () => {
-    render(
-      <ConnectPane
-        {...props({
-          provider: { ...github, connect: github.connect.filter((m) => m.id === 'pat') },
-          refusedMethods: ['pat'],
-        })}
-      />,
-    );
-    expect(screen.getByRole('radiogroup', { name: 'How should Agent Desk connect?' })).toBeInTheDocument();
-    expect(screen.getByText(REASON)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-    expect(document.querySelector('input[type="password"]')).toBeNull();
-  });
-
-  it('BR-31: reconnect with the saved method refused opens on the method step, not its fields', () => {
-    render(
-      <ConnectPane
-        {...props({ mode: 'reconnect', provider: gitlab, initialMethod: 'pat', refusedMethods: ['pat'] })}
-      />,
-    );
-    expect(screen.getByRole('radiogroup', { name: 'How should Agent Desk connect?' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /Personal access token/ })).toBeDisabled();
-    expect(screen.getByRole('radio', { name: /Bot account/ })).toBeChecked();
-  });
-
-  it('BR-31: reconnect when the saved method is the only one and is refused shows the reason and no way to continue', () => {
-    render(
-      <ConnectPane
-        {...props({
-          mode: 'reconnect',
-          provider: { ...github, connect: github.connect.filter((m) => m.id === 'pat') },
-          initialMethod: 'pat',
-          refusedMethods: ['pat'],
-        })}
-      />,
-    );
-    expect(screen.getByText(REASON)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-  });
-
-  it.each([
-    ['github', github],
-    ['gitlab', gitlab],
-  ])('#645: %s refused personal token names the operator setting and why; opt-in enables it', (_id, chosen) => {
-    const pane = (scenario: 'refusing' | 'opt-in') => {
-      const [served] = runsRefusalProviders(scenario, [chosen]);
-      if (!served) throw new Error('no provider served');
-      return <ConnectPane {...props({ provider: served, refusedMethods: refusedMethodIds(served) })} />;
-    };
-    const token = () => screen.getByRole('radio', { name: /Personal access token/ });
-    const { rerender } = render(pane('refusing'));
-    expect(token()).toBeDisabled();
-    expect(token()).toHaveAccessibleDescription(/for security.*RUN_ALLOW_PERSON_TOKENS=true on the api and the worker/);
-    rerender(pane('opt-in'));
-    expect(token()).toBeEnabled();
-    expect(screen.queryByText(/RUN_ALLOW_PERSON_TOKENS/)).toBeNull();
-  });
-
-  it('BR-31: a method that is not refused has its own description and no reason', () => {
-    render(<ConnectPane {...props({ provider: github, refusedMethods: [] })} />);
-    expect(screen.queryByText(REASON)).toBeNull();
-    expect(screen.getByRole('radio', { name: /Personal access token/ })).toBeEnabled();
   });
 });

@@ -31,8 +31,9 @@ export function githubPodAccess(run: PodAccessRun, workspaceToken: string): PodA
       },
       ...[apiBearer, apiToken].flatMap((attach) => [
         { credentialId, hosts: apiHosts, methods: ['GET' as const], paths: ['/repos/{repoPath}'], attach },
-        // The whole subtree of the run's own repository: the minted token is already limited to it, and a list of
-        // sub-paths breaks silently when `gh` uses a new one.
+        // The whole subtree of the run's own repository: a list of sub-paths breaks silently when `gh` uses a new one.
+        // A personal token is not limited to the repository, so these paths are its limit here; an admin's one can
+        // change deploy keys, webhooks or branch protection, and that outlasts the run.
         {
           credentialId,
           hosts: apiHosts,

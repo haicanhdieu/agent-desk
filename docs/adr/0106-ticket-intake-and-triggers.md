@@ -1,7 +1,7 @@
 # 0106. Ticket intake and triggers
 
 - Status: Accepted
-- Last verified: 2026-12-23 against 4a2a1286 plus the #646 change
+- Last verified: 2026-12-23 against 4a2a1286 plus the #646 change; the GitHub comment-author gap on 2026-12-24 with the #665 change
 - Replaces: ADR-0013, ADR-0033, ADR-0034, ADR-0039, ADR-0042, ADR-0050, ADR-0053, ADR-0054 (webhook side)
 
 ## Scope
@@ -110,6 +110,7 @@ One pipeline for both channels keeps behaviour the same whether a deployment has
 - A Stop or Finish accepted at the same moment as a reply wins. The reply is dropped, though intake has already recorded `reply_delivered`.
 - Leftovers: the `webhook_targets` table and `connections.webhook_reason` are unused. `WebhookCheckWorkflow` is still registered for replay, and its activities do nothing. Hooks made by older code stay at the provider. Deleting a project leaves its managed webhook at Trello. `apps/worker/src/workflows/webhook-check.workflow.ts`, `apps/worker/src/activities/webhook-check.activity.ts`
 - A comment on a separate board by the connected account is taken as the mapped person, not the origin-run owner. The run pod holds that board connection's credential ([0107](0107-run-sandbox-and-secrets.md)), so it can post as that account. The pod's comments are kept from re-triggering runs only by the prompt rule that a comment never starts with `/` (a custom prompt template can drop it). The mapping, the permission, the run limits and the per-rule active-run guard still apply. `apps/worker/src/activities/run.activities.impl.ts`, `packages/contracts/src/schemas/prompt-templates.ts`
+- The GitHub plugin sets no `authorIsDesk`, so a comment is the desk's own only when its author login is `BOT_NAME`. A comment the agent posts with a person's token reads as that person's, on the code repository or a separate board, so a `/command` or `/reply` in it takes the person path and can start or answer a run. Only the prompt rule that a comment never starts with `/` keeps the pod's comments from doing so; the mapping, the permission, the run limits and the per-rule active-run guard still apply. `plugins/github-scm/src/webhook.ts`, `packages/core/src/router/desk-author.ts`, `packages/contracts/src/schemas/prompt-templates.ts`
 - A schedule spawner's Temporal schedule is synced after the row is saved. If the sync fails, the error is only logged: the row stays On with no schedule, so it never fires until someone saves it again. If deleting the schedule fails, the orphan schedule keeps firing and each firing ends as `gone`. There is no `scheduleSynced` flag and no periodic re-sync. `apps/api/src/rules/spawner-schedules.ts`, `apps/api/src/rules/rules.service.ts`
 - A webhook-ready flag was backfilled for older connections (migration 0069). A connection that predates it and never got a delivery shows not ready until someone saves the dialog.
 

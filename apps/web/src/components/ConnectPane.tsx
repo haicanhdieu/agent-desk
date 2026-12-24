@@ -56,11 +56,6 @@ export interface ConnectPaneProps {
   initialFields?: Record<string, string>;
   /** The method the pane opens on (and, for a method with fields, the step with its fields): Reconnect passes the saved one. */
   initialMethod?: string;
-  /**
-   * Ids of the chosen plugin's methods that runs can't use on this deployment (`ConnectMethodDto.runsRefused`): shown
-   * disabled with the reason. A refused method never opens on its fields, even when it is the only or the saved one.
-   */
-  refusedMethods?: string[];
 }
 
 interface PickedFile extends SetupFile {
@@ -69,9 +64,6 @@ interface PickedFile extends SetupFile {
 
 const noop = () => undefined;
 export const SECRET_HELP = 'Stored encrypted. It is never shown again.';
-export const RUNS_REFUSED_METHOD =
-  'Blocked for security: a run handles untrusted code and could act as the owner of a personal token. Pick another way, or ask your operator to set RUN_ALLOW_PERSON_TOKENS=true on the api and the worker.';
-
 /** The fields a method asks for: a form method's fields, or a redirect method's setup fields. */
 const fieldsOf = (method: ConnectMethodDto | undefined): ConnectFieldDto[] =>
   method === undefined ? [] : method.kind === 'form' ? method.fields : (method.setup ?? []);
@@ -141,19 +133,13 @@ function ConnectPaneBody({
   error,
   initialFields,
   initialMethod,
-  refusedMethods = [],
 }: Omit<ConnectPaneProps, 'providers' | 'provider' | 'onPick'> & { provider: ProviderDto }) {
   const methods = provider.connect;
-  const isRefused = (id: string | undefined) => id !== undefined && refusedMethods.includes(id);
-  // A refused saved method is not preselected: the first method runs can use is, when there is one.
-  const firstAllowed = methods.find((m) => !isRefused(m.id))?.id;
-  const [methodId, setMethodId] = useState(
-    (isRefused(initialMethod) ? firstAllowed : initialMethod) ?? firstAllowed ?? methods[0]?.id ?? '',
-  );
+  const [methodId, setMethodId] = useState(initialMethod ?? methods[0]?.id ?? '');
   const startOnFields =
     initialMethod !== undefined
-      ? !isRefused(initialMethod) && fieldsOf(methods.find((m) => m.id === initialMethod)).length > 0
-      : methods.length === 1 && !isRefused(methods[0]?.id) && fieldsOf(methods[0]).length > 0;
+      ? fieldsOf(methods.find((m) => m.id === initialMethod)).length > 0
+      : methods.length === 1 && fieldsOf(methods[0]).length > 0;
   const [step, setStep] = useState<'choose' | 'fields'>(startOnFields ? 'fields' : 'choose');
   const method = methods.find((m) => m.id === methodId);
   const [values, setValues] = useState<Record<string, string>>(() => {
@@ -213,9 +199,8 @@ function ConnectPaneBody({
     }
   };
 
-  const methodRefused = isRefused(method?.id);
   const submit = () => {
-    if (saving || method === undefined || methodRefused) return;
+    if (saving || method === undefined) return;
     if (step === 'choose') {
       if (hasFields) setStep('fields');
       else if (method.kind === 'redirect') onStart({ provider: provider.id, method: method.id, setup: {} });
@@ -300,7 +285,7 @@ function ConnectPaneBody({
               Cancel
             </Button>
           )}
-          <Button variant="primary" disabled={saving || methodRefused} aria-busy={saving || undefined} onClick={submit}>
+          <Button variant="primary" disabled={saving} aria-busy={saving || undefined} onClick={submit}>
             {saving ? busy : primary}
           </Button>
         </div>
@@ -343,10 +328,9 @@ function ConnectPaneBody({
                     type="radio"
                     name="connect-method"
                     checked={m.id === methodId}
-                    disabled={isRefused(m.id)}
                     onChange={() => setMethodId(m.id)}
                     title={m.label}
-                    description={isRefused(m.id) ? RUNS_REFUSED_METHOD : m.description}
+                    description={m.description}
                   />
                 ))}
               </div>

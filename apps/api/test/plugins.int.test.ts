@@ -161,40 +161,25 @@ describe('plugins panel', () => {
   });
 });
 
-describe('runsRefused on the connectors a project can pick from', () => {
-  const available = () =>
-    t.app.inject({ method: 'GET', url: `/api/orgs/${aliceOrgId}/available-plugins`, headers: { cookie: alice } });
-
-  /** The fake connector's methods as the wizard list shows them, with the deployment settings given. */
-  async function refusedFlags(settings: Partial<Config>): Promise<Record<string, boolean>> {
+describe('connectors a project can pick from', () => {
+  it('lists connector methods with no runsRefused field in production', async () => {
     const config = t.app.get<Config>(CONFIG);
     const before = { ...config };
-    Object.assign(config, settings);
+    Object.assign(config, { NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on' });
     try {
-      const dto = expectContract('orgPlugins.available', await available()) as AvailablePluginsDto;
-      const fake = dto.connectors.find((c) => c.id === 'fake');
-      return Object.fromEntries((fake?.connect ?? []).map((m) => [m.id, m.runsRefused]));
+      const res = await t.app.inject({
+        method: 'GET',
+        url: `/api/orgs/${aliceOrgId}/available-plugins`,
+        headers: { cookie: alice },
+      });
+      // The raw body is read below: the parsed one would drop an unknown `runsRefused` and hide it.
+      expectContract('orgPlugins.available', res);
+      const fake = (res.json() as AvailablePluginsDto).connectors.find((c) => c.id === 'fake');
+      expect(fake?.connect.map((m) => m.id)).toEqual(['app', 'token']);
+      expect(fake?.connect.filter((m) => 'runsRefused' in m)).toEqual([]);
     } finally {
       Object.assign(config, before);
     }
-  }
-
-  it('flags the person-token method in production with the broker on and no opt-in, and no other method', async () => {
-    expect(
-      await refusedFlags({ NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on', RUN_ALLOW_PERSON_TOKENS: false }),
-    ).toEqual({ app: false, token: true });
-  });
-
-  it('flags nothing with the opt-in or outside production', async () => {
-    expect(
-      await refusedFlags({ NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on', RUN_ALLOW_PERSON_TOKENS: true }),
-    ).toEqual({ app: false, token: false });
-    expect(
-      await refusedFlags({ NODE_ENV: 'test', RUN_CREDENTIAL_BROKER: 'on', RUN_ALLOW_PERSON_TOKENS: false }),
-    ).toEqual({
-      app: false,
-      token: false,
-    });
   });
 });
 

@@ -484,8 +484,8 @@ test('TC-38.1: an admin who never signed in with the provider connects it and pi
 
 /*
  * BR-34 (credential broker, step 2): a connection made with the fake code host's "Pasted token" method (a person
- * credential) keeps working and keeps taking tickets. Outside production the personal-token refusal is off, so its runs
- * start too. The production half (runs refused at start, intake untouched) is proved in the worker integration tests.
+ * credential) keeps working and keeps taking tickets, and its runs start. The production half (the same, with
+ * NODE_ENV=production and the broker on) is proved in the worker integration tests.
  */
 test.describe('BR-34: a personal-token connection keeps taking tickets', () => {
   let projectId = '';

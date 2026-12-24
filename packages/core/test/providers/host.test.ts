@@ -4,7 +4,6 @@ import {
   PluginError,
   type CodePart,
   type ConnectionContext,
-  type ConnectPart,
   type DirectoryPart,
   type ProviderManifest,
   type ProviderPackage,
@@ -254,54 +253,6 @@ describe('plugin host bind', () => {
       },
     });
     expect(await (await host.bind(row())).check()).toBe('reauth');
-  });
-
-  const connectWith = (over: Partial<ConnectPart>): ConnectPart => ({
-    startConnect: async () => ({ url: 'x' }),
-    completeConnect: async () => {
-      throw new Error('unused');
-    },
-    checkConnection: async () => 'ok',
-    ...over,
-  });
-
-  it('confirmMethod passes the method and the bound credential to the plugin', async () => {
-    const secrets = new MemorySecretStore();
-    await secrets.put(connectionSecretName(ORG, CONN), { token: 'mine' });
-    const seen: [ConnectionContext, string][] = [];
-    const { host } = setup(
-      { connect: connectWith({ confirmMethod: async (ctx, m) => (seen.push([ctx, m]), m === 'token') }) },
-      secrets,
-    );
-    const bound = await host.bind(row());
-    expect(await bound.confirmMethod('token')).toBe(true);
-    expect(await bound.confirmMethod('app')).toBe(false);
-    expect(seen[0]?.[0].credential).toEqual({ token: 'mine' });
-  });
-
-  it('confirmMethod is false when the plugin has none, is not installed, or throws a PluginError', async () => {
-    const plain = setup({ connect: connectWith({}) }).host;
-    expect(await (await plain.bind(row())).confirmMethod('app')).toBe(false);
-    expect(await (await plain.bind(row({ provider: 'gone' }))).confirmMethod('app')).toBe(false);
-    const failing = setup({
-      connect: connectWith({
-        confirmMethod: async () => {
-          throw new PluginError('reauth');
-        },
-      }),
-    }).host;
-    expect(await (await failing.bind(row())).confirmMethod('app')).toBe(false);
-  });
-
-  it('confirmMethod propagates an unavailable plugin: an outage is not "not confirmed" (R1-7)', async () => {
-    const down = setup({
-      connect: connectWith({
-        confirmMethod: async () => {
-          throw new PluginError('unavailable');
-        },
-      }),
-    }).host;
-    await expect((await down.bind(row())).confirmMethod('app')).rejects.toBeInstanceOf(PluginError);
   });
 });
 

@@ -151,8 +151,6 @@ export const ConfigSchema = z
     BROKER_PROXY_PORT: blankDefault(z.coerce.number().int().min(1).max(65535).default(3128)),
     BROKER_HEALTH_PORT: blankDefault(z.coerce.number().int().min(1).max(65535).default(3129)),
     BROKER_GRANT_CACHE_SECONDS: blankDefault(z.coerce.number().int().min(0).default(10)),
-    /** Production with the broker on refuses a person's own token for a run unless this is true. */
-    RUN_ALLOW_PERSON_TOKENS: blankDefault(bool.default(false)),
     /** Production with the broker on refuses a sign-in with an unverified email unless this is true. */
     RUN_ALLOW_UNVERIFIED_SIGNIN: blankDefault(bool.default(false)),
     /** Ports of the local fake provider hosts and the fake gateway host (local dev and e2e). */
@@ -394,11 +392,6 @@ export function assertBrokerConfig(config: Config): void {
 }
 
 type BrokerOptIns = Pick<Config, 'NODE_ENV' | 'RUN_CREDENTIAL_BROKER'>;
-
-/** True only in production with the broker on and no RUN_ALLOW_PERSON_TOKENS opt-in. */
-export function refusesPersonTokens(config: BrokerOptIns & Pick<Config, 'RUN_ALLOW_PERSON_TOKENS'>): boolean {
-  return config.NODE_ENV === 'production' && config.RUN_CREDENTIAL_BROKER === 'on' && !config.RUN_ALLOW_PERSON_TOKENS;
-}
 
 /** True only in production with the broker on and no RUN_ALLOW_UNVERIFIED_SIGNIN opt-in. */
 export function refusesUnverifiedSignIn(config: BrokerOptIns & Pick<Config, 'RUN_ALLOW_UNVERIFIED_SIGNIN'>): boolean {
