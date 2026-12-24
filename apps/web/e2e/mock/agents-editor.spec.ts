@@ -419,7 +419,8 @@ test.describe('BR-69: OpenCode endpoint and key together', () => {
     const pane = await startAdd(page, 'OpenCode');
     await field(pane, 'Name').fill('OpenCode - File');
     await pane.getByRole('radio', { name: 'Credentials file', exact: true }).click();
-    const file = '[\n  {\n    "integrationID": "anthropic",\n    "key": "e2e-not-a-real-key"\n  }\n]';
+    const file =
+      '[\n  {\n    "id": "e2e",\n    "integrationID": "anthropic",\n    "active": true,\n    "value": { "type": "key", "key": "e2e-not-a-real-key" }\n  }\n]';
     await field(pane, 'Credentials file').fill(file);
     await save(pane).click();
     await expect(toast(page, 'Agent saved')).toBeVisible();
@@ -429,7 +430,7 @@ test.describe('BR-69: OpenCode endpoint and key together', () => {
     expect(body).not.toHaveProperty('baseUrl');
     const value: unknown = body !== null && typeof body === 'object' && 'value' in body ? body.value : undefined;
     expect(typeof value === 'string' && JSON.parse(value)).toEqual([
-      { integrationID: 'anthropic', key: 'e2e-not-a-real-key' },
+      { id: 'e2e', integrationID: 'anthropic', active: true, value: { type: 'key', key: 'e2e-not-a-real-key' } },
     ]);
     const row = rowOf(page, 'OpenCode - File');
     await expect(row).toContainText('OpenCode . Credentials file');
