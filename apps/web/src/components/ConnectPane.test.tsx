@@ -607,7 +607,7 @@ describe('ConnectPane, methods runs refuse', () => {
     const token = () => screen.getByRole('radio', { name: /Personal access token/ });
     const { rerender } = render(pane('refusing'));
     expect(token()).toBeDisabled();
-    expect(token()).toHaveAccessibleDescription(/for security.*RUN_ALLOW_PERSON_TOKENS=true/);
+    expect(token()).toHaveAccessibleDescription(/for security.*RUN_ALLOW_PERSON_TOKENS=true on the api and the worker/);
     rerender(pane('opt-in'));
     expect(token()).toBeEnabled();
     expect(screen.queryByText(/RUN_ALLOW_PERSON_TOKENS/)).toBeNull();

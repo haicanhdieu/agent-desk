@@ -1295,7 +1295,7 @@ test.describe('BR-21: the pane header names the plugin', () => {
 
 /** The reason a refused method shows in place of its description. */
 const RUNS_REFUSED_REASON =
-  'Blocked for security: a run handles untrusted code and could act as the owner of a personal token. Pick another way, or ask your operator to set RUN_ALLOW_PERSON_TOKENS=true.';
+  'Blocked for security: a run handles untrusted code and could act as the owner of a personal token. Pick another way, or ask your operator to set RUN_ALLOW_PERSON_TOKENS=true on the api and the worker.';
 
 /**
  * A deployment of this scenario: the providers (the page's own lookups and the picker's available plugins) and the
