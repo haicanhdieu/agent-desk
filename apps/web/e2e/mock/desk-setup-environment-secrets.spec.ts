@@ -818,6 +818,34 @@ test.describe('Secret modes: the Gateway form of issue 666', () => {
     await expect(edit.getByLabel('Header name')).toHaveValue('authorization');
     await expect(edit.getByLabel('Prefix (optional)')).toHaveValue('Bearer');
   });
+
+  test('Secret modes AC12: moving the saved secret npm_token to Gateway shows the Name rule, focuses it and sends nothing', async ({
+    page,
+  }) => {
+    await startForm(page, 'npm_token');
+    await modeCard(page, 'Setup only').check();
+    await submit(page).click();
+    await expectSaved(page, 'npm_token');
+
+    await secrets(page).getByRole('button', { name: 'Edit npm_token' }).click();
+    const edit = secrets(page).getByRole('group', { name: 'Edit npm_token' });
+    await edit.getByRole('radio', { name: /^Gateway/ }).check();
+    await edit.getByLabel('Sites that need it', { exact: true }).fill('api.example.com');
+    await edit.getByLabel('Sites that need it', { exact: true }).press('Enter');
+    await edit.getByLabel('New value', { exact: true }).fill(VALUE);
+    const writes: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() !== 'GET') writes.push(`${r.method()} ${new URL(r.url()).pathname}`);
+    });
+    await edit.getByRole('button', { name: 'Save' }).click();
+
+    const name = edit.getByRole('group', { name: 'Name', exact: true });
+    await expect(name).toHaveAccessibleDescription(
+      'For Gateway, use capital letters, digits and _, starting with a letter.',
+    );
+    await expect(name).toBeFocused();
+    expect(writes).toEqual([]);
+  });
 });
 
 test.describe('Secret modes BR-13: rows show the mode and the Gateway hosts', () => {

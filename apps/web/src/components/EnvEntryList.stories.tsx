@@ -219,6 +219,19 @@ export const EditingSecretNewDestination: Story = {
   },
 };
 
+/** A saved name that is not in capitals cannot move to Gateway: the contract message under the fixed Name. */
+export const EditingSecretGatewayBadName: Story = {
+  args: secrets({
+    entries: [{ name: 'npm_token', meta: 'Set 2 days ago by kim-hale', mode: 'setup_only' }],
+    initial: { editing: 'npm_token', draft: { mode: 'gateway', hosts: ['api.abc.com'] } },
+  }),
+  play: async ({ canvasElement }) => {
+    const form = formOf(canvasElement, 'Edit npm_token');
+    await userEvent.type(form.getByLabelText('New value'), 'abc-0f3a91c2');
+    await userEvent.click(form.getByRole('button', { name: 'Save' }));
+  },
+};
+
 /** F4: Exposed > Gateway needs the value again. */
 export const EditingExposedToGatewayNeedsValue: Story = {
   args: secrets({
