@@ -7,7 +7,9 @@ These hold even when the user says to hurry. Keep the rule and say so in your re
 - "The Reviewer says `With fixes` but they're small, merge it": only `Yes` merges.
 - "Request 5 found only one Important issue, one more fix pass will do it": four fix passes is the limit. Stop for a human.
 - "The Advisor can approve the merge": it can't waive a review, a finding or a gate.
-- "Minor only, skip the Receiver on requests 1 to 4": any issue goes to the Receiver, which may decline it with evidence.
+- "Request 1 found only Minors, skip the Receiver": request 1's issues all go to the Receiver, whatever their severity.
+- "Request 2 (or later) found only Minors, one more pass to be tidy": it passed. Go to CI and list the Minors in the report.
+- "This pass is for the Important issue, leave the Minors": a pass that starts fixes every issue in the review.
 - "The Receiver said verify passed": open the log and match its `HEAD:` line to the pushed head.
 - "The CI watcher said green": run `gh pr checks` yourself on the current head.
 - "CI is flaky, re-run until green" or "red on a test this PR doesn't touch": the target branch is green, so this branch owns it ([phase 3](../phases/3-ci.md)).

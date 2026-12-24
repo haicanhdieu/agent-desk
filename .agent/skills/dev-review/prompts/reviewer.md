@@ -27,11 +27,11 @@ Last reviewed head: {LAST_SHA}. Earlier review and fix comments: {EARLIER}. Read
 
 - Check every earlier issue: is it really fixed on this head? A declined one stays closed if the evidence holds when you open it; raise it again only with a reason that answers that evidence.
 - Look hardest at `git diff {LAST_SHA}..HEAD`; a fix can break something else.
-- Don't invent new Minor points about code that has not changed since you last saw it. Do report any Critical or Important issue you find anywhere in the PR.
+- List again, with a new id, any earlier Minor that is still open and was not declined. Don't invent new Minor points about code that has not changed since you last saw it. Do report any Critical or Important issue you find anywhere in the PR.
 
 ## Verdict
 
-`Ready to merge: Yes | No | With fixes`. `Yes` means it can merge exactly as it is: never `Yes` with an open Critical or Important issue.
+`Ready to merge: Yes | No | With fixes`. `Yes` exactly when there is no open Critical or Important issue; Minors alone are still `Yes`, and you still list them. From request 2, Minors alone don't start another fix pass, so rate each issue by its real effect: never raise a Minor to get it fixed, never lower an Important to let the PR through.
 
 ## Post it
 

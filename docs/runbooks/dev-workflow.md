@@ -102,12 +102,13 @@ In Claude Code, from the repo root:
 The skill:
 
 1. Checks the PR can be taken: it stops (no comment) if the PR is closed, from a fork, its issue is still **Blocked**, or its last "I stopped" comment has no answer. Then, in parallel, one agent moves the card to **In review** and another rebases the PR on its latest target branch (usually `main`) in its own worktree (reusing `dev-build`'s if it is clean and fully pushed), resolves conflicts and pushes. A conflict that needs a product decision goes to the Advisor.
-2. Runs a review loop. A reviewer agent uses `superpowers:requesting-code-review` and posts its issues (**Critical**, **Important**, **Minor**) and a "Ready to merge" verdict on the PR. If it found anything, a second agent uses `superpowers:receiving-code-review`: it fixes what holds, declines the rest with evidence, runs the checks, pushes and posts what it did. Then the PR is reviewed again.
+2. Runs a review loop. A reviewer agent uses `superpowers:requesting-code-review` and posts its issues (**Critical**, **Important**, **Minor**) and a "Ready to merge" verdict on the PR. Everything the first review finds is fixed, Minors too. From the second review on, only a Critical or Important issue starts another fix (which then covers the Minors too); a review with only Minors passes and they are listed in the report. To fix, a second agent uses `superpowers:receiving-code-review`: it fixes what holds, declines the rest with evidence, runs the checks, pushes and posts what it did. Then the PR is reviewed again, at most five reviews in all.
 
-   | Review request | Goes on to CI when                                  | Otherwise         |
-   | -------------- | --------------------------------------------------- | ----------------- |
-   | 1 to 4         | no issues, and ready to merge                       | fix, review again |
-   | 5              | ready to merge, with no Critical or Important issue | **Blocked**       |
+   | Review request | Goes on to CI when             | Otherwise                                     |
+   | -------------- | ------------------------------ | --------------------------------------------- |
+   | 1              | no issues at all               | fix all issues, review again                  |
+   | 2 to 4         | no Critical or Important issue | fix all issues, Minors included, review again |
+   | 5              | no Critical or Important issue | **Blocked**                                   |
 
    So there are at most four fix passes. A question or concern from any agent goes to an Advisor agent; anything it can't settle stops at **Blocked**.
 
