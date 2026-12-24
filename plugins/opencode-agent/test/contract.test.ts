@@ -50,3 +50,11 @@ describe('opencode credentials file', () => {
     expect(authJson).toMatchObject({ signInFile: true, brokerVerified: true });
   });
 });
+
+describe('opencode credentials file shapes', () => {
+  // `opencode auth export` prints a list of logins: the plugin declares that, so the API needs no provider name.
+  it('declares that the sign-in file may be a list', () => {
+    const authJson = opencodeAgent.manifest.capabilities.credentialTypes.find((c) => c.type === 'auth_json');
+    expect(authJson?.acceptsList).toBe(true);
+  });
+});

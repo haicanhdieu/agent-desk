@@ -2,8 +2,9 @@ import { Writable } from 'node:stream';
 import { sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { GuardedHttpError, credentialSecretName } from '@agentdesk/core';
+import { GuardedHttpError, credentialSecretName, type AgentRegistry } from '@agentdesk/core';
 import type { AgentHttpGet } from '../src/agents/agents.service';
+import { AGENT_REGISTRY } from '../src/plugins/plugins.module';
 import { withOrg } from '@agentdesk/db';
 import type { AgentDto, Page } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
@@ -179,6 +180,21 @@ describe('opencode credentials file (BR-14, BR-15, BR-68)', () => {
     expect(pointersOf(res)).toContain('/value');
     expect(res.body).not.toContain('canary-codex-99');
     expect(t.secrets.names()).toHaveLength(before);
+  });
+
+  it('takes the list rule from the plugin declaration, not from the provider name', async () => {
+    const type = t.app
+      .get<AgentRegistry>(AGENT_REGISTRY)
+      .get('codex')
+      ?.manifest.capabilities.credentialTypes.find((c) => c.type === 'auth_json');
+    if (!type) throw new Error('codex declares no auth_json type');
+    const a = await makeAgent(t, owner, projectId, { provider: 'codex', name: 'CX declared', model: 'gpt-5' });
+    type.acceptsList = true;
+    try {
+      expect((await putCred(a.id, { type: 'auth_json', value: '[{"key":"k"}]' })).statusCode).toBe(200);
+    } finally {
+      delete type.acceptsList;
+    }
   });
 
   it.each(['opencode', 'codex'] as const)('a %s file that is a JSON object is still stored', async (provider) => {
