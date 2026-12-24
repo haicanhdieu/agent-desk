@@ -14,6 +14,7 @@ import {
   type ConnectionDto,
   type ProjectConnectionItemDto,
   type ProjectDto,
+  type ProviderDto,
 } from '@agentdesk/contracts';
 import { FakeStore, fakeDevControls } from '@agentdesk/plugin-fake-scm/dev';
 import { ManagedWebhooksService } from '../src/connections/managed-webhooks.service';
@@ -1736,6 +1737,30 @@ describe('GitLab connections', () => {
 describe('runsRefused on a saved connection', () => {
   const methodOf = async (cookie: string, projectId: string, id: string) =>
     (await listOf(cookie, projectId)).find((x) => x.id === id)?.method;
+
+  it.each([
+    ['github', 'token'],
+    ['gitlab', 'pat'],
+  ])(
+    'flags the %s personal access token runsRefused in production, and not with the opt-in',
+    async (provider, method) => {
+      const c = await buildCast(`cn-refuse-${provider}`);
+      const config = t.app.get<Config>(CONFIG);
+      const before = { ...config };
+      const refused = async () =>
+        ((await api('GET', '/api/providers', c.owner)).json() as ProviderDto[])
+          .find((p) => p.id === provider)
+          ?.connect.find((m) => m.id === method)?.runsRefused;
+      try {
+        Object.assign(config, { NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on', RUN_ALLOW_PERSON_TOKENS: false });
+        expect(await refused()).toBe(true);
+        Object.assign(config, { RUN_ALLOW_PERSON_TOKENS: true });
+        expect(await refused()).toBe(false);
+      } finally {
+        Object.assign(config, before);
+      }
+    },
+  );
 
   it('is true for a person-token connection in production with the broker on and no opt-in; saving it is not blocked', async () => {
     const c = await buildCast('cn-refuse');

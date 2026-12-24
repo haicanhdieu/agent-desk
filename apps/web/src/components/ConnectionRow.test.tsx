@@ -391,7 +391,7 @@ describe('ConnectionRow, runs refused', () => {
   const gitlab = provider('gitlab');
   const { gitlabPersonalWorking } = projectConnectionItems;
   const REASON =
-    "Runs can't use it here: it holds a personal token. Reconnect it another way, or ask your operator to allow it.";
+    "Runs can't use it here: it holds a personal token, and a run could act as its owner. Reconnect it another way, or ask your operator to set RUN_ALLOW_PERSON_TOKENS=true on the api and the worker.";
 
   it('BR-32: a connection runs refuse shows the err status with the tooltip and the screen-reader reason', () => {
     render(
