@@ -386,6 +386,14 @@ describe('opencode entrypoint', () => {
       return { ...r, home, added, markers: r.stdout.filter((l) => l.startsWith('agentdesk: plugin ')) };
     };
 
+    it('installs at most 30 plugins and reports the others as failed', async () => {
+      const specs = Array.from({ length: 31 }, (_, i) => `p${String(i).padStart(2, '0')}`);
+      const r = await run(specs);
+      expect(r.added).toHaveLength(30);
+      expect(r.markers).toHaveLength(31);
+      expect(r.markers.at(-1)).toBe('agentdesk: plugin failed p30');
+    }, 20_000);
+
     it('installs the declared packages before the session starts, keeping the CLI out of the user config', async () => {
       const r = await run(['gate-plugin', { package: '@acme/review@1.2.0', options: {} }]);
       expect(r.exitCode).toBe(0);

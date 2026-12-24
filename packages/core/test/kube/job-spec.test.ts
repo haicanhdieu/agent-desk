@@ -656,8 +656,8 @@ describe('buildSetupTestJob', () => {
 
   it('runs in setup_test mode with no agent prompt and a deadline of setup + ttl + a pending/clone/plugin margin', () => {
     const job = buildSetupTestJob(setupInput());
-    // 420 s for Pending and the clone, 1200 s for ten plugin commands at the runner's 120 s each, 10 s kill grace.
-    expect(job.spec?.activeDeadlineSeconds).toBe(600 + 420 + 1200 + 10);
+    // 420 s for Pending and the clone; the plugin phase: 600 s in total, 130 s hook trust, 10 s kill grace; 10 s setup grace.
+    expect(job.spec?.activeDeadlineSeconds).toBe(600 + 420 + 600 + 130 + 10 + 10);
     expect(job.spec?.backoffLimit).toBe(0);
     const env = Object.fromEntries((job.spec?.template.spec?.containers[0]?.env ?? []).map((e) => [e.name, e.value]));
     const unset = (job.spec?.template.spec?.containers[0]?.env ?? []).filter(

@@ -388,6 +388,14 @@ describe('codex entrypoint', () => {
       expect(r.stdout).toContain('agentdesk: session started');
     });
 
+    it('installs at most 30 plugins and reports the others as failed', async () => {
+      const ids = Array.from({ length: 31 }, (_, i) => `p${String(i).padStart(2, '0')}@acme`);
+      const r = await run({ plugins: Object.fromEntries(ids.map((id) => [id, {}])) });
+      expect(r.plugin).toHaveLength(30);
+      expect(r.markers).toHaveLength(31);
+      expect(r.markers.at(-1)).toBe('agentdesk: plugin failed p30@acme');
+    }, 20_000);
+
     const PLUGIN = { plugins: { 'gate-plugin@acme': { enabled: true } } };
     const hook = (source: string, key: string) => ({ source, key, currentHash: `sha256:${key}` });
 

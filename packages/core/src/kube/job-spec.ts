@@ -230,10 +230,11 @@ const TOKEN_FILE_MODE = 0o440;
 /** `activeDeadlineSeconds` = deadline + this, a backstop to the workflow's hard timer. */
 const DEADLINE_MARGIN_SECONDS = 120;
 /**
- * Setup-test `activeDeadlineSeconds` = setup timeout + this: Pending and the clone (420 s), ten plugin commands at
- * the runner's 120 s limit each (1200 s), and the setup kill grace (10 s). A backstop only: the workflow deletes the Job.
+ * Setup-test `activeDeadlineSeconds` = setup timeout + this: Pending and the clone (420 s), the runner's plugin phase
+ * (600 s in total, then up to 130 s to trust plugin hooks and 10 s kill grace) and the setup kill grace (10 s). A backstop
+ * only: the workflow deletes the Job.
  */
-const SETUP_TEST_DEADLINE_MARGIN_SECONDS = 420 + 10 * 120 + 10;
+const SETUP_TEST_DEADLINE_MARGIN_SECONDS = 420 + 600 + 130 + 10 + 10;
 const TTL_AFTER_FINISHED_SECONDS = 3600;
 const RUNNER_UID = 10001;
 

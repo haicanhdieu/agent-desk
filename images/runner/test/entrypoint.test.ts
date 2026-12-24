@@ -91,11 +91,14 @@ describe('entrypoint plugins phase', () => {
       ['plugin', 'install', 'superpowers@claude-plugins-official'],
       ['plugin', 'install', 'tdd@claude-plugins-official'],
     ]);
-    expect(
-      r.calls
-        .filter((c) => c.cmd === 'timeout' && c.argv[1] !== 'tmux' && !c.argv[2]?.endsWith('transcript.mjs'))
-        .map((c) => c.argv[0]),
-    ).toEqual(['120', '120', '120']);
+    // Each command has the per-command limit, with a SIGKILL after it for one that ignores SIGTERM.
+    expect(r.calls.filter((c) => c.cmd === 'timeout' && c.argv[3] === 'claude').map((c) => c.argv.slice(0, 3))).toEqual(
+      [
+        ['-k', '10', '120'],
+        ['-k', '10', '120'],
+        ['-k', '10', '120'],
+      ],
+    );
     expect(r.stdout).toContain('agentdesk: plugin installed superpowers@claude-plugins-official');
     expect(r.stdout.indexOf('agentdesk: plugins begin')).toBeGreaterThan(-1);
     expect(r.stdout.indexOf('agentdesk: plugins begin')).toBeLessThan(r.stdout.indexOf('agentdesk: plugins end'));
@@ -224,6 +227,48 @@ describe('entrypoint plugins phase', () => {
     expect(claudeCalls(r)).toEqual([['plugin', 'marketplace', 'add', OFFICIAL]]);
     expect(started(r)).toBe(true);
   });
+
+  const official = (...names: string[]) =>
+    settings(Object.fromEntries(names.map((n) => [`${n}@claude-plugins-official`, true])));
+  const markers = (r: Result) => r.stdout.filter((l) => /^agentdesk: plugin (installed|failed) /.test(l));
+
+  it('the total time limit cuts the running command, reports the rest as failed and starts the agent', async () => {
+    const r = await runEntrypoint({ AGENTDESK_PLUGIN_TOTAL_SECONDS: '3', STUB_HANG_PLUGIN: 'a@' }, official('a', 'b'));
+    expect(claudeCalls(r)).toEqual([
+      ['plugin', 'marketplace', 'add', OFFICIAL],
+      ['plugin', 'install', 'a@claude-plugins-official'],
+    ]);
+    expect(markers(r)).toEqual([
+      'agentdesk: plugin failed a@claude-plugins-official',
+      'agentdesk: plugin failed b@claude-plugins-official',
+    ]);
+    expect(r.stdout).toContain('plugin| plugin phase time limit of 3s reached');
+    expect(started(r)).toBe(true);
+  }, 20_000);
+
+  it.each(['601', '99999999999999999999', 'x', '0'])(
+    'the total time limit cannot be raised or broken by the value %s',
+    async (value) => {
+      const r = await runEntrypoint({ AGENTDESK_PLUGIN_TOTAL_SECONDS: value }, official('a'));
+      expect(markers(r)).toEqual(['agentdesk: plugin installed a@claude-plugins-official']);
+    },
+  );
+
+  it('a process a plugin command leaves running does not keep the plugin phase open', async () => {
+    const r = await runEntrypoint({ STUB_LINGER_PLUGIN: 'a@' }, official('a'));
+    expect(markers(r)).toEqual(['agentdesk: plugin installed a@claude-plugins-official']);
+    expect(started(r)).toBe(true);
+  }, 20_000);
+
+  it('installs at most 30 plugins and reports the others as failed', async () => {
+    const names = Array.from({ length: 31 }, (_, i) => `p${String(i).padStart(2, '0')}`);
+    const r = await runEntrypoint({}, official(...names));
+    expect(claudeCalls(r).filter((a) => a[1] === 'install')).toHaveLength(30);
+    expect(markers(r)).toHaveLength(31);
+    expect(markers(r).at(-1)).toBe('agentdesk: plugin failed p30@claude-plugins-official');
+    expect(r.stdout).toContain('plugin| plugin limit of 30 reached');
+    expect(started(r)).toBe(true);
+  }, 20_000);
 
   describe('bad settings still starts the agent', () => {
     it.each([

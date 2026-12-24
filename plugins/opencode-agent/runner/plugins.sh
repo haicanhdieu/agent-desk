@@ -1,5 +1,6 @@
 # Sourced by entrypoint.sh in its plugins phase (ADR-0107). Needs LIB_DIR, REPO_DIR and the agent-neutral run_plugin_cmd
-# (runs a command with a time limit and prefixes its output with "plugin| " so it cannot forge a marker line).
+# (runs a command with a time limit and prefixes its output with "plugin| " so it cannot forge a marker line),
+# plugin_timeout (the same limits, output as it is) and plugin_admit (the maximum plugin count).
 # select-plugins.mjs sits next to this file (agents/opencode/ in the image). The repo's OpenCode config is untrusted: the
 # selector validates it and prints strict tab-separated lines. A package spec reaches the opencode CLI only as one argv
 # element, and a failure only warns. No sign-in is needed: this runs before prepare.sh.
@@ -8,7 +9,7 @@
 # prepare.sh owns that file), so that write goes to a throwaway XDG_CONFIG_HOME.
 if [ -f "$REPO_DIR/opencode.json" ] || [ -f "$REPO_DIR/opencode.jsonc" ] ||
   [ -f "$REPO_DIR/.opencode/opencode.json" ] || [ -f "$REPO_DIR/.opencode/opencode.jsonc" ]; then
-  if ! selection="$(timeout 120 node "$LIB_DIR/agents/opencode/select-plugins.mjs" "$PWD" </dev/null 2>/dev/null)"; then
+  if ! selection="$(plugin_timeout node "$LIB_DIR/agents/opencode/select-plugins.mjs" "$PWD" </dev/null 2>/dev/null)"; then
     echo 'agentdesk: plugin failed invalid-config'
     selection=''
   fi
@@ -20,7 +21,7 @@ if [ -f "$REPO_DIR/opencode.json" ] || [ -f "$REPO_DIR/opencode.jsonc" ] ||
         echo "agentdesk: plugin failed ${id:-invalid-id}"
         ;;
       install)
-        if run_plugin_cmd env XDG_CONFIG_HOME="$plugin_config" opencode plugin add "$spec"; then
+        if plugin_admit && run_plugin_cmd env XDG_CONFIG_HOME="$plugin_config" opencode plugin add "$spec"; then
           echo "agentdesk: plugin installed $id"
         else
           echo "agentdesk: plugin failed $id"

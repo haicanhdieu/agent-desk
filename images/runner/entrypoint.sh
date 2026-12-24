@@ -276,7 +276,7 @@ else
 fi
 
 # Plugins phase (ADR-0107): the kind's optional plugins.sh installs the agent's own plugins (Claude Code plugins for
-# claude). It is sourced here and needs LIB_DIR, REPO_DIR and run_plugin_cmd. The repo's settings are untrusted: the kind
+# claude). It is sourced here and needs LIB_DIR, REPO_DIR, run_plugin_cmd, plugin_timeout and plugin_admit. The repo's settings are untrusted: the kind
 # validates them, passes values to its CLI only as separate argv elements, and a failure only warns. Plugin output is
 # prefixed with "plugin| " (read line by line, so a partial last line cannot join a marker line), and the addresses in
 # it are masked, since a source address may hold credentials.
@@ -301,16 +301,58 @@ mask_addresses() {
     -e 's#[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[^[:space:]]+#***#g'
 }
 
+# The phase's limits: each command gets 120 s, all of them together PLUGIN_TOTAL_SECONDS, and at most PLUGIN_MAX
+# plugins are installed. job-spec.ts allows for these in a setup test's deadline. AGENTDESK_PLUGIN_TOTAL_SECONDS (a test
+# seam) can only lower the total: it is used only when it is 1 to 3 digits and at most 600.
+PLUGIN_TOTAL_SECONDS=600
+case "${AGENTDESK_PLUGIN_TOTAL_SECONDS:-}" in
+  '' | *[!0-9]* | 0* | ????*) ;;
+  *) if [ "$AGENTDESK_PLUGIN_TOTAL_SECONDS" -le "$PLUGIN_TOTAL_SECONDS" ]; then PLUGIN_TOTAL_SECONDS="$AGENTDESK_PLUGIN_TOTAL_SECONDS"; fi ;;
+esac
+PLUGIN_MAX=30
+plugin_count=0
+
+# plugin_admit: counts one plugin about to be installed; fails, with the reason, once PLUGIN_MAX were.
+plugin_admit() {
+  if [ "$plugin_count" -ge "$PLUGIN_MAX" ]; then
+    echo "plugin| plugin limit of $PLUGIN_MAX reached"
+    return 1
+  fi
+  plugin_count=$((plugin_count + 1))
+}
+
+# plugin_timeout CMD...: runs CMD with the per-command limit, or what is left of the total one when that is less, and
+# returns 124 without running it when nothing is left. As in the setup phase, `set -m` makes `timeout` a process-group
+# leader, so whatever the command left running is killed with the group and cannot keep the phase's pipes open.
+plugin_timeout() {
+  local limit=$((plugin_deadline - SECONDS))
+  if [ "$limit" -le 0 ]; then
+    echo "plugin phase time limit of ${PLUGIN_TOTAL_SECONDS}s reached" >&2
+    return 124
+  fi
+  if [ "$limit" -gt 120 ]; then limit=120; fi
+  (
+    set -m
+    timeout -k 10 "$limit" "$@" </dev/null &
+    job=$!
+    wait "$job"
+    rc=$?
+    kill -KILL -- "-$job" 2>/dev/null
+    exit "$rc"
+  )
+}
+
 run_plugin_cmd() {
   local rc
   set +e
-  timeout 120 "$@" </dev/null 2>&1 | mask_addresses | prefix_lines 'plugin| '
+  plugin_timeout "$@" </dev/null 2>&1 | mask_addresses | prefix_lines 'plugin| '
   rc="${PIPESTATUS[0]}"
   set -e
   return "$rc"
 }
 
 echo 'agentdesk: plugins begin'
+plugin_deadline=$((SECONDS + PLUGIN_TOTAL_SECONDS))
 if [ -f "$LIB_DIR/agents/$AGENT_DIR/plugins.sh" ]; then
   # shellcheck source=/dev/null
   . "$LIB_DIR/agents/$AGENT_DIR/plugins.sh"
