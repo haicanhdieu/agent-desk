@@ -27,11 +27,22 @@ The job lives in one Claude session: a pod that was parked (a question, a crash,
 
 A tick fires only when your turn has ended. With subagents running, end your turn; do not block in a tool call to wait for them.
 
+## After an accepted reply
+
+A final reply that passed your checks is the end of that agent and of every agent it spawned (`spawned by <id>` in the report). In the same turn:
+
+1. Do the ledger's next step: spawn the next role, or merge.
+2. Set `now` to that step. `Next:` names something you do or a reply you still wait for, never "waiting for <agent> to stop".
+
+**An agent you did not spawn** is always a child of one you did, also when the report names no parent. Its reply goes to its parent, never to you, so do not wait for one. When you have accepted the reply of every agent you spawned, 0 agents run, for the one-writer rule and `K` too.
+
+One thing holds back a step that writes to the checkout or runs heavy commands: a `SHELL:` line in `watchdog.mjs status` other than the watchdog's own `sleep`. An `AGENT:` line of an agent whose reply you accepted, or that you did not spawn, never does, whatever state it shows: `WORKING: do not kill it` forbids a kill, not your next step.
+
 ## On each tick
 
 1. **`KILLED: <shell>`**: done already, its log did not grow since the last tick. The agent that owns it is told by the harness and reports "killed, no result". A killed shell of your own: run its step again, as its phase says.
 2. **`IDLE: <agent>`**: its transcript did not grow and it waits for nothing. Ask the Advisor now, per agent ([below](#idle-subagent)). Never decide it yourself and never leave it for the next tick.
-3. **Check the `finished` count:** an agent you still wait for that is neither working, waiting nor idle has ended with no reply you accepted. Handle it as idle.
+3. **Check the `finished` count:** `finished` agents need nothing: no Advisor, no `TaskStop`. The exception is one that you spawned and whose reply you never got: handle it as idle.
 4. **`STALLED:`** nothing is working and the run is not finished. A summary is not enough: in this same turn, do the ledger's next step (read the last result, spawn the role that owns it). Set `now` if it is out of date.
 5. **Progress summary:** send it on every tick, also when nothing changed, as plain text in the terminal (never an issue comment, never a question). At most 10 lines, this form:
 
