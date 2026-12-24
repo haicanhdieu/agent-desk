@@ -85,6 +85,34 @@ describe('pending_triggers and run_comment_claims constraints', () => {
     await claim('x'.repeat(64));
   });
 
+  it('command_digests is null or 1 to 16 values of 64 lower-case hex characters', async () => {
+    const hex = (c: string) => c.repeat(64);
+    let i = 0;
+    const claim = (commandDigests: (string | null)[] | null) =>
+      withOrg(db, ORG_A, (tx) =>
+        tx
+          .insert(runCommentClaims)
+          .values({ orgId: ORG_A, projectId: a.projectId, runId: a.runId, commentId: `digest-${++i}`, commandDigests }),
+      );
+    const bad: [string, (string | null)[], string][] = [
+      ['an empty array', [], 'run_comment_claims_command_digests_size_check'],
+      ['17 values', Array.from({ length: 17 }, () => hex('a')), 'run_comment_claims_command_digests_size_check'],
+      ['a short value', [hex('a').slice(1)], 'run_comment_claims_command_digests_value_check'],
+      ['a long value', [hex('a') + 'a'], 'run_comment_claims_command_digests_value_check'],
+      ['a non-hex value', [hex('z')], 'run_comment_claims_command_digests_value_check'],
+      ['an upper-case value', [hex('A')], 'run_comment_claims_command_digests_value_check'],
+      ['a null value', [hex('a'), null], 'run_comment_claims_command_digests_value_check'],
+    ];
+    for (const [label, value, constraint] of bad) {
+      const err = await failure(claim(value));
+      expect(err?.code, label).toBe('23514');
+      expect(err?.constraint, label).toBe(constraint);
+    }
+    await claim(null);
+    await claim([hex('a')]);
+    await claim(Array.from({ length: 16 }, (_, n) => n.toString(16).repeat(64)));
+  });
+
   it('accepts a null author_external_id and ticket_kind and stores a non-ISO comment_created_at as-is', async () => {
     const [row] = await insertTrigger({
       authorExternalId: null,

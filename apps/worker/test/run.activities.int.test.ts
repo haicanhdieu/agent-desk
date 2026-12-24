@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5542,6 +5542,48 @@ describe('comment claims', () => {
     expect(chained).toMatchObject({ ownerUserId: w.ownerId, originRunId: w.runId, triggeredBy: BOT });
     expect((await triggersOf(w))[0]).toMatchObject({ status: 'started', runId: chained?.id });
     expect(started).toEqual([`run-${chained?.id}`]);
+  });
+
+  it('comment claims: a two-comment posted line stores both claims with digests and starts the held command (#644)', async () => {
+    const w = await world();
+    const digest = createHash('sha256').update('code-review', 'utf8').digest('hex');
+    expect((await processTicketEvent(intakeDeps(), botComment(w, 'c-644'), 'webhook')).outcome).toBe('pending_owner');
+    await followWith(w, w.runId, [
+      'agentdesk: session started',
+      postedLine({ ids: ['c-note', 'c-644'], commands: [digest] }),
+    ]);
+    const claims = await claimsOf(w);
+    expect(claims.map((c) => c.commentId).sort()).toEqual(['c-644', 'c-note']);
+    expect(claims.every((c) => c.runId === w.runId && c.projectId === w.projectId)).toBe(true);
+    expect(claims.every((c) => c.commandDigests?.length === 1 && c.commandDigests[0] === digest)).toBe(true);
+    const chained = (await runsOfWorld(w)).find((r) => r.id !== w.runId);
+    expect(chained).toMatchObject({ ownerUserId: w.ownerId, originRunId: w.runId, triggeredBy: BOT });
+    expect((await triggersOf(w))[0]).toMatchObject({ status: 'started', runId: chained?.id });
+  });
+
+  it('comment claims: a claim whose digests name another command does not start the held command', async () => {
+    const w = await world();
+    const other = createHash('sha256').update('dev-build', 'utf8').digest('hex');
+    expect((await processTicketEvent(intakeDeps(), botComment(w, 'c-other'), 'webhook')).outcome).toBe('pending_owner');
+    await followWith(w, w.runId, [
+      'agentdesk: session started',
+      postedLine({ ids: ['c-note2', 'c-other'], commands: [other] }),
+    ]);
+    expect(await claimsOf(w)).toHaveLength(2);
+    expect((await triggersOf(w))[0]).toMatchObject({ status: 'waiting' });
+    expect((await runsOfWorld(w)).filter((r) => r.id !== w.runId)).toHaveLength(0);
+  });
+
+  it('comment claims: a call with many listed comments stores at most 20 claims', async () => {
+    const w = await world();
+    const digest = createHash('sha256').update('code-review', 'utf8').digest('hex');
+    const ids = Array.from({ length: 21 }, (_, i) => 'many-' + String(i));
+    await followWith(w, w.runId, [
+      'agentdesk: session started',
+      postedLine({ ids, commands: [digest] }),
+      postedLine({ ids: ids.slice(0, 20), commands: [digest] }),
+    ]);
+    expect(await claimsOf(w)).toHaveLength(20);
   });
 
   it('comment claims: a late claim on a command refused as unlinked starts the run, with one notice in total (N13)', async () => {

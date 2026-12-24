@@ -1826,7 +1826,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
    * from the followed run, never from the line), then the held bot commands those comments name are settled. A resolve
    * failure is logged and never fails the follow: the sweep settles it later.
    */
-  async function storeCommentClaims(ctx: RunContext, allIds: string[]): Promise<void> {
+  async function storeCommentClaims(
+    ctx: RunContext,
+    allIds: string[],
+    commandDigests: string[] | undefined,
+  ): Promise<void> {
     // A run prints a bounded number of claims: the rest of a hostile run's lines are dropped.
     const commentIds = await withOrg(db, ctx.orgId, async (tx) => {
       const [stored] = await tx
@@ -1844,7 +1848,15 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       if (ids.length > 0) {
         await tx
           .insert(runCommentClaims)
-          .values(ids.map((commentId) => ({ orgId: ctx.orgId, projectId: ctx.projectId, runId: ctx.runId, commentId })))
+          .values(
+            ids.map((commentId) => ({
+              orgId: ctx.orgId,
+              projectId: ctx.projectId,
+              runId: ctx.runId,
+              commentId,
+              ...(commandDigests ? { commandDigests } : {}),
+            })),
+          )
           .onConflictDoNothing();
       }
       return ids;
@@ -2088,7 +2100,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           } else if (parsed.kind === 'pushed_branches' && parsed.pushedBranches) {
             await recordChangeRequest(ctx, parsed.pushedBranches);
           } else if (parsed.kind === 'posted_comments' && parsed.postedCommentIds?.length) {
-            await storeCommentClaims(ctx, parsed.postedCommentIds);
+            await storeCommentClaims(ctx, parsed.postedCommentIds, parsed.postedCommandDigests);
           } else if (parsed.kind === 'scrollback_begin') {
             block = new ScrollbackBlock(index, SCROLLBACK_MAX_CHARS);
             return 'skipDurable';

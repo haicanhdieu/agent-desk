@@ -24,6 +24,7 @@ export const manifest: AgentManifest = {
         help: 'Paste the file from `opencode auth export <provider>`, for example `opencode auth export anthropic`. Runs take a ChatGPT sign-in (openai) and API keys for OpenAI, Anthropic and OpenRouter. It contains secrets: it is stored write-only and never shown again.',
         signInFile: true,
         brokerVerified: true,
+        acceptsList: true,
       },
       {
         type: 'api_key',

@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -229,6 +230,8 @@ describe('codex hook state lock', () => {
   });
 });
 
+const DEV_REVIEW_DIGEST = createHash('sha256').update('dev-review', 'utf8').digest('hex');
+
 describe('codex hook posted comment claims', () => {
   const shapes = JSON.stringify([{ kind: 'link', pattern: '#issuecomment-(\\d+)' }]);
   const sendClaim = async (patch: Event = {}) =>
@@ -261,6 +264,17 @@ describe('codex hook posted comment claims', () => {
     });
     expect(r.status).toBe(0);
     expect(await posted()).toEqual([]);
+  });
+
+  it('a two-comment call with a command word prints one posted object line', async () => {
+    const r = await sendClaim({
+      tool_input: { command: 'gh issue comment 641 -F n.md && gh pr comment 644 --body "/dev-review"' },
+      tool_response: 'x#issuecomment-501 y#issuecomment-502',
+    });
+    expect(r.status).toBe(0);
+    expect(await posted()).toEqual([
+      `agentdesk: posted ${b64(JSON.stringify({ ids: ['501', '502'], commands: [DEV_REVIEW_DIGEST] }))}`,
+    ]);
   });
 
   it('a PostToolUse with no result prints no posted line', async () => {

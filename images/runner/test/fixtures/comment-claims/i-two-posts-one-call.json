@@ -1,0 +1,7 @@
+{
+  "toolInput": {
+    "command": "gh issue comment 641 --body-file /tmp/note.md && gh pr comment 644 --body \"/dev-review\" && echo POSTED"
+  },
+  "toolResult": "https://github.com/acme/widgets/issues/641#issuecomment-7995100523\nhttps://github.com/acme/widgets/pull/644#issuecomment-7995101375\nPOSTED",
+  "expected": ["7995100523", "7995101375"]
+}

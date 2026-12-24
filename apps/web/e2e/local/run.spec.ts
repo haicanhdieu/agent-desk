@@ -120,6 +120,13 @@ test('a comment on the fake board becomes a live run: idle, terminal echo, finis
     if (m.type() === 'error') consoleErrors.push(m.text());
   });
   page.on('pageerror', (e) => consoleErrors.push(e.message));
+  // No network in tests: the web fonts that index.html asks for are answered here, empty.
+  await page.route('https://fonts.googleapis.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/css', body: '' }),
+  );
+  await page.route('https://fonts.gstatic.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'font/woff2', body: '' }),
+  );
 
   const { handle, projectId, as } = await signInMapped(page);
 
