@@ -1,7 +1,7 @@
 # 0105. Provider plugins and connections
 
 - Status: Accepted
-- Last verified: 2026-12-24 against ad94c4ea plus the #649 review fixes and the #665 change and its review fixes
+- Last verified: 2026-12-24 against ad94c4ea plus the #649 review fixes and the #665 change and its review fixes; the stored board name with the #672 change
 - Replaces: ADR-0005 (adapter seams), ADR-0039 (connections part), ADR-0045, ADR-0047 (connections side), ADR-0051, ADR-0052, ADR-0054 (credentials)
 
 ## Scope
@@ -42,6 +42,7 @@ How a plugin is built and named: provider (connector) plugins (GitHub, GitLab, J
 **Connections and ownership**
 
 - A connection belongs to one project in one org (`connections.owner_project_id`). It is unique on (org, owner project, provider, external id). A project sees and uses only the connections it owns. The same provider account in another project is a separate connection. `packages/db/src/schema/app.ts`, `packages/db/migrations/0065_connection_owner_project.sql`
+- A project stores its board's display name (`projects.board_name`) when the board side is set or switched, so `ProjectDto.boardName` reaches every role with `project:read` while the board list itself needs `connection:read`. For a board saved without a name whose path has no slash, on a working connection, `projects.get` asks the provider and stores the answer; until that succeeds the name is null. A rename on the provider is not picked up until the board side is set again. `apps/api/src/projects/projects.service.ts`, `packages/db/src/schema/app.ts`
 - `connection:create`, `connection:read` and `connection-user-mapping:{read,create,delete}` are project-level permissions. Every connection route lives under `/api/projects/:projectId/...` and has a `routeAccess` entry. `packages/contracts/src/access.ts`, `packages/contracts/src/route-access.ts`
 - The redirect install callback `GET /api/connections/:provider/callback` has user scope in the guard. The service itself re-checks membership, suspension and project-level `connection:create` against the org and project in the signed state. `apps/api/src/access/route-entry.ts`, `apps/api/src/connections/connections.service.ts`
 - GitHub Apps are per project. The project admin enters the App id, slug and `.pem` key as plugin-declared setup fields. There are no deployment GitHub App keys and no deployment GitHub sign-in keys: GitHub sign-in is a login method ([0103](0103-identity-sign-in-and-orgs.md)). `plugins/github-scm/src/manifest.ts`, `plugins/github-scm/src/config.ts`

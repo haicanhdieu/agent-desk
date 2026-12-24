@@ -20,7 +20,7 @@ import { deskRightsOf, projectPaths } from '../desk/frame';
 import { toOrgSwitch, toOrgSwitchList } from '../orgs/orgSwitch';
 import { platformCrumbs, type PlatformOrgCrumb } from '../platform/crumbs';
 import { platformOrgQuery } from '../platform/queries';
-import { connectionBoardsQuery, projectConnectionsQuery, providersQuery } from '../connections/queries';
+import { projectConnectionsQuery, providersQuery } from '../connections/queries';
 import { boardLineOf, repoSideStatus, toProjectMenuItems, worseSideStatus, type ProjectSides } from '../projects/map';
 import { projectsQueries } from '../projects/queries';
 import { switchTargetHref } from '../projects/switchTarget';
@@ -225,18 +225,6 @@ export function useShellData(input: ShellInput): ShellData {
   const sessionPending = sessionQ.data === undefined && !sessionQ.isError;
   const projectCanLoad = listState !== 'ready' || tenantOk || sessionPending;
 
-  // A board path with no slash may be an id (Trello), so its name is read from the connection's board list.
-  const boardPath = detail?.boardPath ?? '';
-  const boardConnectionId = detail?.boardConnectionId ?? '';
-  const boardsQ = useQuery({
-    ...connectionBoardsQuery(tenantSlug ?? '', projectId ?? '', boardConnectionId),
-    enabled: boardConnectionId !== '' && !boardPath.includes('/') && detail?.boardHealth === 'working',
-    // The list is a call to the provider and names change rarely.
-    staleTime: 5 * 60_000,
-    throwOnError: false,
-  });
-  const boardName = boardsQ.data?.find((b) => b.path === boardPath)?.name;
-
   // The Runners marker: the Desk pages' runner list when it is already cached; the menu sends no request for it.
   const runnerWarning = useSetupWarning(
     tenantSlug ?? '',
@@ -350,9 +338,7 @@ export function useShellData(input: ShellInput): ShellData {
           : repoOf(
               detail,
               status === undefined ? undefined : { tone: status.tone, text: status.text },
-              providersQ.isPending || boardsQ.isLoading
-                ? undefined
-                : boardLineOf(detail, providersQ.data ?? [], boardName),
+              providersQ.isPending ? undefined : boardLineOf(detail, providersQ.data ?? []),
             );
       menu = projectMenuModel({
         slug: shown.slug,

@@ -224,6 +224,125 @@ describe('project connection flags (BR-27)', () => {
   });
 });
 
+describe('project board name (#672)', () => {
+  const BOARD_ID = '5f1a2b3c4d5e6f7a8b9c0d1e';
+  let listing: () => Promise<void> = () => Promise.resolve();
+  let restore: () => void = () => undefined;
+  let n = 0;
+
+  beforeAll(() => {
+    const host = t.app.get<PluginHost>(PLUGIN_HOST);
+    const load = host.load.bind(host);
+    host.load = async (orgId, id) => {
+      const bound = await load(orgId, id);
+      if (bound?.row.provider !== 'fake-board') return bound;
+      return {
+        ...bound,
+        board: () => ({
+          ...bound.board(),
+          listBoards: async () => {
+            await listing();
+            return [{ path: BOARD_ID, name: 'Delivery board', openTickets: 0 }];
+          },
+        }),
+      };
+    };
+    restore = () => {
+      host.load = load;
+    };
+  });
+  afterAll(() => restore());
+  beforeEach(() => {
+    listing = () => Promise.resolve();
+  });
+
+  /** An org with one project whose board is a board named by an id. */
+  async function setup() {
+    n += 1;
+    const slug = `board-name-${n}`;
+    const org = await createOrg(t, slug, slug);
+    const owner = await inviteAndLogin(t, org.id, `${slug}-o`, 'owner', { type: 'org' });
+    const created = await t.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie: owner },
+      payload: { name: slug },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const projectId = (created.json() as ProjectDto).id;
+    const connected = await t.app.inject({
+      method: 'POST',
+      url: `/api/projects/${projectId}/connections`,
+      headers: { cookie: owner },
+      payload: {
+        provider: 'fake-board',
+        method: 'key',
+        fields: {
+          site: 'https://fake-board.example.test',
+          email: `${slug}@example.test`,
+          apiKey: 'fake-secret-board1',
+          apiSecret: 'fake-secret-s1',
+        },
+      },
+    });
+    expect(connected.statusCode, connected.body).toBeLessThan(300);
+    const boardConnectionId = (connected.json() as { id: string }).id;
+    const patch = async (payload: Record<string, unknown>) =>
+      expectContract(
+        'projects.update',
+        await t.app.inject({
+          method: 'PATCH',
+          url: `/api/projects/${projectId}`,
+          headers: { cookie: owner },
+          payload,
+        }),
+      ) as ProjectDto;
+    const saved = await patch({ board: { connectionId: boardConnectionId, path: BOARD_ID } });
+    const get = (cookie: string) =>
+      t.app.inject({ method: 'GET', url: `/api/projects/${projectId}`, headers: { cookie } });
+    const read = async (cookie: string) => expectContract('projects.get', await get(cookie)) as ProjectDto;
+    /** A project saved before the name was stored. */
+    const forgetName = () => asOrg(org.id, 'update projects set board_name = null where id = $1', [projectId]);
+    const stored = async () =>
+      (await asOrg(org.id, 'select board_name from projects where id = $1', [projectId])).rows[0]?.board_name;
+    return { org, slug, owner, saved, patch, get, read, forgetName, stored };
+  }
+
+  it('serves the board name to a member and a viewer, who cannot list boards', async () => {
+    const s = await setup();
+    expect(s.saved.boardName).toBe('Delivery board');
+    // The name is stored: a provider that cannot answer now changes nothing.
+    listing = () => Promise.reject(new Error('provider down'));
+    for (const role of ['member', 'viewer'] as const) {
+      const cookie = await inviteAndLogin(t, s.org.id, `${s.slug}-${role}`, role, { type: 'org' });
+      expect((await s.read(cookie)).boardName).toBe('Delivery board');
+    }
+  });
+
+  it('fills the name of a board saved before names were stored, only for a caller who can open the project', async () => {
+    const s = await setup();
+    await s.forgetName();
+    expect((await s.get(bob)).statusCode).toBe(404);
+    expect(await s.stored()).toBeNull();
+    const viewer = await inviteAndLogin(t, s.org.id, `${s.slug}-v`, 'viewer', { type: 'org' });
+    expect((await s.read(viewer)).boardName).toBe('Delivery board');
+    expect(await s.stored()).toBe('Delivery board');
+  });
+
+  it('answers without a board name when the provider cannot list boards', async () => {
+    const s = await setup();
+    await s.forgetName();
+    listing = () => Promise.reject(new Error('provider down'));
+    expect(await s.read(s.owner)).toMatchObject({ boardPath: BOARD_ID, boardName: null });
+  });
+
+  it('drops the board name when the board is cleared', async () => {
+    const s = await setup();
+    expect(await s.patch({ board: null })).toMatchObject({ boardPath: null, boardName: null });
+    expect(await s.stored()).toBeNull();
+  });
+});
+
 let seq = 0;
 async function createProject(body: Record<string, unknown>, cookie = alice) {
   // unique (connection, repo): vary the repo path per project.

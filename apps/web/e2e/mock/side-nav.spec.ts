@@ -942,18 +942,12 @@ test.describe('BR-26: the repository block', () => {
     await expect(block(page).getByText('No webhooks for 2 days')).toBeVisible();
   });
 
-  test('a board whose path is an id is named by its board name, not the id (#672)', async ({ page }) => {
+  test('a viewer sees a board whose path is an id named by its board name, not the id (#672)', async ({ page }) => {
+    await seedProjectSpace(page, { role: 'viewer' });
     const boardId = '5f1a2b3c4d5e6f7a8b9c0d1e';
     const project = projectFixtures.find((p) => p.id === P1);
-    await answerJson(page, [
-      { path: `/api/projects/${P1}$`, body: { ...project, boardProvider: 'trello', boardPath: boardId } },
-      {
-        path: `/api/projects/${P1}/connections/${ids.connection.harbor}/boards$`,
-        body: [
-          { path: boardId, name: 'Delivery board', openTickets: 3, triggerModes: ['polling'], webhookReason: null },
-        ],
-      },
-    ]);
+    const body = { ...project, boardProvider: 'trello', boardPath: boardId, boardName: 'Delivery board' };
+    await answerJson(page, [{ path: `/api/projects/${P1}$`, body }]);
     await page.goto(runsUrl());
     const board = projectMenu(page).getByRole('region', { name: 'Board' });
     await expect(board).toContainText('Delivery board');
