@@ -353,6 +353,18 @@ describe('resolveRunOwner: bot-written trigger', () => {
     });
   });
 
+  it('two claims at the same time go to the higher run id', async () => {
+    const w = await makeWorld();
+    const ids = [
+      await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 }),
+      await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#2', ownerUserId: w.b, startedAt: T0 }),
+    ].sort();
+    for (const runId of ids) {
+      await seedClaim(db, { orgId: w.orgId, projectId: w.p1, runId, commentId: 'c1', createdAt: T0 });
+    }
+    expect(await resolve(w, bot(w.p1, 'acme/app#1', 'c1'))).toMatchObject({ originRunId: ids[1], claims: 2 });
+  });
+
   it('the winning claimer without an owner is unlinked', async () => {
     const w = await makeWorld();
     const older = await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });

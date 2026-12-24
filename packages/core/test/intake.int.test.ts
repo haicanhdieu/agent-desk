@@ -2674,7 +2674,7 @@ describe('processTicketEvent: intake on the plugin host, by ticket side', () => 
   });
 
   describe('the owner notice', () => {
-    /** Two runs claim the comment: it cannot be tied to one run, so the notice is posted at once (no hold). */
+    /** Two runs claim the comment and the later claim's run has no owner: the notice is posted at once (no hold). */
     const claimedTwice = async (s: Seed, ticketRef: string, e: { commentId: string }) => {
       for (let i = 0; i < 2; i++) {
         const runId = await withOrg(db, s.orgId, async (tx) => {
@@ -2689,13 +2689,19 @@ describe('processTicketEvent: intake on the plugin host, by ticket side', () => 
               checkoutRef: 'main',
               triggerSource: 'webhook',
               status: 'running',
-              ownerUserId: s.ownerId,
+              ownerUserId: i === 0 ? s.ownerId : null,
               startedAt: new Date('2026-11-11T23:00:00Z'),
             })
             .returning({ id: runs.id });
           return r!.id;
         });
-        await seedClaim(db, { orgId: s.orgId, projectId: s.projectId, runId, commentId: e.commentId });
+        await seedClaim(db, {
+          orgId: s.orgId,
+          projectId: s.projectId,
+          runId,
+          commentId: e.commentId,
+          createdAt: `2026-11-11T23:0${i}:00Z`,
+        });
       }
     };
 
