@@ -490,6 +490,21 @@ describe('EnvEntryList secret modes on the contract types', () => {
     );
   });
 
+  it('picks Bearer token for every new secret, also after another choice was cancelled', async () => {
+    const { user } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    const openOnGateway = async () => {
+      await user.click(btn('Add secret'));
+      const form = addGroup('Add secret');
+      await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+      return { form, list: within(form).getByRole('combobox', { name: 'How the site takes it' }) };
+    };
+    const first = await openOnGateway();
+    expect(first.list).toHaveDisplayValue('Bearer token');
+    await user.selectOptions(first.list, 'Custom');
+    await user.click(within(first.form).getByRole('button', { name: 'Cancel' }));
+    expect((await openOnGateway()).list).toHaveDisplayValue('Bearer token');
+  });
+
   it('sends a Query Gateway to the API with the contract name field', async () => {
     const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
     await user.click(btn('Add secret'));
