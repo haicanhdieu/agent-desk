@@ -3,7 +3,6 @@ import { orgPluginSettings, platformPluginSettings, withOrg, type Db } from '@ag
 import type { AgentPluginDto, AvailablePluginsDto, OrgPluginSettingDto, PluginSettingDto } from '@agentdesk/contracts';
 import {
   effectiveAvailability,
-  refusesPersonTokens,
   refusesUnverifiedSignIn,
   toProviderDto,
   type AgentRegistry,
@@ -56,12 +55,7 @@ export class PluginsService {
     @Inject(CONFIG)
     private readonly config: Pick<
       Config,
-      | 'PLUGINS_DEFAULT_ENABLED'
-      | 'PUBLIC_ORIGIN'
-      | 'NODE_ENV'
-      | 'RUN_CREDENTIAL_BROKER'
-      | 'RUN_ALLOW_PERSON_TOKENS'
-      | 'RUN_ALLOW_UNVERIFIED_SIGNIN'
+      'PLUGINS_DEFAULT_ENABLED' | 'PUBLIC_ORIGIN' | 'NODE_ENV' | 'RUN_CREDENTIAL_BROKER' | 'RUN_ALLOW_UNVERIFIED_SIGNIN'
     >,
     @Inject(DB) private readonly db: Db,
   ) {}
@@ -211,12 +205,7 @@ export class PluginsService {
         },
       }))
       .filter((p) => p.capabilities.code || p.capabilities.board)
-      .map((p) =>
-        toProviderDto(p, {
-          publicOrigin: this.config.PUBLIC_ORIGIN,
-          refusesPersonTokens: refusesPersonTokens(this.config),
-        }),
-      )
+      .map((p) => toProviderDto(p, { publicOrigin: this.config.PUBLIC_ORIGIN }))
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
     const agents = this.agents
       .list()

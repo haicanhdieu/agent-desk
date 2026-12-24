@@ -31,7 +31,6 @@ import {
   parsePodAccess,
   refusesUnverifiedSignIn,
   withAdvisoryLock,
-  refusesPersonTokens,
   END_COMMAND,
   END_REASONS,
   ProjectEnvClashError,
@@ -173,7 +172,6 @@ export type RunActivityConfig = Pick<
   | 'RUN_POD_RUNTIME_CLASS'
   | 'RUN_POD_USER_NAMESPACE'
   | 'NODE_ENV'
-  | 'RUN_ALLOW_PERSON_TOKENS'
   | 'RUN_ALLOW_UNVERIFIED_SIGNIN'
   | 'RUN_CREDENTIAL_BROKER'
   | 'BROKER_PROXY_URL'
@@ -503,50 +501,6 @@ function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess {
   throw ApplicationFailure.nonRetryable(
     `the gateway settings of variable ${g.name} cannot be used; save it again`,
     'ProjectEnvGatewayInvalid',
-  );
-}
-
-/**
- * Refuses a run on a connection that holds a personal token, in production with the broker on and no operator opt-in
- * (ADR 0107). The connection's recorded connect method decides; one with no recorded method is checked with the
- * plugin's `confirmMethod` against its non-person methods and refused when none confirms. Runs before any Secret, grant
- * or Job exists, so it never leaves anything behind. A plugin with no person-credential method has nothing to refuse.
- */
-export async function refusePersonCredential(
-  d: { db: Db; config: Pick<Config, 'NODE_ENV' | 'RUN_CREDENTIAL_BROKER' | 'RUN_ALLOW_PERSON_TOKENS'> },
-  connection: BoundConnection,
-): Promise<void> {
-  if (!refusesPersonTokens(d.config)) return;
-  const methods = connection.provider?.manifest.connect ?? [];
-  if (!methods.some((m) => m.personCredential === true)) return;
-  const recorded = connection.row.config.method;
-  const recordedMethod = typeof recorded === 'string' ? methods.find((m) => m.id === recorded) : undefined;
-  if (recordedMethod) {
-    if (recordedMethod.personCredential !== true) return;
-    throw await personCredentialRefusal(d.db, connection, 'it holds a personal token.');
-  }
-  for (const m of methods) {
-    if (m.personCredential !== true && (await connection.confirmMethod(m.id))) return;
-  }
-  throw await personCredentialRefusal(
-    d.db,
-    connection,
-    'its connect method is unknown and it may hold a personal token; reconnect it with a service account or app.',
-  );
-}
-
-async function personCredentialRefusal(
-  db: Db,
-  connection: BoundConnection,
-  reason: string,
-): Promise<ApplicationFailure> {
-  const [named] = await withOrg(db, connection.row.orgId, (tx) =>
-    tx.select({ name: connections.accountName }).from(connections).where(eq(connections.id, connection.row.id)),
-  );
-  const name = named?.name ?? connection.provider?.manifest.displayName ?? connection.row.provider;
-  return ApplicationFailure.nonRetryable(
-    `Runs can't use the ${oneLine(name).slice(0, ACCOUNT_NAME_MAX)} connection: ${reason}`,
-    'PersonCredentialRefused',
   );
 }
 
@@ -1227,8 +1181,6 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       await refuseForbiddenExposed(db, { orgId: ctx.orgId, projectId: ctx.projectId, runnerId });
       const codeBound = await codeConnectionOf(ctx.orgId, d);
       const codeHost = codeBound.code();
-      // A connection that holds a personal token is refused first, before anything is minted or created (BR-25).
-      await refusePersonCredential(deps, codeBound);
       if (signInType && signInType.brokerVerified !== true && refusesUnverifiedSignIn(deps.config)) {
         const agentName = oneLine(d.agentName ?? agentPackage.manifest.displayName).slice(0, ACCOUNT_NAME_MAX);
         throw ApplicationFailure.nonRetryable(

@@ -179,19 +179,8 @@ describe('runsRefused on the connectors a project can pick from', () => {
     }
   }
 
-  it('flags the person-token method in production with the broker on and no opt-in, and no other method', async () => {
-    expect(
-      await refusedFlags({ NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on', RUN_ALLOW_PERSON_TOKENS: false }),
-    ).toEqual({ app: false, token: true });
-  });
-
-  it('flags nothing with the opt-in or outside production', async () => {
-    expect(
-      await refusedFlags({ NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on', RUN_ALLOW_PERSON_TOKENS: true }),
-    ).toEqual({ app: false, token: false });
-    expect(
-      await refusedFlags({ NODE_ENV: 'test', RUN_CREDENTIAL_BROKER: 'on', RUN_ALLOW_PERSON_TOKENS: false }),
-    ).toEqual({
+  it('flags no method in production with the broker on, the person-token one included', async () => {
+    expect(await refusedFlags({ NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on' })).toEqual({
       app: false,
       token: false,
     });

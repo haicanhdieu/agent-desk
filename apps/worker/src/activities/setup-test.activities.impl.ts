@@ -30,7 +30,6 @@ import {
   MIN_SECRET_LENGTH,
 } from '@agentdesk/core';
 import { projects, runners, setupTestEvents, setupTests, withOrg, type Db } from '@agentdesk/db';
-import { refusePersonCredential } from './run.activities.impl';
 import { guarded, safeError, secretValues, sleep } from './activity-utils';
 import { loadProjectEnv, refuseForbiddenExposed, setupOnlyKey } from './project-env';
 import { followPodLog, outputBudget } from './follow-core';
@@ -46,7 +45,6 @@ export type SetupTestActivityConfig = Pick<
   | 'RUN_SETUP_TIMEOUT_SECONDS'
   | 'RUN_CREDENTIAL_BROKER'
   | 'NODE_ENV'
-  | 'RUN_ALLOW_PERSON_TOKENS'
   | 'BROKER_PROXY_URL'
   | 'RUN_RECONNECT_WINDOW_SECONDS'
   | 'RUN_POD_CPU_REQUEST'
@@ -191,8 +189,6 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
       await refuseForbiddenExposed(db, { orgId: ref.orgId, projectId: row.projectId, runnerId: row.runnerId }, (n) =>
         namedIn(script, n),
       );
-      // A connection that holds a personal token is refused before anything is minted or created (BR-25).
-      await refusePersonCredential(deps, connection);
       // The token stays inside this activity: it goes into the test Secret and nowhere else (ruling R19).
       const { token } = await code.mintWorkspaceToken({ repoPath: row.repoPath });
       const repoUrl = await code.repoUrl({ repoPath: row.repoPath });
