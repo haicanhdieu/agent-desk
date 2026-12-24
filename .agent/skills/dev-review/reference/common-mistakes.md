@@ -11,6 +11,7 @@ These hold even when the user says to hurry. Keep the rule and say so in your re
 - "Request 2 (or later) found only Minors, one more pass to be tidy": it passed. Go to CI and list the Minors in the report.
 - "This pass is for the Important issue, leave the Minors": a pass that starts fixes every issue in the review.
 - "The Receiver said verify passed": open the log and match its `HEAD:` line to the pushed head.
+- "The reply is in, but the watchdog still lists that agent, or one it spawned; I'll wait for it to stop": an accepted reply ends both. Do the next step now ([watchdog.md](../../dev-build/reference/watchdog.md#after-an-accepted-reply)).
 - "The CI watcher said green": run `gh pr checks` yourself on the current head.
 - "CI is flaky, re-run until green" or "red on a test this PR doesn't touch": the target branch is green, so this branch owns it ([phase 3](../phases/3-ci.md)).
 - "Mark the test skip" or "loosen the lint rule": never weaken a check to pass.

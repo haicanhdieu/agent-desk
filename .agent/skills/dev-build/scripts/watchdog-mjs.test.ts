@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -82,6 +83,17 @@ const agent = (id: string, text: string): string => {
   const line = JSON.stringify({ message: { role: 'assistant', content: [{ type: 'text', text }] } });
   writeFileSync(file, `${line}\n`);
   return file;
+};
+
+// A subagent as the harness keeps it: <id>.output links to its transcript, with a .meta.json beside it.
+const harnessAgent = (id: string, text: string, stopReason: string, parentAgentId?: string): void => {
+  const content = [{ type: 'text', text }];
+  writeFileSync(
+    join(dir, `agent-${id}.jsonl`),
+    `${JSON.stringify({ message: { role: 'assistant', stop_reason: stopReason, content } })}\n`,
+  );
+  writeFileSync(join(dir, `agent-${id}.meta.json`), JSON.stringify({ description: `Job of ${id}`, parentAgentId }));
+  symlinkSync(join(dir, `agent-${id}.jsonl`), join(tasks, `${id}.output`));
 };
 
 // Quiet but not a pure wait loop: tail is neither a shell nor sleep.
@@ -333,6 +345,38 @@ describe('watchdog.mjs', () => {
     await exited(busy);
     writeFileSync(ledger, '# Ledger\n\n## Now\nPhase done\nNext: -\n');
     expect(run('tick').out).not.toMatch(/STALLED/);
+  }, 30_000);
+
+  it('an agent that ended its turn with its final reply is finished at once, and so is the agent it spawned', () => {
+    writeFileSync(ledger, '# Ledger\n\n## Now\nPhase 2b receive 1\nNext: Receiver round 1\n');
+    run('start', '600');
+    harnessAgent('aouter', 'agentId: ainner\nLEDGER: read, no rules\nSTATUS: done', 'end_turn');
+    harnessAgent('ainner', '### Strengths\nReady to merge: Yes', 'end_turn', 'aouter');
+    const status = run('status', '600').out;
+    expect(status).toMatch(/^AGENT: aouter "Job of aouter", last output 0 min ago, finished$/m);
+    expect(status).toMatch(/^AGENT: ainner "Job of ainner" \(spawned by aouter\), last output 0 min ago, finished$/m);
+    expect(status).toMatch(/^STALLED: /m);
+    expect(run('check', '600', ['ainner']).out).toMatch(/^ainner: FINISHED$/m);
+    const tick = run('tick', '600').out;
+    expect(tick).toMatch(/^AGENTS: 0 working, 0 waiting, 2 finished, 0 idle$/m);
+    expect(tick).toMatch(/^STALLED: /m);
+    expect(run('tick').out).not.toMatch(/^IDLE:/m);
+  });
+
+  it('an agent in the middle of its turn, or that ended it without its final reply, is not finished', () => {
+    run('start', '600');
+    harnessAgent('amid', 'LEDGER: read, no rules', 'tool_use');
+    harnessAgent('achild', 'I will read the diff.', 'tool_use', 'amid');
+    harnessAgent('ainterim', 'CI still runs, I will report later.', 'end_turn');
+    expect(run('tick', '600').out).toMatch(/^AGENTS: 3 working, 0 waiting, 0 finished, 0 idle$/m);
+  });
+
+  it('a finished agent whose own shell still runs is waiting, not finished', async () => {
+    run('start', '600');
+    harnessAgent('aleft', 'ID: bbusy\nLEDGER: read, no rules', 'end_turn');
+    shell('bbusy', GROW);
+    await pause(300);
+    expect(run('check', '600', ['aleft']).out).toMatch(/^aleft: WAITING/);
   }, 30_000);
 
   it('dismiss: an agent that is gone is not listed again, also after a restart', async () => {
