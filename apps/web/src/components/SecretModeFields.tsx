@@ -151,6 +151,14 @@ const DESCRIPTION: Record<SecretMode, string> = {
 
 const MODES: SecretMode[] = ['gateway', 'setup_only', 'exposed'];
 
+/**
+ * A full URL becomes its host and written port; anything else is kept for the contract to judge. Not `new URL`, which
+ * drops a written :443 and rewrites some host names.
+ */
+function siteOf(entry: string): string {
+  return /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#]*@)?([^/?#]+)/i.exec(entry)?.[1] ?? entry;
+}
+
 /** What the request must look like for the real value to be added. `$NAME` stands for the secret, never its value. */
 function scriptSends(d: SecretModeDraft): string {
   const attach = attachOf(d);
@@ -219,7 +227,7 @@ export function SecretModeFields({ value, onChange, exposedDisabled, help, error
         <div className={styles.gateway}>
           <Field
             label="Sites that need it"
-            help="1 to 10 host names, for example registry.npmjs.org. Press Enter after each."
+            help="Paste a URL or type a host name, then press Enter. Up to 10."
             error={errors.hosts}
           >
             {({ id, describedBy, invalid }) => (
@@ -228,7 +236,7 @@ export function SecretModeFields({ value, onChange, exposedDisabled, help, error
                 aria-describedby={describedBy}
                 aria-invalid={invalid}
                 labels={value.hosts}
-                onAdd={(host) => set({ hosts: [...value.hosts, host] })}
+                onAdd={(entry) => set({ hosts: [...value.hosts, siteOf(entry)] })}
                 onRemove={(host) => set({ hosts: value.hosts.filter((h) => h !== host) })}
               />
             )}

@@ -200,6 +200,44 @@ describe('SecretModeFields modes', () => {
   });
 });
 
+describe('SecretModeFields sites', () => {
+  const sites = () => screen.getByRole('textbox', { name: 'Sites that need it' });
+
+  it('adds a typed host name as a chip on Enter', async () => {
+    const user = userEvent.setup();
+    let last: SecretModeDraft | undefined;
+    render(<Harness initial={gatewayDraft({ hosts: [] })} onDraft={(d) => (last = d)} />);
+    await user.type(sites(), 'api.abc.com{Enter}');
+    expect(last?.hosts).toEqual(['api.abc.com']);
+    expect(screen.getByRole('button', { name: 'Remove label api.abc.com' })).toBeInTheDocument();
+    expect(sites()).toHaveValue('');
+  });
+
+  it.each([
+    ['https://api.abc.com/v1/items?x=1', 'api.abc.com'],
+    ['https://api.abc.com:8443/v1', 'api.abc.com:8443'],
+    ['https://api.abc.com:443/', 'api.abc.com:443'],
+    ['  HTTP://api.abc.com#top  ', 'api.abc.com'],
+    ['https://user:pass@api.abc.com/v1', 'api.abc.com'],
+    ['https://*.abc.com/v1', '*.abc.com'],
+    ['https://', 'https://'],
+    ['api.abc.com/v1', 'api.abc.com/v1'],
+  ])('adds the entry %s as %s', async (entered, chip) => {
+    const user = userEvent.setup();
+    let last: SecretModeDraft | undefined;
+    render(<Harness initial={gatewayDraft({ hosts: [] })} onDraft={(d) => (last = d)} />);
+    await user.click(sites());
+    await user.paste(entered);
+    await user.keyboard('{Enter}');
+    expect(last?.hosts).toEqual([chip]);
+  });
+
+  it('says a URL can be pasted', () => {
+    render(<Harness initial={gatewayDraft()} />);
+    expect(sites()).toHaveAccessibleDescription('Paste a URL or type a host name, then press Enter. Up to 10.');
+  });
+});
+
 describe('SecretModeFields validation', () => {
   it('reports no mode with the contract-free pick message', () => {
     expect(validateSecretMode(emptySecretModeDraft)).toEqual({ mode: 'Pick how runs get this secret.' });
