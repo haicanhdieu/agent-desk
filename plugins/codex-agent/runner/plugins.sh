@@ -1,0 +1,33 @@
+# Sourced by entrypoint.sh in its plugins phase (ADR-0107). Needs LIB_DIR, REPO_DIR and the agent-neutral run_plugin_cmd
+# (runs a command with a time limit and prefixes its output with "plugin| " so it cannot forge a marker line).
+# select-plugins.mjs sits next to this file (agents/codex/ in the image). The repo's .codex/config.toml is untrusted: the
+# selector validates it and prints strict tab-separated lines. Values reach the codex CLI only as separate argv elements,
+# and a failure only warns. The trust override is the one commands.sh uses: without it Codex ignores the repo's config.
+# No sign-in is needed: this runs before prepare.sh.
+if [ -f "$REPO_DIR/.codex/config.toml" ]; then
+  if ! selection="$(timeout 120 node "$LIB_DIR/agents/codex/select-plugins.mjs" "$PWD" </dev/null 2>/dev/null)"; then
+    echo 'agentdesk: plugin failed invalid-config'
+    selection=''
+  fi
+  trust="projects={\"$PWD\"={trust_level=\"trusted\"}}"
+  while IFS=$'\t' read -r -a fields; do
+    case "${fields[0]:-}" in
+      failed)
+        # An id the selector refused; it already made it printable.
+        echo "agentdesk: plugin failed ${fields[1]:-invalid-id}"
+        ;;
+      marketplace)
+        # A marketplace that cannot be added only warns: its plugins then fail to install, by name.
+        run_plugin_cmd codex -c "$trust" plugin marketplace add "${fields[@]:1}" || true
+        ;;
+      install)
+        if run_plugin_cmd codex -c "$trust" plugin add "${fields[1]}"; then
+          echo "agentdesk: plugin installed ${fields[1]}"
+        else
+          echo "agentdesk: plugin failed ${fields[1]}"
+        fi
+        ;;
+    esac
+  done <<< "$selection"
+  unset selection trust fields
+fi

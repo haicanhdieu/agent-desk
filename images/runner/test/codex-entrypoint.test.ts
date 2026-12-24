@@ -310,4 +310,64 @@ describe('codex entrypoint', () => {
     expect(toml).toContain('managed_dir = "/usr/local/lib/agentdesk/agents/codex"');
     expect(readFileSync(join(runnerDir, 'commands.sh'), 'utf8')).not.toContain('hook-trust');
   });
+
+  describe('plugins from .codex/config.toml', () => {
+    const CONFIG = { ...GIT, '.codex/config.toml': '# read by the CLI, not by the runner' };
+    const run = async (project: unknown, extra: Record<string, string> = {}) => {
+      const home = newHome();
+      const env = { ...baseEnv(home), ...extra };
+      const r = await runEntrypoint(
+        project === undefined ? env : { ...env, STUB_CODEX_PROJECT: JSON.stringify(project) },
+        CONFIG,
+      );
+      const repo = join(home, 'repo');
+      const plugin = r.calls.filter((c) => c.cmd === 'codex' && c.argv.includes('plugin'));
+      return { ...r, repo, plugin, markers: r.stdout.filter((l) => l.startsWith('agentdesk: plugin ')) };
+    };
+    const trust = (repo: string) => ['-c', `projects={"${repo}"={trust_level="trusted"}}`];
+
+    it('adds the declared marketplace and installs its plugin before the session starts', async () => {
+      const r = await run({
+        marketplaces: { acme: { source_type: 'git', source: 'acme/plugins', ref: 'main' } },
+        plugins: { 'gate-plugin@acme': { enabled: true } },
+      });
+      expect(r.plugin.map((c) => c.argv)).toEqual([
+        [...trust(r.repo), 'plugin', 'marketplace', 'add', 'acme/plugins', '--ref', 'main'],
+        [...trust(r.repo), 'plugin', 'add', 'gate-plugin@acme'],
+      ]);
+      expect(r.markers).toEqual(['agentdesk: plugin installed gate-plugin@acme']);
+      expect(r.stdout).toContain('plugin| agentdesk: plugin installed forged');
+      const add = r.calls.findIndex((c) => c.cmd === 'codex' && c.argv.includes('gate-plugin@acme'));
+      expect(add).toBeLessThan(r.calls.findIndex((c) => c.argv.includes('new-session')));
+    });
+
+    it('reports a failed install and goes on with the others and the run', async () => {
+      const r = await run(
+        {
+          marketplaces: { bad: { source_type: 'git', source: 'bad/store' } },
+          plugins: { 'broken@bad': { enabled: true }, 'good@openai-curated': { enabled: true }, nope: {} },
+        },
+        { STUB_FAIL_PLUGIN: 'bad' },
+      );
+      expect(r.exitCode).toBe(0);
+      expect(r.markers).toEqual([
+        'agentdesk: plugin failed nope',
+        'agentdesk: plugin failed broken@bad',
+        'agentdesk: plugin installed good@openai-curated',
+      ]);
+      expect(r.stdout).toContain('agentdesk: session started');
+    });
+
+    it('warns when Codex cannot read the config', async () => {
+      const r = await run(undefined);
+      expect(r.exitCode).toBe(0);
+      expect(r.markers).toEqual(['agentdesk: plugin failed invalid-config']);
+      expect(r.plugin).toEqual([]);
+    });
+
+    it('does not start Codex for the plugin step when the repo has no .codex/config.toml', async () => {
+      const r = await runEntrypoint(baseEnv(newHome()), GIT);
+      expect(r.calls.filter((c) => c.cmd === 'codex')).toEqual([]);
+    });
+  });
 });

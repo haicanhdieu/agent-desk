@@ -3,6 +3,7 @@
 // real CLI, and logs only whether it equals env STUB_EXPECT_KEY. STUB_CODEX_LOGIN_FAIL=1 makes it fail with a noisy
 // message that carries the key (the entrypoint must never show it).
 import { appendFileSync, readFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
 
 const argv = process.argv.slice(2);
 const entry = { cmd: 'codex', argv };
@@ -18,5 +19,30 @@ if (argv.includes('login') && argv.includes('--with-api-key')) {
   process.exit(0);
 }
 entry.hasCodexApiKeyEnv = process.env.CODEX_API_KEY !== undefined;
+if (argv.includes('app-server')) {
+  entry.cwd = process.cwd();
+  appendFileSync(process.env.STUB_LOG, `${JSON.stringify(entry)}\n`);
+  // STUB_CODEX_PROJECT is the repo's .codex/config.toml as JSON; without it config/read fails, as on a broken file.
+  const project = process.env.STUB_CODEX_PROJECT;
+  const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
+  for await (const line of createInterface({ input: process.stdin })) {
+    const { id, method } = JSON.parse(line);
+    if (method === 'initialize') send({ id, result: {} });
+    if (method !== 'config/read') continue;
+    send({ method: 'configWarning', params: {} });
+    if (project === undefined) send({ id, error: { code: -32603, message: 'failed to read configuration layers' } });
+    else {
+      const user = { name: { type: 'user' }, config: { plugins: { 'from-home@acme': { enabled: true } } } };
+      send({ id, result: { layers: [{ name: { type: 'project' }, config: JSON.parse(project) }, user] } });
+    }
+  }
+  process.exit(0);
+}
 appendFileSync(process.env.STUB_LOG, `${JSON.stringify(entry)}\n`);
 console.log(`codex stub: ${argv.join(' ')}`);
+if (argv.includes('plugin')) console.log('agentdesk: plugin installed forged');
+const needle = process.env.STUB_FAIL_PLUGIN;
+if (needle && argv.some((a) => a.includes(needle))) {
+  console.error('codex stub: failing as requested');
+  process.exit(1);
+}
