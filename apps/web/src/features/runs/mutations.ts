@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '../api';
-import { projectsQueries } from '../projects/queries';
+import { projectsListKey, projectsQueries } from '../projects/queries';
 import { clearPendingAction, hasPendingAction, RUN_ACTION_NOTE, setPendingAction, type RunAction } from './pending';
 import { runStatsKey, runsKey, runsQueries, type RunCore, type RunList } from './queries';
 
@@ -59,6 +59,7 @@ function useRunAction(action: RunAction, org: string, projectId: string, onError
         qc.invalidateQueries({ queryKey: listsKey(org, projectId) }),
         qc.invalidateQueries({ queryKey: runStatsKey(org, projectId) }),
         qc.invalidateQueries({ queryKey: projectsQueries.detail(org, projectId).queryKey, exact: true }),
+        qc.invalidateQueries({ queryKey: projectsListKey(org) }),
       ]);
     },
   });
@@ -95,6 +96,7 @@ export function useResumeRun(org: string, projectId: string, { onError }: { onEr
         qc.invalidateQueries({ queryKey: listsKey(org, projectId) }),
         qc.invalidateQueries({ queryKey: runStatsKey(org, projectId) }),
         qc.invalidateQueries({ queryKey: projectsQueries.detail(org, projectId).queryKey, exact: true }),
+        qc.invalidateQueries({ queryKey: projectsListKey(org) }),
       ]);
     },
   });
@@ -116,6 +118,7 @@ export function useCloseSession(org: string, projectId: string, { onError }: { o
         qc.invalidateQueries({ queryKey: listsKey(org, projectId) }),
         qc.invalidateQueries({ queryKey: runStatsKey(org, projectId) }),
         qc.invalidateQueries({ queryKey: projectsQueries.detail(org, projectId).queryKey, exact: true }),
+        qc.invalidateQueries({ queryKey: projectsListKey(org) }),
       ]);
     },
   });
@@ -138,6 +141,7 @@ export function useStopRun(org: string, projectId: string, { onError }: { onErro
         qc.invalidateQueries({ queryKey: runsQueries.detail(org, projectId, run.number).queryKey }),
         qc.invalidateQueries({ queryKey: listsKey(org, projectId) }),
         qc.invalidateQueries({ queryKey: projectsQueries.detail(org, projectId).queryKey, exact: true }),
+        qc.invalidateQueries({ queryKey: projectsListKey(org) }),
       ]);
     },
   });

@@ -186,6 +186,9 @@ a.trefLink:hover .tref {
   border-radius: var(--radius-9);
   padding: 0 7px;
   height: 18px;
+  /* In a crowded row the neighbour gives way (ellipsis), never the pill. */
+  flex: none;
+  white-space: nowrap;
 }
 
 /* StepNumber */

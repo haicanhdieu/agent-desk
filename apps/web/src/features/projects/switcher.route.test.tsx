@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { http } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
+import { projectsListKey } from '@/features/projects/queries';
 import { ids } from '@/mocks/dto/ids';
 import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
@@ -62,6 +63,43 @@ describe('project switcher in the top bar', () => {
       if (p.id === ids.project.invoicerApi) expect(link).toHaveAttribute('aria-current');
       else expect(link).not.toHaveAttribute('aria-current');
     }
+  });
+
+  it('reopening reads the list again: a project whose runs stopped needing you loses its pill', async () => {
+    const { user } = await renderRoute(`${base}/runs`);
+    await screen.findByRole('heading', { level: 1, name: 'Runs' });
+    // Another project than the current one: no stream of this tab reports its runs.
+    const run = mockDb.state.runs.find((r) => r.projectId === ids.project.invoicerApi);
+    if (!run) throw new Error('seed has no invoicer-api run');
+    mockDb.state.runs.push({ ...run, id: ids.run(2, 9001), projectId: ids.project.invoicerWeb, status: 'idle' });
+    const row = async () =>
+      within(await screen.findByRole('dialog', { name: 'Projects' })).findByRole('link', { name: /invoicer-web/ });
+
+    await user.click(switcher());
+    expect(await row()).toHaveTextContent('needs you');
+    await user.click(switcher());
+
+    mockDb.state.runs = mockDb.state.runs.filter((r) => r.projectId !== ids.project.invoicerWeb);
+    await user.click(switcher());
+    const again = await row();
+    await waitFor(() => expect(again).not.toHaveTextContent('needs you'));
+  });
+
+  it('a closed switcher does not read the list when it goes stale, and the next opening does', async () => {
+    watchWholeSetRequests();
+    const { user, queryClient } = await renderRoute(`${base}/runs`);
+    await screen.findByRole('heading', { level: 1, name: 'Runs' });
+    await user.click(switcher());
+    await within(await screen.findByRole('dialog', { name: 'Projects' })).findAllByRole('link');
+    await user.click(switcher());
+    expect(wholeSetRequests).toHaveLength(1);
+
+    // What a live event does when the current project's counts change.
+    await act(() => queryClient.invalidateQueries({ queryKey: projectsListKey('alice') }));
+    expect(wholeSetRequests).toHaveLength(1);
+
+    await user.click(switcher());
+    await waitFor(() => expect(wholeSetRequests).toHaveLength(2));
   });
 
   it('shows an error with retry when the project list fails', async () => {

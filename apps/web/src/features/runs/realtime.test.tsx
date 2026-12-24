@@ -534,6 +534,18 @@ describe('project events', () => {
     expect(FakeEventSource.instances).toHaveLength(1);
   });
 
+  it('a reconnect also marks the projects list (the switcher) stale', () => {
+    const qc = new QueryClient();
+    const projects = ['org', org, 'projects', 'list', 1, 100];
+    qc.setQueryData(projects, { items: [], page: 1, pageSize: 100, total: 0 });
+    renderHook(() => useProjectEvents(org, projectId), { wrapper: wrapperFor(qc) });
+    const source = projectSource();
+    act(() => source.open());
+    act(() => source.fail());
+    act(() => source.open());
+    expect(qc.getQueryState(projects)?.isInvalidated).toBe(true);
+  });
+
   it('a stream the browser gives up on re-opens with growing delays, then stops; catch-up only on open', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     vi.spyOn(Math, 'random').mockReturnValue(0);
