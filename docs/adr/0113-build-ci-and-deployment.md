@@ -1,18 +1,18 @@
 # 0113. Build, CI and deployment
 
 - Status: Accepted
-- Last verified: 2026-12-24 against 4a2a1286 plus the #665 change
+- Last verified: 2026-12-24 against 7556680d plus the #671 change
 - Replaces: ADR-0016, ADR-0017, ADR-0018 (old numbers, for search)
 
 ## Scope
 
-Container images, the runtime contract, configuration, CI and the coverage gate, versioned releases, and the local cluster. The run pod and its hardening are in [0107](0107-run-sandbox-and-secrets.md); capacity in [0109](0109-capacity-and-admission.md). This repo holds no deployment manifests. No route or permission is defined here.
+Container images, the runtime contract, configuration, CI and the coverage gate, images of `main` commits, versioned releases, and the local cluster. The run pod and its hardening are in [0107](0107-run-sandbox-and-secrets.md); capacity in [0109](0109-capacity-and-admission.md). This repo holds no deployment manifests. No route or permission is defined here.
 
 ## Decision
 
 ### Images
 
-- There are four images: `api`, `worker`, `web`, `runner`. They are built for `linux/arm64` only and smoke-tested in CI; only a release pushes them (see Releases). `.github/workflows/ci.yml`, `scripts/smoke-app-images.sh`
+- There are four images: `api`, `worker`, `web`, `runner`. They are built for `linux/arm64` only and smoke-tested in CI; `ci.yml` pushes nothing. They are pushed for `main` commits that pass the gate (see Images of `main` commits) and by releases (see Releases). `.github/workflows/ci.yml`, `scripts/smoke-app-images.sh`
 - The `api`, `worker`, `web` and `runner` base images MUST be pinned by digest. `scripts/app-images.test.ts`, `images/runner/Dockerfile`
 - The runner's agent CLIs MUST be pinned to exact versions in each plugin's `runner.json`, and `gh` in the Dockerfile. `plugins/*/runner/runner.json`, `images/runner/Dockerfile`
 - `api` and `worker` run TypeScript source through `tsx`; there is no build output. `apps/api/Dockerfile`, `apps/worker/Dockerfile`
@@ -23,7 +23,7 @@ Container images, the runtime contract, configuration, CI and the coverage gate,
 
 - Every image MUST run as uid 10001. `scripts/smoke-app-images.sh`
 - `api`, `worker`, `web` and `runner` MUST work with a read-only root file system and a writable `/tmp`; the smoke script runs all four that way. The `api` and `worker` smoke runs set `NODE_ENV=development`, since production refuses the fake kube mode. `scripts/smoke-app-images.sh`
-- `scripts/smoke-broker.sh` is the broker gate ([0107](0107-run-sandbox-and-secrets.md)). The `images / build` job runs it on the built `worker` and `runner` images, and the release runs it before any image is pushed. It starts the `worker` image as the broker (`KUBE_MODE=fake`, file grants), the runner image as each case's pod with its real entrypoint, and fake hosts over HTTPS, on a network with no route out; every plugin's `gate/spec.ts` supplies its cases. It prints no credential value and masks the specs' values in the container logs it shows on failure. `scripts/smoke-broker.sh`, `scripts/broker-gate/`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`
+- `scripts/smoke-broker.sh` is the broker gate ([0107](0107-run-sandbox-and-secrets.md)). The `images / build` job runs it on the built `worker` and `runner` images; the `main` publish and the release run it before they push. It starts the `worker` image as the broker (`KUBE_MODE=fake`, file grants), the runner image as each case's pod with its real entrypoint, and fake hosts over HTTPS, on a network with no route out; every plugin's `gate/spec.ts` supplies its cases. It prints no credential value and masks the specs' values in the container logs it shows on failure. `scripts/smoke-broker.sh`, `scripts/broker-gate/`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`
 - The API listens on 3000. `/healthz` MUST NOT need a database; `/readyz` checks Postgres and Temporal. `apps/api/src/health/health.controller.ts`
 - Database bootstrap and migration run from the `api` image with `node --import tsx src/migrate.ts`, given the admin URL and three role passwords. It is safe to repeat. `apps/api/src/migrate.ts`
 
@@ -46,7 +46,16 @@ Container images, the runtime contract, configuration, CI and the coverage gate,
 - `gate / ci-passed` aggregates every job and is meant to be the only required check. Branch protection is set on the hosting platform, not in this repo. `.github/workflows/ci.yml`
 - A Markdown-only PR skips the code gates; format still runs. Anything unrecognised, an empty diff, or a push to `main` runs everything. `scripts/ci-changes.ts`
 - The release workflow (`.github/workflows/release.yml`) runs only on pushes to `stable` and `release/**`, and the promote workflows only on demand; none is part of the gate. `ci.yml` runs on pushes to `main` and `stable` and on every PR.
+- The `publish-main` workflow runs after `ci.yml` and is not part of the gate: a failed or slow publish neither changes `gate / ci-passed` nor holds up CI for the next commit. `.github/workflows/publish-main.yml`
 - Integration shard counts come from `.github/ci-shards.json`; worker and web unit shards are listed in the workflow. A new package with tests MUST be added to the unit matrix. `scripts/ci-matrix.ts`, `.github/workflows/ci.yml`
+
+### Images of `main` commits
+
+- When `ci.yml` succeeds for a push to `main` of this repository, the four images of the tested commit MUST be published to `ghcr.io/<owner>/agent-desk-<image>` as `sha-<full 40-character commit>`, for `linux/arm64`, with the same source, revision and license labels as a release. A pull request, a fork, another branch, or a failed or cancelled gate publishes nothing. `.github/workflows/publish-main.yml`
+- One job builds all four, smoke-tests them and runs the broker gate, and pushes those same images only after every check has passed. Only that job has `packages: write`. `.github/workflows/publish-main.yml`
+- A `sha-` tag MUST NOT be overwritten. The job looks each tag up first, pushes only the missing ones, and fails on any answer other than found or not found. The registry does not enforce this. `.github/workflows/publish-main.yml`, `scripts/publish-main-images.test.ts`
+- `sha-` images are unreleased builds. The publish moves no `X.Y.Z`, `X.Y`, `latest` or other moving tag. `.github/workflows/publish-main.yml`
+- Every `sha-` tag MUST be kept for at least 90 days. There is no automatic cleanup; one added later MUST NOT delete a version that also has a release tag.
 
 ### Releases
 
@@ -95,6 +104,7 @@ CI proves each image builds and starts the way it is meant to run. Env-only wiri
 - `web` and the API must be put on one origin by something outside this repo.
 - The broker's Deployment (two or more replicas across zones, with a disruption budget), its service account, `BROKER_NAMESPACE` and the RBAC above are provided by the platform; this repo holds no manifest for them. They MUST exist before a worker that turns the broker on is deployed: without them every run and setup test waits with `broker_unavailable`, and a worker whose policy apply fails does not start. A broker deployed alone has no effect until a worker writes grants. Deploy the broker with or before the worker: an older broker rejects a grant that holds an answer route, so every request of that run gets a 407.
 - The worker's RBAC for `networkpolicies`, Temporal's TLS and authorizer, and the CNI that enforces NetworkPolicy are provided by the platform; `scripts/e2e-local.ts` still connects to the local Temporal in clear.
+- A commit whose CI run on `main` was cancelled (merges in quick succession) gets no `sha-` images, and nothing removes old `sha-` versions, so the four packages only grow.
 - `TRUSTED_PROXY_CIDRS` is set by the platform to its ingress; without it every request through the ingress shares the ingress's rate-limit bucket. The limits are kept in memory per replica, so N replicas allow N times the limit.
 - `docker-compose.yml` is for local development only (default passwords, an unauthenticated Temporal); it publishes its ports on `127.0.0.1`.
 - Plugin packages have no baseline entry, so the ratchet does not apply to them.
