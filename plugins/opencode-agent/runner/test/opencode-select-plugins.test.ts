@@ -50,6 +50,14 @@ describe('opencode planPlugins', () => {
     });
   });
 
+  it('refuses a git remote helper spec, which can run a command', () => {
+    const specs = ['ext::sh -c id', 'git+ext::sh -c id', 'x@git+ext::sh -c id', 'git+https://[::1]/a/tool.git'];
+    expect(plan(specs)).toEqual({
+      install: [{ spec: 'git+https://[::1]/a/tool.git', id: 'git-tool' }],
+      failed: ['invalid-id', 'invalid-id', 'invalid-id'],
+    });
+  });
+
   it('installs nothing for a local plugin file and reports one that is missing', () => {
     const seen: string[] = [];
     const result = planPlugins(

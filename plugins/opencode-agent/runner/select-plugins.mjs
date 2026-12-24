@@ -14,6 +14,8 @@ const PACKAGE = /^((?:@[A-Za-z0-9~][A-Za-z0-9._~-]*\/)?[A-Za-z0-9~][A-Za-z0-9._~
 /** A protocol (`git+https:`, `github:`), an scp address (`git@host:`) or a bare `owner/repo`: never a registry name. */
 const GIT_SPEC = /^(?:[a-z][a-z0-9+.-]*:|git@|[^@/]+\/)/i;
 const LOCAL = /^(?:\.{1,2}(?:\/|$)|\/|file:)/;
+/** `<helper>::<address>` makes git run `git-remote-<helper>` (`ext::` runs any command), alone or as an alias target. */
+const REMOTE_HELPER = /(?:^|@)[a-z0-9+.-]+::/i;
 const ID_MAX = 129;
 const READ_TIMEOUT_MS = 60_000;
 
@@ -80,7 +82,7 @@ export function planPlugins(layers, repoDir, exists) {
     for (const entry of info.plugins) {
       const spec = isRecord(entry) ? entry.package : entry;
       // Control characters would forge a line in the list handed to the shell.
-      if (typeof spec !== 'string' || spec === '' || /\p{Cc}/u.test(spec)) {
+      if (typeof spec !== 'string' || spec === '' || /\p{Cc}/u.test(spec) || REMOTE_HELPER.test(spec)) {
         plan.failed.push('invalid-id');
         continue;
       }

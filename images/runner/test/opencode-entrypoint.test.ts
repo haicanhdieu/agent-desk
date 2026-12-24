@@ -407,6 +407,13 @@ describe('opencode entrypoint', () => {
       expect(last).toBeLessThan(r.calls.findIndex((c) => c.argv.includes('new-session')));
     });
 
+    it('hands a spec with shell characters to the CLI as one argument, never through a shell', async () => {
+      const spec = 'git+https://host.example/a.git#$(touch pwned); *';
+      const r = await run([spec]);
+      expect(r.added.map((c) => c.argv)).toEqual([['plugin', 'add', spec]]);
+      expect(existsSync(join(r.home, 'repo', 'pwned'))).toBe(false);
+    });
+
     it('reports a failed install and goes on with the others and the run', async () => {
       const r = await run(['broken-one', 'good-one'], { STUB_FAIL_PLUGIN: 'broken' });
       expect(r.exitCode).toBe(0);

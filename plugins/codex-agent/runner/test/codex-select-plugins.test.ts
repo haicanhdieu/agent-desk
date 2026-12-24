@@ -60,6 +60,17 @@ describe('codex planPlugins', () => {
     expect(plan.marketplaces).toEqual([]);
   });
 
+  it('refuses a git remote helper source, which can run a command', () => {
+    const plan = planPlugins({
+      marketplaces: {
+        a: { source_type: 'git', source: 'ext::sh -c id' },
+        b: { source_type: 'git', source: 'fd::7' },
+        c: { source_type: 'git', source: 'https://[::1]/acme.git' },
+      },
+    });
+    expect(plan.marketplaces).toEqual([['https://[::1]/acme.git']]);
+  });
+
   it('gives an empty plan for a config that declares nothing', () => {
     expect(planPlugins(undefined)).toEqual({ marketplaces: [], install: [], failed: [] });
   });

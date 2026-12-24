@@ -9,6 +9,8 @@ import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
 const ID_PART = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** `<helper>::<address>` makes git run `git-remote-<helper>`; `ext::` runs any command. */
+const REMOTE_HELPER = /^[a-z0-9+.-]+::/i;
 const APP_SERVER_TIMEOUT_MS = 60_000;
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
@@ -37,7 +39,7 @@ function marketplaceArgs(entry) {
   if (!isArgument(source)) return undefined;
   // A bare relative path would be read as owner/repo. It is relative to the repo, which the install runs in.
   if (type === 'local') return [source.startsWith('/') || source.startsWith('.') ? source : `./${source}`];
-  if (type !== 'git') return undefined;
+  if (type !== 'git' || REMOTE_HELPER.test(source)) return undefined;
   const args = [source];
   if (ref !== undefined && ref !== null) {
     if (!isArgument(ref)) return undefined;

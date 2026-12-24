@@ -341,6 +341,15 @@ describe('codex entrypoint', () => {
       expect(add).toBeLessThan(r.calls.findIndex((c) => c.argv.includes('new-session')));
     });
 
+    it('hands marketplace values with shell characters to the CLI as single arguments', async () => {
+      const source = 'https://host.example/a.git?$(touch pwned); *';
+      const r = await run({ marketplaces: { acme: { source_type: 'git', source, sparse_paths: ['a b', '`id`'] } } });
+      expect(r.plugin.map((c) => c.argv.slice(2))).toEqual([
+        ['plugin', 'marketplace', 'add', source, '--sparse', 'a b', '--sparse', '`id`'],
+      ]);
+      expect(existsSync(join(r.repo, 'pwned'))).toBe(false);
+    });
+
     it('reports a failed install and goes on with the others and the run', async () => {
       const r = await run(
         {
