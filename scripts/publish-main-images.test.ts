@@ -25,14 +25,26 @@ afterAll(() => {
   for (const dir of temps) rmSync(dir, { recursive: true, force: true });
 });
 
-/** Runs a step the way the runner does (bash -e -o pipefail) and returns the docker commands it issued. */
-function dockerCalls(script: string): string[] {
+// `buildx imagetools inspect` answers like the registry: found for the images named in EXISTING, else "not found".
+// INSPECT_ERROR makes every inspect fail for another reason.
+const DOCKER_STUB = `echo "$*" >> "$DOCKER_LOG"
+[ "$1 $2 $3" = "buildx imagetools inspect" ] || exit 0
+if [ -n "$INSPECT_ERROR" ]; then echo "ERROR: $INSPECT_ERROR" >&2; exit 1; fi
+for image in $EXISTING; do
+  case "$4" in */agent-desk-$image:*) exit 0 ;; esac
+done
+echo "ERROR: $4: not found" >&2
+exit 1`;
+
+/** Runs a step the way the runner does (bash -e -o pipefail) and records the docker commands it issued. */
+function runStep(script: string, registry: { existing?: string[]; inspectError?: string } = {}) {
   expect(script).not.toBe('');
   const dir = mkdtempSync(join(tmpdir(), 'publish-main-'));
   temps.push(dir);
   const log = join(dir, 'docker.log');
+  const summary = join(dir, 'summary.md');
   for (const [tool, body] of [
-    ['docker', 'echo "$*" >> "$DOCKER_LOG"'],
+    ['docker', DOCKER_STUB],
     ['node', 'exit 0'],
   ] as const) {
     writeFileSync(join(dir, tool), `#!/bin/sh\n${body}\n`);
@@ -44,16 +56,30 @@ function dockerCalls(script: string): string[] {
     env: {
       PATH: `${dir}:${process.env.PATH ?? ''}`,
       DOCKER_LOG: log,
+      EXISTING: (registry.existing ?? []).join(' '),
+      INSPECT_ERROR: registry.inspectError ?? '',
       TMPDIR: dir,
       SHA,
       GITHUB_REPOSITORY: 'Acme/agent-desk',
       GITHUB_REPOSITORY_OWNER: 'Acme',
-      GITHUB_STEP_SUMMARY: join(dir, 'summary.md'),
+      GITHUB_STEP_SUMMARY: summary,
     },
   });
+  return {
+    status: r.status,
+    stdout: r.stdout,
+    stderr: r.stderr,
+    calls: readFileSync(log, 'utf8').trim().split('\n'),
+    summary: existsSync(summary) ? readFileSync(summary, 'utf8') : '',
+  };
+}
+
+/** The docker commands of a step that must succeed. */
+function dockerCalls(script: string, registry: { existing?: string[] } = {}): string[] {
+  const r = runStep(script, registry);
   expect(r.stderr).toBe('');
   expect(r.status).toBe(0);
-  return readFileSync(log, 'utf8').trim().split('\n');
+  return r.calls;
 }
 
 describe('publish-main trigger', () => {
@@ -134,13 +160,39 @@ describe('publish-main build and smoke', () => {
 });
 
 describe('publish-main push', () => {
+  const ref = (image: string): string => `ghcr.io/acme/agent-desk-${image}:sha-${SHA}`;
+  const inspect = (image: string): string => `buildx imagetools inspect ${ref(image)}`;
+  const publish = (image: string): string[] => [`tag agentdesk-${image}:ci ${ref(image)}`, `push ${ref(image)}`];
+
   it('pushes the smoked images as sha-<full commit>, with no moving tag and no rebuild', () => {
     const calls = dockerCalls(runBlock('Push sha- tags'));
-    expect(calls).toEqual(
-      IMAGES.flatMap((image) => [
-        `tag agentdesk-${image}:ci ghcr.io/acme/agent-desk-${image}:sha-${SHA}`,
-        `push ghcr.io/acme/agent-desk-${image}:sha-${SHA}`,
-      ]),
-    );
+    expect(calls).toEqual(IMAGES.flatMap((image) => [inspect(image), ...publish(image)]));
+  });
+
+  it('publishes only the missing tags and never overwrites an existing one', () => {
+    const r = runStep(runBlock('Push sha- tags'), { existing: ['api', 'web'] });
+    expect(r.stderr).toBe('');
+    expect(r.status).toBe(0);
+    expect(r.calls).toEqual([
+      inspect('api'),
+      inspect('worker'),
+      ...publish('worker'),
+      inspect('web'),
+      inspect('runner'),
+      ...publish('runner'),
+    ]);
+    expect(r.summary).toContain(`\`${ref('api')}\` already published, left unchanged`);
+    expect(r.summary).toContain(`- \`${ref('worker')}\`\n`);
+  });
+
+  it('succeeds without pushing when all four tags exist (a re-run)', () => {
+    expect(dockerCalls(runBlock('Push sha- tags'), { existing: IMAGES })).toEqual(IMAGES.map(inspect));
+  });
+
+  it('fails and pushes nothing when the registry cannot say whether a tag exists', () => {
+    const r = runStep(runBlock('Push sha- tags'), { inspectError: 'unexpected status: 503 Service Unavailable' });
+    expect(r.status).not.toBe(0);
+    expect(r.calls).toEqual([inspect('api')]);
+    expect(r.stderr).toContain('503 Service Unavailable');
   });
 });
