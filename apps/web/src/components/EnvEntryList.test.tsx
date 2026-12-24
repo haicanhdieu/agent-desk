@@ -668,6 +668,90 @@ describe('EnvEntryList secret modes on the contract types', () => {
     await waitFor(() => expect(props.onUpdate).toHaveBeenCalledWith('NPM_TOKEN', 'long-enough-secret'));
   });
 
+  type Change = (user: ReturnType<typeof setup>['user'], form: HTMLElement) => Promise<void>;
+  const pick =
+    (choice: string): Change =>
+    (user, form) =>
+      user.selectOptions(within(form).getByRole('combobox', { name: 'How the site takes it' }), choice);
+  const retype =
+    (label: string, text: string): Change =>
+    async (user, form) => {
+      await user.clear(within(form).getByLabelText(label));
+      await user.type(within(form).getByLabelText(label), text);
+    };
+  const addSite: Change = (user, form) =>
+    user.type(within(form).getByRole('textbox', { name: 'Sites that need it' }), 'b.example.com{Enter}');
+  const bearer = { kind: 'header', name: 'Authorization', scheme: 'Bearer' } as const;
+  const custom = { kind: 'header', name: 'X-Abc-Auth', scheme: 'Token' } as const;
+  const site = 'registry.npmjs.org';
+
+  it.each<[string, GatewaySpec['attach'], Change[], Partial<GatewaySpec>]>([
+    ['another site is added', bearer, [addSite], { hosts: [site, 'b.example.com'] }],
+    [
+      'the site is swapped for another',
+      bearer,
+      [(user, form) => user.click(within(form).getByRole('button', { name: `Remove label ${site}` })), addSite],
+      { hosts: ['b.example.com'] },
+    ],
+    ['another choice is picked', bearer, [pick('API key header')], { attach: { kind: 'header', name: 'X-API-Key' } }],
+    [
+      'another user name is typed',
+      { kind: 'basic' },
+      [retype('User name (optional)', 'ci-bot')],
+      {
+        attach: { kind: 'basic', username: 'ci-bot' },
+      },
+    ],
+    [
+      'another parameter is typed',
+      { kind: 'query', name: 'api_key' },
+      [retype('Parameter name', 'token')],
+      {
+        attach: { kind: 'query', name: 'token' },
+      },
+    ],
+    [
+      'another header is typed',
+      custom,
+      [retype('Header name', 'X-Other')],
+      {
+        attach: { ...custom, name: 'X-Other' },
+      },
+    ],
+    [
+      'another prefix is typed',
+      custom,
+      [retype('Prefix (optional)', 'Key')],
+      {
+        attach: { ...custom, scheme: 'Key' },
+      },
+    ],
+  ])('asks for the value again when %s on a saved Gateway secret', async (_, attach, changes, sent) => {
+    const { user, props } = setup({
+      kind: 'secret',
+      entries: [{ name: 'NPM_TOKEN', mode: 'gateway', gateway: { hosts: [site], attach } }],
+      secretPolicy: allowed,
+    });
+    await user.click(btn('Edit NPM_TOKEN'));
+    const form = addGroup('Edit NPM_TOKEN');
+    for (const change of changes) await change(user, form);
+    expect(within(form).getByLabelText('New value')).toHaveAccessibleDescription(
+      'Enter the value again: it will go somewhere new.',
+    );
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await within(form).findByText('Enter a value.')).toBeInTheDocument();
+    expect(props.onUpdate).not.toHaveBeenCalled();
+
+    await user.type(within(form).getByLabelText('New value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(props.onUpdate).toHaveBeenCalledWith('NPM_TOKEN', 'long-enough-secret', {
+        mode: 'gateway',
+        gateway: { hosts: [site], attach, ...sent },
+      }),
+    );
+  });
+
   it('states the Gateway name rule under Name only while Gateway is picked', async () => {
     const { user } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
     await user.click(btn('Add secret'));
