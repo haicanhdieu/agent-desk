@@ -161,6 +161,27 @@ describe('plugins panel', () => {
   });
 });
 
+describe('connectors a project can pick from', () => {
+  it('lists connector methods with no runsRefused field in production', async () => {
+    const config = t.app.get<Config>(CONFIG);
+    const before = { ...config };
+    Object.assign(config, { NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on' });
+    try {
+      const res = await t.app.inject({
+        method: 'GET',
+        url: `/api/orgs/${aliceOrgId}/available-plugins`,
+        headers: { cookie: alice },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      const fake = (res.json() as AvailablePluginsDto).connectors.find((c) => c.id === 'fake');
+      expect(fake?.connect.map((m) => m.id)).toEqual(['app', 'token']);
+      expect(fake?.connect.filter((m) => 'runsRefused' in m)).toEqual([]);
+    } finally {
+      Object.assign(config, before);
+    }
+  });
+});
+
 describe('runsRefused on agent sign-in types', () => {
   const available = () =>
     t.app.inject({ method: 'GET', url: `/api/orgs/${aliceOrgId}/available-plugins`, headers: { cookie: alice } });

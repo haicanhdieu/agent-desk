@@ -159,6 +159,21 @@ describe('GET /api/providers', () => {
     expect(method?.kind === 'form' ? method.origin?.value : undefined).toBe(origin);
   });
 
+  it('lists connect methods with no runsRefused field in production', async () => {
+    const config = t.app.get<Config>(CONFIG);
+    const before = { ...config };
+    Object.assign(config, { NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on' });
+    try {
+      const res = await inject('GET', '/api/providers', admin);
+      expect(res.statusCode, res.body).toBe(200);
+      const fake = (res.json() as ProviderDto[]).find((p) => p.id === 'fake');
+      expect(fake?.connect.map((m) => m.id)).toEqual(['app', 'token']);
+      expect(res.body).not.toContain('runsRefused');
+    } finally {
+      Object.assign(config, before);
+    }
+  });
+
   it('is 401 without a session', async () => {
     expect((await inject('GET', '/api/providers')).statusCode).toBe(401);
   });
