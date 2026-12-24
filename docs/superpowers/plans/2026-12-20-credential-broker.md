@@ -37,7 +37,7 @@
 - Broker transport (not an API route, ADR-0107): proxy port `BROKER_PROXY_PORT` (connection kept only from a live sandbox pod in `RUNS_NAMESPACE`, else closed with zero bytes and log reason `not_run_pod`; per request 407 / 403 / 502 as the spec says), health port `BROKER_HEALTH_PORT` (health answer only, never proxies). Proxy key: 32 random bytes, compared by SHA-256 in constant time. Upstream is always verified TLS, in fake mode too: `proxy-server.ts` has no plaintext-upstream branch; extra trust comes only from `upstreamCa`, added to Node's bundled roots (spec "Broker request handling").
 - Placeholders (spec rev 5): `<placeholderPrefix or empty>agentdesk-placeholder-<32 lowercase hex from 16 random bytes>`, made by `newPlaceholder`, never derived from the value; unique per credential within a grant, unchanged by a refresh within one pod, new at every pod start. Placeholders are not secrets and appear as literal env values (a step 4 env template goes into the run Secret instead).
 - Dev fake hosts (spec "Dev fake hosts"): two `node:https` listeners started by the API on loopback only (`localhost:${FAKE_HOSTS_PORT}`, default 3443, the fake code host under `/scm/` and the fake board under `/board/`; `localhost:${FAKE_GATEWAY_HOST_PORT}`, default 3444, the credential-checking Gateway host), a dev CA made with `ca.ts` in `${FAKE_STATE_DIR}/dev-hosts/`, and the broker trusting it through `upstreamCa` only with `KUBE_MODE=fake`. They are not Nest routes: nothing is added under `/dev` on the API port.
-- Migrations: new files `0086_secret_modes.sql`, `0087_org_secret_policies.sql`, `0088_runs_delivered_secrets.sql` with snapshots and journal entries; applied migrations untouched (`applied-migrations.sha256` gains new lines only).
+- Migrations: new files `0087_secret_modes.sql`, `0088_org_secret_policies.sql`, `0089_runs_delivered_secrets.sql` with snapshots and journal entries; applied migrations untouched (`applied-migrations.sha256` gains new lines only).
 - Tests run by file and case only: `pnpm --filter <pkg> exec vitest run <file> -t "<case>"`, `pnpm --filter @agentdesk/web exec playwright test <spec> -g "<case>"`. Never a whole suite, package or folder. No network in tests (loopback only). Never weaken, skip or delete an access, isolation or fail-closed test; the step 1 "provider without `podAccess` keeps today's path" cases are flipped to the fail-closed cases by Task 32 and Task 33, never deleted without a replacement.
 - Coverage: never lower thresholds or the baseline, add ignore comments or widen excludes. The new sensitive group `credential-broker` (90 lines / 85 branches for `packages/core/src/broker/**` and `apps/worker/src/broker-main.ts`) is added to the protected `coverage-thresholds.json` by Task 24; that PR waits for a human.
 - Determinism (spec "Determinism"): loopback servers listen on port 0; chunk splits written explicitly; await `finish`/`close`, no sleeps; certificate validity from an injected `Clock`; cache TTL and pod-directory expiry with `vi.useFakeTimers()`; watch events in a fixed order; workflows only in the time-skipping env; a closed connection is asserted by the client socket's `end`/`close` and a zero byte count, never a timeout; e2e uses `expect.poll` on pod log lines and new handles per run.
@@ -1583,12 +1583,12 @@ None beyond the two the human already approved (`@peculiar/x509`, glab in the CI
 
 **Files:**
 
-- Create: `packages/db/migrations/0086_secret_modes.sql`
-- Create: `packages/db/migrations/0087_org_secret_policies.sql`
-- Create: `packages/db/migrations/0088_runs_delivered_secrets.sql`
-- Create: `packages/db/migrations/meta/0086_snapshot.json`
+- Create: `packages/db/migrations/0087_secret_modes.sql`
+- Create: `packages/db/migrations/0088_org_secret_policies.sql`
+- Create: `packages/db/migrations/0089_runs_delivered_secrets.sql`
 - Create: `packages/db/migrations/meta/0087_snapshot.json`
 - Create: `packages/db/migrations/meta/0088_snapshot.json`
+- Create: `packages/db/migrations/meta/0089_snapshot.json`
 - Modify: `packages/db/migrations/meta/_journal.json`
 - Modify: `packages/db/src/schema/app.ts`
 - Modify: `packages/db/test/migrate.int.test.ts`
