@@ -97,6 +97,7 @@ describe('plugins panel', () => {
         },
         { id: 'foo@evil-store', name: 'foo', store: 'evil-store', state: 'will_install' },
       ],
+      settingsPath: SETTINGS_PATH,
       settingsError: null,
     });
   });
@@ -112,6 +113,7 @@ describe('plugins panel', () => {
     const { projectId } = await projectWith(null);
     expect(expectContract('setup.plugins', await plugins(projectId))).toEqual({
       plugins: [],
+      settingsPath: SETTINGS_PATH,
       settingsError: null,
     });
   });
@@ -120,6 +122,7 @@ describe('plugins panel', () => {
     const { projectId } = await projectWith('{ not json');
     expect(expectContract('setup.plugins', await plugins(projectId))).toMatchObject({
       plugins: [],
+      settingsPath: SETTINGS_PATH,
       settingsError: null,
     });
   });
@@ -138,6 +141,7 @@ describe('plugins panel', () => {
       expect(res.statusCode).toBe(200);
       expect(expectContract('setup.plugins', res)).toEqual({
         plugins: [],
+        settingsPath: SETTINGS_PATH,
         settingsError: 'unreadable',
       });
     } finally {

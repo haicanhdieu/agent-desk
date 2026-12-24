@@ -45,6 +45,7 @@ const claude = AgentPluginDto.parse({
   },
   skillFolder: '.claude/skills',
   reservedEnvPrefixes: ['ANTHROPIC_', 'CLAUDE_'],
+  agentPlugins: { settingsPath: '.claude/settings.json' },
 });
 
 const codex = AgentPluginDto.parse({

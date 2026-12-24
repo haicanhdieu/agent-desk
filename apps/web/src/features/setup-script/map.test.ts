@@ -34,7 +34,10 @@ const script = (over: Partial<SetupScriptDto> = {}): SetupScriptDto => ({
   createdAt: local(14, 0),
   ...over,
 });
-const noPlugins: PluginsDto = { plugins: [], settingsError: null };
+const SETTINGS = '.claude/settings.json';
+const noPlugins: PluginsDto = { plugins: [], settingsPath: SETTINGS, settingsError: null };
+/** The default agent is one whose plugin config the API cannot read. */
+const noPreview: PluginsDto = { plugins: [], settingsPath: null, settingsError: null };
 const test = (over: Partial<SetupTestDto> = {}): SetupTestDto => ({
   id: ID,
   projectId: PROJECT,
@@ -121,6 +124,7 @@ describe('toRunnerSetupScriptProps', () => {
             { id: 'a@claude-plugins-official', name: 'a', store: 'claude-plugins-official', state: 'will_install' },
             { id: 'b@acme', name: 'b', store: 'acme', state: 'will_install' },
           ],
+          settingsPath: SETTINGS,
           settingsError: null,
         },
       });
@@ -129,13 +133,55 @@ describe('toRunnerSetupScriptProps', () => {
           { id: 'a@claude-plugins-official', state: 'will_install' },
           { id: 'b@acme', state: 'will_install' },
         ],
+        settingsPath: SETTINGS,
       });
+      expect(p.pluginsFromTest).toBeUndefined();
     });
 
-    it('unreadable repo settings → an error line and no plugins', () => {
-      const p = props({ plugins: { ...noPlugins, settingsError: 'unreadable' } });
+    it('unreadable repo settings → an error line naming the previewed file, and no plugins', () => {
+      const p = props({
+        plugins: { ...noPlugins, settingsPath: '.vendor/settings.json', settingsError: 'unreadable' },
+      });
       expect(p.plugins.plugins).toEqual([]);
-      expect(p.plugins.error).toMatch(/\.claude\/settings\.json/);
+      expect(p.plugins.error).toBe('Could not read .vendor/settings.json from the repository.');
+    });
+
+    it('no preview and no test: says so, and lists nothing', () => {
+      const p = props({ plugins: noPreview });
+      expect(p.plugins).toEqual({
+        plugins: [],
+        emptyNote:
+          "Agent Desk cannot preview this agent's plugins. Test the setup to see what installs and what fails.",
+      });
+      expect(p.pluginsFromTest).toBe(true);
+    });
+
+    it('no preview: the last test says what installed and what failed, also after its workspace ended', () => {
+      const p = props({
+        plugins: noPreview,
+        latest: test({
+          status: 'passed',
+          plugins: { installed: ['a@s'], skipped: [], failed: ['b@s'] },
+          finishedAt: local(14, 24),
+          endedAt: local(14, 40),
+        }),
+      });
+      expect(p.plugins.plugins).toEqual([
+        { id: 'a@s', state: 'installed' },
+        { id: 'b@s', state: 'failed' },
+      ]);
+      expect(p.test).toBeUndefined();
+    });
+
+    it('no preview and a test without plugin results: says the last test had none', () => {
+      const p = props({ plugins: noPreview, latest: test({ status: 'passed', finishedAt: local(14, 24) }) });
+      expect(p.plugins).toEqual({ plugins: [], emptyNote: 'No plugin results from the last test.' });
+    });
+
+    it('the preview not loaded yet: nothing is assumed about the agent', () => {
+      const p = props({ plugins: null });
+      expect(p.plugins).toEqual({ plugins: [] });
+      expect(p.pluginsFromTest).toBeUndefined();
     });
   });
 

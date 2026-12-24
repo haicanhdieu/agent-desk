@@ -13,6 +13,10 @@ export interface PluginListProps {
   loading?: boolean;
   /** The repo settings could not be read. */
   error?: string;
+  /** The repo file a preview read; the empty state names it. */
+  settingsPath?: string;
+  /** Replaces the empty state, for an agent whose plugins cannot be previewed. */
+  emptyNote?: string;
 }
 
 const copy: Record<PluginState, { text: string; tone?: 'warn' | 'err' }> = {
@@ -39,8 +43,8 @@ function StateIcon({ state }: { state: PluginState }) {
   );
 }
 
-/** Plugins the repo enables in `.claude/settings.json`, with what happens to each. */
-export function PluginList({ plugins, loading, error }: PluginListProps) {
+/** The repo's plugins, with what happens to each. */
+export function PluginList({ plugins, loading, error, settingsPath, emptyNote }: PluginListProps) {
   if (loading) {
     return (
       <div role="status" aria-busy="true">
@@ -51,9 +55,17 @@ export function PluginList({ plugins, loading, error }: PluginListProps) {
   }
   if (error) return <p className={`${styles.listNote} ${styles.pluginState} ${styles.err}`}>{error}</p>;
   if (plugins.length === 0) {
+    if (emptyNote !== undefined) return <p className={styles.listNote}>{emptyNote}</p>;
     return (
       <p className={styles.listNote}>
-        The repo enables no plugins in <span className="mono">.claude/settings.json</span>.
+        The repo enables no plugins
+        {settingsPath !== undefined && (
+          <>
+            {' '}
+            in <span className="mono">{settingsPath}</span>
+          </>
+        )}
+        .
       </p>
     );
   }

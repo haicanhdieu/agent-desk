@@ -71,11 +71,13 @@ export const PluginState = z.enum(['will_install']);
 export type PluginState = z.infer<typeof PluginState>;
 
 /**
- * What the runner will do with the plugins the repo's `.claude/settings.json` enables. `id` is `plugin@store`.
- * `settingsError` is set when the file could not be read.
+ * What the runner will do with the plugins the repo enables for the project's default agent. `id` is `plugin@store`.
+ * `settingsPath` is the repo file previewed; null when the API cannot read that agent's plugin config, so only a setup
+ * test or a run shows its plugins. `settingsError` is set when the file could not be read.
  */
 export const PluginsDto = z.object({
   plugins: z.array(z.object({ id: z.string(), name: z.string(), store: z.string(), state: PluginState })),
+  settingsPath: z.string().min(1).nullable(),
   settingsError: z.enum(['unreadable']).nullable(),
 });
 export type PluginsDto = z.infer<typeof PluginsDto>;

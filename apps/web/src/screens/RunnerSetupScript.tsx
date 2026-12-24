@@ -103,6 +103,8 @@ export interface RunnerSetupScriptProps {
   /** 1-based lines marked as changed against the saved version. */
   changedLines?: number[];
   plugins: PluginListProps;
+  /** The plugins panel shows this runner's last test, because the default agent's plugins cannot be previewed. */
+  pluginsFromTest?: boolean;
   versions: ScriptVersion[];
   /** The version count in the header; defaults to `versions.length`. */
   versionsTotal?: number;
@@ -253,6 +255,7 @@ export function RunnerSetupScript({
   draft,
   changedLines = [],
   plugins,
+  pluginsFromTest = false,
   versions,
   versionsTotal = versions.length,
   versionsPagination,
@@ -434,7 +437,11 @@ export function RunnerSetupScript({
               />
             </Section>
             <Section title="Plugins" aside={<span className="faint">this test</span>}>
-              <PluginList plugins={test.plugins} />
+              <PluginList
+                plugins={test.plugins}
+                {...(plugins.settingsPath !== undefined && { settingsPath: plugins.settingsPath })}
+                {...(pluginsFromTest && { emptyNote: 'No plugin results yet.' })}
+              />
             </Section>
             <Section title="Limits">
               <Banner tone="warn" icon={<Icon name="warning" size={15} />} title="Private package feeds need a secret">
@@ -445,7 +452,10 @@ export function RunnerSetupScript({
           </>
         ) : (
           <>
-            <Section title="Plugins" aside={<span className="faint">Same for every runner</span>}>
+            <Section
+              title="Plugins"
+              aside={<span className="faint">{pluginsFromTest ? 'From the last test' : 'Same for every runner'}</span>}
+            >
               <PluginList {...plugins} />
             </Section>
             <Section

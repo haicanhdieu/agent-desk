@@ -54,12 +54,15 @@ export function WorkspaceStep({ org, project, credentialDetail, backHref, onDone
       script: saved,
       runnerName: 'Default',
       versions: [],
-      plugins: plugins.data ?? { plugins: [], settingsError: null },
+      plugins: plugins.data ?? null,
       latest: current,
       events: stream.events,
     },
     now,
   );
+
+  // While the test workspace is up, the card shows what this test installed and what failed.
+  const tested = view.test?.plugins ?? [];
 
   const fail = (e: unknown) => setError(isStaleSetupScript(e) ? STALE_SETUP_SCRIPT : messageOf(e));
   const logHref = projectPaths(org, projectId).runner(undefined, 'script');
@@ -95,11 +98,13 @@ export function WorkspaceStep({ org, project, credentialDetail, backHref, onDone
       {...(credentialDetail !== undefined && { credentialDetail })}
       {...(saved && { script: saved.body })}
       plugins={
-        plugins.isPending
-          ? { plugins: [], loading: true }
-          : plugins.isError
-            ? { plugins: [], error: 'Could not load the plugins. Reload to try again.' }
-            : view.plugins
+        tested.length > 0
+          ? { plugins: tested }
+          : plugins.isPending
+            ? { plugins: [], loading: true }
+            : plugins.isError
+              ? { plugins: [], error: 'Could not load the plugins. Reload to try again.' }
+              : view.plugins
       }
       test={toSetupStepTest(view)}
       saving={save.isPending}

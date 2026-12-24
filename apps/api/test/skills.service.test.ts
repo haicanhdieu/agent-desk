@@ -75,6 +75,24 @@ describe('plugins service: the settings file comes from the agent manifest', () 
     );
     const result = await new PluginsService(skills, registry()).get(ORG, PROJECT_ID);
     expect(read).toHaveBeenCalledWith('.foreign/settings.json');
-    expect(result).toEqual({ plugins: [], settingsError: null });
+    expect(result).toEqual({ plugins: [], settingsPath: '.foreign/settings.json', settingsError: null });
+  });
+
+  it('previews nothing when the default agent has no settings file it can read, even if another agent has one', async () => {
+    if (!CODEX) throw new Error('codex agent package missing');
+    const both = createAgentRegistry({
+      enabled: ['foreign-agent', 'codex-agent'],
+      packages: [foreignAgent(), CODEX],
+      log: { warn: () => undefined },
+    });
+    const read = vi.fn(async (_path: string) => null);
+    const skills = new SkillsService(
+      stubDb([{ id: 'a1', name: 'Codex', provider: 'codex', isDefault: true }]),
+      stubHost(read),
+      both,
+    );
+    const result = await new PluginsService(skills, both).get(ORG, PROJECT_ID);
+    expect(read).not.toHaveBeenCalled();
+    expect(result).toEqual({ plugins: [], settingsPath: null, settingsError: null });
   });
 });

@@ -22,6 +22,21 @@ describe('PluginList', () => {
     expect(screen.getByRole('img', { name: 'Skipped' })).toBeInTheDocument();
   });
 
+  it('names the settings file the preview read in its empty state, and none it was not given', () => {
+    const { rerender } = render(<PluginList plugins={[]} settingsPath=".vendor/settings.json" />);
+    expect(screen.getByText(/enables no plugins/)).toHaveTextContent(
+      'The repo enables no plugins in .vendor/settings.json.',
+    );
+    rerender(<PluginList plugins={[]} />);
+    expect(screen.getByText(/enables no plugins/)).toHaveTextContent(/^The repo enables no plugins\.$/);
+  });
+
+  it('shows the given note in place of the empty state', () => {
+    render(<PluginList plugins={[]} emptyNote="No plugin results from the last test." />);
+    expect(screen.getByText('No plugin results from the last test.')).toBeInTheDocument();
+    expect(screen.queryByText(/enables no plugins|settings\.json/)).toBeNull();
+  });
+
   it('has empty, loading and error states', () => {
     const { rerender } = render(<PluginList plugins={[]} />);
     expect(screen.getByText(/enables no plugins/)).toBeInTheDocument();

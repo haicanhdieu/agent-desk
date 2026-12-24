@@ -1674,6 +1674,17 @@ describe('MSW handler semantics', () => {
         plugins: [{ state: 'will_install' }, { state: 'will_install' }, { state: 'will_install' }],
       });
       await expect(api.setup.plugins({ params: { projectId: EMPTY } })).resolves.toMatchObject({ plugins: [] });
+      // The preview follows the default agent: Codex's plugin config is not previewed, whatever the repo holds.
+      const lead = mockDb.state.agents.find((a) => a.projectId === P && a.isDefault);
+      if (!lead) throw new Error('the seeded project has no default agent');
+      const kind = lead.provider;
+      lead.provider = 'codex';
+      await expect(api.setup.plugins({ params: { projectId: P } })).resolves.toEqual({
+        plugins: [],
+        settingsPath: null,
+        settingsError: null,
+      });
+      lead.provider = kind;
       await expect(api.setupTests.latest({ params: { projectId: P } })).resolves.toBeNull();
     });
 

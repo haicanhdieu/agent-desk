@@ -33,7 +33,8 @@ export interface SetupData {
   runnerSize?: RunnerSize | null;
   script: SetupScriptDto | null;
   versions: SetupScriptVersionDto[];
-  plugins: PluginsDto;
+  /** The preview; null until it is loaded. */
+  plugins: PluginsDto | null;
   latest: SetupTestDto | null;
   events: RunEventDto[];
 }
@@ -335,6 +336,34 @@ function testView(test: SetupTestDto, parsed: Parsed[], script: SetupScriptDto |
 }
 
 /**
+ * The plugins panel. With a preview, what the repo settings enable for the next run. A default agent without one
+ * (`settingsPath: null`) shows what the last test installed and what failed instead.
+ */
+function pluginPanel(
+  preview: PluginsDto | null,
+  latest: SetupTestDto | null,
+  parsed: Parsed[],
+): Pick<SetupViewProps, 'plugins' | 'pluginsFromTest'> {
+  if (preview === null) return { plugins: { plugins: [] } };
+  const { settingsPath, settingsError } = preview;
+  if (settingsPath === null) {
+    const plugins = latest === null ? [] : pluginStates(latest, parsed);
+    const emptyNote =
+      latest === null
+        ? "Agent Desk cannot preview this agent's plugins. Test the setup to see what installs and what fails."
+        : 'No plugin results from the last test.';
+    return { plugins: { plugins, ...(plugins.length === 0 && { emptyNote }) }, pluginsFromTest: true };
+  }
+  return {
+    plugins: {
+      plugins: settingsError === null ? preview.plugins.map(({ id, state }) => ({ id, state })) : [],
+      settingsPath,
+      ...(settingsError !== null && { error: `Could not read ${settingsPath} from the repository.` }),
+    },
+  };
+}
+
+/**
  * A runner's Setup script tab data. `latest` is the runner's newest setup test and `events` its log (from
  * the stream); an open test (not ended) is the test workspace, a finished one also gives the last-test banner.
  * `showEnded` opens an ended test as a read-only log. Times are local; `now` is `useNow()`.
@@ -360,10 +389,7 @@ export function toRunnerSetupScriptProps(
             savedBy: script.createdBy,
             savedAgo: relativeTime(script.createdAt, now),
           },
-    plugins: {
-      plugins: plugins.settingsError === null ? plugins.plugins.map(({ id, state }) => ({ id, state })) : [],
-      ...(plugins.settingsError !== null && { error: 'Could not read .claude/settings.json from the repository.' }),
-    },
+    ...pluginPanel(plugins, latest, parsed),
     versions: versions.map((v): ScriptVersion => ({
       version: v.version,
       author: v.createdBy,

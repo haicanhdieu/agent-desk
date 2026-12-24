@@ -336,6 +336,33 @@ describe('RunnerSetupScript version history paging', () => {
 });
 
 describe('RunnerSetupScript on one runner', () => {
+  it('a panel fed by the last test says so, not that it is the same for every runner', () => {
+    render(<RunnerSetupScript {...props} pluginsFromTest />);
+    expect(screen.getByText('From the last test')).toBeInTheDocument();
+    expect(screen.queryByText('Same for every runner')).toBeNull();
+  });
+
+  it('a running test with no plugin results yet assumes no settings file', () => {
+    render(
+      <RunnerSetupScript
+        {...props}
+        plugins={{ plugins: [], emptyNote: 'x' }}
+        pluginsFromTest
+        test={{
+          status: 'running',
+          phases: setupPhases.running,
+          plugins: [],
+          lines: [],
+          scriptLabel: 'Draft, not saved',
+          checkout: 'a91c3e2',
+          started: '14:22',
+        }}
+      />,
+    );
+    expect(screen.getByText('No plugin results yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/settings\.json/)).toBeNull();
+  });
+
   it('BR-27: the Plugins panel says it is the same for every runner', () => {
     render(<RunnerSetupScript {...props} />);
     expect(screen.getByText('Same for every runner')).toBeInTheDocument();

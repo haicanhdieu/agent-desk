@@ -27,12 +27,17 @@ export const pluginFixtures: Record<string, PluginsDto> = {
       { id: `context7@${OFFICIAL}`, name: 'context7', store: OFFICIAL, state: 'will_install' },
       { id: 'acme-lint@acme-tools', name: 'acme-lint', store: 'acme-tools', state: 'will_install' },
     ],
+    settingsPath: '.claude/settings.json',
     settingsError: null,
   },
 };
 
 /** What a project without fixtures gets: no plugins. */
-export const noPlugins = (): PluginsDto => ({ plugins: [], settingsError: null });
+export const noPlugins = (): PluginsDto => ({
+  plugins: [],
+  settingsPath: '.claude/settings.json',
+  settingsError: null,
+});
 
 // Project environment (workspace setup, Environment tab): plain variables and secrets of a project, both kinds in one
 // list (the API's `kind` splits them). A secret entry never has a value (`value: null`). A project without an entry
