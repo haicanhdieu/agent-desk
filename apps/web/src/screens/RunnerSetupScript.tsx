@@ -439,6 +439,9 @@ export function RunnerSetupScript({
             <Section title="Plugins" aside={<span className="faint">this test</span>}>
               <PluginList
                 plugins={test.plugins}
+                // With nothing to list yet, the preview's own loading or error state stands in for the empty one.
+                {...(test.plugins.length === 0 && plugins.loading === true && { loading: true })}
+                {...(test.plugins.length === 0 && plugins.error !== undefined && { error: plugins.error })}
                 {...(plugins.settingsPath !== undefined && { settingsPath: plugins.settingsPath })}
                 {...(pluginsFromTest && { emptyNote: 'No plugin results yet.' })}
               />

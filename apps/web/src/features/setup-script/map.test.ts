@@ -387,6 +387,40 @@ describe('toRunnerSetupScriptProps', () => {
         });
       });
 
+      // With a setup script the runner installs plugins after setup, in the container without the Setup only secrets.
+      describe('setup before the plugins', () => {
+        const setupFirst = [
+          begin[0] as RunEventDto,
+          ev(local(14, 29, 6), { kind: 'setup_begin', text: 'agentdesk: setup begin' }),
+        ];
+        const passed = [
+          ...setupFirst,
+          ev(local(14, 29, 54), { kind: 'setup_passed', text: 'agentdesk: setup passed' }),
+        ];
+
+        it('setup runs while the plugins wait', () => {
+          expect(phases('running', setupFirst)?.slice(1)).toEqual([
+            { label: 'Plugins', state: 'pending' },
+            { label: 'Setup', state: 'active', detail: 'running for 54s' },
+          ]);
+        });
+
+        it('a setup result is not the test result until the plugins ended', () => {
+          const installing = [...passed, begin[1] as RunEventDto];
+          for (const events of [passed, installing]) {
+            const view = props({ latest: test({ status: 'running', checkoutSha: null }), events });
+            expect(view.test?.status).toBe('running');
+            expect(view.lastTest).toBeUndefined();
+            expect(view.test?.phases.slice(1)).toEqual([
+              { label: 'Plugins', state: 'active' },
+              { label: 'Setup', state: 'done', detail: 'exit 0 after 48s' },
+            ]);
+          }
+          const done = [...installing, begin[4] as RunEventDto];
+          expect(props({ latest: test({ status: 'running' }), events: done }).test?.status).toBe('passed');
+        });
+      });
+
       it('no script saved: setup skipped', () => {
         const events = [
           begin[0] as RunEventDto,

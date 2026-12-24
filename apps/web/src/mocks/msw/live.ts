@@ -223,8 +223,8 @@ export function notifySetupTest(test: SetupTestDto): void {
 const failsInMock = (script: string) => /^\s*exit\s+[1-9]/m.test(script);
 
 /**
- * Plays a short setup on the queued test: checkout, the plugins the project's repo enables, a few lines of script
- * output, then passed or failed, after which the workspace is deleted (the test ends, its result stays). Once per test; a store reset drops it.
+ * Plays a short setup on the queued test: checkout, a few lines of script output, the plugins the project's repo
+ * enables (the runner's order with a setup script), then passed or failed, after which the workspace is deleted (the test ends, its result stays). Once per test; a store reset drops it.
  */
 export function playSetupTest(testId: string): void {
   if (playedSetupTests.has(testId)) return;
@@ -242,7 +242,11 @@ export function playSetupTest(testId: string): void {
   };
   const marker = (kind: string, text: string, extra: Record<string, unknown> = {}) =>
     appendSetupTestEvent(testId, { kind, text, ...extra });
-  const plugins = mockDb.state.plugins[setupTestRow(testId)?.projectId ?? '']?.plugins ?? [];
+  const script = testScripts.get(testId) ?? '';
+  // What the repo enables, and (as in the fake pod) any plugin the script names with `--fake-plugin-failed=<id>`.
+  const refused = new Set([...script.matchAll(/--fake-plugin-failed=([A-Za-z0-9._@-]+)/g)].map((m) => m[1] ?? ''));
+  const enabled = mockDb.state.plugins[setupTestRow(testId)?.projectId ?? '']?.plugins ?? [];
+  const plugins = [...new Set([...enabled.map((p) => p.id), ...refused])];
   const sha = 'a91c3e2'.padEnd(40, '0');
   step(600, (t) => {
     t.status = 'running';
@@ -250,20 +254,7 @@ export function playSetupTest(testId: string): void {
     marker('checkout', `agentdesk: checkout ${sha}`, { sha });
     notifySetupTest(t);
   });
-  step(400, () => marker('plugins_begin', 'agentdesk: plugins begin'));
-  // `--fake-plugin-failed=<id>` in the script makes that plugin fail, as in the fake pod.
-  const script = testScripts.get(testId) ?? '';
-  const refused = new Set([...script.matchAll(/--fake-plugin-failed=([A-Za-z0-9._@-]+)/g)].map((m) => m[1]));
-  for (const p of plugins) {
-    step(300, (t) => {
-      const state = refused.has(p.id) ? 'failed' : 'installed';
-      t.plugins[state].push(p.id);
-      marker(`plugin_${state}`, `agentdesk: plugin ${state} ${p.id}`, { pluginId: p.id });
-      notifySetupTest(t);
-    });
-  }
-  step(300, () => marker('plugins_end', 'agentdesk: plugins end'));
-  step(300, () => marker('setup_begin', 'agentdesk: setup begin'));
+  step(400, () => marker('setup_begin', 'agentdesk: setup begin'));
   const fails = failsInMock(script);
   step(500, () =>
     appendSetupTestEvent(testId, { kind: 'setup_output', text: '+ set -euo pipefail\n', truncated: false }),
@@ -275,10 +266,27 @@ export function playSetupTest(testId: string): void {
       truncated: false,
     }),
   );
-  step(400, (t) => {
-    const exitCode = fails ? 1 : 0;
+  const exitCode = fails ? 1 : 0;
+  const setupResult = () => {
     if (fails) marker('setup_failed', `agentdesk: setup failed exit=${exitCode}`, { exitCode });
     else marker('setup_passed', 'agentdesk: setup passed');
+  };
+  step(400, setupResult);
+  step(300, () => marker('plugins_begin', 'agentdesk: plugins begin'));
+  for (const id of plugins) {
+    step(300, (t) => {
+      const state = refused.has(id) ? 'failed' : 'installed';
+      t.plugins[state].push(id);
+      marker(`plugin_${state}`, `agentdesk: plugin ${state} ${id}`, { pluginId: id });
+      notifySetupTest(t);
+    });
+  }
+  step(300, () => marker('plugins_end', 'agentdesk: plugins end'));
+  // `--fake-setup-hold` keeps the test workspace up, so a spec can look at it (as in the fake pod).
+  if (script.includes('--fake-setup-hold')) return;
+  step(300, (t) => {
+    // As the runner: the result again, after plugin code ran.
+    if (plugins.length > 0) setupResult();
     const finished = now();
     t.status = fails ? 'failed' : 'passed';
     // As the backend stores it: only a failed script has an exit code; a pass has none.

@@ -59,3 +59,26 @@ test('with Codex as the default agent the panel shows the last test instead of a
   await expect(rowOf(page, SUPERPOWERS)).toContainText('Installed');
   await expect(rowOf(page, ACME)).toContainText(FAILED);
 });
+
+test('the onboarding workspace step lists what its test installed and what failed', async ({ page }) => {
+  // A new project, then back to the wizard from the project list (the mock keeps it until the page reloads).
+  await page.goto(`/o/${ORG}/projects/new/repo`);
+  await page.getByRole('textbox', { name: 'Project name' }).fill('demo');
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page).toHaveURL(/\/desk\/connections$/);
+  await page
+    .getByRole('link', { name: /all projects/i })
+    .first()
+    .click();
+  await page.getByRole('link', { name: 'Resume setup for demo' }).click();
+  await page.getByRole('radio', { name: 'Claude Code' }).check();
+  await page.getByRole('textbox', { name: 'Token' }).fill('sk-ant-oat01-e2e-not-a-real-token');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Prepare the workspace', level: 1 })).toBeVisible();
+
+  const editor = page.getByRole('textbox', { name: 'Setup script' });
+  await editor.press('Control+End');
+  await editor.pressSequentially(`\n# --fake-plugin-failed=${ACME} --fake-setup-hold`);
+  await page.getByRole('button', { name: 'Test setup' }).click();
+  await expect(rowOf(page, ACME)).toContainText(FAILED, { timeout: 15_000 });
+});

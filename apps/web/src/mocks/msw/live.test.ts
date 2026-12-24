@@ -104,14 +104,15 @@ describe('scripted setup tests', () => {
     const kinds = (mockDb.state.setupTestEvents[test.id] ?? []).map((e) => e.payload['kind']);
     expect(kinds).toEqual([
       'checkout',
+      'setup_begin',
+      'setup_output',
+      'setup_output',
+      'setup_passed',
       'plugins_begin',
       'plugin_installed',
       'plugin_installed',
       'plugin_installed',
       'plugins_end',
-      'setup_begin',
-      'setup_output',
-      'setup_output',
       'setup_passed',
     ]);
     // The workspace is deleted as soon as the result is recorded: the test is ended and the result stays.

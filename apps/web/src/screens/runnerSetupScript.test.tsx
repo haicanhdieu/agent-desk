@@ -234,6 +234,24 @@ describe('RunnerSetupScript', () => {
     expect(screen.queryByText('Shell')).not.toBeInTheDocument();
   });
 
+  it('a test with no plugin result yet does not say the repo enables none while the preview loads or failed', () => {
+    const test = {
+      status: 'running' as const,
+      phases: setupPhases.failed,
+      plugins: [],
+      lines: setupTestTerminal,
+      scriptLabel: 'Draft',
+      checkout: 'main a91c3e2',
+      started: '14:31',
+    };
+    const { rerender } = render(<RunnerSetupScript {...props} test={test} plugins={{ plugins: [], loading: true }} />);
+    expect(screen.getByText('Loading plugins')).toBeInTheDocument();
+    expect(screen.queryByText(/enables no plugins/)).not.toBeInTheDocument();
+    rerender(<RunnerSetupScript {...props} test={test} plugins={{ plugins: [], error: 'Could not load.' }} />);
+    expect(screen.getByText('Could not load.')).toBeInTheDocument();
+    expect(screen.queryByText(/enables no plugins/)).not.toBeInTheDocument();
+  });
+
   it('has loading and error states', () => {
     const { container, rerender } = render(<RunnerSetupScript {...props} loading />);
     expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();

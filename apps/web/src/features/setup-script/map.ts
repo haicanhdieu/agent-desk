@@ -134,7 +134,9 @@ function phasesOf(test: SetupTestDto, parsed: Parsed[], plugins: { state: string
   const cloned = checkout !== undefined || test.checkoutSha !== null;
   const begin = first('setup_begin');
   const result = first('setup_skipped', 'setup_passed', 'setup_failed', 'setup_timed_out');
-  const pluginsDone = first('plugins_end') !== undefined || begin !== undefined || result !== undefined;
+  const setupFirst = setupRanFirst(parsed);
+  const pluginsDone =
+    first('plugins_end') !== undefined || (!setupFirst && (begin !== undefined || result !== undefined));
 
   const clone: SetupPhase = cloned
     ? { label: 'Clone', state: 'done', ...(sha !== undefined && { detail: sha.slice(0, SHA7) }) }
@@ -148,7 +150,7 @@ function phasesOf(test: SetupTestDto, parsed: Parsed[], plugins: { state: string
   ].filter((x): x is string => x !== false);
   const pluginsPhase: SetupPhase = pluginsDone
     ? { label: 'Plugins', state: 'done', detail: counts.length > 0 ? counts.join(', ') : 'none enabled' }
-    : { label: 'Plugins', state: cloned ? 'active' : 'pending' };
+    : { label: 'Plugins', state: (setupFirst ? result !== undefined : cloned) ? 'active' : 'pending' };
 
   const took = begin && result ? ` after ${shortDuration(result.ts - begin.ts)}` : '';
   let setup: SetupPhase;
@@ -264,6 +266,12 @@ type Result = 'passed' | 'failed';
 const RESULT_KINDS: Kind[] = ['setup_passed', 'setup_skipped', 'setup_failed', 'setup_timed_out'];
 const resultMarker = (parsed: Parsed[]) => parsed.find((x) => RESULT_KINDS.some((k) => k === x.p.kind));
 
+/** With a setup script the runner installs the plugins after setup; without one, and in older logs, before it. */
+function setupRanFirst(parsed: Parsed[]): boolean {
+  const first = parsed.find((x) => ['plugins_begin', 'plugins_end', 'setup_begin'].includes(x.p.kind));
+  return first?.p.kind === 'setup_begin';
+}
+
 /**
  * How setup went. The backend stores `exitCode` only for `setup_failed` (null for a pass, a skip and a timeout), so
  * the result comes from the test's result marker, else its status (`passed`/`failed` are set only when a result was
@@ -271,7 +279,10 @@ const resultMarker = (parsed: Parsed[]) => parsed.find((x) => RESULT_KINDS.some(
  */
 function resultOf(test: SetupTestDto, parsed: Parsed[]): Result | undefined {
   const marker = resultMarker(parsed);
-  if (marker) return marker.p.kind === 'setup_passed' || marker.p.kind === 'setup_skipped' ? 'passed' : 'failed';
+  // While plugins still install after setup, the test is not done: only the test row can say so.
+  const installing = setupRanFirst(parsed) && !parsed.some((x) => x.p.kind === 'plugins_end');
+  if (marker && !installing)
+    return marker.p.kind === 'setup_passed' || marker.p.kind === 'setup_skipped' ? 'passed' : 'failed';
   if (test.status === 'passed' || test.status === 'failed') return test.status;
   if (test.finishedAt !== null) return test.exitCode === null || test.exitCode === 0 ? 'passed' : 'failed';
   return undefined;
