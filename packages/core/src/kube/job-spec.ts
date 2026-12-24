@@ -560,6 +560,8 @@ export interface SetupTestJobInput {
   projectId: string;
   image: string;
   checkoutRef: string;
+  /** The runner's kind folder of the project's default agent (`AGENT`); absent means the image's default. */
+  agent?: string;
   /** The script under test (untrusted text): an env value only. Empty means none. */
   script: string;
   setupTimeoutSeconds: number;
@@ -596,13 +598,14 @@ export function setupTestLabels(input: {
   };
 }
 
-/** Setup-test Job: the runner in `RUN_MODE=setup_test` (plugins, setup, then an idle shell). No agent credential, no prompt. */
+/** Setup-test Job: the runner in `RUN_MODE=setup_test` (the agent's plugins, setup, then an idle shell). No agent credential, no prompt. */
 export function buildSetupTestJob(input: SetupTestJobInput): V1Job {
   assertUuid(input.setupTestId, 'setup test');
   assertUuid(input.orgId, 'org');
   assertUuid(input.projectId, 'project');
   const env: V1EnvVar[] = [
     { name: 'RUN_MODE', value: 'setup_test' },
+    ...(input.agent !== undefined ? [{ name: 'AGENT', value: input.agent }] : []),
     { name: 'CHECKOUT_REF', value: input.checkoutRef },
     { name: 'BOT_NAME', value: input.botName },
     { name: 'BOT_EMAIL', value: input.botEmail },

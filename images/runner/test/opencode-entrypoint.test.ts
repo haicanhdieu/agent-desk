@@ -414,6 +414,14 @@ describe('opencode entrypoint', () => {
       expect(r.stdout).toContain('agentdesk: session started');
     });
 
+    it('a setup test installs the packages with no agent sign-in', async () => {
+      const r = await run(['gate-plugin'], { RUN_MODE: 'setup_test' });
+      expect(r.exitCode).toBe(0);
+      expect(r.markers).toEqual(['agentdesk: plugin installed gate-plugin']);
+      expect(imports(r)).toEqual([]);
+      expect(sessionCmd(r)).toContain('bash -l');
+    });
+
     it('warns when OpenCode cannot read the config', async () => {
       const r = await run(undefined);
       expect(r.exitCode).toBe(0);

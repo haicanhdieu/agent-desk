@@ -160,6 +160,13 @@ describe('entrypoint plugins phase', () => {
     expect(started(r)).toBe(true);
   });
 
+  it('a setup test installs the plugins with no agent sign-in', async () => {
+    const r = await runEntrypoint({ RUN_MODE: 'setup_test' }, settings({ 'tool@some-other-store': true }));
+    expect(claudeCalls(r)).toEqual([['plugin', 'install', 'tool@some-other-store']]);
+    expect(r.stdout).toContain('agentdesk: plugin installed tool@some-other-store');
+    expect(started(r)).toBe(true);
+  });
+
   it('plugin failure warns and continues', async () => {
     const r = await runEntrypoint(
       { STUB_FAIL_PLUGIN: 'broken' },

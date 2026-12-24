@@ -228,7 +228,7 @@ export interface RunActivityDeps {
 }
 
 /** The capability plugin id of an agent (`<id>-agent`), as the plugin SDK names it. */
-const agentPluginIdOf = (agentId: string): string => `${agentId}-agent`;
+export const agentPluginIdOf = (agentId: string): string => `${agentId}-agent`;
 
 export type RunActivityImpls = Omit<RunActivities, 'requestSlot' | 'setRunStatus'>;
 

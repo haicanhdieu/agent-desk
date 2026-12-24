@@ -115,6 +115,18 @@ describe('pod total limits (admission)', () => {
   });
 });
 
+describe('buildSetupTestJob agent', () => {
+  const agentOf = (job: V1Job) => (job.spec?.template.spec?.containers[0]?.env ?? []).filter((e) => e.name === 'AGENT');
+
+  it('passes the agent of the plugin step to every container, and leaves AGENT unset without one', () => {
+    const job = buildSetupTestJob({ ...setupInput(), script: 'make setup', agent: 'codex' });
+    const pod = job.spec?.template.spec;
+    expect(agentOf(job)).toEqual([{ name: 'AGENT', value: 'codex' }]);
+    expect(pod?.initContainers?.[0]?.env).toContainEqual({ name: 'AGENT', value: 'codex' });
+    expect(agentOf(buildSetupTestJob(setupInput()))).toEqual([]);
+  });
+});
+
 describe('buildRunJob', () => {
   it('passes the setup timeout as an env value', () => {
     const env = buildRunJob(input()).spec?.template.spec?.containers[0]?.env ?? [];

@@ -391,6 +391,14 @@ describe('codex entrypoint', () => {
       ]);
     });
 
+    it('a setup test installs the plugins with no agent sign-in', async () => {
+      const r = await run(PLUGIN, { RUN_MODE: 'setup_test' });
+      expect(r.exitCode).toBe(0);
+      expect(r.markers).toEqual(['agentdesk: plugin installed gate-plugin@acme']);
+      expect(r.calls.some((c) => c.cmd === 'codex' && c.argv.includes('login'))).toBe(false);
+      expect(sessionCmd(r)).toContain('bash -l');
+    });
+
     it('warns when Codex cannot read the config', async () => {
       const r = await run(undefined);
       expect(r.exitCode).toBe(0);
