@@ -202,4 +202,13 @@ describe('publish-main push', () => {
     expect(r.calls).toEqual([inspect('api')]);
     expect(r.stderr).toContain('503 Service Unavailable');
   });
+
+  // A "not found" about something else (here a credential helper) does not say that the tag is missing.
+  it('fails and pushes nothing on a "not found" that is not about the tag', () => {
+    const inspectError = 'error getting credentials: docker-credential-desktop: executable file not found in PATH';
+    const r = runStep(runBlock('Push sha- tags'), { inspectError });
+    expect(r.status).not.toBe(0);
+    expect(r.calls).toEqual([inspect('api')]);
+    expect(r.stderr).toContain('executable file not found');
+  });
 });

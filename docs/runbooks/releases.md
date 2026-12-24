@@ -56,7 +56,7 @@ When `gate / ci-passed` succeeds for a push to `main`, the `publish-main` workfl
 | `ghcr.io/haicanhdieu/agent-desk-runner` | same                             |
 
 - **These are unreleased builds.** They have no version number or changelog entry, and `main` can be unstable. To run a stable Agent Desk, use a release.
-- **A `sha-` tag never changes** once published, so you can pin it or go back to it. Use all four at the same commit and set `RUNNER_IMAGE` to that commit's runner image. Migrations are forward-only here too: going back to an older commit does not undo them.
+- **A `sha-` tag never changes** once published, so you can pin it or go back to it. Use all four at the same commit and set `RUNNER_IMAGE` to that commit's runner image. Migrations are forward-only here too: going back to an older commit does not undo them. Moving from a `main` build to a release can be going back too, since `main` may hold migrations the release does not have. Try `main` builds against a throwaway database.
 - **Retention:** every `sha-` tag is kept for at least 90 days. There is no automatic cleanup today. Any later cleanup must not delete a version that also has a release tag.
 - **Not every commit has images.** A commit whose CI failed has none, and neither does one whose CI run was cancelled because merges came quickly.
 
