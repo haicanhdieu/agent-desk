@@ -57,4 +57,8 @@ describe('opencode credentials file shapes', () => {
     const authJson = opencodeAgent.manifest.capabilities.credentialTypes.find((c) => c.type === 'auth_json');
     expect(authJson?.acceptsList).toBe(true);
   });
+  it('declares that a file no run can use is refused on save', () => {
+    const authJson = opencodeAgent.manifest.capabilities.credentialTypes.find((c) => c.type === 'auth_json');
+    expect(authJson?.checkedOnSave).toBe(true);
+  });
 });

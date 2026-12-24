@@ -415,6 +415,19 @@ test.describe('BR-52: the launch line never shows a credential', () => {
       'an empty list is not a credentials file',
     );
     expect(emptyList).toMatchObject({ errors: [{ pointer: '/value', detail: 'The list is empty' }] });
+    // A file no run can use is refused here, not at run start.
+    const unusable = await ok(
+      await page.request.put(`/api/agents/${oc.id}/credential`, {
+        data: { type: 'auth_json', value: JSON.stringify({ tokens: { access_token: marker } }) },
+      }),
+      422,
+      'an object is not a file a run can use',
+    );
+    expect(unusable).toMatchObject({
+      errors: [
+        { pointer: '/value', detail: 'A run cannot use this file. See the help of this field for what it takes' },
+      ],
+    });
     await ok(
       await page.request.put(`/api/agents/${oc.id}/credential`, { data: { type: 'auth_json', value: file } }),
       200,

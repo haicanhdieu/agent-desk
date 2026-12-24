@@ -25,6 +25,7 @@ export const manifest: AgentManifest = {
         signInFile: true,
         brokerVerified: true,
         acceptsList: true,
+        checkedOnSave: true,
       },
       {
         type: 'api_key',

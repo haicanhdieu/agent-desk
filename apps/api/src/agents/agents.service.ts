@@ -233,6 +233,15 @@ function checkAuthJson(acceptsList: boolean, value: string): void {
     throw valueRefused(`The file must be a JSON object${acceptsList ? ' or a list of objects' : ''}`);
 }
 
+/**
+ * Behind the credential broker a run reaches its API only through the plugin's pod access: a file it gives none for
+ * would be saved and then fail every run at start. Never echoes any part of the text.
+ */
+function checkUsableByRun(runtime: ReturnType<AgentPackage['create']>, value: string): void {
+  if (runtime.podAccess?.({ credential: { type: 'auth_json', value }, baseUrl: null })) return;
+  throw valueRefused('A run cannot use this file. See the help of this field for what it takes');
+}
+
 function isJsonObject(value: unknown): boolean {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -596,7 +605,8 @@ export class AgentsService {
    *
    * What the kind's capability row allows is checked first, before anything is written: the type must be listed
    * (422 /type), an address only for a kind and type that take one (422 /baseUrl), a type in `baseUrl.requiredFor`
-   * needs one (sent or saved), and a pasted `auth_json` must pass `checkAuthJson` (422 /value). A type
+   * needs one (sent or saved), and a pasted `auth_json` must pass `checkAuthJson` and, for a `checkedOnSave` type
+   * behind the broker, `checkUsableByRun` (422 /value). A type
    * that takes no address stores a null one, so the switch from an own endpoint to a file clears it in the same save.
    *
    * An address change goes in this order (BR-16): (1) a short transaction sets the address and clears the credential
@@ -608,7 +618,8 @@ export class AgentsService {
   async putCredential(org: OrgContext, agentId: string, body: PutCredentialRequest): Promise<PutCredentialResponse> {
     const row = await withOrg(this.db, org.orgId, (tx) => agentById(tx, agentId));
     // Before any validation of the secret or any Secret store call.
-    const cap = (await this.assertAvailable(org.orgId, row.provider)).manifest.capabilities;
+    const pkg = await this.assertAvailable(org.orgId, row.provider);
+    const cap = pkg.manifest.capabilities;
     const type = cap.credentialTypes.find((c) => c.type === body.type);
     if (!type) {
       throw new UnprocessableProblemException('This agent does not take this credential type', [
@@ -622,7 +633,12 @@ export class AgentsService {
         { pointer: '/baseUrl', detail: 'This credential type takes no address' },
       ]);
     }
-    if (body.type === 'auth_json') checkAuthJson(type.acceptsList === true, body.value);
+    if (body.type === 'auth_json') {
+      checkAuthJson(type.acceptsList === true, body.value);
+      if (type.checkedOnSave === true && this.config.RUN_CREDENTIAL_BROKER === 'on') {
+        checkUsableByRun(this.runtimeOf(pkg), body.value);
+      }
+    }
     // undefined keeps the saved address; a type that takes none stores null.
     const nextAddress: string | null | undefined = takesAddress ? body.baseUrl : null;
     if (required && (nextAddress === undefined ? row.baseUrl : nextAddress) === null) {

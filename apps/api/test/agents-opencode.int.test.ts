@@ -2,8 +2,9 @@ import { Writable } from 'node:stream';
 import { sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { GuardedHttpError, credentialSecretName, type AgentRegistry } from '@agentdesk/core';
+import { GuardedHttpError, credentialSecretName, type AgentRegistry, type Config } from '@agentdesk/core';
 import type { AgentHttpGet } from '../src/agents/agents.service';
+import { CONFIG } from '../src/config/config.module';
 import { AGENT_REGISTRY } from '../src/plugins/plugins.module';
 import { withOrg } from '@agentdesk/db';
 import type { AgentDto, Page } from '@agentdesk/contracts';
@@ -76,6 +77,10 @@ const rowOf = async (id: string) =>
     credential_type: string | null;
   };
 
+/** A list of logins a run can use: one active API key for a provider the plugin serves. */
+const usableFile = (key: string) =>
+  JSON.stringify([{ id: 'c1', integrationID: 'openai', active: true, value: { type: 'key', key } }]);
+
 let seq = 0;
 const newOpencode = (over: object = {}) =>
   makeAgent(t, owner, projectId, { provider: 'opencode', name: `OC ${(seq += 1)}`, ...over });
@@ -111,11 +116,17 @@ describe('opencode model (BR-5, BR-10, BR-16)', () => {
 });
 
 describe('opencode credentials file (BR-14, BR-15, BR-68)', () => {
-  it('stores a JSON object as one Secret with the exact text and leaks no part of it', async () => {
+  it('stores a credentials file as one Secret with the exact text and leaks no part of it', async () => {
     const a = await newOpencode();
-    const text = JSON.stringify({
-      anthropic: { type: 'oauth', access: 'tok-ünï-\n-end', nested: { deep: 'canary-deep-77' } },
-    });
+    const text = JSON.stringify([
+      {
+        id: 'c1',
+        integrationID: 'anthropic',
+        active: true,
+        value: { type: 'key', key: 'tok-ünï-\n-end' },
+        nested: { deep: 'canary-deep-77' },
+      },
+    ]);
     logged.length = 0;
     const res = await putCred(a.id, { type: 'auth_json', value: text });
     expect(res.statusCode).toBe(200);
@@ -199,17 +210,51 @@ describe('opencode credentials file (BR-14, BR-15, BR-68)', () => {
     }
   });
 
-  it.each(['opencode', 'codex'] as const)('a %s file that is a JSON object is still stored', async (provider) => {
-    const a = await makeAgent(t, owner, projectId, { provider, name: `Object ${provider}`, model: 'gpt-5' });
+  it('a codex file that is a JSON object is still stored', async () => {
+    const a = await makeAgent(t, owner, projectId, { provider: 'codex', name: 'Object codex', model: 'gpt-5' });
     expect((await putCred(a.id, { type: 'auth_json', value: '{"tokens":{}}' })).statusCode).toBe(200);
+  });
+
+  it.each([
+    ['a JSON object', '{"tokens":{"access_token":"canary-unusable-11"}}'],
+    [
+      'a login of an unserved provider',
+      '[{"id":"l","integrationID":"nope","active":true,"value":{"type":"key","key":"canary-unusable-11"}}]',
+    ],
+    [
+      'no active login',
+      '[{"id":"l","integrationID":"openai","active":false,"value":{"type":"key","key":"canary-unusable-11"}}]',
+    ],
+    ['a list that is not of logins', '[{"key":"canary-unusable-11"}]'],
+  ])('refuses on save a file no run can use: %s', async (_what, value) => {
+    const a = await newOpencode();
+    const before = t.secrets.names().length;
+    const res = await putCred(a.id, { type: 'auth_json', value });
+    expect(res.statusCode).toBe(422);
+    expect(res.json()).toMatchObject({
+      errors: [
+        { pointer: '/value', detail: 'A run cannot use this file. See the help of this field for what it takes' },
+      ],
+    });
+    expect(res.body).not.toContain('canary-unusable-11');
+    expect(t.secrets.names()).toHaveLength(before);
+    expect((await one(a.id)).credential.set).toBe(false);
+  });
+  it('with the credential broker off, stores a file the broker could not serve', async () => {
+    const config = t.app.get<Config>(CONFIG);
+    const broker = config.RUN_CREDENTIAL_BROKER;
+    const a = await newOpencode();
+    config.RUN_CREDENTIAL_BROKER = 'off';
+    try {
+      expect((await putCred(a.id, { type: 'auth_json', value: '{"tokens":{}}' })).statusCode).toBe(200);
+    } finally {
+      config.RUN_CREDENTIAL_BROKER = broker;
+    }
   });
 
   it('accepts exactly 65536 bytes and refuses 65537', async () => {
     const a = await newOpencode();
-    const wrap = (n: number) => {
-      const base = JSON.stringify({ k: '' });
-      return JSON.stringify({ k: 'x'.repeat(n - Buffer.byteLength(base)) });
-    };
+    const wrap = (n: number) => usableFile('x'.repeat(n - Buffer.byteLength(usableFile(''))));
     const ok = wrap(65536);
     expect(Buffer.byteLength(ok)).toBe(65536);
     expect((await putCred(a.id, { type: 'auth_json', value: ok })).statusCode).toBe(200);
@@ -227,9 +272,10 @@ describe('opencode credentials file (BR-14, BR-15, BR-68)', () => {
     expect(pointersOf(refused)).toContain('/baseUrl');
     expect((await putCred(a.id, { type: 'api_key', value: KEY, baseUrl: ENDPOINT })).statusCode).toBe(200);
     expect((await rowOf(a.id)).base_url).toBe(ENDPOINT);
-    expect((await putCred(a.id, { type: 'auth_json', value: '{"a":1}' })).statusCode).toBe(200);
+    const file = usableFile('k');
+    expect((await putCred(a.id, { type: 'auth_json', value: file })).statusCode).toBe(200);
     expect(await rowOf(a.id)).toEqual({ base_url: null, credential_type: 'auth_json' });
-    expect(await t.secrets.get(credentialSecretName(orgId, a.id))).toEqual({ type: 'auth_json', value: '{"a":1}' });
+    expect(await t.secrets.get(credentialSecretName(orgId, a.id))).toEqual({ type: 'auth_json', value: file });
   });
 });
 
@@ -332,7 +378,7 @@ describe('opencode test connection (BR-20, BR-22, BR-68)', () => {
   it('no credential and a credentials file answer unsupported with zero outbound calls, and store it', async () => {
     const none = await newOpencode();
     const file = await newOpencode();
-    expect((await putCred(file.id, { type: 'auth_json', value: '{"a":{"b":"c"}}' })).statusCode).toBe(200);
+    expect((await putCred(file.id, { type: 'auth_json', value: usableFile('k') })).statusCode).toBe(200);
     calls.length = 0;
     for (const a of [none, file]) {
       const body = expectContract('agents.test', await testConn(a.id)) as { status: string; message: string };
