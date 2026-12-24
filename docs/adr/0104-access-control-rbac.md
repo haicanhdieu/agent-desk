@@ -27,7 +27,7 @@ The permission model and how every route, stream and terminal is checked against
 ### Roles
 
 - Roles are per-org rows copied from global templates (`role_templates`, `role_template_permissions`) when an org is created. The app may only SELECT and INSERT roles; no API edits a role. `packages/core/src/access/copy-role-templates.ts`, `packages/db/migrations/0025_rbac_rls_functions.sql`
-- The built-in roles, as seeded by migrations 0026, 0032, 0035, 0036, 0053, 0062, 0075 and 0088:
+- The built-in roles, as seeded by migrations 0026, 0032, 0035, 0036, 0053, 0062, 0075 and 0089:
 
 | Role     | Assignable at | Holds                                                                                            |
 | -------- | ------------- | ------------------------------------------------------------------------------------------------ |
