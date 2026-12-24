@@ -194,6 +194,8 @@ describe('SecretModeFields modes', () => {
     [{ choice: 'query', hosts: [], param: '' }, 'https://<first site>/…?<parameter>=$NAME'],
     [{ choice: 'custom', header: 'X-Abc-Auth', scheme: 'Token' }, 'X-Abc-Auth: Token $NAME'],
     [{ choice: 'custom' }, '<header name>: $NAME'],
+    [{ choice: 'custom', header: 'X-Abc-Auth' }, 'X-Abc-Auth: $NAME'],
+    [{ choice: 'query', hosts: ['api.abc.com:8443', 'files.abc.com'] }, 'https://api.abc.com:8443/…?api_key=$NAME'],
   ] satisfies [Partial<SecretModeDraft>, string][])('says what the script sends for %o', (over, line) => {
     render(<Harness initial={gatewayDraft(over)} />);
     expect(scriptLine()?.textContent).toBe(`Your script sends ${line}`);
