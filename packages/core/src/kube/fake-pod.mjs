@@ -4,7 +4,7 @@
 // started (marker: the container runs). Protocol, mirroring the real runner:
 //   - log `agentdesk: git identity <RUN_AUTHOR_NAME> <RUN_AUTHOR_EMAIL>` when the Job carries both (the real entrypoint
 //     logs the identity it gives git, on a resume too; the fake pod runs no git, so this line is how a test sees the
-//     trigger person reach the pod), then `agentdesk: checkout <sha>`, `plugins begin`, `plugins end`, the setup markers (`setup skipped (no script)`, or
+//     trigger person reach the pod), then `agentdesk: checkout <sha>`, `plugins begin`, `plugins end` (with RUN_PHASE after the setup markers), the setup markers (`setup skipped (no script)`, or
 //     `setup begin` + `setup passed` | `setup failed exit=1` when SETUP_SCRIPT contains `--fake-setup-fail`; the script is
 //     never executed; each `--fake-plugin-installed=<id>` or `--fake-plugin-failed=<id>` in the script logs
 //     `agentdesk: plugin installed|failed <id>` between `plugins begin` and `plugins end`; with `--fake-setup-hold` in the script the result line waits for a `release-setup` file in the
@@ -72,10 +72,10 @@
 // resume-failed exit 79 and the setup-failed exit 78, where the real runner prints none) so the e2e can read the first
 // log line; the real runner prints it just before the tmux session starts. setup_test prints none, like the runner.
 //   - RUN_PHASE (a fresh start of a Job with a `setup` init container; the gateway passes the agent container's env, so
-//     `agent`): the prepare lines (git identity, `setup-env <NAME> <12 hex>` for each E2E_ name, checkout, plugins and the
+//     `agent`): the prepare lines (git identity, `setup-env <NAME> <12 hex>` for each E2E_ name, checkout and the
 //     setup markers) go to `setup-log` (the init container's log), the `started` marker is created only after the setup result
-//     (a failed setup exits 78 with no `started`), and `log` holds the agent's lines (launch line, env hashes, session
-//     started, turns). `prepare` alone writes only the prepare lines, no launch line, and exits 0 (no `started`). Unset keeps one
+//     (a failed setup exits 78 with no `started`), and `log` holds the agent's lines (launch line, env hashes, plugins,
+//     session started, turns). `prepare` alone writes only the prepare lines, no launch line, and exits 0 (no `started`). Unset keeps one
 //     log and `started` at once. A resume ignores it.
 // PROMPT is untrusted text: it is only written to files and searched with `includes`, never executed.
 import { spawnSync } from 'node:child_process';
@@ -542,6 +542,14 @@ if (prompt.includes('--fake-pending')) {
 } else {
   if (!twoPhase) writeFileSync(file('started'), new Date().toISOString());
   let settleSetup = () => {}; // logs the setup result (and ends a failed real run); held by `--fake-setup-hold`
+  // The fake installs nothing: the script names the results a test wants to see.
+  const named = [...setupScript.matchAll(/--fake-plugin-(installed|failed)=([A-Za-z0-9._@-]+)/g)];
+  const logPlugins = (write) => {
+    write('agentdesk: plugins begin');
+    for (const [, state, id] of named) write(`agentdesk: plugin ${state} ${id}`);
+    write('agentdesk: plugins end');
+  };
+  let setupResult = '';
   let startFresh = null; // the fresh start's tail, from the volume marker to the pane banner
   if (!setupTest && phase !== 'prepare') launchLine();
   startBrokerCalls();
@@ -569,19 +577,16 @@ if (prompt.includes('--fake-pending')) {
     if (phase !== 'prepare') logEnv();
     const echoToPane = echoEnv();
     prepLog(`agentdesk: checkout ${'0'.repeat(40)}`);
-    prepLog('agentdesk: plugins begin');
-    // The fake installs nothing: the script names the results a test wants to see.
-    for (const [, state, id] of setupScript.matchAll(/--fake-plugin-(installed|failed)=([A-Za-z0-9._@-]+)/g)) {
-      prepLog(`agentdesk: plugin ${state} ${id}`);
-    }
-    prepLog('agentdesk: plugins end');
+    // With a setup container the plugins step runs in the agent container, after setup (the runner's order).
+    if (!twoPhase) logPlugins(log);
     if (setupScript === '') {
       prepLog('agentdesk: setup skipped (no script)');
     } else {
       prepLog('agentdesk: setup begin');
       settleSetup = () => {
         const setupFailed = setupScript.includes('--fake-setup-fail');
-        prepLog(setupFailed ? 'agentdesk: setup failed exit=1' : 'agentdesk: setup passed');
+        setupResult = setupFailed ? 'agentdesk: setup failed exit=1' : 'agentdesk: setup passed';
+        prepLog(setupResult);
         if (setupFailed && !setupTest) {
           writeFileSync(file('exit'), '78');
           process.exit(78);
@@ -741,7 +746,12 @@ if (prompt.includes('--fake-pending')) {
       writeFileSync(file('exit'), '0');
       process.exit(0);
     }
-    if (twoPhase) writeFileSync(file('started'), new Date().toISOString());
+    if (twoPhase) {
+      writeFileSync(file('started'), new Date().toISOString());
+      logPlugins(log);
+      // As the runner: a setup test prints its result again after plugin code ran.
+      if (setupTest && named.length > 0 && setupResult !== '') log(setupResult);
+    }
     if (!resume && prompt.includes('--fake-hold-start')) {
       // Held after the setup markers until the test releases it (a pod that is Running but has not started the agent).
       const hold = setInterval(() => {

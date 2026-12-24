@@ -1382,14 +1382,14 @@ describe('fake-pod.mjs', () => {
         'agentdesk: git identity Ada ada@example.test',
         `agentdesk: setup-env E2E_TOKEN ${hash12('secret-value')}`,
         `agentdesk: checkout ${'0'.repeat(40)}`,
-        'agentdesk: plugins begin',
-        'agentdesk: plugins end',
         'agentdesk: setup begin',
         'agentdesk: setup passed',
       ]);
       expect(logLines()).toEqual([
         'agentdesk: agent claude model default effort default endpoint default',
         `agentdesk: env E2E_TOKEN ${hash12('secret-value')}`,
+        'agentdesk: plugins begin',
+        'agentdesk: plugins end',
         'agentdesk: session started',
         'agentdesk: state working',
       ]);
