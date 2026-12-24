@@ -52,7 +52,7 @@ On a new platform the first method is added in step 6.
 
 ### Personal access tokens for runs (GitHub and GitLab)
 
-In production (`NODE_ENV=production`) with `RUN_CREDENTIAL_BROKER=on`, a connection that holds a personal access token is refused for runs and setup tests, and the Connect dialog disables that method ([ADR-0107](../adr/0107-run-sandbox-and-secrets.md)). The supported way is a credential that is not a person's:
+In production (`NODE_ENV=production`) with `RUN_CREDENTIAL_BROKER=on`, a repository (code) connection that holds a personal access token is refused for runs and setup tests, and the Connect dialog disables that method ([ADR-0107](../adr/0107-run-sandbox-and-secrets.md)). The supported way is a credential that is not a person's:
 
 - **GitHub:** a GitHub App connection. A bot user's personal access token counts as personal and is refused too.
 - **GitLab:** **Bot account** with a service account token or a project access token ([connect-gitlab.md](connect-gitlab.md)).

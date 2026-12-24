@@ -24,7 +24,7 @@ When the GitLab project is both the board and the code connection, Agent Desk ta
 
 ### Personal tokens in production
 
-In production (`NODE_ENV=production`) with `RUN_CREDENTIAL_BROKER=on`, **Personal access token** is disabled in the Connect dialog, and a connection that already holds one is refused for runs and setup tests ([ADR-0107](../adr/0107-run-sandbox-and-secrets.md)). Use **Bot account** with a service account token or a project access token.
+In production (`NODE_ENV=production`) with `RUN_CREDENTIAL_BROKER=on`, **Personal access token** is disabled in the Connect dialog, and a repository (code) connection that holds a personal access token is refused for runs and setup tests ([ADR-0107](../adr/0107-run-sandbox-and-secrets.md)). Use **Bot account** with a service account token or a project access token.
 
 The operator can allow personal tokens by setting `RUN_ALLOW_PERSON_TOKENS=true` on **both the api and the worker** and restarting both. It applies to the whole deployment. **Security risk:** a run reads untrusted code and ticket text. The broker keeps the token out of the run pod, but while the run lives the agent can act with it, on the routes the broker allows, as the person who owns it.
 
