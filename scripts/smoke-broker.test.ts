@@ -61,6 +61,11 @@ describe('scripts/smoke-broker.sh containers', () => {
     expect(script).toContain('--user 10001:10001');
   });
 
+  // With a setup script the pod's HOME is under /workspace, and docker mounts a tmpfs noexec unless told otherwise.
+  it('lets a setup pod run the tools installed under its workspace', () => {
+    expect(script).toContain("--tmpfs '/workspace:rw,exec,mode=1777,size=1g'");
+  });
+
   // A host no route declares is tunnelled, so the pod meets the fake host's own certificate, as it would a public one.
   // An agent is proven twice: a pod that starts a session, then one that resumes it from the same volume.
   it('runs an agent start and resume on one workspace volume, and stops each once its turn ends', () => {

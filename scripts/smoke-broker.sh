@@ -190,7 +190,7 @@ while IFS=$'\t' read -r id phase dir <&3; do
   args=()
   while IFS= read -r -d '' arg; do args+=("$arg"); done < "$state/$dir/args"
   # A setup case has a throwaway workspace; an agent's start and resume share a volume, as a run's pods share a claim.
-  workspace=(--tmpfs '/workspace:rw,mode=1777,size=1g')
+  workspace=(--tmpfs '/workspace:rw,exec,mode=1777,size=1g')
   if [ "$phase" != setup ]; then
     volume="agentdesk-smoke-broker-ws-$suffix-$id"
     if [ "$phase" = start ]; then
