@@ -1291,7 +1291,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       // Setup only secrets reach the `setup` init container of a fresh start with a setup script, and nothing else.
       const setupOnlyDelivered = !resume && Boolean(setupScript) ? projectEnv.setupOnly : {};
       const setupOnlySecrets = Object.keys(setupOnlyDelivered).map((n) => ({ name: n, key: setupOnlyKey(n) }));
-      const setupOnlyData = Object.fromEntries(setupOnlySecrets.map((s) => [s.key, setupOnlyDelivered[s.name] ?? '']));
+      // A resume delivers none, but what the setup script left on the volume may hold one and the agent can print it:
+      // the run Secret, which the redaction list is read from, gets them again (no container references them).
+      const setupOnlyData = Object.fromEntries(
+        Object.entries(resume ? projectEnv.setupOnly : setupOnlyDelivered).map(([n, v]) => [setupOnlyKey(n), v]),
+      );
       // The board's own credentials (ADR 0107): the agent reads the ticket and its comments itself, as they change,
       // through the broker when the board plugin declares pod access. A plugin that does not gets nothing in the pod.
       const brokerOn = deps.config.RUN_CREDENTIAL_BROKER === 'on';
@@ -1363,6 +1367,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         ...Object.keys(projectEnv.secrets),
         ...Object.keys(setupOnlyDelivered),
         ...Object.keys(secretData),
+        // What the plugins declare: `compileGrant` would refuse the duplicate with an error that is retried.
+        ...[codeAccess, boardAccess, agentAccess]
+          .flatMap((a) => (a ? [...a.env, ...(a.vars ?? [])] : []))
+          .map((e) => e.name),
       ]);
       for (const g of projectEnv.gateway) if (taken.has(g.name)) throw new ProjectEnvClashError(g.name);
       if (brokerOn && parts.length > 0) {

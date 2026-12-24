@@ -389,11 +389,44 @@ describe('RealKubeGateway', () => {
     m.core.listNamespacedPod.mockResolvedValueOnce({
       items: [pod([cs({ running: { startedAt: new Date() } })], true)],
     });
-    expect((await m.gw.getRunPod('run-x'))?.setup).toBe('started');
+    const running = await m.gw.getRunPod('run-x');
+    expect(running?.setup).toBe('started');
+    m.core.listNamespacedPod.mockResolvedValueOnce({
+      items: [pod([cs({ running: { startedAt: new Date() } })], true)],
+    });
+    expect((await m.gw.getRunPod('run-x'))?.setupRunning).toBe(true);
     m.core.listNamespacedPod.mockResolvedValueOnce({ items: [pod([cs({ terminated: { exitCode: 0 } })], true)] });
-    expect((await m.gw.getRunPod('run-x'))?.setup).toBe('started');
+    const ended = await m.gw.getRunPod('run-x');
+    expect(ended?.setup).toBe('started');
+    expect(ended?.setupRunning).toBeUndefined();
     m.core.listNamespacedPod.mockResolvedValueOnce({ items: [pod(undefined, false)] });
     expect((await m.gw.getRunPod('run-x'))?.setup).toBeUndefined();
+  });
+
+  it('getRunPod reports why a pending setup container waits, not the agent container behind it', async () => {
+    const m = mocks();
+    const status = (name: string, waiting: Record<string, string>) => ({
+      name,
+      image: 'i',
+      imageID: '',
+      ready: false,
+      restartCount: 0,
+      state: { waiting },
+    });
+    m.core.listNamespacedPod.mockResolvedValueOnce({
+      items: [
+        {
+          metadata: { name: 'run-x-abc' },
+          spec: { containers: [{ name: 'agent' }], initContainers: [{ name: 'setup' }] },
+          status: {
+            phase: 'Pending',
+            initContainerStatuses: [status('setup', { reason: 'ImagePullBackOff', message: 'no such image' })],
+            containerStatuses: [status('agent', { reason: 'PodInitializing' })],
+          },
+        },
+      ],
+    });
+    expect((await m.gw.getRunPod('run-x'))?.reason).toBe('ImagePullBackOff: no such image');
   });
 
   it('exec uses the exec endpoint, stdin on channel 0, resize on channel 4 and status on channel 3', async () => {

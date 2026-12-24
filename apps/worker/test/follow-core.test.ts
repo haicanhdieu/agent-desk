@@ -338,6 +338,52 @@ describe('followPodLog containers (setup then agent)', () => {
     expect(r.stored).toEqual(['yes']);
   });
 
+  it('a setup log stream that ends while setup still runs is re-attached, not held to the pending limit', async () => {
+    const running: RunPod = { ...pod('Pending', new Date()), setup: 'started', setupRunning: true };
+    const ended: RunPod = { ...pod('Running'), setup: 'started' };
+    let setupReads = 0;
+    const asked: (string | undefined)[] = [];
+    const stored: string[] = [];
+    let lastLine = 0;
+    const kube = kubeWith({
+      getRunPod: async () => (setupReads < 2 ? running : ended),
+      async *streamLogs(_name: string, _signal: AbortSignal, container?: string) {
+        asked.push(container);
+        if (container !== 'setup') return void (yield 'setup| c');
+        setupReads += 1;
+        yield 'setup| a';
+        if (setupReads === 2) yield 'setup| b';
+        // The first stream drops here, mid-setup.
+      },
+    });
+    const hooks: FollowHooks<string> = {
+      what: 'test follow',
+      jobName: 'job',
+      secrets: async () => [],
+      storedBudget: async () => ({ chars: 0, truncated: false }),
+      storeLifecycle: async (_line, payload) => void stored.push(String(payload.text)),
+      onContactLost: async () => ({ done: 'parked' }),
+      afterStream: async (pass) => {
+        await pass.flushPending();
+        lastLine = pass.index;
+        return { done: 'finished' };
+      },
+    };
+    // A pending limit shorter than the time setup keeps running: it must not be counted while setup runs.
+    const timing = {
+      kube,
+      clock: { now: () => new Date() },
+      pollMs: 5,
+      heartbeatMs: 1000,
+      pendingLimitMs: 1,
+      reconnectWindowMs: 1000,
+    };
+    await new MockActivityEnvironment().run(() => followPodLog(timing, hooks));
+    expect(asked).toEqual(['setup', 'setup', 'agent']);
+    expect(stored).toEqual(['a\nb\nc']);
+    expect(lastLine).toBe(3);
+  });
+
   it('waitForPod treats a pending pod whose setup container started as started', async () => {
     const got = await waitForPod(
       {

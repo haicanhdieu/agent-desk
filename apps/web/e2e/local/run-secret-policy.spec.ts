@@ -166,3 +166,26 @@ test.describe('BR-27: Resume under a refusal stays parked', () => {
     await expect.poll(async () => (await runOf(page, runId)).status, { timeout: 90_000 }).toMatch(/^(running|idle)$/);
   });
 });
+
+test.describe('BR-19: Forbidden + Exposed secret: a setup test is refused with its reason', () => {
+  test('a setup test whose script names Exposed E2E_DB_PASS under Forbidden fails and its log names the variable', async () => {
+    await addSecret(DB, DB_VALUE, 'exposed');
+    await ok(
+      await cast.o.api.put(`/api/runners/${runnerId}/setup-script`, {
+        data: { body: `echo "$${DB}"`, baseVersion: null },
+      }),
+      200,
+      'save setup script',
+    );
+    await setPolicy('forbidden');
+    const page = cast.o.page;
+    await page.goto(`/o/${cast.slug}/p/${cast.p1}/desk/runners?runner=${runnerId}&tab=script`);
+    await page.getByRole('button', { name: 'Test setup' }).click();
+    await expect(page.getByText('Last test failed')).toBeVisible({ timeout: 90_000 });
+    await page.getByRole('button', { name: 'View log' }).click();
+    await expect(
+      page.getByText('Exposed secrets are turned off for this organization: E2E_DB_PASS').first(),
+    ).toBeVisible();
+    await expectNoValueOnPage(page, DB_VALUE);
+  });
+});

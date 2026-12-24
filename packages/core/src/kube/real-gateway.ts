@@ -214,8 +214,9 @@ export class RealKubeGateway implements KubeGateway {
     const phase = toPhase(pod.status?.phase);
     const cs = pod.status?.containerStatuses?.find((c) => c.name === RUN_CONTAINER);
     const setup = setupStatus(pod);
+    const setupCs = pod.status?.initContainerStatuses?.find((c) => c.name === SETUP_CONTAINER);
     // A failed init container ends the pod with the agent container still waiting: the setup's exit is the pod's.
-    const setupEnd = pod.status?.initContainerStatuses?.find((c) => c.name === SETUP_CONTAINER)?.state?.terminated;
+    const setupEnd = setupCs?.state?.terminated;
     const setupFailed =
       phase === 'Failed' && !cs?.state?.terminated && setupEnd && setupEnd.exitCode !== 0 ? setupEnd : undefined;
     const terminated = cs?.state?.terminated ?? setupFailed;
@@ -223,9 +224,14 @@ export class RealKubeGateway implements KubeGateway {
       name: pod.metadata.name,
       phase,
       pendingSince: phase === 'Pending' ? (pod.metadata.creationTimestamp ?? null) : null,
-      reason: phase === 'Pending' ? waitingReason(pod, cs) : (terminated?.reason ?? pod.status?.reason ?? null),
+      // A waiting init container is the cause; the agent container behind it only reads "PodInitializing".
+      reason:
+        phase === 'Pending'
+          ? waitingReason(pod, setupCs?.state?.waiting ? setupCs : cs)
+          : (terminated?.reason ?? pod.status?.reason ?? null),
       exitCode: terminated ? terminated.exitCode : null,
       ...(setup ? { setup } : {}),
+      ...(setupCs?.state?.running ? { setupRunning: true as const } : {}),
       ...(setupFailed ? { agentNeverRan: true as const } : {}),
     };
   }

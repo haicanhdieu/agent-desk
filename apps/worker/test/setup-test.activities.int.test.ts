@@ -732,6 +732,25 @@ describe('createSetupTestJob project env', () => {
       expect(await kube.readSecret(setupTestJobName(ref.setupTestId))).toBeNull();
     });
 
+    it('a Forbidden refusal leaves the test failed with the reason in its log, and finalize keeps it', async () => {
+      await setEntry('E2E_SECRET', 'secret', SECRET_A);
+      await setPolicy('forbidden');
+      const ref = await seedTest('echo "$E2E_SECRET"');
+      const acts = createSetupTestActivities(deps());
+      await expect(acts.createSetupTestJob(ref)).rejects.toThrow('Exposed secrets are turned off');
+      await acts.finalizeSetupTest(ref);
+      const { test, events } = await load(ref);
+      expect(test?.status).toBe('failed');
+      expect(test?.finishedAt).not.toBeNull();
+      expect(events.filter((e) => e.type === 'lifecycle').map((e) => e.payload)).toEqual([
+        expect.objectContaining({
+          kind: 'setup_output',
+          text: 'Exposed secrets are turned off for this organization: E2E_SECRET',
+        }),
+      ]);
+      expect(JSON.stringify(events)).not.toContain(SECRET_A);
+    });
+
     it('Forbidden does not refuse a test whose script does not name the Exposed secret', async () => {
       await setEntry('E2E_SECRET', 'secret', SECRET_A);
       await setPolicy('forbidden');

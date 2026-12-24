@@ -46,6 +46,8 @@ export interface RunPod {
    * `pending` before that. Absent for a pod without one (a resume pod).
    */
   setup?: 'pending' | 'started';
+  /** The `setup` init container is running now: its log stream ending does not mean setup ended. */
+  setupRunning?: true;
 }
 
 /** A pods/exec session (tty). Bytes in both directions are opaque. */

@@ -337,6 +337,10 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         throw err;
       }
     } catch (err) {
+      // Without this the test would only end, and the person would not learn why.
+      if (err instanceof ApplicationFailure && err.type === 'ExposedSecretsForbidden') {
+        await recordRefusal(ref, err.message);
+      }
       if (err instanceof ProjectEnvClashError) {
         // A name clash never clears by retrying. Only the variable name is in the message.
         await kube.deleteSecret(name).catch(() => undefined);
@@ -361,6 +365,29 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
           payload: { status: 'running' },
         });
       }
+    });
+  }
+
+  /** A refused test is failed, with the reason (variable names only) as its log. */
+  async function recordRefusal(ref: SetupTestRef, reason: string): Promise<void> {
+    await withOrg(db, ref.orgId, async (tx) => {
+      const moved = await tx
+        .update(setupTests)
+        .set({ status: 'failed', finishedAt: clock.now() })
+        .where(and(eq(setupTests.id, ref.setupTestId), inArray(setupTests.status, ['queued', 'running'])))
+        .returning({ id: setupTests.id });
+      if (moved.length === 0) return;
+      // No pod ran, so no log line can take key 0.
+      await storeSetupLineEvent(tx, ref.orgId, ref.setupTestId, 0, {
+        kind: 'setup_output',
+        text: reason,
+        truncated: false,
+      });
+      await appendSetupTestEvent(tx, ref.orgId, {
+        setupTestId: ref.setupTestId,
+        type: 'status',
+        payload: { status: 'failed' },
+      });
     });
   }
 

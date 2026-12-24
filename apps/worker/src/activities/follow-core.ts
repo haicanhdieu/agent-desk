@@ -545,11 +545,12 @@ export async function followPodLog<R>(env: FollowEnv, hooks: FollowHooks<R>): Pr
       };
 
       const skip = durable;
-      const lines = podLines(env, hooks.jobName, pod, ac.signal)[Symbol.asyncIterator]();
+      const lines = podLines(env, hooks.jobName, pod, ac.signal);
       let gotLine = false;
+      let setupStillRunning = false;
       try {
         for (;;) {
-          let next: IteratorResult<string>;
+          let next: IteratorResult<string, 'setup_running' | undefined>;
           try {
             next = await lines.next();
           } catch (err) {
@@ -564,6 +565,7 @@ export async function followPodLog<R>(env: FollowEnv, hooks: FollowHooks<R>): Pr
           if (next.done) {
             streamDown = false;
             await reconnector.restored();
+            setupStillRunning = next.value === 'setup_running';
             break;
           }
           const line = next.value;
@@ -592,7 +594,11 @@ export async function followPodLog<R>(env: FollowEnv, hooks: FollowHooks<R>): Pr
           beat();
         }
       } finally {
-        await lines.return?.();
+        await lines.return(undefined);
+      }
+      if (setupStillRunning) {
+        await sleep(env.pollMs, ac.signal);
+        continue;
       }
       const after = await hooks.afterStream(pass);
       if (after === 'reattach') continue;
@@ -620,16 +626,24 @@ export async function followPodLog<R>(env: FollowEnv, hooks: FollowHooks<R>): Pr
 
 /**
  * The lines of a pod's log as one stream: a pod with a `setup` container is read `setup` to its end, then `agent`
- * once that container has started; any other pod (a resume pod) only `agent`.
+ * once that container has started; any other pod (a resume pod) only `agent`. Returns `'setup_running'` when the
+ * `setup` stream ended with that container still running (idle timeout, API disconnect): the caller reads it again.
  */
-async function* podLines(env: FollowEnv, jobName: string, pod: RunPod, signal: AbortSignal): AsyncIterable<string> {
+async function* podLines(
+  env: FollowEnv,
+  jobName: string,
+  pod: RunPod,
+  signal: AbortSignal,
+): AsyncGenerator<string, 'setup_running' | undefined> {
   let agentPod = pod;
   if (pod.setup !== undefined) {
     yield* env.kube.streamLogs(pod.name, signal, SETUP_CONTAINER);
+    if (!signal.aborted && (await env.kube.getRunPod(jobName))?.setupRunning) return 'setup_running';
     // While the init container ran the pod was Pending; the agent log can only be read once the pod moved on.
     agentPod = await waitForPod(env, jobName, signal, { agentStarted: true });
     // A pod that failed in setup never ran the agent container: it has no log to ask for (k8s answers 400).
-    if (agentPod.agentNeverRan || (agentPod.phase === 'Failed' && agentPod.exitCode === null)) return;
+    if (agentPod.agentNeverRan || (agentPod.phase === 'Failed' && agentPod.exitCode === null)) return undefined;
   }
   yield* env.kube.streamLogs(agentPod.name, signal, RUN_CONTAINER);
+  return undefined;
 }

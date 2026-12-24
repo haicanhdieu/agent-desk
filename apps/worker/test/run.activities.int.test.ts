@@ -2088,6 +2088,22 @@ describe('createRunSecretAndJob secret modes', () => {
     await acts.deleteJob(ctx);
   });
 
+  it('a resume keeps the Setup only value in the run Secret for redaction, referenced by no container', async () => {
+    await saveScript('echo hi');
+    await addSecret('E2E_SETUP', SETUP, 'setup_only');
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps({ kube: capturing() }));
+    await acts.createRunSecretAndJob(ctx);
+    await acts.deleteJob(ctx);
+    jobs.length = 0;
+    await acts.createRunSecretAndJob(ctx, { resume: true });
+    // What the setup script wrote to the volume can still hold the value; the redaction list is read from this Secret.
+    expect(await kube.readSecret(`run-${runId}`)).toMatchObject({ [setupOnlyKey('E2E_SETUP')]: SETUP });
+    expect(JSON.stringify(jobs)).not.toContain('E2E_SETUP');
+    await acts.deleteJob(ctx);
+  });
+
   it('Forbidden with an Exposed secret fails before any Secret, grant or Job, naming the variable only', async () => {
     await addSecret('E2E_EXPOSED', EXPOSED, 'exposed');
     await setPolicy('forbidden');
@@ -7100,6 +7116,16 @@ describe('credential broker grants', () => {
       expect(JSON.stringify(await kube.readSecret(`run-${runId}`))).not.toContain(GW_VALUE);
       await a.deleteJob(ctx);
       await a.deleteRunVolume(ctx);
+    });
+
+    it('refuses a Gateway secret that takes the name of a plugin variable as a clash, not a retried error', async () => {
+      boardPlain = { vars: [{ name: 'E2E_GW_TOKEN', value: 'https://board.test' }] };
+      const runId = await seedBrokerRun('board', 'FB-34');
+      await expect(acts().createRunSecretAndJob(await ctxFor(runId))).rejects.toMatchObject({
+        type: 'ProjectEnvClash',
+        nonRetryable: true,
+      });
+      expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
     });
 
     it('is recorded as delivered with mode gateway', async () => {
