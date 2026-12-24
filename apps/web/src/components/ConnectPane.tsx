@@ -70,7 +70,7 @@ interface PickedFile extends SetupFile {
 const noop = () => undefined;
 export const SECRET_HELP = 'Stored encrypted. It is never shown again.';
 export const RUNS_REFUSED_METHOD =
-  "Runs can't use this here: it stores a personal credential. Pick another way, or ask your operator to allow it.";
+  'Blocked for security: a run handles untrusted code and could act as the owner of a personal token. Pick another way, or ask your operator to set RUN_ALLOW_PERSON_TOKENS=true.';
 
 /** The fields a method asks for: a form method's fields, or a redirect method's setup fields. */
 const fieldsOf = (method: ConnectMethodDto | undefined): ConnectFieldDto[] =>

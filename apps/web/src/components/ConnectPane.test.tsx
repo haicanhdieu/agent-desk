@@ -1,7 +1,9 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { refusedMethodIds } from '@/features/connections/pluginRows';
 import { managedProviderFixtures, MOCK_PUBLIC_ORIGIN, providerFixtures } from '@/mocks/dto/providers';
+import { runsRefusalProviders } from '@/mocks/msw/connections';
 import { ConnectPane, RUNS_REFUSED_METHOD, type ConnectPaneProps } from './ConnectPane';
 
 const provider = (id: string) => {
@@ -591,6 +593,24 @@ describe('ConnectPane, methods runs refuse', () => {
     );
     expect(screen.getByText(REASON)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+  });
+
+  it.each([
+    ['github', github],
+    ['gitlab', gitlab],
+  ])('#645: %s refused personal token names the operator setting and why; opt-in enables it', (_id, chosen) => {
+    const pane = (scenario: 'refusing' | 'opt-in') => {
+      const [served] = runsRefusalProviders(scenario, [chosen]);
+      if (!served) throw new Error('no provider served');
+      return <ConnectPane {...props({ provider: served, refusedMethods: refusedMethodIds(served) })} />;
+    };
+    const token = () => screen.getByRole('radio', { name: /Personal access token/ });
+    const { rerender } = render(pane('refusing'));
+    expect(token()).toBeDisabled();
+    expect(token()).toHaveAccessibleDescription(/for security.*RUN_ALLOW_PERSON_TOKENS=true/);
+    rerender(pane('opt-in'));
+    expect(token()).toBeEnabled();
+    expect(screen.queryByText(/RUN_ALLOW_PERSON_TOKENS/)).toBeNull();
   });
 
   it('BR-31: a method that is not refused has its own description and no reason', () => {
