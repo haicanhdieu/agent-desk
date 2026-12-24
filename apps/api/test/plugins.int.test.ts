@@ -172,7 +172,8 @@ describe('connectors a project can pick from', () => {
         url: `/api/orgs/${aliceOrgId}/available-plugins`,
         headers: { cookie: alice },
       });
-      expect(res.statusCode, res.body).toBe(200);
+      // The raw body is read below: the parsed one would drop an unknown `runsRefused` and hide it.
+      expectContract('orgPlugins.available', res);
       const fake = (res.json() as AvailablePluginsDto).connectors.find((c) => c.id === 'fake');
       expect(fake?.connect.map((m) => m.id)).toEqual(['app', 'token']);
       expect(fake?.connect.filter((m) => 'runsRefused' in m)).toEqual([]);
