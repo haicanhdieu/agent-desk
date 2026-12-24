@@ -827,8 +827,8 @@ test.describe('Secret modes: the Gateway form of issue 666', () => {
     await submit(page).click();
     await expectSaved(page, 'npm_token');
 
-    await secrets(page).getByRole('button', { name: 'Edit npm_token' }).click();
-    const edit = secrets(page).getByRole('group', { name: 'Edit npm_token' });
+    await secrets(page).getByRole('button', { name: 'Edit npm_token', exact: true }).click();
+    const edit = secrets(page).getByRole('group', { name: 'Edit npm_token', exact: true });
     await edit.getByRole('radio', { name: /^Gateway/ }).check();
     await edit.getByLabel('Sites that need it', { exact: true }).fill('api.example.com');
     await edit.getByLabel('Sites that need it', { exact: true }).press('Enter');
