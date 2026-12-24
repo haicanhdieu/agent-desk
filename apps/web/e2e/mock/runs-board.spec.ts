@@ -66,10 +66,17 @@ test('the Grouped by ticket choice survives a reload of the Run List', async ({ 
 
 test('the Run List shows durations in compact units', async ({ page }) => {
   await openAllRuns(page);
-  // The duration cell reads "Last run <duration>" for screen readers (#641).
-  await expect(page.getByRole('cell', { name: 'Last run 7m 50s', exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'Last run 30m', exact: true }).first()).toBeVisible();
+  // A finished run's cell is the bare total (#655); an unfinished one reads "Last run <duration>" (#641).
+  await expect(page.getByRole('cell', { name: '7m 50s', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('cell', { name: '30m', exact: true }).first()).toBeVisible();
   await expect(page.getByRole('cell', { name: /^(?:Last run )?(?:\d+m 0s|0\d)/ })).toHaveCount(0);
+});
+
+test('the Run List shows only the total duration for a finished run', async ({ page }) => {
+  await openAllRuns(page);
+  const cell = page.getByRole('cell', { name: '7m 50s', exact: true }).first();
+  await expect(cell.getByTitle('Run: every runner pod added up')).toHaveText('7m 50s');
+  await expect(cell.getByTitle('Last run: how long the latest runner pod was up')).toHaveCount(0);
 });
 
 test('ticket and PR numbers on the Run Board open GitHub in a new window', async ({ page }) => {
