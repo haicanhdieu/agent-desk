@@ -153,7 +153,7 @@ describe('SecretModeFields modes', () => {
     expect(screen.getByLabelText('Parameter name')).toHaveValue('access_token');
   });
 
-  it.each([
+  it.each<[string, GatewaySpec['methods'], boolean]>([
     ['ticked methods', ['GET', 'POST'], true],
     ['no methods', undefined, false],
   ])('a saved secret with %s opens the Methods section: %s', (_, methods, open) => {
