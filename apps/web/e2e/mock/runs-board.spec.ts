@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { runnerIds } from '../../src/mocks/dto/runners';
-import { INVOICER_API, ORG, openAllRuns, seedLists, USAGE_RUNS } from './mock';
+import { INVOICER_API, ORG, openAllRuns, PAUSED_RUN, runHeader, seedLists, USAGE_RUNS } from './mock';
 
 /** The spawner command of run 65 (src/mocks/dto/runs.ts), long enough to be truncated in the Run List. */
 const LONG_COMMAND = 'code-build-with-a-very-long-routing-rule-command-name-that-overflows-the-cell';
@@ -76,6 +76,28 @@ test('the Run List shows only the total duration for a finished run', async ({ p
   await openAllRuns(page);
   const cell = page.getByRole('cell', { name: '7m 50s', exact: true }).first();
   await expect(cell.getByTitle('Run: every runner pod added up')).toHaveText('7m 50s');
+  await expect(cell.getByTitle('Last run: how long the latest runner pod was up')).toHaveCount(0);
+});
+
+test('the Run List adds up every pod of a finished run that was resumed', async ({ page }) => {
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs/${PAUSED_RUN}`);
+  await expect(page.getByText('Paused', { exact: true }).first()).toBeVisible();
+  // The first pod was up 10 minutes (the header's clock form); the second pod adds seconds on top of it.
+  await expect(page.getByTitle('Last run: how long the latest runner pod was up')).toHaveText('Last run 10:00');
+
+  await page.getByRole('button', { name: 'Resume' }).click();
+  const finish = runHeader(page).getByRole('button', { name: 'Finish run' });
+  await expect(finish).toBeEnabled({ timeout: 25_000 });
+  await finish.click();
+  await expect(runHeader(page).getByText('Succeeded', { exact: true })).toBeVisible();
+
+  // In-app navigation: a reload would reset the browser mock and lose the resumed pod.
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Runs', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Rows per page' }).selectOption('100');
+  const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: `Run ${PAUSED_RUN}`, exact: true }) });
+  const cell = row.locator('td[data-label="Duration"]');
+  // Both pods added up and nothing else: no "Last run", no "total".
+  await expect(cell).toHaveText(/^10m \d+s$/);
   await expect(cell.getByTitle('Last run: how long the latest runner pod was up')).toHaveCount(0);
 });
 

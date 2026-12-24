@@ -312,7 +312,7 @@ a.fchip:hover {
   }
 }
 
-/* The duration cell: the last run on the first line, the whole run (every pod added up) under it. */
+/* The duration cell of an unfinished run: the last run on the first line, the whole run (every pod added up) under it. */
 .durations {
   display: inline-flex;
   flex-direction: column;
