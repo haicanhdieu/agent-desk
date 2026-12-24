@@ -28,10 +28,6 @@ const base = {
 describe('plugin and setup config', () => {
   it('defaults', () => {
     const c = parseConfig(base);
-    expect(c.RUN_PLUGIN_MARKETPLACES).toEqual({
-      'claude-plugins-official': 'anthropics/claude-plugins-official',
-      'anthropic-plugin-directory': 'builtin',
-    });
     expect(c.RUN_SETUP_TIMEOUT_SECONDS).toBe(600);
     expect(c.RUN_VOLUME_STORAGE_CLASS).toBeUndefined();
     expect(c.RUN_KEPT_DONE_SESSIONS_PER_PROJECT).toBe(10);
@@ -138,14 +134,9 @@ describe('plugin and setup config', () => {
   it('parses overrides and blank falls back to defaults', () => {
     const c = parseConfig({
       ...base,
-      RUN_PLUGIN_MARKETPLACES: '{"a":"o/r"}',
       RUN_SETUP_TIMEOUT_SECONDS: '30',
     });
-    expect(c.RUN_PLUGIN_MARKETPLACES).toEqual({ a: 'o/r' });
     expect(c.RUN_SETUP_TIMEOUT_SECONDS).toBe(30);
-  });
-  it.each(['[]', '"x"', '{"a":1}', 'nope'])('rejects RUN_PLUGIN_MARKETPLACES=%s', (v) => {
-    expect(() => parseConfig({ ...base, RUN_PLUGIN_MARKETPLACES: v })).toThrow(/RUN_PLUGIN_MARKETPLACES/);
   });
   it.each([
     ['RUN_SETUP_TIMEOUT_SECONDS', '0'],

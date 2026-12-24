@@ -28,6 +28,29 @@ describe('pushed branches line', () => {
   });
 });
 
+describe('plugin lines', () => {
+  it.each(['gate-plugin', '@acme/review', '@acme/review@1.2.0', 'is-number@?1', 'B_2.x@Acme'])(
+    'reads the package id %s as installed and as failed',
+    (id) => {
+      for (const state of ['installed', 'failed'] as const) {
+        expect(parseLogLine(`agentdesk: plugin ${state} ${id}`)).toMatchObject({
+          kind: `plugin_${state}`,
+          pluginId: id,
+        });
+      }
+    },
+  );
+
+  it.each(['https://u:tok@host.example/r.git', 'a/b', '@acme/a/b', 'two words', 'x'.repeat(130)])(
+    'keeps a line with %s as plain text',
+    (id) => {
+      for (const state of ['installed', 'failed']) {
+        expect(parseLogLine(`agentdesk: plugin ${state} ${id}`).kind).toBe('text');
+      }
+    },
+  );
+});
+
 describe('posted comments line', () => {
   const empty = { kind: 'posted_comments', text: '', postedCommentIds: [] };
 

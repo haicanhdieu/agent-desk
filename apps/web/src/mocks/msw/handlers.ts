@@ -20,6 +20,7 @@ import {
   type MyInvitationDto,
   type PermissionLineDto,
   canResume,
+  type PluginsDto,
   FINISHABLE_RUN_STATUSES,
   STOPPABLE_RUN_STATUSES,
   type RouteDef,
@@ -94,6 +95,7 @@ import { providerUserFixtures, unmappableProviderUsers, userMappingFixtures } fr
 import { checklistFixtures } from '../dto/invitations';
 import { promptPreviewFixture, ruleFixtures } from '../dto/rules';
 import { slowActionRuns, transcriptBehaviours } from '../dto/sessionRuns';
+import { agentPluginDtos } from '../dto/plugins';
 import { noPlugins, environmentFixtures, setupScriptFixtures } from '../dto/setup';
 import { migratedRunnerFixtures, runnerFixtures } from '../dto/runners';
 import {
@@ -518,6 +520,15 @@ function projectRow(projectId: string): ProjectRow {
 }
 
 /** The project exists in the active org and the caller's seat reaches it; anything else is a 404. */
+/** As the API: the preview follows the default agent, and only an agent that names a settings file has one. */
+function projectPluginPreview(projectId: string): PluginsDto {
+  const lead = agentsOf(projectId)[0];
+  if (lead && !agentPluginDtos.find((a) => a.id === lead.provider)?.agentPlugins) {
+    return { plugins: [], settingsPath: null, settingsError: null };
+  }
+  return db().plugins[projectId] ?? noPlugins();
+}
+
 function projectInScope(projectId: string): { user: MockUser; orgId: string } {
   const { user, orgId } = session();
   projectRow(projectId);
@@ -1985,7 +1996,7 @@ const impl: Impl = {
     setupVersionSummaries(defaultRunnerOf(projectRow(params.projectId).id), query),
   'setupScript.version': ({ params }) =>
     setupVersionOf(defaultRunnerOf(projectRow(params.projectId).id), params.version),
-  'setup.plugins': ({ params }) => db().plugins[projectRow(params.projectId).id] ?? noPlugins(),
+  'setup.plugins': ({ params }) => projectPluginPreview(projectRow(params.projectId).id),
 
   // Project environment. The mock mirrors apps/api project-env.service.ts: 404 for a missing or other-kind entry, 409
   // when a create's name exists in either kind or a limit is hit. A secret stores its name, who and when only: the

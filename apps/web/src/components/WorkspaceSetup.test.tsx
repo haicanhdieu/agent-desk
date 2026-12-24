@@ -12,8 +12,29 @@ describe('PluginList', () => {
     const items = screen.getAllByRole('listitem');
     expect(items).toHaveLength(3);
     expect(items[0]).toHaveTextContent('superpowers@claude-plugins-officialWill install');
-    expect(items[2]).toHaveTextContent('acme-lint@acme-toolsBlocked: store not approved');
-    expect(screen.getByRole('img', { name: 'Blocked' })).toBeInTheDocument();
+    expect(items[2]).toHaveTextContent('acme-lint@acme-toolsWill install');
+    expect(screen.queryByText(/approved|blocked/i)).toBeNull();
+  });
+
+  it('shows a plugin an older run skipped, with no reason about stores', () => {
+    render(<PluginList plugins={[{ id: 'a@acme', state: 'skipped' }]} />);
+    expect(screen.getByRole('listitem')).toHaveTextContent(/a@acmeSkipped$/);
+    expect(screen.getByRole('img', { name: 'Skipped' })).toBeInTheDocument();
+  });
+
+  it('names the settings file the preview read in its empty state, and none it was not given', () => {
+    const { rerender } = render(<PluginList plugins={[]} settingsPath=".vendor/settings.json" />);
+    expect(screen.getByText(/enables no plugins/)).toHaveTextContent(
+      'The repo enables no plugins in .vendor/settings.json.',
+    );
+    rerender(<PluginList plugins={[]} />);
+    expect(screen.getByText(/enables no plugins/)).toHaveTextContent(/^The repo enables no plugins\.$/);
+  });
+
+  it('shows the given note in place of the empty state', () => {
+    render(<PluginList plugins={[]} emptyNote="No plugin results from the last test." />);
+    expect(screen.getByText('No plugin results from the last test.')).toBeInTheDocument();
+    expect(screen.queryByText(/enables no plugins|settings\.json/)).toBeNull();
   });
 
   it('has empty, loading and error states', () => {

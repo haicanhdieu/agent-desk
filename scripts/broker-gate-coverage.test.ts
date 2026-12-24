@@ -82,11 +82,9 @@ describe('broker gate coverage', () => {
       const runner = join(ROOT, 'plugins', folder, 'runner', 'runner.json');
       const installs = readFileSync(runner, 'utf8').includes('"pluginsInstall"');
       const commands = casesOf(spec).flatMap((c) => (c.commands ? [{ method: c.method, commands: c.commands }] : []));
+      // Every way to sign in: the plugin phase runs before the sign-in is set up, and the agent then starts on top.
       if (installs)
-        expect(
-          commands.some((c) => 'plugin_install' in c.commands),
-          folder,
-        ).toBe(true);
+        for (const c of commands) expect(c.commands, `${folder} ${c.method}`).toHaveProperty('plugin_install');
       for (const c of commands.filter((x) => x.method === 'auth_json')) {
         expect(c.commands, folder).toHaveProperty('refresh_answered');
       }

@@ -67,7 +67,7 @@ export interface LastSetupTest {
   result: 'passed' | 'failed' | 'ended';
   /** The test ran exactly the saved script (by hash). */
   matchesSaved: boolean;
-  /** "Today 14:22 by kim-hale, 2m 41s. Clone, 2 plugins installed, 1 blocked, setup exited 0." */
+  /** "Today 14:22 by kim-hale, 2m 41s. Clone, 2 plugins installed, 1 failed, setup exited 0." */
   summary: string;
 }
 
@@ -76,6 +76,8 @@ export interface SetupTestView {
   status: 'running' | 'passed' | 'failed';
   phases: SetupPhase[];
   plugins: PluginListProps['plugins'];
+  /** Set until the plugin step ends: what an empty plugin list says then. */
+  pluginsNote?: string;
   lines: TermLine[];
   /** Why setup failed, in words (exit code meaning, failing script line, its output). Only for a failed setup. */
   failure?: { title: string; detail: string };
@@ -103,6 +105,8 @@ export interface RunnerSetupScriptProps {
   /** 1-based lines marked as changed against the saved version. */
   changedLines?: number[];
   plugins: PluginListProps;
+  /** The plugins panel shows this runner's last test, because the default agent's plugins cannot be previewed. */
+  pluginsFromTest?: boolean;
   versions: ScriptVersion[];
   /** The version count in the header; defaults to `versions.length`. */
   versionsTotal?: number;
@@ -253,6 +257,7 @@ export function RunnerSetupScript({
   draft,
   changedLines = [],
   plugins,
+  pluginsFromTest = false,
   versions,
   versionsTotal = versions.length,
   versionsPagination,
@@ -434,7 +439,15 @@ export function RunnerSetupScript({
               />
             </Section>
             <Section title="Plugins" aside={<span className="faint">this test</span>}>
-              <PluginList plugins={test.plugins} />
+              <PluginList
+                plugins={test.plugins}
+                // With nothing to list yet, the preview's own loading or error state stands in for the empty one.
+                {...(test.plugins.length === 0 && plugins.loading === true && { loading: true })}
+                {...(test.plugins.length === 0 && plugins.error !== undefined && { error: plugins.error })}
+                {...(plugins.settingsPath !== undefined && { settingsPath: plugins.settingsPath })}
+                {...(pluginsFromTest && { emptyNote: 'No plugin results yet.' })}
+                {...(test.pluginsNote !== undefined && { emptyNote: test.pluginsNote })}
+              />
             </Section>
             <Section title="Limits">
               <Banner tone="warn" icon={<Icon name="warning" size={15} />} title="Private package feeds need a secret">
@@ -445,11 +458,11 @@ export function RunnerSetupScript({
           </>
         ) : (
           <>
-            <Section title="Plugins" aside={<span className="faint">Same for every runner</span>}>
+            <Section
+              title="Plugins"
+              aside={<span className="faint">{pluginsFromTest ? 'From the last test' : 'Same for every runner'}</span>}
+            >
               <PluginList {...plugins} />
-              <p className={styles.helpLine}>
-                Only plugins from approved stores install. Approved: Anthropic&apos;s official store.
-              </p>
             </Section>
             <Section
               title="Version history"

@@ -175,8 +175,6 @@ export interface RunJobInput {
    * person can be credited. Plain env values only (the login is untrusted text).
    */
   author: { name: string; email: string; authorizedBy: string };
-  /** Approved plugin stores (store -> source) from platform config; reaches the pod as one JSON env value. */
-  pluginMarketplaces: Record<string, string>;
   /** Setup only secrets: `secretKeyRef`s in the `setup` init container only (a fresh start with a setup script). */
   setupOnlySecrets?: SetupOnlySecret[];
   /** Cap on the repo setup script, from platform config. */
@@ -232,10 +230,11 @@ const TOKEN_FILE_MODE = 0o440;
 /** `activeDeadlineSeconds` = deadline + this, a backstop to the workflow's hard timer. */
 const DEADLINE_MARGIN_SECONDS = 120;
 /**
- * Setup-test `activeDeadlineSeconds` = setup timeout + this: Pending and the clone (420 s), ten plugin commands at
- * the runner's 120 s limit each (1200 s), and the setup kill grace (10 s). A backstop only: the workflow deletes the Job.
+ * Setup-test `activeDeadlineSeconds` = setup timeout + this: Pending and the clone (420 s), the runner's plugin phase
+ * (600 s in total, then up to 130 s to trust plugin hooks and 10 s kill grace) and the setup kill grace (10 s). A backstop
+ * only: the workflow deletes the Job.
  */
-const SETUP_TEST_DEADLINE_MARGIN_SECONDS = 420 + 10 * 120 + 10;
+const SETUP_TEST_DEADLINE_MARGIN_SECONDS = 420 + 600 + 130 + 10 + 10;
 const TTL_AFTER_FINISHED_SECONDS = 3600;
 const RUNNER_UID = 10001;
 
@@ -533,7 +532,6 @@ export function buildRunJob(input: RunJobInput): V1Job {
     : [
         { name: 'CHECKOUT_REF', value: input.checkoutRef },
         { name: 'PROMPT', value: input.prompt },
-        { name: 'PLUGIN_MARKETPLACES', value: JSON.stringify(input.pluginMarketplaces) },
         { name: 'AGENTDESK_RUNNER_TOOLS', value: JSON.stringify(runnerTools) },
         ...(input.setupScript ? [{ name: 'SETUP_SCRIPT', value: input.setupScript }] : []),
         ...common,
@@ -563,9 +561,10 @@ export interface SetupTestJobInput {
   projectId: string;
   image: string;
   checkoutRef: string;
+  /** The runner's kind folder of the project's default agent (`AGENT`); absent means the image's default. */
+  agent?: string;
   /** The script under test (untrusted text): an env value only. Empty means none. */
   script: string;
-  pluginMarketplaces: Record<string, string>;
   setupTimeoutSeconds: number;
   botName: string;
   botEmail: string;
@@ -600,20 +599,20 @@ export function setupTestLabels(input: {
   };
 }
 
-/** Setup-test Job: the runner in `RUN_MODE=setup_test` (plugins, setup, then an idle shell). No agent credential, no prompt. */
+/** Setup-test Job: the runner in `RUN_MODE=setup_test` (setup, the agent's plugins, then an idle shell). No agent credential, no prompt. */
 export function buildSetupTestJob(input: SetupTestJobInput): V1Job {
   assertUuid(input.setupTestId, 'setup test');
   assertUuid(input.orgId, 'org');
   assertUuid(input.projectId, 'project');
   const env: V1EnvVar[] = [
     { name: 'RUN_MODE', value: 'setup_test' },
+    ...(input.agent !== undefined ? [{ name: 'AGENT', value: input.agent }] : []),
     { name: 'CHECKOUT_REF', value: input.checkoutRef },
     { name: 'BOT_NAME', value: input.botName },
     { name: 'BOT_EMAIL', value: input.botEmail },
-    { name: 'PLUGIN_MARKETPLACES', value: JSON.stringify(input.pluginMarketplaces) },
     { name: 'SETUP_TIMEOUT_SECONDS', value: String(input.setupTimeoutSeconds) },
-    // With a script the pod has two containers: what `setup` leaves in HOME (tools, plugins, the prepared marker) must
-    // be on the volume the `agent` container shares.
+    // With a script the pod has two containers: what `setup` leaves in HOME (tools, the prepared marker) must be on the
+    // volume the `agent` container shares, which then installs the plugins there.
     ...(input.script ? [{ name: 'SETUP_SCRIPT', value: input.script }, ...VOLUME_HOME_ENV] : []),
   ];
   return podJob({

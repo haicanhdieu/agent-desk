@@ -812,6 +812,22 @@ describe('SetupReady without rule:create', () => {
   });
 });
 
+describe('SetupWorkspace plugins card', () => {
+  it('names the settings file the preview read, and none when there is no preview', () => {
+    const { rerender } = render(
+      <SetupWorkspace
+        projectName="invoicer-api"
+        repo={repo}
+        plugins={{ plugins: [], settingsPath: '.vendor/settings.json' }}
+      />,
+    );
+    expect(screen.getByText(/^Plugins enabled in/)).toHaveTextContent('Plugins enabled in .vendor/settings.json');
+    rerender(<SetupWorkspace projectName="invoicer-api" repo={repo} plugins={{ plugins: [], emptyNote: 'x' }} />);
+    expect(screen.getByText('Plugins')).toBeInTheDocument();
+    expect(screen.queryByText(/settings\.json/)).toBeNull();
+  });
+});
+
 describe('setup screens in the shell frame', () => {
   const screens: [string, ReactElement, string | null][] = [
     ['Setup1', <Setup1 nameOnly projectName="invoicer-api" onCreate={vi.fn()} />, 'Step 1 of 5'],

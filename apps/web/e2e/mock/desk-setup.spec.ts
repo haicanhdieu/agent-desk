@@ -32,7 +32,7 @@ test('save a setup script version, test it, and see the result after the workspa
   // The stored log stays readable.
   await page.getByRole('button', { name: 'View log' }).click();
   await expect(page.getByText('Setup passed', { exact: true })).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Setup phases' })).toContainText('2 installed, 1 blocked');
+  await expect(page.getByRole('list', { name: 'Setup phases' })).toContainText('3 installed');
 });
 
 test('find marks matches in the setup log and Copy all puts the log on the clipboard', async ({ page, context }) => {

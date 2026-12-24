@@ -32,25 +32,25 @@ const withStates = (states: PluginState[]) => pluginIds.map((id, i) => ({ id, st
 
 export const setupPlugins = {
   /** What the next run will do. */
-  planned: withStates(['will_install', 'will_install', 'blocked']),
+  planned: withStates(['will_install', 'will_install', 'will_install']),
   /** What a test or run did. */
-  result: withStates(['installed', 'installed', 'skipped']),
+  result: withStates(['installed', 'installed', 'failed']),
 };
 
 export const setupPhases: Record<'passed' | 'failed' | 'running', SetupPhase[]> = {
   passed: [
     { label: 'Clone', state: 'done', detail: 'main a91c3e2' },
-    { label: 'Plugins', state: 'done', detail: '2 installed, 1 blocked' },
+    { label: 'Plugins', state: 'done', detail: '2 installed, 1 failed' },
     { label: 'Setup', state: 'done', detail: 'exit 0 after 2m 31s' },
   ],
   failed: [
     { label: 'Clone', state: 'done', detail: 'main a91c3e2' },
-    { label: 'Plugins', state: 'done', detail: '2 installed, 1 blocked' },
+    { label: 'Plugins', state: 'done', detail: '2 installed, 1 failed' },
     { label: 'Setup', state: 'failed', detail: 'exit 1 after 48s' },
   ],
   running: [
     { label: 'Clone', state: 'done', detail: 'main a91c3e2' },
-    { label: 'Plugins', state: 'done', detail: '2 installed, 1 blocked' },
+    { label: 'Plugins', state: 'done', detail: '2 installed, 1 failed' },
     { label: 'Setup', state: 'active', detail: 'running for 21s' },
   ],
 };
@@ -59,7 +59,7 @@ const pluginLines: TermLine[] = [
   [t('agentdesk: plugins begin', 'accent')],
   [t('agentdesk: plugin installed superpowers@claude-plugins-official', 'green')],
   [t('agentdesk: plugin installed context7@claude-plugins-official', 'green')],
-  [t('agentdesk: plugin skipped acme-lint@acme-tools (store not approved)', 'yellow')],
+  [t('agentdesk: plugin failed acme-lint@acme-tools', 'red')],
   [t('agentdesk: plugins end', 'accent')],
 ];
 

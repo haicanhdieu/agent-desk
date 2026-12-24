@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -8,6 +8,11 @@ const runnerDir = join(import.meta.dirname, '..');
 const stubs = join(import.meta.dirname, 'stubs');
 const PATH = [stubs, dirname(process.execPath), '/usr/bin', '/bin'].join(':');
 const OFFICIAL = 'anthropics/claude-plugins-official';
+// The plugin phase's limit helpers (plugin_admit, plugin_timeout and their variables), taken from the entrypoint that
+// defines them in the image, so the wrapper below cannot drift from it.
+const pluginLimits = /^PLUGIN_TOTAL_SECONDS=[\s\S]*?(?=^run_plugin_cmd\(\))/m.exec(
+  readFileSync(join(runnerDir, '../../../images/runner/entrypoint.sh'), 'utf8'),
+)?.[0];
 
 type Call = { cmd: string; argv: string[] };
 
@@ -235,14 +240,34 @@ describe('claude managed settings', () => {
 });
 
 describe('claude plugins.sh (Claude Code plugin install)', () => {
-  // entrypoint.sh owns run_plugin_cmd and prefix_lines (they are agent-neutral); the wrapper defines the same pair.
-  const install = (selection: string, env: Record<string, string> = {}) => {
+  // entrypoint.sh owns run_plugin_cmd, prefix_lines and the limit helpers (they are agent-neutral); the wrapper takes the
+  // limit helpers from it and defines simpler stand-ins for the other two.
+  const install = (
+    selection: string,
+    env: Record<string, string> = {},
+    settings?: unknown,
+    arrange?: (repo: string) => void,
+  ) => {
     const { dir, log } = scratch();
     const repo = join(dir, 'repo');
+    // With repo settings, the real select-plugins.mjs reads them (laid out as in the image) instead of the stub.
+    let lib = stubs;
+    if (settings !== undefined || arrange) {
+      arrange?.(repo);
+      lib = join(dir, 'lib');
+      mkdirSync(join(lib, 'agents'), { recursive: true });
+      mkdirSync(join(lib, 'agents', 'claude'));
+      copyFileSync(join(runnerDir, 'select-plugins.mjs'), join(lib, 'agents', 'claude', 'select-plugins.mjs'));
+      if (settings !== undefined) {
+        mkdirSync(join(repo, '.claude'), { recursive: true });
+        writeFileSync(join(repo, '.claude', 'settings.json'), JSON.stringify(settings));
+      }
+    }
     const script = `set -euo pipefail
 prefix_lines() { local line; while IFS= read -r line || [ -n "$line" ]; do printf '%s%s\\n' "$1" "\${line//$'\\r'/}"; done; }
 run_plugin_cmd() { local rc; set +e; timeout 120 "$@" </dev/null 2>&1 | prefix_lines 'plugin| '; rc="\${PIPESTATUS[0]}"; set -e; return "$rc"; }
-LIB_DIR="${stubs}"
+${pluginLimits}
+LIB_DIR="${lib}"
 REPO_DIR="${repo}"
 . "${join(runnerDir, 'plugins.sh')}"`;
     const res = spawnSync('bash', ['-c', script], {
@@ -278,15 +303,71 @@ REPO_DIR="${repo}"
     expect(r.stdout).toContain('agentdesk: plugin installed tdd@claude-plugins-official');
   });
 
+  it('registers a marketplace the repo declares in extraKnownMarketplaces, then installs from it', () => {
+    const r = install(
+      '',
+      {},
+      {
+        extraKnownMarketplaces: { acme: { source: { source: 'github', repo: 'acme/plugins' } } },
+        enabledPlugins: { 'gate-plugin@acme': true },
+      },
+    );
+    expect(r.res.status).toBe(0);
+    expect(r.claude).toEqual([
+      ['plugin', 'marketplace', 'add', 'acme/plugins'],
+      ['plugin', 'install', 'gate-plugin@acme'],
+    ]);
+    expect(r.stdout).toContain('agentdesk: plugin installed gate-plugin@acme');
+  });
+
+  it('installs from both Anthropic marketplaces when the repo declares neither', () => {
+    const r = install(
+      '',
+      {},
+      { enabledPlugins: { 'tdd@claude-plugins-official': true, 'superpowers@anthropic-plugin-directory': true } },
+    );
+    expect(r.res.status).toBe(0);
+    expect(r.claude).toEqual([
+      ['plugin', 'install', 'superpowers@anthropic-plugin-directory'],
+      ['plugin', 'marketplace', 'add', OFFICIAL],
+      ['plugin', 'install', 'tdd@claude-plugins-official'],
+    ]);
+    expect(r.stdout).toContain('agentdesk: plugin installed superpowers@anthropic-plugin-directory');
+    expect(r.stdout).toContain('agentdesk: plugin installed tdd@claude-plugins-official');
+  });
+
+  it('reports a bad id, an unknown marketplace and an unsupported source type as failed', () => {
+    const r = install(
+      '',
+      { STUB_FAIL_PLUGIN: '@acme' },
+      {
+        extraKnownMarketplaces: { 'acme-npm': { source: { source: 'npm', package: 'acme' } } },
+        enabledPlugins: {
+          'Bad Id@s': true,
+          'x@acme': true,
+          'y@acme-npm': true,
+          'good@anthropic-plugin-directory': true,
+        },
+      },
+    );
+    expect(r.res.status).toBe(0);
+    expect(r.stdout.filter((l) => l.startsWith('agentdesk: plugin '))).toEqual([
+      'agentdesk: plugin failed Bad?Id@s',
+      'agentdesk: plugin failed x@acme',
+      'agentdesk: plugin failed y@acme-npm',
+      'agentdesk: plugin installed good@anthropic-plugin-directory',
+    ]);
+  });
+
   it('installs from a built-in store without registering a marketplace', () => {
-    const r = install(line('install', 'superpowers', 'anthropic-plugin-directory', 'builtin'));
+    const r = install(line('install', 'superpowers', 'anthropic-plugin-directory'));
     expect(r.claude).toEqual([['plugin', 'install', 'superpowers@anthropic-plugin-directory']]);
   });
 
-  it('skips a plugin whose store is not approved and runs nothing', () => {
-    const r = install(line('skip', 'evil@rogue-store'));
-    expect(r.stdout).toContain('agentdesk: plugin skipped evil@rogue-store (store not approved)');
-    expect(r.claude).toEqual([]);
+  it('installs a plugin with no known marketplace source without registering one', () => {
+    const r = install(line('install', 'x', 'acme'));
+    expect(r.claude).toEqual([['plugin', 'install', 'x@acme']]);
+    expect(r.stdout).toContain('agentdesk: plugin installed x@acme');
   });
 
   it('a failing plugin warns and the next one still installs', () => {
@@ -304,6 +385,26 @@ REPO_DIR="${repo}"
     const r = install(line('install', 'a', 'claude-plugins-official', OFFICIAL), { STUB_FAIL_PLUGIN: OFFICIAL });
     expect(r.stdout).toContain('agentdesk: plugin failed a@claude-plugins-official');
     expect(r.claude).toEqual([['plugin', 'marketplace', 'add', OFFICIAL]]);
+  });
+
+  it('warns and goes on when the settings cannot be read', () => {
+    // A directory where the file should be: the selector cannot read it.
+    const r = install('', {}, undefined, (repo) =>
+      mkdirSync(join(repo, '.claude', 'settings.json'), { recursive: true }),
+    );
+    expect(r.res.status).toBe(0);
+    expect(r.stdout).toEqual(['agentdesk: plugin failed invalid-config']);
+  });
+
+  it('a marketplace that cannot be added does not stop the plugins of the others', () => {
+    const r = install(line('install', 'a', 'bad', 'bad/store') + line('install', 'b', 'good', 'good/store'), {
+      STUB_FAIL_PLUGIN: 'bad/store',
+    });
+    expect(r.res.status).toBe(0);
+    expect(r.stdout.filter((l) => l.startsWith('agentdesk: plugin '))).toEqual([
+      'agentdesk: plugin failed a@bad',
+      'agentdesk: plugin installed b@good',
+    ]);
   });
 
   it('never passes a line with an extra column to claude', () => {
