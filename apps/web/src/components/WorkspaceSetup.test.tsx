@@ -12,8 +12,14 @@ describe('PluginList', () => {
     const items = screen.getAllByRole('listitem');
     expect(items).toHaveLength(3);
     expect(items[0]).toHaveTextContent('superpowers@claude-plugins-officialWill install');
-    expect(items[2]).toHaveTextContent('acme-lint@acme-toolsBlocked: store not approved');
-    expect(screen.getByRole('img', { name: 'Blocked' })).toBeInTheDocument();
+    expect(items[2]).toHaveTextContent('acme-lint@acme-toolsWill install');
+    expect(screen.queryByText(/approved|blocked/i)).toBeNull();
+  });
+
+  it('shows a plugin an older run skipped, with no reason about stores', () => {
+    render(<PluginList plugins={[{ id: 'a@acme', state: 'skipped' }]} />);
+    expect(screen.getByRole('listitem')).toHaveTextContent(/a@acmeSkipped$/);
+    expect(screen.getByRole('img', { name: 'Skipped' })).toBeInTheDocument();
   });
 
   it('has empty, loading and error states', () => {

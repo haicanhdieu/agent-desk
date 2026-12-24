@@ -19,9 +19,9 @@ type Story = StoryObj<typeof meta>;
 
 /** What the next run will do. */
 export const Planned: Story = {};
-/** What a test or run did, including a failed install. */
+/** What a test or run did, including a failed install and a plugin an older run skipped. */
 export const Result: Story = {
-  args: { plugins: [...setupPlugins.result, { id: 'playwright@claude-plugins-official', state: 'failed' }] },
+  args: { plugins: [...setupPlugins.result, { id: 'playwright@claude-plugins-official', state: 'skipped' }] },
 };
 export const Empty: Story = { args: { plugins: [] } };
 export const Loading: Story = { args: { loading: true } };

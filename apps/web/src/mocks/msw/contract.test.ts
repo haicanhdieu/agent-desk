@@ -1671,7 +1671,7 @@ describe('MSW handler semantics', () => {
       });
       expect((await rejection(api.setupScript.version({ params: { projectId: P, version: 9 } }))).status).toBe(404);
       await expect(api.setup.plugins({ params: { projectId: P } })).resolves.toMatchObject({
-        plugins: [{ state: 'will_install' }, { state: 'will_install' }, { state: 'blocked' }],
+        plugins: [{ state: 'will_install' }, { state: 'will_install' }, { state: 'will_install' }],
       });
       await expect(api.setup.plugins({ params: { projectId: EMPTY } })).resolves.toMatchObject({ plugins: [] });
       await expect(api.setupTests.latest({ params: { projectId: P } })).resolves.toBeNull();

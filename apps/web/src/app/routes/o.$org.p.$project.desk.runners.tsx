@@ -537,7 +537,7 @@ function useRunnerScript(args: {
       runnerSize: runner.size,
       script: saved,
       versions: versions.data?.items ?? [],
-      plugins: plugins.data ?? { approvedStores: [], plugins: [], settingsError: null },
+      plugins: plugins.data ?? { plugins: [], settingsError: null },
       latest: current,
       events: stream.events,
     },

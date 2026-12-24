@@ -22,18 +22,17 @@ const OFFICIAL = 'claude-plugins-official';
 
 export const pluginFixtures: Record<string, PluginsDto> = {
   [ids.project.invoicerApi]: {
-    approvedStores: [OFFICIAL],
     plugins: [
       { id: `superpowers@${OFFICIAL}`, name: 'superpowers', store: OFFICIAL, state: 'will_install' },
       { id: `context7@${OFFICIAL}`, name: 'context7', store: OFFICIAL, state: 'will_install' },
-      { id: 'acme-lint@acme-tools', name: 'acme-lint', store: 'acme-tools', state: 'blocked' },
+      { id: 'acme-lint@acme-tools', name: 'acme-lint', store: 'acme-tools', state: 'will_install' },
     ],
     settingsError: null,
   },
 };
 
-/** What a project without fixtures gets: the approved stores and no plugins. */
-export const noPlugins = (): PluginsDto => ({ approvedStores: [OFFICIAL], plugins: [], settingsError: null });
+/** What a project without fixtures gets: no plugins. */
+export const noPlugins = (): PluginsDto => ({ plugins: [], settingsError: null });
 
 // Project environment (workspace setup, Environment tab): plain variables and secrets of a project, both kinds in one
 // list (the API's `kind` splits them). A secret entry never has a value (`value: null`). A project without an entry

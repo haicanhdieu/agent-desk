@@ -54,7 +54,7 @@ export function WorkspaceStep({ org, project, credentialDetail, backHref, onDone
       script: saved,
       runnerName: 'Default',
       versions: [],
-      plugins: plugins.data ?? { approvedStores: [], plugins: [], settingsError: null },
+      plugins: plugins.data ?? { plugins: [], settingsError: null },
       latest: current,
       events: stream.events,
     },

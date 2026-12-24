@@ -253,13 +253,8 @@ export function playSetupTest(testId: string): void {
   step(400, () => marker('plugins_begin', 'agentdesk: plugins begin'));
   for (const p of plugins) {
     step(300, (t) => {
-      if (p.state === 'blocked') {
-        t.plugins.skipped.push(p.id);
-        marker('plugin_skipped', `agentdesk: plugin skipped ${p.id} (store not approved)`, { pluginId: p.id });
-      } else {
-        t.plugins.installed.push(p.id);
-        marker('plugin_installed', `agentdesk: plugin installed ${p.id}`, { pluginId: p.id });
-      }
+      t.plugins.installed.push(p.id);
+      marker('plugin_installed', `agentdesk: plugin installed ${p.id}`, { pluginId: p.id });
       notifySetupTest(t);
     });
   }

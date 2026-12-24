@@ -27,18 +27,16 @@ export class PluginsService {
    */
   async get(org: OrgContext, projectId: string): Promise<PluginsDto> {
     const { host, project, defaultProvider } = await this.skills.codeHostFor(org, projectId);
-    // No store is approved or blocked any more: the runner tries every plugin the repo enables.
-    const approvedStores: string[] = [];
     // The settings file is the one the default agent's manifest names (else the first installed agent that has one).
     const stores = agentPluginStores(this.registry.list().map((p) => p.manifest));
     const store = stores.find((s) => s.agentId === defaultProvider) ?? stores[0];
-    if (!store) return { approvedStores, plugins: [], settingsError: null };
+    if (!store) return { plugins: [], settingsError: null };
     let text: string | null;
     try {
       text = await host.readRepoFile(project, store.settingsPath);
     } catch (err) {
       this.log.warn(`could not read plugin settings: ${errorName(err)}`);
-      return { approvedStores, plugins: [], settingsError: 'unreadable' };
+      return { plugins: [], settingsError: 'unreadable' };
     }
     const plugins = selectPlugins(text).install.map(({ plugin, store }) => ({
       id: `${plugin}@${store}`,
@@ -46,6 +44,6 @@ export class PluginsService {
       store,
       state: 'will_install' as const,
     }));
-    return { approvedStores, plugins, settingsError: null };
+    return { plugins, settingsError: null };
   }
 }

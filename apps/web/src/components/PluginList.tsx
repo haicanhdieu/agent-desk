@@ -2,10 +2,10 @@ import { Icon, Skeleton, StatusIcon } from '@/ds';
 import styles from './WorkspaceSetup.module.css';
 
 /**
- * `will_install` / `blocked` describe the next run (derived from the repo settings and the approved stores);
- * `installed` / `skipped` / `failed` are what a run or test actually did.
+ * `will_install` describes the next run (derived from the repo settings);
+ * `installed` / `skipped` / `failed` are what a run or test actually did. Only older runs have `skipped`.
  */
-export type PluginState = 'will_install' | 'blocked' | 'installed' | 'skipped' | 'failed';
+export type PluginState = 'will_install' | 'installed' | 'skipped' | 'failed';
 
 export interface PluginListProps {
   /** Ids as the repo writes them: `<plugin>@<marketplace>`. */
@@ -17,16 +17,15 @@ export interface PluginListProps {
 
 const copy: Record<PluginState, { text: string; tone?: 'warn' | 'err' }> = {
   will_install: { text: 'Will install' },
-  blocked: { text: 'Blocked: store not approved', tone: 'warn' },
   installed: { text: 'Installed' },
-  skipped: { text: 'Skipped: store not approved', tone: 'warn' },
+  skipped: { text: 'Skipped', tone: 'warn' },
   failed: { text: 'Install failed, the run continued without it', tone: 'err' },
 };
 
 function StateIcon({ state }: { state: PluginState }) {
-  if (state === 'blocked' || state === 'skipped') {
+  if (state === 'skipped') {
     return (
-      <span className={styles.blocked} role="img" aria-label="Blocked">
+      <span className={styles.skipped} role="img" aria-label="Skipped">
         <Icon name="ignored" size={13} />
       </span>
     );

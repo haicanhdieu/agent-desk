@@ -75,6 +75,6 @@ describe('plugins service: the settings file comes from the agent manifest', () 
     );
     const result = await new PluginsService(skills, registry()).get(ORG, PROJECT_ID);
     expect(read).toHaveBeenCalledWith('.foreign/settings.json');
-    expect(result).toEqual({ approvedStores: [], plugins: [], settingsError: null });
+    expect(result).toEqual({ plugins: [], settingsError: null });
   });
 });

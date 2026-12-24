@@ -34,7 +34,7 @@ const script = (over: Partial<SetupScriptDto> = {}): SetupScriptDto => ({
   createdAt: local(14, 0),
   ...over,
 });
-const noPlugins: PluginsDto = { approvedStores: ['claude-plugins-official'], plugins: [], settingsError: null };
+const noPlugins: PluginsDto = { plugins: [], settingsError: null };
 const test = (over: Partial<SetupTestDto> = {}): SetupTestDto => ({
   id: ID,
   projectId: PROJECT,
@@ -114,13 +114,12 @@ describe('toRunnerSetupScriptProps', () => {
   });
 
   describe('plugins panel', () => {
-    it('will_install and blocked as the repo settings give them', () => {
+    it('every plugin the repo settings enable is will_install', () => {
       const p = props({
         plugins: {
-          approvedStores: ['claude-plugins-official'],
           plugins: [
             { id: 'a@claude-plugins-official', name: 'a', store: 'claude-plugins-official', state: 'will_install' },
-            { id: 'b@acme', name: 'b', store: 'acme', state: 'blocked' },
+            { id: 'b@acme', name: 'b', store: 'acme', state: 'will_install' },
           ],
           settingsError: null,
         },
@@ -128,7 +127,7 @@ describe('toRunnerSetupScriptProps', () => {
       expect(p.plugins).toEqual({
         plugins: [
           { id: 'a@claude-plugins-official', state: 'will_install' },
-          { id: 'b@acme', state: 'blocked' },
+          { id: 'b@acme', state: 'will_install' },
         ],
       });
     });
@@ -157,7 +156,7 @@ describe('toRunnerSetupScriptProps', () => {
       expect(p.lastTest).toEqual({
         result: 'passed',
         matchesSaved: true,
-        summary: 'Today 14:22 by kim-hale, 2m 41s. Clone, 2 plugins installed, 1 blocked, setup passed.',
+        summary: 'Today 14:22 by kim-hale, 2m 41s. Clone, 2 plugins installed, 1 skipped, setup passed.',
       });
       expect(p.test).toBeUndefined();
     });
@@ -310,10 +309,10 @@ describe('toRunnerSetupScriptProps', () => {
         expect(phases('running', begin.slice(0, 1))?.[1]).toEqual({ label: 'Plugins', state: 'active' });
       });
 
-      it('plugins end → counts of installed and blocked; setup begin → setup in progress with its running time', () => {
+      it('plugins end → counts of installed and skipped; setup begin → setup in progress with its running time', () => {
         expect(phases('running', begin)).toEqual([
           { label: 'Clone', state: 'done', detail: 'a91c3e2' },
-          { label: 'Plugins', state: 'done', detail: '1 installed, 1 blocked' },
+          { label: 'Plugins', state: 'done', detail: '1 installed, 1 skipped' },
           { label: 'Setup', state: 'active', detail: 'running for 54s' },
         ]);
       });

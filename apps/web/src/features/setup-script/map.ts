@@ -142,7 +142,7 @@ function phasesOf(test: SetupTestDto, parsed: Parsed[], plugins: { state: string
   const count = (s: string) => plugins.filter((p) => p.state === s).length;
   const counts = [
     count('installed') > 0 && `${count('installed')} installed`,
-    count('skipped') > 0 && `${count('skipped')} blocked`,
+    count('skipped') > 0 && `${count('skipped')} skipped`,
     count('failed') > 0 && `${count('failed')} failed`,
   ].filter((x): x is string => x !== false);
   const pluginsPhase: SetupPhase = pluginsDone
@@ -304,7 +304,7 @@ function lastTestOf(test: SetupTestDto, parsed: Parsed[], now: Date): LastSetupT
   const parts = [
     test.checkoutSha !== null && 'Clone',
     installed.length > 0 && `${plural(installed.length, 'plugin', 'plugins')} installed`,
-    skipped.length > 0 && `${skipped.length} blocked`,
+    skipped.length > 0 && `${skipped.length} skipped`,
     failed.length > 0 && `${failed.length} failed`,
     setupOutcome(test, parsed, result),
   ].filter((x): x is string => x !== false);

@@ -67,7 +67,7 @@ export interface LastSetupTest {
   result: 'passed' | 'failed' | 'ended';
   /** The test ran exactly the saved script (by hash). */
   matchesSaved: boolean;
-  /** "Today 14:22 by kim-hale, 2m 41s. Clone, 2 plugins installed, 1 blocked, setup exited 0." */
+  /** "Today 14:22 by kim-hale, 2m 41s. Clone, 2 plugins installed, 1 failed, setup exited 0." */
   summary: string;
 }
 
@@ -447,9 +447,6 @@ export function RunnerSetupScript({
           <>
             <Section title="Plugins" aside={<span className="faint">Same for every runner</span>}>
               <PluginList {...plugins} />
-              <p className={styles.helpLine}>
-                Only plugins from approved stores install. Approved: Anthropic&apos;s official store.
-              </p>
             </Section>
             <Section
               title="Version history"

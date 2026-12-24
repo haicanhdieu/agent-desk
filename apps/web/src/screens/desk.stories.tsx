@@ -1520,7 +1520,7 @@ const scriptProps: RunnerSetupScriptProps = {
   lastTest: {
     result: 'passed',
     matchesSaved: true,
-    summary: 'Today 14:22 by kim-hale, 2m 41s. Clone, 2 plugins installed, 1 blocked, setup exited 0.',
+    summary: 'Today 14:22 by kim-hale, 2m 41s. Clone, 2 plugins installed, 1 failed, setup exited 0.',
   },
 };
 const scriptScreen = (script: Partial<RunnerSetupScriptProps> = {}, id?: string): ReactElement =>

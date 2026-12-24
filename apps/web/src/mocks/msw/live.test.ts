@@ -97,8 +97,8 @@ describe('scripted setup tests', () => {
       checkoutSha: expect.stringMatching(/^a91c3e2/),
     });
     expect(row(test.id).plugins).toEqual({
-      installed: ['superpowers@claude-plugins-official', 'context7@claude-plugins-official'],
-      skipped: ['acme-lint@acme-tools'],
+      installed: ['superpowers@claude-plugins-official', 'context7@claude-plugins-official', 'acme-lint@acme-tools'],
+      skipped: [],
       failed: [],
     });
     const kinds = (mockDb.state.setupTestEvents[test.id] ?? []).map((e) => e.payload['kind']);
@@ -107,7 +107,7 @@ describe('scripted setup tests', () => {
       'plugins_begin',
       'plugin_installed',
       'plugin_installed',
-      'plugin_skipped',
+      'plugin_installed',
       'plugins_end',
       'setup_begin',
       'setup_output',
