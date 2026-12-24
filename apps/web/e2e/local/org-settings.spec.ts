@@ -528,6 +528,8 @@ test('TC-22.1: after the owner sets Exposed secrets to Owner only, the org audit
     await expect(h1(page, 'Audit log')).toBeVisible();
     const entry = rowOf(page, 'updated the organization settings');
     const before = await entry.count();
+    const policyEntry = rowOf(page, 'updated the Exposed secrets policy');
+    const policyBefore = await policyEntry.count();
 
     await openGeneral(page, w.org.slug);
     await policyCard(page, 'Owner only').check();
@@ -538,6 +540,8 @@ test('TC-22.1: after the owner sets Exposed secrets to Owner only, the org audit
     await expect(h1(page, 'Audit log')).toBeVisible();
     await expect(entry).toHaveCount(before + 1);
     await expect(entry.first()).toContainText(w.o.handle);
+    await expect(policyEntry).toHaveCount(policyBefore + 1);
+    await expect(page.getByText('performed the action')).toHaveCount(0);
   });
 });
 
