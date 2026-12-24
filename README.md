@@ -149,7 +149,7 @@ Then open <http://localhost:5173/auth/dev-login?handle=admin&redirect=/>. To tri
 
 ## Use a stable release
 
-`main` is where development happens and can be unstable. To run a stable Agent Desk, pin a release from the [releases page](https://github.com/haicanhdieu/agent-desk/releases): clone its tag (`git clone --branch vX.Y.Z https://github.com/haicanhdieu/agent-desk.git`) or use its images, `ghcr.io/haicanhdieu/agent-desk-{api,worker,web,runner}:X.Y.Z` (linux/arm64). Each release lists its changes and image references. To upgrade, see [releases.md](docs/runbooks/releases.md).
+`main` is where development happens and can be unstable. To run a stable Agent Desk, pin a release from the [releases page](https://github.com/haicanhdieu/agent-desk/releases): clone its tag (`git clone --branch vX.Y.Z https://github.com/haicanhdieu/agent-desk.git`) or the `stable` branch, which holds only promoted changes, or use its images, `ghcr.io/haicanhdieu/agent-desk-{api,worker,web,runner}:X.Y.Z` (linux/arm64). Each release lists its changes and image references. To upgrade, see [releases.md](docs/runbooks/releases.md).
 
 ## Learn more
 

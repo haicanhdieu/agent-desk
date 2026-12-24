@@ -1,0 +1,37 @@
+name: promote chosen PRs
+
+# Promotes only the chosen PRs (their squash commits on main) that are not on stable yet, then opens a PR into
+# stable. Use it to release some merged work and hold back the rest (docs/runbooks/releases.md).
+on:
+  workflow_dispatch:
+    inputs:
+      prs:
+        description: PR numbers separated by commas, or all for everything not on stable yet
+        required: true
+        type: string
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  checks: read
+
+jobs:
+  promote:
+    name: promote / chosen PRs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # The composite action lives in the repo, so check out the workflow's own copy first.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/actions
+      - uses: ./.github/actions/promote
+        with:
+          choice: --prs
+          value: ${{ inputs.prs }}
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
