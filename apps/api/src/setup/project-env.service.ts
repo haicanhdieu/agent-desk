@@ -7,6 +7,8 @@ import {
   ENV_CAP_DETAIL_PREFIX,
   ENV_MAX_TOTAL_BYTES,
   ENV_SIZE_DETAIL_PREFIX,
+  GATEWAY_ENV_NAME,
+  GATEWAY_ENV_NAME_MESSAGE,
   GatewaySpec,
   pageWindow,
   secretChangeNeedsValue,
@@ -296,6 +298,18 @@ export class ProjectEnvService {
       if (!current) throw new NotFoundException('Secret not found');
       const before = { mode: secretModeOf(current.mode), gateway: gatewayOf(current.gateway) };
       const after = body.mode === undefined ? before : { mode: body.mode, gateway: body.gateway ?? null };
+      if (after.mode === 'gateway' && after.gateway === null) {
+        throw new ValidationProblemException([
+          {
+            pointer: '/gateway',
+            detail: 'The saved Gateway settings cannot be read. Send the mode and gateway again.',
+          },
+        ]);
+      }
+      // The name is in the URL, so the request schema cannot check it.
+      if (after.mode === 'gateway' && !GATEWAY_ENV_NAME.test(name)) {
+        throw new ValidationProblemException([{ pointer: '/mode', detail: GATEWAY_ENV_NAME_MESSAGE }]);
+      }
       if (body.value === undefined && secretChangeNeedsValue(before, after)) {
         throw new ValidationProblemException([{ pointer: '/value', detail: 'Enter a value.' }]);
       }

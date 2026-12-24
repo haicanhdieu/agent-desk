@@ -83,6 +83,7 @@ export const SecretMode = z.enum(['gateway', 'setup_only', 'exposed']);
 export type SecretMode = z.infer<typeof SecretMode>;
 
 const HOST_MESSAGE = 'Enter a host name like api.example.com, with an optional :port.';
+const HOSTNAME_MAX = 253;
 const HOST_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /** A lowercase DNS host name with an optional :port; no scheme, path or wildcard. Input is trimmed and lowercased. */
@@ -101,6 +102,7 @@ export const GatewayHost = z
     const valid =
       m !== null &&
       host.length <= 260 &&
+      (m[1]?.length ?? 0) <= HOSTNAME_MAX &&
       port >= 1 &&
       port <= 65535 &&
       labels.length > 0 &&
@@ -109,14 +111,36 @@ export const GatewayHost = z
   });
 export type GatewayHost = z.infer<typeof GatewayHost>;
 
+// A Gateway secret becomes a plugin-style pod access declaration at run start. These are its rules
+// (`PodAccessSchema` in packages/plugin-sdk, which contracts cannot import), applied at save so a run never refuses a
+// saved secret.
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/;
+/** 31, not 32: the run adds a space after the prefix. */
+const HEADER_SCHEME = /^[\x20-\x7e]{0,31}$/;
+const BASIC_USERNAME = /^[^:\r\n]{0,256}$/;
+const QUERY_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/** A Gateway secret's variable holds a placeholder the broker knows it by; such a name is in capitals. */
+export const GATEWAY_ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
+export const GATEWAY_ENV_NAME_MESSAGE = 'For Gateway, use capital letters, digits and _, starting with a letter.';
+
 export const GatewayAttach = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('header'),
-    name: z.string().min(1, 'Enter a header name.'),
-    scheme: z.string().optional(),
+    name: z
+      .string()
+      .min(1, 'Enter a header name.')
+      .regex(HEADER_NAME, 'Use a header name like Authorization, without spaces or a colon.'),
+    scheme: z.string().regex(HEADER_SCHEME, 'Use 31 plain characters or fewer.').optional(),
   }),
-  z.strictObject({ kind: z.literal('basic'), username: z.string().optional() }),
-  z.strictObject({ kind: z.literal('query'), name: z.string().min(1, 'Enter a parameter name.') }),
+  z.strictObject({
+    kind: z.literal('basic'),
+    username: z.string().regex(BASIC_USERNAME, 'Use 256 characters or fewer, without a colon.').optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('query'),
+    name: z.string().min(1, 'Enter a parameter name.').regex(QUERY_NAME, 'Use up to 64 letters, digits, _, . or -.'),
+  }),
 ]);
 export type GatewayAttach = z.infer<typeof GatewayAttach>;
 
@@ -211,7 +235,12 @@ function gatewayMatchesMode(
 
 export const CreateEnvSecretRequest = z
   .object({ name: EnvName, value: EnvSecretValue, mode: SecretMode, gateway: GatewaySpec.optional() })
-  .superRefine(gatewayMatchesMode);
+  .superRefine((v, ctx) => {
+    gatewayMatchesMode(v, ctx);
+    if (v.mode === 'gateway' && !GATEWAY_ENV_NAME.test(v.name)) {
+      ctx.addIssue({ code: 'custom', message: GATEWAY_ENV_NAME_MESSAGE, path: ['name'] });
+    }
+  });
 export type CreateEnvSecretRequest = z.infer<typeof CreateEnvSecretRequest>;
 export const UpdateEnvVarRequest = z.object({ value: EnvVarValue });
 export type UpdateEnvVarRequest = z.infer<typeof UpdateEnvVarRequest>;

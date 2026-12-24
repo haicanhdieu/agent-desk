@@ -20,7 +20,7 @@ const submit = (page: Page) => form(page).getByRole('button', { name: 'Add secre
 const row = (page: Page, name: string) => secrets(page).getByText(name, { exact: true });
 const item = (page: Page, name: string): Locator => secrets(page).getByRole('listitem').filter({ hasText: name });
 const replaceButtons = (page: Page): Locator => secrets(page).getByRole('button', { name: /^Edit / });
-const nameField = (page: Page) => form(page).getByRole('textbox', { name: 'Name' });
+const nameField = (page: Page) => form(page).getByRole('textbox', { name: 'Name', exact: true });
 const valueField = (page: Page) => form(page).getByLabel('Value', { exact: true });
 
 const NAME_ERROR = 'Use letters, digits and _, and do not start with a digit.';
@@ -565,6 +565,19 @@ test.describe('Secret modes BR-12: Gateway hosts, attach and methods', () => {
     await expectSaved(page, 'GW');
   });
 
+  test('Secret modes BR-12: a lowercase name and a Basic user with a colon are refused at their fields', async ({
+    page,
+  }) => {
+    await startGateway(page, ['api.example.com']);
+    const before = await savedCount(page);
+    await nameField(page).fill('npm_token');
+    await form(page).getByRole('radio', { name: 'Basic' }).check();
+    await form(page).getByLabel('User name (optional)').fill('a:b');
+    await submit(page).click();
+    await expectRefused(page, 'Use 256 characters or fewer, without a colon.', before);
+    await expect(nameField(page)).toHaveAccessibleDescription(/For Gateway, use capital letters/);
+  });
+
   test('Secret modes BR-12: TC-12.15: GET only under Methods is saved', async ({ page }) => {
     await startGateway(page, ['api.example.com']);
     await form(page).getByRole('checkbox', { name: 'GET' }).check();
@@ -572,11 +585,11 @@ test.describe('Secret modes BR-12: Gateway hosts, attach and methods', () => {
     await expectSaved(page, 'GW');
   });
 
-  test('Secret modes BR-12: TC-12.16: every Methods box unticked is saved and the help says it allows every method', async ({
+  test('Secret modes BR-12: TC-12.16: every Methods box unticked is saved and the help says the value is added for every method', async ({
     page,
   }) => {
     await startGateway(page, ['api.example.com']);
-    await expect(form(page).getByText('Leave all unticked to allow every method.')).toBeVisible();
+    await expect(form(page).getByText('Leave all unticked to add the value for every method.')).toBeVisible();
     await expect(form(page).getByRole('checkbox', { checked: true })).toHaveCount(0);
     await submit(page).click();
     await expectSaved(page, 'GW');

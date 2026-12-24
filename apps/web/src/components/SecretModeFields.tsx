@@ -35,6 +35,8 @@ export interface SecretModeErrors {
   mode?: string;
   hosts?: string;
   header?: string;
+  scheme?: string;
+  username?: string;
   param?: string;
 }
 
@@ -100,7 +102,8 @@ export function validateSecretMode(d: SecretModeDraft): SecretModeErrors | null 
         else if (key === 'attach' && sub === 'name') {
           if (d.attachKind === 'query') errors.param ??= issue.message;
           else errors.header ??= issue.message;
-        }
+        } else if (key === 'attach' && sub === 'scheme') errors.scheme ??= issue.message;
+        else if (key === 'attach' && sub === 'username') errors.username ??= issue.message;
       }
     }
   }
@@ -216,12 +219,13 @@ export function SecretModeFields({ value, onChange, exposedDisabled, help, error
                     />
                   )}
                 </Field>
-                <Field label="Prefix (optional)" help="For example Bearer.">
-                  {({ id, describedBy }) => (
+                <Field label="Prefix (optional)" help="For example Bearer." error={errors.scheme}>
+                  {({ id, describedBy, invalid }) => (
                     <TextInput
                       id={id}
                       mono
                       aria-describedby={describedBy}
+                      aria-invalid={invalid}
                       autoComplete="off"
                       spellCheck={false}
                       value={value.scheme}
@@ -232,12 +236,13 @@ export function SecretModeFields({ value, onChange, exposedDisabled, help, error
               </>
             )}
             {value.attachKind === 'basic' && (
-              <Field label="User name (optional)">
-                {({ id, describedBy }) => (
+              <Field label="User name (optional)" error={errors.username}>
+                {({ id, describedBy, invalid }) => (
                   <TextInput
                     id={id}
                     mono
                     aria-describedby={describedBy}
+                    aria-invalid={invalid}
                     autoComplete="off"
                     spellCheck={false}
                     value={value.username}
@@ -265,7 +270,7 @@ export function SecretModeFields({ value, onChange, exposedDisabled, help, error
           </div>
           <fieldset className={styles.group}>
             <legend className={styles.legend}>Methods</legend>
-            <p className={styles.help}>Leave all unticked to allow every method.</p>
+            <p className={styles.help}>Leave all unticked to add the value for every method.</p>
             <div className={styles.methods}>
               {GATEWAY_METHODS.map((m) => (
                 <Checkbox

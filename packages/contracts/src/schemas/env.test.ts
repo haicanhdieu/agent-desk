@@ -398,3 +398,36 @@ describe('secretChangeNeedsValue', () => {
     expect(NEW_DESTINATION_VALUE_HELP).toBe('Enter the value again: it will go somewhere new.');
   });
 });
+
+describe('Gateway settings are refused at save when a run could not use them', () => {
+  const gw = (attach: Record<string, unknown>, host = 'api.example.com') => ({ hosts: [host], attach });
+  const create = (name: string, gateway: unknown) =>
+    CreateEnvSecretRequest.safeParse({ name, value: 'secret-value-1', mode: 'gateway', gateway });
+  const paths = (name: string, gateway: unknown) => create(name, gateway).error?.issues.map((i) => i.path.join('.'));
+  const header = { kind: 'header', name: 'Authorization' };
+  const label = 'a'.repeat(63);
+
+  it.each([
+    ['a lowercase variable name', 'npm_token', gw(header), 'name'],
+    ['a header name with a space', 'TOK', gw({ kind: 'header', name: 'X Token' }), 'gateway.attach.name'],
+    ['a header name with a colon', 'TOK', gw({ kind: 'header', name: 'X-Token:' }), 'gateway.attach.name'],
+    ['a prefix over 31 characters', 'TOK', gw({ ...header, scheme: 'x'.repeat(32) }), 'gateway.attach.scheme'],
+    ['a prefix that is not plain ASCII', 'TOK', gw({ ...header, scheme: 'Béarer' }), 'gateway.attach.scheme'],
+    ['a Basic user with a colon', 'TOK', gw({ kind: 'basic', username: 'a:b' }), 'gateway.attach.username'],
+    ['a query name with a space', 'TOK', gw({ kind: 'query', name: 'api key' }), 'gateway.attach.name'],
+    ['a host over 253 characters', 'TOK', gw(header, `${label}.${label}.${label}.${label}`), 'gateway.hosts.0'],
+  ])('refuses %s at its field', (_what, name, gateway, path) => {
+    expect(paths(name, gateway)).toEqual([path]);
+  });
+
+  it('accepts the widest values the pod access rules take', () => {
+    expect(create('TOK_1', gw({ ...header, scheme: 'x'.repeat(31) })).success).toBe(true);
+    expect(create('TOK', gw({ kind: 'query', name: 'api_key.v-2' })).success).toBe(true);
+  });
+
+  it('keeps lowercase names for the other modes', () => {
+    expect(
+      CreateEnvSecretRequest.safeParse({ name: 'npm_token', value: 'secret-value-1', mode: 'exposed' }).success,
+    ).toBe(true);
+  });
+});

@@ -1099,6 +1099,33 @@ describe('secret modes on the env routes', () => {
     expect(envSecretNames(a)).toEqual([]);
   });
 
+  it('switching a lowercase name to Gateway is 400 at /mode, since a run could not use it', async () => {
+    await clear(a, a.p1);
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'npm_token', value: VALUE, mode: 'exposed' });
+    const res = await send(t, 'PUT', secretsUrl(a.p1, 'npm_token'), a.owner, {
+      value: 'new-gateway-value-2',
+      mode: 'gateway',
+      gateway: gw,
+    });
+    expect(res.statusCode).toBe(400);
+    expect(pointers(res)).toEqual(['/mode']);
+    expect(await secretEntry(a.owner, a.p1, 'npm_token')).toMatchObject({ mode: 'exposed' });
+    expect(res.body).not.toContain('new-gateway-value-2');
+  });
+
+  it('a value-only update over Gateway settings that cannot be read is 400 at /gateway, not a 500', async () => {
+    await clear(a, a.p1);
+    await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'OLD_GW', value: VALUE, mode: 'gateway', gateway: gw });
+    await withOrg(t.db, a.orgId, (tx) =>
+      tx.execute(sql`update project_env_vars set gateway = '{"hosts":[]}'::jsonb where name = 'OLD_GW'`),
+    );
+    const res = await send(t, 'PUT', secretsUrl(a.p1, 'OLD_GW'), a.owner, { value: 'new-gateway-value-2' });
+    expect(res.statusCode).toBe(400);
+    expect(pointers(res)).toEqual(['/gateway']);
+    const id = await entryId(a, a.p1, 'OLD_GW');
+    expect(await t.secrets.get(projectEnvSecretName(a.orgId, id))).toEqual({ value: VALUE });
+  });
+
   it('Exposed to Gateway without a value is 400 at /value, changes nothing and writes no audit row; with a value it is 200', async () => {
     await clear(a, a.p1);
     await send(t, 'POST', secretsUrl(a.p1), a.owner, { name: 'TOK', value: VALUE, mode: 'exposed' });

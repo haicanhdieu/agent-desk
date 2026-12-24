@@ -132,6 +132,28 @@ describe('SecretModeFields validation', () => {
     expect(validateSecretMode(gatewayDraft({ attachKind: 'basic' }))).toBeNull();
   });
 
+  it('reports a prefix and a Basic user name a run could not use', () => {
+    expect(validateSecretMode(gatewayDraft({ scheme: 'x'.repeat(32) }))).toEqual({
+      scheme: 'Use 31 plain characters or fewer.',
+    });
+    expect(validateSecretMode(gatewayDraft({ attachKind: 'basic', username: 'a:b' }))).toEqual({
+      username: 'Use 256 characters or fewer, without a colon.',
+    });
+  });
+
+  it('shows the prefix and user name errors under their fields', () => {
+    const { unmount } = render(<Harness initial={gatewayDraft()} errors={{ scheme: 'Bad prefix.' }} />);
+    expect(screen.getByLabelText('Prefix (optional)')).toHaveAccessibleDescription(/Bad prefix\./);
+    unmount();
+    render(<Harness initial={gatewayDraft({ attachKind: 'basic' })} errors={{ username: 'Bad user.' }} />);
+    expect(screen.getByLabelText('User name (optional)')).toHaveAccessibleDescription(/Bad user\./);
+  });
+
+  it('says unticked methods add the value to every method, not that the others are blocked', () => {
+    render(<Harness initial={gatewayDraft()} />);
+    expect(screen.getByText('Leave all unticked to add the value for every method.')).toBeInTheDocument();
+  });
+
   it('accepts Setup only and Exposed with no Gateway fields', () => {
     expect(validateSecretMode({ ...emptySecretModeDraft, mode: 'setup_only' })).toBeNull();
     expect(validateSecretMode({ ...emptySecretModeDraft, mode: 'exposed' })).toBeNull();
