@@ -118,6 +118,19 @@ describe('SecretModeFields modes', () => {
     expect(screen.getByRole('button', { name: 'Remove label registry.npmjs.org' })).toBeInTheDocument();
   });
 
+  it.each(['Setup only', 'Exposed'])('shows none of the Gateway fields with %s picked', async (mode) => {
+    const user = userEvent.setup();
+    render(<Harness initial={gatewayDraft({ choice: 'custom', methods: ['GET'] })} />);
+    await user.click(screen.getByRole('radio', { name: mode }));
+    expect(screen.queryByText('Sites that need it')).toBeNull();
+    expect(screen.queryByText('How the site takes it')).toBeNull();
+    expect(screen.queryByText('Your script sends')).toBeNull();
+    expect(screen.queryByText('Limit to some methods')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
   it('shows the extra boxes of each choice', async () => {
     const user = userEvent.setup();
     render(<Harness initial={gatewayDraft()} />);
