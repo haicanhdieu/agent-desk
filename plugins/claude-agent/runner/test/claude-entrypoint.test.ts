@@ -225,6 +225,13 @@ describe('claude managed settings', () => {
       }
     }
   });
+
+  it('denies anything that would prompt instead of waiting for a person', () => {
+    const settings = JSON.parse(readFileSync(join(runnerDir, 'managed-settings.json'), 'utf8')) as {
+      permissions?: { denyInsteadOfPrompting?: boolean };
+    };
+    expect(settings.permissions).toEqual({ denyInsteadOfPrompting: true });
+  });
 });
 
 describe('claude plugins.sh (Claude Code plugin install)', () => {
