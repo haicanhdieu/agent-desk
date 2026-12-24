@@ -599,6 +599,49 @@ describe('EnvEntryList secret modes on the contract types', () => {
     expect(props.onCreate).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['URL parameter', { 'Parameter name': '' }, 'Parameter name', 'Enter a parameter name.'],
+    ['URL parameter', { 'Parameter name': 'api key' }, 'Parameter name', 'Use up to 64 letters, digits, _, . or -.'],
+    ['Custom', { 'Header name': '' }, 'Header name', 'Enter a header name.'],
+    [
+      'Custom',
+      { 'Header name': 'X-Auth:' },
+      'Header name',
+      'Use a header name like Authorization, without spaces or a colon.',
+    ],
+    [
+      'Custom',
+      { 'Header name': 'X-Auth', 'Prefix (optional)': 'x'.repeat(32) },
+      'Prefix (optional)',
+      'For example Bearer. Use 31 plain characters or fewer.',
+    ],
+    [
+      'Basic auth',
+      { 'User name (optional)': 'a:b' },
+      'User name (optional)',
+      'Use 256 characters or fewer, without a colon.',
+    ],
+  ])('shows the contract message of %s with %o under %s and saves nothing', async (choice, typed, box, description) => {
+    const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    await user.click(btn('Add secret'));
+    const form = addGroup('Add secret');
+    await user.type(within(form).getByLabelText('Name'), 'TOKEN_X');
+    await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    await user.type(within(form).getByRole('textbox', { name: 'Sites that need it' }), 'api.example.com{Enter}');
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'How the site takes it' }), choice);
+    for (const [label, text] of Object.entries(typed)) {
+      await user.clear(within(form).getByLabelText(label));
+      if (text) await user.type(within(form).getByLabelText(label), text);
+    }
+    await user.click(within(form).getByRole('button', { name: 'Add secret' }));
+    const invalid = within(form).getByLabelText(box);
+    expect(invalid).toHaveAccessibleDescription(description);
+    expect(form.querySelectorAll('[aria-invalid="true"]')).toHaveLength(1);
+    expect(invalid).toBeInvalid();
+    expect(props.onCreate).not.toHaveBeenCalled();
+  });
+
   it('keeps Exposed picked and enabled for a saved Exposed row while the policy loads, fails or is Owner only', async () => {
     for (const secretPolicy of ['loading', 'error', { policy: 'owner_only', canAddExposed: false }] as const) {
       const { user, unmount } = setup({
