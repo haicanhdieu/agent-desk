@@ -409,11 +409,12 @@ test.describe('BR-52: the launch line never shows a credential', () => {
     const file = JSON.stringify([
       { id: 'e2e-login', integrationID: 'openai', active: true, value: { type: 'key', key: marker } },
     ]);
-    await ok(
+    const emptyList = await ok(
       await page.request.put(`/api/agents/${oc.id}/credential`, { data: { type: 'auth_json', value: '[]' } }),
       422,
       'an empty list is not a credentials file',
     );
+    expect(emptyList).toMatchObject({ errors: [{ pointer: '/value', detail: 'The list is empty' }] });
     await ok(
       await page.request.put(`/api/agents/${oc.id}/credential`, { data: { type: 'auth_json', value: file } }),
       200,

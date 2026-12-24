@@ -225,7 +225,8 @@ function checkAuthJson(acceptsList: boolean, value: string): void {
     throw valueRefused('The file is not valid JSON');
   }
   if (acceptsList && Array.isArray(parsed)) {
-    if (parsed.length === 0 || !parsed.every(isJsonObject)) throw valueRefused('The list must hold JSON objects only');
+    if (parsed.length === 0) throw valueRefused('The list is empty');
+    if (!parsed.every(isJsonObject)) throw valueRefused('The list must hold JSON objects only');
     return;
   }
   if (!isJsonObject(parsed))

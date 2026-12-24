@@ -152,6 +152,8 @@ describe('opencode credentials file (BR-14, BR-15, BR-68)', () => {
       expect(res.statusCode, value.slice(0, 20)).toBe(422);
       expect(pointersOf(res)).toContain('/value');
     }
+    const emptyList = await putCred(a.id, { type: 'auth_json', value: '[]' });
+    expect(emptyList.json()).toMatchObject({ errors: [{ pointer: '/value', detail: 'The list is empty' }] });
     // the empty string never reaches the service: the contract refuses it
     const empty = await putCred(a.id, { type: 'auth_json', value: '' });
     expect(empty.statusCode).toBe(400);
