@@ -178,6 +178,28 @@ describe('entrypoint plugins phase', () => {
     }),
   });
 
+  it('adds a declared marketplace that is not built in, then reports what installed and what failed', async () => {
+    const r = await runEntrypoint(
+      { STUB_FAIL_PLUGIN: 'broken' },
+      {
+        '.claude/settings.json': JSON.stringify({
+          enabledPlugins: { 'broken@acme': true, 'gate-plugin@acme': true },
+          extraKnownMarketplaces: { acme: { source: { source: 'github', repo: 'acme/plugins' } } },
+        }),
+      },
+    );
+    expect(claudeCalls(r)).toEqual([
+      ['plugin', 'marketplace', 'add', 'acme/plugins'],
+      ['plugin', 'install', 'broken@acme'],
+      ['plugin', 'install', 'gate-plugin@acme'],
+    ]);
+    expect(r.stdout.filter((l) => l.startsWith('agentdesk: plugin '))).toEqual([
+      'agentdesk: plugin failed broken@acme',
+      'agentdesk: plugin installed gate-plugin@acme',
+    ]);
+    expect(started(r)).toBe(true);
+  });
+
   it('does not print the source URLs that plugin output quotes, since they may hold credentials', async () => {
     const r = await runEntrypoint(
       {},

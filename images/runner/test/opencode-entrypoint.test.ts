@@ -429,6 +429,20 @@ describe('opencode entrypoint', () => {
       expect(r.stdout).toContain('agentdesk: session started');
     });
 
+    // OpenCode has no marketplaces: a git source is its equivalent of one that is not built in.
+    it('installs from a git source outside the npm registry, and reports what failed without the address', async () => {
+      const good = 'git+https://user:s3cret@host.example/acme/good.git';
+      const broken = 'git+https://user:s3cret@host.example/acme/broken.git';
+      const r = await run([good, broken], { STUB_FAIL_PLUGIN: 'broken' });
+      expect(r.added.map((c) => c.argv)).toEqual([
+        ['plugin', 'add', good],
+        ['plugin', 'add', broken],
+      ]);
+      expect(r.markers).toEqual(['agentdesk: plugin installed git-good', 'agentdesk: plugin failed git-broken']);
+      expect(r.stdout.join('\n')).not.toMatch(/s3cret|host\.example/);
+      expect(r.stdout).toContain('agentdesk: session started');
+    });
+
     it('a setup test installs the packages with no agent sign-in', async () => {
       const r = await run(['gate-plugin'], { RUN_MODE: 'setup_test' });
       expect(r.exitCode).toBe(0);
