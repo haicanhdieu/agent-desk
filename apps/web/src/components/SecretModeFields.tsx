@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import {
   CreateEnvSecretRequest,
   GATEWAY_METHODS,
@@ -196,6 +196,8 @@ export function SecretModeFields({
 }: SecretModeFieldsProps) {
   const set = (patch: Partial<SecretModeDraft>) => onChange({ ...value, ...patch });
   const id = useId();
+  // Decided once, from what was saved: ticking or unticking never opens or closes the section.
+  const [methodsOpen] = useState(() => value.methods.length > 0);
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
   const describedBy = [help ? helpId : '', errors.mode ? errorId : ''].filter(Boolean).join(' ') || undefined;
@@ -339,7 +341,7 @@ export function SecretModeFields({
             <span className={styles.sendsLabel}>Your script sends</span>{' '}
             <code className="mono">{scriptSends(value, name)}</code>
           </p>
-          <details>
+          <details open={methodsOpen}>
             <summary className={styles.summary}>Limit to some methods</summary>
             <fieldset className={styles.group}>
               <legend className="sr-only">Methods</legend>

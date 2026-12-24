@@ -150,6 +150,25 @@ describe('SecretModeFields modes', () => {
     expect(screen.getByLabelText('Parameter name')).toHaveValue('access_token');
   });
 
+  it.each([
+    ['ticked methods', ['GET', 'POST'], true],
+    ['no methods', undefined, false],
+  ])('a saved secret with %s opens the Methods section: %s', (_, methods, open) => {
+    const saved = draftOf('gateway', { hosts: ['api.abc.com'], attach: { kind: 'basic' }, methods });
+    render(<Harness initial={saved} />);
+    expect(methodsSection()?.open).toBe(open);
+  });
+
+  it('leaves the Methods section as the person has it while methods are ticked and unticked', async () => {
+    const user = userEvent.setup();
+    let last: SecretModeDraft | undefined;
+    render(<Harness initial={gatewayDraft({ methods: ['GET'] })} onDraft={(d) => (last = d)} />);
+    await user.click(screen.getByRole('checkbox', { name: 'GET' }));
+    expect(methodsSection()?.open).toBe(true);
+    // None ticked means every method: the attach names none.
+    expect(last && gatewayOf(last)).not.toHaveProperty('methods');
+  });
+
   it.each(['Setup only', 'Exposed'])('shows none of the Gateway fields with %s picked', async (mode) => {
     const user = userEvent.setup();
     render(<Harness initial={gatewayDraft({ choice: 'custom', methods: ['GET'] })} />);
