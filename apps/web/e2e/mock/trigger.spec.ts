@@ -16,7 +16,13 @@ test('switch the trigger from webhook to polling every 5 min', async ({ page }) 
   await expect(
     connection.getByRole('radiogroup', { name: 'Check every' }).getByRole('radio', { name: '5 min', exact: true }),
   ).toBeChecked();
-  await expect(page.getByText('Polling every 5 min')).toBeVisible();
+  // The side menu keeps the status text in the tooltip of the connected dot.
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Project menu' })
+      .getByRole('region', { name: 'Repository' })
+      .getByRole('img', { name: 'Connected' }),
+  ).toHaveAttribute('title', 'Polling every 5 min');
 
   // Saved on the server: the project list shows the new trigger.
   await page.getByRole('link', { name: 'Agent Desk, all projects' }).click();

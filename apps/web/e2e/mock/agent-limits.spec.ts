@@ -61,12 +61,17 @@ test('#381: Run lifecycle has a subject column and its two-column field grid sit
   const timeBox = await page.getByLabel('Run time limit', { exact: true }).boundingBox();
   const pausedBox = await page.getByLabel('Keep a paused run for', { exact: true }).boundingBox();
   const doneBox = await page.getByLabel("Keep a finished run's session for", { exact: true }).boundingBox();
-  const cpuBox = await page.getByLabel('CPU (cores)', { exact: true }).boundingBox();
-  if (!subjectBox || !timeBox || !pausedBox || !doneBox || !cpuBox) throw new Error('missing box');
+  // The Capacity card is the other content column on Limits (the runner size lives on the Runners page now).
+  const capacityBox = await page
+    .getByRole('meter')
+    .first()
+    .locator('xpath=ancestor::div[contains(@class, "card")][1]')
+    .boundingBox();
+  if (!subjectBox || !timeBox || !pausedBox || !doneBox || !capacityBox) throw new Error('missing box');
   // The field starts to the right of the subject column, not at the panel's left edge.
   expect(timeBox.x).toBeGreaterThanOrEqual(subjectBox.x + 260);
-  // Aligned with the Runner size content column.
-  expect(Math.abs(timeBox.x - cpuBox.x)).toBeLessThanOrEqual(1);
+  // Aligned with the Capacity content column.
+  expect(Math.abs(timeBox.x - capacityBox.x)).toBeLessThanOrEqual(1);
   // Two columns: the second field sits beside the first, not under it...
   expect(pausedBox.x).toBeGreaterThanOrEqual(timeBox.x + timeBox.width);
   // ...in the same row (a longer label may push one input lower).
@@ -159,12 +164,14 @@ test('an idle run screen shows the End idle runs after the agent was saved with,
   await expect(page.getByText(/Pauses after 30m unattended/)).toHaveCount(0);
 });
 
-test('Limits holds the runner size and a calculated Runs at once, and no max-concurrent field (#367)', async ({
-  page,
-}) => {
+test('Limits holds the Capacity and no runner size or max-concurrent field (#367)', async ({ page }) => {
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=limits`);
-  await expect(page.getByLabel('CPU (cores)', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('Memory (GB)', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('Runs at once', { exact: true })).toHaveJSProperty('tagName', 'OUTPUT');
+  await expect(page.getByRole('heading', { level: 2, name: 'Capacity', exact: true })).toBeVisible();
+  await expect(page.getByRole('meter', { name: /^CPU:/ }).first()).toBeVisible();
+  await expect(page.getByRole('meter', { name: /^Memory:/ }).first()).toBeVisible();
+  // The runner size and its calculated Runs at once moved to each runner (the Runners page).
+  await expect(page.getByLabel('CPU (cores)', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Memory (GB)', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Runs at once', { exact: true })).toHaveCount(0);
   await expect(page.getByLabel(/concurrent/i)).toHaveCount(0);
 });

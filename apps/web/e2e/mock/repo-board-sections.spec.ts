@@ -547,7 +547,10 @@ test.describe('BR-13: a connection shared by both sections', () => {
       await expect(modeOf(page, side, 'Polling')).toBeChecked();
     }
     // The saved setting reached the Repository side too.
-    await expect(menu.getByRole('region', { name: 'Repository' })).toContainText('Polling every');
+    // The side menu keeps the status text in the tooltip of the connected dot.
+    await expect(
+      menu.getByRole('region', { name: 'Repository' }).getByRole('img', { name: 'Connected' }),
+    ).toHaveAttribute('title', /Polling every/);
   }
 
   // Literal titles: the e2e gate looks a case up by its title, so it cannot find one built in a loop.

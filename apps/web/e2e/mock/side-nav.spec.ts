@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { agentListId, ids } from '../../src/mocks/dto/ids';
+import { RUNNERS_SCENARIO_KEY } from '../../src/mocks/msw/handlers';
 import { MARKER } from '../../src/mocks/msw/shellScenarios';
 import type { PlatformScenario } from '../../src/mocks/msw/platformScenarios';
 import type { TenantAdminScenario } from '../../src/mocks/msw/tenantAdminScenarios';
@@ -524,7 +525,14 @@ const P2 = OTHER_PROJECT;
 const projectMenu = (page: Page): Locator => page.getByRole('navigation', { name: 'Project menu' });
 const runsUrl = (project = P1) => `/o/${ORG}/p/${project}/runs`;
 const deskUrl = (page: string, project = P1) => `/o/${ORG}/p/${project}/desk/${page}`;
-const WARNING = 'The setup script has not passed a test yet';
+// The banner names the first runner in use that warns. The seeded project has none, so these tests start from the
+// migrated project: one Default runner with a saved script that was never tested.
+const WARNING = 'The setup script of runner Default has not passed a test yet';
+const withUntestedDefaultRunner = (page: Page) =>
+  page.addInitScript(([key, value]) => sessionStorage.setItem(key, value), [
+    RUNNERS_SCENARIO_KEY,
+    'runners-migrated',
+  ] as const);
 const CONFIGURE = ['Connections', 'Repository and board', 'Runners', 'Skills', 'Spawners', 'Limits'];
 const ADMINISTRATION = ['Members', 'Audit log'];
 const OWNER_MENU = [
@@ -596,13 +604,14 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
   /** The h1 box and the box of the setup banner. */
   async function measureWithBanner(page: Page) {
     const h1 = await measureH1(page);
-    const text = page.getByText(WARNING);
+    const text = page.getByRole('main').getByText(WARNING);
     await expect(text).toBeVisible();
     return { h1, banner: await box(text) };
   }
 
   test('TC-9.1: on Spawners the banner is below the h1 and does not overlap it', async ({ page }) => {
     await seedProjectSpace(page, { role: 'owner' });
+    await withUntestedDefaultRunner(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(deskUrl('spawners'));
     const m = await measureWithBanner(page);
@@ -611,13 +620,14 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
 
   test('TC-9.2: the h1 of Spawners is at the same position with and without the banner', async ({ page }) => {
     await seedProjectSpace(page, { role: 'owner' });
+    await withUntestedDefaultRunner(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(deskUrl('spawners', P1));
     const withBanner = await measureWithBanner(page);
     // The project that has no setup script (the setup warning comes from the seeded fixtures, so a reload keeps it).
     await page.goto(deskUrl('spawners', P2));
     await expect(page.getByRole('heading', { level: 1, name: 'Spawners' })).toBeVisible();
-    await expect(page.getByText(WARNING)).toHaveCount(0);
+    await expect(page.getByRole('main').getByText(WARNING)).toHaveCount(0);
     const without = await measureH1(page);
     expect(Math.abs(without.y - withBanner.h1.y)).toBeLessThanOrEqual(1);
   });
@@ -626,6 +636,7 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
     page,
   }) => {
     await seedProjectSpace(page, { role: 'owner' });
+    await withUntestedDefaultRunner(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(deskUrl('connections'));
     const h1Positions: number[] = [];
@@ -634,16 +645,19 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
       const m = await measureWithBanner(page);
       expect(m.banner.y).toBeGreaterThanOrEqual(m.h1.y + m.h1.height);
       // First in the scrolling area: the banner's nearest scrolling ancestor holds nothing visible above it.
-      const first = await page.getByText(WARNING).evaluate((banner) => {
-        let area: HTMLElement | null = banner.parentElement;
-        while (area && !['auto', 'scroll'].includes(getComputedStyle(area).overflowY)) area = area.parentElement;
-        if (!area) return false;
-        const top = banner.getBoundingClientRect().top;
-        return Array.from(area.querySelectorAll<HTMLElement>('*')).every((n) => {
-          const r = n.getBoundingClientRect();
-          return n.contains(banner) || banner.contains(n) || r.height === 0 || r.top >= top - 1;
+      const first = await page
+        .getByRole('main')
+        .getByText(WARNING)
+        .evaluate((banner) => {
+          let area: HTMLElement | null = banner.parentElement;
+          while (area && !['auto', 'scroll'].includes(getComputedStyle(area).overflowY)) area = area.parentElement;
+          if (!area) return false;
+          const top = banner.getBoundingClientRect().top;
+          return Array.from(area.querySelectorAll<HTMLElement>('*')).every((n) => {
+            const r = n.getBoundingClientRect();
+            return n.contains(banner) || banner.contains(n) || r.height === 0 || r.top >= top - 1;
+          });
         });
-      });
       expect(first).toBe(true);
       h1Positions.push(m.h1.y);
     }
@@ -651,7 +665,7 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
     for (const [i, name] of DESTINATIONS.entries()) {
       await openAgentDestination(page, name);
-      await expect(page.getByText(WARNING)).toHaveCount(0);
+      await expect(page.getByRole('main').getByText(WARNING)).toHaveCount(0);
       const h1 = await measureH1(page);
       const baseline = h1Positions[i];
       if (baseline === undefined) throw new Error('no baseline for the destination');
@@ -2415,7 +2429,7 @@ test.describe('BR-8: one page header', () => {
     await seedProjectSpace(page, { role: 'owner' });
     await page.goto(deskUrl('runners?tab=script'));
     await expect(page.getByRole('heading', { level: 1, name: 'Runners' })).toBeVisible();
-    const line = page.getByText(/^Version \d+, saved by /).first();
+    const line = page.getByText(/^\s*Version \d+, saved by /).first();
     const control = page.getByRole('button', { name: 'Test setup', exact: true });
     await expect(line).toBeVisible();
     await expect(control).toBeVisible();

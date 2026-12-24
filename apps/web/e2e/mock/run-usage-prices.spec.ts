@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { INVOICER_API, ORG, USAGE_RUNS, seedProjectSpace } from './mock';
+import { INVOICER_API, ORG, USAGE_RUNS, openAllRuns, seedProjectSpace } from './mock';
 
 /*
  * Price dates, recorded costs and the viewer's view of run usage (ADR-0111:
@@ -80,7 +80,7 @@ test('TC-10.1: a viewer sees the same usage cell and Usage section numbers as a 
   for (const role of ['member', 'viewer'] as const) {
     const fresh = await page.context().newPage();
     await seedProjectSpace(fresh, { role });
-    await fresh.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
+    await openAllRuns(fresh);
     const { text } = await listCell(fresh, USAGE_RUNS.oneModel);
     await openDetail(fresh, USAGE_RUNS.oneModel);
     seen[role] = {
@@ -168,7 +168,7 @@ test('TC-20.6: a price instant just after midnight UTC shows the local day befor
 test('TC-20.7: the list cell and its title carry no date; the detail note puts the date before the bill sentence', async ({
   page,
 }) => {
-  await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
+  await openAllRuns(page);
   const { text, title } = await listCell(page, USAGE_RUNS.oneModel);
   expect(text).toBe('48.2k · ~$0.42');
   expect(title).not.toMatch(/Prices as of|2026|Nov/);
