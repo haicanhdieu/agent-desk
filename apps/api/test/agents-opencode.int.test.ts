@@ -81,6 +81,10 @@ const rowOf = async (id: string) =>
 const usableFile = (key: string) =>
   JSON.stringify([{ id: 'c1', integrationID: 'openai', active: true, value: { type: 'key', key } }]);
 
+const REFUSED =
+  'A run cannot use this file. It must be a list of logins within the size limits, with at least one active login, ' +
+  'and each active login must be of a supported provider and kind, one per provider';
+
 let seq = 0;
 const newOpencode = (over: object = {}) =>
   makeAgent(t, owner, projectId, { provider: 'opencode', name: `OC ${(seq += 1)}`, ...over });
@@ -245,14 +249,20 @@ describe('opencode credentials file (BR-14, BR-15, BR-68)', () => {
     const res = await putCred(a.id, { type: 'auth_json', value });
     expect(res.statusCode).toBe(422);
     expect(res.json()).toMatchObject({
-      errors: [
-        { pointer: '/value', detail: 'A run cannot use this file. See the help of this field for what it takes' },
-      ],
+      errors: [{ pointer: '/value', detail: REFUSED }],
     });
     expect(res.body).not.toContain('canary-unusable-11');
     expect(t.secrets.names()).toHaveLength(before);
     expect((await one(a.id)).credential.set).toBe(false);
   });
+  it('stores a file with a ChatGPT sign-in, which a run can use', async () => {
+    const a = await newOpencode();
+    const value = { type: 'oauth', methodID: 'chatgpt-browser', refresh: 'r', access: 'a', expires: 4102444800000 };
+    const text = JSON.stringify([{ id: 'c1', integrationID: 'openai', active: true, value }]);
+    expect((await putCred(a.id, { type: 'auth_json', value: text })).statusCode).toBe(200);
+    expect(await t.secrets.get(credentialSecretName(orgId, a.id))).toEqual({ type: 'auth_json', value: text });
+  });
+
   it('with the credential broker off, stores a file the broker could not serve', async () => {
     const config = t.app.get<Config>(CONFIG);
     const broker = config.RUN_CREDENTIAL_BROKER;

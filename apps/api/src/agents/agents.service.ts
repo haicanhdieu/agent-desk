@@ -246,7 +246,11 @@ function checkUsableByRun(runtime: ReturnType<AgentPackage['create']>, value: st
   } catch (err) {
     if (!(err instanceof PodAccessInvalidError)) throw err;
   }
-  throw valueRefused('A run cannot use this file. See the help of this field for what it takes');
+  // Says what is needed itself: the replace panels do not show the type's help.
+  throw valueRefused(
+    'A run cannot use this file. It must be a list of logins within the size limits, with at least one active login, ' +
+      'and each active login must be of a supported provider and kind, one per provider',
+  );
 }
 
 function isJsonObject(value: unknown): boolean {
