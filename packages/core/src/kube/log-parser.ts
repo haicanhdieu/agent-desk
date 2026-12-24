@@ -79,9 +79,11 @@ const MARKERS: Record<string, Exclude<LogLineKind, 'text'>> = {
 /** `<plugin>@<store>`, each part a slug (same rule as the runner). Anchored, so repo text cannot smuggle extras. */
 const ID = '[a-z0-9][a-z0-9._-]{0,63}@[a-z0-9][a-z0-9._-]{0,63}';
 const CHECKOUT = /^agentdesk: checkout ([0-9a-f]{40})$/;
-const PLUGIN_INSTALLED = new RegExp(`^agentdesk: plugin installed (${ID})$`);
+/** A package plugin's spec (`name`, `@scope/name`, each with an optional `@version`): no `:`, so never a URL. */
+const PACKAGE_ID = '(?=[^ ]{1,129}$)(?:@[A-Za-z0-9._~-]+/)?[A-Za-z0-9_~][A-Za-z0-9._~-]*(?:@[A-Za-z0-9._?-]+)?';
+const PLUGIN_INSTALLED = new RegExp(`^agentdesk: plugin installed (${PACKAGE_ID})$`);
 /** Wider than ID: the runner reports an id it refused, with `?` for each character it replaced. */
-const PLUGIN_FAILED = /^agentdesk: plugin failed ([A-Za-z0-9._@?-]{1,129})$/;
+const PLUGIN_FAILED = new RegExp(`^agentdesk: plugin failed ([A-Za-z0-9._@?-]{1,129}|${PACKAGE_ID})$`);
 const PLUGIN_SKIPPED = new RegExp(`^agentdesk: plugin skipped (${ID}) \\(store not approved\\)$`);
 const SETUP_FAILED = /^agentdesk: setup failed exit=(\d{1,3})$/;
 

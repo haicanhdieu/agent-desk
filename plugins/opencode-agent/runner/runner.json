@@ -17,7 +17,8 @@
     "transcript": "transcript.mjs",
     "activity": "activity.mjs",
     "commands": "commands.sh",
-    "prepare": "prepare.sh"
+    "prepare": "prepare.sh",
+    "pluginsInstall": "plugins.sh"
   },
   "skillFolder": ".opencode/skills"
 }

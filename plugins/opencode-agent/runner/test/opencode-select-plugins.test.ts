@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import { planPlugins } from '../select-plugins.mjs';
+
+const REPO = '/repo';
+const doc = (path: string, plugins: unknown) => ({ type: 'document', path, info: { plugins } });
+const plan = (plugins: unknown, exists: (path: string) => boolean = () => false) =>
+  planPlugins([doc('/repo/opencode.json', plugins)], REPO, exists);
+
+describe('opencode planPlugins', () => {
+  it('installs the packages of every project layer once, and nothing of the global or system layers', () => {
+    const result = planPlugins(
+      [
+        doc('/home/x/.config/opencode/opencode.json', ['global-only']),
+        doc('/repo/opencode.json', ['a', { package: 'b@2', options: {} }]),
+        { type: 'directory', path: '/repo/.opencode' },
+        doc('/repo/.opencode/opencode.jsonc', ['a', '@s/c']),
+        doc('/repository/opencode.json', ['sibling']),
+        doc('/etc/opencode/opencode.json', ['system']),
+      ],
+      REPO,
+      () => false,
+    );
+    expect(result).toEqual({
+      install: [
+        { spec: 'a', id: 'a' },
+        { spec: 'b@2', id: 'b@2' },
+        { spec: '@s/c', id: '@s/c' },
+      ],
+      failed: [],
+    });
+  });
+
+  it('names a package by its spec without any source address', () => {
+    const ids = plan([
+      '@s/n@^1',
+      'x@https://u:tok@host.example/x.tgz',
+      'git+https://u:tok@host.example/org/tool.git#v1',
+      'git@host.example:org/scp.git',
+      'github:org/short',
+      'org/bare',
+      'https://u:tok@host.example',
+    ]).install.map((p) => p.id);
+    expect(ids).toEqual(['@s/n@?1', 'x', 'git-tool', 'git-scp', 'git-short', 'git-bare', 'invalid-id']);
+  });
+
+  it('refuses options, control characters and values that are not text, and skips disable entries', () => {
+    expect(plan(['-opencode.x', '--global', 'a\nagentdesk: plugin installed b', 7, { options: {} }, ''])).toEqual({
+      install: [],
+      failed: ['invalid-id', 'invalid-id', 'invalid-id', 'invalid-id'],
+    });
+  });
+
+  it('installs nothing for a local plugin file and reports one that is missing', () => {
+    const seen: string[] = [];
+    const result = planPlugins(
+      [doc('/repo/.opencode/opencode.json', ['./here.js', '../missing', 'file:///repo/abs.js'])],
+      REPO,
+      (path) => {
+        seen.push(path);
+        return path === '/repo/.opencode/here.js' || path === '/repo/abs.js';
+      },
+    );
+    expect(seen.slice(0, 3)).toEqual(['/repo/.opencode/here.js', '/repo/missing', '/repo/abs.js']);
+    expect(result).toEqual({ install: [], failed: ['invalid-id'] });
+  });
+
+  it('reports a config file the CLI did not load', () => {
+    const result = planPlugins([doc('/repo/opencode.json', ['a'])], REPO, (path) => path === '/repo/opencode.jsonc');
+    expect(result.failed).toEqual(['invalid-config']);
+  });
+
+  it('plans nothing when the layers are not a list', () => {
+    expect(planPlugins(null, REPO, () => false)).toEqual({ install: [], failed: [] });
+  });
+});

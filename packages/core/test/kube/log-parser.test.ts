@@ -15,6 +15,9 @@ describe('parseLogLine workspace markers', () => {
     ['agentdesk: plugin skipped foo@other (store not approved)', 'plugin_skipped', { pluginId: 'foo@other' }],
     ['agentdesk: plugin failed foo@bar\r', 'plugin_failed', { pluginId: 'foo@bar' }],
     ['agentdesk: plugins end', 'plugins_end', {}],
+    // A package plugin (OpenCode) has no store: its id is the package name.
+    ['agentdesk: plugin installed foo', 'plugin_installed', { pluginId: 'foo' }],
+    ['agentdesk: plugin installed Foo@bar', 'plugin_installed', { pluginId: 'Foo@bar' }],
     ['agentdesk: plugin installed a.b_c@d.e_f', 'plugin_installed', { pluginId: 'a.b_c@d.e_f' }],
     ['agentdesk: plugin failed Bad?Id@s', 'plugin_failed', { pluginId: 'Bad?Id@s' }],
     ['agentdesk: plugin failed invalid-id', 'plugin_failed', { pluginId: 'invalid-id' }],
@@ -38,8 +41,6 @@ describe('parseLogLine workspace markers', () => {
   it.each([
     'agentdesk: plugin installed BAD ID',
     'agentdesk: plugin installed -x@y',
-    'agentdesk: plugin installed foo',
-    'agentdesk: plugin installed Foo@bar',
     'agentdesk: plugin failed two words',
     'agentdesk: plugin failed https://host',
     'agentdesk: plugin skipped foo@bar',

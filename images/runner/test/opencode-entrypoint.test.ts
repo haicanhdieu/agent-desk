@@ -366,6 +366,67 @@ describe('opencode entrypoint', () => {
     });
   });
 
+  describe('plugins declared in opencode.json(c) and .opencode/', () => {
+    const CONFIG = { ...GIT, 'opencode.jsonc': '// read by the CLI, not by the runner' };
+    const run = async (
+      plugins: unknown[] | undefined,
+      extra: Record<string, string> = {},
+      files: Record<string, string> = CONFIG,
+    ) => {
+      const home = newHome();
+      const repo = join(home, 'repo');
+      const layers = [
+        { type: 'document', path: join(home, '.config/opencode/opencode.json'), info: { plugins: ['global-only'] } },
+        { type: 'directory', path: join(repo, '.opencode') },
+        { type: 'document', path: join(repo, 'opencode.jsonc'), info: { plugins } },
+      ];
+      const config = plugins === undefined ? {} : { STUB_OPENCODE_CONFIG: JSON.stringify(layers) };
+      const r = await runEntrypoint({ ...baseEnv(home), ...config, ...extra }, files);
+      const added = opencodeCalls(r).filter((c) => c.argv[0] === 'plugin');
+      return { ...r, home, added, markers: r.stdout.filter((l) => l.startsWith('agentdesk: plugin ')) };
+    };
+
+    it('installs the declared packages before the session starts, keeping the CLI out of the user config', async () => {
+      const r = await run(['gate-plugin', { package: '@acme/review@1.2.0', options: {} }]);
+      expect(r.exitCode).toBe(0);
+      expect(r.added.map((c) => c.argv)).toEqual([
+        ['plugin', 'add', 'gate-plugin'],
+        ['plugin', 'add', '@acme/review@1.2.0'],
+      ]);
+      expect(r.markers).toEqual([
+        'agentdesk: plugin installed gate-plugin',
+        'agentdesk: plugin installed @acme/review@1.2.0',
+      ]);
+      expect(r.stdout).toContain('plugin| agentdesk: plugin installed forged');
+      for (const call of r.added) {
+        const dir = call.configHome as string;
+        expect(dir.startsWith(join(r.home, '.config'))).toBe(false);
+        expect(existsSync(dir)).toBe(false);
+      }
+      const last = r.calls.findLastIndex((c) => c.cmd === 'opencode' && c.argv[0] === 'plugin');
+      expect(last).toBeLessThan(r.calls.findIndex((c) => c.argv.includes('new-session')));
+    });
+
+    it('reports a failed install and goes on with the others and the run', async () => {
+      const r = await run(['broken-one', 'good-one'], { STUB_FAIL_PLUGIN: 'broken' });
+      expect(r.exitCode).toBe(0);
+      expect(r.markers).toEqual(['agentdesk: plugin failed broken-one', 'agentdesk: plugin installed good-one']);
+      expect(r.stdout).toContain('agentdesk: session started');
+    });
+
+    it('warns when OpenCode cannot read the config', async () => {
+      const r = await run(undefined);
+      expect(r.exitCode).toBe(0);
+      expect(r.markers).toEqual(['agentdesk: plugin failed invalid-config']);
+      expect(r.added).toEqual([]);
+    });
+
+    it('does not start OpenCode for the plugin step when the repo has no OpenCode config', async () => {
+      const r = await run(['gate-plugin'], {}, GIT);
+      expect(opencodeCalls(r)).toEqual([]);
+    });
+  });
+
   it('ships a managed config the image installs under /etc/opencode, and the plugin source', () => {
     const managed = JSON.parse(readFileSync(join(runnerDir, 'managed-config.json'), 'utf8')) as Record<string, unknown>;
     // `update` and `share` are the real config keys of CLI 2.4.1 (`autoupdate` is a dropped legacy name).
