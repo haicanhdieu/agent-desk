@@ -491,7 +491,9 @@ function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess {
   try {
     const access = parsePodAccess({
       credentials: [{ id: 'value', value: g.value }],
-      routes: [{ credentialId: 'value', hosts: g.spec.hosts, methods: g.spec.methods ?? [], paths: ['/**'], attach }],
+      routes: [
+        { credentialId: 'value', hosts: g.spec.hosts, methods: g.spec.methods ?? [], paths: ['/', '/**'], attach },
+      ],
       env: [{ name: g.name, credentialId: 'value' }],
     });
     if (access !== null) return access;

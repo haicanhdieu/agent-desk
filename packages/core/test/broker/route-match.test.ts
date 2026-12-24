@@ -192,8 +192,8 @@ describe('matchRequest', () => {
     });
   });
 
-  it('lets a whole-host route (paths "/**") cover the root and any path of its host', () => {
-    const whole = grantOf([route({ index: 0, hosts: ['gw.example.test'], paths: ['/**'] })]);
+  it('lets a whole-host route (paths "/" and "/**") cover the root and any path of its host', () => {
+    const whole = grantOf([route({ index: 0, hosts: ['gw.example.test'], paths: ['/', '/**'] })]);
     for (const path of ['/', '/v1/messages', '/a/b?x=1']) {
       expect(matchRequest(whole, req('gw.example.test:443', 'GET', path)).kind, path).toBe('route');
     }

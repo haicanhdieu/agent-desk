@@ -7078,7 +7078,7 @@ describe('credential broker grants', () => {
           credentialKey: `secret.${gwId}:value`,
           hosts: ['api.example.com'],
           methods: ['GET'],
-          paths: ['/**'],
+          paths: ['/', '/**'],
           attach: { kind: 'header', name: 'Authorization', prefix: 'Bearer ' },
         }),
       );

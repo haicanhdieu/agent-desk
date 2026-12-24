@@ -69,8 +69,8 @@ function pathMatches(templates: string[], segments: string[]): boolean {
     const want = template === '/**' ? [] : normalisedSegments(wild ? template.slice(0, -3) : template);
     if (want === null) return false;
     // `x/**` is what lies under `x`, never `x` itself: a repository's own address holds its delete and settings calls.
-    const short = template === '/**' ? false : segments.length <= want.length;
-    if (wild ? short : segments.length !== want.length) return false;
+    // The same holds for a bare `/**`: a route that covers the root names `/` as well.
+    if (wild ? segments.length <= want.length : segments.length !== want.length) return false;
     return want.every((s, i) => s === segments[i]);
   });
 }
