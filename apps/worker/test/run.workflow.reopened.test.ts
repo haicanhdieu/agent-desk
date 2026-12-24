@@ -35,8 +35,10 @@ describe('RunWorkflow reopened session', () => {
   }
   /** Presses Reopen and waits until the reopened session is up. */
   async function reopen(s: Script, h: WorkflowHandle) {
+    // Count from before this reopen: an earlier reopen's Job would satisfy a fixed number at once.
+    const jobs = count(s, 'createRunSecretAndJob');
     expect(await h.executeUpdate(signals.resumeRun)).toEqual({ accepted: true });
-    await waitFor(() => count(s, 'createRunSecretAndJob') >= 2, 'reopen Job');
+    await waitFor(() => count(s, 'createRunSecretAndJob') > jobs, 'reopen Job');
     await h.signal(signals.sessionStarted);
     await waitFor(() => statuses(s).at(-1) === 'done', 'done after reopen');
   }

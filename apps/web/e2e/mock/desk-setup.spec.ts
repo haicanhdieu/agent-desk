@@ -94,6 +94,54 @@ async function openRunners(page: Page) {
   await expect(editorOf(page)).toBeVisible();
 }
 
+// The text a runner with no saved script starts from (issue #679), spelled out here: the script as the issue gives it.
+const STARTER_SCRIPT = [
+  '#!/usr/bin/env bash',
+  "# Generic runner bootstrap: runs the repo's own setup script if it has one.",
+  '# Set RUNNER_SETUP_SCRIPT to use a path other than scripts/runner-setup.sh.',
+  'set -euo pipefail',
+  '',
+  'SETUP_REL="${RUNNER_SETUP_SCRIPT:-scripts/runner-setup.sh}"',
+  '',
+  '# Find the repo root: current checkout first, then the usual runner locations.',
+  'ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"',
+  'if [ -z "$ROOT" ] || [ ! -d "$ROOT" ]; then',
+  '  ROOT=""',
+  '  for d in "$PWD" /workspace /workspace/* "$HOME/work" "$HOME/repo"; do',
+  '    if [ -f "$d/$SETUP_REL" ]; then',
+  '      ROOT="$d"',
+  '      break',
+  '    fi',
+  '  done',
+  'fi',
+  '',
+  'if [ -n "$ROOT" ] && [ -f "$ROOT/$SETUP_REL" ]; then',
+  '  echo "[bootstrap] found $ROOT/$SETUP_REL, running it"',
+  '  cd "$ROOT"',
+  '  bash "$SETUP_REL"',
+  'else',
+  '  echo "[bootstrap] $SETUP_REL not found (repo root: ${ROOT:-none}), skipping"',
+  'fi',
+  '',
+].join('\n');
+
+test('a runner with no saved script starts from the project-independent starter and saves it as version 1', async ({
+  page,
+}) => {
+  await openRunners(page);
+  await openScript(page, /^Triage/);
+  await expect(
+    page.getByText('No setup script: runs on this runner start the agent right after cloning.'),
+  ).toBeVisible();
+  await expect(editorOf(page)).toHaveValue(STARTER_SCRIPT);
+  await expect(page.getByText(/A setup test gets only the secrets this script names/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Save version 1' }).click();
+  await expect(rowOf(page, /^Triage/)).toContainText('setup v1');
+  await expect(versionsList(page).getByRole('listitem')).toHaveCount(1);
+  await expect(editorOf(page)).toHaveValue(STARTER_SCRIPT);
+});
+
 test.describe('BR-23: a script version belongs to one runner', () => {
   test('BR-23: TC-23.1: saving a version on Large build advances its version and history', async ({ page }) => {
     await openRunners(page);
