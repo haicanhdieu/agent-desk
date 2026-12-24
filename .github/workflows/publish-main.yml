@@ -1,0 +1,81 @@
+name: publish-main
+
+# Images of unreleased main commits: when ci.yml passes on a push to main, the four images of that commit are built,
+# smoke-tested and pushed to GHCR as sha-<full commit>. It is its own workflow so that a failed publish never changes
+# `gate / ci-passed` and a slow one never holds up CI for the next commit. Versioned releases are release.yml's.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+
+# One publish at a time per commit, never cancelled halfway through a push; other commits do not wait.
+concurrency:
+  group: publish-main-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    name: publish-main / images
+    # The run succeeds only when `gate / ci-passed` did. `branches: [main]` also matches a fork's branch named main, so
+    # the event and the repository are checked too.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    # Native arm64 runner: the images are linux/arm64 only (ADR 0113). One job for all four, so that nothing is pushed
+    # until every check has passed on the very images that are pushed.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Build the four images
+        run: |
+          labels=(
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}"
+            --label "org.opencontainers.image.revision=${SHA}"
+            --label "org.opencontainers.image.licenses=Apache-2.0"
+          )
+          for app in api worker web; do
+            docker buildx build --platform linux/arm64 --load "${labels[@]}" -f "apps/$app/Dockerfile" -t "agentdesk-$app:ci" .
+          done
+          ctx="$(mktemp -d)"
+          node scripts/runner-context.mjs "$ctx"
+          docker buildx build --platform linux/arm64 --load "${labels[@]}" -f "$ctx/Dockerfile" -t agentdesk-runner:ci "$ctx"
+      - name: Smoke api (/healthz without a database, migrate entry)
+        run: bash scripts/smoke-app-images.sh api
+      - name: Smoke worker
+        run: bash scripts/smoke-app-images.sh worker
+      - name: Smoke web
+        run: bash scripts/smoke-app-images.sh web
+      - name: Smoke runner
+        run: bash scripts/smoke-app-images.sh runner
+      - name: Broker gate (no image is pushed when it fails)
+        run: bash scripts/smoke-broker.sh
+      - name: Log in to the GitHub container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push sha- tags
+        run: |
+          owner="$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          for image in api worker web runner; do
+            ref="ghcr.io/${owner}/agent-desk-${image}:sha-${SHA}"
+            docker tag "agentdesk-$image:ci" "$ref"
+            docker push "$ref"
+            echo "- \`${ref}\`" >> "$GITHUB_STEP_SUMMARY"
+          done
