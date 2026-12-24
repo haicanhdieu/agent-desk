@@ -232,6 +232,17 @@ describe('SecretModeFields sites', () => {
     expect(last?.hosts).toEqual([chip]);
   });
 
+  it('leaves no chip behind when a repeated site is removed', async () => {
+    const user = userEvent.setup();
+    let last: SecretModeDraft | undefined;
+    render(<Harness initial={gatewayDraft({ hosts: [] })} onDraft={(d) => (last = d)} />);
+    await user.type(sites(), 'api.abc.com{Enter}api.abc.com{Enter}b.abc.com{Enter}');
+    expect(screen.getAllByRole('button', { name: 'Remove label api.abc.com' })).toHaveLength(2);
+    await user.click(screen.getAllByRole('button', { name: 'Remove label api.abc.com' })[0]);
+    expect(last?.hosts).toEqual(['b.abc.com']);
+    expect(screen.queryByRole('button', { name: 'Remove label api.abc.com' })).toBeNull();
+  });
+
   it('says a URL can be pasted', () => {
     render(<Harness initial={gatewayDraft()} />);
     expect(sites()).toHaveAccessibleDescription('Paste a URL or type a host name, then press Enter. Up to 10.');

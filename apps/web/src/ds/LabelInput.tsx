@@ -38,8 +38,13 @@ export function LabelInput({
 
   return (
     <div className={styles.lblinput}>
-      {labels.map((l) => (
-        <LabelChip key={l} name={l} onRemove={() => onRemove(l)} />
+      {labels.map((l, i) => (
+        // A label can be listed twice (the form then says so): key each copy, or React leaves a chip behind.
+        <LabelChip
+          key={`${l}\n${labels.slice(0, i).filter((x) => x === l).length}`}
+          name={l}
+          onRemove={() => onRemove(l)}
+        />
       ))}
       <input
         id={id}

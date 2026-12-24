@@ -524,6 +524,33 @@ describe('EnvEntryList secret modes on the contract types', () => {
     expect(props.onCreate).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['no site', [], 'Add at least one host.'],
+    ['11 sites', Array.from({ length: 11 }, (_, i) => `s${i}.example.com`), 'Use 10 hosts or fewer.'],
+    ['a repeated site', ['api.abc.com', 'https://API.abc.com/v1'], 'This host is already listed.'],
+    ['a wildcard', ['https://*.abc.com/v1'], 'Enter each host name in full, without *.'],
+    ['a bad name', ['api_abc.com'], 'Enter a host name like api.example.com, with an optional :port.'],
+  ])('shows the contract message under the sites and saves nothing for %s', async (_case, entries, message) => {
+    const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    await user.click(btn('Add secret'));
+    const form = addGroup('Add secret');
+    await user.type(within(form).getByLabelText('Name'), 'TOKEN_X');
+    await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    const sites = within(form).getByRole('textbox', { name: 'Sites that need it' });
+    for (const entry of entries) {
+      await user.click(sites);
+      await user.paste(entry);
+      await user.keyboard('{Enter}');
+    }
+    await user.click(within(form).getByRole('button', { name: 'Add secret' }));
+    expect(sites).toHaveAccessibleDescription(
+      `Paste a URL or type a host name, then press Enter. Up to 10. ${message}`,
+    );
+    expect(sites).toBeInvalid();
+    expect(props.onCreate).not.toHaveBeenCalled();
+  });
+
   it('keeps Exposed picked and enabled for a saved Exposed row while the policy loads, fails or is Owner only', async () => {
     for (const secretPolicy of ['loading', 'error', { policy: 'owner_only', canAddExposed: false }] as const) {
       const { user, unmount } = setup({
