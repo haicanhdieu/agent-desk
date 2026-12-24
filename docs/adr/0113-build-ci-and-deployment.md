@@ -41,17 +41,20 @@ Container images, the runtime contract, configuration, CI and the coverage gate,
 
 - `gate / ci-passed` aggregates every job and is meant to be the only required check. Branch protection is set on the hosting platform, not in this repo. `.github/workflows/ci.yml`
 - A Markdown-only PR skips the code gates; format still runs. Anything unrecognised, an empty diff, or a push to `main` runs everything. `scripts/ci-changes.ts`
-- The release workflow (`.github/workflows/release.yml`) runs only on pushes to `main` and `release/**`; it is not part of the gate.
+- The release workflow (`.github/workflows/release.yml`) runs only on pushes to `stable` and `release/**`, and the promote workflows only on demand; none is part of the gate. `ci.yml` runs on pushes to `main` and `stable` and on every PR.
 - Integration shard counts come from `.github/ci-shards.json`; worker and web unit shards are listed in the workflow. A new package with tests MUST be added to the unit matrix. `scripts/ci-matrix.ts`, `.github/workflows/ci.yml`
 
 ### Releases
 
-- `main` is the development branch. A release is a `vX.Y.Z` tag on a commit of `main` (or of a `release/X.Y` branch for a fix release), made by release-please when its release PR merges. `.github/workflows/release.yml`, `release-please-config.json`
+- `main` is the development branch and is never released from. A release is a `vX.Y.Z` tag on a commit of `stable` (or of a `release/X.Y` branch for a fix to an older line), made by release-please when its release PR merges. `.github/workflows/release.yml`, `release-please-config.json`
+- `stable` MUST change only through promotion or release PRs. Two manual workflows cherry-pick (`-x`) main commits onto a branch from `stable` and open the PR: one takes every main commit up to a chosen one, the other only chosen PRs. Commits go in main's order, a commit already on `stable` is skipped, only commits whose `gate / ci-passed` passed on main go, and a promotion PR is merged with rebase so each commit keeps its title. `.github/workflows/promote-commit.yml`, `.github/workflows/promote-prs.yml`, `.github/actions/promote/action.yml`, `scripts/promote.mjs`
+- A promotion MUST NOT bring a migration without every earlier main commit with a migration, because drizzle's migrator applies only migrations newer than the last one applied. `scripts/promote.mjs`
 - One version covers the whole platform: the four images and every plugin, which are built into them. The version lives in `.release-please-manifest.json` and `version.txt`; the workspace `package.json` versions stay `0.0.0`. `release-please-config.json`
-- The next version MUST come from the Conventional Commit titles merged since the last release: before 1.0 a breaking change bumps the minor and `feat` or `fix` the patch; from 1.0 on, plain semver. `release-please-config.json`
+- The next version MUST come from the Conventional Commit titles that reached `stable` since the last release: before 1.0 a breaking change bumps the minor and `feat` or `fix` the patch; from 1.0 on, plain semver. `release-please-config.json`
 - The release PR MUST be opened with a GitHub App token (`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`), so that `ci.yml` runs on it; without the App id the workflow skips itself. `.github/workflows/release.yml`
 - A release builds each image from the tag, runs the same smoke check as CI, then pushes it to `ghcr.io/<owner>/agent-desk-<image>` as `X.Y.Z` and `X.Y`, and as `latest` only when no existing release tag is higher. `.github/workflows/release.yml`, `scripts/release-image-tags.mjs`
-- A fix release lands on `main` first and is cherry-picked to `release/X.Y`; it MUST NOT add a migration. `docs/runbooks/releases.md`
+- A fix lands on `main` first. For the newest line it is promoted to `stable`; for an older line it is cherry-picked to `release/X.Y` and MUST NOT add a migration. `docs/runbooks/releases.md`
+- `CHANGELOG.md`, `version.txt` and `.release-please-manifest.json` are current only on `stable`; on `main` they stay at the version `stable` started from. `.github/workflows/release.yml`
 
 ### Coverage gate
 

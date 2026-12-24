@@ -6,7 +6,8 @@ How changes move from a branch to `main`: branch names, commits, PR size, requir
 
 ## 1. Branches
 
-- `main` is the development branch and is always releasable. Never push directly to it. Releases are `vX.Y.Z` tags cut from it by release-please; automatic deployment is planned, not built ([ADR-0113](../adr/0113-build-ci-and-deployment.md), [releases.md](../runbooks/releases.md)).
+- `main` is the development branch and is always releasable. Never push directly to it. Automatic deployment is planned, not built ([ADR-0113](../adr/0113-build-ci-and-deployment.md)).
+- `stable` holds the main commits a maintainer promoted, and releases (`vX.Y.Z` tags, made by release-please) are cut from it ([releases.md](../runbooks/releases.md)). It changes only through the promote workflows' PRs, merged with **Rebase and merge**, and release-please's release PRs. Never open a feature PR against it.
 - `release/X.Y` branches exist only to ship fixes to a released line. They take cherry-picks of fixes already on `main`, through a PR, and are never force-pushed or deleted.
 - Branch off the latest `main`. Name branches `<type>/<short-kebab-topic>`, using the commit types below:
 
@@ -29,7 +30,7 @@ How changes move from a branch to `main`: branch names, commits, PR size, requir
 Use [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): summary`.
 
 - **Types:** `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `chore`, `ci`, `build`, `revert`.
-- **Versions:** the type in the squash title sets the next release number (`fix` and `feat` bump the patch, a breaking change the minor, before 1.0); `chore`, `docs`, `test`, `ci` and `refactor` don't start a release ([releases.md](../runbooks/releases.md)).
+- **Versions:** the type in the squash title sets the next release number once the commit is promoted to `stable` (`fix` and `feat` bump the patch, a breaking change the minor, before 1.0); `chore`, `docs`, `test`, `ci` and `refactor` don't start a release ([releases.md](../runbooks/releases.md)).
 - **Summary:** imperative, lower case, no trailing period, at most 72 characters. Say what changes, not how (`feat(api): reject webhook with bad signature`).
 - **Body (optional):** why the change is needed, and anything a reviewer can't see in the diff. Wrap at 72 characters.
 - **Breaking change:** add `!` after the scope and a `BREAKING CHANGE:` footer (`feat(contracts)!: rename run status values`).
@@ -127,6 +128,7 @@ Agents follow every rule above, plus these. Humans reviewing agent PRs check the
 7. **Don't change your own rules.** Agents don't edit `.claude/settings.json`, `CLAUDE.md`, CI workflows, branch protection, CODEOWNERS, or the coverage files (`coverage-thresholds.json`, `coverage-baseline.json`, `scripts/coverage-*.ts`, vitest/vite configs) unless that is the task, and such a PR always needs a human reviewer.
 8. **Record judgment calls.** When a plan leaves a choice open, decide, then list the ruling and its cost-if-wrong in the PR.
 9. **Agents merge only through `dev-review`.** It requests a code review covering requirements, quality, architecture, performance and security, has the issues fixed (at most four fix passes), gets CI green, then merges only if the last review allows it (§5); otherwise a human reviews. No other agent approves or merges. Exception: a PR covered by rule 7 waits for a human approval.
+10. **Agents never target `stable` or `release/*`.** Feature and fix PRs go to `main`; only a maintainer promotes to `stable`, with the promote workflows.
 
 ### Sensitive paths
 
