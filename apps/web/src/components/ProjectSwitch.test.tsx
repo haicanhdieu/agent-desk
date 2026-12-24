@@ -45,6 +45,16 @@ describe('ProjectSwitch menu', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading projects');
   });
 
+  it('calls onClose once when an open menu closes', async () => {
+    const onClose = vi.fn();
+    const user = setup({ ...ready, onClose });
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(button());
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(button());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('calls onOpen once per opening, not again when the menu prop changes while open', async () => {
     const onOpen = vi.fn();
     const user = userEvent.setup();

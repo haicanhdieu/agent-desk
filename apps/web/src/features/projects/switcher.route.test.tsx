@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { http } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
+import { projectsListKey } from '@/features/projects/queries';
 import { ids } from '@/mocks/dto/ids';
 import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
@@ -82,6 +83,23 @@ describe('project switcher in the top bar', () => {
     await user.click(switcher());
     const again = await row();
     await waitFor(() => expect(again).not.toHaveTextContent('needs you'));
+  });
+
+  it('a closed switcher does not read the list when it goes stale, and the next opening does', async () => {
+    watchWholeSetRequests();
+    const { user, queryClient } = await renderRoute(`${base}/runs`);
+    await screen.findByRole('heading', { level: 1, name: 'Runs' });
+    await user.click(switcher());
+    await within(await screen.findByRole('dialog', { name: 'Projects' })).findAllByRole('link');
+    await user.click(switcher());
+    expect(wholeSetRequests).toHaveLength(1);
+
+    // What a live event does when the current project's counts change.
+    await act(() => queryClient.invalidateQueries({ queryKey: projectsListKey('alice') }));
+    expect(wholeSetRequests).toHaveLength(1);
+
+    await user.click(switcher());
+    await waitFor(() => expect(wholeSetRequests).toHaveLength(2));
   });
 
   it('shows an error with retry when the project list fails', async () => {
