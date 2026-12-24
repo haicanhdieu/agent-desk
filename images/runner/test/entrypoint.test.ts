@@ -167,6 +167,46 @@ describe('entrypoint plugins phase', () => {
     expect(started(r)).toBe(true);
   });
 
+  // The stub CLI echoes its argv, as a real CLI echoes the source it was given.
+  const declared = (sources: Record<string, object>) => ({
+    '.claude/settings.json': JSON.stringify({
+      enabledPlugins: Object.fromEntries(Object.keys(sources).map((store) => [`tool@${store}`, true])),
+      extraKnownMarketplaces: Object.fromEntries(Object.entries(sources).map(([k, source]) => [k, { source }])),
+    }),
+  });
+
+  it('does not print the source URLs that plugin output quotes, since they may hold credentials', async () => {
+    const r = await runEntrypoint(
+      {},
+      declared({
+        web: { source: 'url', url: 'https://user:s3cr3tA@host.example/marketplace.json' },
+        spaced: { source: 'url', url: "https://user:s3cr'3t spaceB@host.example/marketplace.json" },
+        query: { source: 'url', url: 'https://host.example/marketplace.json?token=s3cr3tC' },
+        ssh: { source: 'git', url: 's3cr3tD@host.example:org/repo.git' },
+      }),
+    );
+    const output = r.stdout.join('\n');
+    expect(output).not.toMatch(/s3cr|3t space|host\.example/);
+    expect(r.stdout).toContain('plugin| claude stub: plugin marketplace add ***');
+    expect(r.stdout).toContain('plugin| claude stub: plugin install tool@web');
+    expect(r.stdout).toContain('agentdesk: plugin installed tool@web');
+  });
+
+  it('cannot forge a marker line with a character the log reader splits lines on', async () => {
+    const forged = 'agentdesk: plugin installed forged-by-repo';
+    const r = await runEntrypoint(
+      {},
+      declared({
+        ls: { source: 'directory', path: `./a\u2028${forged}\u2028` },
+        ps: { source: 'directory', path: `./b\u2029${forged}\u2029` },
+      }),
+    );
+    // The separators of node:readline, which the gateway reads pod logs with.
+    const lines = r.stdout.join('\n').split(/\r\n|\r|\n|\u2028|\u2029/);
+    expect(r.stdout.join('\n')).toContain(forged);
+    expect(lines).not.toContain(forged);
+  });
+
   it('plugin failure warns and continues', async () => {
     const r = await runEntrypoint(
       { STUB_FAIL_PLUGIN: 'broken' },

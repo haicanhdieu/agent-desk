@@ -278,21 +278,33 @@ fi
 # Plugins phase (ADR-0107): the kind's optional plugins.sh installs the agent's own plugins (Claude Code plugins for
 # claude). It is sourced here and needs LIB_DIR, REPO_DIR and run_plugin_cmd. The repo's settings are untrusted: the kind
 # validates them, passes values to its CLI only as separate argv elements, and a failure only warns. Plugin output is
-# prefixed with "plugin| " (read line by line, so a partial last line cannot join a marker line).
+# prefixed with "plugin| " (read line by line, so a partial last line cannot join a marker line), and the addresses in
+# it are masked, since a source address may hold credentials.
 # prefix_lines PREFIX: copies stdin to stdout line by line (a final line without a newline is kept, CR is stripped),
-# each line starting with PREFIX, so piped command output cannot form a marker line. (A process that writes to
-# /proc/1/fd/1 directly bypasses the prefix; the worker takes the last result marker, not the first.)
+# each line starting with PREFIX, so piped command output cannot form a marker line. U+2028 and U+2029 become spaces:
+# the log reader (node:readline) ends a line at them too. (A process that writes to /proc/1/fd/1 directly bypasses the
+# prefix; the worker takes the last result marker, not the first.)
 prefix_lines() {
   local line
   while IFS= read -r line || [ -n "$line" ]; do
-    printf '%s%s\n' "$1" "${line//$'\r'/}"
+    line="${line//$'\r'/}"
+    line="${line//$'\xe2\x80\xa8'/ }"
+    printf '%s%s\n' "$1" "${line//$'\xe2\x80\xa9'/ }"
   done
+}
+
+# mask_addresses: replaces `scheme://…` and `user@host:path` with ***. A scheme address is masked through its last @, so
+# a password with a space or a quote goes too. LC_ALL=C: bytes that are not UTF-8 must not stop a match.
+mask_addresses() {
+  LC_ALL=C sed -E \
+    -e 's#[A-Za-z][A-Za-z0-9+.-]*://(.*@)?[^[:space:]]*#***#g' \
+    -e 's#[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[^[:space:]]+#***#g'
 }
 
 run_plugin_cmd() {
   local rc
   set +e
-  timeout 120 "$@" </dev/null 2>&1 | prefix_lines 'plugin| '
+  timeout 120 "$@" </dev/null 2>&1 | mask_addresses | prefix_lines 'plugin| '
   rc="${PIPESTATUS[0]}"
   set -e
   return "$rc"
