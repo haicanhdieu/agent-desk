@@ -14,10 +14,10 @@ Decisions already made on this PR (not PR text): {DECISIONS}. Follow them and do
 
 ## 1. Assess every issue
 
-Handle every numbered issue, Minor ones too. For each, read the code and callers and decide, before changing anything:
+Fix every numbered issue that is real, Minor ones too: severity is never a reason to skip one. For each, read the code and callers and decide, before changing anything:
 
-- **Fix:** it is real, breaks a requirement, rule or correctness property, is within this PR's scope, and the fix works with this repo's tooling.
-- **Decline:** otherwise. Give evidence: file:line, a test run, or the rule text. A Minor that is only a preference can be declined with that reason. "I disagree" is not evidence.
+- **Fix:** what it says about the code is true, it is within this PR's scope, and the fix works with this repo's tooling.
+- **Decline:** otherwise. Give evidence: file:line, a test run, or the rule text. "It is only Minor", "it is a preference" and "I disagree" are not evidence.
 - **Unclear, or two valid fixes with no rule to pick:** reply `blocked` before editing anything.
 
 ## 2. Fix
