@@ -1,6 +1,7 @@
 # Sourced by entrypoint.sh in its plugins phase (ADR-0107). Needs LIB_DIR, REPO_DIR and the agent-neutral run_plugin_cmd
 # (runs a command with a time limit and prefixes its output with "plugin| " so it cannot forge a marker line),
-# plugin_timeout (the same limits, output as it is) and plugin_admit (the maximum plugin count).
+# plugin_timeout (the same limits, output as it is), plugin_admit (the maximum plugin count) and plugin_refused (the
+# marker line of a plugin that is not tried).
 # select-plugins.mjs sits next to this file (agents/opencode/ in the image). The repo's OpenCode config is untrusted: the
 # selector validates it and prints strict tab-separated lines. A package spec reaches the opencode CLI only as one argv
 # element, and a failure only warns. No sign-in is needed: this runs before prepare.sh.
@@ -18,10 +19,12 @@ if [ -f "$REPO_DIR/opencode.json" ] || [ -f "$REPO_DIR/opencode.jsonc" ] ||
     case "$kind" in
       failed)
         # The selector already made the id printable.
-        echo "agentdesk: plugin failed ${id:-invalid-id}"
+        plugin_refused "${id:-invalid-id}"
         ;;
       install)
-        if plugin_admit && run_plugin_cmd env XDG_CONFIG_HOME="$plugin_config" opencode plugin add "$spec"; then
+        if ! plugin_admit; then
+          plugin_refused "$id"
+        elif run_plugin_cmd env XDG_CONFIG_HOME="$plugin_config" opencode plugin add "$spec"; then
           echo "agentdesk: plugin installed $id"
         else
           echo "agentdesk: plugin failed $id"

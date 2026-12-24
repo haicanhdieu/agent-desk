@@ -1,6 +1,7 @@
 # Sourced by entrypoint.sh in its plugins phase (ADR-0107). Needs LIB_DIR, REPO_DIR and the agent-neutral run_plugin_cmd
 # (runs a command with a time limit and prefixes its output with "plugin| " so it cannot forge a marker line),
-# plugin_timeout (the same limits, output as it is) and plugin_admit (the maximum plugin count).
+# plugin_timeout (the same limits, output as it is), plugin_admit (the maximum plugin count) and plugin_refused (the
+# marker line of a plugin that is not tried).
 # select-plugins.mjs sits next to this file (agents/claude/ in the image). The repo's enabledPlugins is untrusted: it validates it and prints strict tab-separated lines. Values
 # reach the claude CLI only as separate argv elements, and a failure only warns.
 if ! selection="$(node "$LIB_DIR/agents/claude/select-plugins.mjs" "$REPO_DIR/.claude/settings.json" 2>/dev/null)"; then
@@ -13,13 +14,13 @@ while IFS=$'\t' read -r kind plugin store source extra; do
   case "$kind" in
     failed)
       # An id the selector refused; it already made it printable.
-      echo "agentdesk: plugin failed $plugin"
+      plugin_refused "$plugin"
       ;;
     install)
       if [ -z "$plugin" ] || [ -z "${store:-}" ] || [ -n "${extra:-}" ]; then continue; fi
       id="$plugin@$store"
       if ! plugin_admit; then
-        echo "agentdesk: plugin failed $id"
+        plugin_refused "$id"
         continue
       fi
       if [[ "$registered" != *$'\n'"$store"$'\n'* ]]; then

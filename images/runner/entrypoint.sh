@@ -7,9 +7,9 @@
 # AGENT_CREDENTIAL_VERSION (optional, non-secret), AGENT_MODEL (optional, passed to the agent as --model), ANTHROPIC_BASE_URL (optional custom API
 # address, only its origin is printed; resolved again at pod start and refused when non-public, exit 80), and CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. AGENTDESK_REPO_DIR, AGENTDESK_LIB_DIR,
 # AGENTDESK_HOME_SKEL and AGENTDESK_RUN_DIR (default /run/agentdesk, the in-memory volume that holds the `stop` and
-# `agent-exit` files) are test seams. RUN_PHASE (optional; fresh start only): `prepare` clones, runs plugins, tools and the
+# `agent-exit` files) are test seams. RUN_PHASE (optional; fresh start only): `prepare` clones, installs tools, runs the
 # setup script, marks the workspace prepared and exits (the job's setup init container); `agent` skips those steps when the
-# workspace is prepared and starts the agent; unset is the single-container flow (and resume). Untrusted values are only ever expanded as quoted values, never evaluated.
+# workspace is prepared, runs the plugins step (never `prepare`, which holds secrets) and starts the agent; unset is the single-container flow (and resume). Untrusted values are only ever expanded as quoted values, never evaluated.
 # No `set -x`: the clone URL is a secret.
 set -euo pipefail
 
@@ -204,6 +204,105 @@ apply_git_identity() {
   echo "agentdesk: git identity $name $email"
 }
 
+# Plugins phase (ADR-0107): the kind's optional plugins.sh installs the agent's own plugins (Claude Code plugins for
+# claude). It is sourced here and needs LIB_DIR, REPO_DIR, run_plugin_cmd, plugin_timeout, plugin_admit and plugin_refused. The repo's settings are untrusted: the kind
+# validates them, passes values to its CLI only as separate argv elements, and a failure only warns. Plugin output is
+# prefixed with "plugin| " (read line by line, so a partial last line cannot join a marker line), and the addresses in
+# it are masked, since a source address may hold credentials.
+# prefix_lines PREFIX: copies stdin to stdout line by line (a final line without a newline is kept, CR is stripped),
+# each line starting with PREFIX, so piped command output cannot form a marker line. U+2028 and U+2029 become spaces:
+# the log reader (node:readline) ends a line at them too. (A process that writes to /proc/1/fd/1 directly bypasses the
+# prefix; the worker takes the last result marker, not the first.)
+prefix_lines() {
+  local line
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line//$'\r'/}"
+    line="${line//$'\xe2\x80\xa8'/ }"
+    printf '%s%s\n' "$1" "${line//$'\xe2\x80\xa9'/ }"
+  done
+}
+
+# mask_addresses: replaces `scheme://…` and `user@host:path` with ***. A scheme address is masked through its last @, so
+# a password with a space or a quote goes too. LC_ALL=C: bytes that are not UTF-8 must not stop a match.
+mask_addresses() {
+  LC_ALL=C sed -E \
+    -e 's#[A-Za-z][A-Za-z0-9+.-]*://(.*@)?[^[:space:]]*#***#g' \
+    -e 's#[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[^[:space:]]+#***#g'
+}
+
+# The phase's limits: each command gets 120 s, all of them together PLUGIN_TOTAL_SECONDS, and at most PLUGIN_MAX
+# plugins are installed. job-spec.ts allows for these in a setup test's deadline. AGENTDESK_PLUGIN_TOTAL_SECONDS (a test
+# seam) can only lower the total: it is used only when it is 1 to 3 digits and at most 600.
+PLUGIN_TOTAL_SECONDS=600
+case "${AGENTDESK_PLUGIN_TOTAL_SECONDS:-}" in
+  '' | *[!0-9]* | 0* | ????*) ;;
+  *) if [ "$AGENTDESK_PLUGIN_TOTAL_SECONDS" -le "$PLUGIN_TOTAL_SECONDS" ]; then PLUGIN_TOTAL_SECONDS="$AGENTDESK_PLUGIN_TOTAL_SECONDS"; fi ;;
+esac
+PLUGIN_MAX=30
+plugin_count=0
+plugin_refusals=0
+plugin_limit_told=0
+
+# plugin_refused ID: the marker line of a plugin that is not tried (refused by the selector, or over the limit). At most
+# PLUGIN_MAX are named, so a huge config cannot make thousands of lines and events; run_plugins sums up the rest.
+plugin_refused() {
+  plugin_refusals=$((plugin_refusals + 1))
+  if [ "$plugin_refusals" -le "$PLUGIN_MAX" ]; then echo "agentdesk: plugin failed $1"; fi
+}
+
+# plugin_admit: counts one plugin about to be installed; fails, with the reason (said once), once PLUGIN_MAX were.
+plugin_admit() {
+  if [ "$plugin_count" -ge "$PLUGIN_MAX" ]; then
+    if [ "$plugin_limit_told" = 0 ]; then echo "plugin| plugin limit of $PLUGIN_MAX reached"; fi
+    plugin_limit_told=1
+    return 1
+  fi
+  plugin_count=$((plugin_count + 1))
+}
+
+# plugin_timeout CMD...: runs CMD with the per-command limit, or what is left of the total one when that is less, and
+# returns 124 without running it when nothing is left. As in the setup phase, `set -m` makes `timeout` a process-group
+# leader, so whatever the command left running is killed with the group and cannot keep the phase's pipes open.
+plugin_timeout() {
+  local limit=$((plugin_deadline - SECONDS))
+  if [ "$limit" -le 0 ]; then
+    echo "plugin phase time limit of ${PLUGIN_TOTAL_SECONDS}s reached" >&2
+    return 124
+  fi
+  if [ "$limit" -gt 120 ]; then limit=120; fi
+  (
+    set -m
+    timeout -k 10 "$limit" "$@" </dev/null &
+    job=$!
+    wait "$job"
+    rc=$?
+    kill -KILL -- "-$job" 2>/dev/null
+    exit "$rc"
+  )
+}
+
+run_plugin_cmd() {
+  local rc
+  set +e
+  plugin_timeout "$@" </dev/null 2>&1 | mask_addresses | prefix_lines 'plugin| '
+  rc="${PIPESTATUS[0]}"
+  set -e
+  return "$rc"
+}
+
+run_plugins() {
+  echo 'agentdesk: plugins begin'
+  plugin_deadline=$((SECONDS + PLUGIN_TOTAL_SECONDS))
+  if [ -f "$LIB_DIR/agents/$AGENT_DIR/plugins.sh" ]; then
+    # shellcheck source=/dev/null
+    . "$LIB_DIR/agents/$AGENT_DIR/plugins.sh"
+  fi
+  if [ "$plugin_refusals" -gt "$PLUGIN_MAX" ]; then
+    echo "plugin| $((plugin_refusals - PLUGIN_MAX)) more refused plugins are not listed"
+  fi
+  echo 'agentdesk: plugins end'
+}
+
 if [ "${RUN_MODE:-}" = resume ]; then
   # Resume: the volume holds the repo, home and conversation. No clone, checkout, plugins or setup.
   if [ ! -f "$HOME/.agentdesk/session-started" ] || [ ! -d "$REPO_DIR/.git" ]; then
@@ -217,8 +316,17 @@ elif [ "$run_phase" = agent ] && [ -f "$AGENTDESK_STATE_DIR/prepared" ] && [ -d 
   # The init container already cloned, installed and ran the setup script on this volume.
   cd "$REPO_DIR"
   unset SETUP_SCRIPT
+  setup_result=''
+  { IFS= read -r setup_result < "$AGENTDESK_STATE_DIR/setup-result"; } 2> /dev/null || true
+  run_plugins
+  # Setup test only: plugin code can write a result marker straight to the container log, and the worker takes the last
+  # one, so the setup result (read before any plugin command) is printed again.
+  if [ "${RUN_MODE:-}" = setup_test ] && [ "$plugin_count" -gt 0 ] &&
+    [[ "$setup_result" =~ ^agentdesk:\ setup\ (passed|timed\ out|failed\ exit=[0-9]{1,3})$ ]]; then
+    echo "$setup_result"
+  fi
 else
-  rm -f -- "$AGENTDESK_STATE_DIR/prepared"
+  rm -f -- "$AGENTDESK_STATE_DIR/prepared" "$AGENTDESK_STATE_DIR/setup-result"
 # Fresh start (not reindented to keep the diff small): clone, checkout, plugins, setup.
 # The rule that lets this pod reach the credential broker can be applied a moment after the pod starts, and the first
 # connection is refused until then. With a broker proxy set, wait until its port accepts a connection (about 30 s,
@@ -275,89 +383,9 @@ else
   rm -f "$AGENTDESK_STATE_DIR/branches-baseline.tmp"
 fi
 
-# Plugins phase (ADR-0107): the kind's optional plugins.sh installs the agent's own plugins (Claude Code plugins for
-# claude). It is sourced here and needs LIB_DIR, REPO_DIR, run_plugin_cmd, plugin_timeout and plugin_admit. The repo's settings are untrusted: the kind
-# validates them, passes values to its CLI only as separate argv elements, and a failure only warns. Plugin output is
-# prefixed with "plugin| " (read line by line, so a partial last line cannot join a marker line), and the addresses in
-# it are masked, since a source address may hold credentials.
-# prefix_lines PREFIX: copies stdin to stdout line by line (a final line without a newline is kept, CR is stripped),
-# each line starting with PREFIX, so piped command output cannot form a marker line. U+2028 and U+2029 become spaces:
-# the log reader (node:readline) ends a line at them too. (A process that writes to /proc/1/fd/1 directly bypasses the
-# prefix; the worker takes the last result marker, not the first.)
-prefix_lines() {
-  local line
-  while IFS= read -r line || [ -n "$line" ]; do
-    line="${line//$'\r'/}"
-    line="${line//$'\xe2\x80\xa8'/ }"
-    printf '%s%s\n' "$1" "${line//$'\xe2\x80\xa9'/ }"
-  done
-}
-
-# mask_addresses: replaces `scheme://…` and `user@host:path` with ***. A scheme address is masked through its last @, so
-# a password with a space or a quote goes too. LC_ALL=C: bytes that are not UTF-8 must not stop a match.
-mask_addresses() {
-  LC_ALL=C sed -E \
-    -e 's#[A-Za-z][A-Za-z0-9+.-]*://(.*@)?[^[:space:]]*#***#g' \
-    -e 's#[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[^[:space:]]+#***#g'
-}
-
-# The phase's limits: each command gets 120 s, all of them together PLUGIN_TOTAL_SECONDS, and at most PLUGIN_MAX
-# plugins are installed. job-spec.ts allows for these in a setup test's deadline. AGENTDESK_PLUGIN_TOTAL_SECONDS (a test
-# seam) can only lower the total: it is used only when it is 1 to 3 digits and at most 600.
-PLUGIN_TOTAL_SECONDS=600
-case "${AGENTDESK_PLUGIN_TOTAL_SECONDS:-}" in
-  '' | *[!0-9]* | 0* | ????*) ;;
-  *) if [ "$AGENTDESK_PLUGIN_TOTAL_SECONDS" -le "$PLUGIN_TOTAL_SECONDS" ]; then PLUGIN_TOTAL_SECONDS="$AGENTDESK_PLUGIN_TOTAL_SECONDS"; fi ;;
-esac
-PLUGIN_MAX=30
-plugin_count=0
-
-# plugin_admit: counts one plugin about to be installed; fails, with the reason, once PLUGIN_MAX were.
-plugin_admit() {
-  if [ "$plugin_count" -ge "$PLUGIN_MAX" ]; then
-    echo "plugin| plugin limit of $PLUGIN_MAX reached"
-    return 1
-  fi
-  plugin_count=$((plugin_count + 1))
-}
-
-# plugin_timeout CMD...: runs CMD with the per-command limit, or what is left of the total one when that is less, and
-# returns 124 without running it when nothing is left. As in the setup phase, `set -m` makes `timeout` a process-group
-# leader, so whatever the command left running is killed with the group and cannot keep the phase's pipes open.
-plugin_timeout() {
-  local limit=$((plugin_deadline - SECONDS))
-  if [ "$limit" -le 0 ]; then
-    echo "plugin phase time limit of ${PLUGIN_TOTAL_SECONDS}s reached" >&2
-    return 124
-  fi
-  if [ "$limit" -gt 120 ]; then limit=120; fi
-  (
-    set -m
-    timeout -k 10 "$limit" "$@" </dev/null &
-    job=$!
-    wait "$job"
-    rc=$?
-    kill -KILL -- "-$job" 2>/dev/null
-    exit "$rc"
-  )
-}
-
-run_plugin_cmd() {
-  local rc
-  set +e
-  plugin_timeout "$@" </dev/null 2>&1 | mask_addresses | prefix_lines 'plugin| '
-  rc="${PIPESTATUS[0]}"
-  set -e
-  return "$rc"
-}
-
-echo 'agentdesk: plugins begin'
-plugin_deadline=$((SECONDS + PLUGIN_TOTAL_SECONDS))
-if [ -f "$LIB_DIR/agents/$AGENT_DIR/plugins.sh" ]; then
-  # shellcheck source=/dev/null
-  . "$LIB_DIR/agents/$AGENT_DIR/plugins.sh"
-fi
-echo 'agentdesk: plugins end'
+# Plugins phase (ADR-0107): see run_plugins. Not in the prepare container: it holds the Setup only secrets, and an
+# agent CLI can put an env value into a plugin address by itself. There the agent container installs them, after setup.
+if [ "$run_phase" != prepare ]; then run_plugins; fi
 
 # Runner tools phase (ADR 0107): CLI tools the connection plugins declare, installed into $HOME/.agentdesk/tools before
 # the agent runs. The installer prints only `agentdesk: tool <name> failed` (no URL, no tool output) and exits 86, which
@@ -401,14 +429,15 @@ if [ -n "${SETUP_SCRIPT:-}" ]; then
   set -e
   rm -f "$setup_file"
   if [ "$setup_rc" = 0 ]; then
-    echo 'agentdesk: setup passed'
+    setup_result='agentdesk: setup passed'
   elif [ "$setup_rc" = 124 ]; then
-    echo 'agentdesk: setup timed out'
+    setup_result='agentdesk: setup timed out'
     setup_failed=1
   else
-    echo "agentdesk: setup failed exit=$setup_rc"
+    setup_result="agentdesk: setup failed exit=$setup_rc"
     setup_failed=1
   fi
+  echo "$setup_result"
 else
   echo 'agentdesk: setup skipped (no script)'
 fi
@@ -424,6 +453,7 @@ fi
 # Prepare phase ends here: the workspace is marked prepared (on the volume the agent container shares) and the pod moves on.
 if [ "$run_phase" = prepare ]; then
   mkdir -p "$AGENTDESK_STATE_DIR"
+  printf '%s\n' "${setup_result:-}" > "$AGENTDESK_STATE_DIR/setup-result"
   : > "$AGENTDESK_STATE_DIR/prepared"
   exit 0
 fi

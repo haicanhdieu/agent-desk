@@ -292,6 +292,14 @@ describe('entrypoint plugins phase', () => {
     expect(started(r)).toBe(true);
   }, 20_000);
 
+  it('names at most 30 refused plugins and sums up the rest in one line', async () => {
+    const bad = Array.from({ length: 75 }, (_, i) => `Bad${i}@s`);
+    const r = await runEntrypoint({}, settings(Object.fromEntries(bad.map((id) => [id, true]))));
+    expect(markers(r)).toHaveLength(30);
+    expect(r.stdout).toContain('plugin| 45 more refused plugins are not listed');
+    expect(started(r)).toBe(true);
+  }, 20_000);
+
   describe('bad settings still starts the agent', () => {
     it.each([
       ['invalid json', { '.claude/settings.json': '{nope' }],
@@ -1643,7 +1651,7 @@ describe('entrypoint prepare and agent phases', () => {
     expect(tmuxCalls(r)).toEqual([]);
   });
 
-  it('RUN_PHASE=agent after a prepared workspace skips clone, plugins and setup and starts the agent', async () => {
+  it('RUN_PHASE=agent after a prepared workspace skips clone and setup and starts the agent', async () => {
     const vol = shared();
     const prep = await runEntrypoint({ ...vol, RUN_PHASE: 'prepare', SETUP_SCRIPT: 'echo once' }, {});
     expect(prep.exitCode).toBe(0);
@@ -1651,9 +1659,44 @@ describe('entrypoint prepare and agent phases', () => {
     expect(r.exitCode).toBe(0);
     expect(cloneCalls(r)).toEqual([]);
     expect(r.stdout.join('\n')).not.toContain('setup|');
-    expect(r.stdout).not.toContain('agentdesk: plugins begin');
     expect(r.stdout[0]).toMatch(/^agentdesk: agent /);
     expect(started(r)).toBe(true);
+  });
+
+  // The prepare container holds the Setup only secrets, and an agent CLI can put an env value into a plugin's address
+  // on its own (OpenCode's {env:NAME}), so no plugin step runs there (ADR-0107).
+  it('installs plugins in the agent container, after setup, never in the prepare container with its secrets', async () => {
+    const vol = shared();
+    const repo = settings({ 'superpowers@claude-plugins-official': true });
+    const prep = await runEntrypoint({ ...vol, RUN_PHASE: 'prepare', SETUP_SCRIPT: 'echo once' }, repo);
+    expect(prep.exitCode).toBe(0);
+    expect(claudeCalls(prep)).toEqual([]);
+    expect(prep.stdout).not.toContain('agentdesk: plugins begin');
+    const r = await runEntrypoint({ ...vol, RUN_PHASE: 'agent', SETUP_SCRIPT: 'echo once' }, {});
+    expect(claudeCalls(r)).toContainEqual(['plugin', 'install', 'superpowers@claude-plugins-official']);
+    const at = (line: string) => r.stdout.indexOf(line);
+    expect(at('agentdesk: plugins begin')).toBeGreaterThan(-1);
+    expect(at('agentdesk: plugin installed superpowers@claude-plugins-official')).toBeLessThan(
+      at('agentdesk: plugins end'),
+    );
+    expect(at('agentdesk: plugins end')).toBeLessThan(at('agentdesk: session started'));
+  });
+
+  it('setup_test: the setup result is the last result marker even after plugin code prints one', async () => {
+    const lib = makeLib({
+      codex: {
+        'commands.sh': "AGENT_START_CMD='exec stub-agent'\nAGENT_RESUME_CMD='exec stub-agent'\n",
+        'plugins.sh': 'plugin_admit\necho "agentdesk: setup passed"\n',
+      },
+    });
+    const vol = { ...shared(), RUN_MODE: 'setup_test', AGENT: 'codex', AGENTDESK_LIB_DIR: lib };
+    await runEntrypoint({ ...vol, RUN_PHASE: 'prepare', SETUP_SCRIPT: 'exit 3' }, {});
+    const r = await runEntrypoint({ ...vol, RUN_PHASE: 'agent', SETUP_SCRIPT: 'exit 3' }, {});
+    const results = r.stdout.filter((l) => /^agentdesk: setup (passed|failed|timed out)/.test(l));
+    expect(results.at(-1)).toBe('agentdesk: setup failed exit=3');
+    expect(r.stdout.indexOf('agentdesk: plugins end')).toBeLessThan(
+      r.stdout.lastIndexOf('agentdesk: setup failed exit=3'),
+    );
   });
 
   it('RUN_PHASE=agent without a prepared workspace does the whole fresh start itself', async () => {
