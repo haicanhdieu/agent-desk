@@ -138,7 +138,8 @@ test.describe('BR-20 changing the address needs the token again', () => {
  * browser history go between the steps and the projects list.
  */
 const CODEX_FILE = '{"tokens":{"access_token":"e2e-not-a-real-token"}}';
-const OPENCODE_FILE = '{"anthropic":{"type":"api","key":"e2e-not-a-real-key"}}';
+const OPENCODE_FILE =
+  '[{"id":"e2e","integrationID":"anthropic","active":true,"value":{"type":"key","key":"e2e-not-a-real-key"}}]';
 const ENDPOINT = 'https://llm.harbor-labs.com/v1';
 const STARTING_MODEL = { claude: 'opus', codex: 'gpt-6.1-sol', opencode: '' } as const;
 const COMING_SOON = [

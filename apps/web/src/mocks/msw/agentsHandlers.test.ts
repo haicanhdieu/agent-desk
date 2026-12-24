@@ -336,16 +336,20 @@ describe('agents.putCredential for OpenCode', () => {
     expect((await put('OpenCode - Own endpoint', { type: 'api_key', value: 'sk-y' })).status).toBe(200);
   });
 
-  it.each(['not json', '[1,2]', '"text"', 'null'])('422 /value for a credentials file that is %s', async (value) => {
-    scenarios.agents('perAgentModels');
-    const res = await put('OpenCode - No sign-in', { type: 'auth_json', value });
-    expect(res.status).toBe(422);
-    expect(await pointer(res)).toBe('/value');
-  });
+  it.each(['not json', '[]', '[1,2]', '{"anthropic":{}}', '"text"', 'null'])(
+    '422 /value for a credentials file that is %s',
+    async (value) => {
+      scenarios.agents('perAgentModels');
+      const res = await put('OpenCode - No sign-in', { type: 'auth_json', value });
+      expect(res.status).toBe(422);
+      expect(await pointer(res)).toBe('/value');
+    },
+  );
 
-  it('accepts a credentials file that is a JSON object', async () => {
+  it('accepts a credentials file that is a list of logins', async () => {
     scenarios.agents('perAgentModels');
-    expect((await put('OpenCode - No sign-in', { type: 'auth_json', value: '{"anthropic":{}}' })).status).toBe(200);
+    const value = '[{"id":"l","integrationID":"anthropic","active":true,"value":{"type":"key","key":"k"}}]';
+    expect((await put('OpenCode - No sign-in', { type: 'auth_json', value })).status).toBe(200);
   });
 
   it('422 /type for a type the kind does not list', async () => {

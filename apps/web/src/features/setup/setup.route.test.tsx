@@ -1049,7 +1049,7 @@ describe('wizard Agent step: pick and set up any runnable agent (BR-53, BR-63 to
       fill: async (user: User) => {
         await user.click(screen.getByRole('radio', { name: 'Credentials file' }));
         await user.click(screen.getByLabelText('Credentials file', { selector: 'input[type="password"], textarea' }));
-        await user.paste('{"a":"b"}');
+        await user.paste('[{"a":"b"}]');
       },
       writes: [...swap, putCredential, test, finish],
     },

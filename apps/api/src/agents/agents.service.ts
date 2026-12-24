@@ -26,6 +26,8 @@ import {
   GUARDED_TIMEOUT_MS,
   GuardedHttpError,
   parseCredentialSecret,
+  parsePodAccess,
+  PodAccessInvalidError,
   type AgentRegistry,
   type Clock,
   type PluginAvailability,
@@ -238,7 +240,12 @@ function checkAuthJson(acceptsList: boolean, value: string): void {
  * would be saved and then fail every run at start. Never echoes any part of the text.
  */
 function checkUsableByRun(runtime: ReturnType<AgentPackage['create']>, value: string): void {
-  if (runtime.podAccess?.({ credential: { type: 'auth_json', value }, baseUrl: null })) return;
+  try {
+    // Parsed as run start parses it, so its size limits refuse the file here too.
+    if (parsePodAccess(runtime.podAccess?.({ credential: { type: 'auth_json', value }, baseUrl: null }))) return;
+  } catch (err) {
+    if (!(err instanceof PodAccessInvalidError)) throw err;
+  }
   throw valueRefused('A run cannot use this file. See the help of this field for what it takes');
 }
 

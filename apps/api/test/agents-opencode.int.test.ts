@@ -226,6 +226,19 @@ describe('opencode credentials file (BR-14, BR-15, BR-68)', () => {
       '[{"id":"l","integrationID":"openai","active":false,"value":{"type":"key","key":"canary-unusable-11"}}]',
     ],
     ['a list that is not of logins', '[{"key":"canary-unusable-11"}]'],
+    ['a key over the pod access limit', usableFile(`canary-unusable-11${'x'.repeat(20000)}`)],
+    [
+      'a label that puts the pod file over its limit',
+      JSON.stringify([
+        {
+          id: 'l',
+          integrationID: 'openai',
+          label: 'x'.repeat(17000),
+          active: true,
+          value: { type: 'key', key: 'canary-unusable-11' },
+        },
+      ]),
+    ],
   ])('refuses on save a file no run can use: %s', async (_what, value) => {
     const a = await newOpencode();
     const before = t.secrets.names().length;
@@ -254,7 +267,10 @@ describe('opencode credentials file (BR-14, BR-15, BR-68)', () => {
 
   it('accepts exactly 65536 bytes and refuses 65537', async () => {
     const a = await newOpencode();
-    const wrap = (n: number) => usableFile('x'.repeat(n - Buffer.byteLength(usableFile(''))));
+    // The padding is in a field the pod's file drops: the whole file is long, what a run takes from it is not.
+    const file = (note: string) =>
+      JSON.stringify([{ id: 'c1', integrationID: 'openai', active: true, value: { type: 'key', key: 'k' }, note }]);
+    const wrap = (n: number) => file('x'.repeat(n - Buffer.byteLength(file(''))));
     const ok = wrap(65536);
     expect(Buffer.byteLength(ok)).toBe(65536);
     expect((await putCred(a.id, { type: 'auth_json', value: ok })).statusCode).toBe(200);
