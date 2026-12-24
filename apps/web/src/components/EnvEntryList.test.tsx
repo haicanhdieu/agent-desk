@@ -527,6 +527,39 @@ describe('EnvEntryList secret modes on the contract types', () => {
     );
   });
 
+  it.each([
+    ['Bearer token', {}, { kind: 'header', name: 'Authorization', scheme: 'Bearer' }],
+    ['API key header', {}, { kind: 'header', name: 'X-API-Key' }],
+    ['Basic auth', {}, { kind: 'basic' }],
+    ['Basic auth', { 'User name (optional)': 'deploy-bot' }, { kind: 'basic', username: 'deploy-bot' }],
+    ['URL parameter', {}, { kind: 'query', name: 'api_key' }],
+    ['Custom', { 'Header name': 'X-Abc-Auth' }, { kind: 'header', name: 'X-Abc-Auth' }],
+    [
+      'Custom',
+      { 'Header name': 'X-Abc-Auth', 'Prefix (optional)': 'Token' },
+      { kind: 'header', name: 'X-Abc-Auth', scheme: 'Token' },
+    ],
+  ])('saves a new secret sent as %s with %o as %o', async (choice, typed, attach) => {
+    const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    await user.click(btn('Add secret'));
+    const form = addGroup('Add secret');
+    await user.type(within(form).getByLabelText('Name'), 'TOKEN_X');
+    await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    await user.type(within(form).getByRole('textbox', { name: 'Sites that need it' }), 'api.example.com{Enter}');
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'How the site takes it' }), choice);
+    for (const [label, text] of Object.entries(typed)) await user.type(within(form).getByLabelText(label), text);
+    await user.click(within(form).getByRole('button', { name: 'Add secret' }));
+    await waitFor(() =>
+      expect(props.onCreate).toHaveBeenCalledWith({
+        name: 'TOKEN_X',
+        value: 'long-enough-secret',
+        mode: 'gateway',
+        gateway: { hosts: ['api.example.com'], attach },
+      }),
+    );
+  });
+
   it('shows the contract message when a Gateway has no host', async () => {
     const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
     await user.click(btn('Add secret'));
