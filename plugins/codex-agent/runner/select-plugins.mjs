@@ -9,7 +9,7 @@ import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
 const ID_PART = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const READ_TIMEOUT_MS = 60_000;
+const APP_SERVER_TIMEOUT_MS = 60_000;
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -81,37 +81,59 @@ export function planPlugins(config) {
 }
 
 /**
+ * Runs `talk` against one `codex app-server`, which is killed afterwards. `request` resolves to the method's result and
+ * rejects when Codex answers with an error or not at all. Codex's stderr may quote repo text, so it is dropped.
+ * @template T
+ * @param {string[]} args
+ * @param {string} cwd
+ * @param {(request: (method: string, params: object) => Promise<unknown>) => Promise<T>} talk
+ * @returns {Promise<T>}
+ */
+export async function withAppServer(args, cwd, talk) {
+  const server = spawn('codex', [...args, 'app-server'], { cwd, stdio: ['pipe', 'pipe', 'ignore'] });
+  /** @param {object} message */
+  const send = (message) => server.stdin.write(`${JSON.stringify(message)}\n`);
+  const timer = setTimeout(() => server.kill('SIGKILL'), APP_SERVER_TIMEOUT_MS);
+  server.on('error', () => {});
+  server.stdin.on('error', () => {});
+  const lines = createInterface({ input: server.stdout })[Symbol.asyncIterator]();
+  let lastId = 0;
+  /** @param {string} method @param {object} params */
+  const request = async (method, params) => {
+    const id = ++lastId;
+    send({ id, method, params });
+    for (let next = await lines.next(); !next.done; next = await lines.next()) {
+      const message = JSON.parse(next.value);
+      if (message.id !== id) continue;
+      if (message.result === undefined) break;
+      return message.result;
+    }
+    throw new Error(`codex did not answer ${method}`);
+  };
+  try {
+    await request('initialize', { clientInfo: { name: 'agentdesk', version: '1' } });
+    send({ method: 'initialized' });
+    return await talk(request);
+  } finally {
+    clearTimeout(timer);
+    server.kill();
+  }
+}
+
+/**
  * The repo's project layer, as Codex reads it. Rejects when Codex cannot read the config or does not answer.
  * @param {string} repoDir
  * @returns {Promise<unknown>}
  */
 async function readProjectConfig(repoDir) {
-  // The repo dir sits in a TOML string unescaped, as in commands.sh. Codex's stderr may quote repo text, so it is dropped.
+  // The repo dir sits in a TOML string unescaped, as in commands.sh.
   const trust = `projects={"${repoDir}"={trust_level="trusted"}}`;
-  const server = spawn('codex', ['-c', trust, 'app-server'], { cwd: repoDir, stdio: ['pipe', 'pipe', 'ignore'] });
-  /** @param {object} message */
-  const send = (message) => server.stdin.write(`${JSON.stringify(message)}\n`);
-  const timer = setTimeout(() => server.kill('SIGKILL'), READ_TIMEOUT_MS);
-  server.on('error', () => {});
-  server.stdin.on('error', () => {});
-  try {
-    send({ id: 0, method: 'initialize', params: { clientInfo: { name: 'agentdesk', version: '1' } } });
-    for await (const line of createInterface({ input: server.stdout })) {
-      const message = JSON.parse(line);
-      if (message.id === 0) {
-        send({ method: 'initialized' });
-        send({ id: 1, method: 'config/read', params: { cwd: repoDir, includeLayers: true } });
-      }
-      if (message.id !== 1) continue;
-      const layers = message.result?.layers;
-      if (!Array.isArray(layers)) break;
-      return layers.find((layer) => layer?.name?.type === 'project')?.config;
-    }
-    throw new Error('codex did not return its config');
-  } finally {
-    clearTimeout(timer);
-    server.kill();
-  }
+  return withAppServer(['-c', trust], repoDir, async (request) => {
+    const result = await request('config/read', { cwd: repoDir, includeLayers: true });
+    const layers = isRecord(result) ? result.layers : undefined;
+    if (!Array.isArray(layers)) throw new Error('codex did not return its config');
+    return layers.find((layer) => layer?.name?.type === 'project')?.config;
+  });
 }
 
 async function main() {

@@ -9,6 +9,7 @@ if [ -f "$REPO_DIR/.codex/config.toml" ]; then
     echo 'agentdesk: plugin failed invalid-config'
     selection=''
   fi
+  installed=0
   trust="projects={\"$PWD\"={trust_level=\"trusted\"}}"
   while IFS=$'\t' read -r -a fields; do
     case "${fields[0]:-}" in
@@ -23,11 +24,16 @@ if [ -f "$REPO_DIR/.codex/config.toml" ]; then
       install)
         if run_plugin_cmd codex -c "$trust" plugin add "${fields[1]}"; then
           echo "agentdesk: plugin installed ${fields[1]}"
+          installed=1
         else
           echo "agentdesk: plugin failed ${fields[1]}"
         fi
         ;;
     esac
   done <<< "$selection"
-  unset selection trust fields
+  # A plugin's new hooks would stop the TUI at its review screen: trust them (and no other hooks) now.
+  if [ "$installed" = 1 ] && ! timeout 120 node "$LIB_DIR/agents/codex/trust-plugin-hooks.mjs" "$PWD" </dev/null >/dev/null 2>&1; then
+    echo 'agentdesk: plugin failed hook-trust'
+  fi
+  unset selection trust fields installed
 fi

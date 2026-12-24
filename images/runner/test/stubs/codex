@@ -26,8 +26,18 @@ if (argv.includes('app-server')) {
   const project = process.env.STUB_CODEX_PROJECT;
   const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
   for await (const line of createInterface({ input: process.stdin })) {
-    const { id, method } = JSON.parse(line);
+    const { id, method, params } = JSON.parse(line);
     if (method === 'initialize') send({ id, result: {} });
+    // STUB_CODEX_HOOKS is what hooks/list returns, as JSON (`error` makes it fail).
+    if (method === 'hooks/list') {
+      const listed = process.env.STUB_CODEX_HOOKS ?? '[]';
+      if (listed === 'error') send({ id, error: { code: -32603, message: 'hooks failed' } });
+      else send({ id, result: { data: [{ cwd: params.cwds[0], hooks: JSON.parse(listed) }] } });
+    }
+    if (method === 'config/batchWrite') {
+      appendFileSync(process.env.STUB_LOG, `${JSON.stringify({ cmd: 'codex-config-write', argv: [], params })}\n`);
+      send({ id, result: { status: 'ok' } });
+    }
     if (method !== 'config/read') continue;
     send({ method: 'configWarning', params: {} });
     if (project === undefined) send({ id, error: { code: -32603, message: 'failed to read configuration layers' } });

@@ -358,6 +358,39 @@ describe('codex entrypoint', () => {
       expect(r.stdout).toContain('agentdesk: session started');
     });
 
+    const PLUGIN = { plugins: { 'gate-plugin@acme': { enabled: true } } };
+    const hook = (source: string, key: string) => ({ source, key, currentHash: `sha256:${key}` });
+
+    it('trusts the hooks of installed plugins, and only those, so no review prompt stops the run', async () => {
+      const hooks = [hook('system', 'managed'), hook('project', 'repo'), hook('plugin', 'gate-plugin@acme:h:0')];
+      const r = await run(PLUGIN, { STUB_CODEX_HOOKS: JSON.stringify(hooks) });
+      const writes = r.calls.flatMap((c) => (c.cmd === 'codex-config-write' && 'params' in c ? [c.params] : []));
+      expect(writes).toEqual([
+        {
+          edits: [
+            {
+              keyPath: 'hooks.state',
+              mergeStrategy: 'upsert',
+              value: { 'gate-plugin@acme:h:0': { trusted_hash: 'sha256:gate-plugin@acme:h:0' } },
+            },
+          ],
+        },
+      ]);
+      const write = r.calls.findIndex((c) => c.cmd === 'codex-config-write');
+      expect(write).toBeLessThan(r.calls.findIndex((c) => c.argv.includes('new-session')));
+      expect(sessionCmd(r)).not.toContain('hook-trust');
+      expect(r.markers).toEqual(['agentdesk: plugin installed gate-plugin@acme']);
+    });
+
+    it('warns when the plugin hooks cannot be trusted', async () => {
+      const r = await run(PLUGIN, { STUB_CODEX_HOOKS: 'error' });
+      expect(r.exitCode).toBe(0);
+      expect(r.markers).toEqual([
+        'agentdesk: plugin installed gate-plugin@acme',
+        'agentdesk: plugin failed hook-trust',
+      ]);
+    });
+
     it('warns when Codex cannot read the config', async () => {
       const r = await run(undefined);
       expect(r.exitCode).toBe(0);
