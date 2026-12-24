@@ -1,8 +1,8 @@
 # Releases
 
-How Agent Desk versions are cut, published and consumed. `main` is the development branch and keeps taking in-progress work. `stable` holds only the main commits a maintainer has promoted, and every release is cut from it, so a release can ship one feature while another merged later stays on main. People who want a stable Agent Desk pin a version (or follow `stable`), never `main`.
+How Agent Desk versions are cut, published and consumed. `main` is the development branch and keeps taking in-progress work. `stable` holds only the main commits a maintainer has promoted, and every release is cut from it, so a release can ship one feature while another merged later stays on main. People who want a stable Agent Desk pin a version (or follow `stable`), never `main`. To try work that is not released yet, use the [images of a `main` commit](#images-of-unreleased-main-commits).
 
-**Applies to:** maintainers cutting or fixing a release, and anyone installing one. Rules for commits and PR titles are in [git-workflow.md](../conventions/git-workflow.md); the decision is in [ADR-0113](../adr/0113-build-ci-and-deployment.md).
+**Applies to:** maintainers cutting or fixing a release or re-running a failed publish, and anyone installing a release or an unreleased build. Rules for commits and PR titles are in [git-workflow.md](../conventions/git-workflow.md); the decision is in [ADR-0113](../adr/0113-build-ci-and-deployment.md).
 
 ```
 main:    A ── B ── C ── D ...            (feature PRs squash-merge here)
@@ -43,6 +43,32 @@ Merging the release PR tags that commit `vX.Y.Z`, creates the GitHub Release wit
 | `ghcr.io/haicanhdieu/agent-desk-worker` | same                                                |
 | `ghcr.io/haicanhdieu/agent-desk-web`    | same                                                |
 | `ghcr.io/haicanhdieu/agent-desk-runner` | same                                                |
+
+## Images of unreleased main commits
+
+When `gate / ci-passed` succeeds for a push to `main`, the `publish-main` workflow (`.github/workflows/publish-main.yml`) builds that commit's four images, runs the smoke checks and the broker check on them, and pushes them only if all pass. They are linux/arm64, can be pulled without signing in, and carry the commit in the `org.opencontainers.image.revision` label.
+
+| Image                                   | Tag                              |
+| --------------------------------------- | -------------------------------- |
+| `ghcr.io/haicanhdieu/agent-desk-api`    | `sha-<full 40-character commit>` |
+| `ghcr.io/haicanhdieu/agent-desk-worker` | same                             |
+| `ghcr.io/haicanhdieu/agent-desk-web`    | same                             |
+| `ghcr.io/haicanhdieu/agent-desk-runner` | same                             |
+
+- **These are unreleased builds.** They have no version number or changelog entry, and `main` can be unstable. To run a stable Agent Desk, use a release.
+- **A `sha-` tag never changes** once published, so you can pin it or go back to it. Use all four at the same commit and set `RUNNER_IMAGE` to that commit's runner image. Migrations are forward-only here too: going back to an older commit does not undo them. Moving from a `main` build to a release can be going back too, since `main` may hold migrations the release does not have. Try `main` builds against a throwaway database.
+- **Retention:** every `sha-` tag is kept for at least 90 days. There is no automatic cleanup today. Any later cleanup must not delete a version that also has a release tag.
+- **Not every commit has images.** A commit whose CI failed has none, and neither does one whose CI run was cancelled because merges came quickly.
+
+### Re-run a failed publish
+
+A failed publish is a failed `publish-main / images` job. It does not turn `gate / ci-passed` red, so look under **Actions → publish-main**.
+
+1. Find the failed run: `gh run list --workflow publish-main.yml --status failure`. The commit the list shows may not be the one being published; `gh run view <run-id> --log | grep -m1 'SHA: '` shows that one.
+2. Read the failing step and fix an outside cause first (registry outage, package access).
+3. Run `gh run rerun <run-id> --failed`, or use **Re-run failed jobs** on the run's page. It builds the same commit again, runs every check again and pushes only the missing tags; tags that exist keep their digest.
+
+GitHub allows a re-run for 30 days. A re-run uses the workflow file of the original run, so if the workflow itself was at fault, the fix only applies to commits published after it lands.
 
 ## Promotion rules
 
@@ -97,6 +123,7 @@ A fix release on an older line MUST NOT add a database migration (migration file
 
 | Symptom                                                 | Fix                                                                                                                        |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `publish-main / images` failed                          | [Re-run the failed publish](#re-run-a-failed-publish).                                                                     |
 | A promote run says a migration must come too            | Add the named PRs to the list, or promote up to the latest of them.                                                        |
 | A promote run says a PR conflicts on stable             | It builds on an earlier PR that isn't on `stable`. Add the PRs the log names, or wait for them.                            |
 | A promote run says a commit's gate is not `success`     | That commit's CI on main failed or is still running. Wait for it, or fix main first.                                       |
