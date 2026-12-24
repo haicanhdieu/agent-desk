@@ -29,7 +29,7 @@ const line = (permission: Permission, condition: PermissionCondition = 'any'): G
 
 const ROLES = {
   owner: TENANT.map((p) => line(p)),
-  admin: TENANT.filter((p) => p !== 'org:delete').map((p) => line(p)),
+  admin: TENANT.filter((p) => p !== 'org:delete' && p !== 'secret-policy:update').map((p) => line(p)),
   member: [
     ...(['project:read', 'run:read', 'run:create'] as const).map((p) => line(p)),
     ...OWNABLE_PERMISSIONS.map((p) => line(p, 'own')),
@@ -66,6 +66,7 @@ function resultOf(entry: RouteAccess, access: Access): Result {
 
 const ALL: Row = ['any', 'any', 'any', 'any'];
 const ADMINS: Row = ['any', 'any', 'no', 'no'];
+const OWNER_ONLY: Row = ['any', 'no', 'no', 'no'];
 const NOBODY: Row = ['no', 'no', 'no', 'no'];
 const MEMBER_PLUS: Row = ['any', 'any', 'any', 'no'];
 const OWN_RUN: Row = ['any', 'any', 'own', 'no'];
@@ -244,6 +245,9 @@ const MATRIX: Record<RouteKey, Row> = {
   'orgPlugins.update': ADMINS,
   'orgPlugins.available': ADMINS,
   'projectPlugins.list': ALL,
+  'orgSecretPolicy.get': ADMINS,
+  'orgSecretPolicy.put': OWNER_ONLY,
+  'projectSecretPolicy.get': ADMINS,
 };
 
 describe('role matrix over routeAccess', () => {
@@ -294,6 +298,28 @@ describe('role matrix over routeAccess', () => {
       };
       expect(can(projectAdmin, permission, { projectId: 'p1' })).toBe(false);
       expect(holdsAnywhere(projectAdmin, permission)).toBe(false);
+    }
+  });
+
+  it('secret-policy:read is held by owner and admin, secret-policy:update by owner only, both org level and never from a project grant', () => {
+    expect(PERMISSION_LEVEL['secret-policy:read']).toBe('org');
+    expect(PERMISSION_LEVEL['secret-policy:update']).toBe('org');
+    for (const key of ['owner', 'admin'] as const) expect(can(accessOf(key), 'secret-policy:read'), key).toBe(true);
+    expect(can(accessOf('owner'), 'secret-policy:update')).toBe(true);
+    for (const key of ['admin', 'member', 'viewer'] as const) {
+      expect(can(accessOf(key), 'secret-policy:update'), key).toBe(false);
+    }
+    for (const key of ['member', 'viewer'] as const) {
+      expect(can(accessOf(key), 'secret-policy:read'), key).toBe(false);
+      expect(holdsAnywhere(accessOf(key), 'secret-policy:read'), key).toBe(false);
+    }
+    const projectOwner: Access = {
+      userId: 'u1',
+      grants: [{ roleId: 'owner', roleKey: 'owner', scope: { type: 'project', projectId: 'p1' }, lines: ROLES.owner }],
+    };
+    for (const permission of ['secret-policy:read', 'secret-policy:update'] as const) {
+      expect(can(projectOwner, permission, { projectId: 'p1' })).toBe(false);
+      expect(holdsAnywhere(projectOwner, permission)).toBe(false);
     }
   });
 

@@ -9,6 +9,7 @@ import { conflict, problemResponse, routeHandler } from '@/mocks/msw/http';
 import { server } from '@/mocks/msw/node';
 import { applyProjectSpace } from '@/mocks/msw/projectSpaceScenarios';
 import { resourcesScenarioHandlers } from '@/mocks/msw/resourcesScenarios';
+import { scenarios } from '@/mocks/msw/scenarios';
 import { renderRoute } from '@/test/renderRoute';
 
 const projectId = ids.project.invoicerApi;
@@ -287,5 +288,75 @@ describe('runners route: General size and derived concurrency (#367)', () => {
     await openLarge();
     await waitFor(() => expect(runsAtOnce()).toHaveTextContent('0'));
     expect(screen.getByText('No limits set yet.')).toBeInTheDocument();
+  });
+});
+
+describe('runners route: secret modes and the exposed-secrets policy', () => {
+  const env = `?tab=environment`;
+  const policy = (value: 'allowed' | 'owner_only' | 'forbidden') => {
+    mockDb.state.secretPolicies[ids.org.alice] = { policy: value, updatedAt: null, updatedBy: null };
+  };
+
+  it('under Forbidden the banner shows for a runner with Exposed secrets, with the Turned off marker on those rows', async () => {
+    policy('forbidden');
+    await renderRoute(runnersPage(env));
+    expect(await screen.findByText('Exposed secrets are turned off for this organization')).toBeInTheDocument();
+    expect(await screen.findAllByText('Turned off')).toHaveLength(1);
+  });
+
+  it('under Allowed no banner shows, and a runner without Exposed secrets never shows it', async () => {
+    await renderRoute(runnersPage(env));
+    await screen.findByText('NPM_TOKEN');
+    expect(screen.queryByText('Exposed secrets are turned off for this organization')).toBeNull();
+  });
+
+  it('while the policy read fails the list still works, no banner shows and Exposed stays disabled with its reason', async () => {
+    scenarios.serverError('projectSecretPolicy.get');
+    const { user } = await renderRoute(runnersPage(env));
+    await screen.findByText('NPM_TOKEN');
+    expect(screen.queryByText('Exposed secrets are turned off for this organization')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Add secret' }));
+    const exposed = await screen.findByRole('radio', { name: /^Exposed/ });
+    await waitFor(() => expect(exposed).toBeDisabled());
+    expect(exposed).toHaveAccessibleDescription(/Couldn't check whether exposed secrets are allowed\./);
+  });
+
+  it('adding a Setup only secret sends its mode, no Gateway fields, and the row shows the mode', async () => {
+    const sent = captureWrites();
+    const { user } = await renderRoute(runnersPage(env));
+    await screen.findByText('NPM_TOKEN');
+    await user.click(screen.getByRole('button', { name: 'Add secret' }));
+    const form = screen.getByRole('group', { name: 'Add secret' });
+    await user.type(within(form).getByLabelText('Name'), 'TOOLS_TOKEN');
+    await user.type(within(form).getByLabelText('Value'), 'test-token-not-real-1');
+    await user.click(within(form).getByRole('radio', { name: /^Setup only/ }));
+    await user.click(within(form).getByRole('button', { name: 'Add secret' }));
+    expect(await screen.findByText('TOOLS_TOKEN')).toBeInTheDocument();
+    expect(sent.filter((s) => s.method === 'POST')).toMatchObject([
+      { path: expect.stringMatching(/\/env-secrets$/), body: { name: 'TOOLS_TOKEN', mode: 'setup_only' } },
+    ]);
+    expect(JSON.stringify(sent.at(-1)?.body)).not.toContain('gateway');
+    expect(screen.getByText('Setup only')).toBeInTheDocument();
+  });
+
+  it('a policy change after the form opened answers 409 and shows the error under the mode, keeping the input', async () => {
+    const { user } = await renderRoute(runnersPage(env));
+    await screen.findByText('NPM_TOKEN');
+    await user.click(screen.getByRole('button', { name: 'Add secret' }));
+    const form = screen.getByRole('group', { name: 'Add secret' });
+    await user.type(within(form).getByLabelText('Name'), 'LATE_TOKEN');
+    await user.type(within(form).getByLabelText('Value'), 'test-token-not-real-1');
+    const exposed = within(form).getByRole('radio', { name: /^Exposed/ });
+    await waitFor(() => expect(exposed).toBeEnabled());
+    await user.click(exposed);
+    policy('forbidden');
+    await user.click(within(form).getByRole('button', { name: 'Add secret' }));
+    expect(
+      await within(form).findByText(
+        'Your organization does not allow adding an Exposed secret. Pick Gateway or Setup only.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(form).getByLabelText('Name')).toHaveValue('LATE_TOKEN');
+    expect(within(form).getByLabelText('Value')).toHaveValue('');
   });
 });

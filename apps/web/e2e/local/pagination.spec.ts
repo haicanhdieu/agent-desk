@@ -628,7 +628,7 @@ test.describe('BR-27: the Environment tab lists', () => {
       secretValues.push(secret);
       await ok(
         await page.request.post(`/api/projects/${projectId}/env-secrets`, {
-          data: { name: `E2E_PS_${n}`, value: secret },
+          data: { name: `E2E_PS_${n}`, value: secret, mode: 'exposed' },
         }),
         201,
         `secret ${n}`,

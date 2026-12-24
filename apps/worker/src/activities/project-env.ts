@@ -1,11 +1,67 @@
 import { ApplicationFailure } from '@temporalio/common';
 import { and, eq, isNull } from 'drizzle-orm';
+import { GatewaySpec } from '@agentdesk/contracts';
 import { projectEnvSecretName, type SecretStore } from '@agentdesk/core';
-import { projectEnvVars, withOrg, type Db } from '@agentdesk/db';
+import { orgSecretPolicies, projectEnvVars, withOrg, type Db } from '@agentdesk/db';
+
+export interface LoadedGatewaySecret {
+  /** The env row id: names the grant part (`secret.<id>`). */
+  id: string;
+  name: string;
+  value: string;
+  spec: GatewaySpec;
+}
 
 export interface LoadedProjectEnv {
   plain: { name: string; value: string }[];
+  /** Exposed secrets: the agent's env. */
   secrets: Record<string, string>;
+  /** Setup only secrets: the `setup` init container's env only. */
+  setupOnly: Record<string, string>;
+  /** Gateway secrets: held by the broker, the pod gets a placeholder. */
+  gateway: LoadedGatewaySecret[];
+}
+
+/** The key a Setup only secret has in the run Secret: apart from the Exposed keys, so the two can never share one. */
+export function setupOnlyKey(name: string): string {
+  return `setup-only.${name}`;
+}
+
+/**
+ * Run start, resume and setup test refuse before any Secret, grant or Job when the org turned Exposed secrets off and
+ * the runner still has one (`pick` narrows which names count: a setup test only receives the ones its script names).
+ * The message names the variables, never a value. No row for the org means Allowed.
+ */
+export async function refuseForbiddenExposed(
+  db: Db,
+  ctx: { orgId: string; projectId: string; runnerId: string | null },
+  pick: (name: string) => boolean = () => true,
+): Promise<void> {
+  const names = await withOrg(db, ctx.orgId, async (tx) => {
+    const [policy] = await tx
+      .select({ policy: orgSecretPolicies.exposedSecrets })
+      .from(orgSecretPolicies)
+      .where(eq(orgSecretPolicies.orgId, ctx.orgId));
+    if (policy?.policy !== 'forbidden') return [];
+    const rows = await tx
+      .select({ name: projectEnvVars.name })
+      .from(projectEnvVars)
+      .where(
+        and(
+          eq(projectEnvVars.orgId, ctx.orgId),
+          eq(projectEnvVars.projectId, ctx.projectId),
+          eq(projectEnvVars.kind, 'secret'),
+          eq(projectEnvVars.mode, 'exposed'),
+          ctx.runnerId === null ? isNull(projectEnvVars.runnerId) : eq(projectEnvVars.runnerId, ctx.runnerId),
+        ),
+      );
+    return rows.map((r) => r.name).filter(pick);
+  });
+  if (names.length === 0) return;
+  throw ApplicationFailure.nonRetryable(
+    `Exposed secrets are turned off for this organization: ${names.sort().join(', ')}`,
+    'ExposedSecretsForbidden',
+  );
 }
 
 /** Most Secret reads in flight at once. */
@@ -28,6 +84,8 @@ export async function loadProjectEnv(
         name: projectEnvVars.name,
         kind: projectEnvVars.kind,
         value: projectEnvVars.value,
+        mode: projectEnvVars.mode,
+        gateway: projectEnvVars.gateway,
       })
       .from(projectEnvVars)
       .where(
@@ -40,14 +98,29 @@ export async function loadProjectEnv(
   );
 
   const plain: LoadedProjectEnv['plain'] = [];
-  const secretRows: { id: string; name: string }[] = [];
+  const secretRows: { id: string; name: string; mode: 'gateway' | 'setup_only' | 'exposed'; spec?: GatewaySpec }[] = [];
   for (const r of rows) {
-    if (r.kind === 'secret') secretRows.push({ id: r.id, name: r.name });
-    else plain.push({ name: r.name, value: r.value ?? '' });
+    if (r.kind !== 'secret') {
+      plain.push({ name: r.name, value: r.value ?? '' });
+      continue;
+    }
+    if (r.mode === 'gateway') {
+      const spec = GatewaySpec.safeParse(r.gateway);
+      if (!spec.success) {
+        throw ApplicationFailure.nonRetryable(
+          `the gateway settings of variable ${r.name} are not valid; save it again`,
+          'ProjectEnvGatewayInvalid',
+        );
+      }
+      secretRows.push({ id: r.id, name: r.name, mode: 'gateway', spec: spec.data });
+    } else {
+      // A secret with no mode is read as Exposed, as before modes existed.
+      secretRows.push({ id: r.id, name: r.name, mode: r.mode ?? 'exposed' });
+    }
   }
 
   // Entries, not an object keyed while loading: `out['__proto__'] = v` would set the prototype and drop the secret.
-  const loaded: [string, string][] = [];
+  const loaded: { row: (typeof secretRows)[number]; value: string }[] = [];
   let next = 0;
   const worker = async (): Promise<void> => {
     for (let i = next++; i < secretRows.length; i = next++) {
@@ -67,10 +140,21 @@ export async function loadProjectEnv(
           'ProjectEnvSecretMissing',
         );
       }
-      loaded.push([row.name, value]);
+      loaded.push({ row, value });
     }
   };
   await Promise.all(Array.from({ length: Math.min(PROJECT_ENV_READ_CONCURRENCY, secretRows.length) }, worker));
   // fromEntries defines own keys, `__proto__` included.
-  return { plain, secrets: Object.fromEntries(loaded) };
+  const byMode = (mode: 'setup_only' | 'exposed'): Record<string, string> =>
+    Object.fromEntries(loaded.filter((l) => l.row.mode === mode).map((l) => [l.row.name, l.value]));
+  return {
+    plain,
+    secrets: byMode('exposed'),
+    setupOnly: byMode('setup_only'),
+    gateway: loaded.flatMap((l) =>
+      l.row.mode === 'gateway' && l.row.spec
+        ? [{ id: l.row.id, name: l.row.name, value: l.value, spec: l.row.spec }]
+        : [],
+    ),
+  };
 }

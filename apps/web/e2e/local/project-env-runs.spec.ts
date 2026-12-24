@@ -47,7 +47,9 @@ type Kind = 'plain' | 'secret';
 const route = (kind: Kind) => (kind === 'plain' ? 'env-vars' : 'env-secrets');
 
 async function addEntry(page: Page, projectId: string, kind: Kind, name: string, value: string): Promise<void> {
-  await ok(await page.request.post(`/api/projects/${projectId}/${route(kind)}`, { data: { name, value } }), 201, name);
+  // A secret is saved with a mode: Exposed is what every secret was before secret modes.
+  const data = kind === 'secret' ? { name, value, mode: 'exposed' } : { name, value };
+  await ok(await page.request.post(`/api/projects/${projectId}/${route(kind)}`, { data }), 201, name);
 }
 
 async function openEnv(page: Page, handle: string, projectId: string): Promise<void> {
@@ -80,6 +82,7 @@ async function addSecretInUi(page: Page, name: string, value: string): Promise<v
   await secrets(page).getByRole('button', { name: 'Add secret' }).click();
   await form.getByRole('textbox', { name: 'Name' }).fill(name);
   await form.getByLabel('Value', { exact: true }).fill(value);
+  await form.getByRole('radio', { name: /^Exposed/ }).check();
   await form.getByRole('button', { name: 'Add secret' }).click();
   await expect(secrets(page).getByText(name, { exact: true })).toBeVisible();
 }

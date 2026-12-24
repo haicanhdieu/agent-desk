@@ -102,7 +102,7 @@ import {
   type Tx,
 } from '@agentdesk/db';
 import { alias } from 'drizzle-orm/pg-core';
-import { loadProjectEnv } from './project-env';
+import { loadProjectEnv, refuseForbiddenExposed, setupOnlyKey, type LoadedGatewaySecret } from './project-env';
 import { ERROR_MESSAGE_MAX, guarded, oneLine, safeError, secretValues, sleep } from './activity-utils';
 import {
   clusterRefused,
@@ -472,6 +472,38 @@ function credentialSecretKeys(
     [CREDENTIAL_FILE_KEY]: stored.value,
     [CREDENTIAL_VERSION_KEY]: updatedAt ? updatedAt.toISOString() : CREDENTIAL_VERSION_FALLBACK,
   };
+}
+
+type PodAccess = NonNullable<ReturnType<typeof parsePodAccess>>;
+
+/**
+ * The pod access of one Gateway secret: its value, routed to its hosts on every path, attached in the slot the admin
+ * picked, with the variable name as the pod's placeholder env. The contract's header `scheme` becomes the prefix.
+ */
+function gatewayAccessOf(g: LoadedGatewaySecret): PodAccess {
+  const a = g.spec.attach;
+  const attach: Extract<PodAccess['routes'][number], { attach: unknown }>['attach'] =
+    a.kind === 'header'
+      ? { kind: 'header', name: a.name, ...(a.scheme ? { prefix: `${a.scheme} ` } : {}) }
+      : a.kind === 'basic'
+        ? { kind: 'basic', ...(a.username === undefined ? {} : { username: a.username }) }
+        : { kind: 'query', name: a.name };
+  try {
+    const access = parsePodAccess({
+      credentials: [{ id: 'value', value: g.value }],
+      routes: [
+        { credentialId: 'value', hosts: g.spec.hosts, methods: g.spec.methods ?? [], paths: ['/', '/**'], attach },
+      ],
+      env: [{ name: g.name, credentialId: 'value' }],
+    });
+    if (access !== null) return access;
+  } catch (err) {
+    if (!(err instanceof PodAccessInvalidError)) throw err;
+  }
+  throw ApplicationFailure.nonRetryable(
+    `the gateway settings of variable ${g.name} cannot be used; save it again`,
+    'ProjectEnvGatewayInvalid',
+  );
 }
 
 /**
@@ -1184,12 +1216,15 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     let known = stored ? [stored.value] : [];
     let plan: TokenRefreshPlan | undefined;
     let agentSignIn: TokenRefreshPlan | undefined;
+    let delivered: { name: string; mode: string }[] = [];
     try {
       // The setup script does not run again on resume.
       const runnerId = await runnerIdOf(ctx);
       const setupScript = resume ? null : await recordedSetupScript(ctx, runnerId);
       // The script is untrusted text: keep it out of an error too (the failure reason is posted to the ticket).
       if (setupScript !== null && setupScript.length >= MIN_SECRET_LENGTH) known = [...known, setupScript];
+      // Exposed secrets turned off for the org: refused before anything is minted or created, resumes included (BR-19).
+      await refuseForbiddenExposed(db, { orgId: ctx.orgId, projectId: ctx.projectId, runnerId });
       const codeBound = await codeConnectionOf(ctx.orgId, d);
       const codeHost = codeBound.code();
       // A connection that holds a personal token is refused first, before anything is minted or created (BR-25).
@@ -1252,10 +1287,25 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         projectId: ctx.projectId,
         runnerId,
       });
-      known = [...known, ...secretValues(projectEnv.secrets)];
+      known = [...known, ...secretValues(projectEnv.secrets), ...secretValues(projectEnv.setupOnly)];
+      // Setup only secrets reach the `setup` init container of a fresh start with a setup script, and nothing else.
+      const setupOnlyDelivered = !resume && Boolean(setupScript) ? projectEnv.setupOnly : {};
+      const setupOnlySecrets = Object.keys(setupOnlyDelivered).map((n) => ({ name: n, key: setupOnlyKey(n) }));
+      // A resume delivers none, but what the setup script left on the volume may hold one and the agent can print it:
+      // the run Secret, which the redaction list is read from, gets them again (no container references them).
+      const setupOnlyData = Object.fromEntries(
+        Object.entries(resume ? projectEnv.setupOnly : setupOnlyDelivered).map(([n, v]) => [setupOnlyKey(n), v]),
+      );
       // The board's own credentials (ADR 0107): the agent reads the ticket and its comments itself, as they change,
       // through the broker when the board plugin declares pod access. A plugin that does not gets nothing in the pod.
       const brokerOn = deps.config.RUN_CREDENTIAL_BROKER === 'on';
+      // A Gateway secret is held by the broker; with no broker it would have to reach the pod: stop instead (ADR 0107).
+      if (!brokerOn && projectEnv.gateway.length > 0) {
+        throw ApplicationFailure.nonRetryable(
+          `the credential broker is off, so Gateway secrets cannot be delivered: ${projectEnv.gateway.map((g) => g.name).join(', ')}`,
+          'GatewaySecretNeedsBroker',
+        );
+      }
       if (brokerOn && (!deps.grants || !deps.grantReader)) {
         throw ApplicationFailure.nonRetryable('the credential broker is on, but this worker has no grant store');
       }
@@ -1309,7 +1359,20 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         ...(codeAccess ? [{ partKey: 'code' as const, access: codeAccess }] : []),
         ...(boardAccess ? [{ partKey: 'board' as const, access: boardAccess }] : []),
         ...(agentAccess ? [{ partKey: 'agent' as const, access: agentAccess }] : []),
+        ...projectEnv.gateway.map((g) => ({ partKey: `secret.${g.id}` as const, access: gatewayAccessOf(g) })),
       ];
+      // A Gateway variable must not share its name with another variable of the pod.
+      const taken = new Set([
+        ...projectEnv.plain.map((e) => e.name),
+        ...Object.keys(projectEnv.secrets),
+        ...Object.keys(setupOnlyDelivered),
+        ...Object.keys(secretData),
+        // What the plugins declare: `compileGrant` would refuse the duplicate with an error that is retried.
+        ...[codeAccess, boardAccess, agentAccess]
+          .flatMap((a) => (a ? [...a.env, ...(a.vars ?? [])] : []))
+          .map((e) => e.name),
+      ]);
+      for (const g of projectEnv.gateway) if (taken.has(g.name)) throw new ProjectEnvClashError(g.name);
       if (brokerOn && parts.length > 0) {
         const compiled = compileGrant({ parts, run });
         known = [...known, ...secretValues(compiled.values)];
@@ -1388,7 +1451,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       // running pod (ADR 0107); only the repo URL and the agent credential become env vars.
       // Written before anything reads it back (the prompt redaction below) and before the Job exists.
       if (grant && !grantKept) await deps.grants?.write(grant);
-      await kube.ensureSecret(name, { ...projectEnv.secrets, ...secretData }, runLabels(ctx));
+      const projectSecretData = { ...projectEnv.secrets, ...setupOnlyData };
+      await kube.ensureSecret(name, { ...projectSecretData, ...secretData }, runLabels(ctx));
       // A Secret left by a failed attempt holds that attempt's placeholders and proxy key: this grant's replace them.
       if (grant && !grantKept) await kube.replaceSecretData(name, brokerKeys);
       // A Secret left by a failed attempt keeps its old keys (create is a no-op on 409): add only the project secret
@@ -1396,7 +1460,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       // surviving pod holds it and the redaction list is built from the Secret); platform keys are not touched.
       const existing = (await kube.readSecret(name)) ?? {};
       const missing = Object.fromEntries(
-        Object.entries(projectEnv.secrets).filter(([key]) => !Object.hasOwn(existing, key)),
+        Object.entries(projectSecretData).filter(([key]) => !Object.hasOwn(existing, key)),
       );
       if (Object.keys(missing).length > 0) await kube.replaceSecretData(name, missing);
       // A ticketless run (a schedule or Run now) is built from its skill or prompt and the repository alone.
@@ -1465,7 +1529,13 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         // context recorded before the resource gate has none: it uses the project's current size.
         runnerSize: reservedRunnerSize(ctx.allocation) ?? d.runnerSize,
         projectEnv: { plain: projectEnv.plain, secretNames: Object.keys(projectEnv.secrets) },
+        ...(setupOnlySecrets.length > 0 ? { setupOnlySecrets } : {}),
       });
+      delivered = [
+        ...Object.keys(projectEnv.secrets).map((n) => ({ name: n, mode: 'exposed' })),
+        ...Object.keys(setupOnlyDelivered).map((n) => ({ name: n, mode: 'setup_only' })),
+        ...projectEnv.gateway.map((g) => ({ name: g.name, mode: 'gateway' })),
+      ];
       // The per-run volume holds the workspace and the agent's home; it outlives the pod.
       await kube.ensureVolumeClaim(
         runVolumeName(ctx.runId),
@@ -1499,7 +1569,16 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       }
       throw pluginFailure(err, known, 'create run Job');
     }
-    await withOrg(db, ctx.orgId, (tx) => tx.update(runs).set({ jobName: name }).where(eq(runs.id, ctx.runId)));
+    // Names and modes only, never a value; the union across the run's pod starts (a resume adds, never drops).
+    await withOrg(db, ctx.orgId, async (tx) => {
+      const [row] = await tx.select({ d: runs.deliveredSecrets }).from(runs).where(eq(runs.id, ctx.runId));
+      const union = new Map((row?.d ?? []).map((e) => [`${e.mode}:${e.name}`, e]));
+      for (const e of delivered) union.set(`${e.mode}:${e.name}`, e);
+      await tx
+        .update(runs)
+        .set({ jobName: name, deliveredSecrets: [...union.values()] })
+        .where(eq(runs.id, ctx.runId));
+    });
     return agentSignIn ? { ...plan, agentSignIn } : plan;
   }
 

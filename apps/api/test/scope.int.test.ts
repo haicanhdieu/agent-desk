@@ -251,6 +251,7 @@ describe('BR-28: a project outside the caller scope is 404', () => {
     ],
     ['agents.models', 'GET', `/api/agents/${agentP2}/models`, undefined],
     ['projectPlugins.list', 'GET', `/api/projects/${p2}/available-plugins`, undefined],
+    ['projectSecretPolicy.get', 'GET', `/api/projects/${p2}/secret-policy`, undefined],
     ['skills.list', 'GET', `/api/projects/${p2}/skills`, undefined],
     ['skills.get', 'GET', `/api/projects/${p2}/skills/fix`, undefined],
     ['skills.put', 'PUT', `/api/projects/${p2}/skills/fix`, { body: 'x', message: 'edit' }],

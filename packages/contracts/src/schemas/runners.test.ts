@@ -21,6 +21,7 @@ const dto = {
   aboveMaximum: false,
   variables: 0,
   secrets: 0,
+  exposedSecrets: 0,
   setupState: { version: null, lastTest: null },
   usage: { rules: 0, blockingRuns: 0 },
   createdAt: '2026-12-18T00:00:00.000Z',
@@ -28,6 +29,14 @@ const dto = {
 };
 
 describe('runner contract', () => {
+  it('RunnerDto.exposedSecrets is a non-negative integer', () => {
+    expect(RunnerDto.safeParse({ ...dto, exposedSecrets: 3 }).success).toBe(true);
+    expect(RunnerDto.safeParse({ ...dto, exposedSecrets: -1 }).success).toBe(false);
+    expect(RunnerDto.safeParse({ ...dto, exposedSecrets: 1.5 }).success).toBe(false);
+    const { exposedSecrets: _omit, ...without } = dto;
+    expect(RunnerDto.safeParse(without).success).toBe(false);
+  });
+
   it('allows 20 runners per project', () => {
     expect(RUNNERS_MAX_PER_PROJECT).toBe(20);
   });

@@ -521,12 +521,17 @@ function setAgo(iso: string, now: Date): string {
 
 /**
  * The Environment tab's rows. A plain row carries its value (empty stays ''); a secret row
- * carries only who set it and when, and its `value` is never read, whatever the DTO holds.
+ * carries who set it and when, its mode and Gateway, and its `value` is never read, whatever the DTO holds.
  */
 export function toEnvRows(entries: EnvEntryDto[], now: Date): EnvEntryRow[] {
   return entries.map((e): EnvEntryRow =>
     e.kind === 'secret'
-      ? { name: e.name, meta: `Set ${setAgo(e.updatedAt, now)} by ${e.updatedBy}` }
+      ? {
+          name: e.name,
+          meta: `Set ${setAgo(e.updatedAt, now)} by ${e.updatedBy}`,
+          ...(e.mode !== null && { mode: e.mode }),
+          ...(e.gateway !== null && { gateway: e.gateway }),
+        }
       : { name: e.name, value: e.value ?? '' },
   );
 }

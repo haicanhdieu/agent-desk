@@ -7,19 +7,26 @@ import {
   ENV_CAP_DETAIL_PREFIX,
   ENV_MAX_TOTAL_BYTES,
   ENV_SIZE_DETAIL_PREFIX,
+  GATEWAY_ENV_NAME,
+  GATEWAY_ENV_NAME_MESSAGE,
+  GatewaySpec,
   pageWindow,
+  secretChangeNeedsValue,
   toPage,
+  type Access,
   type CreateEnvSecretRequest,
   type CreateEnvVarRequest,
   type EnvEntryDto,
   type EnvListQuery,
   type Page,
+  type SecretMode,
   type UpdateEnvSecretRequest,
   type UpdateEnvVarRequest,
 } from '@agentdesk/contracts';
 import type { OrgContext } from '../auth/org-context';
 import { CONFIG, type Config } from '../config/config.module';
-import { ConflictProblemException } from '../common/zod-validation';
+import { ConflictProblemException, ValidationProblemException } from '../common/zod-validation';
+import { SecretPolicyService } from '../orgs/secret-policy.service';
 import { DB } from '../db/db.module';
 import { recordAuditRunner } from '../audit/audit-changes';
 import { assertProjectVisible } from '../projects/project-access';
@@ -30,8 +37,21 @@ interface EntryRow {
   name: string;
   kind: string;
   value: string | null;
+  mode: string | null;
+  gateway: unknown;
   updatedAt: Date;
   updatedBy: string;
+}
+
+/** A stored secret row always has a mode (check constraint); anything else reads as the pre-modes default. */
+function secretModeOf(mode: string | null): SecretMode {
+  return mode === 'gateway' || mode === 'setup_only' ? mode : 'exposed';
+}
+
+/** The stored spec was validated at the API edge; a value that no longer parses reads as none. */
+function gatewayOf(raw: unknown): GatewaySpec | null {
+  const parsed = GatewaySpec.safeParse(raw);
+  return parsed.success ? parsed.data : null;
 }
 
 function toDto(row: EntryRow): EnvEntryDto {
@@ -39,6 +59,8 @@ function toDto(row: EntryRow): EnvEntryDto {
     name: row.name,
     kind: row.kind === 'secret' ? 'secret' : 'plain',
     value: row.kind === 'secret' ? null : row.value,
+    mode: row.kind === 'secret' ? secretModeOf(row.mode) : null,
+    gateway: row.kind === 'secret' ? gatewayOf(row.gateway) : null,
     updatedAt: row.updatedAt.toISOString(),
     updatedBy: row.updatedBy,
   };
@@ -48,12 +70,24 @@ const ENTRY_COLUMNS = {
   name: projectEnvVars.name,
   kind: projectEnvVars.kind,
   value: projectEnvVars.value,
+  mode: projectEnvVars.mode,
+  gateway: projectEnvVars.gateway,
   updatedAt: projectEnvVars.updatedAt,
   updatedBy: projectEnvVars.updatedBy,
 };
 
 const entrySize = (name: string, value: string): number =>
   Buffer.byteLength(name, 'utf8') + Buffer.byteLength(value, 'utf8');
+
+/** 409 at `/mode` when the org policy or the caller's permissions refuse adding an Exposed secret. */
+function exposedNotAllowed(): ConflictProblemException {
+  return new ConflictProblemException('Exposed secrets are not allowed', [
+    {
+      pointer: '/mode',
+      detail: 'Your organization does not allow adding an Exposed secret. Pick Gateway or Setup only.',
+    },
+  ]);
+}
 
 @Injectable()
 export class ProjectEnvService {
@@ -63,6 +97,7 @@ export class ProjectEnvService {
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(SECRET_STORE) private readonly secrets: SecretStore,
+    @Inject(SecretPolicyService) private readonly policy: SecretPolicyService,
   ) {}
 
   /** The project's default runner, for the compat project routes (404 for a project the caller cannot see). */
@@ -87,6 +122,8 @@ export class ProjectEnvService {
           name: projectEnvVars.name,
           kind: projectEnvVars.kind,
           value: projectEnvVars.value,
+          mode: projectEnvVars.mode,
+          gateway: projectEnvVars.gateway,
           updatedAt: projectEnvVars.updatedAt,
           updatedBy: sql<string>`coalesce(${user.handle}, ${projectEnvVars.updatedBy})`,
         })
@@ -172,6 +209,7 @@ export class ProjectEnvService {
    */
   async createSecret(
     org: OrgContext,
+    access: Access,
     runnerId: string,
     actor: string,
     body: CreateEnvSecretRequest,
@@ -184,7 +222,9 @@ export class ProjectEnvService {
       await this.checkLimits(tx, runnerId, { addEntry: true, deltaBytes: sizeBytes });
       return runner;
     };
-    await withOrg(this.db, org.orgId, check);
+    const { mode } = body;
+    const first = await withOrg(this.db, org.orgId, check);
+    if (mode === 'exposed') await this.assertExposedAllowed(org, access, first.projectId);
     const secretName = projectEnvSecretName(org.orgId, id);
     await this.storeOp('write', () => this.secrets.put(secretName, { value: body.value }));
     try {
@@ -200,6 +240,8 @@ export class ProjectEnvService {
             name: body.name,
             kind: 'secret',
             value: null,
+            mode,
+            gateway: body.gateway ?? null,
             sizeBytes,
             updatedBy: actor,
           })
@@ -222,51 +264,99 @@ export class ProjectEnvService {
 
   async updateSecret(
     org: OrgContext,
+    access: Access,
     runnerId: string,
     actor: string,
     name: string,
     body: UpdateEnvSecretRequest,
   ): Promise<EnvEntryDto> {
-    const sizeBytes = entrySize(name, body.value);
-    const load = async (
-      tx: Tx,
-    ): Promise<{ runner: { id: string; name: string }; current: { id: string; sizeBytes: number } | undefined }> => {
+    interface Plan {
+      runner: { id: string; name: string; projectId: string };
+      current: { id: string; sizeBytes: number };
+      mode: SecretMode;
+      gateway: GatewaySpec | null;
+      sizeBytes: number;
+    }
+    // The org policy is read on its own connection, so it is read before any transaction holds the runner lock.
+    let exposedAllowed = false;
+    if (body.mode === 'exposed') {
+      const { projectId } = await withOrg(this.db, org.orgId, (tx) => lockRunner(tx, runnerId, false));
+      exposedAllowed = await this.policy.canAddExposed(org, access, projectId);
+    }
+    /** Reads the entry, decides the new mode and gateway, and refuses what needs a value or the owner (no write yet). */
+    const plan = async (tx: Tx): Promise<Plan> => {
       const runner = await lockRunner(tx, runnerId);
       const [current] = await tx
-        .select({ id: projectEnvVars.id, sizeBytes: projectEnvVars.sizeBytes })
+        .select({
+          id: projectEnvVars.id,
+          sizeBytes: projectEnvVars.sizeBytes,
+          mode: projectEnvVars.mode,
+          gateway: projectEnvVars.gateway,
+        })
         .from(projectEnvVars)
         .where(this.entryWhere(runnerId, name, 'secret'));
-      return { runner, current };
-    };
-    const first = await withOrg(this.db, org.orgId, async (tx) => {
-      const { current } = await load(tx);
       if (!current) throw new NotFoundException('Secret not found');
+      const before = { mode: secretModeOf(current.mode), gateway: gatewayOf(current.gateway) };
+      const after = body.mode === undefined ? before : { mode: body.mode, gateway: body.gateway ?? null };
+      if (after.mode === 'gateway' && after.gateway === null) {
+        throw new ValidationProblemException([
+          {
+            pointer: '/gateway',
+            detail: 'The saved Gateway settings cannot be read. Send the mode and gateway again.',
+          },
+        ]);
+      }
+      // The name is in the URL, so the request schema cannot check it.
+      if (after.mode === 'gateway' && !GATEWAY_ENV_NAME.test(name)) {
+        throw new ValidationProblemException([{ pointer: '/mode', detail: GATEWAY_ENV_NAME_MESSAGE }]);
+      }
+      if (body.value === undefined && secretChangeNeedsValue(before, after)) {
+        throw new ValidationProblemException([{ pointer: '/value', detail: 'Enter a value.' }]);
+      }
+      if (after.mode === 'exposed' && before.mode !== 'exposed') {
+        if (!exposedAllowed) throw exposedNotAllowed();
+      }
+      const sizeBytes = body.value === undefined ? current.sizeBytes : entrySize(name, body.value);
       await this.checkLimits(tx, runnerId, { addEntry: false, deltaBytes: sizeBytes - current.sizeBytes });
-      return current;
-    });
-    const secretName = projectEnvSecretName(org.orgId, first.id);
-    await this.storeOp('write', () => this.secrets.put(secretName, { value: body.value }));
+      return { runner, current, ...after, sizeBytes };
+    };
+    const write = async (tx: Tx, p: Plan) => {
+      const [row] = await tx
+        .update(projectEnvVars)
+        .set({
+          mode: p.mode,
+          gateway: p.gateway,
+          sizeBytes: p.sizeBytes,
+          updatedBy: actor,
+          updatedAt: sql`now()`,
+        })
+        .where(and(eq(projectEnvVars.id, p.current.id), eq(projectEnvVars.runnerId, runnerId)))
+        .returning(ENTRY_COLUMNS);
+      if (!row) throw new NotFoundException('Secret not found');
+      recordAuditRunner(p.runner);
+      return toDto({ ...row, updatedBy: await this.handleOf(tx, actor) });
+    };
+    const value = body.value;
+    if (value === undefined) {
+      // No value to store: the whole change is one transaction.
+      return withOrg(this.db, org.orgId, async (tx) => write(tx, await plan(tx)));
+    }
+    const first = await withOrg(this.db, org.orgId, plan);
+    const secretName = projectEnvSecretName(org.orgId, first.current.id);
+    await this.storeOp('write', () => this.secrets.put(secretName, { value }));
     try {
       return await withOrg(this.db, org.orgId, async (tx) => {
-        const { runner, current } = await load(tx);
-        if (!current || current.id !== first.id) {
-          // Removed (or replaced under the same name) while the store call ran: row `first.id` no longer exists.
+        const next = await plan(tx);
+        if (next.current.id !== first.current.id) {
+          // Removed (or replaced under the same name) while the store call ran: row `first.current.id` no longer exists.
           throw new NotFoundException('Secret not found');
         }
-        await this.checkLimits(tx, runnerId, { addEntry: false, deltaBytes: sizeBytes - current.sizeBytes });
-        const [row] = await tx
-          .update(projectEnvVars)
-          .set({ sizeBytes, updatedBy: actor, updatedAt: sql`now()` })
-          .where(and(eq(projectEnvVars.id, first.id), eq(projectEnvVars.runnerId, runnerId)))
-          .returning(ENTRY_COLUMNS);
-        if (!row) throw new NotFoundException('Secret not found');
-        recordAuditRunner(runner);
-        return toDto({ ...row, updatedBy: await this.handleOf(tx, actor) });
+        return write(tx, next);
       });
     } catch (err) {
       // 404 here (entry gone or replaced, or project gone): delete the Secret just written, but only when its row is
       // really gone (a project merely hidden from this caller still owns a live entry).
-      if (err instanceof NotFoundException && !(await this.rowExists(org.orgId, runnerId, first.id))) {
+      if (err instanceof NotFoundException && !(await this.rowExists(org.orgId, runnerId, first.current.id))) {
         await this.deleteSecretBestEffort(secretName);
       }
       throw err;
@@ -300,6 +390,12 @@ export class ProjectEnvService {
 
   private entryWhere(runnerId: string, name: string, kind: 'plain' | 'secret') {
     return and(eq(projectEnvVars.runnerId, runnerId), eq(projectEnvVars.name, name), eq(projectEnvVars.kind, kind));
+  }
+
+  /** 409 at `/mode` when the org policy or the caller's permissions refuse adding an Exposed secret. */
+  private async assertExposedAllowed(org: OrgContext, access: Access, projectId: string): Promise<void> {
+    if (await this.policy.canAddExposed(org, access, projectId)) return;
+    throw exposedNotAllowed();
   }
 
   private async assertNameFree(tx: Tx, runnerId: string, name: string): Promise<void> {

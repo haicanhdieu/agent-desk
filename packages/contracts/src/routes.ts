@@ -129,6 +129,7 @@ import {
   UpdateEnvSecretRequest,
   UpdateEnvVarRequest,
 } from './schemas/env';
+import { ProjectSecretPolicyDto, PutSecretPolicyRequest, SecretPolicyDto } from './schemas/secret-policy';
 import { CreateRunnerRequest, PutRunnerSizeRequest, RunnerDto, UpdateRunnerRequest } from './schemas/runners';
 import { AgentActivity } from './schemas/activity';
 import { RunStatusEvent, ProjectRunEvent } from './schemas/events';
@@ -1190,6 +1191,31 @@ export const routes = {
       path: '/api/orgs/:orgId/available-plugins',
       params: orgParams,
       response: AvailablePluginsDto,
+    },
+  },
+  /** The org's rule for Exposed secrets: read `secret-policy:read` (owner, admin), write `secret-policy:update` (owner). */
+  orgSecretPolicy: {
+    get: {
+      method: 'GET',
+      path: '/api/orgs/:orgId/secret-policy',
+      params: orgParams,
+      response: SecretPolicyDto,
+    },
+    put: {
+      method: 'PUT',
+      path: '/api/orgs/:orgId/secret-policy',
+      params: orgParams,
+      body: PutSecretPolicyRequest,
+      response: SecretPolicyDto,
+    },
+  },
+  /** The org's rule as it applies to the caller on a project (`setup:read`). */
+  projectSecretPolicy: {
+    get: {
+      method: 'GET',
+      path: '/api/projects/:projectId/secret-policy',
+      params: projectParams,
+      response: ProjectSecretPolicyDto,
     },
   },
   /** The plugins a project can pick from, effective for its organization (`project:read`). */

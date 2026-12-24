@@ -210,7 +210,7 @@ describe('loadAccess', () => {
 
     const accessB = await withOrg(db, orgB, (tx) => loadAccess(tx, alice));
     expect(accessB.grants.map((g) => g.roleKey)).toEqual(['owner']);
-    expect(accessB.grants[0]?.lines).toHaveLength(42); // 37 plus connection-user-mapping:read, :create and :delete (migration 0062) and the two plugin permissions
+    expect(accessB.grants[0]?.lines).toHaveLength(44); // 37 plus connection-user-mapping (migration 0062), the two plugin and the two secret-policy permissions
   });
 
   it('returns no grants for a user without assignments in the org', async () => {

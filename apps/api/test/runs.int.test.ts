@@ -624,6 +624,16 @@ describe('run reads', () => {
     expect(list.items.find((i) => i.id === onCode.id)?.changeRequest?.ref).toBe('!7');
   });
 
+  it('a run read has no delivered-secrets field, even when the run recorded some', async () => {
+    const run = await insertRun({ deliveredSecrets: [{ name: 'TOKEN', mode: 'exposed' }] });
+    const res = await get(`/api/runs/${run.id}`);
+    const dto = expectContract('runs.get', res) as RunDto;
+    expect(Object.keys(dto).filter((k) => /deliver|secret/i.test(k))).toEqual([]);
+    expect(res.body).not.toContain('TOKEN');
+    const listed = (await listRuns('')).body;
+    expect(listed).not.toMatch(/delivered/i);
+  });
+
   it('a change request needs both its ref and its url', async () => {
     const urlOnly = await insertRun({ changeRequestUrl: 'https://git.example.com/a/b/pull/9' });
     expect(expectContract('runs.get', await get(`/api/runs/${urlOnly.id}`))).toMatchObject({ changeRequest: null });

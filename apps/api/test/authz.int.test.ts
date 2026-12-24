@@ -989,6 +989,10 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'orgPlugins.update': tenant(403),
   'orgPlugins.available': tenant(403),
   'projectPlugins.list': tenant(200),
+  // org-level secret-policy:read (owner, admin) and :update (owner); the project read needs setup:read
+  'orgSecretPolicy.get': tenant(403),
+  'orgSecretPolicy.put': tenant(403),
+  'projectSecretPolicy.get': tenant(403),
   // org-level resource-allocation:read and :update are held by owner and admin only; project usage needs project:update (owner and admin)
   'resources.orgResources': tenant(403),
   'resources.orgResourceAllocationsList': tenant(403),

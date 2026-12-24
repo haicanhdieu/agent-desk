@@ -26,6 +26,7 @@ import {
   type V1Job,
 } from './gateway';
 import { FollowLog } from './follow-log';
+import { SETUP_CONTAINER } from './job-spec';
 
 /** Slices of the generated clients this gateway uses (object-parameter style of @kubernetes/client-node v2). */
 export type KubeBatchApi = Pick<BatchV1Api, 'createNamespacedJob' | 'deleteNamespacedJob' | 'listNamespacedJob'>;
@@ -86,6 +87,13 @@ const ignore =
 
 function toPhase(p: string | undefined): RunPodPhase {
   return p === 'Pending' || p === 'Running' || p === 'Succeeded' || p === 'Failed' ? p : 'Unknown';
+}
+
+/** The `setup` init container of a pod: absent when it has none; `started` once it runs or ended (its log is readable). */
+function setupStatus(pod: V1Pod): RunPod['setup'] {
+  const status = pod.status?.initContainerStatuses?.find((c) => c.name === SETUP_CONTAINER);
+  if (status) return status.state?.running || status.state?.terminated ? 'started' : 'pending';
+  return pod.spec?.initContainers?.some((c) => c.name === SETUP_CONTAINER) ? 'pending' : undefined;
 }
 
 function waitingReason(pod: V1Pod, cs: V1ContainerStatus | undefined): string | null {
@@ -205,19 +213,32 @@ export class RealKubeGateway implements KubeGateway {
     if (!pod?.metadata?.name) return null;
     const phase = toPhase(pod.status?.phase);
     const cs = pod.status?.containerStatuses?.find((c) => c.name === RUN_CONTAINER);
-    const terminated = cs?.state?.terminated;
+    const setup = setupStatus(pod);
+    const setupCs = pod.status?.initContainerStatuses?.find((c) => c.name === SETUP_CONTAINER);
+    // A failed init container ends the pod with the agent container still waiting: the setup's exit is the pod's.
+    const setupEnd = setupCs?.state?.terminated;
+    const setupFailed =
+      phase === 'Failed' && !cs?.state?.terminated && setupEnd && setupEnd.exitCode !== 0 ? setupEnd : undefined;
+    const terminated = cs?.state?.terminated ?? setupFailed;
     return {
       name: pod.metadata.name,
       phase,
       pendingSince: phase === 'Pending' ? (pod.metadata.creationTimestamp ?? null) : null,
-      reason: phase === 'Pending' ? waitingReason(pod, cs) : (terminated?.reason ?? pod.status?.reason ?? null),
+      // A waiting init container is the cause; the agent container behind it only reads "PodInitializing".
+      reason:
+        phase === 'Pending'
+          ? waitingReason(pod, setupCs?.state?.waiting ? setupCs : cs)
+          : (terminated?.reason ?? pod.status?.reason ?? null),
       exitCode: terminated ? terminated.exitCode : null,
+      ...(setup ? { setup } : {}),
+      ...(setupCs?.state?.running ? { setupRunning: true as const } : {}),
+      ...(setupFailed ? { agentNeverRan: true as const } : {}),
     };
   }
 
-  async *streamLogs(podName: string, signal: AbortSignal): AsyncIterable<string> {
+  async *streamLogs(podName: string, signal: AbortSignal, container: string = RUN_CONTAINER): AsyncIterable<string> {
     const sink = new PassThrough();
-    const controller = await this.deps.log.log(this.ns, podName, RUN_CONTAINER, sink as Writable, { follow: true });
+    const controller = await this.deps.log.log(this.ns, podName, container, sink as Writable, { follow: true });
     const stop = (): void => {
       controller.abort();
       sink.end();

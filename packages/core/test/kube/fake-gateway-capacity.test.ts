@@ -10,7 +10,7 @@ const ORG = '22222222-2222-4222-8222-222222222222';
 const PROJECT = '33333333-3333-4333-8333-333333333333';
 const idOf = (n: number) => `1111111${n}-1111-4111-8111-111111111111`;
 
-const jobFor = (n: number, size: { cpuMillicores: number; memoryMiB: number }) =>
+const jobFor = (n: number, size: { cpuMillicores: number; memoryMiB: number }, setupScript: string | null = null) =>
   buildRunJob({
     runId: idOf(n),
     orgId: ORG,
@@ -31,7 +31,7 @@ const jobFor = (n: number, size: { cpuMillicores: number; memoryMiB: number }) =
     author: { name: 'bot', email: 'bot@x.invalid', authorizedBy: 'bot' },
     pluginMarketplaces: {},
     setupTimeoutSeconds: 600,
-    setupScript: null,
+    setupScript,
     runnerSize: size,
     pod: {
       cpuRequest: '100m',
@@ -125,5 +125,25 @@ describe('FakeKubeGateway capacity counts every container', () => {
     await gw.deleteJob(`run-${idOf(1)}`);
     await gw.ensureJob(withInit(3, [container('small', '250m', '256Mi')]));
     await expect(gw.ensureJob(withInit(4, [container('small', '250m', '256Mi')]))).resolves.toBeUndefined();
+  });
+});
+
+describe('FakeKubeGateway capacity with the setup init container', () => {
+  it('a run with a setup init container counts at the reservation, not double', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'fake-kube-cap-setup-'));
+    const gw = new FakeKubeGateway(dir, { turnMs: 50, capacity: { cpuMillicores: 2000, memoryMiB: 2048 } });
+    try {
+      const size = { cpuMillicores: 1000, memoryMiB: 1024 };
+      const mk = (n: number): V1Job => jobFor(n, size, 'npm ci');
+      expect(mk(1).spec?.template.spec?.initContainers?.map((c) => c.name)).toEqual(['setup']);
+      await gw.ensureJob(mk(1));
+      await gw.ensureJob(mk(2));
+      await expect(gw.ensureJob(mk(3))).rejects.toThrow(
+        /exceeds the cluster capacity: needs 1000m cpu and 1024Mi memory/,
+      );
+    } finally {
+      await gw.killAll();
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

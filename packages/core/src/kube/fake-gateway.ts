@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, open, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -13,6 +14,7 @@ import {
   CONNECTION_ID_RE,
   TMUX_ATTACH,
   END_COMMAND,
+  RUN_CONTAINER,
   TMUX_KILL,
   runRefFromLabels,
   sameCommand,
@@ -28,7 +30,13 @@ import {
   type V1Container,
   type V1Job,
 } from './gateway';
-import { BROKER_CA_KEY, cpuQuantityToMillicores, memoryQuantityToMiB } from './job-spec';
+import {
+  BROKER_CA_KEY,
+  SETUP_CONTAINER,
+  WORKSPACE_TOKEN_KEY,
+  cpuQuantityToMillicores,
+  memoryQuantityToMiB,
+} from './job-spec';
 
 const FAKE_POD = fileURLToPath(new URL('./fake-pod.mjs', import.meta.url));
 /**
@@ -55,6 +63,8 @@ const JobFile = z.object({
   createdAt: z.string(),
   /** The Job's cpu and memory limits, kept for the capacity check. */
   limits: z.object({ cpuMillicores: z.number(), memoryMiB: z.number() }).optional(),
+  /** The Job has a `setup` init container (its log is `setup-log`, ended once the pod has `started` or `exit`). */
+  setup: z.boolean().optional(),
 });
 const SecretFile = z.object({ labels: z.record(z.string(), z.string()), data: z.record(z.string(), z.string()) });
 const VolumeFile = z.object({ labels: z.record(z.string(), z.string()), size: z.string() });
@@ -352,8 +362,31 @@ export class FakeKubeGateway implements KubeGateway {
     }
     await writeFile(
       join(dir, 'job.json'),
-      JSON.stringify({ labels: spec.metadata?.labels ?? {}, createdAt: new Date().toISOString(), limits }),
+      JSON.stringify({
+        labels: spec.metadata?.labels ?? {},
+        createdAt: new Date().toISOString(),
+        limits,
+        ...(spec.spec?.template.spec?.initContainers?.some((c) => c.name === SETUP_CONTAINER) ? { setup: true } : {}),
+      }),
     );
+
+    // The setup init container's own env (its Setup only secretKeyRefs, such as E2E_ names) is not the agent's env: the
+    // fake pod gets one process env, which must stay the agent's. The fake records what the setup phase saw as the
+    // pod's prepare lines would (a hash, never the value), ahead of the pod's own setup-log lines.
+    const setupContainer = spec.spec?.template.spec?.initContainers?.find((c) => c.name === SETUP_CONTAINER);
+    for (const e of setupContainer?.env ?? []) {
+      if (!e.name.startsWith('E2E_')) continue;
+      const ref = e.valueFrom?.secretKeyRef;
+      const value =
+        e.value !== undefined
+          ? e.value
+          : ref?.name && ref.key
+            ? (await this.readSecret(ref.name))?.[ref.key]
+            : undefined;
+      if (value === undefined) continue;
+      const hash = createHash('sha256').update(value).digest('hex').slice(0, 12);
+      await appendFile(join(dir, 'setup-log'), `agentdesk: setup-env ${e.name} ${hash}\n`);
+    }
 
     const env: Record<string, string> = {};
     // Like the cluster: env comes from literal values and explicit secretKeyRefs only, so the workspace token key (a
@@ -380,6 +413,21 @@ export class FakeKubeGateway implements KubeGateway {
         await writeFile(caFile, pem);
         env.BROKER_CA_PATH = caFile;
       }
+    }
+    // The cluster mounts the workspace token from the Job's Secret volume at an absolute path the fake pod does not
+    // have: give it the Secret's token as a file in its Job dir, or drop the variable so it never reads a host path.
+    const tokenSecret = spec.spec?.template.spec?.volumes?.find((v) =>
+      v.secret?.items?.some((i) => i.key === WORKSPACE_TOKEN_KEY),
+    )?.secret;
+    const token = tokenSecret?.secretName
+      ? (await this.readSecret(tokenSecret.secretName))?.[WORKSPACE_TOKEN_KEY]
+      : undefined;
+    if (token !== undefined) {
+      const tokenFile = join(dir, 'workspace-token');
+      await writeFile(tokenFile, token, { mode: 0o600 });
+      env.AGENTDESK_TOKEN_FILE = tokenFile;
+    } else {
+      delete env.AGENTDESK_TOKEN_FILE;
     }
     this.envs.set(name, env);
 
@@ -418,6 +466,15 @@ export class FakeKubeGateway implements KubeGateway {
   }
 
   async getRunPod(jobName: string): Promise<RunPod | null> {
+    const pod = await this.readRunPod(jobName);
+    if (pod === null) return null;
+    // The fake has no init phase of its own: a setup container counts as started as soon as the Job exists.
+    const raw = await readOrNull(join(this.jobDir(jobName), 'job.json'));
+    const hasSetup = raw !== null && JobFile.safeParse(JSON.parse(raw)).data?.setup === true;
+    return hasSetup ? { ...pod, setup: 'started' } : pod;
+  }
+
+  private async readRunPod(jobName: string): Promise<RunPod | null> {
     this.assertReachable();
     const dir = this.jobDir(jobName);
     const jobRaw = await readOrNull(join(dir, 'job.json'));
@@ -444,16 +501,18 @@ export class FakeKubeGateway implements KubeGateway {
     };
   }
 
-  async *streamLogs(podName: string, signal: AbortSignal): AsyncIterable<string> {
+  async *streamLogs(podName: string, signal: AbortSignal, container: string = RUN_CONTAINER): AsyncIterable<string> {
     const dir = this.jobDir(podName);
+    const isSetup = container === SETUP_CONTAINER;
+    const logFile = join(dir, isSetup ? 'setup-log' : 'log');
     let offset = 0;
     let partial = '';
     const decoder = new StringDecoder('utf8'); // a multi-byte character may straddle two reads
     while (!signal.aborted) {
       this.assertReachable();
       // Check for the exit marker before reading: everything logged before it is then read in this pass.
-      const exited = existsSync(join(dir, 'exit')) || !existsSync(dir);
-      const buf = await readFrom(join(dir, 'log'), offset);
+      const exited = existsSync(join(dir, 'exit')) || !existsSync(dir) || (isSetup && existsSync(join(dir, 'started')));
+      const buf = await readFrom(logFile, offset);
       offset += buf.length;
       partial += decoder.write(buf);
       const lines = partial.split('\n');

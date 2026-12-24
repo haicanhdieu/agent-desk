@@ -1,8 +1,22 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
-import { AuditEntryDto, MemberDto, OrgDto, ProjectDto, pageOf } from '@agentdesk/contracts';
-import { API, inviteAndSignIn, inviteViaApi, ok, type InviteScope, type RoleKey } from './helpers';
-import { REPO_P1, REPO_P2, createFakeProject, roleIdsOf, type Actor } from './rbac-cast';
+import { AgentDto, AuditEntryDto, MemberDto, OrgDto, ProjectDto, RuleDto, pageOf } from '@agentdesk/contracts';
+import {
+  AMPLE_LIMITS,
+  API,
+  defaultRunnerId,
+  inviteAndSignIn,
+  inviteViaApi,
+  ok,
+  podLogLines,
+  postFakeComment,
+  seedProjectLimits,
+  setRunnerSize,
+  waitForStatus,
+  type InviteScope,
+  type RoleKey,
+} from './helpers';
+import { REPO_P1, REPO_P2, createFakeProject, mapActor, providerUserOf, roleIdsOf, type Actor } from './rbac-cast';
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
@@ -95,6 +109,9 @@ const toastOf = (page: Page, title: string): Locator =>
   page.getByRole('status').or(page.getByRole('alert')).filter({ hasText: title });
 const rowOf = (page: Page, text: string): Locator => page.getByRole('row').filter({ hasText: text });
 const STATUS = 3;
+/** The Organization form (Name and URL): the Runner secrets section is a second form with a Save of its own. */
+const organizationForm = (page: Page): Locator =>
+  page.locator('form').filter({ has: page.getByLabel('Name', { exact: true }) });
 
 /** The Projects page, loaded (its heading and the Settings-less or Settings top bar are settled). */
 async function openProjects(page: Page, slug: string): Promise<void> {
@@ -188,7 +205,7 @@ test('TC-13.9: O opens Invitations from the org menu, invites a person as Member
 /** O renames the org through General: types the name, presses Save, waits for the toast. */
 async function renameThroughUi(page: Page, name: string): Promise<void> {
   await nameInput(page).fill(name);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await organizationForm(page).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(toastOf(page, 'Organization updated')).toBeVisible();
 }
 
@@ -242,7 +259,7 @@ test('TC-16.3: O changes the URL to a fresh slug and confirms "Change URL": the 
     await expect(h1(page, 'General')).toBeVisible();
     await expect(slugInput(page)).toHaveValue(w.org.slug);
     await slugInput(page).fill(fresh);
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await organizationForm(page).getByRole('button', { name: 'Save', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Change the organization URL?' });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Change URL', exact: true }).click();
@@ -403,5 +420,241 @@ test('TC-18.8: member B deleting a random uuid member gets 403, not 404', async 
     const res = await b.api.delete(`/api/orgs/${w.org.id}/members/${randomUUID()}`);
     expect(res.status()).toBe(403);
     expect((await membersOf(w)).length).toBe(before);
+  });
+});
+
+// ---- BR-21, BR-22, BR-38: the org exposed-secrets setting (ADR-0107) ----
+
+type Policy = 'allowed' | 'owner_only' | 'forbidden';
+
+const runnerSecrets = (page: Page): Locator => page.getByRole('region', { name: 'Runner secrets' });
+const policyCard = (page: Page, title: string): Locator =>
+  runnerSecrets(page).getByRole('radio', { name: new RegExp(`^${title}`) });
+const sectionSave = (page: Page): Locator => runnerSecrets(page).getByRole('button', { name: 'Save', exact: true });
+const hash12 = (value: string): string => createHash('sha256').update(value).digest('hex').slice(0, 12);
+
+/** Given: the org's setting, set as the owner over the API. */
+async function setPolicy(w: World, policy: Policy): Promise<void> {
+  await ok(await w.o.api.put(`/api/orgs/${w.org.id}/secret-policy`, { data: { policy } }), 200, `policy ${policy}`);
+}
+
+async function openGeneral(page: Page, slug: string): Promise<void> {
+  await page.goto(generalUrl(slug));
+  await expect(h1(page, 'General')).toBeVisible();
+}
+
+test('TC-21.1: the owner picks Owner only in Runner secrets and presses the section Save: a toast shows and after the reload the section shows Owner only', async ({
+  browser,
+}) => {
+  await withWorld(browser, async (w) => {
+    await setPolicy(w, 'allowed');
+    const page = w.o.page;
+    await openGeneral(page, w.org.slug);
+    await expect(policyCard(page, 'Allowed')).toBeChecked();
+    await policyCard(page, 'Owner only').check();
+    await sectionSave(page).click();
+    await expect(toastOf(page, 'Saved')).toBeVisible();
+
+    await page.reload();
+    await expect(h1(page, 'General')).toBeVisible();
+    await expect(policyCard(page, 'Owner only')).toBeChecked();
+  });
+});
+
+test('TC-21.2: an org admin who is not owner sees Owner only as text with the note and no control to change it', async ({
+  browser,
+}) => {
+  await withWorld(browser, async (w) => {
+    await setPolicy(w, 'owner_only');
+    const a = await join(w.scope, browser, w.org, 'a', 'admin');
+    await openGeneral(a.page, w.org.slug);
+    const section = runnerSecrets(a.page);
+    await expect(section.getByText('Owner only', { exact: true })).toBeVisible();
+    await expect(section.getByText('Only an organization owner can change this.', { exact: true })).toBeVisible();
+    await expect(section.getByRole('radio')).toHaveCount(0);
+    await expect(section.getByRole('button')).toHaveCount(0);
+  });
+});
+
+for (const [tc, roleKey, who] of [
+  ['TC-21.3', 'member', 'org member'],
+  ['TC-21.4', 'viewer', 'org viewer'],
+] as const) {
+  test(`${tc}: an ${who} opens org General and sees no Runner secrets section`, async ({ browser }) => {
+    await withWorld(browser, async (w) => {
+      await setPolicy(w, 'owner_only');
+      const p = await join(w.scope, browser, w.org, 'p', roleKey);
+      await p.page.goto(generalUrl(w.org.slug));
+      // The page settles on General or on its no-access notice; either way the section never shows.
+      await expect(
+        h1(p.page, 'General').or(p.page.getByRole('heading', { name: "You don't have access" })),
+      ).toBeVisible();
+      await expect(p.page.getByRole('heading', { name: 'Runner secrets' })).toHaveCount(0);
+      await expect(runnerSecrets(p.page)).toHaveCount(0);
+      // Control: the owner sees it, so a missing section above is the role and not a page that never rendered it.
+      await openGeneral(w.o.page, w.org.slug);
+      await expect(runnerSecrets(w.o.page)).toBeVisible();
+    });
+  });
+}
+
+test('TC-21.5: the owner picks Forbidden: the help shows, the toast says Saved and the reload shows Forbidden', async ({
+  browser,
+}) => {
+  await withWorld(browser, async (w) => {
+    await setPolicy(w, 'allowed');
+    const page = w.o.page;
+    await openGeneral(page, w.org.slug);
+    const help = 'Runs on a runner that still has an exposed secret fail to start, naming the secret.';
+    await expect(runnerSecrets(page).getByText(help, { exact: true })).toHaveCount(0);
+    await policyCard(page, 'Forbidden').check();
+    await expect(runnerSecrets(page).getByText(help, { exact: true })).toBeVisible();
+    await sectionSave(page).click();
+    await expect(toastOf(page, 'Saved')).toBeVisible();
+
+    await page.reload();
+    await expect(h1(page, 'General')).toBeVisible();
+    await expect(policyCard(page, 'Forbidden')).toBeChecked();
+  });
+});
+
+test('TC-22.1: after the owner sets Exposed secrets to Owner only, the org audit page shows an entry "updated the organization settings" by the owner', async ({
+  browser,
+}) => {
+  await withWorld(browser, async (w) => {
+    await setPolicy(w, 'allowed');
+    const page = w.o.page;
+    await page.goto(`/o/${w.org.slug}/settings/audit`);
+    await expect(h1(page, 'Audit log')).toBeVisible();
+    const entry = rowOf(page, 'updated the organization settings');
+    const before = await entry.count();
+    const policyEntry = rowOf(page, 'updated the Exposed secrets policy');
+    const policyBefore = await policyEntry.count();
+
+    await openGeneral(page, w.org.slug);
+    await policyCard(page, 'Owner only').check();
+    await sectionSave(page).click();
+    await expect(toastOf(page, 'Saved')).toBeVisible();
+
+    await page.goto(`/o/${w.org.slug}/settings/audit`);
+    await expect(h1(page, 'Audit log')).toBeVisible();
+    await expect(entry).toHaveCount(before + 1);
+    await expect(entry.first()).toContainText(w.o.handle);
+    await expect(policyEntry).toHaveCount(policyBefore + 1);
+    await expect(page.getByText('performed the action')).toHaveCount(0);
+  });
+});
+
+/** A project of the world's owner that starts runs on the default runner; returns that runner and a run starter. */
+async function runnableRunner(
+  w: World,
+): Promise<{ runnerId: string; projectId: string; start: () => Promise<string> }> {
+  const project = await createProject(w.o, REPO_P1);
+  const api = w.o.api;
+  await setRunnerSize(api, project.id, { cpuMillicores: 500, memoryMiB: 1024 });
+  await seedProjectLimits(api, w.org.id, project.id, AMPLE_LIMITS);
+  const agent = AgentDto.parse(await ok(await api.get(`/api/projects/${project.id}/agent`), 200, 'agent'));
+  await ok(
+    await api.put(`/api/agents/${agent.id}/credential`, {
+      data: { type: 'api_key', value: 'sk-ant-e2e-secret-policy' },
+    }),
+    200,
+    'set credential',
+  );
+  RuleDto.parse(
+    await ok(
+      await api.post(`/api/projects/${project.id}/rules`, {
+        data: {
+          trigger: { type: 'command', command: 'sp-run', labelFilter: [], target: 'any' },
+          enabled: true,
+          kind: 'prompt',
+          prompt: 'Reply with one short sentence.',
+        },
+      }),
+      201,
+      'create rule',
+    ),
+  );
+  await mapActor(w.o, project.id, project.codeConnectionId ?? '', w.o);
+  const runnerId = await defaultRunnerId(api, project.id);
+  const start = async (): Promise<string> => {
+    const number = randomInt(100_000, 1_000_000_000);
+    await ok(
+      await api.post('/dev/fake/tickets', { data: { repoPath: REPO_P1, number, kind: 'pr', title: 'secret policy' } }),
+      201,
+      'fake ticket',
+    );
+    const comment = await postFakeComment(api, {
+      side: 'code',
+      repoPath: REPO_P1,
+      ticketRef: String(number),
+      projectId: project.id,
+      authorId: providerUserOf(w.o).providerUserId,
+      authorHandle: w.o.handle,
+      body: '/sp-run',
+    });
+    expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
+    const runId = comment.runId ?? '';
+    await waitForStatus(w.o.page, runId, 'idle', 90_000);
+    return runId;
+  };
+  return { runnerId, projectId: project.id, start };
+}
+
+test('TC-38.1: after Allowed to Owner only the runner Environment tab still shows E2E_DB_PASS as Exposed, with no banner and no Turned off marker', async ({
+  browser,
+}) => {
+  await withWorld(browser, async (w) => {
+    const { runnerId, projectId } = await runnableRunner(w);
+    await setPolicy(w, 'allowed');
+    const name = 'E2E_DB_PASS';
+    await ok(
+      await w.o.api.post(`/api/runners/${runnerId}/env-secrets`, {
+        data: { name, value: 'test-dbpass-not-real-1', mode: 'exposed' },
+      }),
+      201,
+      'add exposed secret',
+    );
+    const page = w.o.page;
+    await openGeneral(page, w.org.slug);
+    await policyCard(page, 'Owner only').check();
+    await sectionSave(page).click();
+    await expect(toastOf(page, 'Saved')).toBeVisible();
+
+    await page.goto(`/o/${w.org.slug}/p/${projectId}/desk/runners?tab=environment`);
+    const secrets = page.getByRole('region', { name: 'Secrets' });
+    const item = secrets.getByRole('listitem').filter({ hasText: name });
+    await expect(item).toContainText('Exposed');
+    await expect(item.getByText('Turned off')).toHaveCount(0);
+    await expect(page.getByText('Exposed secrets are turned off for this organization')).toHaveCount(0);
+  });
+});
+
+test('TC-38.2: after Allowed to Owner only a run on that runner starts and its pod log holds the hash of the real E2E_DB_PASS value', async ({
+  browser,
+}) => {
+  await withWorld(browser, async (w) => {
+    const { runnerId, start } = await runnableRunner(w);
+    await setPolicy(w, 'allowed');
+    const value = 'test-dbpass-not-real-1';
+    await ok(
+      await w.o.api.post(`/api/runners/${runnerId}/env-secrets`, {
+        data: { name: 'E2E_DB_PASS', value, mode: 'exposed' },
+      }),
+      201,
+      'add exposed secret',
+    );
+    await setPolicy(w, 'owner_only');
+
+    const runId = await start();
+    try {
+      await expect
+        .poll(async () => (await podLogLines(runId)).includes(`agentdesk: env E2E_DB_PASS ${hash12(value)}`), {
+          timeout: 60_000,
+        })
+        .toBe(true);
+    } finally {
+      await w.o.api.post(`/api/runs/${runId}/cancel`).catch(() => null);
+    }
   });
 });

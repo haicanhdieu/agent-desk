@@ -185,8 +185,12 @@ async function scm(store: FakeStore, req: IncomingMessage, res: ServerResponse, 
     return send(res, 200, { public: true });
   }
   const credential = bearerOf(req.headers.authorization);
+  // The echo alone also answers a placeholder (what the pod holds where a Gateway secret belongs), so a test can read
+  // back what reached the host unswapped; every other value, and every other route, still needs the workspace token.
+  const isEcho = rest.length === 1 && rest[0] === 'echo' && req.method === 'GET';
+  if (isEcho && credential !== null && credential.includes(PLACEHOLDER_MARK)) return send(res, 200, { credential });
   if (credential !== FAKE_WORKSPACE_TOKEN) throw new HttpAnswer(401);
-  if (rest.length === 1 && rest[0] === 'echo' && req.method === 'GET') return send(res, 200, { credential });
+  if (isEcho) return send(res, 200, { credential });
   const repoPath = pathOf(rest[0], rest[1]);
   const action = rest.slice(2).join('/');
   if (action === '' && req.method === 'GET') {

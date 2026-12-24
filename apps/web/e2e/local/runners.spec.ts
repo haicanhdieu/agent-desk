@@ -212,7 +212,11 @@ async function addVar(runnerId: string, name: string, value: string): Promise<vo
 }
 
 async function addSecret(runnerId: string, name: string, value: string): Promise<void> {
-  await ok(await owner.request.post(`/api/runners/${runnerId}/env-secrets`, { data: { name, value } }), 201, name);
+  await ok(
+    await owner.request.post(`/api/runners/${runnerId}/env-secrets`, { data: { name, value, mode: 'exposed' } }),
+    201,
+    name,
+  );
 }
 
 /** The runner's latest saved script version (0 when none). */

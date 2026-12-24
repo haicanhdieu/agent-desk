@@ -12,6 +12,7 @@ import {
   runPodConfigFrom,
   runPodReservation,
   setupTestReservation,
+  SETUP_CONTAINER,
   type ProjectEnvInput,
   type RunJobInput,
   type SetupTestJobInput,
@@ -612,8 +613,17 @@ describe('buildSetupTestJob', () => {
     }
   });
 
-  it('keeps the emptyDir with its size limit and no HOME override', () => {
+  it('puts HOME and the state folder on the shared volume, so the agent container finds what setup prepared', () => {
     const pod = buildSetupTestJob(setupInput()).spec?.template.spec;
+    for (const c of [pod?.initContainers?.[0], pod?.containers[0]]) {
+      expect(c?.env).toContainEqual({ name: 'HOME', value: '/workspace/home' });
+      expect(c?.env).toContainEqual({ name: 'AGENTDESK_STATE_DIR', value: '/workspace/home/.agentdesk' });
+      expect(c?.volumeMounts).toContainEqual({ name: 'workspace', mountPath: '/workspace' });
+    }
+  });
+
+  it('keeps the emptyDir with its size limit and no HOME override without a script', () => {
+    const pod = buildSetupTestJob(setupInput({ script: '' })).spec?.template.spec;
     expect(pod?.volumes?.find((v) => v.name === 'workspace')).toEqual({
       name: 'workspace',
       emptyDir: { sizeLimit: '2Gi' },
@@ -653,10 +663,13 @@ describe('buildSetupTestJob', () => {
       PLUGIN_MARKETPLACES: '{"claude-plugins-official":"anthropics/claude-plugins-official"}',
       SETUP_TIMEOUT_SECONDS: '600',
       SETUP_SCRIPT: 'npm ci',
+      HOME: '/workspace/home',
+      AGENTDESK_STATE_DIR: '/workspace/home/.agentdesk',
       AGENTDESK_TOKEN_FILE: '/var/run/agentdesk/workspace-token/token',
       AGENTDESK_GIT_USERNAME: 'x-access-token',
       AGENTDESK_GIT_HOST: 'fake.invalid',
       AGENTDESK_CLI_TOKEN_ENV: 'GH_TOKEN',
+      RUN_PHASE: 'agent',
     });
     expect(env).not.toHaveProperty('PROMPT');
     expect(env).not.toHaveProperty('MAX_TURNS');
@@ -683,7 +696,11 @@ describe('buildSetupTestJob', () => {
         ...job.spec,
         template: {
           ...job.spec?.template,
-          spec: { ...job.spec?.template.spec, containers: [{ ...c, env: undefined }] },
+          spec: {
+            ...job.spec?.template.spec,
+            initContainers: (job.spec?.template.spec?.initContainers ?? []).map((i) => ({ ...i, env: undefined })),
+            containers: [{ ...c, env: undefined }],
+          },
         },
       },
     });
@@ -984,5 +1001,104 @@ describe('credential broker in the Job spec', () => {
 
   it('rejects a placeholder env name outside the pod env name rule', () => {
     expect(() => buildRunJob(input({ broker: { placeholderEnv: [{ name: 'bad-name', value: 'x' }] } }))).toThrow();
+  });
+});
+
+describe('setup init container for Setup only secrets', () => {
+  const secrets = [
+    { name: 'NPM_TOKEN', key: 'NPM_TOKEN' },
+    { name: 'REGISTRY_PASS', key: 'registry-pass' },
+  ];
+  const withScript = (over: Partial<RunJobInput> = {}) =>
+    input({ setupScript: 'npm ci', setupOnlySecrets: secrets, ...over });
+  const podOf = (j: V1Job) => j.spec?.template.spec;
+  const size = { cpuMillicores: 1500, memoryMiB: 3000 };
+  const initLimitsTotal = (j: V1Job) => {
+    const pod = podOf(j);
+    const lim = (c: { resources?: { limits?: Record<string, string> } } | undefined) => ({
+      cpuMillicores: cpuQuantityToMillicores(String(c?.resources?.limits?.cpu ?? '0')),
+      memoryMiB: memoryQuantityToMiB(String(c?.resources?.limits?.memory ?? '0')),
+    });
+    const main = lim(pod?.containers[0]);
+    const init = lim(pod?.initContainers?.[0]);
+    return {
+      cpuMillicores: Math.max(main.cpuMillicores, init.cpuMillicores),
+      memoryMiB: Math.max(main.memoryMiB, init.memoryMiB),
+    };
+  };
+
+  it('a fresh start with a setup script has a setup init container before the agent container', () => {
+    const pod = podOf(buildRunJob(withScript()));
+    expect(SETUP_CONTAINER).toBe('setup');
+    expect(pod?.initContainers?.map((c) => c.name)).toEqual(['setup']);
+    expect(pod?.containers.map((c) => c.name)).toEqual(['agent']);
+    expect(pod?.initContainers?.[0]?.image).toBe(pod?.containers[0]?.image);
+    expect(pod?.initContainers?.[0]?.env).toContainEqual({ name: 'RUN_PHASE', value: 'prepare' });
+    expect(pod?.containers[0]?.env).toContainEqual({ name: 'RUN_PHASE', value: 'agent' });
+    expect(pod?.initContainers?.[0]?.resources).toEqual(pod?.containers[0]?.resources);
+  });
+
+  it('a resume pod has no setup container, whatever the secrets', () => {
+    const pod = podOf(buildRunJob(withScript({ resume: true })));
+    expect(pod?.initContainers).toBeUndefined();
+    expect(JSON.stringify(pod)).not.toContain('RUN_PHASE');
+    expect(JSON.stringify(pod)).not.toContain('registry-pass');
+  });
+
+  it('a fresh start without a setup script has no setup container', () => {
+    const pod = podOf(buildRunJob(withScript({ setupScript: null })));
+    expect(pod?.initContainers).toBeUndefined();
+    expect(JSON.stringify(pod)).not.toContain('registry-pass');
+  });
+
+  it('Setup only secrets are secretKeyRefs only in the setup container', () => {
+    const pod = podOf(buildRunJob(withScript()));
+    expect(pod?.initContainers?.[0]?.env).toContainEqual({
+      name: 'REGISTRY_PASS',
+      valueFrom: { secretKeyRef: { name: `run-${RUN}`, key: 'registry-pass' } },
+    });
+    expect(pod?.initContainers?.[0]?.env?.find((e) => e.name === 'NPM_TOKEN')?.value).toBeUndefined();
+    const agent = JSON.stringify(pod?.containers[0]);
+    expect(agent).not.toContain('NPM_TOKEN');
+    expect(agent).not.toContain('registry-pass');
+  });
+
+  it("the init container's limits do not exceed the main container's, so the total stays the reservation", () => {
+    const job = buildRunJob(withScript({ runnerSize: size }));
+    const pod = podOf(job);
+    expect(pod?.initContainers?.[0]?.resources?.limits).toEqual(pod?.containers[0]?.resources?.limits);
+    expect(initLimitsTotal(job)).toEqual(runPodReservation(input({ runnerSize: size })));
+  });
+
+  it('a Setup only name that clashes with another env name throws', () => {
+    expect(() => buildRunJob(withScript({ setupOnlySecrets: [{ name: 'BOT_NAME', key: 'x' }] }))).toThrow(
+      ProjectEnvClashError,
+    );
+    expect(() =>
+      buildRunJob(
+        withScript({
+          projectEnv: { plain: [{ name: 'NPM_TOKEN', value: 'v' }], secretNames: [] },
+        }),
+      ),
+    ).toThrow(ProjectEnvClashError);
+  });
+
+  it('a setup test with a script has the setup container, its limits equal the main and the total the reservation', () => {
+    const job = buildSetupTestJob(setupInput({ setupOnlySecrets: secrets, runnerSize: size }));
+    const pod = podOf(job);
+    expect(pod?.initContainers?.map((c) => c.name)).toEqual(['setup']);
+    expect(pod?.initContainers?.[0]?.env).toContainEqual({
+      name: 'REGISTRY_PASS',
+      valueFrom: { secretKeyRef: { name: `setup-test-${TEST_ID}`, key: 'registry-pass' } },
+    });
+    expect(JSON.stringify(pod?.containers[0])).not.toContain('registry-pass');
+    expect(pod?.initContainers?.[0]?.resources).toEqual(pod?.containers[0]?.resources);
+    expect(initLimitsTotal(job)).toEqual(setupTestReservation(input().pod, size));
+  });
+
+  it('a setup test without a script has no setup container', () => {
+    expect(
+      podOf(buildSetupTestJob(setupInput({ script: '', setupOnlySecrets: secrets })))?.initContainers,
+    ).toBeUndefined();
   });
 });

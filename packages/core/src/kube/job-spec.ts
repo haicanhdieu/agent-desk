@@ -112,6 +112,15 @@ export class ProjectEnvClashError extends Error {
   }
 }
 
+/** The init container that runs the setup script (RUN_PHASE=prepare) before the agent container, on a fresh start. */
+export const SETUP_CONTAINER = 'setup';
+
+/** A Setup only secret: the env var name and the key in the Job's Secret it reads. Only the setup container gets it. */
+export interface SetupOnlySecret {
+  name: string;
+  key: string;
+}
+
 /** Key in the run Secret that holds the broker proxy URL (with the run's proxy credentials); only ever a `secretKeyRef`. */
 export const BROKER_PROXY_URL_KEY = 'broker-proxy-url';
 /** Key in the run Secret that holds the run CA the broker's TLS interception is trusted through. */
@@ -168,6 +177,8 @@ export interface RunJobInput {
   author: { name: string; email: string; authorizedBy: string };
   /** Approved plugin stores (store -> source) from platform config; reaches the pod as one JSON env value. */
   pluginMarketplaces: Record<string, string>;
+  /** Setup only secrets: `secretKeyRef`s in the `setup` init container only (a fresh start with a setup script). */
+  setupOnlySecrets?: SetupOnlySecret[];
   /** Cap on the repo setup script, from platform config. */
   setupTimeoutSeconds: number;
   /** The project's saved setup script (untrusted text): an env value only. Null or empty means none. */
@@ -349,6 +360,8 @@ function podJob(o: {
   runnerSize?: ResourceVector | null;
   projectEnv?: ProjectEnvInput;
   broker?: BrokerInput;
+  /** Run the setup script in a `setup` init container (same image and resources) with these Setup only secrets. */
+  setup?: { secrets: readonly SetupOnlySecret[] };
 }): V1Job {
   const { name, labels, pod: p } = o;
   const sized = podCpuMemory(o);
@@ -366,11 +379,35 @@ function podJob(o: {
     { name: 'AGENTDESK_CLI_TOKEN_ENV', value: o.cliTokenEnvName },
     ...o.env,
   ];
-  const projectEnv = projectEnvVars(o.projectEnv, name, [
-    ...platformEnv.map((e) => e.name),
-    o.cliTokenEnvName,
-    WORKSPACE_TOKEN_KEY,
-  ]);
+  const platformNames = [...platformEnv.map((e) => e.name), o.cliTokenEnvName, WORKSPACE_TOKEN_KEY];
+  const setupOnlyNames = (o.setup?.secrets ?? []).map((s) => s.name);
+  const clash = setupOnlyNames.find((n, i) => platformNames.includes(n) || setupOnlyNames.indexOf(n) !== i);
+  if (clash !== undefined) throw new ProjectEnvClashError(clash);
+  const projectEnv = projectEnvVars(o.projectEnv, name, [...platformNames, ...setupOnlyNames]);
+  const setupEnv: V1EnvVar[] = (o.setup?.secrets ?? []).map((s): V1EnvVar => ({
+    name: s.name,
+    valueFrom: { secretKeyRef: { name, key: s.key } },
+  }));
+  const resources = {
+    requests: sized.requests,
+    limits: { ...sized.limits, 'ephemeral-storage': p.ephemeralStorageLimit },
+  };
+  const securityContext = {
+    allowPrivilegeEscalation: false,
+    runAsNonRoot: true,
+    runAsUser: RUNNER_UID,
+    capabilities: { drop: ['ALL'] },
+    seccompProfile: { type: 'RuntimeDefault' as const },
+  };
+  const volumeMounts = [
+    { name: 'workspace', mountPath: '/workspace' },
+    { name: TOKEN_VOLUME, mountPath: TOKEN_DIR, readOnly: true },
+    { name: RUN_VOLUME, mountPath: RUN_DIR },
+    ...(o.broker
+      ? [{ name: BROKER_CA_VOLUME, mountPath: BROKER_CA_PATH, subPath: BROKER_CA_FILE, readOnly: true }]
+      : []),
+  ];
+  const containerEnv = [...projectEnv, ...platformEnv];
   return {
     apiVersion: 'batch/v1',
     kind: 'Job',
@@ -396,30 +433,28 @@ function podJob(o: {
           ...(p.tolerations ? { tolerations: p.tolerations } : {}),
           ...(p.runtimeClassName ? { runtimeClassName: p.runtimeClassName } : {}),
           ...(p.userNamespace ? { hostUsers: false } : {}),
+          ...(o.setup
+            ? {
+                initContainers: [
+                  {
+                    name: SETUP_CONTAINER,
+                    image: o.image,
+                    env: [...containerEnv, ...setupEnv, { name: 'RUN_PHASE', value: 'prepare' }].map(literalEnv),
+                    resources,
+                    securityContext,
+                    volumeMounts,
+                  },
+                ],
+              }
+            : {}),
           containers: [
             {
               name: RUN_CONTAINER,
               image: o.image,
-              env: [...projectEnv, ...platformEnv].map(literalEnv),
-              resources: {
-                requests: sized.requests,
-                limits: { ...sized.limits, 'ephemeral-storage': p.ephemeralStorageLimit },
-              },
-              securityContext: {
-                allowPrivilegeEscalation: false,
-                runAsNonRoot: true,
-                runAsUser: RUNNER_UID,
-                capabilities: { drop: ['ALL'] },
-                seccompProfile: { type: 'RuntimeDefault' },
-              },
-              volumeMounts: [
-                { name: 'workspace', mountPath: '/workspace' },
-                { name: TOKEN_VOLUME, mountPath: TOKEN_DIR, readOnly: true },
-                { name: RUN_VOLUME, mountPath: RUN_DIR },
-                ...(o.broker
-                  ? [{ name: BROKER_CA_VOLUME, mountPath: BROKER_CA_PATH, subPath: BROKER_CA_FILE, readOnly: true }]
-                  : []),
-              ],
+              env: (o.setup ? [...containerEnv, { name: 'RUN_PHASE', value: 'agent' }] : containerEnv).map(literalEnv),
+              resources,
+              securityContext,
+              volumeMounts,
             },
           ],
           volumes: [
@@ -458,6 +493,15 @@ function podJob(o: {
 }
 
 /**
+ * HOME on the workspace volume (a resumed run finds the conversation there), and where the runner scripts keep their
+ * state (agentdesk-status, hooks, the branches baseline): one path for writer and readers.
+ */
+const VOLUME_HOME_ENV: readonly V1EnvVar[] = [
+  { name: 'HOME', value: '/workspace/home' },
+  { name: 'AGENTDESK_STATE_DIR', value: '/workspace/home/.agentdesk' },
+];
+
+/**
  * The run Job. The image's entrypoint runs the agent; nothing here builds a command line,
  * so untrusted values (the prompt, refs) are only ever env values. The repo URL and the agent credential come from
  * Secret `run-{runId}` through `secretKeyRef`s; the workspace token is a mounted file (see `podJob`).
@@ -468,13 +512,8 @@ export function buildRunJob(input: RunJobInput): V1Job {
   // Invalid tools throw before any spec is built.
   const runnerTools = runnerToolsSchema.parse(input.runnerTools ?? []);
   const commentIdShapes = CommentIdShapes.parse(input.commentIdShapes ?? []);
-  // The agent's home lives on the volume so a resumed pod finds the conversation.
-  const home: V1EnvVar = { name: 'HOME', value: '/workspace/home' };
-  // Where the runner scripts keep their state (agentdesk-status, hooks, the branches baseline): one path for writer and readers.
-  const stateDir: V1EnvVar = { name: 'AGENTDESK_STATE_DIR', value: '/workspace/home/.agentdesk' };
   const common: V1EnvVar[] = [
-    home,
-    stateDir,
+    ...VOLUME_HOME_ENV,
     { name: 'AGENTDESK_COMMENT_ID_SHAPES', value: JSON.stringify(commentIdShapes) },
     { name: 'BOT_NAME', value: input.botName },
     { name: 'BOT_EMAIL', value: input.botEmail },
@@ -514,6 +553,7 @@ export function buildRunJob(input: RunJobInput): V1Job {
     runnerSize: input.runnerSize ?? null,
     projectEnv: input.projectEnv,
     ...(input.broker ? { broker: input.broker } : {}),
+    ...(!input.resume && input.setupScript ? { setup: { secrets: input.setupOnlySecrets ?? [] } } : {}),
   });
 }
 
@@ -540,6 +580,8 @@ export interface SetupTestJobInput {
   runnerSize?: ResourceVector | null;
   /** The project's env vars and secret names; absent means none. */
   projectEnv?: ProjectEnvInput;
+  /** Setup only secrets: `secretKeyRef`s in the `setup` init container only. */
+  setupOnlySecrets?: SetupOnlySecret[];
   /** Route the pod through the credential broker; absent is the spec without it. */
   broker?: BrokerInput;
 }
@@ -570,7 +612,9 @@ export function buildSetupTestJob(input: SetupTestJobInput): V1Job {
     { name: 'BOT_EMAIL', value: input.botEmail },
     { name: 'PLUGIN_MARKETPLACES', value: JSON.stringify(input.pluginMarketplaces) },
     { name: 'SETUP_TIMEOUT_SECONDS', value: String(input.setupTimeoutSeconds) },
-    ...(input.script ? [{ name: 'SETUP_SCRIPT', value: input.script }] : []),
+    // With a script the pod has two containers: what `setup` leaves in HOME (tools, plugins, the prepared marker) must
+    // be on the volume the `agent` container shares.
+    ...(input.script ? [{ name: 'SETUP_SCRIPT', value: input.script }, ...VOLUME_HOME_ENV] : []),
   ];
   return podJob({
     name: setupTestJobName(input.setupTestId),
@@ -586,5 +630,6 @@ export function buildSetupTestJob(input: SetupTestJobInput): V1Job {
     runnerSize: setupTestReservation(input.pod, input.runnerSize),
     projectEnv: input.projectEnv,
     ...(input.broker ? { broker: input.broker } : {}),
+    ...(input.script ? { setup: { secrets: input.setupOnlySecrets ?? [] } } : {}),
   });
 }

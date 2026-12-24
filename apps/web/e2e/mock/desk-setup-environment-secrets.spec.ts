@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ids } from '../../src/mocks/dto/ids';
-import { seedOnboarding } from './mock';
+import { seedLists, seedOnboarding } from './mock';
 
 /*
  * Workspace setup, Environment tab (issue 176), mock side: the secrets flow (add, replace, remove), the name and value
@@ -20,7 +20,7 @@ const submit = (page: Page) => form(page).getByRole('button', { name: 'Add secre
 const row = (page: Page, name: string) => secrets(page).getByText(name, { exact: true });
 const item = (page: Page, name: string): Locator => secrets(page).getByRole('listitem').filter({ hasText: name });
 const replaceButtons = (page: Page): Locator => secrets(page).getByRole('button', { name: /^Edit / });
-const nameField = (page: Page) => form(page).getByRole('textbox', { name: 'Name' });
+const nameField = (page: Page) => form(page).getByRole('textbox', { name: 'Name', exact: true });
 const valueField = (page: Page) => form(page).getByLabel('Value', { exact: true });
 
 const NAME_ERROR = 'Use letters, digits and _, and do not start with a digit.';
@@ -42,6 +42,10 @@ async function openForm(page: Page) {
 async function fillAndSubmit(page: Page, name: string, value?: string) {
   await nameField(page).fill(name);
   if (value !== undefined) await valueField(page).fill(value);
+  // A secret needs a mode; Exposed is today's behaviour under the default Allowed policy.
+  await form(page)
+    .getByRole('radio', { name: /^Exposed/ })
+    .check();
   await submit(page).click();
 }
 
@@ -323,5 +327,327 @@ test.describe('BR-25: secret size', () => {
     await expect(item(page, 'BIG_SECRET').getByText('••••••••')).toBeVisible();
     await expect(page.getByText('Use 8 KiB or less.')).toHaveCount(0);
     await noValueOnPage(page, value);
+  });
+});
+
+/*
+ * Credential broker (secret modes), mock side: the mode picker on the add form, the Gateway host, attach and method
+ * validation, and the mode and hosts each row shows. Titles start with "Secret modes" so `-g "Secret modes"` picks
+ * these only (the BR numbers above belong to the Environment tab spec).
+ */
+const modeCard = (page: Page, label: 'Gateway' | 'Setup only' | 'Exposed') =>
+  form(page).getByRole('radio', { name: new RegExp(`^${label}`) });
+const hostsField = (page: Page) => form(page).getByLabel('Hosts', { exact: true });
+const VALUE = 'test-token-not-real-12';
+const savedCount = (page: Page) => replaceButtons(page).count();
+
+async function addHost(page: Page, host: string) {
+  await hostsField(page).fill(host);
+  await hostsField(page).press('Enter');
+}
+
+/** Opens the add form with a Name and a 12-character value filled, and no mode picked. */
+async function startForm(page: Page, name: string) {
+  await openForm(page);
+  await nameField(page).fill(name);
+  await valueField(page).fill(VALUE);
+}
+
+/** The Gateway form of the BR-12 cases: Gateway picked, Send it as Header with Header name Authorization. */
+async function startGateway(page: Page, hosts: string[] = []) {
+  await startForm(page, 'GW');
+  await modeCard(page, 'Gateway').check();
+  for (const host of hosts) await addHost(page, host);
+}
+
+async function expectSaved(page: Page, name: string) {
+  await expect(row(page, name)).toBeVisible();
+  await expect(form(page)).toHaveCount(0);
+}
+
+async function expectRefused(page: Page, message: string, before: number) {
+  await expect(form(page)).toBeVisible();
+  await expect(form(page).getByText(message)).toBeVisible();
+  await expect(replaceButtons(page)).toHaveCount(before);
+  await expect(row(page, 'GW')).toHaveCount(0);
+}
+
+test.describe('Secret modes BR-11: the mode is required', () => {
+  test('Secret modes BR-11: TC-11.1: Save with no mode shows "Pick how runs get this secret." on the mode group and keeps the Name', async ({
+    page,
+  }) => {
+    await startForm(page, 'API_KEY');
+    const before = await savedCount(page);
+    await submit(page).click();
+    await expect(form(page)).toBeVisible();
+    await expect(form(page).getByRole('group', { name: 'How runs get it' })).toContainText(
+      'Pick how runs get this secret.',
+    );
+    await expect(nameField(page)).toHaveValue('API_KEY');
+    await expect(replaceButtons(page)).toHaveCount(before);
+    await expect(row(page, 'API_KEY')).toHaveCount(0);
+  });
+
+  test('Secret modes BR-11: TC-11.2: the cards Gateway, Setup only and Exposed show and none is picked', async ({
+    page,
+  }) => {
+    await openForm(page);
+    for (const label of ['Gateway', 'Setup only', 'Exposed'] as const) {
+      await expect(modeCard(page, label)).toBeVisible();
+      await expect(modeCard(page, label)).not.toBeChecked();
+    }
+  });
+
+  test('Secret modes BR-11: TC-11.3: E2E_SETUP_KEY with Setup only is added and its row shows "Setup only"', async ({
+    page,
+  }) => {
+    await startForm(page, 'E2E_SETUP_KEY');
+    await modeCard(page, 'Setup only').check();
+    await submit(page).click();
+    await expectSaved(page, 'E2E_SETUP_KEY');
+    await expect(item(page, 'E2E_SETUP_KEY').getByText('Setup only', { exact: true })).toBeVisible();
+  });
+
+  test('Secret modes BR-11: TC-11.4: DB_PASS with Exposed is added and its row shows "Exposed"', async ({ page }) => {
+    await startForm(page, 'DB_PASS');
+    await modeCard(page, 'Exposed').check();
+    await submit(page).click();
+    await expectSaved(page, 'DB_PASS');
+    await expect(item(page, 'DB_PASS').getByText('Exposed', { exact: true })).toBeVisible();
+  });
+
+  test('Secret modes BR-11: TC-11.5: NPM_TOKEN with Gateway, a host and a header is added and its row shows "Gateway" and the host', async ({
+    page,
+  }) => {
+    // Given: the fixture already holds NPM_TOKEN (a Gateway secret), so remove it first to add it as the case says.
+    await open(page);
+    await secrets(page).getByRole('button', { name: 'Remove NPM_TOKEN' }).click();
+    await page
+      .getByRole('dialog', { name: 'Remove NPM_TOKEN?' })
+      .getByRole('button', { name: 'Remove secret' })
+      .click();
+    await expect(row(page, 'NPM_TOKEN')).toHaveCount(0);
+    await secrets(page).getByRole('button', { name: 'Add secret' }).click();
+    await expect(form(page)).toBeVisible();
+    await nameField(page).fill('NPM_TOKEN');
+    await valueField(page).fill(VALUE);
+    await modeCard(page, 'Gateway').check();
+    await addHost(page, 'registry.npmjs.org');
+    await form(page).getByRole('radio', { name: 'Header' }).check();
+    await form(page).getByLabel('Header name').fill('Authorization');
+    await submit(page).click();
+    await expectSaved(page, 'NPM_TOKEN');
+    await expect(item(page, 'NPM_TOKEN').getByText('Gateway', { exact: true })).toBeVisible();
+    await expect(item(page, 'NPM_TOKEN').getByText('registry.npmjs.org', { exact: true })).toBeVisible();
+  });
+});
+
+test.describe('Secret modes BR-12: Gateway hosts, attach and methods', () => {
+  test('Secret modes BR-12: TC-12.1: no host shows "Add at least one host." on Hosts and saves nothing', async ({
+    page,
+  }) => {
+    await startGateway(page);
+    const before = await savedCount(page);
+    await submit(page).click();
+    await expectRefused(page, 'Add at least one host.', before);
+    await expect(hostsField(page)).toHaveAccessibleDescription(/Add at least one host\./);
+    await expect(valueField(page)).toHaveValue(VALUE);
+  });
+
+  test('Secret modes BR-12: TC-12.2: one host api.example.com is saved and the row shows Gateway and the host', async ({
+    page,
+  }) => {
+    await startGateway(page, ['api.example.com']);
+    await submit(page).click();
+    await expectSaved(page, 'GW');
+    await expect(item(page, 'GW').getByText('Gateway', { exact: true })).toBeVisible();
+    await expect(item(page, 'GW').getByText('api.example.com', { exact: true })).toBeVisible();
+  });
+
+  test('Secret modes BR-12: TC-12.3: ten hosts are saved and the row shows the first host and +9', async ({ page }) => {
+    await startGateway(
+      page,
+      Array.from({ length: 10 }, (_, i) => `h${i + 1}.example.com`),
+    );
+    await submit(page).click();
+    await expectSaved(page, 'GW');
+    await expect(item(page, 'GW')).toContainText('h1.example.com +9');
+  });
+
+  test('Secret modes BR-12: TC-12.4: eleven hosts show "Use 10 hosts or fewer." on Hosts, save nothing and keep the 11 hosts', async ({
+    page,
+  }) => {
+    const hosts = Array.from({ length: 11 }, (_, i) => `h${i + 1}.example.com`);
+    await startGateway(page, hosts);
+    const before = await savedCount(page);
+    await submit(page).click();
+    await expectRefused(page, 'Use 10 hosts or fewer.', before);
+    for (const host of hosts) await expect(form(page).getByText(host, { exact: true })).toBeVisible();
+  });
+
+  const hostCases: [string, string, string][] = [
+    ['TC-12.5', 'https://api.example.com', 'Enter the host name without http:// or https://.'],
+    ['TC-12.6', 'api.example.com/v1', 'Enter the host name without a path.'],
+    ['TC-12.7', '*.example.com', 'Enter each host name in full, without *.'],
+  ];
+  for (const [tc, host, message] of hostCases) {
+    test(`Secret modes BR-12: ${tc}: the host ${host} shows "${message}" on Hosts and saves nothing`, async ({
+      page,
+    }) => {
+      await startGateway(page, [host]);
+      const before = await savedCount(page);
+      await submit(page).click();
+      await expectRefused(page, message, before);
+    });
+  }
+
+  test('Secret modes BR-12: TC-12.8: the host registry.example.com:8443 is saved and the row shows it', async ({
+    page,
+  }) => {
+    await startGateway(page, ['registry.example.com:8443']);
+    await submit(page).click();
+    await expectSaved(page, 'GW');
+    await expect(item(page, 'GW').getByText('registry.example.com:8443', { exact: true })).toBeVisible();
+  });
+
+  test('Secret modes BR-12: TC-12.9: an empty Header name shows "Enter a header name." on Header name and saves nothing', async ({
+    page,
+  }) => {
+    await startGateway(page, ['api.example.com']);
+    const before = await savedCount(page);
+    await form(page).getByLabel('Header name').fill('');
+    await submit(page).click();
+    await expectRefused(page, 'Enter a header name.', before);
+    await expect(form(page).getByLabel('Header name')).toHaveAccessibleDescription(/Enter a header name\./);
+  });
+
+  test('Secret modes BR-12: TC-12.10: Header with name Authorization and Prefix Bearer is saved', async ({ page }) => {
+    await startGateway(page, ['api.example.com']);
+    await form(page).getByLabel('Header name').fill('Authorization');
+    await form(page).getByLabel('Prefix (optional)').fill('Bearer');
+    await submit(page).click();
+    await expectSaved(page, 'GW');
+  });
+
+  test('Secret modes BR-12: TC-12.11: Basic with no user name is saved', async ({ page }) => {
+    await startGateway(page, ['api.example.com']);
+    await form(page).getByRole('radio', { name: 'Basic' }).check();
+    await expect(form(page).getByLabel('User name (optional)')).toHaveValue('');
+    await submit(page).click();
+    await expectSaved(page, 'GW');
+  });
+
+  test('Secret modes BR-12: TC-12.12: Basic with user name deploy is saved', async ({ page }) => {
+    await startGateway(page, ['api.example.com']);
+    await form(page).getByRole('radio', { name: 'Basic' }).check();
+    await form(page).getByLabel('User name (optional)').fill('deploy');
+    await submit(page).click();
+    await expectSaved(page, 'GW');
+  });
+
+  test('Secret modes BR-12: TC-12.13: Query with no Parameter name shows "Enter a parameter name." on Parameter name and saves nothing', async ({
+    page,
+  }) => {
+    await startGateway(page, ['api.example.com']);
+    const before = await savedCount(page);
+    await form(page).getByRole('radio', { name: 'Query' }).check();
+    await expect(form(page).getByLabel('Parameter name')).toHaveValue('');
+    await submit(page).click();
+    await expectRefused(page, 'Enter a parameter name.', before);
+    await expect(form(page).getByLabel('Parameter name')).toHaveAccessibleDescription(/Enter a parameter name\./);
+  });
+
+  test('Secret modes BR-12: TC-12.14: Query with Parameter name key is saved', async ({ page }) => {
+    await startGateway(page, ['api.example.com']);
+    await form(page).getByRole('radio', { name: 'Query' }).check();
+    await form(page).getByLabel('Parameter name').fill('key');
+    await submit(page).click();
+    await expectSaved(page, 'GW');
+  });
+
+  test('Secret modes BR-12: a lowercase name and a Basic user with a colon are refused at their fields', async ({
+    page,
+  }) => {
+    await startGateway(page, ['api.example.com']);
+    const before = await savedCount(page);
+    await nameField(page).fill('npm_token');
+    await form(page).getByRole('radio', { name: 'Basic' }).check();
+    await form(page).getByLabel('User name (optional)').fill('a:b');
+    await submit(page).click();
+    await expectRefused(page, 'Use 256 characters or fewer, without a colon.', before);
+    await expect(nameField(page)).toHaveAccessibleDescription(/For Gateway, use capital letters/);
+  });
+
+  test('Secret modes BR-12: TC-12.15: GET only under Methods is saved', async ({ page }) => {
+    await startGateway(page, ['api.example.com']);
+    await form(page).getByRole('checkbox', { name: 'GET' }).check();
+    await submit(page).click();
+    await expectSaved(page, 'GW');
+  });
+
+  test('Secret modes BR-12: TC-12.16: every Methods box unticked is saved and the help says the value is added for every method', async ({
+    page,
+  }) => {
+    await startGateway(page, ['api.example.com']);
+    await expect(form(page).getByText('Leave all unticked to add the value for every method.')).toBeVisible();
+    await expect(form(page).getByRole('checkbox', { checked: true })).toHaveCount(0);
+    await submit(page).click();
+    await expectSaved(page, 'GW');
+  });
+});
+
+test.describe('Secret modes BR-13: rows show the mode and the Gateway hosts', () => {
+  /** The runner of TC-13.1: a Gateway secret on registry.npmjs.org (NPM_TOKEN), an Exposed one (SENTRY_DSN), plus a Setup only one added here. */
+  async function addSetupOnly(page: Page) {
+    await openForm(page);
+    await nameField(page).fill('E2E_SETUP_KEY');
+    await valueField(page).fill(VALUE);
+    await modeCard(page, 'Setup only').check();
+    await submit(page).click();
+    await expectSaved(page, 'E2E_SETUP_KEY');
+  }
+
+  test('Secret modes BR-13: TC-13.1: the rows show "Gateway" with registry.npmjs.org, "Setup only" and "Exposed"', async ({
+    page,
+  }) => {
+    await addSetupOnly(page);
+    await leaveAndReturn(page);
+    await expect(item(page, 'NPM_TOKEN').getByText('Gateway', { exact: true })).toBeVisible();
+    await expect(item(page, 'NPM_TOKEN').getByText('registry.npmjs.org', { exact: true })).toBeVisible();
+    await expect(item(page, 'E2E_SETUP_KEY').getByText('Setup only', { exact: true })).toBeVisible();
+    await expect(item(page, 'SENTRY_DSN').getByText('Exposed', { exact: true })).toBeVisible();
+  });
+
+  test('Secret modes BR-13: TC-13.2: a Gateway secret on three hosts shows "Gateway", the first host and +2, and the full list as title text', async ({
+    page,
+  }) => {
+    await startGateway(page, ['a.example.com', 'b.example.com', 'c.example.com']);
+    await submit(page).click();
+    await expectSaved(page, 'GW');
+    await expect(item(page, 'GW').getByText('Gateway', { exact: true })).toBeVisible();
+    await expect(item(page, 'GW')).toContainText('a.example.com +2');
+    await expect(item(page, 'GW').locator('[title="a.example.com, b.example.com, c.example.com"]')).toBeAttached();
+  });
+
+  test('Secret modes BR-13: TC-13.3: the Setup only and Exposed rows show no host', async ({ page }) => {
+    await addSetupOnly(page);
+    await expect(item(page, 'E2E_SETUP_KEY').locator('[title*="."]')).toHaveCount(0);
+    await expect(item(page, 'E2E_SETUP_KEY')).not.toContainText('Hosts:');
+    await expect(item(page, 'SENTRY_DSN')).not.toContainText('Hosts:');
+    await expect(item(page, 'SENTRY_DSN').locator('[title*=","], [title*="example"]')).toHaveCount(0);
+  });
+
+  test('Secret modes BR-13: TC-13.4: a reader with setup:read but not secret:update sees the same labels and hosts and no Add, Edit or Remove', async ({
+    page,
+  }) => {
+    await seedOnboarding(page, 'setupReader');
+    await seedLists(page, { setupOnly: ['E2E_SETUP_KEY'] });
+    await page.goto(ENV);
+    await expect(row(page, 'NPM_TOKEN')).toBeVisible();
+    await expect(item(page, 'E2E_SETUP_KEY').getByText('Setup only', { exact: true })).toBeVisible();
+    await expect(item(page, 'NPM_TOKEN').getByText('Gateway', { exact: true })).toBeVisible();
+    await expect(item(page, 'NPM_TOKEN').getByText('registry.npmjs.org', { exact: true })).toBeVisible();
+    await expect(item(page, 'SENTRY_DSN').getByText('Exposed', { exact: true })).toBeVisible();
+    await expect(secrets(page).getByRole('button', { name: /^(Add|Edit|Replace|Remove)/ })).toHaveCount(0);
   });
 });

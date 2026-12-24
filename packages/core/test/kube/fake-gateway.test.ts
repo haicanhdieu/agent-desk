@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { findWorkspaceRoot } from '../../src/config';
 import { FakeKubeGateway, commandLine } from '../../src/kube/fake-gateway';
-import { buildRunJob, buildSetupTestJob, type ProjectEnvInput } from '../../src/kube/job-spec';
+import { SETUP_CONTAINER, buildRunJob, buildSetupTestJob, type ProjectEnvInput } from '../../src/kube/job-spec';
 import type { ExecSession } from '../../src/kube/gateway';
 
 const ORG = '22222222-2222-4222-8222-222222222222';
@@ -623,6 +623,27 @@ describe('FakeKubeGateway', () => {
     expect(await readFile(env?.BROKER_CA_PATH ?? '', 'utf8')).toBe(pem);
   });
 
+  it('the pod gets AGENTDESK_TOKEN_FILE inside its Job dir holding the Secret token, never the host path', async () => {
+    const id = runId();
+    const name = `run-${id}`;
+    await gw.ensureSecret(name, { 'workspace-token': 'tok-secret' }, {});
+    await gw.ensureJob(job(id, 'p'));
+    const env = (gw as unknown as { envs: Map<string, Record<string, string>> }).envs.get(name);
+    expect(env?.AGENTDESK_TOKEN_FILE?.startsWith(join(dir, name))).toBe(true);
+    expect(await readFile(env?.AGENTDESK_TOKEN_FILE ?? '', 'utf8')).toBe('tok-secret');
+    await gw.deleteJob(name);
+  });
+
+  it('a pod whose Secret has no workspace token gets no AGENTDESK_TOKEN_FILE', async () => {
+    const id = runId();
+    const name = `run-${id}`;
+    await gw.ensureSecret(name, { REPO_CLONE_URL: 'https://x.invalid/r.git' }, {});
+    await gw.ensureJob(job(id, 'p'));
+    const env = (gw as unknown as { envs: Map<string, Record<string, string>> }).envs.get(name);
+    expect(env?.AGENTDESK_TOKEN_FILE).toBeUndefined();
+    await gw.deleteJob(name);
+  });
+
   it('a run pod without the broker gets no BROKER_CA_PATH', async () => {
     const id = runId();
     const name = `run-${id}`;
@@ -727,6 +748,88 @@ describe('FakeKubeGateway', () => {
     }
   });
 
+  it('streamLogs serves each container of a pod with a setup container: setup until the agent starts, then agent', async () => {
+    const name = `run-${runId()}`;
+    const d = join(dir, name);
+    await mkdir(d);
+    await writeFile(
+      join(d, 'job.json'),
+      JSON.stringify({ labels: {}, createdAt: new Date().toISOString(), setup: true }),
+    );
+    await writeFile(join(d, 'setup-log'), 'setup one\nsetup two\n');
+    await writeFile(join(d, 'log'), 'agent one\n');
+    expect(await gw.getRunPod(name)).toMatchObject({ phase: 'Pending', setup: 'started' });
+    await writeFile(join(d, 'started'), '');
+    expect(await gw.getRunPod(name)).toMatchObject({ phase: 'Running', setup: 'started' });
+    await writeFile(join(d, 'exit'), '0');
+    const read = async (container?: string): Promise<string[]> => {
+      const out: string[] = [];
+      for await (const l of gw.streamLogs(name, new AbortController().signal, container)) out.push(l);
+      return out;
+    };
+    expect(await read('setup')).toEqual(['setup one', 'setup two']);
+    expect(await read('agent')).toEqual(['agent one']);
+    expect(await read()).toEqual(['agent one']);
+    await gw.deleteJob(name);
+  });
+
+  it('a Setup only E2E_ env var on the setup init container logs a setup-env hash line to the setup log, not the agent log', async () => {
+    const id = runId();
+    const name = `run-${id}`;
+    const secretName = `org-${ORG}-env-setup-only`;
+    await gw.ensureSecret(secretName, { value: 'setup-secret-v' }, {});
+    const j = job(id, 'do it');
+    const pod = j.spec?.template.spec;
+    if (!pod) throw new Error('no pod spec');
+    pod.initContainers = [
+      {
+        name: 'setup',
+        image: 'fake',
+        env: [
+          { name: 'E2E_SETUP_L', value: 'setup-plain-v' },
+          { name: 'E2E_SETUP_S', valueFrom: { secretKeyRef: { name: secretName, key: 'value' } } },
+          { name: 'NOT_E2E', value: 'ignored-v' },
+        ],
+      },
+    ];
+    await gw.ensureJob(j);
+    const hash = (v: string): string => createHash('sha256').update(v).digest('hex').slice(0, 12);
+    const agent = collect(name);
+    await until(async () => agent.lines.some((l) => l.startsWith('agentdesk: session started')));
+    const setup: string[] = [];
+    for await (const l of gw.streamLogs(name, new AbortController().signal, 'setup')) setup.push(l);
+    expect(setup).toContain(`agentdesk: setup-env E2E_SETUP_L ${hash('setup-plain-v')}`);
+    expect(setup).toContain(`agentdesk: setup-env E2E_SETUP_S ${hash('setup-secret-v')}`);
+    expect(setup.join('\n')).not.toContain('setup-secret-v');
+    expect(setup.join('\n')).not.toContain('NOT_E2E');
+    expect(agent.lines.join('\n')).not.toContain('E2E_SETUP');
+    agent.ac.abort();
+    await agent.done;
+    await gw.deleteJob(name);
+    await gw.deleteSecret(secretName);
+  });
+
+  it('a pod without a setup container reports no setup', async () => {
+    const name = `run-${runId()}`;
+    const d = join(dir, name);
+    await mkdir(d);
+    await writeFile(join(d, 'job.json'), JSON.stringify({ labels: {}, createdAt: new Date().toISOString() }));
+    expect((await gw.getRunPod(name))?.setup).toBeUndefined();
+    await gw.deleteJob(name);
+  });
+
+  it('ensureJob records a setup init container so the pod reports setup', async () => {
+    const id = runId();
+    const name = `run-${id}`;
+    const j = job(id, 'do it');
+    const pod = j.spec?.template.spec;
+    if (!pod) throw new Error('no pod spec');
+    pod.initContainers = [{ name: 'setup', image: 'fake' }];
+    await gw.ensureJob(j);
+    expect((await gw.getRunPod(name))?.setup).toBe('started');
+    await gw.deleteJob(name);
+  });
+
   it('streams a multi-byte character split across reads intact', async () => {
     const name = `run-${runId()}`;
     const d = join(dir, name);
@@ -773,9 +876,11 @@ describe('FakeKubeGateway', () => {
     await until(async () => (await gw.getRunPod(name))?.phase === 'Running');
     const c = collect(name);
     await until(async () => c.lines.includes('agentdesk: session started'));
-    expect(c.lines).toContain('agentdesk: setup begin');
     c.ac.abort();
     await c.done;
+    const setupLines: string[] = [];
+    for await (const l of gw.streamLogs(name, new AbortController().signal, SETUP_CONTAINER)) setupLines.push(l);
+    expect(setupLines).toContain('agentdesk: setup begin');
     expect(await gw.listSetupTestJobs()).toContainEqual({
       jobName: name,
       setupTestId: id,
