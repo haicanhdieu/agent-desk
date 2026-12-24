@@ -50,12 +50,11 @@ test.describe('BR-72: the wizard rule guards', () => {
   });
 });
 
-test.describe('BR-73: Routing rules Runs, Ignored', () => {
-  test('TC-73.1: opens the Runs with the Ignored filter in the address', async ({ page }) => {
+test.describe('BR-73: the Runs Ignored filter and Routing rules', () => {
+  test('TC-73.1: Routing rules has no Runs, Ignored link (#656)', async ({ page }) => {
     await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/spawners`);
-    await page.getByRole('link', { name: 'Runs, Ignored' }).click();
-    await expect(page).toHaveURL(/[?&]filter=ignored/);
-    await expect(ignoredChip(page)).toHaveAttribute('aria-current', /.+/);
+    await expect(page.getByRole('button', { name: /^Edit spawner / }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Runs, Ignored' })).toHaveCount(0);
   });
 
   test('TC-73.2: Ignored is selected, not the remembered filter', async ({ page }) => {
@@ -64,10 +63,8 @@ test.describe('BR-73: Routing rules Runs, Ignored', () => {
       .getByRole('link', { name: /^Ended/ })
       .click();
     await expect(page).toHaveURL(/[?&]filter=ended/);
-    // The last view is kept in the browser, so it survives opening the rules page by its address.
-    await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/spawners`);
-    await page.getByRole('link', { name: 'Runs, Ignored' }).click();
-    await expect(page).toHaveURL(/[?&]filter=ignored/);
+    // The last view is kept in the browser, so it survives opening the Ignored address afresh.
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs?filter=ignored`);
     await expect(ignoredChip(page)).toHaveAttribute('aria-current', /.+/);
     await expect(main(page).getByRole('link', { name: /^Ended/ })).not.toHaveAttribute('aria-current', /.+/);
   });

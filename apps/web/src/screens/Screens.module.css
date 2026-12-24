@@ -364,7 +364,7 @@
   min-height: 0;
   display: flex;
 }
-/* Three bands: the pinned header, the scroll area (the list, then the guards card), the pinned pager. */
+/* Three bands: the pinned header, the scroll area (the list), the pinned pager. */
 .rulesCol {
   flex: 1 1 0;
   min-width: 0;
@@ -392,7 +392,7 @@
 .rulesScroll > * {
   flex-shrink: 0;
 }
-/* The pager sits between the rule list and the guards, inside the scrolling list, and stays pinned to its bottom edge
+/* The pager sits below the rule list, inside the scrolling list, and stays pinned to its bottom edge
    until the list is scrolled down to it. */
 .rulesFoot {
   position: sticky;

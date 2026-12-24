@@ -330,11 +330,11 @@ test.describe('BR-60: links land on the right destination', () => {
     await expect(limitsField(page)).toBeVisible();
   });
 
-  test('TC-60.5: "Change" for runs per ticket on Routing rules opens Limits', async ({ page }) => {
+  test('TC-60.5: Routing rules has no "Change" link for runs per ticket (#656)', async ({ page }) => {
     await page.goto(`${projectBase}/desk/spawners`);
-    await page.getByRole('link', { name: 'Change', exact: true }).click();
-    await expectAgentDestination(page, 'Limits');
-    await expect(page.getByLabel('Runs per ticket')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Spawners', level: 1 })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Edit spawner / }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Change', exact: true })).toHaveCount(0);
   });
 
   test('TC-60.7: the navigation link, the project Settings link and the checklist item open Connections', async ({
