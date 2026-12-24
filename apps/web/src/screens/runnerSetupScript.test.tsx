@@ -86,6 +86,11 @@ describe('RunnerSetupScript', () => {
     expect(screen.getByRole('textbox', { name: 'Setup script' })).toHaveValue(SETUP_SCRIPT_STARTER);
     expect(screen.getByRole('button', { name: 'Save version 1' })).toBeEnabled();
   });
+  it('says a setup test gets only the secrets the script names', () => {
+    render(<RunnerSetupScript {...props} script={null} versions={[]} />);
+    expect(screen.getByText(/A setup test gets only the secrets this script names/)).toBeInTheDocument();
+  });
+
   it('offers a starter that runs the repository setup script and names no project', () => {
     const lines = SETUP_SCRIPT_STARTER.split('\n');
     expect(lines[0]).toBe('#!/usr/bin/env bash');

@@ -406,6 +406,10 @@ export function RunnerSetupScript({
                 Don&apos;t put passwords or tokens here. Add them as secrets on the Environment tab. Runs that start
                 after you save use the new version; running runs keep theirs.
               </p>
+              <p className={styles.setupSaveNote}>
+                A setup test gets only the secrets this script names, so a script it calls that needs another one can
+                fail the test.
+              </p>
             </div>
           </>
         )}
