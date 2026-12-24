@@ -138,15 +138,6 @@ function newCommentIds({ toolInput, toolResult, shapes }) {
   return [...found].filter((id) => id.length <= MAX_ID_CHARS && !input.includes(id));
 }
 
-/**
- * The id of the one comment a tool call posted, or none (the single-post rule; see findPostedClaim for several).
- * @param {{ toolInput: unknown, toolResult: unknown, shapes: Shape[] }} i @returns {string[]}
- */
-export function findPostedCommentIds(i) {
-  const ids = newCommentIds(i);
-  return ids.length === 1 ? ids : [];
-}
-
 // A command word is `/<word>` with the start of the text, whitespace, a quote or `=` before it and the end of the
 // text, whitespace or a quote after it, so `/tmp/x` and `2>/dev/null` do not count.
 const COMMAND_WORD = /(?:^|[\s'"=])\/([a-z0-9-]{1,64})(?=$|[\s'"])/g;

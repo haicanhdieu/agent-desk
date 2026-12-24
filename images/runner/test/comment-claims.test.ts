@@ -1,14 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import {
-  findPostedClaim,
-  findPostedCommentIds,
-  flatten,
-  parseShapes,
-  postedLine,
-  reportPostedComments,
-} from '../agents/comment-claims.mjs';
+import { findPostedClaim, flatten, parseShapes, postedLine, reportPostedComments } from '../agents/comment-claims.mjs';
 
 interface Fixture {
   toolInput: unknown;
@@ -31,7 +24,7 @@ const run = (name: string, envValue: string | undefined): { ids: string[]; lines
   const f = fixture(name);
   const lines: string[] = [];
   const shapes = parseShapes(envValue);
-  const ids = findPostedCommentIds({ toolInput: f.toolInput, toolResult: f.toolResult, shapes });
+  const ids = findPostedClaim({ toolInput: f.toolInput, toolResult: f.toolResult, shapes })?.ids ?? [];
   reportPostedComments({
     toolInput: f.toolInput,
     toolResult: f.toolResult,
@@ -83,7 +76,8 @@ describe('comment claims', () => {
 
   it('does not take the gitlab discussion id', () => {
     const f = fixture('c-gitlab-note.json');
-    const ids = findPostedCommentIds({ toolInput: f.toolInput, toolResult: f.toolResult, shapes: parseShapes(GITLAB) });
+    const ids = findPostedClaim({ toolInput: f.toolInput, toolResult: f.toolResult, shapes: parseShapes(GITLAB) })?.ids;
+    expect(ids).toHaveLength(1);
     expect(ids).not.toContain('9a8b7c6d5e4f');
   });
 
@@ -198,6 +192,18 @@ describe('comment claims', () => {
       ];
       const input = { command: 'glab issue note 1 -m x && glab mr note 2 -m "/dev-review"' };
       expect(claim(input, result, GITLAB)).toEqual({ ids: ['4201', '4202'], commands: [sha('dev-review')] });
+    });
+
+    it('a two-note GitLab call that prints links claims both notes', () => {
+      const result =
+        'https://gitlab.example/g/p/-/issues/1#note_4301\nhttps://gitlab.example/g/p/-/merge_requests/2#note_4302';
+      const input = { command: 'glab issue note 1 -m x && glab mr note 2 -m "/dev-review"' };
+      expect(claim(input, result, GITLAB)).toEqual({ ids: ['4301', '4302'], commands: [sha('dev-review')] });
+    });
+
+    it('a command word after a tab or a CRLF counts', () => {
+      const input = { command: 'gh pr comment 1 -b\t/tabbed\r\n/next-line\r\ngh issue comment 2 -b x' };
+      expect(claim(input, links('701', '702'))?.commands).toEqual([sha('tabbed'), sha('next-line')]);
     });
 
     it('more than 20 ids claims nothing', () => {
