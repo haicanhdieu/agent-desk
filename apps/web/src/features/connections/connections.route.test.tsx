@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RUNS_REFUSED_METHOD } from '@/components/ConnectPane';
 import { roleFixtures } from '@/mocks/dto/access';
 import { agentsFixture } from '@/mocks/dto/agents';
 import { connectionShowcase } from '@/mocks/dto/connections';
@@ -405,7 +406,7 @@ describe('project Connections page: methods runs refuse', () => {
     await heading();
     const pane = await addPlugin(user, 'GitHub');
     expect(within(pane).getByRole('radio', { name: /Personal access token/ })).toBeDisabled();
-    expect(within(pane).getByText(/Runs can't use this here: it stores a personal credential/)).toBeInTheDocument();
+    expect(within(pane).getByText(RUNS_REFUSED_METHOD)).toBeInTheDocument();
     expect(within(pane).getByRole('radio', { name: /GitHub App/ })).toBeEnabled();
   });
 
@@ -414,7 +415,7 @@ describe('project Connections page: methods runs refuse', () => {
     await heading();
     const pane = await addPlugin(user, 'GitHub');
     expect(within(pane).getByRole('radio', { name: /Personal access token/ })).toBeEnabled();
-    expect(within(pane).queryByText(/Runs can't use this here/)).not.toBeInTheDocument();
+    expect(within(pane).queryByText(RUNS_REFUSED_METHOD)).not.toBeInTheDocument();
   });
 
   const savedPersonalToken = (scenario: RunsRefusalScenario) => () => {
