@@ -27,7 +27,6 @@ describe('ProviderDto', () => {
             label: 'GitHub App',
             description: 'd',
             actsAsPerson: true,
-            runsRefused: false,
           },
         ],
       },
@@ -44,7 +43,6 @@ describe('ProviderDto', () => {
             label: 'Token',
             description: 'd',
             actsAsPerson: false,
-            runsRefused: false,
             fields: [
               { key: 'url', label: 'URL', type: 'url', example: 'https://x.test' },
               { key: 't', label: 'T', type: 'secret' },
@@ -69,7 +67,6 @@ describe('ProviderDto', () => {
           label: 'App',
           description: 'd',
           actsAsPerson: false,
-          runsRefused: false,
           setup: [
             {
               key: 'appId',
@@ -104,7 +101,6 @@ describe('ProviderDto', () => {
           label: 'F',
           description: 'd',
           actsAsPerson: false,
-          runsRefused: false,
           fields: [{ key: 'k', label: 'K', type: 'number' }],
         },
       ],
@@ -115,7 +111,7 @@ describe('ProviderDto', () => {
   });
 });
 
-describe('ProviderDto connect runsRefused', () => {
+describe('ProviderDto connect methods', () => {
   const redirect = { id: 'app', kind: 'redirect', label: 'App', description: 'd', actsAsPerson: false };
   const form = {
     id: 'tok',
@@ -127,12 +123,9 @@ describe('ProviderDto connect runsRefused', () => {
   };
   const parse = (m: object) => ProviderDto.safeParse({ ...base, id: 'github', connect: [m] }).success;
 
-  it('requires runsRefused as a boolean on both method kinds', () => {
-    expect(parse({ ...redirect, runsRefused: true })).toBe(true);
-    expect(parse({ ...form, runsRefused: false })).toBe(true);
-    expect(parse(redirect)).toBe(false);
-    expect(parse(form)).toBe(false);
-    expect(parse({ ...form, runsRefused: 'no' })).toBe(false);
+  it('parses both method kinds with no runs-refused flag', () => {
+    expect(parse(redirect)).toBe(true);
+    expect(parse(form)).toBe(true);
   });
 });
 
@@ -187,7 +180,6 @@ describe('ProviderDto connect help and managed webhook', () => {
         label: 'Form',
         description: 'd',
         actsAsPerson: false,
-        runsRefused: false,
         fields: [{ key: 'apiKey', label: 'API key', type: 'text', ...field }],
         ...extra,
       },

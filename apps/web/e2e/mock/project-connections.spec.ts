@@ -1,14 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import type { ProjectConnectionItemDto } from '@agentdesk/contracts';
 import { projectConnectionItems } from '../../src/mocks/dto/connections';
 import { providersByType, providerFixtures } from '../../src/mocks/dto/providers';
-import {
-  MANAGED_WEBHOOK_SCENARIO_KEY,
-  runsRefusalConnections,
-  runsRefusalProviders,
-  type ManagedWebhookScenario,
-  type RunsRefusalScenario,
-} from '../../src/mocks/msw/connections';
+import { MANAGED_WEBHOOK_SCENARIO_KEY, type ManagedWebhookScenario } from '../../src/mocks/msw/connections';
 import {
   INVOICER_API,
   ORG,
@@ -1866,72 +1859,13 @@ test.describe('BR-19: Trello shows the API steps', () => {
   });
 });
 
-/** The reason on the marker of a row runs refuse (its tooltip and screen-reader text). */
-const RUNS_REFUSED_ROW_REASON =
-  "Runs can't use it here: it holds a personal token, and a run could act as its owner. Reconnect it another way, or ask your operator to set RUN_ALLOW_PERSON_TOKENS=true on the api and the worker.";
-
-/**
- * The project's connection list on a deployment of this scenario, as src/mocks/msw/connections.ts serves it
- * (`runsRefusalConnections`), with the plugins named by `enabled` on (default: every one). Call before the first goto.
- */
-async function savedOn(
-  page: Page,
-  scenario: RunsRefusalScenario,
-  connections: ProjectConnectionItemDto[],
-  enabled: string[] = providerFixtures.map((p) => p.id),
-): Promise<void> {
-  await setProjectConnectionsScenario(page, 'no-plugin');
-  await answerJson(page, [
-    { path: '/api/providers$', body: runsRefusalProviders(scenario, providerFixtures) },
-    {
-      path: '^/api/projects/[^/]+/available-plugins$',
-      body: {
-        agents: [],
-        connectors: runsRefusalProviders(scenario, providerFixtures).filter((p) => enabled.includes(p.id)),
-      },
-    },
-    { path: LIST, body: runsRefusalConnections(scenario, connections) },
-  ]);
-}
-
-test.describe('BR-32: a saved personal-token connection is marked', () => {
-  const { gitlabPersonalWorking, githubBoth } = projectConnectionItems;
-
-  test('TC-32.1: on a refusing deployment the row shows "Runs can\'t use this" beside its health', async ({ page }) => {
-    await savedOn(page, 'refusing', [gitlabPersonalWorking]);
+test.describe('a saved personal-token connection', () => {
+  test('its row shows its health and no runs warning', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'no-plugin');
+    await answerJson(page, [{ path: LIST, body: [projectConnectionItems.gitlabPersonalWorking] }]);
     await openConnections(page);
     const row = rowOf(page, 'GitLab');
-    await expect(row.getByText("Runs can't use this")).toBeVisible();
     await expect(row.getByText('Working')).toBeVisible();
-    await expect(row.getByText(RUNS_REFUSED_ROW_REASON)).toBeAttached();
-  });
-
-  test('TC-32.2: with the operator opt-in the same connection has no marker', async ({ page }) => {
-    await savedOn(page, 'opt-in', [gitlabPersonalWorking]);
-    await openConnections(page);
-    await expect(rowOf(page, 'GitLab')).toBeVisible();
-    await expect(page.getByText("Runs can't use this")).toHaveCount(0);
-  });
-
-  test('TC-32.3: a saved GitHub App connection has no marker on a refusing deployment', async ({ page }) => {
-    await savedOn(page, 'refusing', [githubBoth]);
-    await openConnections(page);
-    await expect(rowOf(page, 'GitHub')).toBeVisible();
-    await expect(page.getByText("Runs can't use this")).toHaveCount(0);
-  });
-
-  test('TC-32.4: a personal-token connection whose plugin is disabled shows the disabled-plugin status, not the marker', async ({
-    page,
-  }) => {
-    await savedOn(
-      page,
-      'refusing',
-      [gitlabPersonalWorking],
-      providerFixtures.map((p) => p.id).filter((id) => id !== 'gitlab'),
-    );
-    await openConnections(page);
-    const row = rowOf(page, 'GitLab');
-    await expect(row.getByText('Unavailable')).toBeVisible();
     await expect(row.getByText("Runs can't use this")).toHaveCount(0);
   });
 });

@@ -161,32 +161,6 @@ describe('plugins panel', () => {
   });
 });
 
-describe('runsRefused on the connectors a project can pick from', () => {
-  const available = () =>
-    t.app.inject({ method: 'GET', url: `/api/orgs/${aliceOrgId}/available-plugins`, headers: { cookie: alice } });
-
-  /** The fake connector's methods as the wizard list shows them, with the deployment settings given. */
-  async function refusedFlags(settings: Partial<Config>): Promise<Record<string, boolean>> {
-    const config = t.app.get<Config>(CONFIG);
-    const before = { ...config };
-    Object.assign(config, settings);
-    try {
-      const dto = expectContract('orgPlugins.available', await available()) as AvailablePluginsDto;
-      const fake = dto.connectors.find((c) => c.id === 'fake');
-      return Object.fromEntries((fake?.connect ?? []).map((m) => [m.id, m.runsRefused]));
-    } finally {
-      Object.assign(config, before);
-    }
-  }
-
-  it('flags no method in production with the broker on, the person-token one included', async () => {
-    expect(await refusedFlags({ NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on' })).toEqual({
-      app: false,
-      token: false,
-    });
-  });
-});
-
 describe('runsRefused on agent sign-in types', () => {
   const available = () =>
     t.app.inject({ method: 'GET', url: `/api/orgs/${aliceOrgId}/available-plugins`, headers: { cookie: alice } });

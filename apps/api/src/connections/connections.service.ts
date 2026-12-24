@@ -117,7 +117,7 @@ export function toConnectionDto(
     accountName: row.accountName,
     status,
     health: connectionHealth(row, registry),
-    method: method ? { id: method.id, label: method.label, runsRefused: false } : null,
+    method: method ? { id: method.id, label: method.label } : null,
     actingAs: configString(row.config, 'actingAs'),
     connectedBy,
     manageUrl: manageUrlOf(row.config),

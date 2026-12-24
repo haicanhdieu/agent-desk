@@ -47,8 +47,6 @@ const methodBase = {
   id: z.string().min(1),
   label: z.string().min(1),
   description: z.string().min(1),
-  /** Whether a run through a connection made this way is refused (the credential is a person's own). */
-  runsRefused: z.boolean(),
   /** Plain text shown under the method's fields. */
   note: z.string().min(1).optional(),
 };

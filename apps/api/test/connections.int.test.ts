@@ -14,7 +14,6 @@ import {
   type ConnectionDto,
   type ProjectConnectionItemDto,
   type ProjectDto,
-  type ProviderDto,
 } from '@agentdesk/contracts';
 import { FakeStore, fakeDevControls } from '@agentdesk/plugin-fake-scm/dev';
 import { ManagedWebhooksService } from '../src/connections/managed-webhooks.service';
@@ -1749,19 +1748,6 @@ describe('personal token connections in production', () => {
     }
   }
 
-  it.each([
-    ['github', 'token'],
-    ['gitlab', 'pat'],
-  ])('does not flag the %s personal access token method runsRefused', async (provider, method) => {
-    const c = await buildCast(`cn-person-${provider}`);
-    await inProduction(async () => {
-      const found = ((await api('GET', '/api/providers', c.owner)).json() as ProviderDto[])
-        .find((p) => p.id === provider)
-        ?.connect.find((m) => m.id === method);
-      expect(found?.runsRefused).toBe(false);
-    });
-  });
-
   it('saves and lists a person-token connection that runs may use', async () => {
     const c = await buildCast('cn-person');
     await inProduction(async () => {
@@ -1772,8 +1758,8 @@ describe('personal token connections in production', () => {
       });
       expect(made.statusCode, made.body).toBe(201);
       const dto = expectContract('projectConnections.connect', made) as ConnectionDto;
-      expect(dto.method).toMatchObject({ id: 'token', runsRefused: false });
-      expect(await methodOf(c.owner, c.p1, dto.id)).toMatchObject({ id: 'token', runsRefused: false });
+      expect(dto.method).toMatchObject({ id: 'token' });
+      expect(await methodOf(c.owner, c.p1, dto.id)).toMatchObject({ id: 'token' });
     });
   });
 });

@@ -159,23 +159,6 @@ describe('GET /api/providers', () => {
     expect(method?.kind === 'form' ? method.origin?.value : undefined).toBe(origin);
   });
 
-  it('does not flag the person-token method in production with the broker on', async () => {
-    const config = t.app.get<Config>(CONFIG);
-    const before = { ...config };
-    try {
-      Object.assign(config, { NODE_ENV: 'production', RUN_CREDENTIAL_BROKER: 'on' });
-      const fake = ((await inject('GET', '/api/providers', admin)).json() as ProviderDto[]).find(
-        (p) => p.id === 'fake',
-      );
-      expect(Object.fromEntries((fake?.connect ?? []).map((m) => [m.id, m.runsRefused]))).toEqual({
-        app: false,
-        token: false,
-      });
-    } finally {
-      Object.assign(config, before);
-    }
-  });
-
   it('is 401 without a session', async () => {
     expect((await inject('GET', '/api/providers')).statusCode).toBe(401);
   });

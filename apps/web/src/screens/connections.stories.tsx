@@ -20,13 +20,7 @@ import type { ConnectPaneProps } from '../components/ConnectPane';
 import { DisconnectDialog, type DisconnectDialogProps } from '@/components/DisconnectDialog';
 import { WebhookConfigDialog, type WebhookConfigDialogProps } from '@/components/WebhookConfigDialog';
 import { connectionShowcase, projectConnectionItems } from '@/mocks/dto/connections';
-import {
-  gitlabIssuedSecret,
-  githubTokenOnly,
-  providerFixtures,
-  runsRefusedMethods,
-  trelloManaged,
-} from '@/mocks/dto/providers';
+import { gitlabIssuedSecret, providerFixtures, trelloManaged } from '@/mocks/dto/providers';
 import type { ProjectPluginPickerProps } from '../components/ProjectPluginPicker';
 import { ProjectConnections, type ConnectorsPane, type ProjectConnectionsProps } from './ProjectConnections';
 import { ProviderReturn } from './ProviderReturn';
@@ -652,47 +646,19 @@ export const ProjectConnectionsJiraWebhookError: Story = {
     ),
 };
 
-// Credential broker: a production deployment whose runs can't use personal tokens or agent sign-in files.
+// Credential broker: a production deployment whose runs can't use agent sign-in files.
 const codexAgent = agentPaneAgents.find((a) => a.name === 'Codex');
 if (!codexAgent) throw new Error('no agent fixture named Codex');
 const refusedAgents = agentRowViewsSignInRefused.filter((a) => a.name === 'Codex' || a.name === 'Claude - Personal');
 
-/** F10, F11: a GitLab connection made with a personal token and a Codex agent with a sign-in file: "Runs can't use this". */
+/** F11: a Codex agent with a sign-in file: "Runs can't use this". */
 export const ProjectConnectionsRunsRefused: Story = {
-  name: "Connections, runs can't use a personal token or a sign-in file",
+  name: "Connections, runs can't use a sign-in file",
   render: () =>
     page({
       agents: refusedAgents,
       connections: [gitlabPersonalWorking, jiraBoardOnly],
-      runsRefusedConnectionIds: new Set([gitlabPersonalWorking.id]),
     }),
-};
-/** F10: Add GitHub: the personal access token method disabled with the reason, the App picked. */
-export const ProjectConnectionsConnectMethodRefused: Story = {
-  name: 'Connections, connect: personal token method refused',
-  render: () => page({}, connectDialog({ provider: github, refusedMethods: runsRefusedMethods })),
-};
-/** F10: the plugin's only method is refused: the method step anyway, with the reason, Continue disabled. */
-export const ProjectConnectionsConnectOnlyMethodRefused: Story = {
-  name: 'Connections, connect: the only method refused',
-  render: () => page({}, connectDialog({ provider: githubTokenOnly, refusedMethods: runsRefusedMethods })),
-};
-/** F10: Reconnect a personal-token connection: the method step, the saved method disabled, Bot account picked. */
-export const ProjectConnectionsReconnectRefusedMethod: Story = {
-  name: 'Connections, reconnect: the saved personal token method refused',
-  render: () =>
-    page(
-      {
-        connections: [gitlabPersonalWorking, jiraBoardOnly],
-        runsRefusedConnectionIds: new Set([gitlabPersonalWorking.id]),
-      },
-      reconnectPane({
-        provider: gitlab,
-        connectionId: gitlabPersonalWorking.id,
-        initialMethod: 'pat',
-        refusedMethods: runsRefusedMethods,
-      }),
-    ),
 };
 const refusedAgentPane = (mode: 'add' | 'edit'): ConnectorsPane => ({
   kind: 'agent',
