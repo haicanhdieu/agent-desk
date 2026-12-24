@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   CreateEnvSecretRequest,
   CreateEnvVarRequest,
+  GATEWAY_ENV_NAME,
+  GATEWAY_ENV_NAME_MESSAGE,
   NEW_DESTINATION_VALUE_HELP,
   type ExposedSecretPolicy,
   UpdateEnvSecretRequest,
@@ -197,16 +199,20 @@ function EntryForm({
   const inflight = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const focusInvalid = useRef(false);
+  const fixedNameId = useId();
   const secret = kind === 'secret';
   const replace = secret && mode === 'edit';
   const setting: SecretSetting | undefined =
     secret && draft.mode
       ? { mode: draft.mode, ...(draft.mode === 'gateway' ? { gateway: gatewayOf(draft) } : {}) }
       : undefined;
+  // Compared with what the untouched form would send, not the saved JSON: the API accepts shapes the form writes
+  // differently (method order, an empty prefix, padded text), and those are not a change the person made.
+  const untouched = saved?.gateway ? gatewayOf(draftOf(savedMode, saved.gateway)) : undefined;
   const settingChanged =
     replace &&
     (setting?.mode !== savedMode ||
-      (setting?.mode === 'gateway' && JSON.stringify(setting.gateway) !== JSON.stringify(saved?.gateway)));
+      (setting?.mode === 'gateway' && JSON.stringify(setting.gateway) !== JSON.stringify(untouched)));
   const needsValue =
     replace &&
     settingChanged &&
@@ -227,9 +233,9 @@ function EntryForm({
   useEffect(() => {
     if (!focusInvalid.current) return;
     focusInvalid.current = false;
-    const selector = errors.mode
-      ? 'input[aria-invalid="true"], input[type="radio"]:not(:disabled)'
-      : 'input[aria-invalid="true"]';
+    // `data-invalid` marks the fixed Name of an edit, which has no input.
+    const invalid = '[data-invalid="true"], input[aria-invalid="true"]';
+    const selector = errors.mode ? `${invalid}, input[type="radio"]:not(:disabled)` : invalid;
     formRef.current?.querySelector<HTMLElement>(selector)?.focus();
   }, [errors]);
 
@@ -240,6 +246,10 @@ function EntryForm({
     const invalid = {
       ...(skipValue ? null : validate(kind, mode, name, value, setting)),
       ...(secret ? validateSecretMode(draft) : null),
+      // A saved name is in the URL, not the request body, so the request schema cannot check it.
+      ...(replace && draft.mode === 'gateway' && !GATEWAY_ENV_NAME.test(entryName ?? '')
+        ? { name: GATEWAY_ENV_NAME_MESSAGE }
+        : null),
       ...(needsValue && value === '' ? { value: 'Enter a value.' } : null),
     };
     setBanner(undefined);
@@ -327,7 +337,11 @@ function EntryForm({
         )}
         <div className={styles.fields}>
           {mode === 'add' ? (
-            <Field label="Name" error={errors.name}>
+            <Field
+              label="Name"
+              help={secret && draft.mode === 'gateway' ? 'Capital letters, digits and _ for Gateway.' : undefined}
+              error={errors.name}
+            >
               {({ id, describedBy, invalid }) => (
                 <TextInput
                   id={id}
@@ -342,11 +356,27 @@ function EntryForm({
               )}
             </Field>
           ) : (
-            <div className={styles.fixedName}>
-              <span className={styles.fixedLabel}>Name</span>
+            <div
+              className={styles.fixedName}
+              {...(errors.name && {
+                role: 'group',
+                tabIndex: -1,
+                'data-invalid': true,
+                'aria-labelledby': `${fixedNameId}-label`,
+                'aria-describedby': `${fixedNameId}-error`,
+              })}
+            >
+              <span id={`${fixedNameId}-label`} className={styles.fixedLabel}>
+                Name
+              </span>
               <span className={`${styles.name} mono`} title={entryName}>
                 {entryName}
               </span>
+              {errors.name && (
+                <span id={`${fixedNameId}-error`} className={styles.error}>
+                  {errors.name}
+                </span>
+              )}
             </div>
           )}
           {valueField}
@@ -355,6 +385,7 @@ function EntryForm({
           <SecretModeFields
             value={draft}
             onChange={setDraft}
+            name={entryName ?? name}
             exposedDisabled={exposedDisabledFor(secretPolicy, mode === 'edit' ? savedMode : undefined)}
             help={forbiddenExposed ? `${FORBIDDEN} Pick Gateway or Setup only.` : undefined}
             errors={errors}

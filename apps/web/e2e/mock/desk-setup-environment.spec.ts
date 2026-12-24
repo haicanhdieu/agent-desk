@@ -389,13 +389,21 @@ const ENTER_AGAIN = 'Enter the value again: it will go somewhere new.';
 interface SecretSeed {
   mode: 'Gateway' | 'Setup only' | 'Exposed';
   hosts?: string[];
-  attach?: 'Header' | 'Basic' | 'Query';
+  choice?: 'Basic auth' | 'URL parameter' | 'Custom';
   header?: string;
   prefix?: string;
   username?: string;
   param?: string;
   methods?: string[];
 }
+
+async function addSite(f: Locator, host: string) {
+  const sites = f.getByLabel('Sites that need it', { exact: true });
+  await sites.fill(host);
+  await sites.press('Enter');
+}
+
+const pickChoice = (f: Locator, label: string) => f.getByLabel('How the site takes it').selectOption({ label });
 
 /** Adds `name` through the Add secret form (value given), so the edit starts from a saved secret of that shape. */
 async function addSecret(page: Page, name: string, seed: SecretSeed) {
@@ -405,15 +413,13 @@ async function addSecret(page: Page, name: string, seed: SecretSeed) {
   await f.getByLabel('Value', { exact: true }).fill(VALUE);
   await mode(f, seed.mode).check();
   if (seed.mode === 'Gateway') {
-    for (const host of seed.hosts ?? []) {
-      await f.getByLabel('Hosts', { exact: true }).fill(host);
-      await f.getByLabel('Hosts', { exact: true }).press('Enter');
-    }
-    if (seed.attach) await f.getByRole('radio', { name: seed.attach, exact: true }).check();
+    for (const host of seed.hosts ?? []) await addSite(f, host);
+    if (seed.choice) await pickChoice(f, seed.choice);
     if (seed.header !== undefined) await f.getByLabel('Header name').fill(seed.header);
     if (seed.prefix !== undefined) await f.getByLabel('Prefix (optional)').fill(seed.prefix);
     if (seed.username !== undefined) await f.getByLabel('User name (optional)').fill(seed.username);
     if (seed.param !== undefined) await f.getByLabel('Parameter name').fill(seed.param);
+    if (seed.methods) await f.getByText('Limit to some methods').click();
     for (const m of seed.methods ?? []) await f.getByRole('checkbox', { name: m, exact: true }).check();
   }
   await f.getByRole('button', { name: 'Add secret' }).click();
@@ -460,9 +466,7 @@ test.describe('Secret modes BR-17: the value is needed again when it would go so
     await ownerWith(page, 'DB_PASS', { mode: 'Exposed' });
     const f = await openEdit(page, 'DB_PASS');
     await mode(f, 'Gateway').check();
-    await f.getByLabel('Hosts', { exact: true }).fill('api.example.com');
-    await f.getByLabel('Hosts', { exact: true }).press('Enter');
-    await f.getByLabel('Header name').fill('Authorization');
+    await addSite(f, 'api.example.com');
     await expectNeedsValue(f);
     await expect(secretItem(page, 'DB_PASS').getByText('Exposed', { exact: true })).toBeVisible();
   });
@@ -473,9 +477,7 @@ test.describe('Secret modes BR-17: the value is needed again when it would go so
     await ownerWith(page, 'DB_PASS', { mode: 'Exposed' });
     const f = await openEdit(page, 'DB_PASS');
     await mode(f, 'Gateway').check();
-    await f.getByLabel('Hosts', { exact: true }).fill('api.example.com');
-    await f.getByLabel('Hosts', { exact: true }).press('Enter');
-    await f.getByLabel('Header name').fill('Authorization');
+    await addSite(f, 'api.example.com');
     await f.getByLabel('New value').fill('twelve-chars');
     await save(f).click();
     await expect(f).toHaveCount(0);
@@ -495,9 +497,7 @@ test.describe('Secret modes BR-17: the value is needed again when it would go so
 
   const toGateway = async (f: Locator) => {
     await mode(f, 'Gateway').check();
-    await f.getByLabel('Hosts', { exact: true }).fill('api.example.com');
-    await f.getByLabel('Hosts', { exact: true }).press('Enter');
-    await f.getByLabel('Header name').fill('Authorization');
+    await addSite(f, 'api.example.com');
   };
 
   const needsValueCases: [string, string, string, SecretSeed, (f: Locator) => Promise<void>][] = [
@@ -535,8 +535,7 @@ test.describe('Secret modes BR-17: the value is needed again when it would go so
       'GW',
       GW_A,
       async (f) => {
-        await f.getByLabel('Hosts', { exact: true }).fill('b.example.com');
-        await f.getByLabel('Hosts', { exact: true }).press('Enter');
+        await addSite(f, 'b.example.com');
       },
     ],
     [
@@ -560,11 +559,11 @@ test.describe('Secret modes BR-17: the value is needed again when it would go so
     ],
     [
       'TC-17.13',
-      'switching Send it as to Query',
+      'switching How the site takes it to URL parameter',
       'GW',
-      { ...GW_A, attach: 'Header', header: 'Authorization' },
+      GW_A,
       async (f) => {
-        await f.getByRole('radio', { name: 'Query', exact: true }).check();
+        await pickChoice(f, 'URL parameter');
         await f.getByLabel('Parameter name').fill('key');
       },
     ],
@@ -572,7 +571,7 @@ test.describe('Secret modes BR-17: the value is needed again when it would go so
       'TC-17.14',
       'changing the Header name',
       'GW',
-      { ...GW_A, attach: 'Header', header: 'Authorization' },
+      { ...GW_A, choice: 'Custom', header: 'Authorization' },
       async (f) => {
         await f.getByLabel('Header name').fill('X-Api-Key');
       },
@@ -581,25 +580,25 @@ test.describe('Secret modes BR-17: the value is needed again when it would go so
       'TC-17.15',
       'changing the Prefix',
       'GW',
-      { ...GW_A, attach: 'Header', header: 'Authorization', prefix: 'Bearer' },
+      { ...GW_A, choice: 'Custom', header: 'X-Abc-Auth', prefix: 'Bearer' },
       async (f) => {
         await f.getByLabel('Prefix (optional)').fill('Token');
       },
     ],
     [
       'TC-17.16',
-      'changing the Basic user name',
+      'changing the Basic auth user name',
       'GW',
-      { ...GW_A, attach: 'Basic', username: 'deploy' },
+      { ...GW_A, choice: 'Basic auth', username: 'deploy' },
       async (f) => {
         await f.getByLabel('User name (optional)').fill('ci');
       },
     ],
     [
       'TC-17.17',
-      'changing the Query parameter name',
+      'changing the URL parameter name',
       'GW',
-      { ...GW_A, attach: 'Query', param: 'key' },
+      { ...GW_A, choice: 'URL parameter', param: 'key' },
       async (f) => {
         await f.getByLabel('Parameter name').fill('token');
       },

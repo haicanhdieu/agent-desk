@@ -1,8 +1,10 @@
+import { composeStories } from '@storybook/react-vite';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { GatewaySpec } from '@agentdesk/contracts';
 import { EnvEntryList, type EnvEntryListProps, type EnvEntryRow, type EnvSaveError } from './EnvEntryList';
+import * as storyModule from './EnvEntryList.stories';
 
 const vars = [
   { name: 'ASPNETCORE_ENVIRONMENT', value: 'Development' },
@@ -490,6 +492,21 @@ describe('EnvEntryList secret modes on the contract types', () => {
     );
   });
 
+  it('picks Bearer token for every new secret, also after another choice was cancelled', async () => {
+    const { user } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    const openOnGateway = async () => {
+      await user.click(btn('Add secret'));
+      const form = addGroup('Add secret');
+      await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+      return { form, list: within(form).getByRole('combobox', { name: 'How the site takes it' }) };
+    };
+    const first = await openOnGateway();
+    expect(first.list).toHaveDisplayValue('Bearer token');
+    await user.selectOptions(first.list, 'Custom');
+    await user.click(within(first.form).getByRole('button', { name: 'Cancel' }));
+    expect((await openOnGateway()).list).toHaveDisplayValue('Bearer token');
+  });
+
   it('sends a Query Gateway to the API with the contract name field', async () => {
     const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
     await user.click(btn('Add secret'));
@@ -497,8 +514,9 @@ describe('EnvEntryList secret modes on the contract types', () => {
     await user.type(within(form).getByLabelText('Name'), 'TOKEN_X');
     await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
     await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
-    await user.type(within(form).getByRole('textbox', { name: 'Hosts' }), 'api.example.com{Enter}');
-    await user.click(within(form).getByRole('radio', { name: 'Query' }));
+    await user.type(within(form).getByRole('textbox', { name: 'Sites that need it' }), 'api.example.com{Enter}');
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'How the site takes it' }), 'URL parameter');
+    await user.clear(within(form).getByLabelText('Parameter name'));
     await user.type(within(form).getByLabelText('Parameter name'), 'access_token');
     await user.click(within(form).getByRole('button', { name: 'Add secret' }));
     await waitFor(() =>
@@ -511,6 +529,283 @@ describe('EnvEntryList secret modes on the contract types', () => {
     );
   });
 
+  it.each([
+    ['Bearer token', {}, { kind: 'header', name: 'Authorization', scheme: 'Bearer' }],
+    ['API key header', {}, { kind: 'header', name: 'X-API-Key' }],
+    ['Basic auth', {}, { kind: 'basic' }],
+    ['Basic auth', { 'User name (optional)': 'deploy-bot' }, { kind: 'basic', username: 'deploy-bot' }],
+    ['URL parameter', {}, { kind: 'query', name: 'api_key' }],
+    ['Custom', { 'Header name': 'X-Abc-Auth' }, { kind: 'header', name: 'X-Abc-Auth' }],
+    [
+      'Custom',
+      { 'Header name': 'X-Abc-Auth', 'Prefix (optional)': 'Token' },
+      { kind: 'header', name: 'X-Abc-Auth', scheme: 'Token' },
+    ],
+  ])('saves a new secret sent as %s with %o as %o', async (choice, typed, attach) => {
+    const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    await user.click(btn('Add secret'));
+    const form = addGroup('Add secret');
+    await user.type(within(form).getByLabelText('Name'), 'TOKEN_X');
+    await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    await user.type(within(form).getByRole('textbox', { name: 'Sites that need it' }), 'api.example.com{Enter}');
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'How the site takes it' }), choice);
+    for (const [label, text] of Object.entries(typed)) await user.type(within(form).getByLabelText(label), text);
+    await user.click(within(form).getByRole('button', { name: 'Add secret' }));
+    await waitFor(() =>
+      expect(props.onCreate).toHaveBeenCalledWith({
+        name: 'TOKEN_X',
+        value: 'long-enough-secret',
+        mode: 'gateway',
+        gateway: { hosts: ['api.example.com'], attach },
+      }),
+    );
+  });
+
+  it('keeps the script line up to date with the name, first site, choice and extra box, without the value', async () => {
+    const { user } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    await user.click(btn('Add secret'));
+    const form = addGroup('Add secret');
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
+    const line = () => within(form).getByText('Your script sends').closest('p')?.textContent;
+    expect(line()).toBe('Your script sends Authorization: Bearer $NAME');
+
+    const name = within(form).getByLabelText('Name');
+    await user.type(name, 'ABC_TOKEN');
+    expect(line()).toBe('Your script sends Authorization: Bearer $ABC_TOKEN');
+
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'How the site takes it' }), 'URL parameter');
+    await user.type(within(form).getByRole('textbox', { name: 'Sites that need it' }), 'api.abc.com{Enter}');
+    expect(line()).toBe('Your script sends https://api.abc.com/…?api_key=$ABC_TOKEN');
+
+    await user.clear(within(form).getByLabelText('Parameter name'));
+    await user.type(within(form).getByLabelText('Parameter name'), 'token');
+    expect(line()).toBe('Your script sends https://api.abc.com/…?token=$ABC_TOKEN');
+
+    await user.clear(name);
+    expect(line()).toBe('Your script sends https://api.abc.com/…?token=$NAME');
+  });
+
+  it("uses the saved secret's name in the script line while editing it", async () => {
+    const { user } = setup({
+      kind: 'secret',
+      entries: [
+        {
+          name: 'NPM_TOKEN',
+          mode: 'gateway',
+          gateway: { hosts: ['registry.npmjs.org'], attach: { kind: 'header', name: 'X-API-Key' } },
+        },
+      ],
+      secretPolicy: allowed,
+    });
+    await user.click(btn('Edit NPM_TOKEN'));
+    const form = addGroup('Edit NPM_TOKEN');
+    expect(within(form).getByText('Your script sends').closest('p')?.textContent).toBe(
+      'Your script sends X-API-Key: $NPM_TOKEN',
+    );
+  });
+
+  it.each([
+    [{ kind: 'header', name: 'Authorization', scheme: 'Bearer' }, 'Bearer token', {}],
+    [{ kind: 'header', name: 'X-API-Key' }, 'API key header', {}],
+    [{ kind: 'basic', username: 'ci-bot' }, 'Basic auth', { 'User name (optional)': 'ci-bot' }],
+    [{ kind: 'query', name: 'access_token' }, 'URL parameter', { 'Parameter name': 'access_token' }],
+    [
+      { kind: 'header', name: 'authorization', scheme: 'Bearer' },
+      'Custom',
+      { 'Header name': 'authorization', 'Prefix (optional)': 'Bearer' },
+    ],
+    [{ kind: 'header', name: 'X-Api-Key' }, 'Custom', { 'Header name': 'X-Api-Key', 'Prefix (optional)': '' }],
+  ] as const)('opens Edit of a saved %o on %s with its boxes %o', async (attach, choice, boxes) => {
+    const { user } = setup({
+      kind: 'secret',
+      entries: [{ name: 'NPM_TOKEN', mode: 'gateway', gateway: { hosts: ['registry.npmjs.org'], attach } }],
+      secretPolicy: allowed,
+    });
+    await user.click(btn('Edit NPM_TOKEN'));
+    const form = addGroup('Edit NPM_TOKEN');
+    expect(within(form).getByRole('combobox', { name: 'How the site takes it' })).toHaveDisplayValue(choice);
+    for (const label of ['User name (optional)', 'Parameter name', 'Header name', 'Prefix (optional)']) {
+      const text = (boxes as Record<string, string>)[label];
+      if (text === undefined) expect(within(form).queryByLabelText(label)).toBeNull();
+      else expect(within(form).getByLabelText(label)).toHaveValue(text);
+    }
+  });
+
+  // The API accepts shapes the form would write differently; none of them is a change the person made.
+  it.each<[string, Partial<GatewaySpec>]>([
+    ['Bearer token', { attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' } }],
+    ['API key header', { attach: { kind: 'header', name: 'X-API-Key' } }],
+    ['API key header with an empty prefix', { attach: { kind: 'header', name: 'X-API-Key', scheme: '' } }],
+    ['Basic auth', { attach: { kind: 'basic' } }],
+    ['Basic auth with a user', { attach: { kind: 'basic', username: 'ci-bot' } }],
+    ['Basic auth with an empty user', { attach: { kind: 'basic', username: '' } }],
+    ['Basic auth with a padded user', { attach: { kind: 'basic', username: ' ci-bot ' } }],
+    ['URL parameter', { attach: { kind: 'query', name: 'access_token' } }],
+    ['Custom', { attach: { kind: 'header', name: 'X-Abc-Auth', scheme: 'Token' } }],
+    ['Custom without a prefix', { attach: { kind: 'header', name: 'X-Abc-Auth' } }],
+    ['Custom with an empty prefix', { attach: { kind: 'header', name: 'X-Abc-Auth', scheme: '' } }],
+    ['Custom with a padded prefix', { attach: { kind: 'header', name: 'X-Abc-Auth', scheme: 'Token ' } }],
+    ['methods out of list order', { methods: ['POST', 'GET'] }],
+    ['an empty method list', { methods: [] }],
+  ])('sends no gateway change and asks for no value when a saved %s is left as is', async (_, saved) => {
+    const gateway: GatewaySpec = {
+      hosts: ['registry.npmjs.org'],
+      attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' },
+      ...saved,
+    };
+    const { user, props } = setup({
+      kind: 'secret',
+      entries: [{ name: 'NPM_TOKEN', mode: 'gateway', gateway }],
+      secretPolicy: allowed,
+    });
+    await user.click(btn('Edit NPM_TOKEN'));
+    const form = addGroup('Edit NPM_TOKEN');
+    expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(within(form).queryByText('Enter the value again: it will go somewhere new.')).toBeNull();
+
+    await user.type(within(form).getByLabelText('New value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(props.onUpdate).toHaveBeenCalledWith('NPM_TOKEN', 'long-enough-secret'));
+  });
+
+  type Change = (user: ReturnType<typeof setup>['user'], form: HTMLElement) => Promise<void>;
+  const pick =
+    (choice: string): Change =>
+    (user, form) =>
+      user.selectOptions(within(form).getByRole('combobox', { name: 'How the site takes it' }), choice);
+  const retype =
+    (label: string, text: string): Change =>
+    async (user, form) => {
+      await user.clear(within(form).getByLabelText(label));
+      await user.type(within(form).getByLabelText(label), text);
+    };
+  const addSite: Change = (user, form) =>
+    user.type(within(form).getByRole('textbox', { name: 'Sites that need it' }), 'b.example.com{Enter}');
+  const bearer = { kind: 'header', name: 'Authorization', scheme: 'Bearer' } as const;
+  const custom = { kind: 'header', name: 'X-Abc-Auth', scheme: 'Token' } as const;
+  const site = 'registry.npmjs.org';
+
+  it.each<[string, GatewaySpec['attach'], Change[], Partial<GatewaySpec>]>([
+    ['another site is added', bearer, [addSite], { hosts: [site, 'b.example.com'] }],
+    [
+      'the site is swapped for another',
+      bearer,
+      [(user, form) => user.click(within(form).getByRole('button', { name: `Remove label ${site}` })), addSite],
+      { hosts: ['b.example.com'] },
+    ],
+    ['another choice is picked', bearer, [pick('API key header')], { attach: { kind: 'header', name: 'X-API-Key' } }],
+    [
+      'another user name is typed',
+      { kind: 'basic' },
+      [retype('User name (optional)', 'ci-bot')],
+      {
+        attach: { kind: 'basic', username: 'ci-bot' },
+      },
+    ],
+    [
+      'another parameter is typed',
+      { kind: 'query', name: 'api_key' },
+      [retype('Parameter name', 'token')],
+      {
+        attach: { kind: 'query', name: 'token' },
+      },
+    ],
+    [
+      'another header is typed',
+      custom,
+      [retype('Header name', 'X-Other')],
+      {
+        attach: { ...custom, name: 'X-Other' },
+      },
+    ],
+    [
+      'another prefix is typed',
+      custom,
+      [retype('Prefix (optional)', 'Key')],
+      {
+        attach: { ...custom, scheme: 'Key' },
+      },
+    ],
+  ])('asks for the value again when %s on a saved Gateway secret', async (_, attach, changes, sent) => {
+    const { user, props } = setup({
+      kind: 'secret',
+      entries: [{ name: 'NPM_TOKEN', mode: 'gateway', gateway: { hosts: [site], attach } }],
+      secretPolicy: allowed,
+    });
+    await user.click(btn('Edit NPM_TOKEN'));
+    const form = addGroup('Edit NPM_TOKEN');
+    for (const change of changes) await change(user, form);
+    expect(within(form).getByLabelText('New value')).toHaveAccessibleDescription(
+      'Enter the value again: it will go somewhere new.',
+    );
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await within(form).findByText('Enter a value.')).toBeInTheDocument();
+    expect(props.onUpdate).not.toHaveBeenCalled();
+
+    await user.type(within(form).getByLabelText('New value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(props.onUpdate).toHaveBeenCalledWith('NPM_TOKEN', 'long-enough-secret', {
+        mode: 'gateway',
+        gateway: { hosts: [site], attach, ...sent },
+      }),
+    );
+  });
+
+  it('states the Gateway name rule under Name only while Gateway is picked', async () => {
+    const { user } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    await user.click(btn('Add secret'));
+    const form = addGroup('Add secret');
+    const name = within(form).getByLabelText('Name');
+    expect(name).toHaveAccessibleDescription('');
+
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    expect(name).toHaveAccessibleDescription('Capital letters, digits and _ for Gateway.');
+
+    await user.click(within(form).getByRole('radio', { name: 'Setup only' }));
+    expect(name).toHaveAccessibleDescription('');
+  });
+
+  it('shows the contract message on Name for a Gateway name that breaks the rule, and saves nothing', async () => {
+    const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    await user.click(btn('Add secret'));
+    const form = addGroup('Add secret');
+    const name = within(form).getByLabelText('Name');
+    await user.type(name, 'abc_token');
+    await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    await user.type(within(form).getByRole('textbox', { name: 'Sites that need it' }), 'api.example.com{Enter}');
+    await user.click(within(form).getByRole('button', { name: 'Add secret' }));
+
+    expect(name).toHaveAccessibleDescription(
+      'Capital letters, digits and _ for Gateway. For Gateway, use capital letters, digits and _, starting with a letter.',
+    );
+    expect(name).toBeInvalid();
+    expect(name).toHaveFocus();
+    expect(props.onCreate).not.toHaveBeenCalled();
+  });
+
+  it('refuses Gateway for a saved name that breaks the rule, under the fixed Name, before sending', async () => {
+    const { user, props } = setup({
+      kind: 'secret',
+      entries: [{ name: 'npm_token', mode: 'setup_only' }],
+      secretPolicy: allowed,
+    });
+    await user.click(btn('Edit npm_token'));
+    const form = addGroup('Edit npm_token');
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    await user.type(within(form).getByRole('textbox', { name: 'Sites that need it' }), 'api.example.com{Enter}');
+    await user.type(within(form).getByLabelText('New value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+
+    expect(props.onUpdate).not.toHaveBeenCalled();
+    const name = within(form).getByRole('group', { name: 'Name' });
+    expect(name).toHaveAccessibleDescription('For Gateway, use capital letters, digits and _, starting with a letter.');
+    expect(name).toHaveFocus();
+  });
+
   it('shows the contract message when a Gateway has no host', async () => {
     const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
     await user.click(btn('Add secret'));
@@ -520,6 +815,76 @@ describe('EnvEntryList secret modes on the contract types', () => {
     await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
     await user.click(within(form).getByRole('button', { name: 'Add secret' }));
     expect(await within(form).findByText('Add at least one host.')).toBeInTheDocument();
+    expect(props.onCreate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no site', [], 'Add at least one host.'],
+    ['11 sites', Array.from({ length: 11 }, (_, i) => `s${i}.example.com`), 'Use 10 hosts or fewer.'],
+    ['a repeated site', ['api.abc.com', 'https://API.abc.com/v1'], 'This host is already listed.'],
+    ['a wildcard', ['https://*.abc.com/v1'], 'Enter each host name in full, without *.'],
+    ['a bad name', ['api_abc.com'], 'Enter a host name like api.example.com, with an optional :port.'],
+  ])('shows the contract message under the sites and saves nothing for %s', async (_case, entries, message) => {
+    const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    await user.click(btn('Add secret'));
+    const form = addGroup('Add secret');
+    await user.type(within(form).getByLabelText('Name'), 'TOKEN_X');
+    await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    const sites = within(form).getByRole('textbox', { name: 'Sites that need it' });
+    for (const entry of entries) {
+      await user.click(sites);
+      await user.paste(entry);
+      await user.keyboard('{Enter}');
+    }
+    await user.click(within(form).getByRole('button', { name: 'Add secret' }));
+    expect(sites).toHaveAccessibleDescription(
+      `Paste a URL or type a host name, then press Enter. Up to 10. ${message}`,
+    );
+    expect(sites).toBeInvalid();
+    expect(props.onCreate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['URL parameter', { 'Parameter name': '' }, 'Parameter name', 'Enter a parameter name.'],
+    ['URL parameter', { 'Parameter name': 'api key' }, 'Parameter name', 'Use up to 64 letters, digits, _, . or -.'],
+    ['Custom', { 'Header name': '' }, 'Header name', 'Enter a header name.'],
+    [
+      'Custom',
+      { 'Header name': 'X-Auth:' },
+      'Header name',
+      'Use a header name like Authorization, without spaces or a colon.',
+    ],
+    [
+      'Custom',
+      { 'Header name': 'X-Auth', 'Prefix (optional)': 'x'.repeat(32) },
+      'Prefix (optional)',
+      'For example Bearer. Use 31 plain characters or fewer.',
+    ],
+    [
+      'Basic auth',
+      { 'User name (optional)': 'a:b' },
+      'User name (optional)',
+      'Use 256 characters or fewer, without a colon.',
+    ],
+  ])('shows the contract message of %s with %o under %s and saves nothing', async (choice, typed, box, description) => {
+    const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    await user.click(btn('Add secret'));
+    const form = addGroup('Add secret');
+    await user.type(within(form).getByLabelText('Name'), 'TOKEN_X');
+    await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    await user.type(within(form).getByRole('textbox', { name: 'Sites that need it' }), 'api.example.com{Enter}');
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'How the site takes it' }), choice);
+    for (const [label, text] of Object.entries(typed)) {
+      await user.clear(within(form).getByLabelText(label));
+      if (text) await user.type(within(form).getByLabelText(label), text);
+    }
+    await user.click(within(form).getByRole('button', { name: 'Add secret' }));
+    const invalid = within(form).getByLabelText(box);
+    expect(invalid).toHaveAccessibleDescription(description);
+    expect(form.querySelectorAll('[aria-invalid="true"]')).toHaveLength(1);
+    expect(invalid).toBeInvalid();
     expect(props.onCreate).not.toHaveBeenCalled();
   });
 
@@ -633,6 +998,19 @@ describe('EnvEntryList focus rules', () => {
 
     await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
     await submit();
-    expect(within(form).getByLabelText('Hosts')).toHaveFocus();
+    expect(within(form).getByLabelText('Sites that need it')).toHaveFocus();
+  });
+});
+
+describe('EnvEntryList stories', () => {
+  it('has a story with the Gateway name error on Name', async () => {
+    const { AddingSecretGatewayBadName: Story } = composeStories(storyModule);
+    const { container } = render(<Story />);
+    await Story.play?.({ canvasElement: container });
+    const name = within(addGroup('Add secret')).getByLabelText('Name');
+    expect(name).toBeInvalid();
+    expect(name).toHaveAccessibleDescription(
+      /For Gateway, use capital letters, digits and _, starting with a letter\./,
+    );
   });
 });
