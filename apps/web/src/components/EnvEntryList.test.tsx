@@ -604,6 +604,33 @@ describe('EnvEntryList secret modes on the contract types', () => {
     );
   });
 
+  it.each([
+    [{ kind: 'header', name: 'Authorization', scheme: 'Bearer' }, 'Bearer token', {}],
+    [{ kind: 'header', name: 'X-API-Key' }, 'API key header', {}],
+    [{ kind: 'basic', username: 'ci-bot' }, 'Basic auth', { 'User name (optional)': 'ci-bot' }],
+    [{ kind: 'query', name: 'access_token' }, 'URL parameter', { 'Parameter name': 'access_token' }],
+    [
+      { kind: 'header', name: 'authorization', scheme: 'Bearer' },
+      'Custom',
+      { 'Header name': 'authorization', 'Prefix (optional)': 'Bearer' },
+    ],
+    [{ kind: 'header', name: 'X-Api-Key' }, 'Custom', { 'Header name': 'X-Api-Key', 'Prefix (optional)': '' }],
+  ] as const)('opens Edit of a saved %o on %s with its boxes %o', async (attach, choice, boxes) => {
+    const { user } = setup({
+      kind: 'secret',
+      entries: [{ name: 'NPM_TOKEN', mode: 'gateway', gateway: { hosts: ['registry.npmjs.org'], attach } }],
+      secretPolicy: allowed,
+    });
+    await user.click(btn('Edit NPM_TOKEN'));
+    const form = addGroup('Edit NPM_TOKEN');
+    expect(within(form).getByRole('combobox', { name: 'How the site takes it' })).toHaveDisplayValue(choice);
+    for (const label of ['User name (optional)', 'Parameter name', 'Header name', 'Prefix (optional)']) {
+      const text = (boxes as Record<string, string>)[label];
+      if (text === undefined) expect(within(form).queryByLabelText(label)).toBeNull();
+      else expect(within(form).getByLabelText(label)).toHaveValue(text);
+    }
+  });
+
   it('states the Gateway name rule under Name only while Gateway is picked', async () => {
     const { user } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
     await user.click(btn('Add secret'));
