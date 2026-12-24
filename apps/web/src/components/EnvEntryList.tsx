@@ -355,6 +355,7 @@ function EntryForm({
           <SecretModeFields
             value={draft}
             onChange={setDraft}
+            name={entryName ?? name}
             exposedDisabled={exposedDisabledFor(secretPolicy, mode === 'edit' ? savedMode : undefined)}
             help={forbiddenExposed ? `${FORBIDDEN} Pick Gateway or Setup only.` : undefined}
             errors={errors}

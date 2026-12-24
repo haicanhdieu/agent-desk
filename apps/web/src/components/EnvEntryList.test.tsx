@@ -560,6 +560,50 @@ describe('EnvEntryList secret modes on the contract types', () => {
     );
   });
 
+  it('keeps the script line up to date with the name, first site, choice and extra box, without the value', async () => {
+    const { user } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
+    await user.click(btn('Add secret'));
+    const form = addGroup('Add secret');
+    await user.click(within(form).getByRole('radio', { name: 'Gateway' }));
+    await user.type(within(form).getByLabelText('Value'), 'long-enough-secret');
+    const line = () => within(form).getByText('Your script sends').closest('p')?.textContent;
+    expect(line()).toBe('Your script sends Authorization: Bearer $NAME');
+
+    const name = within(form).getByLabelText('Name');
+    await user.type(name, 'ABC_TOKEN');
+    expect(line()).toBe('Your script sends Authorization: Bearer $ABC_TOKEN');
+
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'How the site takes it' }), 'URL parameter');
+    await user.type(within(form).getByRole('textbox', { name: 'Sites that need it' }), 'api.abc.com{Enter}');
+    expect(line()).toBe('Your script sends https://api.abc.com/…?api_key=$ABC_TOKEN');
+
+    await user.clear(within(form).getByLabelText('Parameter name'));
+    await user.type(within(form).getByLabelText('Parameter name'), 'token');
+    expect(line()).toBe('Your script sends https://api.abc.com/…?token=$ABC_TOKEN');
+
+    await user.clear(name);
+    expect(line()).toBe('Your script sends https://api.abc.com/…?token=$NAME');
+  });
+
+  it("uses the saved secret's name in the script line while editing it", async () => {
+    const { user } = setup({
+      kind: 'secret',
+      entries: [
+        {
+          name: 'NPM_TOKEN',
+          mode: 'gateway',
+          gateway: { hosts: ['registry.npmjs.org'], attach: { kind: 'header', name: 'X-API-Key' } },
+        },
+      ],
+      secretPolicy: allowed,
+    });
+    await user.click(btn('Edit NPM_TOKEN'));
+    const form = addGroup('Edit NPM_TOKEN');
+    expect(within(form).getByText('Your script sends').closest('p')?.textContent).toBe(
+      'Your script sends X-API-Key: $NPM_TOKEN',
+    );
+  });
+
   it('shows the contract message when a Gateway has no host', async () => {
     const { user, props } = setup({ kind: 'secret', entries: [], secretPolicy: allowed });
     await user.click(btn('Add secret'));

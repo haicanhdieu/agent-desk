@@ -159,22 +159,25 @@ function siteOf(entry: string): string {
   return /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#]*@)?([^/?#]+)/i.exec(entry)?.[1] ?? entry;
 }
 
-/** What the request must look like for the real value to be added. `$NAME` stands for the secret, never its value. */
-function scriptSends(d: SecretModeDraft): string {
+/** What the request must look like for the real value to be added. It names the secret, never its value. */
+function scriptSends(d: SecretModeDraft, name: string): string {
   const attach = attachOf(d);
+  const placeholder = `$${name.trim() || 'NAME'}`;
   switch (attach.kind) {
     case 'header':
-      return `${attach.name || '<header name>'}: ${attach.scheme ? `${attach.scheme} ` : ''}$NAME`;
+      return `${attach.name || '<header name>'}: ${attach.scheme ? `${attach.scheme} ` : ''}${placeholder}`;
     case 'basic':
-      return `${attach.username ? `user ${attach.username}, ` : ''}password $NAME`;
+      return `${attach.username ? `user ${attach.username}, ` : ''}password ${placeholder}`;
     case 'query':
-      return `https://${d.hosts[0] ?? '<first site>'}/…?${attach.name || '<parameter>'}=$NAME`;
+      return `https://${d.hosts[0] ?? '<first site>'}/…?${attach.name || '<parameter>'}=${placeholder}`;
   }
 }
 
 export interface SecretModeFieldsProps {
   value: SecretModeDraft;
   onChange(value: SecretModeDraft): void;
+  /** The secret's name, for the "Your script sends" line. `$NAME` stands in while it is empty. */
+  name?: string;
   /** Exposed is not pickable. `reason` shows under it; without one (policy read loading) it is disabled with no reason. */
   exposedDisabled?: { reason?: string };
   /** Under the legend, e.g. when an Exposed secret must move under Forbidden. */
@@ -183,7 +186,14 @@ export interface SecretModeFieldsProps {
 }
 
 /** The mode cards of a runner secret ("How runs get it") and, for Gateway, its sites, how the site takes it and methods. */
-export function SecretModeFields({ value, onChange, exposedDisabled, help, errors = {} }: SecretModeFieldsProps) {
+export function SecretModeFields({
+  value,
+  onChange,
+  name = '',
+  exposedDisabled,
+  help,
+  errors = {},
+}: SecretModeFieldsProps) {
   const set = (patch: Partial<SecretModeDraft>) => onChange({ ...value, ...patch });
   const id = useId();
   const helpId = `${id}-help`;
@@ -327,7 +337,7 @@ export function SecretModeFields({ value, onChange, exposedDisabled, help, error
           )}
           <p className={styles.sends}>
             <span className={styles.sendsLabel}>Your script sends</span>{' '}
-            <code className="mono">{scriptSends(value)}</code>
+            <code className="mono">{scriptSends(value, name)}</code>
           </p>
           <details>
             <summary className={styles.summary}>Limit to some methods</summary>
