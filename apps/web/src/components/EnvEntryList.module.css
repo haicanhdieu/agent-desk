@@ -105,6 +105,10 @@
   font-size: var(--fs-12_5);
   color: var(--muted);
 }
+.error {
+  font-size: var(--fs-12_5);
+  color: var(--fail);
+}
 .mono {
   font-family: var(--mono);
 }

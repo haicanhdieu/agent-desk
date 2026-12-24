@@ -337,13 +337,16 @@ test.describe('BR-25: secret size', () => {
  */
 const modeCard = (page: Page, label: 'Gateway' | 'Setup only' | 'Exposed') =>
   form(page).getByRole('radio', { name: new RegExp(`^${label}`) });
-const hostsField = (page: Page) => form(page).getByLabel('Hosts', { exact: true });
+const sitesField = (page: Page) => form(page).getByLabel('Sites that need it', { exact: true });
+const choiceSelect = (scope: Locator) => scope.getByLabel('How the site takes it');
+const pickChoice = (page: Page, label: string) => choiceSelect(form(page)).selectOption({ label });
+const openMethods = (page: Page) => form(page).getByText('Limit to some methods').click();
 const VALUE = 'test-token-not-real-12';
 const savedCount = (page: Page) => replaceButtons(page).count();
 
 async function addHost(page: Page, host: string) {
-  await hostsField(page).fill(host);
-  await hostsField(page).press('Enter');
+  await sitesField(page).fill(host);
+  await sitesField(page).press('Enter');
 }
 
 /** Opens the add form with a Name and a 12-character value filled, and no mode picked. */
@@ -353,7 +356,7 @@ async function startForm(page: Page, name: string) {
   await valueField(page).fill(VALUE);
 }
 
-/** The Gateway form of the BR-12 cases: Gateway picked, Send it as Header with Header name Authorization. */
+/** The Gateway form of the BR-12 cases: Gateway picked, How the site takes it left on Bearer token. */
 async function startGateway(page: Page, hosts: string[] = []) {
   await startForm(page, 'GW');
   await modeCard(page, 'Gateway').check();
@@ -433,8 +436,7 @@ test.describe('Secret modes BR-11: the mode is required', () => {
     await valueField(page).fill(VALUE);
     await modeCard(page, 'Gateway').check();
     await addHost(page, 'registry.npmjs.org');
-    await form(page).getByRole('radio', { name: 'Header' }).check();
-    await form(page).getByLabel('Header name').fill('Authorization');
+    await expect(choiceSelect(form(page))).toHaveValue('bearer');
     await submit(page).click();
     await expectSaved(page, 'NPM_TOKEN');
     await expect(item(page, 'NPM_TOKEN').getByText('Gateway', { exact: true })).toBeVisible();
@@ -443,14 +445,14 @@ test.describe('Secret modes BR-11: the mode is required', () => {
 });
 
 test.describe('Secret modes BR-12: Gateway hosts, attach and methods', () => {
-  test('Secret modes BR-12: TC-12.1: no host shows "Add at least one host." on Hosts and saves nothing', async ({
+  test('Secret modes BR-12: TC-12.1: no host shows "Add at least one host." on Sites that need it and saves nothing', async ({
     page,
   }) => {
     await startGateway(page);
     const before = await savedCount(page);
     await submit(page).click();
     await expectRefused(page, 'Add at least one host.', before);
-    await expect(hostsField(page)).toHaveAccessibleDescription(/Add at least one host\./);
+    await expect(sitesField(page)).toHaveAccessibleDescription(/Add at least one host\./);
     await expect(valueField(page)).toHaveValue(VALUE);
   });
 
@@ -474,7 +476,7 @@ test.describe('Secret modes BR-12: Gateway hosts, attach and methods', () => {
     await expect(item(page, 'GW')).toContainText('h1.example.com +9');
   });
 
-  test('Secret modes BR-12: TC-12.4: eleven hosts show "Use 10 hosts or fewer." on Hosts, save nothing and keep the 11 hosts', async ({
+  test('Secret modes BR-12: TC-12.4: eleven hosts show "Use 10 hosts or fewer." on Sites that need it, save nothing and keep the 11 hosts', async ({
     page,
   }) => {
     const hosts = Array.from({ length: 11 }, (_, i) => `h${i + 1}.example.com`);
@@ -485,13 +487,22 @@ test.describe('Secret modes BR-12: Gateway hosts, attach and methods', () => {
     for (const host of hosts) await expect(form(page).getByText(host, { exact: true })).toBeVisible();
   });
 
+  test('Secret modes BR-12: TC-12.5: the URL https://api.example.com is added and saved as the host api.example.com', async ({
+    page,
+  }) => {
+    await startGateway(page, ['https://api.example.com']);
+    await expect(form(page).getByRole('button', { name: 'Remove label api.example.com' })).toBeVisible();
+    await submit(page).click();
+    await expectSaved(page, 'GW');
+    await expect(item(page, 'GW').getByText('api.example.com', { exact: true })).toBeVisible();
+  });
+
   const hostCases: [string, string, string][] = [
-    ['TC-12.5', 'https://api.example.com', 'Enter the host name without http:// or https://.'],
     ['TC-12.6', 'api.example.com/v1', 'Enter the host name without a path.'],
     ['TC-12.7', '*.example.com', 'Enter each host name in full, without *.'],
   ];
   for (const [tc, host, message] of hostCases) {
-    test(`Secret modes BR-12: ${tc}: the host ${host} shows "${message}" on Hosts and saves nothing`, async ({
+    test(`Secret modes BR-12: ${tc}: the host ${host} shows "${message}" on Sites that need it and saves nothing`, async ({
       page,
     }) => {
       await startGateway(page, [host]);
@@ -515,7 +526,8 @@ test.describe('Secret modes BR-12: Gateway hosts, attach and methods', () => {
   }) => {
     await startGateway(page, ['api.example.com']);
     const before = await savedCount(page);
-    await form(page).getByLabel('Header name').fill('');
+    await pickChoice(page, 'Custom');
+    await expect(form(page).getByLabel('Header name')).toHaveValue('');
     await submit(page).click();
     await expectRefused(page, 'Enter a header name.', before);
     await expect(form(page).getByLabel('Header name')).toHaveAccessibleDescription(/Enter a header name\./);
@@ -523,55 +535,56 @@ test.describe('Secret modes BR-12: Gateway hosts, attach and methods', () => {
 
   test('Secret modes BR-12: TC-12.10: Header with name Authorization and Prefix Bearer is saved', async ({ page }) => {
     await startGateway(page, ['api.example.com']);
+    await pickChoice(page, 'Custom');
     await form(page).getByLabel('Header name').fill('Authorization');
     await form(page).getByLabel('Prefix (optional)').fill('Bearer');
     await submit(page).click();
     await expectSaved(page, 'GW');
   });
 
-  test('Secret modes BR-12: TC-12.11: Basic with no user name is saved', async ({ page }) => {
+  test('Secret modes BR-12: TC-12.11: Basic auth with no user name is saved', async ({ page }) => {
     await startGateway(page, ['api.example.com']);
-    await form(page).getByRole('radio', { name: 'Basic' }).check();
+    await pickChoice(page, 'Basic auth');
     await expect(form(page).getByLabel('User name (optional)')).toHaveValue('');
     await submit(page).click();
     await expectSaved(page, 'GW');
   });
 
-  test('Secret modes BR-12: TC-12.12: Basic with user name deploy is saved', async ({ page }) => {
+  test('Secret modes BR-12: TC-12.12: Basic auth with user name deploy is saved', async ({ page }) => {
     await startGateway(page, ['api.example.com']);
-    await form(page).getByRole('radio', { name: 'Basic' }).check();
+    await pickChoice(page, 'Basic auth');
     await form(page).getByLabel('User name (optional)').fill('deploy');
     await submit(page).click();
     await expectSaved(page, 'GW');
   });
 
-  test('Secret modes BR-12: TC-12.13: Query with no Parameter name shows "Enter a parameter name." on Parameter name and saves nothing', async ({
+  test('Secret modes BR-12: TC-12.13: URL parameter with no Parameter name shows "Enter a parameter name." on Parameter name and saves nothing', async ({
     page,
   }) => {
     await startGateway(page, ['api.example.com']);
     const before = await savedCount(page);
-    await form(page).getByRole('radio', { name: 'Query' }).check();
-    await expect(form(page).getByLabel('Parameter name')).toHaveValue('');
+    await pickChoice(page, 'URL parameter');
+    await form(page).getByLabel('Parameter name').fill('');
     await submit(page).click();
     await expectRefused(page, 'Enter a parameter name.', before);
     await expect(form(page).getByLabel('Parameter name')).toHaveAccessibleDescription(/Enter a parameter name\./);
   });
 
-  test('Secret modes BR-12: TC-12.14: Query with Parameter name key is saved', async ({ page }) => {
+  test('Secret modes BR-12: TC-12.14: URL parameter with Parameter name key is saved', async ({ page }) => {
     await startGateway(page, ['api.example.com']);
-    await form(page).getByRole('radio', { name: 'Query' }).check();
+    await pickChoice(page, 'URL parameter');
     await form(page).getByLabel('Parameter name').fill('key');
     await submit(page).click();
     await expectSaved(page, 'GW');
   });
 
-  test('Secret modes BR-12: a lowercase name and a Basic user with a colon are refused at their fields', async ({
+  test('Secret modes BR-12: a lowercase name and a Basic auth user with a colon are refused at their fields', async ({
     page,
   }) => {
     await startGateway(page, ['api.example.com']);
     const before = await savedCount(page);
     await nameField(page).fill('npm_token');
-    await form(page).getByRole('radio', { name: 'Basic' }).check();
+    await pickChoice(page, 'Basic auth');
     await form(page).getByLabel('User name (optional)').fill('a:b');
     await submit(page).click();
     await expectRefused(page, 'Use 256 characters or fewer, without a colon.', before);
@@ -580,6 +593,7 @@ test.describe('Secret modes BR-12: Gateway hosts, attach and methods', () => {
 
   test('Secret modes BR-12: TC-12.15: GET only under Methods is saved', async ({ page }) => {
     await startGateway(page, ['api.example.com']);
+    await openMethods(page);
     await form(page).getByRole('checkbox', { name: 'GET' }).check();
     await submit(page).click();
     await expectSaved(page, 'GW');
@@ -589,10 +603,276 @@ test.describe('Secret modes BR-12: Gateway hosts, attach and methods', () => {
     page,
   }) => {
     await startGateway(page, ['api.example.com']);
+    await openMethods(page);
     await expect(form(page).getByText('Leave all unticked to add the value for every method.')).toBeVisible();
     await expect(form(page).getByRole('checkbox', { checked: true })).toHaveCount(0);
     await submit(page).click();
     await expectSaved(page, 'GW');
+  });
+});
+
+/*
+ * The redesigned Gateway form (issue 666): sites, "How the site takes it", the "Your script sends" line and reopening a
+ * saved secret. The mock answers in the browser, so the saved `gateway.attach` is read from the request the form sends.
+ */
+test.describe('Secret modes: the Gateway form of issue 666', () => {
+  const sends = (scope: Locator) => scope.getByText('Your script sends').locator('..');
+  const editGw = (page: Page) => secrets(page).getByRole('group', { name: 'Edit GW' });
+
+  async function saveAndExpectAttach(page: Page, attach: object) {
+    const created = page.waitForRequest(
+      (r) => r.method() === 'POST' && new URL(r.url()).pathname.endsWith('/env-secrets'),
+    );
+    await submit(page).click();
+    expect((await created).postDataJSON()).toHaveProperty('gateway.attach', attach);
+    await expectSaved(page, 'GW');
+  }
+
+  async function reopen(page: Page) {
+    await secrets(page).getByRole('button', { name: 'Edit GW' }).click();
+    await expect(editGw(page)).toBeVisible();
+    return editGw(page);
+  }
+
+  test('Secret modes AC4: Enter adds a typed host as a chip, and a full URL adds only its host and port', async ({
+    page,
+  }) => {
+    await startGateway(page, ['api.example.com', 'https://api.abc.com:8443/v1/items?x=1']);
+    await expect(form(page).getByRole('button', { name: /^Remove label / })).toHaveCount(2);
+    await expect(form(page).getByRole('button', { name: 'Remove label api.example.com' })).toBeVisible();
+    await expect(form(page).getByRole('button', { name: 'Remove label api.abc.com:8443' })).toBeVisible();
+    await expect(sitesField(page)).toHaveValue('');
+  });
+
+  test('Secret modes AC4: a site typed without Enter is added when the box loses focus and is saved', async ({
+    page,
+  }) => {
+    await startGateway(page, ['api.example.com']);
+    await sitesField(page).fill('b.example.com');
+    await form(page).getByRole('button', { name: 'Add secret' }).click();
+    await expectSaved(page, 'GW');
+    await expect(item(page, 'GW')).toContainText('api.example.com +1');
+  });
+
+  test('Secret modes AC5: removing one of two repeated sites keeps the other', async ({ page }) => {
+    await startGateway(page, ['api.example.com', 'https://api.example.com/v1']);
+    const chips = form(page).getByRole('button', { name: 'Remove label api.example.com' });
+    await expect(chips).toHaveCount(2);
+    await chips.first().click();
+    await expect(chips).toHaveCount(1);
+  });
+
+  test('Secret modes AC11: ticked methods show in the closed section title after a mode switch', async ({ page }) => {
+    await startGateway(page);
+    await openMethods(page);
+    await form(page).getByRole('checkbox', { name: 'GET', exact: true }).check();
+    await modeCard(page, 'Setup only').check();
+    await modeCard(page, 'Gateway').check();
+    await expect(form(page).getByRole('checkbox', { name: 'GET', exact: true })).toBeHidden();
+    await expect(form(page).locator('summary')).toHaveText('Limit to some methods (GET)');
+  });
+
+  test('Secret modes AC6: the list has the five choices in order and Bearer token is picked', async ({ page }) => {
+    await startGateway(page);
+    await expect(choiceSelect(form(page)).locator('option')).toHaveText([
+      'Bearer token',
+      'API key header',
+      'Basic auth',
+      'URL parameter',
+      'Custom',
+    ]);
+    await expect(choiceSelect(form(page))).toHaveValue('bearer');
+  });
+
+  test('Secret modes AC3, AC12, AC16: the Gateway fields work by keyboard and are kept across a mode switch', async ({
+    page,
+  }) => {
+    const nameHelp = 'Capital letters, digits and _ for Gateway.';
+    await startForm(page, 'GW');
+    await expect(nameField(page)).toHaveAccessibleDescription('');
+
+    // Value, then its Show value button, then the mode cards.
+    await valueField(page).focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(modeCard(page, 'Gateway')).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(modeCard(page, 'Gateway')).toBeChecked();
+    await expect(nameField(page)).toHaveAccessibleDescription(nameHelp);
+
+    await page.keyboard.press('Tab');
+    await expect(sitesField(page)).toBeFocused();
+    await page.keyboard.type('api.example.com');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(choiceSelect(form(page))).toBeFocused();
+    // Type-ahead picks an option of a closed select on every platform; the arrow keys open the list on some.
+    await page.keyboard.press('b');
+    await expect(choiceSelect(form(page))).toHaveValue('basic');
+
+    await page.keyboard.press('Tab');
+    const userName = form(page).getByLabel('User name (optional)');
+    await expect(userName).toBeFocused();
+    await page.keyboard.type('deploy-bot');
+    await page.keyboard.press('Tab');
+    await expect(form(page).locator('summary')).toBeFocused();
+    const get = form(page).getByRole('checkbox', { name: 'GET', exact: true });
+    await expect(get).toBeHidden();
+    await page.keyboard.press('Enter');
+    await expect(get).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(get).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(get).toBeChecked();
+
+    await modeCard(page, 'Setup only').check();
+    await expect(sitesField(page)).toHaveCount(0);
+    await expect(choiceSelect(form(page))).toHaveCount(0);
+    await expect(userName).toHaveCount(0);
+    await expect(form(page).locator('summary')).toHaveCount(0);
+    await expect(nameField(page)).toHaveAccessibleDescription('');
+
+    await modeCard(page, 'Gateway').check();
+    await expect(form(page).getByRole('button', { name: 'Remove label api.example.com' })).toBeVisible();
+    await expect(choiceSelect(form(page))).toHaveValue('basic');
+    await expect(userName).toHaveValue('deploy-bot');
+    await openMethods(page);
+    await expect(get).toBeChecked();
+    await expect(nameField(page)).toHaveAccessibleDescription(nameHelp);
+  });
+
+  test('Secret modes AC8: each choice shows only its own boxes, api_key is pre-filled and a bad Header name is refused there', async ({
+    page,
+  }) => {
+    await startGateway(page, ['api.example.com']);
+    const userName = form(page).getByLabel('User name (optional)');
+    const param = form(page).getByLabel('Parameter name');
+    const header = form(page).getByLabel('Header name');
+    const prefix = form(page).getByLabel('Prefix (optional)');
+    const shown: [string, Locator[]][] = [
+      ['Bearer token', []],
+      ['API key header', []],
+      ['Basic auth', [userName]],
+      ['URL parameter', [param]],
+      ['Custom', [header, prefix]],
+    ];
+    for (const [choice, boxes] of shown) {
+      await pickChoice(page, choice);
+      for (const box of [userName, param, header, prefix]) await expect(box).toHaveCount(boxes.includes(box) ? 1 : 0);
+    }
+    await pickChoice(page, 'URL parameter');
+    await expect(param).toHaveValue('api_key');
+    await pickChoice(page, 'Custom');
+    await header.fill('bad name');
+    const before = await savedCount(page);
+    await submit(page).click();
+    const message = 'Use a header name like Authorization, without spaces or a colon.';
+    await expectRefused(page, message, before);
+    await expect(header).toHaveAccessibleDescription(new RegExp(message.replaceAll('.', '\\.')));
+  });
+
+  const choiceCases: {
+    value: string;
+    label: string;
+    boxes: [string, string][];
+    attach: object;
+    line: string;
+  }[] = [
+    {
+      value: 'bearer',
+      label: 'Bearer token',
+      boxes: [],
+      attach: { kind: 'header', name: 'Authorization', scheme: 'Bearer' },
+      line: 'Authorization: Bearer $GW',
+    },
+    {
+      value: 'apikey',
+      label: 'API key header',
+      boxes: [],
+      attach: { kind: 'header', name: 'X-API-Key' },
+      line: 'X-API-Key: $GW',
+    },
+    {
+      value: 'basic',
+      label: 'Basic auth',
+      boxes: [['User name (optional)', 'deploy-bot']],
+      attach: { kind: 'basic', username: 'deploy-bot' },
+      line: 'user deploy-bot, password $GW',
+    },
+    {
+      value: 'query',
+      label: 'URL parameter',
+      boxes: [['Parameter name', 'token']],
+      attach: { kind: 'query', name: 'token' },
+      line: 'https://api.example.com/…?token=$GW',
+    },
+    {
+      value: 'custom',
+      label: 'Custom',
+      boxes: [
+        ['Header name', 'X-Abc-Auth'],
+        ['Prefix (optional)', 'Token'],
+      ],
+      attach: { kind: 'header', name: 'X-Abc-Auth', scheme: 'Token' },
+      line: 'X-Abc-Auth: Token $GW',
+    },
+  ];
+  for (const { value, label, boxes, attach, line } of choiceCases) {
+    test(`Secret modes AC7, AC10, AC13: ${label} shows its "Your script sends" line, saves its attach and reopens on itself`, async ({
+      page,
+    }) => {
+      await startGateway(page, ['api.example.com']);
+      await pickChoice(page, label);
+      for (const [box, text] of boxes) await form(page).getByLabel(box).fill(text);
+      await expect(sends(form(page))).toHaveText(`Your script sends ${line}`);
+      await saveAndExpectAttach(page, attach);
+      const edit = await reopen(page);
+      await expect(choiceSelect(edit)).toHaveValue(value);
+      for (const [box, text] of boxes) await expect(edit.getByLabel(box)).toHaveValue(text);
+      await expect(sends(edit)).toHaveText(`Your script sends ${line}`);
+    });
+  }
+
+  test('Secret modes AC13: a header that matches no choice exactly reopens on Custom with its own name and prefix', async ({
+    page,
+  }) => {
+    await startGateway(page, ['api.example.com']);
+    await pickChoice(page, 'Custom');
+    await form(page).getByLabel('Header name').fill('authorization');
+    await form(page).getByLabel('Prefix (optional)').fill('Bearer');
+    await saveAndExpectAttach(page, { kind: 'header', name: 'authorization', scheme: 'Bearer' });
+    const edit = await reopen(page);
+    await expect(choiceSelect(edit)).toHaveValue('custom');
+    await expect(edit.getByLabel('Header name')).toHaveValue('authorization');
+    await expect(edit.getByLabel('Prefix (optional)')).toHaveValue('Bearer');
+  });
+
+  test('Secret modes AC12: moving the saved secret npm_token to Gateway shows the Name rule, focuses it and sends nothing', async ({
+    page,
+  }) => {
+    await startForm(page, 'npm_token');
+    await modeCard(page, 'Setup only').check();
+    await submit(page).click();
+    await expectSaved(page, 'npm_token');
+
+    await secrets(page).getByRole('button', { name: 'Edit npm_token', exact: true }).click();
+    const edit = secrets(page).getByRole('group', { name: 'Edit npm_token', exact: true });
+    await edit.getByRole('radio', { name: /^Gateway/ }).check();
+    await edit.getByLabel('Sites that need it', { exact: true }).fill('api.example.com');
+    await edit.getByLabel('Sites that need it', { exact: true }).press('Enter');
+    await edit.getByLabel('New value', { exact: true }).fill(VALUE);
+    const writes: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() !== 'GET') writes.push(`${r.method()} ${new URL(r.url()).pathname}`);
+    });
+    await edit.getByRole('button', { name: 'Save' }).click();
+
+    const name = edit.getByRole('group', { name: 'Name', exact: true });
+    await expect(name).toHaveAccessibleDescription(
+      'For Gateway, use capital letters, digits and _, starting with a letter.',
+    );
+    await expect(name).toBeFocused();
+    expect(writes).toEqual([]);
   });
 });
 
